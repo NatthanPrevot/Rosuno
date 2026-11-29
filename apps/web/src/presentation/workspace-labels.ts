@@ -304,5 +304,8 @@ export const AUTHORISATION_LABELS: Readonly<
   withdrawn: "Withdrawn",
   authorised: "Authorised by review staff",
   refused: "Not authorised",
+  // DEV-001 pass 5: a suspended or revoked approval.
+  suspended: "Suspended by review staff",
+  revoked: "Revoked by review staff",
   other: "Recorded",
 });

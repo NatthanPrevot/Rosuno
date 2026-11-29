@@ -266,6 +266,16 @@ export function createDiscoveryReads(
                 }),
               )
             : UNREADABLE_ROWS,
+        // DEV-001 pass 5: the public practice-area read (anon).
+        practiceAreas: async (attorneyId: string, jurisdictionId: string) =>
+          isId(attorneyId) && isId(jurisdictionId)
+            ? observedRead("public_attorney_practice_areas", deadlineMs, () =>
+                client.rpc("public_attorney_practice_areas", {
+                  p_attorney_id: attorneyId,
+                  p_jurisdiction_id: jurisdictionId,
+                }),
+              )
+            : UNREADABLE_ROWS,
         clientReferrals: async (intakeId: string) =>
           isId(intakeId)
             ? observedRead("client_referrals", deadlineMs, () =>

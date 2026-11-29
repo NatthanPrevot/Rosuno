@@ -1175,8 +1175,12 @@ async function inventoryChecks() {
       }
       // MVP-001 S11 PS-A6 adds exactly one policy type, complaint (registered
       // and checked by the S11 PS-A6 proof).
-      assert.equal(count("policy_types"), 16);
+      // DEV-001 pass 5 re-pin: and the practice-area foundation migration
+      // (20261203010000) exactly the practice_area_request policy type
+      // (checked by the DEV-001 practice-area proof).
+      assert.equal(count("policy_types"), 17);
       assert.equal(count("policy_types", "code = 'complaint'"), 1);
+      assert.equal(count("policy_types", "code = 'practice_area_request'"), 1);
       assert.equal(
         sql(
           "select count(*) from pg_policies where schemaname = 'public' and tablename in ('referrals', 'referral_eligible_pool_entries', 'referral_presentations');",
@@ -1255,6 +1259,10 @@ async function inventoryChecks() {
       const expected = [
         ...Object.keys(PUBLIC_FUNCTIONS),
         "public_attorney_offers(uuid, uuid)",
+        // DEV-001 pass 5 re-pin: and exactly the public practice-area read of
+        // the later registered practice-area discovery migration
+        // (20261203030000; inventoried by the DEV-001 practice-area proof).
+        "public_attorney_practice_areas(uuid, uuid)",
         "public_attorney_reviews(uuid)",
         "public_site_appearance()",
         "public_site_appearance_asset(text)",

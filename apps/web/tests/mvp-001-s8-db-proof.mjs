@@ -1623,7 +1623,10 @@ async function migrationChecks() {
         ),
         // MVP-001 S11 PS-A6 adds exactly one policy type, complaint
         // (registered and checked by the S11 PS-A6 proof).
-        "automated_referral_quality,bookability,cancellation,complaint,eligibility,engagement,fee,governance,notification,payment,payment_flow,referral,refund,reporting,retention,scheduling",
+        // DEV-001 pass 5 re-pin: and exactly the practice_area_request policy
+        // type of the later registered practice-area foundation migration
+        // (20261203010000; checked by the DEV-001 practice-area proof).
+        "automated_referral_quality,bookability,cancellation,complaint,eligibility,engagement,fee,governance,notification,payment,payment_flow,practice_area_request,referral,refund,reporting,retention,scheduling",
       );
       assert.equal(
         sql(

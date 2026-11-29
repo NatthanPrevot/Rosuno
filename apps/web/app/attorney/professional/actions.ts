@@ -15,8 +15,6 @@
 import { revalidatePath } from "next/cache";
 
 import {
-  changePracticeAreaRequest,
-  requestPracticeArea,
   saveInsuranceClaim,
   saveLicenseClaim,
   saveProfileDetails,
@@ -63,24 +61,6 @@ export async function saveInsurance(
 ): Promise<ProfessionalActionState> {
   return gated(() =>
     saveInsuranceClaim(ATTORNEY_PROFESSIONAL_SOURCES, formData),
-  );
-}
-
-export async function requestArea(
-  _previous: ProfessionalActionState,
-  formData: FormData,
-): Promise<ProfessionalActionState> {
-  return gated(() =>
-    requestPracticeArea(ATTORNEY_PROFESSIONAL_SOURCES, formData),
-  );
-}
-
-export async function changeAreaRequest(
-  _previous: ProfessionalActionState,
-  formData: FormData,
-): Promise<ProfessionalActionState> {
-  return gated(() =>
-    changePracticeAreaRequest(ATTORNEY_PROFESSIONAL_SOURCES, formData),
   );
 }
 

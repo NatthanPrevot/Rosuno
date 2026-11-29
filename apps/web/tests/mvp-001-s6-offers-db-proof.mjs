@@ -2719,6 +2719,9 @@ async function publicChecks() {
         [
           "public_attorney_directory(uuid,uuid,text,integer)",
           "public_attorney_offers(uuid,uuid)",
+          // DEV-001 pass 5 re-pin: and exactly the public practice-area read
+          // of the practice-area discovery migration (20261203030000).
+          "public_attorney_practice_areas(uuid,uuid)",
           "public_attorney_profile(uuid,uuid)",
           "public_attorney_reviews(uuid)",
           "public_discovery_filters()",

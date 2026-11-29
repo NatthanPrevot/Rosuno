@@ -29,8 +29,6 @@ import {
   TextField,
 } from "../../../src/presentation/design-system.tsx";
 import {
-  changeAreaRequest,
-  requestArea,
   saveDetails,
   saveInsurance,
   saveLicense,
@@ -379,83 +377,6 @@ export function InsuranceForm({ jurisdictions, record }: InsuranceFormProps) {
   );
 }
 
-type PracticeAreaRequestProps = {
-  readonly jurisdictions: readonly Option[];
-  readonly practiceAreas: readonly Option[];
-};
-
-export function PracticeAreaRequestForm({
-  jurisdictions,
-  practiceAreas,
-}: PracticeAreaRequestProps) {
-  const [state, formAction, pending] = useForm(requestArea);
-  return (
-    <form action={formAction}>
-      <Stack>
-        <Outcome state={state} />
-        <SelectField
-          id="area-request-jurisdiction"
-          name="jurisdiction_id"
-          label="Jurisdiction"
-          defaultValue=""
-          required
-          errors={errorsOf(state, "jurisdiction_id")}
-        >
-          <JurisdictionOptions options={jurisdictions} />
-        </SelectField>
-        <SelectField
-          id="area-request-practice-area"
-          name="practice_area_id"
-          label="Practice area"
-          defaultValue=""
-          required
-          errors={errorsOf(state, "practice_area_id")}
-        >
-          <option value="">Choose a practice area</option>
-          {practiceAreas.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </SelectField>
-        <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
-            Request practice area
-          </Button>
-        </Cluster>
-      </Stack>
-    </form>
-  );
-}
-
-type PracticeAreaChangeProps = {
-  readonly record: string;
-  readonly intent: "withdraw" | "renew";
-};
-
-export function PracticeAreaChangeForm({
-  record,
-  intent,
-}: PracticeAreaChangeProps) {
-  const [state, formAction, pending] = useForm(changeAreaRequest);
-  return (
-    <form action={formAction}>
-      <Stack gap="tight">
-        <Outcome state={state} />
-        <input type="hidden" name="record" value={record} />
-        <input type="hidden" name="intent" value={intent} />
-        <Cluster>
-          <Button variant="tertiary" type="submit" disabled={pending}>
-            {intent === "withdraw" ? "Withdraw request" : "Request again"}
-          </Button>
-        </Cluster>
-      </Stack>
-    </form>
-  );
-}
-
-// DEV-001 pass 3 (A-APP-4): a returned application is sent again with the
-// design's "Send your updated application"; the same form and action.
 export function SubmitApplicationForm({
   returned = false,
 }: {

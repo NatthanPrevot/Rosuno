@@ -328,6 +328,12 @@ export const NOTIFICATION_LABELS: Readonly<Record<NotificationType, string>> =
       "An outcome was recorded for your consultation",
     review_available: "You can review your ended consultation",
     complaint_received: "We received the problem you reported",
+    // DEV-001 pass 5: the attorney's practice-area updates.
+    practice_area_information_requested:
+      "More information is requested for your practice-area request",
+    practice_area_request_decided:
+      "There is a decision on your practice-area request",
+    practice_area_status_changed: "One of your practice areas changed",
   });
 
 export const EMAIL_STATE_LABELS: Readonly<Record<EmailState, string>> =

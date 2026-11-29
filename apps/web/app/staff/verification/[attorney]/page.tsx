@@ -56,7 +56,6 @@ import {
 import { requireSteppedUp } from "../../../account/gate.ts";
 import {
   ArtifactDownload,
-  DecisionForm,
   DeterminationForm,
   DisciplineForm,
   FindingForm,
@@ -448,10 +447,17 @@ export default async function StaffReviewPage({
                   Findings can be recorded once the application is under review.
                 </p>
               )}
-              {record.canDecide ? (
-                <Disclosure summary="Decide this practice-area request">
-                  <DecisionForm record={record.id} />
-                </Disclosure>
+              {/* DEV-001 pass 5: practice areas are decided on their own
+                  review page, with the attorney's dossier and history. */}
+              {record.kind === "practice_area_authorisation" ? (
+                <p className="sm">
+                  <a
+                    className="link"
+                    href={`/staff/verification/practice-areas/${record.id}`}
+                  >
+                    Open the practice-area review
+                  </a>
+                </p>
               ) : null}
             </article>
           ))

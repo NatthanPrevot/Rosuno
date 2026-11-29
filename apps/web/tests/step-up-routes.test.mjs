@@ -121,6 +121,10 @@ const GATED_ACTIONS = {
   // reset, discard and upload, and its reads of the studio, versions and
   // images.
   "app/staff/appearance/actions.ts": "staff",
+  // DEV-001 pass 5: the attorney's practice-area requests and
+  // specializations, and the staff practice-area review.
+  "app/attorney/practice-areas/actions.ts": "attorney",
+  "app/staff/verification/practice-areas/actions.ts": "staff",
 };
 
 // ---------------------------------------------------------------------------
@@ -222,7 +226,17 @@ test("S2-R3. every attorney page and every staff page asks the step-up gate firs
   // owner's UI/UX design's staff Attorneys list. DEV-001: website &
   // appearance studio: and the studio page. DEV-001 registration and
   // routing: and the attorney application status page.
-  assert.equal(GATED_PAGES.length, 60);
+  // DEV-001 pass 5: and the attorney's practice areas and one request, and
+  // the staff practice-area queue and one membership's review.
+  assert.equal(GATED_PAGES.length, 64);
+  for (const file of [
+    "app/attorney/practice-areas/page.tsx",
+    "app/attorney/practice-areas/requests/[request]/page.tsx",
+    "app/staff/verification/practice-areas/page.tsx",
+    "app/staff/verification/practice-areas/[authorisation]/page.tsx",
+  ]) {
+    assert.ok(GATED_PAGES.includes(file), file);
+  }
   assert.ok(GATED_PAGES.includes("app/attorney/application/page.tsx"));
   assert.ok(GATED_PAGES.includes("app/staff/attorneys/page.tsx"));
   assert.ok(GATED_PAGES.includes("app/staff/appearance/page.tsx"));
@@ -392,6 +406,15 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       // publish, restore, reset, discard, upload) and the four reads (the
       // studio, a page of versions, one version, a page of images).
       "app/staff/appearance/actions.ts": 10,
+      // DEV-001 pass 5: the attorney's practice-area requests (start, save,
+      // submit, withdraw) and specializations; the professional setup no
+      // longer requests or changes practice areas (four changes); the staff
+      // practice-area review (one action); the verification workspace no
+      // longer decides practice areas (six).
+      "app/attorney/practice-areas/actions.ts": 5,
+      "app/staff/verification/practice-areas/actions.ts": 1,
+      "app/attorney/professional/actions.ts": 4,
+      "app/staff/verification/actions.ts": 6,
     };
     const verification = file === "app/staff/verification/actions.ts";
     const offers = file === "app/attorney/offers/actions.ts";
@@ -587,6 +610,7 @@ export const SUPABASE_SERVER_SESSION_SOURCE = delegate;
 export const DISCOVERY_SOURCES = delegate;
 export const OFFER_SOURCES = delegate;
 export const ATTORNEY_SCHEDULE_SOURCES = delegate;
+export const PRACTICE_AREA_SOURCES = delegate;
 `;
 const NEXT_SERVER = `import { wiring } from "./wiring.mjs";
 export async function connection() { wiring.log.push("connection"); }
@@ -679,6 +703,9 @@ const WIRED = {
   "src/infrastructure/discovery/discovery-adapter.ts": "wiring.mjs",
   "src/infrastructure/offers/consultation-offer-adapter.ts": "wiring.mjs",
   "src/infrastructure/scheduling/attorney-schedule-adapter.ts": "wiring.mjs",
+  // DEV-001 pass 5: the professional page's practice-area summary (a stopped
+  // page reads none of it).
+  "src/infrastructure/professional/practice-area-adapter.ts": "wiring.mjs",
 };
 
 // Account pages and the real gate and account actions, over synthetic

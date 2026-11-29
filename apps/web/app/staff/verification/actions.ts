@@ -20,7 +20,6 @@ import { revalidatePath } from "next/cache";
 
 import {
   changeProfileStage,
-  decidePracticeArea,
   openVerificationArtifact,
   recordDisciplineFinding,
   recordEligibilityDetermination,
@@ -73,13 +72,6 @@ export async function recordDiscipline(
   return gated(() =>
     recordDisciplineFinding(STAFF_VERIFICATION_SOURCES, formData),
   );
-}
-
-export async function decideArea(
-  _previous: StaffActionState,
-  formData: FormData,
-): Promise<StaffActionState> {
-  return gated(() => decidePracticeArea(STAFF_VERIFICATION_SOURCES, formData));
 }
 
 export async function changeStage(

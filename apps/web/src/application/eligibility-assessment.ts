@@ -402,6 +402,11 @@ function practiceAreaFactor(
         return recordOutcome(entry.id, "fail", "authorisation_refused");
       case "withdrawn":
         return recordOutcome(entry.id, "fail", "authorisation_withdrawn");
+      // DEV-001 pass 5 (20261203020000): a suspended or revoked approval.
+      case "suspended":
+        return recordOutcome(entry.id, "fail", "authorisation_suspended");
+      case "revoked":
+        return recordOutcome(entry.id, "fail", "authorisation_revoked");
       default:
         return recordOutcome(entry.id, "undetermined", "status_not_classified");
     }

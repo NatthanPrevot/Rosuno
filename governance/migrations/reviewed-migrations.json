@@ -2241,9 +2241,93 @@
       "depends_on": ["20261202010000_dev_001_talk_now_response_window"]
     },
     {
-      "migration_id": "20261203040000_dev_001_scoped_job_claim",
+      "migration_id": "20261203010000_dev_001_practice_area_foundation",
       "migration_kind": "product",
       "sequence": 84,
+      "artifact_path": "supabase/migrations/20261203010000_dev_001_practice_area_foundation.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "FINANCIAL-PROVENANCE-PHYSICAL-CORRECTION-FP-1-LOCKED",
+        "PAYMENT-ENGAGEMENT-MATRIX-V0.2-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may drop the five new relations (practice_area_subcategories, practice_area_requests, practice_area_request_events, attorney_practice_subcategories, practice_area_request_documents) with their functions, restore resources_kind_v2_check and resources_kind_context_v2_check, restore the earlier body of policy_parameters_approvable (20261127210000) and remove the practice_area_request policy type row; no existing row is changed. This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261202020000_dev_001_record_links"]
+    },
+    {
+      "migration_id": "20261203020000_dev_001_practice_area_review",
+      "migration_kind": "product",
+      "sequence": 85,
+      "artifact_path": "supabase/migrations/20261203020000_dev_001_practice_area_review.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "FINANCIAL-PROVENANCE-PHYSICAL-CORRECTION-FP-1-LOCKED",
+        "PAYMENT-ENGAGEMENT-MATRIX-V0.2-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may drop the new attorney, staff, read and helper functions, restore the earlier bodies of eligibility_assessment (20261117020000), attorney_submit_application, staff_decide_practice_area and attorney_change_practice_area_request (20261106090000), resource_finalize_upload, resource_abandon_upload, resource_authorize_access and has_resource_metadata_access (20261126040000) and notification_types, notification_recipient_role and notification_link_path with notifications_type_v2_check (20261127070000), with create or replace; no existing row is changed. This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261203010000_dev_001_practice_area_foundation"]
+    },
+    {
+      "migration_id": "20261203030000_dev_001_practice_area_discovery",
+      "migration_kind": "product",
+      "sequence": 86,
+      "artifact_path": "supabase/migrations/20261203030000_dev_001_practice_area_discovery.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "FINANCIAL-PROVENANCE-PHYSICAL-CORRECTION-FP-1-LOCKED",
+        "PAYMENT-ENGAGEMENT-MATRIX-V0.2-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the earlier bodies of discovery_presented_set (20261127110000) and discovery_practice_area_names (20261121020000) with create or replace and drop public_attorney_practice_areas; no relation, column, policy or row is changed. This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261203020000_dev_001_practice_area_review"]
+    },
+    {
+      "migration_id": "20261203040000_dev_001_scoped_job_claim",
+      "migration_kind": "product",
+      "sequence": 87,
       "artifact_path": "supabase/migrations/20261203040000_dev_001_scoped_job_claim.sql",
       "authority_refs": [
         "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
@@ -2266,7 +2350,7 @@
       "non_production_validation": true,
       "drift_check": "clean",
       "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may drop the two functions job_claim_for_matter and operational_job_matter; no relation, column, policy or row is changed, and job_claim, job_complete and job_fail are unchanged. This migration, every earlier migration and the migration history stay byte-identical.",
-      "depends_on": ["20261202020000_dev_001_record_links"]
+      "depends_on": ["20261203030000_dev_001_practice_area_discovery"]
     }
   ]
 }

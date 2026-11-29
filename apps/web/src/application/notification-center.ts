@@ -68,8 +68,15 @@ export const ACKNOWLEDGE_OUTCOMES = Object.freeze([
 
 // The recipient's own Request or Consultation page, or (MVP-001 S11,
 // correction D14: complaint_received) the recipient's own complaints page.
+// DEV-001 pass 5: or the attorney's own practice areas page or one of the
+// attorney's own practice-area requests.
 const LINK_PATH =
-  /^\/(?:client|attorney)\/(?:(?:requests|consultations)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|complaints)$/;
+  /^(?:\/(?:client|attorney)\/(?:(?:requests|consultations)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|complaints)|\/attorney\/practice-areas(?:\/requests\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?)$/;
+const PRACTICE_AREA_TYPES: readonly string[] = Object.freeze([
+  "practice_area_information_requested",
+  "practice_area_request_decided",
+  "practice_area_status_changed",
+]);
 
 export type CenterReads = {
   // notification_center()
@@ -142,6 +149,11 @@ function readEntry(row: unknown): CenterEntry | null {
     // Only a complaint_received Notification links to a complaints page.
     (typeof link === "string" &&
       link.endsWith("/complaints") !== (type === "complaint_received")) ||
+    // DEV-001 pass 5: and only a practice-area Notification to a
+    // practice-area page.
+    (typeof link === "string" &&
+      link.startsWith("/attorney/practice-areas") !==
+        PRACTICE_AREA_TYPES.includes(type)) ||
     !(email === null || isOneOf(EMAIL_STATES, email))
   ) {
     return null;

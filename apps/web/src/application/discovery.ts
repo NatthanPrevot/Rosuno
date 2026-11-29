@@ -175,6 +175,12 @@ export type DiscoveryReads = {
     attorneyId: string,
     jurisdictionId: string | null,
   ) => Promise<RowsResult>;
+  // public_attorney_practice_areas(...) (DEV-001 pass 5): the practice areas
+  // offered on Rosuno in one jurisdiction with the specializations held.
+  readonly practiceAreas?: (
+    attorneyId: string,
+    jurisdictionId: string,
+  ) => Promise<RowsResult>;
   // client_referrals(intake), the caller's own Intake only.
   readonly clientReferrals: (intakeId: string) => Promise<RowsResult>;
   // deployment_environment_identity()
@@ -640,9 +646,32 @@ export type ProfileView =
       readonly profile: AttorneyProfile;
       readonly jurisdictionId: string | null;
       readonly offers: readonly PublicOffer[];
+      // DEV-001 pass 5: each practice area offered on Rosuno in the chosen
+      // jurisdiction with its specializations (empty when none is chosen or
+      // the read is unavailable; the page then shows the plain area names).
+      readonly areaDetails: readonly AreaDetail[];
     };
 
+export type AreaDetail = {
+  readonly name: string;
+  readonly subcategories: readonly string[];
+};
+
 const NOT_FOUND = Object.freeze({ status: "not-found" } as const);
+
+const MAX_AREA_DETAILS = 50;
+
+function readAreaDetail(row: unknown): AreaDetail | null {
+  const fields = readExact(row, ["practice_area_name", "subcategory_names"]);
+  const name = fields?.get("practice_area_name");
+  const subs = fields?.get("subcategory_names");
+  return typeof name === "string" &&
+    name !== "" &&
+    Array.isArray(subs) &&
+    subs.every((s) => typeof s === "string" && s !== "")
+    ? Object.freeze({ name, subcategories: Object.freeze([...subs]) })
+    : null;
+}
 
 // One listed attorney's profile. A malformed id or jurisdiction, an unknown
 // id and an attorney who is not listed are all the same not-found answer.
@@ -698,11 +727,24 @@ export async function resolveAttorneyProfile(
     ) {
       return UNAVAILABLE_VIEW;
     }
+    let areaDetails: readonly AreaDetail[] = Object.freeze([]);
+    const areaRead = reads.practiceAreas;
+    if (jurisdictionId !== null && areaRead !== undefined) {
+      const areaRows = rowsOf(
+        await attempt(() => areaRead(attorneyId, jurisdictionId)),
+      );
+      const details =
+        areaRows === null || areaRows.length > MAX_AREA_DETAILS
+          ? null
+          : readRows(areaRows, readAreaDetail);
+      areaDetails = details === null ? areaDetails : Object.freeze(details);
+    }
     return Object.freeze({
       status: "ready",
       profile,
       jurisdictionId,
       offers,
+      areaDetails,
     });
   } catch {
     return UNAVAILABLE_VIEW;

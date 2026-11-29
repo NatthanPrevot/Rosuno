@@ -40,7 +40,6 @@ import {
 } from "../../../src/presentation/design-system.tsx";
 import {
   changeStage,
-  decideArea,
   openArtifact,
   recordDetermination,
   recordDiscipline,
@@ -424,62 +423,6 @@ export function DisciplineForm({
         <Cluster>
           <Button variant="primary" type="submit" disabled={pending}>
             Record discipline finding
-          </Button>
-        </Cluster>
-      </Stack>
-    </form>
-  );
-}
-
-export function DecisionForm({ record }: { readonly record: string }) {
-  const [state, formAction, pending] = useForm(decideArea);
-  const prefix = `decision-${record}`;
-  return (
-    <form action={formAction}>
-      <Stack>
-        <Outcome state={state} />
-        <input type="hidden" name="record" value={record} />
-        <FieldGroup id={`${prefix}-decision`} legend="Decision">
-          <Choice
-            type="radio"
-            name="decision"
-            value="authorised"
-            label="Authorise this practice area"
-            required
-          />
-          <Choice
-            type="radio"
-            name="decision"
-            value="refused"
-            label="Do not authorise"
-          />
-        </FieldGroup>
-        <TextField
-          id={`${prefix}-from`}
-          name="effective_from"
-          type="datetime-local"
-          label="Effective from (UTC, required to authorise)"
-          errors={errorsOf(state, "effective_from")}
-        />
-        <TextField
-          id={`${prefix}-until`}
-          name="effective_until"
-          type="datetime-local"
-          label="Effective until (UTC, optional)"
-          errors={errorsOf(state, "effective_until")}
-        />
-        <TextAreaField
-          id={`${prefix}-note`}
-          name="note"
-          label="Basis for the decision"
-          maxLength={500}
-          rows={3}
-          required
-          errors={errorsOf(state, "note")}
-        />
-        <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
-            Record decision
           </Button>
         </Cluster>
       </Stack>

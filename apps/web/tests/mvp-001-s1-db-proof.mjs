@@ -72,6 +72,8 @@ const S1_MIGRATIONS = Object.freeze([
 // MVP-001 S11 PS-A6 re-pin: the later registered complaint configuration
 // migration (20261127210000) adds exactly the complaint policy type (PS-A6
 // section 4).
+// DEV-001 pass 5 re-pin: and the practice-area foundation migration
+// (20261203010000) exactly the practice_area_request policy type.
 const POLICY_TYPES = Object.freeze([
   "automated_referral_quality",
   "bookability",
@@ -84,6 +86,7 @@ const POLICY_TYPES = Object.freeze([
   "notification",
   "payment",
   "payment_flow",
+  "practice_area_request",
   "referral",
   "refund",
   "reporting",

@@ -39,6 +39,7 @@ import {
   yearsText,
 } from "../../../src/presentation/discovery-labels.ts";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
+import { PUBLIC_AREAS_NOTE } from "../../../src/presentation/practice-area-labels.ts";
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../sign-in/actions.ts";
 
@@ -205,18 +206,35 @@ export default async function AttorneyProfilePage({
                 <p className="body prose-pl l-mt8-cink-2-fs15">{profile.bio}</p>
               </section>
             )}
+            {/* DEV-001 pass 5: the practice areas offered on Rosuno in the
+                chosen jurisdiction, each with its specializations, and the
+                note that Rosuno approval is not a licence or certification. */}
             {profile.practiceAreas.length === 0 ? null : (
               <section className="pm2-sec" aria-labelledby="pm-areas">
                 <h2 className="lbl-sm" id="pm-areas">
-                  Practice areas
+                  Practice areas offered on Rosuno
                 </h2>
-                <div className="row l-g6-mt10-fwrwrap">
-                  {profile.practiceAreas.map((area) => (
-                    <span className="tag l-h26" key={area}>
-                      {area}
-                    </span>
-                  ))}
-                </div>
+                {view.areaDetails.length === 0 ? (
+                  <div className="row l-g6-mt10-fwrwrap">
+                    {profile.practiceAreas.map((area) => (
+                      <span className="tag l-h26" key={area}>
+                        {area}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  view.areaDetails.map((area) => (
+                    <div className="row l-g6-mt10-fwrwrap" key={area.name}>
+                      <span className="tag l-h26">{area.name}</span>
+                      {area.subcategories.map((sub) => (
+                        <span className="xs subtle" key={sub}>
+                          {sub}
+                        </span>
+                      ))}
+                    </div>
+                  ))
+                )}
+                <p className="xs subtle l-mt8">{PUBLIC_AREAS_NOTE}</p>
               </section>
             )}
             {reviews === null || reviews.count === 0 ? null : (

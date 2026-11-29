@@ -3176,6 +3176,8 @@ const DISCOVERY_RPCS = Object.freeze([
   "referral_create",
   // MVP-001 S6 PS-A3: the public offer read, called the same way.
   "public_attorney_offers",
+  // DEV-001 pass 5: the public practice-area read, called the same way.
+  "public_attorney_practice_areas",
 ]);
 // MVP-001 S6: the consultation request adapter calls the database's own six
 // request reads (review, options, slot starts, quote preview, the client's
@@ -3393,6 +3395,27 @@ const PRIVACY_RPCS = Object.freeze([
 // functions.
 const APPEARANCE_ADAPTER =
   "src/infrastructure/appearance/appearance-adapter.ts";
+// DEV-001 pass 5: the practice-area adapters call the attorney's practice-area
+// functions and standing read, and the staff queue, review read and review
+// function, each exactly once as a literal call through the request's own
+// unprivileged session; they build or receive no privileged client, and no
+// other file names any of these functions.
+const PRACTICE_AREA_ADAPTER =
+  "src/infrastructure/professional/practice-area-adapter.ts";
+const PRACTICE_AREA_RPCS = Object.freeze([
+  "attorney_practice_area_standing",
+  "attorney_save_practice_area_request",
+  "attorney_submit_practice_area_request",
+  "attorney_withdraw_practice_area_request",
+  "attorney_set_practice_subcategory",
+]);
+const STAFF_PRACTICE_AREA_ADAPTER =
+  "src/infrastructure/staff/staff-practice-area-adapter.ts";
+const STAFF_PRACTICE_AREA_RPCS = Object.freeze([
+  "staff_practice_area_queue",
+  "staff_practice_area_review",
+  "staff_review_practice_area",
+]);
 const APPEARANCE_RPCS = Object.freeze([
   "public_site_appearance",
   "public_site_appearance_asset",
@@ -3504,6 +3527,9 @@ const RPC_OCCURRENCES = Object.freeze({
   // DEV-001: website & appearance studio: the fourteen appearance functions,
   // plus the environment accessor.
   [APPEARANCE_ADAPTER]: APPEARANCE_RPCS.length + 1,
+  // DEV-001 pass 5: the practice-area functions and reads.
+  [PRACTICE_AREA_ADAPTER]: PRACTICE_AREA_RPCS.length,
+  [STAFF_PRACTICE_AREA_ADAPTER]: STAFF_PRACTICE_AREA_RPCS.length,
 });
 
 // codes: app/ and src/ source paths mapped to their comment-free code.
@@ -3843,6 +3869,38 @@ function assertQuotaRpcContract(codes) {
           code.match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0,
           0,
           `${file}: ${name}`,
+        );
+      }
+    }
+    // DEV-001 pass 5: the practice-area functions, each exactly once in its
+    // own adapter and named nowhere else.
+    for (const [adapter, names] of [
+      [PRACTICE_AREA_ADAPTER, PRACTICE_AREA_RPCS],
+      [STAFF_PRACTICE_AREA_ADAPTER, STAFF_PRACTICE_AREA_RPCS],
+    ]) {
+      for (const name of names) {
+        assert.equal(
+          code.match(new RegExp(`client\\.rpc\\(\\s*"${name}"`, "g"))
+            ?.length ?? 0,
+          file === adapter ? 1 : 0,
+          `${file}: ${name}`,
+        );
+        if (file !== adapter) {
+          assert.equal(
+            code.match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0,
+            0,
+            `${file}: ${name}`,
+          );
+        }
+      }
+      if (file === adapter) {
+        assert.equal(
+          code.match(/client\.rpc\("[a-z_]+"/g)?.length,
+          names.length,
+        );
+        assert.doesNotMatch(
+          code,
+          /\badmin\b|createClient\b|adminKey|ADMIN_KEY|service_role|registration-provisioning/i,
         );
       }
     }

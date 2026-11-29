@@ -77,6 +77,7 @@ export const STAFF_VERIFICATION_SOURCES = delegate;
 export const DISCOVERY_SOURCES = Object.freeze({ reads: async () => null });
 export const OFFER_SOURCES = Object.freeze({});
 export const ATTORNEY_SCHEDULE_SOURCES = Object.freeze({});
+export const PRACTICE_AREA_SOURCES = delegate;
 `;
 const NEXT_SERVER = `import { wiring } from "./wiring.mjs";
 export async function connection() { wiring.log.push("connection"); }
@@ -186,6 +187,14 @@ write(
     "../../../src/presentation/sticky-disclosure.tsx": target(
       "sticky-disclosure.mjs",
     ),
+    // DEV-001 pass 5: the practice-area summary and application rule (here
+    // the practice-area read answers nothing usable, so the page falls back
+    // to the database's own checks at submission).
+    "../../../src/application/practice-areas.ts": real(
+      "src/application/practice-areas.ts",
+    ),
+    "../../../src/infrastructure/professional/practice-area-adapter.ts":
+      target("wiring.mjs"),
   }),
 );
 // DEV-001: the owner's UI/UX design's staff workspace presentation, linked

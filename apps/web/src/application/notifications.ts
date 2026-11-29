@@ -58,7 +58,9 @@ import { isUuid, readExact } from "./professional-records.ts";
 // other participant), a recorded outcome, a completed Consultation that can
 // be reviewed (the client) and a received complaint (the complainant). The
 // list equals the database's notification_types() (an L1 test parses the
-// latest migration that defines it).
+// latest migration that defines it). DEV-001 pass 5 (20261203020000): and
+// the three attorney practice-area types (an information request, a
+// decision and a membership status change).
 export const NOTIFICATION_TYPES = Object.freeze([
   "request_awaiting_decision",
   "request_accepted",
@@ -71,6 +73,9 @@ export const NOTIFICATION_TYPES = Object.freeze([
   "consultation_outcome_recorded",
   "review_available",
   "complaint_received",
+  "practice_area_information_requested",
+  "practice_area_request_decided",
+  "practice_area_status_changed",
 ] as const);
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -294,6 +299,20 @@ export const EMAIL_TEMPLATES: Readonly<
   complaint_received: {
     subject: "We received your report",
     line: "We received the problem you reported.",
+  },
+  // DEV-001 pass 5: the same fixed minimal form for the three practice-area
+  // types; no outcome and no reason.
+  practice_area_information_requested: {
+    subject: "There is an update on your practice-area request",
+    line: "There is an update on your practice-area request.",
+  },
+  practice_area_request_decided: {
+    subject: "There is an update on your practice-area request",
+    line: "There is an update on your practice-area request.",
+  },
+  practice_area_status_changed: {
+    subject: "There is an update on your practice areas",
+    line: "There is an update on your practice areas.",
   },
 });
 

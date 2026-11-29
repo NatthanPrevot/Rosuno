@@ -58,7 +58,8 @@ const REPOSITORY_ROOT = path.resolve(
   "../../..",
 );
 const MIGRATIONS = path.join(REPOSITORY_ROOT, "supabase/migrations");
-const PREVIOUS_MIGRATION = "20261202020000_dev_001_record_links.sql";
+// DEV-001 pass 5: the practice-area migrations (sequences 84 to 86) precede it.
+const PREVIOUS_MIGRATION = "20261203030000_dev_001_practice_area_discovery.sql";
 const OWN_MIGRATION = "20261203040000_dev_001_scoped_job_claim.sql";
 const OWN_SHA256 =
   "4999940bfccc3812674029173c886e5c0e924c8854cacbed2d72c5e25884f4c3";
@@ -373,7 +374,7 @@ function applyMigrations() {
   assert.equal(
     files[own - 1],
     PREVIOUS_MIGRATION,
-    "the scoped job claim migration directly follows the record links migration",
+    "the scoped job claim migration directly follows the practice-area discovery migration",
   );
   report.migrations.sha256 = sha256(
     fs.readFileSync(path.join(MIGRATIONS, OWN_MIGRATION)),
@@ -400,7 +401,7 @@ function applyMigrations() {
   assert.equal(row.migration_id, id);
   assert.equal(row.migration_kind, "product");
   assert.equal(row.sequence, before.sequence + 1);
-  assert.equal(row.sequence, 84);
+  assert.equal(row.sequence, 87);
   assert.deepEqual(row.depends_on, [previous]);
   assert.ok(row.work_item_refs.includes(PROGRAM_WORK_ITEM));
   assert.ok(row.decision_refs.includes(PROGRAM_DECISION));
