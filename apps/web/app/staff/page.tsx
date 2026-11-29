@@ -75,7 +75,7 @@ export const metadata: Metadata = {
 export default async function StaffHomePage() {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp("staff", "/staff");
   const view = await resolveStaffHome(STAFF_CONFIGURATION_SOURCES);
   if (view.status !== "ready") {
     return refusalPage(view, "/staff", "Staff tools");

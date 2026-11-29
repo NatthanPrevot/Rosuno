@@ -105,7 +105,7 @@ export default async function MemberCapabilitiesPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp("staff", "/staff/capabilities/[member]", params);
   const { member } = await params;
   const view = await resolveMemberCapabilities(
     STAFF_CONFIGURATION_SOURCES,

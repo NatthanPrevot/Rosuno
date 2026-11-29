@@ -46,6 +46,8 @@ import {
   workspacesOf,
 } from "../src/application/workspace-routing.ts";
 import { createAccountStandingReads } from "../src/infrastructure/identity/account-standing-source.ts";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 
@@ -1365,5 +1367,10 @@ test("DWR-14. the signed-in site header names no one role's pages, and the appli
       "Starting needs no code. Once it is started, attorney pages ask for sign-in security: you&apos;ll set up an authenticator app and confirm a 6-digit code, then continue with your professional details.",
     ),
   );
-  assert.ok(apply.includes('await requireSteppedUp("attorney");'));
+  // DEV-001 pass 7: naming the page's own route.
+  assert.ok(
+    apply.includes(
+      stepUpGateOf("app/attorney/apply/page.tsx").replace(/\s+/g, " ").trim(),
+    ),
+  );
 });

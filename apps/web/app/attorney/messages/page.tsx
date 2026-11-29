@@ -105,7 +105,7 @@ function ThreadRow({ thread }: { readonly thread: MessageThread }) {
 export default async function AttorneyMessagesPage() {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp("attorney", "/attorney/messages");
   const view = await resolveAttorneyThreads(ATTORNEY_WORKSPACE_SOURCES);
   if (view.status === "sign-in-required") {
     return (

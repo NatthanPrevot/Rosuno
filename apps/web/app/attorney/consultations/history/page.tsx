@@ -80,7 +80,7 @@ function GateFrame({ children }: { readonly children: ReactNode }) {
 export default async function AttorneyHistoryPage() {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp("attorney", "/attorney/consultations/history");
   const view = await resolveAttorneyHistory(ATTORNEY_WORKSPACE_SOURCES);
   if (view.status === "sign-in-required") {
     return (

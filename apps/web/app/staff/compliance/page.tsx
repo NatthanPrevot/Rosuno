@@ -119,7 +119,7 @@ export default async function ComplianceItemsPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp("staff", "/staff/compliance");
   const { status, page, section, records } = await searchParams;
   const workspace = await resolveComplianceWorkspace(
     ADMINISTRATION_SOURCES,

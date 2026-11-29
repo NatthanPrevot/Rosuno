@@ -62,7 +62,7 @@ export default async function ReferralOperationsPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp("staff", "/staff/referrals");
   const { page } = await searchParams;
   const view = await resolveReferralOperations(
     OPERATIONS_WORKSPACE_SOURCES,

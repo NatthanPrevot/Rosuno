@@ -11,7 +11,12 @@
 // home does not admit sees the frame without any navigation. The layout
 // reads no route parameter, query, header or cookie of its own. DEV-001: the
 // signed-in account strip (who is signed in, as which role, the account's
-// other workspaces and sign-out) sits above the frame.
+// other workspaces and sign-out) sits above the frame. DEV-001 pass 7 (hosted
+// E2E D2 residual): the layout asks the gate without redirecting; a session
+// that is not stepped up sees the frame without navigation and the staff
+// home is not read, while the page's own gate (every staff page has one)
+// sends the request to the step-up page asking it to return to that exact
+// page. Were the layout to redirect, it could only name the staff home.
 
 import { connection } from "next/server";
 import type { ReactNode } from "react";
@@ -19,7 +24,7 @@ import type { ReactNode } from "react";
 import { resolveStaffHome } from "../../src/application/staff-configuration.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../src/infrastructure/staff/staff-configuration-adapter.ts";
 import { StaffShell } from "../../src/presentation/staff-workspace.tsx";
-import { requireSteppedUp } from "../account/gate.ts";
+import { steppedUp } from "../account/gate.ts";
 import { SignedInStrip } from "../account/strip.tsx";
 import { StaffNavigation, StaffViews } from "./navigation.tsx";
 
@@ -30,9 +35,10 @@ export default async function StaffLayout({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
-  const home = await resolveStaffHome(STAFF_CONFIGURATION_SOURCES);
-  if (home.status !== "ready") {
+  const home = (await steppedUp("staff"))
+    ? await resolveStaffHome(STAFF_CONFIGURATION_SOURCES)
+    : null;
+  if (home === null || home.status !== "ready") {
     return (
       <div className="rz-acct-area">
         <SignedInStrip area="staff" />

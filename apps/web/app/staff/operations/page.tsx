@@ -127,7 +127,7 @@ function CountTable({
 export default async function OperationsDashboardPage() {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp("staff", "/staff/operations");
   const view = await resolveOperationsDashboard(OPERATIONS_WORKSPACE_SOURCES);
   if (view.status !== "ready") {
     return refusalPage(view, "/staff/operations", "Operations dashboard");

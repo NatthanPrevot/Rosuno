@@ -67,7 +67,7 @@ function GateFrame({ children }: { readonly children: ReactNode }) {
 export default async function AttorneyReviewsPage() {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp("attorney", "/attorney/reviews");
   const view = await resolveAttorneyReviews(ATTORNEY_REVIEW_SOURCES);
   if (view.status === "sign-in-required") {
     return (

@@ -32,6 +32,8 @@ import {
   form,
   sourcesFor,
 } from "./step-up-fixtures.mjs";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -168,7 +170,10 @@ test("S2-R1. the account routes are exactly these files: two server pages, two c
         // which the application checks (stepUpDestinationOf, step-up.test
         // S2-A5): a protected page in the served workspace or the central
         // workspace routing, never an open redirect.
-        /^(?:"\/sign-in"|"\/"|\{ACCOUNT_PAGES\[view\.kind\]\.(?:stepUp|security)\}|\{STEP_UP_DESTINATIONS\[view\.kind\]\}|\{view\.destination\})$/,
+        // DEV-001 pass 7: or the security view's code confirmation page,
+        // which the application builds by the same checked rule
+        // (stepUpPathOf over stepUpTargetOf; step-up.test S2-A4).
+        /^(?:"\/sign-in"|"\/"|\{ACCOUNT_PAGES\[view\.kind\]\.(?:stepUp|security)\}|\{STEP_UP_DESTINATIONS\[view\.kind\]\}|\{view\.destination\}|\{view\.stepUp\})$/,
         `${file}: ${href[1]}`,
       );
     }
@@ -321,9 +326,18 @@ test("S2-R3. every attorney page and every staff page asks the step-up gate firs
       code.includes(`import { requireSteppedUp } from "${specifier}";`),
       file,
     );
-    const gate = `  await connection();\n  await requireSteppedUp("${kind}");\n`;
+    // DEV-001 pass 7 (hosted E2E D2 residual): the gate call names exactly
+    // the page's own route (its location under app/), and only a dynamic
+    // route hands over its route values (params), so a step-up returns to
+    // exactly this page.
+    const gate = stepUpPrefixOf(file);
     assert.equal(code.split(gate).length, 2, file);
     assert.equal(code.match(/requireSteppedUp\(/g).length, 1, file);
+    assert.equal(
+      /requireSteppedUp\([^)]*\bparams\b/.test(code),
+      file.includes("["),
+      file,
+    );
     // Nothing else is awaited before the gate.
     const beforeGate = code.slice(0, code.indexOf(gate));
     assert.doesNotMatch(
@@ -482,9 +496,16 @@ test("S2-R5. the gate and the account actions read no request input and return o
   ]);
   assert.equal(gate.match(/\bredirect\(/g).length, 1);
   assert.match(gate, /if \(path !== null\) \{\n {4}redirect\(path\);\n {2}\}/);
+  // DEV-001 pass 7: with the page's own route, built by the application
+  // (routePathOf) and checked again there (stepUpPathOf).
   assert.match(
     gate,
-    /const path = stepUpPathOf\(\n {4}await resolveStepUpGate\(STEP_UP_SOURCES, kind\),\n {4}kind,\n {2}\);/,
+    /const path = stepUpPathOf\(\n {4}await resolveStepUpGate\(STEP_UP_SOURCES, kind\),\n {4}kind,\n {4}routePathOf\(route, await routeValues\),\n {2}\);/,
+  );
+  // DEV-001 pass 7: the layout's question redirects nowhere.
+  assert.match(
+    gate,
+    /export async function steppedUp\(kind: PrincipalKind\): Promise<boolean> \{\n {2}return \(\n {4}stepUpPathOf\(await resolveStepUpGate\(STEP_UP_SOURCES, kind\), kind\) === null\n {2}\);\n\}/,
   );
   assert.doesNotMatch(
     gate,
@@ -900,6 +921,58 @@ test("S2-R9. the real gate sends a principal at aal1 to a fixed account page, pa
     await stopped(fresh, "attorney"),
     "/account/security?to=attorney",
   );
+  // DEV-001 pass 7 (hosted E2E D2 residual): a page naming its own route
+  // (with its route values) is returned to exactly; anything the checked
+  // rule refuses leaves the fixed account page.
+  const stoppedAt = async (account, kind, route, values) => {
+    reset(sourcesFor(w, account?.authId ?? null));
+    try {
+      await gate.requireSteppedUp(
+        kind,
+        route,
+        values === undefined ? undefined : Promise.resolve(values),
+      );
+      return null;
+    } catch (error) {
+      assert.ok(error instanceof SyntheticRedirect);
+      return error.message;
+    }
+  };
+  assert.equal(
+    await stoppedAt(enrolled, "staff", "/staff/finance"),
+    "/account/step-up?to=%2Fstaff%2Ffinance",
+  );
+  assert.equal(
+    await stoppedAt(enrolled, "staff", "/staff/finance/[payment]", {
+      payment: "00000000-0000-4000-8000-000000000001",
+    }),
+    "/account/step-up?to=%2Fstaff%2Ffinance%2F00000000-0000-4000-8000-000000000001",
+  );
+  assert.equal(
+    await stoppedAt(fresh, "attorney", "/attorney/offers"),
+    "/account/security?to=%2Fattorney%2Foffers",
+  );
+  for (const [kind, route, values] of [
+    ["staff", "/attorney/offers"],
+    ["staff", "https://elsewhere.invalid/staff"],
+    ["staff", "//elsewhere.invalid/staff"],
+    ["staff", "/staff/../account"],
+    ["staff", "/staff/finance?x=1"],
+    ["staff", "/staff/finance#x"],
+    ["staff", "/staff/%2e%2e"],
+    ["staff", "/staff/finance/[payment]", {}],
+    ["staff", "/staff/finance/[payment]", { payment: "../account" }],
+    ["staff", "/staff/finance/[payment]", { payment: "a/b" }],
+    ["staff", "/staff/finance/[payment]", { payment: ["a", "b"] }],
+    ["staff", "/staff/finance/[payment]", { payment: "x?to=//e" }],
+  ]) {
+    assert.equal(
+      await stoppedAt(enrolled, kind, route, values),
+      "/account/step-up?to=staff",
+      `${route} ${JSON.stringify(values)}`,
+    );
+  }
+  assert.equal(await stoppedAt(stepped, "staff", "/staff/finance"), null);
   assert.equal(await stopped(stepped, "staff"), null);
   assert.equal(await stopped(client, "staff"), null);
   assert.equal(await stopped(null, "attorney"), null);

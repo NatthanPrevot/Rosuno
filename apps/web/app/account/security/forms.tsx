@@ -55,7 +55,16 @@ function Message({ message }: { readonly message: StepUpMessage | null }) {
   );
 }
 
-export function EnrollmentForms({ kind }: { readonly kind: PrincipalKind }) {
+// DEV-001 pass 7: the code form posts back what the page was asked to return
+// to (a page inside the served workspace, or the kind); the server checks it
+// again before using it.
+export function EnrollmentForms({
+  kind,
+  to,
+}: {
+  readonly kind: PrincipalKind;
+  readonly to: string;
+}) {
   const [setup, startAction, starting] = useActionState(
     startEnrollment,
     INITIAL_ENROLLMENT_STATE,
@@ -114,7 +123,7 @@ export function EnrollmentForms({ kind }: { readonly kind: PrincipalKind }) {
       </Text>
       <Message message={codeMessage(code)} />
       <form action={confirmAction}>
-        <input type="hidden" name={DESTINATION_FIELD} value={kind} />
+        <input type="hidden" name={DESTINATION_FIELD} value={to} />
         <Stack>
           <TextField
             id="authenticator-setup-code"

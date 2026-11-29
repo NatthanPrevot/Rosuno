@@ -247,7 +247,7 @@ export default async function AttorneyApplicationStatusPage() {
   // The standing belongs to each request on the server; never prerender or
   // cache it.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp("attorney", "/attorney/application");
   const standing = await resolveAccountStanding(ACCOUNT_STANDING_WITH_REQUESTS);
   if (standing.status === "sign-in-required") {
     return (

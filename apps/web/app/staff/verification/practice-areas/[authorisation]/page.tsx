@@ -137,7 +137,11 @@ export default async function StaffPracticeAreaReviewPage({
   readonly params: Promise<{ readonly authorisation: string }>;
 }) {
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp(
+    "staff",
+    "/staff/verification/practice-areas/[authorisation]",
+    params,
+  );
   const { authorisation } = await params;
   const view = await resolveStaffPracticeAreaReview(
     STAFF_PRACTICE_AREA_SOURCES,

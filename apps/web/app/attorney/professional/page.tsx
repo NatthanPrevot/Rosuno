@@ -174,7 +174,7 @@ function dateOf(timestamp: string): string {
 export default async function ProfessionalSetupPage() {
   // Setup belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp("attorney", "/attorney/professional");
   const view = await resolveProfessionalSetup(ATTORNEY_PROFESSIONAL_SOURCES);
   if (view.status === "sign-in-required") {
     return (

@@ -94,6 +94,8 @@ import {
   createWorld,
   grant,
 } from "./configuration-fixtures.mjs";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -275,12 +277,9 @@ test("S11B-1 (MBS section 18.6) every page and server action under app/client, a
       assert.match(code, /"denied"/, file);
     } else {
       const kind = file.startsWith("app/staff/") ? "staff" : "attorney";
-      assert.ok(
-        code.includes(
-          `  await connection();\n  await requireSteppedUp("${kind}");\n`,
-        ),
-        file,
-      );
+      // DEV-001 pass 7: naming the page's own route (and, for a dynamic
+      // route, its route values).
+      assert.ok(code.includes(stepUpPrefixOf(file)), file);
       if (file === "app/attorney/application/page.tsx") {
         // DEV-001: the application status page reads the account standing:
         // a signed-out caller is sent to sign-in (back to this page), and an

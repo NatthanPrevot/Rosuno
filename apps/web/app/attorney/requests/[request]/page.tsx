@@ -112,7 +112,7 @@ export default async function AttorneyRequestPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp("attorney", "/attorney/requests/[request]", params);
   const { request } = await params;
   const view = await resolveAttorneyRequest(ATTORNEY_REQUEST_SOURCES, request);
   if (view.status === "not-found") {

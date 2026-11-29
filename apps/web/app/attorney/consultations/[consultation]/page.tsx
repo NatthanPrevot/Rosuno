@@ -385,7 +385,11 @@ export default async function AttorneyConsultationPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp(
+    "attorney",
+    "/attorney/consultations/[consultation]",
+    params,
+  );
   const { consultation } = await params;
   const { history } = await searchParams;
   const historyId = typeof history === "string" ? history : null;

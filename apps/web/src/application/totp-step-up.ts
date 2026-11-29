@@ -29,10 +29,12 @@ import {
 } from "./professional-identity.ts";
 import { isOneOf, readExact } from "./professional-records.ts";
 import {
+  ACCOUNT_PAGES,
   readSessionAssurance,
   resolvePrincipalStanding,
   servedKindOf,
   stepUpDestinationOf,
+  stepUpPathOf,
   stepUpTargetOf,
   type PrincipalKind,
   type StepUpSources,
@@ -118,6 +120,13 @@ export type AccountSecurityView =
   | {
       readonly status: "set-up" | "step-up-required" | "protected";
       readonly kind: PrincipalKind;
+      // DEV-001 pass 7 (hosted E2E D2 residual): what the setup's code form
+      // posts back (the named page inside the served workspace, or the
+      // kind), the code confirmation page asked to return there, and where
+      // a confirmed session continues; each checked by the step-up rules.
+      readonly target: string;
+      readonly stepUp: string;
+      readonly destination: string;
     };
 
 // The step-up page. "ready": a code can be confirmed. "set-up-required":
@@ -339,14 +348,24 @@ export async function resolveAccountSecurity(
       return standing;
     }
     const kind = servedKindOf(requested, standing.kinds);
+    // DEV-001 pass 7: the page the request named, carried through the setup.
+    const named = stepUpTargetOf(requested, kind);
+    const page = {
+      kind,
+      target: named ?? kind,
+      stepUp:
+        stepUpPathOf({ status: "step-up-required" }, kind, named) ??
+        ACCOUNT_PAGES[kind].stepUp,
+      destination: stepUpDestinationOf(requested, kind, standing.kinds),
+    };
     const assurance = await readSessionAssurance(sources.assurance);
     switch (assurance.status) {
       case "enrollment-required":
-        return Object.freeze({ status: "set-up", kind });
+        return Object.freeze({ status: "set-up", ...page });
       case "step-up-required":
-        return Object.freeze({ status: "step-up-required", kind });
+        return Object.freeze({ status: "step-up-required", ...page });
       case "stepped-up":
-        return Object.freeze({ status: "protected", kind });
+        return Object.freeze({ status: "protected", ...page });
       default:
         return UNAVAILABLE;
     }

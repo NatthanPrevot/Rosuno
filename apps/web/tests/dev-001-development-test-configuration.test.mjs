@@ -36,6 +36,8 @@ import {
   PROJECT_REF,
   stamp,
 } from "./configuration-fixtures.mjs";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 const read = (path) =>
   readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -438,7 +440,8 @@ test("DTC-6. the workspace offers the panel only to a global holder on developme
 
 test("DTC-7. source pins: the panel's visibility, the page's step-up check, and the server action's step-up gate and checks", () => {
   const page = read("app/staff/policies/page.tsx");
-  assert.match(page, /\n {2}await requireSteppedUp\("staff"\);\n/);
+  // DEV-001 pass 7: naming the page's own route.
+  assert.ok(page.includes(`\n${stepUpGateOf("app/staff/policies/page.tsx")}`));
   assert.ok(
     page.includes(
       `{view.canChange &&

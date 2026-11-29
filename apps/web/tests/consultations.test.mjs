@@ -41,6 +41,8 @@ import {
   startAnswerOf,
 } from "../src/infrastructure/consultations/consultation-adapter.ts";
 import * as labels from "../src/presentation/consultation-labels.ts";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -860,11 +862,15 @@ test("S9-7. the routes: server pages that opt out of prerendering (the attorney 
       /<iframe\b|token|frameUrl|searchParams|cookies|headers\(/,
       page,
     );
+    // DEV-001 pass 7: an attorney page names its own route to the gate.
     assert.equal(
       page.startsWith("app/attorney/"),
-      code.includes('await requireSteppedUp("attorney");'),
+      /\bawait requireSteppedUp\(/.test(code),
       page,
     );
+    if (page.startsWith("app/attorney/")) {
+      assert.ok(code.includes(stepUpGateOf(page)), page);
+    }
   }
   // DEV-001: website & appearance studio: the studio's preview frame is the
   // one other frame, admitted by exact file with its own contract below: a

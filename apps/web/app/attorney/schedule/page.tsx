@@ -172,7 +172,7 @@ function entryWhen(entry: CalendarEntry, displayZone: string): string {
 export default async function AttorneySchedulePage() {
   // The schedule belongs to each request on the server; never prerender it.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp("attorney", "/attorney/schedule");
   const view = await resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES);
   if (view.status === "sign-in-required") {
     return (

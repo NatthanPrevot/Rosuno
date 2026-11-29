@@ -81,7 +81,7 @@ export default async function ComplaintCasePage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp("staff", "/staff/complaints/[case]", params);
   const { case: caseId } = await params;
   const view = await resolveComplaintCase(STAFF_COMPLAINT_SOURCES, caseId);
   if (view.status === "not-found") {

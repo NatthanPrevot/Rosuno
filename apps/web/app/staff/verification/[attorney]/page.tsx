@@ -166,7 +166,7 @@ export default async function StaffReviewPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp("staff", "/staff/verification/[attorney]", params);
   const { attorney } = await params;
   const view = await resolveStaffReview(STAFF_VERIFICATION_SOURCES, attorney);
   if (view.status === "sign-in-required") {

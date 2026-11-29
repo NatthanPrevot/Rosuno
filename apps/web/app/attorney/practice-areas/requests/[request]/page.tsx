@@ -94,7 +94,11 @@ export default async function PracticeAreaRequestPage({
   readonly params: Promise<{ readonly request: string }>;
 }) {
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp(
+    "attorney",
+    "/attorney/practice-areas/requests/[request]",
+    params,
+  );
   const { request: requestId } = await params;
   const view = await resolvePracticeAreaRequest(
     PRACTICE_AREA_SOURCES,

@@ -32,6 +32,8 @@ import {
   formatInZone,
   formatUtc,
 } from "../src/presentation/schedule-labels.ts";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -743,7 +745,8 @@ test("S4-A11. the page is server-rendered per request behind the step-up gate, n
   assert.match(page, /robots: \{ index: false, follow: false \},/);
   assert.ok(
     page.includes(
-      'await connection();\n  await requireSteppedUp("attorney");\n',
+      // DEV-001 pass 7: naming the page's own route.
+      stepUpPrefixOf("app/attorney/schedule/page.tsx").trimStart(),
     ),
   );
   const pageCode = page.replace(/^\s*\/\/.*$/gm, "");

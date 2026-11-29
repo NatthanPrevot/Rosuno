@@ -358,17 +358,62 @@ export type AccountPage =
 // authenticator setup when there is no factor yet. An undecidable gate goes
 // to the code confirmation page, which reads afresh and shows its own fixed
 // state. Null when the gate lets the request through.
+//
+// DEV-001 pass 7 (hosted E2E D2 residual): when the stopped page names its
+// own path, the account page is asked to return there: the path is checked
+// first by the step-up target rules (stepUpTargetOf: one protected path
+// inside the served kind's own workspace, rebuilt from its checked segments;
+// no other origin, area, query, fragment, dot segment or encoding trick) and
+// sent percent-encoded; anything else leaves the fixed account page.
 export function stepUpPathOf(
   gate: StepUpGate,
   kind: PrincipalKind,
-): AccountPage | null {
+  returnTo: unknown = null,
+): AccountPage | StepUpReturnPage | null {
   if (gate?.status === "pass") {
     return null;
   }
-  const pages = isOneOf(PRINCIPAL_KINDS, kind)
-    ? ACCOUNT_PAGES[kind]
-    : ACCOUNT_PAGES.staff;
-  return gate?.status === "enrollment-required" ? pages.security : pages.stepUp;
+  const served: PrincipalKind = isOneOf(PRINCIPAL_KINDS, kind) ? kind : "staff";
+  const pages = ACCOUNT_PAGES[served];
+  const page =
+    gate?.status === "enrollment-required" ? pages.security : pages.stepUp;
+  const target = stepUpTargetOf(returnTo, served);
+  return target === null
+    ? page
+    : (`${page === pages.security ? "/account/security" : "/account/step-up"}?to=${encodeURIComponent(target)}` as StepUpReturnPage);
+}
+
+// DEV-001 pass 7: an account page asked to return to one checked page.
+export type StepUpReturnPage =
+  `/account/step-up?to=${string}` | `/account/security?to=${string}`;
+
+// DEV-001 pass 7: a gated page's own path, from its route pattern (its
+// location under app/, such as "/staff/finance/[payment]") and the values of
+// its dynamic segments; null when a segment has no single one-segment value
+// (letters, digits, hyphens and underscores). It decides nothing:
+// stepUpPathOf checks the result again before using it.
+export function routePathOf(
+  route: unknown,
+  values: unknown = {},
+): string | null {
+  if (typeof route !== "string" || !route.startsWith("/")) {
+    return null;
+  }
+  const record =
+    values !== null && typeof values === "object" && !Array.isArray(values)
+      ? (values as Readonly<Record<string, unknown>>)
+      : {};
+  let missing = false;
+  const path = route.replace(/\[([a-z]+)\]/g, (_segment, name: string) => {
+    const value = Object.hasOwn(record, name) ? record[name] : undefined;
+    // One segment only: letters, digits, hyphens and underscores.
+    if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(value)) {
+      missing = true;
+      return "";
+    }
+    return value;
+  });
+  return missing ? null : path;
 }
 
 // The principal kind a request names: exactly one of the fixed words given

@@ -138,7 +138,7 @@ function RequestRow({ entry }: { readonly entry: QueueEntry }) {
 export default async function AttorneyRequestsPage() {
   // The queue belongs to each request on the server; never prerender it.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp("attorney", "/attorney/requests");
   const view = await resolveAttorneyQueue(ATTORNEY_REQUEST_SOURCES);
   if (view.status === "sign-in-required") {
     return (

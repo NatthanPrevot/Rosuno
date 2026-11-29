@@ -34,6 +34,8 @@ import {
   grant,
   UNREADABLE,
 } from "./configuration-fixtures.mjs";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 function setup() {
   const world = createWorld();
@@ -317,7 +319,8 @@ test("JR-5. the review is stepped up (aal2) before anything: its page asks the s
     "utf8",
   );
   assert.ok(
-    page.includes('  await connection();\n  await requireSteppedUp("staff");\n'),
+    // DEV-001 pass 7: naming the page's own route.
+    page.includes(stepUpPrefixOf("app/staff/jurisdiction-review/page.tsx")),
   );
   const actions = readFileSync(new URL("../app/staff/actions.ts", import.meta.url), "utf8");
   // DEV-001: the gated runner is generic over the operation's state (the

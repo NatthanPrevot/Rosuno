@@ -82,6 +82,8 @@ import { NOTIFICATION_LABELS } from "../src/presentation/communication-labels.ts
 // MVP-001 S11 PS-A6: the data request wording is held to the same rules.
 import * as privacyLabels from "../src/presentation/privacy-labels.ts";
 import * as labels from "../src/presentation/workspace-labels.ts";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -399,12 +401,8 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
       );
     }
     if (file.startsWith("app/attorney/")) {
-      assert.ok(
-        code.includes(
-          '  await connection();\n  await requireSteppedUp("attorney");\n',
-        ),
-        file,
-      );
+      // DEV-001 pass 7: naming the page's own route.
+      assert.ok(code.includes(stepUpPrefixOf(file)), file);
     } else {
       assert.doesNotMatch(code, /requireSteppedUp/, file);
     }
@@ -447,7 +445,8 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
       assert.doesNotMatch(code, /Date\.now|new Date\(|performance\.now/, file);
       const order = [
         "await connection();",
-        'await requireSteppedUp("attorney");',
+        // DEV-001 pass 7: naming the page's own route.
+        stepUpGateOf(file).trim(),
         "await resolveAttorneyDashboard(",
         'if (view.status !== "ready") {',
         "await resolveAttorneyActivity(",

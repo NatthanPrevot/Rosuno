@@ -41,6 +41,8 @@ import {
 } from "../src/presentation/attorney-request-labels.ts";
 import * as decisionLabels from "../src/presentation/attorney-request-labels.ts";
 import * as requestLabels from "../src/presentation/request-labels.ts";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -881,7 +883,8 @@ test("S8-APP-7. the attorney request routes are exactly the gated queue, the gat
   const queue = codeOf(read("app/attorney/requests/page.tsx"));
   assert.ok(
     queue.includes(
-      '  await connection();\n  await requireSteppedUp("attorney");\n  const view = await resolveAttorneyQueue(ATTORNEY_REQUEST_SOURCES);\n',
+      // DEV-001 pass 7: naming the page's own route.
+      `${stepUpPrefixOf("app/attorney/requests/page.tsx")}  const view = await resolveAttorneyQueue(ATTORNEY_REQUEST_SOURCES);\n`,
     ),
   );
   assert.doesNotMatch(
@@ -891,7 +894,8 @@ test("S8-APP-7. the attorney request routes are exactly the gated queue, the gat
   const detail = codeOf(read("app/attorney/requests/[request]/page.tsx"));
   assert.ok(
     detail.includes(
-      '  await connection();\n  await requireSteppedUp("attorney");\n  const { request } = await params;\n  const view = await resolveAttorneyRequest(ATTORNEY_REQUEST_SOURCES, request);\n',
+      // DEV-001 pass 7: naming the page's own route, with its route values.
+      `${stepUpPrefixOf("app/attorney/requests/[request]/page.tsx")}  const { request } = await params;\n  const view = await resolveAttorneyRequest(ATTORNEY_REQUEST_SOURCES, request);\n`,
     ),
   );
   assert.doesNotMatch(detail, /searchParams|headers\(|cookies\(|<form/);

@@ -34,6 +34,8 @@ import {
 } from "../src/infrastructure/identity/attorney-principal-source.ts";
 import { createClientPrincipalSource } from "../src/infrastructure/identity/client-principal-source.ts";
 import { createSupabaseServerSessionSource } from "../src/infrastructure/identity/server-session-source.ts";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 
@@ -1133,7 +1135,8 @@ test("13. the route is a server-rendered, parameter-free page that reads access 
   assert.equal(code.match(/resolveAttorneyWorkspaceAccess\(/g).length, 1);
   // MVP-001 S2: the attorney step-up gate runs once, right after the
   // prerendering opt-out and before access is read.
-  const gate = 'await connection();\n  await requireSteppedUp("attorney");\n';
+  // DEV-001 pass 7: naming the page's own route.
+  const gate = stepUpPrefixOf("app/attorney/page.tsx").trimStart();
   assert.equal(code.split(gate).length, 2);
   assert.ok(code.indexOf(gate) < code.indexOf(resolve));
   assert.equal(code.match(/requireSteppedUp\(/g).length, 1);

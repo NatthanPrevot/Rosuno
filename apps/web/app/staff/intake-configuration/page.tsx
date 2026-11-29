@@ -47,7 +47,7 @@ export default async function IntakeConfigurationPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp("staff", "/staff/intake-configuration");
   const { page } = await searchParams;
   const view = await resolveIntakeConfiguration(
     STAFF_CONFIGURATION_SOURCES,

@@ -81,7 +81,7 @@ export default async function AttorneyWeekPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp("attorney", "/attorney/schedule/week");
   const { week } = await searchParams;
   const view = await resolveScheduleWeek(ATTORNEY_SCHEDULE_SOURCES, week);
   if (view.status === "sign-in-required") {

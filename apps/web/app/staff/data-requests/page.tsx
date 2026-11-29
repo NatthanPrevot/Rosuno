@@ -58,7 +58,7 @@ export default async function DataRequestsPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp("staff", "/staff/data-requests");
   const { state, page } = await searchParams;
   const view = await resolveDataRequestQueue(
     STAFF_DATA_REQUEST_SOURCES,

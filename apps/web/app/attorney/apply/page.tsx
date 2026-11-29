@@ -176,7 +176,7 @@ export default async function AttorneyApplicationPage() {
   // The entry belongs to each request on the server; never prerender or
   // cache it.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp("attorney", "/attorney/apply");
   const entry = await resolveAttorneyApplicationEntry({
     session: SUPABASE_SERVER_SESSION_SOURCE,
     account: ATTORNEY_APPLICATION_ACCOUNT,

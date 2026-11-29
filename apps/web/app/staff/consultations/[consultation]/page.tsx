@@ -62,7 +62,11 @@ export default async function StaffConsultationPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp(
+    "staff",
+    "/staff/consultations/[consultation]",
+    params,
+  );
   const { consultation } = await params;
   const view = await resolveStaffConsultation(OPERATIONS_SOURCES, consultation);
   if (view.status === "not-found") {

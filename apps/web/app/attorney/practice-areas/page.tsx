@@ -217,7 +217,7 @@ function ApprovedArea({
 export default async function PracticeAreasPage() {
   // The page belongs to each request on the server; never prerender it.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp("attorney", "/attorney/practice-areas");
   const view = await resolvePracticeAreaOverview(PRACTICE_AREA_SOURCES);
   if (view.status === "sign-in-required") {
     return (

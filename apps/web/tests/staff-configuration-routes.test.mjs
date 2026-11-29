@@ -54,6 +54,8 @@ import {
   createWorld as createVerificationWorld,
   staffSources,
 } from "./m4-fixtures.mjs";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -508,7 +510,10 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
   );
   for (const [file, [segment, resolver]] of Object.entries(DETAIL_PAGES)) {
     const code = codeOf(read(file));
-    assert.equal(code.match(/\bparams\b/g)?.length, 3, file);
+    // DEV-001 pass 7: and once handed to the step-up gate with the page's
+    // own route (the gate builds the path from it and checks it again).
+    assert.equal(code.match(/\bparams\b/g)?.length, 4, file);
+    assert.ok(code.includes(stepUpPrefixOf(file)), file);
     assert.ok(code.includes(`const { ${segment} } = await params;`), file);
     assert.match(
       code.replace(/\s+/g, " "),
@@ -550,11 +555,16 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
   const layout = read("app/staff/layout.tsx");
   const layoutCode = codeOf(layout);
   assert.doesNotMatch(layout, /["']use (?:client|server)["']/);
+  // DEV-001 pass 7 (hosted E2E D2 residual): the layout asks the gate
+  // without redirecting (only a page knows its own route, and its own gate
+  // sends the request to the step-up page with it); without a stepped-up
+  // session the staff home is not read and the frame has no navigation.
   assert.ok(
     layoutCode.includes(
-      '  await connection();\n  await requireSteppedUp("staff");\n  const home = await resolveStaffHome(STAFF_CONFIGURATION_SOURCES);\n',
+      '  await connection();\n  const home = (await steppedUp("staff"))\n    ? await resolveStaffHome(STAFF_CONFIGURATION_SOURCES)\n    : null;\n  if (home === null || home.status !== "ready") {\n',
     ),
   );
+  assert.doesNotMatch(layoutCode, /requireSteppedUp|redirect/);
   assert.equal(layoutCode.match(/\bawait /g).length, 3);
   assert.doesNotMatch(layoutCode, FORBIDDEN_IN_PAGES);
   assert.doesNotMatch(
@@ -728,6 +738,16 @@ write(
   if (kind !== "staff") {
     throw new Error("unexpected principal kind");
   }
+}
+// DEV-001 pass 7: the layout's non-redirecting question: "passes" unless a
+// test says otherwise (wiring.stoppedLayout).
+export async function steppedUp(kind) {
+  if (kind !== "staff") {
+    throw new Error("unexpected principal kind");
+  }
+  const { wiring } = await import("./wiring.mjs");
+  wiring.log.push("gate");
+  return wiring.stoppedLayout !== true;
 }
 `,
 );
@@ -1503,7 +1523,8 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
   // holding the surfaces the staff home answered, each to its first held
   // view, then the account link; the page follows unchanged.
   const full = await renderLayout(sources(w, admin), "/staff/launch");
-  assert.deepEqual(full.log, ["connection"]);
+  // DEV-001 pass 7: the layout asks the gate (without redirecting) first.
+  assert.deepEqual(full.log, ["connection", "gate"]);
   assert.deepEqual(nav(full.html), [
     "/staff",
     "/staff/policies",
@@ -1647,6 +1668,28 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
       frame.html.includes('<p id="page-marker">Page content</p>'),
       name,
     );
+  }
+  // DEV-001 pass 7: a session the gate stops sees the same bare frame, and
+  // the staff home is never read (no source is asked anything); the page's
+  // own gate sends the request to the step-up page with its exact path.
+  const { wiring: layoutWiring } = await import(target("wiring.mjs"));
+  layoutWiring.stoppedLayout = true;
+  try {
+    const asked = [];
+    const watched = new Proxy(sources(w, admin), {
+      get: (object, key) => {
+        asked.push(String(key));
+        return object[key];
+      },
+    });
+    const stopped = await renderLayout(watched, "/staff/finance");
+    assert.deepEqual(stopped.log, ["connection", "gate"]);
+    assert.deepEqual(stopped.hrefs, ["/"]);
+    assert.equal(stopped.html.includes("<nav"), false);
+    assert.ok(stopped.html.includes('<p id="page-marker">Page content</p>'));
+    assert.deepEqual(asked, []);
+  } finally {
+    layoutWiring.stoppedLayout = false;
   }
   // The frame offers no form, field or button of its own.
   assert.doesNotMatch(full.html, /<form|<input|<select|<textarea|<button/);

@@ -57,6 +57,8 @@ import {
   createWorld,
   grant,
 } from "./configuration-fixtures.mjs";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -721,7 +723,8 @@ test("PSA6-8 the new pages ask the step-up gate first (staff) or re-verify the c
   };
   for (const [file, call] of Object.entries(staffPages)) {
     const code = codeOf(read(file));
-    assert.ok(code.includes('  await connection();\n  await requireSteppedUp("staff");\n'), file);
+    // DEV-001 pass 7: naming the page's own route.
+    assert.ok(code.includes(stepUpPrefixOf(file)), file);
     assert.ok(code.replace(/\s+/g, " ").includes(call), `${file}: ${call}`);
     assert.match(code, /robots: \{ index: false, follow: false \},/, file);
     assert.doesNotMatch(code, /headers\(|cookies\(|process\.env|\.rpc\(|\.from\(|dangerouslySetInnerHTML/, file);

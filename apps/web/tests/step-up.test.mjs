@@ -14,6 +14,7 @@ import {
   STEP_UP_DESTINATIONS,
   STEP_UP_REQUIRED,
   stepUpDestinationOf,
+  routePathOf,
   stepUpPathOf,
   stepUpRefusalOf,
   stepUpTargetOf,
@@ -434,8 +435,14 @@ test("S2-A5. the return destination is one of two fixed workspaces chosen among 
   // protected path inside the served kind's own workspace, or none; then
   // the central workspace routing for an attorney who is not also staff,
   // or the staff home. Never another origin, area or encoded path.
-  assert.equal(stepUpTargetOf("/attorney/offers", "attorney"), "/attorney/offers");
-  assert.equal(stepUpTargetOf(["/staff/verification"], "staff"), "/staff/verification");
+  assert.equal(
+    stepUpTargetOf("/attorney/offers", "attorney"),
+    "/attorney/offers",
+  );
+  assert.equal(
+    stepUpTargetOf(["/staff/verification"], "staff"),
+    "/staff/verification",
+  );
   for (const hostile of [
     "/staff/verification",
     "/client",
@@ -478,6 +485,74 @@ test("S2-A5. the return destination is one of two fixed workspaces chosen among 
 // Views
 // ---------------------------------------------------------------------------
 
+test("S2-A4b. (DEV-001 pass 7, hosted E2E D2 residual) a stopped page that names its own route is returned to exactly: the path is built from the route and its one-segment values, checked by the step-up target rules and sent percent-encoded; anything else leaves the fixed account page", () => {
+  assert.equal(routePathOf("/staff/finance"), "/staff/finance");
+  assert.equal(
+    routePathOf("/staff/finance/[payment]", { payment: "abc-1" }),
+    "/staff/finance/abc-1",
+  );
+  for (const [route, values] of [
+    [undefined, undefined],
+    [null, {}],
+    ["staff/finance", {}],
+    ["/staff/finance/[payment]", {}],
+    ["/staff/finance/[payment]", null],
+    ["/staff/finance/[payment]", { payment: "" }],
+    ["/staff/finance/[payment]", { payment: "a/b" }],
+    ["/staff/finance/[payment]", { payment: ".." }],
+    ["/staff/finance/[payment]", { payment: "a%2Fb" }],
+    ["/staff/finance/[payment]", { payment: ["a"] }],
+    ["/staff/finance/[payment]", { payment: 7 }],
+    ["/staff/finance/[payment]", Object.create({ payment: "inherited" })],
+  ]) {
+    assert.equal(routePathOf(route, values), null, `${route} ${values}`);
+  }
+  const step = { status: "step-up-required" };
+  const enroll = { status: "enrollment-required" };
+  assert.equal(
+    stepUpPathOf({ status: "pass" }, "staff", "/staff/finance"),
+    null,
+  );
+  assert.equal(
+    stepUpPathOf(step, "staff", "/staff/finance"),
+    "/account/step-up?to=%2Fstaff%2Ffinance",
+  );
+  assert.equal(
+    stepUpPathOf(enroll, "attorney", "/attorney/requests"),
+    "/account/security?to=%2Fattorney%2Frequests",
+  );
+  assert.equal(
+    stepUpPathOf({ status: "unavailable" }, "attorney", "/attorney"),
+    "/account/step-up?to=%2Fattorney",
+  );
+  for (const hostile of [
+    null,
+    "",
+    "/attorney/offers",
+    "/staff/../attorney",
+    "/staff/finance?x=1",
+    "/staff/finance#x",
+    "//elsewhere.invalid/staff",
+    "https://elsewhere.invalid/staff",
+    "/staff/%2e%2e/x",
+    "/staffing",
+    // Two values are none (one value in a list is the query form of one).
+    ["/staff/finance", "/staff"],
+    { path: "/staff/finance" },
+  ]) {
+    assert.equal(
+      stepUpPathOf(step, "staff", hostile),
+      "/account/step-up?to=staff",
+      JSON.stringify(hostile),
+    );
+  }
+  // An unknown kind is served as staff, and only a staff path returns.
+  assert.equal(
+    stepUpPathOf(step, "https://elsewhere.invalid", "/attorney/offers"),
+    "/account/step-up?to=staff",
+  );
+});
+
 test("S2-A6. the security and step-up pages resolve one fixed state from the principal and a fresh assurance read", async () => {
   const w = createWorld();
   const fresh = addAccount(w, 1, { staff: "active" });
@@ -492,18 +567,51 @@ test("S2-A6. the security and step-up pages resolve one fixed state from the pri
   const security = (a, to) =>
     resolveAccountSecurity(sourcesFor(w, a?.authId ?? null), to);
   const stepUp = (a, to) => resolveStepUp(sourcesFor(w, a?.authId ?? null), to);
-  assert.deepEqual(await security(fresh), { status: "set-up", kind: "staff" });
+  // DEV-001 pass 7 (hosted E2E D2 residual): the security view also names
+  // what the setup's code form posts back, the code confirmation page asked
+  // to return to the same checked page, and where a confirmed session
+  // continues; an unchecked value names none of them.
+  assert.deepEqual(await security(fresh), {
+    status: "set-up",
+    kind: "staff",
+    target: "staff",
+    stepUp: "/account/step-up?to=staff",
+    destination: "/staff",
+  });
   assert.deepEqual(await security(enrolled, "staff"), {
     status: "step-up-required",
     kind: "attorney",
+    target: "attorney",
+    stepUp: "/account/step-up?to=attorney",
+    destination: "/workspace",
+  });
+  assert.deepEqual(await security(enrolled, "/attorney/offers"), {
+    status: "step-up-required",
+    kind: "attorney",
+    target: "/attorney/offers",
+    stepUp: "/account/step-up?to=%2Fattorney%2Foffers",
+    destination: "/attorney/offers",
+  });
+  assert.deepEqual(await security(enrolled, "/staff/finance"), {
+    status: "step-up-required",
+    kind: "attorney",
+    target: "attorney",
+    stepUp: "/account/step-up?to=attorney",
+    destination: "/workspace",
   });
   assert.deepEqual(await security(stepped, "staff"), {
     status: "protected",
     kind: "staff",
+    target: "staff",
+    stepUp: "/account/step-up?to=staff",
+    destination: "/staff",
   });
   assert.deepEqual(await security(stepped, "//elsewhere.invalid"), {
     status: "protected",
     kind: "attorney",
+    target: "attorney",
+    stepUp: "/account/step-up?to=attorney",
+    destination: "/attorney",
   });
   // DEV-001 (hosted E2E D2): the step-up view also names what its form
   // posts back and where a confirmed session continues.

@@ -62,7 +62,7 @@ export default async function CatalogPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp("staff", "/staff/catalog");
   const { page } = await searchParams;
   const view = await resolveCatalog(STAFF_CONFIGURATION_SOURCES, page);
   if (view.status !== "ready") {

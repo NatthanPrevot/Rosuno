@@ -39,6 +39,8 @@ import {
   OUTCOME_MESSAGES,
   PUBLIC_AREAS_NOTE,
 } from "../src/presentation/practice-area-labels.ts";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -721,12 +723,8 @@ test("PA-APP-9. the pages and actions: server pages behind the step-up gate, nev
     const code = codeOf(read(file));
     assert.doesNotMatch(read(file), /["']use (?:client|server)["']/, file);
     assert.match(code, /robots: \{ index: false, follow: false \},/, file);
-    assert.ok(
-      code.includes(
-        '  await connection();\n  await requireSteppedUp("attorney");\n',
-      ),
-      file,
-    );
+    // DEV-001 pass 7: naming the page's own route.
+    assert.ok(code.includes(stepUpPrefixOf(file)), file);
     assert.doesNotMatch(
       code,
       /style=\{|dangerouslySetInnerHTML|\.from\(|process\.env/,

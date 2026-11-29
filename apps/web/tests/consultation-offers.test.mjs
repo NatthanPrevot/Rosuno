@@ -34,6 +34,8 @@ import {
   offerMessage,
 } from "../src/presentation/offer-labels.ts";
 import * as offerLabels from "../src/presentation/offer-labels.ts";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -616,7 +618,8 @@ test("OFFERS-7. the offers routes are exactly the gated page, its forms and its 
   const page = codeOf(read("app/attorney/offers/page.tsx"));
   assert.ok(
     page.includes(
-      '  await connection();\n  await requireSteppedUp("attorney");\n  const view = await resolveAttorneyOffers(OFFER_SOURCES);\n',
+      // DEV-001 pass 7: naming the page's own route.
+      `${stepUpPrefixOf("app/attorney/offers/page.tsx")}  const view = await resolveAttorneyOffers(OFFER_SOURCES);\n`,
     ),
   );
   assert.match(page, /robots: \{ index: false, follow: false \},/);
