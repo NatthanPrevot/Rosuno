@@ -1,0 +1,113 @@
+// The attorney calendar's time grid placement (DEV-001 pass 7; PASS6-SPEC §5,
+// PASS3 N-A3; the owner's UI/UX design, Attorney.dc.html Calendar week grid).
+//
+// Pure: for each UTC day of the week view, the part of every calendar entry
+// (availability window, Blackout, Hold, Booking) that falls inside that day,
+// as a quarter-hour row (0 to 95) and a height in quarter hours (1 to 96).
+// The grid draws each part with the matching fixed placement classes
+// (q-t<row>, q-h<height> in product-attorney.css), so no inline style is
+// ever needed (CSP style-src 'self'). An entry crossing midnight continues in
+// the next day's column; nothing outside the week is drawn. The times are the
+// stored instants the existing calendar read answered, in UTC like the rest
+// of the week view.
+
+export const QUARTER_MS = 15 * 60000;
+export const QUARTERS_PER_DAY = 96;
+const DAY_MS = 86400000;
+
+// The hour lines the grid labels (01:00 to 23:00).
+export const GRID_HOURS: readonly number[] = Object.freeze([
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+  23,
+]);
+
+export type GridEntryKind = "window" | "blackout" | "hold" | "booking";
+
+export type GridEntry = {
+  readonly kind: GridEntryKind;
+  readonly id: string;
+  readonly startsAt: string;
+  readonly endsAt: string;
+};
+
+export type GridBlock = {
+  readonly key: string;
+  readonly kind: GridEntryKind;
+  readonly top: number;
+  readonly height: number;
+  // "09:00–10:30" in UTC, for the part shown in this column.
+  readonly timeText: string;
+};
+
+export type GridDay = {
+  readonly date: string;
+  readonly blocks: readonly GridBlock[];
+};
+
+const hhmm = (epoch: number) => new Date(epoch).toISOString().slice(11, 16);
+
+// The parts of the given entries inside each of the given UTC dates.
+export function weekGridOf(
+  dates: readonly string[],
+  entries: readonly GridEntry[],
+): readonly GridDay[] {
+  return Object.freeze(
+    dates.map((date) => {
+      const dayStart = Date.parse(`${date}T00:00:00Z`);
+      const dayEnd = dayStart + DAY_MS;
+      const blocks: GridBlock[] = [];
+      for (const entry of entries) {
+        const s = Date.parse(entry.startsAt);
+        const e = Date.parse(entry.endsAt);
+        if (
+          !Number.isFinite(dayStart) ||
+          !Number.isFinite(s) ||
+          !Number.isFinite(e) ||
+          !(s < dayEnd && e > dayStart && e > s)
+        ) {
+          continue;
+        }
+        const from = Math.max(s, dayStart);
+        const until = Math.min(e, dayEnd);
+        const top = Math.min(
+          Math.floor((from - dayStart) / QUARTER_MS),
+          QUARTERS_PER_DAY - 1,
+        );
+        const end = Math.max(
+          Math.ceil((until - dayStart) / QUARTER_MS),
+          top + 1,
+        );
+        blocks.push(
+          Object.freeze({
+            key: `${entry.kind}-${entry.id}-${entry.startsAt}`,
+            kind: entry.kind,
+            top,
+            height: Math.min(end, QUARTERS_PER_DAY) - top,
+            timeText: `${hhmm(from)}–${until === dayEnd ? "24:00" : hhmm(until)}`,
+          }),
+        );
+      }
+      // Windows first (drawn beneath), then the rest in time order.
+      blocks.sort(
+        (a, b) =>
+          Number(b.kind === "window") - Number(a.kind === "window") ||
+          a.top - b.top ||
+          (a.key < b.key ? -1 : 1),
+      );
+      return Object.freeze({ date, blocks: Object.freeze(blocks) });
+    }),
+  );
+}
+
+// The quarter-hour row of an instant inside a UTC date, or null outside it.
+export function quarterOf(date: string, epoch: number): number | null {
+  const dayStart = Date.parse(`${date}T00:00:00Z`);
+  if (
+    !Number.isFinite(dayStart) ||
+    epoch < dayStart ||
+    epoch >= dayStart + DAY_MS
+  ) {
+    return null;
+  }
+  return Math.floor((epoch - dayStart) / QUARTER_MS);
+}

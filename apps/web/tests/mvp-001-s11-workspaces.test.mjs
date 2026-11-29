@@ -153,6 +153,10 @@ const REQUEST_PAGES = Object.freeze({
     'resolveClientRequests( CLIENT_WORKSPACE_SOURCES, "open", "1", );',
   "app/client/consultations/page.tsx":
     'resolveClientRequests( CLIENT_WORKSPACE_SOURCES, "open", pending ? page : "1", );',
+  // DEV-001 pass 7 (PASS6-SPEC §5, PASS3 N-C9): the client layout's Talk Now
+  // bar reads the first page of the client's own open Requests the same way.
+  "app/client/layout.tsx":
+    'resolveClientRequests( CLIENT_WORKSPACE_SOURCES, "open", "1", );',
 });
 const pathOf = (file) =>
   `/${file.replace(/^app\//, "").replace(/\/page\.tsx$/, "")}`;

@@ -141,6 +141,26 @@ const PREVIEW_FRAMING_RULES = [
   },
 ];
 
+// DEV-001 pass 7 (PASS6-SPEC §5; PASS3 N-P2, G3 §5.10): a deployment whose
+// configured environment class is a non-production one (exactly
+// "development" or "staging", read when the configuration loads, like the
+// frame source above) asks crawlers not to index or follow anything it
+// serves. Production, and a configuration naming no class, send no such
+// header, so it is never sent by production. (The Staging access gate also
+// marks every gated response at run time; app/robots.ts disallows crawling
+// outside production.)
+const NOT_INDEXED_CLASSES: readonly string[] = ["development", "staging"];
+const NOT_INDEXED_RULES = NOT_INDEXED_CLASSES.includes(
+  process.env.ROSUNO_ENVIRONMENT_CLASS ?? "",
+)
+  ? [
+      {
+        source: "/:path*",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+    ]
+  : [];
+
 const nextConfig: NextConfig = {
   // next dev writes AGENTS.md and CLAUDE.md into the app whenever it detects a
   // coding agent, and Replit's REPL_ID counts as one. Keep that generation off
@@ -165,6 +185,8 @@ const nextConfig: NextConfig = {
         source: "/attorneys/:attorney/photo/:asset",
         headers: ASSET_HEADERS,
       },
+      // DEV-001 pass 7: non-production only (see NOT_INDEXED_RULES).
+      ...NOT_INDEXED_RULES,
     ];
   },
 };

@@ -915,3 +915,613 @@
     overflow-wrap: anywhere;
   }
 }
+
+/* ---------- Calendar (time grid; DEV-001 pass 7, PASS6-SPEC §5 and PASS3 N-A3: the design's week grid, 56px per hour) ---------- */
+.aw .aw-grid {
+  border-bottom: 1px solid var(--line);
+}
+.aw .aw-cg7 {
+  grid-template-columns: 56px repeat(7, minmax(0, 1fr));
+}
+.aw .aw-cgb {
+  max-height: 640px;
+}
+.aw .aw-cgi24 {
+  height: 1344px;
+}
+.aw .aw-grid .w-chd {
+  cursor: default;
+}
+.aw .aw-grid .w-ev {
+  left: 3px;
+  right: 3px;
+}
+.aw .aw-grid .w-hrs > span {
+  position: absolute;
+}
+.aw .aw-grid .q-t0 {
+  top: 0px;
+}
+.aw .aw-grid .q-t1 {
+  top: 14px;
+}
+.aw .aw-grid .q-t2 {
+  top: 28px;
+}
+.aw .aw-grid .q-t3 {
+  top: 42px;
+}
+.aw .aw-grid .q-t4 {
+  top: 56px;
+}
+.aw .aw-grid .q-t5 {
+  top: 70px;
+}
+.aw .aw-grid .q-t6 {
+  top: 84px;
+}
+.aw .aw-grid .q-t7 {
+  top: 98px;
+}
+.aw .aw-grid .q-t8 {
+  top: 112px;
+}
+.aw .aw-grid .q-t9 {
+  top: 126px;
+}
+.aw .aw-grid .q-t10 {
+  top: 140px;
+}
+.aw .aw-grid .q-t11 {
+  top: 154px;
+}
+.aw .aw-grid .q-t12 {
+  top: 168px;
+}
+.aw .aw-grid .q-t13 {
+  top: 182px;
+}
+.aw .aw-grid .q-t14 {
+  top: 196px;
+}
+.aw .aw-grid .q-t15 {
+  top: 210px;
+}
+.aw .aw-grid .q-t16 {
+  top: 224px;
+}
+.aw .aw-grid .q-t17 {
+  top: 238px;
+}
+.aw .aw-grid .q-t18 {
+  top: 252px;
+}
+.aw .aw-grid .q-t19 {
+  top: 266px;
+}
+.aw .aw-grid .q-t20 {
+  top: 280px;
+}
+.aw .aw-grid .q-t21 {
+  top: 294px;
+}
+.aw .aw-grid .q-t22 {
+  top: 308px;
+}
+.aw .aw-grid .q-t23 {
+  top: 322px;
+}
+.aw .aw-grid .q-t24 {
+  top: 336px;
+}
+.aw .aw-grid .q-t25 {
+  top: 350px;
+}
+.aw .aw-grid .q-t26 {
+  top: 364px;
+}
+.aw .aw-grid .q-t27 {
+  top: 378px;
+}
+.aw .aw-grid .q-t28 {
+  top: 392px;
+}
+.aw .aw-grid .q-t29 {
+  top: 406px;
+}
+.aw .aw-grid .q-t30 {
+  top: 420px;
+}
+.aw .aw-grid .q-t31 {
+  top: 434px;
+}
+.aw .aw-grid .q-t32 {
+  top: 448px;
+}
+.aw .aw-grid .q-t33 {
+  top: 462px;
+}
+.aw .aw-grid .q-t34 {
+  top: 476px;
+}
+.aw .aw-grid .q-t35 {
+  top: 490px;
+}
+.aw .aw-grid .q-t36 {
+  top: 504px;
+}
+.aw .aw-grid .q-t37 {
+  top: 518px;
+}
+.aw .aw-grid .q-t38 {
+  top: 532px;
+}
+.aw .aw-grid .q-t39 {
+  top: 546px;
+}
+.aw .aw-grid .q-t40 {
+  top: 560px;
+}
+.aw .aw-grid .q-t41 {
+  top: 574px;
+}
+.aw .aw-grid .q-t42 {
+  top: 588px;
+}
+.aw .aw-grid .q-t43 {
+  top: 602px;
+}
+.aw .aw-grid .q-t44 {
+  top: 616px;
+}
+.aw .aw-grid .q-t45 {
+  top: 630px;
+}
+.aw .aw-grid .q-t46 {
+  top: 644px;
+}
+.aw .aw-grid .q-t47 {
+  top: 658px;
+}
+.aw .aw-grid .q-t48 {
+  top: 672px;
+}
+.aw .aw-grid .q-t49 {
+  top: 686px;
+}
+.aw .aw-grid .q-t50 {
+  top: 700px;
+}
+.aw .aw-grid .q-t51 {
+  top: 714px;
+}
+.aw .aw-grid .q-t52 {
+  top: 728px;
+}
+.aw .aw-grid .q-t53 {
+  top: 742px;
+}
+.aw .aw-grid .q-t54 {
+  top: 756px;
+}
+.aw .aw-grid .q-t55 {
+  top: 770px;
+}
+.aw .aw-grid .q-t56 {
+  top: 784px;
+}
+.aw .aw-grid .q-t57 {
+  top: 798px;
+}
+.aw .aw-grid .q-t58 {
+  top: 812px;
+}
+.aw .aw-grid .q-t59 {
+  top: 826px;
+}
+.aw .aw-grid .q-t60 {
+  top: 840px;
+}
+.aw .aw-grid .q-t61 {
+  top: 854px;
+}
+.aw .aw-grid .q-t62 {
+  top: 868px;
+}
+.aw .aw-grid .q-t63 {
+  top: 882px;
+}
+.aw .aw-grid .q-t64 {
+  top: 896px;
+}
+.aw .aw-grid .q-t65 {
+  top: 910px;
+}
+.aw .aw-grid .q-t66 {
+  top: 924px;
+}
+.aw .aw-grid .q-t67 {
+  top: 938px;
+}
+.aw .aw-grid .q-t68 {
+  top: 952px;
+}
+.aw .aw-grid .q-t69 {
+  top: 966px;
+}
+.aw .aw-grid .q-t70 {
+  top: 980px;
+}
+.aw .aw-grid .q-t71 {
+  top: 994px;
+}
+.aw .aw-grid .q-t72 {
+  top: 1008px;
+}
+.aw .aw-grid .q-t73 {
+  top: 1022px;
+}
+.aw .aw-grid .q-t74 {
+  top: 1036px;
+}
+.aw .aw-grid .q-t75 {
+  top: 1050px;
+}
+.aw .aw-grid .q-t76 {
+  top: 1064px;
+}
+.aw .aw-grid .q-t77 {
+  top: 1078px;
+}
+.aw .aw-grid .q-t78 {
+  top: 1092px;
+}
+.aw .aw-grid .q-t79 {
+  top: 1106px;
+}
+.aw .aw-grid .q-t80 {
+  top: 1120px;
+}
+.aw .aw-grid .q-t81 {
+  top: 1134px;
+}
+.aw .aw-grid .q-t82 {
+  top: 1148px;
+}
+.aw .aw-grid .q-t83 {
+  top: 1162px;
+}
+.aw .aw-grid .q-t84 {
+  top: 1176px;
+}
+.aw .aw-grid .q-t85 {
+  top: 1190px;
+}
+.aw .aw-grid .q-t86 {
+  top: 1204px;
+}
+.aw .aw-grid .q-t87 {
+  top: 1218px;
+}
+.aw .aw-grid .q-t88 {
+  top: 1232px;
+}
+.aw .aw-grid .q-t89 {
+  top: 1246px;
+}
+.aw .aw-grid .q-t90 {
+  top: 1260px;
+}
+.aw .aw-grid .q-t91 {
+  top: 1274px;
+}
+.aw .aw-grid .q-t92 {
+  top: 1288px;
+}
+.aw .aw-grid .q-t93 {
+  top: 1302px;
+}
+.aw .aw-grid .q-t94 {
+  top: 1316px;
+}
+.aw .aw-grid .q-t95 {
+  top: 1330px;
+}
+.aw .aw-grid .q-h1 {
+  height: 14px;
+}
+.aw .aw-grid .q-h2 {
+  height: 28px;
+}
+.aw .aw-grid .q-h3 {
+  height: 42px;
+}
+.aw .aw-grid .q-h4 {
+  height: 56px;
+}
+.aw .aw-grid .q-h5 {
+  height: 70px;
+}
+.aw .aw-grid .q-h6 {
+  height: 84px;
+}
+.aw .aw-grid .q-h7 {
+  height: 98px;
+}
+.aw .aw-grid .q-h8 {
+  height: 112px;
+}
+.aw .aw-grid .q-h9 {
+  height: 126px;
+}
+.aw .aw-grid .q-h10 {
+  height: 140px;
+}
+.aw .aw-grid .q-h11 {
+  height: 154px;
+}
+.aw .aw-grid .q-h12 {
+  height: 168px;
+}
+.aw .aw-grid .q-h13 {
+  height: 182px;
+}
+.aw .aw-grid .q-h14 {
+  height: 196px;
+}
+.aw .aw-grid .q-h15 {
+  height: 210px;
+}
+.aw .aw-grid .q-h16 {
+  height: 224px;
+}
+.aw .aw-grid .q-h17 {
+  height: 238px;
+}
+.aw .aw-grid .q-h18 {
+  height: 252px;
+}
+.aw .aw-grid .q-h19 {
+  height: 266px;
+}
+.aw .aw-grid .q-h20 {
+  height: 280px;
+}
+.aw .aw-grid .q-h21 {
+  height: 294px;
+}
+.aw .aw-grid .q-h22 {
+  height: 308px;
+}
+.aw .aw-grid .q-h23 {
+  height: 322px;
+}
+.aw .aw-grid .q-h24 {
+  height: 336px;
+}
+.aw .aw-grid .q-h25 {
+  height: 350px;
+}
+.aw .aw-grid .q-h26 {
+  height: 364px;
+}
+.aw .aw-grid .q-h27 {
+  height: 378px;
+}
+.aw .aw-grid .q-h28 {
+  height: 392px;
+}
+.aw .aw-grid .q-h29 {
+  height: 406px;
+}
+.aw .aw-grid .q-h30 {
+  height: 420px;
+}
+.aw .aw-grid .q-h31 {
+  height: 434px;
+}
+.aw .aw-grid .q-h32 {
+  height: 448px;
+}
+.aw .aw-grid .q-h33 {
+  height: 462px;
+}
+.aw .aw-grid .q-h34 {
+  height: 476px;
+}
+.aw .aw-grid .q-h35 {
+  height: 490px;
+}
+.aw .aw-grid .q-h36 {
+  height: 504px;
+}
+.aw .aw-grid .q-h37 {
+  height: 518px;
+}
+.aw .aw-grid .q-h38 {
+  height: 532px;
+}
+.aw .aw-grid .q-h39 {
+  height: 546px;
+}
+.aw .aw-grid .q-h40 {
+  height: 560px;
+}
+.aw .aw-grid .q-h41 {
+  height: 574px;
+}
+.aw .aw-grid .q-h42 {
+  height: 588px;
+}
+.aw .aw-grid .q-h43 {
+  height: 602px;
+}
+.aw .aw-grid .q-h44 {
+  height: 616px;
+}
+.aw .aw-grid .q-h45 {
+  height: 630px;
+}
+.aw .aw-grid .q-h46 {
+  height: 644px;
+}
+.aw .aw-grid .q-h47 {
+  height: 658px;
+}
+.aw .aw-grid .q-h48 {
+  height: 672px;
+}
+.aw .aw-grid .q-h49 {
+  height: 686px;
+}
+.aw .aw-grid .q-h50 {
+  height: 700px;
+}
+.aw .aw-grid .q-h51 {
+  height: 714px;
+}
+.aw .aw-grid .q-h52 {
+  height: 728px;
+}
+.aw .aw-grid .q-h53 {
+  height: 742px;
+}
+.aw .aw-grid .q-h54 {
+  height: 756px;
+}
+.aw .aw-grid .q-h55 {
+  height: 770px;
+}
+.aw .aw-grid .q-h56 {
+  height: 784px;
+}
+.aw .aw-grid .q-h57 {
+  height: 798px;
+}
+.aw .aw-grid .q-h58 {
+  height: 812px;
+}
+.aw .aw-grid .q-h59 {
+  height: 826px;
+}
+.aw .aw-grid .q-h60 {
+  height: 840px;
+}
+.aw .aw-grid .q-h61 {
+  height: 854px;
+}
+.aw .aw-grid .q-h62 {
+  height: 868px;
+}
+.aw .aw-grid .q-h63 {
+  height: 882px;
+}
+.aw .aw-grid .q-h64 {
+  height: 896px;
+}
+.aw .aw-grid .q-h65 {
+  height: 910px;
+}
+.aw .aw-grid .q-h66 {
+  height: 924px;
+}
+.aw .aw-grid .q-h67 {
+  height: 938px;
+}
+.aw .aw-grid .q-h68 {
+  height: 952px;
+}
+.aw .aw-grid .q-h69 {
+  height: 966px;
+}
+.aw .aw-grid .q-h70 {
+  height: 980px;
+}
+.aw .aw-grid .q-h71 {
+  height: 994px;
+}
+.aw .aw-grid .q-h72 {
+  height: 1008px;
+}
+.aw .aw-grid .q-h73 {
+  height: 1022px;
+}
+.aw .aw-grid .q-h74 {
+  height: 1036px;
+}
+.aw .aw-grid .q-h75 {
+  height: 1050px;
+}
+.aw .aw-grid .q-h76 {
+  height: 1064px;
+}
+.aw .aw-grid .q-h77 {
+  height: 1078px;
+}
+.aw .aw-grid .q-h78 {
+  height: 1092px;
+}
+.aw .aw-grid .q-h79 {
+  height: 1106px;
+}
+.aw .aw-grid .q-h80 {
+  height: 1120px;
+}
+.aw .aw-grid .q-h81 {
+  height: 1134px;
+}
+.aw .aw-grid .q-h82 {
+  height: 1148px;
+}
+.aw .aw-grid .q-h83 {
+  height: 1162px;
+}
+.aw .aw-grid .q-h84 {
+  height: 1176px;
+}
+.aw .aw-grid .q-h85 {
+  height: 1190px;
+}
+.aw .aw-grid .q-h86 {
+  height: 1204px;
+}
+.aw .aw-grid .q-h87 {
+  height: 1218px;
+}
+.aw .aw-grid .q-h88 {
+  height: 1232px;
+}
+.aw .aw-grid .q-h89 {
+  height: 1246px;
+}
+.aw .aw-grid .q-h90 {
+  height: 1260px;
+}
+.aw .aw-grid .q-h91 {
+  height: 1274px;
+}
+.aw .aw-grid .q-h92 {
+  height: 1288px;
+}
+.aw .aw-grid .q-h93 {
+  height: 1302px;
+}
+.aw .aw-grid .q-h94 {
+  height: 1316px;
+}
+.aw .aw-grid .q-h95 {
+  height: 1330px;
+}
+.aw .aw-grid .q-h96 {
+  height: 1344px;
+}
+@media (max-width: 700px) {
+  .aw .aw-grid {
+    display: none;
+  }
+}
+@media (min-width: 701px) {
+  .aw .aw-agenda {
+    display: none;
+  }
+}

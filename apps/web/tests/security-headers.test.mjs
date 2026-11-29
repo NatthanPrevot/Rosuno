@@ -47,14 +47,21 @@ let loads = 0;
 // next.config.ts as Next.js would load it with this public project URL and
 // this Daily domain label (or none of either), in a fresh module instance;
 // the variables are restored afterwards.
-async function configWith(url, dailyDomain = undefined) {
+// DEV-001 pass 7: and this configured environment class (or none).
+async function configWith(
+  url,
+  dailyDomain = undefined,
+  environmentClass = undefined,
+) {
   const previous = {
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
     ROSUNO_DAILY_DOMAIN: process.env.ROSUNO_DAILY_DOMAIN,
+    ROSUNO_ENVIRONMENT_CLASS: process.env.ROSUNO_ENVIRONMENT_CLASS,
   };
   const wanted = {
     NEXT_PUBLIC_SUPABASE_URL: url,
     ROSUNO_DAILY_DOMAIN: dailyDomain,
+    ROSUNO_ENVIRONMENT_CLASS: environmentClass,
   };
   for (const [name, value] of Object.entries(wanted)) {
     if (value === undefined) {
@@ -676,4 +683,35 @@ test("8. DEV-001: website & appearance studio (G3; D3 pending owner decision): a
       ),
     ),
   );
+});
+
+test("DEV-001 pass 7 (PASS6-SPEC §5, PASS3 N-P2): a deployment configured as exactly development or staging adds one last rule asking crawlers not to index or follow any path; production, no class and any other value add nothing, and every security rule is unchanged", async () => {
+  const notIndexed = {
+    source: "/:path*",
+    headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+  };
+  for (const environmentClass of ["development", "staging"]) {
+    const config = await configWith(undefined, undefined, environmentClass);
+    assert.deepEqual(
+      await config.headers(),
+      [...EXPECTED_RULES, notIndexed],
+      environmentClass,
+    );
+  }
+  for (const environmentClass of [
+    undefined,
+    "production",
+    "",
+    "Staging",
+    "staging ",
+    "preview",
+    "development,staging",
+  ]) {
+    const config = await configWith(undefined, undefined, environmentClass);
+    assert.deepEqual(
+      await config.headers(),
+      EXPECTED_RULES,
+      String(environmentClass),
+    );
+  }
 });
