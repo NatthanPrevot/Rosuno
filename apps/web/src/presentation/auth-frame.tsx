@@ -47,12 +47,53 @@ function CheckIcon() {
   );
 }
 
+// DEV-001: the design's attorney entry (Auth, attorney mode): its statement
+// and three points about the attorney workspace, each true of every
+// configuration (Talk Now is optional and ends at sign-out, every request is
+// accepted or declined by the attorney, and hours, formats and prices are
+// set within Rosuno's policies).
+export type AuthAside = {
+  readonly title: string;
+  readonly points: readonly {
+    readonly title: string;
+    readonly detail: string;
+  }[];
+};
+
+export const CLIENT_AUTH_ASIDE: AuthAside = Object.freeze({
+  title: "Talk to an attorney, now or later.",
+  points: AUTH_POINTS,
+});
+
+export const ATTORNEY_AUTH_ASIDE: AuthAside = Object.freeze({
+  title: "Your consultations, availability and requests in one place.",
+  points: Object.freeze([
+    {
+      title: "Talk Now when you choose",
+      detail: "Turn it on when you’re ready — it turns off when you sign out.",
+    },
+    {
+      title: "Requests you decide on",
+      detail: "Accept or decline each request before anything is confirmed.",
+    },
+    {
+      title: "Your hours, formats and prices",
+      detail: "Set within the limits of Rosuno’s policies.",
+    },
+  ] as const),
+});
+
 type AuthFrameProps = {
   // The page's account card (a design-system Surface).
   readonly children: ReactNode;
+  // The statement beside the card; the client entry's by default.
+  readonly aside?: AuthAside;
 };
 
-export function AuthFrame({ children }: AuthFrameProps) {
+export function AuthFrame({
+  children,
+  aside = CLIENT_AUTH_ASIDE,
+}: AuthFrameProps) {
   return (
     <SitePage session="anonymous">
       <main className="rz-auth l-bgpaper-minh820" data-rz="auth.frame">
@@ -61,10 +102,10 @@ export function AuthFrame({ children }: AuthFrameProps) {
             {children}
             <aside className="stack l-g16-pt8" aria-label="How Rosuno works">
               <p className="h2 l-fs36-mw460" data-rz="auth.aside.title">
-                Talk to an attorney, now or later.
+                {aside.title}
               </p>
               <ul className="stack l-g14-mt10 rz-auth__points">
-                {AUTH_POINTS.map((point) => (
+                {aside.points.map((point) => (
                   <li className="row l-g12-aiflex-start" key={point.title}>
                     <span className="ti l-w32-h32-r9-dgrid-picenter-bgpage-s-9d9f88">
                       <CheckIcon />

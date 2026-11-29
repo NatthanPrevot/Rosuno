@@ -16,7 +16,8 @@
 // link's path or token, and the browser still sends the real Origin that the
 // POST check requires (under no-referrer browsers send "Origin: null", so
 // every confirmation was refused). It loads no script or outside resource,
-// and the only destinations are fixed first-party paths.
+// and the only destinations are fixed first-party paths (DEV-001: a
+// confirmed account goes to the fixed workspace route, which routes it).
 
 import {
   confirmRegistrationEmail,
@@ -288,16 +289,19 @@ ${HOME_LINK}`,
   );
 }
 
-function redirectTo(path: "/" | "/sign-in", origin: string): Response {
+function redirectTo(path: "/workspace" | "/sign-in", origin: string): Response {
   return new Response(null, {
     status: 303,
     headers: { ...RESPONSE_HEADERS, location: new URL(path, origin).href },
   });
 }
 
+// DEV-001: a confirmed account continues to the fixed workspace route, where
+// the centralized routing module decides its workspace (an account created
+// through the attorney entry starts the attorney application there).
 function resultResponse(result: ConfirmationResult, origin: string): Response {
   if (result === "confirmed") {
-    return redirectTo("/", origin);
+    return redirectTo("/workspace", origin);
   }
   if (result === "sign-in-needed") {
     return redirectTo("/sign-in", origin);

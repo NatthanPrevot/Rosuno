@@ -4,7 +4,9 @@
 // by the server action or route handler that owns the framework, provider,
 // and cookie lifecycle. Registration reads only the email, password, and
 // Confirm Password fields and applies the owner-adopted D-01 password rule
-// (amended 2026-10-16) in full. Only then, and only when a trusted
+// (amended 2026-10-16) in full (DEV-001: and the design's first and last
+// names, the required Terms and Privacy acknowledgment, and the registration
+// path hint, validateRegistrationDetails). Only then, and only when a trusted
 // abuse-control decision allows the attempt, does it ask the server-only
 // provisioning port to create one unconfirmed account, reread it, record its
 // pending User and linked Client profile, and request one signup confirmation
@@ -17,10 +19,26 @@
 
 import type { FieldErrors, Validation } from "./form-operation.ts";
 import { resolveSession, type ServerSessionSource } from "./session.ts";
+import {
+  registrationPathOf,
+  type RegistrationPath,
+} from "./workspace-routing.ts";
 
 export type RegistrationCredentials = {
   readonly email: string;
   readonly password: string;
+};
+
+// DEV-001: what the sign-up form adds to the credentials (the owner's UI/UX
+// design, Auth sign-up): the account's display name, built from the first
+// and last names as typed, and the registration path the form was opened
+// on. The path is a routing hint only (src/application/workspace-routing.ts):
+// it confers no role, verification, eligibility or bookability. The required
+// acknowledgment of the Terms and Privacy notice is checked here and goes no
+// further: no consent record exists to write it to (an owner decision).
+export type RegistrationDetails = {
+  readonly displayName: string;
+  readonly registrationPath: RegistrationPath;
 };
 
 // What a trusted abuse-control layer decides for one registration attempt.
@@ -68,13 +86,19 @@ export type RowsResult =
 // Server-only, privileged port. Users are found and written only by the exact
 // Auth account id, and Client profiles only by the exact User id. The two
 // inserts and the activation are separate operations, never one transaction.
+// DEV-001: account creation also records the registration path hint, and the
+// pending User insert records the display name.
 export type RegistrationProvisioning = {
   readonly createAccount: (
     submitted: RegistrationCredentials,
+    registrationPath: RegistrationPath,
   ) => Promise<AccountCreation>;
   readonly readAccount: (accountId: string) => Promise<AccountRead>;
   readonly usersOf: (accountId: string) => Promise<RowsResult>;
-  readonly insertPendingUser: (accountId: string) => Promise<RowsResult>;
+  readonly insertPendingUser: (
+    accountId: string,
+    displayName: string,
+  ) => Promise<RowsResult>;
   readonly clientProfilesOf: (userId: string) => Promise<RowsResult>;
   readonly insertClientProfile: (userId: string) => Promise<RowsResult>;
   readonly activatePendingUser: (
@@ -206,7 +230,8 @@ function fieldOf(payload: unknown, name: string): string | null {
     : null;
 }
 
-// Only the email, password, and confirm_password fields are read. Any other
+// Only the email, password, and confirm_password fields are read here (the
+// DEV-001 sign-up fields are read by validateRegistrationDetails). Any other
 // field, such as an identifier, role, profile, metadata, destination, or
 // confirmation state, is ignored and grants nothing. The email loses only
 // its outer whitespace; both passwords are kept exactly as submitted.
@@ -267,6 +292,74 @@ export function validateRegistration(
   }
   // The Confirm Password value goes no further than the comparison above.
   return { ok: true, value: Object.freeze({ email, password }) };
+}
+
+// DEV-001: the sign-up form's own fields beyond the credentials. Each name is
+// one string, kept as typed apart from its outer whitespace, between 1 and
+// NAME_MAXIMUM_CODE_POINTS code points, well formed, with no control or line
+// separator character. The acknowledgment is exactly one checked box (its
+// one fixed value). The registration path is exactly "attorney" for the
+// attorney entry; anything else, or nothing, is the default client path.
+export const NAME_MAXIMUM_CODE_POINTS = 60;
+export const AGREEMENT_FIELD = "agreement";
+export const AGREEMENT_VALUE = "accepted";
+export const REGISTRATION_PATH_FIELD = "registration_path";
+const NAME_FORBIDDEN = /[\p{Cc}\p{Zl}\p{Zp}]/u;
+
+function nameErrors(value: string | null, missing: string): string[] {
+  if (value === "") {
+    return [missing];
+  }
+  if (value === null || !value.isWellFormed() || NAME_FORBIDDEN.test(value)) {
+    return ["Enter a valid name."];
+  }
+  return Array.from(value).length > NAME_MAXIMUM_CODE_POINTS
+    ? [`Use at most ${NAME_MAXIMUM_CODE_POINTS} characters.`]
+    : [];
+}
+
+export function validateRegistrationDetails(
+  payload: unknown,
+): Validation<RegistrationDetails> {
+  const read = (name: string): string | null => fieldOf(payload, name);
+  const trimmed = (name: string): string | null => {
+    const value = read(name);
+    return value === null ? null : value.trim();
+  };
+  const first = trimmed("first_name");
+  const last = trimmed("last_name");
+  const failed: Array<[string, readonly string[]]> = [];
+  const firstErrors = nameErrors(first, "Enter your first name.");
+  const lastErrors = nameErrors(last, "Enter your last name.");
+  if (firstErrors.length > 0) {
+    failed.push(["first_name", Object.freeze(firstErrors)]);
+  }
+  if (lastErrors.length > 0) {
+    failed.push(["last_name", Object.freeze(lastErrors)]);
+  }
+  if (read(AGREEMENT_FIELD) !== AGREEMENT_VALUE) {
+    failed.push([
+      AGREEMENT_FIELD,
+      Object.freeze(["Please agree to continue."]),
+    ]);
+  }
+  if (failed.length > 0 || first === null || last === null) {
+    return {
+      ok: false,
+      fieldErrors: Object.freeze(Object.fromEntries(failed)),
+    };
+  }
+  const path =
+    payload instanceof FormData ? payload.getAll(REGISTRATION_PATH_FIELD) : [];
+  return {
+    ok: true,
+    value: Object.freeze({
+      displayName: `${first} ${last}`,
+      registrationPath: registrationPathOf(
+        path.length === 1 ? path[0] : undefined,
+      ),
+    }),
+  };
 }
 
 // The own data fields of a plain record, each read once, or null when it is
@@ -437,10 +530,14 @@ async function provisionPendingRegistration(
   provisioning: RegistrationProvisioning,
   dispatch: ConfirmationDispatch,
   submitted: RegistrationCredentials,
+  details: RegistrationDetails,
 ): Promise<void> {
-  // Only the original email and password reach the provider.
+  // Only the original email and password reach the provider, with the
+  // registration path hint (DEV-001), which confers nothing.
   const creation = kindOf(
-    await attempt(() => provisioning.createAccount(submitted)),
+    await attempt(() =>
+      provisioning.createAccount(submitted, details.registrationPath),
+    ),
     ["account"],
   );
   if (creation?.get("kind") !== "created") {
@@ -479,7 +576,7 @@ async function provisionPendingRegistration(
   // An insert that fails or answers anything unexpected cannot be proven to
   // be this request's own, so the attempt stops there.
   const inserted = await exactUser(
-    () => provisioning.insertPendingUser(account.id),
+    () => provisioning.insertPendingUser(account.id, details.displayName),
     account.id,
     PENDING,
   );
@@ -551,10 +648,14 @@ export async function registerClientAccount(
   payload: unknown,
 ): Promise<RegistrationState> {
   const validation = validateRegistration(payload);
-  if (!validation.ok) {
+  const details = validateRegistrationDetails(payload);
+  if (!validation.ok || !details.ok) {
     return Object.freeze({
       status: "invalid",
-      fieldErrors: validation.fieldErrors,
+      fieldErrors: Object.freeze({
+        ...(validation.ok ? {} : validation.fieldErrors),
+        ...(details.ok ? {} : details.fieldErrors),
+      }),
     });
   }
   // A missing, unavailable, throttling, or denying decision refuses the
@@ -570,7 +671,12 @@ export async function registerClientAccount(
   if (provisioning === null || dispatch === null) {
     return UNAVAILABLE;
   }
-  await provisionPendingRegistration(provisioning, dispatch, validation.value);
+  await provisionPendingRegistration(
+    provisioning,
+    dispatch,
+    validation.value,
+    details.value,
+  );
   return SUBMITTED;
 }
 

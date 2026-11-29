@@ -18,7 +18,10 @@
 // name the attorney selection page, and the application rebuilds that path
 // from its checked parameters (signInDestinationOf); any other value, or
 // none, goes to the fixed workspace route (DEV-001), which decides the
-// workspace on the server. No other destination exists.
+// workspace on the server. No other destination exists. DEV-001: the
+// destination comes from the centralized routing module, which also admits a
+// protected page's own path as a continuation (a signed-out visitor of that
+// page returns to it after signing in; the page decides its access again).
 //
 // MVP-001 S4: a sign-out first ends this session's application session and
 // Instant mode on the server, best effort, through the same request-scoped
@@ -41,7 +44,7 @@ import {
   type SessionRead,
   type SignInState,
 } from "../../src/application/authentication-entry.ts";
-import { signInDestinationOf } from "../../src/application/sign-in-continuation.ts";
+import { signInDestinationOf } from "../../src/application/workspace-routing.ts";
 import { createAuthenticationAbuseControl } from "../../src/infrastructure/identity/authentication-abuse-control.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../src/infrastructure/identity/server-session-source.ts";
 import { createSupabaseServerClient } from "../../src/infrastructure/identity/supabase-server.ts";

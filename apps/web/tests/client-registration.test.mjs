@@ -112,11 +112,27 @@ function form(entries) {
   return data;
 }
 
+// DEV-001: the sign-up form's own fields beyond the credentials (the owner's
+// UI/UX design, Auth sign-up): the first and last names, which make the
+// account's display name, and the required Terms and Privacy acknowledgment.
+// The registration path hint is absent here, so it is the default client
+// path; tests/dev-001-workspace-routing.test.mjs covers these fields and
+// the hint.
+const FIRST_NAME = "Synthetic";
+const LAST_NAME = "Applicant";
+const DISPLAY_NAME = `${FIRST_NAME} ${LAST_NAME}`;
+const DETAILS = Object.freeze([
+  ["first_name", FIRST_NAME],
+  ["last_name", LAST_NAME],
+  ["agreement", "accepted"],
+]);
+
 const validForm = (extra = []) =>
   form([
     ["email", EMAIL],
     ["password", PHRASE],
     ["confirm_password", PHRASE],
+    ...DETAILS,
     ...extra,
   ]);
 
@@ -125,6 +141,7 @@ const formFor = (phrase, confirmation = phrase) =>
     ["email", EMAIL],
     ["password", phrase],
     ["confirm_password", confirmation],
+    ...DETAILS,
   ]);
 
 function assertNothingLeaks(value, secrets = [PHRASE, EMAIL, LINK_HASH]) {
@@ -149,6 +166,7 @@ function syntheticBackend({ maxPasswordBytes = Infinity } = {}) {
   const accounts = new Map();
   const users = [];
   const profiles = [];
+  const displayNames = new Map();
   let sequence = 0;
   const rows = (list) => ({
     kind: "rows",
@@ -185,8 +203,10 @@ function syntheticBackend({ maxPasswordBytes = Infinity } = {}) {
       calls.push(["usersOf", accountId]);
       return rows(users.filter((user) => user.auth_user_id === accountId));
     },
-    insertPendingUser: async (accountId) => {
-      calls.push(["insertPendingUser", accountId]);
+    // DEV-001: the insert also records the display name; like the real
+    // provisioning it answers only the User columns it selects.
+    insertPendingUser: async (accountId, ...rest) => {
+      calls.push(["insertPendingUser", accountId, ...rest]);
       if (users.some((user) => user.auth_user_id === accountId)) {
         return { kind: "unreadable" };
       }
@@ -197,6 +217,7 @@ function syntheticBackend({ maxPasswordBytes = Infinity } = {}) {
         account_state: "pending_verification",
       };
       users.push(user);
+      displayNames.set(user.id, rest[0]);
       return rows([user]);
     },
     clientProfilesOf: async (userId) => {
@@ -238,6 +259,7 @@ function syntheticBackend({ maxPasswordBytes = Infinity } = {}) {
     accounts,
     users,
     profiles,
+    displayNames,
     provisioning,
     dispatch,
     names: () => calls.map((call) => call[0]),
@@ -370,11 +392,14 @@ test("1. a valid registration creates one unconfirmed account, its pending pair,
   const [accountId] = backend.accounts.keys();
   const [user] = backend.users;
   const [profile] = backend.profiles;
+  // DEV-001: account creation also carries the registration path hint (the
+  // default client path here), and the pending User insert the display name
+  // the form's first and last names make.
   assert.deepEqual(backend.calls, [
-    ["createAccount", { email: EMAIL, password: PHRASE }],
+    ["createAccount", { email: EMAIL, password: PHRASE }, "client"],
     ["readAccount", accountId],
     ["usersOf", accountId],
-    ["insertPendingUser", accountId],
+    ["insertPendingUser", accountId, DISPLAY_NAME],
     ["usersOf", accountId],
     ["insertClientProfile", user.id],
     ["clientProfilesOf", user.id],
@@ -389,12 +414,14 @@ test("1. a valid registration creates one unconfirmed account, its pending pair,
   // The gate saw only the address, before anything else ran.
   assert.deepEqual(gate.asked, [[{ email: EMAIL }]]);
   // The pair is pending and unconfirmed: nothing is activated before email
-  // verification, and no display name is invented.
+  // verification, and no display name is invented (DEV-001: the display name
+  // is exactly the one the form's names make).
   assert.deepEqual(user, {
     id: user.id,
     auth_user_id: accountId,
     account_state: "pending_verification",
   });
+  assert.equal(backend.displayNames.get(user.id), DISPLAY_NAME);
   assert.deepEqual(profile, { id: profile.id, user_id: user.id });
   assert.equal(backend.accounts.get(accountId).emailConfirmedAt, undefined);
   assertExactly(INITIAL_REGISTRATION_STATE, { status: "idle" });
@@ -421,9 +448,12 @@ test("2. only email, password, and confirm_password are read; caller-supplied id
     await registerClientAccount(sources, validForm(foreign)),
     SUBMITTED,
   );
+  // DEV-001: no foreign field (a role, a context of "attorney", metadata)
+  // moves the registration path hint off the default client path.
   assert.deepEqual(backend.calls[0], [
     "createAccount",
     { email: EMAIL, password: PHRASE },
+    "client",
   ]);
   assert.equal(backend.users.length, 1);
   assert.equal(backend.users[0].auth_user_id, [...backend.accounts.keys()][0]);
@@ -520,7 +550,14 @@ test("3. missing, repeated, or non-text fields are refused before the gate or an
     const { sources, gate, built } = sourcesOver(backend);
     const state = await registerClientAccount(sources, payload);
     assert.equal(state.status, "invalid");
-    assert.deepEqual(Object.keys(state.fieldErrors), fields);
+    // DEV-001: none of these payloads carries the sign-up form's own fields,
+    // so their messages follow the credentials' ones, in the form's order.
+    assert.deepEqual(Object.keys(state.fieldErrors), [
+      ...fields,
+      "first_name",
+      "last_name",
+      "agreement",
+    ]);
     assertFrozenData(state);
     assertNothingLeaks(state);
     assert.deepEqual(backend.calls, []);
@@ -882,6 +919,8 @@ test("10. a refused, duplicate, unknown, or thrown Admin creation stops at once,
       ["email", EMAIL.toUpperCase()],
       ["password", "another synthetic phrase"],
       ["confirm_password", "another synthetic phrase"],
+      // DEV-001: the sign-up form's required fields.
+      ...DETAILS,
     ]),
   );
   assert.equal(second, first);
@@ -1033,8 +1072,8 @@ test("13. a failed or unproven User insert stops: no profile, no email, no repai
   ];
   for (const insert of inserts) {
     const backend = syntheticBackend();
-    backend.provisioning.insertPendingUser = async (accountId) => {
-      backend.calls.push(["insertPendingUser", accountId]);
+    backend.provisioning.insertPendingUser = async (accountId, ...rest) => {
+      backend.calls.push(["insertPendingUser", accountId, ...rest]);
       return insert(accountId);
     };
     const { sources } = sourcesOver(backend);
@@ -1152,6 +1191,8 @@ test("15. exactly one confirmation email is requested, for the provider's addres
         ["email", "Applicant@Synthetic.Invalid"],
         ["password", PHRASE],
         ["confirm_password", PHRASE],
+        // DEV-001: the sign-up form's required fields.
+        ...DETAILS,
       ]),
     );
     assertExactly(state, SUBMITTED);
@@ -1182,9 +1223,11 @@ test("16. the provider's actual password maximum applies, counted in its own uni
         await registerClientAccount(sources, formFor(phrase)),
         SUBMITTED,
       );
+      // DEV-001: with the registration path hint (the default client path).
       assert.deepEqual(backend.calls[0], [
         "createAccount",
         { email: EMAIL, password: phrase },
+        "client",
       ]);
       assert.equal(backend.accounts.size, fits ? 1 : 0);
       assert.equal(backend.names().includes("requestSignupConfirmation"), fits);
@@ -1850,6 +1893,7 @@ test("27. through the installed client, Admin creation sends exactly the email, 
   );
   const created = await provisioning.createAccount(
     Object.freeze({ email: EMAIL, password: PHRASE }),
+    "client",
   );
   assert.deepEqual(created, {
     kind: "created",
@@ -1858,10 +1902,24 @@ test("27. through the installed client, Admin creation sends exactly the email, 
   const [request] = api.requests;
   assert.equal(request.method, "POST");
   assert.equal(request.url.href, `${PROJECT_URL}/auth/v1/admin/users`);
+  // DEV-001: the registration path hint travels only as the account's user
+  // metadata, under its one fixed key; it is never app metadata, a role or
+  // a confirmation override.
   assert.deepEqual(JSON.parse(request.body), {
     email: EMAIL,
     password: PHRASE,
     email_confirm: false,
+    user_metadata: { rosuno_registration_path: "client" },
+  });
+  await provisioning.createAccount(
+    Object.freeze({ email: EMAIL, password: PHRASE }),
+    "attorney",
+  );
+  assert.deepEqual(JSON.parse(api.requests.at(-1).body), {
+    email: EMAIL,
+    password: PHRASE,
+    email_confirm: false,
+    user_metadata: { rosuno_registration_path: "attorney" },
   });
   assert.equal(request.headers.get("authorization"), `Bearer ${ADMIN}`);
   assert.equal(request.headers.get("apikey"), ADMIN);
@@ -1908,7 +1966,7 @@ test("28. through the installed client, the User and profile operations use only
     kind: "rows",
     rows: [],
   });
-  assert.deepEqual(await provisioning.insertPendingUser(accountId), {
+  assert.deepEqual(await provisioning.insertPendingUser(accountId, "A B"), {
     kind: "rows",
     rows: [
       {
@@ -1951,7 +2009,12 @@ test("28. through the installed client, the User and profile operations use only
       "POST",
       "/rest/v1/users",
       { select: "id,auth_user_id,account_state" },
-      { auth_user_id: accountId, account_state: "pending_verification" },
+      // DEV-001: with the display name the sign-up form's names make.
+      {
+        auth_user_id: accountId,
+        display_name: "A B",
+        account_state: "pending_verification",
+      },
     ],
     [
       "GET",
@@ -1990,7 +2053,7 @@ test("28. through the installed client, the User and profile operations use only
     409,
     { code: "23505", message: DETAIL },
   ];
-  assert.deepEqual(await provisioning.insertPendingUser(accountId), {
+  assert.deepEqual(await provisioning.insertPendingUser(accountId, "A B"), {
     kind: "unreadable",
   });
 });
@@ -2403,12 +2466,13 @@ test("34. the route handler is web-standard, fixed-destination, and verifies a t
   );
   assert.match(code, /^export const dynamic = "force-dynamic";$/m);
   // The only destinations are the two fixed first-party paths, built on the
-  // configured origin.
+  // configured origin. DEV-001: a confirmed account goes to the fixed
+  // workspace route (the centralized routing module), not the home page.
   assert.deepEqual(
     [...code.matchAll(/redirectTo\("([^"]*)", origin\)/g)].map(
       (match) => match[1],
     ),
-    ["/", "/sign-in"],
+    ["/workspace", "/sign-in"],
   );
   assert.match(code, /location: new URL\(path, origin\)\.href/);
   // The configured origin is the only authority; Host and forwarding headers
@@ -2640,9 +2704,11 @@ test("36. the sign-up page is an accessible design-system form with show and hid
     "../../src/presentation/form-entries.ts",
     "./actions.ts",
   ]);
+  // DEV-001: the page also imports the sign-up form's fixed field names and
+  // values from the registration boundary.
   assert.match(
     code,
-    /import \{ INITIAL_REGISTRATION_STATE \} from "\.\.\/\.\.\/src\/application\/client-registration\.ts";/,
+    /import \{\n {2}AGREEMENT_FIELD,\n {2}AGREEMENT_VALUE,\n {2}INITIAL_REGISTRATION_STATE,\n {2}REGISTRATION_PATH_FIELD,\n\} from "\.\.\/\.\.\/src\/application\/client-registration\.ts";/,
   );
   assert.match(
     code,
@@ -2654,14 +2720,27 @@ test("36. the sign-up page is an accessible design-system form with show and hid
   // MVP-001 D-2: the one form also keeps the typed email address when React
   // resets it after a submission; neither password is named, so both are
   // cleared. That exact handler is the one reset handler admitted, and
-  // everything below is still refused in the rest of the page.
+  // everything below is still refused in the rest of the page. DEV-001: the
+  // names and the acknowledgment are kept too (plain, non-secret fields).
   const keptForm =
-    '<form action={formAction} onReset={keepEntries(["email"])}>';
-  assert.equal(code.split(keptForm).length, 2);
+    '<form action={formAction} onReset={keepEntries([ "first_name", "last_name", "email", AGREEMENT_FIELD, ])} >';
+  const flat = code.replace(/\s+/g, " ");
+  assert.equal(flat.split(keptForm).length, 2);
   assert.equal(code.match(/\bonReset\b/g).length, 1);
   assert.doesNotMatch(
     code,
-    /\bmethod=|\bonSubmit\b|\bonPaste\b|\bonCopy\b|\bonCut\b|preventDefault|\bfetch\s*\(|localStorage|sessionStorage|document\.cookie|indexedDB|useEffect|\bdefaultValue\b|\bvalue=|dangerouslySetInnerHTML|maxLength|minLength|pattern=/,
+    /\bmethod=|\bonSubmit\b|\bonPaste\b|\bonCopy\b|\bonCut\b|preventDefault|\bfetch\s*\(|localStorage|sessionStorage|document\.cookie|indexedDB|useEffect|\bdefaultValue\b|dangerouslySetInnerHTML|maxLength|minLength|pattern=/,
+  );
+  // DEV-001: the only values written are the two fixed ones: the attorney
+  // entry's hidden registration path and the acknowledgment's checked value.
+  assert.deepEqual(
+    [...code.matchAll(/\bvalue=(\{[^}]*\}|"[^"]*")/g)].map((m) => m[1]),
+    ['"attorney"', "{AGREEMENT_VALUE}"],
+  );
+  assert.ok(
+    flat.includes(
+      '{attorneyPath ? ( <input type="hidden" name={REGISTRATION_PATH_FIELD} value="attorney" /> ) : null}',
+    ),
   );
   // Labelled controls with the email, password, and confirm_password names,
   // matching autocomplete tokens, and the fixed policy hint.
@@ -2676,6 +2755,30 @@ test("36. the sign-up page is an accessible design-system form with show and hid
   assert.match(
     code,
     /<TextField\n\s+id="sign-up-confirm-password"\n\s+name="confirm_password"\n\s+label="Confirm password"\n\s+type=\{confirmationShown \? "text" : "password"\}\n\s+autoComplete="new-password"\n\s+autoCapitalize="none"\n\s+spellCheck=\{false\}\n\s+required\n\s+errors=\{fieldErrors\.confirm_password\}\n\s+\/>/,
+  );
+  // DEV-001: the design's first and last names, side by side, each labelled
+  // with its own autocomplete token and its own server message.
+  assert.ok(
+    flat.includes(
+      '<Columns columns="2"> <TextField id="sign-up-first-name" name="first_name" label="First name" autoComplete="given-name" required errors={fieldErrors.first_name} /> <TextField id="sign-up-last-name" name="last_name" label="Last name" autoComplete="family-name" required errors={fieldErrors.last_name} /> </Columns>',
+    ),
+  );
+  // DEV-001: the design's required acknowledgment: one checkbox with its one
+  // fixed value, the design's placeholder for counsel's final text, links to
+  // the Terms and the Privacy notice, and its server message tied to it.
+  assert.ok(
+    flat.includes(
+      '<Choice type="checkbox" id="sign-up-agreement" name={AGREEMENT_FIELD} value={AGREEMENT_VALUE} required aria-invalid={agreementErrors.length > 0 ? true : undefined} aria-describedby={ agreementErrors.length > 0 ? "sign-up-agreement-errors" : undefined } label={ <> I agree to the{" "} <a className="link sm" href="/terms"> Terms </a>{" "} and{" "} <a className="link sm" href="/privacy"> Privacy notice </a>{" "} <span className="ph">[final text pending counsel]</span> </> } />',
+    ),
+  );
+  assert.ok(
+    flat.includes(
+      '{agreementErrors.length > 0 ? ( <ul className="rz-errors" id="sign-up-agreement-errors"> {agreementErrors.map((message) => ( <li className="err" key={message}> <Icon name="error" /> <span>{message}</span> </li> ))} </ul> ) : null}',
+    ),
+  );
+  assert.match(
+    code,
+    /\n {2}const agreementErrors = fieldErrors\[AGREEMENT_FIELD\] \?\? \[\];\n/,
   );
   // Each show and hide control is a native button (the design system's
   // default type), named for its state and pointed at its own field, so it
@@ -2700,42 +2803,56 @@ test("36. the sign-up page is an accessible design-system form with show and hid
     [...new Set([...code.matchAll(/\bstate\.\w+/g)].map((match) => match[0]))],
     ["state.status", "state.fieldErrors"],
   );
-  // DEV-001: one more fixed message: the attorney path's next step, shown
-  // only after a submission on that path (pinned below).
+  // DEV-001: one more fixed message: the attorney entry's next step, shown
+  // only after a submission on that entry (pinned below).
   assert.equal(code.match(/<Alert\b/g).length, 4);
   // The neutral outcome claims no account, email, or session.
-  const flat = code.replace(/\s+/g, " ");
   assert.ok(
     flat.includes(
       '{state.status === "submitted" ? ( <Alert tone="information" title="Check your email" role="status"> If this email address can be used for a new account, look for a confirmation link from Rosuno. Delivery isn&apos;t guaranteed, and nothing is active until you use the link. If no email arrives, you may already have an account: try signing in. </Alert> ) : null}',
     ),
   );
-  // DEV-001: the account-type choice is two design-system radios above the
-  // form and outside it, so nothing it holds is posted: the registration's
-  // action, posted fields and fixed messages are unchanged. It changes only
-  // the copy and the next step; the attorney path adds one fixed message and
-  // one fixed link to the attorney application, which decides on its own.
-  const accountType =
-    '<FieldGroup id="sign-up-account-type" legend="How will you use Rosuno?" > <Choice type="radio" name="account_type" label="I\'m looking for legal help" hint="Find an attorney and request a consultation." checked={!attorneyPath} onChange={() => setAttorneyPath(false)} /> <Choice type="radio" name="account_type" label="I\'m an attorney" hint="Create your account first, then apply. Choosing this grants nothing by itself." checked={attorneyPath} onChange={() => setAttorneyPath(true)} /> </FieldGroup>';
-  assert.equal(flat.split(accountType).length, 2);
-  assert.ok(flat.indexOf(accountType) < flat.indexOf("<form "));
-  assert.equal(code.match(/name="account_type"/g).length, 2);
-  assert.equal(code.match(/<Choice\b/g).length, 2);
-  assert.equal(code.match(/\bsetAttorneyPath\b/g).length, 3);
+  // DEV-001: two entries over the same form: the client entry by default and
+  // the attorney entry for exactly path=attorney, the one query value read
+  // (no account-type control remains). The entry chooses only fixed copy, the
+  // aside, the hidden routing hint, the sign-in link's continuation to the
+  // attorney application, and the link to the other entry; it confers
+  // nothing.
   assert.match(
     code,
-    /\n {2}const \[attorneyPath, setAttorneyPath\] = useState\(false\);\n/,
+    /\n {2}const attorneyPath = use\(searchParams\)\.path === "attorney";\n/,
+  );
+  assert.equal(code.match(/searchParams/g).length, 3);
+  assert.doesNotMatch(code, /account_type|setAttorneyPath|FieldGroup/);
+  assert.equal(code.match(/<Choice\b/g).length, 1);
+  assert.equal(code.match(/<AuthFrame\b/g)?.length, 1);
+  assert.ok(
+    flat.includes(
+      "<AuthFrame aside={attorneyPath ? ATTORNEY_AUTH_ASIDE : undefined}>",
+    ),
   );
   const attorneyNext =
-    '{state.status === "submitted" && attorneyPath ? ( <Alert tone="information" title="Your next step as an attorney"> Confirm your email address, sign in, then continue to the attorney application. </Alert> ) : null} {state.status === "submitted" && attorneyPath ? ( <Cluster> <ButtonLink variant="primary" href="/attorney/apply"> Continue to the attorney application </ButtonLink> </Cluster> ) : null}';
+    '{state.status === "submitted" && attorneyPath ? ( <Alert tone="information" title="Your next step as an attorney"> Confirm your email address. The link brings you back to Rosuno, where you&apos;ll start your attorney application. </Alert> ) : null}';
   assert.equal(flat.split(attorneyNext).length, 2);
-  assert.equal(code.match(/\battorneyPath\b/g).length, 5);
+  const attorneyCopy = [
+    '<Eyebrow>{attorneyPath ? "Apply to join" : "Sign up"}</Eyebrow>',
+    '{attorneyPath ? "Create your attorney account" : "Create your account"}',
+    "{attorneyPath ? ( <Text tone=\"muted\"> Start with your Rosuno account. Once you confirm your email address, you&apos;ll continue to the attorney application. Creating an account doesn&apos;t verify you or make you visible to clients: your application is reviewed separately. </Text> ) : (",
+    '{attorneyPath ? ( <Text tone="muted"> Already have a Rosuno account? Sign in with it instead, and you&apos;ll continue to the attorney application. </Text> ) : ( <Text tone="muted">Are you an attorney?</Text> )}',
+    '{attorneyPath ? ( <ButtonLink variant="tertiary" href="/sign-up"> Looking for legal help? Create a client account </ButtonLink> ) : ( <ButtonLink variant="tertiary" href="/sign-up?path=attorney"> Apply to join as an attorney </ButtonLink> )}',
+    'href={ attorneyPath ? "/sign-in?continuation=%2Fattorney%2Fapply" : "/sign-in" }',
+  ];
+  for (const piece of attorneyCopy) {
+    assert.equal(flat.split(piece).length, 2, piece);
+  }
+  assert.equal(code.match(/\battorneyPath\b/g).length, 10);
   assert.doesNotMatch(
     flat,
     /\b(?:created|sent|success|welcome|verified|signed in)\b/i,
   );
-  // Every component comes from the design system; the only native element is
-  // the form, and nothing is styled here.
+  // Every component comes from the design system; the native elements are
+  // the form, the attorney entry's hidden field and the acknowledgment's
+  // links, placeholder and message list, and nothing is styled inline.
   const imported = source
     .match(
       /import \{([^}]+)\} from "\.\.\/\.\.\/src\/presentation\/design-system\.tsx";/,
@@ -2751,14 +2868,17 @@ test("36. the sign-up page is an accessible design-system form with show and hid
   // component still comes from the design system, and the frame wraps
   // the page exactly once.
   assert.deepEqual(used, [...imported, "AuthFrame"].sort());
-  assert.equal(code.match(/<AuthFrame>/g)?.length, 1);
   assert.deepEqual(
     [...new Set([...code.matchAll(/<([a-z]\w*)/g)].map((match) => match[1]))],
-    ["form"],
+    ["form", "input", "a", "span", "ul", "li"],
+  );
+  assert.deepEqual(
+    [...new Set([...code.matchAll(/className="([^"]+)"/g)].map((m) => m[1]))],
+    ["link sm", "ph", "rz-errors", "err"],
   );
   assert.doesNotMatch(
     code,
-    /className|\bstyle=|#[0-9a-f]{3,8}\b|rgb\(|hsl\(|\.css|<style\b|https?:/i,
+    /\bstyle=|#[0-9a-f]{3,8}\b|rgb\(|hsl\(|\.css|<style\b|https?:/i,
   );
   // DEV-001: the shared auth frame is the public site frame, so the page
   // names no density of its own.
@@ -2768,20 +2888,31 @@ test("36. the sign-up page is an accessible design-system form with show and hid
   );
   assert.deepEqual(
     [...code.matchAll(/\bhref="([^"]+)"/g)].map((match) => match[1]),
-    ["/attorney/apply", "/sign-in", "/"],
+    ["/terms", "/privacy", "/", "/sign-up", "/sign-up?path=attorney"],
   );
   assert.doesNotMatch(
     source,
     /\b(?:demo|fake|mock|sample|dummy|lorem|ipsum|todo|fixme)\b|@[a-z0-9-]+\.[a-z]{2,}|WCAG|certif/i,
   );
-  // DEV-001: "attorney" appears only in the account-type choice, the
-  // attorney path's next step, and the one state naming the path, all pinned
-  // above.
+  // DEV-001: "attorney" appears only in the entry's own copy, the attorney
+  // next step and the routing hint, all pinned above.
+  let rest = flat.replace(attorneyNext, "");
+  for (const piece of attorneyCopy) {
+    rest = rest.replace(piece, "");
+  }
   assert.doesNotMatch(
-    flat
-      .replace(accountType, "")
-      .replace(attorneyNext, "")
-      .replace(/\b(?:attorneyPath|setAttorneyPath)\b/g, ""),
+    rest
+      .replace(
+        '{attorneyPath ? ( <input type="hidden" name={REGISTRATION_PATH_FIELD} value="attorney" /> ) : null}',
+        "",
+      )
+      .replace(
+        "<AuthFrame aside={attorneyPath ? ATTORNEY_AUTH_ASIDE : undefined}>",
+        "",
+      )
+      .replace(/import \{ ATTORNEY_AUTH_ASIDE, AuthFrame, \}/, "")
+      .replace('const attorneyPath = use(searchParams).path === "attorney";', "")
+      .replace(/\battorneyPath\b/g, ""),
     /attorney|lawyer|\bstaff\b|capabilit|eligib|jurisdiction|booking|payment|subject|\.signUp\b/i,
   );
   assert.doesNotMatch(
@@ -4369,6 +4500,8 @@ test("37. the privileged module stays server-only, and no public signUp or enrol
       // the byte ceiling, the content-type check, and the URL lifetime.
       "../../application/protected-resources.ts",
       "../../application/staff-verification.ts",
+      // DEV-001: the registration path hint's one fixed user-metadata key.
+      "../../application/workspace-routing.ts",
     ],
   );
   assertPrivilegedExports(provisioning);
@@ -4682,25 +4815,30 @@ test("37. the privileged module stays server-only, and no public signUp or enrol
     /next\/headers|cookies|\bheaders\s*[:(]|Authorization|\bconsole\b|\bthrow\b/,
   );
   // Admin creation carries exactly the email, the password, and an
-  // unconfirmed state: no metadata, role, or redirect.
+  // unconfirmed state: no role or redirect. DEV-001: and the registration
+  // path hint as user metadata under its one fixed key (a routing hint that
+  // confers nothing); never app metadata, a role or a redirect.
   assert.match(
     provisioning,
-    /await admin\.auth\.admin\.createUser\(\{\n {8}email,\n {8}password,\n {8}email_confirm: false,\n {6}\}\);/,
+    /await admin\.auth\.admin\.createUser\(\{\n {8}email,\n {8}password,\n {8}email_confirm: false,\n {8}user_metadata: \{ \[REGISTRATION_PATH_KEY\]: registrationPath \},\n {6}\}\);/,
   );
   assert.equal(provisioning.match(/\.createUser\(/g).length, 1);
   assert.match(
     provisioning,
     /await publicClient\.auth\.resend\(\{\n {8}type: "signup",\n {8}email,\n {6}\}\);/,
   );
+  assert.equal(provisioning.match(/user_metadata/g).length, 1);
   assert.doesNotMatch(
     provisioning,
-    /user_metadata|app_metadata|redirectTo|emailRedirectTo|options:/,
+    /app_metadata|redirectTo|emailRedirectTo|options:/,
   );
   // The application boundary stays provider-neutral and holds no state.
   const application = codeOf(read("src/application/client-registration.ts"));
   assert.deepEqual(importsOf(read("src/application/client-registration.ts")), [
     "./form-operation.ts",
     "./session.ts",
+    // DEV-001: the registration path hint's reading (registrationPathOf).
+    "./workspace-routing.ts",
   ]);
   assert.doesNotMatch(
     application,
