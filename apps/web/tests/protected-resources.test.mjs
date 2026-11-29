@@ -290,15 +290,51 @@ test("S3-M4. artifact types are recognized from leading bytes only; object paths
   assert.equal(storedSecondsOf(12_000), 12);
   assert.equal(storedSecondsOf(12_001), 13);
   // A file input left empty is no file; a text value is not a file.
+  // DEV-001 (hosted-test D10): every shape a runtime decodes an empty file
+  // input into is no file (a missing field, an empty string, a file with no
+  // bytes and an empty or placeholder name, a bare empty Blob); a file object
+  // from another realm (not this module's Blob class) is still read by its
+  // shape; only a file with bytes is a file, and an empty attachment is never
+  // a document.
   const data = new FormData();
   data.append("empty", new File([], ""));
+  data.append("empty-string", "");
+  data.append("empty-named", new File([], "undefined"));
+  data.append("empty-blob", new Blob([]));
   data.append("text", "synthetic");
   data.append("twice", new File([Uint8Array.of(1)], "a"));
   data.append("twice", new File([Uint8Array.of(1)], "b"));
+  data.append("real", new File([Uint8Array.of(1, 2)], ""));
   assert.equal(uploadFieldOf(data, "absent").kind, "none");
   assert.equal(uploadFieldOf(data, "empty").kind, "none");
+  assert.equal(uploadFieldOf(data, "empty-string").kind, "none");
+  assert.equal(uploadFieldOf(data, "empty-named").kind, "none");
+  assert.equal(uploadFieldOf(data, "empty-blob").kind, "none");
   assert.equal(uploadFieldOf(data, "text").kind, "invalid");
   assert.equal(uploadFieldOf(data, "twice").kind, "invalid");
+  const real = uploadFieldOf(data, "real");
+  assert.equal(real.kind, "file");
+  assert.equal(real.file.size, 2);
+  // A file decoded by another runtime (a foreign class with a file's shape).
+  const foreign = {
+    size: 3,
+    type: "application/pdf",
+    name: "evidence.pdf",
+    arrayBuffer: async () => Uint8Array.of(1, 2, 3).buffer,
+  };
+  const foreignEmpty = { ...foreign, size: 0, name: "" };
+  const fake = (value) => ({ getAll: () => [value] });
+  assert.equal(uploadFieldOf(fake(foreign), "x").kind, "file");
+  assert.equal(uploadFieldOf(fake(foreignEmpty), "x").kind, "none");
+  for (const odd of [
+    null,
+    42,
+    { size: "3", type: "", arrayBuffer: async () => null },
+    { size: -1, type: "", arrayBuffer: async () => null },
+    { size: 1, type: "" },
+  ]) {
+    assert.equal(uploadFieldOf(fake(odd), "x").kind, "invalid", String(odd));
+  }
 });
 
 // ---------------------------------------------------------------------------
