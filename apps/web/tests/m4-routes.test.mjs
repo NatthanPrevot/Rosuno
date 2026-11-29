@@ -130,6 +130,21 @@ write(
     },
   ),
 );
+// DEV-001 (hosted E2E D7): the staff pages' "Recorded" notice.
+write(
+  "recorded-notice.mjs",
+  relink(
+    transpile(
+      read("src/presentation/recorded-notice.tsx"),
+      "recorded-notice.tsx",
+    ),
+    {
+      react,
+      "react/jsx-runtime": jsxRuntime,
+      "./design-system.tsx": target("design-system.mjs"),
+    },
+  ),
+);
 write(
   "attorney-forms.mjs",
   relink(transpile(read("app/attorney/professional/forms.tsx"), "forms.tsx"), {
@@ -241,6 +256,9 @@ write(
       "src/application/staff-verification.ts",
     ),
     "../../../src/presentation/design-system.tsx": target("design-system.mjs"),
+    "../../../src/presentation/recorded-notice.tsx": target(
+      "recorded-notice.mjs",
+    ),
     "./actions.ts": target("actions.mjs"),
   }),
 );

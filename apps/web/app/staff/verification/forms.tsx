@@ -21,7 +21,7 @@
 // photo (publish or reject, with an optional staff note), naming the
 // attorney and the digest the reviewer saw; the server decides again.
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useMemo } from "react";
 
 import {
   INITIAL_ARTIFACT_ACCESS,
@@ -42,6 +42,10 @@ import {
   TextAreaField,
   TextField,
 } from "../../../src/presentation/design-system.tsx";
+import {
+  announcing,
+  RecordedNotice,
+} from "../../../src/presentation/recorded-notice.tsx";
 import {
   changeStage,
   decidePhoto,
@@ -129,37 +133,17 @@ function Outcome({ state }: { readonly state: StaffActionState }) {
   }
 }
 
-const RECORDED_EVENT = "rosuno:staff-recorded";
+// DEV-001 (hosted E2E D7): a recorded answer is announced to the page's
+// notice when it arrives, before the refreshed page may remove the form
+// (the effect-based announcement never ran for a form that was removed).
+const isRecorded = (state: StaffActionState) => state.status === "recorded";
 
 function useForm(action: Action) {
-  const form = useActionState(action, INITIAL_STAFF_STATE);
-  const [state] = form;
-  useEffect(() => {
-    if (state.status === "recorded") {
-      window.dispatchEvent(new Event(RECORDED_EVENT));
-    }
-  }, [state]);
-  return form;
+  const announced = useMemo(() => announcing(action, isRecorded), [action]);
+  return useActionState(announced, INITIAL_STAFF_STATE);
 }
 
-// The review's "Recorded" notice: shown after any form on the page recorded
-// a change, until the reviewer dismisses it.
-export function RecordedNotice() {
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    const show = () => setShown(true);
-    window.addEventListener(RECORDED_EVENT, show);
-    return () => window.removeEventListener(RECORDED_EVENT, show);
-  }, []);
-  return shown ? (
-    <Alert tone="success" title="Recorded" role="status">
-      The change and its audit record were saved; the record below shows it.{" "}
-      <button type="button" className="st-link" onClick={() => setShown(false)}>
-        Dismiss
-      </button>
-    </Alert>
-  ) : null;
-}
+export { RecordedNotice };
 
 function EvidenceFields({
   prefix,

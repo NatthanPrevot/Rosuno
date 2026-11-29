@@ -608,7 +608,9 @@ test("DWR-7. the account strip is drawn by each signed-in area's layout from the
   const strip = read("app/account/strip.tsx");
   assert.ok(
     strip.includes(
-      "const summary = accountSummaryOf(\n    await resolveAccountStanding(ACCOUNT_STANDING_SOURCES),\n    area,\n  );",
+      // DEV-001 (hosted E2E D6): with the requests for more information,
+      // so the strip's label matches the application page.
+      "const summary = accountSummaryOf(\n    await resolveAccountStanding(ACCOUNT_STANDING_WITH_REQUESTS),\n    area,\n  );",
     ),
   );
   assert.match(

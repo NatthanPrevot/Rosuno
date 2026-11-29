@@ -40,7 +40,11 @@ import {
   Timeline,
 } from "../../../../../src/presentation/staff-workspace.tsx";
 import { requireSteppedUp } from "../../../../account/gate.ts";
-import { ReviewForm, StaffDocumentOpenForm } from "../forms.tsx";
+import {
+  RecordedNotice,
+  ReviewForm,
+  StaffDocumentOpenForm,
+} from "../forms.tsx";
 
 export const metadata: Metadata = {
   title: "Practice-area review",
@@ -204,6 +208,8 @@ export default async function StaffPracticeAreaReviewPage({
             label: "Practice-area queue",
           }}
         >
+          {/* DEV-001 (hosted E2E D7): stays after a decided form is gone. */}
+          <RecordedNotice />
           <Block title="Attorney">
             <KeyValues
               items={[

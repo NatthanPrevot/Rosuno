@@ -25,7 +25,19 @@ import {
   TextField,
 } from "../../../../src/presentation/design-system.tsx";
 import { OUTCOME_MESSAGES } from "../../../../src/presentation/practice-area-labels.ts";
+import {
+  announcing,
+  RecordedNotice,
+} from "../../../../src/presentation/recorded-notice.tsx";
 import { openDocumentAction, reviewAction } from "./actions.ts";
+
+const announcedReview = announcing(
+  reviewAction,
+  (state: StaffPracticeAreaActionState) =>
+    state.status === "outcome" && state.outcome === "applied",
+);
+
+export { RecordedNotice };
 
 function errorsOf(state: StaffPracticeAreaActionState, field: string) {
   return state.status === "invalid" ? state.errors[field] : undefined;
@@ -116,8 +128,11 @@ export function ReviewForm({
     readonly name: string;
   }[];
 }) {
+  // DEV-001 (hosted E2E D7): an applied decision is announced to the
+  // page's "Recorded" notice, which stays after the refreshed page removes
+  // the decided form.
   const [state, formAction, pending] = useActionState(
-    reviewAction,
+    announcedReview,
     INITIAL_STAFF_PRACTICE_AREA_STATE,
   );
   const message =
