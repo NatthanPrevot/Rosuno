@@ -276,9 +276,18 @@ test("1. the design system is exactly its contracted files and entry chain", () 
     filesIn("public/"),
     [
       ...fontFiles,
+      // DEV-001 pass 6 (PASS6-SPEC §4 row 33): the Rosuno mark as the
+      // favicon.
+      "public/favicon.svg",
       "public/icons/chevron-down.svg",
       ...illustrationFiles,
     ].sort(),
+  );
+  // The favicon is presentation attributes only: no style, script, link or
+  // embedded document.
+  assert.doesNotMatch(
+    read("public/favicon.svg"),
+    /<style|<script|href|foreignObject|\son[a-z]+=/i,
   );
   // Each illustration is a real JPEG (the start-of-image marker).
   for (const file of illustrationFiles) {

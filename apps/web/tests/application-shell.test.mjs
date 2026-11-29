@@ -348,7 +348,9 @@ test("2. root layout is shared by every route and renders its children", () => {
   );
   assert.match(
     source,
-    /export const metadata: Metadata = \{\s*title: "Rosuno",\s*\};/,
+    // DEV-001 pass 6 (PASS6-SPEC §4 row 33, the design's Rosuno mark): and
+    // the favicon, one same-origin SVG.
+    /export const metadata: Metadata = \{\s*title: "Rosuno",\s*icons: \{ icon: \[\{ url: "\/favicon\.svg", type: "image\/svg\+xml" \}\] \},\s*\};/,
   );
   // The component is its return alone: no code runs in its parameters or
   // before its JSX tree.
@@ -1279,7 +1281,12 @@ test("13. generic shell contains no feature-specific business logic or records",
       .replace(/^"use client";\n/, "")
       .replace(/^import [^;]*;\n/gm, "")
       .replace(/^type \w+ = \{\n[^}]*\};\n/gm, "")
-      .replace(/^export const metadata: Metadata = \{\n[^}]*\};\n/m, "");
+      // DEV-001 pass 6 (PASS6-SPEC §4 row 33): the root metadata's one
+      // nested literal is the favicon.
+      .replace(
+        /^export const metadata: Metadata = \{\n(?:[^{}\n]*\n| {2}icons: \{ icon: \[\{ url: "\/favicon\.svg", type: "image\/svg\+xml" \}\] \},\n)*\};\n/m,
+        "",
+      );
     assert.equal(preamble.trim(), "", file);
   }
 });
