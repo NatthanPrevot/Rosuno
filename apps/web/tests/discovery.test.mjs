@@ -260,12 +260,15 @@ function form(fields) {
   return data;
 }
 
+// DEV-001 pass 6: a selection carries the card's request path separately
+// from the availability filter the client saw (null: the page asks).
 const SELECTION = Object.freeze({
   attorneyId: ATTORNEY,
   jurisdictionId: J_A,
   practiceAreaId: null,
   availability: "any",
   page: 1,
+  requestPath: null,
 });
 const CANONICAL = `/find-an-attorney/select?attorney=${ATTORNEY}&jurisdiction=${J_A}&availability=any&page=1`;
 
@@ -278,6 +281,21 @@ test("S5-1. a continuation is only the attorney selection path rebuilt from chec
   assert.equal(continuationOf(CANONICAL), CANONICAL);
   const withArea = `/find-an-attorney/select?attorney=${ATTORNEY}&jurisdiction=${J_A}&practice_area=${AREA}&availability=scheduled&page=3`;
   assert.equal(continuationOf(withArea), withArea);
+  // DEV-001 pass 6: the card's request path (path) is a selection key of its
+  // own, independent of the availability filter.
+  const withPath = `${CANONICAL}&path=instant`;
+  assert.equal(continuationOf(withPath), withPath);
+  assert.equal(
+    selectionPath({ ...SELECTION, page: 3, requestPath: "scheduled" }),
+    CANONICAL.replace("page=1", "page=3") + "&path=scheduled",
+  );
+  assert.equal(
+    continuationOf(
+      `/find-an-attorney/select?path=scheduled&page=1&availability=any&jurisdiction=${J_A}&attorney=${ATTORNEY}`,
+    ),
+    `${CANONICAL}&path=scheduled`,
+  );
+  assert.equal(continuationOf(`${CANONICAL}&path=`), CANONICAL);
   // Reordered parameters are rebuilt in canonical order; an empty practice
   // area is the same as none.
   assert.equal(
@@ -304,6 +322,10 @@ test("S5-1. a continuation is only the attorney selection path rebuilt from chec
     `${CANONICAL}&next=/`,
     `${CANONICAL}&page=2`,
     `${CANONICAL}&attorney=${OTHER_ATTORNEY}`,
+    `${CANONICAL}&path=any`,
+    `${CANONICAL}&path=soon`,
+    `${CANONICAL}&path=instant&path=instant`,
+    `${CANONICAL}&path=INSTANT`,
     CANONICAL.replace("page=1", "page=0"),
     CANONICAL.replace("page=1", "page=26"),
     CANONICAL.replace("page=1", "page=01"),
@@ -1285,7 +1307,27 @@ test("S5-13b. the intake continuation carries exactly a checked selection and is
     practiceAreaId: AREA,
     availability: "instant",
     page: 2,
+    requestPath: null,
   });
+  // DEV-001 pass 6: the card's request path travels with the continuation.
+  const withPath = intakeContinuationOf({ ...values, path: "scheduled" });
+  assert.deepEqual(withPath, { ...selection, requestPath: "scheduled" });
+  assert.equal(
+    intakeContinuationQuery(withPath),
+    `next=select&attorney=${ATTORNEY}&jurisdiction=${J_A}&practice_area=${AREA}&availability=instant&dpage=2&path=scheduled`,
+  );
+  assert.equal(
+    selectionPath(withPath),
+    `/find-an-attorney/select?attorney=${ATTORNEY}&jurisdiction=${J_A}&practice_area=${AREA}&availability=instant&page=2&path=scheduled`,
+  );
+  const pathForm = new FormData();
+  for (const [name, value] of Object.entries({
+    ...values,
+    path: "scheduled",
+  })) {
+    pathForm.append(name, value);
+  }
+  assert.deepEqual(intakeContinuationOfForm(pathForm), withPath);
   assert.equal(
     intakeContinuationQuery(selection),
     `next=select&attorney=${ATTORNEY}&jurisdiction=${J_A}&practice_area=${AREA}&availability=instant&dpage=2`,
@@ -1302,6 +1344,8 @@ test("S5-13b. the intake continuation carries exactly a checked selection and is
     { ...values, availability: "soon" },
     { ...values, dpage: "26" },
     { ...values, dpage: undefined },
+    { ...values, path: "any" },
+    { ...values, path: ["instant", "instant"] },
   ]) {
     assert.equal(intakeContinuationOf(broken), null, JSON.stringify(broken));
   }

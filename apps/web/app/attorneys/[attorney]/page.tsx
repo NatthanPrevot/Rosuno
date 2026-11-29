@@ -6,6 +6,11 @@
 // own order; the published reviews come through the public review sources
 // only. The booking panel links to the selection page for each request path
 // the attorney offers; nothing is requested, held or stored here. DEV-001
+// pass 6: a profile opened from a result carries that result's directory
+// context (practice area, availability filter, page), which the selection
+// records as the filters the client saw; the request path travels
+// separately. Without a context (a direct link) the path is the filter, on
+// the first page (owner decision D1 interim). DEV-001
 // pass 5 (Feature 4): the attorney's published profile photo, from the one
 // public photo read, in the portrait (initials without one).
 
@@ -15,6 +20,9 @@ import { connection } from "next/server";
 
 import { resolvePublicPhotoPaths } from "../../../src/application/attorney-photo.ts";
 import {
+  directoryPathOf,
+  profileContextOf,
+  profileSelectionOf,
   resolveAttorneyProfile,
   selectionPath,
 } from "../../../src/application/discovery.ts";
@@ -63,11 +71,14 @@ export default async function AttorneyProfilePage({
   readonly params: Promise<{ readonly attorney: string }>;
   readonly searchParams: Promise<{
     readonly jurisdiction?: string | string[];
+    readonly practice_area?: string | string[];
+    readonly availability?: string | string[];
+    readonly page?: string | string[];
   }>;
 }) {
   await connection();
   const { attorney } = await params;
-  const { jurisdiction } = await searchParams;
+  const { jurisdiction, ...seen } = await searchParams;
   const view = await resolveAttorneyProfile(
     DISCOVERY_SOURCES,
     attorney,
@@ -104,29 +115,24 @@ export default async function AttorneyProfilePage({
     resolvePublicPhotoPaths(ATTORNEY_PHOTO_SOURCES, [attorney]),
   ]);
   const first = firstNameOf(profile.displayName);
+  const context = profileContextOf(seen, jurisdictionId);
   const directory =
-    jurisdictionId === null
-      ? "/find-an-attorney"
-      : `/find-an-attorney?jurisdiction=${jurisdictionId}`;
+    context !== null
+      ? directoryPathOf(context)
+      : jurisdictionId === null
+        ? "/find-an-attorney"
+        : `/find-an-attorney?jurisdiction=${jurisdictionId}`;
   const talkNow =
     jurisdictionId !== null && profile.availableNow
-      ? selectionPath({
-          attorneyId: attorney,
-          jurisdictionId,
-          practiceAreaId: null,
-          availability: "instant",
-          page: 1,
-        })
+      ? selectionPath(
+          profileSelectionOf(attorney, jurisdictionId, context, "instant"),
+        )
       : null;
   const schedule =
     jurisdictionId !== null && profile.windows.length > 0
-      ? selectionPath({
-          attorneyId: attorney,
-          jurisdictionId,
-          practiceAreaId: null,
-          availability: "scheduled",
-          page: 1,
-        })
+      ? selectionPath(
+          profileSelectionOf(attorney, jurisdictionId, context, "scheduled"),
+        )
       : null;
   return (
     <SitePage session={shell.session} signOut={signOut}>

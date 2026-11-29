@@ -39,6 +39,7 @@ import {
 } from "../src/application/appearance-schema.ts";
 import {
   discoveryQueryOf,
+  profilePathFor,
   resolveDirectory,
   selectionPath,
   type DirectoryView,
@@ -239,32 +240,35 @@ function AvailableNow({
             aria-label="Attorneys available now"
             role="region"
           >
-            {entries.map((entry) => (
-              <AttorneyCard
-                key={entry.attorneyId}
-                entry={entry}
-                jurisdictionName={jurisdiction.name}
-                profileHref={`/attorneys/${entry.attorneyId}?jurisdiction=${jurisdiction.id}`}
-                talkNowHref={selectionPath({
-                  attorneyId: entry.attorneyId,
-                  jurisdictionId: jurisdiction.id,
-                  practiceAreaId: null,
-                  availability: "instant",
-                  page: 1,
-                })}
-                scheduleHref={
-                  entry.scheduledAvailability
-                    ? selectionPath({
-                        attorneyId: entry.attorneyId,
-                        jurisdictionId: jurisdiction.id,
-                        practiceAreaId: null,
-                        availability: "scheduled",
-                        page: 1,
-                      })
-                    : null
-                }
-              />
-            ))}
+            {entries.map((entry) => {
+              // DEV-001 pass 6: the list the client saw is the first page of
+              // the "available now" filter; the card's choice travels as the
+              // request path.
+              const seen = {
+                attorneyId: entry.attorneyId,
+                jurisdictionId: jurisdiction.id,
+                practiceAreaId: null,
+                availability: "instant" as const,
+                page: 1,
+              };
+              return (
+                <AttorneyCard
+                  key={entry.attorneyId}
+                  entry={entry}
+                  jurisdictionName={jurisdiction.name}
+                  profileHref={profilePathFor(entry.attorneyId, seen)}
+                  talkNowHref={selectionPath({
+                    ...seen,
+                    requestPath: "instant",
+                  })}
+                  scheduleHref={
+                    entry.scheduledAvailability
+                      ? selectionPath({ ...seen, requestPath: "scheduled" })
+                      : null
+                  }
+                />
+              );
+            })}
           </div>
         ) : (
           <div className="panel row l-mt20-p36-40-g40-jcspace-between">

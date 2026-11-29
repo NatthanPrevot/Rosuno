@@ -65,6 +65,9 @@ export function StartIntakeForm({
             value={continuation.availability}
           />
           <input type="hidden" name="dpage" value={String(continuation.page)} />
+          {continuation.requestPath === null ? null : (
+            <input type="hidden" name="path" value={continuation.requestPath} />
+          )}
         </>
       )}
       {message === null ? null : (

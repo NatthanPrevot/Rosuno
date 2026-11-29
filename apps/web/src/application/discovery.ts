@@ -761,6 +761,7 @@ export function selectionOf(values: {
   readonly practice_area?: QueryValue;
   readonly availability?: QueryValue;
   readonly page?: QueryValue;
+  readonly path?: QueryValue;
 }): Selection | null {
   return selectionFrom({
     attorney: single(values.attorney),
@@ -768,6 +769,7 @@ export function selectionOf(values: {
     practice_area: single(values.practice_area),
     availability: single(values.availability),
     page: single(values.page),
+    path: single(values.path),
   });
 }
 
@@ -794,16 +796,95 @@ export type SelectionView =
       readonly backHref: string;
     };
 
+// DEV-001 pass 6: the directory context a result was seen in (the filters
+// and page of the directory or home list), carried to the attorney's profile
+// so a selection made there records the filters the client actually saw.
+export type DirectoryContext = {
+  readonly jurisdictionId: string;
+  readonly practiceAreaId: string | null;
+  readonly availability: AvailabilityFilter;
+  readonly page: number;
+};
+
+function directoryContextQuery(context: DirectoryContext): string {
+  return [
+    `jurisdiction=${context.jurisdictionId}`,
+    ...(context.practiceAreaId === null
+      ? []
+      : [`practice_area=${context.practiceAreaId}`]),
+    `availability=${context.availability}`,
+    `page=${context.page}`,
+  ].join("&");
+}
+
+// The directory address of a context.
+export function directoryPathOf(context: DirectoryContext): string {
+  return `/find-an-attorney?${directoryContextQuery(context)}`;
+}
+
 // The directory address a selection came from.
 export function directoryPathFor(selection: Selection): string {
-  return `/find-an-attorney?${[
-    `jurisdiction=${selection.jurisdictionId}`,
-    ...(selection.practiceAreaId === null
-      ? []
-      : [`practice_area=${selection.practiceAreaId}`]),
-    `availability=${selection.availability}`,
-    `page=${selection.page}`,
-  ].join("&")}`;
+  return directoryPathOf(selection);
+}
+
+// A listed attorney's profile address carrying the context it was seen in.
+export function profilePathFor(
+  attorneyId: string,
+  context: DirectoryContext,
+): string {
+  return `/attorneys/${attorneyId}?${directoryContextQuery(context)}`;
+}
+
+// The context a profile request carries, or null when it carries none (a
+// direct link: only a jurisdiction, or nothing) or any value is malformed or
+// names another jurisdiction than the profile's. Without a context, a
+// selection from the profile records the request path as the filter, on the
+// first page (the interim of owner decision D1).
+export function profileContextOf(
+  values: {
+    readonly practice_area?: QueryValue;
+    readonly availability?: QueryValue;
+    readonly page?: QueryValue;
+  },
+  jurisdictionId: string | null,
+): DirectoryContext | null {
+  if (
+    jurisdictionId === null ||
+    (values.practice_area === undefined &&
+      values.availability === undefined &&
+      values.page === undefined)
+  ) {
+    return null;
+  }
+  const query = discoveryQueryOf({ jurisdiction: jurisdictionId, ...values });
+  if (query.malformed || query.jurisdictionId !== jurisdictionId) {
+    return null;
+  }
+  return Object.freeze({
+    jurisdictionId,
+    practiceAreaId: query.practiceAreaId,
+    availability: query.availability,
+    page: query.page,
+  });
+}
+
+// The selection for one request path from a profile: the context's filters
+// and page when the profile carries one, else the path as the filter on the
+// first page.
+export function profileSelectionOf(
+  attorneyId: string,
+  jurisdictionId: string,
+  context: DirectoryContext | null,
+  requestPath: RequestPath,
+): Selection {
+  return Object.freeze({
+    attorneyId,
+    jurisdictionId,
+    practiceAreaId: context?.practiceAreaId ?? null,
+    availability: context?.availability ?? requestPath,
+    page: context?.page ?? 1,
+    requestPath,
+  });
 }
 
 const OPEN_STATES = Object.freeze(["submitted", "active"] as const);

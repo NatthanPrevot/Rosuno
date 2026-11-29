@@ -10,7 +10,9 @@
 // here ranks, recommends or reorders, and a directory render persists
 // nothing. Only the allowlisted public fields are shown. Each listed
 // attorney links to the public profile and to the selection page, where the
-// client chooses. DEV-001 pass 5 (Feature 4): the page's listed attorneys'
+// client chooses. DEV-001 pass 6: both carry the page's own filters and page
+// number (the filters the client saw, which the selection records), and the
+// card's Talk now or Schedule travels separately as the request path. DEV-001 pass 5 (Feature 4): the page's listed attorneys'
 // published profile photos come from one public photo read per page of
 // results; an attorney without one (or a read that fails) shows initials.
 
@@ -20,6 +22,7 @@ import { connection } from "next/server";
 import { resolvePublicPhotoPaths } from "../../src/application/attorney-photo.ts";
 import {
   discoveryQueryOf,
+  profilePathFor,
   resolveDirectory,
   selectionPath,
 } from "../../src/application/discovery.ts";
@@ -284,38 +287,35 @@ export default async function FindAnAttorneyPage({
               </div>
             ) : (
               <div className="grid3 l-mt18">
-                {results.entries.map((entry) => (
-                  <AttorneyCard
-                    key={entry.attorneyId}
-                    entry={entry}
-                    jurisdictionName={jurisdiction.name}
-                    photoUrl={photos.get(entry.attorneyId) ?? null}
-                    profileHref={`/attorneys/${entry.attorneyId}?jurisdiction=${jurisdiction.id}`}
-                    talkNowHref={
-                      entry.availableNow && query.availability !== "scheduled"
-                        ? selectionPath({
-                            attorneyId: entry.attorneyId,
-                            jurisdictionId: jurisdiction.id,
-                            practiceAreaId: query.practiceAreaId,
-                            availability: "instant",
-                            page: results.page,
-                          })
-                        : null
-                    }
-                    scheduleHref={
-                      entry.scheduledAvailability &&
-                      query.availability !== "instant"
-                        ? selectionPath({
-                            attorneyId: entry.attorneyId,
-                            jurisdictionId: jurisdiction.id,
-                            practiceAreaId: query.practiceAreaId,
-                            availability: "scheduled",
-                            page: results.page,
-                          })
-                        : null
-                    }
-                  />
-                ))}
+                {results.entries.map((entry) => {
+                  // DEV-001 pass 6: the filters and page the client saw.
+                  const seen = {
+                    attorneyId: entry.attorneyId,
+                    jurisdictionId: jurisdiction.id,
+                    practiceAreaId: query.practiceAreaId,
+                    availability: query.availability,
+                    page: results.page,
+                  };
+                  return (
+                    <AttorneyCard
+                      key={entry.attorneyId}
+                      entry={entry}
+                      jurisdictionName={jurisdiction.name}
+                      photoUrl={photos.get(entry.attorneyId) ?? null}
+                      profileHref={profilePathFor(entry.attorneyId, seen)}
+                      talkNowHref={
+                        entry.availableNow
+                          ? selectionPath({ ...seen, requestPath: "instant" })
+                          : null
+                      }
+                      scheduleHref={
+                        entry.scheduledAvailability
+                          ? selectionPath({ ...seen, requestPath: "scheduled" })
+                          : null
+                      }
+                    />
+                  );
+                })}
               </div>
             )}
             {results.previousPage === null &&
