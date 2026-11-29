@@ -54,6 +54,7 @@ import {
   LAUNCH_AUTHORIZATION_COLUMNS,
   LAUNCH_GATE_COLUMNS,
   LIFECYCLE_OUTCOMES,
+  MEMBER_IDENTITY_MAX,
   MEMBER_USER_COLUMNS,
   OPERATIONAL_JOB_COLUMNS,
   POLICY_TYPE_COLUMNS,
@@ -546,6 +547,19 @@ export function createConfigurationReads(
                   .select(MEMBER_USER_COLUMNS)
                   .in("id", ids)
                   .limit(ids.length + 1),
+              )
+            : UNREADABLE_ROWS;
+        },
+        // DEV-001: the email address and display name of staff members
+        // (staff_member_identities; the database answers staff members only,
+        // to a global manage_staff_capabilities grant at aal2).
+        memberIdentities: async (userIds: readonly string[]) => {
+          const ids = [...new Set(userIds)];
+          return ids.length > 0 &&
+            ids.length <= MEMBER_IDENTITY_MAX &&
+            ids.every(isUuid)
+            ? observedRead("memberIdentities", deadlineMs, () =>
+                client.rpc("staff_member_identities", { p_user_ids: ids }),
               )
             : UNREADABLE_ROWS;
         },

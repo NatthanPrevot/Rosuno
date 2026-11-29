@@ -1943,6 +1943,10 @@ function probes() {
           // MVP-001 S11 (20261127050000): the Legal Hold list (authenticated,
           // aal2, manage_legal_holds), which writes nothing.
           "staff_legal_holds:s",
+          // DEV-001 (20261201010000): the staff member identity read of the
+          // capability administration pages (authenticated, aal2, a global
+          // manage_staff_capabilities grant; stable), which writes nothing.
+          "staff_member_identities:s",
           // MVP-001 S11 (20261127040000): review moderation (authenticated, aal2,
           // moderate_reviews), which writes only reviews and audit events; no M4
           // relation.

@@ -1462,6 +1462,86 @@ test("SC-16. the catalog and the staff list page explicitly; capability grants s
   );
 });
 
+// DEV-001 (owner-reported defect): staff members are identified by their
+// display name or, without one, their email address, from the one identity
+// read (staff_member_identities); grants show who granted them.
+test("SC-16b. staff members are identified by display name or email address; grants name their staff grantor; without the identity read the pages still show, saying so", async () => {
+  const s = setup();
+  const unnamed = addStaff(s.world, 20);
+  const extra = grant(s.world, unnamed.userId, "view_operations", {
+    granted_by_user_id: s.admin.userId,
+  });
+  // A grant recorded by a User without a Staff Profile (bootstrap).
+  const outsider = addAccount(s.world, 21, { name: "Synthetic Outsider" });
+  grant(s.world, unnamed.userId, "moderate_reviews", {
+    granted_by_user_id: outsider.userId,
+  });
+  const list = await resolveCapabilityAdministration(sourcesOf(s, s.admin));
+  assert.equal(list.identitiesComplete, true);
+  const row = list.members.find((m) => m.userId === unnamed.userId);
+  assert.deepEqual(
+    [row.name, row.displayName, row.email],
+    ["synthetic-20@staff.invalid", null, "synthetic-20@staff.invalid"],
+  );
+  const admin = list.members.find((m) => m.userId === s.admin.userId);
+  assert.deepEqual(
+    [admin.name, admin.email],
+    ["Synthetic Admin", "synthetic-10@staff.invalid"],
+  );
+  // One identity read per page, for the listed staff members only.
+  assert.equal(
+    s.world.calls.filter((c) => c.startsWith("reads.memberIdentities:")).length,
+    1,
+  );
+  const member = await resolveMemberCapabilities(
+    sourcesOf(s, s.admin),
+    unnamed.userId,
+  );
+  assert.equal(member.identitiesRead, true);
+  assert.equal(member.member.name, "synthetic-20@staff.invalid");
+  const byId = new Map(member.grants.map((g) => [g.id, g]));
+  assert.deepEqual(byId.get(extra.id).grantedBy, {
+    name: "Synthetic Admin",
+    email: "synthetic-10@staff.invalid",
+  });
+  assert.deepEqual(
+    member.grants
+      .filter((g) => g.capability === "moderate_reviews")
+      .map((g) => g.grantedBy),
+    [null],
+  );
+  // Without the identity read (failed, or not in the database yet): the
+  // names fall back to the display name or the fixed words, and the pages
+  // say the addresses could not be read.
+  s.world.failures.add("reads.memberIdentities");
+  const fallback = await resolveCapabilityAdministration(sourcesOf(s, s.admin));
+  assert.equal(fallback.status, "ready");
+  assert.equal(fallback.identitiesComplete, false);
+  assert.deepEqual(
+    fallback.members
+      .filter((m) => [unnamed.userId, s.admin.userId].includes(m.userId))
+      .map((m) => [m.name, m.email]),
+    [
+      ["Synthetic Admin", null],
+      ["Name not provided", null],
+    ],
+  );
+  const degraded = await resolveMemberCapabilities(
+    sourcesOf(s, s.admin),
+    unnamed.userId,
+  );
+  assert.equal(degraded.identitiesRead, false);
+  assert.ok(degraded.grants.every((g) => g.grantedBy === null));
+  // A caller without the global grant reads no identity at all.
+  s.world.failures.delete("reads.memberIdentities");
+  s.world.calls.length = 0;
+  assert.equal(
+    (await resolveCapabilityAdministration(sourcesOf(s, s.scoped))).status,
+    "denied",
+  );
+  assert.ok(!s.world.calls.some((c) => c.startsWith("reads.memberIdentities")));
+});
+
 test("SC-17. intake configuration lists published versions newest first and starts the next version from the current definition", async () => {
   const s = setup();
   assert.deepEqual(

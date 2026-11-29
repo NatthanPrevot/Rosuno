@@ -2837,7 +2837,7 @@ test("36. the sign-up page is an accessible design-system form with show and hid
   const attorneyCopy = [
     '<Eyebrow>{attorneyPath ? "Apply to join" : "Sign up"}</Eyebrow>',
     '{attorneyPath ? "Create your attorney account" : "Create your account"}',
-    "{attorneyPath ? ( <Text tone=\"muted\"> Start with your Rosuno account. Once you confirm your email address, you&apos;ll continue to the attorney application. Creating an account doesn&apos;t verify you or make you visible to clients: your application is reviewed separately. </Text> ) : (",
+    '{attorneyPath ? ( <Text tone="muted"> Start with your Rosuno account. Once you confirm your email address, you&apos;ll continue to the attorney application. Creating an account doesn&apos;t verify you or make you visible to clients: your application is reviewed separately. </Text> ) : (',
     '{attorneyPath ? ( <Text tone="muted"> Already have a Rosuno account? Sign in with it instead, and you&apos;ll continue to the attorney application. </Text> ) : ( <Text tone="muted">Are you an attorney?</Text> )}',
     '{attorneyPath ? ( <ButtonLink variant="tertiary" href="/sign-up"> Looking for legal help? Create a client account </ButtonLink> ) : ( <ButtonLink variant="tertiary" href="/sign-up?path=attorney"> Apply to join as an attorney </ButtonLink> )}',
     'href={ attorneyPath ? "/sign-in?continuation=%2Fattorney%2Fapply" : "/sign-in" }',
@@ -2911,7 +2911,10 @@ test("36. the sign-up page is an accessible design-system form with show and hid
         "",
       )
       .replace(/import \{ ATTORNEY_AUTH_ASIDE, AuthFrame, \}/, "")
-      .replace('const attorneyPath = use(searchParams).path === "attorney";', "")
+      .replace(
+        'const attorneyPath = use(searchParams).path === "attorney";',
+        "",
+      )
       .replace(/\battorneyPath\b/g, ""),
     /attorney|lawyer|\bstaff\b|capabilit|eligib|jurisdiction|booking|payment|subject|\.signUp\b/i,
   );
@@ -3039,6 +3042,9 @@ const CONFIGURATION_RPCS = Object.freeze([
   "staff_jurisdiction_review_assessments",
   // MVP-001 S11 D2: the read of a jurisdiction's Regulatory Modes.
   "staff_jurisdiction_regulatory_modes",
+  // DEV-001 (20261201010000): the staff member identity read of the
+  // capability administration pages.
+  "staff_member_identities",
   "has_staff_capability",
 ]);
 // MVP-001 S2: the privileged module's only other calls are the three fixed
