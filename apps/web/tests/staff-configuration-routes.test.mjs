@@ -687,11 +687,16 @@ const react = import.meta.resolve("react");
 
 write(
   "wiring.mjs",
-  `export const wiring = { sources: null, log: [], path: "/staff" };
+  `export const wiring = { sources: null, log: [], path: "/staff", dashboard: null };
 const delegate = new Proxy({}, { get: (_t, key) => wiring.sources[key] });
 export const STAFF_CONFIGURATION_SOURCES = delegate;
 export const STAFF_VERIFICATION_SOURCES = delegate;
 export const ADMINISTRATION_SOURCES = delegate;
+// DEV-001 pass 6: the staff dashboard's reads, given by the test.
+export const STAFF_DASHBOARD_SOURCES = {
+  get staff() { return delegate; },
+  reads: async () => wiring.dashboard,
+};
 `,
 );
 write(
@@ -791,7 +796,9 @@ function targetOf(from, specifier) {
     path === "src/infrastructure/staff/staff-configuration-adapter.ts" ||
     path === "src/infrastructure/staff/staff-verification-adapter.ts" ||
     // DEV-001: the Attorneys list's administration sources (SR-14).
-    path === "src/infrastructure/staff/operations-adapter.ts"
+    path === "src/infrastructure/staff/operations-adapter.ts" ||
+    // DEV-001 pass 6: the staff dashboard's sources.
+    path === "src/infrastructure/staff/staff-dashboard-adapter.ts"
   ) {
     return target("wiring.mjs");
   }
@@ -817,9 +824,20 @@ function targetOf(from, specifier) {
 const { wiring } = await import(target("wiring.mjs"));
 const page = async (path) => import(build(path));
 
-async function render(path, sources, props) {
+// DEV-001 pass 6: the staff dashboard's reads answer nothing unless a test
+// gives them (a staff member whose grants open no dashboard figure).
+const rowsAnswer = (rows) => Promise.resolve({ kind: "rows", rows });
+const dashboardReads = (counts = []) => ({
+  queueCounts: () => rowsAnswer(counts),
+  schedule: () => rowsAnswer([]),
+  marketplaceCounts: () => rowsAnswer([]),
+  jurisdictionNames: () => rowsAnswer([]),
+});
+
+async function render(path, sources, props, dashboard = dashboardReads()) {
   wiring.sources = sources;
   wiring.log.length = 0;
+  wiring.dashboard = dashboard;
   const module = await page(path);
   const html = renderToStaticMarkup(await module.default(props));
   return {
@@ -865,9 +883,27 @@ const firstPage = { searchParams: Promise.resolve({}) };
 
 test("SR-4. the staff home links only to the surfaces the caller holds, and refused callers see a fixed message and no surface", async () => {
   const { w, admin, scoped, plain } = world();
-  const home = await render("app/staff/page.tsx", sources(w, admin));
+  // DEV-001 pass 6 (PASS6-SPEC §3.4, Staff.dc.html Dashboard): the database
+  // answers the verification queues for this holder of
+  // manage_attorney_verification; the dashboard's figure and tasks link to
+  // them, then the staff tools follow.
+  const queue = (name, value) => ({ queue: name, value, marker_at: null });
+  const home = await render(
+    "app/staff/page.tsx",
+    sources(w, admin),
+    undefined,
+    dashboardReads([
+      queue("verification.under_review", 2),
+      queue("practice_areas.waiting", 1),
+      queue("practice_areas.information_requested", 0),
+    ]),
+  );
   assert.deepEqual(home.log, ["connection"]);
   assert.deepEqual(home.hrefs, [
+    // DEV-001 pass 6: the headline figure, then the two tasks.
+    "/staff/verification",
+    "/staff/verification",
+    "/staff/verification/practice-areas",
     "/staff/verification",
     "/staff/policies",
     "/staff/jurisdictions",

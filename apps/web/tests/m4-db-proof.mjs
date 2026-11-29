@@ -1963,6 +1963,9 @@ function probes() {
           // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
           "staff_create_practice_area_subcategory:v",
           "staff_create_service_area:v",
+          // DEV-001 pass 6 (20261204020000): the staff dashboard reads (authenticated,
+          // aal2), stable, which write nothing.
+          "staff_dashboard_schedule:s",
           // MVP-001 S11 PS-A6 (see client_data_requests above).
           "staff_data_request:s",
           "staff_data_request_queue:s",
@@ -2002,6 +2005,8 @@ function probes() {
           // MVP-001 S11 (20261127050000): the Legal Hold list (authenticated,
           // aal2, manage_legal_holds), which writes nothing.
           "staff_legal_holds:s",
+          // DEV-001 pass 6 (see staff_dashboard_schedule above).
+          "staff_marketplace_counts:s",
           // DEV-001 (20261201010000): the staff member identity read of the
           // capability administration pages (authenticated, aal2, a global
           // manage_staff_capabilities grant; stable), which writes nothing.
@@ -2036,6 +2041,8 @@ function probes() {
           // which write only the appearance relations and audit events; no M4
           // relation.
           "staff_publish_site_appearance:v",
+          // DEV-001 pass 6 (see staff_dashboard_schedule above).
+          "staff_queue_counts:s",
           // MVP-001 S11 (20261127020000): staff outcome recording (authenticated,
           // aal2, manage_consultation_operations), which writes only the
           // Consultation, payment transitions through the S7 release path,

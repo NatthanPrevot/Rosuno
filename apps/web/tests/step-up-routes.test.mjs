@@ -616,6 +616,8 @@ export const OFFER_SOURCES = delegate;
 export const ATTORNEY_SCHEDULE_SOURCES = delegate;
 export const PRACTICE_AREA_SOURCES = delegate;
 export const ATTORNEY_PHOTO_SOURCES = delegate;
+// DEV-001 pass 6: the staff dashboard's sources (a stopped page reads none).
+export const STAFF_DASHBOARD_SOURCES = delegate;
 `;
 const NEXT_SERVER = `import { wiring } from "./wiring.mjs";
 export async function connection() { wiring.log.push("connection"); }
@@ -715,6 +717,8 @@ const WIRED = {
   // the verification review's photo decision (a stopped page or refused
   // action reads none of it).
   "src/infrastructure/professional/attorney-photo-adapter.ts": "wiring.mjs",
+  // DEV-001 pass 6: the staff dashboard's reads (a stopped page reads none).
+  "src/infrastructure/staff/staff-dashboard-adapter.ts": "wiring.mjs",
 };
 
 // Account pages and the real gate and account actions, over synthetic

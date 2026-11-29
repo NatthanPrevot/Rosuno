@@ -3429,6 +3429,17 @@ const STAFF_PRACTICE_AREA_RPCS = Object.freeze([
   "staff_practice_area_review",
   "staff_review_practice_area",
 ]);
+// DEV-001 pass 6 (PASS6-SPEC §3.4): the staff dashboard adapter calls the
+// three dashboard reads, each exactly once as a literal call through the
+// request's own unprivileged session (the jurisdictions' names come through
+// the operations adapter's own read); no other file names them.
+const STAFF_DASHBOARD_ADAPTER =
+  "src/infrastructure/staff/staff-dashboard-adapter.ts";
+const STAFF_DASHBOARD_RPCS = Object.freeze([
+  "staff_queue_counts",
+  "staff_dashboard_schedule",
+  "staff_marketplace_counts",
+]);
 // DEV-001 pass 5 (Feature 4): the attorney photo adapter calls the
 // attorney's photo functions, the staff photo read and decision, and the two
 // public photo reads, each exactly once as a literal call through the
@@ -3560,6 +3571,8 @@ const RPC_OCCURRENCES = Object.freeze({
   // DEV-001 pass 5: the practice-area functions and reads.
   [PRACTICE_AREA_ADAPTER]: PRACTICE_AREA_RPCS.length,
   [STAFF_PRACTICE_AREA_ADAPTER]: STAFF_PRACTICE_AREA_RPCS.length,
+  // DEV-001 pass 6: the staff dashboard reads.
+  [STAFF_DASHBOARD_ADAPTER]: STAFF_DASHBOARD_RPCS.length,
   // DEV-001 pass 5 (Feature 4): the attorney photo functions and reads.
   [ATTORNEY_PHOTO_ADAPTER]: ATTORNEY_PHOTO_RPCS.length,
 });
@@ -3909,6 +3922,8 @@ function assertQuotaRpcContract(codes) {
     for (const [adapter, names] of [
       [PRACTICE_AREA_ADAPTER, PRACTICE_AREA_RPCS],
       [STAFF_PRACTICE_AREA_ADAPTER, STAFF_PRACTICE_AREA_RPCS],
+      // DEV-001 pass 6: the staff dashboard reads.
+      [STAFF_DASHBOARD_ADAPTER, STAFF_DASHBOARD_RPCS],
       // DEV-001 pass 5 (Feature 4).
       [ATTORNEY_PHOTO_ADAPTER, ATTORNEY_PHOTO_RPCS],
     ]) {

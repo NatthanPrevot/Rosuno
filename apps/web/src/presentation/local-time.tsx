@@ -12,7 +12,13 @@
 
 import { useEffect, useState } from "react";
 
-export type LocalTimeStyle = "datetime" | "time" | "date" | "day-time";
+export type LocalTimeStyle =
+  | "datetime"
+  | "time"
+  | "date"
+  | "day-time"
+  // DEV-001 pass 6: the weekday and date alone (the staff dashboard rows).
+  | "day";
 
 const OPTIONS: Readonly<Record<LocalTimeStyle, Intl.DateTimeFormatOptions>> =
   Object.freeze({
@@ -34,6 +40,7 @@ const OPTIONS: Readonly<Record<LocalTimeStyle, Intl.DateTimeFormatOptions>> =
       timeZoneName: "short",
     },
     time: { hour: "numeric", minute: "2-digit", timeZoneName: "short" },
+    day: { weekday: "short", month: "short", day: "numeric" },
     date: {
       weekday: "short",
       month: "short",
