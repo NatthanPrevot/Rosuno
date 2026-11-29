@@ -5,7 +5,9 @@
 // parameter only names it; the database's own-row policies decide). Its
 // supporting information is editable while it is a draft or information is
 // requested; the history shows what the attorney may see (staff identity
-// and internal notes are never shown).
+// and internal notes are never shown). DEV-001 pass 6: its supporting
+// documents (upload within the requirements' maximum and removal while it
+// is editable; opening one's own document).
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -38,6 +40,9 @@ import {
 } from "../../../../../src/presentation/practice-area-labels.ts";
 import { requireSteppedUp } from "../../../../account/gate.ts";
 import {
+  DocumentDetachForm,
+  DocumentOpenForm,
+  DocumentUploadForm,
   RequestDetailsForm,
   SubmitRequestForm,
   WithdrawRequestForm,
@@ -47,6 +52,27 @@ export const metadata: Metadata = {
   title: "Practice-area request",
   robots: { index: false, follow: false },
 };
+
+// DEV-001 pass 6: a stored document's type, size and state in words.
+const TYPE_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  "application/pdf": "PDF",
+  "image/png": "PNG image",
+  "image/jpeg": "JPEG image",
+});
+
+const DOCUMENT_STATE_LABELS = Object.freeze({
+  available: { label: "Stored", tone: "success" },
+  pending: { label: "Upload not completed", tone: "warning" },
+  rejected: { label: "Not stored", tone: "error" },
+  unknown: { label: "Added", tone: "neutral" },
+} as const);
+
+function sizeText(bytes: number | null): string | null {
+  if (bytes === null) {
+    return null;
+  }
+  return bytes < 1000 ? `${bytes} bytes` : `${Math.round(bytes / 1000)} KB`;
+}
 
 function GateFrame({
   title,
@@ -203,6 +229,59 @@ export default async function PracticeAreaRequestPage({
           )}
         </Card>
       )}
+      {view.documentsMax > 0 || view.documents.length > 0 ? (
+        <Card
+          id="practice-area-request-documents-title"
+          title="Supporting documents"
+        >
+          {view.documents.length === 0 ? (
+            <Text tone="muted">No document has been added yet.</Text>
+          ) : (
+            <ul className="sm">
+              {view.documents.map((document, index) => {
+                const state = DOCUMENT_STATE_LABELS[document.state];
+                const facts = [
+                  document.mimeType === null
+                    ? null
+                    : (TYPE_LABELS[document.mimeType] ?? null),
+                  sizeText(document.byteSize),
+                ].filter((fact): fact is string => fact !== null);
+                return (
+                  <li key={document.resourceId}>
+                    <Cluster>
+                      <span>
+                        Document {index + 1}
+                        {facts.length === 0 ? "" : ` (${facts.join(", ")})`},
+                        added{" "}
+                        <LocalTime at={document.createdAt} style="datetime" />
+                      </span>
+                      <Pill tone={state.tone}>{state.label}</Pill>
+                    </Cluster>
+                    {document.state === "available" ? (
+                      <DocumentOpenForm resource={document.resourceId} />
+                    ) : null}
+                    {view.editable ? (
+                      <DocumentDetachForm
+                        request={request.id}
+                        resource={document.resourceId}
+                      />
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {view.canUpload ? (
+            <DocumentUploadForm request={request.id} />
+          ) : view.editable && view.documentsMax > 0 ? (
+            <Text tone="muted">
+              {view.documentsMax === 1
+                ? "This request accepts one document. Remove it to add another."
+                : `This request accepts up to ${view.documentsMax} documents. Remove one to add another.`}
+            </Text>
+          ) : null}
+        </Card>
+      ) : null}
       <Card id="practice-area-request-history-title" title="History">
         {view.events.length === 0 ? (
           <Text tone="muted">Nothing has happened yet.</Text>

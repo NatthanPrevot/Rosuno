@@ -29,11 +29,13 @@ export const RESOURCE_BYTE_CEILING = 1_000_000;
 // starting playback or a download (PS section 29; IMP section 13).
 export const SIGNED_URL_SECONDS = 60;
 
-// MVP-001 S10: and consultation documents.
+// MVP-001 S10: and consultation documents. DEV-001 pass 6: and practice-area
+// request documents (pass 5's resource kind).
 export const RESOURCE_KINDS = Object.freeze([
   "voice_memo",
   "verification_artifact",
   "document",
+  "practice_area_document",
 ] as const);
 
 export type ResourceKind = (typeof RESOURCE_KINDS)[number];

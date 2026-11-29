@@ -16,6 +16,8 @@
 // licence and not a specialist certification.
 
 import {
+  DOCUMENT_COLUMNS,
+  MAX_REQUEST_DOCUMENTS,
   type PracticeAreaAnswer,
   readEvent,
   readRequest,
@@ -25,6 +27,11 @@ import {
   type PracticeAreaRequest,
   type Subcategory,
 } from "./practice-areas.ts";
+import {
+  signedAccess,
+  type ProtectedStorage,
+  type ResourceCalls,
+} from "./protected-resources.ts";
 import {
   activeUserOf,
   attempt,
@@ -96,6 +103,9 @@ export type StaffPracticeAreaReads = {
   readonly eventsOf: (authorisationId: string) => Promise<RowsResult>;
   readonly subcategoriesOf: (practiceAreaId: string) => Promise<RowsResult>;
   readonly selectionsOf: (authorisationId: string) => Promise<RowsResult>;
+  // DEV-001 pass 6: one request's supporting documents (resource id and
+  // when it was added), under the request's row policy.
+  readonly documentsOf?: (requestId: string) => Promise<RowsResult>;
 };
 
 export type StaffPracticeAreaWrites = {
@@ -108,6 +118,10 @@ export type StaffPracticeAreaSources = {
   readonly reads: () => Promise<StaffPracticeAreaReads | null>;
   readonly writes: () => Promise<StaffPracticeAreaWrites | null>;
   readonly clock: () => number;
+  // DEV-001 pass 6: the shared protected resource functions and the private
+  // storage port, to open a supporting document.
+  readonly resources?: () => Promise<ResourceCalls | null>;
+  readonly storage?: () => Promise<ProtectedStorage | null>;
 };
 
 // ---------------------------------------------------------------------------
@@ -388,9 +402,67 @@ export type StaffPracticeAreaReview =
       readonly events: readonly PracticeAreaEvent[];
       readonly subcategories: readonly Subcategory[];
       readonly selections: readonly Selection[];
+      // DEV-001 pass 6: each listed request's supporting documents (by when
+      // they were added), or null when they could not be read.
+      readonly documents: Readonly<
+        Record<string, readonly RequestDocument[]>
+      > | null;
     };
 
+export type RequestDocument = {
+  readonly resourceId: string;
+  readonly createdAt: string;
+};
+
 const NOT_FOUND = Object.freeze({ status: "not-found" } as const);
+
+// The most requests whose documents one review lists.
+const MAX_DOCUMENT_REQUESTS = 10;
+
+function readRequestDocument(row: unknown): RequestDocument | null {
+  const f = readExact(row, DOCUMENT_COLUMNS);
+  return f !== null &&
+    isUuid(f.get("resource_id")) &&
+    isTimestamp(f.get("created_at"))
+    ? Object.freeze({
+        resourceId: f.get("resource_id") as string,
+        createdAt: f.get("created_at") as string,
+      })
+    : null;
+}
+
+async function requestDocuments(
+  reads: StaffPracticeAreaReads,
+  requests: readonly PracticeAreaRequest[],
+): Promise<Readonly<Record<string, readonly RequestDocument[]>> | null> {
+  const read = reads.documentsOf;
+  if (read === undefined) {
+    return null;
+  }
+  const listed = requests
+    .filter((r) => r.state !== "draft")
+    .slice(0, MAX_DOCUMENT_REQUESTS);
+  const lists = await Promise.all(
+    listed.map(async (request) => {
+      const rows = rowsOf(await attempt(() => read(request.id)));
+      return rows === null || rows.length > MAX_REQUEST_DOCUMENTS
+        ? null
+        : readRows(rows, readRequestDocument);
+    }),
+  );
+  if (lists.some((list) => list === null)) {
+    return null;
+  }
+  const out: Record<string, readonly RequestDocument[]> = {};
+  listed.forEach((request, index) => {
+    out[request.id] = Object.freeze(
+      [...(lists[index] as RequestDocument[])].sort((a, b) =>
+        a.createdAt.localeCompare(b.createdAt),
+      ),
+    );
+  });
+  return Object.freeze(out);
+}
 
 export async function resolveStaffPracticeAreaReview(
   sources: StaffPracticeAreaSources,
@@ -449,6 +521,7 @@ export async function resolveStaffPracticeAreaReview(
     const sorted = [...requests].sort((a, b) =>
       b.createdAt.localeCompare(a.createdAt),
     );
+    const documents = await requestDocuments(reads, sorted);
     return Object.freeze({
       status: "ready",
       header,
@@ -465,6 +538,7 @@ export async function resolveStaffPracticeAreaReview(
       ),
       subcategories: Object.freeze([...subcategories]),
       selections: Object.freeze([...selections]),
+      documents,
     });
   } catch {
     return UNAVAILABLE;
@@ -484,6 +558,12 @@ export type StaffPracticeAreaActionState =
   | {
       readonly status: "invalid";
       readonly errors: Readonly<Record<string, readonly string[]>>;
+    }
+  // DEV-001 pass 6: opening a supporting document.
+  | { readonly status: "download"; readonly url: string }
+  | {
+      readonly status: "document";
+      readonly result: "not_available" | "held";
     }
   | Refusal
   | StepUpRequired;
@@ -635,6 +715,59 @@ export async function reviewPracticeArea(
     return answer.kind === "rejected"
       ? UNAVAILABLE
       : Object.freeze({ status: "outcome", outcome: "unknown" });
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// DEV-001 pass 6: opens one supporting document of a request under review.
+// The verified staff member is established first; the database then
+// authorizes the exact resource for the caller (verification staff in the
+// request's jurisdiction once it is no longer a draft, never on their own
+// profile), and only then is a short-lived download address signed for its
+// own path.
+export async function openStaffPracticeAreaDocument(
+  sources: StaffPracticeAreaSources,
+  formData: unknown,
+): Promise<StaffPracticeAreaActionState> {
+  try {
+    if (!(formData instanceof FormData)) {
+      return UNAVAILABLE;
+    }
+    const resourceId = single(formData, "resource");
+    if (!isUuid(resourceId)) {
+      return UNAVAILABLE;
+    }
+    const reads = await staffReadsOf(sources);
+    if ("status" in reads) {
+      return reads;
+    }
+    const calls =
+      sources.resources === undefined
+        ? null
+        : await portFrom(sources.resources);
+    if (calls === null || sources.storage === undefined) {
+      return UNAVAILABLE;
+    }
+    const access = await signedAccess(
+      calls,
+      sources.storage,
+      resourceId,
+      "practice_area_document",
+      "attachment",
+    );
+    switch (access.kind) {
+      case "url":
+        return Object.freeze({ status: "download", url: access.url });
+      case "not-available":
+        return Object.freeze({ status: "document", result: "not_available" });
+      case "held":
+        return Object.freeze({ status: "document", result: "held" });
+      case "refused":
+        return DENIED;
+      default:
+        return UNAVAILABLE;
+    }
   } catch {
     return UNAVAILABLE;
   }

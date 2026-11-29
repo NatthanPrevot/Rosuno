@@ -25,7 +25,7 @@ import {
   TextField,
 } from "../../../../src/presentation/design-system.tsx";
 import { OUTCOME_MESSAGES } from "../../../../src/presentation/practice-area-labels.ts";
-import { reviewAction } from "./actions.ts";
+import { openDocumentAction, reviewAction } from "./actions.ts";
 
 function errorsOf(state: StaffPracticeAreaActionState, field: string) {
   return state.status === "invalid" ? state.errors[field] : undefined;
@@ -76,6 +76,15 @@ function Outcome({ state }: { readonly state: StaffPracticeAreaActionState }) {
         <Alert tone="warning" title="Confirm your sign-in" role="alert">
           Nothing was sent. Reload this page to confirm your sign-in with your
           authenticator app, then try again.
+        </Alert>
+      );
+    // DEV-001 pass 6: a supporting document that cannot be opened.
+    case "document":
+      return (
+        <Alert tone="warning" title="Not available" role="alert">
+          {state.result === "held"
+            ? "This document is under a hold and cannot be opened."
+            : "This document cannot be opened right now."}
         </Alert>
       );
     default:
@@ -194,6 +203,44 @@ export function ReviewForm({
             {LABELS[action]}
           </Button>
         </Cluster>
+      </Stack>
+    </form>
+  );
+}
+
+// DEV-001 pass 6: opens one supporting document (the database authorizes it
+// for this staff member first; the download address lasts a minute).
+export function StaffDocumentOpenForm({
+  resource,
+}: {
+  readonly resource: string;
+}) {
+  const [state, formAction, pending] = useActionState(
+    openDocumentAction,
+    INITIAL_STAFF_PRACTICE_AREA_STATE,
+  );
+  return (
+    <form action={formAction}>
+      <Stack gap="tight">
+        <Outcome state={state} />
+        <input type="hidden" name="resource" value={resource} />
+        {state.status === "download" ? (
+          <Cluster>
+            <a
+              className="btn btn-quiet"
+              data-variant="tertiary"
+              href={state.url}
+            >
+              Download now
+            </a>
+          </Cluster>
+        ) : (
+          <Cluster>
+            <Button variant="tertiary" type="submit" disabled={pending}>
+              Download
+            </Button>
+          </Cluster>
+        )}
       </Stack>
     </form>
   );

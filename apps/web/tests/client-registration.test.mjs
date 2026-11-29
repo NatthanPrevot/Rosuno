@@ -3412,6 +3412,9 @@ const PRACTICE_AREA_RPCS = Object.freeze([
   "attorney_submit_practice_area_request",
   "attorney_withdraw_practice_area_request",
   "attorney_set_practice_subcategory",
+  // DEV-001 pass 6: a request's supporting documents (start and detach).
+  "resource_begin_practice_area_document",
+  "attorney_detach_practice_area_document",
 ]);
 const STAFF_PRACTICE_AREA_ADAPTER =
   "src/infrastructure/staff/staff-practice-area-adapter.ts";

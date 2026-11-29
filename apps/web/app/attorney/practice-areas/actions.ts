@@ -14,10 +14,13 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import {
+  detachPracticeAreaDocument,
+  openPracticeAreaDocument,
   savePracticeAreaRequest,
   setPracticeSubcategory,
   startPracticeAreaRequest,
   submitPracticeAreaRequest,
+  uploadPracticeAreaDocument,
   withdrawPracticeAreaRequest,
   type PracticeAreaActionState,
 } from "../../../src/application/practice-areas.ts";
@@ -32,6 +35,10 @@ async function gated(
     return refusal;
   }
   const state = await operation();
+  // DEV-001 pass 6: a document upload's outcome changes the request page.
+  if (state.status === "document") {
+    revalidatePath("/attorney/practice-areas");
+  }
   if (state.status === "outcome") {
     revalidatePath("/attorney/practice-areas");
     revalidatePath("/attorney/professional");
@@ -81,4 +88,30 @@ export async function setSubcategory(
   formData: FormData,
 ): Promise<PracticeAreaActionState> {
   return gated(() => setPracticeSubcategory(PRACTICE_AREA_SOURCES, formData));
+}
+
+// DEV-001 pass 6: a request's supporting documents.
+export async function uploadDocument(
+  _previous: PracticeAreaActionState,
+  formData: FormData,
+): Promise<PracticeAreaActionState> {
+  return gated(() =>
+    uploadPracticeAreaDocument(PRACTICE_AREA_SOURCES, formData),
+  );
+}
+
+export async function detachDocument(
+  _previous: PracticeAreaActionState,
+  formData: FormData,
+): Promise<PracticeAreaActionState> {
+  return gated(() =>
+    detachPracticeAreaDocument(PRACTICE_AREA_SOURCES, formData),
+  );
+}
+
+export async function openDocument(
+  _previous: PracticeAreaActionState,
+  formData: FormData,
+): Promise<PracticeAreaActionState> {
+  return gated(() => openPracticeAreaDocument(PRACTICE_AREA_SOURCES, formData));
 }

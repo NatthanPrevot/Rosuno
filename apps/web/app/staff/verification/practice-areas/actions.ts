@@ -12,6 +12,7 @@
 import { revalidatePath } from "next/cache";
 
 import {
+  openStaffPracticeAreaDocument,
   reviewPracticeArea,
   type StaffPracticeAreaActionState,
 } from "../../../../src/application/staff-practice-areas.ts";
@@ -37,4 +38,14 @@ export async function reviewAction(
   formData: FormData,
 ): Promise<StaffPracticeAreaActionState> {
   return gated(() => reviewPracticeArea(STAFF_PRACTICE_AREA_SOURCES, formData));
+}
+
+// DEV-001 pass 6: opens one supporting document of a request under review.
+export async function openDocumentAction(
+  _previous: StaffPracticeAreaActionState,
+  formData: FormData,
+): Promise<StaffPracticeAreaActionState> {
+  return gated(() =>
+    openStaffPracticeAreaDocument(STAFF_PRACTICE_AREA_SOURCES, formData),
+  );
 }

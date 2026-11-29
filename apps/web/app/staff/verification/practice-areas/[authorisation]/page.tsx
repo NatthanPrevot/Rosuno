@@ -6,13 +6,18 @@
 // specializations are read under the row policies. Each action posts the
 // one staff function, which decides again for the session's own identity.
 // Staff identity and internal notes stay in the audit history; the attorney
-// sees only the messages written to them.
+// sees only the messages written to them. DEV-001 pass 6: each submitted
+// request's supporting documents, each opened only through the database's
+// own authorization of that resource for this staff member.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
 import type { PracticeAreaRequest } from "../../../../../src/application/practice-areas.ts";
-import { resolveStaffPracticeAreaReview } from "../../../../../src/application/staff-practice-areas.ts";
+import {
+  resolveStaffPracticeAreaReview,
+  type RequestDocument,
+} from "../../../../../src/application/staff-practice-areas.ts";
 import { STAFF_PRACTICE_AREA_SOURCES } from "../../../../../src/infrastructure/staff/staff-practice-area-adapter.ts";
 import { Disclosure } from "../../../../../src/presentation/design-system.tsx";
 import { LocalTime } from "../../../../../src/presentation/local-time.tsx";
@@ -35,7 +40,7 @@ import {
   Timeline,
 } from "../../../../../src/presentation/staff-workspace.tsx";
 import { requireSteppedUp } from "../../../../account/gate.ts";
-import { ReviewForm } from "../forms.tsx";
+import { ReviewForm, StaffDocumentOpenForm } from "../forms.tsx";
 
 export const metadata: Metadata = {
   title: "Practice-area review",
@@ -43,6 +48,35 @@ export const metadata: Metadata = {
 };
 
 const TITLE_ID = "staff-practice-area-title";
+
+// DEV-001 pass 6: a request's supporting documents, each with its download.
+function Documents({
+  documents,
+}: {
+  readonly documents: readonly RequestDocument[] | undefined | null;
+}) {
+  if (documents === null) {
+    return (
+      <p className="sm">
+        The supporting documents could not be shown right now.
+      </p>
+    );
+  }
+  if (documents === undefined || documents.length === 0) {
+    return <p className="sm">No supporting documents.</p>;
+  }
+  return (
+    <ul className="sm">
+      {documents.map((document, index) => (
+        <li key={document.resourceId}>
+          Document {index + 1}, added{" "}
+          <LocalTime at={document.createdAt} style="datetime" />
+          <StaffDocumentOpenForm resource={document.resourceId} />
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function Dossier({
   request,
@@ -247,6 +281,13 @@ export default async function StaffPracticeAreaReviewPage({
           {openRequest === null ? null : (
             <Block title="Open request">
               <Dossier request={openRequest} names={names} />
+              <Documents
+                documents={
+                  view.documents === null
+                    ? null
+                    : view.documents[openRequest.id]
+                }
+              />
             </Block>
           )}
           {bare ? (
@@ -337,6 +378,15 @@ export default async function StaffPracticeAreaReviewPage({
                   summary={`${REQUEST_KIND_LABELS[request.kind]} · ${REQUEST_STATE_LABELS[request.state].label}`}
                 >
                   <Dossier request={request} names={names} />
+                  {request.state === "draft" ? null : (
+                    <Documents
+                      documents={
+                        view.documents === null
+                          ? null
+                          : view.documents[request.id]
+                      }
+                    />
+                  )}
                 </Disclosure>
               ))
             )}

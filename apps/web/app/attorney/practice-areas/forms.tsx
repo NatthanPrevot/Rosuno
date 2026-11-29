@@ -26,13 +26,17 @@ import {
   SelectField,
   Stack,
   TextAreaField,
+  TextField,
 } from "../../../src/presentation/design-system.tsx";
 import { OUTCOME_MESSAGES } from "../../../src/presentation/practice-area-labels.ts";
 import {
+  detachDocument,
+  openDocument,
   saveRequest,
   setSubcategory,
   startRequest,
   submitRequest,
+  uploadDocument,
   withdrawRequest,
 } from "./actions.ts";
 
@@ -97,6 +101,22 @@ export function Outcome({
           Nothing was sent. This change needs a sign-in confirmed with a code
           from your authenticator app. Reload this page to confirm it, then try
           again.
+        </Alert>
+      );
+    // DEV-001 pass 6: supporting documents.
+    case "document":
+      return state.result === "uploaded" ? (
+        <Alert tone="success" title="Document added" role="status">
+          The document is stored with this request.
+        </Alert>
+      ) : state.result === "upload_failed" ? (
+        <Alert tone="error" title="Upload not completed" role="alert">
+          The document could not be stored, so it was not added. Please try
+          again.
+        </Alert>
+      ) : (
+        <Alert tone="warning" title="Not available" role="alert">
+          This document cannot be opened right now.
         </Alert>
       );
     default:
@@ -354,6 +374,89 @@ export function WithdrawRequestForm({ request }: { readonly request: string }) {
             Withdraw this request
           </Button>
         </Cluster>
+      </Stack>
+    </form>
+  );
+}
+
+// DEV-001 pass 6: one supporting document upload (PDF, PNG or JPEG, at most
+// 1 MB; the server checks the file's own bytes and the database checks the
+// request and its maximum again).
+export function DocumentUploadForm({ request }: { readonly request: string }) {
+  const [state, formAction, pending] = useForm(uploadDocument);
+  return (
+    <form action={formAction}>
+      <Stack>
+        <Outcome state={state} />
+        <input type="hidden" name="request" value={request} />
+        <TextField
+          id={`practice-area-document-${request}`}
+          name="document"
+          type="file"
+          accept="application/pdf,image/png,image/jpeg"
+          label="Supporting document"
+          hint="A PDF, PNG or JPEG file of at most 1 MB."
+          required
+          errors={errorsOf(state, "document")}
+        />
+        <Cluster>
+          <Button variant="secondary" type="submit" disabled={pending}>
+            Upload document
+          </Button>
+        </Cluster>
+      </Stack>
+    </form>
+  );
+}
+
+export function DocumentDetachForm({
+  request,
+  resource,
+}: {
+  readonly request: string;
+  readonly resource: string;
+}) {
+  const [state, formAction, pending] = useForm(detachDocument);
+  return (
+    <form action={formAction}>
+      <Stack gap="tight">
+        <Outcome state={state} />
+        <input type="hidden" name="request" value={request} />
+        <input type="hidden" name="resource" value={resource} />
+        <Cluster>
+          <Button variant="tertiary" type="submit" disabled={pending}>
+            Remove from request
+          </Button>
+        </Cluster>
+      </Stack>
+    </form>
+  );
+}
+
+export function DocumentOpenForm({ resource }: { readonly resource: string }) {
+  const [state, formAction, pending] = useForm(openDocument);
+  return (
+    <form action={formAction}>
+      <Stack gap="tight">
+        <Outcome state={state} />
+        <input type="hidden" name="resource" value={resource} />
+        {state.status === "download" ? (
+          <Cluster>
+            <a
+              className="btn btn-quiet"
+              data-variant="tertiary"
+              href={state.url}
+            >
+              Download now
+            </a>
+          </Cluster>
+        ) : (
+          <Cluster>
+            <Button variant="tertiary" type="submit" disabled={pending}>
+              Open
+            </Button>
+          </Cluster>
+        )}
       </Stack>
     </form>
   );

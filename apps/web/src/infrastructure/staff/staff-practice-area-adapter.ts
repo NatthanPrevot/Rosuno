@@ -11,7 +11,9 @@
 // unreadable.
 
 import {
+  DOCUMENT_COLUMNS,
   EVENT_COLUMNS,
+  MAX_REQUEST_DOCUMENTS,
   REQUEST_COLUMNS,
   SUBCATEGORY_COLUMNS,
 } from "../../application/practice-areas.ts";
@@ -29,6 +31,10 @@ import type {
 } from "../../application/staff-practice-areas.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../identity/server-session-source.ts";
 import { textAnswerOf } from "../professional/practice-area-adapter.ts";
+import {
+  createResourceCalls,
+  createStorageSource,
+} from "../resources/protected-resource-adapter.ts";
 import {
   boundedPort,
   CALL_DEADLINE_MS,
@@ -116,6 +122,16 @@ export function createStaffPracticeAreaReads(
               .eq("authorisation_id", authorisationId)
               .limit(MAX_ROWS),
           ),
+        // DEV-001 pass 6: one request's supporting documents.
+        documentsOf: async (requestId: string) =>
+          rowsResultOf(
+            await client
+              .from("practice_area_request_documents")
+              .select(DOCUMENT_COLUMNS.join(", "))
+              .eq("request_id", requestId)
+              .order("created_at")
+              .limit(MAX_REQUEST_DOCUMENTS + 1),
+          ),
       } satisfies StaffPracticeAreaReads,
       deadlineMs,
     );
@@ -164,4 +180,7 @@ export const STAFF_PRACTICE_AREA_SOURCES: StaffPracticeAreaSources =
     reads: createStaffPracticeAreaReads(),
     writes: createStaffPracticeAreaWrites(),
     clock: () => Date.now(),
+    // DEV-001 pass 6: opening a supporting document.
+    resources: createResourceCalls(),
+    storage: createStorageSource(),
   });

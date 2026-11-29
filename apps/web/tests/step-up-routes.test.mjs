@@ -411,8 +411,10 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       // longer requests or changes practice areas (four changes); the staff
       // practice-area review (one action); the verification workspace no
       // longer decides practice areas (six).
-      "app/attorney/practice-areas/actions.ts": 5,
-      "app/staff/verification/practice-areas/actions.ts": 1,
+      // DEV-001 pass 6: and a request's supporting documents (upload,
+      // removal and opening), and the staff opening of one (one more).
+      "app/attorney/practice-areas/actions.ts": 8,
+      "app/staff/verification/practice-areas/actions.ts": 2,
       // DEV-001 pass 5 (Feature 4): and the profile photo's upload and
       // removal (two more), and the photo decision (one more).
       "app/attorney/professional/actions.ts": 6, // DEV-001

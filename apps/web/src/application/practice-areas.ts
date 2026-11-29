@@ -44,6 +44,20 @@ import {
   type ProfileRecord,
   type ProfileState,
 } from "./professional-records.ts";
+import {
+  artifactTypeOf,
+  bytesOf,
+  digestOf,
+  resourceOutcomeOf,
+  signedAccess,
+  storeAndComplete,
+  uploadFieldOf,
+  type ArtifactType,
+  type ContentDigest,
+  type ProtectedStorage,
+  type ResourceAnswer,
+  type ResourceCalls,
+} from "./protected-resources.ts";
 import type { StepUpRequired } from "./session-assurance.ts";
 import type { ServerSessionSource } from "./session.ts";
 
@@ -323,6 +337,11 @@ export type PracticeAreaReads = {
   readonly requestsOf: (attorneyId: string) => Promise<RowsResult>;
   readonly eventsOf: (requestId: string) => Promise<RowsResult>;
   readonly documentsOf: (requestId: string) => Promise<RowsResult>;
+  // DEV-001 pass 6: the stored state of the given document resources (1 to
+  // 20 ids), under the resource metadata policy (the owner at aal2).
+  readonly documentResourcesOf?: (
+    resourceIds: readonly string[],
+  ) => Promise<RowsResult>;
   readonly licensesOf: (attorneyId: string) => Promise<RowsResult>;
   readonly practiceAreas: () => Promise<RowsResult>;
   readonly subcategories: () => Promise<RowsResult>;
@@ -362,6 +381,23 @@ export type PracticeAreaWrites = {
     subcategoryId: string,
     selected: boolean,
   ) => Promise<PracticeAreaAnswer>;
+  // DEV-001 pass 6: resource_begin_practice_area_document (outcome and
+  // resource id) and attorney_detach_practice_area_document (outcome).
+  readonly beginDocument?: (
+    start: PracticeAreaDocumentStart,
+  ) => Promise<ResourceAnswer>;
+  readonly detachDocument?: (
+    requestId: string,
+    resourceId: string,
+  ) => Promise<PracticeAreaAnswer>;
+};
+
+// DEV-001 pass 6: one supporting document upload of one request.
+export type PracticeAreaDocumentStart = {
+  readonly requestId: string;
+  readonly mimeType: ArtifactType;
+  readonly byteSize: number;
+  readonly contentDigest: string;
 };
 
 export type PracticeAreaSources = {
@@ -370,6 +406,12 @@ export type PracticeAreaSources = {
   readonly reads: () => Promise<PracticeAreaReads | null>;
   readonly directory: () => Promise<PracticeAreaDirectory | null>;
   readonly writes: () => Promise<PracticeAreaWrites | null>;
+  // DEV-001 pass 6: the shared protected resource functions (completion,
+  // abandonment, access), the private storage port and the content digest,
+  // for supporting documents.
+  readonly resources?: () => Promise<ResourceCalls | null>;
+  readonly storage?: () => Promise<ProtectedStorage | null>;
+  readonly digest?: ContentDigest;
 };
 
 // ---------------------------------------------------------------------------
@@ -676,6 +718,29 @@ export function readSubcategory(row: unknown): Subcategory | null {
 
 export const DOCUMENT_COLUMNS = Object.freeze(["resource_id", "created_at"]);
 
+// DEV-001 pass 6: a document resource's stored state, and the begin
+// function's own outcomes.
+export const DOCUMENT_RESOURCE_COLUMNS = Object.freeze([
+  "id",
+  "mime_type",
+  "byte_size",
+  "visibility_state",
+]);
+export const BEGIN_PRACTICE_AREA_DOCUMENT_OUTCOMES = Object.freeze([
+  "created",
+  "invalid",
+  "denied",
+  "locked",
+] as const);
+// The most documents one request lists.
+export const MAX_REQUEST_DOCUMENTS = 20;
+export const DOCUMENT_STATES = Object.freeze([
+  "available",
+  "pending",
+  "rejected",
+] as const);
+export type DocumentState = (typeof DOCUMENT_STATES)[number] | "unknown";
+
 // ---------------------------------------------------------------------------
 // The verified attorney
 // ---------------------------------------------------------------------------
@@ -906,6 +971,10 @@ export async function resolvePracticeAreaOverview(
 export type DocumentView = {
   readonly resourceId: string;
   readonly createdAt: string;
+  // DEV-001 pass 6: the stored state, type and size, when readable.
+  readonly state: DocumentState;
+  readonly mimeType: ArtifactType | null;
+  readonly byteSize: number | null;
 };
 
 export type PracticeAreaRequestView =
@@ -923,10 +992,79 @@ export type PracticeAreaRequestView =
       readonly events: readonly PracticeAreaEvent[];
       readonly subcategories: readonly Subcategory[];
       readonly documents: readonly DocumentView[];
+      // DEV-001 pass 6: whether another document can be uploaded now (the
+      // request is editable and below its requirements' maximum).
+      readonly canUpload: boolean;
+      readonly documentsMax: number;
       readonly gaps: readonly CompletenessGap[];
     };
 
 const NOT_FOUND = Object.freeze({ status: "not-found" } as const);
+
+function readDocumentResource(row: unknown): {
+  readonly id: string;
+  readonly state: DocumentState;
+  readonly mimeType: ArtifactType | null;
+  readonly byteSize: number | null;
+} | null {
+  const f = readExact(row, DOCUMENT_RESOURCE_COLUMNS);
+  const state = f?.get("visibility_state");
+  const mime = f?.get("mime_type");
+  const size = f?.get("byte_size");
+  if (
+    f === null ||
+    !isUuid(f.get("id")) ||
+    typeof state !== "string" ||
+    typeof mime !== "string" ||
+    !Number.isSafeInteger(size)
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    id: f.get("id") as string,
+    state: isOneOf(DOCUMENT_STATES, state) ? state : "unknown",
+    mimeType: isOneOf(
+      ["application/pdf", "image/png", "image/jpeg"] as const,
+      mime,
+    )
+      ? mime
+      : null,
+    byteSize: size as number,
+  });
+}
+
+// The documents with their stored state. Without a readable state every
+// document is "unknown" (the page still lists them).
+async function documentsWithState(
+  reads: PracticeAreaReads,
+  documents: readonly {
+    readonly resourceId: string;
+    readonly createdAt: string;
+  }[],
+): Promise<readonly DocumentView[]> {
+  const read = reads.documentResourcesOf;
+  const ids = documents.map((d) => d.resourceId);
+  const rows =
+    read === undefined || ids.length === 0 || ids.length > MAX_REQUEST_DOCUMENTS
+      ? null
+      : rowsOf(await attempt(() => read(ids)));
+  const resources =
+    rows === null || rows.length > ids.length
+      ? null
+      : readRows(rows, readDocumentResource);
+  return Object.freeze(
+    documents.map((d) => {
+      const resource = resources?.find((r) => r.id === d.resourceId);
+      return Object.freeze({
+        resourceId: d.resourceId,
+        createdAt: d.createdAt,
+        state: resource?.state ?? "unknown",
+        mimeType: resource?.mimeType ?? null,
+        byteSize: resource?.byteSize ?? null,
+      });
+    }),
+  );
+}
 
 export async function resolvePracticeAreaRequest(
   sources: PracticeAreaSources,
@@ -974,11 +1112,21 @@ export async function resolvePracticeAreaRequest(
     }
     const summary = overview.requests.find((r) => r.id === request.id);
     const editable = EDITABLE_REQUEST_STATES.includes(request.state);
+    // DEV-001 pass 6: an available document counts toward completeness (as
+    // the database's submission check counts it), and every document not
+    // rejected counts toward the maximum (as the begin function counts it).
+    const listed = await documentsWithState(context.reads, documents);
+    const known = listed.every((d) => d.state !== "unknown");
+    const available = known
+      ? listed.filter((d) => d.state === "available").length
+      : listed.length;
+    const occupied = listed.filter((d) => d.state !== "rejected").length;
+    const documentsMax = request.requirements?.documentsMax ?? 0;
     const gaps = completenessGaps(request.requirements, {
       statement: request.statement,
       answers: request.answers,
       acknowledgedKeys: request.acknowledgedKeys,
-      documents: documents.length,
+      documents: available,
     });
     return Object.freeze({
       status: "ready",
@@ -1004,7 +1152,14 @@ export async function resolvePracticeAreaRequest(
             (request.kind === "area" || s.approvalRequired),
         ),
       ),
-      documents: Object.freeze([...documents]),
+      documents: listed,
+      canUpload:
+        editable &&
+        known &&
+        documentsMax > 0 &&
+        occupied < documentsMax &&
+        listed.length < MAX_REQUEST_DOCUMENTS,
+      documentsMax,
       gaps,
     });
   } catch {
@@ -1027,6 +1182,12 @@ export type PracticeAreaActionState =
       readonly status: "invalid";
       readonly errors: Readonly<Record<string, readonly string[]>>;
     }
+  // DEV-001 pass 6: a supporting document's upload or opening.
+  | {
+      readonly status: "document";
+      readonly result: "uploaded" | "upload_failed" | "not_available" | "held";
+    }
+  | { readonly status: "download"; readonly url: string }
   | Refusal
   | StepUpRequired;
 
@@ -1357,6 +1518,218 @@ export async function setPracticeSubcategory(
         selected === "yes",
       ),
     );
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Supporting documents (DEV-001 pass 6)
+// ---------------------------------------------------------------------------
+
+const DOCUMENT_ERROR = Object.freeze({
+  document: Object.freeze(["Choose a PDF, PNG or JPEG file of at most 1 MB."]),
+});
+
+const documentState = (
+  result: "uploaded" | "upload_failed" | "not_available" | "held",
+): PracticeAreaActionState => Object.freeze({ status: "document", result });
+
+const lockedState = (requestId: string): PracticeAreaActionState =>
+  outcomeState(
+    { kind: "outcome", outcome: "locked", requestId, updatedAt: null },
+    requestId,
+  );
+
+// Uploads one supporting document to one of the attorney's own editable
+// requests: the file is checked by its own bytes (PDF, PNG or JPEG, at most
+// 1 MB), the database starts a pending resource linked to the request (it
+// checks ownership, state and the requirements' maximum again), the bytes
+// are stored at that resource's own private path, and the upload is
+// completed; anything short of completion marks it rejected, so nothing is
+// ever listed as available that was not stored and confirmed.
+export async function uploadPracticeAreaDocument(
+  sources: PracticeAreaSources,
+  formData: unknown,
+): Promise<PracticeAreaActionState> {
+  try {
+    if (!(formData instanceof FormData)) {
+      return UNAVAILABLE;
+    }
+    const field = uploadFieldOf(formData, "document");
+    if (field.kind !== "file") {
+      return invalid(DOCUMENT_ERROR);
+    }
+    const bytes = await bytesOf(field.file);
+    if (bytes === "empty" || bytes === "too-large") {
+      return invalid(DOCUMENT_ERROR);
+    }
+    const type = artifactTypeOf(bytes);
+    if (type === null) {
+      return invalid(DOCUMENT_ERROR);
+    }
+    const ready = await writesOf(sources);
+    if (!("writes" in ready)) {
+      return ready;
+    }
+    const request = await ownRequest(ready.context, formData);
+    if (request === null) {
+      return UNAVAILABLE;
+    }
+    if ("status" in request) {
+      return request;
+    }
+    if (!EDITABLE_REQUEST_STATES.includes(request.state)) {
+      return lockedState(request.id);
+    }
+    const begin = ready.writes.beginDocument;
+    const calls =
+      sources.resources === undefined
+        ? null
+        : await portFrom(sources.resources);
+    const contentDigest =
+      sources.digest === undefined
+        ? null
+        : await digestOf(sources.digest, bytes);
+    if (begin === undefined || calls === null || contentDigest === null) {
+      return UNAVAILABLE;
+    }
+    const begun = resourceOutcomeOf(
+      await attempt(() =>
+        begin({
+          requestId: request.id,
+          mimeType: type,
+          byteSize: bytes.length,
+          contentDigest,
+        }),
+      ),
+      BEGIN_PRACTICE_AREA_DOCUMENT_OUTCOMES,
+    );
+    if (begun === "rejected") {
+      return UNAVAILABLE;
+    }
+    if (begun === "unknown") {
+      return outcomeState({ kind: "unreadable" }, request.id);
+    }
+    switch (begun.outcome) {
+      case "created":
+        break;
+      case "invalid":
+        return invalid(DOCUMENT_ERROR);
+      case "denied":
+        return DENIED;
+      default:
+        return lockedState(request.id);
+    }
+    if (!isUuid(begun.value)) {
+      return outcomeState({ kind: "unreadable" }, request.id);
+    }
+    const storage =
+      sources.storage === undefined ? null : await portFrom(sources.storage);
+    const completion = await storeAndComplete(
+      calls,
+      storage,
+      begun.value,
+      bytes,
+      type,
+    );
+    switch (completion) {
+      case "available":
+        return documentState("uploaded");
+      case "not_editable":
+        return lockedState(request.id);
+      case "denied":
+        return DENIED;
+      case "unknown":
+        return outcomeState({ kind: "unreadable" }, request.id);
+      default:
+        return documentState("upload_failed");
+    }
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// Detaches one document from one of the attorney's own editable requests
+// (the link only; the stored resource and its history stay).
+export async function detachPracticeAreaDocument(
+  sources: PracticeAreaSources,
+  formData: unknown,
+): Promise<PracticeAreaActionState> {
+  try {
+    if (!(formData instanceof FormData)) {
+      return UNAVAILABLE;
+    }
+    const resourceId = single(formData, "resource");
+    if (!isUuid(resourceId)) {
+      return UNAVAILABLE;
+    }
+    const ready = await writesOf(sources);
+    if (!("writes" in ready)) {
+      return ready;
+    }
+    const request = await ownRequest(ready.context, formData);
+    if (request === null) {
+      return UNAVAILABLE;
+    }
+    if ("status" in request) {
+      return request;
+    }
+    const detach = ready.writes.detachDocument;
+    if (detach === undefined) {
+      return UNAVAILABLE;
+    }
+    return outcomeState(await detach(request.id, resourceId), request.id);
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// Opens one of the attorney's own supporting documents: the database
+// authorizes the exact resource for the caller (the owner at aal2) and only
+// then is a short-lived download address signed for its own path.
+export async function openPracticeAreaDocument(
+  sources: PracticeAreaSources,
+  formData: unknown,
+): Promise<PracticeAreaActionState> {
+  try {
+    if (!(formData instanceof FormData)) {
+      return UNAVAILABLE;
+    }
+    const resourceId = single(formData, "resource");
+    if (!isUuid(resourceId)) {
+      return UNAVAILABLE;
+    }
+    const context = await contextOf(sources);
+    if ("status" in context) {
+      return context;
+    }
+    const calls =
+      sources.resources === undefined
+        ? null
+        : await portFrom(sources.resources);
+    if (calls === null || sources.storage === undefined) {
+      return UNAVAILABLE;
+    }
+    const access = await signedAccess(
+      calls,
+      sources.storage,
+      resourceId,
+      "practice_area_document",
+      "attachment",
+    );
+    switch (access.kind) {
+      case "url":
+        return Object.freeze({ status: "download", url: access.url });
+      case "not-available":
+        return documentState("not_available");
+      case "held":
+        return documentState("held");
+      case "refused":
+        return DENIED;
+      default:
+        return UNAVAILABLE;
+    }
   } catch {
     return UNAVAILABLE;
   }

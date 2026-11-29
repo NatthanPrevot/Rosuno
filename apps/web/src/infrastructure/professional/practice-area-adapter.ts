@@ -10,10 +10,15 @@
 // the actor from the request's own session. Jurisdiction names come from the
 // existing bounded professional provisioning read. Every call answers within
 // its deadline; anything that fails, throws or is too slow is unreadable.
+// DEV-001 pass 6: a request's supporting documents start and detach through
+// the two pass 5 attorney functions, read their stored state under the
+// resource metadata policy, and are completed, abandoned and opened through
+// the shared protected resource functions and private storage port.
 
 import type {
   PracticeAreaAnswer,
   PracticeAreaDirectory,
+  PracticeAreaDocumentStart,
   PracticeAreaOutcome,
   PracticeAreaReads,
   PracticeAreaSources,
@@ -21,14 +26,19 @@ import type {
   SaveInput,
 } from "../../application/practice-areas.ts";
 import {
+  BEGIN_PRACTICE_AREA_DOCUMENT_OUTCOMES,
   DOCUMENT_COLUMNS,
+  DOCUMENT_RESOURCE_COLUMNS,
   EVENT_COLUMNS,
+  MAX_REQUEST_DOCUMENTS,
   PRACTICE_AREA_OUTCOMES,
   REQUEST_COLUMNS,
   SUBCATEGORY_COLUMNS,
 } from "../../application/practice-areas.ts";
+import type { ResourceAnswer } from "../../application/protected-resources.ts";
 import {
   rowsResultOf,
+  UNREADABLE_ROWS,
   USER_COLUMNS,
   withinDeadline,
 } from "../../application/professional-identity.ts";
@@ -39,7 +49,13 @@ import {
   PROFILE_COLUMNS,
   readExact,
 } from "../../application/professional-records.ts";
+import { rowAnswerOf } from "../client/client-intake-adapter.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../identity/server-session-source.ts";
+import {
+  createResourceCalls,
+  createStorageSource,
+  sha256ContentDigest,
+} from "../resources/protected-resource-adapter.ts";
 import { createBoundedProfessionalProvisioning } from "./attorney-professional-adapter.ts";
 import {
   boundedPort,
@@ -54,6 +70,9 @@ import {
 const MAX_ROWS = 200;
 
 const UNREADABLE: PracticeAreaAnswer = Object.freeze({ kind: "unreadable" });
+const UNREADABLE_RESOURCE: ResourceAnswer = Object.freeze({
+  kind: "unreadable",
+});
 const REJECTED: PracticeAreaAnswer = Object.freeze({ kind: "rejected" });
 
 function isOutcome(value: unknown): value is PracticeAreaOutcome {
@@ -183,6 +202,21 @@ export function createPracticeAreaReads(
               .order("created_at")
               .limit(MAX_ROWS),
           ),
+        documentResourcesOf: async (resourceIds: readonly string[]) => {
+          const ids = [...new Set(resourceIds)];
+          return ids.length > 0 &&
+            ids.length <= MAX_REQUEST_DOCUMENTS &&
+            ids.every(isUuid)
+            ? rowsResultOf(
+                await client
+                  .from("resources")
+                  .select(DOCUMENT_RESOURCE_COLUMNS.join(", "))
+                  .in("id", ids)
+                  .eq("resource_kind", "practice_area_document")
+                  .limit(ids.length + 1),
+              )
+            : UNREADABLE_ROWS;
+        },
         licensesOf: async (attorneyId: string) =>
           rowsResultOf(
             await client
@@ -278,6 +312,31 @@ export function createPracticeAreaWrites(
             }),
           ),
         )) as PracticeAreaAnswer,
+      beginDocument: async (start: PracticeAreaDocumentStart) =>
+        (await withinDeadline<ResourceAnswer>(
+          async () =>
+            rowAnswerOf(
+              await client.rpc("resource_begin_practice_area_document", {
+                p_request_id: start.requestId,
+                p_mime_type: start.mimeType,
+                p_byte_size: start.byteSize,
+                p_content_digest: start.contentDigest,
+              }),
+              BEGIN_PRACTICE_AREA_DOCUMENT_OUTCOMES,
+              "resource_id",
+            ),
+          UNREADABLE_RESOURCE,
+          deadlineMs,
+        )) as ResourceAnswer,
+      detachDocument: async (requestId: string, resourceId: string) =>
+        (await bounded(async () =>
+          textAnswerOf(
+            await client.rpc("attorney_detach_practice_area_document", {
+              p_request_id: requestId,
+              p_resource_id: resourceId,
+            }),
+          ),
+        )) as PracticeAreaAnswer,
     } satisfies PracticeAreaWrites);
   };
 }
@@ -292,4 +351,8 @@ export const PRACTICE_AREA_SOURCES: PracticeAreaSources = Object.freeze({
   reads: createPracticeAreaReads(),
   directory,
   writes: createPracticeAreaWrites(),
+  // DEV-001 pass 6: supporting documents.
+  resources: createResourceCalls(),
+  storage: createStorageSource(),
+  digest: sha256ContentDigest,
 });
