@@ -116,6 +116,8 @@ import {
   Text,
 } from "../../../../src/presentation/design-system.tsx";
 import { outcomeLabelOf } from "../../../../src/presentation/completion-labels.ts";
+import { LiveRefresh } from "../../../../src/presentation/live-refresh.tsx";
+import { LocalTime } from "../../../../src/presentation/local-time.tsx";
 import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../../sign-in/actions.ts";
 import {
@@ -498,6 +500,7 @@ export default async function ClientConsultationPage({
   ].includes(record.state);
   return (
     <ConsultationFrame session={shell.session}>
+      <LiveRefresh seconds={10} active={!ended} />
       <section
         className="cx-card l-mt12-p22-24 rz-cx-panel"
         aria-labelledby="consultation-when"
@@ -507,9 +510,11 @@ export default async function ClientConsultationPage({
             <ConsultationTile modality={record.modality} />
             <div className="stack l-g2-minw0">
               <h2 className="h4" id="consultation-when">
-                {record.bookingStart === null
-                  ? PATH_LABELS[record.path]
-                  : whenText(record.bookingStart)}
+                {record.bookingStart === null ? (
+                  PATH_LABELS[record.path]
+                ) : (
+                  <LocalTime at={record.bookingStart} style="datetime" />
+                )}
               </h2>
               {attorneyName === null && practiceArea === null ? null : (
                 <p className="cx-next-who">
@@ -586,10 +591,16 @@ export default async function ClientConsultationPage({
           )}
           <Fact term="How soon">{PATH_LABELS[record.path]}</Fact>
           {record.bookingStart === null || record.bookingEnd === null ? null : (
-            <Fact term="Time">{`${whenText(record.bookingStart)} to ${whenText(record.bookingEnd)}`}</Fact>
+            <Fact term="Time">
+              <LocalTime at={record.bookingStart} style="datetime" />
+            </Fact>
           )}
           {record.opensAt === null || record.closesAt === null ? null : (
-            <Fact term="Room open">{`${whenText(record.opensAt)} to ${whenText(record.closesAt)}`}</Fact>
+            <Fact term="Room open">
+              <LocalTime at={record.opensAt} style="day-time" />
+              {" to "}
+              <LocalTime at={record.closesAt} style="time" />
+            </Fact>
           )}
           {record.startedAt === null ? null : (
             <Fact term="Started">{whenText(record.startedAt)}</Fact>

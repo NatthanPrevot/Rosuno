@@ -12,7 +12,7 @@
 // dropped connection) asks the server for a new short-lived token for the
 // same room. No timer in the browser decides anything.
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 
 import {
   INITIAL_COMMUNICATION_STATE,
@@ -93,6 +93,10 @@ function Outcome({ state }: { readonly state: JoinActionState }) {
   );
 }
 
+// DEV-001 (journey fixes): the page refreshes itself while the client waits;
+// when the server reports the room joinable (the attorney started), the Join
+// button is focused and announced once. The frame is shown only while the
+// room is open, so after the end it goes away with the page's refresh.
 export function JoinPanel({
   consultationId,
   joinable,
@@ -104,10 +108,25 @@ export function JoinPanel({
     joinConsultationAction,
     INITIAL_JOIN_STATE,
   );
+  const button = useRef<HTMLButtonElement | null>(null);
+  const [wasJoinable, setWasJoinable] = useState(joinable);
+  const [announced, setAnnounced] = useState(false);
+  useEffect(() => {
+    if (joinable && !wasJoinable) {
+      setAnnounced(true);
+      button.current?.focus();
+    }
+    setWasJoinable(joinable);
+  }, [joinable, wasJoinable]);
   return (
     <Stack gap="tight">
+      {announced && joinable && state.status === "idle" ? (
+        <p className="sm b" role="status">
+          The attorney has started the consultation. Join now.
+        </p>
+      ) : null}
       <Outcome state={state} />
-      {state.status === "granted" ? (
+      {state.status === "granted" && joinable ? (
         <MediaFrame ratio="landscape">
           <iframe
             src={state.frameUrl}
@@ -118,11 +137,17 @@ export function JoinPanel({
       ) : null}
       {joinable ? (
         <Cluster>
-          <form action={action}>
+          <form action={action} id="join">
             <input type="hidden" name="consultation" value={consultationId} />
-            <Button variant="primary" type="submit" disabled={pending}>
+            <button
+              ref={button}
+              className="btn btn-ink"
+              data-variant="primary"
+              type="submit"
+              disabled={pending}
+            >
               {state.status === "granted" ? REJOIN_LABEL : JOIN_LABEL}
-            </Button>
+            </button>
           </form>
         </Cluster>
       ) : null}

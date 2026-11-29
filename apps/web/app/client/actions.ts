@@ -37,6 +37,10 @@ import {
 } from "../../src/application/client-intake.ts";
 import { isUuid } from "../../src/application/professional-records.ts";
 import {
+  intakeContinuationOfForm,
+  intakeContinuationQuery,
+} from "../../src/application/sign-in-continuation.ts";
+import {
   uploadVoiceMemo,
   voiceMemoPlayback,
   type VoiceMemoActionState,
@@ -91,9 +95,13 @@ function refreshed(
   return state;
 }
 
+// DEV-001 (journey fixes): a start opened for an attorney selection returns
+// to the new Intake with that selection's continuation, rebuilt from the
+// checked values (nothing submitted is echoed); without one the redirect is
+// unchanged.
 export async function startIntakeAction(
   _previous: ClientIntakeActionState,
-  _formData: FormData,
+  formData: FormData,
 ): Promise<ClientIntakeActionState> {
   const state = await observed(
     "startIntake",
@@ -101,7 +109,12 @@ export async function startIntakeAction(
   );
   if (state.status === "created") {
     revalidatePath("/client");
-    redirect(`/client/intakes/${state.intakeId}`);
+    const continuation = intakeContinuationOfForm(formData);
+    redirect(
+      continuation === null
+        ? `/client/intakes/${state.intakeId}`
+        : `/client/intakes/${state.intakeId}?${intakeContinuationQuery(continuation)}`,
+    );
   }
   return state;
 }

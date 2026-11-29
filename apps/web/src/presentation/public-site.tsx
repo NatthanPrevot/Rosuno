@@ -8,7 +8,7 @@
 
 import type { ReactNode } from "react";
 
-import { SitePage } from "./site-chrome.tsx";
+import { SitePage, type SiteSession } from "./site-chrome.tsx";
 
 // The public pages, in navigation order (MBS section 18.1).
 export const PUBLIC_NAVIGATION = Object.freeze([
@@ -48,17 +48,24 @@ export function PublicNavigation({ current }: { readonly current?: string }) {
 }
 
 // A public page frame: the site chrome, then the page's title and content.
+// DEV-001 (D12): a page that read the request's session passes it (and the
+// sign-out action) so a signed-in visitor sees the signed-in header; without
+// it the frame is the anonymous one, as before.
 export function PublicFrame({
   title,
   titleId,
+  session = "anonymous",
+  signOut,
   children,
 }: {
   readonly title: string;
   readonly titleId: string;
+  readonly session?: SiteSession;
+  readonly signOut?: () => Promise<void>;
   readonly children: ReactNode;
 }) {
   return (
-    <SitePage session="anonymous">
+    <SitePage session={session} signOut={signOut}>
       <div className="wrap l-pt40-pb96">
         <section
           className="stack rz-frame"

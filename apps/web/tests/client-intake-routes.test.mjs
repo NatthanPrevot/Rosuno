@@ -168,7 +168,15 @@ test("2. pages decide access on the server for every request through the client 
     workspace,
     /await resolveClientWorkspace\(CLIENT_INTAKE_SOURCES, page\);/,
   );
-  assert.equal(workspace.match(/\bsearchParams\b/g).length, 3);
+  // DEV-001 (journey fixes): and an attorney selection to return to once a
+  // new legal matter is submitted, handed whole to the continuation check,
+  // which rebuilds it from checked values.
+  assert.ok(
+    workspace.includes(
+      "const continuation = intakeContinuationOf(await searchParams);",
+    ),
+  );
+  assert.equal(workspace.match(/\bsearchParams\b/g).length, 4);
   assert.doesNotMatch(workspace, /\bheaders\s*\(|\bcookies\s*\(|\bparams\b/);
   assert.ok(
     workspace.indexOf("await connection();") <

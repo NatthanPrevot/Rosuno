@@ -110,6 +110,79 @@ export function selectionPath(selection: Selection): string {
   return `${SELECTION_PATH}?${query.join("&")}`;
 }
 
+// DEV-001 (journey fixes): a selection carried through starting a legal
+// matter. A client without a submitted Intake who chose an attorney starts
+// one and comes back to exactly that selection: the selection travels as
+// "next=select" and its own checked values (the directory page as dpage, so
+// it never meets the Legal matters page's own page value), and is rebuilt
+// from the checked values only, never echoed. Anything else is no
+// continuation.
+export const INTAKE_CONTINUATION_NEXT = "select";
+
+export type IntakeContinuationValues = {
+  readonly next?: unknown;
+  readonly attorney?: unknown;
+  readonly jurisdiction?: unknown;
+  readonly practice_area?: unknown;
+  readonly availability?: unknown;
+  readonly dpage?: unknown;
+};
+
+// One string value, or undefined (absent, repeated or not a string).
+function oneString(value: unknown): string | undefined {
+  if (Array.isArray(value)) {
+    return value.length === 1 && typeof value[0] === "string"
+      ? value[0]
+      : undefined;
+  }
+  return typeof value === "string" ? value : undefined;
+}
+
+export function intakeContinuationOf(
+  values: IntakeContinuationValues,
+): Selection | null {
+  if (oneString(values.next) !== INTAKE_CONTINUATION_NEXT) {
+    return null;
+  }
+  return selectionFrom({
+    attorney: oneString(values.attorney),
+    jurisdiction: oneString(values.jurisdiction),
+    practice_area: oneString(values.practice_area),
+    availability: oneString(values.availability),
+    page: oneString(values.dpage),
+  });
+}
+
+// The continuation's query, rebuilt from the checked selection.
+export function intakeContinuationQuery(selection: Selection): string {
+  return [
+    `next=${INTAKE_CONTINUATION_NEXT}`,
+    `attorney=${selection.attorneyId}`,
+    `jurisdiction=${selection.jurisdictionId}`,
+    ...(selection.practiceAreaId === null
+      ? []
+      : [`practice_area=${selection.practiceAreaId}`]),
+    `availability=${selection.availability}`,
+    `dpage=${selection.page}`,
+  ].join("&");
+}
+
+// The continuation a submitted form carries (each field exactly once).
+export function intakeContinuationOfForm(formData: FormData): Selection | null {
+  const one = (name: string): string | undefined => {
+    const all = formData.getAll(name);
+    return all.length === 1 && typeof all[0] === "string" ? all[0] : undefined;
+  };
+  return intakeContinuationOf({
+    next: one("next"),
+    attorney: one("attorney"),
+    jurisdiction: one("jurisdiction"),
+    practice_area: one("practice_area"),
+    availability: one("availability"),
+    dpage: one("dpage"),
+  });
+}
+
 // DEV-001: the protected areas a signed-out visitor is sent back to after
 // signing in. A protected page's sign-in link names its own path, and only a
 // path inside one of these areas, written plainly, is ever continued to.

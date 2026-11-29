@@ -135,7 +135,9 @@ const CHROME_HEADER_HREFS = [
 const CHROME_FOOTER_HREFS = [
   "/",
   "/find-an-attorney",
-  "/client/requests/new",
+  // DEV-001 (journey fixes, D1): "Help me find an attorney" starts the guided
+  // legal matter (the review page needs a selection and answered not found).
+  "/client/intakes",
   "/how-it-works",
   "/client/consultations",
   "/auth/confirm",

@@ -9,6 +9,14 @@
 // need help, and confirms; the database then decides afresh whether the
 // selection can be recorded. Any other account is refused. The client
 // chooses: nothing here selects or replaces an attorney.
+//
+// DEV-001 (journey fixes): the page reads the request's shell session, as
+// the attorney profile does, so a signed-in client sees the signed-in header
+// (D12). A client with no submitted legal matter is offered "Start a legal
+// matter", which comes back to exactly this selection once the matter is
+// submitted (the continuation is rebuilt from the checked selection, L6).
+// When the card already chose Talk now or Schedule, the path is not asked
+// again; after the selection is recorded the client goes straight to Review.
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -18,7 +26,10 @@ import {
   resolveSelection,
   selectionOf,
 } from "../../../src/application/discovery.ts";
+import { getShellView } from "../../../src/application/shell.ts";
+import { intakeContinuationQuery } from "../../../src/application/sign-in-continuation.ts";
 import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discovery-adapter.ts";
+import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../src/infrastructure/identity/server-session-source.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 import {
   Alert,
@@ -32,6 +43,7 @@ import {
   SELECTION_NOTE,
 } from "../../../src/presentation/discovery-labels.ts";
 import { PublicFrame } from "../../../src/presentation/public-site.tsx";
+import { signOut } from "../../sign-in/actions.ts";
 import { SelectionForm } from "./forms.tsx";
 
 export const metadata: Metadata = {
@@ -62,6 +74,7 @@ export default async function SelectAttorneyPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
+  const shell = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);
   const view = await resolveSelection(
     DISCOVERY_SOURCES,
     selectionOf(await searchParams),
@@ -71,7 +84,12 @@ export default async function SelectAttorneyPage({
   }
   if (view.status === "sign-in-required") {
     return (
-      <PublicFrame title="Sign in to continue" titleId="select-title">
+      <PublicFrame
+        session={shell.session}
+        signOut={signOut}
+        title="Sign in to continue"
+        titleId="select-title"
+      >
         <Text>
           Sign in to your client account to select this attorney. You will come
           back to this selection afterwards.
@@ -87,7 +105,12 @@ export default async function SelectAttorneyPage({
   }
   if (view.status === "denied") {
     return (
-      <PublicFrame title="Selection unavailable" titleId="select-title">
+      <PublicFrame
+        session={shell.session}
+        signOut={signOut}
+        title="Selection unavailable"
+        titleId="select-title"
+      >
         <Alert tone="error" title="Not available for this account" role="alert">
           Selecting an attorney is available to signed-in client accounts.
         </Alert>
@@ -97,7 +120,12 @@ export default async function SelectAttorneyPage({
   }
   if (view.status === "not-available") {
     return (
-      <PublicFrame title="Attorney not available" titleId="select-title">
+      <PublicFrame
+        session={shell.session}
+        signOut={signOut}
+        title="Attorney not available"
+        titleId="select-title"
+      >
         <Alert
           tone="warning"
           title="This attorney cannot be selected right now"
@@ -115,7 +143,12 @@ export default async function SelectAttorneyPage({
       outcome: view.status,
     });
     return (
-      <PublicFrame title="Selection unavailable" titleId="select-title">
+      <PublicFrame
+        session={shell.session}
+        signOut={signOut}
+        title="Selection unavailable"
+        titleId="select-title"
+      >
         <Alert tone="error" title="Something went wrong" role="alert">
           This selection could not be shown right now. Please try again later.
         </Alert>
@@ -124,14 +157,26 @@ export default async function SelectAttorneyPage({
     );
   }
   return (
-    <PublicFrame title={`Select ${view.attorneyName}`} titleId="select-title">
+    <PublicFrame
+      session={shell.session}
+      signOut={signOut}
+      title={`Select ${view.attorneyName}`}
+      titleId="select-title"
+    >
       <Text tone="muted">{SELECTION_NOTE}</Text>
       {view.intakes.length === 0 ? (
         <>
           <Text>{NO_OPEN_INTAKES}</Text>
+          <Text tone="muted">
+            Start a short legal matter first; you come back to this attorney as
+            soon as it is submitted.
+          </Text>
           <Cluster>
-            <ButtonLink variant="secondary" href="/client">
-              Client workspace
+            <ButtonLink
+              variant="primary"
+              href={`/client/intakes?${intakeContinuationQuery(view.selection)}`}
+            >
+              Start a legal matter
             </ButtonLink>
           </Cluster>
         </>

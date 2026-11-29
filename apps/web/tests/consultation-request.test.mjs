@@ -1188,16 +1188,35 @@ test("S6-11. the request routes are exactly the review page, the request page, t
   ]);
   const review = codeOf(read("app/client/requests/new/page.tsx"));
   assert.match(review, /await connection\(\);/);
+  // DEV-001 (journey fixes): without a Referral the page sends the client
+  // to the guided start (Legal matters); with a single option it loads that
+  // option (both addresses fixed or rebuilt from checked values).
   assert.match(
     review,
-    /const view = await resolveRequestReview\(\n {4}REQUEST_SOURCES,\n {4}requestReviewQueryOf\(await searchParams\),\n {2}\);\n {2}if \(view\.status === "not-found"\) \{\n {4}notFound\(\);\n {2}\}/,
+    /const query = requestReviewQueryOf\(await searchParams\);\n {2}if \(query\.referralId === null\) \{\n {4}redirect\("\/client\/intakes"\);\n {2}\}\n {2}const view = await resolveRequestReview\(REQUEST_SOURCES, query\);\n {2}if \(view\.status === "not-found"\) \{\n {4}notFound\(\);\n {2}\}/,
+  );
+  assert.equal(review.match(/\bredirect\(/g).length, 2);
+  assert.ok(
+    review.includes(
+      "redirect(reviewPathWith(view.referralId, optionValueOf(view.options[0])));",
+    ),
   );
   // The choice forms are plain first-party GETs of this page, carrying only
-  // the Referral, the option and the start time.
-  assert.deepEqual(review.match(/<form\b[^>]*>/g), [
-    '<form action="/client/requests/new" method="get">',
-    '<form action="/client/requests/new" method="get">',
+  // the Referral, the option and the start time. DEV-001: each is the
+  // choice form that applies a choice as soon as it is made (a GET of the
+  // same page; its button stays for a browser without script).
+  assert.deepEqual(review.match(/<ChoiceForm\b[^>]*>/g), [
+    '<ChoiceForm action="/client/requests/new">',
+    '<ChoiceForm action="/client/requests/new">',
   ]);
+  assert.equal(review.match(/<form\b/g), null);
+  const choiceForm = read("src/presentation/choice-form.tsx");
+  assert.match(choiceForm, /^"use client";\n/);
+  assert.ok(
+    choiceForm.includes(
+      '<form action={action} method="get" onChange={choose}>',
+    ),
+  );
   assert.deepEqual(
     [...review.matchAll(/\bname="([^"]+)"/g)].map((m) => m[1]),
     ["referral", "option", "referral", "option", "slot"],

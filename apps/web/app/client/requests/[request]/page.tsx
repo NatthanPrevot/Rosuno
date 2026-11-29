@@ -37,6 +37,16 @@
 // decision, the payment step and the withdrawal in the main panel, the
 // request's facts and price in the side panel. Every read, form and action
 // is unchanged.
+//
+// DEV-001 (journey fixes; Request.dc.html status, SD-01, SD-02): the
+// four-step progress, the attorney's response countdown to the earliest of
+// the server's deadlines (for Talk Now, the waiting room's ring), a timeline
+// of what Rosuno recorded (sent, payment authorized, the decision, the
+// consultation time) and times in the viewer's own time zone. While the
+// Request waits for the attorney, its payment is being confirmed or its
+// Consultation is being set up, the page refreshes itself (it is also where
+// the payment provider returns the client), so the acceptance and the
+// consultation link appear without a reload.
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -53,6 +63,16 @@ import {
   getShellView,
   type ShellView,
 } from "../../../../src/application/shell.ts";
+import {
+  Countdown,
+  CountdownRing,
+} from "../../../../src/presentation/countdown.tsx";
+import { LiveRefresh } from "../../../../src/presentation/live-refresh.tsx";
+import { LocalTime } from "../../../../src/presentation/local-time.tsx";
+import {
+  Stepper,
+  Timeline,
+} from "../../../../src/presentation/request-progress.tsx";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../../src/infrastructure/identity/server-session-source.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
 import { CLIENT_PAYMENT_SOURCES } from "../../../../src/infrastructure/payments/payment-adapter.ts";
@@ -242,6 +262,30 @@ export default async function RequestPage({
   }
   const payment = paymentView.status === "ready" ? paymentView.payment : null;
   const latest = payment?.latest ?? null;
+  const undecided = [
+    "created",
+    "payment_authorized",
+    "slot_held",
+    "awaiting_attorney",
+  ].includes(view.displayState);
+  const accepted = decision !== null && decision.state === "accepted";
+  const checkingPayment =
+    latest !== null && latest.state === "pending_authorization";
+  const live =
+    undecided ||
+    checkingPayment ||
+    (accepted && decision.consultationId === null);
+  // The latest time the attorney can respond: the earliest of the server's
+  // response deadline, the price's validity and the held time's start.
+  const respondBy =
+    [record.responseDeadline, record.quoteValidUntil, record.slotStart]
+      .filter((at): at is string => at !== null)
+      .sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
+  const waitingRoom =
+    record.path === "instant" &&
+    view.displayState === "awaiting_attorney" &&
+    respondBy !== null;
+  const meetDone = accepted && decision.consultationState === "completed";
   const aside = (
     <aside className="panel l-p22-24" aria-labelledby="request-attorney">
       <p className="lbl-sm">Request</p>
@@ -258,7 +302,9 @@ export default async function RequestPage({
             : `${modalityText(record.modality)}, ${durationText(record.durationMinutes)}`}
         </Row>
         {record.slotStart === null || record.slotEnd === null ? null : (
-          <Row label="Time">{`${utcText(record.slotStart)} to ${utcText(record.slotEnd)}`}</Row>
+          <Row label="Time">
+            <LocalTime at={record.slotStart} style="datetime" />
+          </Row>
         )}
         <Row label="Requested">{utcText(record.createdAt)}</Row>
         {record.responseDeadline === null ? null : (
@@ -294,6 +340,24 @@ export default async function RequestPage({
   );
   return (
     <StatusLayout session={shell.session} aside={aside}>
+      <LiveRefresh seconds={10} active={live} />
+      <Stepper
+        steps={[
+          { label: "Choose", state: "done" },
+          { label: "Review", state: "done" },
+          {
+            label: "Attorney responds",
+            state: decision?.decidedAt ? "done" : undecided ? "cur" : "todo",
+          },
+          {
+            label: "Meet",
+            state: meetDone ? "done" : accepted ? "cur" : "todo",
+          },
+        ]}
+      />
+      {waitingRoom ? (
+        <p className="lbl-sm rz-rq-wait">Talk Now waiting room</p>
+      ) : null}
       <div className="row l-g8">
         <ClientPill tone={state.tone}>{state.label}</ClientPill>
       </div>
@@ -301,6 +365,33 @@ export default async function RequestPage({
         Your request
       </h1>
       {view.displayState === "expired" ? <Text>{EXPIRED_NOTE}</Text> : null}
+      {undecided && respondBy !== null ? (
+        <div className="rz-rq-countdown">
+          {waitingRoom ? (
+            <CountdownRing
+              from={record.createdAt}
+              until={respondBy}
+              fallback="—"
+            />
+          ) : null}
+          <p className="body">
+            {`${record.attorneyName ?? "The attorney"} has until `}
+            <LocalTime at={respondBy} style="day-time" />
+            {" to respond ("}
+            <Countdown
+              until={respondBy}
+              fallback="time left shown in a moment"
+              ended="the time to respond has passed"
+            />
+            {" left). This page updates on its own."}
+          </p>
+        </div>
+      ) : null}
+      {checkingPayment ? (
+        <p className="sm rz-rq-checking" role="status">
+          Checking your payment… This page updates on its own.
+        </p>
+      ) : null}
       {decision !== null && decision.state === "accepted" ? (
         <div className="stack l-g10">
           <h2 className="h4">Consultation</h2>
@@ -314,7 +405,9 @@ export default async function RequestPage({
               </Row>
               {decision.bookingStart === null ||
               decision.bookingEnd === null ? null : (
-                <Row label="Time">{`${utcText(decision.bookingStart)} to ${utcText(decision.bookingEnd)}`}</Row>
+                <Row label="Time">
+                  <LocalTime at={decision.bookingStart} style="datetime" />
+                </Row>
               )}
               {decision.consultationId === null ? null : (
                 <div className="row l-g10-mt24-fwrwrap">
@@ -403,6 +496,31 @@ export default async function RequestPage({
         )}
       </div>
       {view.withdrawable ? <WithdrawRequestForm requestId={record.id} /> : null}
+      <Timeline
+        items={[
+          { title: "Request sent", at: record.createdAt },
+          ...(latest === null && payment?.step !== "authorization_required"
+            ? []
+            : [
+                {
+                  title: "Payment authorization recorded",
+                  at: latest?.authorizedAt ?? null,
+                },
+              ]),
+          {
+            title:
+              decision?.endedReason === "declined"
+                ? "The attorney declined"
+                : accepted
+                  ? "The attorney accepted"
+                  : "The attorney responds",
+            at: decision?.decidedAt ?? null,
+          },
+          ...(accepted && decision.bookingStart !== null
+            ? [{ title: "Consultation time", at: decision.bookingStart }]
+            : []),
+        ]}
+      />
     </StatusLayout>
   );
 }

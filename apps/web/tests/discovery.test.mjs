@@ -29,6 +29,9 @@ import {
 import {
   CONTINUATION_FIELD,
   continuationOf,
+  intakeContinuationOf,
+  intakeContinuationOfForm,
+  intakeContinuationQuery,
   selectionPath,
   signInDestinationOf,
   signInPathFor,
@@ -1039,6 +1042,8 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
   const forms = read("app/find-an-attorney/select/forms.tsx");
   assert.match(forms, /^"use client";\n/);
   // The form sends the selection's own five values, one Intake and one path.
+  // DEV-001 (journey fixes): the path is asked (two choices) or, when the
+  // card already chose it, sent as that choice (one hidden field).
   assert.deepEqual(
     [...codeOf(forms).matchAll(/\bname="([^"]+)"/g)].map((m) => m[1]),
     [
@@ -1048,6 +1053,7 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
       "availability",
       "page",
       "intake",
+      "path",
       "path",
       "path",
     ],
@@ -1256,4 +1262,52 @@ test("S5-14. PS-A3: a profile carries the listed attorney's public offers exactl
   assert.ok(page.includes("const { profile, jurisdictionId, offers } = view;"));
   assert.ok(page.includes("{offerText(offer)}"));
   assert.doesNotMatch(page, /\.sort\(|\.reverse\(/);
+});
+
+// DEV-001 (journey fixes, L6): a selection carried through starting a legal
+// matter is rebuilt from its checked values only; anything else is none.
+test("S5-13b. the intake continuation carries exactly a checked selection and is rebuilt from it; another next, a repeated, malformed or missing value is no continuation", () => {
+  const values = {
+    next: "select",
+    attorney: ATTORNEY,
+    jurisdiction: J_A,
+    practice_area: AREA,
+    availability: "instant",
+    dpage: "2",
+  };
+  const selection = intakeContinuationOf(values);
+  assert.deepEqual(selection, {
+    attorneyId: ATTORNEY,
+    jurisdictionId: J_A,
+    practiceAreaId: AREA,
+    availability: "instant",
+    page: 2,
+  });
+  assert.equal(
+    intakeContinuationQuery(selection),
+    `next=select&attorney=${ATTORNEY}&jurisdiction=${J_A}&practice_area=${AREA}&availability=instant&dpage=2`,
+  );
+  assert.equal(
+    selectionPath(selection),
+    `/find-an-attorney/select?attorney=${ATTORNEY}&jurisdiction=${J_A}&practice_area=${AREA}&availability=instant&page=2`,
+  );
+  for (const broken of [
+    { ...values, next: "other" },
+    { ...values, next: undefined },
+    { ...values, attorney: [ATTORNEY, ATTORNEY] },
+    { ...values, jurisdiction: "https://example.invalid/" },
+    { ...values, availability: "soon" },
+    { ...values, dpage: "26" },
+    { ...values, dpage: undefined },
+  ]) {
+    assert.equal(intakeContinuationOf(broken), null, JSON.stringify(broken));
+  }
+  const form = new FormData();
+  for (const [name, value] of Object.entries(values)) {
+    form.append(name, value);
+  }
+  assert.deepEqual(intakeContinuationOfForm(form), selection);
+  form.append("attorney", ATTORNEY);
+  assert.equal(intakeContinuationOfForm(form), null);
+  assert.equal(intakeContinuationOfForm(new FormData()), null);
 });

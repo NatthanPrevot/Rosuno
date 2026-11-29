@@ -36,7 +36,7 @@ export const SITE_FOOTER = Object.freeze([
     heading: "Clients",
     links: [
       { href: "/find-an-attorney", label: "Find an attorney" },
-      { href: "/client/requests/new", label: "Help me find an attorney" },
+      { href: "/client/intakes", label: "Help me find an attorney" },
       { href: "/how-it-works", label: "How it works" },
       { href: "/client/consultations", label: "My consultations" },
       { href: "/auth/confirm", label: "Finish account confirmation" },

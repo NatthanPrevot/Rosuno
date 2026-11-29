@@ -24,12 +24,13 @@
 // confirmation and every read are unchanged.
 
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import {
   optionValueOf,
+  requestReviewPathFor,
   requestReviewQueryOf,
   resolveRequestReview,
 } from "../../../../src/application/consultation-request.ts";
@@ -69,6 +70,8 @@ import {
   utcText,
   validityText,
 } from "../../../../src/presentation/request-labels.ts";
+import { ChoiceForm } from "../../../../src/presentation/choice-form.tsx";
+import { LocalTime } from "../../../../src/presentation/local-time.tsx";
 import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../../sign-in/actions.ts";
 import { ConfirmRequestForm } from "./forms.tsx";
@@ -166,6 +169,12 @@ function PriceRow({
   );
 }
 
+// DEV-001 (journey fixes): the review page's own address for one option,
+// rebuilt from checked values.
+function reviewPathWith(referralId: string, option: string): string {
+  return `${requestReviewPathFor(referralId)}&option=${encodeURIComponent(option)}`;
+}
+
 export default async function RequestReviewPage({
   searchParams,
 }: {
@@ -178,10 +187,14 @@ export default async function RequestReviewPage({
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
   const shell = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);
-  const view = await resolveRequestReview(
-    REQUEST_SOURCES,
-    requestReviewQueryOf(await searchParams),
-  );
+  // DEV-001 (journey fixes, D1/L5): opened without a selection (the old
+  // "Help me find an attorney" address), the guided start is the Legal
+  // matters page.
+  const query = requestReviewQueryOf(await searchParams);
+  if (query.referralId === null) {
+    redirect("/client/intakes");
+  }
+  const view = await resolveRequestReview(REQUEST_SOURCES, query);
   if (view.status === "not-found") {
     notFound();
   }
@@ -242,6 +255,15 @@ export default async function RequestReviewPage({
   }
   const quote = view.choice === "complete" ? view.quote : null;
   const option = view.option;
+  // DEV-001 (journey fixes, C-REQ-2): with a single option it is chosen
+  // already.
+  if (
+    option === null &&
+    view.choice !== "invalid" &&
+    view.options.length === 1
+  ) {
+    redirect(reviewPathWith(view.referralId, optionValueOf(view.options[0])));
+  }
   return (
     <SitePage session={shell.session} signOut={signOut}>
       <div className="wrap m4-rq l-pt32-pb88-mw1200">
@@ -302,7 +324,7 @@ export default async function RequestReviewPage({
                       {INVALID_CHOICE}
                     </Alert>
                   ) : null}
-                  <form action="/client/requests/new" method="get">
+                  <ChoiceForm action="/client/requests/new">
                     <input
                       type="hidden"
                       name="referral"
@@ -334,12 +356,12 @@ export default async function RequestReviewPage({
                         </Button>
                       </Cluster>
                     </Stack>
-                  </form>
+                  </ChoiceForm>
                   {view.path === "scheduled" && option !== null ? (
                     view.slotStarts.length === 0 ? (
                       <Text>{NO_TIMES}</Text>
                     ) : (
-                      <form action="/client/requests/new" method="get">
+                      <ChoiceForm action="/client/requests/new">
                         <input
                           type="hidden"
                           name="referral"
@@ -360,7 +382,16 @@ export default async function RequestReviewPage({
                                 value={slot.start}
                                 required
                                 defaultChecked={view.slotStart === slot.start}
-                                label={`${utcText(slot.start)} to ${utcText(slot.end)}`}
+                                label={
+                                  <>
+                                    <LocalTime
+                                      at={slot.start}
+                                      style="day-time"
+                                    />
+                                    {" to "}
+                                    <LocalTime at={slot.end} style="time" />
+                                  </>
+                                }
                               />
                             ))}
                           </FieldGroup>
@@ -370,7 +401,7 @@ export default async function RequestReviewPage({
                             </Button>
                           </Cluster>
                         </Stack>
-                      </form>
+                      </ChoiceForm>
                     )
                   ) : null}
                 </>
