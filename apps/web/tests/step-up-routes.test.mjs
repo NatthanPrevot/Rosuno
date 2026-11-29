@@ -52,13 +52,20 @@ function filesIn(directory) {
     .sort();
 }
 
+// DEV-001 registration and routing: plus the account pages' layout (the
+// signed-in account strip above each page), the signed-in account page (a
+// read-only server page) and the strip itself (a server component the
+// signed-in areas' layouts draw); none of them is a step-up surface.
 const ACCOUNT_FILES = [
   "app/account/actions.ts",
   "app/account/gate.ts",
+  "app/account/layout.tsx",
+  "app/account/page.tsx",
   "app/account/security/forms.tsx",
   "app/account/security/page.tsx",
   "app/account/step-up/forms.tsx",
   "app/account/step-up/page.tsx",
+  "app/account/strip.tsx",
 ];
 
 const NEW_MODULES = [
@@ -213,8 +220,10 @@ test("S2-R3. every attorney page and every staff page asks the step-up gate firs
   // view, messages, documents and compliance pages. MVP-001 S11 PS-A6: and
   // the four staff break-glass and data request pages. DEV-001: and the
   // owner's UI/UX design's staff Attorneys list. DEV-001: website &
-  // appearance studio: and the studio page.
-  assert.equal(GATED_PAGES.length, 59);
+  // appearance studio: and the studio page. DEV-001 registration and
+  // routing: and the attorney application status page.
+  assert.equal(GATED_PAGES.length, 60);
+  assert.ok(GATED_PAGES.includes("app/attorney/application/page.tsx"));
   assert.ok(GATED_PAGES.includes("app/staff/attorneys/page.tsx"));
   assert.ok(GATED_PAGES.includes("app/staff/appearance/page.tsx"));
   for (const file of [

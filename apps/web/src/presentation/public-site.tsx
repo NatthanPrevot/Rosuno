@@ -79,6 +79,20 @@ export function PublicFrame({
 // A public content page with no approved content: the site-pages list, its
 // title and the fixed statement that its information is not yet available,
 // and the way home, and nothing else.
+// DEV-001 registration and routing: the design's For attorneys entry points
+// (ForAttorneys.dc.html hero): "Apply to join", the attorney registration
+// entry, and "Attorney sign in". Fixed first-party links only, navigation
+// and no content claim, so the page's own statement stays the fail-closed
+// one until its content is approved.
+export const CONTENT_ACTIONS: Readonly<
+  Record<string, readonly { readonly href: string; readonly label: string }[]>
+> = Object.freeze({
+  "For attorneys": Object.freeze([
+    { href: "/sign-up?path=attorney", label: "Apply to join" },
+    { href: "/sign-in", label: "Attorney sign in" },
+  ]),
+});
+
 export function PublicContentPage({
   title,
   statement,
@@ -89,6 +103,9 @@ export function PublicContentPage({
   const current = PUBLIC_NAVIGATION.find(
     (entry) => entry.label === title,
   )?.href;
+  const actions = Object.hasOwn(CONTENT_ACTIONS, title)
+    ? CONTENT_ACTIONS[title]
+    : [];
   return (
     <SitePage session="anonymous">
       <div className="wrap l-pt40-pb96">
@@ -104,11 +121,28 @@ export function PublicContentPage({
               {title}
             </h1>
             <p className="lead l-mt16">{statement}</p>
-            <p className="l-mt32">
-              <a className="btn btn-line" href="/">
-                Return to the home page
-              </a>
-            </p>
+            {actions.length === 0 ? (
+              <p className="l-mt32">
+                <a className="btn btn-line" href="/">
+                  Return to the home page
+                </a>
+              </p>
+            ) : (
+              <div className="rz-content-actions">
+                {actions.map((action, index) => (
+                  <a
+                    key={action.href}
+                    className={index === 0 ? "btn btn-ink" : "btn btn-line"}
+                    href={action.href}
+                  >
+                    {action.label}
+                  </a>
+                ))}
+                <a className="btn btn-quiet" href="/">
+                  Return to the home page
+                </a>
+              </div>
+            )}
           </article>
         </div>
       </div>

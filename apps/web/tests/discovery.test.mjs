@@ -1089,10 +1089,27 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
 
 test("S5-13. the public navigation is the fixed list of public pages, linked as first-party paths in order, and the home page renders it", () => {
   const source = codeOf(read("src/presentation/public-site.tsx"));
+  // DEV-001 registration and routing: the For attorneys page's two entry
+  // points (CONTENT_ACTIONS) follow the navigation and are pinned below it.
+  const actionsAt = source.indexOf("export const CONTENT_ACTIONS");
+  assert.ok(actionsAt > 0);
   assert.deepEqual(
-    [...source.matchAll(/\{ href: "([^"]+)", label: "([^"]+)" \}/g)].map(
-      (m) => [m[1], m[2]],
-    ),
+    [
+      ...source
+        .slice(actionsAt)
+        .matchAll(/\{ href: "([^"]+)", label: "([^"]+)" \}/g),
+    ].map((m) => [m[1], m[2]]),
+    [
+      ["/sign-up?path=attorney", "Apply to join"],
+      ["/sign-in", "Attorney sign in"],
+    ],
+  );
+  assert.deepEqual(
+    [
+      ...source
+        .slice(0, actionsAt)
+        .matchAll(/\{ href: "([^"]+)", label: "([^"]+)" \}/g),
+    ].map((m) => [m[1], m[2]]),
     [
       ["/", "Home"],
       ["/find-an-attorney", "Find an attorney"],

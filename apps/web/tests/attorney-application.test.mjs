@@ -2331,7 +2331,16 @@ test("22. P3-002 adds no account creation, signup path, or registration mechanis
     "src/application/attorney-application.ts",
     "src/infrastructure/identity/attorney-application-provisioning.ts",
   ]) {
-    const code = codeOf(read(file));
+    // DEV-001 registration and routing: the entry page's signed-out state
+    // links, once, to the separate attorney registration entry
+    // (/sign-up?path=attorney), a fixed first-party link; the page and its
+    // action still create no account and hold no registration mechanism.
+    const ATTORNEY_ENTRY = 'href="/sign-up?path=attorney"';
+    const source = codeOf(read(file));
+    if (file === "app/attorney/apply/page.tsx") {
+      assert.equal(source.split(ATTORNEY_ENTRY).length, 2, file);
+    }
+    const code = source.replace(ATTORNEY_ENTRY, "");
     assert.doesNotMatch(
       code,
       /\.signUp\(|createUser|createAccount|inviteUserByEmail|generateLink|signInWithOtp|registerClientAccount|insertPendingUser|activatePendingUser|insertClientProfile|registration-abuse-control|client-registration|\/sign-up|\/auth\/confirm|decideQuota|createRegistrationProvisioning|createConfirmationDispatch/,
@@ -2440,10 +2449,21 @@ test("23. the entry page is a server-rendered, parameter-free page with one expl
     /searchParams|\bparams\b|headers\(|cookies\(|redirect|notFound|next\/navigation|useActionState|useState|useEffect|dangerouslySetInnerHTML|process\.env|\bconsole\b|createSupabaseServerClient|\.from\(|getUser|getClaims|startAttorneyApplication|ATTORNEY_APPLICANT_PROVISIONING|localStorage|sessionStorage|window\.|document\.|\bfetch\s*\(/,
   );
   // DEV-001: the owner's UI/UX design's breadcrumb adds exactly one fixed
-  // public destination, the For attorneys page, before the others.
+  // public destination, the For attorneys page, before the others. DEV-001
+  // registration and routing: an application on record continues to the
+  // professional details (the application itself) and its status page, and
+  // the signed-out state offers the attorney registration entry and a
+  // sign-in that returns here.
   assert.deepEqual(
     [...new Set([...code.matchAll(/href="([^"]*)"/g)].map((m) => m[1]))],
-    ["/for-attorneys", "/", "/attorney", "/sign-in"],
+    [
+      "/for-attorneys",
+      "/",
+      "/attorney/professional",
+      "/attorney/application",
+      "/sign-up?path=attorney",
+      "/sign-in?continuation=%2Fattorney%2Fapply",
+    ],
   );
   assert.equal(code.match(/href="\/for-attorneys"/g).length, 1);
   assert.doesNotMatch(code, /href=\{/);
@@ -2832,9 +2852,17 @@ test("26. on-record, anonymous, denied, and unavailable requests each render one
     });
     assertFrame(html, "Attorney application on record", state);
     assert.deepEqual(log, ["connection", "session", "account", "records"]);
+    // DEV-001 registration and routing: an application on record continues
+    // to the professional details (the application itself) and links its
+    // status page; each decides its own access.
     assert.deepEqual(
       hrefsOf(html),
-      ["/for-attorneys", "/attorney", "/"],
+      [
+        "/for-attorneys",
+        "/attorney/professional",
+        "/attorney/application",
+        "/",
+      ],
       state,
     );
     assert.match(html, /role="status"/);
@@ -2842,12 +2870,16 @@ test("26. on-record, anonymous, denied, and unavailable requests each render one
     assert.doesNotMatch(textOf(html), /Under review|Approved|Applicant\b/);
     assert.equal(html.includes("<form"), false);
   }
+  // DEV-001 registration and routing: a visitor who is not signed in is
+  // offered the attorney registration entry and a sign-in that returns here
+  // (the design's "Apply to join"); nothing is created by the page.
   const anonymous = await renderPage({ subject: null });
-  assertFrame(anonymous.html, "Attorney application", "anonymous");
+  assertFrame(anonymous.html, "Apply to join Rosuno", "anonymous");
   assert.deepEqual(anonymous.log, ["connection", "session"]);
   assert.deepEqual(hrefsOf(anonymous.html), [
     "/for-attorneys",
-    "/sign-in",
+    "/sign-up?path=attorney",
+    "/sign-in?continuation=%2Fattorney%2Fapply",
     "/",
   ]);
   assert.ok(textOf(anonymous.html).includes(MEANING));

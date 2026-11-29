@@ -69,7 +69,9 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
   // DEV-001: the owner's UI/UX design adds exactly the Legal matters page, a
   // server page that lists the Intakes (no form or action of its own: it
   // renders the existing start form), and the Account security page, a
-  // read-only server page (no form and no action).
+  // read-only server page (no form and no action). DEV-001 registration and
+  // routing: plus exactly the client area's layout, a server layout that
+  // draws the signed-in account strip above each page and decides nothing.
   assert.deepEqual(filesIn("app/client/"), [
     "app/client/actions.ts",
     "app/client/complaints/actions.ts",
@@ -83,6 +85,7 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
     "app/client/intakes/[intake]/forms.tsx",
     "app/client/intakes/[intake]/page.tsx",
     "app/client/intakes/page.tsx",
+    "app/client/layout.tsx",
     "app/client/messages/page.tsx",
     "app/client/notifications/actions.ts",
     "app/client/notifications/forms.tsx",

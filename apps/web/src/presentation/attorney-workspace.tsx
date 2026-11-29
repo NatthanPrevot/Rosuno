@@ -153,8 +153,10 @@ export const PROFILE_PAGES: readonly AttorneyPageLink[] = Object.freeze([
 ]);
 
 // The design's Settings categories that have a page: sign-in and sessions
-// are the account's own security page, outside the workspace.
+// are the account's own security page, outside the workspace (DEV-001: and
+// the signed-in account, the account page, also outside it).
 export const SETTINGS_PAGES: readonly AttorneyPageLink[] = Object.freeze([
+  { href: "/account", label: "Account" },
   { href: "/account/security", label: "Sign-in & sessions" },
   { href: "/attorney/notifications", label: "Notifications" },
   { href: "/attorney/complaints", label: "Help & support" },

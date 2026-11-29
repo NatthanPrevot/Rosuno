@@ -12,13 +12,22 @@
 // staff accounts only, so it is not linked here. DEV-001: the owner's UI/UX
 // design, the client account's My profile: the personal details and what
 // Rosuno manages, read-only (the design's edit forms have no write here). The
-// sign-in security note is on the Account security page.
+// sign-in security note is on the Account security page. DEV-001
+// registration and routing: the contact details show the signed-in email
+// address and the managed details list the account's other workspaces, both
+// from the centralized account standing (src/application/workspace-routing.ts,
+// read through the request's own session); the sign-in link returns here.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
 import { resolveClientAccount } from "../../../src/application/participant-workspaces.ts";
 import { getShellView } from "../../../src/application/shell.ts";
+import {
+  resolveAccountStanding,
+  workspacesOf,
+} from "../../../src/application/workspace-routing.ts";
+import { ACCOUNT_STANDING_SOURCES } from "../../../src/infrastructure/identity/account-standing-source.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../src/infrastructure/identity/server-session-source.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 import { CLIENT_WORKSPACE_SOURCES } from "../../../src/infrastructure/workspaces/workspace-adapter.ts";
@@ -54,7 +63,10 @@ export default async function ClientSettingsPage() {
           <p className="sm muted">
             Your settings are available only to their signed-in client.
           </p>
-          <a className="btn btn-ink" href="/sign-in">
+          <a
+            className="btn btn-ink"
+            href="/sign-in?continuation=%2Fclient%2Fsettings"
+          >
             Sign in
           </a>
         </ClientGate>
@@ -88,6 +100,12 @@ export default async function ClientSettingsPage() {
     );
   }
   const state = ACCOUNT_STATE_LABELS[view.account.accountState];
+  // DEV-001: the signed-in email address and the account's other workspaces,
+  // from the centralized account standing (the same request's own session).
+  const standing = await resolveAccountStanding(ACCOUNT_STANDING_SOURCES);
+  const others = workspacesOf(standing).filter(
+    (link) => link.role !== "client",
+  );
   return (
     <SitePage session={shell.session} signOut={signOut}>
       <ClientAccount area="profile" heading="My profile">
@@ -119,7 +137,16 @@ export default async function ClientSettingsPage() {
                   Contact details
                 </h2>
               </div>
-              <NotAvailableYet reason="your email address and phone number are not shown here yet." />
+              {standing.status === "ready" ? (
+                <div className="cx-rows">
+                  <div className="cx-row">
+                    <span className="cx-k">Email</span>
+                    <span className="cx-v">{standing.email}</span>
+                  </div>
+                </div>
+              ) : (
+                <NotAvailableYet reason="your email address could not be shown right now." />
+              )}
             </section>
           </div>
           <aside className="cx-managed" aria-labelledby="cx-pm-h">
@@ -130,6 +157,14 @@ export default async function ClientSettingsPage() {
               <span className="muted">Account type</span>
               <span>Client</span>
             </div>
+            {others.map((link) => (
+              <div className="cx-mrow" key={link.href}>
+                <span className="muted">Also on this account</span>
+                <a className="cx-link" href={link.href}>
+                  {link.label}
+                </a>
+              </div>
+            ))}
             <div className="cx-mrow">
               <span className="muted">Account state</span>
               <span>{state.label}</span>

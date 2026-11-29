@@ -185,15 +185,32 @@ test("S5-P0. the site chrome holds only fixed first-party links, labels and the 
 
 const SIDE_TEXT = `Rosuno ${NAVIGATION_TEXT}`;
 
+// DEV-001 registration and routing: the For attorneys page also offers the
+// design's two entry points (fixed first-party links, navigation and no
+// content claim): the attorney registration entry and sign-in.
+const CONTENT_ACTIONS = Object.freeze({
+  "For attorneys": {
+    text: "Apply to join Attorney sign in ",
+    hrefs: ["/sign-up?path=attorney", "/sign-in"],
+  },
+});
+
 function assertContentPage(page, title, label) {
+  const actions = CONTENT_ACTIONS[title] ?? { text: "", hrefs: [] };
   assert.equal(
     page.text,
-    `${CHROME_HEADER_TEXT} ${SIDE_TEXT} Rosuno ${title} ${title} information is not yet available. Return to the home page ${CHROME_FOOTER_TEXT}`,
+    `${CHROME_HEADER_TEXT} ${SIDE_TEXT} Rosuno ${title} ${title} information is not yet available. ${actions.text}Return to the home page ${CHROME_FOOTER_TEXT}`,
     label,
   );
   assert.deepEqual(
     page.hrefs,
-    [...CHROME_HEADER_HREFS, ...NAVIGATION_HREFS, "/", ...CHROME_FOOTER_HREFS],
+    [
+      ...CHROME_HEADER_HREFS,
+      ...NAVIGATION_HREFS,
+      ...actions.hrefs,
+      "/",
+      ...CHROME_FOOTER_HREFS,
+    ],
     label,
   );
   assert.deepEqual(page.metadata, { title }, label);

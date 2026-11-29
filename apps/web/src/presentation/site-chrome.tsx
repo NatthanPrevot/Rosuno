@@ -11,6 +11,12 @@
 // footer, its logo and its link columns carry data-rz ids, so the published
 // appearance can restyle them; their labels, links and the footer's pending
 // statements stay fixed (they are never text slots).
+//
+// DEV-001 registration and routing: the signed-in header names no one
+// role's pages. "Your workspace" goes to the fixed workspace route, which
+// lands each account on its own workspace (staff, attorney or client), and
+// "Account" to the signed-in account page; the signed-in areas draw the
+// account strip that names the account and its role.
 
 import type { ReactNode } from "react";
 
@@ -66,25 +72,6 @@ function BrandMark() {
   return <span className="mark" aria-hidden="true" />;
 }
 
-function BellIcon() {
-  return (
-    <svg
-      width="19"
-      height="19"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M6 9.5a6 6 0 0 1 12 0c0 4.6 1.6 6.3 2.4 7H3.6C4.4 15.8 6 14.1 6 9.5z" />
-      <path d="M10 20a2.2 2.2 0 0 0 4 0" />
-    </svg>
-  );
-}
-
 type SiteHeaderProps = {
   readonly session: SiteSession;
   // The caller's sign-out server action, offered when signed in.
@@ -126,21 +113,12 @@ export function SiteHeader({ session, signOut }: SiteHeaderProps) {
             </>
           ) : (
             <>
-              <a className="btn btn-quiet btn-sm" href="/client/consultations">
-                My consultations
+              <a className="btn btn-quiet btn-sm" href="/workspace">
+                Your workspace
               </a>
-              <div className="cx-bellwrap">
-                <a
-                  className="cx-bell"
-                  href="/client/notifications"
-                  aria-label="Notifications"
-                >
-                  <BellIcon />
-                </a>
-              </div>
               <a
                 className="btn btn-quiet btn-sm"
-                href="/client"
+                href="/account"
                 aria-label="Your account"
               >
                 Account

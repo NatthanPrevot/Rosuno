@@ -553,3 +553,124 @@
     gap: 8px;
   }
 }
+
+/* ---------- DEV-001: the attorney application status (workspace root): the design's lifecycle line and request panel ---------- */
+.aw .aw-life {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  padding: 18px 20px;
+  list-style: none;
+  border-radius: 16px;
+  background: var(--page);
+  box-shadow:
+    0 0 0 1px var(--line),
+    var(--e1);
+}
+.aw .aw-life li {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding-right: 12px;
+}
+.aw .aw-life .ln {
+  position: absolute;
+  left: 30px;
+  right: 8px;
+  top: 11px;
+  height: 1px;
+  background: var(--line-2);
+}
+.aw .aw-life li:last-child .ln {
+  display: none;
+}
+.aw .aw-life .sn {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--page);
+  box-shadow: inset 0 0 0 1.5px var(--line-3);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.aw .aw-life .aw-life__t {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-left: -32px;
+  padding-top: 26px;
+}
+.aw .aw-life li.done .sn {
+  background: var(--ink);
+  box-shadow: none;
+  color: var(--page);
+}
+.aw .aw-life li.cur .sn {
+  box-shadow: inset 0 0 0 2px var(--ink);
+  color: var(--ink);
+}
+.aw .aw-life li.warn .sn {
+  background: var(--hold);
+  box-shadow: none;
+  color: var(--page);
+}
+.aw .aw-life li.stop .sn {
+  background: var(--no);
+  box-shadow: none;
+  color: var(--page);
+}
+.aw .aw-info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px 22px;
+  border-radius: 14px;
+  background: var(--page);
+  box-shadow:
+    0 0 0 1px var(--hold-line),
+    var(--e1);
+}
+.aw .aw-info__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.aw .aw-info__list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+@media (max-width: 760px) {
+  .aw .aw-life {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .aw .aw-life .ln {
+    display: none;
+  }
+  .aw .aw-life li {
+    align-items: center;
+  }
+  .aw .aw-life .aw-life__t {
+    margin-left: 0;
+    padding-top: 0;
+  }
+}

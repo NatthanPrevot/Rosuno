@@ -559,6 +559,11 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
     layoutCode,
     /searchParams|params|<form|action=|logRequestEvent/,
   );
+  // DEV-001 registration and routing: plus the signed-in account strip
+  // (app/account/strip.tsx), a server component that reads the centralized
+  // account standing and draws who is signed in, as which role, the
+  // account's other workspaces and sign-out above the frame; it decides no
+  // access and offers only the existing sign-out action.
   assert.deepEqual(importsOf(layout), [
     "next/server",
     "react",
@@ -566,8 +571,13 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
     "../../src/infrastructure/staff/staff-configuration-adapter.ts",
     "../../src/presentation/staff-workspace.tsx",
     "../account/gate.ts",
+    "../account/strip.tsx",
     "./navigation.tsx",
   ]);
+  assert.equal(
+    layoutCode.match(/<SignedInStrip area="staff" \/>/g).length,
+    2,
+  );
   const navigation = read("app/staff/navigation.tsx");
   assert.match(navigation, /^"use client";\n/);
   assert.deepEqual(importsOf(navigation), [
@@ -714,6 +724,20 @@ write(
 }
 `,
 );
+// DEV-001 registration and routing: the signed-in account strip, replaced by
+// a stand-in that draws nothing (the strip reads the account standing through
+// the request's own session; tests/dev-001-workspace-routing.test.mjs covers
+// it).
+write(
+  "strip.mjs",
+  `export function SignedInStrip({ area }) {
+  if (area !== "staff") {
+    throw new Error("unexpected area");
+  }
+  return null;
+}
+`,
+);
 const ACTION_NAMES = [
   ...codeOf(read("app/staff/actions.ts")).matchAll(
     /^export async function (\w+)\(/gm,
@@ -782,6 +806,9 @@ function targetOf(from, specifier) {
   }
   if (path === "app/account/gate.ts") {
     return target("gate.mjs");
+  }
+  if (path === "app/account/strip.tsx") {
+    return target("strip.mjs");
   }
   assert.ok(!path.startsWith("src/infrastructure/"), `${from}: ${path}`);
   return path.startsWith("src/application/") ? real(path) : build(path);
@@ -873,7 +900,8 @@ test("SR-4. the staff home links only to the surfaces the caller holds, and refu
     "app/staff/page.tsx",
     configurationSources(w, null),
   );
-  assert.deepEqual(anonymous.hrefs, ["/sign-in"]);
+  // DEV-001: back to the staff home after signing in.
+  assert.deepEqual(anonymous.hrefs, ["/sign-in?continuation=%2Fstaff"]);
   assert.ok(anonymous.text.includes("Sign in to continue"));
 });
 
@@ -1432,9 +1460,12 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
     "/account/security",
     ...tabs(full.html),
   ]);
+  // DEV-001 registration and routing: the frame sits in the signed-in area
+  // wrapper, below the account strip (drawn by its stand-in here).
+  assert.ok(full.html.startsWith('<div class="rz-acct-area"><div class="rzw W st"'));
   assert.ok(
     full.html.endsWith(
-      '<p id="page-marker">Page content</p></div></div></div></div></div>',
+      '<p id="page-marker">Page content</p></div></div></div></div></div></div>',
     ),
   );
   // The current destination and its current view are marked, and the

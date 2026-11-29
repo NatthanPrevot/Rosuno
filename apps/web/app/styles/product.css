@@ -94,3 +94,120 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* DEV-001: the signed-in account strip above each signed-in area (src/presentation/account-strip.tsx): who is signed
+   in, as which role, the account's other workspaces and sign-out, on one slim paper line that wraps on a phone. */
+.rz.rz-acct {
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.rz-acct .rz-acct__in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  min-height: 40px;
+  padding: 6px 16px;
+}
+.rz-acct .rz-acct__who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  margin: 0;
+}
+.rz-acct .rz-acct__role {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--page);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.rz-acct .rz-acct__as {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rz-acct .rz-acct__name {
+  font-weight: 600;
+}
+.rz-acct .rz-acct__email,
+.rz-acct .rz-acct__standing {
+  color: var(--muted);
+}
+.rz-acct .rz-acct__email {
+  margin-left: 6px;
+}
+.rz-acct .rz-acct__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin-left: auto;
+}
+.rz-acct .rz-acct__link {
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.rz-acct .rz-acct__out {
+  margin: 0;
+}
+.rz-acct .rz-acct__btn {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--page);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.rz-acct .rz-acct__btn:hover {
+  background: var(--paper-2);
+}
+/* A workspace frame below the strip fills the rest of the viewport, as it fills the whole viewport without one. */
+.rz-acct-area:has(> .rzw.W) {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+}
+.rz-acct-area > .rzw.W {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto !important;
+}
+@media (max-width: 700px) {
+  .rz-acct .rz-acct__in {
+    padding: 6px 12px;
+  }
+  .rz-acct .rz-acct__links {
+    margin-left: 0;
+  }
+  .rz-acct .rz-acct__btn {
+    min-height: 44px;
+  }
+}
+
+/* DEV-001: a public content page's entry points (src/presentation/public-site.tsx), in one wrapping row. */
+.rz .rz-content-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 32px;
+}
+.rz-acct a.rz-acct__standing {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
