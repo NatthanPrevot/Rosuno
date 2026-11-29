@@ -351,7 +351,6 @@ test("DFL-5. the select form and the start form post the refinements; the page's
   assert.doesNotMatch(page, /\bsort\b|searchParams\.\w*sort/);
   for (const file of [
     "app/find-an-attorney/page.tsx",
-    "app/find-an-attorney/loading.tsx",
     "src/presentation/directory-filters.tsx",
     "src/presentation/attorney-card.tsx",
   ]) {

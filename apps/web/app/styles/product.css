@@ -667,26 +667,3 @@
     font-size: 15px;
   }
 }
-/* DEV-001 pass 6: the directory's loading cards (Browse.dc.html skeleton). */
-.rz .rz-sk-portrait {
-  aspect-ratio: 3 / 2;
-  border-radius: calc(var(--r) * 1.3 - 6px);
-}
-.rz .rz-sk-line {
-  height: 13px;
-}
-.rz .rz-sk-w56 {
-  width: 56%;
-  height: 20px;
-}
-.rz .rz-sk-w38 {
-  width: 38%;
-  height: 14px;
-  margin-top: 9px;
-}
-.rz .rz-sk-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px 14px;
-  margin-top: 22px;
-}

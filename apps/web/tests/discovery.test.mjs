@@ -1103,9 +1103,9 @@ test("S5-11. banned claims: no S5 label, message, navigation entry, content stat
 
 test("S5-12. the discovery routes are exactly the directory, the selection page, its form and action, and the profile; each reads only its own request values and reaches the database only through the discovery use cases and production sources", () => {
   assert.deepEqual(filesIn("app/find-an-attorney/"), [
-    // DEV-001 pass 6 (Browse.dc.html loading state): the directory's static
-    // loading skeleton.
-    "app/find-an-attorney/loading.tsx",
+    // DEV-001 (hosted E2E D8): no loading boundary (it would stream the
+    // selection page, whose not-found then answered 200;
+    // application-shell test 3).
     "app/find-an-attorney/page.tsx",
     "app/find-an-attorney/select/actions.ts",
     "app/find-an-attorney/select/forms.tsx",

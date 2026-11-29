@@ -67,7 +67,7 @@ const shellAppFiles = Object.freeze([
   "app/global-error.tsx",
   globalStylesheet,
   "app/layout.tsx",
-  "app/loading.tsx",
+  // DEV-001 (hosted E2E D8): the root loading boundary is removed (test 3).
   "app/not-found.tsx",
 ]);
 
@@ -369,45 +369,44 @@ test("2. root layout is shared by every route and renders its children", () => {
   });
 });
 
-test("3. loading boundary renders generic status without artificial delay", () => {
-  // DEV-001 pass 3 (N-P1): the design's loading state in the site frame:
-  // the same generic status, now visually hidden beside skeleton blocks
-  // (class names only). Still one component that is its return alone, with
-  // no import, no expression, no effect and no timer.
-  const source = read("app/loading.tsx");
-  assert.match(
-    source,
-    /^export default function Loading\(\) \{\n {2}return \(\n[\s\S]*\n {2}\);\n\}\n$/,
+test("3. no loading boundary sits above a page that can answer not found", () => {
+  // DEV-001 (hosted E2E D8): a loading boundary streams its segment's pages,
+  // so the response's status is sent before a page can call notFound() and a
+  // missing record answered 200 with the not-found page. The root boundary
+  // (formerly this test's generic loading status) is removed, and every
+  // remaining loading boundary sits only above pages that never answer not
+  // found; Next.js keeps the current page on screen while the next one
+  // renders.
+  assert.equal(existsSync(new URL("app/loading.tsx", appRoot)), false);
+  const pages = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(new URL(dir, appRoot), {
+      withFileTypes: true,
+    })) {
+      const path = `${dir}${entry.name}`;
+      if (entry.isDirectory()) {
+        walk(`${path}/`);
+      } else if (entry.name === "page.tsx") {
+        pages.push(path);
+      }
+    }
+  };
+  walk("app/");
+  const notFoundPages = pages.filter((page) =>
+    /\bnotFound\(\)/.test(codeOf(read(page))),
   );
-  assert.match(
-    source,
-    /<p className="sr-only" role="status">\s*Loading\.\.\.\s*<\/p>/,
-  );
-  assert.deepEqual(importsOf(source), []);
-  assert.doesNotMatch(
-    codeOf(source),
-    /useEffect|useLayoutEffect|setTimeout|setInterval|requestAnimationFrame|queueMicrotask|globalThis|window\.|document\.|console\.|dangerouslySetInnerHTML/,
-  );
-  assert.deepEqual(componentShape(source), {
-    functions: 1,
-    returns: 1,
-    arrows: 0,
-    tags: ["div", "div", "section", "p", "div", "div", "div", "div"],
-    attributes: [
-      "className",
-      "className",
-      "className",
-      "aria-busy",
-      "className",
-      "role",
-      "className",
-      "className",
-      "className",
-      "className",
-    ],
-    expressions: [],
-    text: ["Loading..."],
-  });
+  assert.ok(notFoundPages.length >= 5);
+  for (const page of notFoundPages) {
+    const segments = page.split("/").slice(0, -1);
+    for (let n = 1; n <= segments.length; n += 1) {
+      const loading = `${segments.slice(0, n).join("/")}/loading.tsx`;
+      assert.equal(
+        existsSync(new URL(loading, appRoot)),
+        false,
+        `${page}: ${loading}`,
+      );
+    }
+  }
 });
 
 test("4. not-found boundary renders generic unknown-route text", () => {
