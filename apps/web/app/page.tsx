@@ -19,6 +19,14 @@
 // form are never slots. In the studio's preview mode (rz-preview=1) the
 // page renders the editor's saved draft instead, only for a holder of
 // manage_site_appearance (decided by the use case and the database).
+//
+// DEV-001 visual reconciliation: the design's illustrative imagery is back
+// (the hero image as the figure's default background, the two ways'
+// consultation and example-calendar illustrations, the four step pictures),
+// self-hosted and drawn by the illustrations module; none represents a
+// listed attorney or carries a name, rating, review count or price. The
+// trust row returns with the attorney status statement as the design's
+// placeholder (a status claim is not ours to make).
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -46,6 +54,14 @@ import {
 } from "../src/presentation/appearance/registry.ts";
 import { SlotText } from "../src/presentation/appearance/slot.tsx";
 import { AttorneyCard } from "../src/presentation/attorney-card.tsx";
+import {
+  exampleCalendar,
+  HeroImageDescription,
+  ScheduleIllustration,
+  StepIllustration,
+  TalkNowIllustration,
+  type StepNumber,
+} from "../src/presentation/illustrations.tsx";
 import { SitePage } from "../src/presentation/site-chrome.tsx";
 import { HomeFinder } from "./home-finder.tsx";
 import { signOut } from "./sign-in/actions.ts";
@@ -57,20 +73,28 @@ export const metadata: Metadata = {
 type QueryValue = string | string[] | undefined;
 type Appearance = ValidAppearance | null;
 
-const STEPS = Object.freeze([
+const STEPS: readonly {
+  readonly step: StepNumber;
+  readonly title: string;
+  readonly detail: string;
+}[] = Object.freeze([
   {
+    step: 1,
     title: "Describe your issue",
     detail: "A few words is enough — or pick a legal issue.",
   },
   {
+    step: 2,
     title: "Choose an attorney",
     detail: "Compare practice areas, prices and availability.",
   },
   {
+    step: 3,
     title: "Request a consultation",
     detail: "It’s confirmed only once the attorney accepts.",
   },
   {
+    step: 4,
     title: "Meet by video or audio",
     detail: "Right in your browser — nothing to install.",
   },
@@ -91,6 +115,25 @@ function ArrowIcon() {
       aria-hidden="true"
     >
       <path d="M5 12h14M13 6l6 6-6 6" />
+    </svg>
+  );
+}
+
+function CompassIcon() {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8z" />
     </svg>
   );
 }
@@ -266,7 +309,16 @@ function AvailableNow({
   );
 }
 
-function TwoWays({ appearance }: { readonly appearance: Appearance }) {
+// DEV-001 visual reconciliation: each way ends with the design's
+// illustration (a consultation in the browser; an example calendar for the
+// current month), drawn by the illustrations module.
+function TwoWays({
+  appearance,
+  now,
+}: {
+  readonly appearance: Appearance;
+  readonly now: Date;
+}) {
   return (
     <section
       className="l-p120-0"
@@ -293,7 +345,7 @@ function TwoWays({ appearance }: { readonly appearance: Appearance }) {
         </div>
         <div className="l-dgrid-cols1fr-1fr-g20-mt48">
           <article
-            className="well stack l-p36-36-0-ovhidden rz-way"
+            className="well stack l-p36-36-0-ovhidden"
             data-rz="home.ways.card"
           >
             <span className="kicker l-clive-ink">
@@ -312,7 +364,7 @@ function TwoWays({ appearance }: { readonly appearance: Appearance }) {
               accept, you meet right in your browser.
             </p>
             <a
-              className="link sm"
+              className="link sm l-mb26"
               data-rz="home.ways.now.link"
               data-rz-slot="home.ways.now.link"
               href="#available"
@@ -320,12 +372,29 @@ function TwoWays({ appearance }: { readonly appearance: Appearance }) {
               <SlotText appearance={appearance} id="home.ways.now.link" />
               <ArrowIcon />
             </a>
+            <TalkNowIllustration />
           </article>
           <article
-            className="well stack l-p36-36-0-ovhidden rz-way"
+            className="well stack l-p36-36-0-ovhidden"
             data-rz="home.ways.card"
           >
-            <span className="kicker">Schedule</span>
+            <span className="kicker">
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
+                <path d="M3.5 10h17M8 3v4M16 3v4" />
+              </svg>
+              Schedule
+            </span>
             <h3
               className="h3 l-mt12"
               data-rz="home.ways.schedule.title"
@@ -338,7 +407,7 @@ function TwoWays({ appearance }: { readonly appearance: Appearance }) {
               while they review your request.
             </p>
             <a
-              className="link sm"
+              className="link sm l-mb26"
               data-rz="home.ways.schedule.link"
               data-rz-slot="home.ways.schedule.link"
               href="/find-an-attorney"
@@ -346,6 +415,7 @@ function TwoWays({ appearance }: { readonly appearance: Appearance }) {
               <SlotText appearance={appearance} id="home.ways.schedule.link" />
               <ArrowIcon />
             </a>
+            <ScheduleIllustration calendar={exampleCalendar(now)} />
           </article>
         </div>
       </div>
@@ -384,6 +454,10 @@ function HowItWorks({ appearance }: { readonly appearance: Appearance }) {
               Four simple steps. Nothing is confirmed until the attorney
               accepts.
             </p>
+            <a className="link sm" href="/how-it-works">
+              More about how it works
+              <ArrowIcon />
+            </a>
           </div>
         </div>
         <ol
@@ -392,6 +466,7 @@ function HowItWorks({ appearance }: { readonly appearance: Appearance }) {
         >
           {STEPS.map((step, index) => (
             <li className="stack" key={step.title}>
+              <StepIllustration step={step.step} />
               <div className="row l-g12-mt24">
                 <span className="num l-fnone-w28-h28-r50pc-dgrid-picenter-7eb0e7">
                   {index + 1}
@@ -461,6 +536,7 @@ function BrowseByIssue({
           <div className="panel stack l-p32-32-28 l-mt44 rz-issues-empty">
             <p className="h3">No legal issues are listed yet.</p>
             <a className="link sm" href="/client/intakes">
+              <CompassIcon />
               Help me find an attorney
             </a>
           </div>
@@ -509,6 +585,24 @@ function AttorneyInvitation({
           className="well row l-g20-p26-28-26-26"
           data-rz="home.attorneys.card"
         >
+          <span
+            className="l-w44-h44-r12-dgrid-picenter-fnone-b-811191"
+            aria-hidden="true"
+          >
+            <svg
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <rect x="3" y="7" width="18" height="13" rx="2.5" />
+              <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12.5h18" />
+            </svg>
+          </span>
           <span className="stack l-f1-g2">
             <span
               className="h4 l-fs17"
@@ -540,11 +634,20 @@ function AttorneyInvitation({
             href="/for-attorneys"
           >
             <SlotText appearance={appearance} id="home.attorneys.explore" />
+            <ArrowIcon />
           </a>
         </div>
       </div>
     </section>
   );
+}
+
+// DEV-001 visual reconciliation: the design's hero image is the figure's
+// default background (product.css); a published (or, in preview mode, saved
+// draft) studio background for the figure replaces it in the stylesheet,
+// and then the designed image's description is no longer rendered.
+function heroImageReplaced(appearance: Appearance): boolean {
+  return appearance?.components?.["home.hero.figure"]?.background !== undefined;
 }
 
 function HomeHero({
@@ -587,6 +690,7 @@ function HomeHero({
             className="l-posrelative-h580-rcalcr-1_6-ovhidd-b518bf rz-hero-figure"
             data-rz="home.hero.figure"
           >
+            {heroImageReplaced(appearance) ? null : <HeroImageDescription />}
             <span className="status l-l16-bo16-h32-p0-12-fs13-fw500-cink-2">
               <svg
                 width="15"
@@ -606,6 +710,81 @@ function HomeHero({
             </span>
           </figure>
         </div>
+        <ul className="trust l-mt56">
+          <li>
+            <span className="ti">
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 3v18M8 21h8M5 7h14M5 7l-2.5 6a3 3 0 0 0 5 0zM19 7l-2.5 6a3 3 0 0 0 5 0z" />
+              </svg>
+            </span>
+            <span className="stack l-g2">
+              <span className="sm l-fw600">
+                <span className="ph">
+                  [Attorney status statement — per policy]
+                </span>
+              </span>
+              <span className="sm muted">
+                Each sets their own prices and hours
+              </span>
+            </span>
+          </li>
+          <li>
+            <span className="ti">
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="5" y="11" width="14" height="10" rx="2" />
+                <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+              </svg>
+            </span>
+            <span className="stack l-g2">
+              <span className="sm l-fw600">Private consultations</span>
+              <span className="sm muted">Video or audio · never recorded</span>
+            </span>
+          </li>
+          <li>
+            <span className="ti">
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3 12V4h8l10 10-8 8z" />
+                <circle cx="7.5" cy="8.5" r="1.5" />
+              </svg>
+            </span>
+            <span className="stack l-g2">
+              <span className="sm l-fw600">Prices before you request</span>
+              <span className="sm muted">
+                Nothing is booked until the attorney accepts
+              </span>
+            </span>
+          </li>
+        </ul>
       </div>
     </section>
   );
@@ -647,7 +826,9 @@ export default async function HomePage({
         appearance={configuration}
       />
     ),
-    "home.ways": <TwoWays key="home.ways" appearance={configuration} />,
+    "home.ways": (
+      <TwoWays key="home.ways" appearance={configuration} now={new Date()} />
+    ),
     "home.how": <HowItWorks key="home.how" appearance={configuration} />,
     "home.issues": (
       <BrowseByIssue

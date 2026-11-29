@@ -21,15 +21,103 @@
   grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
 }
 
-/* Home: hero figure without a consented image, cards of the two ways, step lines, the issue grid. */
-.rz .rz-hero-figure {
+/* Home: the hero figure, step lines, the issue grid.
+   DEV-001 visual reconciliation: the hero shows the design's illustrative image (self-hosted, same origin) as the
+   figure's background, so a studio hero image (a published instance rule on the same element, !important) replaces it;
+   the paper colour shows while it loads. The example composite of the two ways keeps the panel's column layout. */
+.rz figure.rz-hero-figure {
   margin: 0;
-  background:
-    radial-gradient(120% 90% at 80% 10%, var(--paper) 0%, transparent 60%),
-    var(--paper-2);
+  background: url("/images/illustrations/home-hero-video-consultation.jpg")
+    center / cover no-repeat var(--paper-2) !important;
 }
-.rz .rz-way {
-  padding-bottom: 32px;
+.rz .trust .ph {
+  white-space: normal;
+}
+/* Home between 701 and 980 px: the design's desktop grids squeezed the hero's text to a sliver and pushed the two ways
+   off the page there; the hero, the two ways and the trust row take one column and the steps two, as below 700 px. */
+@media (max-width: 980px) {
+  .rz
+    .app-scroll:has(#available)
+    div:is(
+      .l-dgrid-colsmm0-1fr-540-g72-aicenter,
+      .l-dgrid-cols1fr-1fr-g20-mt48
+    ) {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 24px !important;
+  }
+  .rz .app-scroll:has(#available) ol:is(.l-dgrid-colsrp4-mm0-1fr-g24-mt52) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 32px 20px !important;
+  }
+  .rz .app-scroll:has(#available) .row.between {
+    flex-wrap: wrap;
+  }
+  .rz .app-scroll:has(#available) .trust {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rz .app-scroll:has(#available) .trust li {
+    padding: 16px 0 0 !important;
+    border-left: 0 !important;
+  }
+}
+@media (max-width: 980px) {
+  .rz #how .l-aiflex-end-g10 {
+    align-items: flex-start !important;
+  }
+  .rz #how .l-mw360-taright,
+  .rz #legal-issues .l-mw400-taright {
+    text-align: left !important;
+  }
+}
+@media (min-width: 701px) and (max-width: 980px) {
+  .rz
+    .app-scroll:has(#available)
+    div:is(.l-dgrid-colsmm0-1fr-540-g72-aicenter)
+    > figure {
+    height: auto !important;
+    aspect-ratio: 16 / 10;
+  }
+}
+/* On a phone the steps take one column (their pictures are 236 px wide), and the example calendar grows to fit its
+   month and lays its times out in a wrapping row. */
+@media (max-width: 700px) {
+  .rz .app-scroll:has(#available) ol:is(.l-dgrid-colsrp4-mm0-1fr-g24-mt52) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .rz .panel:has(> .rz-example) {
+    height: auto !important;
+  }
+  .rz .panel:has(> .rz-example) > .row {
+    flex-wrap: nowrap !important;
+  }
+  .rz .rz-example .l-g5 {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .rz .rz-example .slot {
+    flex: 1 0 88px;
+  }
+}
+.rz .rz-example {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.rz .rz-example .seg > span {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 8px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.rz .rz-example .seg > span.on {
+  background: var(--page);
+  color: var(--ink);
+  box-shadow:
+    0 1px 2px rgba(15, 16, 19, 0.08),
+    0 0 0 0.5px rgba(15, 16, 19, 0.06);
 }
 .rz .rz-step-line {
   flex: 1;
@@ -48,6 +136,9 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
+}
+.rz .rz-issues-empty {
+  align-items: flex-start;
 }
 .rz .rz-issue {
   min-height: 64px;
@@ -210,6 +301,53 @@
 .rz-acct a.rz-acct__standing {
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+/* DEV-001 visual reconciliation: the For attorneys page's two workspace illustrations (the design's tiles, pictures
+   only; the profile preview's text drawn as blank lines), two columns, one on a phone. */
+.rz .rz-fa-visuals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  margin-top: 48px;
+}
+.rz .rz-ill-line {
+  display: block;
+  width: 90%;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--paper-2);
+}
+.rz .rz-ill-line--label {
+  width: 46%;
+  height: 8px;
+}
+.rz .rz-ill-line--name {
+  width: 80%;
+  height: 8px;
+  margin: 8px 4px 0;
+  background: var(--line-2);
+}
+.rz .rz-ill-line--short {
+  width: 56%;
+  height: 7px;
+  margin: 6px 4px 4px;
+}
+.rz .rz-ill-tag {
+  width: 58px;
+  height: 18px;
+}
+.rz .btn.rz-ill-button {
+  width: 64px;
+  height: 26px;
+  min-height: 0;
+  margin-top: auto;
+  align-self: flex-start;
+}
+@media (max-width: 700px) {
+  .rz .rz-fa-visuals {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* DEV-001 pass 3: the focused consultation room (ROOM-3; Room.dc.html header, stage and controls) and the

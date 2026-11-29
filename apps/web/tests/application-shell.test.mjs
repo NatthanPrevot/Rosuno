@@ -1115,6 +1115,10 @@ test("12. presentation reaches application state only through application module
     "../src/presentation/appearance/registry.ts",
     "../src/presentation/appearance/slot.tsx",
     "../src/presentation/attorney-card.tsx",
+    // DEV-001 visual reconciliation: the design's illustrations (the hero
+    // image's description, the two ways and the how-it-works steps), static
+    // presentation only.
+    "../src/presentation/illustrations.tsx",
     "../src/presentation/site-chrome.tsx",
     "./home-finder.tsx",
     "./sign-in/actions.ts",
