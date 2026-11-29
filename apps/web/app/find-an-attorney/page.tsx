@@ -10,11 +10,14 @@
 // here ranks, recommends or reorders, and a directory render persists
 // nothing. Only the allowlisted public fields are shown. Each listed
 // attorney links to the public profile and to the selection page, where the
-// client chooses.
+// client chooses. DEV-001 pass 5 (Feature 4): the page's listed attorneys'
+// published profile photos come from one public photo read per page of
+// results; an attorney without one (or a read that fails) shows initials.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
+import { resolvePublicPhotoPaths } from "../../src/application/attorney-photo.ts";
 import {
   discoveryQueryOf,
   resolveDirectory,
@@ -24,6 +27,7 @@ import { getShellView } from "../../src/application/shell.ts";
 import { DISCOVERY_SOURCES } from "../../src/infrastructure/discovery/discovery-adapter.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../src/infrastructure/identity/server-session-source.ts";
 import { logRequestEvent } from "../../src/infrastructure/observability/request-log.ts";
+import { ATTORNEY_PHOTO_SOURCES } from "../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import { AttorneyCard } from "../../src/presentation/attorney-card.tsx";
 import { Alert } from "../../src/presentation/design-system.tsx";
 import {
@@ -154,6 +158,10 @@ export default async function FindAnAttorneyPage({
   const area =
     view.practiceAreas.find((option) => option.id === query.practiceAreaId) ??
     null;
+  const photos = await resolvePublicPhotoPaths(
+    ATTORNEY_PHOTO_SOURCES,
+    results?.entries.map((entry) => entry.attorneyId) ?? [],
+  );
   return (
     <SitePage session={shell.session} signOut={signOut}>
       <section className="wrap pg l-pt28 rz-section-end">
@@ -281,6 +289,7 @@ export default async function FindAnAttorneyPage({
                     key={entry.attorneyId}
                     entry={entry}
                     jurisdictionName={jurisdiction.name}
+                    photoUrl={photos.get(entry.attorneyId) ?? null}
                     profileHref={`/attorneys/${entry.attorneyId}?jurisdiction=${jurisdiction.id}`}
                     talkNowHref={
                       entry.availableNow && query.availability !== "scheduled"

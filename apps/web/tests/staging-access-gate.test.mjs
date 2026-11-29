@@ -1059,6 +1059,8 @@ test("G-14. DEV-001: website & appearance studio: the published stylesheet and a
     "/appearance/draft.css",
     "/appearance/editor",
     "/staff/appearance",
+    // DEV-001 pass 5 (Feature 4): an attorney's profile photo, gated alike.
+    `/attorneys/00000000-0000-4000-8000-000000000001/photo/${"a".repeat(64)}.png`,
   ]) {
     assert.equal(matcher.test(pathname), true, pathname);
     assert.equal(isMachineRoute(pathname), false, pathname);

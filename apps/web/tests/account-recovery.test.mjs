@@ -2534,6 +2534,9 @@ test("32. recovery adds exactly two routes, no route handler, and leaves signup 
   // DEV-001: AUT-1 S2: and the gated build-info route, admitted by its exact
   // path; it reads only the build output file and imports only the build
   // commit reader and the environment configuration reader.
+  // DEV-001 pass 5 (Feature 4): and the attorney profile photo route,
+  // admitted by its exact path; it too knows nothing of recovery and imports
+  // only the request logger, the photo adapter and the photo delivery module.
   assert.deepEqual(
     filesIn("app/").filter((path) => /(?:^|\/)route\.[jt]sx?$/.test(path)),
     [
@@ -2545,6 +2548,7 @@ test("32. recovery adds exactly two routes, no route handler, and leaves signup 
       "app/appearance/draft.css/route.ts",
       "app/appearance/editor/route.ts",
       "app/appearance/theme.css/route.ts",
+      "app/attorneys/[attorney]/photo/[asset]/route.ts",
       "app/auth/confirm/route.ts",
       "app/build-info/route.ts",
     ],
@@ -2558,6 +2562,7 @@ test("32. recovery adds exactly two routes, no route handler, and leaves signup 
     "app/appearance/draft.css/route.ts",
     "app/appearance/editor/route.ts",
     "app/appearance/theme.css/route.ts",
+    "app/attorneys/[attorney]/photo/[asset]/route.ts",
   ]) {
     assert.doesNotMatch(
       codeOf(read(route)),
@@ -2585,6 +2590,15 @@ test("32. recovery adds exactly two routes, no route handler, and leaves signup 
     "../../../../src/infrastructure/observability/request-log.ts",
     "../../../../src/presentation/appearance/delivery.ts",
   ]);
+  // DEV-001 pass 5 (Feature 4).
+  assert.deepEqual(
+    importsOf(read("app/attorneys/[attorney]/photo/[asset]/route.ts")),
+    [
+      "../../../../../src/infrastructure/observability/request-log.ts",
+      "../../../../../src/infrastructure/professional/attorney-photo-adapter.ts",
+      "../../../../../src/presentation/attorney-photo-delivery.ts",
+    ],
+  );
   for (const route of [
     "app/appearance/draft.css/route.ts",
     "app/appearance/editor/route.ts",

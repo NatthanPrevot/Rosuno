@@ -3,11 +3,13 @@
 //
 // Presentation only. Every value is the caller's: the database's own public
 // directory answer and the fixed first-party links built from it. No figure
-// the directory does not answer (rating, review count, price) is shown, and
-// no portrait is shown until consented images exist: the card shows the
-// attorney's initials in the portrait area instead. The availability wording
-// is the directory's own (discovery labels).
+// the directory does not answer (rating, review count, price) is shown. The
+// portrait area shows the attorney's initials, or (DEV-001 pass 5, Feature 4)
+// the attorney's own published profile photo when the page has its address
+// from the public photo read. The availability wording is the directory's
+// own (discovery labels).
 
+import { AttorneyPortrait } from "./attorney-portrait.tsx";
 import {
   AVAILABLE_NOW,
   NO_AVAILABILITY_SHOWN,
@@ -32,16 +34,10 @@ type AttorneyCardProps = {
   // The selection page for each request path the attorney offers now.
   readonly talkNowHref: string | null;
   readonly scheduleHref: string | null;
+  // DEV-001 pass 5: the photo route's address of the attorney's published
+  // profile photo, when there is one.
+  readonly photoUrl?: string | null;
 };
-
-function initialsOf(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter((part) => /^[\p{L}]/u.test(part))
-    .slice(0, 2)
-    .map((part) => part[0].toUpperCase())
-    .join("");
-}
 
 function CalendarIcon() {
   return (
@@ -68,6 +64,7 @@ export function AttorneyCard({
   profileHref,
   talkNowHref,
   scheduleHref,
+  photoUrl = null,
 }: AttorneyCardProps) {
   const area = entry.practiceAreas[0] ?? null;
   return (
@@ -77,9 +74,7 @@ export function AttorneyCard({
       aria-label={entry.displayName}
     >
       <a className="portrait rz-portrait" href={profileHref} tabIndex={-1}>
-        <span className="rz-portrait__initials" aria-hidden="true">
-          {initialsOf(entry.displayName)}
-        </span>
+        <AttorneyPortrait name={entry.displayName} photoUrl={photoUrl} />
         {entry.availableNow ? (
           <span className="status now">
             <span className="dot" />

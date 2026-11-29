@@ -3033,7 +3033,20 @@ const PRACTICE_AREA_TRIGGERS = Object.freeze([
   "practice_area_subcategories.practice_area_subcategories_no_truncate",
   "practice_area_subcategories.practice_area_subcategories_set_updated_at",
 ]);
-const LATER_POLICY_TYPES = Object.freeze(["complaint", "practice_area_request"]);
+// DEV-001 pass 5 re-pin: and the attorney profile photo migration
+// (20261203050000): the relation attorney_profile_photos with its row type,
+// primary key index and updated-at trigger (no policy and no grant), and the
+// profile_photo policy type.
+const PHOTO_RELATIONS = Object.freeze(["attorney_profile_photos"]);
+const PHOTO_INDEXES = Object.freeze(["attorney_profile_photos_pkey"]);
+const PHOTO_TRIGGERS = Object.freeze([
+  "attorney_profile_photos.attorney_profile_photos_set_updated_at",
+]);
+const LATER_POLICY_TYPES = Object.freeze([
+  "complaint",
+  "practice_area_request",
+  "profile_photo",
+]);
 const psA6List = (names) => names.map((n) => `'${n}'`).join(", ");
 // The same listings without exactly those objects (for the database with
 // every migration applied). DEV-001: website & appearance studio re-pin: and
@@ -3041,12 +3054,12 @@ const psA6List = (names) => names.map((n) => `'${n}'`).join(", ");
 // re-pin: and without exactly the practice-area objects (see above).
 const CATALOG_QUERIES_BEFORE_PS_A6 = Object.freeze({
   ...CATALOG_QUERIES,
-  relations: `select coalesce(string_agg(relkind::text || ':' || relname, ',' order by relname), '') from pg_class where relnamespace = 'public'::regnamespace and relname not in (${psA6List([...PS_A6_RELATIONS, ...PS_A6_INDEXES, ...APPEARANCE_RELATIONS, ...APPEARANCE_INDEXES, ...PRACTICE_AREA_RELATIONS, ...PRACTICE_AREA_INDEXES])});`,
-  columns: `select coalesce(string_agg(table_name || '.' || column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, ''), ',' order by table_name, ordinal_position), '') from information_schema.columns where table_schema = 'public' and table_name not in (${psA6List([...PS_A6_RELATIONS, ...APPEARANCE_RELATIONS, ...PRACTICE_AREA_RELATIONS])}) and not (table_name = 'complaint_cases' and column_name = 'statement');`,
-  constraints: `select coalesce(string_agg(conrelid::regclass::text || '.' || conname || ':' || pg_get_constraintdef(oid), ',' order by conrelid::regclass::text, conname), '') from pg_constraint where connamespace = 'public'::regnamespace and conrelid::regclass::text not in (${psA6List([...PS_A6_RELATIONS, ...APPEARANCE_RELATIONS, ...PRACTICE_AREA_RELATIONS])}) and conname <> 'complaint_cases_statement_v1_check' and conname not in ('resources_kind_v2_check', 'resources_kind_context_v2_check', 'notifications_type_v2_check', 'resources_kind_v3_check', 'resources_kind_context_v3_check', 'notifications_type_v3_check');`,
-  indexes: `select coalesce(string_agg(indexdef, ',' order by indexname), '') from pg_indexes where schemaname = 'public' and indexname not in (${psA6List([...PS_A6_INDEXES, ...APPEARANCE_INDEXES, ...PRACTICE_AREA_INDEXES])});`,
+  relations: `select coalesce(string_agg(relkind::text || ':' || relname, ',' order by relname), '') from pg_class where relnamespace = 'public'::regnamespace and relname not in (${psA6List([...PS_A6_RELATIONS, ...PS_A6_INDEXES, ...APPEARANCE_RELATIONS, ...APPEARANCE_INDEXES, ...PRACTICE_AREA_RELATIONS, ...PRACTICE_AREA_INDEXES, ...PHOTO_RELATIONS, ...PHOTO_INDEXES])});`,
+  columns: `select coalesce(string_agg(table_name || '.' || column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, ''), ',' order by table_name, ordinal_position), '') from information_schema.columns where table_schema = 'public' and table_name not in (${psA6List([...PS_A6_RELATIONS, ...APPEARANCE_RELATIONS, ...PRACTICE_AREA_RELATIONS, ...PHOTO_RELATIONS])}) and not (table_name = 'complaint_cases' and column_name = 'statement');`,
+  constraints: `select coalesce(string_agg(conrelid::regclass::text || '.' || conname || ':' || pg_get_constraintdef(oid), ',' order by conrelid::regclass::text, conname), '') from pg_constraint where connamespace = 'public'::regnamespace and conrelid::regclass::text not in (${psA6List([...PS_A6_RELATIONS, ...APPEARANCE_RELATIONS, ...PRACTICE_AREA_RELATIONS, ...PHOTO_RELATIONS])}) and conname <> 'complaint_cases_statement_v1_check' and conname not in ('resources_kind_v2_check', 'resources_kind_context_v2_check', 'notifications_type_v2_check', 'resources_kind_v3_check', 'resources_kind_context_v3_check', 'notifications_type_v3_check');`,
+  indexes: `select coalesce(string_agg(indexdef, ',' order by indexname), '') from pg_indexes where schemaname = 'public' and indexname not in (${psA6List([...PS_A6_INDEXES, ...APPEARANCE_INDEXES, ...PRACTICE_AREA_INDEXES, ...PHOTO_INDEXES])});`,
   policies: `select coalesce(string_agg(tablename || '.' || policyname || ':' || cmd || ':' || coalesce(qual, '') || ':' || coalesce(with_check, ''), ',' order by tablename, policyname), '') from pg_policies where schemaname = 'public' and tablename not in (${psA6List([...PRACTICE_AREA_RELATIONS])});`,
-  types: `select coalesce(string_agg(typname, ',' order by typname), '') from pg_type where typnamespace = 'public'::regnamespace and typname not in (${psA6List([...PS_A6_RELATIONS, ...PS_A6_RELATIONS.map((n) => `_${n}`), ...APPEARANCE_RELATIONS, ...APPEARANCE_RELATIONS.map((n) => `_${n}`), ...PRACTICE_AREA_RELATIONS, ...PRACTICE_AREA_RELATIONS.map((n) => `_${n}`)])});`,
+  types: `select coalesce(string_agg(typname, ',' order by typname), '') from pg_type where typnamespace = 'public'::regnamespace and typname not in (${psA6List([...PS_A6_RELATIONS, ...PS_A6_RELATIONS.map((n) => `_${n}`), ...APPEARANCE_RELATIONS, ...APPEARANCE_RELATIONS.map((n) => `_${n}`), ...PRACTICE_AREA_RELATIONS, ...PRACTICE_AREA_RELATIONS.map((n) => `_${n}`), ...PHOTO_RELATIONS, ...PHOTO_RELATIONS.map((n) => `_${n}`)])});`,
   policy_types: `select coalesce(string_agg(code, ',' order by code), '') from public.policy_types where code not in (${psA6List([...LATER_POLICY_TYPES])});`,
   table_grants: `select coalesce(string_agg(table_name || ':' || grantee || ':' || privilege_type, ',' order by table_name, grantee, privilege_type), '') from information_schema.role_table_grants where table_schema = 'public' and grantee in ('anon', 'authenticated', 'service_role') and table_name not in (${psA6List([...PRACTICE_AREA_RELATIONS])});`,
 });
@@ -3093,7 +3106,8 @@ async function opsMigrationChecks() {
           !before.has(t) &&
           !PS_A6_TRIGGERS.includes(t) &&
           !APPEARANCE_TRIGGERS.includes(t) &&
-          !PRACTICE_AREA_TRIGGERS.includes(t),
+          !PRACTICE_AREA_TRIGGERS.includes(t) &&
+          !PHOTO_TRIGGERS.includes(t),
       );
       assert.deepEqual(added, [
         "attorney_profiles.attorney_profiles_rejoin_detection",
@@ -3121,7 +3135,8 @@ async function opsMigrationChecks() {
           2 +
           PS_A6_TRIGGERS.length +
           APPEARANCE_TRIGGERS.length +
-          PRACTICE_AREA_TRIGGERS.length,
+          PRACTICE_AREA_TRIGGERS.length +
+          PHOTO_TRIGGERS.length,
       );
       const admittedCatalog =
         "insert into public.capability_definitions (capability_code)";

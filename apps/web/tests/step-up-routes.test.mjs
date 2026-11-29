@@ -413,8 +413,10 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       // longer decides practice areas (six).
       "app/attorney/practice-areas/actions.ts": 5,
       "app/staff/verification/practice-areas/actions.ts": 1,
-      "app/attorney/professional/actions.ts": 4,
-      "app/staff/verification/actions.ts": 6,
+      // DEV-001 pass 5 (Feature 4): and the profile photo's upload and
+      // removal (two more), and the photo decision (one more).
+      "app/attorney/professional/actions.ts": 6, // DEV-001
+      "app/staff/verification/actions.ts": 7, // DEV-001
     };
     const verification = file === "app/staff/verification/actions.ts";
     const offers = file === "app/attorney/offers/actions.ts";
@@ -611,6 +613,7 @@ export const DISCOVERY_SOURCES = delegate;
 export const OFFER_SOURCES = delegate;
 export const ATTORNEY_SCHEDULE_SOURCES = delegate;
 export const PRACTICE_AREA_SOURCES = delegate;
+export const ATTORNEY_PHOTO_SOURCES = delegate;
 `;
 const NEXT_SERVER = `import { wiring } from "./wiring.mjs";
 export async function connection() { wiring.log.push("connection"); }
@@ -706,6 +709,10 @@ const WIRED = {
   // DEV-001 pass 5: the professional page's practice-area summary (a stopped
   // page reads none of it).
   "src/infrastructure/professional/practice-area-adapter.ts": "wiring.mjs",
+  // DEV-001 pass 5 (Feature 4): the professional page's profile photo and
+  // the verification review's photo decision (a stopped page or refused
+  // action reads none of it).
+  "src/infrastructure/professional/attorney-photo-adapter.ts": "wiring.mjs",
 };
 
 // Account pages and the real gate and account actions, over synthetic

@@ -163,10 +163,27 @@ test("VI-2 only the illustration surfaces and the studio's own library render im
     [
       "app/staff/appearance/assets.tsx",
       "app/staff/appearance/inspector.tsx",
+      // DEV-001 pass 5 (Feature 4): the attorney's own consented profile
+      // photo, only from the same-origin photo route (pinned below).
+      "src/presentation/attorney-portrait.tsx",
       "src/presentation/illustrations.tsx",
       "src/presentation/public-site.tsx",
     ],
   );
+  // DEV-001 pass 5 (Feature 4): the portrait's one image takes its source
+  // only from an address of the photo route itself.
+  {
+    const portrait = codeOf(read("src/presentation/attorney-portrait.tsx"));
+    assert.equal(portrait.match(/<img\b/g).length, 1);
+    assert.ok(portrait.includes("src={photoUrl}"));
+    assert.ok(
+      portrait.includes("photoUrl !== null && PHOTO_PATH.test(photoUrl) ? ("),
+    );
+    assert.match(
+      portrait,
+      /const PHOTO_PATH =\n {2}\/\^\\\/attorneys\\\/\[0-9a-f\]\{8\}/,
+    );
+  }
   // The images are used by Home (the module), the For attorneys page (the
   // public frame) and the hero's stylesheet background, nowhere else.
   for (const file of sources) {

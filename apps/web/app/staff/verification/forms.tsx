@@ -16,6 +16,10 @@
 // decided form's own panel may then be gone (an approved stage, a decided
 // request). The notice says only that a change and its audit record were
 // saved; nothing is stored.
+//
+// DEV-001 pass 5 (Feature 4): the decision on an attorney's pending profile
+// photo (publish or reject, with an optional staff note), naming the
+// attorney and the digest the reviewer saw; the server decides again.
 
 import { useActionState, useEffect, useState } from "react";
 
@@ -40,6 +44,7 @@ import {
 } from "../../../src/presentation/design-system.tsx";
 import {
   changeStage,
+  decidePhoto,
   openArtifact,
   recordDetermination,
   recordDiscipline,
@@ -479,6 +484,45 @@ export function StageForm({
             disabled={pending}
           >
             {INTENT_LABELS[intent]}
+          </Button>
+        </Cluster>
+      </Stack>
+    </form>
+  );
+}
+
+export function PhotoReviewForm({
+  attorney,
+  photo,
+  decision,
+}: {
+  readonly attorney: string;
+  readonly photo: string;
+  readonly decision: "publish" | "reject";
+}) {
+  const [state, formAction, pending] = useForm(decidePhoto);
+  return (
+    <form action={formAction}>
+      <Stack>
+        <Outcome state={state} />
+        <input type="hidden" name="attorney" value={attorney} />
+        <input type="hidden" name="photo" value={photo} />
+        <input type="hidden" name="decision" value={decision} />
+        <TextAreaField
+          id={`photo-${decision}-note`}
+          name="note"
+          label="Staff note (optional, staff only)"
+          maxLength={1000}
+          rows={3}
+          errors={errorsOf(state, "note")}
+        />
+        <Cluster>
+          <Button
+            variant={decision === "publish" ? "primary" : "secondary"}
+            type="submit"
+            disabled={pending}
+          >
+            {decision === "publish" ? "Approve the photo" : "Reject the photo"}
           </Button>
         </Cluster>
       </Stack>

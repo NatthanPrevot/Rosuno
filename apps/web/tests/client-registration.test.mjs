@@ -3416,6 +3416,23 @@ const STAFF_PRACTICE_AREA_RPCS = Object.freeze([
   "staff_practice_area_review",
   "staff_review_practice_area",
 ]);
+// DEV-001 pass 5 (Feature 4): the attorney photo adapter calls the
+// attorney's photo functions, the staff photo read and decision, and the two
+// public photo reads, each exactly once as a literal call through the
+// request's own unprivileged session; it builds or receives no privileged
+// client, and no other file names any of these functions.
+const ATTORNEY_PHOTO_ADAPTER =
+  "src/infrastructure/professional/attorney-photo-adapter.ts";
+const ATTORNEY_PHOTO_RPCS = Object.freeze([
+  "attorney_profile_photo_requirements",
+  "attorney_profile_photo_status",
+  "attorney_profile_photo_content",
+  "public_attorney_photo_digests",
+  "staff_attorney_profile_photo",
+  "attorney_save_profile_photo",
+  "attorney_remove_profile_photo",
+  "staff_decide_profile_photo",
+]);
 const APPEARANCE_RPCS = Object.freeze([
   "public_site_appearance",
   "public_site_appearance_asset",
@@ -3530,6 +3547,8 @@ const RPC_OCCURRENCES = Object.freeze({
   // DEV-001 pass 5: the practice-area functions and reads.
   [PRACTICE_AREA_ADAPTER]: PRACTICE_AREA_RPCS.length,
   [STAFF_PRACTICE_AREA_ADAPTER]: STAFF_PRACTICE_AREA_RPCS.length,
+  // DEV-001 pass 5 (Feature 4): the attorney photo functions and reads.
+  [ATTORNEY_PHOTO_ADAPTER]: ATTORNEY_PHOTO_RPCS.length,
 });
 
 // codes: app/ and src/ source paths mapped to their comment-free code.
@@ -3877,6 +3896,8 @@ function assertQuotaRpcContract(codes) {
     for (const [adapter, names] of [
       [PRACTICE_AREA_ADAPTER, PRACTICE_AREA_RPCS],
       [STAFF_PRACTICE_AREA_ADAPTER, STAFF_PRACTICE_AREA_RPCS],
+      // DEV-001 pass 5 (Feature 4).
+      [ATTORNEY_PHOTO_ADAPTER, ATTORNEY_PHOTO_RPCS],
     ]) {
       for (const name of names) {
         assert.equal(

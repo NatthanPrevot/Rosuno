@@ -82,7 +82,10 @@ const SECURITY_HEADERS = [
 // and same-origin resource loading only. It replaces the page set for
 // exactly the paths the image route answers (one segment under
 // /appearance/assets/); every other path, any deeper or empty one included,
-// keeps the full page set.
+// keeps the full page set. DEV-001 pass 5 (Feature 4): an attorney's profile
+// photo (/attorneys/<attorney>/photo/<sha256>.<png|jpg|webp>, exactly one
+// segment under photo/) is served with the same set, for exactly the paths
+// its route answers.
 const ASSET_HEADERS = [
   {
     key: "Content-Security-Policy",
@@ -149,12 +152,19 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
-        source: "/((?!auth/confirm$|appearance/assets/[^/]+$).*)",
+        source:
+          "/((?!auth/confirm$|appearance/assets/[^/]+$|attorneys/[^/]+/photo/[^/]+$).*)",
         headers: SECURITY_HEADERS,
       },
       { source: "/auth/confirm", headers: [TRANSPORT_SECURITY] },
       { source: "/appearance/assets/:asset", headers: ASSET_HEADERS },
       ...PREVIEW_FRAMING_RULES,
+      // DEV-001 pass 5 (Feature 4): the profile photo route, last, so a
+      // photo keeps exactly the image set even at a preview address.
+      {
+        source: "/attorneys/:attorney/photo/:asset",
+        headers: ASSET_HEADERS,
+      },
     ];
   },
 };

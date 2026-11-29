@@ -73,7 +73,8 @@ const S1_MIGRATIONS = Object.freeze([
 // migration (20261127210000) adds exactly the complaint policy type (PS-A6
 // section 4).
 // DEV-001 pass 5 re-pin: and the practice-area foundation migration
-// (20261203010000) exactly the practice_area_request policy type.
+// (20261203010000) exactly the practice_area_request policy type, and the
+// attorney profile photo migration (20261203050000) exactly profile_photo.
 const POLICY_TYPES = Object.freeze([
   "automated_referral_quality",
   "bookability",
@@ -87,6 +88,7 @@ const POLICY_TYPES = Object.freeze([
   "payment",
   "payment_flow",
   "practice_area_request",
+  "profile_photo",
   "referral",
   "refund",
   "reporting",

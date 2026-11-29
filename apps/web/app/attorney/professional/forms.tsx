@@ -7,8 +7,15 @@
 // server-rendered page; the server decides afresh on every submission.
 // Hidden record fields only name which of the attorney's own records a form
 // concerns; the server checks that ownership itself.
+//
+// DEV-001 pass 5 (Feature 4): the profile photo's upload (a PNG, JPEG or
+// WebP image, checked here for its type and size before anything is sent,
+// then inspected again on the server; the configured acknowledgment, when
+// there is one, confirmed with its own checkbox) and its removal.
 
-import { useActionState } from "react";
+import { useActionState, useState, type FormEvent } from "react";
+
+import type { AttorneyPhotoActionState } from "../../../src/application/attorney-photo.ts";
 
 import {
   INITIAL_PROFESSIONAL_STATE,
@@ -21,6 +28,7 @@ import {
 import {
   Alert,
   Button,
+  Choice,
   Cluster,
   FieldGroup,
   SelectField,
@@ -29,10 +37,12 @@ import {
   TextField,
 } from "../../../src/presentation/design-system.tsx";
 import {
+  removePhoto,
   saveDetails,
   saveInsurance,
   saveLicense,
   submitForReview,
+  uploadPhoto,
 } from "./actions.ts";
 
 type Action = (
@@ -397,6 +407,187 @@ export function SubmitApplicationForm({
             {returned
               ? "Send your updated application"
               : "Submit application for review"}
+          </Button>
+        </Cluster>
+      </Stack>
+    </form>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// DEV-001 pass 5 (Feature 4): the profile photo
+// ---------------------------------------------------------------------------
+
+const INITIAL_PHOTO: AttorneyPhotoActionState = { status: "idle" };
+const PHOTO_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const PHOTO_MAX_BYTES = 900_000;
+
+const IMAGE_MESSAGES: Readonly<Record<string, string>> = {
+  unsupported: "Use a PNG, JPEG or WebP image. SVG and GIF are not accepted.",
+  invalid: "This image could not be read. Try another PNG, JPEG or WebP file.",
+  too_large: "Use an image of at most 900 KB.",
+  dimensions: "Use an image at least 128 pixels wide and tall.",
+  animated: "Use a still image; animated images are not accepted.",
+};
+
+function PhotoOutcome({ state }: { readonly state: AttorneyPhotoActionState }) {
+  switch (state.status) {
+    case "saved":
+      return (
+        <Alert tone="success" title="Saved" role="status">
+          {state.change === "removed"
+            ? "Your profile photo is removed."
+            : "Your profile photo is saved."}
+        </Alert>
+      );
+    case "image":
+      return (
+        <Alert tone="error" title="Check the image" role="alert">
+          {IMAGE_MESSAGES[state.problem] ?? IMAGE_MESSAGES.invalid}
+        </Alert>
+      );
+    case "acknowledgment-required":
+      return (
+        <Alert tone="error" title="Confirm the statement" role="alert">
+          Confirm the statement above the upload before sending a photo.
+        </Alert>
+      );
+    case "not-offered":
+      return (
+        <Alert tone="warning" title="Not available" role="alert">
+          Profile photos are not available on Rosuno yet. Nothing was sent.
+        </Alert>
+      );
+    case "rate-limited":
+      return (
+        <Alert tone="warning" title="Try again later" role="alert">
+          Too many photos were sent today. Please try again tomorrow.
+        </Alert>
+      );
+    case "unconfirmed":
+      return (
+        <Alert
+          tone="error"
+          title="The change could not be confirmed"
+          role="alert"
+        >
+          Your change may or may not have been saved. Refresh the page to see
+          your current photo before trying again.
+        </Alert>
+      );
+    case "sign-in-required":
+      return (
+        <Alert tone="warning" title="Sign in again" role="alert">
+          Your session has ended. Sign in again to continue.
+        </Alert>
+      );
+    case "denied":
+      return (
+        <Alert tone="warning" title="Not available" role="alert">
+          This change is not available for this account.
+        </Alert>
+      );
+    case "unavailable":
+      return (
+        <Alert tone="error" title="Unavailable" role="alert">
+          This could not be completed right now. Please try again later.
+        </Alert>
+      );
+    case "step-up-required":
+      return (
+        <Alert tone="warning" title="Confirm your sign-in" role="alert">
+          Nothing was sent. This change needs a sign-in confirmed with a code
+          from your authenticator app. Reload this page to confirm it, then try
+          again.
+        </Alert>
+      );
+    default:
+      return null;
+  }
+}
+
+export function PhotoUploadForm({
+  acknowledgment,
+  replacing,
+}: {
+  // The configured statement to confirm, or null when none is configured.
+  readonly acknowledgment: string | null;
+  readonly replacing: boolean;
+}) {
+  const [state, formAction, pending] = useActionState(
+    uploadPhoto,
+    INITIAL_PHOTO,
+  );
+  const [problem, setProblem] = useState<string | null>(null);
+  // The type and size are checked before anything is sent; the server
+  // inspects the image again.
+  const check = (event: FormEvent<HTMLFormElement>) => {
+    const input = event.currentTarget.elements.namedItem("photo");
+    const file =
+      input instanceof HTMLInputElement ? (input.files?.[0] ?? null) : null;
+    const found =
+      file === null
+        ? "Choose an image first."
+        : !PHOTO_TYPES.includes(file.type)
+          ? IMAGE_MESSAGES.unsupported
+          : file.size < 1 || file.size > PHOTO_MAX_BYTES
+            ? IMAGE_MESSAGES.too_large
+            : null;
+    setProblem(found);
+    if (found !== null) {
+      event.preventDefault();
+    }
+  };
+  return (
+    <form action={formAction} onSubmit={check}>
+      <Stack>
+        <PhotoOutcome state={state} />
+        {problem === null ? null : (
+          <Alert tone="error" title="Check the image" role="alert">
+            {problem}
+          </Alert>
+        )}
+        <TextField
+          id="profile-photo-file"
+          name="photo"
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          label={replacing ? "Replace your photo" : "Upload a photo"}
+          hint="A PNG, JPEG or WebP image of at most 900 KB, at least 128 pixels wide and tall. Details stored in the file (such as location) are removed."
+          required
+        />
+        {acknowledgment === null ? null : (
+          <Choice
+            type="checkbox"
+            name="acknowledged"
+            value="yes"
+            required
+            label={acknowledgment}
+          />
+        )}
+        <Cluster>
+          <Button variant="primary" type="submit" disabled={pending}>
+            {replacing ? "Replace photo" : "Upload photo"}
+          </Button>
+        </Cluster>
+      </Stack>
+    </form>
+  );
+}
+
+export function PhotoRemoveForm() {
+  const [state, formAction, pending] = useActionState(
+    removePhoto,
+    INITIAL_PHOTO,
+  );
+  return (
+    <form action={formAction}>
+      <Stack>
+        <PhotoOutcome state={state} />
+        <input type="hidden" name="intent" value="remove" />
+        <Cluster>
+          <Button variant="secondary" type="submit" disabled={pending}>
+            Remove photo
           </Button>
         </Cluster>
       </Stack>

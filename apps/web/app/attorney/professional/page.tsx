@@ -38,11 +38,20 @@
 // application can be submitted once at least one practice-area request is
 // drafted and every application draft is complete (or, for an application
 // returned for more information, a practice area is already requested).
+//
+// DEV-001 pass 5 (Feature 4): a "Profile photo" card: the attorney's own
+// photo (its private preview through the photo route) and its state, the
+// upload with the configured acknowledgment when uploads are offered (a
+// profile_photo configuration is in force), and its removal.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
+import {
+  resolveOwnPhoto,
+  type PhotoState,
+} from "../../../src/application/attorney-photo.ts";
 import {
   resolveProfessionalSetup,
   type ClaimVerification,
@@ -58,9 +67,11 @@ import {
 import type { ProfileState } from "../../../src/application/professional-records.ts";
 import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discovery-adapter.ts";
 import { OFFER_SOURCES } from "../../../src/infrastructure/offers/consultation-offer-adapter.ts";
+import { ATTORNEY_PHOTO_SOURCES } from "../../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
 import { PRACTICE_AREA_SOURCES } from "../../../src/infrastructure/professional/practice-area-adapter.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
+import { AttorneyPortrait } from "../../../src/presentation/attorney-portrait.tsx";
 import {
   AttorneyGate,
   AttorneyWorkspace,
@@ -84,6 +95,8 @@ import {
   DetailsForm,
   InsuranceForm,
   LicenseForm,
+  PhotoRemoveForm,
+  PhotoUploadForm,
   SubmitApplicationForm,
 } from "./forms.tsx";
 
@@ -129,6 +142,15 @@ const AREA_SUMMARY: Readonly<Record<string, string>> = {
   suspended: "suspended",
   revoked: "revoked",
   other: "recorded",
+};
+
+// DEV-001 pass 5 (Feature 4): the profile photo's states.
+const PHOTO_STATES: Readonly<
+  Record<PhotoState, { readonly tone: Tone; readonly label: string }>
+> = {
+  pending_review: { tone: "neutral", label: "Waiting for Rosuno review" },
+  published: { tone: "success", label: "Published" },
+  rejected: { tone: "warning", label: "Not approved" },
 };
 
 function GateFrame({
@@ -212,8 +234,12 @@ export default async function ProfessionalSetupPage() {
       </GateFrame>
     );
   }
-  // DEV-001 pass 5: the practice areas (summary and application rule).
-  const areas = await resolvePracticeAreaOverview(PRACTICE_AREA_SOURCES);
+  // DEV-001 pass 5: the practice areas (summary and application rule) and
+  // the profile photo.
+  const [areas, photo] = await Promise.all([
+    resolvePracticeAreaOverview(PRACTICE_AREA_SOURCES),
+    resolveOwnPhoto(ATTORNEY_PHOTO_SOURCES, view.attorneyId),
+  ]);
   const areasReady = applicationAreasFrom(areas);
   const applicationDrafts =
     areas.status === "ready"
@@ -612,6 +638,72 @@ export default async function ProfessionalSetupPage() {
               </tr>
             </tbody>
           </Table>
+        )}
+      </Card>
+
+      <Card id="professional-photo-title" title="Profile photo">
+        {photo.status !== "ready" ? (
+          <Text tone="muted">
+            {photo.status === "unavailable"
+              ? "Your profile photo could not be read right now."
+              : "Profile photos are not available for this account."}
+          </Text>
+        ) : (
+          <>
+            <div className="row l-g14-mt12-fwrwrap">
+              <div className="rz-photo-preview">
+                <AttorneyPortrait
+                  name={view.details.displayName}
+                  photoUrl={photo.photo?.path ?? null}
+                />
+              </div>
+              <Stack gap="tight">
+                {photo.photo === null ? (
+                  <Text tone="muted">No profile photo yet.</Text>
+                ) : (
+                  <Status tone={PHOTO_STATES[photo.photo.state].tone}>
+                    {PHOTO_STATES[photo.photo.state].label}
+                  </Status>
+                )}
+                {photo.photo?.state === "published" ? (
+                  <Text size="small" tone="muted">
+                    Shown on your public profile and directory card wherever
+                    your profile is listed.
+                  </Text>
+                ) : photo.photo?.state === "pending_review" ? (
+                  <Text size="small" tone="muted">
+                    Only you and Rosuno review staff can see it until it is
+                    approved.
+                  </Text>
+                ) : photo.photo?.state === "rejected" ? (
+                  <Text size="small" tone="muted">
+                    It is not shown to anyone else. You can upload another
+                    photo.
+                  </Text>
+                ) : null}
+              </Stack>
+            </div>
+            {photo.configuration.outcome !== "selected" ? (
+              <Text tone="muted">
+                Profile photos are not available on Rosuno yet. Your profile
+                shows your initials.
+              </Text>
+            ) : (
+              <>
+                {photo.configuration.reviewRequired ? (
+                  <Text size="small" tone="muted">
+                    Rosuno review staff check each photo before it is shown to
+                    anyone else.
+                  </Text>
+                ) : null}
+                <PhotoUploadForm
+                  acknowledgment={photo.configuration.acknowledgmentText}
+                  replacing={photo.photo !== null}
+                />
+              </>
+            )}
+            {photo.photo === null ? null : <PhotoRemoveForm />}
+          </>
         )}
       </Card>
 

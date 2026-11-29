@@ -1003,6 +1003,9 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
   ]);
   assert.deepEqual(filesIn("app/attorneys/"), [
     "app/attorneys/[attorney]/page.tsx",
+    // DEV-001 pass 5 (Feature 4): the attorney profile photo route (its own
+    // contract is in attorney-photo.test.mjs).
+    "app/attorneys/[attorney]/photo/[asset]/route.ts",
   ]);
   const directory = codeOf(read("app/find-an-attorney/page.tsx"));
   assert.match(directory, /await connection\(\);/);

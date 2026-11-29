@@ -1176,8 +1176,10 @@ async function inventoryChecks() {
       // and checked by the S11 PS-A6 proof).
       // DEV-001 pass 5 re-pin: and the practice-area foundation migration
       // (20261203010000) exactly the practice_area_request policy type
-      // (checked by the DEV-001 practice-area proof).
-      assert.equal(count("policy_types"), 17);
+      // (checked by the DEV-001 practice-area proof), and the attorney
+      // profile photo migration (20261203050000) exactly profile_photo.
+      assert.equal(count("policy_types"), 18);
+      assert.equal(count("policy_types", "code = 'profile_photo'"), 1);
       assert.equal(count("policy_types", "code = 'complaint'"), 1);
       assert.equal(count("policy_types", "code = 'practice_area_request'"), 1);
     },

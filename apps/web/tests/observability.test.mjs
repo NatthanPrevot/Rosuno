@@ -435,6 +435,10 @@ test("6. the logger depends on nothing, and only server modules write log lines,
     "app/attorney/reviews/page.tsx",
     "app/attorney/schedule/week/page.tsx",
     "app/attorneys/[attorney]/page.tsx",
+    // DEV-001 pass 5 (Feature 4): the attorney profile photo route (a photo
+    // unavailable, with the route and fixed outcome only; never an id, a
+    // digest or bytes).
+    "app/attorneys/[attorney]/photo/[asset]/route.ts",
     "app/client/actions.ts",
     "app/client/complaints/actions.ts",
     "app/client/complaints/page.tsx",

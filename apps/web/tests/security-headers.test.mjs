@@ -29,6 +29,12 @@
 // /appearance/ and not the confirmation handler. Every other response keeps
 // frame-ancestors 'none' and DENY. The query is matched with Next.js's own
 // has-matcher.
+//
+// DEV-001 pass 5 (Feature 4): an attorney's profile photo
+// (/attorneys/<attorney>/photo/<sha256>.<png|jpg|webp>, exactly one segment
+// under photo/) gets the same fixed image set from its own rule, the last
+// one, so it keeps that set even at a preview address; every nearby path
+// keeps the full page set.
 
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -127,9 +133,15 @@ const previewRuleFor = (policy) => ({
     { key: "X-Frame-Options", value: "SAMEORIGIN" },
   ],
 });
+// DEV-001 pass 5 (Feature 4): the profile photo route's rule.
+const PHOTO_RULE = {
+  source: "/attorneys/:attorney/photo/:asset",
+  headers: ASSET_HEADERS,
+};
 const EXPECTED_RULES = [
   {
-    source: "/((?!auth/confirm$|appearance/assets/[^/]+$).*)",
+    source:
+      "/((?!auth/confirm$|appearance/assets/[^/]+$|attorneys/[^/]+/photo/[^/]+$).*)",
     headers: [
       { key: "Content-Security-Policy", value: EXPECTED_POLICY },
       { key: "X-Frame-Options", value: "DENY" },
@@ -142,6 +154,7 @@ const EXPECTED_RULES = [
   { source: "/appearance/assets/:asset", headers: ASSET_HEADERS },
   studioRuleFor(EXPECTED_POLICY),
   previewRuleFor(EXPECTED_POLICY),
+  PHOTO_RULE,
 ];
 
 function directives(policy) {
@@ -288,6 +301,15 @@ test("3. every route gets the full set, and the confirmation handler gets only t
     "/appearance/assets/a/b",
     "/appearance/assetsx",
     `/x/appearance/assets/${"a".repeat(64)}.png`,
+    // DEV-001 pass 5 (Feature 4): the public profile is a page, and no path
+    // near the photo route is left without a set.
+    "/attorneys/00000000-0000-4000-8000-000000000001",
+    "/attorneys/00000000-0000-4000-8000-000000000001/photo",
+    "/attorneys/00000000-0000-4000-8000-000000000001/photo/",
+    `/attorneys/00000000-0000-4000-8000-000000000001/photo/${"a".repeat(64)}.png/extra`,
+    `/attorneys/photo/${"a".repeat(64)}.png`,
+    `/x/attorneys/00000000-0000-4000-8000-000000000001/photo/${"a".repeat(64)}.png`,
+    "/attorneys/a/photox/b",
   ]) {
     assert.deepEqual(await headersFor(path), full, path);
   }
@@ -376,6 +398,8 @@ test("5. MVP-001 S3: media-src admits exactly the configured Supabase origin (a 
         // derive from the configured page policy.
         studioRuleFor(policyWithMedia(origin)),
         previewRuleFor(policyWithMedia(origin)),
+        // DEV-001 pass 5 (Feature 4): the photo rule is fixed.
+        PHOTO_RULE,
       ],
       url,
     );
@@ -441,6 +465,8 @@ test("6. MVP-001 S9: frame-src admits exactly https://<label>.daily.co for a con
         // derive from the configured page policy.
         studioRuleFor(policyWithMedia("'none'", origin)),
         previewRuleFor(policyWithMedia("'none'", origin)),
+        // DEV-001 pass 5 (Feature 4): the photo rule is fixed.
+        PHOTO_RULE,
       ],
       label,
     );
@@ -478,6 +504,13 @@ test("7. DEV-001: website & appearance studio: an appearance image gets exactly 
     // a digest with an extension, still under the image set.
     "/appearance/assets/unknown",
     `/appearance/assets/${"a".repeat(64)}.svg`,
+    // DEV-001 pass 5 (Feature 4): an attorney's profile photo, any one
+    // segment under photo/ (the route answers 404 to anything else).
+    `/attorneys/00000000-0000-4000-8000-000000000001/photo/${"0".repeat(64)}.png`,
+    `/attorneys/00000000-0000-4000-8000-000000000001/photo/${"a".repeat(64)}.jpg`,
+    `/attorneys/x/photo/${"f".repeat(64)}.webp`,
+    "/attorneys/x/photo/unknown",
+    `/attorneys/00000000-0000-4000-8000-000000000001/photo/${"a".repeat(64)}.png?rz-preview=1`,
   ]) {
     const sent = await headersFor(path);
     assert.deepEqual(sent, expected, path);
@@ -492,6 +525,8 @@ test("7. DEV-001: website & appearance studio: an appearance image gets exactly 
     "acme",
   );
   assert.deepEqual((await configured.headers())[2], EXPECTED_RULES[2]);
+  // DEV-001 pass 5 (Feature 4): and the photo rule, the last one.
+  assert.deepEqual((await configured.headers())[5], PHOTO_RULE);
 });
 
 test("8. DEV-001: website & appearance studio (G3; D3 pending owner decision): a page response to exactly rz-preview=1 may be framed by this origin only, and the studio page may frame this origin only; nothing else changes, and nothing under /appearance/ or the confirmation handler is ever frameable", async () => {
@@ -606,9 +641,10 @@ test("8. DEV-001: website & appearance studio (G3; D3 pending owner decision): a
     await headersFor("/auth/confirm?rz-preview=1"),
     new Map([[TRANSPORT.key.toLowerCase(), TRANSPORT.value]]),
   );
-  // The two rules are one self-contained entry, the last two: removing them
-  // (D3 declined) leaves exactly the earlier rules, under which a preview
-  // address is never frameable and the studio frames nothing.
+  // The two rules are one self-contained entry, the last two before the
+  // photo rule (DEV-001 pass 5): removing them (D3 declined) leaves exactly
+  // the earlier rules, under which a preview address is never frameable and
+  // the studio frames nothing.
   const without = (await nextConfig.headers()).slice(0, 3);
   assert.deepEqual(without, EXPECTED_RULES.slice(0, 3));
   assert.deepEqual(await headersFor("/?rz-preview=1", without), full);

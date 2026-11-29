@@ -1525,12 +1525,20 @@ function probes() {
           "attorney_payment_earnings:s",
           // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
           "attorney_practice_area_standing:s",
+          // DEV-001 pass 5 (20261203050000): the attorney profile photo functions
+          // (authenticated; the content and digest reads anon too), which write
+          // only attorney_profile_photos and audit events; no M4 relation.
+          "attorney_profile_photo_content:s",
+          "attorney_profile_photo_requirements:s",
+          "attorney_profile_photo_status:s",
           // MVP-001 S11 pass 2 (20261127110000): the rejoin detection triggers,
           // which write only Reconciliation Exceptions and audit events; no M4
           // relation.
           "attorney_rejoin_application_submitted:v",
           "attorney_rejoin_license_saved:v",
           "attorney_remove_blackout:v",
+          // DEV-001 pass 5 (see attorney_profile_photo_content above).
+          "attorney_remove_profile_photo:v",
           // MVP-001 S8 (20261124020000): the attorney's own request reads
           // (authenticated, aal2), which write nothing.
           "attorney_request:s",
@@ -1544,6 +1552,8 @@ function probes() {
           // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
           "attorney_save_practice_area_request:v",
           "attorney_save_profile_details:v",
+          // DEV-001 pass 5 (see attorney_profile_photo_content above).
+          "attorney_save_profile_photo:v",
           // MVP-001 S4 re-pin (20261120020000): read and switch, as above.
           "attorney_schedule_calendar:s",
           // MVP-001 S6 PS-A3 re-pin (20261122040000): the attorney's offer
@@ -1802,6 +1812,8 @@ function probes() {
           // MVP-001 S6 PS-A3 re-pin (20261122040000): the public offer read
           // (anon and authenticated), stable, which writes nothing.
           "public_attorney_offers:s",
+          // DEV-001 pass 5 (see attorney_profile_photo_content above).
+          "public_attorney_photo_digests:s",
           // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
           "public_attorney_practice_areas:s",
           "public_attorney_profile:s",
@@ -1894,6 +1906,8 @@ function probes() {
           // workspace reads (authenticated, aal2, view_audit_events), which write
           // only their own audit event; no M4 relation.
           "staff_attorney_profile:s",
+          // DEV-001 pass 5 (see attorney_profile_photo_content above).
+          "staff_attorney_profile_photo:s",
           "staff_audit_event:v",
           "staff_audit_events:v",
           // MVP-001 S11 PS-A6 (see client_data_requests above).
@@ -1944,6 +1958,8 @@ function probes() {
           "staff_decide_data_request:v",
           "staff_decide_policy_authority_reference:v",
           "staff_decide_practice_area:v",
+          // DEV-001 pass 5 (see attorney_profile_photo_content above).
+          "staff_decide_profile_photo:v",
           "staff_define_launch_gate:v",
           // DEV-001: website & appearance studio (20261130010000): the staff
           // appearance commands (authenticated, aal2, manage_site_appearance),

@@ -5,12 +5,15 @@
 // and the open times are the database's own allowlisted answer, shown in its
 // own order; the published reviews come through the public review sources
 // only. The booking panel links to the selection page for each request path
-// the attorney offers; nothing is requested, held or stored here.
+// the attorney offers; nothing is requested, held or stored here. DEV-001
+// pass 5 (Feature 4): the attorney's published profile photo, from the one
+// public photo read, in the portrait (initials without one).
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 
+import { resolvePublicPhotoPaths } from "../../../src/application/attorney-photo.ts";
 import {
   resolveAttorneyProfile,
   selectionPath,
@@ -21,10 +24,12 @@ import { PUBLIC_REVIEW_SOURCES } from "../../../src/infrastructure/consultations
 import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discovery-adapter.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../src/infrastructure/identity/server-session-source.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
+import { ATTORNEY_PHOTO_SOURCES } from "../../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import {
   PUBLIC_REVIEWS_NOTE,
   RATING_LABELS,
 } from "../../../src/presentation/completion-labels.ts";
+import { AttorneyPortrait } from "../../../src/presentation/attorney-portrait.tsx";
 import { Alert } from "../../../src/presentation/design-system.tsx";
 import {
   AVAILABLE_NOW,
@@ -46,15 +51,6 @@ import { signOut } from "../../sign-in/actions.ts";
 export const metadata: Metadata = {
   title: "Attorney profile",
 };
-
-function initialsOf(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter((part) => /^[\p{L}]/u.test(part))
-    .slice(0, 2)
-    .map((part) => part[0].toUpperCase())
-    .join("");
-}
 
 function firstNameOf(name: string): string {
   return name.split(/\s+/)[0] ?? name;
@@ -103,7 +99,10 @@ export default async function AttorneyProfilePage({
   }
   const { profile, jurisdictionId, offers } = view;
   const years = yearsText(profile.yearsExperience);
-  const reviews = await resolvePublicReviews(PUBLIC_REVIEW_SOURCES, attorney);
+  const [reviews, photos] = await Promise.all([
+    resolvePublicReviews(PUBLIC_REVIEW_SOURCES, attorney),
+    resolvePublicPhotoPaths(ATTORNEY_PHOTO_SOURCES, [attorney]),
+  ]);
   const first = firstNameOf(profile.displayName);
   const directory =
     jurisdictionId === null
@@ -145,9 +144,10 @@ export default async function AttorneyProfilePage({
           <div className="pm2-l">
             <div className="pm2-head">
               <div className="pm-portrait rz-portrait">
-                <span className="rz-portrait__initials" aria-hidden="true">
-                  {initialsOf(profile.displayName)}
-                </span>
+                <AttorneyPortrait
+                  name={profile.displayName}
+                  photoUrl={photos.get(attorney) ?? null}
+                />
               </div>
               <div className="stack l-g0-minw0">
                 <div className="row l-g8-fwrwrap">

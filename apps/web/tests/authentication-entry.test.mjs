@@ -1197,6 +1197,9 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
       "app/appearance/draft.css/route.ts",
       "app/appearance/editor/route.ts",
       "app/appearance/theme.css/route.ts",
+      // DEV-001 pass 5 (Feature 4): the attorney profile photo route, admitted
+      // by its exact path; pinned below with the appearance routes.
+      "app/attorneys/[attorney]/photo/[asset]/route.ts",
       "app/auth/confirm/route.ts",
       "app/build-info/route.ts",
     ],
@@ -1252,6 +1255,34 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
     assert.deepEqual(
       [
         ...codeOf(appearanceSource).matchAll(
+          /^export (?:async function|function|const) (\w+)/gm,
+        ),
+      ].map((match) => match[1]),
+      ["dynamic", "GET"],
+      route,
+    );
+  }
+  // DEV-001 pass 5 (Feature 4): the attorney profile photo route has no
+  // sign-out or session capability either: it imports only the request
+  // logger, the photo adapter and the photo delivery module, names no cookie,
+  // session or authentication call itself, never ends a session, and answers
+  // GET only.
+  {
+    const route = "app/attorneys/[attorney]/photo/[asset]/route.ts";
+    const photoSource = read(route);
+    assert.deepEqual(importsOf(photoSource), [
+      "../../../../../src/infrastructure/observability/request-log.ts",
+      "../../../../../src/infrastructure/professional/attorney-photo-adapter.ts",
+      "../../../../../src/presentation/attorney-photo-delivery.ts",
+    ]);
+    assert.doesNotMatch(
+      codeOf(photoSource),
+      /sign-in\/actions|signOut|sign-?out|\.auth\.|cookies|getSession|getClaims|getUser|supabase-server|server-session-source|next\/headers|\bimport\s*\(/i,
+      route,
+    );
+    assert.deepEqual(
+      [
+        ...codeOf(photoSource).matchAll(
           /^export (?:async function|function|const) (\w+)/gm,
         ),
       ].map((match) => match[1]),
