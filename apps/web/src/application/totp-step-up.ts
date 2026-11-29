@@ -32,9 +32,9 @@ import {
   readSessionAssurance,
   resolvePrincipalStanding,
   servedKindOf,
-  STEP_UP_DESTINATIONS,
+  stepUpDestinationOf,
+  stepUpTargetOf,
   type PrincipalKind,
-  type StepUpDestination,
   type StepUpSources,
 } from "./session-assurance.ts";
 
@@ -128,6 +128,11 @@ export type StepUpView =
   | {
       readonly status: "ready" | "set-up-required" | "stepped-up";
       readonly kind: PrincipalKind;
+      // DEV-001 (hosted E2E D2): what the code form posts back (the named
+      // page inside the served workspace, or the kind), and where a
+      // confirmed session continues.
+      readonly target: string;
+      readonly destination: string;
     };
 
 // Starting a setup. "pending": a new factor awaits its first code; the key
@@ -161,7 +166,7 @@ export type CodeState =
   | { readonly status: "set-up-required" }
   | { readonly status: "already-set-up" }
   | { readonly status: "unconfirmed" }
-  | { readonly status: "verified"; readonly destination: StepUpDestination }
+  | { readonly status: "verified"; readonly destination: string }
   | Refusal;
 
 export const INITIAL_ENROLLMENT_STATE: EnrollmentState = Object.freeze({
@@ -196,16 +201,18 @@ const INVALID_CODE: CodeState = Object.freeze({
   }),
 });
 
-const VERIFIED: Readonly<Record<PrincipalKind, CodeState>> = Object.freeze({
-  attorney: Object.freeze({
+// DEV-001 (hosted E2E D2): a confirmed code returns to the page the form
+// named inside the served workspace, or to the central workspace routing
+// (stepUpDestinationOf); never anywhere else.
+const verifiedOf = (
+  requested: unknown,
+  kind: PrincipalKind,
+  kinds: readonly PrincipalKind[],
+): CodeState =>
+  Object.freeze({
     status: "verified",
-    destination: STEP_UP_DESTINATIONS.attorney,
-  }),
-  staff: Object.freeze({
-    status: "verified",
-    destination: STEP_UP_DESTINATIONS.staff,
-  }),
-});
+    destination: stepUpDestinationOf(requested, kind, kinds),
+  });
 
 // ---------------------------------------------------------------------------
 // Reading
@@ -360,14 +367,26 @@ export async function resolveStepUp(
       return standing;
     }
     const kind = servedKindOf(requested, standing.kinds);
+    const target = stepUpTargetOf(requested, kind) ?? kind;
+    const destination = stepUpDestinationOf(requested, kind, standing.kinds);
     const assurance = await readSessionAssurance(sources.assurance);
     switch (assurance.status) {
       case "step-up-required":
-        return Object.freeze({ status: "ready", kind });
+        return Object.freeze({ status: "ready", kind, target, destination });
       case "enrollment-required":
-        return Object.freeze({ status: "set-up-required", kind });
+        return Object.freeze({
+          status: "set-up-required",
+          kind,
+          target,
+          destination,
+        });
       case "stepped-up":
-        return Object.freeze({ status: "stepped-up", kind });
+        return Object.freeze({
+          status: "stepped-up",
+          kind,
+          target,
+          destination,
+        });
       default:
         return UNAVAILABLE;
     }
@@ -455,7 +474,7 @@ async function challengeAndVerify(
   factors: AuthenticatorFactors,
   factorId: string,
   code: string,
-  kind: PrincipalKind,
+  success: CodeState,
   refused: CodeState,
 ): Promise<CodeState> {
   const challenged = await attempt(() => factors.challenge(factorId));
@@ -475,7 +494,7 @@ async function challengeAndVerify(
   switch (verified?.get("kind")) {
     case "verified": {
       const after = await readSessionAssurance(sources.assurance);
-      return after.status === "stepped-up" ? VERIFIED[kind] : UNCONFIRMED;
+      return after.status === "stepped-up" ? success : UNCONFIRMED;
     }
     case "wrong-code":
       return WRONG_CODE;
@@ -511,7 +530,7 @@ export async function confirmTotpEnrollment(
     const assurance = await readSessionAssurance(sources.assurance);
     switch (assurance.status) {
       case "stepped-up":
-        return VERIFIED[kind];
+        return verifiedOf(requestedOf(formData), kind, standing.kinds);
       case "step-up-required":
         return ALREADY_SET_UP;
       case "enrollment-required":
@@ -539,7 +558,7 @@ export async function confirmTotpEnrollment(
       factors,
       pending[0].id,
       code,
-      kind,
+      verifiedOf(requestedOf(formData), kind, standing.kinds),
       RESTART,
     );
   } catch {
@@ -566,7 +585,7 @@ export async function stepUpSession(
     const assurance = await readSessionAssurance(sources.assurance);
     switch (assurance.status) {
       case "stepped-up":
-        return VERIFIED[kind];
+        return verifiedOf(requestedOf(formData), kind, standing.kinds);
       case "enrollment-required":
         return SET_UP_REQUIRED;
       case "step-up-required":
@@ -593,7 +612,7 @@ export async function stepUpSession(
       factors,
       verified[0].id,
       code,
-      kind,
+      verifiedOf(requestedOf(formData), kind, standing.kinds),
       UNAVAILABLE,
     );
   } catch {

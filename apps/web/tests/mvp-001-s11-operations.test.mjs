@@ -304,8 +304,13 @@ test("S11B-1 (MBS section 18.6) every page and server action under app/client, a
   // without the capability.
   const frame = codeOf(read("app/staff/frame.tsx"));
   assert.match(frame, /view\.status === "sign-in-required"/);
-  // DEV-001: back to the staff home after signing in.
-  assert.match(frame, /href="\/sign-in\?continuation=%2Fstaff"/);
+  // DEV-001: back to the staff home after signing in. DEV-001 (hosted E2E
+  // D2): back to the page's own route when it is a plain protected path
+  // (the sign-in continuation's checked rules), else the staff home.
+  assert.match(
+    frame,
+    /href=\{`\/sign-in\?continuation=\$\{encodeURIComponent\(protectedContinuationOf\(route\) \?\? "\/staff"\)\}`\}/,
+  );
   assert.match(frame, /view\.status === "denied"/);
   const actions = [
     ...filesIn("app/client/"),

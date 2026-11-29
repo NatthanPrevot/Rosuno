@@ -164,7 +164,11 @@ test("S2-R1. the account routes are exactly these files: two server pages, two c
     for (const href of code.matchAll(/href=(\{[^}]*\}|"[^"]*")/g)) {
       assert.match(
         href[1],
-        /^(?:"\/sign-in"|"\/"|\{ACCOUNT_PAGES\[view\.kind\]\.(?:stepUp|security)\}|\{STEP_UP_DESTINATIONS\[view\.kind\]\})$/,
+        // DEV-001 (hosted E2E D2): or the step-up view's destination,
+        // which the application checks (stepUpDestinationOf, step-up.test
+        // S2-A5): a protected page in the served workspace or the central
+        // workspace routing, never an open redirect.
+        /^(?:"\/sign-in"|"\/"|\{ACCOUNT_PAGES\[view\.kind\]\.(?:stepUp|security)\}|\{STEP_UP_DESTINATIONS\[view\.kind\]\}|\{view\.destination\})$/,
         `${file}: ${href[1]}`,
       );
     }
@@ -849,7 +853,9 @@ test("S2-R8. the step-up page offers the code form only to a principal at aal1 w
     sourcesFor(w, stepped.authId),
     query("staff"),
   );
-  assert.deepEqual(done.hrefs, ["/attorney"]);
+  // DEV-001 (hosted E2E D2): an attorney who is not also staff continues
+  // through the central workspace routing.
+  assert.deepEqual(done.hrefs, ["/workspace"]);
   assert.ok(
     (await render(page, sourcesFor(w, client.authId), query())).text.includes(
       "Not available",

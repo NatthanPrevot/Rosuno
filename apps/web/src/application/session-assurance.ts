@@ -46,6 +46,10 @@ import {
   STAFF_STATES,
 } from "./professional-records.ts";
 import type { ServerSessionSource } from "./session.ts";
+import {
+  protectedContinuationOf,
+  WORKSPACE_PATH,
+} from "./sign-in-continuation.ts";
 
 // ---------------------------------------------------------------------------
 // Assurance
@@ -375,7 +379,52 @@ export function requestedKindOf(value: unknown): PrincipalKind | null {
       ? value[0]
       : null
     : value;
-  return isOneOf(PRINCIPAL_KINDS, single) ? single : null;
+  if (isOneOf(PRINCIPAL_KINDS, single)) {
+    return single;
+  }
+  // DEV-001 (hosted E2E D2): or the workspace a named page belongs to.
+  const path = protectedContinuationOf(single);
+  return (
+    PRINCIPAL_KINDS.find((kind) => path !== null && within(path, kind)) ?? null
+  );
+}
+
+const within = (path: string, kind: PrincipalKind) =>
+  path === `/${kind}` || path.startsWith(`/${kind}/`);
+
+// DEV-001 (hosted E2E D2): the page a step-up names to return to: one value,
+// a protected path inside the served kind's own workspace, rebuilt from its
+// checked segments by the sign-in continuation's rules (no query, fragment,
+// dot segment, encoding trick or other origin); anything else names none.
+export function stepUpTargetOf(
+  requested: unknown,
+  kind: PrincipalKind,
+): string | null {
+  const single = Array.isArray(requested)
+    ? requested.length === 1
+      ? requested[0]
+      : null
+    : requested;
+  const path = protectedContinuationOf(single);
+  return path !== null && within(path, kind) ? path : null;
+}
+
+// DEV-001 (hosted E2E D2): where a confirmed step-up returns: the page it
+// named, or else the central workspace routing for an attorney who is not
+// also staff (by their standing: an application in progress to the
+// professional page, one under review or suspended to the application
+// page), or the staff home. Every destination decides its own access again.
+export function stepUpDestinationOf(
+  requested: unknown,
+  kind: PrincipalKind,
+  kinds: readonly PrincipalKind[],
+): string {
+  return (
+    stepUpTargetOf(requested, kind) ??
+    (kind === "attorney" && !kinds.includes("staff")
+      ? WORKSPACE_PATH
+      : STEP_UP_DESTINATIONS[kind])
+  );
 }
 
 // The kind a step-up serves: the requested one when the principal holds it,

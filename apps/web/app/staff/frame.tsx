@@ -15,6 +15,7 @@
 import type { ReactNode } from "react";
 
 import type { Pager } from "../../src/application/staff-configuration.ts";
+import { protectedContinuationOf } from "../../src/application/sign-in-continuation.ts";
 import { logRequestEvent } from "../../src/infrastructure/observability/request-log.ts";
 import { Alert } from "../../src/presentation/design-system.tsx";
 import {
@@ -154,7 +155,9 @@ type Refused = {
 };
 
 // The fixed page for a refused request. An unavailable page writes one log
-// line naming the route and the outcome.
+// line naming the route and the outcome. DEV-001 (hosted E2E D2): the
+// sign-in link returns to the page's own route when it is a plain protected
+// path (a route with a record placeholder returns to the staff home).
 export async function refusalPage(
   view: Refused,
   route: string,
@@ -170,7 +173,7 @@ export async function refusalPage(
           links={
             <a
               className="btn btn-ink btn-sm"
-              href="/sign-in?continuation=%2Fstaff"
+              href={`/sign-in?continuation=${encodeURIComponent(protectedContinuationOf(route) ?? "/staff")}`}
             >
               Sign in
             </a>

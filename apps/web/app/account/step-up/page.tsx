@@ -15,10 +15,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
-import {
-  ACCOUNT_PAGES,
-  STEP_UP_DESTINATIONS,
-} from "../../../src/application/session-assurance.ts";
+import { ACCOUNT_PAGES } from "../../../src/application/session-assurance.ts";
 import { resolveStepUp } from "../../../src/application/totp-step-up.ts";
 import { AUTHENTICATOR_SOURCES } from "../../../src/infrastructure/identity/authenticator-provider.ts";
 import {
@@ -78,7 +75,7 @@ export default async function StepUpPage({
           Attorney and staff work needs a confirmed sign-in. Enter the 6-digit
           code your authenticator app shows now for this account.
         </Text>
-        <StepUpForm kind={view.kind} />
+        <StepUpForm to={view.target} />
       </StepUpFrame>
     );
   }
@@ -108,7 +105,7 @@ export default async function StepUpPage({
           app.
         </Alert>
         <Cluster>
-          <ButtonLink variant="primary" href={STEP_UP_DESTINATIONS[view.kind]}>
+          <ButtonLink variant="primary" href={view.destination}>
             Continue
           </ButtonLink>
         </Cluster>
