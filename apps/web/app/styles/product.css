@@ -369,7 +369,7 @@
   padding: 0 18px;
   border-radius: 10px;
   background: var(--ink);
-  color: var(--rz-on-ink, #fff);
+  color: #fff;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
