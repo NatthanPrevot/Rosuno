@@ -867,3 +867,8 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* DEV-001 pass 3 (A-WS-2): the slot the presence draws the Requests count into keeps the design's count in place. */
+.aw .aw-ct-slot {
+  display: contents;
+}

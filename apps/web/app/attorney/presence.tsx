@@ -17,7 +17,9 @@
 //   queue read, through the step-up gate) and shows the most urgent Talk Now
 //   Request with its server deadline counting down, Accept, Decline (with a
 //   confirmation step) and, once accepted, Join (the Consultation's own
-//   page, where Start opens the room at once).
+//   page, where Start opens the room at once);
+// - DEV-001 pass 3 (A-WS-2): the sidebar's Requests count, where the page
+//   has none of its own: the number of Requests that same read answers.
 // Every decision is the server's: the alert posts the existing decision
 // actions, and the countdown only displays the deadline the server gave.
 // Nothing about the client is shown. Nothing is stored in the browser.
@@ -55,6 +57,8 @@ const RING_STEPS = 12;
 // server check line (fixed ids in the frame and the page).
 const SWITCH_SLOT = "aw-talk-switch";
 const CHECK_SLOT = "instant-heartbeat";
+// DEV-001 pass 3 (A-WS-2): the sidebar's slot for the Requests count.
+const COUNT_SLOT = "aw-requests-count";
 
 function useSlot(id: string): HTMLElement | null {
   const pathname = usePathname();
@@ -471,6 +475,7 @@ export function AttorneyPresence() {
   const router = useRouter();
   const switchSlot = useSlot(SWITCH_SLOT);
   const checkSlot = useSlot(CHECK_SLOT);
+  const countSlot = useSlot(COUNT_SLOT);
   const instant =
     heartbeat !== null && heartbeat.status === "observed"
       ? heartbeat.instant
@@ -520,6 +525,17 @@ export function AttorneyPresence() {
               }}
             />,
             switchSlot,
+          )}
+      {countSlot === null || !ready || incoming.entries.length === 0
+        ? null
+        : createPortal(
+            <b
+              className="w-ct"
+              aria-label={`${incoming.entries.length} waiting`}
+            >
+              {incoming.entries.length}
+            </b>,
+            countSlot,
           )}
       {checkSlot === null || check === null
         ? null

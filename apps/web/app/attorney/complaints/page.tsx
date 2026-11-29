@@ -57,8 +57,8 @@ export const metadata: Metadata = {
 
 const BACK = (
   <Cluster>
-    <ButtonLink variant="tertiary" href="/attorney">
-      Back to your workspace
+    <ButtonLink variant="tertiary" href="/attorney/dashboard">
+      Back to Overview
     </ButtonLink>
   </Cluster>
 );

@@ -426,6 +426,9 @@ export default async function AttorneyDashboardPage() {
     ATTORNEY_WORKSPACE_SOURCES,
     period,
   );
+  // DEV-001 pass 3 (A-WS-3): before approval the banner says what starts
+  // after approval; the empty request and consultation cards are not shown.
+  const notApproved = activity.status === "not-approved";
   if (activity.status !== "ready" && activity.status !== "not-approved") {
     await logRequestEvent("warn", "attorney_dashboard.unavailable", {
       route: "/attorney/dashboard",
@@ -467,52 +470,56 @@ export default async function AttorneyDashboardPage() {
       ) : null}
       <p className="xs subtle aw-lead">{DASHBOARD_INTRO}</p>
       <div className="w-ov">
-        <Card
-          id="dashboard-requests"
-          title="Needs your attention"
-          count={waiting === null || waiting === 0 ? undefined : waiting}
-          link={{ href: "/attorney/requests", label: "All requests" }}
-          place="w-z7 w-att"
-        >
-          {requests === null ? (
-            <Unavailable />
-          ) : (
-            <div className="w-ql">
-              {queue.length === 0 ? (
+        {notApproved ? null : (
+          <>
+            <Card
+              id="dashboard-requests"
+              title="Needs your attention"
+              count={waiting === null || waiting === 0 ? undefined : waiting}
+              link={{ href: "/attorney/requests", label: "All requests" }}
+              place="w-z7 w-att"
+            >
+              {requests === null ? (
+                <Unavailable />
+              ) : (
+                <div className="w-ql">
+                  {queue.length === 0 ? (
+                    <Calm
+                      title="You’re all caught up"
+                      note={pendingText(requests.instant, requests.scheduled)}
+                    />
+                  ) : (
+                    queue.map((entry) => (
+                      <QueueRow key={entry.id} entry={entry} now={now} />
+                    ))
+                  )}
+                </div>
+              )}
+            </Card>
+            <Card
+              id="dashboard-consultations"
+              title="Up next"
+              link={{ href: "/attorney/schedule/week", label: "Calendar" }}
+              place="w-z5 w-today"
+            >
+              {consultations === null ? (
+                <Unavailable />
+              ) : current === null ? (
                 <Calm
-                  title="You’re all caught up"
-                  note={pendingText(requests.instant, requests.scheduled)}
+                  title="No consultations coming up"
+                  note="Accepted requests appear here."
                 />
               ) : (
-                queue.map((entry) => (
-                  <QueueRow key={entry.id} entry={entry} now={now} />
-                ))
+                <>
+                  <NextUp entry={current} />
+                  {consultations.active.length > 1 ? (
+                    <p className="xs muted">{`${consultations.active.length} consultations are in progress or ready to start.`}</p>
+                  ) : null}
+                </>
               )}
-            </div>
-          )}
-        </Card>
-        <Card
-          id="dashboard-consultations"
-          title="Up next"
-          link={{ href: "/attorney/schedule/week", label: "Calendar" }}
-          place="w-z5 w-today"
-        >
-          {consultations === null ? (
-            <Unavailable />
-          ) : current === null ? (
-            <Calm
-              title="No consultations coming up"
-              note="Accepted requests appear here."
-            />
-          ) : (
-            <>
-              <NextUp entry={current} />
-              {consultations.active.length > 1 ? (
-                <p className="xs muted">{`${consultations.active.length} consultations are in progress or ready to start.`}</p>
-              ) : null}
-            </>
-          )}
-        </Card>
+            </Card>
+          </>
+        )}
         <Card
           id="dashboard-performance"
           title="Performance"
@@ -546,37 +553,39 @@ export default async function AttorneyDashboardPage() {
             <span className="xs subtle grow">{EARNINGS_NOTE}</span>
           </div>
         </Card>
-        <Card
-          id="dashboard-coming"
-          title="Coming up"
-          count={consultations === null ? undefined : coming.length}
-          link={{
-            href: "/attorney/consultations",
-            label: "All consultations",
-          }}
-          place="w-z5 w-up"
-        >
-          {consultations === null ? (
-            <Unavailable />
-          ) : (
-            <div className="w-uplw">
-              <div
-                className="w-upl"
-                tabIndex={0}
-                role="region"
-                aria-labelledby="dashboard-coming"
-              >
-                {coming.length === 0 ? (
-                  <p className="sm muted aw-none">Nothing else booked yet.</p>
-                ) : (
-                  coming.map((entry) => (
-                    <ComingRow key={entry.id} entry={entry} />
-                  ))
-                )}
+        {notApproved ? null : (
+          <Card
+            id="dashboard-coming"
+            title="Coming up"
+            count={consultations === null ? undefined : coming.length}
+            link={{
+              href: "/attorney/consultations",
+              label: "All consultations",
+            }}
+            place="w-z5 w-up"
+          >
+            {consultations === null ? (
+              <Unavailable />
+            ) : (
+              <div className="w-uplw">
+                <div
+                  className="w-upl"
+                  tabIndex={0}
+                  role="region"
+                  aria-labelledby="dashboard-coming"
+                >
+                  {coming.length === 0 ? (
+                    <p className="sm muted aw-none">Nothing else booked yet.</p>
+                  ) : (
+                    coming.map((entry) => (
+                      <ComingRow key={entry.id} entry={entry} />
+                    ))
+                  )}
+                </div>
               </div>
-            </div>
-          )}
-        </Card>
+            )}
+          </Card>
+        )}
         <Card id="dashboard-alerts" title="Alerts" place="w-rec">
           {alerts === null ? (
             <Unavailable />

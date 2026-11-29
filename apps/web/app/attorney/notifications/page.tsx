@@ -18,8 +18,15 @@
 // design's rows (with the existing acknowledgement form), and preferences in
 // the design's "Not available yet" state with the policy placeholder. A
 // visitor the page does not admit sees the design's signed-out panel.
+//
+// DEV-001 pass 3 (A-TN-3): and the Talk Now readiness checks.
 
 import type { Metadata } from "next";
+
+import { resolveAttorneySchedule } from "../../../src/application/attorney-schedule.ts";
+import { resolveAttorneyOffers } from "../../../src/application/consultation-offers.ts";
+import { OFFER_SOURCES } from "../../../src/infrastructure/offers/consultation-offer-adapter.ts";
+import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
@@ -75,8 +82,8 @@ function GateFrame({
 
 const BACK = (
   <Cluster>
-    <ButtonLink variant="tertiary" href="/attorney">
-      Back to your workspace
+    <ButtonLink variant="tertiary" href="/attorney/dashboard">
+      Back to Overview
     </ButtonLink>
   </Cluster>
 );
@@ -124,6 +131,76 @@ function CenterRows({ entries }: { readonly entries: readonly CenterEntry[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+// DEV-001 pass 3 (A-TN-3, SET-4): whether Talk Now requests can reach the
+// attorney, as the existing reads answer it (each use case decides access
+// again; nothing here turns anything on): an approved profile, at least one
+// consultation option, Instant mode configured for the attorney and on for
+// this signed-in session. A check that cannot be read says so.
+async function TalkNowReadiness() {
+  const [schedule, offers] = await Promise.all([
+    resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES),
+    resolveAttorneyOffers(OFFER_SOURCES),
+  ]);
+  const scheduleReady = schedule.status === "ready" ? schedule : null;
+  const offersReady = offers.status === "ready" ? offers : null;
+  const checks: readonly (readonly [string, boolean | null, string])[] = [
+    [
+      "Your profile is approved",
+      scheduleReady === null ? null : scheduleReady.stage === "approved",
+      "Requests start after approval.",
+    ],
+    [
+      "At least one consultation option is set",
+      offersReady === null ? null : offersReady.current.length > 0,
+      "Set a length and price in Pricing.",
+    ],
+    [
+      "Talk Now is available for your profile",
+      scheduleReady === null
+        ? null
+        : (scheduleReady.instant?.configured ?? false),
+      "Talk Now isn\u2019t configured for your profile yet.",
+    ],
+    [
+      "Talk Now is on in this session",
+      scheduleReady === null ? null : (scheduleReady.instant?.on ?? false),
+      "Turn on Talk Now in the workspace header while you can answer.",
+    ],
+  ];
+  return (
+    <>
+      <h3 className="w-setgrp">Talk Now readiness</h3>
+      <ul className="aw-rows" aria-label="Talk Now readiness">
+        {checks.map(([label, ok, help]) => (
+          <li className="set-row" key={label}>
+            <div>
+              <p className="b">{label}</p>
+              {ok === true ? null : (
+                <p className="xs subtle">
+                  {ok === null ? "This could not be checked right now." : help}
+                </p>
+              )}
+            </div>
+            <div className="aw-row-acts">
+              <Pill
+                tone={
+                  ok === true ? "success" : ok === null ? "neutral" : "warning"
+                }
+              >
+                {ok === true
+                  ? "Ready"
+                  : ok === null
+                    ? "Not checked"
+                    : "Not yet"}
+              </Pill>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -191,6 +268,7 @@ export default async function AttorneyNotificationsPage() {
         </div>
         <p className="sm muted w-setlead">{CENTER_INTRO}</p>
         <CenterRows entries={view.entries} />
+        <TalkNowReadiness />
         <h3 className="w-setgrp">Preferences</h3>
         <NotAvailableYet
           reason="notification preferences cannot be changed here."

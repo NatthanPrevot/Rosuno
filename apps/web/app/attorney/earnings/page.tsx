@@ -64,8 +64,8 @@ function GateFrame({
 
 const BACK = (
   <Cluster>
-    <ButtonLink variant="tertiary" href="/attorney">
-      Back to the attorney workspace
+    <ButtonLink variant="tertiary" href="/attorney/dashboard">
+      Back to Overview
     </ButtonLink>
   </Cluster>
 );

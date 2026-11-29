@@ -293,6 +293,14 @@ function Sidebar({
                       {waiting}
                     </b>
                   ) : null}
+                  {/* DEV-001 pass 3 (A-WS-2): where the page has no count of
+                      its own, the workspace presence draws the count of
+                      Requests awaiting a decision from its own server read
+                      (app/attorney/presence.tsx); empty in the server
+                      render. */}
+                  {link.section === "requests" && waiting === null ? (
+                    <span className="aw-ct-slot" id="aw-requests-count"></span>
+                  ) : null}
                 </a>
               ),
             )}

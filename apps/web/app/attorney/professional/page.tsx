@@ -780,7 +780,14 @@ export default async function ProfessionalSetupPage() {
       </Card>
 
       {view.editable ? (
-        <Card id="professional-submit-title" title="Submit for review">
+        <Card
+          id="professional-submit-title"
+          title={
+            view.informationRequests.length > 0
+              ? "More information requested"
+              : "Submit for review"
+          }
+        >
           {view.canSubmit ? (
             <>
               <Text tone="muted">
@@ -794,14 +801,16 @@ export default async function ProfessionalSetupPage() {
                   more information.
                 </Alert>
               )}
-              <SubmitApplicationForm />
+              <SubmitApplicationForm
+                returned={view.informationRequests.length > 0}
+              />
             </>
           ) : null}
         </Card>
       ) : null}
       <Cluster>
-        <ButtonLink variant="tertiary" href="/attorney">
-          Attorney workspace
+        <ButtonLink variant="tertiary" href="/attorney/dashboard">
+          Back to Overview
         </ButtonLink>
       </Cluster>
     </AttorneyWorkspace>

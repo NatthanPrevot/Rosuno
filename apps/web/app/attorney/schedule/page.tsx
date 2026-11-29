@@ -424,8 +424,8 @@ export default async function AttorneySchedulePage() {
         />
       </div>
       <Cluster>
-        <ButtonLink variant="tertiary" href="/attorney">
-          Attorney workspace
+        <ButtonLink variant="tertiary" href="/attorney/dashboard">
+          Back to Overview
         </ButtonLink>
       </Cluster>
     </AttorneyWorkspace>
