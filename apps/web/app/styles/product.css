@@ -343,3 +343,52 @@
 .rzw .rz-done-chip {
   align-self: flex-start;
 }
+
+/* DEV-001 pass 3 (N-P1; SharedStates, CX-13): the not-found, error and loading states in the site frame. The error
+   state's retry is a plain button (the boundary's fixed markup), drawn as the design's primary button here. */
+.rz .rz-state {
+  padding-top: 56px;
+  padding-bottom: 96px;
+}
+.rz .rz-state__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 560px;
+  padding: 32px 34px;
+}
+.rz .rz-state__acts {
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.rz .rz-state__acts > button {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--rz-on-ink, #fff);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.rz .rz-state__sk {
+  height: 14px;
+  max-width: 560px;
+  margin-top: 12px;
+}
+.rz .rz-state__sk--title {
+  height: 30px;
+  max-width: 360px;
+  margin-top: 0;
+}
+.rz .rz-state__sk--short {
+  max-width: 320px;
+}
+.rz .rz-state__sk--block {
+  height: 160px;
+  margin-top: 24px;
+  border-radius: 14px;
+}
