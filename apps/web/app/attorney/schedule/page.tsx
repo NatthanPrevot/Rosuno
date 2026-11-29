@@ -308,7 +308,11 @@ export default async function AttorneySchedulePage() {
             )}
             <Disclosure summary="Add availability">
               <div className="aw-form">
-                <RuleForm zones={zones} defaultZone={view.displayZone} />
+                <RuleForm
+                  zones={zones}
+                  defaultZone={view.displayZone}
+                  firstUse={view.rules.length === 0}
+                />
               </div>
             </Disclosure>
           </Card>
@@ -381,7 +385,11 @@ export default async function AttorneySchedulePage() {
             )}
             <Disclosure summary="Add a blackout">
               <div className="aw-form">
-                <BlackoutForm zones={zones} defaultZone={view.displayZone} />
+                <BlackoutForm
+                  zones={zones}
+                  defaultZone={view.displayZone}
+                  firstUse={view.rules.length === 0}
+                />
               </div>
             </Disclosure>
           </Card>

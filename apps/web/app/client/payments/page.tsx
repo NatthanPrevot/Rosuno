@@ -17,7 +17,10 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
-import { resolveClientPayments } from "../../../src/application/participant-workspaces.ts";
+import {
+  resolveClientPayments,
+  resolveClientRequests,
+} from "../../../src/application/participant-workspaces.ts";
 import { getShellView } from "../../../src/application/shell.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../src/infrastructure/identity/server-session-source.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
@@ -107,6 +110,20 @@ export default async function ClientPaymentsPage({
   }
   const count = view.payments.length;
   const paged = view.pager.page > 1 || view.pager.hasNext;
+  // DEV-001 pass 3 (C-PAY-2): the attorney's presentable name of each
+  // payment's Request, from the first page of the client's own Requests
+  // (client_requests); a payment whose Request is not on it, or a read that
+  // cannot be made, shows no name.
+  const requests = await resolveClientRequests(
+    CLIENT_WORKSPACE_SOURCES,
+    "all",
+    undefined,
+  );
+  const names = new Map(
+    requests.status === "ready"
+      ? requests.requests.map((entry) => [entry.id, entry.attorneyName])
+      : [],
+  );
   return (
     <SitePage session={shell.session} signOut={signOut}>
       <ClientAccount area="payments" heading="Payments">
@@ -156,7 +173,9 @@ export default async function ClientPaymentsPage({
                     >
                       <span className="stack l-g2-minw0">
                         <span className="sm l-fw600 rz-cx-rt">
-                          Consultation request payment
+                          {names.get(payment.requestId)
+                            ? `Consultation with ${names.get(payment.requestId)}`
+                            : "Consultation request payment"}
                         </span>
                         <span className="xs subtle">
                           {`Started ${whenText(payment.createdAt)}`}

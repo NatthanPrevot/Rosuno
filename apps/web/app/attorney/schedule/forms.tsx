@@ -9,7 +9,7 @@
 // entries are kept when React resets a form after a refused submission
 // (MVP-001 D-2).
 
-import { useActionState } from "react";
+import { useActionState, useEffect, useState } from "react";
 
 import {
   INITIAL_SCHEDULE_STATE,
@@ -124,10 +124,42 @@ function ZoneOptions({ zones }: { readonly zones: readonly string[] }) {
 type ZoneProps = {
   readonly zones: readonly string[];
   readonly defaultZone: string;
+  // DEV-001 pass 3 (N-A4): no availability recorded yet, so the zone starts
+  // at the browser's own zone when it is one of those offered.
+  readonly firstUse?: boolean;
 };
 
-export function RuleForm({ zones, defaultZone }: ZoneProps) {
+// DEV-001 pass 3 (N-A4; design section 1.10): the zone the select starts
+// at: the server's default, or on first use the browser's own zone when it
+// is offered (display only; the server checks the submitted zone).
+function useStartZone(
+  zones: readonly string[],
+  defaultZone: string,
+  firstUse: boolean,
+): string {
+  const [zone, setZone] = useState(defaultZone);
+  useEffect(() => {
+    if (!firstUse) {
+      return;
+    }
+    try {
+      const browser = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (zones.includes(browser)) {
+        setZone(browser);
+      }
+    } catch {
+      // The server's default stays.
+    }
+  }, [zones, firstUse]);
+  return zone;
+}
+
+export const DST_NOTE =
+  "Hours that cross a daylight-saving change aren\u2019t offered on that date.";
+
+export function RuleForm({ zones, defaultZone, firstUse = false }: ZoneProps) {
   const [state, formAction, pending] = useForm(addAvailabilityRule);
+  const startZone = useStartZone(zones, defaultZone, firstUse);
   return (
     <form
       action={formAction}
@@ -155,10 +187,12 @@ export function RuleForm({ zones, defaultZone }: ZoneProps) {
           <option value="one_time">On one date only</option>
         </SelectField>
         <SelectField
+          key={startZone}
           id="rule-timezone"
           name="timezone"
           label="Time zone"
-          defaultValue={defaultZone}
+          hint={DST_NOTE}
+          defaultValue={startZone}
           errors={errorsOf(state, "timezone")}
         >
           <ZoneOptions zones={zones} />
@@ -250,7 +284,12 @@ export function EndRuleForm({ ruleId }: { readonly ruleId: string }) {
   );
 }
 
-export function BlackoutForm({ zones, defaultZone }: ZoneProps) {
+export function BlackoutForm({
+  zones,
+  defaultZone,
+  firstUse = false,
+}: ZoneProps) {
+  const startZone = useStartZone(zones, defaultZone, firstUse);
   const [state, formAction, pending] = useForm(addBlackout);
   return (
     <form
@@ -266,10 +305,11 @@ export function BlackoutForm({ zones, defaultZone }: ZoneProps) {
       <Stack>
         <Outcome state={state} />
         <SelectField
+          key={startZone}
           id="blackout-timezone"
           name="timezone"
           label="Time zone"
-          defaultValue={defaultZone}
+          defaultValue={startZone}
           errors={errorsOf(state, "timezone")}
         >
           <ZoneOptions zones={zones} />

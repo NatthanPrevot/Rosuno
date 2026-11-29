@@ -724,6 +724,11 @@ export default async function ProfessionalSetupPage() {
           jurisdiction. It is not an authorisation, and an authorisation is not
           panel membership.
         </Text>
+        {/* DEV-001 pass 3 (A-PROF-3; GATED A40: no link). */}
+        <Text tone="muted">
+          A practice area that isn&apos;t listed is requested through Rosuno
+          support.
+        </Text>
         {view.authorisations.length === 0 ? (
           <Text tone="muted">No practice-area requests yet.</Text>
         ) : (
