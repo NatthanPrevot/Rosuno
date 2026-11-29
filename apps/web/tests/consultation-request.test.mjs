@@ -25,6 +25,7 @@ import {
   resolveConsultationRequest,
   resolveIntakeRequests,
   resolveRequestReview,
+  resolveReviewMatter,
   REVIEW_COLUMNS,
   messageLength,
   MESSAGE_CEILING,
@@ -1548,4 +1549,61 @@ test("S6-14. PS-A3: the adapter sends the message as p_client_message and refuse
     });
     assert.equal(calls.length, before);
   }
+});
+
+// DEV-001 pass 3 (C-REQ-3): the client's own legal matter for the review.
+test("DEV-001-P3-1. the review's legal matter is read for the verified client's own Referral only, strictly (exactly the three columns, the same Referral, a valid Intake id, a short area name or null) and is null whenever it cannot be read; nothing else is read", async () => {
+  const matter = (rowsAnswer) => {
+    const h = harness();
+    const reads = h.sources.reads;
+    h.sources.reads = async () => ({
+      ...(await reads()),
+      matter: async (referral) => {
+        h.calls.push(["matter", referral]);
+        return rowsAnswer;
+      },
+    });
+    return h;
+  };
+  const row = (fields = {}) => ({
+    referral_id: REFERRAL,
+    intake_id: INTAKE,
+    practice_area_name: "Synthetic area",
+    ...fields,
+  });
+  const ok = matter(rows([row()]));
+  assert.deepEqual(await resolveReviewMatter(ok.sources, REFERRAL), {
+    intakeId: INTAKE,
+    practiceArea: "Synthetic area",
+  });
+  assert.deepEqual(ok.calls, [["matter", REFERRAL]]);
+  const none = matter(rows([row({ practice_area_name: null })]));
+  assert.deepEqual(await resolveReviewMatter(none.sources, REFERRAL), {
+    intakeId: INTAKE,
+    practiceArea: null,
+  });
+  for (const answer of [
+    rows([]),
+    rows([row(), row()]),
+    rows([row({ referral_id: INTAKE })]),
+    rows([row({ intake_id: "not-an-id" })]),
+    rows([row({ practice_area_name: " " })]),
+    rows([{ ...row(), extra: 1 }]),
+    UNREADABLE,
+  ]) {
+    assert.equal(
+      await resolveReviewMatter(matter(answer).sources, REFERRAL),
+      null,
+    );
+  }
+  // A malformed id reads nothing; a signed-out visitor or a session without
+  // the read reads nothing either.
+  const bad = matter(rows([row()]));
+  assert.equal(await resolveReviewMatter(bad.sources, "x"), null);
+  assert.deepEqual(bad.calls, []);
+  const signedOut = matter(rows([row()]));
+  signedOut.state.subject = null;
+  assert.equal(await resolveReviewMatter(signedOut.sources, REFERRAL), null);
+  assert.deepEqual(signedOut.calls, []);
+  assert.equal(await resolveReviewMatter(harness().sources, REFERRAL), null);
 });

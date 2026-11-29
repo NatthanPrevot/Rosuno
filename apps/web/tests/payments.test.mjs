@@ -31,6 +31,7 @@ import {
   resolveFinanceException,
   resolveFinanceExceptions,
   resolveFinancePayment,
+  resolveFinancePaymentConsultation,
   resolveFinancePayments,
 } from "../src/application/finance-workspace.ts";
 import { JOB_DONE } from "../src/application/job-worker.ts";
@@ -1836,7 +1837,22 @@ test("S7-20. the S7 pages decide on the server for every request through the S7 
       ),
   );
   assert.equal(payment.match(/resolveFinanceDisputeTimeline\(/g).length, 1);
-  assert.equal(payment.match(/FINANCE_SOURCES\b/g).length, 3);
+  // DEV-001 pass 3 (REC-4): and the payment's Consultation link, through the
+  // same use case module and production sources, with the same identifier,
+  // asked only once the payment itself is ready.
+  assert.ok(
+    payment
+      .replace(/\s+/g, " ")
+      .includes(
+        "const consultationId = await resolveFinancePaymentConsultation( FINANCE_SOURCES, paymentId, );",
+      ),
+  );
+  assert.ok(
+    payment.indexOf(
+      'return refusalPage(view, "/staff/finance/[payment]", "Finance");',
+    ) < payment.indexOf("await resolveFinancePaymentConsultation("),
+  );
+  assert.equal(payment.match(/FINANCE_SOURCES\b/g).length, 4);
   assert.ok(
     payment.indexOf(
       'return refusalPage(view, "/staff/finance/[payment]", "Finance");',
@@ -1923,4 +1939,61 @@ test("S7-21. the payment wording is fixed and neutral: no entitlement, settlemen
       file,
     );
   }
+});
+
+// DEV-001 pass 3 (REC-4): the payment record's Consultation link.
+test("DEV-001-P3-2. the payment's Consultation id is read for finance staff only, strictly (exactly the two columns, the same payment, a valid id), and is null when there is none, it cannot be read or the read is not offered", async () => {
+  const linked = (answer, options = {}) => {
+    const w = financeWorld(options);
+    const reads = w.sources.reads;
+    w.sources.reads = async () => ({
+      ...(await reads()),
+      paymentConsultation: async (paymentId) => {
+        w.calls.push(["paymentConsultation", paymentId]);
+        return answer;
+      },
+    });
+    return w;
+  };
+  const CONSULTATION = id(9101);
+  const row = (fields = {}) => ({
+    payment_transaction_id: PAYMENT,
+    consultation_id: CONSULTATION,
+    ...fields,
+  });
+  const ok = linked(rows([row()]));
+  assert.equal(
+    await resolveFinancePaymentConsultation(ok.sources, PAYMENT),
+    CONSULTATION,
+  );
+  assert.deepEqual(ok.calls, [["paymentConsultation", PAYMENT]]);
+  for (const answer of [
+    rows([]),
+    rows([row(), row()]),
+    rows([row({ payment_transaction_id: REQUEST })]),
+    rows([row({ consultation_id: "x" })]),
+    rows([{ ...row(), extra: 1 }]),
+    { kind: "unreadable" },
+  ]) {
+    assert.equal(
+      await resolveFinancePaymentConsultation(linked(answer).sources, PAYMENT),
+      null,
+    );
+  }
+  const refused = linked(rows([row()]), { capability: false });
+  assert.equal(
+    await resolveFinancePaymentConsultation(refused.sources, PAYMENT),
+    null,
+  );
+  assert.deepEqual(refused.calls, []);
+  const malformed = linked(rows([row()]));
+  assert.equal(
+    await resolveFinancePaymentConsultation(malformed.sources, "x"),
+    null,
+  );
+  assert.deepEqual(malformed.calls, []);
+  assert.equal(
+    await resolveFinancePaymentConsultation(financeWorld().sources, PAYMENT),
+    null,
+  );
 });

@@ -31,6 +31,7 @@ import type { ReactNode } from "react";
 import {
   optionValueOf,
   requestReviewPathFor,
+  resolveReviewMatter,
   requestReviewQueryOf,
   resolveRequestReview,
 } from "../../../../src/application/consultation-request.ts";
@@ -262,6 +263,9 @@ export default async function RequestReviewPage({
       </RequestFrame>
     );
   }
+  // DEV-001 pass 3 (C-REQ-3): the client's own legal matter for this
+  // Referral (the review is shown without it when it cannot be read).
+  const matter = await resolveReviewMatter(REQUEST_SOURCES, view.referralId);
   const quote = view.choice === "complete" ? view.quote : null;
   const option = view.option;
   // DEV-001 (journey fixes, C-REQ-2): with a single option it is chosen
@@ -322,6 +326,27 @@ export default async function RequestReviewPage({
               </div>
               <p className="xs subtle l-mt14">{REVIEW_NOTE}</p>
             </section>
+            {matter === null ? null : (
+              <section
+                className="panel l-p24-26"
+                aria-labelledby="request-review-matter"
+              >
+                <p className="h4 l-fs16" id="request-review-matter">
+                  Your legal matter
+                </p>
+                <p className="sm l-mt10">
+                  {matter.practiceArea ?? "Practice area not chosen"}
+                </p>
+                <p className="l-mt10">
+                  <a
+                    className="link sm"
+                    href={`/client/intakes/${matter.intakeId}`}
+                  >
+                    See what you told us
+                  </a>
+                </p>
+              </section>
+            )}
             <section
               className="panel l-p24-26 rz-rq-panel"
               aria-label="Choose the consultation"

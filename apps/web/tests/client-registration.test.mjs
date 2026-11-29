@@ -3193,6 +3193,9 @@ const REQUEST_RPCS = Object.freeze([
   "request_withdraw",
   // MVP-001 S8: the client's own decision read, called the same way.
   "client_request_decision",
+  // DEV-001 pass 3 (20261202020000, C-REQ-3): the client's own legal matter,
+  // called the same way.
+  "client_referral_matter",
 ]);
 // MVP-001 S6 PS-A3: the consultation offer adapter calls the database's own
 // two offer reads (the attorney's options and offer list), the two offer
@@ -3423,6 +3426,9 @@ const PAYMENT_RPCS = Object.freeze([
   // DEV-001 (journey fixes, S-FIN-1): the release of an uncaptured
   // authorization (MVP-001 S11, 20261127020000), now offered to finance staff.
   "staff_request_release",
+  // DEV-001 pass 3 (20261202020000, REC-4): one payment's Consultation id for
+  // finance staff.
+  "staff_payment_consultation",
 ]);
 const CAPABILITY_PREDICATE_RPC =
   'const result = await client.rpc("has_staff_capability", {\n                p_capability: capability,\n                p_jurisdiction: jurisdictionId,\n                p_any_jurisdiction: anyJurisdiction,\n              });';

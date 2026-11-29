@@ -356,6 +356,15 @@ export function createRequestReads(
                 }),
               )
             : UNREADABLE_ROWS,
+        // DEV-001 pass 3 (C-REQ-3): the client's own legal matter.
+        matter: async (referralId: string) =>
+          isId(referralId)
+            ? observedRead("client_referral_matter", deadlineMs, () =>
+                client.rpc("client_referral_matter", {
+                  p_referral_id: referralId,
+                }),
+              )
+            : UNREADABLE_ROWS,
       },
       deadlineMs,
     );

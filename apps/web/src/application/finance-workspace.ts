@@ -273,6 +273,8 @@ export type FinanceReads = {
   ) => Promise<RowsResult>;
   // staff_payment_dispute_events(payment)
   readonly disputeEvents: (paymentId: string) => Promise<RowsResult>;
+  // DEV-001 pass 3 (REC-4): staff_payment_consultation(payment)
+  readonly paymentConsultation?: (paymentId: string) => Promise<RowsResult>;
   // deployment_environment_identity()
   readonly environmentIdentity: () => Promise<RowsResult>;
 };
@@ -978,6 +980,45 @@ export async function resolveFinanceDisputeTimeline(
     return Object.freeze({ status: "ready", events });
   } catch {
     return UNAVAILABLE;
+  }
+}
+
+// DEV-001 pass 3 (REC-4): the Consultation of one payment's Request, for the
+// payment record's link (staff_payment_consultation, under the payment
+// read's own authorization). Null when there is none or it cannot be read;
+// the record is shown without the link. It never throws.
+export async function resolveFinancePaymentConsultation(
+  sources: FinanceSources,
+  paymentId: unknown,
+): Promise<string | null> {
+  try {
+    if (!isUuid(paymentId)) {
+      return null;
+    }
+    const context = await financeContext(sources);
+    if (!("userId" in context)) {
+      return null;
+    }
+    const read = context.reads.paymentConsultation;
+    if (read === undefined) {
+      return null;
+    }
+    const rows = rowsOf(await attempt(() => read(paymentId)));
+    if (rows === null || rows.length !== 1) {
+      return null;
+    }
+    const fields = readExact(rows[0], [
+      "payment_transaction_id",
+      "consultation_id",
+    ]);
+    const consultation = fields?.get("consultation_id");
+    return fields !== null &&
+      fields.get("payment_transaction_id") === paymentId &&
+      isUuid(consultation)
+      ? consultation
+      : null;
+  } catch {
+    return null;
   }
 }
 

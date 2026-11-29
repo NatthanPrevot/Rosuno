@@ -31,10 +31,12 @@ import { connection } from "next/server";
 import {
   REFUND_COMPONENTS,
   resolveFinanceDisputeTimeline,
+  resolveFinancePaymentConsultation,
   resolveFinancePayment,
   type DisputeEventType,
   type RefundComponent,
 } from "../../../../src/application/finance-workspace.ts";
+import { staffConsultationPathFor } from "../../../../src/application/consultation-outcomes.ts";
 import { FINANCE_SOURCES } from "../../../../src/infrastructure/payments/payment-adapter.ts";
 import { Table } from "../../../../src/presentation/design-system.tsx";
 import {
@@ -98,6 +100,13 @@ export default async function FinancePaymentPage({
     FINANCE_SOURCES,
     paymentId,
   );
+  // DEV-001 pass 3 (REC-4): the Consultation of this payment's Request, for
+  // its record link (shown without it when there is none or it cannot be
+  // read).
+  const consultationId = await resolveFinancePaymentConsultation(
+    FINANCE_SOURCES,
+    paymentId,
+  );
   const { payment, ledger, receipts, refundable } = view;
   const refundableNow =
     payment.state === "captured" || payment.state === "partially_refunded";
@@ -130,6 +139,20 @@ export default async function FinancePaymentPage({
               "Request",
               `${payment.requestId} (${payment.requestPath}, ${payment.requestState.replaceAll("_", " ")})`,
             ],
+            ...(consultationId === null
+              ? []
+              : ([
+                  [
+                    "Consultation",
+                    <a
+                      key="consultation"
+                      className="link"
+                      href={staffConsultationPathFor(consultationId)}
+                    >
+                      Open the consultation record
+                    </a>,
+                  ],
+                ] as const)),
             [
               "Authorized",
               payment.authorizedMinor === null

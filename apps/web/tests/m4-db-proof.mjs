@@ -1597,6 +1597,10 @@ function probes() {
           "client_payment_receipt:s",
           // MVP-001 S11 pass 2B (see attorney_compliance_records above).
           "client_payments:s",
+          // DEV-001 (20261202020000): the client's own Referral's practice
+          // area (authenticated; client_request_review's authorization;
+          // stable), which writes nothing.
+          "client_referral_matter:s",
           // MVP-001 S5 re-pin (20261121030000): the client's own attempt
           // list (authenticated only), which writes nothing.
           "client_referrals:s",
@@ -1957,6 +1961,10 @@ function probes() {
           // MVP-001 S11 pass 2 (20261127100000): the counts-only operations summary
           // (authenticated, aal2, view_operations), which writes nothing.
           "staff_operations_summary:s",
+          // DEV-001 (20261202020000): one payment's Consultation id for
+          // finance staff (authenticated, aal2, manage_financial_operations;
+          // stable), which writes nothing.
+          "staff_payment_consultation:s",
           // DEV-001 (20261129010000): four participant and finance reads
           // (authenticated; stable), which write nothing.
           "staff_payment_dispute_events:s",

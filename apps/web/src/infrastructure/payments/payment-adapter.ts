@@ -484,6 +484,15 @@ export function createFinanceReads(
                 }),
               )
             : UNREADABLE_ROWS,
+        // DEV-001 pass 3 (REC-4): the payment's Consultation id.
+        paymentConsultation: async (paymentId: string) =>
+          isId(paymentId)
+            ? observedRead("staff_payment_consultation", deadlineMs, () =>
+                client.rpc("staff_payment_consultation", {
+                  p_payment_id: paymentId,
+                }),
+              )
+            : UNREADABLE_ROWS,
         environmentIdentity: () => environmentRead(client, deadlineMs),
       },
       deadlineMs,
