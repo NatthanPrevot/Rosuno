@@ -1,7 +1,8 @@
 // DEV-001: the development test configuration (owner request).
 //
 // Pure and dependency-free: the thirteen development policy versions the
-// owner's staging runbook (section A10) creates by hand, as frozen constants,
+// owner's staging runbook (section A10) creates by hand, and (DEV-001 pass 6)
+// two more for the pass 5 features, as frozen constants,
 // so one staff action can create them through the existing policy creation
 // use case. They are development-only test values: they decide no product,
 // legal, regulatory, payment or eligibility policy, they are created only as
@@ -39,6 +40,29 @@ function frozen<T>(value: T): T {
     Object.freeze(value);
   }
   return value;
+}
+
+// DEV-001 pass 6: the placeholder every development acknowledgment carries
+// (never final wording).
+export const DEVELOPMENT_PLACEHOLDER_TEXT = "[final text pending counsel]";
+
+function developmentRequestRequirements(): Record<string, unknown> {
+  return {
+    statement_required: true,
+    questions: [
+      {
+        key: "dev_test_question",
+        label: "DEV TEST question",
+        help: null,
+        required: true,
+        max_length: 500,
+      },
+    ],
+    documents: { required: false, max_count: 2 },
+    acknowledgments: [
+      { key: "dev_test_acknowledgment", text: DEVELOPMENT_PLACEHOLDER_TEXT },
+    ],
+  };
 }
 
 function definition(
@@ -210,4 +234,39 @@ export const DEVELOPMENT_TEST_DEFINITIONS: readonly DevelopmentTestDefinition[] 
       engagement_effective: "at_consultation_start",
       post_consultation_message_window_seconds: 86400,
     }),
+    // DEV-001 pass 6 (PASS5-SPEC I-6): test requirements for practice-area
+    // requests at platform scope (every jurisdiction falls back to it), so
+    // Staging can exercise the request, its statement, one test question,
+    // supporting documents and one acknowledgment. The question and the
+    // acknowledgment are test placeholders, not counsel's wording; the real
+    // requirements are the owner's or counsel's (PASS5 §6.4).
+    definition(
+      "practice-area-request",
+      "practice_area_request",
+      "Practice-area request requirements",
+      "global",
+      false,
+      {
+        schema: "rosuno.practice_area_request.v1",
+        default: {
+          area: developmentRequestRequirements(),
+          subcategories: developmentRequestRequirements(),
+        },
+      },
+    ),
+    // DEV-001 pass 6 (PASS5-SPEC I-6): test photo settings at platform scope:
+    // staff review every photo, and the acknowledgment is the placeholder,
+    // not consent wording (PASS5 §6.6).
+    definition(
+      "profile-photo",
+      "profile_photo",
+      "Attorney profile photo",
+      "global",
+      false,
+      {
+        schema: "rosuno.profile_photo.v1",
+        review_required: true,
+        acknowledgment_text: DEVELOPMENT_PLACEHOLDER_TEXT,
+      },
+    ),
   ]);
