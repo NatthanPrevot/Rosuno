@@ -85,6 +85,11 @@ import {
   type AccountState,
   type StaffState,
 } from "./professional-records.ts";
+import {
+  readSubcategory,
+  SUBCATEGORY_COLUMNS,
+  type Subcategory,
+} from "./practice-areas.ts";
 import type { StepUpRequired } from "./session-assurance.ts";
 import type { ServerSessionSource } from "./session.ts";
 import { STAFF_PROFILE_COLUMNS } from "./staff-verification.ts";
@@ -396,6 +401,21 @@ export const PRACTICE_AREA_ACTIVITY_OUTCOMES = Object.freeze([
   "denied",
   "not_found",
 ]);
+// DEV-001 pass 6: the subcategory functions' own outcomes.
+export const CREATE_SUBCATEGORY_OUTCOMES = Object.freeze([
+  "created",
+  "invalid",
+  "denied",
+  "conflict",
+]);
+export const CHANGE_SUBCATEGORY_OUTCOMES = Object.freeze([
+  "applied",
+  "unchanged",
+  "invalid",
+  "denied",
+  "not_found",
+  "conflict",
+]);
 export const DEFINE_GATE_OUTCOMES = Object.freeze([
   "created",
   "invalid",
@@ -574,6 +594,13 @@ export type ConfigurationReads = {
     offset: number,
     count: number,
   ) => Promise<RowsResult>;
+  // DEV-001 pass 6: the subcategories of the given practice areas (1 to 25
+  // ids), active or not, under their row policy (the global
+  // jurisdiction-configuration grant sees every row), by area then code; at
+  // most MAX_CATALOG_SUBCATEGORIES + 1 rows.
+  readonly practiceAreaSubcategories: (
+    practiceAreaIds: readonly string[],
+  ) => Promise<RowsResult>;
   readonly staffMembers: (offset: number, count: number) => Promise<RowsResult>;
   readonly memberUsers: (userIds: readonly string[]) => Promise<RowsResult>;
   // DEV-001: the email address and display name of the given staff members
@@ -687,6 +714,20 @@ export type ConfigurationWrites = {
   readonly setPracticeAreaActive: (
     practiceAreaId: string,
     active: boolean,
+  ) => Promise<CallAnswer>;
+  // DEV-001 pass 6: staff_create_practice_area_subcategory and
+  // staff_change_practice_area_subcategory (pass 5).
+  readonly createPracticeAreaSubcategory: (
+    practiceAreaId: string,
+    code: string,
+    name: string,
+    approvalRequired: boolean,
+  ) => Promise<CallAnswer>;
+  readonly changePracticeAreaSubcategory: (
+    subcategoryId: string,
+    expectedUpdatedAt: string,
+    active: boolean,
+    approvalRequired: boolean,
   ) => Promise<CallAnswer>;
   readonly defineLaunchGate: (
     jurisdictionId: string,
@@ -2582,7 +2623,56 @@ export type CatalogView =
       readonly status: "ready";
       readonly areas: readonly PracticeAreaRow[];
       readonly pager: Pager;
+      // DEV-001 pass 6: each listed area's subcategories (by code), or null
+      // when they could not be read (the list still renders).
+      readonly subcategories: Readonly<
+        Record<string, readonly Subcategory[]>
+      > | null;
     };
+
+// The most subcategories read for one page of the catalog, and their exact
+// columns (pass 5's subcategory record).
+export const MAX_CATALOG_SUBCATEGORIES = 1000;
+export const CATALOG_SUBCATEGORY_COLUMNS = SUBCATEGORY_COLUMNS.join(", ");
+
+async function catalogSubcategories(
+  reads: ConfigurationReads,
+  areaIds: readonly string[],
+): Promise<Readonly<Record<string, readonly Subcategory[]>> | null> {
+  const grouped: Record<string, Subcategory[]> = {};
+  for (const id of areaIds) {
+    grouped[id] = [];
+  }
+  if (areaIds.length === 0) {
+    return Object.freeze(grouped);
+  }
+  const rows = rowsOf(
+    await attempt(() => reads.practiceAreaSubcategories(areaIds)),
+  );
+  if (rows === null || rows.length > MAX_CATALOG_SUBCATEGORIES) {
+    return null;
+  }
+  const read = readRows(rows, readSubcategory);
+  if (
+    read === null ||
+    read.some((row) => grouped[row.practiceAreaId] === undefined) ||
+    new Set(read.map((row) => row.id)).size !== read.length
+  ) {
+    return null;
+  }
+  for (const row of read) {
+    grouped[row.practiceAreaId].push(row);
+  }
+  const frozen: Record<string, readonly Subcategory[]> = {};
+  for (const [id, list] of Object.entries(grouped)) {
+    frozen[id] = Object.freeze(
+      [...list].sort((a, b) =>
+        a.code < b.code ? -1 : a.code > b.code ? 1 : a.id < b.id ? -1 : 1,
+      ),
+    );
+  }
+  return Object.freeze(frozen);
+}
 
 // The practice-area catalog needs the global jurisdiction-configuration
 // grant, exactly as its row policy and its functions do.
@@ -2612,6 +2702,10 @@ export async function resolveCatalog(
     if (list === null) {
       return UNAVAILABLE;
     }
+    const subcategories = await catalogSubcategories(
+      context.reads,
+      list.items.map((a) => a.id),
+    );
     return Object.freeze({
       status: "ready",
       areas: Object.freeze(
@@ -2625,6 +2719,7 @@ export async function resolveCatalog(
         ),
       ),
       pager: list.pager,
+      subcategories,
     });
   } catch {
     return UNAVAILABLE;
@@ -4573,6 +4668,99 @@ export async function setPracticeAreaActive(
     return sent(
       () => context.writes.setPracticeAreaActive(areaId, active === "true"),
       PRACTICE_AREA_ACTIVITY_OUTCOMES,
+    );
+  });
+}
+
+// DEV-001 pass 6: a subcategory of a practice area. A new one starts active;
+// "Approval required" says whether an attorney's selection of it needs a
+// verification decision. Switching one off keeps it and its history.
+export async function createPracticeAreaSubcategory(
+  sources: ConfigurationSources,
+  formData: unknown,
+): Promise<ConfigurationActionState> {
+  return guarded(formData, async (form) => {
+    const areaId = idField(form, "practice_area");
+    const approval = single(form, "approval_required");
+    if (areaId === null || (approval !== "" && approval !== "true")) {
+      return UNAVAILABLE;
+    }
+    const collected = newCollected();
+    const code = codeField(
+      collected,
+      form,
+      "code",
+      "Code",
+      /^[a-z][a-z0-9_]{1,63}$/,
+      "must be 2 to 64 lowercase letters, digits, or underscores, starting with a letter.",
+    );
+    const name = requiredText(collected, form, "name", "Name", 120);
+    if (hasErrors(collected) || code === null || name === null) {
+      return invalid(collected.errors);
+    }
+    const context = await contextOf(sources);
+    if (!("userId" in context)) {
+      return context;
+    }
+    const refusal = await required(
+      context.reads,
+      "manage_jurisdiction_configuration",
+      null,
+    );
+    if (refusal !== null) {
+      return refusal;
+    }
+    return sent(
+      () =>
+        context.writes.createPracticeAreaSubcategory(
+          areaId,
+          code,
+          name,
+          approval === "true",
+        ),
+      CREATE_SUBCATEGORY_OUTCOMES,
+    );
+  });
+}
+
+export async function changePracticeAreaSubcategory(
+  sources: ConfigurationSources,
+  formData: unknown,
+): Promise<ConfigurationActionState> {
+  return guarded(formData, async (form) => {
+    const subcategoryId = idField(form, "subcategory");
+    const expected = versionToken(form);
+    const active = single(form, "active");
+    const approval = single(form, "approval_required");
+    if (
+      subcategoryId === null ||
+      expected === null ||
+      (active !== "true" && active !== "false") ||
+      (approval !== "true" && approval !== "false")
+    ) {
+      return UNAVAILABLE;
+    }
+    const context = await contextOf(sources);
+    if (!("userId" in context)) {
+      return context;
+    }
+    const refusal = await required(
+      context.reads,
+      "manage_jurisdiction_configuration",
+      null,
+    );
+    if (refusal !== null) {
+      return refusal;
+    }
+    return sent(
+      () =>
+        context.writes.changePracticeAreaSubcategory(
+          subcategoryId,
+          expected,
+          active === "true",
+          approval === "true",
+        ),
+      CHANGE_SUBCATEGORY_OUTCOMES,
     );
   });
 }

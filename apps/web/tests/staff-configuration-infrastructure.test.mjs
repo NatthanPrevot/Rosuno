@@ -236,6 +236,41 @@ const WRITES = [
     { p_practice_area_id: ID(6), p_active: false },
     null,
   ],
+  // DEV-001 pass 6: the pass 5 subcategory catalogue functions.
+  [
+    (w) =>
+      w.createPracticeAreaSubcategory(
+        ID(6),
+        "synthetic_sub",
+        "Synthetic",
+        true,
+      ),
+    "staff_create_practice_area_subcategory",
+    {
+      p_practice_area_id: ID(6),
+      p_code: "synthetic_sub",
+      p_name: "Synthetic",
+      p_approval_required: true,
+    },
+    "subcategory_id",
+  ],
+  [
+    (w) =>
+      w.changePracticeAreaSubcategory(
+        ID(7),
+        "2026-11-29T10:00:00.000Z",
+        false,
+        true,
+      ),
+    "staff_change_practice_area_subcategory",
+    {
+      p_subcategory_id: ID(7),
+      p_expected_updated_at: "2026-11-29T10:00:00.000Z",
+      p_active: false,
+      p_approval_required: true,
+    },
+    null,
+  ],
   [
     (w) => w.defineLaunchGate(ID(5), "synthetic_gate", false, null),
     "staff_define_launch_gate",
@@ -948,6 +983,9 @@ test("SC-I6. the adapter's source stays request-scoped: exact imports, named tab
       "policy_authority_references",
       "policy_types",
       "policy_versions",
+      // DEV-001 pass 6: the catalog page's subcategories, read under their
+      // row policy (pass 5).
+      "practice_area_subcategories",
       "practice_areas",
       "service_areas",
       "staff_profiles",

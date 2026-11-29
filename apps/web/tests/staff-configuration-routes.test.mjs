@@ -35,8 +35,10 @@ import {
   addJurisdiction,
   addPolicyType,
   addPolicyVersion,
+  addPracticeArea,
   addReviewIntake,
   addStaff,
+  addSubcategory,
   configurationSources,
   createWorld,
   grant,
@@ -615,9 +617,10 @@ test("SR-2. the server actions hand the form and the trusted sources to the use 
   // MVP-001 S2: eighteen configuration actions and the two job actions.
   // MVP-001 S3 part 2: and the one jurisdiction assessment review action.
   // DEV-001: and the one development test configuration action, through the
-  // same gated runner.
-  assert.equal(exported.length, 22);
-  assert.equal(code.match(/^export /gm).length, 22);
+  // same gated runner. DEV-001 pass 6: and the two subcategory catalogue
+  // actions (create; switch on or off and approval), on the same runner.
+  assert.equal(exported.length, 24);
+  assert.equal(code.match(/^export /gm).length, 24);
   for (const name of exported) {
     assert.match(name, /^[a-z][A-Za-z]+Action$/);
     const operation = name.replace(/Action$/, "");
@@ -1047,12 +1050,23 @@ test("SR-7. a policy version offers only the changes its state allows; a scoped 
     firstPage,
   );
   assert.ok(catalog.text.includes("No access"));
+  // DEV-001 pass 6: an area with one switched-off subcategory.
+  const area = addPracticeArea(w, 1);
+  addSubcategory(w, area, 1, { name: "Synthetic sub off", active: false });
   const adminCatalog = await render(
     "app/staff/catalog/page.tsx",
     sources(w, admin),
     firstPage,
   );
   assert.ok(adminCatalog.text.includes("Add a practice area"));
+  // DEV-001 pass 6: each listed area's subcategories, their changes and
+  // their creation form.
+  assert.ok(adminCatalog.text.includes("Synthetic area 1: 1 subcategory"));
+  assert.ok(adminCatalog.text.includes("Synthetic sub off"));
+  assert.ok(adminCatalog.text.includes("Switch on"));
+  assert.ok(adminCatalog.text.includes("Require approval"));
+  assert.ok(adminCatalog.text.includes("Add subcategory"));
+  assert.equal(adminCatalog.html.includes("style="), false);
 });
 
 test("SR-8. launch offers gate changes and authorization only to their own capability holders, and nobody is offered a grant to themselves", async () => {

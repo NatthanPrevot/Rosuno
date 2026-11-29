@@ -3045,6 +3045,10 @@ const CONFIGURATION_RPCS = Object.freeze([
   // DEV-001 (20261201010000): the staff member identity read of the
   // capability administration pages.
   "staff_member_identities",
+  // DEV-001 pass 6: the pass 5 subcategory catalogue functions, on the
+  // practice-area catalog page.
+  "staff_create_practice_area_subcategory",
+  "staff_change_practice_area_subcategory",
   "has_staff_capability",
 ]);
 // MVP-001 S2: the privileged module's only other calls are the three fixed
@@ -3901,8 +3905,8 @@ function assertQuotaRpcContract(codes) {
     ]) {
       for (const name of names) {
         assert.equal(
-          code.match(new RegExp(`client\\.rpc\\(\\s*"${name}"`, "g"))
-            ?.length ?? 0,
+          code.match(new RegExp(`client\\.rpc\\(\\s*"${name}"`, "g"))?.length ??
+            0,
           file === adapter ? 1 : 0,
           `${file}: ${name}`,
         );

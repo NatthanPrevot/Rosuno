@@ -9,14 +9,16 @@
 //
 // DEV-001: the owner's UI/UX design (Staff.dc.html, Platform › Marketplace,
 // practice areas): the design's list, each row holding its activity form,
-// then the pager and the creation form.
+// then the pager and the creation form. DEV-001 pass 6: each listed area's
+// subcategories (pass 5), with their on/off and approval changes and the
+// creation form, in one disclosure per area.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
 import { resolveCatalog } from "../../../src/application/staff-configuration.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../../src/infrastructure/staff/staff-configuration-adapter.ts";
-import { Disclosure } from "../../../src/presentation/design-system.tsx";
+import { Disclosure, Stack } from "../../../src/presentation/design-system.tsx";
 import {
   ActionCell,
   Cell,
@@ -28,7 +30,12 @@ import {
 } from "../../../src/presentation/staff-workspace.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { PagerLinks, refusalPage, StaffFrame } from "../frame.tsx";
-import { CreatePracticeAreaForm, PracticeAreaActivityForm } from "./forms.tsx";
+import {
+  CreatePracticeAreaForm,
+  CreateSubcategoryForm,
+  PracticeAreaActivityForm,
+  SubcategoryChangeForm,
+} from "./forms.tsx";
 
 export const metadata: Metadata = {
   title: "Practice-area catalog",
@@ -36,6 +43,12 @@ export const metadata: Metadata = {
 };
 
 const COLUMNS = ["Practice area", "Status", "Change"] as const;
+const SUBCATEGORY_COLUMNS = [
+  "Subcategory",
+  "Status",
+  "Approval",
+  "Change",
+] as const;
 
 export default async function CatalogPage({
   searchParams,
@@ -80,6 +93,87 @@ export default async function CatalogPage({
         noun="practice areas"
         shown={view.areas.length}
       />
+      {view.areas.length === 0 ? null : (
+        <Panel id="catalog-subcategories-title" title="Subcategories">
+          {view.subcategories === null ? (
+            <Empty
+              title="Subcategories could not be shown right now."
+              note="Please try again later."
+              small
+            />
+          ) : (
+            <Stack>
+              {view.areas.map((area) => {
+                const list = view.subcategories?.[area.id] ?? [];
+                return (
+                  <Disclosure
+                    key={area.id}
+                    summary={`${area.name}: ${
+                      list.length === 1
+                        ? "1 subcategory"
+                        : `${list.length} subcategories`
+                    }`}
+                  >
+                    <Stack>
+                      {list.length === 0 ? null : (
+                        <ListBox
+                          label={`Subcategories of ${area.name}, by code`}
+                          columns={SUBCATEGORY_COLUMNS}
+                          sub
+                        >
+                          {list.map((sub) => (
+                            <ListRow key={sub.id} columns={4} sub>
+                              <Cell label="Subcategory" strong>
+                                {sub.name}
+                              </Cell>
+                              <Cell label="">{sub.code}</Cell>
+                              <PillCell
+                                label="Status"
+                                tone={sub.active ? "success" : "neutral"}
+                              >
+                                {sub.active ? "On" : "Off"}
+                              </PillCell>
+                              <PillCell
+                                label="Approval"
+                                tone={
+                                  sub.approvalRequired
+                                    ? "information"
+                                    : "neutral"
+                                }
+                              >
+                                {sub.approvalRequired
+                                  ? "Approval required"
+                                  : "No approval needed"}
+                              </PillCell>
+                              <ActionCell>
+                                <SubcategoryChangeForm
+                                  subcategory={sub.id}
+                                  updatedAt={sub.updatedAt}
+                                  active={sub.active}
+                                  approvalRequired={sub.approvalRequired}
+                                  change="active"
+                                />
+                                <SubcategoryChangeForm
+                                  subcategory={sub.id}
+                                  updatedAt={sub.updatedAt}
+                                  active={sub.active}
+                                  approvalRequired={sub.approvalRequired}
+                                  change="approval"
+                                />
+                              </ActionCell>
+                            </ListRow>
+                          ))}
+                        </ListBox>
+                      )}
+                      <CreateSubcategoryForm area={area.id} />
+                    </Stack>
+                  </Disclosure>
+                );
+              })}
+            </Stack>
+          )}
+        </Panel>
+      )}
       <Panel id="catalog-create-title" title="Add a practice area">
         <Disclosure summary="Add a practice area">
           <CreatePracticeAreaForm />

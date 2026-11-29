@@ -35,12 +35,15 @@ import {
   AUTHORITY_COLUMNS,
   CANCEL_JOB_OUTCOMES,
   CAPABILITY_DEFINITION_COLUMNS,
+  CATALOG_SUBCATEGORY_COLUMNS,
+  CHANGE_SUBCATEGORY_OUTCOMES,
   CONFIGURATION_JURISDICTION_COLUMNS,
   CONFIGURATION_POLICY_COLUMNS,
   CREATE_JURISDICTION_OUTCOMES,
   CREATE_POLICY_OUTCOMES,
   CREATE_PRACTICE_AREA_OUTCOMES,
   CREATE_SERVICE_AREA_OUTCOMES,
+  CREATE_SUBCATEGORY_OUTCOMES,
   DECIDE_REFERENCE_OUTCOMES,
   DEFINE_GATE_OUTCOMES,
   END_POLICY_OUTCOMES,
@@ -54,6 +57,7 @@ import {
   LAUNCH_AUTHORIZATION_COLUMNS,
   LAUNCH_GATE_COLUMNS,
   LIFECYCLE_OUTCOMES,
+  MAX_CATALOG_SUBCATEGORIES,
   MEMBER_IDENTITY_MAX,
   MEMBER_USER_COLUMNS,
   OPERATIONAL_JOB_COLUMNS,
@@ -523,6 +527,25 @@ export function createConfigurationReads(
                 ),
               )
             : UNREADABLE_ROWS,
+        // DEV-001 pass 6: the subcategories of one catalog page's areas,
+        // under their row policy, bounded.
+        practiceAreaSubcategories: async (
+          practiceAreaIds: readonly string[],
+        ) => {
+          const ids = [...new Set(practiceAreaIds)];
+          return ids.length > 0 && isCount(ids.length) && ids.every(isUuid)
+            ? observedRead("practiceAreaSubcategories", deadlineMs, () =>
+                client
+                  .from("practice_area_subcategories")
+                  .select(CATALOG_SUBCATEGORY_COLUMNS)
+                  .in("practice_area_id", ids)
+                  .order("practice_area_id")
+                  .order("code")
+                  .order("id")
+                  .limit(MAX_CATALOG_SUBCATEGORIES + 1),
+              )
+            : UNREADABLE_ROWS;
+        },
         staffMembers: async (offset: number, count: number) =>
           isPage(offset, count)
             ? observedRead("staffMembers", deadlineMs, () =>
@@ -843,6 +866,44 @@ export function createConfigurationWrites(
               p_active: active,
             }),
           (result) => textAnswerOf(result, PRACTICE_AREA_ACTIVITY_OUTCOMES),
+        ),
+      // DEV-001 pass 6: the pass 5 subcategory catalogue functions.
+      createPracticeAreaSubcategory: (
+        practiceAreaId,
+        code,
+        name,
+        approvalRequired,
+      ) =>
+        observedWrite(
+          "staff_create_practice_area_subcategory",
+          deadlineMs,
+          () =>
+            client.rpc("staff_create_practice_area_subcategory", {
+              p_practice_area_id: practiceAreaId,
+              p_code: code,
+              p_name: name,
+              p_approval_required: approvalRequired,
+            }),
+          (result) =>
+            rowAnswerOf(result, CREATE_SUBCATEGORY_OUTCOMES, "subcategory_id"),
+        ),
+      changePracticeAreaSubcategory: (
+        subcategoryId,
+        expectedUpdatedAt,
+        active,
+        approvalRequired,
+      ) =>
+        observedWrite(
+          "staff_change_practice_area_subcategory",
+          deadlineMs,
+          () =>
+            client.rpc("staff_change_practice_area_subcategory", {
+              p_subcategory_id: subcategoryId,
+              p_expected_updated_at: expectedUpdatedAt,
+              p_active: active,
+              p_approval_required: approvalRequired,
+            }),
+          (result) => textAnswerOf(result, CHANGE_SUBCATEGORY_OUTCOMES),
         ),
       defineLaunchGate: (jurisdictionId, gateCode, required, description) =>
         observedWrite(
