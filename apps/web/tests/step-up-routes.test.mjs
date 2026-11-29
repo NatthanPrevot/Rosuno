@@ -342,7 +342,8 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
     }
     // MVP-001 S7: every finance action goes through the one guarded helper
     // with the finance sources: four changes (refund, assignment,
-    // resolution and reconciliation).
+    // resolution and reconciliation). DEV-001 (journey fixes, S-FIN-1): and
+    // the release of an uncaptured authorization.
     if (file === "app/staff/finance/actions.ts") {
       assert.ok(
         after.startsWith(
@@ -351,8 +352,8 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
         file,
       );
       const exported = [...code.matchAll(/^export async function (\w+)\(/gm)];
-      assert.equal(exported.length, 4, file);
-      assert.equal(code.match(/ {2}return gated\("/g).length, 4, file);
+      assert.equal(exported.length, 5, file);
+      assert.equal(code.match(/ {2}return gated\("/g).length, 5, file);
       assert.doesNotMatch(code, /return (?!gated|refusal|state)\w/, file);
       continue;
     }

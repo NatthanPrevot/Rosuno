@@ -3420,6 +3420,9 @@ const PAYMENT_RPCS = Object.freeze([
   "staff_request_reconciliation",
   // DEV-001 (20261129010000): one payment's dispute events for finance staff.
   "staff_payment_dispute_events",
+  // DEV-001 (journey fixes, S-FIN-1): the release of an uncaptured
+  // authorization (MVP-001 S11, 20261127020000), now offered to finance staff.
+  "staff_request_release",
 ]);
 const CAPABILITY_PREDICATE_RPC =
   'const result = await client.rpc("has_staff_capability", {\n                p_capability: capability,\n                p_jurisdiction: jurisdictionId,\n                p_any_jurisdiction: anyJurisdiction,\n              });';

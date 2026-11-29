@@ -37,6 +37,7 @@ import {
   EXCEPTION_STATUSES,
   PAYMENT_GROUPS,
   RECONCILE_OUTCOMES,
+  RELEASE_OUTCOMES,
   REFUND_COMPONENTS,
   REFUND_OUTCOMES,
   RESOLVE_OUTCOMES,
@@ -568,6 +569,21 @@ export function createFinanceWrites(
               () =>
                 client.rpc("staff_request_reconciliation", {
                   p_payment_id: paymentId,
+                }),
+            )
+          : REJECTED,
+      // DEV-001: the release of an uncaptured authorization, with its reason.
+      requestRelease: async (paymentId: string, reason: string) =>
+        isId(paymentId) && isNotes(reason, 500)
+          ? observedWrite(
+              "staff_request_release",
+              deadlineMs,
+              UNREADABLE,
+              (result) => financeAnswerOf(result, RELEASE_OUTCOMES, null),
+              () =>
+                client.rpc("staff_request_release", {
+                  p_payment_id: paymentId,
+                  p_reason: reason,
                 }),
             )
           : REJECTED,

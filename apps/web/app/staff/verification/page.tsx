@@ -15,11 +15,23 @@
 // verification): the design's list of the queue, one row per attorney
 // opening the review, then the pager. The other staff tools are in the
 // staff layout's navigation.
+//
+// DEV-001 (journey fixes, S-APP-1): for jurisdiction-free access, the
+// design's tabs by stage (Under review by default, so applications still
+// being edited stay out of the default view; Applicants, Approved,
+// Suspended, All) and a search on the display name, both applied by the
+// database before the page is cut; the stage and search query values are
+// checked by the use case and anything else falls back to the default.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
-import { resolveStaffQueue } from "../../../src/application/staff-verification.ts";
+import {
+  DEFAULT_QUEUE_TAB,
+  QUEUE_STAGE_TABS,
+  resolveStaffQueue,
+  type QueueStageTab,
+} from "../../../src/application/staff-verification.ts";
 import type { ProfileState } from "../../../src/application/professional-records.ts";
 import { STAFF_VERIFICATION_SOURCES } from "../../../src/infrastructure/staff/staff-verification-adapter.ts";
 import { Alert } from "../../../src/presentation/design-system.tsx";
@@ -59,22 +71,49 @@ const COLUMNS = [
   "Profile stage",
 ] as const;
 
-function pageHref(page: number): string {
-  return page === 1
+const TAB_LABELS: Readonly<Record<QueueStageTab, string>> = {
+  under_review: "Under review",
+  applicant: "Applicants (editing)",
+  approved: "Approved",
+  suspended: "Suspended",
+  all: "All",
+};
+
+// The queue's own address for a tab, a checked name and a page.
+function queueHref(
+  tab: QueueStageTab,
+  name: string | null,
+  page: number,
+): string {
+  const query = [
+    ...(tab === DEFAULT_QUEUE_TAB ? [] : [`stage=${tab}`]),
+    ...(name === null ? [] : [`q=${encodeURIComponent(name)}`]),
+    ...(page === 1 ? [] : [`page=${page}`]),
+  ];
+  return query.length === 0
     ? "/staff/verification"
-    : `/staff/verification?page=${page}`;
+    : `/staff/verification?${query.join("&")}`;
 }
 
 export default async function StaffVerificationQueuePage({
   searchParams,
 }: {
-  readonly searchParams: Promise<{ readonly page?: string | string[] }>;
+  readonly searchParams: Promise<{
+    readonly page?: string | string[];
+    readonly stage?: string | string[];
+    readonly q?: string | string[];
+  }>;
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
   await requireSteppedUp("staff");
-  const { page } = await searchParams;
-  const view = await resolveStaffQueue(STAFF_VERIFICATION_SOURCES, page);
+  const { page, stage, q } = await searchParams;
+  const view = await resolveStaffQueue(
+    STAFF_VERIFICATION_SOURCES,
+    page,
+    stage,
+    q,
+  );
   if (view.status === "sign-in-required") {
     return (
       <>
@@ -163,6 +202,50 @@ export default async function StaffVerificationQueuePage({
             jurisdictions.
           </Alert>
         )}
+        {view.global ? (
+          <div className="st-ph">
+            <nav className="w-tabs st-tabs" aria-label="Applications by stage">
+              {QUEUE_STAGE_TABS.map((tab) => (
+                <a
+                  key={tab}
+                  className={tab === view.tab ? "w-tb on" : "w-tb"}
+                  aria-current={tab === view.tab ? "page" : undefined}
+                  href={queueHref(tab, view.name, 1)}
+                >
+                  {TAB_LABELS[tab]}
+                </a>
+              ))}
+            </nav>
+            <form action="/staff/verification" method="get" role="search">
+              {view.tab === DEFAULT_QUEUE_TAB ? null : (
+                <input type="hidden" name="stage" value={view.tab} />
+              )}
+              <label className="field w-search st-search">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M20 20l-3.5-3.5" />
+                </svg>
+                <input
+                  name="q"
+                  type="search"
+                  defaultValue={view.name ?? ""}
+                  placeholder="Search by name"
+                  aria-label="Search by name"
+                  maxLength={80}
+                />
+              </label>
+            </form>
+          </div>
+        ) : null}
         <ListBox label="Applications and records in scope" columns={COLUMNS}>
           {view.entries.length === 0 && view.page === 1 ? (
             <Empty
@@ -219,9 +302,15 @@ export default async function StaffVerificationQueuePage({
               </>
             }
             previous={
-              view.previousPage === null ? null : pageHref(view.previousPage)
+              view.previousPage === null
+                ? null
+                : queueHref(view.tab, view.name, view.previousPage)
             }
-            next={view.nextPage === null ? null : pageHref(view.nextPage)}
+            next={
+              view.nextPage === null
+                ? null
+                : queueHref(view.tab, view.name, view.nextPage)
+            }
           />
         )}
       </StaffBody>

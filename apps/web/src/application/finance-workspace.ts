@@ -242,6 +242,17 @@ export const RECONCILE_OUTCOMES = Object.freeze([
   "denied",
   "not_found",
 ]);
+// DEV-001 (journey fixes, S-FIN-1): staff_request_release's own outcomes
+// (MVP-001 S11, 20261127020000).
+export const RELEASE_OUTCOMES = Object.freeze([
+  "requested",
+  "invalid",
+  "denied",
+  "not_found",
+  "not_releasable",
+  "matter_open",
+  "policy_unavailable",
+]);
 
 export type FinanceReads = {
   // staff_finance_payments(group, offset)
@@ -289,6 +300,12 @@ export type FinanceWrites = {
   ) => Promise<FinanceAnswer>;
   readonly requestReconciliation: (
     paymentId: string | null,
+  ) => Promise<FinanceAnswer>;
+  // DEV-001: staff_request_release(payment, reason): releasing an uncaptured
+  // authorization after a terminal outcome.
+  readonly requestRelease: (
+    paymentId: string,
+    reason: string,
   ) => Promise<FinanceAnswer>;
 };
 
@@ -1158,6 +1175,53 @@ export async function requestFinanceRefund(
           }),
         ),
         REFUND_OUTCOMES,
+      ),
+      "requested",
+    );
+  } catch {
+    return STATE("unavailable");
+  }
+}
+
+// DEV-001 (journey fixes, S-FIN-1): asks for the release of a payment's
+// uncaptured authorization, with a required reason (at most 500 characters).
+// The database decides everything again: the capability, the payment's
+// state, that its consultation reached a terminal outcome with nothing open,
+// and the policy; the release itself is a job the worker runs.
+export async function requestFinanceRelease(
+  sources: FinanceSources,
+  formData: unknown,
+): Promise<FinanceActionState> {
+  try {
+    if (!(formData instanceof FormData)) {
+      return STATE("unavailable");
+    }
+    const fields = fieldsOf(formData, ["payment", "reason"]);
+    const paymentId = fields?.get("payment");
+    const reason = textField(fields?.get("reason"), 500);
+    if (
+      fields === null ||
+      !isUuid(paymentId) ||
+      reason === null ||
+      reason === ""
+    ) {
+      return STATE("invalid");
+    }
+    const context = await writeContext(sources);
+    if (!("userId" in context)) {
+      return context;
+    }
+    const binding = bindEnvironment(
+      rowsOf(await attempt(() => context.reads.environmentIdentity())),
+      sources.environment(),
+    );
+    if (binding === "unrecorded" || binding === "mismatch") {
+      return STATE("unavailable");
+    }
+    return stateOf(
+      answerOf(
+        await attempt(() => context.writes.requestRelease(paymentId, reason)),
+        RELEASE_OUTCOMES,
       ),
       "requested",
     );

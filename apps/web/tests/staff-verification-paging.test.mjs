@@ -91,6 +91,47 @@ test("D4-1. a global reviewer pages through every attorney profile, beyond the f
   assert.ok(s.world.calls.includes("requestsOfAttorneys:25:1001"));
 });
 
+// DEV-001 (journey fixes, S-APP-1): the design's tabs by stage and the name
+// search; the default tab is Under review.
+test("D4-1b. the queue's stage tab and name search are checked and applied in the database; the default tab is Under review and anything else falls back to it", async () => {
+  const s = setup(3);
+  const [first, second, third] = s.world.attorney_profiles;
+  first.profile_state = "applicant";
+  second.display_name = "Synthetic Ann Example";
+  third.profile_state = "approved";
+  const sources = staffSources(s.world, s.global.authId);
+  const ids = (view) => view.entries.map((entry) => entry.attorneyId);
+  const byDefault = await resolveStaffQueue(sources, "1");
+  assert.equal(byDefault.tab, "under_review");
+  assert.deepEqual(ids(byDefault), [second.id]);
+  assert.deepEqual(ids(await resolveStaffQueue(sources, "1", "applicant")), [
+    first.id,
+  ]);
+  assert.deepEqual(ids(await resolveStaffQueue(sources, "1", "approved")), [
+    third.id,
+  ]);
+  assert.equal(
+    (await resolveStaffQueue(sources, "1", "all")).entries.length,
+    3,
+  );
+  const search = await resolveStaffQueue(sources, "1", "all", " ann ");
+  assert.equal(search.name, "ann");
+  assert.deepEqual(ids(search), [second.id]);
+  for (const odd of ["removed", "ALL", ["approved"], 42]) {
+    assert.equal(
+      (await resolveStaffQueue(sources, "1", odd)).tab,
+      "under_review",
+    );
+  }
+  for (const odd of ["%", "a".repeat(81), "<b>", ["ann"], ""]) {
+    assert.equal(
+      (await resolveStaffQueue(sources, "1", "all", odd)).name,
+      null,
+      String(odd),
+    );
+  }
+});
+
 test("D4-2. a jurisdiction-scoped reviewer pages through every in-scope record, beyond the former cap, with full counts for each attorney shown", async () => {
   const s = setup(530);
   // One attorney with three in-scope claims and one out of scope.
@@ -332,6 +373,36 @@ test("D4-5. the adapter reads each queue page filtered and ordered in the databa
       ["range", 25, 50],
     ],
   );
+  // DEV-001: a stage tab and a name search, applied in the database with
+  // the pattern characters escaped; an unknown stage or name reads nothing.
+  await expect(
+    () =>
+      reads.queueProfiles(OWN, 0, 26, {
+        stage: "approved",
+        name: "Ann O'Neil",
+      }),
+    [
+      ["from", "attorney_profiles"],
+      ["select", PROFILE_COLUMNS],
+      ["neq", "profile_state", "removed"],
+      ["neq", "id", OWN],
+      ["eq", "profile_state", "approved"],
+      ["ilike", "display_name", "%Ann O'Neil%"],
+      ["order", "updated_at", { ascending: false }],
+      ["order", "id", { ascending: false }],
+      ["limit", 26],
+    ],
+  );
+  log.length = 0;
+  for (const filter of [
+    { stage: "removed", name: null },
+    { stage: null, name: "50%" },
+  ]) {
+    assert.deepEqual(await reads.queueProfiles(null, 0, 26, filter), {
+      kind: "unreadable",
+    });
+  }
+  assert.deepEqual(log, []);
   await expect(
     () => reads.queueLicenses(OWN, 0, 26),
     [

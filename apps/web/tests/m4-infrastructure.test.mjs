@@ -867,10 +867,12 @@ const MVP001_STAFF_APP = [
 // page, in exactly these three places, and hands it unread to the use case,
 // which checks it. Removing exactly those occurrences leaves the page's code
 // to every other check below, unchanged.
+// DEV-001 (journey fixes, S-APP-1): and the design's stage tab and name
+// search, handed unread to the queue use case, which checks them.
 const QUEUE_PAGE_QUERY = [
   "export default async function StaffVerificationQueuePage({\n  searchParams,\n}: {",
-  "  readonly searchParams: Promise<{ readonly page?: string | string[] }>;\n",
-  "  const { page } = await searchParams;\n  const view = await resolveStaffQueue(STAFF_VERIFICATION_SOURCES, page);",
+  "  readonly searchParams: Promise<{\n    readonly page?: string | string[];\n    readonly stage?: string | string[];\n    readonly q?: string | string[];\n  }>;\n",
+  "  const { page, stage, q } = await searchParams;\n  const view = await resolveStaffQueue(\n    STAFF_VERIFICATION_SOURCES,\n    page,\n    stage,\n    q,\n  );",
 ];
 
 function withoutQueuePageQuery(code) {

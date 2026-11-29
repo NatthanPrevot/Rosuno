@@ -21,6 +21,7 @@ import {
   assignFinanceException,
   requestFinanceReconciliation,
   requestFinanceRefund,
+  requestFinanceRelease,
   resolveFinanceException,
   type FinanceActionState,
   type FinanceSources,
@@ -75,6 +76,15 @@ export async function resolveExceptionAction(
   formData: FormData,
 ): Promise<FinanceActionState> {
   return gated("resolveException", resolveFinanceException, formData);
+}
+
+// DEV-001 (journey fixes, S-FIN-1): the release of an uncaptured
+// authorization after a terminal outcome, with its reason.
+export async function requestReleaseAction(
+  _previous: FinanceActionState,
+  formData: FormData,
+): Promise<FinanceActionState> {
+  return gated("requestRelease", requestFinanceRelease, formData);
 }
 
 export async function requestReconciliationAction(

@@ -40,6 +40,7 @@ import {
   moneyText,
   utcText,
 } from "../../../src/presentation/payment-labels.ts";
+import { attorneyRequestPathFor } from "../../../src/application/attorney-requests.ts";
 import { requireSteppedUp } from "../../account/gate.ts";
 
 export const metadata: Metadata = {
@@ -185,9 +186,16 @@ export default async function AttorneyEarningsPage() {
                 <li className="w-lr" key={line.paymentId}>
                   <span className="sm num">
                     <span className="aw-lk">Collected </span>
-                    {line.capturedAt === null
-                      ? "Not shown"
-                      : utcText(line.capturedAt)}
+                    {/* DEV-001 (journey fixes, REC-3): each line opens its
+                        request, which links its consultation. */}
+                    <a
+                      className="link"
+                      href={attorneyRequestPathFor(line.requestId)}
+                    >
+                      {line.capturedAt === null
+                        ? "Not shown"
+                        : utcText(line.capturedAt)}
+                    </a>
                   </span>
                   <span className="sm num">
                     <span className="aw-lk">Attributed </span>

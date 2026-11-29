@@ -40,8 +40,10 @@ import {
   type SubjectKind,
 } from "../../application/professional-records.ts";
 import {
-  STAFF_PROFILE_COLUMNS,
+  type QueueFilter,
+  queueNameOf,
   type ScopeAnswer,
+  STAFF_PROFILE_COLUMNS,
   type StaffProvisioning,
   type StaffReads,
   type StaffSources,
@@ -199,24 +201,48 @@ export function createStaffReads(
         // MVP-001 D-4: the queue is read one page at a time. Each page is
         // filtered in the database and ordered by a unique key, so pages
         // never overlap or skip a row, and a page is never cut afterwards.
+        // DEV-001 (journey fixes, S-APP-1): optionally one stage and a name
+        // fragment (checked by the use case; matched case-insensitively with
+        // the pattern characters escaped), both in the database.
         queueProfiles: async (
           excludedAttorneyId: string | null,
           offset: number,
           count: number,
+          filter?: QueueFilter,
         ) => {
           if (!isQueuePage(excludedAttorneyId, offset, count)) {
             return NO_ROWS_FOR_BAD_IDS;
           }
-          const profiles = client
+          const stage = filter?.stage ?? null;
+          const name = filter?.name ?? null;
+          if (
+            (stage !== null &&
+              !["under_review", "applicant", "approved", "suspended"].includes(
+                stage,
+              )) ||
+            (name !== null && queueNameOf(name) !== name)
+          ) {
+            return NO_ROWS_FOR_BAD_IDS;
+          }
+          let profiles = client
             .from("attorney_profiles")
             .select(PROFILE_COLUMNS)
             .neq("profile_state", "removed");
+          if (excludedAttorneyId !== null) {
+            profiles = profiles.neq("id", excludedAttorneyId);
+          }
+          if (stage !== null) {
+            profiles = profiles.eq("profile_state", stage);
+          }
+          if (name !== null) {
+            profiles = profiles.ilike(
+              "display_name",
+              `%${name.replace(/[\\%_]/g, (c) => `\\${c}`)}%`,
+            );
+          }
           return rowsResultOf(
             await pageOf(
-              (excludedAttorneyId === null
-                ? profiles
-                : profiles.neq("id", excludedAttorneyId)
-              )
+              profiles
                 .order("updated_at", { ascending: false })
                 .order("id", { ascending: false }),
               offset,

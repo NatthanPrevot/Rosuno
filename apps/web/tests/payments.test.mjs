@@ -26,6 +26,7 @@ import {
   componentMinorOf,
   refundableOf,
   requestFinanceReconciliation,
+  requestFinanceRelease,
   requestFinanceRefund,
   resolveFinanceException,
   resolveFinanceExceptions,
@@ -1515,6 +1516,11 @@ function financeWorld({
         calls.push(["requestReconciliation", paymentId]);
         return { kind: "answer", outcome: "requested" };
       },
+      // DEV-001 (journey fixes, S-FIN-1).
+      requestRelease: async (paymentId, reason) => {
+        calls.push(["requestRelease", paymentId, reason]);
+        return answers.release ?? { kind: "answer", outcome: "requested" };
+      },
     }),
     environment: () => ({
       configuredClass: environment,
@@ -1747,6 +1753,43 @@ test("S7-19. exceptions: assigning to oneself sends only a yes (no User id at al
   assert.deepEqual(w.calls.at(-1), ["requestReconciliation", PAYMENT]);
   await requestFinanceReconciliation(w.sources, new FormData());
   assert.deepEqual(w.calls.at(-1), ["requestReconciliation", null]);
+  // DEV-001 (journey fixes, S-FIN-1): the release of an uncaptured
+  // authorization needs a payment and a reason; the database's refusals are
+  // reported with their own outcome.
+  assert.deepEqual(
+    await requestFinanceRelease(
+      w.sources,
+      form({ payment: PAYMENT, reason: "Synthetic release reason" }),
+    ),
+    { status: "recorded" },
+  );
+  assert.deepEqual(w.calls.at(-1), [
+    "requestRelease",
+    PAYMENT,
+    "Synthetic release reason",
+  ]);
+  for (const fields of [
+    { payment: PAYMENT, reason: "" },
+    { payment: "x", reason: "Synthetic" },
+    { reason: "Synthetic" },
+  ]) {
+    const before = w.calls.length;
+    assert.equal(
+      (await requestFinanceRelease(w.sources, form(fields))).status,
+      "invalid",
+    );
+    assert.equal(w.calls.length, before);
+  }
+  const open = financeWorld({
+    answers: { release: { kind: "answer", outcome: "matter_open" } },
+  });
+  assert.deepEqual(
+    await requestFinanceRelease(
+      open.sources,
+      form({ payment: PAYMENT, reason: "Synthetic" }),
+    ),
+    { status: "refused", reason: "matter_open" },
+  );
 });
 
 // ---------------------------------------------------------------------------

@@ -650,7 +650,9 @@ export function staffReadsFor(world, authId) {
       ),
     // MVP-001 D-4: the paged queue reads, filtered and ordered as the
     // adapter asks the database to, then cut to the asked page.
-    queueProfiles: async (excluded, offset, count) => {
+    // DEV-001 (journey fixes): and the stage tab and name search, as the
+    // database applies them.
+    queueProfiles: async (excluded, offset, count, filter) => {
       world.calls.push(`queueProfiles:${offset}:${count}`);
       return rows(
         world.attorney_profiles
@@ -658,6 +660,11 @@ export function staffReadsFor(world, authId) {
             (p) =>
               p.id !== excluded &&
               p.profile_state !== "removed" &&
+              (filter?.stage == null || p.profile_state === filter.stage) &&
+              (filter?.name == null ||
+                (p.display_name ?? "")
+                  .toLowerCase()
+                  .includes(filter.name.toLowerCase())) &&
               (ownsAttorney(world, authId, p.id) ||
                 predicate(world, authId, null)),
           )

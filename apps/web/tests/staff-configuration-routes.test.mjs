@@ -574,10 +574,7 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
     "../account/strip.tsx",
     "./navigation.tsx",
   ]);
-  assert.equal(
-    layoutCode.match(/<SignedInStrip area="staff" \/>/g).length,
-    2,
-  );
+  assert.equal(layoutCode.match(/<SignedInStrip area="staff" \/>/g).length, 2);
   const navigation = read("app/staff/navigation.tsx");
   assert.match(navigation, /^"use client";\n/);
   assert.deepEqual(importsOf(navigation), [
@@ -1120,9 +1117,18 @@ test("SR-9. D-4: the verification queue page links to its neighbouring pages (DE
   // DEV-001: the owner's UI/UX design reaches the other staff tools through
   // the staff layout's navigation (SR-13), so the queue page itself links
   // only its rows and its neighbouring pages.
+  // DEV-001 (journey fixes, S-APP-1): and the design's stage tabs (Under
+  // review, the default, first).
   assert.deepEqual(
     first.hrefs.filter((h) => !/^\/staff\/verification\/.+/.test(h)),
-    ["/staff/verification?page=2"],
+    [
+      "/staff/verification",
+      "/staff/verification?stage=applicant",
+      "/staff/verification?stage=approved",
+      "/staff/verification?stage=suspended",
+      "/staff/verification?stage=all",
+      "/staff/verification?page=2",
+    ],
   );
   assert.equal(
     first.hrefs.filter((h) => /^\/staff\/verification\/.+/.test(h)).length,
@@ -1462,7 +1468,9 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
   ]);
   // DEV-001 registration and routing: the frame sits in the signed-in area
   // wrapper, below the account strip (drawn by its stand-in here).
-  assert.ok(full.html.startsWith('<div class="rz-acct-area"><div class="rzw W st"'));
+  assert.ok(
+    full.html.startsWith('<div class="rz-acct-area"><div class="rzw W st"'),
+  );
   assert.ok(
     full.html.endsWith(
       '<p id="page-marker">Page content</p></div></div></div></div></div></div>',

@@ -54,7 +54,7 @@ import {
 } from "../../../../src/presentation/staff-workspace.tsx";
 import { requireSteppedUp } from "../../../account/gate.ts";
 import { refusalPage } from "../../frame.tsx";
-import { ReconcileForm, RefundForm } from "../forms.tsx";
+import { ReconcileForm, RefundForm, ReleaseForm } from "../forms.tsx";
 
 export const metadata: Metadata = {
   title: "Payment",
@@ -259,6 +259,17 @@ export default async function FinancePaymentPage({
           <ReconcileForm payment={payment.id} label="Reconcile this payment" />
         </Block>
       )}
+      {payment.state === "authorized" ||
+      payment.state === "pending_authorization" ? (
+        <Block title="Release the authorization">
+          <p className="st-emd">
+            Releases an authorization that was never captured, once its
+            consultation has a terminal outcome and nothing is open; the release
+            itself runs as a background job.
+          </p>
+          <ReleaseForm payment={payment.id} />
+        </Block>
+      ) : null}
       {refundableNow ? (
         <Block title="Refund">
           <p className="st-emd">{REFUND_NOTE}</p>
