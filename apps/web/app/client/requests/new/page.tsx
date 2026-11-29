@@ -24,12 +24,14 @@
 // confirmation and every read are unchanged.
 
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import {
   optionValueOf,
+  requestReviewPathFor,
+  resolveReviewMatter,
   requestReviewQueryOf,
   resolveRequestReview,
 } from "../../../../src/application/consultation-request.ts";
@@ -65,10 +67,16 @@ import {
   quoteStatusText,
   REQUEST_PATH_LABELS,
   REVIEW_NOTE,
-  SERVER_TIME_NOTE,
+  SERVER_TIME_DECIDES_NOTE,
   utcText,
   validityText,
 } from "../../../../src/presentation/request-labels.ts";
+import { ChoiceForm } from "../../../../src/presentation/choice-form.tsx";
+import { firstNameOf } from "../../../../src/presentation/consultation-labels.ts";
+import {
+  LocalTime,
+  LocalZoneLabel,
+} from "../../../../src/presentation/local-time.tsx";
 import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../../sign-in/actions.ts";
 import { ConfirmRequestForm } from "./forms.tsx";
@@ -166,6 +174,17 @@ function PriceRow({
   );
 }
 
+// DEV-001 pass 3: the attorney's first name for the design's sentences.
+function firstOf(name: string | null): string {
+  return firstNameOf(name) ?? "The attorney";
+}
+
+// DEV-001 (journey fixes): the review page's own address for one option,
+// rebuilt from checked values.
+function reviewPathWith(referralId: string, option: string): string {
+  return `${requestReviewPathFor(referralId)}&option=${encodeURIComponent(option)}`;
+}
+
 export default async function RequestReviewPage({
   searchParams,
 }: {
@@ -178,10 +197,14 @@ export default async function RequestReviewPage({
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
   const shell = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);
-  const view = await resolveRequestReview(
-    REQUEST_SOURCES,
-    requestReviewQueryOf(await searchParams),
-  );
+  // DEV-001 (journey fixes, D1/L5): opened without a selection (the old
+  // "Help me find an attorney" address), the guided start is the Legal
+  // matters page.
+  const query = requestReviewQueryOf(await searchParams);
+  if (query.referralId === null) {
+    redirect("/client/intakes");
+  }
+  const view = await resolveRequestReview(REQUEST_SOURCES, query);
   if (view.status === "not-found") {
     notFound();
   }
@@ -189,7 +212,10 @@ export default async function RequestReviewPage({
     return (
       <RequestFrame session={shell.session} title="Sign in to continue">
         <Text>Sign in to your client account to request a consultation.</Text>
-        <a className="btn btn-ink rz-rq-start" href="/sign-in">
+        <a
+          className="btn btn-ink rz-rq-start"
+          href="/sign-in?continuation=%2Fclient%2Frequests%2Fnew"
+        >
           Sign in
         </a>
       </RequestFrame>
@@ -237,8 +263,20 @@ export default async function RequestReviewPage({
       </RequestFrame>
     );
   }
+  // DEV-001 pass 3 (C-REQ-3): the client's own legal matter for this
+  // Referral (the review is shown without it when it cannot be read).
+  const matter = await resolveReviewMatter(REQUEST_SOURCES, view.referralId);
   const quote = view.choice === "complete" ? view.quote : null;
   const option = view.option;
+  // DEV-001 (journey fixes, C-REQ-2): with a single option it is chosen
+  // already.
+  if (
+    option === null &&
+    view.choice !== "invalid" &&
+    view.options.length === 1
+  ) {
+    redirect(reviewPathWith(view.referralId, optionValueOf(view.options[0])));
+  }
   return (
     <SitePage session={shell.session} signOut={signOut}>
       <div className="wrap m4-rq l-pt32-pb88-mw1200">
@@ -279,13 +317,36 @@ export default async function RequestReviewPage({
                   )}
                 </Fact>
                 <Fact label="When">
-                  {view.slotStart === null
-                    ? REQUEST_PATH_LABELS[view.path]
-                    : utcText(view.slotStart)}
+                  {view.slotStart === null ? (
+                    REQUEST_PATH_LABELS[view.path]
+                  ) : (
+                    <LocalTime at={view.slotStart} style="day-time" />
+                  )}
                 </Fact>
               </div>
               <p className="xs subtle l-mt14">{REVIEW_NOTE}</p>
             </section>
+            {matter === null ? null : (
+              <section
+                className="panel l-p24-26"
+                aria-labelledby="request-review-matter"
+              >
+                <p className="h4 l-fs16" id="request-review-matter">
+                  Your legal matter
+                </p>
+                <p className="sm l-mt10">
+                  {matter.practiceArea ?? "Practice area not chosen"}
+                </p>
+                <p className="l-mt10">
+                  <a
+                    className="link sm"
+                    href={`/client/intakes/${matter.intakeId}`}
+                  >
+                    See what you told us
+                  </a>
+                </p>
+              </section>
+            )}
             <section
               className="panel l-p24-26 rz-rq-panel"
               aria-label="Choose the consultation"
@@ -299,7 +360,7 @@ export default async function RequestReviewPage({
                       {INVALID_CHOICE}
                     </Alert>
                   ) : null}
-                  <form action="/client/requests/new" method="get">
+                  <ChoiceForm action="/client/requests/new">
                     <input
                       type="hidden"
                       name="referral"
@@ -331,12 +392,12 @@ export default async function RequestReviewPage({
                         </Button>
                       </Cluster>
                     </Stack>
-                  </form>
+                  </ChoiceForm>
                   {view.path === "scheduled" && option !== null ? (
                     view.slotStarts.length === 0 ? (
                       <Text>{NO_TIMES}</Text>
                     ) : (
-                      <form action="/client/requests/new" method="get">
+                      <ChoiceForm action="/client/requests/new">
                         <input
                           type="hidden"
                           name="referral"
@@ -357,7 +418,16 @@ export default async function RequestReviewPage({
                                 value={slot.start}
                                 required
                                 defaultChecked={view.slotStart === slot.start}
-                                label={`${utcText(slot.start)} to ${utcText(slot.end)}`}
+                                label={
+                                  <>
+                                    <LocalTime
+                                      at={slot.start}
+                                      style="day-time"
+                                    />
+                                    {" to "}
+                                    <LocalTime at={slot.end} style="time" />
+                                  </>
+                                }
                               />
                             ))}
                           </FieldGroup>
@@ -367,7 +437,7 @@ export default async function RequestReviewPage({
                             </Button>
                           </Cluster>
                         </Stack>
-                      </form>
+                      </ChoiceForm>
                     )
                   ) : null}
                 </>
@@ -405,14 +475,21 @@ export default async function RequestReviewPage({
                     {QUOTE_NOTE} The price is held for{" "}
                     {validityText(quote.validitySeconds)} after you confirm.
                   </span>
-                  <span className="xs subtle">{SERVER_TIME_NOTE}</span>
+                  <span className="xs subtle">
+                    <LocalZoneLabel />. {SERVER_TIME_DECIDES_NOTE}
+                  </span>
                 </div>
                 <div className="stack l-g10-mt18-p14-r12-bgpaper">
+                  {/* DEV-001 pass 3 (N-C2, section 1.1): what happens when
+                      the client sends, without a fixed time (the deadline
+                      shown after sending is the stored one). */}
                   <span className="xs subtle">
-                    Payment step and timing{" "}
-                    <span className="ph">
-                      [per payment policy · rule pending]
-                    </span>
+                    {view.path === "instant"
+                      ? `When you send, you go straight to payment. ${firstOf(view.attorneyName)} sees your request once your payment is checked, and then has a few minutes to respond.`
+                      : `When you send, you go straight to payment. The time you choose is held while ${firstNameOf(view.attorneyName) ?? "the attorney"} reviews your request. It’s confirmed only if they accept.`}{" "}
+                    {view.path === "instant" ? null : (
+                      <span className="ph">[Hold period — per policy]</span>
+                    )}
                   </span>
                 </div>
                 <div className="l-mt16">

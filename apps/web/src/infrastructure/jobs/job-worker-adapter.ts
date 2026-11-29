@@ -27,6 +27,22 @@
 // The hosted trigger for the worker route is not configured (Packet rule 14,
 // Replit HOLD). Until it is, due jobs wait: a pending job past its due time
 // stays visible in the staff job view until a drain runs.
+//
+// DEV-001 (immediate processing): a server action whose committed change
+// enqueued time-sensitive jobs (a request created, withdrawn, accepted or
+// declined, a payment authorization started, a room needed, a consultation
+// started or ended, a notification sent) runs the due jobs inline, in the
+// same server process, before it answers (runDueJobsInline): the same claim,
+// complete and fail functions, the same idempotency key per job and the same
+// retry and escalation rules, with short deadlines (a handler 8 seconds, a
+// worker call 3 seconds, no new batch after 10 seconds; at most three
+// batches of ten). The claim is the database's own job_claim, which takes
+// the due jobs in due order: the subject's just-enqueued jobs are due now,
+// so they are taken unless more than thirty older due jobs are waiting. A
+// job that fails is reported and waits for its backoff; one whose answer is
+// lost or late is left to its lease; both are then taken by the next inline
+// run or by the scheduled worker route, which stays the durable backstop.
+// Nothing new runs anywhere: no queue, timer or service is added.
 
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 
@@ -123,6 +139,28 @@ const HANDLER_DEADLINE_MS = 30_000;
 const CALL_DEADLINE_MS = 10_000;
 const BUDGET_MS = 45_000;
 
+// How long one drain lets a handler and a worker call run, and after how long
+// it claims no further batch.
+export type DrainTiming = {
+  readonly handlerDeadlineMs: number;
+  readonly callDeadlineMs: number;
+  readonly budgetMs: number;
+};
+
+export const DRAIN_TIMING: DrainTiming = Object.freeze({
+  handlerDeadlineMs: HANDLER_DEADLINE_MS,
+  callDeadlineMs: CALL_DEADLINE_MS,
+  budgetMs: BUDGET_MS,
+});
+
+// DEV-001 (immediate processing): the inline run's short deadlines; the
+// lease (two minutes) still outlasts a claim, a handler and a report.
+export const INLINE_TIMING: DrainTiming = Object.freeze({
+  handlerDeadlineMs: 8_000,
+  callDeadlineMs: 3_000,
+  budgetMs: 10_000,
+});
+
 export type DrainBounds = {
   readonly batchLimit: number;
   readonly maxBatches: number;
@@ -138,6 +176,13 @@ export const WORKER_ROUTE_BOUNDS: DrainBounds = Object.freeze({
 export const AFTER_COMMIT_BOUNDS: DrainBounds = Object.freeze({
   batchLimit: 5,
   maxBatches: 1,
+});
+
+// DEV-001 (immediate processing): an inline run takes up to three batches of
+// ten, so a few older due jobs never keep the action's own jobs waiting.
+export const INLINE_BOUNDS: DrainBounds = Object.freeze({
+  batchLimit: 10,
+  maxBatches: 3,
 });
 
 export type OperationalDrainResult = JobDrainCounts & {
@@ -175,6 +220,7 @@ export const JOB_WORKER_WIRING: JobWorkerWiring = Object.freeze({
 export async function drainOperationalJobs(
   bounds: DrainBounds = WORKER_ROUTE_BOUNDS,
   wiring: JobWorkerWiring = JOB_WORKER_WIRING,
+  timing: DrainTiming = DRAIN_TIMING,
 ): Promise<OperationalDrainResult> {
   try {
     const port = await wiring.port();
@@ -192,9 +238,9 @@ export async function drainOperationalJobs(
         leaseSeconds: LEASE_SECONDS,
         batchLimit: bounds.batchLimit,
         maxBatches: bounds.maxBatches,
-        handlerDeadlineMs: HANDLER_DEADLINE_MS,
-        callDeadlineMs: CALL_DEADLINE_MS,
-        budgetMs: BUDGET_MS,
+        handlerDeadlineMs: timing.handlerDeadlineMs,
+        callDeadlineMs: timing.callDeadlineMs,
+        budgetMs: timing.budgetMs,
       }),
       clock: wiring.clock,
       observer: Object.freeze({
@@ -227,6 +273,16 @@ export async function drainOperationalJobs(
   } catch {
     return UNAVAILABLE_DRAIN;
   }
+}
+
+// DEV-001 (immediate processing): runs the due jobs inline after a server
+// action's committed change, with the inline bounds and short deadlines (see
+// the top of this module). It never throws and answers counts only; what it
+// does not finish stays queued for the next run or the worker route.
+export async function runDueJobsInline(
+  wiring: JobWorkerWiring = JOB_WORKER_WIRING,
+): Promise<OperationalDrainResult> {
+  return drainOperationalJobs(INLINE_BOUNDS, wiring, INLINE_TIMING);
 }
 
 // One answer of the worker route: an HTTP status and a body of fixed words

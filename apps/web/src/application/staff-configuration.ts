@@ -576,6 +576,11 @@ export type ConfigurationReads = {
   ) => Promise<RowsResult>;
   readonly staffMembers: (offset: number, count: number) => Promise<RowsResult>;
   readonly memberUsers: (userIds: readonly string[]) => Promise<RowsResult>;
+  // DEV-001: the email address and display name of the given staff members
+  // (staff_member_identities); 1 to 100 identifiers.
+  readonly memberIdentities: (
+    userIds: readonly string[],
+  ) => Promise<RowsResult>;
   readonly grantsOf: (userId: string, count: number) => Promise<RowsResult>;
   readonly capabilityDefinitions: (count: number) => Promise<RowsResult>;
   readonly questionSets: (offset: number, count: number) => Promise<RowsResult>;
@@ -754,10 +759,18 @@ export const GATE_EVALUATION_COLUMNS =
   "id, launch_gate_id, evaluation_status, evaluated_at, evaluated_by_user_id, reason";
 export const LAUNCH_AUTHORIZATION_COLUMNS =
   "id, jurisdiction_id, authorized_at, authorized_by_user_id, revoked_at, reason";
+// DEV-001: and who recorded the grant (granted_by_user_id), for the staff
+// member page's "Granted by".
 export const GRANT_COLUMNS =
-  "id, user_id, capability_code, jurisdiction_id, granted_at, expires_at, revoked_at, resource_scope";
+  "id, user_id, capability_code, jurisdiction_id, granted_at, expires_at, revoked_at, resource_scope, granted_by_user_id";
 export const CAPABILITY_DEFINITION_COLUMNS = "capability_code";
 export const MEMBER_USER_COLUMNS = "id, display_name, account_state";
+// DEV-001: the result columns of staff_member_identities (the email address
+// and display name of staff members only, for a global
+// manage_staff_capabilities grant at aal2).
+export const MEMBER_IDENTITY_COLUMNS = "user_id, email, display_name";
+// The most Users one identity read names (the database's own bound).
+export const MEMBER_IDENTITY_MAX = 100;
 export { QUESTION_SET_COLUMNS };
 // MVP-001 S2: never last_error_message or locked_by.
 export const OPERATIONAL_JOB_COLUMNS =
@@ -1097,6 +1110,27 @@ const readMemberUser = reader<MemberUserRecord>(
   }),
 );
 
+// DEV-001: one staff member's identity as staff_member_identities answers it.
+type MemberIdentityRecord = {
+  readonly userId: string;
+  readonly email: string;
+  readonly displayName: string | null;
+};
+const readMemberIdentity = reader<MemberIdentityRecord>(
+  MEMBER_IDENTITY_COLUMNS,
+  {
+    user_id: uuid,
+    email: (value) =>
+      typeof value === "string" && value.length > 0 && value.length <= 320,
+    display_name: nullable((value) => typeof value === "string"),
+  },
+  (get) => ({
+    userId: str(get("user_id")),
+    email: str(get("email")),
+    displayName: strOrNull(get("display_name")),
+  }),
+);
+
 type GrantRecord = {
   readonly id: string;
   readonly userId: string;
@@ -1106,6 +1140,7 @@ type GrantRecord = {
   readonly expiresAt: string | null;
   readonly revokedAt: string | null;
   readonly resourceScoped: boolean;
+  readonly grantedBy: string;
 };
 const readGrant = reader<GrantRecord>(
   GRANT_COLUMNS,
@@ -1118,6 +1153,7 @@ const readGrant = reader<GrantRecord>(
     expires_at: nullable(timestamp),
     revoked_at: nullable(timestamp),
     resource_scope: any,
+    granted_by_user_id: uuid,
   },
   (get) => ({
     id: str(get("id")),
@@ -1128,6 +1164,7 @@ const readGrant = reader<GrantRecord>(
     expiresAt: strOrNull(get("expires_at")),
     revokedAt: strOrNull(get("revoked_at")),
     resourceScoped: get("resource_scope") !== null,
+    grantedBy: str(get("granted_by_user_id")),
   }),
 );
 
@@ -2598,13 +2635,67 @@ export async function resolveCatalog(
 // Capability administration
 // ---------------------------------------------------------------------------
 
+// DEV-001 (owner-reported defect): a staff member is identified by the
+// recorded display name when there is one, otherwise by the email address;
+// the email address is shown beside it. Without an identity answer (the read
+// failed, or the database does not hold the identity read yet) the name
+// falls back to the display name and the email address is null.
 export type MemberRow = {
   readonly userId: string;
   readonly name: string;
+  readonly displayName: string | null;
+  readonly email: string | null;
   readonly accountState: AccountState;
   readonly staffState: StaffState;
   readonly isYou: boolean;
 };
+
+export const NAME_NOT_PROVIDED = "Name not provided";
+
+type Identities = ReadonlyMap<string, MemberIdentityRecord> | null;
+
+// The identities of the given Users that the read answered, by User id, or
+// null when the read failed or answered something that does not add up (an
+// unasked User, a User twice, more rows than asked for).
+async function identitiesOf(
+  reads: ConfigurationReads,
+  userIds: readonly string[],
+): Promise<Identities> {
+  const ids = [...new Set(userIds)].slice(0, MEMBER_IDENTITY_MAX);
+  if (ids.length === 0) {
+    return new Map();
+  }
+  const list = listOf(
+    await attempt(() => reads.memberIdentities(ids)),
+    readMemberIdentity,
+  );
+  if (list === null || list.length > ids.length) {
+    return null;
+  }
+  const asked = new Set(ids);
+  const found = new Map<string, MemberIdentityRecord>();
+  for (const identity of list) {
+    if (!asked.has(identity.userId) || found.has(identity.userId)) {
+      return null;
+    }
+    found.set(identity.userId, identity);
+  }
+  return found;
+}
+
+function trimmedName(value: string | null | undefined): string | null {
+  const name = value?.trim() ?? "";
+  return name === "" ? null : name;
+}
+
+// How one User is named on the staff pages: the display name, else the email
+// address, else the fixed fallback.
+export function memberNameOf(
+  displayName: string | null,
+  email: string | null,
+): string {
+  return trimmedName(displayName) ?? email ?? NAME_NOT_PROVIDED;
+}
 
 export type CapabilityAdministrationView =
   | Refusal
@@ -2612,36 +2703,48 @@ export type CapabilityAdministrationView =
       readonly status: "ready";
       readonly members: readonly MemberRow[];
       readonly pager: Pager;
+      readonly identitiesComplete: boolean;
     };
 
 function memberRowOf(
   staff: StaffRecord,
   user: MemberUserRecord,
   me: string,
+  identities: Identities,
 ): MemberRow {
+  const identity = identities?.get(staff.userId) ?? null;
+  const displayName = trimmedName(user.displayName);
+  const email = identity?.email ?? null;
   return Object.freeze({
     userId: staff.userId,
-    name: user.displayName?.trim() || "Name not provided",
+    name: memberNameOf(displayName, email),
+    displayName,
+    email,
     accountState: user.accountState,
     staffState: staff.state,
     isYou: staff.userId === me,
   });
 }
 
-// The Users of the given Staff Profiles, each exactly once, or null.
+// The Users of the given Staff Profiles, each exactly once, or null. DEV-001:
+// with the identities answered for them (read here unless the caller already
+// read them with others).
 async function membersOf(
   reads: ConfigurationReads,
   staff: readonly StaffRecord[],
   me: string,
+  known?: Identities,
 ): Promise<readonly MemberRow[] | null> {
   if (staff.length === 0) {
     return Object.freeze([]);
   }
   const ids = staff.map((s) => s.userId);
-  const users = listOf(
-    await attempt(() => reads.memberUsers(ids)),
-    readMemberUser,
-  );
+  const [users, identities] = await Promise.all([
+    attempt(() => reads.memberUsers(ids)).then((answer) =>
+      listOf(answer, readMemberUser),
+    ),
+    known === undefined ? identitiesOf(reads, ids) : Promise.resolve(known),
+  ]);
   if (users === null || users.length > ids.length) {
     return null;
   }
@@ -2652,7 +2755,7 @@ async function membersOf(
     if (user === undefined) {
       return null;
     }
-    rows.push(memberRowOf(entry, user, me));
+    rows.push(memberRowOf(entry, user, me, identities));
   }
   return Object.freeze(rows);
 }
@@ -2686,7 +2789,13 @@ export async function resolveCapabilityAdministration(
     if (members === null) {
       return UNAVAILABLE;
     }
-    return Object.freeze({ status: "ready", members, pager: staff.pager });
+    return Object.freeze({
+      status: "ready",
+      members,
+      pager: staff.pager,
+      // DEV-001: whether every listed member's email address was read.
+      identitiesComplete: members.every((m) => m.email !== null),
+    });
   } catch {
     return UNAVAILABLE;
   }
@@ -2703,6 +2812,13 @@ export type GrantRow = {
   readonly expiresAt: string | null;
   readonly revokedAt: string | null;
   readonly state: GrantState;
+  // DEV-001: who recorded the grant: a staff member's name and email address
+  // as the identity read answers them, or null when it answered nothing for
+  // that User (not a staff member, or not read).
+  readonly grantedBy: {
+    readonly name: string;
+    readonly email: string;
+  } | null;
 };
 
 export type MemberCapabilitiesView =
@@ -2712,6 +2828,9 @@ export type MemberCapabilitiesView =
       readonly member: MemberRow;
       readonly grants: readonly GrantRow[];
       readonly grantsComplete: boolean;
+      // DEV-001: whether the identity read answered (the member's email
+      // address and each staff grantor's).
+      readonly identitiesRead: boolean;
       // A grant is offered only to an active staff member other than the
       // caller; the database refuses a self-grant and an inactive target.
       readonly canGrant: boolean;
@@ -2720,6 +2839,19 @@ export type MemberCapabilitiesView =
       readonly jurisdictions: readonly Option[];
       readonly jurisdictionsComplete: boolean;
     };
+
+function grantorOf(
+  identities: Identities,
+  userId: string,
+): GrantRow["grantedBy"] {
+  const identity = identities?.get(userId);
+  return identity === undefined
+    ? null
+    : Object.freeze({
+        name: memberNameOf(identity.displayName, identity.email),
+        email: identity.email,
+      });
+}
 
 function grantStateOf(grant: GrantRecord, nowMs: number): GrantState {
   if (grant.revokedAt !== null) {
@@ -2766,7 +2898,6 @@ export async function resolveMemberCapabilities(
     if (staff[0].userId !== memberParam) {
       return UNAVAILABLE;
     }
-    const members = await membersOf(reads, staff, userId);
     const [grants, definitions, jurisdictions] = await Promise.all([
       boundedOf((count) => reads.grantsOf(memberParam, count), readGrant),
       boundedOf(
@@ -2776,12 +2907,20 @@ export async function resolveMemberCapabilities(
       jurisdictionsBounded(reads),
     ]);
     if (
-      members === null ||
       grants === null ||
       definitions === null ||
       jurisdictions === null ||
       grants.items.some((g) => g.userId !== memberParam)
     ) {
+      return UNAVAILABLE;
+    }
+    // DEV-001: one identity read for the member and every grantor shown.
+    const identities = await identitiesOf(reads, [
+      memberParam,
+      ...grants.items.map((g) => g.grantedBy),
+    ]);
+    const members = await membersOf(reads, staff, userId, identities);
+    if (members === null) {
       return UNAVAILABLE;
     }
     const member = members[0];
@@ -2805,10 +2944,12 @@ export async function resolveMemberCapabilities(
             expiresAt: g.expiresAt,
             revokedAt: g.revokedAt,
             state: grantStateOf(g, nowMs),
+            grantedBy: grantorOf(identities, g.grantedBy),
           }),
         ),
       ),
       grantsComplete: grants.complete,
+      identitiesRead: identities !== null,
       canGrant:
         !member.isYou &&
         member.accountState === "active" &&

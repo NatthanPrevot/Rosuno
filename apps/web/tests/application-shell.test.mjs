@@ -368,40 +368,138 @@ test("2. root layout is shared by every route and renders its children", () => {
 });
 
 test("3. loading boundary renders generic status without artificial delay", () => {
-  assert.equal(
-    read("app/loading.tsx"),
-    'export default function Loading() {\n  return <p role="status">Loading...</p>;\n}\n',
-  );
-});
-
-test("4. not-found boundary renders generic unknown-route text", () => {
-  const source = read("app/not-found.tsx");
-  assert.match(source, /<a href="\/">Return to the home page<\/a>/);
-  // The component is its return alone: no code runs before its JSX tree.
+  // DEV-001 pass 3 (N-P1): the design's loading state in the site frame:
+  // the same generic status, now visually hidden beside skeleton blocks
+  // (class names only). Still one component that is its return alone, with
+  // no import, no expression, no effect and no timer.
+  const source = read("app/loading.tsx");
   assert.match(
     source,
-    /^export default function NotFound\(\) \{\n {2}return \(\n {4}<>\n/m,
+    /^export default function Loading\(\) \{\n {2}return \(\n[\s\S]*\n {2}\);\n\}\n$/,
+  );
+  assert.match(
+    source,
+    /<p className="sr-only" role="status">\s*Loading\.\.\.\s*<\/p>/,
+  );
+  assert.deepEqual(importsOf(source), []);
+  assert.doesNotMatch(
+    codeOf(source),
+    /useEffect|useLayoutEffect|setTimeout|setInterval|requestAnimationFrame|queueMicrotask|globalThis|window\.|document\.|console\.|dangerouslySetInnerHTML/,
   );
   assert.deepEqual(componentShape(source), {
     functions: 1,
     returns: 1,
     arrows: 0,
-    tags: ["h1", "p", "a"],
-    attributes: ["href"],
-    expressions: [],
-    text: [
-      "Page not found",
-      "The requested page does not exist.",
-      "Return to the home page",
+    tags: ["div", "div", "section", "p", "div", "div", "div", "div"],
+    attributes: [
+      "className",
+      "className",
+      "className",
+      "aria-busy",
+      "className",
+      "role",
+      "className",
+      "className",
+      "className",
+      "className",
     ],
+    expressions: [],
+    text: ["Loading..."],
   });
 });
 
+test("4. not-found boundary renders generic unknown-route text", () => {
+  const source = read("app/not-found.tsx");
+  // DEV-001 pass 3 (N-P1): the design's not-found state in the site frame
+  // (class names only, no import): the same generic text and link home,
+  // plus the brand link home and the help page.
+  assert.match(
+    source,
+    /<a className="btn btn-ink" href="\/">\s*Return to the home page\s*<\/a>/,
+  );
+  assert.deepEqual(importsOf(source), []);
+  // The component is its return alone: no code runs before its JSX tree.
+  assert.match(
+    source,
+    /^export default function NotFound\(\) \{\n {2}return \(\n {4}<>\n/m,
+  );
+  const shape = componentShape(source);
+  assert.deepEqual(
+    { ...shape, tags: undefined, attributes: undefined },
+    {
+      functions: 1,
+      returns: 1,
+      arrows: 0,
+      tags: undefined,
+      attributes: undefined,
+      expressions: [],
+      text: [
+        "rosuno",
+        "404",
+        "Page not found",
+        "The requested page does not exist.",
+        "Return to the home page",
+        "Get help",
+      ],
+    },
+  );
+  assert.deepEqual(
+    [...new Set(shape.tags)].sort(),
+    ["a", "div", "h1", "header", "p", "section", "span"],
+  );
+  assert.deepEqual(
+    [...new Set(shape.attributes)].sort(),
+    ["aria-hidden", "aria-label", "aria-labelledby", "className", "href", "id"],
+  );
+  assert.deepEqual(
+    [...source.matchAll(/href="([^"]*)"/g)].map((m) => m[1]),
+    ["/", "/", "/help"],
+  );
+});
+
 test("5a. segment error boundary never exposes the raw error", () => {
+  // DEV-001 pass 3 (N-P1): the same fixed text and one retry per click,
+  // drawn in the design's site frame (class names, the brand link home and
+  // a link home); every safety check of assertSafeFallback is unchanged.
   const source = assertSafeFallback("app/error.tsx", {
-    tags: ["h1", "p", "button"],
-    attributes: ["type", "onClick"],
-    text: fallbackText,
+    tags: [
+      "div",
+      "div",
+      "header",
+      "div",
+      "a",
+      "span",
+      "section",
+      "div",
+      "h1",
+      "p",
+      "div",
+      "button",
+      "a",
+    ],
+    attributes: [
+      "className",
+      "className",
+      "className",
+      "className",
+      "className",
+      "href",
+      "aria-label",
+      "className",
+      "aria-hidden",
+      "className",
+      "aria-labelledby",
+      "className",
+      "className",
+      "id",
+      "className",
+      "className",
+      "type",
+      "onClick",
+      "className",
+      "href",
+    ],
+    text: ["rosuno", ...fallbackText, "Return to the home page"],
   });
   // Segment fallbacks render inside the root layout's document.
   assert.doesNotMatch(source, /<html|<body/);

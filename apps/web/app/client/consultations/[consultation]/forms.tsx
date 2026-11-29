@@ -12,7 +12,13 @@
 // dropped connection) asks the server for a new short-lived token for the
 // same room. No timer in the browser decides anything.
 
-import { useActionState, useState } from "react";
+import {
+  useActionState,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 import {
   INITIAL_COMMUNICATION_STATE,
@@ -29,6 +35,7 @@ import {
 import {
   CANCEL_CONFIRM_LABEL,
   CANCEL_CONFIRM_PROMPT,
+  CANCEL_DIALOG_TITLE,
   CANCEL_KEEP_LABEL,
   CANCEL_LABEL,
   CANCEL_MESSAGES,
@@ -56,6 +63,9 @@ import {
   JOIN_LABEL,
   joinMessage,
   REJOIN_LABEL,
+  RESCHEDULE_GATE,
+  RESCHEDULE_OR_CANCEL,
+  RESCHEDULE_PLACEHOLDER,
 } from "../../../../src/presentation/consultation-labels.ts";
 import {
   Alert,
@@ -67,6 +77,10 @@ import {
   TextAreaField,
   TextField,
 } from "../../../../src/presentation/design-system.tsx";
+import {
+  RoomShell,
+  type RoomFacts,
+} from "../../../../src/presentation/room-shell.tsx";
 import {
   cancelConsultationAction,
   joinConsultationAction,
@@ -93,40 +107,127 @@ function Outcome({ state }: { readonly state: JoinActionState }) {
   );
 }
 
+// DEV-001 (journey fixes): the page refreshes itself while the client waits;
+// when the server reports the room joinable (the attorney started), the Join
+// button is focused and announced once. The frame is shown only while the
+// room is open, so after the end it goes away with the page's refresh.
+// DEV-001 pass 3 (ROOM-3, N-C7): the granted room is shown in the design's
+// focused room (its header, the in-call timer and, once the scheduled time
+// is over, the room's closing); Leave unmounts the frame and Join asks the
+// server again.
 export function JoinPanel({
   consultationId,
   joinable,
+  room,
 }: {
   readonly consultationId: string;
   readonly joinable: boolean;
+  readonly room: RoomFacts;
 }) {
   const [state, action, pending] = useActionState(
     joinConsultationAction,
     INITIAL_JOIN_STATE,
   );
+  const button = useRef<HTMLButtonElement | null>(null);
+  const [wasJoinable, setWasJoinable] = useState(joinable);
+  const [announced, setAnnounced] = useState(false);
+  // The granted answer the client left the room after.
+  const [leftAt, setLeftAt] = useState<JoinActionState | null>(null);
+  useEffect(() => {
+    if (joinable && !wasJoinable) {
+      setAnnounced(true);
+      button.current?.focus();
+    }
+    setWasJoinable(joinable);
+  }, [joinable, wasJoinable]);
+  const inRoom = state.status === "granted" && joinable && leftAt !== state;
   return (
-    <Stack gap="tight">
-      <Outcome state={state} />
-      {state.status === "granted" ? (
-        <MediaFrame ratio="landscape">
-          <iframe
-            src={state.frameUrl}
-            title={FRAME_TITLE}
-            allow={FRAME_ALLOW}
-          />
-        </MediaFrame>
-      ) : null}
-      {joinable ? (
-        <Cluster>
-          <form action={action}>
-            <input type="hidden" name="consultation" value={consultationId} />
-            <Button variant="primary" type="submit" disabled={pending}>
-              {state.status === "granted" ? REJOIN_LABEL : JOIN_LABEL}
-            </Button>
-          </form>
-        </Cluster>
-      ) : null}
-    </Stack>
+    <div id="room">
+      <Stack gap="tight">
+        {announced && joinable && state.status === "idle" ? (
+          <p className="sm b" role="status">
+            The attorney has started the consultation. Join now.
+          </p>
+        ) : null}
+        <Outcome state={state} />
+        {state.status === "granted" && inRoom ? (
+          <RoomShell
+            facts={room}
+            role="client"
+            onLeave={() => setLeftAt(state)}
+          >
+            <MediaFrame ratio="landscape">
+              <iframe
+                src={state.frameUrl}
+                title={FRAME_TITLE}
+                allow={FRAME_ALLOW}
+              />
+            </MediaFrame>
+          </RoomShell>
+        ) : null}
+        {joinable && !inRoom ? (
+          <Cluster>
+            <form action={action} id="join">
+              <input type="hidden" name="consultation" value={consultationId} />
+              <button
+                ref={button}
+                className="btn btn-ink"
+                data-variant="primary"
+                type="submit"
+                disabled={pending}
+              >
+                {state.status === "granted" ? REJOIN_LABEL : JOIN_LABEL}
+              </button>
+            </form>
+          </Cluster>
+        ) : null}
+      </Stack>
+    </div>
+  );
+}
+
+// DEV-001 pass 3 (N-C11; the design's record action "Reschedule or cancel"):
+// one disclosure holding the interim rescheduling notice (not built: G3
+// BA-6, DM OQ20) and the existing cancellation. While the Consultation
+// cannot be cancelled only the cancellation panel stays mounted, so its
+// fixed outcome message stays in view after a cancellation.
+export function RescheduleOrCancel({
+  available,
+  children,
+}: {
+  readonly available: boolean;
+  // The cancellation panel.
+  readonly children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  if (!available) {
+    return <>{children}</>;
+  }
+  return (
+    <div className="stack l-g8">
+      <Cluster>
+        <button
+          className="btn btn-line btn-sm"
+          type="button"
+          aria-expanded={open}
+          aria-controls="reschedule-or-cancel"
+          onClick={() => setOpen(!open)}
+        >
+          {RESCHEDULE_OR_CANCEL}
+        </button>
+      </Cluster>
+      <div id="reschedule-or-cancel" hidden={!open}>
+        <Stack gap="tight">
+          <h3 className="h4">Reschedule</h3>
+          <Text size="small">
+            {RESCHEDULE_GATE}{" "}
+            <span className="ph">{RESCHEDULE_PLACEHOLDER}</span>
+          </Text>
+          <h3 className="h4">Cancel</h3>
+          {children}
+        </Stack>
+      </div>
+    </div>
   );
 }
 
@@ -360,25 +461,43 @@ export function CancelPanel({
       )}
       {!cancellable ? null : confirmingAt === state ? (
         <form action={action}>
-          <Stack gap="tight">
-            <Text size="small" tone="muted">
-              {CANCEL_NOTE}
-            </Text>
-            <Text size="small">{CANCEL_CONFIRM_PROMPT}</Text>
-            <input type="hidden" name="consultation" value={consultationId} />
-            <Cluster>
-              <Button variant="secondary" type="submit" disabled={pending}>
-                {CANCEL_CONFIRM_LABEL}
-              </Button>
-              <Button
-                variant="tertiary"
-                disabled={pending}
-                onClick={() => setConfirmingAt(null)}
-              >
-                {CANCEL_KEEP_LABEL}
-              </Button>
-            </Cluster>
-          </Stack>
+          {/* DEV-001 pass 3 (N-C11): the second step is the design's
+              cancellation modal; its one submit button confirms. */}
+          <div className="scrim rz-dlg-scrim">
+            <div
+              className="modal dlg rz-dlg"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="cancel-dialog-title"
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  setConfirmingAt(null);
+                }
+              }}
+            >
+              <h2 className="h4" id="cancel-dialog-title">
+                {CANCEL_DIALOG_TITLE}
+              </h2>
+              <div className="rz-dlg__body">
+                <p>{CANCEL_CONFIRM_PROMPT}</p>
+                <p>{CANCEL_NOTE}</p>
+              </div>
+              <input type="hidden" name="consultation" value={consultationId} />
+              <div className="row rz-dlg__acts">
+                <Button
+                  variant="primary"
+                  disabled={pending}
+                  autoFocus
+                  onClick={() => setConfirmingAt(null)}
+                >
+                  {CANCEL_KEEP_LABEL}
+                </Button>
+                <Button variant="secondary" type="submit" disabled={pending}>
+                  {CANCEL_CONFIRM_LABEL}
+                </Button>
+              </div>
+            </div>
+          </div>
         </form>
       ) : (
         <Stack gap="tight">

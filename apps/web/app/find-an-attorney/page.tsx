@@ -83,7 +83,7 @@ function Heading() {
         </h1>
         <p className="sm muted">{DIRECTORY_NOTE}</p>
       </div>
-      <a className="link sm" href="/client/requests/new">
+      <a className="link sm" href="/client/intakes">
         Help me find an attorney
       </a>
     </div>
@@ -239,7 +239,7 @@ export default async function FindAnAttorneyPage({
                   >
                     Clear filters
                   </a>
-                  <a className="btn btn-line" href="/client/requests/new">
+                  <a className="btn btn-line" href="/client/intakes">
                     Help me find an attorney
                   </a>
                 </div>

@@ -145,6 +145,7 @@ import {
   type ProtectedStorage,
 } from "../../application/protected-resources.ts";
 import type { StaffProvisioning } from "../../application/staff-verification.ts";
+import { REGISTRATION_PATH_KEY } from "../../application/workspace-routing.ts";
 
 // The five server runtime inputs this module reads, and nothing else. The URL
 // and publishable key are the ones the request-scoped session client already
@@ -379,11 +380,15 @@ export async function createRegistrationProvisioning(
     // email_confirm stays false: the account is unconfirmed, no email is sent
     // by creation, and no session is started. Only a definite client error
     // means nothing was created; anything else leaves the outcome unknown.
-    createAccount: async ({ email, password }) => {
+    // DEV-001: the registration path is recorded as the account's user
+    // metadata, a routing hint only (it confers no role or access; role and
+    // identity never come from Auth metadata).
+    createAccount: async ({ email, password }, registrationPath) => {
       const { data, error } = await admin.auth.admin.createUser({
         email,
         password,
         email_confirm: false,
+        user_metadata: { [REGISTRATION_PATH_KEY]: registrationPath },
       });
       if (error !== null) {
         return typeof error.status === "number" &&
@@ -416,12 +421,15 @@ export async function createRegistrationProvisioning(
           .eq("auth_user_id", accountId)
           .limit(2),
       ),
-    insertPendingUser: async (accountId) =>
+    // DEV-001: with the display name the sign-up form built from the first
+    // and last names.
+    insertPendingUser: async (accountId, displayName) =>
       rowsResultOf(
         await admin
           .from("users")
           .insert({
             auth_user_id: accountId,
+            display_name: displayName,
             account_state: "pending_verification",
           })
           .select(USER_COLUMNS),

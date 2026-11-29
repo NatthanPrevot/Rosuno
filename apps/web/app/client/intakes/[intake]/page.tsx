@@ -37,7 +37,9 @@ import type { ReactNode } from "react";
 
 import {
   resolveIntake,
+  type JurisdictionStatement,
   type QuestionView,
+  type RoutingCategory,
   type SuggestionView,
 } from "../../../../src/application/client-intake.ts";
 import {
@@ -47,9 +49,16 @@ import {
   type IntakeRequestsView,
 } from "../../../../src/application/consultation-request.ts";
 import {
+  discoveryQueryOf,
+  resolveDirectory,
   resolveIntakeReferrals,
+  selectionPath,
   type IntakeReferralsView,
 } from "../../../../src/application/discovery.ts";
+import {
+  intakeContinuationOf,
+  type IntakeContinuationValues,
+} from "../../../../src/application/sign-in-continuation.ts";
 import {
   getShellView,
   type ShellView,
@@ -213,9 +222,12 @@ function VoiceMemoSection({ view }: { readonly view: VoiceMemoView }) {
 function ReferralSection({
   view,
   requests,
+  directoryHref,
 }: {
   readonly view: IntakeReferralsView;
   readonly requests: IntakeRequestsView;
+  // DEV-001: the directory filtered for this matter, when it could be built.
+  readonly directoryHref: string;
 }) {
   if (view.status !== "ready") {
     return view.status === "unavailable" ? (
@@ -275,7 +287,7 @@ function ReferralSection({
       )}
       {view.canSelect ? (
         <Cluster>
-          <ButtonLink variant="secondary" href="/find-an-attorney">
+          <ButtonLink variant="secondary" href={directoryHref}>
             Find an attorney
           </ButtonLink>
         </Cluster>
@@ -358,18 +370,62 @@ function SuggestionList({
   );
 }
 
+// DEV-001 (journey fixes, L9): the public directory filtered for this matter:
+// its one stated (or suggested) jurisdiction and its saved category, matched
+// by name against the directory's own listed choices (public reads only);
+// without a single match the unfiltered directory.
+async function directoryHrefFor(view: {
+  readonly jurisdiction: JurisdictionStatement;
+  readonly suggestedJurisdictions: readonly string[];
+  readonly routing: RoutingCategory;
+}): Promise<string> {
+  const directory = await resolveDirectory(
+    DISCOVERY_SOURCES,
+    discoveryQueryOf({}),
+  );
+  if (directory.status !== "ready") {
+    return "/find-an-attorney";
+  }
+  const stated =
+    view.jurisdiction.kind === "stated"
+      ? view.jurisdiction.names
+      : view.suggestedJurisdictions;
+  const jurisdiction =
+    stated.length === 1
+      ? directory.jurisdictions.find((option) => option.name === stated[0])
+      : directory.jurisdictions.length === 1
+        ? directory.jurisdictions[0]
+        : undefined;
+  if (jurisdiction === undefined) {
+    return "/find-an-attorney";
+  }
+  const routing = view.routing;
+  const area =
+    routing.kind === "category"
+      ? directory.practiceAreas.find((option) => option.name === routing.name)
+      : undefined;
+  return area === undefined
+    ? `/find-an-attorney?jurisdiction=${jurisdiction.id}&availability=any`
+    : `/find-an-attorney?jurisdiction=${jurisdiction.id}&practice_area=${area.id}&availability=any`;
+}
+
 export default async function ClientIntakePage({
   params,
   searchParams,
 }: {
   readonly params: Promise<{ readonly intake: string }>;
-  readonly searchParams: Promise<{ readonly questions?: string | string[] }>;
+  readonly searchParams: Promise<
+    { readonly questions?: string | string[] } & IntakeContinuationValues
+  >;
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
   const shell = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);
   const { intake } = await params;
   const { questions } = await searchParams;
+  // DEV-001 (journey fixes): the attorney selection this matter was started
+  // for (checked and rebuilt; anything else is none).
+  const continuation = intakeContinuationOf(await searchParams);
   const view = await resolveIntake(
     CLIENT_INTAKE_SOURCES,
     intake,
@@ -546,7 +602,25 @@ export default async function ClientIntakePage({
             )}
           </>
         )}
-        <ReferralSection view={referrals} requests={requests} />
+        {continuation === null ? null : referrals.status === "ready" &&
+          referrals.canSelect ? (
+          <Alert tone="success" title="Your legal matter is ready">
+            Continue with the attorney you chose; your request is reviewed next.{" "}
+            <a className="cx-link" href={selectionPath(continuation)}>
+              Continue with your selected attorney
+            </a>
+          </Alert>
+        ) : (
+          <Alert tone="information" title="Then continue with your attorney">
+            Answer the questions and submit this legal matter; you can then
+            continue with the attorney you chose.
+          </Alert>
+        )}
+        <ReferralSection
+          view={referrals}
+          requests={requests}
+          directoryHref={await directoryHrefFor(view)}
+        />
         <VoiceMemoSection view={memo} />
         {view.closable ? <CloseIntakeForm intakeId={view.intakeId} /> : null}
       </IntakeFrame>
@@ -564,7 +638,10 @@ export default async function ClientIntakePage({
       <SitePage session={shell.session} signOut={signOut}>
         <ClientGate heading="Sign in to continue">
           <p className="sm muted">Sign in to see your Intake.</p>
-          <a className="btn btn-ink" href="/sign-in">
+          <a
+            className="btn btn-ink"
+            href={`/sign-in?continuation=%2Fclient%2Fintakes%2F${encodeURIComponent(intake)}`}
+          >
             Sign in
           </a>
         </ClientGate>

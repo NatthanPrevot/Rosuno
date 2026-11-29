@@ -62,6 +62,13 @@ const BIN = "/usr/lib/postgresql/16/bin";
 const PORT = 54394;
 const DB = "rosuno_dev001_site_appearance_proof";
 const BASE_DB = "rosuno_dev001_site_appearance_proof_base";
+// DEV-001 re-pin (the staff member identities migration, 20261201010000):
+// the catalog comparison (MIG-2) compares BASE_DB with a database migrated
+// exactly through this proof's own migration, so a later registered
+// migration's own objects never enter this migration's inventory (each later
+// migration's own proof inventories it); every behavioural check still runs
+// on DB, which holds every migration.
+const INVENTORY_DB = "rosuno_dev001_site_appearance_proof_inventory";
 const PREPARATION = process.env.DEV_001_SITE_APPEARANCE_REPOSITORY_ROOT;
 const REPOSITORY_ROOT =
   PREPARATION ??
@@ -650,8 +657,10 @@ function applyMigrations() {
   sql(ROLES, "postgres");
   sql(fixtureFor(DB), "postgres");
   sql(fixtureFor(BASE_DB), "postgres");
+  sql(fixtureFor(INVENTORY_DB), "postgres");
   report.migrations.notices = applyMigrationsTo(DB, files);
   applyMigrationsTo(BASE_DB, files.slice(0, own));
+  applyMigrationsTo(INVENTORY_DB, files.slice(0, own + 1));
   report.migrations.applied = files.length;
   report.migrations.base_applied = own;
 }
@@ -1077,7 +1086,9 @@ const CATALOG_QUERIES = Object.freeze({
 // What one listing gained and lost from the base database to the main one.
 function listingDelta(name) {
   const before = sql(CATALOG_QUERIES[name], BASE_DB).split("|").filter(Boolean);
-  const after = sql(CATALOG_QUERIES[name]).split("|").filter(Boolean);
+  const after = sql(CATALOG_QUERIES[name], INVENTORY_DB)
+    .split("|")
+    .filter(Boolean);
   const had = new Set(before);
   const has = new Set(after);
   return {

@@ -2932,6 +2932,10 @@
         "The D4 proof-tail helper assertTailThenRegistered in apps/web/tests/migration-lifecycle.mjs and its use in the eleven slice proofs that pinned the later-migration list; the S11 PS-A6 proof's DDL inventory compared through its known tail only, so a later migration's own objects stay out of the PS-A6 inventory.",
         "Second migration 20261129010000_dev_001_workspace_reads: four read-only functions for the UI/UX integration (client_requests, client_consultation_parties, attorney_activity_counts, staff_payment_dispute_events), each mirroring the authorization of the existing read it extends, with its disposable-database proof apps/web/tests/dev-001-workspace-reads-db-proof.mjs.",
         "Third migration 20261130010000_dev_001_site_appearance: storage for the website and appearance studio (versioned appearance configurations, the content-addressed image library and the active theme, with their public and staff functions; the capability catalogue code manage_site_appearance pending owner confirmation A53, no grant row), with its disposable-database proof apps/web/tests/dev-001-site-appearance-db-proof.mjs.",
+        "Fourth migration 20261201010000_dev_001_staff_member_identities: one read-only function (staff_member_identities) answering the email address and display name of staff members only, under the capability administration authorization (a global manage_staff_capabilities grant at aal2), so the staff capability pages identify each staff member, with its disposable-database proof apps/web/tests/dev-001-staff-identities-db-proof.mjs.",
+        "Fifth migration 20261201020000_dev_001_session_renewal_observation: the body of scheduling_observe_session replaced (create or replace, nothing else changed) so a provider session whose token was renewed while no page observed it is observed again and its stored expiry moved forward first, while an ended or revoked session, an expired token and another User's session are still refused and no Instant intent is revived, with its disposable-database proof apps/web/tests/dev-001-session-renewal-db-proof.mjs.",
+        "Sixth migration 20261202010000_dev_001_talk_now_response_window: the bodies of payment_advance_request and consultation_request_integrity replaced (create or replace, comments updated, nothing else changed) so an instant Request's response deadline restarts when its payment authorization is confirmed and the Request reaches the attorney, to at most the policy's instant window from then and the quote validity, never earlier and never on the scheduled path, with expiry unchanged, with its disposable-database proof apps/web/tests/dev-001-talk-now-window-db-proof.mjs.",
+        "Seventh migration 20261202020000_dev_001_record_links: two read-only functions for the record links of the UI/UX integration (client_referral_matter, the practice area of the caller's own Referral's Intake under client_request_review's authorization; staff_payment_consultation, the Consultation id of one payment's Request under staff_finance_payment's authorization), with its disposable-database proof apps/web/tests/dev-001-record-links-db-proof.mjs.",
         "Fact records allowed under a grant: this work item, its decision, unapplied register rows and readiness items."
       ],
       "out_of_scope": [
@@ -2981,11 +2985,15 @@
       "migration_refs": [
         "20261128010000_p2_924_development_regulatory_mode_and_staff_bootstrap",
         "20261129010000_dev_001_workspace_reads",
-        "20261130010000_dev_001_site_appearance"
+        "20261130010000_dev_001_site_appearance",
+        "20261201010000_dev_001_staff_member_identities",
+        "20261201020000_dev_001_session_renewal_observation",
+        "20261202010000_dev_001_talk_now_response_window",
+        "20261202020000_dev_001_record_links"
       ],
       "rollback_reference": "Forward-only: a defect is corrected by a further DEV-001 change, a migration by a separately authorized forward corrective migration. The owner revokes the program by setting DEV-001 or the activation to revoked on rosuno-grants.",
       "created_at": "2026-11-25T06:19:41Z",
-      "updated_at": "2026-11-26T03:22:11Z"
+      "updated_at": "2026-11-29T15:28:00Z"
     }
   ]
 }

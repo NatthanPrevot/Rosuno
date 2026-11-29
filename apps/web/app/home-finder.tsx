@@ -268,7 +268,7 @@ export function HomeFinder({ practiceAreas, jurisdictions }: HomeFinderProps) {
               <span className="xs subtle">
                 Based on your words only — you decide what fits.
               </span>
-              <a className="link xs l-fs13" href="/client/requests/new">
+              <a className="link xs l-fs13" href="/client/intakes">
                 <CompassIcon />
                 Help me find an attorney
               </a>
@@ -314,7 +314,7 @@ export function HomeFinder({ practiceAreas, jurisdictions }: HomeFinderProps) {
             )}
             <div className="ft">
               <span className="xs subtle">Not sure which one fits?</span>
-              <a className="link xs l-fs13" href="/client/requests/new">
+              <a className="link xs l-fs13" href="/client/intakes">
                 <CompassIcon />
                 Help me find an attorney
               </a>
@@ -414,7 +414,7 @@ export function HomeFinder({ practiceAreas, jurisdictions }: HomeFinderProps) {
           </span>
         )}
         <span className="fsep" aria-hidden="true" />
-        <a className="fopt" href="/client/requests/new">
+        <a className="fopt" href="/client/intakes">
           <CompassIcon />
           Help me find an attorney
         </a>

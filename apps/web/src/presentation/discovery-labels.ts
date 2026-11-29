@@ -104,8 +104,9 @@ export const REQUEST_NEXT_STEP =
 
 export const REQUEST_REVIEW_LINK = "Review and request a consultation";
 
+// DEV-001: the page offers "Start a legal matter", which returns here.
 export const NO_OPEN_INTAKES =
-  "You have no submitted Intake to select an attorney for. Submit an Intake in your client workspace first.";
+  "You have no submitted legal matter to send to this attorney yet.";
 
 export const MORE_INTAKES_NOTE =
   "Only your 20 most recent Intakes are offered here.";

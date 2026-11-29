@@ -12,17 +12,30 @@
 // grants (each with its revoke form while it stands) and the unchanged grant
 // form or the fixed reason none is offered. The member's sessions wait for a
 // decision (A42) and are shown as not available yet.
+//
+// DEV-001 (owner-reported defect): the member is identified by the display
+// name when one is recorded, otherwise by the email address, with the email
+// address shown (staff_member_identities, the same capability administration
+// authorization). Every grant shows its capability in plain words beside its
+// code, its scope, who granted it (a staff member's name and email address),
+// when, its expiry and its state; standing grants first, ended ones after.
+// The grant form is shown directly, its capability picker in plain words;
+// revoking still goes through the existing audited revoke function.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
-import { resolveMemberCapabilities } from "../../../../src/application/staff-configuration.ts";
+import {
+  resolveMemberCapabilities,
+  type GrantRow,
+} from "../../../../src/application/staff-configuration.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../../../src/infrastructure/staff/staff-configuration-adapter.ts";
 import {
   Alert,
   Disclosure,
 } from "../../../../src/presentation/design-system.tsx";
 import {
+  capabilityLabel,
   GRANT_STATE_LABELS,
   utcDateTime,
 } from "../../../../src/presentation/staff-configuration-labels.ts";
@@ -41,6 +54,49 @@ export const metadata: Metadata = {
   title: "Staff member capabilities",
   robots: { index: false, follow: false },
 };
+
+// One grant: its capability in plain words and its code, its state, scope,
+// grantor, times and, while it stands, its revoke form.
+function GrantCard({ grant }: { readonly grant: GrantRow }) {
+  const state = GRANT_STATE_LABELS[grant.state];
+  return (
+    <div className="st-subcard">
+      <div className="st-ptop">
+        <h3 className="st-h2s">{capabilityLabel(grant.capability)}</h3>
+        <span className="grow"></span>
+        <Pill tone={state.tone}>
+          {grant.revokedAt === null
+            ? state.label
+            : `${state.label} ${utcDateTime(grant.revokedAt)}`}
+        </Pill>
+      </div>
+      <KeyValues
+        items={[
+          ["Capability code", grant.capability],
+          ["Scope", grant.jurisdiction],
+          [
+            "Granted by",
+            grant.grantedBy === null
+              ? "Not shown (not a staff member)"
+              : grant.grantedBy.name === grant.grantedBy.email
+                ? grant.grantedBy.email
+                : `${grant.grantedBy.name} (${grant.grantedBy.email})`,
+          ],
+          ["Granted", utcDateTime(grant.grantedAt)],
+          [
+            "Expires",
+            grant.expiresAt === null
+              ? "Does not expire"
+              : utcDateTime(grant.expiresAt),
+          ],
+        ]}
+      />
+      {grant.revokedAt === null ? (
+        <RevokeCapabilityForm grant={grant.id} />
+      ) : null}
+    </div>
+  );
+}
 
 export default async function MemberCapabilitiesPage({
   params,
@@ -63,20 +119,38 @@ export default async function MemberCapabilitiesPage({
     );
   }
   const m = view.member;
+  // Standing grants (current or not yet in effect) first; ended ones after.
+  const standing = view.grants.filter(
+    (g) => g.state === "current" || g.state === "scheduled",
+  );
+  const ended = view.grants.filter(
+    (g) => g.state !== "current" && g.state !== "scheduled",
+  );
+  const choices = view.capabilities.map((c) => ({
+    value: c.value,
+    label: `${capabilityLabel(c.value)} (${c.value})`,
+  }));
   return (
     <RecordPanel
       titleId="staff-configuration-title"
       title={m.isYou ? `${m.name} (you)` : m.name}
-      sub="Staff member · times in UTC"
+      sub={`${m.email ?? "Email not available"} · Staff member · times in UTC`}
       pill={{
         tone: m.staffState === "active" ? "success" : "neutral",
         label: `Staff profile ${m.staffState}`,
       }}
       back={{ href: "/staff/capabilities", label: "Back to staff members" }}
     >
+      {view.identitiesRead ? null : (
+        <Alert tone="warning" role="status">
+          Email addresses could not be read right now.
+        </Alert>
+      )}
       <Block title="Staff member">
         <KeyValues
           items={[
+            ["Name", m.displayName ?? "Not provided"],
+            ["Email", m.email ?? "Not available"],
             ["Account", m.accountState],
             ["Staff profile", m.staffState],
           ]}
@@ -84,37 +158,17 @@ export default async function MemberCapabilitiesPage({
       </Block>
       <Block title="Capability grants">
         <BoundNotice complete={view.grantsComplete} noun="grants" />
-        {view.grants.length === 0 ? (
-          <p className="st-emd">No capability has been granted.</p>
+        {standing.length === 0 ? (
+          <p className="st-emd">No capability is granted now.</p>
         ) : (
-          view.grants.map((grant) => (
-            <div key={grant.id} className="st-subcard">
-              <div className="st-ptop">
-                <h3 className="st-h2s">{grant.capability}</h3>
-                <span className="grow"></span>
-                <Pill tone={GRANT_STATE_LABELS[grant.state].tone}>
-                  {grant.revokedAt === null
-                    ? GRANT_STATE_LABELS[grant.state].label
-                    : `${GRANT_STATE_LABELS[grant.state].label} ${utcDateTime(grant.revokedAt)}`}
-                </Pill>
-              </div>
-              <KeyValues
-                items={[
-                  ["Scope", grant.jurisdiction],
-                  ["Granted", utcDateTime(grant.grantedAt)],
-                  [
-                    "Expires",
-                    grant.expiresAt === null
-                      ? "Does not expire"
-                      : utcDateTime(grant.expiresAt),
-                  ],
-                ]}
-              />
-              {grant.revokedAt === null ? (
-                <RevokeCapabilityForm grant={grant.id} />
-              ) : null}
-            </div>
-          ))
+          standing.map((grant) => <GrantCard key={grant.id} grant={grant} />)
+        )}
+        {ended.length === 0 ? null : (
+          <Disclosure summary={`Ended and inactive grants (${ended.length})`}>
+            {ended.map((grant) => (
+              <GrantCard key={grant.id} grant={grant} />
+            ))}
+          </Disclosure>
         )}
       </Block>
       <Block title="Grant a capability">
@@ -128,13 +182,11 @@ export default async function MemberCapabilitiesPage({
               complete={view.jurisdictionsComplete}
               noun="jurisdictions"
             />
-            <Disclosure summary="Grant a capability">
-              <GrantCapabilityForm
-                member={m.userId}
-                capabilities={view.capabilities}
-                jurisdictions={view.jurisdictions}
-              />
-            </Disclosure>
+            <GrantCapabilityForm
+              member={m.userId}
+              capabilities={choices}
+              jurisdictions={view.jurisdictions}
+            />
           </>
         ) : (
           <Alert tone="information" role="status">

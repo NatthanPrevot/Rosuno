@@ -132,6 +132,8 @@ export function addAccount(
   world.auth.set(authId, {
     id: authId,
     email_confirmed_at: confirmed ? CONFIRMED_AT : null,
+    // DEV-001: the synthetic email address staff_member_identities answers.
+    email: `synthetic-${n}@staff.invalid`,
   });
   const userId = idOf(2, n);
   world.users.push({
@@ -164,6 +166,8 @@ export function grant(world, userId, capability, overrides = {}) {
     granted_at: stamp(world.now - 86_400_000),
     expires_at: null,
     revoked_at: null,
+    // DEV-001: the grantor (granted_by_user_id); by default the grantee.
+    granted_by_user_id: userId,
     ...overrides,
   };
   world.capability_grants.push(row);
@@ -300,9 +304,12 @@ export function addAssessment(world, intakeId, jurisdictionId, overrides = {}) {
     intake_id: intakeId,
     jurisdiction_id: jurisdictionId,
     source_type: "client_statement",
-    assessment_basis: "client_statement:intake_revision:1:question_set:synthetic-v1",
+    assessment_basis:
+      "client_statement:intake_revision:1:question_set:synthetic-v1",
     review_status: "unreviewed",
-    created_at: stamp(world.now - 200_000 + world.jurisdiction_assessments.length),
+    created_at: stamp(
+      world.now - 200_000 + world.jurisdiction_assessments.length,
+    ),
     reviewed_at: null,
     reviewed_by_user_id: null,
     ...overrides,
@@ -582,6 +589,27 @@ export function configurationReadsFor(world, authId) {
           .map((u) => pick(u, MEMBER_USER_COLUMNS)),
       ),
     ),
+    // DEV-001: staff_member_identities: the email address and display name
+    // of the asked Users that hold a Staff Profile, to a global
+    // manage_staff_capabilities grant only, ordered by User id.
+    memberIdentities: call("memberIdentities", async (ids) =>
+      rows(
+        holdsFor(world, authId, "manage_staff_capabilities", null, false)
+          ? world.users
+              .filter(
+                (u) =>
+                  ids.includes(u.id) &&
+                  world.staff_profiles.some((p) => p.user_id === u.id),
+              )
+              .sort((a, b) => compare(a.id, b.id))
+              .map((u) => ({
+                user_id: u.id,
+                email: world.auth.get(u.auth_user_id)?.email ?? null,
+                display_name: u.display_name,
+              }))
+          : [],
+      ),
+    ),
     grantsOf: call("grantsOf", async (userId, count) =>
       where(
         "capability_grants",
@@ -693,7 +721,8 @@ export function configurationReadsFor(world, authId) {
               ),
           )
           .sort(
-            (a, b) => compare(a.created_at, b.created_at) || compare(a.id, b.id),
+            (a, b) =>
+              compare(a.created_at, b.created_at) || compare(a.id, b.id),
           )
           .map((a) => {
             const j = world.jurisdictions.find(

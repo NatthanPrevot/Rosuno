@@ -77,8 +77,8 @@ function GateFrame({
 
 const BACK = (
   <Cluster>
-    <ButtonLink variant="tertiary" href="/attorney">
-      Back to your workspace
+    <ButtonLink variant="tertiary" href="/attorney/dashboard">
+      Back to Overview
     </ButtonLink>
   </Cluster>
 );
@@ -115,7 +115,10 @@ export default async function AttorneyConsultationsPage() {
           access.
         </Text>
         <Cluster>
-          <ButtonLink variant="primary" href="/sign-in">
+          <ButtonLink
+            variant="primary"
+            href="/sign-in?continuation=%2Fattorney%2Fconsultations"
+          >
             Sign in
           </ButtonLink>
         </Cluster>

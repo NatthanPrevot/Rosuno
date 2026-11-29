@@ -42,6 +42,7 @@ import {
   type ConsultationState,
 } from "./attorney-requests.ts";
 import { verifiedClientOf, type ClientIntakeSources } from "./client-intake.ts";
+import { nominalEndOf } from "./consultation-outcomes.ts";
 import {
   bindEnvironment,
   type EnvironmentConfiguration,
@@ -398,6 +399,69 @@ function readDetail(row: unknown): ConsultationDetail | null {
   });
 }
 
+// DEV-001 pass 3 (T0-4): where a Consultation stands in its window, from the
+// server's own instants and the server's clock reading (pure; nothing is
+// decided here that the database does not decide again on every action):
+// - before_open: not started and the window opens later;
+// - waiting: ready (or reported ready) and the window open;
+// - live: live before its nominal end;
+// - overrun: live, the nominal end passed, the window still open;
+// - closed_unstarted: not started, not ended, and the window has closed;
+// - closed_live: live and the window has closed (the attorney still ends it);
+// - ended: completed, cancelled, no_show or technical_failure.
+export const CONSULTATION_PHASES = Object.freeze([
+  "before_open",
+  "waiting",
+  "live",
+  "overrun",
+  "closed_unstarted",
+  "closed_live",
+  "ended",
+] as const);
+export type ConsultationPhase = (typeof CONSULTATION_PHASES)[number];
+
+const TERMINAL = Object.freeze([
+  "completed",
+  "cancelled",
+  "no_show",
+  "technical_failure",
+]);
+
+// The nominal end the database uses (consultation_nominal_end): the
+// Booking's end (scheduled) or the start plus the requested duration
+// (instant), as an instant; null when it cannot be derived yet.
+export function nominalEndText(entry: ConsultationEntry): string | null {
+  const end = nominalEndOf(entry);
+  return end === null || !Number.isFinite(end)
+    ? null
+    : new Date(end).toISOString();
+}
+
+export function consultationPhaseOf(
+  entry: ConsultationEntry,
+  now: number,
+): ConsultationPhase {
+  if (TERMINAL.includes(entry.state)) {
+    return "ended";
+  }
+  const shown = displayStateOf(entry);
+  const closed = entry.closesAt !== null && now >= Date.parse(entry.closesAt);
+  if (shown === "live") {
+    if (closed) {
+      return "closed_live";
+    }
+    const end = nominalEndOf(entry);
+    return end !== null && now >= end ? "overrun" : "live";
+  }
+  if (closed) {
+    return "closed_unstarted";
+  }
+  if (shown === "ready" && windowOpen(entry, now)) {
+    return "waiting";
+  }
+  return "before_open";
+}
+
 export function displayStateOf(entry: ConsultationEntry): DisplayState {
   return entry.readyDue ? "ready" : entry.state;
 }
@@ -435,6 +499,11 @@ export type ConsultationView =
       readonly windowPassed: boolean;
       readonly startable: boolean;
       readonly endable: boolean;
+      // DEV-001 pass 3 (T0-4): the phase, the nominal end and the server's
+      // clock reading the view was built with (the countdowns anchor to it).
+      readonly phase: ConsultationPhase;
+      readonly nominalEnd: string | null;
+      readonly serverNow: number;
     };
 
 export type ConsultationListView =
@@ -516,6 +585,9 @@ async function detailView(
       now >= Date.parse(consultation.closesAt),
     startable: role === "attorney" && displayState === "ready" && open,
     endable: role === "attorney" && consultation.state === "live",
+    phase: consultationPhaseOf(consultation, now),
+    nominalEnd: nominalEndText(consultation),
+    serverNow: now,
   });
 }
 

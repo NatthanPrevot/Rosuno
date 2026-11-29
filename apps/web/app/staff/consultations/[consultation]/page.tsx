@@ -20,6 +20,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
+import type { ReactNode } from "react";
 
 import { resolveStaffConsultation } from "../../../../src/application/consultation-outcomes.ts";
 import { OPERATIONS_SOURCES } from "../../../../src/infrastructure/consultations/completion-adapter.ts";
@@ -39,6 +40,10 @@ import {
   Note,
   RecordPanel,
 } from "../../../../src/presentation/staff-workspace.tsx";
+import {
+  LocalTime,
+  LocalZoneLabel,
+} from "../../../../src/presentation/local-time.tsx";
 import { requireSteppedUp } from "../../../account/gate.ts";
 import { refusalPage } from "../../frame.tsx";
 import { RecordOutcomeForm } from "../forms.tsx";
@@ -71,27 +76,39 @@ export default async function StaffConsultationPage({
     );
   }
   const record = view.consultation;
-  const details: [string, string][] = [
+  // DEV-001 pass 3 (N-S1, N-S2): the window facts in the viewer's zone.
+  const details: [ReactNode, ReactNode][] = [
     ["How soon", PATH_LABELS[record.path]],
     ...(record.durationMinutes === null
       ? []
       : ([["Duration", durationText(record.durationMinutes)]] as [
-          string,
-          string,
+          ReactNode,
+          ReactNode,
         ][])),
     ...(record.bookingStart === null || record.bookingEnd === null
       ? []
       : ([
           [
             "Booked time",
-            `${utcText(record.bookingStart)} to ${utcText(record.bookingEnd)}`,
+            <>
+              <LocalTime at={record.bookingStart} />
+              {" to "}
+              <LocalTime at={record.bookingEnd} />
+            </>,
           ],
-        ] as [string, string][])),
+        ] as [ReactNode, ReactNode][])),
     [
       "Started",
-      record.startedAt === null ? "Not started" : utcText(record.startedAt),
+      record.startedAt === null ? (
+        "Not started"
+      ) : (
+        <LocalTime at={record.startedAt} />
+      ),
     ],
-    ["Ended", record.endedAt === null ? "Not ended" : utcText(record.endedAt)],
+    [
+      "Ended",
+      record.endedAt === null ? "Not ended" : <LocalTime at={record.endedAt} />,
+    ],
     ["How it ended", outcomeLabelOf(record.outcomeCode) ?? "Not decided"],
   ];
   const attendance: [string, string][] = [
@@ -106,7 +123,12 @@ export default async function StaffConsultationPage({
     <RecordPanel
       titleId="staff-configuration-title"
       title="Consultation"
-      sub={`${PATH_LABELS[record.path]} · times in UTC`}
+      sub={
+        <>
+          {`${PATH_LABELS[record.path]} · `}
+          <LocalZoneLabel prefix="times in" />
+        </>
+      }
       pill={{ tone: "neutral", label: record.state }}
       back={{
         href: "/staff/consultations",
@@ -116,9 +138,15 @@ export default async function StaffConsultationPage({
       <KeyFact
         label="Outcome may be recorded"
         value={
-          record.recordableSince === null
-            ? WINDOW_BASIS_LABELS.unavailable
-            : `from ${utcText(record.recordableSince)} (${WINDOW_BASIS_LABELS[record.windowBasis]})`
+          record.recordableSince === null ? (
+            WINDOW_BASIS_LABELS.unavailable
+          ) : (
+            <>
+              {"from "}
+              <LocalTime at={record.recordableSince} />
+              {` (${WINDOW_BASIS_LABELS[record.windowBasis]})`}
+            </>
+          )
         }
         attention={view.offeredCodes.length > 0}
       />

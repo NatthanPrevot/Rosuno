@@ -11,12 +11,19 @@
 // staff members): the design's list of staff members, each row opening the
 // member's grants, then the pager. Inviting a staff member waits for
 // decisions (A5, A3) and is shown as not available yet.
+//
+// DEV-001 (owner-reported defect): each staff member is identified by the
+// display name when one is recorded, otherwise by the email address, with
+// the email address in its own column (staff_member_identities, the same
+// capability administration authorization). When the email addresses could
+// not be read, one notice says so and the names fall back as before.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
 import { resolveCapabilityAdministration } from "../../../src/application/staff-configuration.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../../src/infrastructure/staff/staff-configuration-adapter.ts";
+import { Alert } from "../../../src/presentation/design-system.tsx";
 import {
   Cell,
   Empty,
@@ -34,7 +41,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-const COLUMNS = ["Staff member", "Account", "Staff profile"] as const;
+const COLUMNS = ["Staff member", "Email", "Account", "Staff profile"] as const;
 
 export default async function CapabilitiesPage({
   searchParams,
@@ -63,6 +70,12 @@ export default async function CapabilitiesPage({
         </p>
       }
     >
+      {view.identitiesComplete ? null : (
+        <Alert tone="warning" role="status">
+          Some email addresses could not be read right now. Staff members
+          without a recorded name are shown as &ldquo;Name not provided&rdquo;.
+        </Alert>
+      )}
       <ListBox label="Staff members" columns={COLUMNS}>
         {view.members.length === 0 ? (
           <Empty title="There are no staff members on this page." />
@@ -71,11 +84,12 @@ export default async function CapabilitiesPage({
             <ListRow
               key={member.userId}
               href={`/staff/capabilities/${member.userId}`}
-              columns={3}
+              columns={4}
             >
               <Cell label="Staff member" strong>
                 {member.isYou ? `${member.name} (you)` : member.name}
               </Cell>
+              <Cell label="Email">{member.email ?? "Not available"}</Cell>
               <Cell label="Account">{member.accountState}</Cell>
               <PillCell
                 label="Staff profile"

@@ -460,7 +460,7 @@ function BrowseByIssue({
         {areas.length === 0 ? (
           <div className="panel stack l-p32-32-28 l-mt44 rz-issues-empty">
             <p className="h3">No legal issues are listed yet.</p>
-            <a className="link sm" href="/client/requests/new">
+            <a className="link sm" href="/client/intakes">
               Help me find an attorney
             </a>
           </div>

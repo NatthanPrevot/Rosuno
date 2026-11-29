@@ -155,15 +155,20 @@ test("2. naming nothing resets every field, and the same handler serves every su
 test("3. every form that keeps entries names only plain fields, and no secret field is ever named", () => {
   const keptEmail =
     '<form action={formAction} onReset={keepEntries(["email"])}>';
-  for (const file of [
-    "app/sign-in/page.tsx",
-    "app/sign-up/page.tsx",
-    "app/forgot-password/page.tsx",
-  ]) {
+  for (const file of ["app/sign-in/page.tsx", "app/forgot-password/page.tsx"]) {
     const code = codeOf(read(file));
     assert.equal(code.split(keptEmail).length, 2, file);
     assert.equal(code.match(/keepEntries\(/g).length, 1, file);
   }
+  // DEV-001: the sign-up form also keeps the design's first and last names
+  // and the acknowledgment (plain, non-secret fields) with the email address.
+  const signUp = codeOf(read("app/sign-up/page.tsx"));
+  assert.ok(
+    signUp.includes(
+      '<form\n            action={formAction}\n            onReset={keepEntries([\n              "first_name",\n              "last_name",\n              "email",\n              AGREEMENT_FIELD,\n            ])}\n          >',
+    ),
+  );
+  assert.equal(signUp.match(/keepEntries\(/g).length, 1);
   // The password reset page has nothing but secrets and a hidden code, so it
   // keeps nothing.
   assert.doesNotMatch(read("app/reset-password/page.tsx"), /keepEntries/);

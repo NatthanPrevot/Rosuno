@@ -1066,13 +1066,16 @@ export function KeyFact({
 // One block of a record (or of a panel): an optional heading above it.
 export function Block({
   title,
+  id,
   children,
 }: {
   readonly title?: ReactNode;
+  // DEV-001: an anchor other parts of the page link to.
+  readonly id?: string;
   readonly children: ReactNode;
 }) {
   return (
-    <div className="st-blk">
+    <div className="st-blk" id={id}>
       {title === undefined ? null : <h2 className="st-h3">{title}</h2>}
       {children}
     </div>

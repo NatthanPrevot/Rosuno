@@ -677,6 +677,12 @@ test("SC-I3. every read names its exact columns, is keyed only by the ids it is 
       ["limit", 3],
     ],
   );
+  // DEV-001: the staff member identity read, one literal call with the
+  // distinct identifiers (1 to 100).
+  await expect(
+    () => reads.memberIdentities([ID(2), ID(2), ID(7)]),
+    [["rpc", "staff_member_identities", { p_user_ids: [ID(2), ID(7)] }]],
+  );
   await expect(
     () => reads.grantsOf(ID(2), 201),
     [
@@ -763,6 +769,12 @@ test("SC-I3. every read names its exact columns, is keyed only by the ids it is 
     () => reads.gateEvaluationsOf(ID(7), 5000),
     () => reads.memberUsers([]),
     () => reads.memberUsers(["x"]),
+    () => reads.memberIdentities([]),
+    () => reads.memberIdentities(["x"]),
+    () =>
+      reads.memberIdentities(
+        Array.from({ length: 101 }, (_, n) => ID(1000 + n)),
+      ),
     () => reads.grantsOf("x", 10),
     () => reads.policyTypes(0),
   ]) {

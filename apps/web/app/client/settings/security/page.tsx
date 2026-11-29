@@ -48,7 +48,10 @@ export default async function ClientSecurityPage() {
           <p className="sm muted">
             Your settings are available only to their signed-in client.
           </p>
-          <a className="btn btn-ink" href="/sign-in">
+          <a
+            className="btn btn-ink"
+            href="/sign-in?continuation=%2Fclient%2Fsettings%2Fsecurity"
+          >
             Sign in
           </a>
         </ClientGate>

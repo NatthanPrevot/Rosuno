@@ -553,3 +553,322 @@
     gap: 8px;
   }
 }
+
+/* ---------- DEV-001: the attorney application status (workspace root): the design's lifecycle line and request panel ---------- */
+.aw .aw-life {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  padding: 18px 20px;
+  list-style: none;
+  border-radius: 16px;
+  background: var(--page);
+  box-shadow:
+    0 0 0 1px var(--line),
+    var(--e1);
+}
+.aw .aw-life li {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding-right: 12px;
+}
+.aw .aw-life .ln {
+  position: absolute;
+  left: 30px;
+  right: 8px;
+  top: 11px;
+  height: 1px;
+  background: var(--line-2);
+}
+.aw .aw-life li:last-child .ln {
+  display: none;
+}
+.aw .aw-life .sn {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--page);
+  box-shadow: inset 0 0 0 1.5px var(--line-3);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.aw .aw-life .aw-life__t {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-left: -32px;
+  padding-top: 26px;
+}
+.aw .aw-life li.done .sn {
+  background: var(--ink);
+  box-shadow: none;
+  color: var(--page);
+}
+.aw .aw-life li.cur .sn {
+  box-shadow: inset 0 0 0 2px var(--ink);
+  color: var(--ink);
+}
+.aw .aw-life li.warn .sn {
+  background: var(--hold);
+  box-shadow: none;
+  color: var(--page);
+}
+.aw .aw-life li.stop .sn {
+  background: var(--no);
+  box-shadow: none;
+  color: var(--page);
+}
+.aw .aw-info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px 22px;
+  border-radius: 14px;
+  background: var(--page);
+  box-shadow:
+    0 0 0 1px var(--hold-line),
+    var(--e1);
+}
+.aw .aw-info__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.aw .aw-info__list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+@media (max-width: 760px) {
+  .aw .aw-life {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .aw .aw-life .ln {
+    display: none;
+  }
+  .aw .aw-life li {
+    align-items: center;
+  }
+  .aw .aw-life .aw-life__t {
+    margin-left: 0;
+    padding-top: 0;
+  }
+}
+
+/* DEV-001: the workspace presence (every attorney page). The sidebar's Talk
+   Now switch slot and its reason line; the Talk Now alert's countdown ring in
+   thirteen steps (twelfths of the response window still to run). */
+.aw .aw-talkrow {
+  gap: 10px;
+  align-items: flex-start;
+}
+.aw .aw-talk-slot {
+  display: inline-flex;
+}
+.aw .aw-talk-ctl {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.aw .aw-talk-why {
+  max-width: 128px;
+  text-align: right;
+}
+.aw.aw-presence {
+  background: none;
+}
+.aw .aw-call-text {
+  gap: 1px;
+  min-width: 0;
+}
+.aw .aw-call-confirm {
+  gap: 8px;
+}
+.aw .w-cring[data-step="0"] {
+  --a: 0deg;
+}
+.aw .w-cring[data-step="1"] {
+  --a: 30deg;
+}
+.aw .w-cring[data-step="2"] {
+  --a: 60deg;
+}
+.aw .w-cring[data-step="3"] {
+  --a: 90deg;
+}
+.aw .w-cring[data-step="4"] {
+  --a: 120deg;
+}
+.aw .w-cring[data-step="5"] {
+  --a: 150deg;
+}
+.aw .w-cring[data-step="6"] {
+  --a: 180deg;
+}
+.aw .w-cring[data-step="7"] {
+  --a: 210deg;
+}
+.aw .w-cring[data-step="8"] {
+  --a: 240deg;
+}
+.aw .w-cring[data-step="9"] {
+  --a: 270deg;
+}
+.aw .w-cring[data-step="10"] {
+  --a: 300deg;
+}
+.aw .w-cring[data-step="11"] {
+  --a: 330deg;
+}
+.aw .w-cring[data-step="12"] {
+  --a: 360deg;
+}
+
+/* DEV-001 pass 3: the design's deadline panel (the C-UX "cux-dl" block of theme.css) in the attorney workspace,
+   and the workspace's spinner for the waiting room. */
+.aw .cux-dl {
+  position: relative;
+  margin-top: 14px;
+  padding: 16px 18px 16px 20px;
+  border-radius: 14px;
+  background: var(--page);
+  box-shadow:
+    0 0 0 1px var(--line),
+    var(--e1);
+  text-align: left;
+}
+.aw .cux-dl::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+.aw .cux-dl.cux-t-act::before {
+  background: var(--live);
+}
+.aw .cux-dl.cux-t-late::before {
+  background: #c2610c;
+}
+.aw .cux-dl-h {
+  font-family: var(--f-display);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--ink);
+}
+.aw .cux-dl-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px 28px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.aw .cux-dl-cd,
+.aw .cux-dl-until {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.aw .cux-dl-cdl {
+  font-size: 12px;
+  color: var(--subtle);
+}
+.aw .cux-dl-n {
+  font-family: var(--f-display);
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.aw .cux-t-late .cux-dl-n {
+  color: #9a4a0b;
+}
+.aw .cux-dl-t {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.aw .cux-dl-sub {
+  margin-top: 10px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.aw .cux-dl-warn {
+  margin-top: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.aw .cux-dl-flag {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.aw .cux-dl-flag svg {
+  flex: none;
+  margin-top: 2px;
+}
+.aw .cux-dl-acts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.aw .spin {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid var(--line-2);
+  border-top-color: var(--ink);
+  animation: w-spin 0.8s linear infinite;
+}
+.aw .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* DEV-001 pass 3 (A-WS-2): the slot the presence draws the Requests count into keeps the design's count in place. */
+.aw .aw-ct-slot {
+  display: contents;
+}

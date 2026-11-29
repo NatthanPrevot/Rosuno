@@ -17,6 +17,14 @@
 // days) beside the Talk Now panel, which holds the existing Instant mode
 // form and heartbeat. Forms and their actions are unchanged. A visitor the
 // page does not admit sees the design's signed-out panel.
+//
+// DEV-001 (journey fixes): the heartbeat runs on every attorney page (the
+// workspace presence of the attorney layout), which draws the server check
+// line into this page's slot; the Instant mode button is disabled until the
+// profile is approved (turning it off stays possible), and while the
+// platform has not configured Instant mode. A date opened on its own (a
+// one-time availability rule) is listed with the availability, in its own
+// "Specific dates" card; "Time off" lists only blackouts.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -58,7 +66,6 @@ import {
   RemoveBlackoutForm,
   RuleForm,
 } from "./forms.tsx";
-import { Heartbeat } from "./heartbeat.tsx";
 
 export const metadata: Metadata = {
   title: "Schedule",
@@ -140,10 +147,13 @@ function InstantSection({
               approved.
             </Text>
           ) : null}
-          <InstantForm on={instant.on} />
+          <InstantForm
+            on={instant.on}
+            available={instant.on || (approved && instant.configured)}
+          />
         </>
       )}
-      <Heartbeat />
+      <div id="instant-heartbeat"></div>
     </aside>
   );
 }
@@ -166,7 +176,10 @@ export default async function AttorneySchedulePage() {
           access.
         </Text>
         <Cluster>
-          <ButtonLink variant="primary" href="/sign-in">
+          <ButtonLink
+            variant="primary"
+            href="/sign-in?continuation=%2Fattorney%2Fschedule"
+          >
             Sign in
           </ButtonLink>
         </Cluster>
@@ -295,29 +308,49 @@ export default async function AttorneySchedulePage() {
             )}
             <Disclosure summary="Add availability">
               <div className="aw-form">
-                <RuleForm zones={zones} defaultZone={view.displayZone} />
+                <RuleForm
+                  zones={zones}
+                  defaultZone={view.displayZone}
+                  firstUse={view.rules.length === 0}
+                />
               </div>
             </Disclosure>
           </Card>
-          <Card id="blackouts-title" title="Specific dates & time off">
-            <div className="w-dl">
-              {dates.map((rule) => (
-                <div className="w-dlr" key={rule.id}>
-                  <span className="sm b w-dld">{rule.date}</span>
-                  <span className="w-dlk open">Open</span>
-                  <span className="xs muted grow ell">{`${rule.startTime}–${rule.endTime} · ${rule.timezone}`}</span>
-                </div>
-              ))}
-              {removable.map((blackout) => (
-                <div className="w-dlr" key={blackout.id}>
-                  <span className="sm b w-dld">
-                    {formatInZone(blackout.startsAt, view.displayZone)}
-                  </span>
-                  <span className="w-dlk off">Time off</span>
-                  <span className="xs muted grow ell">{`Until ${formatInZone(blackout.endsAt, view.displayZone)}`}</span>
-                </div>
-              ))}
-            </div>
+          <Card id="dates-title" title="Specific dates">
+            {dates.length === 0 ? (
+              <Text tone="muted">
+                No single dates are open outside your weekly hours.
+              </Text>
+            ) : (
+              <div className="w-dl">
+                {dates.map((rule) => (
+                  <div className="w-dlr" key={rule.id}>
+                    <span className="sm b w-dld">{rule.date}</span>
+                    <span className="w-dlk open">Open</span>
+                    <span className="xs muted grow ell">{`${rule.startTime}–${rule.endTime} · ${rule.timezone}`}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <p className="xs subtle">
+              Open a single date with &ldquo;Add availability&rdquo; above,
+              choosing &ldquo;On one date only&rdquo;.
+            </p>
+          </Card>
+          <Card id="blackouts-title" title="Time off">
+            {removable.length === 0 ? null : (
+              <div className="w-dl">
+                {removable.map((blackout) => (
+                  <div className="w-dlr" key={blackout.id}>
+                    <span className="sm b w-dld">
+                      {formatInZone(blackout.startsAt, view.displayZone)}
+                    </span>
+                    <span className="w-dlk off">Time off</span>
+                    <span className="xs muted grow ell">{`Until ${formatInZone(blackout.endsAt, view.displayZone)}`}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             {removable.length === 0 ? (
               <Text tone="muted">
                 You have no current or upcoming blackouts.
@@ -352,7 +385,11 @@ export default async function AttorneySchedulePage() {
             )}
             <Disclosure summary="Add a blackout">
               <div className="aw-form">
-                <BlackoutForm zones={zones} defaultZone={view.displayZone} />
+                <BlackoutForm
+                  zones={zones}
+                  defaultZone={view.displayZone}
+                  firstUse={view.rules.length === 0}
+                />
               </div>
             </Disclosure>
           </Card>
@@ -395,8 +432,8 @@ export default async function AttorneySchedulePage() {
         />
       </div>
       <Cluster>
-        <ButtonLink variant="tertiary" href="/attorney">
-          Attorney workspace
+        <ButtonLink variant="tertiary" href="/attorney/dashboard">
+          Back to Overview
         </ButtonLink>
       </Cluster>
     </AttorneyWorkspace>

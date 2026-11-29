@@ -6,8 +6,9 @@
 // shows. The page only reads; the one form posts an explicit start request
 // to the server action, which decides afresh on the server. The page reads no
 // route parameter, query, header, cookie, or form field of its own. A
-// visitor who is not signed in sees informational content and the existing
-// sign-in only: no account is created here. The start form is offered only
+// visitor who is not signed in sees informational content, the existing
+// sign-in and a link to the attorney registration entry (DEV-001): no
+// account is created here. The start form is offered only
 // when the privileged start boundary is configured, checked without building
 // it (P3-003), so a start that would certainly fail is never offered. Every refusal reason shows the
 // same fixed message, and no state shows an identifier or record. Starting an
@@ -19,7 +20,19 @@
 // with the breadcrumb back to For attorneys, the page title, and the
 // design's steps beside the step card (starting the application here, the
 // professional details in professional setup, then Rosuno's review). The
-// one start form and every fixed state are unchanged.
+// one start form and every fixed state are unchanged. DEV-001 registration
+// and routing: a visitor who is not signed in is offered the attorney
+// registration entry (/sign-up?path=attorney) and sign-in that returns here;
+// an application on record continues to the professional details (the
+// application itself) and links its status page. Starting runs at the
+// account's current sign-in (the start action stays outside the step-up
+// gate, as before); the start state says plainly that the attorney pages
+// then ask for the authenticator code (the MVP-001 S2 step-up for every
+// attorney principal, an applicant included, which is unchanged).
+//
+// DEV-001 (hosted-test D8): an application on record is shown without the
+// start steps, which this page cannot keep current (it reads no stage): its
+// progress and current stage are on the application pages it links.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -178,6 +191,11 @@ export default async function AttorneyApplicationPage() {
           application is kept per account, so starting it again never creates
           another.
         </Text>
+        <Text tone="muted">
+          Starting needs no code. Once it is started, attorney pages ask for
+          sign-in security: you&apos;ll set up an authenticator app and confirm
+          a 6-digit code, then continue with your professional details.
+        </Text>
         <ApplicationMeaning />
         <form action={startApplication}>
           <input
@@ -197,21 +215,22 @@ export default async function AttorneyApplicationPage() {
   }
   if (entry.status === "on-record") {
     return (
-      <ApplicationFrame
-        title="Attorney application on record"
-        steps="on-record"
-      >
+      <ApplicationFrame title="Attorney application on record">
         <Alert tone="success" title="Application on record" role="status">
           This account has an attorney application. Another cannot be started,
           and the existing application is unchanged.
         </Alert>
         <Text tone="muted">
-          The attorney workspace shows the application&apos;s current stage.
+          Continue with your professional details, or see where your application
+          stands: your application page shows each step and its current stage.
         </Text>
         <ApplicationMeaning />
         <Cluster>
-          <ButtonLink variant="primary" href="/attorney">
-            Open the attorney workspace
+          <ButtonLink variant="primary" href="/attorney/professional">
+            Continue your application
+          </ButtonLink>
+          <ButtonLink variant="secondary" href="/attorney/application">
+            Application status
           </ButtonLink>
           <ReturnHome />
         </Cluster>
@@ -220,15 +239,22 @@ export default async function AttorneyApplicationPage() {
   }
   if (entry.status === "sign-in-required") {
     return (
-      <ApplicationFrame title="Attorney application">
+      <ApplicationFrame title="Apply to join Rosuno">
         <Text tone="muted">
-          Attorneys apply with an existing Rosuno account whose email address is
-          confirmed. Sign in with that account to see whether an application can
-          be started.
+          Attorneys apply with a Rosuno account whose email address is
+          confirmed. New to Rosuno? Create your attorney account first; once you
+          confirm your email address, you&apos;ll continue here. Already have an
+          account? Sign in to see whether an application can be started.
         </Text>
         <ApplicationMeaning />
         <Cluster>
-          <ButtonLink variant="primary" href="/sign-in">
+          <ButtonLink variant="primary" href="/sign-up?path=attorney">
+            Create an attorney account
+          </ButtonLink>
+          <ButtonLink
+            variant="secondary"
+            href="/sign-in?continuation=%2Fattorney%2Fapply"
+          >
             Sign in
           </ButtonLink>
           <ReturnHome />

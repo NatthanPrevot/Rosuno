@@ -25,12 +25,20 @@
 // Nothing else of a Request (no message, amount or quote) is read here. With
 // none the card is not shown, as in the design; an unreadable list shows the
 // card's unavailable line and writes one log line with no client data.
+//
+// DEV-001 (journey fixes; screenshot 10, CX-04): the next-consultation card
+// names the attorney and the practice area (client_consultation_parties, the
+// read the consultation pages use, made only when there is a card to show)
+// and says "Join" when the room is ready or live, linking to the
+// consultation page's join form; times are shown in the viewer's own time
+// zone, and the page refreshes itself every 30 seconds while visible.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
 import {
   clientDisplayStateOf,
+  resolveClientConsultationParties,
   resolveClientConsultations,
   type ClientConsultationEntry,
 } from "../../src/application/consultation-outcomes.ts";
@@ -67,6 +75,8 @@ import {
   PATH_LABELS,
 } from "../../src/presentation/consultation-labels.ts";
 import { Alert } from "../../src/presentation/design-system.tsx";
+import { LiveRefresh } from "../../src/presentation/live-refresh.tsx";
+import { LocalTime } from "../../src/presentation/local-time.tsx";
 import { SitePage } from "../../src/presentation/site-chrome.tsx";
 import { SECTION_UNAVAILABLE } from "../../src/presentation/workspace-labels.ts";
 import { signOut } from "../sign-in/actions.ts";
@@ -83,11 +93,17 @@ const RECENT_ACTIVITY = 5;
 function NextConsultation({
   entry,
   current,
+  attorneyName,
+  practiceArea,
 }: {
   readonly entry: ClientConsultationEntry;
   readonly current: boolean;
+  readonly attorneyName: string | null;
+  readonly practiceArea: string | null;
 }) {
-  const state = CLIENT_STATE_LABELS[clientDisplayStateOf(entry)];
+  const shown = clientDisplayStateOf(entry);
+  const state = CLIENT_STATE_LABELS[shown];
+  const joinNow = shown === "ready" || shown === "live";
   return (
     <section className="cx-card cx-next" aria-labelledby="cx-next-h">
       <ConsultationTile modality={entry.modality} size="next" />
@@ -104,8 +120,22 @@ function NextConsultation({
           </p>
         ) : (
           <p className="cx-when">
-            <span className="nw">{dayText(entry.bookingStart)}</span>
-            <span className="t nw">{` · ${clockText(entry.bookingStart)}`}</span>
+            <span className="nw">
+              <LocalTime at={entry.bookingStart} style="day-time" />
+            </span>
+          </p>
+        )}
+        {attorneyName === null && practiceArea === null ? null : (
+          <p className="cx-next-who">
+            {attorneyName === null ? null : (
+              <span className="nw">{attorneyName}</span>
+            )}
+            {attorneyName === null || practiceArea === null ? null : (
+              <span className="cx-sep">·</span>
+            )}
+            {practiceArea === null ? null : (
+              <span className="cx-next-area">{practiceArea}</span>
+            )}
           </p>
         )}
         <p className="cx-next-meta">
@@ -122,9 +152,41 @@ function NextConsultation({
         </p>
       </div>
       <div className="cx-next-act">
-        <a className="btn btn-ink" href={`/client/consultations/${entry.id}`}>
-          View details
-        </a>
+        {joinNow ? (
+          <a
+            className="btn btn-ink"
+            href={`/client/consultations/${entry.id}#room`}
+          >
+            Join
+          </a>
+        ) : (
+          <>
+            {/* DEV-001 pass 3 (N-C5): Join is offered once the room opens;
+                until then it is shown disabled with the opening time. */}
+            {entry.opensAt === null ? null : (
+              <>
+                <button
+                  className="btn btn-ink"
+                  type="button"
+                  disabled
+                  aria-describedby={`join-opens-${entry.id}`}
+                >
+                  Join
+                </button>
+                <span className="xs subtle" id={`join-opens-${entry.id}`}>
+                  {"Join opens at "}
+                  <LocalTime at={entry.opensAt} style="day-time" />
+                </span>
+              </>
+            )}
+            <a
+              className="btn btn-line btn-sm"
+              href={`/client/consultations/${entry.id}`}
+            >
+              View details
+            </a>
+          </>
+        )}
       </div>
     </section>
   );
@@ -169,7 +231,7 @@ export default async function ClientWorkspacePage() {
       <SitePage session={shell.session} signOut={signOut}>
         <ClientGate heading="Sign in to continue">
           <p className="sm muted">Sign in to see your account.</p>
-          <a className="btn btn-ink" href="/sign-in">
+          <a className="btn btn-ink" href="/sign-in?continuation=%2Fclient">
             Sign in
           </a>
         </ClientGate>
@@ -246,8 +308,19 @@ export default async function ClientWorkspacePage() {
     requests.status === "ready" &&
     open.length === 0;
   const pendingCard = requests.status !== "ready" || open.length > 0;
+  // DEV-001: the next consultation's attorney and practice area, read only
+  // when the card is shown.
+  const parties =
+    focus === null
+      ? null
+      : await resolveClientConsultationParties(CLIENT_OUTCOME_SOURCES);
+  const party =
+    focus !== null && parties !== null && parties.status === "ready"
+      ? (parties.parties.get(focus.id) ?? null)
+      : null;
   return (
     <SitePage session={shell.session} signOut={signOut}>
+      <LiveRefresh seconds={30} />
       <ClientAccount area="overview" heading="Overview">
         <div className="cx-ov2">
           {home === null ? (
@@ -262,7 +335,12 @@ export default async function ClientWorkspacePage() {
               </div>
             </section>
           ) : focus !== null ? (
-            <NextConsultation entry={focus} current={home.active.length > 0} />
+            <NextConsultation
+              entry={focus}
+              current={home.active.length > 0}
+              attorneyName={party?.attorneyName ?? null}
+              practiceArea={party?.practiceArea ?? null}
+            />
           ) : firstVisit ? (
             <section
               className="cx-card cx-empty-hero"

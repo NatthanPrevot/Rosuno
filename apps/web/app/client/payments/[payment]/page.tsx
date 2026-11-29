@@ -101,7 +101,10 @@ export default async function PaymentReceiptPage({
           <p className="sm muted">
             Sign in to your client account to see your payment receipt.
           </p>
-          <a className="btn btn-ink" href="/sign-in">
+          <a
+            className="btn btn-ink"
+            href={`/sign-in?continuation=%2Fclient%2Fpayments%2F${encodeURIComponent(payment)}`}
+          >
             Sign in
           </a>
         </ClientGate>

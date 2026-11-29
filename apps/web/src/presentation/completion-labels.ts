@@ -170,6 +170,10 @@ export const CANCEL_LABEL = "Cancel the consultation";
 export const CANCEL_CONFIRM_PROMPT =
   "Please confirm that you want to cancel this consultation.";
 export const CANCEL_CONFIRM_LABEL = "Confirm the cancellation";
+// DEV-001 pass 3 (N-C11): the title of the design's cancellation modal.
+export const CANCEL_DIALOG_TITLE = "Cancel this consultation?";
+// DEV-001 pass 3 (N-A2): the title of the end-early confirmation.
+export const END_EARLY_DIALOG_TITLE = "End early by agreement?";
 export const CANCEL_KEEP_LABEL = "Keep the consultation";
 export const END_EARLY_NOTE =
   "End early only when you and the client agree. The client is told the recorded outcome.";

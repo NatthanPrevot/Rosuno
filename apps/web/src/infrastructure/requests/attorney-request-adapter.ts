@@ -32,6 +32,7 @@ import {
 import { readEnvironmentConfiguration } from "../environment/environment-configuration.ts";
 import { ATTORNEY_PRINCIPAL_SOURCE } from "../identity/attorney-principal-source.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../identity/server-session-source.ts";
+import { runDueJobsInline } from "../jobs/job-worker-adapter.ts";
 import { errorFieldsOf, type LogFields } from "../observability/log.ts";
 import { logRequestEvent } from "../observability/request-log.ts";
 import {
@@ -324,4 +325,8 @@ export const ATTORNEY_REQUEST_SOURCES: AttorneyRequestSources = Object.freeze({
   reads: createAttorneyRequestReads(),
   writes: createAttorneyRequestWrites(),
   environment: () => readEnvironmentConfiguration(),
+  // DEV-001 (immediate processing): a decision's jobs run inline at once.
+  drain: async () => {
+    await runDueJobsInline();
+  },
 });

@@ -474,20 +474,17 @@ test("DTC-8. sign-in without a continuation goes to the workspace route, which d
   const page = read("app/workspace/page.tsx");
   const code = page.replace(/^\s*\/\/.*$/gm, "");
   assert.match(code, /robots: \{ index: false, follow: false \},/);
+  // DEV-001 registration and routing: the route hands the decision to the
+  // centralized routing module over the account standing sources, once, and
+  // renders nothing of its own; the routing matrix (each standing to its one
+  // destination, failing closed) is pinned in
+  // tests/dev-001-workspace-routing.test.mjs.
   assert.match(
     code,
-    /await connection\(\);\n {2}redirect\(await workspaceOf\(\)\);/,
+    /await connection\(\);\n {2}redirect\(await resolveWorkspaceDestination\(ACCOUNT_STANDING_SOURCES\)\);/,
   );
-  assert.ok(
-    flat(code).includes(
-      'const staff = await resolveStaffHome(STAFF_CONFIGURATION_SOURCES); if (staff.status === "ready") { return "/staff"; }',
-    ),
-  );
-  assert.ok(
-    flat(code).includes(
-      'if (attorney.status === "granted") { return "/attorney"; } return staff.status === "sign-in-required" && attorney.status === "sign-in-required" ? "/sign-in" : "/client"; } catch { return "/client"; }',
-    ),
-  );
+  assert.equal(code.match(/resolveWorkspaceDestination\(/g).length, 1);
+  assert.equal(code.match(/redirect\(/g).length, 1);
   assert.doesNotMatch(
     code,
     /searchParams|params|headers\(|cookies\(|process\.env|\.rpc\(|\.insert\(|\.update\(|grantCapability|createPolicy/,

@@ -7,8 +7,16 @@
 // decides everything again. MVP-001 S6: once the selection is recorded, the
 // form offers the request review for exactly the Referral the database
 // created.
+//
+// DEV-001 (journey fixes; C-REQ-2): when the directory card already chose
+// Talk now or Schedule (the selection's availability), the path is posted as
+// that choice and not asked again; with one open legal matter it is chosen
+// already; once the database records the selection the client goes straight
+// to Review for exactly the Referral it created (the link stays for a page
+// without script).
 
-import { useActionState } from "react";
+import { useRouter } from "next/navigation";
+import { useActionState, useEffect } from "react";
 
 import { requestReviewPathFor } from "../../../src/application/consultation-request.ts";
 import {
@@ -46,6 +54,17 @@ export function SelectionForm({
     INITIAL_SELECTION_STATE,
   );
   const message = selectionMessage(state);
+  const router = useRouter();
+  useEffect(() => {
+    if (state.status === "created") {
+      router.push(requestReviewPathFor(state.referralId));
+    }
+  }, [state, router]);
+  const chosenPath =
+    selection.availability === "instant" ||
+    selection.availability === "scheduled"
+      ? selection.availability
+      : null;
   return (
     <Stack>
       {message === null ? null : (
@@ -96,30 +115,35 @@ export function SelectionForm({
                   name="intake"
                   value={intake.id}
                   required
-                  label={`Intake started ${utcText(intake.createdAt)}`}
+                  defaultChecked={intakes.length === 1}
+                  label={`Legal matter started ${utcText(intake.createdAt)}`}
                   hint={INTAKE_STATE_LABELS[intake.state].label}
                 />
               ))}
             </FieldGroup>
-            <FieldGroup legend="How soon do you need help?">
-              <Choice
-                type="radio"
-                name="path"
-                value="instant"
-                required
-                label={PATH_LABELS.instant}
-              />
-              <Choice
-                type="radio"
-                name="path"
-                value="scheduled"
-                required
-                label={PATH_LABELS.scheduled}
-              />
-            </FieldGroup>
+            {chosenPath === null ? (
+              <FieldGroup legend="How soon do you need help?">
+                <Choice
+                  type="radio"
+                  name="path"
+                  value="instant"
+                  required
+                  label={PATH_LABELS.instant}
+                />
+                <Choice
+                  type="radio"
+                  name="path"
+                  value="scheduled"
+                  required
+                  label={PATH_LABELS.scheduled}
+                />
+              </FieldGroup>
+            ) : (
+              <input type="hidden" name="path" value={chosenPath} />
+            )}
             <Cluster>
               <Button variant="primary" type="submit" disabled={pending}>
-                Confirm selection
+                Continue to review
               </Button>
             </Cluster>
           </Stack>

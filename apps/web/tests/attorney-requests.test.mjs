@@ -22,6 +22,7 @@ import {
   MAX_QUEUE,
   QUEUE_COLUMNS,
   resolveAttorneyQueue,
+  resolveIncomingRequests,
   resolveAttorneyRequest,
 } from "../src/application/attorney-requests.ts";
 import {
@@ -275,6 +276,87 @@ test("S8-APP-1. the queue shows exactly the database's own Requests awaiting the
     });
   }
   assert.deepEqual(QUEUE_COLUMNS.includes("client_message"), false);
+});
+
+// DEV-001: the workspace presence's incoming read.
+test("S8-APP-1b. the presence's incoming read answers the admitted stage; before approval it reads nothing; when approved it answers the queue's Requests not past a deadline without any amount, and follows only one of the attorney's own Requests by a valid id", async () => {
+  const applicant = world({ stage: "applicant" });
+  assert.deepEqual(await resolveIncomingRequests(applicant.sources, REQUEST), {
+    status: "ready",
+    stage: "applicant",
+    entries: [],
+    watched: null,
+  });
+  assert.deepEqual(applicant.calls, [["principal", SUBJECT]]);
+  const approved = world({
+    queue: rows([
+      queueRow({
+        request_path: "instant",
+        slot_start_at: null,
+        slot_end_at: null,
+      }),
+      queueRow({ request_id: OTHER, expired_due: true }),
+    ]),
+  });
+  const view = await resolveIncomingRequests(approved.sources);
+  assert.equal(view.status, "ready");
+  assert.equal(view.stage, "approved");
+  assert.equal(view.watched, null);
+  assert.deepEqual(view.entries, [
+    {
+      id: REQUEST,
+      path: "instant",
+      modality: "synthetic_video",
+      durationMinutes: 30,
+      slotStart: null,
+      decideBy: "2026-11-18T10:15:00+00:00",
+      createdAt: NOW,
+    },
+  ]);
+  for (const entry of view.entries) {
+    assert.ok(!("listedPriceMinor" in entry) && !("currency" in entry));
+  }
+  assert.deepEqual(approved.calls, [["principal", SUBJECT], ["queue"]]);
+  // Following one Request after deciding it in the alert.
+  const followed = world({ queue: rows([]), request: rows([ACCEPTED()]) });
+  const after = await resolveIncomingRequests(followed.sources, REQUEST);
+  assert.deepEqual(after.watched, {
+    id: REQUEST,
+    state: "accepted",
+    consultationId: CONSULTATION,
+    consultationState: "scheduled",
+  });
+  // A malformed id is never read; no row (another attorney's) follows nothing.
+  const malformed = world();
+  assert.equal(
+    (await resolveIncomingRequests(malformed.sources, "../x")).watched,
+    null,
+  );
+  assert.ok(!malformed.calls.some((c) => c[0] === "request"));
+  const foreign = world({ request: rows([]) });
+  assert.equal(
+    (await resolveIncomingRequests(foreign.sources, OTHER)).watched,
+    null,
+  );
+  // Refusals and unreadable answers.
+  assert.deepEqual(
+    await resolveIncomingRequests(world({ subject: null }).sources),
+    { status: "sign-in-required" },
+  );
+  assert.deepEqual(
+    await resolveIncomingRequests(world({ stage: null }).sources),
+    { status: "denied" },
+  );
+  assert.deepEqual(
+    await resolveIncomingRequests(world({ queue: UNREADABLE }).sources),
+    { status: "unavailable" },
+  );
+  assert.deepEqual(
+    await resolveIncomingRequests(
+      world({ queue: rows([{ ...queueRow(), client_name: "x" }]) }).sources,
+    ),
+    { status: "unavailable" },
+  );
 });
 
 test("S8-APP-2. one Request: a malformed id is not found before anything is read, no row is not found (another attorney's, unknown or never offered alike), the server's expiry flag shows expired and offers no decision, a Request that could not go ahead is shown so, and an accepted one carries its Consultation and Booking", async () => {
@@ -819,17 +901,30 @@ test("S8-APP-7. the attorney request routes are exactly the gated queue, the gat
   }
   const actions = read("app/attorney/requests/actions.ts");
   assert.match(actions, /^"use server";\n/);
+  // DEV-001: after a decision the decided Request's own page (named only by
+  // its checked id), the Overview, the Consultation list and the week view
+  // are refreshed too; the workspace presence's poll goes through the same
+  // gate and calls only the incoming-requests use case.
   for (const call of [
-    "return gated(() => acceptAttorneyRequest(ATTORNEY_REQUEST_SOURCES, formData));",
+    "return gated(() =>\n    acceptAttorneyRequest(ATTORNEY_REQUEST_SOURCES, formData).then((state) =>\n      refreshed(formData, state),\n    ),\n  );",
+    "return gated(() =>\n    declineAttorneyRequest(ATTORNEY_REQUEST_SOURCES, formData).then((state) =>\n      refreshed(formData, state),\n    ),\n  );",
+    "return gated(() =>\n    resolveIncomingRequests(ATTORNEY_REQUEST_SOURCES, watching),\n  );",
     'revalidatePath("/attorney/requests");',
+    'revalidatePath("/attorney/dashboard");',
+    'revalidatePath("/attorney/consultations");',
+    'revalidatePath("/attorney/schedule/week");',
+    "revalidatePath(`/attorney/requests/${request}`);",
   ]) {
     assert.ok(codeOf(actions).includes(call), call);
   }
+  assert.equal(codeOf(actions).match(/revalidatePath\(/g).length, 5);
   const forms = read("app/attorney/requests/[request]/forms.tsx");
   assert.match(forms, /^"use client";\n/);
+  // DEV-001: the decision panel's two forms, then the Overview's inline
+  // decision (InlineDecision) with the same two.
   assert.deepEqual(
     [...codeOf(forms).matchAll(/\bname="([^"]+)"/g)].map((m) => m[1]),
-    ["request", "request"],
+    ["request", "request", "request", "request"],
   );
   for (const file of [
     "app/attorney/requests/page.tsx",

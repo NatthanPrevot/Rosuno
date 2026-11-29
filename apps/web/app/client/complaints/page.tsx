@@ -72,7 +72,10 @@ export default async function ClientComplaintsPage({
       <SitePage session={shell.session} signOut={signOut}>
         <ClientGate heading="Sign in to continue">
           <p className="sm muted">Sign in to report a problem.</p>
-          <a className="btn btn-ink" href="/sign-in">
+          <a
+            className="btn btn-ink"
+            href="/sign-in?continuation=%2Fclient%2Fcomplaints"
+          >
             Sign in
           </a>
         </ClientGate>

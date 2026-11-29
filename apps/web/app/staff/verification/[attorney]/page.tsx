@@ -15,6 +15,14 @@
 // the professional records and their evidence, the current assessment
 // (shown, never recorded), the recorded determinations and the history,
 // each with its unchanged forms.
+//
+// DEV-001 (journey fixes, S-APP-2): a "What remains before listing" block,
+// per jurisdiction of the records in scope, from the data this page already
+// read: the profile stage (when in scope), whether a licence there has a
+// recorded source check, whether a practice area there is authorised, and the
+// current assessment's result, each line linking to where it is decided;
+// offers and hours are set by the attorney. A "Recorded" notice stays in view
+// after any change on the page (hosted-test D5).
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -52,6 +60,7 @@ import {
   DeterminationForm,
   DisciplineForm,
   FindingForm,
+  RecordedNotice,
   SourceUnavailableForm,
   StageForm,
 } from "../forms.tsx";
@@ -157,7 +166,10 @@ export default async function StaffReviewPage({
             tone="neutral"
             role="status"
             links={
-              <a className="btn btn-ink btn-sm" href="/sign-in">
+              <a
+                className="btn btn-ink btn-sm"
+                href={`/sign-in?continuation=%2Fstaff%2Fverification%2F${encodeURIComponent(attorney)}`}
+              >
                 Sign in
               </a>
             }
@@ -224,6 +236,85 @@ export default async function StaffReviewPage({
       }
       back={BACK}
     >
+      <RecordedNotice />
+      <Block title="What remains before listing">
+        {view.assessments.length === 0 ? (
+          <p className="st-emd">
+            No jurisdiction in your scope has records to assess yet.
+          </p>
+        ) : (
+          view.assessments.map((entry) => {
+            const here = view.records.filter(
+              (record) => record.jurisdictionId === entry.jurisdictionId,
+            );
+            const licenceChecked = here.some(
+              (record) =>
+                record.kind === "license" && record.evidence.length > 0,
+            );
+            const areaAuthorised = here.some(
+              (record) =>
+                record.kind === "practice_area_authorisation" &&
+                record.details.some(
+                  ([label, value]) =>
+                    label === "Status" && value === "authorised",
+                ),
+            );
+            const result = RESULT_LABELS[entry.assessment.result];
+            const steps: readonly (readonly [
+              string,
+              boolean | null,
+              string,
+            ])[] = [
+              [
+                "Profile stage approved",
+                profile === null ? null : profile.stage === "approved",
+                "#staff-review-application",
+              ],
+              [
+                "Licence source check recorded",
+                licenceChecked,
+                "#staff-review-records",
+              ],
+              [
+                "Practice area authorised",
+                areaAuthorised,
+                "#staff-review-records",
+              ],
+            ];
+            return (
+              <div key={entry.jurisdictionId} className="st-subcard">
+                <div className="st-ptop">
+                  <h3 className="st-h2s">{entry.jurisdiction}</h3>
+                  <span className="grow"></span>
+                  <Status tone={result.tone}>
+                    {`Assessment: ${result.label}`}
+                  </Status>
+                </div>
+                <ul className="st-checks">
+                  {steps.map(([label, done, href]) => (
+                    <li key={label}>
+                      <a className="st-link" href={href}>
+                        {label}
+                      </a>
+                      {": "}
+                      {done === null
+                        ? "needs jurisdiction-free access to see"
+                        : done
+                          ? "done"
+                          : "not yet"}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })
+        )}
+        <p className="st-emd">
+          Offers and hours are set by the attorney. Listing also needs a
+          recorded eligibility determination; record one from the current
+          assessment below.
+        </p>
+      </Block>
       {profile === null ? (
         <Block>
           <Alert tone="information" title="Profile not in your scope">
@@ -232,7 +323,7 @@ export default async function StaffReviewPage({
           </Alert>
         </Block>
       ) : (
-        <Block title="Application">
+        <Block title="Application" id="staff-review-application">
           <KeyValues
             items={[
               [
@@ -274,7 +365,10 @@ export default async function StaffReviewPage({
         </Block>
       )}
 
-      <Block title="Professional records and evidence">
+      <Block
+        title="Professional records and evidence"
+        id="staff-review-records"
+      >
         {view.records.length === 0 ? (
           <p className="st-emd">No professional records in your scope.</p>
         ) : (

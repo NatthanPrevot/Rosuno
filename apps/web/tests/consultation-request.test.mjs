@@ -25,6 +25,7 @@ import {
   resolveConsultationRequest,
   resolveIntakeRequests,
   resolveRequestReview,
+  resolveReviewMatter,
   REVIEW_COLUMNS,
   messageLength,
   MESSAGE_CEILING,
@@ -1188,16 +1189,35 @@ test("S6-11. the request routes are exactly the review page, the request page, t
   ]);
   const review = codeOf(read("app/client/requests/new/page.tsx"));
   assert.match(review, /await connection\(\);/);
+  // DEV-001 (journey fixes): without a Referral the page sends the client
+  // to the guided start (Legal matters); with a single option it loads that
+  // option (both addresses fixed or rebuilt from checked values).
   assert.match(
     review,
-    /const view = await resolveRequestReview\(\n {4}REQUEST_SOURCES,\n {4}requestReviewQueryOf\(await searchParams\),\n {2}\);\n {2}if \(view\.status === "not-found"\) \{\n {4}notFound\(\);\n {2}\}/,
+    /const query = requestReviewQueryOf\(await searchParams\);\n {2}if \(query\.referralId === null\) \{\n {4}redirect\("\/client\/intakes"\);\n {2}\}\n {2}const view = await resolveRequestReview\(REQUEST_SOURCES, query\);\n {2}if \(view\.status === "not-found"\) \{\n {4}notFound\(\);\n {2}\}/,
+  );
+  assert.equal(review.match(/\bredirect\(/g).length, 2);
+  assert.ok(
+    review.includes(
+      "redirect(reviewPathWith(view.referralId, optionValueOf(view.options[0])));",
+    ),
   );
   // The choice forms are plain first-party GETs of this page, carrying only
-  // the Referral, the option and the start time.
-  assert.deepEqual(review.match(/<form\b[^>]*>/g), [
-    '<form action="/client/requests/new" method="get">',
-    '<form action="/client/requests/new" method="get">',
+  // the Referral, the option and the start time. DEV-001: each is the
+  // choice form that applies a choice as soon as it is made (a GET of the
+  // same page; its button stays for a browser without script).
+  assert.deepEqual(review.match(/<ChoiceForm\b[^>]*>/g), [
+    '<ChoiceForm action="/client/requests/new">',
+    '<ChoiceForm action="/client/requests/new">',
   ]);
+  assert.equal(review.match(/<form\b/g), null);
+  const choiceForm = read("src/presentation/choice-form.tsx");
+  assert.match(choiceForm, /^"use client";\n/);
+  assert.ok(
+    choiceForm.includes(
+      '<form action={action} method="get" onChange={choose}>',
+    ),
+  );
   assert.deepEqual(
     [...review.matchAll(/\bname="([^"]+)"/g)].map((m) => m[1]),
     ["referral", "option", "referral", "option", "slot"],
@@ -1209,7 +1229,10 @@ test("S6-11. the request routes are exactly the review page, the request page, t
     detail,
     /const \{ request \} = await params;\n {2}const view = await resolveConsultationRequest\(REQUEST_SOURCES, request\);\n {2}if \(view\.status === "not-found"\) \{\n {4}notFound\(\);\n {2}\}/,
   );
-  assert.ok(detail.includes("{view.withdrawable ? <WithdrawRequestForm"));
+  // DEV-001 pass 3 (N-C4): the withdrawal (now with the attorney's first
+  // name for its confirmation) is still offered only while the page reports
+  // the Request withdrawable.
+  assert.match(detail, /\{view\.withdrawable \? \(\s*<WithdrawRequestForm\b/);
   const actions = read("app/client/requests/actions.ts");
   assert.match(actions, /^"use server";\n/);
   // MVP-001 S7: exactly one more action, the payment authorization, which
@@ -1223,10 +1246,17 @@ test("S6-11. the request routes are exactly the review page, the request page, t
     "redirect(requestPathFor(state.requestId));",
     "const state = await authorizeRequestPayment(CLIENT_PAYMENT_SOURCES, formData);",
     'if (state.status === "redirect") {\n    redirect(state.url);\n  }',
+    // DEV-001 pass 3 (N-C1): a created Request starts its payment step with
+    // exactly its own id through the same use case and production sources,
+    // and redirects only to the address that use case answers.
+    'payment.set("request", state.requestId);\n    const next = await authorizeRequestPayment(CLIENT_PAYMENT_SOURCES, payment);',
+    'if (next.status === "redirect") {\n      redirect(next.url);\n    }\n    redirect(requestPathFor(state.requestId));',
   ]) {
     assert.ok(codeOf(actions).includes(call), call);
   }
-  assert.equal(codeOf(actions).match(/\bredirect\(/g).length, 2);
+  // DEV-001 pass 3 (N-C1): one more redirect, to the provider's hosted page
+  // the payment use case answers after a creation.
+  assert.equal(codeOf(actions).match(/\bredirect\(/g).length, 3);
   const confirm = read("app/client/requests/new/forms.tsx");
   assert.match(confirm, /^"use client";\n/);
   // MVP-001 S6 PS-A3: and the optional message.
@@ -1519,4 +1549,61 @@ test("S6-14. PS-A3: the adapter sends the message as p_client_message and refuse
     });
     assert.equal(calls.length, before);
   }
+});
+
+// DEV-001 pass 3 (C-REQ-3): the client's own legal matter for the review.
+test("DEV-001-P3-1. the review's legal matter is read for the verified client's own Referral only, strictly (exactly the three columns, the same Referral, a valid Intake id, a short area name or null) and is null whenever it cannot be read; nothing else is read", async () => {
+  const matter = (rowsAnswer) => {
+    const h = harness();
+    const reads = h.sources.reads;
+    h.sources.reads = async () => ({
+      ...(await reads()),
+      matter: async (referral) => {
+        h.calls.push(["matter", referral]);
+        return rowsAnswer;
+      },
+    });
+    return h;
+  };
+  const row = (fields = {}) => ({
+    referral_id: REFERRAL,
+    intake_id: INTAKE,
+    practice_area_name: "Synthetic area",
+    ...fields,
+  });
+  const ok = matter(rows([row()]));
+  assert.deepEqual(await resolveReviewMatter(ok.sources, REFERRAL), {
+    intakeId: INTAKE,
+    practiceArea: "Synthetic area",
+  });
+  assert.deepEqual(ok.calls, [["matter", REFERRAL]]);
+  const none = matter(rows([row({ practice_area_name: null })]));
+  assert.deepEqual(await resolveReviewMatter(none.sources, REFERRAL), {
+    intakeId: INTAKE,
+    practiceArea: null,
+  });
+  for (const answer of [
+    rows([]),
+    rows([row(), row()]),
+    rows([row({ referral_id: INTAKE })]),
+    rows([row({ intake_id: "not-an-id" })]),
+    rows([row({ practice_area_name: " " })]),
+    rows([{ ...row(), extra: 1 }]),
+    UNREADABLE,
+  ]) {
+    assert.equal(
+      await resolveReviewMatter(matter(answer).sources, REFERRAL),
+      null,
+    );
+  }
+  // A malformed id reads nothing; a signed-out visitor or a session without
+  // the read reads nothing either.
+  const bad = matter(rows([row()]));
+  assert.equal(await resolveReviewMatter(bad.sources, "x"), null);
+  assert.deepEqual(bad.calls, []);
+  const signedOut = matter(rows([row()]));
+  signedOut.state.subject = null;
+  assert.equal(await resolveReviewMatter(signedOut.sources, REFERRAL), null);
+  assert.deepEqual(signedOut.calls, []);
+  assert.equal(await resolveReviewMatter(harness().sources, REFERRAL), null);
 });

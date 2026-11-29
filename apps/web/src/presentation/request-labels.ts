@@ -66,6 +66,22 @@ export function utcText(timestamp: string): string {
   return `${new Date(timestamp).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
+// DEV-001: the latest time to respond, as the pages show it: the server's
+// decide-by instant, or the held time's start when that comes first (a
+// scheduled Request whose reply window runs past its start ends at the
+// start). Display only: the server decides every expiry.
+export function respondByOf(
+  decideBy: string | null,
+  slotStart: string | null,
+): string | null {
+  if (decideBy === null) {
+    return null;
+  }
+  return slotStart !== null && Date.parse(slotStart) < Date.parse(decideBy)
+    ? slotStart
+    : decideBy;
+}
+
 export function validityText(seconds: number): string {
   if (seconds % 3600 === 0) {
     const hours = seconds / 3600;
@@ -100,6 +116,9 @@ export const ALREADY_REQUESTED =
 
 export const SERVER_TIME_NOTE =
   "Times are in UTC. Rosuno's server decides when a request expires; this page only shows it.";
+// DEV-001 pass 3 (T0-3): beside the viewer's zone label.
+export const SERVER_TIME_DECIDES_NOTE =
+  "Rosuno's server decides when a request expires; this page only shows it.";
 
 export const QUOTE_NOTE =
   "If you confirm, this price is fixed for your request and is held until the time shown on your request.";

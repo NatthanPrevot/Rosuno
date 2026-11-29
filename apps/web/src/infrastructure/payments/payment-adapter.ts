@@ -37,6 +37,7 @@ import {
   EXCEPTION_STATUSES,
   PAYMENT_GROUPS,
   RECONCILE_OUTCOMES,
+  RELEASE_OUTCOMES,
   REFUND_COMPONENTS,
   REFUND_OUTCOMES,
   RESOLVE_OUTCOMES,
@@ -59,10 +60,7 @@ import { CLIENT_INTAKE_SOURCES } from "../client/client-intake-adapter.ts";
 import { readEnvironmentConfiguration } from "../environment/environment-configuration.ts";
 import { ATTORNEY_PRINCIPAL_SOURCE } from "../identity/attorney-principal-source.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../identity/server-session-source.ts";
-import {
-  AFTER_COMMIT_BOUNDS,
-  drainOperationalJobs,
-} from "../jobs/job-worker-adapter.ts";
+import { runDueJobsInline } from "../jobs/job-worker-adapter.ts";
 import { errorFieldsOf, type LogFields } from "../observability/log.ts";
 import { logRequestEvent } from "../observability/request-log.ts";
 import {
@@ -486,6 +484,15 @@ export function createFinanceReads(
                 }),
               )
             : UNREADABLE_ROWS,
+        // DEV-001 pass 3 (REC-4): the payment's Consultation id.
+        paymentConsultation: async (paymentId: string) =>
+          isId(paymentId)
+            ? observedRead("staff_payment_consultation", deadlineMs, () =>
+                client.rpc("staff_payment_consultation", {
+                  p_payment_id: paymentId,
+                }),
+              )
+            : UNREADABLE_ROWS,
         environmentIdentity: () => environmentRead(client, deadlineMs),
       },
       deadlineMs,
@@ -571,6 +578,21 @@ export function createFinanceWrites(
                 }),
             )
           : REJECTED,
+      // DEV-001: the release of an uncaptured authorization, with its reason.
+      requestRelease: async (paymentId: string, reason: string) =>
+        isId(paymentId) && isNotes(reason, 500)
+          ? observedWrite(
+              "staff_request_release",
+              deadlineMs,
+              UNREADABLE,
+              (result) => financeAnswerOf(result, RELEASE_OUTCOMES, null),
+              () =>
+                client.rpc("staff_request_release", {
+                  p_payment_id: paymentId,
+                  p_reason: reason,
+                }),
+            )
+          : REJECTED,
     } satisfies FinanceWrites);
   };
 }
@@ -586,7 +608,7 @@ export const CLIENT_PAYMENT_SOURCES: ClientPaymentSources = Object.freeze({
   environment: () => readEnvironmentConfiguration(),
   checkoutLinks: async () => createStripeProvider(),
   drain: async () => {
-    await drainOperationalJobs(AFTER_COMMIT_BOUNDS);
+    await runDueJobsInline();
   },
 });
 

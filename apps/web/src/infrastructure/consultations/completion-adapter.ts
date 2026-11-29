@@ -98,10 +98,7 @@ import { CLIENT_INTAKE_SOURCES } from "../client/client-intake-adapter.ts";
 import { readEnvironmentConfiguration } from "../environment/environment-configuration.ts";
 import { ATTORNEY_PRINCIPAL_SOURCE } from "../identity/attorney-principal-source.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../identity/server-session-source.ts";
-import {
-  AFTER_COMMIT_BOUNDS,
-  drainOperationalJobs,
-} from "../jobs/job-worker-adapter.ts";
+import { runDueJobsInline } from "../jobs/job-worker-adapter.ts";
 import { errorFieldsOf, type LogFields } from "../observability/log.ts";
 import { logRequestEvent } from "../observability/request-log.ts";
 import { createFinanceWrites } from "../payments/payment-adapter.ts";
@@ -838,7 +835,7 @@ export function createLegalHoldWrites(
 
 const environment = () => readEnvironmentConfiguration();
 const drain = async () => {
-  await drainOperationalJobs(AFTER_COMMIT_BOUNDS);
+  await runDueJobsInline();
 };
 const ATTORNEY = Object.freeze({
   session: SUPABASE_SERVER_SESSION_SOURCE,

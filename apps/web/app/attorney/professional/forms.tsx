@@ -454,7 +454,13 @@ export function PracticeAreaChangeForm({
   );
 }
 
-export function SubmitApplicationForm() {
+// DEV-001 pass 3 (A-APP-4): a returned application is sent again with the
+// design's "Send your updated application"; the same form and action.
+export function SubmitApplicationForm({
+  returned = false,
+}: {
+  readonly returned?: boolean;
+}) {
   const [state, formAction, pending] = useForm(submitForReview);
   return (
     <form action={formAction}>
@@ -467,7 +473,9 @@ export function SubmitApplicationForm() {
         />
         <Cluster>
           <Button variant="primary" type="submit" disabled={pending}>
-            Submit application for review
+            {returned
+              ? "Send your updated application"
+              : "Submit application for review"}
           </Button>
         </Cluster>
       </Stack>

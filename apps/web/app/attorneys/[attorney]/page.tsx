@@ -38,6 +38,7 @@ import {
   WINDOWS_NOTE,
   yearsText,
 } from "../../../src/presentation/discovery-labels.ts";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../sign-in/actions.ts";
 
@@ -284,6 +285,11 @@ export default async function AttorneyProfilePage({
                         <span className="stack l-g2-f1">
                           <span className="sm l-fw600">Talk now</span>
                           <span className="xs subtle">{AVAILABLE_NOW}</span>
+                          {/* DEV-001 pass 3 (N-P3, N-C2): the window runs
+                              from the payment check; no fixed time here. */}
+                          <span className="xs subtle">
+                            {`Once your payment is checked, ${first} has a few minutes to respond.`}
+                          </span>
                         </span>
                       </a>
                     )}
@@ -333,7 +339,10 @@ export default async function AttorneyProfilePage({
                   <ul className="stack divide l-mt6">
                     {profile.windows.map((window) => (
                       <li className="sm l-p9-0" key={window.startsAt}>
-                        {`${utcText(window.startsAt)} to ${utcText(window.endsAt)}`}
+                        {/* DEV-001 pass 3 (C-PROF-2): in the viewer's zone. */}
+                        <LocalTime at={window.startsAt} style="day-time" />
+                        {" to "}
+                        <LocalTime at={window.endsAt} style="time" />
                       </li>
                     ))}
                   </ul>

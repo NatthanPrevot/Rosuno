@@ -1053,12 +1053,15 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
   // MVP-001 S4 adds only the scheduling adapter, for its one best-effort
   // sign-out step (pinned below). MVP-001 S5 adds only the pure sign-in
   // continuation module, for the one checked destination after sign-in
-  // (pinned below).
+  // (pinned below). DEV-001: that destination now comes from the
+  // centralized routing module, which re-exports the same pure continuation
+  // function (signInDestinationOf), unchanged apart from the protected-page
+  // continuation it also admits (tests/discovery.test.mjs).
   assert.deepEqual(importsOf(source), [
     "next/cache",
     "next/navigation",
     "../../src/application/authentication-entry.ts",
-    "../../src/application/sign-in-continuation.ts",
+    "../../src/application/workspace-routing.ts",
     "../../src/infrastructure/identity/authentication-abuse-control.ts",
     "../../src/infrastructure/identity/server-session-source.ts",
     "../../src/infrastructure/identity/supabase-server.ts",
@@ -1098,7 +1101,7 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
   );
   assert.match(
     code,
-    /^import \{ signInDestinationOf \} from "\.\.\/\.\.\/src\/application\/sign-in-continuation\.ts";$/m,
+    /^import \{ signInDestinationOf \} from "\.\.\/\.\.\/src\/application\/workspace-routing\.ts";$/m,
   );
   assert.equal(code.match(/signInDestinationOf/g)?.length, 2);
   assert.equal(code.match(/revalidatePath\("\/"\);/g)?.length, 2);
@@ -1180,6 +1183,9 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
   // exact path. DEV-001: website & appearance studio: and the studio
   // preview's draft stylesheet and editor status routes, each admitted by
   // its exact path.
+  // DEV-001: AUT-1 S2: and the gated build-info route, admitted by its exact
+  // path; it reads only the build output file and imports only the build
+  // commit reader and the environment configuration reader.
   assert.deepEqual(
     filesIn("app/").filter((path) => /(?:^|\/)route\.[jt]sx?$/.test(path)),
     [
@@ -1192,6 +1198,7 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
       "app/appearance/editor/route.ts",
       "app/appearance/theme.css/route.ts",
       "app/auth/confirm/route.ts",
+      "app/build-info/route.ts",
     ],
   );
   // DEV-001: website & appearance studio: the two preview routes have no

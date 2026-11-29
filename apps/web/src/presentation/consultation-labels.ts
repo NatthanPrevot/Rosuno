@@ -19,6 +19,8 @@ import type {
 import type { MediaRoomState } from "../application/media-provider.ts";
 import type { Tone } from "./design-system.tsx";
 
+import { modalityText } from "./request-labels.ts";
+
 export { durationText, modalityText, utcText } from "./request-labels.ts";
 
 type Message = {
@@ -74,8 +76,10 @@ export const COMPLETION_LABELS: Readonly<Record<string, string>> =
 
 export const WORKSPACE_NOTE =
   "Times are shown in UTC and come from the server. The consultation room opens at the time shown and is never recorded.";
+// DEV-001: the page refreshes itself while the client waits (the design's
+// "This page updates on its own").
 export const CLIENT_WAITING_NOTE =
-  "You are in the waiting room. The consultation room opens once the attorney starts the consultation. Reload this page then to join.";
+  "You are in the waiting room. The consultation room opens once the attorney starts the consultation. This page updates on its own; Join appears here then.";
 export const ATTORNEY_READY_NOTE =
   "Start the consultation when you are ready; the consultation room then opens for you and the client.";
 export const NOT_OPEN_NOTE = "The consultation room is not open yet.";
@@ -88,9 +92,76 @@ export const LIST_INTRO =
 export const EVIDENCE_NOTE =
   "Attendance is recorded from the consultation room and does not change the consultation by itself.";
 
+// DEV-001 pass 3 (N-C6, N-C8, N-A2; Room.dc.html): the design's waiting room,
+// join window, late join, cutoff and closing states. Each only shows what
+// the server's instants say; nothing here starts, ends or flags anything.
+export const WAITING_SPIN = "You’re in the waiting room";
+export const WAITING_UPDATES = "This page updates on its own.";
+export const WAITING_SOON_TITLE = "Your consultation starts soon";
+export function waitingForTitle(name: string | null): string {
+  return `Waiting for ${name ?? "your attorney"} to join`;
+}
+export function talkNowWaitingSub(first: string | null): string {
+  return `${first ?? "Your attorney"} accepted. You can join as soon as they start.`;
+}
+// The first word of a presentable name ("Maya" of "Maya Chen"), or null.
+export function firstNameOf(name: string | null): string | null {
+  if (name === null) {
+    return null;
+  }
+  const first = name.trim().split(/\s+/)[0] ?? "";
+  return first === "" ? null : first;
+}
+export function roomMetaText(
+  path: "instant" | "scheduled",
+  durationMinutes: number | null,
+  modality: string,
+): string {
+  return [
+    path === "scheduled" ? "Scheduled" : "Talk now",
+    durationMinutes === null ? null : `${durationMinutes} min`,
+    modalityText(modality),
+  ]
+    .filter((part) => part !== null)
+    .join(" · ");
+}
+export const JOIN_OPENS_LABEL = "Opens in";
+export function joinOpensSub(minutes: number | null): string {
+  return minutes === null
+    ? "The room opens at the time shown."
+    : `${minutes === 1 ? "1 minute" : `${minutes} minutes`} before the start.`;
+}
+export const LATE_JOIN_TITLE = "Your consultation has started";
+export const CUTOFF_TITLE = "The time to join has passed.";
+export const CUTOFF_SUB = "Had a technical problem? Tell us what happened.";
+export const CUTOFF_ACTION = "Tell us what happened";
+export const CLIENT_CLOSED_LIVE_NOTE =
+  "The consultation room has closed. Your attorney completes the consultation.";
+export const ATTORNEY_CLOSED_UNSTARTED_NOTE =
+  "This consultation didn’t start in its window. Rosuno staff will review it.";
+export const ATTORNEY_CLOSED_LIVE_NOTE =
+  "The room has closed. End the consultation to complete it.";
+export const ATTORNEY_SOON_NOTE = "Your consultation starts soon.";
+export const ATTORNEY_LATE_NOTE = "You’re running late — start now.";
+export const OVERRUN_TITLE = "Scheduled time is over";
+export const OVERRUN_LABEL = "Room closes in";
+export const END_TO_COMPLETE = "End the consultation to complete it.";
+// The design's End confirmation (CD-I2); no reason is collected (A20).
+export const END_CONFIRM_TITLE = "End the consultation?";
+export const END_CONFIRM_BODY =
+  "This ends it for both of you and can’t be undone.";
+export const END_KEEP_LABEL = "Keep going";
+export const END_CONFIRM_LABEL = "End consultation";
+export const END_EARLY_CONFIRM_LABEL = "End early by agreement";
+// The design's interim reschedule notice (G3 BA-6; DM OQ20): not built.
+export const RESCHEDULE_OR_CANCEL = "Reschedule or cancel";
+export const RESCHEDULE_GATE = "Rescheduling isn’t available yet.";
+export const RESCHEDULE_PLACEHOLDER = "[Rescheduling rules — pending decision]";
+
 export const JOIN_LABEL = "Join the consultation room";
 export const REJOIN_LABEL = "Rejoin the consultation room";
-export const START_LABEL = "Start the consultation";
+// DEV-001: Start opens the consultation room at once.
+export const START_LABEL = "Start and join the consultation";
 export const END_LABEL = "End the consultation";
 export const FRAME_TITLE = "Consultation room";
 
@@ -243,10 +314,13 @@ export const COMMAND_OUTCOME_MESSAGES: Readonly<
     title: "Another consultation is in progress",
     body: "End your current consultation before starting this one. Nothing was changed.",
   },
+  // DEV-001 pass 3 (N-A1): after a Talk Now acceptance the client's payment
+  // is confirmed in the background (the design: "Accepted — confirming the
+  // client's payment").
   payment_not_ready: {
-    tone: "warning",
-    title: "Payment step not complete",
-    body: "This consultation cannot be started until its payment step is complete. Nothing was changed.",
+    tone: "information",
+    title: "Confirming the client’s payment",
+    body: "Confirming the client’s payment — try again in a moment. Nothing was changed.",
   },
   not_eligible: {
     tone: "warning",

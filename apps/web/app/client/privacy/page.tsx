@@ -75,7 +75,10 @@ export default async function ClientDataPage() {
           <p className="sm muted">
             This page is available only to its signed-in client.
           </p>
-          <a className="btn btn-ink" href="/sign-in">
+          <a
+            className="btn btn-ink"
+            href="/sign-in?continuation=%2Fclient%2Fprivacy"
+          >
             Sign in
           </a>
         </ClientGate>

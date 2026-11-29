@@ -1394,8 +1394,14 @@ async function privilegeChecks() {
           assert.equal(name.includes("retrieved_by"), false, argument);
         }
       }
+      // DEV-001 re-pin (20261201010000): the staff member identity read
+      // names the staff members whose email address and display name it
+      // answers (its subjects, as staff_grant_capability names its grantee);
+      // it never names an actor: the caller's own global
+      // manage_staff_capabilities grant at aal2 decides (its own proof).
       assert.deepEqual(flagged, [
         "staff_grant_capability.p_user_id uuid",
+        "staff_member_identities.p_user_ids uuid[]",
         "staff_revoke_capability.p_grant_id uuid",
       ]);
       for (const signature of API_FUNCTIONS) {

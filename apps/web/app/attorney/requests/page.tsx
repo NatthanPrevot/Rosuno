@@ -38,12 +38,12 @@ import {
   moneyText,
   NO_REQUESTS,
   QUEUE_INTRO,
+  respondByOf,
 } from "../../../src/presentation/attorney-request-labels.ts";
 import {
   AttorneyGate,
   AttorneyWorkspace,
   ModalityTile,
-  whenText,
 } from "../../../src/presentation/attorney-workspace.tsx";
 import {
   Alert,
@@ -51,6 +51,8 @@ import {
   Cluster,
   Text,
 } from "../../../src/presentation/design-system.tsx";
+import { LiveRefresh } from "../../../src/presentation/live-refresh.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 
 export const metadata: Metadata = {
@@ -74,8 +76,8 @@ function GateFrame({
 
 const WORKSPACE = (
   <Cluster>
-    <ButtonLink variant="tertiary" href="/attorney">
-      Attorney workspace
+    <ButtonLink variant="tertiary" href="/attorney/dashboard">
+      Back to Overview
     </ButtonLink>
   </Cluster>
 );
@@ -85,6 +87,7 @@ const WORKSPACE = (
 // client is shown before acceptance.
 function RequestRow({ entry }: { readonly entry: QueueEntry }) {
   const instant = entry.path === "instant";
+  const respondBy = respondByOf(entry.decideBy, entry.slotStart);
   return (
     <a
       className={instant ? "w-lrow u" : "w-lrow"}
@@ -103,14 +106,29 @@ function RequestRow({ entry }: { readonly entry: QueueEntry }) {
           )}
         </span>
         <span className="xs muted ell">
-          {entry.slotStart === null || entry.slotEnd === null
-            ? `${ATTORNEY_REQUEST_PATH_LABELS[entry.path]} · Now`
-            : `${ATTORNEY_REQUEST_PATH_LABELS[entry.path]} · ${whenText(entry.slotStart)}`}
+          {entry.slotStart === null || entry.slotEnd === null ? (
+            `${ATTORNEY_REQUEST_PATH_LABELS[entry.path]} · Now`
+          ) : (
+            <>
+              {`${ATTORNEY_REQUEST_PATH_LABELS[entry.path]} · `}
+              <LocalTime at={entry.slotStart} style="day-time" />
+            </>
+          )}
         </span>
         <span className={instant ? "xs w-dv u" : "xs"}>
-          {entry.decideBy === null
-            ? "Decide by: not shown"
-            : `Decide by ${whenText(entry.decideBy)}`}
+          {respondBy === null ? (
+            "Decide by: not shown"
+          ) : instant ? (
+            <>
+              Decide by <LocalTime at={respondBy} style="day-time" />
+            </>
+          ) : (
+            <>
+              {/* DEV-001 pass 3 (N-A5): the held time, not booked yet. */}
+              Held until <LocalTime at={respondBy} style="day-time" /> · not
+              booked yet
+            </>
+          )}
         </span>
       </span>
     </a>
@@ -130,7 +148,10 @@ export default async function AttorneyRequestsPage() {
           access.
         </Text>
         <Cluster>
-          <ButtonLink variant="primary" href="/sign-in">
+          <ButtonLink
+            variant="primary"
+            href="/sign-in?continuation=%2Fattorney%2Frequests"
+          >
             Sign in
           </ButtonLink>
         </Cluster>
@@ -179,6 +200,7 @@ export default async function AttorneyRequestsPage() {
       width="wide"
       waiting={view.entries.filter((entry) => !entry.expiredDue).length}
     >
+      <LiveRefresh seconds={15} />
       <div className="w-reqgrid aw-reqgrid">
         <section
           className="w-box w-rlist"

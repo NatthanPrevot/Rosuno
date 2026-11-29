@@ -9,7 +9,9 @@
 // out here is never the only thing keeping a page closed, and a destination
 // shown here never opens a page the caller does not hold. A caller the staff
 // home does not admit sees the frame without any navigation. The layout
-// reads no route parameter, query, header or cookie of its own.
+// reads no route parameter, query, header or cookie of its own. DEV-001: the
+// signed-in account strip (who is signed in, as which role, the account's
+// other workspaces and sign-out) sits above the frame.
 
 import { connection } from "next/server";
 import type { ReactNode } from "react";
@@ -18,6 +20,7 @@ import { resolveStaffHome } from "../../src/application/staff-configuration.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../src/infrastructure/staff/staff-configuration-adapter.ts";
 import { StaffShell } from "../../src/presentation/staff-workspace.tsx";
 import { requireSteppedUp } from "../account/gate.ts";
+import { SignedInStrip } from "../account/strip.tsx";
 import { StaffNavigation, StaffViews } from "./navigation.tsx";
 
 export default async function StaffLayout({
@@ -31,17 +34,23 @@ export default async function StaffLayout({
   const home = await resolveStaffHome(STAFF_CONFIGURATION_SOURCES);
   if (home.status !== "ready") {
     return (
-      <StaffShell navigation={null} views={null}>
-        {children}
-      </StaffShell>
+      <div className="rz-acct-area">
+        <SignedInStrip area="staff" />
+        <StaffShell navigation={null} views={null}>
+          {children}
+        </StaffShell>
+      </div>
     );
   }
   return (
-    <StaffShell
-      navigation={<StaffNavigation surfaces={home.surfaces} />}
-      views={<StaffViews surfaces={home.surfaces} />}
-    >
-      {children}
-    </StaffShell>
+    <div className="rz-acct-area">
+      <SignedInStrip area="staff" />
+      <StaffShell
+        navigation={<StaffNavigation surfaces={home.surfaces} />}
+        views={<StaffViews surfaces={home.surfaces} />}
+      >
+        {children}
+      </StaffShell>
+    </div>
   );
 }

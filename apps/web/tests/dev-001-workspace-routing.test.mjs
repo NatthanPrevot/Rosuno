@@ -1,0 +1,1367 @@
+// DEV-001 registration, identity and routing tests.
+//
+// The centralized post-authentication routing module, the account standing
+// it reads, the registration path hint the sign-up form records and the
+// protected pages' sign-in continuation run against isolated, synthetic
+// session, Auth and database stand-ins. The server-only account standing
+// adapter runs against a recording stand-in of the request-scoped client.
+// No real provider, account, credential, network or database is contacted,
+// and every value here is synthetic test data.
+
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { pathToFileURL } from "node:url";
+
+import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
+
+import {
+  AGREEMENT_FIELD,
+  AGREEMENT_VALUE,
+  NAME_MAXIMUM_CODE_POINTS,
+  REGISTRATION_PATH_FIELD,
+  registerClientAccount,
+  validateRegistrationDetails,
+} from "../src/application/client-registration.ts";
+import {
+  CONTINUATION_FIELD,
+  continuationOf,
+  protectedContinuationOf,
+  signInPathTo,
+} from "../src/application/sign-in-continuation.ts";
+import {
+  ATTORNEY_DESTINATIONS,
+  REGISTRATION_PATH_KEY,
+  WORKSPACE_DESTINATIONS,
+  accountSummaryOf,
+  informationRequestsOf,
+  registrationPathOf,
+  resolveAccountStanding,
+  resolveWorkspaceDestination,
+  signInDestinationOf,
+  workspaceDestinationOf,
+  workspacesOf,
+} from "../src/application/workspace-routing.ts";
+import { createAccountStandingReads } from "../src/infrastructure/identity/account-standing-source.ts";
+
+const appRoot = new URL("../", import.meta.url);
+
+function read(relativePath) {
+  return readFileSync(new URL(relativePath, appRoot), "utf8");
+}
+
+// Synthetic, test-only values. None is a real account or credential.
+const SUBJECT = "00000000-0000-4000-8000-0000000000d1";
+const OTHER = "00000000-0000-4000-8000-0000000000d2";
+const USER_ID = "00000000-0000-4000-8000-0000000010d1";
+const STAFF_ID = "00000000-0000-4000-8000-0000000020d1";
+const ATTORNEY_ID = "00000000-0000-4000-8000-0000000030d1";
+const CLIENT_ID = "00000000-0000-4000-8000-0000000040d1";
+const AUDIT_ID = "00000000-0000-4000-8000-0000000050d1";
+const EMAIL = "member@synthetic.invalid";
+const CONFIRMED_AT = "2026-11-20T00:00:00Z";
+const NAME = "Synthetic Member";
+
+const rows = (list) => ({ kind: "rows", rows: list });
+const UNREADABLE = Object.freeze({ kind: "unreadable" });
+
+// One synthetic account and its records, answered through the standing
+// ports; every call is recorded in order.
+function world({
+  subject = SUBJECT,
+  account = {},
+  user = {},
+  staff = null,
+  attorney = null,
+  client = { id: CLIENT_ID, user_id: USER_ID },
+  requests = [],
+  overrides = {},
+} = {}) {
+  const calls = [];
+  const theAccount = {
+    kind: "user",
+    id: SUBJECT,
+    email: EMAIL,
+    emailConfirmedAt: CONFIRMED_AT,
+    registrationPath: undefined,
+    ...account,
+  };
+  const theUser =
+    user === null
+      ? null
+      : {
+          id: USER_ID,
+          auth_user_id: SUBJECT,
+          display_name: NAME,
+          account_state: "active",
+          ...user,
+        };
+  const reads = {
+    currentAccount: async () => {
+      calls.push(["currentAccount"]);
+      return theAccount;
+    },
+    usersOf: async (accountId) => {
+      calls.push(["usersOf", accountId]);
+      return rows(theUser === null ? [] : [theUser]);
+    },
+    staffProfilesOf: async (userId) => {
+      calls.push(["staffProfilesOf", userId]);
+      return rows(
+        staff === null ? [] : [{ id: STAFF_ID, user_id: USER_ID, ...staff }],
+      );
+    },
+    attorneyProfilesOf: async (userId) => {
+      calls.push(["attorneyProfilesOf", userId]);
+      return rows(
+        attorney === null
+          ? []
+          : [{ id: ATTORNEY_ID, user_id: USER_ID, ...attorney }],
+      );
+    },
+    clientProfilesOf: async (userId) => {
+      calls.push(["clientProfilesOf", userId]);
+      return rows(client === null ? [] : [client]);
+    },
+    ...overrides,
+  };
+  const informationRequests = {
+    informationRequestsOf: async (attorneyId) => {
+      calls.push(["informationRequestsOf", attorneyId]);
+      return Array.isArray(requests) ? rows(requests) : requests;
+    },
+  };
+  return {
+    calls,
+    sources: {
+      session: {
+        currentSubject: async () => {
+          calls.push(["session"]);
+          if (subject instanceof Error) {
+            throw subject;
+          }
+          return subject;
+        },
+      },
+      reads: async () => reads,
+    },
+    withRequests: {
+      session: {
+        currentSubject: async () => {
+          calls.push(["session"]);
+          return subject;
+        },
+      },
+      reads: async () => reads,
+      informationRequests: async () => informationRequests,
+    },
+  };
+}
+
+function request(message, at = "2026-11-22T10:00:00Z", id = AUDIT_ID) {
+  return {
+    id,
+    occurred_at: at,
+    action_code: "attorney_information_requested",
+    after_snapshot: { message_to_applicant: message },
+  };
+}
+
+// A ready standing for the pure matrix.
+function ready(overrides = {}) {
+  return {
+    status: "ready",
+    email: EMAIL,
+    displayName: NAME,
+    accountState: "active",
+    registrationPath: "client",
+    staff: false,
+    client: true,
+    attorney: null,
+    informationRequests: [],
+    ...overrides,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The routing matrix
+// ---------------------------------------------------------------------------
+
+test("DWR-1. the routing matrix: each standing lands on exactly one fixed destination, staff first, then the attorney standing, then the attorney entry's hint, then the client workspace", () => {
+  const cases = [
+    [{ status: "sign-in-required" }, "/sign-in"],
+    [{ status: "unavailable" }, "/client"],
+    [ready({ accountState: null, client: false }), "/client"],
+    [ready({ accountState: "pending_verification" }), "/auth/confirm"],
+    [ready({ accountState: "suspended" }), "/client"],
+    [ready({ accountState: "closed" }), "/client"],
+    [ready(), "/client"],
+    [ready({ registrationPath: "attorney" }), "/attorney/apply"],
+    [ready({ registrationPath: "attorney", client: false }), "/attorney/apply"],
+    [ready({ attorney: "in-progress" }), "/attorney/professional"],
+    [ready({ attorney: "more-information" }), "/attorney/professional"],
+    [ready({ attorney: "under-review" }), "/attorney/application"],
+    [ready({ attorney: "approved" }), "/attorney"],
+    [ready({ attorney: "suspended" }), "/attorney/application"],
+    [ready({ attorney: "removed" }), "/attorney/application"],
+    // The hint never outranks an attorney profile's own standing.
+    [
+      ready({ attorney: "approved", registrationPath: "attorney" }),
+      "/attorney",
+    ],
+    [
+      ready({ attorney: "under-review", registrationPath: "client" }),
+      "/attorney/application",
+    ],
+    // Staff is the highest role, whatever else the account holds.
+    [ready({ staff: true }), "/staff"],
+    [ready({ staff: true, attorney: "approved" }), "/staff"],
+    [ready({ staff: true, registrationPath: "attorney" }), "/staff"],
+    // A suspended or closed account holds no workspace, whatever it holds.
+    [ready({ accountState: "suspended", staff: true }), "/client"],
+  ];
+  for (const [standing, destination] of cases) {
+    assert.equal(
+      workspaceDestinationOf(standing),
+      destination,
+      JSON.stringify(standing),
+    );
+    assert.ok(WORKSPACE_DESTINATIONS.includes(destination));
+  }
+  assert.deepEqual(Object.keys(ATTORNEY_DESTINATIONS), [
+    "in-progress",
+    "more-information",
+    "under-review",
+    "approved",
+    "suspended",
+    "removed",
+  ]);
+  assert.ok(Object.isFrozen(WORKSPACE_DESTINATIONS));
+  assert.ok(Object.isFrozen(ATTORNEY_DESTINATIONS));
+  // Every destination is a fixed first-party path.
+  for (const destination of WORKSPACE_DESTINATIONS) {
+    assert.match(destination, /^\/[a-z/-]+$/);
+  }
+});
+
+test("DWR-2. resolved end to end: the owner's defect (attorney entry, confirmed email, no profile yet) lands on the attorney application, never the client workspace; every refusal fails closed", async () => {
+  const cases = [
+    // The reported defect: an account created through the attorney entry,
+    // email confirmed, no attorney profile yet.
+    [{ account: { registrationPath: "attorney" } }, "/attorney/apply"],
+    [{ account: { registrationPath: "client" } }, "/client"],
+    [{}, "/client"],
+    [{ attorney: { profile_state: "applicant" } }, "/attorney/professional"],
+    [{ attorney: { profile_state: "under_review" } }, "/attorney/application"],
+    [{ attorney: { profile_state: "approved" } }, "/attorney"],
+    [{ attorney: { profile_state: "suspended" } }, "/attorney/application"],
+    [{ attorney: { profile_state: "removed" } }, "/attorney/application"],
+    [{ staff: { staff_state: "active" } }, "/staff"],
+    [
+      {
+        staff: { staff_state: "deactivated" },
+        attorney: { profile_state: "approved" },
+      },
+      "/attorney",
+    ],
+    [{ user: { account_state: "pending_verification" } }, "/auth/confirm"],
+    [{ user: { account_state: "suspended" } }, "/client"],
+    [{ user: null }, "/client"],
+    // Signed out: sign-in. Anything unreadable: the client workspace.
+    [{ subject: null }, "/sign-in"],
+    [{ subject: new Error("synthetic") }, "/client"],
+    [{ account: { id: OTHER } }, "/client"],
+    [{ attorney: { profile_state: "verified" } }, "/client"],
+    [{ overrides: { usersOf: async () => UNREADABLE } }, "/client"],
+  ];
+  for (const [options, destination] of cases) {
+    const w = world(options);
+    assert.equal(
+      await resolveWorkspaceDestination(w.sources),
+      destination,
+      JSON.stringify(options, (_k, v) => (v instanceof Error ? "error" : v)),
+    );
+  }
+  // A signed-out request is sent to sign-in before any port is built, even
+  // where none can be.
+  assert.equal(
+    await resolveWorkspaceDestination({
+      session: { currentSubject: async () => null },
+      reads: async () => null,
+    }),
+    "/sign-in",
+  );
+  // An unbuildable port is unavailable, never signed in or out.
+  assert.equal(
+    await resolveWorkspaceDestination({
+      session: { currentSubject: async () => SUBJECT },
+      reads: async () => null,
+    }),
+    "/client",
+  );
+  assert.equal(
+    await resolveWorkspaceDestination({
+      session: { currentSubject: async () => SUBJECT },
+      reads: async () => {
+        throw new Error("synthetic");
+      },
+    }),
+    "/client",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// The account standing
+// ---------------------------------------------------------------------------
+
+test("DWR-3. the standing reads the account's own records by exact keys, strictly, and the routing never reads the staff requests", async () => {
+  const w = world({
+    staff: { staff_state: "active" },
+    attorney: { profile_state: "applicant" },
+    requests: [request("Please add your licence number.")],
+  });
+  const standing = await resolveAccountStanding(w.sources);
+  assert.deepEqual(standing, {
+    status: "ready",
+    email: EMAIL,
+    registrationPath: "client",
+    displayName: NAME,
+    accountState: "active",
+    staff: true,
+    client: true,
+    attorney: "in-progress",
+    informationRequests: [],
+  });
+  assert.ok(Object.isFrozen(standing));
+  assert.deepEqual(w.calls, [
+    ["session"],
+    ["currentAccount"],
+    ["usersOf", SUBJECT],
+    ["staffProfilesOf", USER_ID],
+    ["attorneyProfilesOf", USER_ID],
+    ["clientProfilesOf", USER_ID],
+  ]);
+  // A signed-out request reads nothing but the session.
+  const out = world({ subject: null });
+  assert.deepEqual(await resolveAccountStanding(out.sources), {
+    status: "sign-in-required",
+  });
+  assert.deepEqual(out.calls, [["session"]]);
+  // An unconfirmed address holds nothing, and no record is read.
+  const unconfirmed = world({ account: { emailConfirmedAt: null } });
+  const view = await resolveAccountStanding(unconfirmed.sources);
+  assert.equal(view.status, "ready");
+  assert.equal(view.accountState, null);
+  assert.equal(view.staff || view.client || view.attorney !== null, false);
+  assert.deepEqual(unconfirmed.calls, [["session"], ["currentAccount"]]);
+  // Anything repeated, foreign, malformed or of an unknown state is
+  // unavailable as a whole.
+  const unavailable = [
+    { account: { id: OTHER } },
+    { account: { email: "" } },
+    { account: { email: undefined } },
+    { user: { auth_user_id: OTHER } },
+    { user: { account_state: "verified" } },
+    { user: { display_name: 7 } },
+    { user: { role: "staff" } },
+    { staff: { staff_state: "boss" } },
+    { staff: { user_id: OTHER } },
+    { attorney: { profile_state: "verified" } },
+    { attorney: { user_id: OTHER } },
+    { client: { id: CLIENT_ID, user_id: OTHER } },
+    { client: { id: "not-a-uuid", user_id: USER_ID } },
+    {
+      overrides: {
+        usersOf: async () =>
+          rows([
+            {
+              id: USER_ID,
+              auth_user_id: SUBJECT,
+              display_name: null,
+              account_state: "active",
+            },
+            {
+              id: OTHER,
+              auth_user_id: SUBJECT,
+              display_name: null,
+              account_state: "active",
+            },
+          ]),
+      },
+    },
+    { overrides: { currentAccount: async () => UNREADABLE } },
+    {
+      overrides: {
+        clientProfilesOf: async () => {
+          throw new Error("synthetic");
+        },
+      },
+    },
+  ];
+  for (const options of unavailable) {
+    assert.deepEqual(
+      await resolveAccountStanding(world(options).sources),
+      { status: "unavailable" },
+      JSON.stringify(options),
+    );
+  }
+});
+
+test("DWR-4. the staff requests for more information are read only where the page shows them, only for the applicant stage, and make it more information needed", async () => {
+  const messages = world({
+    attorney: { profile_state: "applicant" },
+    requests: [
+      request("Older request.", "2026-11-20T10:00:00Z"),
+      request(
+        "Please add your licence number.",
+        "2026-11-22T10:00:00Z",
+        "00000000-0000-4000-8000-0000000050d2",
+      ),
+      // A row without a message for the applicant is not a request shown.
+      {
+        id: "00000000-0000-4000-8000-0000000050d3",
+        occurred_at: "2026-11-23T10:00:00Z",
+        action_code: "attorney_information_requested",
+        after_snapshot: {},
+      },
+    ],
+  });
+  const standing = await resolveAccountStanding(messages.withRequests);
+  assert.equal(standing.attorney, "more-information");
+  assert.deepEqual(standing.informationRequests, [
+    {
+      requestedAt: "2026-11-22T10:00:00Z",
+      message: "Please add your licence number.",
+    },
+    { requestedAt: "2026-11-20T10:00:00Z", message: "Older request." },
+  ]);
+  assert.deepEqual(messages.calls.at(-1), [
+    "informationRequestsOf",
+    ATTORNEY_ID,
+  ]);
+  assert.equal(workspaceDestinationOf(standing), "/attorney/professional");
+  // No request: the application is in progress.
+  const none = world({ attorney: { profile_state: "applicant" } });
+  assert.equal(
+    (await resolveAccountStanding(none.withRequests)).attorney,
+    "in-progress",
+  );
+  // Another stage never reads them.
+  for (const state of ["under_review", "approved", "suspended", "removed"]) {
+    const other = world({ attorney: { profile_state: state } });
+    await resolveAccountStanding(other.withRequests);
+    assert.equal(
+      other.calls.some(([name]) => name === "informationRequestsOf"),
+      false,
+      state,
+    );
+  }
+  // An unreadable or foreign request read is unavailable.
+  for (const requests of [
+    UNREADABLE,
+    [{ ...request("x"), action_code: "attorney_claim_recorded" }],
+    [{ ...request("x"), id: "not-a-uuid" }],
+    [{ ...request("x"), extra: true }],
+  ]) {
+    const broken = world({
+      attorney: { profile_state: "applicant" },
+      requests,
+    });
+    assert.deepEqual(await resolveAccountStanding(broken.withRequests), {
+      status: "unavailable",
+    });
+  }
+  assert.equal(informationRequestsOf(UNREADABLE), null);
+});
+
+test("DWR-5. the registration path hint is exactly 'attorney' or the default client path, and it confers nothing: no role, profile, verification, eligibility or bookability", async () => {
+  assert.equal(registrationPathOf("attorney"), "attorney");
+  for (const value of [
+    undefined,
+    null,
+    "client",
+    "Attorney",
+    " attorney",
+    "staff",
+    ["attorney"],
+    { attorney: true },
+    1,
+  ]) {
+    assert.equal(registrationPathOf(value), "client", String(value));
+  }
+  assert.equal(REGISTRATION_PATH_KEY, "rosuno_registration_path");
+  const w = world({
+    account: { registrationPath: "attorney" },
+    client: { id: CLIENT_ID, user_id: USER_ID },
+  });
+  const standing = await resolveAccountStanding(w.sources);
+  assert.equal(standing.registrationPath, "attorney");
+  assert.equal(standing.staff, false);
+  assert.equal(standing.attorney, null);
+  assert.equal(standing.client, true);
+  // The only effect is the start link: the application decides afresh.
+  assert.deepEqual(workspacesOf(standing), [
+    {
+      role: "attorney",
+      href: "/attorney/apply",
+      label: "Attorney application",
+    },
+    { role: "client", href: "/client", label: "Client workspace" },
+  ]);
+  // Role and access never come from it: the attorney principal source, the
+  // application and every attorney page read the Attorney Profile only.
+  for (const file of [
+    "src/infrastructure/identity/attorney-principal-source.ts",
+    "src/application/attorney-application.ts",
+    "src/application/attorney-access.ts",
+    "src/application/session-assurance.ts",
+  ]) {
+    assert.doesNotMatch(
+      read(file),
+      /rosuno_registration_path|registrationPath|user_metadata/,
+      file,
+    );
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Several roles and the account frames
+// ---------------------------------------------------------------------------
+
+test("DWR-6. an account with several roles lands on the highest one and sees links to its other workspaces; each area names the role it is used as", () => {
+  const all = ready({ staff: true, attorney: "under-review" });
+  assert.deepEqual(
+    workspacesOf(all).map((link) => [link.role, link.href, link.label]),
+    [
+      ["staff", "/staff", "Staff workspace"],
+      ["attorney", "/attorney/application", "Attorney application"],
+      ["client", "/client", "Client workspace"],
+    ],
+  );
+  assert.equal(workspaceDestinationOf(all), workspacesOf(all)[0].href);
+  assert.deepEqual(accountSummaryOf(all, "staff"), {
+    email: EMAIL,
+    displayName: NAME,
+    role: "Staff account",
+    standing: null,
+    standingHref: null,
+    workspaces: [
+      { href: "/attorney/application", label: "Attorney application" },
+      { href: "/client", label: "Client workspace" },
+    ],
+  });
+  assert.deepEqual(accountSummaryOf(all, "attorney"), {
+    email: EMAIL,
+    displayName: NAME,
+    role: "Attorney account",
+    standing: "Application under review",
+    standingHref: "/attorney/application",
+    workspaces: [
+      { href: "/staff", label: "Staff workspace" },
+      { href: "/client", label: "Client workspace" },
+    ],
+  });
+  // A client-only account in the attorney area is named a client account,
+  // with its way back; the account pages name the highest role.
+  const client = ready();
+  assert.deepEqual(accountSummaryOf(client, "attorney"), {
+    email: EMAIL,
+    displayName: NAME,
+    role: "Client account",
+    standing: null,
+    standingHref: null,
+    workspaces: [],
+  });
+  assert.equal(accountSummaryOf(all, null).role, "Staff account");
+  const approved = ready({ attorney: "approved" });
+  assert.deepEqual(workspacesOf(approved)[0], {
+    role: "attorney",
+    href: "/attorney",
+    label: "Attorney workspace",
+  });
+  assert.equal(accountSummaryOf(approved, "attorney").standing, null);
+  assert.equal(
+    workspacesOf(ready({ attorney: "suspended" }))[0].label,
+    "Attorney status",
+  );
+  // No summary without a readable signed-in standing; a suspended account
+  // holds no workspace and says so.
+  assert.equal(accountSummaryOf({ status: "sign-in-required" }, null), null);
+  assert.equal(accountSummaryOf({ status: "unavailable" }, null), null);
+  const suspended = accountSummaryOf(
+    ready({ accountState: "suspended", staff: true }),
+    "staff",
+  );
+  assert.equal(suspended.role, "Signed-in account");
+  assert.equal(suspended.standing, "Suspended");
+  assert.deepEqual(suspended.workspaces, []);
+  assert.equal(
+    accountSummaryOf(ready({ accountState: null }), "client").standing,
+    "Setup not finished",
+  );
+});
+
+test("DWR-7. the account strip is drawn by each signed-in area's layout from the standing, offers only fixed links and the existing sign-out, and decides no access", () => {
+  const strip = read("app/account/strip.tsx");
+  assert.ok(
+    strip.includes(
+      "const summary = accountSummaryOf(\n    await resolveAccountStanding(ACCOUNT_STANDING_SOURCES),\n    area,\n  );",
+    ),
+  );
+  assert.match(
+    strip,
+    /import \{ signOut \} from "\.\.\/sign-in\/actions\.ts";/,
+  );
+  for (const [file, area] of [
+    ["app/client/layout.tsx", '"client"'],
+    ["app/attorney/layout.tsx", '"attorney"'],
+    ["app/account/layout.tsx", "{null}"],
+  ]) {
+    const code = read(file);
+    assert.ok(code.includes(`<SignedInStrip area=${area} />`), file);
+    assert.ok(code.includes("await connection();"), file);
+    assert.doesNotMatch(
+      code,
+      /redirect|searchParams|params|headers\(|cookies\(|resolveStaffHome|requireSteppedUp/,
+      file,
+    );
+  }
+  assert.equal(
+    read("app/staff/layout.tsx").match(/<SignedInStrip area="staff" \/>/g)
+      .length,
+    2,
+  );
+  const presentation = read("src/presentation/account-strip.tsx");
+  assert.doesNotMatch(presentation, /^import /m);
+  assert.deepEqual(
+    [...presentation.matchAll(/href="([^"]+)"/g)].map((m) => m[1]),
+    ["/account"],
+  );
+  assert.match(
+    presentation,
+    /<form className="rz-acct__out" action=\{signOut\}>/,
+  );
+  assert.doesNotMatch(presentation, /style=|dangerouslySetInnerHTML|data-rz/);
+});
+
+// ---------------------------------------------------------------------------
+// Registration intent persistence
+// ---------------------------------------------------------------------------
+
+function form(entries) {
+  const data = new FormData();
+  for (const [name, value] of entries) {
+    data.append(name, value);
+  }
+  return data;
+}
+
+const PHRASE = "synthetic phrase 7f3a";
+const BASE = [
+  ["email", EMAIL],
+  ["password", PHRASE],
+  ["confirm_password", PHRASE],
+  ["first_name", "Synthetic"],
+  ["last_name", "Member"],
+  [AGREEMENT_FIELD, AGREEMENT_VALUE],
+];
+
+function recordingRegistration() {
+  const calls = [];
+  const provisioning = {
+    createAccount: async (...args) => {
+      calls.push(["createAccount", ...args]);
+      return {
+        kind: "created",
+        account: { id: SUBJECT, email: EMAIL, emailConfirmedAt: undefined },
+      };
+    },
+    readAccount: async (accountId) => {
+      calls.push(["readAccount", accountId]);
+      return {
+        kind: "account",
+        account: { id: SUBJECT, email: EMAIL, emailConfirmedAt: undefined },
+      };
+    },
+    usersOf: async (accountId) => {
+      calls.push(["usersOf", accountId]);
+      return rows(
+        calls.some(([name]) => name === "insertPendingUser")
+          ? [
+              {
+                id: USER_ID,
+                auth_user_id: SUBJECT,
+                account_state: "pending_verification",
+              },
+            ]
+          : [],
+      );
+    },
+    insertPendingUser: async (...args) => {
+      calls.push(["insertPendingUser", ...args]);
+      return rows([
+        {
+          id: USER_ID,
+          auth_user_id: SUBJECT,
+          account_state: "pending_verification",
+        },
+      ]);
+    },
+    clientProfilesOf: async (userId) => {
+      calls.push(["clientProfilesOf", userId]);
+      return rows([{ id: CLIENT_ID, user_id: userId }]);
+    },
+    insertClientProfile: async (userId) => {
+      calls.push(["insertClientProfile", userId]);
+      return rows([{ id: CLIENT_ID, user_id: userId }]);
+    },
+    activatePendingUser: async () => rows([]),
+  };
+  const dispatch = {
+    requestSignupConfirmation: async (email) => {
+      calls.push(["requestSignupConfirmation", email]);
+      return true;
+    },
+  };
+  return {
+    calls,
+    sources: {
+      abuseControl: { decide: async () => "allow" },
+      provisioning: async () => provisioning,
+      dispatch: async () => dispatch,
+    },
+  };
+}
+
+test("DWR-8. the attorney entry's registration records the hint 'attorney' on account creation and the display name on the pending User, through the same secure registration and fixed result", async () => {
+  const attorney = recordingRegistration();
+  assert.deepEqual(
+    await registerClientAccount(
+      attorney.sources,
+      form([...BASE, [REGISTRATION_PATH_FIELD, "attorney"]]),
+    ),
+    { status: "submitted" },
+  );
+  assert.deepEqual(attorney.calls.slice(0, 4), [
+    ["createAccount", { email: EMAIL, password: PHRASE }, "attorney"],
+    ["readAccount", SUBJECT],
+    ["usersOf", SUBJECT],
+    ["insertPendingUser", SUBJECT, "Synthetic Member"],
+  ]);
+  // The same User and Client profile are provisioned on either entry: the
+  // account is canonical, and only the hint differs.
+  assert.deepEqual(
+    attorney.calls.slice(4).map(([name]) => name),
+    [
+      "usersOf",
+      "insertClientProfile",
+      "clientProfilesOf",
+      "usersOf",
+      "requestSignupConfirmation",
+    ],
+  );
+  const client = recordingRegistration();
+  assert.deepEqual(await registerClientAccount(client.sources, form(BASE)), {
+    status: "submitted",
+  });
+  assert.equal(client.calls[0][2], "client");
+  // Any other, repeated or foreign value is the default client path.
+  for (const extra of [
+    [[REGISTRATION_PATH_FIELD, "staff"]],
+    [[REGISTRATION_PATH_FIELD, "Attorney"]],
+    [
+      [REGISTRATION_PATH_FIELD, "attorney"],
+      [REGISTRATION_PATH_FIELD, "attorney"],
+    ],
+    [["role", "attorney"]],
+    [["account_type", "attorney"]],
+  ]) {
+    const other = recordingRegistration();
+    await registerClientAccount(other.sources, form([...BASE, ...extra]));
+    assert.equal(other.calls[0][2], "client", JSON.stringify(extra));
+  }
+  // The hint is written only as user metadata under its one key.
+  const provisioning = read(
+    "src/infrastructure/identity/registration-provisioning.ts",
+  );
+  assert.equal(
+    provisioning.match(
+      /user_metadata: \{ \[REGISTRATION_PATH_KEY\]: registrationPath \},/g,
+    ).length,
+    1,
+  );
+  assert.doesNotMatch(provisioning, /app_metadata/);
+  // The sign-up page posts it only on the attorney entry.
+  const page = read("app/sign-up/page.tsx");
+  assert.match(
+    page,
+    /\{attorneyPath \? \(\n\s+<input\n\s+type="hidden"\n\s+name=\{REGISTRATION_PATH_FIELD\}\n\s+value="attorney"\n\s+\/>\n\s+\) : null\}/,
+  );
+  assert.match(
+    page,
+    /const attorneyPath = use\(searchParams\)\.path === "attorney";/,
+  );
+});
+
+test("DWR-9. the design's names and acknowledgment are required and checked on the server before the abuse control or any provider is asked; no date of birth or age is asked", async () => {
+  const valid = validateRegistrationDetails(form(BASE));
+  assert.deepEqual(valid, {
+    ok: true,
+    value: { displayName: "Synthetic Member", registrationPath: "client" },
+  });
+  assert.equal(
+    validateRegistrationDetails(
+      form([
+        ["first_name", "  Ana María "],
+        ["last_name", "\tO’Neil-Ng "],
+        [AGREEMENT_FIELD, AGREEMENT_VALUE],
+      ]),
+    ).value.displayName,
+    "Ana María O’Neil-Ng",
+  );
+  const cases = [
+    [[], ["first_name", "last_name", "agreement"]],
+    [
+      [
+        ["first_name", "   "],
+        ["last_name", "Member"],
+        [AGREEMENT_FIELD, AGREEMENT_VALUE],
+      ],
+      ["first_name"],
+    ],
+    [
+      [
+        ["first_name", "Syn\u0000thetic"],
+        ["last_name", "Member"],
+        [AGREEMENT_FIELD, AGREEMENT_VALUE],
+      ],
+      ["first_name"],
+    ],
+    [
+      [
+        ["first_name", "Synthetic"],
+        ["last_name", "a".repeat(NAME_MAXIMUM_CODE_POINTS + 1)],
+        [AGREEMENT_FIELD, AGREEMENT_VALUE],
+      ],
+      ["last_name"],
+    ],
+    [
+      [
+        ["first_name", "Synthetic"],
+        ["first_name", "Again"],
+        ["last_name", "Member"],
+        [AGREEMENT_FIELD, AGREEMENT_VALUE],
+      ],
+      ["first_name"],
+    ],
+    [
+      [
+        ["first_name", "Synthetic"],
+        ["last_name", "Member"],
+        [AGREEMENT_FIELD, "on"],
+      ],
+      ["agreement"],
+    ],
+    [
+      [
+        ["first_name", "Synthetic"],
+        ["last_name", "Member"],
+        [AGREEMENT_FIELD, AGREEMENT_VALUE],
+        [AGREEMENT_FIELD, AGREEMENT_VALUE],
+      ],
+      ["agreement"],
+    ],
+  ];
+  for (const [entries, fields] of cases) {
+    const result = validateRegistrationDetails(form(entries));
+    assert.equal(result.ok, false);
+    assert.deepEqual(Object.keys(result.fieldErrors), fields);
+  }
+  assert.deepEqual(validateRegistrationDetails(form([])).fieldErrors, {
+    first_name: ["Enter your first name."],
+    last_name: ["Enter your last name."],
+    agreement: ["Please agree to continue."],
+  });
+  // A form without the acknowledgment never reaches the abuse control.
+  const asked = [];
+  const state = await registerClientAccount(
+    {
+      abuseControl: {
+        decide: async (attempt) => {
+          asked.push(attempt);
+          return "allow";
+        },
+      },
+      provisioning: async () => null,
+      dispatch: async () => null,
+    },
+    form(BASE.filter(([name]) => name !== AGREEMENT_FIELD)),
+  );
+  assert.deepEqual(state, {
+    status: "invalid",
+    fieldErrors: { agreement: ["Please agree to continue."] },
+  });
+  assert.deepEqual(asked, []);
+  // Data minimization: no date of birth or age field exists (an owner and
+  // counsel decision).
+  for (const file of [
+    "app/sign-up/page.tsx",
+    "src/application/client-registration.ts",
+  ]) {
+    assert.doesNotMatch(read(file), /birth|\bdob\b|\bage\b/i, file);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// The standing adapter
+// ---------------------------------------------------------------------------
+
+// A recording stand-in of the request-scoped server client.
+function recordingClient(user, tables = {}) {
+  const calls = [];
+  return {
+    calls,
+    client: {
+      auth: {
+        getUser: async (...args) => {
+          calls.push(["getUser", ...args]);
+          return { data: { user }, error: null };
+        },
+      },
+      from: (table) => {
+        const call = [table];
+        calls.push(call);
+        const chain = {
+          select: (columns) => {
+            call.push(["select", columns]);
+            return chain;
+          },
+          eq: (column, value) => {
+            call.push(["eq", column, value]);
+            return chain;
+          },
+          limit: (count) => {
+            call.push(["limit", count]);
+            return Promise.resolve({ data: tables[table] ?? [], error: null });
+          },
+        };
+        return chain;
+      },
+    },
+  };
+}
+
+test("DWR-10. the standing adapter reads the request's own Auth user (with the hint from its user metadata) and the four own-row records by exact keys through the request's own client", async () => {
+  const recording = recordingClient(
+    {
+      id: SUBJECT,
+      email: EMAIL,
+      email_confirmed_at: CONFIRMED_AT,
+      user_metadata: { rosuno_registration_path: "attorney", other: "x" },
+      app_metadata: { role: "staff" },
+    },
+    {
+      users: [
+        {
+          id: USER_ID,
+          auth_user_id: SUBJECT,
+          display_name: NAME,
+          account_state: "active",
+        },
+      ],
+    },
+  );
+  const reads = await createAccountStandingReads(
+    async () => recording.client,
+  )();
+  assert.deepEqual(await reads.currentAccount(), {
+    kind: "user",
+    id: SUBJECT,
+    email: EMAIL,
+    emailConfirmedAt: CONFIRMED_AT,
+    registrationPath: "attorney",
+  });
+  await reads.usersOf(SUBJECT);
+  await reads.staffProfilesOf(USER_ID);
+  await reads.attorneyProfilesOf(USER_ID);
+  await reads.clientProfilesOf(USER_ID);
+  assert.deepEqual(recording.calls, [
+    ["getUser"],
+    [
+      "users",
+      ["select", "id, auth_user_id, display_name, account_state"],
+      ["eq", "auth_user_id", SUBJECT],
+      ["limit", 2],
+    ],
+    [
+      "staff_profiles",
+      ["select", "id, user_id, staff_state"],
+      ["eq", "user_id", USER_ID],
+      ["limit", 2],
+    ],
+    [
+      "attorney_profiles",
+      ["select", "id, user_id, profile_state"],
+      ["eq", "user_id", USER_ID],
+      ["limit", 2],
+    ],
+    [
+      "client_profiles",
+      ["select", "id, user_id"],
+      ["eq", "user_id", USER_ID],
+      ["limit", 2],
+    ],
+  ]);
+  // No metadata, or metadata without the key, is no hint.
+  const plain = recordingClient({
+    id: SUBJECT,
+    email: EMAIL,
+    email_confirmed_at: CONFIRMED_AT,
+  });
+  const plainReads = await createAccountStandingReads(
+    async () => plain.client,
+  )();
+  assert.equal((await plainReads.currentAccount()).registrationPath, undefined);
+  // No client: no port.
+  assert.equal(await createAccountStandingReads(async () => null)(), null);
+  // The adapter holds no privileged credential and writes nothing.
+  const adapter = read(
+    "src/infrastructure/identity/account-standing-source.ts",
+  );
+  assert.doesNotMatch(
+    adapter,
+    /ROSUNO_SUPABASE_ADMIN_KEY|service_role|createClient\b|\.insert\(|\.update\(|\.upsert\(|\.delete\(|\.rpc\(|app_metadata/,
+  );
+});
+
+// ---------------------------------------------------------------------------
+// The protected pages' continuation and the confirmation's completion
+// ---------------------------------------------------------------------------
+
+test("DWR-11. a protected page's own path is a checked continuation: signed-out visitors sign in and return to it, and nothing else becomes a destination", () => {
+  for (const [value, expected] of [
+    ["/workspace", "/workspace"],
+    ["/client", "/client"],
+    ["/client/settings", "/client/settings"],
+    ["/attorney/apply", "/attorney/apply"],
+    ["/attorney/application", "/attorney/application"],
+    ["/staff/verification", "/staff/verification"],
+    ["/account", "/account"],
+    [`/client/consultations/${SUBJECT}`, `/client/consultations/${SUBJECT}`],
+    [`/attorney/requests/${SUBJECT}`, `/attorney/requests/${SUBJECT}`],
+  ]) {
+    assert.equal(protectedContinuationOf(value), expected, value);
+    assert.equal(continuationOf(value), expected, value);
+    assert.equal(
+      signInDestinationOf(form([[CONTINUATION_FIELD, value]])),
+      expected,
+      value,
+    );
+  }
+  for (const value of [
+    "/",
+    "",
+    "//evil.invalid",
+    "/clientx",
+    "/client/",
+    "/client//settings",
+    "/client/../staff",
+    "/client/./settings",
+    "/client?next=/",
+    "/client#x",
+    "/client/Settings",
+    "/client/settings%2F",
+    `/client/consultations/${SUBJECT.toUpperCase()}`,
+    "/client/a/b/c/d",
+    "/sign-in",
+    "/auth/confirm",
+    "https://evil.invalid/client",
+    "/attorneys/x",
+    ` /client`,
+    "/client\n",
+    `/client/${"a".repeat(41)}`,
+    undefined,
+    null,
+    ["/client"],
+  ]) {
+    assert.equal(protectedContinuationOf(value), null, String(value));
+    assert.equal(continuationOf(value), null, String(value));
+    if (typeof value === "string") {
+      assert.equal(
+        signInDestinationOf(form([[CONTINUATION_FIELD, value]])),
+        "/workspace",
+        value,
+      );
+    }
+  }
+  assert.equal(
+    signInPathTo("/attorney/application"),
+    "/sign-in?continuation=%2Fattorney%2Fapplication",
+  );
+  assert.equal(signInPathTo("/elsewhere"), "/sign-in");
+});
+
+test("DWR-12. the confirmation's completion and finish step, and every sign-in without a continuation, go to the one routing route", () => {
+  const confirm = read("app/auth/confirm/route.ts");
+  assert.ok(confirm.includes('return redirectTo("/workspace", origin);'));
+  assert.doesNotMatch(confirm, /redirectTo\("\/", origin\)/);
+  const workspace = read("app/workspace/page.tsx");
+  assert.ok(
+    workspace.includes(
+      "redirect(await resolveWorkspaceDestination(ACCOUNT_STANDING_SOURCES));",
+    ),
+  );
+  assert.match(
+    read("app/sign-in/actions.ts"),
+    /import \{ signInDestinationOf \} from "\.\.\/\.\.\/src\/application\/workspace-routing\.ts";/,
+  );
+  assert.equal(signInDestinationOf(form([])), "/workspace");
+});
+
+// ---------------------------------------------------------------------------
+// The application status page, rendered from its own source
+// ---------------------------------------------------------------------------
+
+function transpile(source, fileName) {
+  const output = ts.transpileModule(source, {
+    fileName,
+    reportDiagnostics: true,
+    compilerOptions: {
+      jsx: ts.JsxEmit.ReactJSX,
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2022,
+      verbatimModuleSyntax: true,
+    },
+  });
+  assert.deepEqual(output.diagnostics, [], fileName);
+  return output.outputText;
+}
+
+// Points each import of a transpiled module at its target; every import
+// must have one and every target must be used.
+function relink(code, targets) {
+  const seen = new Set();
+  const linked = code.replace(
+    /(\bfrom\s+|\bimport\s+)"([^"]+)"/g,
+    (_match, keyword, specifier) => {
+      assert.ok(Object.hasOwn(targets, specifier), specifier);
+      seen.add(specifier);
+      return `${keyword}"${targets[specifier]}"`;
+    },
+  );
+  assert.deepEqual([...seen].sort(), Object.keys(targets).sort());
+  return linked;
+}
+
+const statusDirectory = mkdtempSync(join(tmpdir(), "rosuno-dev-001-status-"));
+after(() => rmSync(statusDirectory, { recursive: true, force: true }));
+const statusTarget = (name) => pathToFileURL(join(statusDirectory, name)).href;
+const statusWrite = (name, text) =>
+  writeFileSync(join(statusDirectory, name), text);
+const jsxRuntime = import.meta.resolve("react/jsx-runtime");
+statusWrite(
+  "wiring.mjs",
+  `export const wiring = { sources: null, log: [] };
+export const ACCOUNT_STANDING_WITH_REQUESTS = Object.freeze({
+  session: { currentSubject: () => wiring.sources.session.currentSubject() },
+  reads: () => wiring.sources.reads(),
+  informationRequests: () => wiring.sources.informationRequests(),
+});
+`,
+);
+statusWrite(
+  "next-server.mjs",
+  `import { wiring } from "./wiring.mjs";
+export async function connection() { wiring.log.push("connection"); }
+`,
+);
+statusWrite(
+  "gate.mjs",
+  `import { wiring } from "./wiring.mjs";
+export async function requireSteppedUp(kind) {
+  if (kind !== "attorney") { throw new Error("unexpected principal kind"); }
+  wiring.log.push("gate");
+}
+`,
+);
+for (const [name, path] of [
+  ["design-system.mjs", "src/presentation/design-system.tsx"],
+  ["attorney-workspace.mjs", "src/presentation/attorney-workspace.tsx"],
+  ["attorney-application.mjs", "src/presentation/attorney-application.tsx"],
+]) {
+  statusWrite(
+    name,
+    relink(transpile(read(path), path), { "react/jsx-runtime": jsxRuntime }),
+  );
+}
+statusWrite(
+  "page.mjs",
+  relink(
+    transpile(
+      read("app/attorney/application/page.tsx"),
+      "app/attorney/application/page.tsx",
+    ),
+    {
+      "react/jsx-runtime": jsxRuntime,
+      "next/server": statusTarget("next-server.mjs"),
+      "../../../src/application/workspace-routing.ts": new URL(
+        "src/application/workspace-routing.ts",
+        appRoot,
+      ).href,
+      "../../../src/infrastructure/identity/account-standing-source.ts":
+        statusTarget("wiring.mjs"),
+      "../../../src/presentation/attorney-application.tsx": statusTarget(
+        "attorney-application.mjs",
+      ),
+      "../../../src/presentation/attorney-workspace.tsx": statusTarget(
+        "attorney-workspace.mjs",
+      ),
+      "../../../src/presentation/design-system.tsx":
+        statusTarget("design-system.mjs"),
+      "../../account/gate.ts": statusTarget("gate.mjs"),
+    },
+  ),
+);
+const { wiring: statusWiring } = await import(statusTarget("wiring.mjs"));
+const statusPage = await import(statusTarget("page.mjs"));
+
+async function renderStatus(options) {
+  const w = world(options);
+  statusWiring.sources = w.withRequests;
+  statusWiring.log.length = 0;
+  const html = renderToStaticMarkup(await statusPage.default());
+  return {
+    html,
+    text: html
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim(),
+    hrefs: [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]),
+    log: [...statusWiring.log],
+  };
+}
+
+const FRAME =
+  '<div class="rzw W aw" data-rz="attorney.workspace"><div class="w-app"><aside';
+const GATE =
+  '<div class="rzw W aw" data-rz="attorney.workspace"><div class="signedout">';
+
+test("DWR-13. the application status page: each stage is a coherent attorney page (the workspace frame for the stages it admits, the attorney panel otherwise), never a client interface, and it changes nothing", async () => {
+  const stages = {
+    applicant: {
+      title: "Application in progress",
+      primary: "/attorney/professional",
+    },
+    under_review: {
+      title: "Application under review",
+      primary: "/attorney/professional",
+    },
+    approved: { title: "Application approved", primary: "/attorney" },
+  };
+  for (const [state, expected] of Object.entries(stages)) {
+    const page = await renderStatus({ attorney: { profile_state: state } });
+    assert.ok(page.html.startsWith(FRAME), state);
+    assert.deepEqual(page.log, ["connection", "gate"], state);
+    assert.ok(
+      page.html.includes(
+        `<h1 class="w-h1" data-rz="attorney.title" id="attorney-application-status-title">${expected.title}</h1>`,
+      ),
+      state,
+    );
+    assert.ok(page.html.includes('aria-label="Application progress"'), state);
+    assert.ok(page.hrefs.includes(expected.primary), state);
+    assert.ok(
+      page.text.includes(
+        "approval of the application alone doesn’t make you visible to clients",
+      ),
+      state,
+    );
+    assert.equal(page.html.includes("<form"), false, state);
+    // Nothing of the client interface.
+    assert.doesNotMatch(page.html, /class="[^"]*\bcx[-\s"]|\/client/, state);
+  }
+  // More information needed: each request as written, newest first, and the
+  // way back to the application.
+  const info = await renderStatus({
+    attorney: { profile_state: "applicant" },
+    requests: [
+      request("Older request.", "2026-11-20T10:00:00Z"),
+      request(
+        "Please add your licence number.",
+        "2026-11-22T10:00:00Z",
+        "00000000-0000-4000-8000-0000000050d2",
+      ),
+    ],
+  });
+  assert.ok(info.html.startsWith(FRAME));
+  assert.ok(info.text.includes("More information needed"));
+  assert.ok(info.text.includes("We need more information"));
+  assert.ok(
+    info.text.indexOf("Please add your licence number.") <
+      info.text.indexOf("Older request."),
+  );
+  assert.ok(info.hrefs.includes("/attorney/professional"));
+  assert.ok(info.text.includes("Update your application"));
+  // Suspended and removed: the attorney panel, no workspace navigation.
+  for (const [state, title] of [
+    ["suspended", "Attorney access suspended"],
+    ["removed", "Attorney profile removed"],
+  ]) {
+    const page = await renderStatus({ attorney: { profile_state: state } });
+    assert.ok(page.html.startsWith(GATE), state);
+    assert.equal(page.html.includes("<aside"), false, state);
+    assert.ok(page.text.includes(title), state);
+    assert.ok(
+      page.text.includes("Any other access the account has is unchanged"),
+    );
+    assert.deepEqual(page.hrefs, ["/help", "/client", "/"], state);
+  }
+  // No application yet: the start link, as the attorney panel.
+  const none = await renderStatus({});
+  assert.ok(none.html.startsWith(GATE));
+  assert.ok(none.text.includes("No attorney application yet"));
+  assert.deepEqual(none.hrefs, ["/attorney/apply", "/client"]);
+  // Signed out: sign-in that returns here.
+  const out = await renderStatus({ subject: null });
+  assert.ok(out.html.startsWith(GATE));
+  assert.deepEqual(out.hrefs, [
+    "/sign-in?continuation=%2Fattorney%2Fapplication",
+    "/",
+  ]);
+  // Unreadable: one fixed message and nothing else.
+  const broken = await renderStatus({
+    attorney: { profile_state: "verified" },
+  });
+  assert.ok(broken.html.startsWith(GATE));
+  assert.ok(broken.html.includes('role="alert"'));
+  assert.deepEqual(broken.hrefs, ["/"]);
+});
+
+test("DWR-14. the signed-in site header names no one role's pages, and the application start stays at the current sign-in with a plain prompt about the attorney pages' step-up", () => {
+  const chrome = read("src/presentation/site-chrome.tsx");
+  const signedIn = chrome.slice(
+    chrome.indexOf('{session === "anonymous" ? ('),
+    chrome.indexOf("export function SiteFooter"),
+  );
+  const authenticated = signedIn.slice(signedIn.indexOf(") : ("));
+  assert.deepEqual(
+    [...authenticated.matchAll(/href="([^"]+)"/g)].map((m) => m[1]),
+    ["/workspace", "/account"],
+  );
+  assert.match(authenticated, /<form action=\{signOut\}>/);
+  assert.doesNotMatch(authenticated, /\/client|\/attorney|\/staff/);
+  // The start is outside the step-up gate (pinned in step-up-routes S2-R4);
+  // every attorney page, the application's included, keeps the gate, and
+  // the start state says so before anything is started.
+  assert.doesNotMatch(read("app/attorney/apply/actions.ts"), /stepUpRefusal/);
+  const apply = read("app/attorney/apply/page.tsx").replace(/\s+/g, " ");
+  assert.ok(
+    apply.includes(
+      "Starting needs no code. Once it is started, attorney pages ask for sign-in security: you&apos;ll set up an authenticator app and confirm a 6-digit code, then continue with your professional details.",
+    ),
+  );
+  assert.ok(apply.includes('await requireSteppedUp("attorney");'));
+});

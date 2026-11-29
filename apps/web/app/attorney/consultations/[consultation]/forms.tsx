@@ -12,7 +12,7 @@
 // Consultation the request concerns. No timer in the browser decides
 // anything.
 
-import { useActionState, useState } from "react";
+import { useActionState, useState, useTransition } from "react";
 
 import {
   INITIAL_COMMUNICATION_STATE,
@@ -47,6 +47,11 @@ import {
 } from "../../../../src/presentation/communication-labels.ts";
 import {
   commandMessage,
+  END_CONFIRM_BODY,
+  END_CONFIRM_LABEL,
+  END_CONFIRM_TITLE,
+  END_EARLY_CONFIRM_LABEL,
+  END_KEEP_LABEL,
   END_LABEL,
   FRAME_ALLOW,
   FRAME_TITLE,
@@ -55,13 +60,22 @@ import {
   REJOIN_LABEL,
   START_LABEL,
 } from "../../../../src/presentation/consultation-labels.ts";
+import { ConfirmDialog } from "../../../../src/presentation/confirm-dialog.tsx";
+import { useServerNow } from "../../../../src/presentation/countdown.tsx";
+import {
+  RoomShell,
+  type RoomFacts,
+} from "../../../../src/presentation/room-shell.tsx";
+import { minutesLeftText } from "../../../../src/presentation/timing.ts";
 import {
   CANCEL_CONFIRM_LABEL,
   CANCEL_CONFIRM_PROMPT,
+  CANCEL_DIALOG_TITLE,
   CANCEL_KEEP_LABEL,
   CANCEL_LABEL,
   CANCEL_MESSAGES,
   CANCEL_NOTE,
+  END_EARLY_DIALOG_TITLE,
   END_EARLY_MESSAGES,
   END_EARLY_NOTE,
   messageOf,
@@ -112,89 +126,174 @@ function Message({
   );
 }
 
-export function RoomPanel({
+// DEV-001 pass 3 (N-A2; CD-I2): End asks first in the design's modal ("End
+// the consultation?", the time still scheduled and the autofocused "Keep
+// going"); the modal's button submits the end form and the server decides as
+// before. No reason is collected (A20). The time left is read on the
+// server-anchored clock from the stored scheduled end.
+function EndControl({
   consultationId,
-  joinable,
+  action,
+  pending,
+  room,
 }: {
   readonly consultationId: string;
-  readonly joinable: boolean;
+  readonly action: (formData: FormData) => void;
+  readonly pending: boolean;
+  readonly room: RoomFacts;
 }) {
-  const [state, action, pending] = useActionState<JoinActionState, FormData>(
-    joinConsultationAction,
-    INITIAL_JOIN_STATE,
-  );
+  const [confirming, setConfirming] = useState(false);
+  const now = useServerNow(room.serverNow);
+  const end = room.nominalEnd === null ? NaN : Date.parse(room.nominalEnd);
+  const left =
+    now !== null && Number.isFinite(end) && end > now ? end - now : null;
   return (
-    <Stack gap="tight">
-      <Message message={joinMessage(state)} />
-      {state.status === "granted" ? (
-        <MediaFrame ratio="landscape">
-          <iframe
-            src={state.frameUrl}
-            title={FRAME_TITLE}
-            allow={FRAME_ALLOW}
-          />
-        </MediaFrame>
+    <form
+      action={(formData) => {
+        setConfirming(false);
+        action(formData);
+      }}
+    >
+      <input type="hidden" name="consultation" value={consultationId} />
+      <Button
+        variant="primary"
+        disabled={pending}
+        onClick={() => setConfirming(true)}
+      >
+        {END_LABEL}
+      </Button>
+      {confirming ? (
+        <ConfirmDialog
+          id="end-dialog-title"
+          title={END_CONFIRM_TITLE}
+          keepLabel={END_KEEP_LABEL}
+          confirmLabel={END_CONFIRM_LABEL}
+          onKeep={() => setConfirming(false)}
+          pending={pending}
+          destructive
+        >
+          <p>{END_CONFIRM_BODY}</p>
+          {left === null ? null : (
+            <p>{`${minutesLeftText(left)} of the scheduled time.`}</p>
+          )}
+        </ConfirmDialog>
       ) : null}
-      {joinable ? (
-        <Cluster>
-          <form action={action}>
-            <input type="hidden" name="consultation" value={consultationId} />
-            <Button variant="secondary" type="submit" disabled={pending}>
-              {state.status === "granted" ? REJOIN_LABEL : JOIN_LABEL}
-            </Button>
-          </form>
-        </Cluster>
-      ) : null}
-    </Stack>
+    </form>
   );
 }
 
-// The start and end forms, offered as the server reports them possible. The
-// panel stays mounted when the page refreshes after a command, so the fixed
-// outcome message stays in view.
-export function CommandPanel({
+// DEV-001 (journey fixes): the room and the start and end commands in one
+// panel, offered as the server reports them possible. Start opens the room at
+// once: after the server answers that the Consultation started, the panel asks
+// for the room exactly as Join does (the database grants media access only
+// once started), so the attorney joins in one click. Join and Rejoin stay
+// offered while the room is open. The frame is shown only while the room is
+// open (the page refreshes after each command, so after End it goes away).
+// The panel stays mounted across those refreshes, so the fixed outcome
+// message stays in view.
+// DEV-001 pass 3 (ROOM-3, N-A2): the granted room is shown in the design's
+// focused room (its header, the in-call timer, the room's closing with "End
+// the consultation to complete it.", Leave, Report a problem and End).
+export function RoomCommandPanel({
   consultationId,
+  joinable,
   startable,
   endable,
+  room,
 }: {
   readonly consultationId: string;
+  readonly joinable: boolean;
   readonly startable: boolean;
   readonly endable: boolean;
+  readonly room: RoomFacts;
 }) {
+  const [state, setRoom] = useState<JoinActionState>(INITIAL_JOIN_STATE);
+  const [joining, startJoining] = useTransition();
   const [startState, startAction, starting] = useActionState<
     CommandActionState,
     FormData
-  >(startConsultationAction, INITIAL_COMMAND_STATE);
+  >(async (previous, formData) => {
+    const started = await startConsultationAction(previous, formData);
+    if (
+      started.status === "outcome" &&
+      (started.outcome === "consultation_started" ||
+        started.outcome === "already_started")
+    ) {
+      setRoom(await joinConsultationAction(INITIAL_JOIN_STATE, formData));
+    }
+    return started;
+  }, INITIAL_COMMAND_STATE);
   const [endState, endAction, ending] = useActionState<
     CommandActionState,
     FormData
   >(endConsultationAction, INITIAL_COMMAND_STATE);
-  const pending = starting || ending;
+  const join = (formData: FormData) =>
+    startJoining(async () => {
+      setRoom(await joinConsultationAction(INITIAL_JOIN_STATE, formData));
+    });
+  const pending = starting || ending || joining;
+  const inRoom = state.status === "granted" && joinable;
+  const end = endable ? (
+    <EndControl
+      consultationId={consultationId}
+      action={endAction}
+      pending={pending}
+      room={room}
+    />
+  ) : null;
   return (
-    <Stack gap="tight">
-      <Message message={commandMessage(startState)} />
-      <Message message={commandMessage(endState)} />
-      {startable || endable ? (
-        <Cluster>
-          {startable ? (
-            <form action={startAction}>
-              <input type="hidden" name="consultation" value={consultationId} />
-              <Button variant="primary" type="submit" disabled={pending}>
-                {START_LABEL}
-              </Button>
-            </form>
-          ) : null}
-          {endable ? (
-            <form action={endAction}>
-              <input type="hidden" name="consultation" value={consultationId} />
-              <Button variant="primary" type="submit" disabled={pending}>
-                {END_LABEL}
-              </Button>
-            </form>
-          ) : null}
-        </Cluster>
-      ) : null}
-    </Stack>
+    <div id="room">
+      <Stack gap="tight">
+        <Message message={commandMessage(startState)} />
+        <Message message={joinMessage(state)} />
+        <Message message={commandMessage(endState)} />
+        {state.status === "granted" && inRoom ? (
+          <RoomShell
+            facts={room}
+            role="attorney"
+            onLeave={() => setRoom(INITIAL_JOIN_STATE)}
+            endControl={end}
+          >
+            <MediaFrame ratio="landscape">
+              <iframe
+                src={state.frameUrl}
+                title={FRAME_TITLE}
+                allow={FRAME_ALLOW}
+              />
+            </MediaFrame>
+          </RoomShell>
+        ) : null}
+        {!inRoom && (startable || endable || joinable) ? (
+          <Cluster>
+            {startable ? (
+              <form action={startAction}>
+                <input
+                  type="hidden"
+                  name="consultation"
+                  value={consultationId}
+                />
+                <Button variant="primary" type="submit" disabled={pending}>
+                  {START_LABEL}
+                </Button>
+              </form>
+            ) : null}
+            {joinable ? (
+              <form action={join}>
+                <input
+                  type="hidden"
+                  name="consultation"
+                  value={consultationId}
+                />
+                <Button variant="secondary" type="submit" disabled={pending}>
+                  {state.status === "granted" ? REJOIN_LABEL : JOIN_LABEL}
+                </Button>
+              </form>
+            ) : null}
+            {end}
+          </Cluster>
+        ) : null}
+      </Stack>
+    </div>
   );
 }
 
@@ -224,31 +323,50 @@ export function CompletionPanel({
   const [confirmingAt, setConfirmingAt] = useState<CancelActionState | null>(
     null,
   );
+  const [endingEarly, setEndingEarly] = useState(false);
   return (
     <Stack gap="tight">
       <Message message={messageOf(cancelState, CANCEL_MESSAGES)} />
       <Message message={messageOf(earlyState, END_EARLY_MESSAGES)} />
       {!cancellable ? null : confirmingAt === cancelState ? (
         <form action={cancelAction}>
-          <Stack gap="tight">
-            <Text size="small" tone="muted">
-              {CANCEL_NOTE}
-            </Text>
-            <Text size="small">{CANCEL_CONFIRM_PROMPT}</Text>
-            <input type="hidden" name="consultation" value={consultationId} />
-            <Cluster>
-              <Button variant="secondary" type="submit" disabled={pending}>
-                {CANCEL_CONFIRM_LABEL}
-              </Button>
-              <Button
-                variant="tertiary"
-                disabled={pending}
-                onClick={() => setConfirmingAt(null)}
-              >
-                {CANCEL_KEEP_LABEL}
-              </Button>
-            </Cluster>
-          </Stack>
+          {/* DEV-001 pass 3 (N-C11): the second step is the design's
+              cancellation modal; its one submit button confirms. */}
+          <div className="scrim rz-dlg-scrim">
+            <div
+              className="modal dlg rz-dlg"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="cancel-dialog-title"
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  setConfirmingAt(null);
+                }
+              }}
+            >
+              <h2 className="h4" id="cancel-dialog-title">
+                {CANCEL_DIALOG_TITLE}
+              </h2>
+              <div className="rz-dlg__body">
+                <p>{CANCEL_CONFIRM_PROMPT}</p>
+                <p>{CANCEL_NOTE}</p>
+              </div>
+              <input type="hidden" name="consultation" value={consultationId} />
+              <div className="row rz-dlg__acts">
+                <Button
+                  variant="primary"
+                  disabled={pending}
+                  autoFocus
+                  onClick={() => setConfirmingAt(null)}
+                >
+                  {CANCEL_KEEP_LABEL}
+                </Button>
+                <Button variant="secondary" type="submit" disabled={pending}>
+                  {CANCEL_CONFIRM_LABEL}
+                </Button>
+              </div>
+            </div>
+          </div>
         </form>
       ) : (
         <Stack gap="tight">
@@ -267,17 +385,68 @@ export function CompletionPanel({
         </Stack>
       )}
       {endableEarly ? (
-        <form action={earlyAction}>
+        <form
+          action={(formData) => {
+            setEndingEarly(false);
+            earlyAction(formData);
+          }}
+        >
           <Stack gap="tight">
             <Text size="small" tone="muted">
               {END_EARLY_NOTE}
             </Text>
             <input type="hidden" name="consultation" value={consultationId} />
             <Cluster>
-              <Button variant="secondary" type="submit" disabled={pending}>
-                End early by agreement
+              {/* DEV-001 pass 3 (N-A2): asked first in the design's modal;
+                  the modal's button submits. */}
+              <Button
+                variant="secondary"
+                disabled={pending}
+                onClick={() => setEndingEarly(true)}
+              >
+                {END_EARLY_CONFIRM_LABEL}
               </Button>
             </Cluster>
+            {endingEarly ? (
+              <div className="scrim rz-dlg-scrim">
+                <div
+                  className="modal dlg rz-dlg"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="end-early-dialog-title"
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      setEndingEarly(false);
+                    }
+                  }}
+                >
+                  <h2 className="h4" id="end-early-dialog-title">
+                    {END_EARLY_DIALOG_TITLE}
+                  </h2>
+                  <div className="rz-dlg__body">
+                    <p>{END_CONFIRM_BODY}</p>
+                    <p>{END_EARLY_NOTE}</p>
+                  </div>
+                  <div className="row rz-dlg__acts">
+                    <Button
+                      variant="primary"
+                      disabled={pending}
+                      autoFocus
+                      onClick={() => setEndingEarly(false)}
+                    >
+                      {END_KEEP_LABEL}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      type="submit"
+                      disabled={pending}
+                    >
+                      {END_EARLY_CONFIRM_LABEL}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            ) : null}
           </Stack>
         </form>
       ) : null}

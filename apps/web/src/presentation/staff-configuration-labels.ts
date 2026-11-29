@@ -326,6 +326,40 @@ export const GRANT_STATE_LABELS: Readonly<Record<GrantState, Label>> =
     },
   });
 
+// DEV-001 (owner-reported defect): each capability catalogue code in plain
+// words for the staff member page and its grant picker. The code itself is
+// always shown beside it; a code without words here is shown as the code.
+export const CAPABILITY_LABELS: Readonly<Record<string, string>> =
+  Object.freeze({
+    approve_break_glass: "Approve emergency access requests",
+    authorize_jurisdiction_launch: "Authorize a jurisdiction launch",
+    manage_attorney_verification: "Review attorney applications",
+    manage_client_accounts: "Manage client accounts",
+    manage_complaints: "Handle complaints",
+    manage_compliance_reviews: "Handle compliance reviews",
+    manage_consultation_operations: "Manage consultation outcomes",
+    manage_data_requests: "Handle privacy and data requests",
+    manage_financial_operations: "Finance operations and refunds",
+    manage_intake_configuration: "Publish intake questions",
+    manage_jurisdiction_configuration: "Configure jurisdictions",
+    manage_legal_holds: "Place and release legal holds",
+    manage_operational_jobs: "Retry and cancel background jobs",
+    manage_policy_configuration: "Manage policy versions",
+    manage_site_appearance: "Edit and publish the website appearance",
+    manage_staff_capabilities: "Grant and revoke staff capabilities",
+    moderate_reviews: "Moderate reviews",
+    view_audit_events: "View the audit trail",
+    view_operations: "View operations",
+    view_referral_operations: "View referral operations",
+  });
+
+// "Grant and revoke staff capabilities" for a known code, else the code.
+export function capabilityLabel(code: string): string {
+  return Object.hasOwn(CAPABILITY_LABELS, code)
+    ? CAPABILITY_LABELS[code]
+    : code;
+}
+
 export const ENVIRONMENT_LABELS: Readonly<Record<EnvironmentBinding, string>> =
   Object.freeze({
     development: "Development database",

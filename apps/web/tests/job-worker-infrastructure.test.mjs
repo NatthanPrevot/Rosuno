@@ -921,6 +921,9 @@ test("J-I12. the route and the adapter stay narrow: exact imports, no cookie, se
         /(?:^|\/)job-worker-adapter\.ts$/.test(s),
       ),
   );
+  // DEV-001 (immediate processing): and the two request adapters, for the
+  // inline run after a request is created, withdrawn, accepted or declined
+  // (the existing callers now run the inline run too).
   assert.deepEqual(importers, [
     "app/api/jobs/run/route.ts",
     "src/infrastructure/communications/communication-adapter.ts",
@@ -928,6 +931,8 @@ test("J-I12. the route and the adapter stay narrow: exact imports, no cookie, se
     "src/infrastructure/consultations/consultation-adapter.ts",
     "src/infrastructure/jobs/after-commit.ts",
     "src/infrastructure/payments/payment-adapter.ts",
+    "src/infrastructure/requests/attorney-request-adapter.ts",
+    "src/infrastructure/requests/consultation-request-adapter.ts",
   ]);
   assert.deepEqual(filesIn("src/infrastructure/jobs/"), [
     "src/infrastructure/jobs/after-commit.ts",

@@ -13,6 +13,8 @@
 // refreshes it. An unavailable or unknown outcome also writes one log line
 // naming the action and the outcome, with nothing the client submitted.
 //
+// DEV-001 pass 3 (N-C1): a created Request goes straight to that payment step.
+//
 // MVP-001 S7: the payment authorization action hands the form (only the
 // Request id) and the trusted payment ports to the client payment use case,
 // which checks that payments are configured and the environment is bound
@@ -53,6 +55,27 @@ export async function createRequestAction(
   }
   if (state.status === "created") {
     revalidatePath("/client");
+    // DEV-001 pass 3 (N-C1): one click. The new Request's payment step
+    // starts at once through the same use case as the authorization form
+    // (only the new Request's id; the server decides everything again) and
+    // the client goes straight to the provider's hosted page; any other
+    // answer opens the Request's page, which still offers the payment.
+    const payment = new FormData();
+    payment.set("request", state.requestId);
+    const next = await authorizeRequestPayment(CLIENT_PAYMENT_SOURCES, payment);
+    if (
+      next.status === "unavailable" ||
+      next.status === "outcome-unknown" ||
+      next.status === "payments-unavailable"
+    ) {
+      await logRequestEvent("warn", "payments.action_not_completed", {
+        operation: "authorizePayment",
+        outcome: next.status,
+      });
+    }
+    if (next.status === "redirect") {
+      redirect(next.url);
+    }
     redirect(requestPathFor(state.requestId));
   }
   return state;

@@ -168,7 +168,10 @@ export async function refusalPage(
           tone="neutral"
           role="status"
           links={
-            <a className="btn btn-ink btn-sm" href="/sign-in">
+            <a
+              className="btn btn-ink btn-sm"
+              href="/sign-in?continuation=%2Fstaff"
+            >
               Sign in
             </a>
           }

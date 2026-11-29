@@ -129,10 +129,13 @@ export type StaffReads = {
   // leaves out removed profiles, the caller's own attorney profile, and
   // anything but pending requests in the database itself, so a page is never
   // shortened afterwards.
+  // DEV-001 (journey fixes, S-APP-1): optionally one profile stage and a
+  // name fragment, both applied in the database before the page is cut.
   readonly queueProfiles: (
     excludedAttorneyId: string | null,
     offset: number,
     count: number,
+    filter?: QueueFilter,
   ) => Promise<RowsResult>;
   readonly queueLicenses: (
     excludedAttorneyId: string | null,
@@ -495,10 +498,60 @@ export type StaffQueueView =
       readonly pageSize: number;
       readonly previousPage: number | null;
       readonly nextPage: number | null;
+      // DEV-001: the tab and the name search shown (jurisdiction-free access
+      // only; a jurisdiction-scoped queue lists records, not profiles).
+      readonly tab: QueueStageTab;
+      readonly name: string | null;
     };
 
 // The queue is read one page at a time, at any size (MVP-001 D-4).
 export const QUEUE_PAGE_SIZE = 25;
+
+// DEV-001 (journey fixes, S-APP-1): the design's tabs by stage and the name
+// search, for a reviewer with jurisdiction-free access (whose queue lists
+// profiles). "all" lists every stage but removed, as before; the default tab
+// is "under_review", so drafts still being edited stay out of the default
+// view. A name is 1 to 80 letters, digits, spaces, dots, apostrophes or
+// hyphens; anything else is no search.
+export const QUEUE_STAGE_TABS = Object.freeze([
+  "under_review",
+  "applicant",
+  "approved",
+  "suspended",
+  "all",
+] as const);
+export type QueueStageTab = (typeof QUEUE_STAGE_TABS)[number];
+export const DEFAULT_QUEUE_TAB: QueueStageTab = "under_review";
+
+export type QueueFilter = {
+  readonly stage: Exclude<QueueStageTab, "all"> | null;
+  readonly name: string | null;
+};
+
+const QUEUE_NAME = /^[\p{L}\p{N} .'-]{1,80}$/u;
+
+function singleQueryValue(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+export function queueTabOf(value: unknown): QueueStageTab {
+  const tab = singleQueryValue(value);
+  return QUEUE_STAGE_TABS.some((entry) => entry === tab)
+    ? (tab as QueueStageTab)
+    : DEFAULT_QUEUE_TAB;
+}
+
+export function queueNameOf(value: unknown): string | null {
+  const name = singleQueryValue(value)?.trim();
+  return name !== undefined && QUEUE_NAME.test(name) ? name : null;
+}
+
+export function queueFilterOf(
+  tab: QueueStageTab,
+  name: string | null,
+): QueueFilter {
+  return Object.freeze({ stage: tab === "all" ? null : tab, name });
+}
 // The most license claims, and the most pending requests, counted for the
 // attorneys of one page. More than that is unavailable, never cut.
 export const QUEUE_RECORD_BOUND = 1000;
@@ -530,9 +583,13 @@ const STAGE_ORDER: Readonly<Record<ProfileState, number>> = {
 export async function resolveStaffQueue(
   sources: StaffSources,
   requestedPage?: unknown,
+  requestedTab?: unknown,
+  requestedName?: unknown,
 ): Promise<StaffQueueView> {
   try {
     const page = queuePageOf(requestedPage);
+    const tab = queueTabOf(requestedTab);
+    const name = queueNameOf(requestedName);
     const reads = await portFrom(sources.reads);
     const provisioning = await portFrom(sources.provisioning);
     if (reads === null || provisioning === null) {
@@ -564,14 +621,20 @@ export async function resolveStaffQueue(
     let attorneyIds: readonly string[];
     let more: boolean;
     if (scope.global) {
+      const filter = queueFilterOf(tab, name);
       const read = listOf(
-        await attempt(() => reads.queueProfiles(own, offset, asked)),
+        await attempt(() => reads.queueProfiles(own, offset, asked, filter)),
         readProfile,
       );
       if (
         read === null ||
         read.length > asked ||
-        read.some((p) => p.id === own || p.state === "removed")
+        read.some(
+          (p) =>
+            p.id === own ||
+            p.state === "removed" ||
+            (filter.stage !== null && p.state !== filter.stage),
+        )
       ) {
         return UNAVAILABLE;
       }
@@ -695,6 +758,8 @@ export async function resolveStaffQueue(
       pageSize: QUEUE_PAGE_SIZE,
       previousPage: page > 1 ? page - 1 : null,
       nextPage: more ? page + 1 : null,
+      tab,
+      name,
     });
   } catch {
     return UNAVAILABLE;

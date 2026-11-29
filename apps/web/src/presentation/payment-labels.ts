@@ -51,8 +51,10 @@ export const PAYMENT_STEP_TEXT: Readonly<Record<PaymentStep, string>> =
       "The attorney accepted this request. It now waits for your payment authorization. You complete the authorization on the payment provider's secure page; your card details are not shared with Rosuno.",
   });
 
+// DEV-001: the request page refreshes itself while a payment is being
+// confirmed.
 export const PAYMENT_STATUS_NOTE =
-  "The payment status shown is the one Rosuno has recorded. If you have just returned from the payment page, it can take a moment to update.";
+  "The payment status shown is the one Rosuno has recorded. If you have just returned from the payment page, this page updates on its own once Rosuno has the result.";
 
 export const AUTHORIZE_LABEL = "Authorize payment";
 export const CONTINUE_LABEL = "Continue to payment";

@@ -14,3 +14,8 @@
   margin: 0;
   padding: 0;
 }
+
+/* DEV-001: the design's sign-up name row (Auth sign-up): first and last name side by side, with the design's gap. */
+.rz .rz-auth .rz-columns[data-columns="2"] {
+  gap: 10px;
+}

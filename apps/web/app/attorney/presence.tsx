@@ -1,0 +1,577 @@
+"use client";
+
+// The attorney workspace presence (DEV-001; the owner's UI/UX design,
+// UIUX-HANDOFF-P2 build_p8, Attorney.dc.html: the sidebar's Talk Now switch
+// and the bottom-right Talk Now alert on every tab).
+//
+// Mounted once by the attorney layout, so it runs on every attorney page:
+// - the heartbeat (./schedule/heartbeat.tsx): while a page is visible the
+//   server observes this session about every 30 seconds and renews Instant
+//   mode's server lease; the browser declares nothing;
+// - the Talk Now switch, drawn into the sidebar's own slot when the page has
+//   one: on or off as the server's last answer says, posting the existing
+//   Instant mode action; it is disabled until the attorney profile is
+//   approved and while the platform has not configured Instant mode;
+// - the incoming-request alert: while a page is visible it asks the server
+//   every 10 seconds for the Requests awaiting the attorney (the existing
+//   queue read, through the step-up gate) and shows the most urgent Talk Now
+//   Request with its server deadline counting down, Accept, Decline (with a
+//   confirmation step) and, once accepted, Join (the Consultation's own
+//   page, where Start opens the room at once);
+// - DEV-001 pass 3 (A-WS-2): the sidebar's Requests count, where the page
+//   has none of its own: the number of Requests that same read answers.
+// Every decision is the server's: the alert posts the existing decision
+// actions, and the countdown only displays the deadline the server gave.
+// Nothing about the client is shown. Nothing is stored in the browser.
+
+import { usePathname, useRouter } from "next/navigation";
+import { useCallback, useEffect, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
+
+import {
+  INITIAL_DECISION_STATE,
+  type DecisionActionState,
+  type IncomingEntry,
+  type IncomingView,
+} from "../../src/application/attorney-requests.ts";
+import { INITIAL_SCHEDULE_STATE } from "../../src/application/attorney-schedule.ts";
+import { decisionMessage } from "../../src/presentation/attorney-request-labels.ts";
+import { remainingText, useNow } from "../../src/presentation/countdown.tsx";
+import { LocalTime } from "../../src/presentation/local-time.tsx";
+import {
+  durationText,
+  modalityText,
+} from "../../src/presentation/request-labels.ts";
+import {
+  acceptRequestAction,
+  declineRequestAction,
+  pollIncomingAction,
+} from "./requests/actions.ts";
+import { setInstantMode } from "./schedule/actions.ts";
+import { describeHeartbeat, useHeartbeat } from "./schedule/heartbeat.tsx";
+
+const POLL_MS = 10000;
+const RING_STEPS = 12;
+
+// The sidebar's slot for the switch and the schedule page's slot for the
+// server check line (fixed ids in the frame and the page).
+const SWITCH_SLOT = "aw-talk-switch";
+const CHECK_SLOT = "instant-heartbeat";
+// DEV-001 pass 3 (A-WS-2): the sidebar's slot for the Requests count.
+const COUNT_SLOT = "aw-requests-count";
+
+function useSlot(id: string): HTMLElement | null {
+  const pathname = usePathname();
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    setSlot(document.getElementById(id));
+  }, [id, pathname]);
+  return slot;
+}
+
+// The incoming poll: the server's last answer, asked again every 10 seconds
+// while the page is visible, at once when it becomes visible, and on demand.
+function useIncoming(watching: string | null) {
+  const [view, setView] = useState<IncomingView | null>(null);
+  const [round, setRound] = useState(0);
+  const again = useCallback(() => setRound((n) => n + 1), []);
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const poll = async () => {
+      if (document.visibilityState !== "visible") {
+        return;
+      }
+      try {
+        const next = await pollIncomingAction(watching);
+        if (active) {
+          setView(next);
+        }
+        // A visitor the workspace does not admit is not asked again.
+        if (
+          next.status === "sign-in-required" ||
+          next.status === "denied" ||
+          next.status === "step-up-required"
+        ) {
+          clearInterval(timer);
+        }
+      } catch {
+        // The last answer stays until the next poll.
+      }
+    };
+    void poll();
+    timer = setInterval(() => void poll(), POLL_MS);
+    const onVisibility = () => void poll();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [watching, round]);
+  return [view, again] as const;
+}
+
+function TalkSwitch({
+  on,
+  approved,
+  configured,
+  onChanged,
+}: {
+  readonly on: boolean;
+  readonly approved: boolean | null;
+  readonly configured: boolean;
+  readonly onChanged: () => void;
+}) {
+  const [pending, startTransition] = useTransition();
+  const [refused, setRefused] = useState<string | null>(null);
+  const blocked =
+    approved === false
+      ? "Available after your profile is approved"
+      : !configured && !on
+        ? "Not configured for the platform yet"
+        : null;
+  const disabled = pending || approved !== true || (!configured && !on);
+  const toggle = () => {
+    if (disabled) {
+      return;
+    }
+    startTransition(async () => {
+      const form = new FormData();
+      form.set("instant", on ? "off" : "on");
+      try {
+        const state = await setInstantMode(INITIAL_SCHEDULE_STATE, form);
+        setRefused(
+          state.status === "outcome" &&
+            (state.outcome === "instant_enabled" ||
+              state.outcome === "instant_disabled" ||
+              state.outcome === "instant_unchanged")
+            ? null
+            : "Talk Now could not be changed. Open Talk Now settings.",
+        );
+      } catch {
+        setRefused("Talk Now could not be changed. Open Talk Now settings.");
+      }
+      onChanged();
+    });
+  };
+  return (
+    <span className="aw-talk-ctl">
+      <button
+        type="button"
+        className={on ? "switch on" : "switch"}
+        role="switch"
+        aria-checked={on}
+        aria-disabled={disabled}
+        aria-label="Talk Now — urgent requests"
+        title={blocked ?? undefined}
+        onClick={toggle}
+      ></button>
+      {blocked === null && refused === null ? null : (
+        <span className="xs subtle aw-talk-why" role="status">
+          {refused ?? blocked}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function ringStep(remaining: number, window: number): number {
+  if (!Number.isFinite(remaining) || !Number.isFinite(window) || window <= 0) {
+    return 0;
+  }
+  const share = Math.min(Math.max(remaining / window, 0), 1);
+  return Math.round(share * RING_STEPS);
+}
+
+type AlertPhase =
+  | { readonly kind: "open" }
+  | { readonly kind: "confirm" }
+  | { readonly kind: "sending"; readonly label: string }
+  | { readonly kind: "accepted" }
+  | { readonly kind: "declined" }
+  | { readonly kind: "refused"; readonly text: string };
+
+function decide(
+  action: (
+    previous: DecisionActionState,
+    formData: FormData,
+  ) => Promise<DecisionActionState>,
+  requestId: string,
+): Promise<DecisionActionState> {
+  const form = new FormData();
+  form.set("request", requestId);
+  return action(INITIAL_DECISION_STATE, form);
+}
+
+function TalkAlert({
+  entry,
+  others,
+  view,
+  onWatch,
+  onDone,
+}: {
+  readonly entry: IncomingEntry;
+  readonly others: number;
+  readonly view: IncomingView | null;
+  readonly onWatch: (id: string | null) => void;
+  readonly onDone: (id: string) => void;
+}) {
+  const router = useRouter();
+  const now = useNow();
+  const [phase, setPhase] = useState<AlertPhase>({ kind: "open" });
+  const [minimized, setMinimized] = useState(false);
+  const decideBy = entry.decideBy === null ? NaN : Date.parse(entry.decideBy);
+  const window = decideBy - Date.parse(entry.createdAt);
+  const remaining = now === null ? NaN : decideBy - now;
+  const timer = Number.isFinite(remaining) ? remainingText(remaining) : "—";
+  const watched =
+    view !== null && view.status === "ready" && view.watched?.id === entry.id
+      ? view.watched
+      : null;
+  const settle = (state: DecisionActionState, accepted: boolean) => {
+    if (state.status === "outcome") {
+      if (state.outcome === "request_accepted" && accepted) {
+        setPhase({ kind: "accepted" });
+        onWatch(entry.id);
+        router.refresh();
+        return;
+      }
+      if (state.outcome === "request_declined" && !accepted) {
+        setPhase({ kind: "declined" });
+        onWatch(entry.id);
+        router.refresh();
+        return;
+      }
+    }
+    setPhase({
+      kind: "refused",
+      text:
+        decisionMessage(state)?.body ??
+        "Didn’t go through — nothing changed. Try again.",
+    });
+  };
+  const run = (accepted: boolean) => {
+    setPhase({
+      kind: "sending",
+      label: accepted ? "Accepting…" : "Declining…",
+    });
+    decide(accepted ? acceptRequestAction : declineRequestAction, entry.id)
+      .then((state) => settle(state, accepted))
+      .catch(() =>
+        setPhase({
+          kind: "refused",
+          text: "Didn’t go through — nothing changed. Try again.",
+        }),
+      );
+  };
+  const closed = phase.kind === "accepted" || phase.kind === "declined";
+  const tone =
+    phase.kind === "accepted"
+      ? "ok"
+      : phase.kind === "declined"
+        ? "done"
+        : remaining < 60000
+          ? "low"
+          : "";
+  const title = `${modalityText(entry.modality)} · ${durationText(entry.durationMinutes)}`;
+  if (minimized && !closed) {
+    return (
+      <button
+        type="button"
+        className={tone === "" ? "w-callmin" : `w-callmin ${tone}`}
+        aria-label="Show the Talk Now request"
+        onClick={() => setMinimized(false)}
+      >
+        <span className="dot pulse" aria-hidden="true"></span>
+        <span className="xs b">Talk Now</span>
+        <span className="timer">{timer}</span>
+      </button>
+    );
+  }
+  return (
+    <aside
+      className={tone === "" ? "w-call" : `w-call ${tone}`}
+      role="region"
+      aria-label="Talk Now request"
+    >
+      {phase.kind === "open" ? (
+        <span className="sr" role="alert">
+          {`Talk Now request: ${title}.`}
+        </span>
+      ) : null}
+      <div className="w-callh">
+        <span
+          className="w-cring"
+          data-step={closed ? RING_STEPS : ringStep(remaining, window)}
+          aria-hidden="true"
+        >
+          <b className="timer">{closed ? "✓" : timer}</b>
+        </span>
+        <div className="col grow aw-call-text">
+          <span className="xs w-ck">
+            {phase.kind === "accepted"
+              ? "Accepted · Talk Now"
+              : phase.kind === "declined"
+                ? "Declined · Talk Now"
+                : "Talk Now request"}
+          </span>
+          <b className="md ell">{title}</b>
+          {entry.decideBy === null || closed ? null : (
+            <span className="xs w-cs">
+              Respond by <LocalTime at={entry.decideBy} style="time" />
+            </span>
+          )}
+          {phase.kind === "accepted" ? (
+            <span className="xs w-cs">
+              The client is told you’re joining. Start the consultation now.
+            </span>
+          ) : null}
+          {phase.kind === "declined" ? (
+            <span className="xs w-cs">No booking was created.</span>
+          ) : null}
+          {others > 0 && !closed ? (
+            <a className="xs w-cs" href="/attorney/requests">
+              {`${others} more waiting`}
+            </a>
+          ) : null}
+        </div>
+        {closed ? null : (
+          <button
+            type="button"
+            className="xbtn w-cmin"
+            aria-label="Minimize — the request stays available"
+            title="Minimize"
+            onClick={() => setMinimized(true)}
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </button>
+        )}
+      </div>
+      {phase.kind === "refused" ? (
+        <p className="xs w-cerr" role="alert">
+          {phase.text}
+        </p>
+      ) : null}
+      {phase.kind === "open" || phase.kind === "refused" ? (
+        <div className="w-cacts">
+          <button
+            type="button"
+            className="btn btn-decline btn-sm"
+            onClick={() => setPhase({ kind: "confirm" })}
+          >
+            Decline
+          </button>
+          <a
+            className="btn btn-line btn-sm"
+            href={`/attorney/requests/${entry.id}`}
+          >
+            View details
+          </a>
+          <span className="grow"></span>
+          <button
+            type="button"
+            className="btn btn-ok btn-sm"
+            onClick={() => run(true)}
+          >
+            Accept
+          </button>
+        </div>
+      ) : null}
+      {phase.kind === "confirm" ? (
+        <div className="w-cconf" role="group" aria-label="Confirm decline">
+          <span className="sm">
+            <b>Decline?</b> No booking is created.
+          </span>
+          <div className="row aw-call-confirm">
+            <button
+              type="button"
+              className="btn btn-line btn-sm"
+              onClick={() => setPhase({ kind: "open" })}
+            >
+              Keep it
+            </button>
+            <button
+              type="button"
+              className="btn btn-decline btn-sm"
+              onClick={() => run(false)}
+            >
+              Decline request
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {phase.kind === "sending" ? (
+        <div className="w-cacts" role="status">
+          <span className="btn btn-line btn-sm" aria-disabled="true">
+            <span className="w-spin" aria-hidden="true"></span>
+            {phase.label}
+          </span>
+        </div>
+      ) : null}
+      {phase.kind === "accepted" ? (
+        <div className="w-cacts">
+          <a
+            className="btn btn-line btn-sm"
+            href={`/attorney/requests/${entry.id}`}
+          >
+            Details
+          </a>
+          <span className="grow"></span>
+          {watched?.consultationId ? (
+            <a
+              className="btn btn-ok btn-sm"
+              href={`/attorney/consultations/${watched.consultationId}`}
+            >
+              Join
+            </a>
+          ) : (
+            <span
+              className="btn btn-line btn-sm"
+              aria-disabled="true"
+              role="status"
+            >
+              <span className="w-spin" aria-hidden="true"></span>
+              Setting up the room…
+            </span>
+          )}
+        </div>
+      ) : null}
+      {phase.kind === "declined" ? (
+        <div className="w-cacts">
+          <span className="grow"></span>
+          <button
+            type="button"
+            className="btn btn-line btn-sm"
+            onClick={() => onDone(entry.id)}
+          >
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+    </aside>
+  );
+}
+
+export function AttorneyPresence() {
+  const [heartbeat, beatAgain] = useHeartbeat();
+  const [watching, setWatching] = useState<string | null>(null);
+  const [incoming, pollAgain] = useIncoming(watching);
+  const [dismissed, setDismissed] = useState<readonly string[]>([]);
+  // The Request the alert is showing, kept while it is decided there.
+  const [held, setHeld] = useState<IncomingEntry | null>(null);
+  const router = useRouter();
+  const switchSlot = useSlot(SWITCH_SLOT);
+  const checkSlot = useSlot(CHECK_SLOT);
+  const countSlot = useSlot(COUNT_SLOT);
+  const instant =
+    heartbeat !== null && heartbeat.status === "observed"
+      ? heartbeat.instant
+      : null;
+  const ready = incoming !== null && incoming.status === "ready";
+  const approved = ready ? incoming.stage === "approved" : null;
+  const urgent = ready
+    ? incoming.entries
+        .filter(
+          (entry) => entry.path === "instant" && !dismissed.includes(entry.id),
+        )
+        .sort(
+          (a, b) =>
+            Date.parse(a.decideBy ?? a.createdAt) -
+            Date.parse(b.decideBy ?? b.createdAt),
+        )
+    : [];
+  const showing =
+    held !== null && !dismissed.includes(held.id) ? held : (urgent[0] ?? null);
+  useEffect(() => {
+    if (held === null && urgent[0] !== undefined) {
+      setHeld(urgent[0]);
+    }
+    if (
+      held !== null &&
+      watching !== held.id &&
+      ready &&
+      !incoming.entries.some((entry) => entry.id === held.id)
+    ) {
+      // Decided elsewhere or past its deadline: the alert closes.
+      setHeld(null);
+    }
+  }, [held, urgent, watching, ready, incoming]);
+  const check = describeHeartbeat(heartbeat);
+  return (
+    <>
+      {switchSlot === null || heartbeat === null
+        ? null
+        : createPortal(
+            <TalkSwitch
+              on={instant?.on ?? false}
+              approved={approved}
+              configured={instant?.configured ?? false}
+              onChanged={() => {
+                beatAgain();
+                router.refresh();
+              }}
+            />,
+            switchSlot,
+          )}
+      {countSlot === null || !ready || incoming.entries.length === 0
+        ? null
+        : createPortal(
+            <b
+              className="w-ct"
+              aria-label={`${incoming.entries.length} waiting`}
+            >
+              {incoming.entries.length}
+            </b>,
+            countSlot,
+          )}
+      {checkSlot === null || check === null
+        ? null
+        : createPortal(
+            <p className="xs muted" role="status">
+              {check.text}{" "}
+              {check.signIn ? (
+                <a
+                  className="link"
+                  href="/sign-in?continuation=%2Fattorney%2Fschedule"
+                >
+                  Sign in again
+                </a>
+              ) : null}
+            </p>,
+            checkSlot,
+          )}
+      {showing === null ? null : (
+        <div className="rzw W aw aw-presence">
+          <TalkAlert
+            key={showing.id}
+            entry={showing}
+            others={Math.max(urgent.length - 1, 0)}
+            view={incoming}
+            onWatch={(id) => {
+              setWatching(id);
+              pollAgain();
+            }}
+            onDone={(id) => {
+              setDismissed((list) => [...list, id]);
+              setHeld(null);
+              setWatching(null);
+            }}
+          />
+        </div>
+      )}
+    </>
+  );
+}

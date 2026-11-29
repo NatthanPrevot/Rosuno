@@ -24,6 +24,12 @@
 // request panel (status, the consultation asked for, the deadline or held
 // time, the facts, the counsel-gated client section and the decision). A
 // visitor the page does not admit sees the design's signed-out panel.
+//
+// DEV-001 (journey fixes): the page refreshes itself while the Request can
+// still be decided or its Consultation is being set up, and after a decision
+// (the decision refreshes this page too) it shows the Consultation's own
+// link at once: "Start and join" for Talk Now, "Open consultation" for a
+// scheduled time. Times are also shown in the viewer's own time zone.
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -32,6 +38,7 @@ import type { ReactNode } from "react";
 
 import { resolveAttorneyRequest } from "../../../../src/application/attorney-requests.ts";
 import { attorneyConsultationPathFor } from "../../../../src/application/consultations.ts";
+import { ATTORNEY_CONSULTATION_SOURCES } from "../../../../src/infrastructure/consultations/consultation-adapter.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
 import { ATTORNEY_REQUEST_SOURCES } from "../../../../src/infrastructure/requests/attorney-request-adapter.ts";
 import {
@@ -46,6 +53,7 @@ import {
   EXPIRED_REQUEST_NOTE,
   modalityText,
   moneyText,
+  respondByOf,
   utcText,
 } from "../../../../src/presentation/attorney-request-labels.ts";
 import {
@@ -61,6 +69,12 @@ import {
   Cluster,
   Text,
 } from "../../../../src/presentation/design-system.tsx";
+import {
+  Countdown,
+  ServerCountdown,
+} from "../../../../src/presentation/countdown.tsx";
+import { LiveRefresh } from "../../../../src/presentation/live-refresh.tsx";
+import { LocalTime } from "../../../../src/presentation/local-time.tsx";
 import { requireSteppedUp } from "../../../account/gate.ts";
 import { DecisionPanel } from "./forms.tsx";
 
@@ -112,7 +126,10 @@ export default async function AttorneyRequestPage({
           access.
         </Text>
         <Cluster>
-          <ButtonLink variant="primary" href="/sign-in">
+          <ButtonLink
+            variant="primary"
+            href={`/sign-in?continuation=%2Fattorney%2Frequests%2F${encodeURIComponent(request)}`}
+          >
             Sign in
           </ButtonLink>
         </Cluster>
@@ -145,6 +162,9 @@ export default async function AttorneyRequestPage({
   const record = view.request;
   const state = ATTORNEY_REQUEST_STATE_LABELS[view.displayState];
   const instant = record.path === "instant";
+  const respondBy = respondByOf(record.decideBy, record.slotStart);
+  // DEV-001 pass 3 (T0-1): the server's clock reading for the countdowns.
+  const serverNow = ATTORNEY_CONSULTATION_SOURCES.clock();
   return (
     <AttorneyWorkspace
       section="requests"
@@ -153,6 +173,13 @@ export default async function AttorneyRequestPage({
       width="medium"
     >
       {BACK}
+      <LiveRefresh
+        seconds={10}
+        active={
+          view.decidable ||
+          (record.state === "accepted" && record.consultationId === null)
+        }
+      />
       <section className="w-box w-rdet" aria-label="Request details">
         <div className="w-rqd">
           <div className="row between l-g8">
@@ -172,11 +199,20 @@ export default async function AttorneyRequestPage({
               </p>
             </div>
           </div>
-          {view.decidable && record.decideBy !== null ? (
+          {view.decidable && respondBy !== null ? (
             instant ? (
               <div className="w-cd">
                 <div className="col grow l-g2">
-                  <span className="sm b aw-urgent">{`Respond by ${utcText(record.decideBy)}`}</span>
+                  <span className="sm b aw-urgent">
+                    Respond by <LocalTime at={respondBy} style="time" /> (
+                    <Countdown
+                      until={respondBy}
+                      fallback={utcText(respondBy)}
+                      ended="time is up"
+                      serverNow={serverNow}
+                    />
+                    )
+                  </span>
                   <span className="xs muted">
                     Rosuno’s server decides when this request expires.
                   </span>
@@ -185,8 +221,20 @@ export default async function AttorneyRequestPage({
             ) : (
               <div className="w-hold">
                 <span className="col grow l-g1">
-                  <span className="sm b">{`Respond by ${utcText(record.decideBy)}`}</span>
-                  <span className="xs">Not booked until you accept.</span>
+                  {/* DEV-001 pass 3 (N-A5, section 1.2): the held time and
+                      its countdown on the server's clock. */}
+                  <span className="sm b">
+                    Held until <LocalTime at={respondBy} style="day-time" /> ·
+                    not booked yet
+                  </span>
+                  <span className="xs">
+                    <ServerCountdown
+                      deadline={respondBy}
+                      serverNow={serverNow}
+                      fallback={utcText(respondBy)}
+                    />{" "}
+                    left to respond. Not booked until you accept.
+                  </span>
                 </span>
               </div>
             )
@@ -263,10 +311,10 @@ export default async function AttorneyRequestPage({
                 {record.consultationId === null ? null : (
                   <div className="w-acts">
                     <ButtonLink
-                      variant="secondary"
+                      variant="primary"
                       href={attorneyConsultationPathFor(record.consultationId)}
                     >
-                      Open the consultation
+                      {instant ? "Start and join" : "Open consultation"}
                     </ButtonLink>
                   </div>
                 )}

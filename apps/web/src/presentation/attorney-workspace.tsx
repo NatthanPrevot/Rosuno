@@ -153,8 +153,10 @@ export const PROFILE_PAGES: readonly AttorneyPageLink[] = Object.freeze([
 ]);
 
 // The design's Settings categories that have a page: sign-in and sessions
-// are the account's own security page, outside the workspace.
+// are the account's own security page, outside the workspace (DEV-001: and
+// the signed-in account, the account page, also outside it).
 export const SETTINGS_PAGES: readonly AttorneyPageLink[] = Object.freeze([
+  { href: "/account", label: "Account" },
   { href: "/account/security", label: "Sign-in & sessions" },
   { href: "/attorney/notifications", label: "Notifications" },
   { href: "/attorney/complaints", label: "Help & support" },
@@ -246,7 +248,13 @@ function Sidebar({
         className={talk === true ? "w-talk on" : "w-talk"}
         aria-label="Talk Now"
       >
-        <span className="sm b">Talk Now</span>
+        <div className="row between aw-talkrow">
+          <span className="sm b">Talk Now</span>
+          {/* DEV-001: the slot the workspace presence draws the Talk Now
+              switch into (app/attorney/presence.tsx); empty in the server
+              render. */}
+          <span className="aw-talk-slot" id="aw-talk-switch"></span>
+        </div>
         {talk === null ? null : (
           <p className="w-tword">
             <i aria-hidden="true"></i>
@@ -284,6 +292,14 @@ function Sidebar({
                     <b className="w-ct" aria-label={`${waiting} waiting`}>
                       {waiting}
                     </b>
+                  ) : null}
+                  {/* DEV-001 pass 3 (A-WS-2): where the page has no count of
+                      its own, the workspace presence draws the count of
+                      Requests awaiting a decision from its own server read
+                      (app/attorney/presence.tsx); empty in the server
+                      render. */}
+                  {link.section === "requests" && waiting === null ? (
+                    <span className="aw-ct-slot" id="aw-requests-count"></span>
                   ) : null}
                 </a>
               ),
@@ -791,6 +807,9 @@ export const CONSULTATION_OUTCOME_TEXT: Readonly<
 
 export const ACTIVITY_UNAVAILABLE =
   "These counts could not be shown right now.";
+// DEV-001: before approval there is nothing to count yet.
+export const ACTIVITY_AFTER_APPROVAL =
+  "Your activity appears here once your profile is approved.";
 export const ACTIVITY_NOTE =
   "A request counts in the month it was received, whenever it was answered. Counts only, as Rosuno recorded them.";
 
@@ -842,16 +861,21 @@ function OutcomeCounts<K extends string>({
 export function ActivityPanel({
   month,
   activity,
+  afterApproval = false,
 }: {
   // The month's name ("November 2026"), or null without a clock reading.
   readonly month: string | null;
   readonly activity: ActivityCounts | null;
+  // DEV-001: the profile is not approved yet (the counts were not read).
+  readonly afterApproval?: boolean;
 }) {
   const period = month ?? "This month";
   return (
     <div className="aw-perf">
       <p className="lbl">{`${period} · UTC`}</p>
-      {activity === null ? (
+      {afterApproval ? (
+        <p className="sm muted">{ACTIVITY_AFTER_APPROVAL}</p>
+      ) : activity === null ? (
         <p className="sm muted">{ACTIVITY_UNAVAILABLE}</p>
       ) : (
         <>

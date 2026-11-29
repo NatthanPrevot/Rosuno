@@ -130,11 +130,16 @@ function form(entries) {
   return data;
 }
 
+// DEV-001: the sign-up form's own required fields (the design's first and
+// last names and the Terms and Privacy acknowledgment).
 const validForm = () =>
   form([
     ["email", EMAIL],
     ["password", PHRASE],
     ["confirm_password", PHRASE],
+    ["first_name", "Synthetic"],
+    ["last_name", "Applicant"],
+    ["agreement", "accepted"],
   ]);
 
 // Records every provisioning and dispatch call the application makes.

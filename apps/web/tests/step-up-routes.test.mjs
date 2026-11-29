@@ -52,13 +52,20 @@ function filesIn(directory) {
     .sort();
 }
 
+// DEV-001 registration and routing: plus the account pages' layout (the
+// signed-in account strip above each page), the signed-in account page (a
+// read-only server page) and the strip itself (a server component the
+// signed-in areas' layouts draw); none of them is a step-up surface.
 const ACCOUNT_FILES = [
   "app/account/actions.ts",
   "app/account/gate.ts",
+  "app/account/layout.tsx",
+  "app/account/page.tsx",
   "app/account/security/forms.tsx",
   "app/account/security/page.tsx",
   "app/account/step-up/forms.tsx",
   "app/account/step-up/page.tsx",
+  "app/account/strip.tsx",
 ];
 
 const NEW_MODULES = [
@@ -213,8 +220,10 @@ test("S2-R3. every attorney page and every staff page asks the step-up gate firs
   // view, messages, documents and compliance pages. MVP-001 S11 PS-A6: and
   // the four staff break-glass and data request pages. DEV-001: and the
   // owner's UI/UX design's staff Attorneys list. DEV-001: website &
-  // appearance studio: and the studio page.
-  assert.equal(GATED_PAGES.length, 59);
+  // appearance studio: and the studio page. DEV-001 registration and
+  // routing: and the attorney application status page.
+  assert.equal(GATED_PAGES.length, 60);
+  assert.ok(GATED_PAGES.includes("app/attorney/application/page.tsx"));
   assert.ok(GATED_PAGES.includes("app/staff/attorneys/page.tsx"));
   assert.ok(GATED_PAGES.includes("app/staff/appearance/page.tsx"));
   for (const file of [
@@ -333,7 +342,8 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
     }
     // MVP-001 S7: every finance action goes through the one guarded helper
     // with the finance sources: four changes (refund, assignment,
-    // resolution and reconciliation).
+    // resolution and reconciliation). DEV-001 (journey fixes, S-FIN-1): and
+    // the release of an uncaptured authorization.
     if (file === "app/staff/finance/actions.ts") {
       assert.ok(
         after.startsWith(
@@ -342,8 +352,8 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
         file,
       );
       const exported = [...code.matchAll(/^export async function (\w+)\(/gm)];
-      assert.equal(exported.length, 4, file);
-      assert.equal(code.match(/ {2}return gated\("/g).length, 4, file);
+      assert.equal(exported.length, 5, file);
+      assert.equal(code.match(/ {2}return gated\("/g).length, 5, file);
       assert.doesNotMatch(code, /return (?!gated|refusal|state)\w/, file);
       continue;
     }
@@ -392,20 +402,19 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       ? s11[file]
       : verification
         ? 7
-        : offers || requests
+        : offers
           ? 2
-          : consultations
-            ? 10
-            : notifications
-              ? 1
-              : 6;
+          : requests
+            ? // DEV-001: and the workspace presence's incoming poll.
+              3
+            : consultations
+              ? 10
+              : notifications
+                ? 1
+                : 6;
     const exported = [...code.matchAll(/^export async function (\w+)\(/gm)];
     assert.equal(exported.length, expected, file);
-    assert.equal(
-      code.match(/return gated\(\(\) =>/g).length,
-      expected,
-      file,
-    );
+    assert.equal(code.match(/return gated\(\(\) =>/g).length, expected, file);
     assert.equal(
       code.includes(
         "export async function openArtifact(\n  _previous: ArtifactAccessState,\n  formData: FormData,\n): Promise<ArtifactAccessState> {\n  return gated(() => observedArtifact(formData));\n}",
@@ -575,6 +584,9 @@ export const STAFF_VERIFICATION_SOURCES = delegate;
 export const ATTORNEY_PROFESSIONAL_SOURCES = delegate;
 export const ATTORNEY_PRINCIPAL_SOURCE = delegate;
 export const SUPABASE_SERVER_SESSION_SOURCE = delegate;
+export const DISCOVERY_SOURCES = delegate;
+export const OFFER_SOURCES = delegate;
+export const ATTORNEY_SCHEDULE_SOURCES = delegate;
 `;
 const NEXT_SERVER = `import { wiring } from "./wiring.mjs";
 export async function connection() { wiring.log.push("connection"); }
@@ -662,6 +674,11 @@ const WIRED = {
     "wiring.mjs",
   "src/infrastructure/identity/attorney-principal-source.ts": "wiring.mjs",
   "src/infrastructure/identity/server-session-source.ts": "wiring.mjs",
+  // DEV-001 (journey fixes): the professional page's listing and "To
+  // finish" reads after approval (a stopped page reads none of them).
+  "src/infrastructure/discovery/discovery-adapter.ts": "wiring.mjs",
+  "src/infrastructure/offers/consultation-offer-adapter.ts": "wiring.mjs",
+  "src/infrastructure/scheduling/attorney-schedule-adapter.ts": "wiring.mjs",
 };
 
 // Account pages and the real gate and account actions, over synthetic

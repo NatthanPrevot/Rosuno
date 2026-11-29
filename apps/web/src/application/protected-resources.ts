@@ -98,27 +98,60 @@ export function artifactTypeOf(bytes: Uint8Array): ArtifactType | null {
   return null;
 }
 
-// One file field of a submitted form: none chosen (no entry, or the empty
-// entry a browser sends for a file input left empty), exactly one file, or
+// One file field of a submitted form: none chosen, exactly one file, or
 // anything else.
+//
+// DEV-001 (hosted-test D10): a file input left empty reaches the server in
+// more than one shape depending on the runtime that decodes the form: no
+// entry, an empty string, or a file object with no bytes (with an empty name
+// or a placeholder one). Each of these is "none": no attachment. A file
+// object is recognised by its own shape (a byte size, a type and a way to
+// read its bytes), not by the runtime's Blob class, which differs between
+// the runtime that decoded the form and this module's. Only a file with
+// bytes is "file"; an empty attachment is never accepted as a document (it is
+// no attachment). Anything else (text, several entries) is "invalid".
 export type UploadField =
   | { readonly kind: "none" }
   | { readonly kind: "file"; readonly file: Blob }
   | { readonly kind: "invalid" };
+
+function isFileLike(value: unknown): value is Blob {
+  if (value === null || typeof value !== "object") {
+    return false;
+  }
+  const candidate = value as {
+    readonly size?: unknown;
+    readonly type?: unknown;
+    readonly arrayBuffer?: unknown;
+  };
+  return (
+    typeof candidate.size === "number" &&
+    Number.isSafeInteger(candidate.size) &&
+    candidate.size >= 0 &&
+    typeof candidate.type === "string" &&
+    typeof candidate.arrayBuffer === "function"
+  );
+}
 
 export function uploadFieldOf(formData: FormData, name: string): UploadField {
   const values = formData.getAll(name);
   if (values.length === 0) {
     return { kind: "none" };
   }
-  const [file] = values;
-  if (values.length > 1 || !(file instanceof Blob)) {
+  if (values.length > 1) {
     return { kind: "invalid" };
   }
-  if (file.size === 0 && file.name === "") {
+  const [value] = values as unknown[];
+  if (value === "") {
     return { kind: "none" };
   }
-  return { kind: "file", file };
+  if (!isFileLike(value)) {
+    return { kind: "invalid" };
+  }
+  if (value.size === 0) {
+    return { kind: "none" };
+  }
+  return { kind: "file", file: value };
 }
 
 // The bytes of an uploaded file within the ceiling: "empty", "too-large", or

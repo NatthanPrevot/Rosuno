@@ -18,6 +18,10 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 
 import { resolveClientWorkspace } from "../../../src/application/client-intake.ts";
+import {
+  intakeContinuationOf,
+  type IntakeContinuationValues,
+} from "../../../src/application/sign-in-continuation.ts";
 import { getShellView } from "../../../src/application/shell.ts";
 import { CLIENT_INTAKE_SOURCES } from "../../../src/infrastructure/client/client-intake-adapter.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../src/infrastructure/identity/server-session-source.ts";
@@ -47,19 +51,27 @@ function pageHref(page: number): string {
 export default async function ClientIntakesPage({
   searchParams,
 }: {
-  readonly searchParams: Promise<{ readonly page?: string | string[] }>;
+  readonly searchParams: Promise<
+    { readonly page?: string | string[] } & IntakeContinuationValues
+  >;
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
   const shell = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);
   const { page } = await searchParams;
+  // DEV-001 (journey fixes): an attorney selection to return to once a new
+  // legal matter is submitted (checked and rebuilt; anything else is none).
+  const continuation = intakeContinuationOf(await searchParams);
   const view = await resolveClientWorkspace(CLIENT_INTAKE_SOURCES, page);
   if (view.status === "sign-in-required") {
     return (
       <SitePage session={shell.session} signOut={signOut}>
         <ClientGate heading="Sign in to continue">
           <p className="sm muted">Sign in to see your legal matters.</p>
-          <a className="btn btn-ink" href="/sign-in">
+          <a
+            className="btn btn-ink"
+            href="/sign-in?continuation=%2Fclient%2Fintakes"
+          >
             Sign in
           </a>
         </ClientGate>
@@ -105,6 +117,22 @@ export default async function ClientIntakesPage({
   return (
     <SitePage session={shell.session} signOut={signOut}>
       <ClientAccount area="matters" heading="Legal matters">
+        {continuation !== null && view.canStart ? (
+          <section
+            className="cx-card rz-cx-continue"
+            aria-labelledby="lm-continue-h"
+          >
+            <h2 className="h4" id="lm-continue-h">
+              Start a legal matter for your request
+            </h2>
+            <p className="sm muted">
+              An attorney reads a short description of your matter with your
+              request. Start one, answer the questions and submit it; you then
+              continue with the attorney you chose.
+            </p>
+            <StartIntakeForm prominent continuation={continuation} />
+          </section>
+        ) : null}
         {view.intakes.length === 0 && view.page === 1 ? null : (
           <div className="cx-tools l-fwrwrap-g10">
             <p className="sm muted">

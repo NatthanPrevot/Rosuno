@@ -32,6 +32,7 @@ import {
   assignExceptionAction,
   requestReconciliationAction,
   requestRefundAction,
+  requestReleaseAction,
   resolveExceptionAction,
 } from "./actions.ts";
 
@@ -119,6 +120,37 @@ export function RefundForm({
         <Cluster>
           <Button variant="primary" type="submit" disabled={pending}>
             Request refund
+          </Button>
+        </Cluster>
+      </Stack>
+    </form>
+  );
+}
+
+// DEV-001 (journey fixes, S-FIN-1): asks for the release of the payment's
+// uncaptured authorization, with a required reason; the database decides
+// whether it is releasable now (a terminal outcome with nothing open).
+export function ReleaseForm({ payment }: { readonly payment: string }) {
+  const [state, action, pending] = useActionState(
+    requestReleaseAction,
+    INITIAL_FINANCE_STATE,
+  );
+  return (
+    <form action={action}>
+      <Stack gap="tight">
+        <Outcome state={state} />
+        <input type="hidden" name="payment" value={payment} />
+        <TextAreaField
+          id="release-reason"
+          name="reason"
+          label="Reason"
+          hint="Required, at most 500 characters."
+          maxLength={500}
+          required
+        />
+        <Cluster>
+          <Button variant="secondary" type="submit" disabled={pending}>
+            Release the authorization
           </Button>
         </Cluster>
       </Stack>

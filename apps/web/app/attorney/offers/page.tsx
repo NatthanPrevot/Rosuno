@@ -73,8 +73,8 @@ function GateFrame({
 
 const WORKSPACE = (
   <Cluster>
-    <ButtonLink variant="tertiary" href="/attorney">
-      Attorney workspace
+    <ButtonLink variant="tertiary" href="/attorney/dashboard">
+      Back to Overview
     </ButtonLink>
   </Cluster>
 );
@@ -91,7 +91,10 @@ export default async function AttorneyOffersPage() {
           Offers are available only to a signed-in account with attorney access.
         </Text>
         <Cluster>
-          <ButtonLink variant="primary" href="/sign-in">
+          <ButtonLink
+            variant="primary"
+            href="/sign-in?continuation=%2Fattorney%2Foffers"
+          >
             Sign in
           </ButtonLink>
         </Cluster>

@@ -15,8 +15,10 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
+import { resolveClientConsultationParties } from "../../../src/application/consultation-outcomes.ts";
 import { resolveClientThreads } from "../../../src/application/participant-workspaces.ts";
 import { getShellView } from "../../../src/application/shell.ts";
+import { CLIENT_OUTCOME_SOURCES } from "../../../src/infrastructure/consultations/completion-adapter.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../src/infrastructure/identity/server-session-source.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 import { CLIENT_WORKSPACE_SOURCES } from "../../../src/infrastructure/workspaces/workspace-adapter.ts";
@@ -61,7 +63,10 @@ export default async function ClientMessagesPage() {
           <p className="sm muted">
             Your messages are available only to their signed-in client.
           </p>
-          <a className="btn btn-ink" href="/sign-in">
+          <a
+            className="btn btn-ink"
+            href="/sign-in?continuation=%2Fclient%2Fmessages"
+          >
             Sign in
           </a>
         </ClientGate>
@@ -93,6 +98,16 @@ export default async function ClientMessagesPage() {
       </SitePage>
     );
   }
+  // DEV-001 pass 3 (REC-1): the attorney's presentable name per thread, from
+  // the client's own parties read (client_consultation_parties); without it
+  // the threads are shown as before.
+  const parties = await resolveClientConsultationParties(
+    CLIENT_OUTCOME_SOURCES,
+  );
+  const nameOf = (consultationId: string) =>
+    parties.status === "ready"
+      ? (parties.parties.get(consultationId)?.attorneyName ?? null)
+      : null;
   return (
     <SitePage session={shell.session} signOut={signOut}>
       <ClientAccount area="consultations" heading="Your messages">
@@ -124,6 +139,11 @@ export default async function ClientMessagesPage() {
                   return (
                     <tr key={thread.consultationId}>
                       <th scope="row">
+                        {nameOf(thread.consultationId) === null ? null : (
+                          <span className="l-dblock">
+                            {nameOf(thread.consultationId)}
+                          </span>
+                        )}
                         <Status tone={state.tone}>{state.label}</Status>
                       </th>
                       <td>

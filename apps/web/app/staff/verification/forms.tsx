@@ -9,8 +9,15 @@
 // a finding may attach its source document, which the server checks and
 // stores before the finding refers to it; opening an uploaded document asks
 // the server for a short-lived download link each time.
+//
+// DEV-001 (hosted-test D5 on staff pages): a form whose change was recorded
+// also tells the page's "Recorded" notice (RecordedNotice, at the top of the
+// review), which stays in view after the page refreshes, although the
+// decided form's own panel may then be gone (an approved stage, a decided
+// request). The notice says only that a change and its audit record were
+// saved; nothing is stored.
 
-import { useActionState, useEffect } from "react";
+import { useActionState, useEffect, useState } from "react";
 
 import {
   INITIAL_ARTIFACT_ACCESS,
@@ -118,8 +125,36 @@ function Outcome({ state }: { readonly state: StaffActionState }) {
   }
 }
 
+const RECORDED_EVENT = "rosuno:staff-recorded";
+
 function useForm(action: Action) {
-  return useActionState(action, INITIAL_STAFF_STATE);
+  const form = useActionState(action, INITIAL_STAFF_STATE);
+  const [state] = form;
+  useEffect(() => {
+    if (state.status === "recorded") {
+      window.dispatchEvent(new Event(RECORDED_EVENT));
+    }
+  }, [state]);
+  return form;
+}
+
+// The review's "Recorded" notice: shown after any form on the page recorded
+// a change, until the reviewer dismisses it.
+export function RecordedNotice() {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const show = () => setShown(true);
+    window.addEventListener(RECORDED_EVENT, show);
+    return () => window.removeEventListener(RECORDED_EVENT, show);
+  }, []);
+  return shown ? (
+    <Alert tone="success" title="Recorded" role="status">
+      The change and its audit record were saved; the record below shows it.{" "}
+      <button type="button" className="st-link" onClick={() => setShown(false)}>
+        Dismiss
+      </button>
+    </Alert>
+  ) : null;
 }
 
 function EvidenceFields({

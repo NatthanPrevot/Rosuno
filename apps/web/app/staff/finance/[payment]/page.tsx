@@ -31,10 +31,12 @@ import { connection } from "next/server";
 import {
   REFUND_COMPONENTS,
   resolveFinanceDisputeTimeline,
+  resolveFinancePaymentConsultation,
   resolveFinancePayment,
   type DisputeEventType,
   type RefundComponent,
 } from "../../../../src/application/finance-workspace.ts";
+import { staffConsultationPathFor } from "../../../../src/application/consultation-outcomes.ts";
 import { FINANCE_SOURCES } from "../../../../src/infrastructure/payments/payment-adapter.ts";
 import { Table } from "../../../../src/presentation/design-system.tsx";
 import {
@@ -54,7 +56,7 @@ import {
 } from "../../../../src/presentation/staff-workspace.tsx";
 import { requireSteppedUp } from "../../../account/gate.ts";
 import { refusalPage } from "../../frame.tsx";
-import { ReconcileForm, RefundForm } from "../forms.tsx";
+import { ReconcileForm, RefundForm, ReleaseForm } from "../forms.tsx";
 
 export const metadata: Metadata = {
   title: "Payment",
@@ -98,6 +100,13 @@ export default async function FinancePaymentPage({
     FINANCE_SOURCES,
     paymentId,
   );
+  // DEV-001 pass 3 (REC-4): the Consultation of this payment's Request, for
+  // its record link (shown without it when there is none or it cannot be
+  // read).
+  const consultationId = await resolveFinancePaymentConsultation(
+    FINANCE_SOURCES,
+    paymentId,
+  );
   const { payment, ledger, receipts, refundable } = view;
   const refundableNow =
     payment.state === "captured" || payment.state === "partially_refunded";
@@ -130,6 +139,20 @@ export default async function FinancePaymentPage({
               "Request",
               `${payment.requestId} (${payment.requestPath}, ${payment.requestState.replaceAll("_", " ")})`,
             ],
+            ...(consultationId === null
+              ? []
+              : ([
+                  [
+                    "Consultation",
+                    <a
+                      key="consultation"
+                      className="link"
+                      href={staffConsultationPathFor(consultationId)}
+                    >
+                      Open the consultation record
+                    </a>,
+                  ],
+                ] as const)),
             [
               "Authorized",
               payment.authorizedMinor === null
@@ -259,6 +282,17 @@ export default async function FinancePaymentPage({
           <ReconcileForm payment={payment.id} label="Reconcile this payment" />
         </Block>
       )}
+      {payment.state === "authorized" ||
+      payment.state === "pending_authorization" ? (
+        <Block title="Release the authorization">
+          <p className="st-emd">
+            Releases an authorization that was never captured, once its
+            consultation has a terminal outcome and nothing is open; the release
+            itself runs as a background job.
+          </p>
+          <ReleaseForm payment={payment.id} />
+        </Block>
+      ) : null}
       {refundableNow ? (
         <Block title="Refund">
           <p className="st-emd">{REFUND_NOTE}</p>

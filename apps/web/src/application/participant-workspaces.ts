@@ -18,7 +18,10 @@
 // no threshold, lead time or business rule is applied. A summary counts and
 // orders what the reads answered and nothing more.
 
-import type { AttorneyPrincipalSource } from "./attorney-access.ts";
+import {
+  resolveAttorneyWorkspaceAccess,
+  type AttorneyPrincipalSource,
+} from "./attorney-access.ts";
 import type {
   AttorneyProfessionalSources,
   ProfessionalSetupView,
@@ -61,8 +64,10 @@ import {
 } from "./payments.ts";
 import {
   attempt,
+  DENIED,
   portFrom,
   rowsOf,
+  SIGN_IN_REQUIRED,
   UNAVAILABLE,
   type Refusal,
   type RowsResult,
@@ -1080,7 +1085,13 @@ export type ActivityView =
       readonly period: ActivityPeriod;
       readonly activity: ActivityCounts;
     }
+  // DEV-001: an attorney whose profile is not approved yet has no activity
+  // to count (the database counts for an approved profile only); nothing is
+  // read.
+  | { readonly status: "not-approved" }
   | Refusal;
+
+const NOT_APPROVED = Object.freeze({ status: "not-approved" } as const);
 
 // The attorney's own activity counts for a period [from, until): the
 // Requests offered to them by outcome (counted by creation) and their ended
@@ -1092,9 +1103,21 @@ export async function resolveAttorneyActivity(
   period: unknown,
 ): Promise<ActivityView> {
   try {
-    const access = await admitAttorney(sources);
-    if (access !== "granted") {
-      return access;
+    const access = await resolveAttorneyWorkspaceAccess({
+      session: sources.session,
+      attorney: sources.attorney,
+    });
+    if (access.status === "sign-in-required") {
+      return SIGN_IN_REQUIRED;
+    }
+    if (access.status === "denied") {
+      return DENIED;
+    }
+    if (access.status !== "granted") {
+      return UNAVAILABLE;
+    }
+    if (access.stage !== "approved") {
+      return NOT_APPROVED;
     }
     if (!isActivityPeriod(period)) {
       return UNAVAILABLE;

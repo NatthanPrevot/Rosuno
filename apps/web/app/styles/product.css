@@ -94,3 +94,313 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* DEV-001: the signed-in account strip above each signed-in area (src/presentation/account-strip.tsx): who is signed
+   in, as which role, the account's other workspaces and sign-out, on one slim paper line that wraps on a phone. */
+.rz.rz-acct {
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.rz-acct .rz-acct__in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  min-height: 40px;
+  padding: 6px 16px;
+}
+.rz-acct .rz-acct__who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  margin: 0;
+}
+.rz-acct .rz-acct__role {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--page);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.rz-acct .rz-acct__as {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rz-acct .rz-acct__name {
+  font-weight: 600;
+}
+.rz-acct .rz-acct__email,
+.rz-acct .rz-acct__standing {
+  color: var(--muted);
+}
+.rz-acct .rz-acct__email {
+  margin-left: 6px;
+}
+.rz-acct .rz-acct__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin-left: auto;
+}
+.rz-acct .rz-acct__link {
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.rz-acct .rz-acct__out {
+  margin: 0;
+}
+.rz-acct .rz-acct__btn {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--page);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.rz-acct .rz-acct__btn:hover {
+  background: var(--paper-2);
+}
+/* A workspace frame below the strip fills the rest of the viewport, as it fills the whole viewport without one. */
+.rz-acct-area:has(> .rzw.W) {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+}
+.rz-acct-area > .rzw.W {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto !important;
+}
+@media (max-width: 700px) {
+  .rz-acct .rz-acct__in {
+    padding: 6px 12px;
+  }
+  .rz-acct .rz-acct__links {
+    margin-left: 0;
+  }
+  .rz-acct .rz-acct__btn {
+    min-height: 44px;
+  }
+}
+
+/* DEV-001: a public content page's entry points (src/presentation/public-site.tsx), in one wrapping row. */
+.rz .rz-content-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 32px;
+}
+.rz-acct a.rz-acct__standing {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* DEV-001 pass 3: the focused consultation room (ROOM-3; Room.dc.html header, stage and controls) and the
+   confirmation dialog (the End, End early, Cancel and Withdraw modals), in the client account and the workspace. */
+.rz .rz-room,
+.rzw .rz-room {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.rz .rz-room__head,
+.rzw .rz-room__head {
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.rz .rz-room__who,
+.rzw .rz-room__who {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+.rz .rz-room__private,
+.rzw .rz-room__private {
+  white-space: nowrap;
+}
+.rz .rz-room__timer,
+.rzw .rz-room__timer {
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.rz .rz-room__timer [data-tone="late"],
+.rzw .rz-room__timer [data-tone="late"] {
+  color: #9a4a0b;
+}
+.rz .rz-room__timer [data-tone="urgent"],
+.rzw .rz-room__timer [data-tone="urgent"] {
+  color: #b42318;
+}
+.rz .rz-room .cux-dl,
+.rzw .rz-room .cux-dl {
+  margin-top: 0;
+}
+.rz .rz-room__stage,
+.rzw .rz-room__stage {
+  min-width: 0;
+}
+.rz .rz-room__ctl,
+.rzw .rz-room__ctl {
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--page);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.rz .rz-room__note,
+.rzw .rz-room__note {
+  text-align: center;
+}
+.rz .rz-dlg-scrim,
+.rzw .rz-dlg-scrim {
+  align-items: center;
+}
+.rz .modal.rz-dlg,
+.rzw .dlg.rz-dlg {
+  width: min(460px, 100%);
+  padding: 24px;
+  gap: 10px;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+.rz .rz-dlg__body,
+.rzw .rz-dlg__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.rz .rz-dlg__acts,
+.rzw .rz-dlg__acts {
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.rz .btn.rz-dlg__end,
+.rzw .btn.rz-dlg__end {
+  color: #b42318;
+}
+.rz .rz-dlg__title,
+.rzw .rz-dlg__title {
+  font-size: 18px;
+}
+.rz .rz-join-off .btn:disabled,
+.rz .cx-next-act .btn:disabled,
+.rzw .aw-next-acts .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.rz .rz-waiting,
+.rzw .rz-waiting {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 28px 22px;
+  border-radius: 16px;
+  background: var(--page);
+  box-shadow: 0 0 0 1px var(--line);
+  text-align: center;
+}
+.rz .rz-waiting .spin,
+.rzw .rz-waiting .spin {
+  border-color: var(--line-2);
+  border-top-color: var(--ink);
+}
+.rz .rz-waiting__spin,
+.rzw .rz-waiting__spin {
+  gap: 10px;
+  margin-top: 6px;
+}
+.rz .rz-join-off,
+.rzw .rz-join-off {
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.rz .rz-done-chip,
+.rzw .rz-done-chip {
+  align-self: flex-start;
+}
+
+/* DEV-001 pass 3 (N-P1; SharedStates, CX-13): the not-found, error and loading states in the site frame. The error
+   state's retry is a plain button (the boundary's fixed markup), drawn as the design's primary button here. */
+.rz .rz-state {
+  padding-top: 56px;
+  padding-bottom: 96px;
+}
+.rz .rz-state__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 560px;
+  padding: 32px 34px;
+}
+.rz .rz-state__acts {
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.rz .rz-state__acts > button {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.rz .rz-state__sk {
+  height: 14px;
+  max-width: 560px;
+  margin-top: 12px;
+}
+.rz .rz-state__sk--title {
+  height: 30px;
+  max-width: 360px;
+  margin-top: 0;
+}
+.rz .rz-state__sk--short {
+  max-width: 320px;
+}
+.rz .rz-state__sk--block {
+  height: 160px;
+  margin-top: 24px;
+  border-radius: 14px;
+}

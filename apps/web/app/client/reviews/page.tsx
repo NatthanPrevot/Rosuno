@@ -14,9 +14,13 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
+import { resolveClientConsultationParties } from "../../../src/application/consultation-outcomes.ts";
 import { resolveClientReviews } from "../../../src/application/reviews.ts";
 import { getShellView } from "../../../src/application/shell.ts";
-import { CLIENT_REVIEW_SOURCES } from "../../../src/infrastructure/consultations/completion-adapter.ts";
+import {
+  CLIENT_OUTCOME_SOURCES,
+  CLIENT_REVIEW_SOURCES,
+} from "../../../src/infrastructure/consultations/completion-adapter.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../src/infrastructure/identity/server-session-source.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 import {
@@ -52,7 +56,10 @@ export default async function ClientReviewsPage() {
       <SitePage session={shell.session} signOut={signOut}>
         <ClientGate heading="Sign in to continue">
           <p className="sm muted">Sign in to see and write your reviews.</p>
-          <a className="btn btn-ink" href="/sign-in">
+          <a
+            className="btn btn-ink"
+            href="/sign-in?continuation=%2Fclient%2Freviews"
+          >
             Sign in
           </a>
         </ClientGate>
@@ -85,6 +92,16 @@ export default async function ClientReviewsPage() {
       </SitePage>
     );
   }
+  // DEV-001 pass 3 (REC-1): the attorney's presentable name per reviewable
+  // Consultation, from the client's own parties read; without it the page is
+  // shown as before.
+  const parties = await resolveClientConsultationParties(
+    CLIENT_OUTCOME_SOURCES,
+  );
+  const nameOf = (consultationId: string) =>
+    parties.status === "ready"
+      ? (parties.parties.get(consultationId)?.attorneyName ?? null)
+      : null;
   return (
     <SitePage session={shell.session} signOut={signOut}>
       <ClientAccount area="consultations" heading="Your reviews">
@@ -119,6 +136,11 @@ export default async function ClientReviewsPage() {
                   <h2 className="h4" id={`review-${entry.consultationId}`}>
                     {`Consultation ended ${dateText(entry.endedAt)}`}
                   </h2>
+                  {/* DEV-001 pass 3 (REC-1): the attorney's presentable
+                      name, when the parties read answers it. */}
+                  {nameOf(entry.consultationId) === null ? null : (
+                    <p className="sm">{nameOf(entry.consultationId)}</p>
+                  )}
                   <p className="xs subtle">{whenText(entry.endedAt)}</p>
                 </div>
                 {entry.review === null ? null : (
