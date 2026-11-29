@@ -744,3 +744,126 @@
 .aw .w-cring[data-step="12"] {
   --a: 360deg;
 }
+
+/* DEV-001 pass 3: the design's deadline panel (the C-UX "cux-dl" block of theme.css) in the attorney workspace,
+   and the workspace's spinner for the waiting room. */
+.aw .cux-dl {
+  position: relative;
+  margin-top: 14px;
+  padding: 16px 18px 16px 20px;
+  border-radius: 14px;
+  background: var(--page);
+  box-shadow:
+    0 0 0 1px var(--line),
+    var(--e1);
+  text-align: left;
+}
+.aw .cux-dl::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+.aw .cux-dl.cux-t-act::before {
+  background: var(--live);
+}
+.aw .cux-dl.cux-t-late::before {
+  background: #c2610c;
+}
+.aw .cux-dl-h {
+  font-family: var(--f-display);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--ink);
+}
+.aw .cux-dl-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px 28px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.aw .cux-dl-cd,
+.aw .cux-dl-until {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.aw .cux-dl-cdl {
+  font-size: 12px;
+  color: var(--subtle);
+}
+.aw .cux-dl-n {
+  font-family: var(--f-display);
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.aw .cux-t-late .cux-dl-n {
+  color: #9a4a0b;
+}
+.aw .cux-dl-t {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.aw .cux-dl-sub {
+  margin-top: 10px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.aw .cux-dl-warn {
+  margin-top: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.aw .cux-dl-flag {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.aw .cux-dl-flag svg {
+  flex: none;
+  margin-top: 2px;
+}
+.aw .cux-dl-acts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.aw .spin {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid var(--line-2);
+  border-top-color: var(--ink);
+  animation: w-spin 0.8s linear infinite;
+}
+.aw .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

@@ -211,3 +211,135 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+/* DEV-001 pass 3: the focused consultation room (ROOM-3; Room.dc.html header, stage and controls) and the
+   confirmation dialog (the End, End early, Cancel and Withdraw modals), in the client account and the workspace. */
+.rz .rz-room,
+.rzw .rz-room {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.rz .rz-room__head,
+.rzw .rz-room__head {
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.rz .rz-room__who,
+.rzw .rz-room__who {
+  gap: 0;
+  min-width: 0;
+}
+.rz .rz-room__private,
+.rzw .rz-room__private {
+  white-space: nowrap;
+}
+.rz .rz-room__timer,
+.rzw .rz-room__timer {
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.rz .rz-room__timer [data-tone="late"],
+.rzw .rz-room__timer [data-tone="late"] {
+  color: #9a4a0b;
+}
+.rz .rz-room__timer [data-tone="urgent"],
+.rzw .rz-room__timer [data-tone="urgent"] {
+  color: #b42318;
+}
+.rz .rz-room .cux-dl,
+.rzw .rz-room .cux-dl {
+  margin-top: 0;
+}
+.rz .rz-room__stage,
+.rzw .rz-room__stage {
+  min-width: 0;
+}
+.rz .rz-room__ctl,
+.rzw .rz-room__ctl {
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--page);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.rz .rz-room__note,
+.rzw .rz-room__note {
+  text-align: center;
+}
+.rz .rz-dlg-scrim,
+.rzw .rz-dlg-scrim {
+  align-items: center;
+}
+.rz .modal.rz-dlg,
+.rzw .dlg.rz-dlg {
+  width: min(460px, 100%);
+  padding: 24px;
+  gap: 10px;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+.rz .rz-dlg__body,
+.rzw .rz-dlg__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.rz .rz-dlg__acts,
+.rzw .rz-dlg__acts {
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.rz .rz-dlg__end,
+.rzw .rz-dlg__end {
+  color: #b42318;
+}
+.rz .rz-waiting,
+.rzw .rz-waiting {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 28px 22px;
+  border-radius: 16px;
+  background: var(--page);
+  box-shadow: 0 0 0 1px var(--line);
+  text-align: center;
+}
+.rz .rz-waiting .spin,
+.rzw .rz-waiting .spin {
+  border-color: var(--line-2);
+  border-top-color: var(--ink);
+}
+.rz .rz-waiting__spin,
+.rzw .rz-waiting__spin {
+  gap: 10px;
+  margin-top: 6px;
+}
+.rz .rz-join-off,
+.rzw .rz-join-off {
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.rz .rz-done-chip,
+.rzw .rz-done-chip {
+  align-self: flex-start;
+}

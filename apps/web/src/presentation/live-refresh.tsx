@@ -14,6 +14,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
+import { REFRESH_EVENT } from "./timing.ts";
+
 // The shortest interval allowed: a page never asks more often than this.
 export const LIVE_REFRESH_MIN_SECONDS = 5;
 
@@ -27,12 +29,26 @@ export function LiveRefresh({
   readonly active?: boolean;
 }) {
   const router = useRouter();
+  // DEV-001 pass 3 (T0-1): a countdown that reached its server deadline asks
+  // for one fresh render at once, whether or not the page still waits.
+  useEffect(() => {
+    const now = () => router.refresh();
+    window.addEventListener(REFRESH_EVENT, now);
+    return () => window.removeEventListener(REFRESH_EVENT, now);
+  }, [router]);
   useEffect(() => {
     if (!active) {
       return;
     }
     const refresh = () => {
-      if (document.visibilityState === "visible") {
+      // DEV-001 pass 3 (T0-5): while the consultation room is shown (its
+      // shell carries data-live-hold) no refresh is asked, so the room's
+      // frame is never remounted; in-call timing is local until the room
+      // closes, when the room's own countdown asks once.
+      if (
+        document.visibilityState === "visible" &&
+        document.querySelector("[data-live-hold]") === null
+      ) {
         router.refresh();
       }
     };

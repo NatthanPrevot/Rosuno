@@ -88,3 +88,36 @@ export function LocalTime({
     </time>
   );
 }
+
+// DEV-001 pass 3 (T0-3; design SD-4): "Times in {zone}", the viewer's own
+// zone abbreviation, replacing the fixed "Times in UTC" labels. The server
+// and the browser's first render say "Times in UTC" (the fallback every
+// LocalTime shows first); after hydration the browser names its own zone.
+// When the zone has no short name the GMT offset is used ("GMT-5"). Display
+// only; nothing is stored or sent.
+export function zoneAbbreviation(at: Date = new Date()): string | null {
+  const name = (option: "short" | "shortOffset") =>
+    new Intl.DateTimeFormat("en-US", { timeZoneName: option })
+      .formatToParts(at)
+      .find((part) => part.type === "timeZoneName")?.value ?? null;
+  const short = name("short");
+  return short !== null && !/^GMT[+-]/.test(short)
+    ? short
+    : name("shortOffset");
+}
+
+export function LocalZoneLabel({
+  prefix = "Times in",
+}: {
+  readonly prefix?: string;
+}) {
+  const [zone, setZone] = useState("UTC");
+  useEffect(() => {
+    try {
+      setZone(zoneAbbreviation() ?? "UTC");
+    } catch {
+      // "UTC" stays.
+    }
+  }, []);
+  return <span suppressHydrationWarning>{`${prefix} ${zone}`}</span>;
+}

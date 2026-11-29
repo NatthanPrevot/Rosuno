@@ -46,20 +46,35 @@ import { ATTORNEY_COMMUNICATION_SOURCES } from "../../../../src/infrastructure/c
 import { ATTORNEY_CONSULTATION_SOURCES } from "../../../../src/infrastructure/consultations/consultation-adapter.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
 import {
+  ATTORNEY_CLOSED_LIVE_NOTE,
+  ATTORNEY_CLOSED_UNSTARTED_NOTE,
+  ATTORNEY_LATE_NOTE,
   ATTORNEY_READY_NOTE,
+  ATTORNEY_SOON_NOTE,
   ATTORNEY_STATE_LABELS,
   COMPLETION_LABELS,
   durationText,
+  END_TO_COMPLETE,
   ENDED_NOTE,
   EVIDENCE_NOTE,
+  JOIN_OPENS_LABEL,
+  joinOpensSub,
   MEDIA_STATE_LABELS,
   modalityText,
   NOT_OPEN_NOTE,
+  OVERRUN_LABEL,
+  OVERRUN_TITLE,
   PATH_LABELS,
+  roomMetaText,
   utcText,
-  WINDOW_PASSED_NOTE,
   WORKSPACE_NOTE,
 } from "../../../../src/presentation/consultation-labels.ts";
+import { DeadlinePanel } from "../../../../src/presentation/deadline-panel.tsx";
+import {
+  LocalTime,
+  LocalZoneLabel,
+} from "../../../../src/presentation/local-time.tsx";
+import { minutesBetween } from "../../../../src/presentation/timing.ts";
 import {
   byteSizeText,
   CURRENT_VERSION_LABEL,
@@ -93,7 +108,6 @@ import {
   Facts,
   ModalityTile,
   Pill,
-  TIMES_IN_UTC,
   whenText,
 } from "../../../../src/presentation/attorney-workspace.tsx";
 import {
@@ -149,7 +163,7 @@ function HistorySection({
                 <th scope="col">{VERSION_COLUMN}</th>
                 <th scope="col">Document</th>
                 <th scope="col">Added by</th>
-                <th scope="col">Added (UTC)</th>
+                <th scope="col">Added</th>
                 <th scope="col">Sharing</th>
                 <th scope="col">Actions</th>
               </tr>
@@ -160,7 +174,9 @@ function HistorySection({
                   <td>{`${version.versionLabel} (${version.current ? CURRENT_VERSION_LABEL : EARLIER_VERSION_LABEL})`}</td>
                   <td>{`${DOCUMENT_TYPE_LABELS[version.mimeType]}, ${byteSizeText(version.byteSize)}`}</td>
                   <td>{uploaderLabel(version.uploadedBy, version.mine)}</td>
-                  <td>{utcText(version.createdAt)}</td>
+                  <td>
+                    <LocalTime at={version.createdAt} style="day-time" />
+                  </td>
                   <td>{versionSharingLabel(version.sharing, version.mine)}</td>
                   <td>
                     <DocumentControls
@@ -240,7 +256,10 @@ function CommunicationSection({
                 key={message.id}
               >
                 <p className="sm">{message.body}</p>
-                <span className="xs subtle">{`${senderLabel(message.senderRole, message.mine)} · ${utcText(message.sentAt)}`}</span>
+                <span className="xs subtle">
+                  {`${senderLabel(message.senderRole, message.mine)} · `}
+                  <LocalTime at={message.sentAt} style="day-time" />
+                </span>
               </li>
             ))}
           </ol>
@@ -264,7 +283,7 @@ function CommunicationSection({
                 <th scope="col">Document</th>
                 <th scope="col">{VERSION_COLUMN}</th>
                 <th scope="col">Added by</th>
-                <th scope="col">Added (UTC)</th>
+                <th scope="col">Added</th>
                 <th scope="col">Sharing</th>
                 <th scope="col">Actions</th>
               </tr>
@@ -275,7 +294,9 @@ function CommunicationSection({
                   <td>{`${DOCUMENT_TYPE_LABELS[document.mimeType]}, ${byteSizeText(document.byteSize)}`}</td>
                   <td>{document.versionLabel}</td>
                   <td>{uploaderLabel(document.uploadedBy, document.mine)}</td>
-                  <td>{utcText(document.createdAt)}</td>
+                  <td>
+                    <LocalTime at={document.createdAt} style="day-time" />
+                  </td>
                   <td>
                     {currentSharingLabel(
                       document.sharing,
@@ -442,7 +463,41 @@ export default async function AttorneyConsultationPage({
           <h2 className="w-h2" id="attorney-consultation-ended">
             Consultation ended
           </h2>
-          <p className="sm muted">{ENDED_NOTE}</p>
+          {record.outcomeCode === null ? (
+            <p className="sm muted">{ENDED_NOTE}</p>
+          ) : (
+            <Pill
+              tone={
+                record.outcomeCode === "early_by_agreement"
+                  ? "warning"
+                  : "neutral"
+              }
+            >
+              {record.outcomeCode === "early_by_agreement"
+                ? "Ended early"
+                : (outcomeLabelOf(record.outcomeCode) ??
+                  COMPLETION_LABELS[record.outcomeCode] ??
+                  "Ended")}
+            </Pill>
+          )}
+          <Facts
+            items={[
+              ...(record.startedAt === null
+                ? []
+                : ([["Started", whenText(record.startedAt)]] as const)),
+              ...(record.endedAt === null
+                ? []
+                : ([["Ended", whenText(record.endedAt)]] as const)),
+              ...(record.durationMinutes === null
+                ? []
+                : ([
+                    ["Booked length", durationText(record.durationMinutes)],
+                  ] as const)),
+              ...(record.state === "completed"
+                ? ([["Ended by", "You"]] as const)
+                : []),
+            ]}
+          />
           <div className="w-acts">
             <ButtonLink variant="primary" href="/attorney/dashboard">
               Back to Overview
@@ -459,14 +514,18 @@ export default async function AttorneyConsultationPage({
       <Card
         id="attorney-consultation-summary"
         title={
-          record.bookingStart === null
-            ? PATH_LABELS[record.path]
-            : whenText(record.bookingStart)
+          record.bookingStart === null ? (
+            PATH_LABELS[record.path]
+          ) : (
+            <LocalTime at={record.bookingStart} style="datetime" />
+          )
         }
       >
         <div className="row between l-g8">
           <Pill tone={state.tone}>{state.label}</Pill>
-          <span className="xs subtle">{TIMES_IN_UTC}</span>
+          <span className="xs subtle">
+            <LocalZoneLabel />
+          </span>
         </div>
         <div className="row w-rqhead">
           <ModalityTile modality={record.modality} large />
@@ -481,13 +540,90 @@ export default async function AttorneyConsultationPage({
         </div>
         <p className="xs subtle">{WORKSPACE_NOTE}</p>
         {ended ? <p className="w-note info">{ENDED_NOTE}</p> : null}
-        {view.startable ? (
-          <p className="w-note ok">{ATTORNEY_READY_NOTE}</p>
+        {/* DEV-001 pass 3 (T0-4, N-A1, N-A2, section 1.5): the design's
+            states by the server's phase. */}
+        {view.phase === "before_open" &&
+        record.opensAt !== null &&
+        view.serverNow < Date.parse(record.opensAt) ? (
+          <DeadlinePanel
+            id="attorney-start-opens"
+            title={
+              <>
+                {`${ATTORNEY_SOON_NOTE} You can start from `}
+                <LocalTime at={record.opensAt} style="time" />.
+              </>
+            }
+            countdownLabel={JOIN_OPENS_LABEL}
+            deadline={record.opensAt}
+            serverNow={view.serverNow}
+            untilStyle="day-time"
+            sub={joinOpensSub(
+              minutesBetween(record.opensAt, record.bookingStart),
+            )}
+          />
         ) : null}
-        {!ended && !view.joinable && !view.waiting ? (
-          <p className="w-note">
-            {view.windowPassed ? WINDOW_PASSED_NOTE : NOT_OPEN_NOTE}
+        {view.phase === "before_open" &&
+        (record.opensAt === null ||
+          view.serverNow >= Date.parse(record.opensAt)) ? (
+          <p className="w-note">{NOT_OPEN_NOTE}</p>
+        ) : null}
+        {view.startable ? (
+          <p
+            className={
+              record.bookingStart !== null &&
+              view.serverNow >= Date.parse(record.bookingStart)
+                ? "w-note warn"
+                : "w-note ok"
+            }
+          >
+            {record.bookingStart !== null &&
+            view.serverNow >= Date.parse(record.bookingStart)
+              ? ATTORNEY_LATE_NOTE
+              : ATTORNEY_READY_NOTE}
           </p>
+        ) : null}
+        {view.startable &&
+        record.path === "instant" &&
+        record.closesAt !== null ? (
+          <DeadlinePanel
+            id="attorney-start-by"
+            tone="act"
+            title={
+              <>
+                {"Start by "}
+                <LocalTime at={record.closesAt} style="time" />
+              </>
+            }
+            countdownLabel="Time left to start"
+            deadline={record.closesAt}
+            serverNow={view.serverNow}
+            sub="The consultation must start inside its window."
+          />
+        ) : null}
+        {view.phase === "overrun" && record.closesAt !== null ? (
+          <DeadlinePanel
+            id="attorney-overrun"
+            tone="late"
+            title={OVERRUN_TITLE}
+            countdownLabel={OVERRUN_LABEL}
+            deadline={record.closesAt}
+            serverNow={view.serverNow}
+            sub={
+              <>
+                {"The room closes at "}
+                <LocalTime at={record.closesAt} style="time" />.
+              </>
+            }
+            flag={END_TO_COMPLETE}
+          />
+        ) : null}
+        {view.phase === "closed_live" ? (
+          <p className="w-note warn" role="status">
+            {ATTORNEY_CLOSED_LIVE_NOTE}
+          </p>
+        ) : null}
+        {view.phase === "closed_unstarted" ? (
+          <p className="w-note">{ATTORNEY_CLOSED_UNSTARTED_NOTE}</p>
         ) : null}
         <Facts
           items={[
@@ -503,7 +639,11 @@ export default async function AttorneyConsultationPage({
               : ([
                   [
                     "Time",
-                    `${utcText(record.bookingStart)} to ${utcText(record.bookingEnd)}`,
+                    <>
+                      <LocalTime at={record.bookingStart} style="day-time" />
+                      {" to "}
+                      <LocalTime at={record.bookingEnd} style="time" />
+                    </>,
                   ],
                 ] as const)),
             ...(record.opensAt === null || record.closesAt === null
@@ -511,15 +651,37 @@ export default async function AttorneyConsultationPage({
               : ([
                   [
                     "Room open",
-                    `${utcText(record.opensAt)} to ${utcText(record.closesAt)}`,
+                    <>
+                      <LocalTime at={record.opensAt} style="day-time" />
+                      {" to "}
+                      <LocalTime at={record.closesAt} style="time" />
+                    </>,
                   ],
                 ] as const)),
             ...(record.startedAt === null
               ? []
-              : ([["Started", utcText(record.startedAt)]] as const)),
+              : ([
+                  [
+                    "Started",
+                    <LocalTime
+                      key="started"
+                      at={record.startedAt}
+                      style="day-time"
+                    />,
+                  ],
+                ] as const)),
             ...(record.endedAt === null
               ? []
-              : ([["Ended", utcText(record.endedAt)]] as const)),
+              : ([
+                  [
+                    "Ended",
+                    <LocalTime
+                      key="ended"
+                      at={record.endedAt}
+                      style="day-time"
+                    />,
+                  ],
+                ] as const)),
             ...(record.outcomeCode === null
               ? []
               : ([
@@ -542,11 +704,27 @@ export default async function AttorneyConsultationPage({
           joinable={view.joinable}
           startable={view.startable}
           endable={view.endable}
+          room={{
+            title: "Consultation with your client",
+            meta: roomMetaText(
+              record.path,
+              record.durationMinutes,
+              record.modality,
+            ),
+            nominalEnd: view.nominalEnd,
+            closesAt: record.closesAt,
+            serverNow: view.serverNow,
+            lengthText:
+              record.durationMinutes === null
+                ? null
+                : `${record.durationMinutes} min`,
+            reportHref: `/attorney/complaints?consultation=${record.id}`,
+          }}
         />
         <CompletionPanel
           consultationId={record.id}
           cancellable={cancellable(record.state)}
-          endableEarly={earlyEndOffered(record, Date.now())}
+          endableEarly={earlyEndOffered(record, view.serverNow)}
         />
         <Cluster>
           <ButtonLink
@@ -562,15 +740,19 @@ export default async function AttorneyConsultationPage({
           items={[
             [
               "You joined",
-              record.attorneyJoinedAt === null
-                ? "Not yet"
-                : utcText(record.attorneyJoinedAt),
+              record.attorneyJoinedAt === null ? (
+                "Not yet"
+              ) : (
+                <LocalTime at={record.attorneyJoinedAt} style="day-time" />
+              ),
             ],
             [
               "The client joined",
-              record.clientJoinedAt === null
-                ? "Not yet"
-                : utcText(record.clientJoinedAt),
+              record.clientJoinedAt === null ? (
+                "Not yet"
+              ) : (
+                <LocalTime at={record.clientJoinedAt} style="day-time" />
+              ),
             ],
             ["Both present together", record.bothPresent ? "Yes" : "No"],
             ["Reconnections", String(record.reconnections)],
