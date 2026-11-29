@@ -30,7 +30,11 @@
 //
 // DEV-001 pass 6: the available-now cards show each listed attorney's
 // published profile photo from one public photo read (initials otherwise),
-// as the directory does.
+// as the directory does. The design's interactions: a legal-issue filter on
+// the available-now list (a GET form back here; the server reads the
+// directory's instant list for that area and never broadens an unknown
+// one), the carousel's count and arrows, the legal-issue explorer's tabs and
+// panel, and the schedule links to the directory's scheduled filter.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -61,6 +65,14 @@ import {
 } from "../src/presentation/appearance/registry.ts";
 import { SlotText } from "../src/presentation/appearance/slot.tsx";
 import { AttorneyCard } from "../src/presentation/attorney-card.tsx";
+import {
+  HomeAreaFilter,
+  HomeCarousel,
+} from "../src/presentation/home-available.tsx";
+import {
+  LegalIssueExplorer,
+  type LegalIssue,
+} from "../src/presentation/home-issues.tsx";
 import {
   exampleCalendar,
   HeroImageDescription,
@@ -145,24 +157,37 @@ function CompassIcon() {
   );
 }
 
+// The directory for a jurisdiction (when known) and a practice area (when
+// chosen); DEV-001 pass 6: an area without a jurisdiction is kept, and the
+// directory then asks for the state.
 function directoryHref(
   jurisdictionId: string | null,
   practiceAreaId: string | null,
 ): string {
-  if (jurisdictionId === null) {
-    return "/find-an-attorney";
-  }
-  return `/find-an-attorney?${[
-    `jurisdiction=${jurisdictionId}`,
+  const query = [
+    ...(jurisdictionId === null ? [] : [`jurisdiction=${jurisdictionId}`]),
     ...(practiceAreaId === null ? [] : [`practice_area=${practiceAreaId}`]),
-  ].join("&")}`;
+  ];
+  return query.length === 0
+    ? "/find-an-attorney"
+    : `/find-an-attorney?${query.join("&")}`;
 }
 
-// The visitor's jurisdiction, or the only listed one.
-async function homeDirectory(jurisdiction: QueryValue): Promise<DirectoryView> {
+// The visitor's jurisdiction, or the only listed one, and (DEV-001 pass 6)
+// the legal issue the available-now filter chose: the directory's own
+// instant list for exactly that area. A malformed or unknown area is the
+// directory's "invalid" answer, never a broader list.
+async function homeDirectory(
+  jurisdiction: QueryValue,
+  practiceArea: QueryValue,
+): Promise<DirectoryView> {
   const first = await resolveDirectory(
     DISCOVERY_SOURCES,
-    discoveryQueryOf({ jurisdiction, availability: "instant" }),
+    discoveryQueryOf({
+      jurisdiction,
+      practice_area: practiceArea,
+      availability: "instant",
+    }),
   );
   if (
     first.status === "ready" &&
@@ -173,11 +198,24 @@ async function homeDirectory(jurisdiction: QueryValue): Promise<DirectoryView> {
       DISCOVERY_SOURCES,
       discoveryQueryOf({
         jurisdiction: first.jurisdictions[0].id,
+        practice_area: practiceArea,
         availability: "instant",
       }),
     );
   }
   return first;
+}
+
+// The directory's scheduled list for the home's jurisdiction and area.
+function openTimesHref(
+  jurisdictionId: string | null,
+  practiceAreaId: string | null,
+): string {
+  return `/find-an-attorney?${[
+    ...(jurisdictionId === null ? [] : [`jurisdiction=${jurisdictionId}`]),
+    ...(practiceAreaId === null ? [] : [`practice_area=${practiceAreaId}`]),
+    "availability=scheduled",
+  ].join("&")}`;
 }
 
 function AvailableNow({
@@ -194,7 +232,26 @@ function AvailableNow({
   const jurisdictionId = ready?.query.jurisdictionId ?? null;
   const jurisdiction =
     ready?.jurisdictions.find((option) => option.id === jurisdictionId) ?? null;
-  const entries = ready?.results?.entries ?? [];
+  const results = ready?.results ?? null;
+  const entries = results?.entries ?? [];
+  // DEV-001 pass 6: the legal issue the filter chose (only a listed one).
+  const area =
+    ready?.practiceAreas.find(
+      (option) => option.id === ready.query.practiceAreaId,
+    ) ?? null;
+  const filter =
+    ready !== null && ready.practiceAreas.length > 0 ? (
+      <HomeAreaFilter
+        areas={ready.practiceAreas.map((option) => ({
+          id: option.id,
+          name: option.name,
+        }))}
+        jurisdictionId={jurisdictionId}
+        selected={area?.id ?? null}
+      />
+    ) : null;
+  const more = entries.length > 0 && results?.nextPage !== null;
+  const shown = jurisdiction !== null && entries.length > 0;
   return (
     <section
       className="l-posrelative-z1-mt72-p96-0-88-bgpaper"
@@ -243,54 +300,63 @@ function AvailableNow({
             ))}
           </nav>
         ) : null}
-        {jurisdiction !== null && entries.length > 0 ? (
-          <div
-            className="car l-mt20"
-            aria-label="Attorneys available now"
-            role="region"
-          >
-            {entries.map((entry) => {
+        {shown && jurisdiction !== null ? (
+          <HomeCarousel count={entries.length} more={more} filter={filter}>
+            {entries.map((entry, index) => {
               // DEV-001 pass 6: the list the client saw is the first page of
-              // the "available now" filter; the card's choice travels as the
-              // request path.
+              // the "available now" filter for the chosen legal issue; the
+              // card's choice travels as the request path.
               const seen = {
                 attorneyId: entry.attorneyId,
                 jurisdictionId: jurisdiction.id,
-                practiceAreaId: null,
+                practiceAreaId: area?.id ?? null,
                 availability: "instant" as const,
                 page: 1,
               };
               return (
-                <AttorneyCard
+                <div
+                  className="rz-slide"
+                  role="group"
+                  aria-roledescription="slide"
+                  aria-label={`${index + 1} of ${entries.length}`}
                   key={entry.attorneyId}
-                  entry={entry}
-                  jurisdictionName={jurisdiction.name}
-                  photoUrl={photos.get(entry.attorneyId) ?? null}
-                  profileHref={profilePathFor(entry.attorneyId, seen)}
-                  talkNowHref={selectionPath({
-                    ...seen,
-                    requestPath: "instant",
-                  })}
-                  scheduleHref={
-                    entry.scheduledAvailability
-                      ? selectionPath({ ...seen, requestPath: "scheduled" })
-                      : null
-                  }
-                />
+                >
+                  <AttorneyCard
+                    entry={entry}
+                    jurisdictionName={jurisdiction.name}
+                    photoUrl={photos.get(entry.attorneyId) ?? null}
+                    profileHref={profilePathFor(entry.attorneyId, seen)}
+                    talkNowHref={selectionPath({
+                      ...seen,
+                      requestPath: "instant",
+                    })}
+                    scheduleHref={
+                      entry.scheduledAvailability
+                        ? selectionPath({ ...seen, requestPath: "scheduled" })
+                        : null
+                    }
+                  />
+                </div>
               );
             })}
-          </div>
-        ) : (
+          </HomeCarousel>
+        ) : null}
+        {shown || filter === null || jurisdiction === null ? null : (
+          <div className="row between l-mt32-g24">{filter}</div>
+        )}
+        {shown ? null : (
           <div className="panel row l-mt20-p36-40-g40-jcspace-between">
             <div className="stack l-g6-mw620">
               <p className="h3 l-fs22">
-                {ready === null
+                {ready === null || ready.prompt === "invalid"
                   ? "Attorney listings aren’t available right now"
                   : ready.jurisdictions.length === 0
                     ? "No states are listed yet"
                     : jurisdiction === null
                       ? "Choose the state connected to your matter"
-                      : "No one is available right now"}
+                      : area === null
+                        ? "No one is available to talk right now"
+                        : `No ${area.name.toLowerCase()} attorneys are available right now`}
               </p>
               <p className="body">
                 Attorneys turn on Talk Now when they’re ready to take requests.
@@ -298,6 +364,12 @@ function AvailableNow({
               </p>
             </div>
             <div className="row l-g8">
+              <a
+                className="btn btn-ink"
+                href={openTimesHref(jurisdictionId, area?.id ?? null)}
+              >
+                See open times
+              </a>
               <a
                 className="btn btn-line"
                 data-rz="home.available.browse"
@@ -329,9 +401,12 @@ function AvailableNow({
 function TwoWays({
   appearance,
   now,
+  jurisdictionId,
 }: {
   readonly appearance: Appearance;
   readonly now: Date;
+  // DEV-001 pass 6: the home's jurisdiction, for the open-times link.
+  readonly jurisdictionId: string | null;
 }) {
   return (
     <section
@@ -424,7 +499,7 @@ function TwoWays({
               className="link sm l-mb26"
               data-rz="home.ways.schedule.link"
               data-rz-slot="home.ways.schedule.link"
-              href="/find-an-attorney"
+              href={openTimesHref(jurisdictionId, null)}
             >
               <SlotText appearance={appearance} id="home.ways.schedule.link" />
               <ArrowIcon />
@@ -503,6 +578,10 @@ function HowItWorks({ appearance }: { readonly appearance: Appearance }) {
   );
 }
 
+// DEV-001 pass 6: the design's legal-issue explorer over the active
+// catalogue areas (the public discovery read), each linking to the
+// directory for that area. Area summaries and example situations are the
+// owner's configuration; none is written here.
 function BrowseByIssue({
   directory,
   appearance,
@@ -511,8 +590,15 @@ function BrowseByIssue({
   readonly appearance: Appearance;
 }) {
   const ready = directory.status === "ready" ? directory : null;
-  const areas: readonly FilterOption[] = ready?.practiceAreas ?? [];
+  const catalogue: readonly FilterOption[] = ready?.practiceAreas ?? [];
   const jurisdictionId = ready?.query.jurisdictionId ?? null;
+  const areas: readonly LegalIssue[] = catalogue.map((area) => ({
+    id: area.id,
+    name: area.name,
+    summary: null,
+    examples: [],
+    directoryHref: directoryHref(jurisdictionId, area.id),
+  }));
   return (
     <section
       className="l-p120-0-104"
@@ -547,36 +633,22 @@ function BrowseByIssue({
           </p>
         </div>
         {areas.length === 0 ? (
-          <div className="panel stack l-p32-32-28 l-mt44 rz-issues-empty">
-            <p className="h3">No legal issues are listed yet.</p>
-            <a className="link sm" href="/client/intakes">
-              <CompassIcon />
-              Help me find an attorney
-            </a>
-          </div>
-        ) : (
-          <div className="rz-issues l-mt44" data-rz="home.issues.grid">
-            {areas.map((area) => (
-              <a
-                className="xtab rz-issue"
-                data-rz="home.issues.tile"
-                key={area.id}
-                href={directoryHref(jurisdictionId, area.id)}
-              >
-                <span className="stack l-g1-minw0">
-                  <span className="l-fff-display-fs16-fw600-ls0_012em">
-                    {area.name}
-                  </span>
-                  <span className="xs subtle">See attorneys</span>
-                </span>
+          <>
+            <div className="panel stack l-p32-32-28 l-mt44 rz-issues-empty">
+              <p className="h3">No legal issues are listed yet.</p>
+              <a className="link sm" href="/client/intakes">
+                <CompassIcon />
+                Help me find an attorney
               </a>
-            ))}
-          </div>
+            </div>
+            <p className="xs subtle l-mt14">
+              Examples only — choosing an area isn’t legal advice or a legal
+              classification.
+            </p>
+          </>
+        ) : (
+          <LegalIssueExplorer areas={areas} />
         )}
-        <p className="xs subtle l-mt14">
-          Examples only — choosing an area isn’t legal advice or a legal
-          classification.
-        </p>
       </div>
     </section>
   );
@@ -809,6 +881,8 @@ export default async function HomePage({
 }: {
   readonly searchParams: Promise<{
     readonly jurisdiction?: QueryValue;
+    // DEV-001 pass 6: the available-now filter's legal issue.
+    readonly practice_area?: QueryValue;
     readonly "rz-preview"?: QueryValue;
   }>;
 }) {
@@ -816,7 +890,9 @@ export default async function HomePage({
   await connection();
   const view = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);
   const { jurisdiction, "rz-preview": previewValue } = await searchParams;
-  const directory = await homeDirectory(jurisdiction);
+  // DEV-001 pass 6: the available-now filter's legal issue.
+  const { practice_area: practiceArea } = await searchParams;
+  const directory = await homeDirectory(jurisdiction, practiceArea);
   const photos = await resolvePublicPhotoPaths(
     ATTORNEY_PHOTO_SOURCES,
     directory.status === "ready"
@@ -848,7 +924,14 @@ export default async function HomePage({
       />
     ),
     "home.ways": (
-      <TwoWays key="home.ways" appearance={configuration} now={new Date()} />
+      <TwoWays
+        key="home.ways"
+        appearance={configuration}
+        now={new Date()}
+        jurisdictionId={
+          directory.status === "ready" ? directory.query.jurisdictionId : null
+        }
+      />
     ),
     "home.how": <HowItWorks key="home.how" appearance={configuration} />,
     "home.issues": (

@@ -160,26 +160,33 @@
   justify-content: flex-start;
   gap: 8px;
 }
-.rz .rz-issues {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
 .rz .rz-issues-empty {
   align-items: flex-start;
 }
-.rz .rz-issue {
-  min-height: 64px;
+/* DEV-001 pass 6: the home's legal-issue filter scrolls sideways when the catalogue is wider than the row (every
+   width; the theme's phone rule only covers a tablist), each carousel slide lets its card fill the column, and the
+   explorer's disclaimer keeps the design's narrow right-aligned block (left-aligned once the row wraps). */
+.rz .rz-seg-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.rz .rz-seg-scroll .seg {
+  max-width: none;
+}
+.rz .rz-slide {
+  display: grid;
+  min-width: 0;
+}
+.rz .rz-issue-note {
+  max-width: 260px;
+  text-align: right;
 }
 @media (max-width: 980px) {
-  .rz .rz-issues {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .rz .rz-issue-note {
+    text-align: left;
   }
 }
 @media (max-width: 700px) {
-  .rz .rz-issues {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .rz .rz-hero-figure {
     height: 220px !important;
   }

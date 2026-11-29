@@ -6,8 +6,27 @@
 // visitor decides) and, when more than one is listed, the state connected to
 // the matter. It submits an ordinary GET form to the public directory, so it
 // works without scripts; nothing is stored and nothing is sent elsewhere.
+// DEV-001 pass 6: the design's button wording follows the visitor's
+// progress: "Find attorneys", "Continue" once a legal issue is chosen,
+// "Show attorneys" when the issue and the state are both set, and "Finding
+// attorneys…" while the directory loads (no timer: the navigation itself).
 
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
+
+// The finder button's wording for the visitor's progress.
+export function finderLabel(
+  issueChosen: boolean,
+  ready: boolean,
+  submitting: boolean,
+): string {
+  if (ready && submitting) {
+    return "Finding attorneys…";
+  }
+  if (ready) {
+    return "Show attorneys";
+  }
+  return issueChosen ? "Continue" : "Find attorneys";
+}
 
 type Option = { readonly id: string; readonly name: string };
 
@@ -166,6 +185,17 @@ export function HomeFinder({ practiceAreas, jurisdictions }: HomeFinderProps) {
   );
   const others = practiceAreas.filter((area) => area.id !== suggestion?.id);
   const ready = issue !== null && place !== null;
+  const [submitting, setSubmitting] = useState(false);
+  // A page restored from the browser's back-forward cache starts again.
+  useEffect(() => {
+    const reset = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        setSubmitting(false);
+      }
+    };
+    window.addEventListener("pageshow", reset);
+    return () => window.removeEventListener("pageshow", reset);
+  }, []);
 
   function chooseIssue(option: Option) {
     setIssue(option);
@@ -185,6 +215,9 @@ export function HomeFinder({ practiceAreas, jurisdictions }: HomeFinderProps) {
       action="/find-an-attorney"
       method="get"
       onSubmit={(event) => {
+        if (ready) {
+          setSubmitting(true);
+        }
         if (!ready) {
           event.preventDefault();
           setPanel(
@@ -242,7 +275,7 @@ export function HomeFinder({ practiceAreas, jurisdictions }: HomeFinderProps) {
             </button>
           )}
           <button className="btn btn-ink" type="submit">
-            <span>{ready ? "Find attorneys" : "Continue"}</span>
+            <span>{finderLabel(issue !== null, ready, submitting)}</span>
           </button>
         </div>
         {panel === "suggest" ? (
