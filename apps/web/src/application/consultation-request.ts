@@ -263,7 +263,21 @@ export type RequestSources = {
   // The server-side environment setting compared with the database's own
   // record before a write (PS-A2 section 6).
   readonly environment: () => EnvironmentConfiguration;
+  // DEV-001 (immediate processing): runs the due operational jobs inline
+  // after a committed creation or withdrawal (its notifications and any
+  // payment step it started); nothing depends on it.
+  readonly drain?: () => Promise<void>;
 };
+
+// DEV-001: the inline run never changes or delays an answer beyond its own
+// short deadlines, and never throws.
+async function drained(sources: { readonly drain?: () => Promise<void> }) {
+  try {
+    await sources.drain?.();
+  } catch {
+    // What did not run stays queued for the next run or the worker route.
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Records
@@ -941,9 +955,14 @@ export async function createConsultationRequest(
     }
     switch (answer.outcome) {
       case "created":
-        return isUuid(answer.requestId)
-          ? Object.freeze({ status: "created", requestId: answer.requestId })
-          : STATE("outcome-unknown");
+        if (!isUuid(answer.requestId)) {
+          return STATE("outcome-unknown");
+        }
+        await drained(sources);
+        return Object.freeze({
+          status: "created",
+          requestId: answer.requestId,
+        });
       case "invalid":
         return STATE("invalid");
       case "not_found":
@@ -1359,6 +1378,7 @@ export async function withdrawConsultationRequest(
     }
     switch (answer.outcome) {
       case "withdrawn":
+        await drained(sources);
         return WITHDRAW_STATE("withdrawn");
       case "expired":
         return WITHDRAW_STATE("expired");

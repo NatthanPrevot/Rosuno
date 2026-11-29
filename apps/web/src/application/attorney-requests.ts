@@ -184,6 +184,17 @@ export type AttorneyRequestWrites = {
   readonly decline: (requestId: string) => Promise<CallAnswer>;
 };
 
+// DEV-001 (immediate processing): an accepted or declined Request runs the
+// due operational jobs inline (its notifications, the Consultation's room
+// and any payment step); nothing depends on it, and it never throws.
+async function drained(sources: { readonly drain?: () => Promise<void> }) {
+  try {
+    await sources.drain?.();
+  } catch {
+    // What did not run stays queued for the next run or the worker route.
+  }
+}
+
 export type AttorneyRequestSources = {
   readonly session: ServerSessionSource;
   readonly attorney: AttorneyPrincipalSource;
@@ -192,6 +203,8 @@ export type AttorneyRequestSources = {
   // The server-side environment setting compared with the database's own
   // record before a decision (PS-A2 section 6).
   readonly environment: () => EnvironmentConfiguration;
+  // DEV-001 (immediate processing): the inline run after a decision.
+  readonly drain?: () => Promise<void>;
 };
 
 // ---------------------------------------------------------------------------
@@ -745,7 +758,15 @@ async function decide(
     if (binding === "unrecorded" || binding === "mismatch") {
       return UNAVAILABLE;
     }
-    return settle(await attempt(() => call(writes, requestId)), table);
+    const state = settle(await attempt(() => call(writes, requestId)), table);
+    if (
+      state.status === "outcome" &&
+      (state.outcome === "request_accepted" ||
+        state.outcome === "request_declined")
+    ) {
+      await drained(sources);
+    }
+    return state;
   } catch {
     return UNAVAILABLE;
   }

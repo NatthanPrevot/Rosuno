@@ -45,6 +45,7 @@ import {
 import { CLIENT_INTAKE_SOURCES } from "../client/client-intake-adapter.ts";
 import { readEnvironmentConfiguration } from "../environment/environment-configuration.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../identity/server-session-source.ts";
+import { runDueJobsInline } from "../jobs/job-worker-adapter.ts";
 import { errorFieldsOf, type LogFields } from "../observability/log.ts";
 import { logRequestEvent } from "../observability/request-log.ts";
 import {
@@ -417,4 +418,9 @@ export const REQUEST_SOURCES: RequestSources = Object.freeze({
   reads: createRequestReads(),
   writes: createRequestWrites(),
   environment: () => readEnvironmentConfiguration(),
+  // DEV-001 (immediate processing): a created or withdrawn request's jobs
+  // run inline at once.
+  drain: async () => {
+    await runDueJobsInline();
+  },
 });
