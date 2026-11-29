@@ -889,6 +889,34 @@ function shown(value: string | number | null): string {
   return value === null ? "Not stated" : String(value);
 }
 
+// DEV-001 (hosted E2E D11): an instant as the staff pages show times
+// ("2026-11-29 20:36 UTC"); a date or any other value as it is.
+const INSTANT_TEXT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+export function instantShown(value: string | null): string {
+  if (value === null) {
+    return "Not stated";
+  }
+  if (!INSTANT_TEXT.test(value) || Number.isNaN(Date.parse(value))) {
+    return value;
+  }
+  return `${new Date(value).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
+// DEV-001 (hosted E2E D11): a period with either end possibly unstated,
+// never "Not stated to Not stated".
+export function periodShown(from: string | null, until: string | null): string {
+  if (from === null && until === null) {
+    return "Not stated";
+  }
+  if (until === null) {
+    return `From ${instantShown(from)}`;
+  }
+  if (from === null) {
+    return `Until ${instantShown(until)}`;
+  }
+  return `${instantShown(from)} to ${instantShown(until)}`;
+}
+
 function recordDetails(
   kind: SubjectKind,
   record: AnyRecord,
@@ -917,7 +945,7 @@ function recordDetails(
           ["Per-claim limit (minor units)", shown(r.perOccurrenceLimitMinor)],
           ["Aggregate limit (minor units)", shown(r.aggregateLimitMinor)],
           ["Currency", shown(r.currencyCode)],
-          ["Coverage", `${shown(r.coverageFrom)} to ${shown(r.coverageUntil)}`],
+          ["Coverage", periodShown(r.coverageFrom, r.coverageUntil)],
         ] as const,
       };
     }
@@ -939,12 +967,9 @@ function recordDetails(
         title: `Practice area: ${areaNames.get(r.practiceAreaId) ?? "Unavailable"}`,
         details: [
           ["Status", r.status],
-          ["Requested", r.requestedAt],
-          ["Decided", shown(r.decidedAt)],
-          [
-            "Effective",
-            `${shown(r.effectiveFrom)} to ${shown(r.effectiveUntil)}`,
-          ],
+          ["Requested", instantShown(r.requestedAt)],
+          ["Decided", instantShown(r.decidedAt)],
+          ["Effective", periodShown(r.effectiveFrom, r.effectiveUntil)],
         ] as const,
       };
     }

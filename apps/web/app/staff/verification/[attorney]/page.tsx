@@ -36,7 +36,10 @@ import {
   type PhotoState,
 } from "../../../../src/application/attorney-photo.ts";
 import type { ProfileState } from "../../../../src/application/professional-records.ts";
-import { resolveStaffReview } from "../../../../src/application/staff-verification.ts";
+import {
+  instantShown,
+  resolveStaffReview,
+} from "../../../../src/application/staff-verification.ts";
 import { ATTORNEY_PHOTO_SOURCES } from "../../../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import { STAFF_VERIFICATION_SOURCES } from "../../../../src/infrastructure/staff/staff-verification-adapter.ts";
 import { AttorneyPortrait } from "../../../../src/presentation/attorney-portrait.tsx";
@@ -94,13 +97,6 @@ const PHOTO_STATES: Readonly<Record<PhotoState, string>> = {
   published: "Published",
   rejected: "Rejected",
 };
-
-const KIND_HEADINGS = {
-  license: "License",
-  insurance: "Insurance",
-  discipline: "Discipline",
-  practice_area_authorisation: "Practice area",
-} as const;
 
 const TITLE_ID = "staff-review-title";
 
@@ -461,7 +457,9 @@ export default async function StaffReviewPage({
               aria-labelledby={`record-${record.id}`}
             >
               <h3 className="st-h2s" id={`record-${record.id}`}>
-                {`${KIND_HEADINGS[record.kind]}: ${record.title} (${record.jurisdiction})`}
+                {/* DEV-001 (hosted E2E D11): each title already names its
+                    kind ("License …", "Practice area: …"). */}
+                {`${record.title} (${record.jurisdiction})`}
               </h3>
               <KeyValues items={record.details} />
               {record.evidence.length === 0 ? (
@@ -483,7 +481,7 @@ export default async function StaffReviewPage({
                   <tbody>
                     {record.evidence.map((evidence) => (
                       <tr key={evidence.id}>
-                        <td>{evidence.retrievedAt}</td>
+                        <td>{instantShown(evidence.retrievedAt)}</td>
                         <td>
                           {evidence.artifactId === null ? (
                             `${evidence.sourceType}: ${evidence.sourceReference}`

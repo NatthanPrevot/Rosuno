@@ -168,3 +168,36 @@ test("E2E-D7. a recorded staff change is announced to the page's notice when the
     /<RecordedNotice \/>/,
   );
 });
+
+test("E2E-D11. the staff verification record: one prefix per heading, UTC times, plain periods, and an evidence table that wraps", async () => {
+  const { instantShown, periodShown } =
+    await import("../src/application/staff-verification.ts");
+  assert.equal(
+    instantShown("2026-11-29T20:36:12.286912+00:00"),
+    "2026-11-29 20:36 UTC",
+  );
+  assert.equal(instantShown("2026-11-29"), "2026-11-29");
+  assert.equal(instantShown(null), "Not stated");
+  assert.equal(periodShown(null, null), "Not stated");
+  assert.equal(periodShown("2026-01-01", null), "From 2026-01-01");
+  assert.equal(periodShown(null, "2026-12-31"), "Until 2026-12-31");
+  assert.equal(
+    periodShown("2026-01-01", "2026-12-31"),
+    "2026-01-01 to 2026-12-31",
+  );
+  const application = codeOf(read("src/application/staff-verification.ts"));
+  assert.doesNotMatch(application, /\$\{shown\([^)]*\)\} to \$\{shown/);
+  assert.match(application, /\["Requested", instantShown\(r\.requestedAt\)\]/);
+  const page = codeOf(read("app/staff/verification/[attorney]/page.tsx"));
+  assert.match(
+    page,
+    /\{`\$\{record\.title\} \(\$\{record\.jurisdiction\}\)`\}/,
+  );
+  assert.doesNotMatch(page, /KIND_HEADINGS/);
+  assert.match(page, /<td>\{instantShown\(evidence\.retrievedAt\)\}<\/td>/);
+  const css = read("app/styles/product-staff.css");
+  assert.match(
+    css,
+    /\.W\.st \.st-subcard \.rz-table th,\n\.W\.st \.st-subcard \.rz-table td \{\n {2}overflow-wrap: anywhere;\n\}/,
+  );
+});
