@@ -201,3 +201,54 @@ test("E2E-D11. the staff verification record: one prefix per heading, UTC times,
     /\.W\.st \.st-subcard \.rz-table th,\n\.W\.st \.st-subcard \.rz-table td \{\n {2}overflow-wrap: anywhere;\n\}/,
   );
 });
+
+test("E2E-D3-D5-D13. the layout corrections: wrapping card facts, the calm Overview with Availability, long account values, one Account and Sign out, the request title on phones and the Talk Now title", () => {
+  const product = read("app/styles/product.css");
+  // D3: a long card fact wraps inside its column.
+  assert.match(
+    product,
+    /\.acard \.info \.i \{\n {2}align-items: flex-start;\n {2}white-space: normal;\n\}/,
+  );
+  assert.match(
+    product,
+    /\.acard \.info \.i > span \{\n {2}min-width: 0;\n {2}overflow-wrap: anywhere;\n\}/,
+  );
+  // D5: a long account value wraps.
+  assert.match(
+    product,
+    /\.rz \.rz-surface h1,\n\.rz \.rz-table td \{\n {2}overflow-wrap: anywhere;\n\}/,
+  );
+  // D13: the site header's Account and Sign out yield to an area's strip.
+  assert.match(
+    product,
+    /body:has\(\.rz-acct\) \.rz \.rz-hdr-acct \{\n {2}display: none;\n\}/,
+  );
+  const chrome = codeOf(read("src/presentation/site-chrome.tsx"));
+  assert.match(
+    chrome,
+    /className="btn btn-quiet btn-sm rz-hdr-acct"\n\s+href="\/account"/,
+  );
+  assert.match(
+    chrome,
+    /<span className="rz-hdr-acct">\n\s+<form action=\{signOut\}>/,
+  );
+  assert.match(
+    read("src/presentation/account-strip.tsx"),
+    /<div className="rz rz-acct">/,
+  );
+  // D4: the calm Overview names a place for the Availability card.
+  const attorney = read("app/styles/product-attorney.css");
+  assert.match(
+    attorney,
+    /\.W \.w-ov:has\(> \.w-att \.w-calm\):has\(> \.w-todo\) \{\n {2}grid-template-areas:\n {4}"att att att att att att att att att att att att"\n {4}"today today today today today perf perf perf perf perf perf perf"\n {4}"up up up up up rec rec rec rec rec rec rec"\n {4}"todo todo todo todo todo rec rec rec rec rec rec rec";/,
+  );
+  assert.match(
+    attorney,
+    /\.aw \.aw-talkrow > \.b \{\n {2}flex: none;\n {2}white-space: nowrap;\n\}/,
+  );
+  // D13: the request page's title above the stepper on a phone.
+  assert.match(
+    read("app/styles/product-client.css"),
+    /\.rz \.m4-rq > \.row\.between > h1 \{\n {4}flex: 1 1 100%;\n {2}\}/,
+  );
+});

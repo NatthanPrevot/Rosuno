@@ -300,3 +300,15 @@
 .rz .rz-tn-ring[data-step="12"] {
   --a: 360deg;
 }
+
+/* DEV-001 (hosted E2E D13): on a phone the request page's title takes its own line above the stepper instead of
+   being squeezed beside it. */
+@media (max-width: 640px) {
+  .rz .m4-rq > .row.between {
+    flex-wrap: wrap;
+    row-gap: 14px;
+  }
+  .rz .m4-rq > .row.between > h1 {
+    flex: 1 1 100%;
+  }
+}

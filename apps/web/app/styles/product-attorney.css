@@ -701,6 +701,14 @@
   max-width: 128px;
   text-align: right;
 }
+/* DEV-001 (hosted E2E D13): the "Talk Now" title stays on one line beside the switch and its reason. */
+.aw .aw-talkrow > .b {
+  flex: none;
+  white-space: nowrap;
+}
+.aw .aw-talkrow > .aw-talk-slot {
+  min-width: 0;
+}
 .aw.aw-presence {
   background: none;
 }
@@ -877,4 +885,33 @@
 /* DEV-001 pass 3 (A-WS-2): the slot the presence draws the Requests count into keeps the design's count in place. */
 .aw .aw-ct-slot {
   display: contents;
+}
+
+/* DEV-001 (hosted E2E D4): the Overview with nothing waiting and the Availability card. The design's calm layout
+   names no place for that card, so it fell into a row of its own; it sits under "Up next" beside the alerts. On a
+   phone the calm strip stacks, so "You're all caught up" stays inside its card. */
+.W .w-ov:has(> .w-att .w-calm):has(> .w-todo) {
+  grid-template-areas:
+    "att att att att att att att att att att att att"
+    "today today today today today perf perf perf perf perf perf perf"
+    "up up up up up rec rec rec rec rec rec rec"
+    "todo todo todo todo todo rec rec rec rec rec rec rec";
+}
+@media (min-width: 1760px) {
+  .W .w-ov:has(> .w-att .w-calm):has(> .w-todo) {
+    grid-template-areas:
+      "att att att att att att att att att att att att"
+      "today today today today perf perf perf perf perf up up up"
+      "rec rec rec rec rec rec rec todo todo todo todo todo";
+  }
+}
+@media (max-width: 700px) {
+  .W .w-att:has(.w-calm) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .W .w-att:has(.w-calm) .w-calm {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
 }
