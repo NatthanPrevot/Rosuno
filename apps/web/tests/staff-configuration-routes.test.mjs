@@ -619,8 +619,10 @@ test("SR-2. the server actions hand the form and the trusted sources to the use 
   // DEV-001: and the one development test configuration action, through the
   // same gated runner. DEV-001 pass 6: and the two subcategory catalogue
   // actions (create; switch on or off and approval), on the same runner.
-  assert.equal(exported.length, 24);
-  assert.equal(code.match(/^export /gm).length, 24);
+  // DEV-001 pass 7: and the practice area's home page text action, on the
+  // same runner.
+  assert.equal(exported.length, 25);
+  assert.equal(code.match(/^export /gm).length, 25);
   for (const name of exported) {
     assert.match(name, /^[a-z][A-Za-z]+Action$/);
     const operation = name.replace(/Action$/, "");

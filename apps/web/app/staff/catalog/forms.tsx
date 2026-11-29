@@ -10,6 +10,11 @@
 // its history. "Approval required" says whether an attorney's selection of
 // it needs a verification decision. Each change carries back the version the
 // page showed.
+//
+// DEV-001 pass 7 (PASS6-SPEC §1.3): a practice area's home page text, the
+// one-line summary and up to four example situations the home page's legal
+// issue explorer shows. It carries back the version the page showed (none
+// before the first save); every field may be left empty.
 
 import {
   Button,
@@ -24,6 +29,7 @@ import {
   createPracticeAreaAction,
   createPracticeAreaSubcategoryAction,
   setPracticeAreaActiveAction,
+  setPracticeAreaPresentationAction,
 } from "../actions.ts";
 import { errorsOf, Outcome, useConfigurationAction } from "../outcome.tsx";
 
@@ -173,6 +179,73 @@ export function SubcategoryChangeForm({
               : approvalRequired
                 ? "No approval needed"
                 : "Require approval"}
+          </Button>
+        </Cluster>
+      </Stack>
+    </form>
+  );
+}
+
+const EXAMPLE_FIELDS = Object.freeze([1, 2, 3, 4] as const);
+
+export function PresentationForm({
+  area,
+  summary,
+  examples,
+  updatedAt,
+}: {
+  readonly area: string;
+  readonly summary: string | null;
+  readonly examples: readonly string[];
+  readonly updatedAt: string | null;
+}) {
+  const [state, formAction, pending] = useConfigurationAction(
+    setPracticeAreaPresentationAction,
+  );
+  return (
+    <form
+      action={formAction}
+      onReset={keepEntries([
+        "summary",
+        ...EXAMPLE_FIELDS.map((n) => `example_${n}`),
+      ])}
+    >
+      <Stack>
+        <Outcome state={state} />
+        <input type="hidden" name="practice_area" value={area} />
+        <input
+          type="hidden"
+          name="expected_updated_at"
+          value={updatedAt ?? ""}
+        />
+        <TextField
+          id={`presentation-summary-${area}`}
+          name="summary"
+          label="Summary"
+          hint="One line shown under the practice area on the home page, up to 120 characters. Optional."
+          maxLength={120}
+          defaultValue={summary ?? ""}
+          errors={errorsOf(state, "summary")}
+        />
+        {EXAMPLE_FIELDS.map((n) => (
+          <TextField
+            key={n}
+            id={`presentation-example-${n}-${area}`}
+            name={`example_${n}`}
+            label={`Example situation ${n}`}
+            hint={
+              n === 1
+                ? "A situation in a client's own words, 3 to 120 characters. Optional."
+                : undefined
+            }
+            maxLength={120}
+            defaultValue={examples[n - 1] ?? ""}
+            errors={errorsOf(state, `example_${n}`)}
+          />
+        ))}
+        <Cluster>
+          <Button variant="primary" type="submit" disabled={pending}>
+            Save home page text
           </Button>
         </Cluster>
       </Stack>

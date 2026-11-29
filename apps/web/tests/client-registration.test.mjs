@@ -3049,6 +3049,8 @@ const CONFIGURATION_RPCS = Object.freeze([
   // practice-area catalog page.
   "staff_create_practice_area_subcategory",
   "staff_change_practice_area_subcategory",
+  // DEV-001 pass 7: a practice area's home page copy, on the same page.
+  "staff_set_practice_area_presentation",
   "has_staff_capability",
 ]);
 // MVP-001 S2: the privileged module's only other calls are the three fixed
@@ -3188,6 +3190,8 @@ const DISCOVERY_RPCS = Object.freeze([
   // DEV-001 pass 6: the directory menus' choices and the cards' facts.
   "public_discovery_offer_options",
   "public_directory_card_details",
+  // DEV-001 pass 7: the practice areas' home page copy (PASS6-SPEC §1.3).
+  "public_practice_area_presentations",
 ]);
 // MVP-001 S6: the consultation request adapter calls the database's own six
 // request reads (review, options, slot starts, quote preview, the client's

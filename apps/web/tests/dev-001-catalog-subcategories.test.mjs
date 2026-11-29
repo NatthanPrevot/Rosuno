@@ -280,6 +280,12 @@ test("CS-5. the catalog page and its forms post only the named fields to the two
       "expected_updated_at",
       "active",
       "approval_required",
+      // DEV-001 pass 7: the home page text form (PASS6-SPEC §1.3) posts the
+      // area, the version the page showed and the summary, plus the four
+      // example fields (checked in dev-001-practice-area-presentations).
+      "practice_area",
+      "expected_updated_at",
+      "summary",
     ],
   );
   assert.match(forms, /createPracticeAreaSubcategoryAction/);

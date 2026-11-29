@@ -1279,6 +1279,10 @@ async function inventoryChecks() {
         "public_attorney_directory_filtered(uuid, uuid, text, integer, text, integer, bigint)",
         "public_directory_card_details(uuid, uuid[])",
         "public_discovery_offer_options(uuid)",
+        // DEV-001 pass 7 re-pin: and exactly the public read of the later
+        // registered practice-area presentations migration (20261205020000;
+        // inventoried by the DEV-001 practice-area presentations proof).
+        "public_practice_area_presentations()",
       ]
         .map((signature) =>
           sql(`select 'public.${signature}'::regprocedure::text;`),

@@ -325,6 +325,11 @@ export function createDiscoveryReads(
                 }),
               )
             : UNREADABLE_ROWS,
+        // DEV-001 pass 7: the practice areas' home page copy (anon).
+        areaPresentations: () =>
+          observedRead("public_practice_area_presentations", deadlineMs, () =>
+            client.rpc("public_practice_area_presentations"),
+          ),
         clientReferrals: async (intakeId: string) =>
           isId(intakeId)
             ? observedRead("client_referrals", deadlineMs, () =>

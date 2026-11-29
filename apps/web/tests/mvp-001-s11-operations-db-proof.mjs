@@ -2998,8 +2998,14 @@ const APPEARANCE_CAPABILITIES = Object.freeze(["manage_site_appearance"]);
 // by the DEV-001 practice-area proof): the five relations with their row
 // types, named indexes, guard and updated-at triggers, row policies and
 // SELECT grants to authenticated; the practice_area_request policy type.
+// DEV-001 pass 7 re-pin: and, admitted the same way, the relation of the
+// later registered practice-area presentations migration (20261205020000:
+// practice_area_presentations with its row type, primary key index, guard
+// and updated-at triggers, row policy and SELECT grant to authenticated;
+// checked exactly by the DEV-001 practice-area presentations proof).
 const PRACTICE_AREA_RELATIONS = Object.freeze([
   "attorney_practice_subcategories",
+  "practice_area_presentations",
   "practice_area_request_documents",
   "practice_area_request_events",
   "practice_area_requests",
@@ -3008,6 +3014,7 @@ const PRACTICE_AREA_RELATIONS = Object.freeze([
 const PRACTICE_AREA_INDEXES = Object.freeze([
   "attorney_practice_subcategories_key",
   "attorney_practice_subcategories_pkey",
+  "practice_area_presentations_pkey",
   "practice_area_request_documents_pkey",
   "practice_area_request_documents_resource_id_key",
   "practice_area_request_events_authorisation_idx",
@@ -3025,6 +3032,9 @@ const PRACTICE_AREA_TRIGGERS = Object.freeze([
   "attorney_practice_subcategories.attorney_practice_subcategories_guard",
   "attorney_practice_subcategories.attorney_practice_subcategories_no_truncate",
   "attorney_practice_subcategories.attorney_practice_subcategories_set_updated_at",
+  "practice_area_presentations.practice_area_presentations_guard",
+  "practice_area_presentations.practice_area_presentations_no_truncate",
+  "practice_area_presentations.practice_area_presentations_set_updated_at",
   "practice_area_request_documents.practice_area_request_documents_guard",
   "practice_area_request_documents.practice_area_request_documents_no_truncate",
   "practice_area_request_events.practice_area_request_events_guard",

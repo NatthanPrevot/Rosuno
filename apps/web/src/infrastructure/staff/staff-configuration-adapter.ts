@@ -20,6 +20,7 @@
 // two audited staff job functions (retry, cancel) follow the same rules.
 
 import {
+  isTimestamp,
   isUuid,
   PRACTICE_AREA_COLUMNS,
 } from "../../application/professional-records.ts";
@@ -35,6 +36,7 @@ import {
   AUTHORITY_COLUMNS,
   CANCEL_JOB_OUTCOMES,
   CAPABILITY_DEFINITION_COLUMNS,
+  CATALOG_PRESENTATION_COLUMNS,
   CATALOG_SUBCATEGORY_COLUMNS,
   CHANGE_SUBCATEGORY_OUTCOMES,
   CONFIGURATION_JURISDICTION_COLUMNS,
@@ -63,6 +65,7 @@ import {
   OPERATIONAL_JOB_COLUMNS,
   POLICY_TYPE_COLUMNS,
   PRACTICE_AREA_ACTIVITY_OUTCOMES,
+  PRESENTATION_OUTCOMES,
   PUBLISH_QUESTION_SET_OUTCOMES,
   QUESTION_SET_COLUMNS,
   RETRY_JOB_OUTCOMES,
@@ -141,6 +144,52 @@ export function textAnswerOf(
   return typeof data === "string" && outcomes.includes(data)
     ? Object.freeze({ kind: "answer", outcome: data, value: null })
     : UNREADABLE;
+}
+
+// DEV-001 pass 7: staff_set_practice_area_presentation's one row
+// { outcome, updated_at }: one of its own outcomes, the new version a
+// timestamp only for created, applied and unchanged (unchanged on a first
+// save without copy answers none). A created answer carries the practice
+// area's id (the created record's key); every other answer carries none.
+export function presentationAnswerOf(
+  result: unknown,
+  practiceAreaId: string,
+): CallAnswer {
+  if (ownField(result, "error") !== null) {
+    return errorAnswerOf(result);
+  }
+  const data = ownField(result, "data");
+  if (!Array.isArray(data) || data.length !== 1) {
+    return UNREADABLE;
+  }
+  const row: unknown = data[0];
+  if (
+    row === null ||
+    typeof row !== "object" ||
+    Array.isArray(row) ||
+    Reflect.ownKeys(row).length !== 2
+  ) {
+    return UNREADABLE;
+  }
+  const outcome = ownField(row, "outcome");
+  const version = ownField(row, "updated_at");
+  if (
+    typeof outcome !== "string" ||
+    !PRESENTATION_OUTCOMES.includes(outcome) ||
+    !(outcome === "created" || outcome === "applied"
+      ? isTimestamp(version)
+      : outcome === "unchanged"
+        ? version === null || isTimestamp(version)
+        : version === null) ||
+    !isUuid(practiceAreaId)
+  ) {
+    return UNREADABLE;
+  }
+  return Object.freeze({
+    kind: "answer",
+    outcome,
+    value: outcome === "created" ? practiceAreaId : null,
+  });
 }
 
 // A set-returning function's one row { outcome, <idColumn> }: one of its own
@@ -546,6 +595,23 @@ export function createConfigurationReads(
               )
             : UNREADABLE_ROWS;
         },
+        // DEV-001 pass 7: the home page copy of one catalog page's areas,
+        // under its row policy, at most one row per area.
+        practiceAreaPresentations: async (
+          practiceAreaIds: readonly string[],
+        ) => {
+          const ids = [...new Set(practiceAreaIds)];
+          return ids.length > 0 && isCount(ids.length) && ids.every(isUuid)
+            ? observedRead("practiceAreaPresentations", deadlineMs, () =>
+                client
+                  .from("practice_area_presentations")
+                  .select(CATALOG_PRESENTATION_COLUMNS)
+                  .in("practice_area_id", ids)
+                  .order("practice_area_id")
+                  .limit(ids.length + 1),
+              )
+            : UNREADABLE_ROWS;
+        },
         staffMembers: async (offset: number, count: number) =>
           isPage(offset, count)
             ? observedRead("staffMembers", deadlineMs, () =>
@@ -904,6 +970,25 @@ export function createConfigurationWrites(
               p_approval_required: approvalRequired,
             }),
           (result) => textAnswerOf(result, CHANGE_SUBCATEGORY_OUTCOMES),
+        ),
+      // DEV-001 pass 7: a practice area's home page copy.
+      setPracticeAreaPresentation: (
+        practiceAreaId,
+        expectedUpdatedAt,
+        summary,
+        examples,
+      ) =>
+        observedWrite(
+          "staff_set_practice_area_presentation",
+          deadlineMs,
+          () =>
+            client.rpc("staff_set_practice_area_presentation", {
+              p_practice_area_id: practiceAreaId,
+              p_expected_updated_at: expectedUpdatedAt,
+              p_summary: summary,
+              p_examples: [...examples],
+            }),
+          (result) => presentationAnswerOf(result, practiceAreaId),
         ),
       defineLaunchGate: (jurisdictionId, gateCode, required, description) =>
         observedWrite(

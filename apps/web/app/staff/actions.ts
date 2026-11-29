@@ -42,6 +42,7 @@ import {
   revokeCapability,
   revokeLaunchAuthorization,
   setPracticeAreaActive,
+  setPracticeAreaPresentation,
   transitionPolicyVersion,
   type ConfigurationActionState,
   type ConfigurationSources,
@@ -258,6 +259,19 @@ export async function changePracticeAreaSubcategoryAction(
   return run(
     "changePracticeAreaSubcategory",
     changePracticeAreaSubcategory,
+    "catalog",
+    formData,
+  );
+}
+
+// DEV-001 pass 7: a practice area's home page copy (PASS6-SPEC §1.3).
+export async function setPracticeAreaPresentationAction(
+  _previous: ConfigurationActionState,
+  formData: FormData,
+): Promise<ConfigurationActionState> {
+  return run(
+    "setPracticeAreaPresentation",
+    setPracticeAreaPresentation,
     "catalog",
     formData,
   );

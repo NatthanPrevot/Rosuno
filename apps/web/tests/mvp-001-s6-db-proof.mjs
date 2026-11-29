@@ -1632,6 +1632,9 @@ async function inventoryChecks() {
         "public_directory_card_details(uuid,uuid[])",
         "public_discovery_filters()",
         "public_discovery_offer_options(uuid)",
+        // DEV-001 pass 7 re-pin: and exactly the public read of the
+        // practice-area presentations migration (20261205020000).
+        "public_practice_area_presentations()",
         "public_site_appearance()",
         "public_site_appearance_asset(text)",
       ]);

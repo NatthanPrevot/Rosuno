@@ -1828,6 +1828,10 @@ function probes() {
           "public_directory_card_details:s",
           "public_discovery_filters:s",
           "public_discovery_offer_options:s",
+          // DEV-001 pass 7 (20261205020000): the public read of the practice
+          // areas' home page copy (anon and authenticated), stable, which
+          // writes nothing.
+          "public_practice_area_presentations:s",
           // DEV-001: website & appearance studio (20261130010000): the public
           // reads of the published appearance (anon, authenticated; stable)
           // and the staff appearance reads (authenticated, aal2,
@@ -2111,6 +2115,11 @@ function probes() {
           // relation.
           "staff_save_site_appearance_draft:v",
           "staff_set_practice_area_active:v",
+          // DEV-001 pass 7 (20261205020000): a practice area's home page copy
+          // (authenticated, aal2, manage_jurisdiction_configuration), which
+          // writes only practice_area_presentations and audit events; no M4
+          // relation.
+          "staff_set_practice_area_presentation:v",
           // DEV-001: website & appearance studio (20261130010000): the public
           // reads of the published appearance (anon, authenticated; stable)
           // and the staff appearance reads (authenticated, aal2,

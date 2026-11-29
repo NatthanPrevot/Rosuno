@@ -25,6 +25,7 @@ import { PRACTICE_AREA_COLUMNS } from "../src/application/professional-records.t
 import {
   AUTHORITY_COLUMNS,
   CAPABILITY_DEFINITION_COLUMNS,
+  CATALOG_PRESENTATION_COLUMNS,
   CATALOG_SUBCATEGORY_COLUMNS,
   CONFIGURATION_JURISDICTION_COLUMNS,
   CONFIGURATION_POLICY_COLUMNS,
@@ -104,6 +105,8 @@ export function createWorld() {
     practice_areas: [],
     // DEV-001 pass 6: the subcategory catalogue (pass 5).
     practice_area_subcategories: [],
+    // DEV-001 pass 7: the practice areas' home page copy.
+    practice_area_presentations: [],
     intake_question_sets: [],
     operational_jobs: [],
     // MVP-001 S3 part 2: Intakes (id, state, created_at only) and their
@@ -441,6 +444,9 @@ function policies(world, authId) {
       c.active ||
       holds("manage_attorney_verification", null, true) ||
       holds("manage_jurisdiction_configuration", null),
+    // DEV-001 pass 7: practice_area_presentations_select.
+    practice_area_presentations: () =>
+      holds("manage_jurisdiction_configuration", null),
     capability_definitions: () => holds("manage_staff_capabilities", null),
     capability_grants: () => holds("manage_staff_capabilities", null),
     intake_question_sets: () => true,
@@ -615,6 +621,19 @@ export function configurationReadsFor(world, authId) {
           )
           .slice(0, 1001)
           .map((c) => pick(c, CATALOG_SUBCATEGORY_COLUMNS)),
+      ),
+    ),
+    // DEV-001 pass 7: the home page copy of one page's areas.
+    practiceAreaPresentations: call("practiceAreaPresentations", async (ids) =>
+      rows(
+        world.practice_area_presentations
+          .filter(
+            (p) =>
+              ids.includes(p.practice_area_id) &&
+              visible.practice_area_presentations(p),
+          )
+          .sort((a, b) => compare(a.practice_area_id, b.practice_area_id))
+          .map((p) => pick(p, CATALOG_PRESENTATION_COLUMNS)),
       ),
     ),
     staffMembers: call("staffMembers", async (offset, count) =>
@@ -848,6 +867,8 @@ export const WRITE_NAMES = Object.freeze([
   // DEV-001 pass 6.
   "createPracticeAreaSubcategory",
   "changePracticeAreaSubcategory",
+  // DEV-001 pass 7 (answers "applied" unless a test configures it).
+  "setPracticeAreaPresentation",
   "defineLaunchGate",
   "recordLaunchGateEvaluation",
   "grantLaunchAuthorization",

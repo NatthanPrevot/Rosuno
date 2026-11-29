@@ -50,8 +50,10 @@ import {
   discoveryQueryOf,
   NO_REFINEMENTS,
   profilePathFor,
+  resolveAreaPresentations,
   resolveDirectory,
   selectionPath,
+  type AreaPresentation,
   type DirectoryView,
   type FilterOption,
 } from "../src/application/discovery.ts";
@@ -583,13 +585,17 @@ function HowItWorks({ appearance }: { readonly appearance: Appearance }) {
 // DEV-001 pass 6: the design's legal-issue explorer over the active
 // catalogue areas (the public discovery read), each linking to the
 // directory for that area. Area summaries and example situations are the
-// owner's configuration; none is written here.
+// owner's configuration; none is written here. DEV-001 pass 7: each area's
+// summary and examples come from the public presentation read (the staff
+// catalogue's "Home page text"); an area without copy shows none.
 function BrowseByIssue({
   directory,
   appearance,
+  presentations,
 }: {
   readonly directory: DirectoryView;
   readonly appearance: Appearance;
+  readonly presentations: ReadonlyMap<string, AreaPresentation>;
 }) {
   const ready = directory.status === "ready" ? directory : null;
   const catalogue: readonly FilterOption[] = ready?.practiceAreas ?? [];
@@ -597,8 +603,8 @@ function BrowseByIssue({
   const areas: readonly LegalIssue[] = catalogue.map((area) => ({
     id: area.id,
     name: area.name,
-    summary: null,
-    examples: [],
+    summary: presentations.get(area.id)?.summary ?? null,
+    examples: presentations.get(area.id)?.examples ?? [],
     directoryHref: directoryHref(jurisdictionId, area.id),
   }));
   return (
@@ -895,6 +901,8 @@ export default async function HomePage({
   // DEV-001 pass 6: the available-now filter's legal issue.
   const { practice_area: practiceArea } = await searchParams;
   const directory = await homeDirectory(jurisdiction, practiceArea);
+  // DEV-001 pass 7: the practice areas' home page copy (none without it).
+  const presentations = await resolveAreaPresentations(DISCOVERY_SOURCES);
   const photos = await resolvePublicPhotoPaths(
     ATTORNEY_PHOTO_SOURCES,
     directory.status === "ready"
@@ -941,6 +949,7 @@ export default async function HomePage({
         key="home.issues"
         directory={directory}
         appearance={configuration}
+        presentations={presentations}
       />
     ),
     "home.attorneys": (

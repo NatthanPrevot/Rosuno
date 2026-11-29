@@ -11,7 +11,11 @@
 // practice areas): the design's list, each row holding its activity form,
 // then the pager and the creation form. DEV-001 pass 6: each listed area's
 // subcategories (pass 5), with their on/off and approval changes and the
-// creation form, in one disclosure per area.
+// creation form, in one disclosure per area. DEV-001 pass 7 (PASS6-SPEC
+// §1.3, J-5): each listed area's home page text (the summary and example
+// situations the home page's legal-issue explorer shows), one disclosure per
+// area, saved through the audited staff change; nothing is pre-filled
+// beyond what was saved.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -34,6 +38,7 @@ import {
   CreatePracticeAreaForm,
   CreateSubcategoryForm,
   PracticeAreaActivityForm,
+  PresentationForm,
   SubcategoryChangeForm,
 } from "./forms.tsx";
 
@@ -167,6 +172,45 @@ export default async function CatalogPage({
                       )}
                       <CreateSubcategoryForm area={area.id} />
                     </Stack>
+                  </Disclosure>
+                );
+              })}
+            </Stack>
+          )}
+        </Panel>
+      )}
+      {view.areas.length === 0 ? null : (
+        <Panel id="catalog-home-text-title" title="Home page text">
+          {view.presentations === null ? (
+            <Empty
+              title="Home page text could not be shown right now."
+              note="Please try again later."
+              small
+            />
+          ) : (
+            <Stack>
+              {view.areas.map((area) => {
+                const text = view.presentations?.[area.id] ?? null;
+                const count = text?.examples.length ?? 0;
+                return (
+                  <Disclosure
+                    key={area.id}
+                    summary={`${area.name}: ${
+                      text === null || (text.summary === null && count === 0)
+                        ? "no home page text"
+                        : count === 0
+                          ? "summary only"
+                          : count === 1
+                            ? "1 example"
+                            : `${count} examples`
+                    }`}
+                  >
+                    <PresentationForm
+                      area={area.id}
+                      summary={text?.summary ?? null}
+                      examples={text?.examples ?? []}
+                      updatedAt={text?.updatedAt ?? null}
+                    />
                   </Disclosure>
                 );
               })}

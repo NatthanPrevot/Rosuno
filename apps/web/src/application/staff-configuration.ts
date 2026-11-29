@@ -416,6 +416,16 @@ export const CHANGE_SUBCATEGORY_OUTCOMES = Object.freeze([
   "not_found",
   "conflict",
 ]);
+// DEV-001 pass 7: staff_set_practice_area_presentation's own outcomes.
+export const PRESENTATION_OUTCOMES = Object.freeze([
+  "created",
+  "applied",
+  "unchanged",
+  "invalid",
+  "denied",
+  "not_found",
+  "conflict",
+]);
 export const DEFINE_GATE_OUTCOMES = Object.freeze([
   "created",
   "invalid",
@@ -601,6 +611,12 @@ export type ConfigurationReads = {
   readonly practiceAreaSubcategories: (
     practiceAreaIds: readonly string[],
   ) => Promise<RowsResult>;
+  // DEV-001 pass 7: the home page copy of the given practice areas (1 to 25
+  // ids) under its row policy (the global jurisdiction-configuration grant
+  // sees every row); at most one row per area.
+  readonly practiceAreaPresentations?: (
+    practiceAreaIds: readonly string[],
+  ) => Promise<RowsResult>;
   readonly staffMembers: (offset: number, count: number) => Promise<RowsResult>;
   readonly memberUsers: (userIds: readonly string[]) => Promise<RowsResult>;
   // DEV-001: the email address and display name of the given staff members
@@ -728,6 +744,14 @@ export type ConfigurationWrites = {
     expectedUpdatedAt: string,
     active: boolean,
     approvalRequired: boolean,
+  ) => Promise<CallAnswer>;
+  // DEV-001 pass 7: staff_set_practice_area_presentation (the version the
+  // page showed, or null for a first save).
+  readonly setPracticeAreaPresentation?: (
+    practiceAreaId: string,
+    expectedUpdatedAt: string | null,
+    summary: string | null,
+    examples: readonly string[],
   ) => Promise<CallAnswer>;
   readonly defineLaunchGate: (
     jurisdictionId: string,
@@ -2628,7 +2652,115 @@ export type CatalogView =
       readonly subcategories: Readonly<
         Record<string, readonly Subcategory[]>
       > | null;
+      // DEV-001 pass 7: each listed area's home page copy (an area without
+      // one is absent), or null when it could not be read (the list still
+      // renders, without the editor).
+      readonly presentations: Readonly<
+        Record<string, PracticeAreaPresentation>
+      > | null;
     };
+
+// DEV-001 pass 7 (PASS6-SPEC §1.3): one practice area's home page copy, as
+// the owner entered it: a one-line summary and up to four example
+// situations, with the version a change must carry back.
+export type PracticeAreaPresentation = {
+  readonly summary: string | null;
+  readonly examples: readonly string[];
+  readonly updatedAt: string;
+};
+
+export const PRESENTATION_COLUMNS = Object.freeze([
+  "practice_area_id",
+  "summary",
+  "examples",
+  "updated_at",
+]);
+export const CATALOG_PRESENTATION_COLUMNS = PRESENTATION_COLUMNS.join(", ");
+export const PRESENTATION_SUMMARY_MAX = 120;
+export const PRESENTATION_EXAMPLE_MAX = 120;
+export const PRESENTATION_EXAMPLE_MIN = 3;
+export const MAX_PRESENTATION_EXAMPLES = 4;
+
+// The database's own text rule (professional_text_within): 1 to max
+// characters, no outer whitespace, no control character.
+function presentationText(value: unknown, max: number): value is string {
+  return (
+    typeof value === "string" &&
+    value.length >= 1 &&
+    value.length <= max &&
+    value === value.trim() &&
+    !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)
+  );
+}
+
+function readPresentation(row: unknown): {
+  readonly areaId: string;
+  readonly value: PracticeAreaPresentation;
+} | null {
+  const fields = readExact(row, PRESENTATION_COLUMNS);
+  if (fields === null) {
+    return null;
+  }
+  const areaId = fields.get("practice_area_id");
+  const summary = fields.get("summary");
+  const examples = fields.get("examples");
+  const updatedAt = fields.get("updated_at");
+  if (
+    !isUuid(areaId) ||
+    !(
+      summary === null || presentationText(summary, PRESENTATION_SUMMARY_MAX)
+    ) ||
+    !Array.isArray(examples) ||
+    examples.length > MAX_PRESENTATION_EXAMPLES ||
+    !examples.every(
+      (example) =>
+        presentationText(example, PRESENTATION_EXAMPLE_MAX) &&
+        example.length >= PRESENTATION_EXAMPLE_MIN,
+    ) ||
+    new Set(examples).size !== examples.length ||
+    !isTimestamp(updatedAt)
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    areaId,
+    value: Object.freeze({
+      summary: summary as string | null,
+      examples: Object.freeze([...(examples as string[])]),
+      updatedAt,
+    }),
+  });
+}
+
+async function catalogPresentations(
+  reads: ConfigurationReads,
+  areaIds: readonly string[],
+): Promise<Readonly<Record<string, PracticeAreaPresentation>> | null> {
+  if (areaIds.length === 0) {
+    return Object.freeze({});
+  }
+  const read = reads.practiceAreaPresentations;
+  if (read === undefined) {
+    return null;
+  }
+  const rows = rowsOf(await attempt(() => read(areaIds)));
+  if (rows === null || rows.length > areaIds.length) {
+    return null;
+  }
+  const items = readRows(rows, readPresentation);
+  if (
+    items === null ||
+    items.some((item) => !areaIds.includes(item.areaId)) ||
+    new Set(items.map((item) => item.areaId)).size !== items.length
+  ) {
+    return null;
+  }
+  const byArea: Record<string, PracticeAreaPresentation> = {};
+  for (const item of items) {
+    byArea[item.areaId] = item.value;
+  }
+  return Object.freeze(byArea);
+}
 
 // The most subcategories read for one page of the catalog, and their exact
 // columns (pass 5's subcategory record).
@@ -2706,6 +2838,10 @@ export async function resolveCatalog(
       context.reads,
       list.items.map((a) => a.id),
     );
+    const presentations = await catalogPresentations(
+      context.reads,
+      list.items.map((a) => a.id),
+    );
     return Object.freeze({
       status: "ready",
       areas: Object.freeze(
@@ -2720,6 +2856,7 @@ export async function resolveCatalog(
       ),
       pager: list.pager,
       subcategories,
+      presentations,
     });
   } catch {
     return UNAVAILABLE;
@@ -4761,6 +4898,84 @@ export async function changePracticeAreaSubcategory(
           approval === "true",
         ),
       CHANGE_SUBCATEGORY_OUTCOMES,
+    );
+  });
+}
+
+// DEV-001 pass 7 (PASS6-SPEC §1.3, J-5): one practice area's home page
+// copy: a one-line summary (optional) and up to four example situations
+// (each optional; blanks are dropped), at the version the page showed (none
+// for a first save). Clearing every field keeps the record with no copy.
+export async function setPracticeAreaPresentation(
+  sources: ConfigurationSources,
+  formData: unknown,
+): Promise<ConfigurationActionState> {
+  return guarded(formData, async (form) => {
+    const areaId = idField(form, "practice_area");
+    const expectedRaw = single(form, "expected_updated_at");
+    const expected = expectedRaw === "" ? null : versionToken(form);
+    if (
+      areaId === null ||
+      expectedRaw === null ||
+      (expectedRaw !== "" && expected === null)
+    ) {
+      return UNAVAILABLE;
+    }
+    const collected = newCollected();
+    const summary = optionalText(
+      collected,
+      form,
+      "summary",
+      "Summary",
+      PRESENTATION_SUMMARY_MAX,
+    );
+    const examples: string[] = [];
+    for (let n = 1; n <= MAX_PRESENTATION_EXAMPLES; n += 1) {
+      const field = `example_${n}`;
+      const example = optionalText(
+        collected,
+        form,
+        field,
+        `Example ${n}`,
+        PRESENTATION_EXAMPLE_MAX,
+      );
+      if (example === undefined || example === null) {
+        continue;
+      }
+      if (example.length < PRESENTATION_EXAMPLE_MIN) {
+        fail(
+          collected,
+          field,
+          `Example ${n} must be at least ${PRESENTATION_EXAMPLE_MIN} characters.`,
+        );
+      } else if (examples.includes(example)) {
+        fail(collected, field, `Example ${n} repeats another example.`);
+      } else {
+        examples.push(example);
+      }
+    }
+    if (hasErrors(collected) || summary === undefined) {
+      return invalid(collected.errors);
+    }
+    const context = await contextOf(sources);
+    if (!("userId" in context)) {
+      return context;
+    }
+    const refusal = await required(
+      context.reads,
+      "manage_jurisdiction_configuration",
+      null,
+    );
+    if (refusal !== null) {
+      return refusal;
+    }
+    const write = context.writes.setPracticeAreaPresentation;
+    if (write === undefined) {
+      return UNAVAILABLE;
+    }
+    return sent(
+      () => write(areaId, expected, summary, Object.freeze([...examples])),
+      PRESENTATION_OUTCOMES,
     );
   });
 }

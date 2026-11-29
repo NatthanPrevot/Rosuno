@@ -203,6 +203,9 @@ export type DiscoveryReads = {
     attorneyId: string,
     jurisdictionId: string,
   ) => Promise<RowsResult>;
+  // DEV-001 pass 7: public_practice_area_presentations(), the active
+  // practice areas' home page copy (PASS6-SPEC §1.3).
+  readonly areaPresentations?: () => Promise<RowsResult>;
   // client_referrals(intake), the caller's own Intake only.
   readonly clientReferrals: (intakeId: string) => Promise<RowsResult>;
   // deployment_environment_identity()
@@ -793,6 +796,88 @@ async function cardDetailsOf(
       Object.freeze({ nextWindowStart: d.nextWindowStart, offers: d.offers }),
     ]),
   );
+}
+
+// ---------------------------------------------------------------------------
+// DEV-001 pass 7: the practice areas' home page copy (PASS6-SPEC §1.3)
+// ---------------------------------------------------------------------------
+
+// One active practice area's summary and example situations, as the owner
+// entered them on the staff catalogue (the database withholds a banned
+// claim). Nothing is ever written here: with no copy an area has none.
+export type AreaPresentation = {
+  readonly summary: string | null;
+  readonly examples: readonly string[];
+};
+
+export const AREA_PRESENTATION_COLUMNS = Object.freeze([
+  "practice_area_id",
+  "summary",
+  "examples",
+]);
+// The database's own bounds.
+export const MAX_AREA_PRESENTATIONS = 200;
+const MAX_AREA_EXAMPLES = 4;
+const AREA_TEXT_MAX = 120;
+
+function readAreaPresentation(
+  row: unknown,
+): { readonly id: string; readonly value: AreaPresentation } | null {
+  const fields = readExact(row, AREA_PRESENTATION_COLUMNS);
+  if (fields === null) {
+    return null;
+  }
+  const id = fields.get("practice_area_id");
+  const summary = fields.get("summary");
+  const examples = fields.get("examples");
+  if (
+    !isUuid(id) ||
+    !(summary === null || isText(summary, AREA_TEXT_MAX)) ||
+    !Array.isArray(examples) ||
+    examples.length > MAX_AREA_EXAMPLES ||
+    !examples.every((example) => isText(example, AREA_TEXT_MAX)) ||
+    new Set(examples).size !== examples.length ||
+    (summary === null && examples.length === 0)
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    id,
+    value: Object.freeze({
+      summary: summary as string | null,
+      examples: Object.freeze([...(examples as string[])]),
+    }),
+  });
+}
+
+// The active practice areas' home page copy by area id, read strictly: an
+// unreadable or unexpected answer is no copy at all (the explorer still shows
+// every area with its links). It never throws.
+export async function resolveAreaPresentations(
+  sources: Pick<DiscoverySources, "reads">,
+): Promise<ReadonlyMap<string, AreaPresentation>> {
+  const none: ReadonlyMap<string, AreaPresentation> = new Map();
+  try {
+    const reads = await portFrom(sources.reads);
+    const read = reads?.areaPresentations;
+    if (read === undefined) {
+      return none;
+    }
+    const rows = rowsOf(await attempt(() => read()));
+    if (rows === null || rows.length > MAX_AREA_PRESENTATIONS) {
+      return none;
+    }
+    const items = readRows(rows, readAreaPresentation);
+    if (
+      items === null ||
+      new Set(items.map((item) => item.id)).size !== items.length
+    ) {
+      return none;
+    }
+    return new Map(items.map((item) => [item.id, item.value]));
+  } catch {
+    return none;
+  }
 }
 
 export async function resolveDirectory(
