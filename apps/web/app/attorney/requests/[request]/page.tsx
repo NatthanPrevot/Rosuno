@@ -38,6 +38,7 @@ import type { ReactNode } from "react";
 
 import { resolveAttorneyRequest } from "../../../../src/application/attorney-requests.ts";
 import { attorneyConsultationPathFor } from "../../../../src/application/consultations.ts";
+import { ATTORNEY_CONSULTATION_SOURCES } from "../../../../src/infrastructure/consultations/consultation-adapter.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
 import { ATTORNEY_REQUEST_SOURCES } from "../../../../src/infrastructure/requests/attorney-request-adapter.ts";
 import {
@@ -68,7 +69,10 @@ import {
   Cluster,
   Text,
 } from "../../../../src/presentation/design-system.tsx";
-import { Countdown } from "../../../../src/presentation/countdown.tsx";
+import {
+  Countdown,
+  ServerCountdown,
+} from "../../../../src/presentation/countdown.tsx";
 import { LiveRefresh } from "../../../../src/presentation/live-refresh.tsx";
 import { LocalTime } from "../../../../src/presentation/local-time.tsx";
 import { requireSteppedUp } from "../../../account/gate.ts";
@@ -159,6 +163,8 @@ export default async function AttorneyRequestPage({
   const state = ATTORNEY_REQUEST_STATE_LABELS[view.displayState];
   const instant = record.path === "instant";
   const respondBy = respondByOf(record.decideBy, record.slotStart);
+  // DEV-001 pass 3 (T0-1): the server's clock reading for the countdowns.
+  const serverNow = ATTORNEY_CONSULTATION_SOURCES.clock();
   return (
     <AttorneyWorkspace
       section="requests"
@@ -203,6 +209,7 @@ export default async function AttorneyRequestPage({
                       until={respondBy}
                       fallback={utcText(respondBy)}
                       ended="time is up"
+                      serverNow={serverNow}
                     />
                     )
                   </span>
@@ -214,10 +221,20 @@ export default async function AttorneyRequestPage({
             ) : (
               <div className="w-hold">
                 <span className="col grow l-g1">
+                  {/* DEV-001 pass 3 (N-A5, section 1.2): the held time and
+                      its countdown on the server's clock. */}
                   <span className="sm b">
-                    Respond by <LocalTime at={respondBy} style="day-time" />
+                    Held until <LocalTime at={respondBy} style="day-time" /> ·
+                    not booked yet
                   </span>
-                  <span className="xs">Not booked until you accept.</span>
+                  <span className="xs">
+                    <ServerCountdown
+                      deadline={respondBy}
+                      serverNow={serverNow}
+                      fallback={utcText(respondBy)}
+                    />{" "}
+                    left to respond. Not booked until you accept.
+                  </span>
                 </span>
               </div>
             )

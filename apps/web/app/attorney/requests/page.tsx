@@ -118,9 +118,15 @@ function RequestRow({ entry }: { readonly entry: QueueEntry }) {
         <span className={instant ? "xs w-dv u" : "xs"}>
           {respondBy === null ? (
             "Decide by: not shown"
-          ) : (
+          ) : instant ? (
             <>
               Decide by <LocalTime at={respondBy} style="day-time" />
+            </>
+          ) : (
+            <>
+              {/* DEV-001 pass 3 (N-A5): the held time, not booked yet. */}
+              Held until <LocalTime at={respondBy} style="day-time" /> · not
+              booked yet
             </>
           )}
         </span>

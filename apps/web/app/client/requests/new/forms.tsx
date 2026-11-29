@@ -4,7 +4,8 @@
 // the path, the chosen option and, for a scheduled Request, the chosen start
 // time, to the request action, and shows only the fixed message for the
 // state that action returns. The server decides everything again, the price
-// included; a created Request opens its own page.
+// included; a created Request opens its own page. DEV-001 pass 3 (N-C1): or,
+// when its payment step starts, the payment provider's hosted page.
 //
 // MVP-001 S6 PS-A3: the optional plain-text message, with the maximum the
 // server provided and a live character count (Unicode code points, as the
@@ -107,12 +108,21 @@ export function ConfirmRequestForm({
             </>
           )}
           <Cluster>
+            {/* DEV-001 pass 3 (N-C1): one click sends the request and opens
+                the payment step. */}
             <Button
               variant="primary"
               type="submit"
               disabled={pending || over > 0}
             >
-              Confirm request
+              {pending ? (
+                <>
+                  <span className="spin" aria-hidden="true" />
+                  Checking availability…
+                </>
+              ) : (
+                "Send request"
+              )}
             </Button>
           </Cluster>
         </Stack>

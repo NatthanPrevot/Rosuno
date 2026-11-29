@@ -66,12 +66,16 @@ import {
   quoteStatusText,
   REQUEST_PATH_LABELS,
   REVIEW_NOTE,
-  SERVER_TIME_NOTE,
+  SERVER_TIME_DECIDES_NOTE,
   utcText,
   validityText,
 } from "../../../../src/presentation/request-labels.ts";
 import { ChoiceForm } from "../../../../src/presentation/choice-form.tsx";
-import { LocalTime } from "../../../../src/presentation/local-time.tsx";
+import { firstNameOf } from "../../../../src/presentation/consultation-labels.ts";
+import {
+  LocalTime,
+  LocalZoneLabel,
+} from "../../../../src/presentation/local-time.tsx";
 import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../../sign-in/actions.ts";
 import { ConfirmRequestForm } from "./forms.tsx";
@@ -167,6 +171,11 @@ function PriceRow({
       <span className="sm num l-fw600">{children}</span>
     </div>
   );
+}
+
+// DEV-001 pass 3: the attorney's first name for the design's sentences.
+function firstOf(name: string | null): string {
+  return firstNameOf(name) ?? "The attorney";
 }
 
 // DEV-001 (journey fixes): the review page's own address for one option,
@@ -304,9 +313,11 @@ export default async function RequestReviewPage({
                   )}
                 </Fact>
                 <Fact label="When">
-                  {view.slotStart === null
-                    ? REQUEST_PATH_LABELS[view.path]
-                    : utcText(view.slotStart)}
+                  {view.slotStart === null ? (
+                    REQUEST_PATH_LABELS[view.path]
+                  ) : (
+                    <LocalTime at={view.slotStart} style="day-time" />
+                  )}
                 </Fact>
               </div>
               <p className="xs subtle l-mt14">{REVIEW_NOTE}</p>
@@ -439,14 +450,21 @@ export default async function RequestReviewPage({
                     {QUOTE_NOTE} The price is held for{" "}
                     {validityText(quote.validitySeconds)} after you confirm.
                   </span>
-                  <span className="xs subtle">{SERVER_TIME_NOTE}</span>
+                  <span className="xs subtle">
+                    <LocalZoneLabel />. {SERVER_TIME_DECIDES_NOTE}
+                  </span>
                 </div>
                 <div className="stack l-g10-mt18-p14-r12-bgpaper">
+                  {/* DEV-001 pass 3 (N-C2, section 1.1): what happens when
+                      the client sends, without a fixed time (the deadline
+                      shown after sending is the stored one). */}
                   <span className="xs subtle">
-                    Payment step and timing{" "}
-                    <span className="ph">
-                      [per payment policy · rule pending]
-                    </span>
+                    {view.path === "instant"
+                      ? `When you send, you go straight to payment. ${firstOf(view.attorneyName)} sees your request once your payment is checked, and then has a few minutes to respond.`
+                      : `When you send, you go straight to payment. The time you choose is held while ${firstNameOf(view.attorneyName) ?? "the attorney"} reviews your request. It’s confirmed only if they accept.`}{" "}
+                    {view.path === "instant" ? null : (
+                      <span className="ph">[Hold period — per policy]</span>
+                    )}
                   </span>
                 </div>
                 <div className="l-mt16">

@@ -1228,7 +1228,10 @@ test("S6-11. the request routes are exactly the review page, the request page, t
     detail,
     /const \{ request \} = await params;\n {2}const view = await resolveConsultationRequest\(REQUEST_SOURCES, request\);\n {2}if \(view\.status === "not-found"\) \{\n {4}notFound\(\);\n {2}\}/,
   );
-  assert.ok(detail.includes("{view.withdrawable ? <WithdrawRequestForm"));
+  // DEV-001 pass 3 (N-C4): the withdrawal (now with the attorney's first
+  // name for its confirmation) is still offered only while the page reports
+  // the Request withdrawable.
+  assert.match(detail, /\{view\.withdrawable \? \(\s*<WithdrawRequestForm\b/);
   const actions = read("app/client/requests/actions.ts");
   assert.match(actions, /^"use server";\n/);
   // MVP-001 S7: exactly one more action, the payment authorization, which
@@ -1242,10 +1245,17 @@ test("S6-11. the request routes are exactly the review page, the request page, t
     "redirect(requestPathFor(state.requestId));",
     "const state = await authorizeRequestPayment(CLIENT_PAYMENT_SOURCES, formData);",
     'if (state.status === "redirect") {\n    redirect(state.url);\n  }',
+    // DEV-001 pass 3 (N-C1): a created Request starts its payment step with
+    // exactly its own id through the same use case and production sources,
+    // and redirects only to the address that use case answers.
+    'payment.set("request", state.requestId);\n    const next = await authorizeRequestPayment(CLIENT_PAYMENT_SOURCES, payment);',
+    'if (next.status === "redirect") {\n      redirect(next.url);\n    }\n    redirect(requestPathFor(state.requestId));',
   ]) {
     assert.ok(codeOf(actions).includes(call), call);
   }
-  assert.equal(codeOf(actions).match(/\bredirect\(/g).length, 2);
+  // DEV-001 pass 3 (N-C1): one more redirect, to the provider's hosted page
+  // the payment use case answers after a creation.
+  assert.equal(codeOf(actions).match(/\bredirect\(/g).length, 3);
   const confirm = read("app/client/requests/new/forms.tsx");
   assert.match(confirm, /^"use client";\n/);
   // MVP-001 S6 PS-A3: and the optional message.

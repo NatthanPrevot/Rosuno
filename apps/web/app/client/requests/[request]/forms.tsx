@@ -9,7 +9,7 @@
 // the server sends the client to the payment provider's hosted page, or
 // answers one fixed message.
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 
 import { INITIAL_AUTHORIZE_STATE } from "../../../../src/application/client-payments.ts";
 import { INITIAL_WITHDRAW_STATE } from "../../../../src/application/consultation-request.ts";
@@ -23,15 +23,23 @@ import { authorizeMessage } from "../../../../src/presentation/payment-labels.ts
 import { withdrawMessage } from "../../../../src/presentation/request-labels.ts";
 import { authorizePaymentAction, withdrawRequestAction } from "../actions.ts";
 
+// DEV-001 pass 3 (N-C4; CD-B1): the withdrawal is asked for in two steps,
+// as the consultation's cancellation: the first button only asks "Withdraw
+// your request to …?" with the autofocused way back; the form is sent from
+// the second step, which lasts until the next answer.
 export function WithdrawRequestForm({
   requestId,
+  attorneyFirstName = null,
 }: {
   readonly requestId: string;
+  readonly attorneyFirstName?: string | null;
 }) {
   const [state, action, pending] = useActionState(
     withdrawRequestAction,
     INITIAL_WITHDRAW_STATE,
   );
+  // The answer the confirmation was asked after; a new answer ends it.
+  const [confirmingAt, setConfirmingAt] = useState<typeof state | null>(null);
   const message = withdrawMessage(state);
   return (
     <Stack>
@@ -44,15 +52,42 @@ export function WithdrawRequestForm({
           {message.body}
         </Alert>
       )}
-      {state.status === "withdrawn" || state.status === "expired" ? null : (
+      {state.status === "withdrawn" ||
+      state.status === "expired" ? null : confirmingAt === state ? (
         <form action={action}>
-          <input type="hidden" name="request" value={requestId} />
-          <Cluster>
-            <Button variant="secondary" type="submit" disabled={pending}>
-              Withdraw request
-            </Button>
-          </Cluster>
+          <Stack gap="tight">
+            <p className="sm b">
+              {`Withdraw your request${attorneyFirstName === null ? "" : ` to ${attorneyFirstName}`}?`}
+            </p>
+            <p className="sm muted">
+              Your held time will be released and the request will be closed.
+            </p>
+            <input type="hidden" name="request" value={requestId} />
+            <Cluster>
+              <Button
+                variant="primary"
+                disabled={pending}
+                autoFocus
+                onClick={() => setConfirmingAt(null)}
+              >
+                Keep request
+              </Button>
+              <Button variant="secondary" type="submit" disabled={pending}>
+                Withdraw request
+              </Button>
+            </Cluster>
+          </Stack>
         </form>
+      ) : (
+        <Cluster>
+          <Button
+            variant="secondary"
+            disabled={pending}
+            onClick={() => setConfirmingAt(state)}
+          >
+            Withdraw request
+          </Button>
+        </Cluster>
       )}
     </Stack>
   );

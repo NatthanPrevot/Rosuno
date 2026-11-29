@@ -242,48 +242,58 @@ export function RoomCommandPanel({
     />
   ) : null;
   return (
-    <Stack gap="tight">
-      <Message message={commandMessage(startState)} />
-      <Message message={joinMessage(state)} />
-      <Message message={commandMessage(endState)} />
-      {state.status === "granted" && inRoom ? (
-        <RoomShell
-          facts={room}
-          role="attorney"
-          onLeave={() => setRoom(INITIAL_JOIN_STATE)}
-          endControl={end}
-        >
-          <MediaFrame ratio="landscape">
-            <iframe
-              src={state.frameUrl}
-              title={FRAME_TITLE}
-              allow={FRAME_ALLOW}
-            />
-          </MediaFrame>
-        </RoomShell>
-      ) : null}
-      {!inRoom && (startable || endable || joinable) ? (
-        <Cluster>
-          {startable ? (
-            <form action={startAction}>
-              <input type="hidden" name="consultation" value={consultationId} />
-              <Button variant="primary" type="submit" disabled={pending}>
-                {START_LABEL}
-              </Button>
-            </form>
-          ) : null}
-          {joinable ? (
-            <form action={join}>
-              <input type="hidden" name="consultation" value={consultationId} />
-              <Button variant="secondary" type="submit" disabled={pending}>
-                {state.status === "granted" ? REJOIN_LABEL : JOIN_LABEL}
-              </Button>
-            </form>
-          ) : null}
-          {end}
-        </Cluster>
-      ) : null}
-    </Stack>
+    <div id="room">
+      <Stack gap="tight">
+        <Message message={commandMessage(startState)} />
+        <Message message={joinMessage(state)} />
+        <Message message={commandMessage(endState)} />
+        {state.status === "granted" && inRoom ? (
+          <RoomShell
+            facts={room}
+            role="attorney"
+            onLeave={() => setRoom(INITIAL_JOIN_STATE)}
+            endControl={end}
+          >
+            <MediaFrame ratio="landscape">
+              <iframe
+                src={state.frameUrl}
+                title={FRAME_TITLE}
+                allow={FRAME_ALLOW}
+              />
+            </MediaFrame>
+          </RoomShell>
+        ) : null}
+        {!inRoom && (startable || endable || joinable) ? (
+          <Cluster>
+            {startable ? (
+              <form action={startAction}>
+                <input
+                  type="hidden"
+                  name="consultation"
+                  value={consultationId}
+                />
+                <Button variant="primary" type="submit" disabled={pending}>
+                  {START_LABEL}
+                </Button>
+              </form>
+            ) : null}
+            {joinable ? (
+              <form action={join}>
+                <input
+                  type="hidden"
+                  name="consultation"
+                  value={consultationId}
+                />
+                <Button variant="secondary" type="submit" disabled={pending}>
+                  {state.status === "granted" ? REJOIN_LABEL : JOIN_LABEL}
+                </Button>
+              </form>
+            ) : null}
+            {end}
+          </Cluster>
+        ) : null}
+      </Stack>
+    </div>
   );
 }
 

@@ -152,16 +152,41 @@ function NextConsultation({
         </p>
       </div>
       <div className="cx-next-act">
-        <a
-          className="btn btn-ink"
-          href={
-            joinNow
-              ? `/client/consultations/${entry.id}#join`
-              : `/client/consultations/${entry.id}`
-          }
-        >
-          {joinNow ? "Join" : "View details"}
-        </a>
+        {joinNow ? (
+          <a
+            className="btn btn-ink"
+            href={`/client/consultations/${entry.id}#room`}
+          >
+            Join
+          </a>
+        ) : (
+          <>
+            {/* DEV-001 pass 3 (N-C5): Join is offered once the room opens;
+                until then it is shown disabled with the opening time. */}
+            {entry.opensAt === null ? null : (
+              <>
+                <button
+                  className="btn btn-ink"
+                  type="button"
+                  disabled
+                  aria-describedby={`join-opens-${entry.id}`}
+                >
+                  Join
+                </button>
+                <span className="xs subtle" id={`join-opens-${entry.id}`}>
+                  {"Join opens at "}
+                  <LocalTime at={entry.opensAt} style="day-time" />
+                </span>
+              </>
+            )}
+            <a
+              className="btn btn-line btn-sm"
+              href={`/client/consultations/${entry.id}`}
+            >
+              View details
+            </a>
+          </>
+        )}
       </div>
     </section>
   );

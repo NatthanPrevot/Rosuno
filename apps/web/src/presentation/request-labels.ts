@@ -116,6 +116,9 @@ export const ALREADY_REQUESTED =
 
 export const SERVER_TIME_NOTE =
   "Times are in UTC. Rosuno's server decides when a request expires; this page only shows it.";
+// DEV-001 pass 3 (T0-3): beside the viewer's zone label.
+export const SERVER_TIME_DECIDES_NOTE =
+  "Rosuno's server decides when a request expires; this page only shows it.";
 
 export const QUOTE_NOTE =
   "If you confirm, this price is fixed for your request and is held until the time shown on your request.";

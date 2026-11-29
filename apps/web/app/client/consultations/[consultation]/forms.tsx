@@ -142,41 +142,47 @@ export function JoinPanel({
   }, [joinable, wasJoinable]);
   const inRoom = state.status === "granted" && joinable && leftAt !== state;
   return (
-    <Stack gap="tight">
-      {announced && joinable && state.status === "idle" ? (
-        <p className="sm b" role="status">
-          The attorney has started the consultation. Join now.
-        </p>
-      ) : null}
-      <Outcome state={state} />
-      {state.status === "granted" && inRoom ? (
-        <RoomShell facts={room} role="client" onLeave={() => setLeftAt(state)}>
-          <MediaFrame ratio="landscape">
-            <iframe
-              src={state.frameUrl}
-              title={FRAME_TITLE}
-              allow={FRAME_ALLOW}
-            />
-          </MediaFrame>
-        </RoomShell>
-      ) : null}
-      {joinable && !inRoom ? (
-        <Cluster>
-          <form action={action} id="join">
-            <input type="hidden" name="consultation" value={consultationId} />
-            <button
-              ref={button}
-              className="btn btn-ink"
-              data-variant="primary"
-              type="submit"
-              disabled={pending}
-            >
-              {state.status === "granted" ? REJOIN_LABEL : JOIN_LABEL}
-            </button>
-          </form>
-        </Cluster>
-      ) : null}
-    </Stack>
+    <div id="room">
+      <Stack gap="tight">
+        {announced && joinable && state.status === "idle" ? (
+          <p className="sm b" role="status">
+            The attorney has started the consultation. Join now.
+          </p>
+        ) : null}
+        <Outcome state={state} />
+        {state.status === "granted" && inRoom ? (
+          <RoomShell
+            facts={room}
+            role="client"
+            onLeave={() => setLeftAt(state)}
+          >
+            <MediaFrame ratio="landscape">
+              <iframe
+                src={state.frameUrl}
+                title={FRAME_TITLE}
+                allow={FRAME_ALLOW}
+              />
+            </MediaFrame>
+          </RoomShell>
+        ) : null}
+        {joinable && !inRoom ? (
+          <Cluster>
+            <form action={action} id="join">
+              <input type="hidden" name="consultation" value={consultationId} />
+              <button
+                ref={button}
+                className="btn btn-ink"
+                data-variant="primary"
+                type="submit"
+                disabled={pending}
+              >
+                {state.status === "granted" ? REJOIN_LABEL : JOIN_LABEL}
+              </button>
+            </form>
+          </Cluster>
+        ) : null}
+      </Stack>
+    </div>
   );
 }
 

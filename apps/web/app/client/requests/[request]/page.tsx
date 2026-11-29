@@ -68,7 +68,14 @@ import {
   CountdownRing,
 } from "../../../../src/presentation/countdown.tsx";
 import { LiveRefresh } from "../../../../src/presentation/live-refresh.tsx";
-import { LocalTime } from "../../../../src/presentation/local-time.tsx";
+import { firstNameOf } from "../../../../src/presentation/consultation-labels.ts";
+import { DeadlinePanel } from "../../../../src/presentation/deadline-panel.tsx";
+import { NavigateWhenReady } from "../../../../src/presentation/navigate-when-ready.tsx";
+import { CLIENT_CONSULTATION_SOURCES } from "../../../../src/infrastructure/consultations/consultation-adapter.ts";
+import {
+  LocalTime,
+  LocalZoneLabel,
+} from "../../../../src/presentation/local-time.tsx";
 import {
   Stepper,
   Timeline,
@@ -93,7 +100,7 @@ import {
   REQUEST_PATH_LABELS,
   REQUEST_STATE_LABELS,
   SELECT_AGAIN_LABEL,
-  SERVER_TIME_NOTE,
+  SERVER_TIME_DECIDES_NOTE,
   utcText,
   YOUR_MESSAGE,
 } from "../../../../src/presentation/request-labels.ts";
@@ -285,6 +292,22 @@ export default async function RequestPage({
     record.path === "instant" &&
     view.displayState === "awaiting_attorney" &&
     respondBy !== null;
+  // DEV-001 pass 3 (T0-1, N-C3, section 1.3): the server's clock reading for
+  // the countdowns, the attorney's first name, and the payment-pending
+  // state: the Request is not with the attorney until its payment is
+  // checked, so the design's "Pay now to send your request" panel shows the
+  // stored deadline the payment must beat.
+  const serverNow = CLIENT_CONSULTATION_SOURCES.clock();
+  const first = firstNameOf(record.attorneyName);
+  const payNow =
+    payment !== null &&
+    payment.payable &&
+    !checkingPayment &&
+    (view.displayState === "created" || view.displayState === "slot_held") &&
+    record.responseDeadline !== null;
+  // The Talk Now window runs from the payment check (the stored deadline
+  // restarts then); the ring's window starts there.
+  const windowStart = latest?.authorizedAt ?? record.createdAt;
   const meetDone = accepted && decision.consultationState === "completed";
   const aside = (
     <aside className="panel l-p22-24" aria-labelledby="request-attorney">
@@ -306,14 +329,18 @@ export default async function RequestPage({
             <LocalTime at={record.slotStart} style="datetime" />
           </Row>
         )}
-        <Row label="Requested">{utcText(record.createdAt)}</Row>
+        <Row label="Requested">
+          <LocalTime at={record.createdAt} style="day-time" />
+        </Row>
         {record.responseDeadline === null ? null : (
           <Row label="Response deadline">
-            {utcText(record.responseDeadline)}
+            <LocalTime at={record.responseDeadline} style="day-time" />
           </Row>
         )}
         {record.quoteValidUntil === null ? null : (
-          <Row label="Price held until">{utcText(record.quoteValidUntil)}</Row>
+          <Row label="Price held until">
+            <LocalTime at={record.quoteValidUntil} style="day-time" />
+          </Row>
         )}
       </div>
       {amounts === null ? null : (
@@ -335,12 +362,23 @@ export default async function RequestPage({
           </Row>
         </div>
       )}
-      <p className="xs subtle l-mt14">{SERVER_TIME_NOTE}</p>
+      <p className="xs subtle l-mt14">
+        <LocalZoneLabel />. {SERVER_TIME_DECIDES_NOTE}
+      </p>
     </aside>
   );
   return (
     <StatusLayout session={shell.session} aside={aside}>
       <LiveRefresh seconds={10} active={live} />
+      {record.path === "instant" ? (
+        <NavigateWhenReady
+          to={
+            accepted && decision.consultationId !== null
+              ? clientConsultationPathFor(decision.consultationId)
+              : null
+          }
+        />
+      ) : null}
       <Stepper
         steps={[
           { label: "Choose", state: "done" },
@@ -365,26 +403,71 @@ export default async function RequestPage({
         Your request
       </h1>
       {view.displayState === "expired" ? <Text>{EXPIRED_NOTE}</Text> : null}
-      {undecided && respondBy !== null ? (
+      {payNow && record.responseDeadline !== null ? (
+        <DeadlinePanel
+          id="pay-now"
+          tone="late"
+          title="Complete payment to send your request"
+          countdownLabel="Time left"
+          deadline={record.responseDeadline}
+          serverNow={serverNow}
+          windowStart={record.createdAt}
+          untilStyle="day-time"
+          sub={
+            record.path === "instant" ? (
+              <>
+                {`${first ?? "The attorney"} sees your request only after your payment is checked. Complete payment by `}
+                <LocalTime at={record.responseDeadline} style="time" />
+                {"; then they have a few minutes to respond."}
+              </>
+            ) : (
+              <>
+                {`${first ?? "The attorney"} sees your request only after your payment is checked. They must respond by `}
+                <LocalTime at={record.responseDeadline} style="day-time" />.
+              </>
+            )
+          }
+        >
+          <AuthorizePaymentForm
+            requestId={record.id}
+            label="Complete payment"
+          />
+        </DeadlinePanel>
+      ) : null}
+      {undecided &&
+      respondBy !== null &&
+      view.displayState === "awaiting_attorney" ? (
         <div className="rz-rq-countdown">
           {waitingRoom ? (
             <CountdownRing
-              from={record.createdAt}
+              from={windowStart}
               until={respondBy}
               fallback="—"
+              serverNow={serverNow}
             />
           ) : null}
-          <p className="body">
-            {`${record.attorneyName ?? "The attorney"} has until `}
-            <LocalTime at={respondBy} style="day-time" />
-            {" to respond ("}
-            <Countdown
-              until={respondBy}
-              fallback="time left shown in a moment"
-              ended="the time to respond has passed"
-            />
-            {" left). This page updates on its own."}
-          </p>
+          {record.path === "instant" ? (
+            <p className="body">
+              {`Sent — ${first ?? "the attorney"} will respond by `}
+              <LocalTime at={respondBy} style="time" />
+              {" (your time). This page updates on its own."}
+            </p>
+          ) : (
+            <p className="body">
+              {"Your time is held until "}
+              <LocalTime at={respondBy} style="day-time" />
+              {` while ${first ?? "the attorney"} reviews your request (`}
+              <Countdown
+                until={respondBy}
+                fallback="time left shown in a moment"
+                ended="the time to respond has passed"
+                serverNow={serverNow}
+              />
+              {
+                " left). It\u2019s confirmed only if they accept. This page updates on its own."
+              }
+            </p>
+          )}
         </div>
       ) : null}
       {checkingPayment ? (
@@ -467,9 +550,13 @@ export default async function RequestPage({
                     {PAYMENT_STATE_LABELS[latest.state].label}
                   </ClientPill>
                 </Row>
-                <Row label="Started">{utcText(latest.createdAt)}</Row>
+                <Row label="Started">
+                  <LocalTime at={latest.createdAt} style="day-time" />
+                </Row>
                 {latest.authorizedAt === null ? null : (
-                  <Row label="Authorized">{utcText(latest.authorizedAt)}</Row>
+                  <Row label="Authorized">
+                    <LocalTime at={latest.authorizedAt} style="day-time" />
+                  </Row>
                 )}
                 <div className="row l-g10-fwrwrap">
                   <a
@@ -481,7 +568,7 @@ export default async function RequestPage({
                 </div>
               </div>
             )}
-            {payment.payable ? (
+            {payment.payable && !payNow ? (
               <AuthorizePaymentForm
                 requestId={record.id}
                 label={
@@ -495,7 +582,9 @@ export default async function RequestPage({
           </>
         )}
       </div>
-      {view.withdrawable ? <WithdrawRequestForm requestId={record.id} /> : null}
+      {view.withdrawable ? (
+        <WithdrawRequestForm requestId={record.id} attorneyFirstName={first} />
+      ) : null}
       <Timeline
         items={[
           { title: "Request sent", at: record.createdAt },

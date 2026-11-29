@@ -58,12 +58,7 @@ export function RoomShell({
   const end = facts.nominalEnd === null ? NaN : Date.parse(facts.nominalEnd);
   const over = now !== null && Number.isFinite(end) && now >= end;
   return (
-    <section
-      className="rz-room"
-      aria-labelledby="room-title"
-      data-live-hold=""
-      id="room"
-    >
+    <section className="rz-room" aria-labelledby="room-title" data-live-hold="">
       <header className="row rz-room__head">
         <span className="stack rz-room__who">
           <span className="sm b" id="room-title">

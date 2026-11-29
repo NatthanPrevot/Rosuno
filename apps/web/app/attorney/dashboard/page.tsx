@@ -234,9 +234,15 @@ function QueueRow({
             ? PATH_LABELS[entry.path]
             : whenText(entry.slotStart)}
         </span>
-        {respondBy === null ? null : (
-          <span className={instant ? "xs w-qmeta u" : "xs w-qmeta"}>
+        {respondBy === null ? null : instant ? (
+          <span className="xs w-qmeta u">
             Respond by <LocalTime at={respondBy} style="day-time" />
+          </span>
+        ) : (
+          <span className="xs w-qmeta">
+            {/* DEV-001 pass 3 (N-A5): the held time, not booked yet. */}
+            Held until <LocalTime at={respondBy} style="day-time" /> · not
+            booked yet
           </span>
         )}
       </div>
@@ -303,15 +309,47 @@ function NextUp({ entry }: { readonly entry: ConsultationEntry }) {
       </div>
       <p className="xs muted">{consultationText(entry)}</p>
       <div className="row aw-next-acts">
-        <a
-          className={active ? "btn btn-ink btn-sm" : "btn btn-quiet btn-sm"}
-          href={attorneyConsultationPathFor(entry.id)}
-        >
-          {active ? "Join" : "Details"}
-        </a>
+        {/* DEV-001 pass 3 (A-UP-1, N-C5): Join goes straight to the room;
+            before the room opens it is shown disabled with the opening
+            time. */}
+        {active ? (
+          <a
+            className="btn btn-ink btn-sm"
+            href={`${attorneyConsultationPathFor(entry.id)}#room`}
+          >
+            Join
+          </a>
+        ) : (
+          <>
+            <button
+              className="btn btn-ink btn-sm"
+              type="button"
+              disabled
+              aria-describedby={`join-opens-${entry.id}`}
+            >
+              Join
+            </button>
+            <a
+              className="btn btn-quiet btn-sm"
+              href={attorneyConsultationPathFor(entry.id)}
+            >
+              Details
+            </a>
+          </>
+        )}
         {active ? null : (
-          <span className="xs subtle grow aw-next-note">
-            Join opens when the room opens
+          <span
+            className="xs subtle grow aw-next-note"
+            id={`join-opens-${entry.id}`}
+          >
+            {entry.opensAt === null ? (
+              "Join opens when the room opens"
+            ) : (
+              <>
+                {"Join opens at "}
+                <LocalTime at={entry.opensAt} style="day-time" />
+              </>
+            )}
           </span>
         )}
       </div>
