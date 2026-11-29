@@ -199,6 +199,7 @@ export function ServerCountdown({
   onZero = "refresh",
   fallback,
   className,
+  suffix,
 }: {
   // The stored deadline from the server's read.
   readonly deadline: string;
@@ -213,6 +214,8 @@ export function ServerCountdown({
   // What the server render and the first browser render show.
   readonly fallback: ReactNode;
   readonly className?: string;
+  // Text after the time left while it counts (" left · 30 min").
+  readonly suffix?: string;
 }) {
   const now = useServerNow(serverNow);
   const end = Date.parse(deadline);
@@ -261,6 +264,7 @@ export function ServerCountdown({
         data-step={ringStep(remaining, windowStart, end)}
       >
         {text}
+        {seconds === 0 || suffix === undefined ? null : suffix}
       </span>
       <span className="sr-only sr" role="status">
         {announcement}

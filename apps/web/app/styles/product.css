@@ -234,6 +234,8 @@
 }
 .rz .rz-room__who,
 .rzw .rz-room__who {
+  display: flex;
+  flex-direction: column;
   gap: 0;
   min-width: 0;
 }
@@ -306,9 +308,19 @@
   justify-content: flex-end;
   margin-top: 8px;
 }
-.rz .rz-dlg__end,
-.rzw .rz-dlg__end {
+.rz .btn.rz-dlg__end,
+.rzw .btn.rz-dlg__end {
   color: #b42318;
+}
+.rz .rz-dlg__title,
+.rzw .rz-dlg__title {
+  font-size: 18px;
+}
+.rz .rz-join-off .btn:disabled,
+.rz .cx-next-act .btn:disabled,
+.rzw .aw-next-acts .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .rz .rz-waiting,
 .rzw .rz-waiting {

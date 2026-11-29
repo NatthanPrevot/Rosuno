@@ -77,6 +77,7 @@ export function RoomShell({
             serverNow={facts.serverNow}
             thresholds={IN_CALL_WARNINGS}
             onZero="none"
+            suffix={` left${facts.lengthText === null ? "" : ` · ${facts.lengthText}`}`}
             fallback={
               <>
                 {"Scheduled to end at "}
@@ -84,7 +85,6 @@ export function RoomShell({
               </>
             }
           />
-          {` left${facts.lengthText === null ? "" : ` · ${facts.lengthText}`}`}
         </p>
       )}
       {over && facts.closesAt !== null ? (
