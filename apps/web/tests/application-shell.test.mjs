@@ -443,14 +443,23 @@ test("4. not-found boundary renders generic unknown-route text", () => {
       ],
     },
   );
-  assert.deepEqual(
-    [...new Set(shape.tags)].sort(),
-    ["a", "div", "h1", "header", "p", "section", "span"],
-  );
-  assert.deepEqual(
-    [...new Set(shape.attributes)].sort(),
-    ["aria-hidden", "aria-label", "aria-labelledby", "className", "href", "id"],
-  );
+  assert.deepEqual([...new Set(shape.tags)].sort(), [
+    "a",
+    "div",
+    "h1",
+    "header",
+    "p",
+    "section",
+    "span",
+  ]);
+  assert.deepEqual([...new Set(shape.attributes)].sort(), [
+    "aria-hidden",
+    "aria-label",
+    "aria-labelledby",
+    "className",
+    "href",
+    "id",
+  ]);
   assert.deepEqual(
     [...source.matchAll(/href="([^"]*)"/g)].map((m) => m[1]),
     ["/", "/", "/help"],
@@ -1106,12 +1115,16 @@ test("12. presentation reaches application state only through application module
     // and the text slot component.
     "react",
     "../src/application/appearance.ts",
+    // DEV-001 pass 6: the listed attorneys' published photos (pass 5's
+    // public photo read), as on the directory.
+    "../src/application/attorney-photo.ts",
     "../src/application/appearance-schema.ts",
     "../src/application/discovery.ts",
     "../src/application/shell.ts",
     "../src/infrastructure/appearance/appearance-adapter.ts",
     "../src/infrastructure/discovery/discovery-adapter.ts",
     "../src/infrastructure/identity/server-session-source.ts",
+    "../src/infrastructure/professional/attorney-photo-adapter.ts",
     "../src/presentation/appearance/registry.ts",
     "../src/presentation/appearance/slot.tsx",
     "../src/presentation/attorney-card.tsx",

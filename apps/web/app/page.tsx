@@ -27,12 +27,17 @@
 // listed attorney or carries a name, rating, review count or price. The
 // trust row returns with the attorney status statement as the design's
 // placeholder (a status claim is not ours to make).
+//
+// DEV-001 pass 6: the available-now cards show each listed attorney's
+// published profile photo from one public photo read (initials otherwise),
+// as the directory does.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import { resolvePageAppearance } from "../src/application/appearance.ts";
+import { resolvePublicPhotoPaths } from "../src/application/attorney-photo.ts";
 import {
   sectionOrderOf,
   type ValidAppearance,
@@ -49,6 +54,7 @@ import { getShellView } from "../src/application/shell.ts";
 import { APPEARANCE_SOURCES } from "../src/infrastructure/appearance/appearance-adapter.ts";
 import { DISCOVERY_SOURCES } from "../src/infrastructure/discovery/discovery-adapter.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../src/infrastructure/identity/server-session-source.ts";
+import { ATTORNEY_PHOTO_SOURCES } from "../src/infrastructure/professional/attorney-photo-adapter.ts";
 import {
   HOME_SECTIONS,
   validateWithRegistry,
@@ -177,9 +183,12 @@ async function homeDirectory(jurisdiction: QueryValue): Promise<DirectoryView> {
 function AvailableNow({
   directory,
   appearance,
+  photos,
 }: {
   readonly directory: DirectoryView;
   readonly appearance: Appearance;
+  // DEV-001 pass 6: the listed attorneys' published photo addresses.
+  readonly photos: ReadonlyMap<string, string>;
 }) {
   const ready = directory.status === "ready" ? directory : null;
   const jurisdictionId = ready?.query.jurisdictionId ?? null;
@@ -256,6 +265,7 @@ function AvailableNow({
                   key={entry.attorneyId}
                   entry={entry}
                   jurisdictionName={jurisdiction.name}
+                  photoUrl={photos.get(entry.attorneyId) ?? null}
                   profileHref={profilePathFor(entry.attorneyId, seen)}
                   talkNowHref={selectionPath({
                     ...seen,
@@ -807,6 +817,12 @@ export default async function HomePage({
   const view = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);
   const { jurisdiction, "rz-preview": previewValue } = await searchParams;
   const directory = await homeDirectory(jurisdiction);
+  const photos = await resolvePublicPhotoPaths(
+    ATTORNEY_PHOTO_SOURCES,
+    directory.status === "ready"
+      ? (directory.results?.entries.map((entry) => entry.attorneyId) ?? [])
+      : [],
+  );
   // The published appearance; in the studio's preview mode (exactly
   // rz-preview=1) a holder of manage_site_appearance sees the saved draft
   // (the use case decides; anyone else still sees the published version).
@@ -828,6 +844,7 @@ export default async function HomePage({
         key="home.available"
         directory={directory}
         appearance={configuration}
+        photos={photos}
       />
     ),
     "home.ways": (
