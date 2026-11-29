@@ -70,12 +70,23 @@ export const ACKNOWLEDGE_OUTCOMES = Object.freeze([
 // correction D14: complaint_received) the recipient's own complaints page.
 // DEV-001 pass 5: or the attorney's own practice areas page or one of the
 // attorney's own practice-area requests.
+// DEV-001 pass 7: or the attorney's own application status page or
+// Overview.
 const LINK_PATH =
-  /^(?:\/(?:client|attorney)\/(?:(?:requests|consultations)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|complaints)|\/attorney\/practice-areas(?:\/requests\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?)$/;
+  /^(?:\/(?:client|attorney)\/(?:(?:requests|consultations)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|complaints)|\/attorney\/practice-areas(?:\/requests\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?|\/attorney\/(?:application|dashboard))$/;
 const PRACTICE_AREA_TYPES: readonly string[] = Object.freeze([
   "practice_area_information_requested",
   "practice_area_request_decided",
   "practice_area_status_changed",
+]);
+const APPLICATION_LINKS: readonly string[] = Object.freeze([
+  "/attorney/application",
+  "/attorney/dashboard",
+]);
+const APPLICATION_TYPES: readonly string[] = Object.freeze([
+  "application_submitted",
+  "application_information_requested",
+  "application_status_changed",
 ]);
 
 export type CenterReads = {
@@ -154,6 +165,14 @@ function readEntry(row: unknown): CenterEntry | null {
     (typeof link === "string" &&
       link.startsWith("/attorney/practice-areas") !==
         PRACTICE_AREA_TYPES.includes(type)) ||
+    // DEV-001 pass 7: only an application Notification to the application
+    // status page or the Overview, and a withdrawn Request only to the
+    // attorney's own Request page.
+    (typeof link === "string" &&
+      APPLICATION_LINKS.includes(link) !== APPLICATION_TYPES.includes(type)) ||
+    (typeof link === "string" &&
+      type === "request_withdrawn" &&
+      !link.startsWith("/attorney/requests/")) ||
     !(email === null || isOneOf(EMAIL_STATES, email))
   ) {
     return null;

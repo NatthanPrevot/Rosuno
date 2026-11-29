@@ -2435,6 +2435,34 @@
       "drift_check": "clean",
       "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may drop the three functions staff_queue_counts, staff_dashboard_schedule and staff_marketplace_counts; no relation, column, policy or row is changed. This migration, every earlier migration and the migration history stay byte-identical.",
       "depends_on": ["20261204010000_dev_001_discovery_refinements"]
+    },
+    {
+      "migration_id": "20261205010000_dev_001_application_notifications",
+      "migration_kind": "product",
+      "sequence": 91,
+      "artifact_path": "supabase/migrations/20261205010000_dev_001_application_notifications.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "FINANCIAL-PROVENANCE-PHYSICAL-CORRECTION-FP-1-LOCKED",
+        "PAYMENT-ENGAGEMENT-MATRIX-V0.2-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the earlier bodies of attorney_submit_application (20261203020000), staff_change_profile_stage and staff_change_attorney_lifecycle (20261127110000), request_withdraw (20261122030000) and notification_types, notification_recipient_role and notification_link_path (20261203020000), and the notifications_type_v3_check once no Notification of the four new types exists; no relation, column or policy is changed. This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261204020000_dev_001_staff_dashboard_reads"]
     }
   ]
 }

@@ -2456,12 +2456,15 @@ function databaseVocabulary() {
 
 test("S11C-14 (correction D14) the application's notification types equal the database vocabulary of the latest migration that defines it (the notification_types() list and the type check), in order, so the two cannot drift; every type has a fixed email template and a notification center label", () => {
   const { latest, types, checked } = databaseVocabulary();
-  // DEV-001 pass 5: the practice-area review migration (20261203020000) is
-  // now the latest to define the vocabulary, with exactly three more types.
-  assert.equal(latest, "20261203020000_dev_001_practice_area_review.sql");
+  // DEV-001 pass 5: the practice-area review migration (20261203020000)
+  // added exactly three more types. DEV-001 pass 7 re-pin: the application
+  // notifications migration (20261205010000) is now the latest to define the
+  // vocabulary, with exactly four more types (the withdrawal and the three
+  // application types); the equality with the database lists is unchanged.
+  assert.equal(latest, "20261205010000_dev_001_application_notifications.sql");
   assert.deepEqual([...NOTIFICATION_TYPES], types);
   assert.deepEqual([...NOTIFICATION_TYPES], checked);
-  assert.equal(NOTIFICATION_TYPES.length, 14);
+  assert.equal(NOTIFICATION_TYPES.length, 18);
   assert.deepEqual(Object.keys(EMAIL_TEMPLATES), [...NOTIFICATION_TYPES]);
   assert.deepEqual(Object.keys(NOTIFICATION_LABELS), [...NOTIFICATION_TYPES]);
   for (const type of S11_TYPES) {

@@ -60,7 +60,10 @@ import { isUuid, readExact } from "./professional-records.ts";
 // list equals the database's notification_types() (an L1 test parses the
 // latest migration that defines it). DEV-001 pass 5 (20261203020000): and
 // the three attorney practice-area types (an information request, a
-// decision and a membership status change).
+// decision and a membership status change). DEV-001 pass 7
+// (20261205010000): and, before them, the withdrawal of a Request that had
+// reached the attorney and the three attorney application types (the
+// submission, a staff request for more information and a stage decision).
 export const NOTIFICATION_TYPES = Object.freeze([
   "request_awaiting_decision",
   "request_accepted",
@@ -73,6 +76,10 @@ export const NOTIFICATION_TYPES = Object.freeze([
   "consultation_outcome_recorded",
   "review_available",
   "complaint_received",
+  "request_withdrawn",
+  "application_submitted",
+  "application_information_requested",
+  "application_status_changed",
   "practice_area_information_requested",
   "practice_area_request_decided",
   "practice_area_status_changed",
@@ -301,6 +308,24 @@ export const EMAIL_TEMPLATES: Readonly<
   complaint_received: {
     subject: "We received your report",
     line: "We received the problem you reported.",
+  },
+  // DEV-001 pass 7: the same fixed minimal form; no outcome, no reason and no
+  // name. The three application types share one update line.
+  request_withdrawn: {
+    subject: "A consultation request was withdrawn",
+    line: "A consultation request sent to you was withdrawn.",
+  },
+  application_submitted: {
+    subject: "There is an update on your application",
+    line: "There is an update on your application.",
+  },
+  application_information_requested: {
+    subject: "There is an update on your application",
+    line: "There is an update on your application.",
+  },
+  application_status_changed: {
+    subject: "There is an update on your application",
+    line: "There is an update on your application.",
   },
   // DEV-001 pass 5: the same fixed minimal form for the three practice-area
   // types; no outcome and no reason.

@@ -2724,7 +2724,7 @@ async function migrationChecks() {
         "0",
       );
       const constraints = sql(
-        "select string_agg(conrelid::regclass::text || '.' || conname, ',' order by conrelid::regclass::text, conname) from pg_constraint where connamespace = 'public'::regnamespace and (conrelid = 'public.reviews'::regclass or conname in ('legal_holds_reason_v1_check', 'legal_holds_status_v1_check', 'notifications_type_v1_check', 'notifications_type_v2_check', 'notifications_type_v3_check') or (conrelid = 'public.complaint_cases'::regclass and conname like '%_v1_check'));",
+        "select string_agg(conrelid::regclass::text || '.' || conname, ',' order by conrelid::regclass::text, conname) from pg_constraint where connamespace = 'public'::regnamespace and (conrelid = 'public.reviews'::regclass or conname in ('legal_holds_reason_v1_check', 'legal_holds_status_v1_check', 'notifications_type_v1_check', 'notifications_type_v2_check', 'notifications_type_v3_check', 'notifications_type_v4_check') or (conrelid = 'public.complaint_cases'::regclass and conname like '%_v1_check'));",
       );
       assert.equal(
         constraints,
@@ -2741,8 +2741,12 @@ async function migrationChecks() {
           "legal_holds.legal_holds_status_v1_check",
           // DEV-001 pass 5 re-pin: the later registered practice-area review
           // migration (20261203020000) replaces the v2 vocabulary by the v3
-          // one (the eleven pairs and three practice-area pairs).
-          "notifications.notifications_type_v3_check",
+          // one (the eleven pairs and three practice-area pairs). DEV-001
+          // pass 7 re-pin: the later registered application notifications
+          // migration (20261205010000) replaces it by the v4 one (every v3
+          // pair and four more; checked exactly by the DEV-001 application
+          // notifications proof).
+          "notifications.notifications_type_v4_check",
           "reviews.reviews_client_id_fkey",
           "reviews.reviews_consultation_id_fkey",
           "reviews.reviews_consultation_id_key",
@@ -7083,7 +7087,10 @@ async function notificationChecks() {
         ],
         // DEV-001 pass 5 re-pin: the practice-area review migration
         // (20261203020000) adds exactly three attorney practice-area types.
-        ["t", "f", "f", "14"],
+        // DEV-001 pass 7 re-pin: the application notifications migration
+        // (20261205010000) adds exactly four more (the withdrawal and the
+        // three application types).
+        ["t", "f", "f", "18"],
       );
       return observed;
     },
