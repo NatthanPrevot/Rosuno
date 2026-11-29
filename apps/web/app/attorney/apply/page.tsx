@@ -33,6 +33,12 @@
 // DEV-001 (hosted-test D8): an application on record is shown without the
 // start steps, which this page cannot keep current (it reads no stage): its
 // progress and current stage are on the application pages it links.
+//
+// DEV-001 pass 7 (PASS6-SPEC §4 row 31; Apply.dc.html inside the public
+// site): a visitor who is not signed in sees the page inside the public site
+// chrome (the visitor header and the footer, as the sign-in and sign-up
+// pages do); every signed-in state keeps the attorney area's own account
+// strip only, so no page shows two headers.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -55,6 +61,7 @@ import {
   Cluster,
   Text,
 } from "../../../src/presentation/design-system.tsx";
+import { SitePage } from "../../../src/presentation/site-chrome.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { startApplication } from "./actions.ts";
 
@@ -239,27 +246,30 @@ export default async function AttorneyApplicationPage() {
   }
   if (entry.status === "sign-in-required") {
     return (
-      <ApplicationFrame title="Apply to join Rosuno">
-        <Text tone="muted">
-          Attorneys apply with a Rosuno account whose email address is
-          confirmed. New to Rosuno? Create your attorney account first; once you
-          confirm your email address, you&apos;ll continue here. Already have an
-          account? Sign in to see whether an application can be started.
-        </Text>
-        <ApplicationMeaning />
-        <Cluster>
-          <ButtonLink variant="primary" href="/sign-up?path=attorney">
-            Create an attorney account
-          </ButtonLink>
-          <ButtonLink
-            variant="secondary"
-            href="/sign-in?continuation=%2Fattorney%2Fapply"
-          >
-            Sign in
-          </ButtonLink>
-          <ReturnHome />
-        </Cluster>
-      </ApplicationFrame>
+      <SitePage session="anonymous">
+        <ApplicationFrame title="Apply to join Rosuno">
+          <Text tone="muted">
+            Attorneys apply with a Rosuno account whose email address is
+            confirmed. New to Rosuno? Create your attorney account first; once
+            you confirm your email address, you&apos;ll continue here. Already
+            have an account? Sign in to see whether an application can be
+            started.
+          </Text>
+          <ApplicationMeaning />
+          <Cluster>
+            <ButtonLink variant="primary" href="/sign-up?path=attorney">
+              Create an attorney account
+            </ButtonLink>
+            <ButtonLink
+              variant="secondary"
+              href="/sign-in?continuation=%2Fattorney%2Fapply"
+            >
+              Sign in
+            </ButtonLink>
+            <ReturnHome />
+          </Cluster>
+        </ApplicationFrame>
+      </SitePage>
     );
   }
   if (entry.status === "denied") {

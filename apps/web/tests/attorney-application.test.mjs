@@ -2401,6 +2401,9 @@ test("23. the entry page is a server-rendered, parameter-free page with one expl
     "../../../src/infrastructure/identity/attorney-application-provisioning.ts",
     "../../../src/infrastructure/identity/server-session-source.ts",
     "../../../src/presentation/design-system.tsx",
+    // DEV-001 pass 7 (PASS6-SPEC §4 row 31): the public site chrome, for the
+    // visitor who is not signed in only (pinned in test 26).
+    "../../../src/presentation/site-chrome.tsx",
     // MVP-001 S2: the step-up gate, and nothing else, is added.
     "../../account/gate.ts",
     "./actions.ts",
@@ -2640,6 +2643,14 @@ async function buildHarness() {
       { "react/jsx-runtime": jsxRuntime },
     ),
   );
+  // DEV-001 pass 7: the real public site chrome (presentation only).
+  write(
+    "site-chrome.mjs",
+    relink(
+      transpile(read("src/presentation/site-chrome.tsx"), "site-chrome.tsx"),
+      { "react/jsx-runtime": jsxRuntime },
+    ),
+  );
   write(
     "page.mjs",
     relink(transpile(read("app/attorney/apply/page.tsx"), "page.tsx"), {
@@ -2652,6 +2663,7 @@ async function buildHarness() {
         target("wiring.mjs"),
       "../../../src/presentation/design-system.tsx":
         target("design-system.mjs"),
+      "../../../src/presentation/site-chrome.tsx": target("site-chrome.mjs"),
       "../../account/gate.ts": target("gate.mjs"),
       "./actions.ts": target("actions-stub.mjs"),
     }),
@@ -2781,6 +2793,27 @@ const STEPS_TEXT = {
     "1 Start your application 2 Professional details 3 Review by Rosuno One application is kept per account. Step 1 of 3",
 };
 
+// DEV-001 pass 7 (PASS6-SPEC §4 row 31): the visitor's page sits inside the
+// public site chrome (the visitor header first, the footer last, once each);
+// what lies between is the unchanged frame.
+function withoutSiteChrome(html, name) {
+  const prefix = '<div class="rz rz-site"><div class="app-scroll"><header class="rz-site-header" data-rz="site.header">';
+  assert.ok(html.startsWith(prefix), name);
+  const headerEnd = html.indexOf("</header>") + "</header>".length;
+  const footerStart = html.lastIndexOf(
+    '<footer class="l-bt1-solid-line-p56-0-36-bgpage" data-rz="site.footer">',
+  );
+  assert.ok(footerStart > headerEnd, name);
+  assert.ok(html.endsWith("</footer></div></div>"), name);
+  assert.equal(html.match(/<header\b/g).length, 1, name);
+  assert.equal(html.match(/<footer\b/g).length, 1, name);
+  return {
+    header: html.slice(0, headerEnd),
+    frame: html.slice(headerEnd, footerStart),
+    footer: html.slice(footerStart),
+  };
+}
+
 function assertFrame(html, title, name) {
   assert.ok(
     html.startsWith(
@@ -2878,9 +2911,22 @@ test("26. on-record, anonymous, denied, and unavailable requests each render one
   // offered the attorney registration entry and a sign-in that returns here
   // (the design's "Apply to join"); nothing is created by the page.
   const anonymous = await renderPage({ subject: null });
-  assertFrame(anonymous.html, "Apply to join Rosuno", "anonymous");
+  // DEV-001 pass 7 (PASS6-SPEC §4 row 31): inside the public site chrome,
+  // the visitor's header (with its sign-in and sign-up links) and the
+  // footer; the frame between them is unchanged and holds the page's own
+  // content, checked by assertFrame exactly as before (no private data, no
+  // advertised capability). The no-private-data check also runs on the
+  // whole page; the shared header and footer, the same on every public page,
+  // carry the site's own navigation (its sign-up link among them) and are
+  // pinned by their own tests.
+  const chrome = withoutSiteChrome(anonymous.html, "anonymous");
+  assertFrame(chrome.frame, "Apply to join Rosuno", "anonymous");
+  assertNoPrivateData(anonymous.html, "anonymous");
+  assert.ok(hrefsOf(chrome.header).includes("/sign-in"));
+  assert.ok(hrefsOf(chrome.header).includes("/sign-up"));
+  assert.equal(chrome.header.includes("Sign out"), false);
   assert.deepEqual(anonymous.log, ["connection", "session"]);
-  assert.deepEqual(hrefsOf(anonymous.html), [
+  assert.deepEqual(hrefsOf(chrome.frame), [
     "/for-attorneys",
     "/sign-up?path=attorney",
     "/sign-in?continuation=%2Fattorney%2Fapply",

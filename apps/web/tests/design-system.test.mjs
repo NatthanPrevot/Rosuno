@@ -236,6 +236,8 @@ const exportedComponents = Object.freeze(
     "Text",
     "TextAreaField",
     "TextField",
+    // DEV-001 pass 7 (PASS6-SPEC §4 row 28): the design's inline text link.
+    "TextLink",
   ].sort(),
 );
 

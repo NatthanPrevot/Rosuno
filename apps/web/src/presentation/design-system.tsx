@@ -303,6 +303,9 @@ const BUTTON_CLASSES: Readonly<Record<ButtonVariant, string>> = {
 
 type ButtonProps = Native<"button"> & {
   readonly variant: ButtonVariant;
+  // DEV-001 pass 7 (PASS6-SPEC §4 row 28): the full-width button of the
+  // design's account cards (Auth.dc.html).
+  readonly block?: boolean;
 };
 
 // The caller owns the purpose, action, and type. The type defaults to
@@ -310,13 +313,18 @@ type ButtonProps = Native<"button"> & {
 export function Button({
   variant,
   type = "button",
+  block = false,
   children,
   ...native
 }: ButtonProps) {
   return (
     <button
       {...native}
-      className={BUTTON_CLASSES[variant]}
+      className={
+        block
+          ? `${BUTTON_CLASSES[variant]} rz-btn-block`
+          : BUTTON_CLASSES[variant]
+      }
       data-variant={variant}
       type={type}
     >
@@ -348,6 +356,30 @@ export function ButtonLink({
   );
 }
 
+// DEV-001 pass 7 (PASS6-SPEC §4 row 28): the design's inline text link
+// (Auth.dc.html: "Forgot password?", "Create an account", "Log in").
+type TextLinkProps = Native<"a"> & {
+  readonly href: string;
+  readonly size?: "sm" | "xs";
+};
+
+export function TextLink({
+  href,
+  size = "sm",
+  children,
+  ...native
+}: TextLinkProps) {
+  return (
+    <a
+      {...native}
+      className={size === "xs" ? "link xs" : "link sm"}
+      href={href}
+    >
+      {children}
+    </a>
+  );
+}
+
 // Forms -------------------------------------------------------------------
 //
 // Labels, hints, grouping, and the presentation of caller-supplied messages.
@@ -356,6 +388,9 @@ export function ButtonLink({
 type FieldProps = {
   readonly id: string;
   readonly label: ReactNode;
+  // DEV-001 pass 7 (PASS6-SPEC §4 rows 28 and 29): what the design sets
+  // beside a field's label (a "Forgot password?" link, a Show/Hide toggle).
+  readonly labelAside?: ReactNode;
   readonly hint?: ReactNode;
   // Validation messages to present with the control. The caller supplies
   // them; nothing here validates.
@@ -366,11 +401,25 @@ type FieldFrameProps = FieldProps & {
   readonly children: ReactNode;
 };
 
-function FieldFrame({ id, label, hint, errors, children }: FieldFrameProps) {
+function FieldFrame({
+  id,
+  label,
+  labelAside,
+  hint,
+  errors,
+  children,
+}: FieldFrameProps) {
   const presented = messagesOf(errors);
   return (
     <div className="fld">
-      <label htmlFor={id}>{label}</label>
+      {present(labelAside) ? (
+        <div className="row between">
+          <label htmlFor={id}>{label}</label>
+          {labelAside}
+        </div>
+      ) : (
+        <label htmlFor={id}>{label}</label>
+      )}
       {present(hint) ? (
         <p className="hint" id={`${id}-hint`}>
           {hint}
@@ -398,6 +447,7 @@ type TextFieldProps = FieldProps & Omit<Native<"input">, Described>;
 export function TextField({
   id,
   label,
+  labelAside,
   hint,
   errors,
   type = "text",
@@ -405,7 +455,13 @@ export function TextField({
 }: TextFieldProps) {
   const presented = messagesOf(errors);
   return (
-    <FieldFrame id={id} label={label} hint={hint} errors={errors}>
+    <FieldFrame
+      id={id}
+      label={label}
+      labelAside={labelAside}
+      hint={hint}
+      errors={errors}
+    >
       <input
         {...native}
         className={presented.length > 0 ? "inp bad" : "inp"}

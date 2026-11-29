@@ -1433,6 +1433,8 @@ test("10. the sign-in page is an accessible design-system form that shows only f
     "../../src/presentation/design-system.tsx",
     "../../src/presentation/auth-frame.tsx",
     "../../src/presentation/form-entries.ts",
+    // DEV-001 pass 7: the fixed copy of the checked continuation.
+    "../../src/presentation/sign-in-entry.ts",
     "./actions.ts",
   ]);
   assert.match(
@@ -1462,7 +1464,10 @@ test("10. the sign-in page is an accessible design-system form that shows only f
     code,
     /\n {2}const continuation = continuationOf\(use\(searchParams\)\.continuation\);\n/,
   );
-  assert.equal(code.match(/\bcontinuation\b/g)?.length, 6);
+  // DEV-001 pass 7: and once handed, already checked, to the fixed copy
+  // (signInEntryOf), which only chooses among three fixed texts.
+  assert.equal(code.match(/\bcontinuation\b/g)?.length, 7);
+  assert.ok(code.includes("const entry = signInEntryOf(continuation);"));
   assert.equal(code.match(/\bsearchParams\b/g)?.length, 3);
   assert.doesNotMatch(
     code
@@ -1478,11 +1483,13 @@ test("10. the sign-in page is an accessible design-system form that shows only f
   );
   assert.match(
     code,
-    /<TextField\n\s+id="sign-in-password"\n\s+name="password"\n\s+label="Password"\n\s+type="password"\n\s+autoComplete="current-password"\n\s+required\n\s+errors=\{fieldErrors\.password\}\n\s+\/>/,
+    // DEV-001 pass 7 (Auth.dc.html): with the recovery link beside the label.
+    /<TextField\n\s+id="sign-in-password"\n\s+name="password"\n\s+label="Password"\n\s+labelAside=\{\n\s+<TextLink href="\/forgot-password" size="xs">\n\s+Forgot password\?\n\s+<\/TextLink>\n\s+\}\n\s+type="password"\n\s+autoComplete="current-password"\n\s+required\n\s+errors=\{fieldErrors\.password\}\n\s+\/>/,
   );
   assert.match(
     code,
-    /<Button variant="primary" type="submit" disabled=\{pending\}>\n\s+Sign in\n\s+<\/Button>/,
+    // DEV-001 pass 7 (Auth.dc.html): the full-width account button.
+    /<Button variant="primary" type="submit" disabled=\{pending\} block>\n\s+Sign in\n\s+<\/Button>/,
   );
   // State is read only to choose a fixed message or to present the fixed
   // field messages from validation.

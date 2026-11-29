@@ -2748,13 +2748,15 @@ test("36. the sign-up page is an accessible design-system form with show and hid
     code,
     /<TextField\n\s+id="sign-up-email"\n\s+name="email"\n\s+label="Email address"\n\s+type="email"\n\s+autoComplete="email"\n\s+autoCapitalize="none"\n\s+spellCheck=\{false\}\n\s+required\n\s+errors=\{fieldErrors\.email\}\n\s+\/>/,
   );
+  // DEV-001 pass 7 (PASS6-SPEC §4 row 29): each password's show and hide
+  // control sits beside its label (pinned below).
   assert.match(
     code,
-    /<TextField\n\s+id="sign-up-password"\n\s+name="password"\n\s+label="Password"\n\s+type=\{passwordShown \? "text" : "password"\}\n\s+autoComplete="new-password"\n\s+autoCapitalize="none"\n\s+spellCheck=\{false\}\n\s+required\n\s+hint="Use at least 15 characters\. Emojis aren't allowed\."\n\s+errors=\{fieldErrors\.password\}\n\s+\/>/,
+    /<TextField\n\s+id="sign-up-password"\n\s+name="password"\n\s+label="Password"\n\s+labelAside=\{\n[\s\S]*?\n\s+\}\n\s+type=\{passwordShown \? "text" : "password"\}\n\s+autoComplete="new-password"\n\s+autoCapitalize="none"\n\s+spellCheck=\{false\}\n\s+required\n\s+hint="Use at least 15 characters\. Emojis aren't allowed\."\n\s+errors=\{fieldErrors\.password\}\n\s+\/>/,
   );
   assert.match(
     code,
-    /<TextField\n\s+id="sign-up-confirm-password"\n\s+name="confirm_password"\n\s+label="Confirm password"\n\s+type=\{confirmationShown \? "text" : "password"\}\n\s+autoComplete="new-password"\n\s+autoCapitalize="none"\n\s+spellCheck=\{false\}\n\s+required\n\s+errors=\{fieldErrors\.confirm_password\}\n\s+\/>/,
+    /<TextField\n\s+id="sign-up-confirm-password"\n\s+name="confirm_password"\n\s+label="Confirm password"\n\s+labelAside=\{\n[\s\S]*?\n\s+\}\n\s+type=\{confirmationShown \? "text" : "password"\}\n\s+autoComplete="new-password"\n\s+autoCapitalize="none"\n\s+spellCheck=\{false\}\n\s+required\n\s+errors=\{fieldErrors\.confirm_password\}\n\s+\/>/,
   );
   // DEV-001: the design's first and last names, side by side, each labelled
   // with its own autocomplete token and its own server message.
@@ -2781,21 +2783,25 @@ test("36. the sign-up page is an accessible design-system form with show and hid
     /\n {2}const agreementErrors = fieldErrors\[AGREEMENT_FIELD\] \?\? \[\];\n/,
   );
   // Each show and hide control is a native button (the design system's
-  // default type), named for its state and pointed at its own field, so it
-  // is keyboard-operable and never submits the form.
+  // default type), pointed at its own field, so it is keyboard-operable and
+  // never submits the form. DEV-001 pass 7 (PASS6-SPEC §4 row 29;
+  // Auth.dc.html): it sits beside its field's label as the label's aside, a
+  // toggle with a fixed accessible name whose pressed state says whether the
+  // password is shown; its visible text is the design's Show or Hide.
   assert.match(
     code,
-    /<Button\n\s+variant="tertiary"\n\s+aria-controls="sign-up-password"\n\s+onClick=\{\(\) => setPasswordShown\(!passwordShown\)\}\n\s+>\n\s+\{passwordShown \? "Hide password" : "Show password"\}\n\s+<\/Button>/,
+    /labelAside=\{\n\s+<Button\n\s+variant="tertiary"\n\s+aria-controls="sign-up-password"\n\s+aria-label="Show password"\n\s+aria-pressed=\{passwordShown\}\n\s+onClick=\{\(\) => setPasswordShown\(!passwordShown\)\}\n\s+>\n\s+\{passwordShown \? "Hide" : "Show"\}\n\s+<\/Button>\n\s+\}/,
   );
   assert.match(
     code,
-    /<Button\n\s+variant="tertiary"\n\s+aria-controls="sign-up-confirm-password"\n\s+onClick=\{\(\) => setConfirmationShown\(!confirmationShown\)\}\n\s+>\n\s+\{confirmationShown\n\s+\? "Hide confirm password"\n\s+: "Show confirm password"\}\n\s+<\/Button>/,
+    /labelAside=\{\n\s+<Button\n\s+variant="tertiary"\n\s+aria-controls="sign-up-confirm-password"\n\s+aria-label="Show confirm password"\n\s+aria-pressed=\{confirmationShown\}\n\s+onClick=\{\(\) => setConfirmationShown\(!confirmationShown\)\}\n\s+>\n\s+\{confirmationShown \? "Hide" : "Show"\}\n\s+<\/Button>\n\s+\}/,
   );
   assert.equal(code.match(/\btype="button"/g), null);
   assert.equal(code.match(/<Button\b/g).length, 3);
+  // DEV-001 pass 7 (row 29): the design's full-width account button.
   assert.match(
     code,
-    /<Button variant="primary" type="submit" disabled=\{pending\}>\n\s+Create account\n\s+<\/Button>/,
+    /<Button variant="primary" type="submit" disabled=\{pending\} block>\n\s+Create account\n\s+<\/Button>/,
   );
   // State is read only to choose a fixed message or present fixed field
   // messages.
@@ -2838,14 +2844,17 @@ test("36. the sign-up page is an accessible design-system form with show and hid
     '<Eyebrow>{attorneyPath ? "Apply to join" : "Sign up"}</Eyebrow>',
     '{attorneyPath ? "Create your attorney account" : "Create your account"}',
     '{attorneyPath ? ( <Text tone="muted"> Start with your Rosuno account. Once you confirm your email address, you&apos;ll continue to the attorney application. Creating an account doesn&apos;t verify you or make you visible to clients: your application is reviewed separately. </Text> ) : (',
-    '{attorneyPath ? ( <Text tone="muted"> Already have a Rosuno account? Sign in with it instead, and you&apos;ll continue to the attorney application. </Text> ) : ( <Text tone="muted">Are you an attorney?</Text> )}',
-    '{attorneyPath ? ( <ButtonLink variant="tertiary" href="/sign-up"> Looking for legal help? Create a client account </ButtonLink> ) : ( <ButtonLink variant="tertiary" href="/sign-up?path=attorney"> Apply to join as an attorney </ButtonLink> )}',
-    'href={ attorneyPath ? "/sign-in?continuation=%2Fattorney%2Fapply" : "/sign-in" }',
+    // DEV-001 pass 7 (row 29): the design's plain questions with a text
+    // link: sign in (the attorney entry continuing to its application), and
+    // the other entry.
+    '<Text tone="muted"> {attorneyPath ? "Already have a Rosuno account? You\'ll continue to the attorney application." : "Already have an account?"}{" "} <TextLink href={ attorneyPath ? "/sign-in?continuation=%2Fattorney%2Fapply" : "/sign-in" } > Sign in </TextLink> </Text>',
+    '<Text tone="muted"> {attorneyPath ? "Looking for legal help?" : "Are you an attorney?"}{" "} <TextLink href={attorneyPath ? "/sign-up" : "/sign-up?path=attorney"} > {attorneyPath ? "Create a client account" : "Apply to join"} </TextLink> </Text>',
   ];
   for (const piece of attorneyCopy) {
     assert.equal(flat.split(piece).length, 2, piece);
   }
-  assert.equal(code.match(/\battorneyPath\b/g).length, 10);
+  // DEV-001 pass 7 (row 29): the two links' copy reads the entry twice more.
+  assert.equal(code.match(/\battorneyPath\b/g).length, 12);
   assert.doesNotMatch(
     flat,
     /\b(?:created|sent|success|welcome|verified|signed in)\b/i,
@@ -2886,9 +2895,18 @@ test("36. the sign-up page is an accessible design-system form with show and hid
     [...code.matchAll(/\bdensity="([^"]+)"/g)].map((match) => match[1]),
     [],
   );
+  // DEV-001 pass 7 (row 29): the sign-in and other-entry links are the
+  // fixed pairs pinned above; the header's logo returns home.
   assert.deepEqual(
     [...code.matchAll(/\bhref="([^"]+)"/g)].map((match) => match[1]),
-    ["/terms", "/privacy", "/", "/sign-up", "/sign-up?path=attorney"],
+    ["/terms", "/privacy"],
+  );
+  assert.deepEqual(
+    [...flat.matchAll(/\bhref=\{([^}]+)\}/g)].map((match) => match[1].trim()),
+    [
+      'attorneyPath ? "/sign-in?continuation=%2Fattorney%2Fapply" : "/sign-in"',
+      'attorneyPath ? "/sign-up" : "/sign-up?path=attorney"',
+    ],
   );
   assert.doesNotMatch(
     source,
@@ -4985,13 +5003,24 @@ test("37. the privileged module stays server-only, and no public signUp or enrol
 
 test("38. registration navigation is fixed first-party links on the sign-in and home pages", () => {
   // MVP-001 S1 (D-1 corrected forward to the sign-in page): while account
-  // creation is refused by design, sign-in offers no account-creation link;
-  // its only links are exactly the recovery link and the home page.
+  // creation was refused by design, sign-in offered no account-creation
+  // link. DEV-001 pass 7 (PASS6-SPEC §4 row 28; P2-923 DECISION C opened
+  // self-registration): the design's sign-up question links exactly one of
+  // the two fixed sign-up entries, chosen by the fixed copy of the checked
+  // continuation (src/presentation/sign-in-entry.ts); the recovery link is
+  // the page's one literal address and the header's logo returns home.
   const signIn = codeOf(read("app/sign-in/page.tsx"));
   assert.doesNotMatch(signIn, /\/sign-up|Create an account/);
   assert.deepEqual(
     [...signIn.matchAll(/\bhref="([^"]*)"/g)].map((match) => match[1]),
-    ["/forgot-password", "/"],
+    ["/forgot-password"],
+  );
+  const entry = codeOf(read("src/presentation/sign-in-entry.ts"));
+  assert.deepEqual(
+    [...entry.matchAll(/^ {2}switchHref: "([^"]*)",$/gm)].map(
+      (match) => match[1],
+    ),
+    ["/sign-up", "/sign-up?path=attorney"],
   );
   // P2-923 (DECISION C) activated hosted self-registration, so the site
   // chrome's visitor header offers sign-up beside sign-in (DEV-001, the

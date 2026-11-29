@@ -2487,15 +2487,30 @@ test("30. the request page is an accessible design-system form whose copy never 
 
 test("31. the sign-in page gains one fixed, keyboard-reachable recovery link and nothing else", () => {
   const code = codeOf(read("app/sign-in/page.tsx"));
+  // DEV-001 pass 7 (PASS6-SPEC §4 row 28; Auth.dc.html): the recovery link
+  // sits beside the password label as the design's text link, and the
+  // full-width Sign in follows the fields.
   assert.match(
     code,
-    /<Button variant="primary" type="submit" disabled=\{pending\}>\n\s+Sign in\n\s+<\/Button>\n\s+<ButtonLink variant="tertiary" href="\/forgot-password">\n\s+Forgot password\?\n\s+<\/ButtonLink>\n\s+<ButtonLink variant="tertiary" href="\/">/,
+    /labelAside=\{\n\s+<TextLink href="\/forgot-password" size="xs">\n\s+Forgot password\?\n\s+<\/TextLink>\n\s+\}/,
+  );
+  assert.match(
+    code,
+    /<Button variant="primary" type="submit" disabled=\{pending\} block>\n\s+Sign in\n\s+<\/Button>/,
   );
   assert.equal(code.match(/href="\/forgot-password"/g)?.length, 1);
-  // MVP-001 S1: no account-creation link while registration is refused.
+  // MVP-001 S1: no account-creation link while registration was refused.
+  // DEV-001 pass 7: registration is open (the sign-up page), so the design's
+  // sign-up question links one of the two fixed sign-up paths, from the
+  // fixed copy of the checked continuation; the recovery link is the one
+  // literal address.
   assert.deepEqual(
     [...code.matchAll(/\bhref="([^"]*)"/g)].map((match) => match[1]),
-    ["/forgot-password", "/"],
+    ["/forgot-password"],
+  );
+  assert.deepEqual(
+    [...code.matchAll(/\bhref=\{([^}]*)\}/g)].map((match) => match[1]),
+    ["entry.switchHref"],
   );
   // Sign-in itself is untouched: one form, submitted through the same action.
   assert.equal(code.match(/<form\b[^>]*>/g)?.length, 1);

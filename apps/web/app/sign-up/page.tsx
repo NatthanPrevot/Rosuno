@@ -12,9 +12,7 @@ import type { FieldErrors } from "../../src/application/form-operation.ts";
 import {
   Alert,
   Button,
-  ButtonLink,
   Choice,
-  Cluster,
   Columns,
   Eyebrow,
   Heading,
@@ -23,6 +21,7 @@ import {
   Surface,
   Text,
   TextField,
+  TextLink,
 } from "../../src/presentation/design-system.tsx";
 import {
   ATTORNEY_AUTH_ASIDE,
@@ -51,7 +50,12 @@ import { register } from "./actions.ts";
 // Both entries take the design's first and last names (the account's display
 // name) and its required acknowledgment of the Terms and Privacy notice,
 // whose final wording is pending counsel (the design's placeholder), checked
-// again on the server.
+// again on the server. DEV-001 pass 7 (PASS6-SPEC §4 row 29; Auth.dc.html):
+// each password's show and hide toggle sits beside its label (a pressed
+// toggle with a fixed name), Create account fills the card's width, and the
+// sign-in and other-entry links are the design's plain questions with a
+// text link (the attorney entry's sign-in keeps its continuation); the
+// header's logo returns home.
 export default function SignUpPage({
   searchParams,
 }: {
@@ -172,6 +176,17 @@ export default function SignUpPage({
                 id="sign-up-password"
                 name="password"
                 label="Password"
+                labelAside={
+                  <Button
+                    variant="tertiary"
+                    aria-controls="sign-up-password"
+                    aria-label="Show password"
+                    aria-pressed={passwordShown}
+                    onClick={() => setPasswordShown(!passwordShown)}
+                  >
+                    {passwordShown ? "Hide" : "Show"}
+                  </Button>
+                }
                 type={passwordShown ? "text" : "password"}
                 autoComplete="new-password"
                 autoCapitalize="none"
@@ -180,19 +195,21 @@ export default function SignUpPage({
                 hint="Use at least 15 characters. Emojis aren't allowed."
                 errors={fieldErrors.password}
               />
-              <Cluster>
-                <Button
-                  variant="tertiary"
-                  aria-controls="sign-up-password"
-                  onClick={() => setPasswordShown(!passwordShown)}
-                >
-                  {passwordShown ? "Hide password" : "Show password"}
-                </Button>
-              </Cluster>
               <TextField
                 id="sign-up-confirm-password"
                 name="confirm_password"
                 label="Confirm password"
+                labelAside={
+                  <Button
+                    variant="tertiary"
+                    aria-controls="sign-up-confirm-password"
+                    aria-label="Show confirm password"
+                    aria-pressed={confirmationShown}
+                    onClick={() => setConfirmationShown(!confirmationShown)}
+                  >
+                    {confirmationShown ? "Hide" : "Show"}
+                  </Button>
+                }
                 type={confirmationShown ? "text" : "password"}
                 autoComplete="new-password"
                 autoCapitalize="none"
@@ -200,17 +217,6 @@ export default function SignUpPage({
                 required
                 errors={fieldErrors.confirm_password}
               />
-              <Cluster>
-                <Button
-                  variant="tertiary"
-                  aria-controls="sign-up-confirm-password"
-                  onClick={() => setConfirmationShown(!confirmationShown)}
-                >
-                  {confirmationShown
-                    ? "Hide confirm password"
-                    : "Show confirm password"}
-                </Button>
-              </Cluster>
               <Choice
                 type="checkbox"
                 id="sign-up-agreement"
@@ -247,45 +253,33 @@ export default function SignUpPage({
                   ))}
                 </ul>
               ) : null}
-              <Cluster>
-                <Button variant="primary" type="submit" disabled={pending}>
-                  Create account
-                </Button>
-                <ButtonLink
-                  variant="secondary"
-                  href={
-                    attorneyPath
-                      ? "/sign-in?continuation=%2Fattorney%2Fapply"
-                      : "/sign-in"
-                  }
-                >
-                  Sign in instead
-                </ButtonLink>
-                <ButtonLink variant="tertiary" href="/">
-                  Return to the home page
-                </ButtonLink>
-              </Cluster>
+              <Button variant="primary" type="submit" disabled={pending} block>
+                Create account
+              </Button>
             </Stack>
           </form>
-          {attorneyPath ? (
-            <Text tone="muted">
-              Already have a Rosuno account? Sign in with it instead, and
-              you&apos;ll continue to the attorney application.
-            </Text>
-          ) : (
-            <Text tone="muted">Are you an attorney?</Text>
-          )}
-          <Cluster>
-            {attorneyPath ? (
-              <ButtonLink variant="tertiary" href="/sign-up">
-                Looking for legal help? Create a client account
-              </ButtonLink>
-            ) : (
-              <ButtonLink variant="tertiary" href="/sign-up?path=attorney">
-                Apply to join as an attorney
-              </ButtonLink>
-            )}
-          </Cluster>
+          <Text tone="muted">
+            {attorneyPath
+              ? "Already have a Rosuno account? You'll continue to the attorney application."
+              : "Already have an account?"}{" "}
+            <TextLink
+              href={
+                attorneyPath
+                  ? "/sign-in?continuation=%2Fattorney%2Fapply"
+                  : "/sign-in"
+              }
+            >
+              Sign in
+            </TextLink>
+          </Text>
+          <Text tone="muted">
+            {attorneyPath ? "Looking for legal help?" : "Are you an attorney?"}{" "}
+            <TextLink
+              href={attorneyPath ? "/sign-up" : "/sign-up?path=attorney"}
+            >
+              {attorneyPath ? "Create a client account" : "Apply to join"}
+            </TextLink>
+          </Text>
         </Stack>
       </Surface>
     </AuthFrame>
