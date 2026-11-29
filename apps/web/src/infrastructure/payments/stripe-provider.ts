@@ -35,6 +35,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 import {
+  CHECKOUT_RETURNED,
   isAmountMinor,
   isCurrencyCode,
   isObservation,
@@ -431,7 +432,9 @@ export function createStripeProvider(options: StripeProviderOptions = {}):
             input.paymentId,
           [`metadata[${PAYMENT_METADATA_KEY}]`]: input.paymentId,
           client_reference_id: input.paymentId,
-          success_url: returnUrl,
+          // DEV-001 (hosted E2E D1): only the success return says so, so
+          // the request page checks the payment only after it.
+          success_url: `${returnUrl}?checkout=${CHECKOUT_RETURNED}`,
           cancel_url: returnUrl,
           expires_at: input.expiresAt,
         },

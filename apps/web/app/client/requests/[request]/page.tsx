@@ -53,7 +53,11 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
-import { resolveRequestPayment } from "../../../../src/application/client-payments.ts";
+import {
+  paymentCheckInFlight,
+  resolveRequestPayment,
+} from "../../../../src/application/client-payments.ts";
+import { CHECKOUT_RETURNED } from "../../../../src/application/payments.ts";
 import { clientConsultationPathFor } from "../../../../src/application/consultations.ts";
 import {
   resolveConsultationRequest,
@@ -195,8 +199,11 @@ function Row({
 
 export default async function RequestPage({
   params,
+  searchParams,
 }: {
   readonly params: Promise<{ readonly request: string }>;
+  // DEV-001 (hosted E2E D1): the success return from Checkout.
+  readonly searchParams: Promise<{ readonly checkout?: string | string[] }>;
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
@@ -276,8 +283,18 @@ export default async function RequestPage({
     "awaiting_attorney",
   ].includes(view.displayState);
   const accepted = decision !== null && decision.state === "accepted";
-  const checkingPayment =
-    latest !== null && latest.state === "pending_authorization";
+  // DEV-001 (hosted E2E D1): "Checking your payment" only right after a
+  // success return from Checkout, while a confirmation is plausibly in
+  // flight; an attempt the client left open shows the payment panel again
+  // ("Continue to payment") with the server-anchored time left.
+  const serverNow = CLIENT_CONSULTATION_SOURCES.clock();
+  const { checkout } = await searchParams;
+  const checkingPayment = paymentCheckInFlight(
+    latest,
+    checkout === CHECKOUT_RETURNED,
+    record.responseDeadline,
+    serverNow,
+  );
   const live =
     undecided ||
     checkingPayment ||
@@ -297,7 +314,6 @@ export default async function RequestPage({
   // state: the Request is not with the attorney until its payment is
   // checked, so the design's "Pay now to send your request" panel shows the
   // stored deadline the payment must beat.
-  const serverNow = CLIENT_CONSULTATION_SOURCES.clock();
   const first = firstNameOf(record.attorneyName);
   const payNow =
     payment !== null &&
@@ -309,6 +325,15 @@ export default async function RequestPage({
   // restarts then); the ring's window starts there.
   const windowStart = latest?.authorizedAt ?? record.createdAt;
   const meetDone = accepted && decision.consultationState === "completed";
+  // DEV-001 (hosted E2E D1): the payment comes before the attorney sees the
+  // Request: its step says so, or its latest attempt began before any
+  // decision.
+  const paymentFirst =
+    payment?.step === "authorization_required" ||
+    (latest !== null &&
+      (decision === null ||
+        decision.decidedAt === null ||
+        Date.parse(latest.createdAt) < Date.parse(decision.decidedAt)));
   const aside = (
     <aside className="panel l-p22-24" aria-labelledby="request-attorney">
       <p className="lbl-sm">Request</p>
@@ -430,7 +455,11 @@ export default async function RequestPage({
         >
           <AuthorizePaymentForm
             requestId={record.id}
-            label="Complete payment"
+            label={
+              latest?.state === "pending_authorization"
+                ? CONTINUE_LABEL
+                : "Complete payment"
+            }
           />
         </DeadlinePanel>
       ) : null}
@@ -587,14 +616,31 @@ export default async function RequestPage({
       ) : null}
       <Timeline
         items={[
-          { title: "Request sent", at: record.createdAt },
-          ...(latest === null && payment?.step !== "authorization_required"
-            ? []
-            : [
+          // DEV-001 (hosted E2E D1): when the payment is authorized before
+          // the attorney decides, the Request reaches the attorney only once
+          // its payment is checked; until then it is only started.
+          ...(paymentFirst
+            ? [
+                { title: "Request started", at: record.createdAt },
                 {
                   title: "Payment authorization recorded",
                   at: latest?.authorizedAt ?? null,
                 },
+                {
+                  title: "Request sent to the attorney",
+                  at: latest?.authorizedAt ?? null,
+                },
+              ]
+            : [
+                { title: "Request sent", at: record.createdAt },
+                ...(latest === null
+                  ? []
+                  : [
+                      {
+                        title: "Payment authorization recorded",
+                        at: latest.authorizedAt,
+                      },
+                    ]),
               ]),
           {
             title:

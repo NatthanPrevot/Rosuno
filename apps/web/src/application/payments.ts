@@ -282,6 +282,10 @@ export type PaymentProvider = {
 // the release (the Request's expiry enqueues it, and an authorization after
 // the Request ended is released, never captured).
 export const CHECKOUT_MIN_SECONDS = 31 * 60;
+
+// DEV-001 (hosted E2E D1): the query value Checkout's success return carries
+// to the request page (the cancel return carries none).
+export const CHECKOUT_RETURNED = "returned";
 export const CHECKOUT_MAX_SECONDS = 23 * 60 * 60 + 59 * 60;
 
 // The checkout expiry for a canonical bound (the earliest of the quote

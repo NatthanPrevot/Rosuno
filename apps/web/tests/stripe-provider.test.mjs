@@ -267,7 +267,9 @@ test("S7-L3-2 (simulated) a Checkout Session in payment mode with manual capture
     "payment_intent_data[metadata][rosuno_payment_transaction]": PAYMENT,
     "metadata[rosuno_payment_transaction]": PAYMENT,
     client_reference_id: PAYMENT,
-    success_url: `${ORIGIN}/client/requests/${REQUEST}`,
+    // DEV-001 (hosted E2E D1): the success return marks itself, so the
+    // request page checks the payment only after it.
+    success_url: `${ORIGIN}/client/requests/${REQUEST}?checkout=returned`,
     cancel_url: `${ORIGIN}/client/requests/${REQUEST}`,
     expires_at: "1800000000",
   });
