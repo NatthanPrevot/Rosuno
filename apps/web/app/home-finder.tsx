@@ -114,6 +114,44 @@ function CompassIcon() {
   );
 }
 
+// DEV-001 visual reconciliation: the design's chevron after "Choose a legal
+// issue" and arrow after "Browse all attorneys" (Home.dc.html finder).
+function ChevronIcon() {
+  return (
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+function ArrowIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M5 12h14M13 6l6 6-6 6" />
+    </svg>
+  );
+}
+
 export function HomeFinder({ practiceAreas, jurisdictions }: HomeFinderProps) {
   const inputId = useId();
   const [text, setText] = useState("");
@@ -385,6 +423,7 @@ export function HomeFinder({ practiceAreas, jurisdictions }: HomeFinderProps) {
           >
             <GridIcon size={15} />
             Choose a legal issue
+            <ChevronIcon />
           </button>
         ) : (
           <span className="tok l-ml8">
@@ -421,6 +460,7 @@ export function HomeFinder({ practiceAreas, jurisdictions }: HomeFinderProps) {
         <span className="fsep" aria-hidden="true" />
         <a className="fopt" href="/find-an-attorney">
           Browse all attorneys
+          <ArrowIcon />
         </a>
       </div>
     </form>

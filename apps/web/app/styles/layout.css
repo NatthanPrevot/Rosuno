@@ -1,5 +1,7 @@
 /* Layout classes replacing the prototype's static inline styles (generated, one class per distinct style,
-   values unchanged). !important keeps the precedence the inline styles had; the Content-Security-Policy refuses inline styles. */
+   values unchanged). !important keeps the precedence the inline styles had; the Content-Security-Policy refuses inline styles.
+   DEV-001 visual reconciliation: l-mt24, l-mt32 and l-mt44 (the design's spacing steps) are added in the same form, because
+   ported pages name them and no generated class carried them. */
 
 .rz .l-aicenter-g0,
 .rzw .l-aicenter-g0 {
@@ -2567,6 +2569,10 @@
   padding-top: 24px !important;
   border-top: 1px solid var(--line) !important;
 }
+.rz .l-mt24,
+.rzw .l-mt24 {
+  margin-top: 24px !important;
+}
 .rz .l-mt28,
 .rzw .l-mt28 {
   margin-top: 28px !important;
@@ -2586,6 +2592,10 @@
 .rzw .l-mt32-p26-28 {
   margin-top: 32px !important;
   padding: 26px 28px !important;
+}
+.rz .l-mt32,
+.rzw .l-mt32 {
+  margin-top: 32px !important;
 }
 .rz .l-mt4,
 .rzw .l-mt4 {
@@ -2633,6 +2643,10 @@
   padding-top: 22px !important;
   border-top: 1px solid var(--line) !important;
   gap: 24px !important;
+}
+.rz .l-mt44,
+.rzw .l-mt44 {
+  margin-top: 44px !important;
 }
 .rz .l-mt56,
 .rzw .l-mt56 {

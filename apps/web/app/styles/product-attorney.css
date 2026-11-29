@@ -531,6 +531,12 @@
   padding: 0;
   list-style: none;
 }
+/* DEV-001 visual reconciliation: the design's paper page behind the application (the frame's l-bgpaper-minh100vh
+   class sits on the .rz root itself, where the .rz-scoped layout rule cannot reach it). */
+.rz.rz-apply {
+  background: var(--paper);
+  min-height: 100vh;
+}
 @media (max-width: 760px) {
   .rz.rz-apply .ap-grid {
     grid-template-columns: minmax(0, 1fr) !important;

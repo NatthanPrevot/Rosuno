@@ -70,6 +70,27 @@ function Breadcrumbs() {
   );
 }
 
+// DEV-001 visual reconciliation: the design's compass before "Help me find
+// an attorney" (Browse.dc.html header).
+function CompassIcon() {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8z" />
+    </svg>
+  );
+}
+
 function Heading() {
   return (
     <div className="row between l-mt14-aiflex-end-g32">
@@ -84,6 +105,7 @@ function Heading() {
         <p className="sm muted">{DIRECTORY_NOTE}</p>
       </div>
       <a className="link sm" href="/client/intakes">
+        <CompassIcon />
         Help me find an attorney
       </a>
     </div>
@@ -138,7 +160,15 @@ export default async function FindAnAttorneyPage({
         <Breadcrumbs />
         <Heading />
         {view.jurisdictions.length === 0 ? (
-          <p className="body l-mt24">{NO_JURISDICTIONS}</p>
+          // DEV-001 visual reconciliation: the design's empty-state panel.
+          <div className="panel stack l-mt18-p48-aicenter-tacenter">
+            <p className="h3 l-fs22-mt16">{NO_JURISDICTIONS}</p>
+            <div className="row l-g8-mt20">
+              <a className="btn btn-line" href="/client/intakes">
+                Help me find an attorney
+              </a>
+            </div>
+          </div>
         ) : (
           <form action="/find-an-attorney" method="get">
             <div className="fbar l-mt24-posrelative-z20 rz-fbar">
