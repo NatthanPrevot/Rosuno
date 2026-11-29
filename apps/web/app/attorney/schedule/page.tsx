@@ -217,7 +217,7 @@ export default async function AttorneySchedulePage() {
           Your schedule could not be read right now. Please try again later.
         </Alert>
         <Cluster>
-          <ButtonLink variant="tertiary" href="/attorney">
+          <ButtonLink variant="tertiary" href="/attorney/dashboard">
             Attorney workspace
           </ButtonLink>
         </Cluster>

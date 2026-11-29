@@ -227,7 +227,7 @@ export default async function ProfessionalSetupPage() {
           changed until it can. Please try again later.
         </Alert>
         <Cluster>
-          <ButtonLink variant="tertiary" href="/attorney">
+          <ButtonLink variant="tertiary" href="/attorney/dashboard">
             Attorney workspace
           </ButtonLink>
         </Cluster>

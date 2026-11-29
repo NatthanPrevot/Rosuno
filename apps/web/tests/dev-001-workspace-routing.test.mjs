@@ -206,13 +206,14 @@ test("DWR-1. the routing matrix: each standing lands on exactly one fixed destin
     [ready({ attorney: "in-progress" }), "/attorney/professional"],
     [ready({ attorney: "more-information" }), "/attorney/professional"],
     [ready({ attorney: "under-review" }), "/attorney/application"],
-    [ready({ attorney: "approved" }), "/attorney"],
+    // DEV-001 pass 7 (O1): an approved attorney lands on the Overview.
+    [ready({ attorney: "approved" }), "/attorney/dashboard"],
     [ready({ attorney: "suspended" }), "/attorney/application"],
     [ready({ attorney: "removed" }), "/attorney/application"],
     // The hint never outranks an attorney profile's own standing.
     [
       ready({ attorney: "approved", registrationPath: "attorney" }),
-      "/attorney",
+      "/attorney/dashboard",
     ],
     [
       ready({ attorney: "under-review", registrationPath: "client" }),
@@ -258,7 +259,8 @@ test("DWR-2. resolved end to end: the owner's defect (attorney entry, confirmed 
     [{}, "/client"],
     [{ attorney: { profile_state: "applicant" } }, "/attorney/professional"],
     [{ attorney: { profile_state: "under_review" } }, "/attorney/application"],
-    [{ attorney: { profile_state: "approved" } }, "/attorney"],
+    // DEV-001 pass 7 (O1): the Overview.
+    [{ attorney: { profile_state: "approved" } }, "/attorney/dashboard"],
     [{ attorney: { profile_state: "suspended" } }, "/attorney/application"],
     [{ attorney: { profile_state: "removed" } }, "/attorney/application"],
     [{ staff: { staff_state: "active" } }, "/staff"],
@@ -267,7 +269,7 @@ test("DWR-2. resolved end to end: the owner's defect (attorney entry, confirmed 
         staff: { staff_state: "deactivated" },
         attorney: { profile_state: "approved" },
       },
-      "/attorney",
+      "/attorney/dashboard",
     ],
     [{ user: { account_state: "pending_verification" } }, "/auth/confirm"],
     [{ user: { account_state: "suspended" } }, "/client"],
@@ -581,7 +583,8 @@ test("DWR-6. an account with several roles lands on the highest one and sees lin
   const approved = ready({ attorney: "approved" });
   assert.deepEqual(workspacesOf(approved)[0], {
     role: "attorney",
-    href: "/attorney",
+    // DEV-001 pass 7 (O1): the Overview.
+    href: "/attorney/dashboard",
     label: "Attorney workspace",
   });
   assert.equal(accountSummaryOf(approved, "attorney").standing, null);
@@ -1263,7 +1266,8 @@ test("DWR-13. the application status page: each stage is a coherent attorney pag
       title: "Application under review",
       primary: "/attorney/professional",
     },
-    approved: { title: "Application approved", primary: "/attorney" },
+    // DEV-001 pass 7 (O1): the approved application opens the Overview.
+    approved: { title: "Application approved", primary: "/attorney/dashboard" },
   };
   for (const [state, expected] of Object.entries(stages)) {
     const page = await renderStatus({ attorney: { profile_state: state } });

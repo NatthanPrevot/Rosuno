@@ -474,9 +474,12 @@ export async function resolveAccountStanding(
 // ---------------------------------------------------------------------------
 
 // Every place routing ever sends a request: fixed first-party paths only.
+// DEV-001 pass 7 (hosted run observation O1): an approved attorney lands on
+// the workspace Overview (/attorney/dashboard, the design's home of the
+// attorney workspace), not the restricted entry page at /attorney.
 export const WORKSPACE_DESTINATIONS = Object.freeze([
   "/staff",
-  "/attorney",
+  "/attorney/dashboard",
   "/attorney/professional",
   "/attorney/application",
   "/attorney/apply",
@@ -489,15 +492,15 @@ export type WorkspaceDestination = (typeof WORKSPACE_DESTINATIONS)[number];
 // Where each attorney application standing continues: the application
 // itself (the professional setup, which shows any staff request for more
 // information) while it is being prepared, the application status page
-// while it is with Rosuno or no longer active, and the attorney workspace
-// once approved.
+// while it is with Rosuno or no longer active, and the attorney workspace's
+// Overview once approved.
 export const ATTORNEY_DESTINATIONS: Readonly<
   Record<AttorneyStanding, WorkspaceDestination>
 > = Object.freeze({
   "in-progress": "/attorney/professional",
   "more-information": "/attorney/professional",
   "under-review": "/attorney/application",
-  approved: "/attorney",
+  approved: "/attorney/dashboard",
   suspended: "/attorney/application",
   removed: "/attorney/application",
 });

@@ -332,8 +332,9 @@ export function stepUpRefusalOf(
 // ---------------------------------------------------------------------------
 
 // The only places a step-up or enrollment ever returns to.
+// DEV-001 pass 7 (O1): the attorney workspace's Overview.
 export const STEP_UP_DESTINATIONS = Object.freeze({
-  attorney: "/attorney",
+  attorney: "/attorney/dashboard",
   staff: "/staff",
 } as const);
 export type StepUpDestination =

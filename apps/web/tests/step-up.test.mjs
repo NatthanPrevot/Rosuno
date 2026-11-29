@@ -393,8 +393,9 @@ test("S2-A4. a stopped page goes only to a fixed account page, and a stopped cha
 });
 
 test("S2-A5. the return destination is one of two fixed workspaces chosen among the principal's own kinds: never an open redirect", () => {
+  // DEV-001 pass 7 (O1): the attorney workspace's Overview.
   assert.deepEqual(STEP_UP_DESTINATIONS, {
-    attorney: "/attorney",
+    attorney: "/attorney/dashboard",
     staff: "/staff",
   });
   assertFrozen(STEP_UP_DESTINATIONS);
@@ -465,7 +466,8 @@ test("S2-A5. the return destination is one of two fixed workspaces chosen among 
     );
     assert.equal(
       stepUpDestinationOf(hostile, "attorney", ["attorney", "staff"]),
-      "/attorney",
+      // DEV-001 pass 7 (O1): the Overview.
+      "/attorney/dashboard",
       String(hostile),
     );
     // (A staff page names itself for a staff step-up.)
@@ -611,7 +613,8 @@ test("S2-A6. the security and step-up pages resolve one fixed state from the pri
     kind: "attorney",
     target: "attorney",
     stepUp: "/account/step-up?to=attorney",
-    destination: "/attorney",
+    // DEV-001 pass 7 (O1): the Overview.
+    destination: "/attorney/dashboard",
   });
   // DEV-001 (hosted E2E D2): the step-up view also names what its form
   // posts back and where a confirmed session continues.

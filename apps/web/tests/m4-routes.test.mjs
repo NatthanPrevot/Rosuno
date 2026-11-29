@@ -433,7 +433,8 @@ test("M4-R3. sign-in, no application, denied, and unavailable states show fixed 
     [
       attorneySources(w, me.authId, { provisioning: async () => null }),
       "Professional setup unavailable",
-      ["/attorney"],
+      // DEV-001 pass 7 (O1): the workspace link opens the Overview.
+      ["/attorney/dashboard"],
     ],
   ];
   for (const [sources, title, hrefs] of cases) {

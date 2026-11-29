@@ -217,7 +217,7 @@ function StatusPage({
               verified, eligible and set up.
             </Text>
             <Cluster>
-              <ButtonLink variant="primary" href="/attorney">
+              <ButtonLink variant="primary" href="/attorney/dashboard">
                 Open attorney workspace
               </ButtonLink>
               <ButtonLink variant="secondary" href="/attorney/professional">

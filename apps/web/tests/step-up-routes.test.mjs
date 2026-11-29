@@ -1023,10 +1023,11 @@ test("S2-R10. a confirmed code returns only to the fixed workspace; any other ou
       form({ code: "123456", to: "https://elsewhere.invalid" }),
     ),
     {
-      redirected: "/attorney",
+      // DEV-001 pass 7 (O1): the attorney workspace's Overview.
+      redirected: "/attorney/dashboard",
       log: [
-        ["revalidatePath", "/attorney"],
-        ["redirect", "/attorney"],
+        ["revalidatePath", "/attorney/dashboard"],
+        ["redirect", "/attorney/dashboard"],
       ],
     },
   );
