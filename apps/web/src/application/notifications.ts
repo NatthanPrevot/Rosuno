@@ -268,7 +268,9 @@ export const EMAIL_TEMPLATES: Readonly<
   },
   request_expired: {
     subject: "Your consultation request expired",
-    line: "Your consultation request expired without a decision.",
+    // DEV-001 (hosted E2E D9): true however the request expired (no
+    // decision in time, or a payment that was never completed).
+    line: "Your consultation request expired and will not go ahead.",
   },
   consultation_ready: {
     subject: "Your consultation is ready",

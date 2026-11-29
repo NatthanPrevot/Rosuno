@@ -84,3 +84,12 @@ test("E2E-D1-2. Checkout's success return marks itself; the page reads it strict
     /title: "Request sent to the attorney",\n\s+at: latest\?\.authorizedAt \?\? null,/,
   );
 });
+
+test("E2E-D9. the expiry notification's wording is true however the request expired", async () => {
+  const notifications = codeOf(read("src/application/notifications.ts"));
+  assert.match(
+    notifications,
+    /request_expired: \{\n\s+subject: "Your consultation request expired",\n\s+line: "Your consultation request expired and will not go ahead\.",/,
+  );
+  assert.doesNotMatch(notifications, /without a decision/);
+});
