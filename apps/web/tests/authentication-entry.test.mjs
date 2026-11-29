@@ -1183,6 +1183,9 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
   // exact path. DEV-001: website & appearance studio: and the studio
   // preview's draft stylesheet and editor status routes, each admitted by
   // its exact path.
+  // DEV-001: AUT-1 S2: and the gated build-info route, admitted by its exact
+  // path; it reads only the build output file and imports only the build
+  // commit reader and the environment configuration reader.
   assert.deepEqual(
     filesIn("app/").filter((path) => /(?:^|\/)route\.[jt]sx?$/.test(path)),
     [
@@ -1195,6 +1198,7 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
       "app/appearance/editor/route.ts",
       "app/appearance/theme.css/route.ts",
       "app/auth/confirm/route.ts",
+      "app/build-info/route.ts",
     ],
   );
   // DEV-001: website & appearance studio: the two preview routes have no

@@ -2531,6 +2531,9 @@ test("32. recovery adds exactly two routes, no route handler, and leaves signup 
   // status routes, admitted by their exact paths; they too know nothing of
   // recovery and import only the appearance adapter and the appearance
   // delivery module.
+  // DEV-001: AUT-1 S2: and the gated build-info route, admitted by its exact
+  // path; it reads only the build output file and imports only the build
+  // commit reader and the environment configuration reader.
   assert.deepEqual(
     filesIn("app/").filter((path) => /(?:^|\/)route\.[jt]sx?$/.test(path)),
     [
@@ -2543,6 +2546,7 @@ test("32. recovery adds exactly two routes, no route handler, and leaves signup 
       "app/appearance/editor/route.ts",
       "app/appearance/theme.css/route.ts",
       "app/auth/confirm/route.ts",
+      "app/build-info/route.ts",
     ],
   );
   for (const route of [
