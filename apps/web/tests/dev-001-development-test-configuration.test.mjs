@@ -130,7 +130,9 @@ test("DTC-1. the definitions are exactly the runbook's thirteen, frozen, labelle
     DEVELOPMENT_TEST_DEFINITIONS.map((d) => [d.key, d.parameters]),
   );
   assert.equal(byKey.scheduling.minimum_notice_seconds, 1800);
-  assert.equal(byKey.bookability.presence_window_seconds, 120);
+  // DEV-001 pass 5: 180 seconds, so a background tab slowed to about one
+  // heartbeat a minute survives one late beat (development value only).
+  assert.equal(byKey.bookability.presence_window_seconds, 180);
   assert.deepEqual(
     byKey["fee-options"].permitted_durations_minutes,
     [30, 60, 90],

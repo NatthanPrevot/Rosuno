@@ -1,0 +1,227 @@
+// DEV-001 pass 5: Talk Now in a background tab (the owner's decision of
+// 2026-11-29: an attorney stays available while the workspace tab is hidden,
+// provided connectivity, presence detection and alerts stay reliable, and
+// never indefinitely after the connection is lost).
+//
+// The pure helpers of src/presentation/talk-now-alerts.ts (title compose and
+// restore, the new-entry diff, the notification text), and static checks of
+// the presence, the heartbeat and the alerts module: the permission is asked
+// only by the explicit button, every desktop notification is guarded by an
+// already granted permission, its text carries only the modality, the
+// duration and the deadline, and nothing is stored in the browser.
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import {
+  OFF_TITLE_PREFIX,
+  REQUEST_TITLE_PREFIX,
+  alertTitle,
+  baseTitleOf,
+  newInstantEntries,
+  notificationBody,
+  respondByText,
+} from "../src/presentation/talk-now-alerts.ts";
+
+const appRoot = new URL("../", import.meta.url);
+const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
+const codeOf = (source) =>
+  source.replace(/^\s*\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
+
+const entry = (id, path = "instant") =>
+  Object.freeze({
+    id,
+    path,
+    modality: "video",
+    durationMinutes: 15,
+    slotStart: null,
+    decideBy: "2026-11-29T14:05:00Z",
+    createdAt: "2026-11-29T14:00:00Z",
+  });
+
+test("TNA-1. the alert title is composed over the page's own title and restored to it exactly", () => {
+  assert.equal(REQUEST_TITLE_PREFIX, "● Talk Now request — ");
+  assert.equal(OFF_TITLE_PREFIX, "Talk Now is off — ");
+  assert.equal(
+    alertTitle("request", "Requests"),
+    "● Talk Now request — Requests",
+  );
+  assert.equal(alertTitle("off", "Schedule"), "Talk Now is off — Schedule");
+  // Alerting twice never stacks prefixes, and either alert replaces the other.
+  assert.equal(
+    alertTitle("request", alertTitle("request", "Requests")),
+    "● Talk Now request — Requests",
+  );
+  assert.equal(
+    alertTitle("off", alertTitle("request", "Requests")),
+    "Talk Now is off — Requests",
+  );
+  for (const title of ["Requests", "", "Talk Now", "A — B"]) {
+    assert.equal(baseTitleOf(title), title);
+    assert.equal(baseTitleOf(alertTitle("request", title)), title);
+    assert.equal(baseTitleOf(alertTitle("off", title)), title);
+  }
+});
+
+test("TNA-2. only Talk Now Requests this tab has not seen yet raise an alert", () => {
+  const a = entry("a");
+  const b = entry("b");
+  const scheduled = entry("s", "scheduled");
+  assert.deepEqual(newInstantEntries([a, b, scheduled], []), [a, b]);
+  assert.deepEqual(newInstantEntries([a, b, scheduled], ["a"]), [b]);
+  assert.deepEqual(newInstantEntries([a, b], ["a", "b"]), []);
+  assert.deepEqual(newInstantEntries([], ["a"]), []);
+});
+
+test("TNA-3. the notification text is the modality, the duration and the response deadline, nothing else", () => {
+  assert.equal(
+    notificationBody("video", 15, "2:05 PM UTC"),
+    "Video · 15 minutes — respond by 2:05 PM UTC",
+  );
+  assert.equal(
+    notificationBody("phone_call", 1, null),
+    "Phone call · 1 minute",
+  );
+  assert.equal(respondByText(null), null);
+  assert.equal(respondByText("not a time"), null);
+  assert.match(
+    respondByText("2026-11-29T14:05:00Z"),
+    /^\d{1,2}:05\s[AP]M\s\S+$/u,
+  );
+  // The module's only notification is built from those three values.
+  const code = codeOf(read("src/presentation/talk-now-alerts.ts"));
+  const body = code.match(
+    /new Notification\("Talk Now request", \{([\s\S]*?)\}\);/,
+  );
+  assert.ok(body, "one fixed-title notification");
+  assert.equal(code.match(/new Notification\(/g).length, 1);
+  assert.match(
+    body[1],
+    /^\s*body: notificationBody\(\s*entry\.modality,\s*entry\.durationMinutes,\s*respondByText\(entry\.decideBy\),\s*\),\s*tag: entry\.id,\s*$/,
+  );
+});
+
+test("TNA-4. a desktop notification is shown only with an already granted permission while the tab is hidden; the permission is asked only by the explicit button", () => {
+  const alerts = codeOf(read("src/presentation/talk-now-alerts.ts"));
+  const presence = codeOf(read("app/attorney/presence.tsx"));
+  const heartbeat = codeOf(read("app/attorney/schedule/heartbeat.tsx"));
+  const page = codeOf(read("app/attorney/schedule/page.tsx"));
+  // The notification function returns before `new Notification` unless the
+  // permission is already granted and the tab is hidden.
+  const notify = alerts.slice(
+    alerts.indexOf("function desktopNotification("),
+    alerts.indexOf("export function alertTalkNow("),
+  );
+  const guard = notify.indexOf(
+    '!("Notification" in window && Notification.permission === "granted") ||\n    !hidden()',
+  );
+  assert.ok(guard > 0, "the granted-permission guard");
+  assert.ok(guard < notify.indexOf("new Notification("));
+  assert.match(notify, /notice\.onclick = \(\) => \{\s*window\.focus\(\);/);
+  assert.match(notify, /navigate\(`\/attorney\/requests\/\$\{entry\.id\}`\);/);
+  // requestPermission appears once, inside the button's click handler.
+  assert.equal(alerts.match(/requestPermission\(/g).length, 1);
+  const button = alerts.slice(
+    alerts.indexOf("export function TalkNowDesktopAlerts("),
+  );
+  assert.ok(button.includes("Notification.requestPermission()"));
+  assert.match(button, /onClick: allow/);
+  assert.match(button, /if \(permission !== "default"\) \{\s*return null;/);
+  assert.ok(button.includes('"Allow desktop alerts"'));
+  for (const source of [presence, heartbeat, page]) {
+    assert.doesNotMatch(source, /requestPermission|new Notification/);
+  }
+  // The button is rendered in the Talk Now panel.
+  assert.match(
+    page,
+    /<div id="instant-heartbeat"><\/div>\s*<TalkNowDesktopAlerts \/>/,
+  );
+  // The chime starts only from a context primed by a gesture: a pointer
+  // press in the workspace (once), the Talk Now switch, the alerts button.
+  assert.match(
+    alerts,
+    /if \(context === null \|\| context\.state !== "running"\) \{\s*return;/,
+  );
+  assert.match(
+    presence,
+    /document\.addEventListener\("pointerdown", prime, \{ once: true \}\);/,
+  );
+  assert.match(presence, /primeChime\(\);\s*onToggle\(\);/);
+  assert.doesNotMatch(alerts, /new Audio\(|\.mp3|\.wav|\.ogg|<audio/);
+});
+
+test("TNA-5. nothing is stored in the browser and nothing about the client is shown", () => {
+  for (const file of [
+    "src/presentation/talk-now-alerts.ts",
+    "app/attorney/presence.tsx",
+    "app/attorney/schedule/heartbeat.tsx",
+  ]) {
+    const code = codeOf(read(file));
+    assert.doesNotMatch(
+      code,
+      /localStorage|sessionStorage|indexedDB|document\.cookie|caches\./,
+      file,
+    );
+    assert.doesNotMatch(code, /client(?:Name|_name|Email)|intake/i, file);
+  }
+  const alerts = codeOf(read("src/presentation/talk-now-alerts.ts"));
+  assert.doesNotMatch(alerts, /fetch\(|XMLHttpRequest|sendBeacon/);
+});
+
+test("TNA-6. the presence keeps polling while hidden, alerts only new Talk Now Requests and restores the title when visible, decided or gone", () => {
+  const presence = codeOf(read("app/attorney/presence.tsx"));
+  assert.doesNotMatch(presence, /document\.visibilityState !== "visible"/);
+  assert.match(presence, /const POLL_MS = 10000;/);
+  assert.match(
+    presence,
+    /const fresh = newInstantEntries\(incoming\.entries, seen\);/,
+  );
+  assert.match(
+    presence,
+    /alertTalkNow\(first, \(path\) => router\.push\(path\)\);/,
+  );
+  assert.equal(presence.match(/alertTalkNow\(/g).length, 1);
+  // Restored when visible, on a decision, on dismissal, when the Request
+  // leaves the queue, and when the presence unmounts.
+  assert.ok(presence.match(/restoreTitle\(\);/g).length >= 5);
+  assert.match(
+    presence,
+    /if \(document\.visibilityState === "visible"\) \{\s*restoreTitle\(\);/,
+  );
+  assert.match(presence, /onWatch=\{\(id\) => \{\s*restoreTitle\(\);/);
+  assert.match(presence, /onDone=\{\(id\) => \{\s*restoreTitle\(\);/);
+  // A lapse is announced only when a server check failed in between or the
+  // server's own deadline has passed, never after the attorney's toggle.
+  assert.match(presence, /if \(previous\.missed \|\| expired\) \{/);
+  assert.match(presence, /previous\.on && toggling\.current === "no"/);
+  assert.match(presence, /describeHeartbeat\(heartbeat, lapsed\)/);
+});
+
+test("TNA-7. the server check line says when Rosuno cannot reach this browser and when Talk Now turned off on its own", () => {
+  const heartbeat = codeOf(read("app/attorney/schedule/heartbeat.tsx"));
+  const describe = heartbeat.slice(
+    heartbeat.indexOf("export function describeHeartbeat("),
+    heartbeat.indexOf("export function useHeartbeat("),
+  );
+  assert.match(describe, /\n {2}lapsed = false,\n/);
+  assert.match(
+    describe,
+    /if \(state\.instant === null \|\| !state\.instant\.on\) \{\s*return lapsed\s*\? \{\s*text: "Talk Now turned off because Rosuno couldn’t reach this browser\. Turn it on again\.",\s*signIn: false,\s*\}\s*: \{ text: "Server check: Instant mode is off\.", signIn: false \};/,
+  );
+  assert.match(
+    describe,
+    /default:\s*return \{\s*text: "Server check: Rosuno can’t be reached from this browser\. Talk Now turns off automatically if this continues\.",\s*signIn: false,\s*\};/,
+  );
+  // A failed request reads as unavailable.
+  assert.match(
+    heartbeat,
+    /\} catch \{\s*if \(active\) \{\s*setState\(Object\.freeze\(\{ status: "unavailable" \}\)\);/,
+  );
+  const page = read("app/attorney/schedule/page.tsx");
+  assert.ok(
+    page.includes(
+      "Talk Now stays on while a Rosuno workspace tab is open and connected,\n        even in the background. It turns off shortly after Rosuno stops hearing\n        from this browser, and when you sign out. It is always off when you sign\n        in again.",
+    ),
+  );
+});

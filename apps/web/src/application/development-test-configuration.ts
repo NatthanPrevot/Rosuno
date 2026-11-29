@@ -109,8 +109,12 @@ export const DEVELOPMENT_TEST_DEFINITIONS: readonly DevelopmentTestDefinition[] 
         consultation_overrun_seconds: 300,
       },
     ),
+    // DEV-001 pass 5 (the owner's decision of 2026-11-29: Talk Now stays on
+    // in a background tab while presence stays reliable): 180 seconds, so a
+    // background tab the browser slows to about one heartbeat a minute
+    // survives one late beat (PASS5 recommendation; development value only).
     definition("bookability", "bookability", "Bookability", "global", false, {
-      presence_window_seconds: 120,
+      presence_window_seconds: 180,
     }),
     definition("referral", "referral", "Referral", "jurisdiction", false, {
       outcome_codes: ["synthetic_closed"],

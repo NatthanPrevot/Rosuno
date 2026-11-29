@@ -1,0 +1,240 @@
+"use client";
+
+// Talk Now alerts in a background tab (DEV-001 pass 5; the owner's decision
+// of 2026-11-29: an attorney stays available while the workspace tab is
+// hidden, provided connectivity, presence detection and alerts stay
+// reliable, and never indefinitely after the connection is lost).
+//
+// The workspace presence (app/attorney/presence.tsx) keeps polling while the
+// tab is hidden; when a new Talk Now Request appears it calls alertTalkNow,
+// which uses only what the browser already allows:
+// - the tab title, while the tab is hidden, restored when it is visible
+//   again, when the Request is decided or when it leaves the queue;
+// - a desktop notification, only when the attorney already granted the
+//   permission (through the explicit "Allow desktop alerts" button below)
+//   and the tab is hidden; its text is the modality, the duration and the
+//   response deadline only, never anything about the client;
+// - a short two-tone chime through Web Audio, only when an audio context
+//   started by an earlier gesture of the attorney in the workspace is
+//   running; otherwise nothing sounds.
+// Nothing is stored in the browser and nothing is sent: every decision is
+// the server's.
+
+import { createElement, useEffect, useState } from "react";
+
+import type { IncomingEntry } from "../application/attorney-requests.ts";
+import { durationText, modalityText } from "./request-labels.ts";
+
+export const REQUEST_TITLE_PREFIX = "● Talk Now request — ";
+export const OFF_TITLE_PREFIX = "Talk Now is off — ";
+
+const PREFIXES = [REQUEST_TITLE_PREFIX, OFF_TITLE_PREFIX] as const;
+
+export type TitleAlert = "request" | "off";
+
+// The page's own title under any alert prefix this module added.
+export function baseTitleOf(title: string): string {
+  let base = title;
+  for (;;) {
+    const prefix = PREFIXES.find((p) => base.startsWith(p));
+    if (prefix === undefined) {
+      return base;
+    }
+    base = base.slice(prefix.length);
+  }
+}
+
+// The alerting title over the page's own title.
+export function alertTitle(kind: TitleAlert, title: string): string {
+  return (
+    (kind === "request" ? REQUEST_TITLE_PREFIX : OFF_TITLE_PREFIX) +
+    baseTitleOf(title)
+  );
+}
+
+// The Talk Now Requests of a poll answer not yet seen by this tab.
+export function newInstantEntries(
+  entries: readonly IncomingEntry[],
+  seen: readonly string[],
+): readonly IncomingEntry[] {
+  return entries.filter(
+    (entry) => entry.path === "instant" && !seen.includes(entry.id),
+  );
+}
+
+// The notification body: the modality, the duration and the response
+// deadline (already in the viewer's own time), nothing else.
+export function notificationBody(
+  modality: string,
+  durationMinutes: number,
+  respondBy: string | null,
+): string {
+  const head = `${modalityText(modality)} · ${durationText(durationMinutes)}`;
+  return respondBy === null ? head : `${head} — respond by ${respondBy}`;
+}
+
+// The deadline's local time ("2:05 PM EST"); null when there is none.
+export function respondByText(decideBy: string | null): string | null {
+  if (decideBy === null) {
+    return null;
+  }
+  const at = new Date(decideBy);
+  if (Number.isNaN(at.getTime())) {
+    return null;
+  }
+  return new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(at);
+}
+
+function hidden(): boolean {
+  return document.visibilityState !== "visible";
+}
+
+// Shows a title alert, only while the tab is hidden.
+export function showTitleAlert(kind: TitleAlert): void {
+  if (hidden()) {
+    document.title = alertTitle(kind, document.title);
+  }
+}
+
+// Restores the page's own title.
+export function restoreTitle(): void {
+  const base = baseTitleOf(document.title);
+  if (base !== document.title) {
+    document.title = base;
+  }
+}
+
+// The chime's audio context, created or resumed only inside a gesture of
+// the attorney (a pointer press in the workspace, the Talk Now switch, the
+// desktop alerts button).
+let chimeContext: AudioContext | null = null;
+
+export function primeChime(): void {
+  try {
+    if (chimeContext === null) {
+      const Context =
+        typeof window !== "undefined" && "AudioContext" in window
+          ? window.AudioContext
+          : null;
+      if (Context === null) {
+        return;
+      }
+      chimeContext = new Context();
+    }
+    if (chimeContext.state === "suspended") {
+      void chimeContext.resume().catch(() => undefined);
+    }
+  } catch {
+    chimeContext = null;
+  }
+}
+
+// Two short tones (under one second), only when the context is running.
+function chime(): void {
+  const context = chimeContext;
+  if (context === null || context.state !== "running") {
+    return;
+  }
+  try {
+    const start = context.currentTime;
+    for (const [frequency, offset] of [
+      [880, 0],
+      [660, 0.22],
+    ] as const) {
+      const tone = context.createOscillator();
+      const gain = context.createGain();
+      tone.type = "sine";
+      tone.frequency.value = frequency;
+      gain.gain.setValueAtTime(0.0001, start + offset);
+      gain.gain.exponentialRampToValueAtTime(0.2, start + offset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + offset + 0.2);
+      tone.connect(gain);
+      gain.connect(context.destination);
+      tone.start(start + offset);
+      tone.stop(start + offset + 0.21);
+    }
+  } catch {
+    // Silence is the safe answer.
+  }
+}
+
+function desktopNotification(
+  entry: IncomingEntry,
+  navigate: (path: string) => void,
+): void {
+  if (
+    !("Notification" in window && Notification.permission === "granted") ||
+    !hidden()
+  ) {
+    return;
+  }
+  try {
+    const notice = new Notification("Talk Now request", {
+      body: notificationBody(
+        entry.modality,
+        entry.durationMinutes,
+        respondByText(entry.decideBy),
+      ),
+      tag: entry.id,
+    });
+    notice.onclick = () => {
+      window.focus();
+      notice.close();
+      navigate(`/attorney/requests/${entry.id}`);
+    };
+  } catch {
+    // A browser that refuses to show it leaves the title and the chime.
+  }
+}
+
+// Alerts the attorney to a new Talk Now Request.
+export function alertTalkNow(
+  entry: IncomingEntry,
+  navigate: (path: string) => void,
+): void {
+  showTitleAlert("request");
+  desktopNotification(entry, navigate);
+  chime();
+}
+
+type Permission = "default" | "granted" | "denied" | "unsupported";
+
+// The explicit "Allow desktop alerts" button of the Talk Now panel: the only
+// place that asks the browser for the notification permission, and only on
+// the attorney's click. Hidden once the permission is granted or denied.
+export function TalkNowDesktopAlerts() {
+  const [permission, setPermission] = useState<Permission | null>(null);
+  useEffect(() => {
+    setPermission(
+      "Notification" in window ? Notification.permission : "unsupported",
+    );
+  }, []);
+  if (permission !== "default") {
+    return null;
+  }
+  const allow = () => {
+    primeChime();
+    Notification.requestPermission().then(
+      (answer) => setPermission(answer),
+      () => setPermission(Notification.permission),
+    );
+  };
+  return createElement(
+    "div",
+    { className: "w-now2" },
+    createElement(
+      "span",
+      { className: "xs muted" },
+      "Desktop alerts tell you about a Talk Now request while this tab is in the background.",
+    ),
+    createElement(
+      "button",
+      { type: "button", className: "btn btn-line btn-sm", onClick: allow },
+      "Allow desktop alerts",
+    ),
+  );
+}

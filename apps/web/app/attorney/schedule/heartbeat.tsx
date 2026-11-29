@@ -3,13 +3,19 @@
 // The attorney workspace heartbeat (MVP-001 S4; DEV-001: every attorney
 // page).
 //
-// While a page of the attorney workspace is visible it asks the server, about
-// every 30 seconds and whenever the page becomes visible again, to observe
-// this signed-in session. The server alone decides whether Instant mode stays
-// on: it renews its own lease only when it observes the session, and the
-// deadline shown is the one the server returns. The browser sends nothing and
-// declares nothing; a page that is hidden or closed simply stops asking, and
-// the server lets Instant mode lapse at its own deadline.
+// While a page of the attorney workspace is open it asks the server, about
+// every 30 seconds, to observe this signed-in session. The server alone
+// decides whether Instant mode stays on: it renews its own lease only when it
+// observes the session, and the deadline shown is the one the server returns.
+// The browser sends nothing and declares nothing; a page that is closed,
+// frozen or offline simply stops reaching the server, and the server lets
+// Instant mode lapse at its own deadline (it never revives a lapsed lease).
+//
+// DEV-001 pass 5 (the owner's decision of 2026-11-29): the heartbeat keeps
+// running while the tab is hidden (the browser may slow a background tab to
+// about one beat a minute), and asks at once when the page becomes visible,
+// comes back online, is shown again from the back-forward cache, or resumes
+// from being frozen. A failed request reads as "unavailable".
 //
 // DEV-001: the heartbeat is a hook the workspace presence
 // (app/attorney/presence.tsx, mounted once by the attorney layout) runs on
@@ -28,8 +34,11 @@ const INTERVAL_MS = 30000;
 
 // The server check line for a heartbeat answer, and whether it asks the
 // attorney to sign in again.
+// DEV-001 pass 5: after Instant mode lapsed without the attorney turning it
+// off (lapsed), the line says why and asks to turn it on again.
 export function describeHeartbeat(
   state: HeartbeatState | null,
+  lapsed = false,
 ): { readonly text: string; readonly signIn: boolean } | null {
   if (state === null) {
     return null;
@@ -37,7 +46,12 @@ export function describeHeartbeat(
   switch (state.status) {
     case "observed":
       if (state.instant === null || !state.instant.on) {
-        return { text: "Server check: Instant mode is off.", signIn: false };
+        return lapsed
+          ? {
+              text: "Talk Now turned off because Rosuno couldn’t reach this browser. Turn it on again.",
+              signIn: false,
+            }
+          : { text: "Server check: Instant mode is off.", signIn: false };
       }
       return {
         text: `Server check: Instant mode is on until ${formatUtc(
@@ -61,7 +75,10 @@ export function describeHeartbeat(
         signIn: true,
       };
     default:
-      return { text: "Server check: not available right now.", signIn: false };
+      return {
+        text: "Server check: Rosuno can’t be reached from this browser. Talk Now turns off automatically if this continues.",
+        signIn: false,
+      };
   }
 }
 
@@ -74,9 +91,6 @@ export function useHeartbeat(): readonly [HeartbeatState | null, () => void] {
   useEffect(() => {
     let active = true;
     const beat = async () => {
-      if (document.visibilityState !== "visible") {
-        return;
-      }
       try {
         const next = await observeSession();
         if (active) {
@@ -90,12 +104,18 @@ export function useHeartbeat(): readonly [HeartbeatState | null, () => void] {
     };
     void beat();
     const timer = setInterval(() => void beat(), INTERVAL_MS);
-    const onVisibility = () => void beat();
-    document.addEventListener("visibilitychange", onVisibility);
+    const now = () => void beat();
+    document.addEventListener("visibilitychange", now);
+    document.addEventListener("resume", now);
+    window.addEventListener("online", now);
+    window.addEventListener("pageshow", now);
     return () => {
       active = false;
       clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisibility);
+      document.removeEventListener("visibilitychange", now);
+      document.removeEventListener("resume", now);
+      window.removeEventListener("online", now);
+      window.removeEventListener("pageshow", now);
     };
   }, [round]);
   return [state, again] as const;
