@@ -104,16 +104,16 @@ import {
   Table,
   Text,
 } from "../../../../src/presentation/design-system.tsx";
+import { LiveRefresh } from "../../../../src/presentation/live-refresh.tsx";
 import { requireSteppedUp } from "../../../account/gate.ts";
 import { outcomeLabelOf } from "../../../../src/presentation/completion-labels.ts";
 import {
-  CommandPanel,
   CompletionPanel,
   DocumentControls,
   DocumentReplace,
   DocumentUpload,
   MessageComposer,
-  RoomPanel,
+  RoomCommandPanel,
 } from "./forms.tsx";
 
 // MVP-001 S10 (PS-A5): one document's version history, read on request for
@@ -433,6 +433,29 @@ export default async function AttorneyConsultationPage({
       width="medium"
     >
       {BACK}
+      <LiveRefresh seconds={15} active={!ended} />
+      {ended ? (
+        <section
+          className="w-box aw-done"
+          aria-labelledby="attorney-consultation-ended"
+        >
+          <h2 className="w-h2" id="attorney-consultation-ended">
+            Consultation ended
+          </h2>
+          <p className="sm muted">{ENDED_NOTE}</p>
+          <div className="w-acts">
+            <ButtonLink variant="primary" href="/attorney/dashboard">
+              Back to Overview
+            </ButtonLink>
+            <ButtonLink
+              variant="secondary"
+              href="/attorney/consultations/history"
+            >
+              Past consultations
+            </ButtonLink>
+          </div>
+        </section>
+      ) : null}
       <Card
         id="attorney-consultation-summary"
         title={
@@ -514,9 +537,9 @@ export default async function AttorneyConsultationPage({
                 ] as const)),
           ]}
         />
-        <RoomPanel consultationId={record.id} joinable={view.joinable} />
-        <CommandPanel
+        <RoomCommandPanel
           consultationId={record.id}
+          joinable={view.joinable}
           startable={view.startable}
           endable={view.endable}
         />

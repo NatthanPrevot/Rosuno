@@ -12,7 +12,7 @@
 // Consultation the request concerns. No timer in the browser decides
 // anything.
 
-import { useActionState, useState } from "react";
+import { useActionState, useState, useTransition } from "react";
 
 import {
   INITIAL_COMMUNICATION_STATE,
@@ -112,21 +112,57 @@ function Message({
   );
 }
 
-export function RoomPanel({
+// DEV-001 (journey fixes): the room and the start and end commands in one
+// panel, offered as the server reports them possible. Start opens the room at
+// once: after the server answers that the Consultation started, the panel asks
+// for the room exactly as Join does (the database grants media access only
+// once started), so the attorney joins in one click. Join and Rejoin stay
+// offered while the room is open. The frame is shown only while the room is
+// open (the page refreshes after each command, so after End it goes away).
+// The panel stays mounted across those refreshes, so the fixed outcome
+// message stays in view.
+export function RoomCommandPanel({
   consultationId,
   joinable,
+  startable,
+  endable,
 }: {
   readonly consultationId: string;
   readonly joinable: boolean;
+  readonly startable: boolean;
+  readonly endable: boolean;
 }) {
-  const [state, action, pending] = useActionState<JoinActionState, FormData>(
-    joinConsultationAction,
-    INITIAL_JOIN_STATE,
-  );
+  const [state, setRoom] = useState<JoinActionState>(INITIAL_JOIN_STATE);
+  const [joining, startJoining] = useTransition();
+  const [startState, startAction, starting] = useActionState<
+    CommandActionState,
+    FormData
+  >(async (previous, formData) => {
+    const started = await startConsultationAction(previous, formData);
+    if (
+      started.status === "outcome" &&
+      (started.outcome === "consultation_started" ||
+        started.outcome === "already_started")
+    ) {
+      setRoom(await joinConsultationAction(INITIAL_JOIN_STATE, formData));
+    }
+    return started;
+  }, INITIAL_COMMAND_STATE);
+  const [endState, endAction, ending] = useActionState<
+    CommandActionState,
+    FormData
+  >(endConsultationAction, INITIAL_COMMAND_STATE);
+  const join = (formData: FormData) =>
+    startJoining(async () => {
+      setRoom(await joinConsultationAction(INITIAL_JOIN_STATE, formData));
+    });
+  const pending = starting || ending || joining;
   return (
     <Stack gap="tight">
+      <Message message={commandMessage(startState)} />
       <Message message={joinMessage(state)} />
-      {state.status === "granted" ? (
+      <Message message={commandMessage(endState)} />
+      {state.status === "granted" && joinable ? (
         <MediaFrame ratio="landscape">
           <iframe
             src={state.frameUrl}
@@ -135,52 +171,21 @@ export function RoomPanel({
           />
         </MediaFrame>
       ) : null}
-      {joinable ? (
-        <Cluster>
-          <form action={action}>
-            <input type="hidden" name="consultation" value={consultationId} />
-            <Button variant="secondary" type="submit" disabled={pending}>
-              {state.status === "granted" ? REJOIN_LABEL : JOIN_LABEL}
-            </Button>
-          </form>
-        </Cluster>
-      ) : null}
-    </Stack>
-  );
-}
-
-// The start and end forms, offered as the server reports them possible. The
-// panel stays mounted when the page refreshes after a command, so the fixed
-// outcome message stays in view.
-export function CommandPanel({
-  consultationId,
-  startable,
-  endable,
-}: {
-  readonly consultationId: string;
-  readonly startable: boolean;
-  readonly endable: boolean;
-}) {
-  const [startState, startAction, starting] = useActionState<
-    CommandActionState,
-    FormData
-  >(startConsultationAction, INITIAL_COMMAND_STATE);
-  const [endState, endAction, ending] = useActionState<
-    CommandActionState,
-    FormData
-  >(endConsultationAction, INITIAL_COMMAND_STATE);
-  const pending = starting || ending;
-  return (
-    <Stack gap="tight">
-      <Message message={commandMessage(startState)} />
-      <Message message={commandMessage(endState)} />
-      {startable || endable ? (
+      {startable || endable || joinable ? (
         <Cluster>
           {startable ? (
             <form action={startAction}>
               <input type="hidden" name="consultation" value={consultationId} />
               <Button variant="primary" type="submit" disabled={pending}>
                 {START_LABEL}
+              </Button>
+            </form>
+          ) : null}
+          {joinable ? (
+            <form action={join}>
+              <input type="hidden" name="consultation" value={consultationId} />
+              <Button variant="secondary" type="submit" disabled={pending}>
+                {state.status === "granted" ? REJOIN_LABEL : JOIN_LABEL}
               </Button>
             </form>
           ) : null}

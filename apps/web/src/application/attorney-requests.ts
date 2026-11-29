@@ -28,6 +28,7 @@
 import {
   resolveAttorneyWorkspaceAccess,
   type AttorneyPrincipalSource,
+  type AttorneyWorkspaceStage,
 } from "./attorney-access.ts";
 import type { CallAnswer } from "./attorney-schedule.ts";
 import {
@@ -433,6 +434,135 @@ export async function resolveAttorneyQueue(
       return UNAVAILABLE;
     }
     return Object.freeze({ status: "ready", entries });
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// DEV-001: the workspace presence (every attorney page)
+// ---------------------------------------------------------------------------
+
+// What the incoming-request alert shows of one Request awaiting the
+// attorney: the queue's own values without any amount (nothing of the
+// client, as everywhere before acceptance).
+export type IncomingEntry = Pick<
+  QueueEntry,
+  | "id"
+  | "path"
+  | "modality"
+  | "durationMinutes"
+  | "slotStart"
+  | "decideBy"
+  | "createdAt"
+>;
+
+// One Request the alert follows after the attorney decided it there: its
+// state and, once accepted, its Consultation (attorney_request's own values).
+export type WatchedRequest = {
+  readonly id: string;
+  readonly state: OfferedState;
+  readonly consultationId: string | null;
+  readonly consultationState: ConsultationState | null;
+};
+
+export type IncomingView =
+  | {
+      readonly status: "ready";
+      readonly stage: AttorneyWorkspaceStage;
+      readonly entries: readonly IncomingEntry[];
+      readonly watched: WatchedRequest | null;
+    }
+  | { readonly status: "sign-in-required" }
+  | { readonly status: "denied" }
+  | { readonly status: "unavailable" }
+  | StepUpRequired;
+
+// The admitted stage and the Requests still awaiting the attorney's decision
+// (those the database does not report past a deadline), for the presence of
+// every attorney page; and, when the alert follows one of the attorney's own
+// Requests, that Request (another attorney's, an unknown or a malformed id
+// answers no watched Request). Nothing is read before the stage is approved:
+// the queue serves approved attorneys only. It never throws.
+export async function resolveIncomingRequests(
+  sources: Pick<AttorneyRequestSources, "session" | "attorney" | "reads">,
+  watching: unknown = null,
+): Promise<IncomingView> {
+  try {
+    const access = await resolveAttorneyWorkspaceAccess({
+      session: sources.session,
+      attorney: sources.attorney,
+    });
+    if (access.status === "sign-in-required") {
+      return SIGN_IN_REQUIRED;
+    }
+    if (access.status === "denied") {
+      return DENIED;
+    }
+    if (access.status !== "granted") {
+      return UNAVAILABLE;
+    }
+    if (access.stage !== "approved") {
+      return Object.freeze({
+        status: "ready",
+        stage: access.stage,
+        entries: Object.freeze([]),
+        watched: null,
+      });
+    }
+    const reads = await portFrom(sources.reads);
+    if (reads === null) {
+      return UNAVAILABLE;
+    }
+    const [queueRows, watchedRows] = await Promise.all([
+      attempt(() => reads.queue()).then(rowsOf),
+      isUuid(watching)
+        ? attempt(() => reads.request(watching)).then(rowsOf)
+        : Promise.resolve(null),
+    ]);
+    if (queueRows === null || queueRows.length > MAX_QUEUE) {
+      return UNAVAILABLE;
+    }
+    const entries = readRows(queueRows, readQueueEntry);
+    if (
+      entries === null ||
+      new Set(entries.map((entry) => entry.id)).size !== entries.length
+    ) {
+      return UNAVAILABLE;
+    }
+    const detail =
+      watchedRows !== null && watchedRows.length === 1
+        ? readDetail(watchedRows[0])
+        : null;
+    const watched =
+      detail === null || detail.id !== watching
+        ? null
+        : Object.freeze({
+            id: detail.id,
+            state: detail.state,
+            consultationId: detail.consultationId,
+            consultationState: detail.consultationState,
+          });
+    return Object.freeze({
+      status: "ready",
+      stage: access.stage,
+      entries: Object.freeze(
+        entries
+          .filter((entry) => !entry.expiredDue)
+          .map((entry) =>
+            Object.freeze({
+              id: entry.id,
+              path: entry.path,
+              modality: entry.modality,
+              durationMinutes: entry.durationMinutes,
+              slotStart: entry.slotStart,
+              decideBy: entry.decideBy,
+              createdAt: entry.createdAt,
+            }),
+          ),
+      ),
+      watched,
+    });
   } catch {
     return UNAVAILABLE;
   }

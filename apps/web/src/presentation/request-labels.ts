@@ -66,6 +66,22 @@ export function utcText(timestamp: string): string {
   return `${new Date(timestamp).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
+// DEV-001: the latest time to respond, as the pages show it: the server's
+// decide-by instant, or the held time's start when that comes first (a
+// scheduled Request whose reply window runs past its start ends at the
+// start). Display only: the server decides every expiry.
+export function respondByOf(
+  decideBy: string | null,
+  slotStart: string | null,
+): string | null {
+  if (decideBy === null) {
+    return null;
+  }
+  return slotStart !== null && Date.parse(slotStart) < Date.parse(decideBy)
+    ? slotStart
+    : decideBy;
+}
+
 export function validityText(seconds: number): string {
   if (seconds % 3600 === 0) {
     const hours = seconds / 3600;

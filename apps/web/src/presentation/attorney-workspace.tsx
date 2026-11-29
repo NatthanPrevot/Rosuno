@@ -248,7 +248,13 @@ function Sidebar({
         className={talk === true ? "w-talk on" : "w-talk"}
         aria-label="Talk Now"
       >
-        <span className="sm b">Talk Now</span>
+        <div className="row between aw-talkrow">
+          <span className="sm b">Talk Now</span>
+          {/* DEV-001: the slot the workspace presence draws the Talk Now
+              switch into (app/attorney/presence.tsx); empty in the server
+              render. */}
+          <span className="aw-talk-slot" id="aw-talk-switch"></span>
+        </div>
         {talk === null ? null : (
           <p className="w-tword">
             <i aria-hidden="true"></i>
@@ -793,6 +799,9 @@ export const CONSULTATION_OUTCOME_TEXT: Readonly<
 
 export const ACTIVITY_UNAVAILABLE =
   "These counts could not be shown right now.";
+// DEV-001: before approval there is nothing to count yet.
+export const ACTIVITY_AFTER_APPROVAL =
+  "Your activity appears here once your profile is approved.";
 export const ACTIVITY_NOTE =
   "A request counts in the month it was received, whenever it was answered. Counts only, as Rosuno recorded them.";
 
@@ -844,16 +853,21 @@ function OutcomeCounts<K extends string>({
 export function ActivityPanel({
   month,
   activity,
+  afterApproval = false,
 }: {
   // The month's name ("November 2026"), or null without a clock reading.
   readonly month: string | null;
   readonly activity: ActivityCounts | null;
+  // DEV-001: the profile is not approved yet (the counts were not read).
+  readonly afterApproval?: boolean;
 }) {
   const period = month ?? "This month";
   return (
     <div className="aw-perf">
       <p className="lbl">{`${period} · UTC`}</p>
-      {activity === null ? (
+      {afterApproval ? (
+        <p className="sm muted">{ACTIVITY_AFTER_APPROVAL}</p>
+      ) : activity === null ? (
         <p className="sm muted">{ACTIVITY_UNAVAILABLE}</p>
       ) : (
         <>

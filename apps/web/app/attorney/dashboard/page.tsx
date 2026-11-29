@@ -32,6 +32,13 @@
 // the earnings section, per currency and never added across currencies. When
 // the counts cannot be read the panel says so and one log line with no
 // attorney data is written; the rest of the dashboard is still shown.
+//
+// DEV-001 (journey fixes): the page refreshes itself every 15 seconds while
+// visible; a Talk Now Request in the queue offers Accept and Decline (with a
+// confirmation step) right on its row, posting the request page's own
+// decision actions; a scheduled Request shows the earlier of its decide-by
+// time and its start. Before approval, the performance panel says the counts
+// become available after approval instead of reading them.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -118,7 +125,11 @@ import {
   TIMES_NOTE,
   unacknowledgedText,
 } from "../../../src/presentation/workspace-labels.ts";
+import { respondByOf } from "../../../src/presentation/request-labels.ts";
+import { LiveRefresh } from "../../../src/presentation/live-refresh.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
+import { InlineDecision } from "../requests/[request]/forms.tsx";
 
 export const metadata: Metadata = {
   title: "Attorney dashboard",
@@ -192,6 +203,7 @@ function QueueRow({
   readonly now: number | null;
 }) {
   const instant = entry.path === "instant";
+  const respondBy = respondByOf(entry.decideBy, entry.slotStart);
   const window =
     entry.decideBy === null
       ? NaN
@@ -222,12 +234,18 @@ function QueueRow({
             ? PATH_LABELS[entry.path]
             : whenText(entry.slotStart)}
         </span>
-        {entry.decideBy === null ? null : (
+        {respondBy === null ? null : (
           <span className={instant ? "xs w-qmeta u" : "xs w-qmeta"}>
-            {`Respond by ${whenText(entry.decideBy)}`}
+            Respond by <LocalTime at={respondBy} style="day-time" />
           </span>
         )}
       </div>
+      {instant ? (
+        <InlineDecision
+          requestId={entry.id}
+          requestHref={attorneyRequestPathFor(entry.id)}
+        />
+      ) : null}
       <a
         className="btn btn-line btn-sm"
         href={attorneyRequestPathFor(entry.id)}
@@ -370,7 +388,7 @@ export default async function AttorneyDashboardPage() {
     ATTORNEY_WORKSPACE_SOURCES,
     period,
   );
-  if (activity.status !== "ready") {
+  if (activity.status !== "ready" && activity.status !== "not-approved") {
     await logRequestEvent("warn", "attorney_dashboard.unavailable", {
       route: "/attorney/dashboard",
       operation: "resolveAttorneyActivity",
@@ -399,6 +417,16 @@ export default async function AttorneyDashboardPage() {
       talk={availability === null ? null : availability.instantOn}
       waiting={waiting}
     >
+      <LiveRefresh seconds={15} />
+      {activity.status === "not-approved" ? (
+        <p className="w-note info aw-blocker" role="note">
+          Your attorney profile is not approved yet, so requests, consultations
+          and Talk Now start after approval.{" "}
+          <a className="link" href="/attorney/professional">
+            See your application
+          </a>
+        </p>
+      ) : null}
       <p className="xs subtle aw-lead">{DASHBOARD_INTRO}</p>
       <div className="w-ov">
         <Card
@@ -456,6 +484,7 @@ export default async function AttorneyDashboardPage() {
           <ActivityPanel
             month={period === null ? null : monthText(period.from)}
             activity={activity.status === "ready" ? activity.activity : null}
+            afterApproval={activity.status === "not-approved"}
           />
           <p className="lbl aw-perf-ledger">Earnings in the ledger</p>
           {earnings === null ? (

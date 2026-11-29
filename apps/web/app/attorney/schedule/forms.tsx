@@ -337,7 +337,17 @@ export function RemoveBlackoutForm({
   );
 }
 
-export function InstantForm({ on }: { readonly on: boolean }) {
+// DEV-001: the button is disabled while turning Instant mode on is not
+// available to this account (a profile not approved yet, or Instant mode not
+// configured for the platform); turning it off is always offered. The server
+// decides again on every submission.
+export function InstantForm({
+  on,
+  available,
+}: {
+  readonly on: boolean;
+  readonly available: boolean;
+}) {
   const [state, formAction, pending] = useForm(setInstantMode);
   return (
     <form action={formAction}>
@@ -345,7 +355,11 @@ export function InstantForm({ on }: { readonly on: boolean }) {
         <Outcome state={state} />
         <input type="hidden" name="instant" value={on ? "off" : "on"} />
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <Button
+            variant="primary"
+            type="submit"
+            disabled={pending || !available}
+          >
             {on ? "Turn Instant mode off" : "Turn Instant mode on"}
           </Button>
         </Cluster>

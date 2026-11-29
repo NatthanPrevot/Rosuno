@@ -362,6 +362,22 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
       ) {
         continue;
       }
+      // DEV-001 (journey fixes): the Overview's Talk Now rows offer the
+      // request page's own decision forms (InlineDecision, posting the
+      // existing gated accept and decline actions); the page itself still
+      // renders no form and offers no action of its own (checked above).
+      if (
+        file === "app/attorney/dashboard/page.tsx" &&
+        specifier === "../requests/[request]/forms.tsx"
+      ) {
+        assert.ok(
+          source.includes(
+            '\nimport { InlineDecision } from "../requests/[request]/forms.tsx";\n',
+          ),
+          file,
+        );
+        continue;
+      }
       // DEV-001: the owner's UI/UX design renders the client pages inside the
       // site chrome, which offers the existing sign-out server action; a page
       // imports exactly that action and hands it only to the chrome (it still

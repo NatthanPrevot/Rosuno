@@ -74,8 +74,10 @@ export const COMPLETION_LABELS: Readonly<Record<string, string>> =
 
 export const WORKSPACE_NOTE =
   "Times are shown in UTC and come from the server. The consultation room opens at the time shown and is never recorded.";
+// DEV-001: the page refreshes itself while the client waits (the design's
+// "This page updates on its own").
 export const CLIENT_WAITING_NOTE =
-  "You are in the waiting room. The consultation room opens once the attorney starts the consultation. Reload this page then to join.";
+  "You are in the waiting room. The consultation room opens once the attorney starts the consultation. This page updates on its own; Join appears here then.";
 export const ATTORNEY_READY_NOTE =
   "Start the consultation when you are ready; the consultation room then opens for you and the client.";
 export const NOT_OPEN_NOTE = "The consultation room is not open yet.";
@@ -90,7 +92,8 @@ export const EVIDENCE_NOTE =
 
 export const JOIN_LABEL = "Join the consultation room";
 export const REJOIN_LABEL = "Rejoin the consultation room";
-export const START_LABEL = "Start the consultation";
+// DEV-001: Start opens the consultation room at once.
+export const START_LABEL = "Start and join the consultation";
 export const END_LABEL = "End the consultation";
 export const FRAME_TITLE = "Consultation room";
 

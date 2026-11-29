@@ -401,20 +401,19 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       ? s11[file]
       : verification
         ? 7
-        : offers || requests
+        : offers
           ? 2
-          : consultations
-            ? 10
-            : notifications
-              ? 1
-              : 6;
+          : requests
+            ? // DEV-001: and the workspace presence's incoming poll.
+              3
+            : consultations
+              ? 10
+              : notifications
+                ? 1
+                : 6;
     const exported = [...code.matchAll(/^export async function (\w+)\(/gm)];
     assert.equal(exported.length, expected, file);
-    assert.equal(
-      code.match(/return gated\(\(\) =>/g).length,
-      expected,
-      file,
-    );
+    assert.equal(code.match(/return gated\(\(\) =>/g).length, expected, file);
     assert.equal(
       code.includes(
         "export async function openArtifact(\n  _previous: ArtifactAccessState,\n  formData: FormData,\n): Promise<ArtifactAccessState> {\n  return gated(() => observedArtifact(formData));\n}",

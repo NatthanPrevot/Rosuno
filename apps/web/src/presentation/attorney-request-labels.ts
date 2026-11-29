@@ -24,6 +24,7 @@ export {
   durationText,
   modalityText,
   moneyText,
+  respondByOf,
   utcText,
 } from "./request-labels.ts";
 

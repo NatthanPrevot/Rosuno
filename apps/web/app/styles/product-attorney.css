@@ -674,3 +674,73 @@
     padding-top: 0;
   }
 }
+
+/* DEV-001: the workspace presence (every attorney page). The sidebar's Talk
+   Now switch slot and its reason line; the Talk Now alert's countdown ring in
+   thirteen steps (twelfths of the response window still to run). */
+.aw .aw-talkrow {
+  gap: 10px;
+  align-items: flex-start;
+}
+.aw .aw-talk-slot {
+  display: inline-flex;
+}
+.aw .aw-talk-ctl {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.aw .aw-talk-why {
+  max-width: 128px;
+  text-align: right;
+}
+.aw.aw-presence {
+  background: none;
+}
+.aw .aw-call-text {
+  gap: 1px;
+  min-width: 0;
+}
+.aw .aw-call-confirm {
+  gap: 8px;
+}
+.aw .w-cring[data-step="0"] {
+  --a: 0deg;
+}
+.aw .w-cring[data-step="1"] {
+  --a: 30deg;
+}
+.aw .w-cring[data-step="2"] {
+  --a: 60deg;
+}
+.aw .w-cring[data-step="3"] {
+  --a: 90deg;
+}
+.aw .w-cring[data-step="4"] {
+  --a: 120deg;
+}
+.aw .w-cring[data-step="5"] {
+  --a: 150deg;
+}
+.aw .w-cring[data-step="6"] {
+  --a: 180deg;
+}
+.aw .w-cring[data-step="7"] {
+  --a: 210deg;
+}
+.aw .w-cring[data-step="8"] {
+  --a: 240deg;
+}
+.aw .w-cring[data-step="9"] {
+  --a: 270deg;
+}
+.aw .w-cring[data-step="10"] {
+  --a: 300deg;
+}
+.aw .w-cring[data-step="11"] {
+  --a: 330deg;
+}
+.aw .w-cring[data-step="12"] {
+  --a: 360deg;
+}
