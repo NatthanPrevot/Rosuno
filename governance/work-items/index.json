@@ -2933,6 +2933,7 @@
         "Second migration 20261129010000_dev_001_workspace_reads: four read-only functions for the UI/UX integration (client_requests, client_consultation_parties, attorney_activity_counts, staff_payment_dispute_events), each mirroring the authorization of the existing read it extends, with its disposable-database proof apps/web/tests/dev-001-workspace-reads-db-proof.mjs.",
         "Third migration 20261130010000_dev_001_site_appearance: storage for the website and appearance studio (versioned appearance configurations, the content-addressed image library and the active theme, with their public and staff functions; the capability catalogue code manage_site_appearance pending owner confirmation A53, no grant row), with its disposable-database proof apps/web/tests/dev-001-site-appearance-db-proof.mjs.",
         "Fourth migration 20261201010000_dev_001_staff_member_identities: one read-only function (staff_member_identities) answering the email address and display name of staff members only, under the capability administration authorization (a global manage_staff_capabilities grant at aal2), so the staff capability pages identify each staff member, with its disposable-database proof apps/web/tests/dev-001-staff-identities-db-proof.mjs.",
+        "Fifth migration 20261201020000_dev_001_session_renewal_observation: the body of scheduling_observe_session replaced (create or replace, nothing else changed) so a provider session whose token was renewed while no page observed it is observed again and its stored expiry moved forward first, while an ended or revoked session, an expired token and another User's session are still refused and no Instant intent is revived, with its disposable-database proof apps/web/tests/dev-001-session-renewal-db-proof.mjs.",
         "Fact records allowed under a grant: this work item, its decision, unapplied register rows and readiness items."
       ],
       "out_of_scope": [
@@ -2983,11 +2984,12 @@
         "20261128010000_p2_924_development_regulatory_mode_and_staff_bootstrap",
         "20261129010000_dev_001_workspace_reads",
         "20261130010000_dev_001_site_appearance",
-        "20261201010000_dev_001_staff_member_identities"
+        "20261201010000_dev_001_staff_member_identities",
+        "20261201020000_dev_001_session_renewal_observation"
       ],
       "rollback_reference": "Forward-only: a defect is corrected by a further DEV-001 change, a migration by a separately authorized forward corrective migration. The owner revokes the program by setting DEV-001 or the activation to revoked on rosuno-grants.",
       "created_at": "2026-11-25T06:19:41Z",
-      "updated_at": "2026-11-29T13:02:00Z"
+      "updated_at": "2026-11-29T13:26:00Z"
     }
   ]
 }

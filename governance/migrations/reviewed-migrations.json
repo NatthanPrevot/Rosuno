@@ -2155,6 +2155,34 @@
       "drift_check": "clean",
       "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may drop or replace the one read function staff_member_identities; no relation, column, policy or row is changed. This migration, every earlier migration and the migration history stay byte-identical.",
       "depends_on": ["20261130010000_dev_001_site_appearance"]
+    },
+    {
+      "migration_id": "20261201020000_dev_001_session_renewal_observation",
+      "migration_kind": "product",
+      "sequence": 81,
+      "artifact_path": "supabase/migrations/20261201020000_dev_001_session_renewal_observation.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "FINANCIAL-PROVENANCE-PHYSICAL-CORRECTION-FP-1-LOCKED",
+        "PAYMENT-ENGAGEMENT-MATRIX-V0.2-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the earlier body of scheduling_observe_session (20261120020000) with create or replace; no relation, column, policy or row is changed. This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261201010000_dev_001_staff_member_identities"]
     }
   ]
 }
