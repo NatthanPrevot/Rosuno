@@ -261,7 +261,13 @@ function form(fields) {
 }
 
 // DEV-001 pass 6: a selection carries the card's request path separately
-// from the availability filter the client saw (null: the page asks).
+// from the availability filter the client saw (null: the page asks), and the
+// offer refinements of that list (none here).
+const NO_REFINEMENTS = Object.freeze({
+  modality: null,
+  durationMinutes: null,
+  maxPriceMinor: null,
+});
 const SELECTION = Object.freeze({
   attorneyId: ATTORNEY,
   jurisdictionId: J_A,
@@ -269,6 +275,7 @@ const SELECTION = Object.freeze({
   availability: "any",
   page: 1,
   requestPath: null,
+  refinements: NO_REFINEMENTS,
 });
 const CANONICAL = `/find-an-attorney/select?attorney=${ATTORNEY}&jurisdiction=${J_A}&availability=any&page=1`;
 
@@ -296,6 +303,28 @@ test("S5-1. a continuation is only the attorney selection path rebuilt from chec
     `${CANONICAL}&path=scheduled`,
   );
   assert.equal(continuationOf(`${CANONICAL}&path=`), CANONICAL);
+  // DEV-001 pass 6: the offer refinements of the list are selection keys,
+  // rebuilt in their fixed order; a malformed one is no continuation.
+  const refined = `${CANONICAL}&path=instant&modality=synthetic_video&duration=30&max_price=15000`;
+  assert.equal(continuationOf(refined), refined);
+  assert.equal(
+    continuationOf(
+      `${CANONICAL}&max_price=15000&path=instant&duration=30&modality=synthetic_video`,
+    ),
+    refined,
+  );
+  assert.equal(
+    selectionPath({
+      ...SELECTION,
+      requestPath: "instant",
+      refinements: {
+        modality: "synthetic_video",
+        durationMinutes: 30,
+        maxPriceMinor: 15000,
+      },
+    }),
+    refined,
+  );
   // Reordered parameters are rebuilt in canonical order; an empty practice
   // area is the same as none.
   assert.equal(
@@ -326,6 +355,14 @@ test("S5-1. a continuation is only the attorney selection path rebuilt from chec
     `${CANONICAL}&path=soon`,
     `${CANONICAL}&path=instant&path=instant`,
     `${CANONICAL}&path=INSTANT`,
+    `${CANONICAL}&modality=Video`,
+    `${CANONICAL}&modality=v`,
+    `${CANONICAL}&duration=0`,
+    `${CANONICAL}&duration=030`,
+    `${CANONICAL}&duration=1441`,
+    `${CANONICAL}&max_price=0`,
+    `${CANONICAL}&max_price=1000000000001`,
+    `${CANONICAL}&sort=price`,
     CANONICAL.replace("page=1", "page=0"),
     CANONICAL.replace("page=1", "page=26"),
     CANONICAL.replace("page=1", "page=01"),
@@ -451,11 +488,13 @@ test("S5-3. every public content page is a fixed page rendered by the one render
 // ---------------------------------------------------------------------------
 
 test("S5-4. the directory query reads only its four values; a present but malformed value is reported, never broadened", () => {
+  // DEV-001 pass 6: and the three optional offer refinements.
   assert.deepEqual(discoveryQueryOf({}), {
     jurisdictionId: null,
     practiceAreaId: null,
     availability: "any",
     page: 1,
+    refinements: NO_REFINEMENTS,
     malformed: false,
   });
   assert.deepEqual(
@@ -470,9 +509,31 @@ test("S5-4. the directory query reads only its four values; a present but malfor
       practiceAreaId: AREA,
       availability: "instant",
       page: 2,
+      refinements: NO_REFINEMENTS,
       malformed: false,
     },
   );
+  assert.deepEqual(
+    discoveryQueryOf({
+      jurisdiction: J_A,
+      modality: "synthetic_video",
+      duration: "60",
+      max_price: "15000",
+    }).refinements,
+    { modality: "synthetic_video", durationMinutes: 60, maxPriceMinor: 15000 },
+  );
+  for (const values of [
+    { modality: "Video" },
+    { modality: ["synthetic_video", "synthetic_audio"] },
+    { duration: "0" },
+    { duration: "61.5" },
+    { max_price: "-1" },
+    { max_price: "01" },
+  ]) {
+    const malformed = discoveryQueryOf(values);
+    assert.equal(malformed.malformed, true, JSON.stringify(values));
+    assert.deepEqual(malformed.refinements, NO_REFINEMENTS);
+  }
   for (const values of [
     { jurisdiction: "x" },
     { jurisdiction: [J_A, J_B] },
@@ -533,6 +594,8 @@ test("S5-5. the directory shows the database's own page in its own order with th
       practiceAreaId: null,
       availability: "scheduled",
       page: 1,
+      // DEV-001 pass 6: the refinements travel with every directory read.
+      refinements: NO_REFINEMENTS,
     },
   ]);
   assert.equal(view.results.nextPage, null);
@@ -757,8 +820,26 @@ test("S5-8. confirming a selection checks every field once, the client's own Int
       path: "scheduled",
       availability: "any",
       page: 1,
+      // DEV-001 pass 6: the refinements of the list (none here).
+      refinements: NO_REFINEMENTS,
     },
   ]);
+  // DEV-001 pass 6: the select form's refinement fields are sent checked.
+  const refinedCalls = harness();
+  await createReferral(
+    refinedCalls.sources,
+    form({
+      ...valid,
+      modality: "synthetic_video",
+      duration: "30",
+      max_price: "15000",
+    }),
+  );
+  assert.deepEqual(refinedCalls.calls.at(-1)[1].refinements, {
+    modality: "synthetic_video",
+    durationMinutes: 30,
+    maxPriceMinor: 15000,
+  });
   for (const [outcome, status] of [
     ["invalid", "invalid"],
     ["not_found", "not-found"],
@@ -797,6 +878,10 @@ test("S5-8. confirming a selection checks every field once, the client's own Int
     { ...valid, intake: [INTAKE, ACTIVE_INTAKE] },
     { ...valid, practice_area: "x" },
     (({ path: _p, ...rest }) => rest)(valid),
+    // DEV-001 pass 6: a malformed or repeated refinement.
+    { ...valid, modality: "Video" },
+    { ...valid, duration: ["30", "60"] },
+    { ...valid, max_price: "0" },
   ]) {
     const fresh = harness();
     assert.deepEqual(await createReferral(fresh.sources, form(fields)), {
@@ -1018,6 +1103,9 @@ test("S5-11. banned claims: no S5 label, message, navigation entry, content stat
 
 test("S5-12. the discovery routes are exactly the directory, the selection page, its form and action, and the profile; each reads only its own request values and reaches the database only through the discovery use cases and production sources", () => {
   assert.deepEqual(filesIn("app/find-an-attorney/"), [
+    // DEV-001 pass 6 (Browse.dc.html loading state): the directory's static
+    // loading skeleton.
+    "app/find-an-attorney/loading.tsx",
     "app/find-an-attorney/page.tsx",
     "app/find-an-attorney/select/actions.ts",
     "app/find-an-attorney/select/forms.tsx",
@@ -1035,15 +1123,42 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
     directory,
     /const query = discoveryQueryOf\(await searchParams\);\n {2}const view = await resolveDirectory\(DISCOVERY_SOURCES, query\);/,
   );
-  // The filter form is a plain first-party GET of the four values.
-  assert.equal(
-    directory.match(/<form\b[^>]*>/g)?.join(""),
-    '<form action="/find-an-attorney" method="get">',
+  // The filter form is a plain first-party GET of the directory's values.
+  // DEV-001 pass 6 (Browse.dc.html filter bar): the form moved to its
+  // client component (radios; a choice submits at once), with the same
+  // first-party GET and only the directory's own names (the menus are named
+  // by their field, the availability segments by theirs); the page holds no
+  // form and reads no sort.
+  assert.doesNotMatch(directory, /<form\b/);
+  assert.match(directory, /<DirectoryFilters\b/);
+  const filters = codeOf(read("src/presentation/directory-filters.tsx"));
+  assert.match(
+    read("src/presentation/directory-filters.tsx"),
+    /^"use client";\n/,
   );
   assert.deepEqual(
-    [...directory.matchAll(/\bname="([^"]+)"/g)].map((m) => m[1]),
-    ["jurisdiction", "practice_area", "availability"],
+    [...filters.matchAll(/<form\b[\s\S]*?>/g)].map((m) =>
+      m[0].replace(/\s+/g, " "),
+    ),
+    [
+      '<form ref={form} action="/find-an-attorney" method="get" onSubmit={onSubmit} onChange={onChange} >',
+    ],
   );
+  assert.deepEqual(
+    [...filters.matchAll(/\bname(?:="([^"]+)"|: "([^"]+)")/g)].map(
+      (m) => m[1] ?? m[2],
+    ),
+    [
+      "practice_area",
+      "jurisdiction",
+      "modality",
+      "duration",
+      "max_price",
+      "availability",
+    ],
+  );
+  assert.equal(filters.match(/\bname=\{name\}/g)?.length, 1);
+  assert.doesNotMatch(directory + filters, /\bsort\b|\bstyle=/);
   const profile = codeOf(read("app/attorneys/[attorney]/page.tsx"));
   assert.match(profile, /await connection\(\);/);
   assert.match(
@@ -1068,7 +1183,8 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
   assert.match(forms, /^"use client";\n/);
   // The form sends the selection's own five values, one Intake and one path.
   // DEV-001 (journey fixes): the path is asked (two choices) or, when the
-  // card already chose it, sent as that choice (one hidden field).
+  // card already chose it, sent as that choice (one hidden field). DEV-001
+  // pass 6: and the list's offer refinements, each only when given.
   assert.deepEqual(
     [...codeOf(forms).matchAll(/\bname="([^"]+)"/g)].map((m) => m[1]),
     [
@@ -1077,6 +1193,9 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
       "practice_area",
       "availability",
       "page",
+      "modality",
+      "duration",
+      "max_price",
       "intake",
       "path",
       "path",
@@ -1308,6 +1427,7 @@ test("S5-13b. the intake continuation carries exactly a checked selection and is
     availability: "instant",
     page: 2,
     requestPath: null,
+    refinements: NO_REFINEMENTS,
   });
   // DEV-001 pass 6: the card's request path travels with the continuation.
   const withPath = intakeContinuationOf({ ...values, path: "scheduled" });

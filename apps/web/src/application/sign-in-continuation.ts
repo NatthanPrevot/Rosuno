@@ -7,7 +7,7 @@
 // attorney selection page, and only with its own parameters (an attorney id,
 // a jurisdiction id, an optional practice-area id, one of three availability
 // filters, a page number and, DEV-001 pass 6, the optional request path the
-// card chose). Every value is checked and the path is rebuilt
+// card chose and the client's optional offer refinements). Every value is checked and the path is rebuilt
 // from the checked values, so nothing the browser sends is ever echoed into
 // a redirect. Anything else answers null, and sign-in then goes to the fixed
 // workspace route.
@@ -51,6 +51,86 @@ export const SELECTION_REQUEST_PATHS = Object.freeze([
 ] as const);
 export type SelectionRequestPath = (typeof SELECTION_REQUEST_PATHS)[number];
 
+// DEV-001 pass 6: the client's offer refinements of the directory (an
+// offered type, an offered length in minutes, and a listed-price ceiling in
+// minor units), each optional; the database checks each again against the
+// platform and fee policies and records them on the presentation rows.
+export type Refinements = {
+  readonly modality: string | null;
+  readonly durationMinutes: number | null;
+  readonly maxPriceMinor: number | null;
+};
+
+export const NO_REFINEMENTS: Refinements = Object.freeze({
+  modality: null,
+  durationMinutes: null,
+  maxPriceMinor: null,
+});
+
+const MODALITY = /^[a-z][a-z0-9_]{1,31}$/;
+// A positive integer written plainly (no sign, no leading zero).
+const PLAIN_INTEGER = /^[1-9][0-9]{0,12}$/;
+
+// The refinements from separated values (each absent or empty for none), or
+// null when any value is present but malformed (never broadened).
+export function refinementsFrom(values: {
+  readonly modality?: unknown;
+  readonly duration?: unknown;
+  readonly max_price?: unknown;
+}): Refinements | null {
+  const absent = (value: unknown) => value === undefined || value === "";
+  const modality = absent(values.modality)
+    ? null
+    : typeof values.modality === "string" && MODALITY.test(values.modality)
+      ? values.modality
+      : undefined;
+  const integer = (value: unknown, max: number) => {
+    if (absent(value)) {
+      return null;
+    }
+    if (typeof value !== "string" || !PLAIN_INTEGER.test(value)) {
+      return undefined;
+    }
+    const number = Number(value);
+    return number <= max ? number : undefined;
+  };
+  const duration = integer(values.duration, 1440);
+  const price = integer(values.max_price, 1_000_000_000_000);
+  if (modality === undefined || duration === undefined || price === undefined) {
+    return null;
+  }
+  return modality === null && duration === null && price === null
+    ? NO_REFINEMENTS
+    : Object.freeze({
+        modality,
+        durationMinutes: duration,
+        maxPriceMinor: price,
+      });
+}
+
+// The refinements as query parts (only those given), in a fixed order.
+export function refinementQuery(refinements: Refinements): readonly string[] {
+  return [
+    ...(refinements.modality === null
+      ? []
+      : [`modality=${refinements.modality}`]),
+    ...(refinements.durationMinutes === null
+      ? []
+      : [`duration=${refinements.durationMinutes}`]),
+    ...(refinements.maxPriceMinor === null
+      ? []
+      : [`max_price=${refinements.maxPriceMinor}`]),
+  ];
+}
+
+export function hasRefinements(refinements: Refinements): boolean {
+  return (
+    refinements.modality !== null ||
+    refinements.durationMinutes !== null ||
+    refinements.maxPriceMinor !== null
+  );
+}
+
 export type Selection = {
   readonly attorneyId: string;
   readonly jurisdictionId: string;
@@ -60,6 +140,9 @@ export type Selection = {
   readonly page: number;
   // The request path the card chose, or null (the selection page asks).
   readonly requestPath: SelectionRequestPath | null;
+  // DEV-001 pass 6: the offer refinements of the page the attorney was
+  // chosen from.
+  readonly refinements: Refinements;
 };
 
 const SELECTION_KEYS = Object.freeze([
@@ -69,6 +152,9 @@ const SELECTION_KEYS = Object.freeze([
   "availability",
   "page",
   "path",
+  "modality",
+  "duration",
+  "max_price",
 ]);
 
 // A page number written plainly: 1 to 25, no sign, no leading zero.
@@ -81,8 +167,8 @@ export function directoryPageOf(value: unknown): number | null {
 }
 
 // One selection from already-separated values, or null unless every value is
-// valid: practice_area and path may be absent or empty, everything else is
-// required.
+// valid: practice_area, path and the refinements may be absent or empty,
+// everything else is required.
 export function selectionFrom(values: {
   readonly attorney?: unknown;
   readonly jurisdiction?: unknown;
@@ -90,6 +176,9 @@ export function selectionFrom(values: {
   readonly availability?: unknown;
   readonly page?: unknown;
   readonly path?: unknown;
+  readonly modality?: unknown;
+  readonly duration?: unknown;
+  readonly max_price?: unknown;
 }): Selection | null {
   // An optional value is absent (undefined or empty) or valid; anything
   // else, null included, makes the whole selection invalid.
@@ -105,13 +194,15 @@ export function selectionFrom(values: {
       ? values.path
       : undefined;
   const page = directoryPageOf(values.page);
+  const refinements = refinementsFrom(values);
   if (
     !isUuid(values.attorney) ||
     !isUuid(values.jurisdiction) ||
     practiceArea === undefined ||
     !isOneOf(AVAILABILITY_FILTERS, values.availability) ||
     page === null ||
-    requestPath === undefined
+    requestPath === undefined ||
+    refinements === null
   ) {
     return null;
   }
@@ -122,6 +213,7 @@ export function selectionFrom(values: {
     availability: values.availability,
     page,
     requestPath,
+    refinements,
   });
 }
 
@@ -138,6 +230,7 @@ export function selectionPath(selection: Selection): string {
     ...(selection.requestPath === null
       ? []
       : [`path=${selection.requestPath}`]),
+    ...refinementQuery(selection.refinements),
   ];
   return `${SELECTION_PATH}?${query.join("&")}`;
 }
@@ -159,6 +252,9 @@ export type IntakeContinuationValues = {
   readonly availability?: unknown;
   readonly dpage?: unknown;
   readonly path?: unknown;
+  readonly modality?: unknown;
+  readonly duration?: unknown;
+  readonly max_price?: unknown;
 };
 
 // One string value; undefined when absent, null when repeated or not a
@@ -187,6 +283,9 @@ export function intakeContinuationOf(
     availability: oneString(values.availability),
     page: oneString(values.dpage),
     path: oneString(values.path),
+    modality: oneString(values.modality),
+    duration: oneString(values.duration),
+    max_price: oneString(values.max_price),
   });
 }
 
@@ -204,6 +303,7 @@ export function intakeContinuationQuery(selection: Selection): string {
     ...(selection.requestPath === null
       ? []
       : [`path=${selection.requestPath}`]),
+    ...refinementQuery(selection.refinements),
   ].join("&");
 }
 
@@ -221,6 +321,9 @@ export function intakeContinuationOfForm(formData: FormData): Selection | null {
     availability: one("availability"),
     dpage: one("dpage"),
     path: one("path"),
+    modality: one("modality"),
+    duration: one("duration"),
+    max_price: one("max_price"),
   });
 }
 
@@ -285,7 +388,9 @@ export function signInPathTo(path: string): string {
 // selection keys, each at most once, with no fragment, encoding trick or
 // other character; or a protected path (DEV-001, protectedContinuationOf).
 export function continuationOf(value: unknown): string | null {
-  if (typeof value !== "string" || value.length > 300) {
+  // DEV-001 pass 6: the longest canonical selection (with a path and every
+  // refinement) is under 300 characters; 400 keeps a margin.
+  if (typeof value !== "string" || value.length > 400) {
     return null;
   }
   const prefix = `${SELECTION_PATH}?`;

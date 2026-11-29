@@ -31,6 +31,11 @@ const ATTORNEY = id(501);
 const J_A = id(601);
 const J_B = id(602);
 const AREA = id(701);
+const NONE = Object.freeze({
+  modality: null,
+  durationMinutes: null,
+  maxPriceMinor: null,
+});
 
 test("SR-1. a profile carries the directory context it was opened from; a direct link carries none", () => {
   const context = {
@@ -38,6 +43,7 @@ test("SR-1. a profile carries the directory context it was opened from; a direct
     practiceAreaId: AREA,
     availability: "any",
     page: 3,
+    refinements: NONE,
   };
   assert.equal(
     profilePathFor(ATTORNEY, context),
@@ -59,7 +65,22 @@ test("SR-1. a profile carries the directory context it was opened from; a direct
     practiceAreaId: null,
     availability: "instant",
     page: 1,
+    refinements: NONE,
   });
+  // DEV-001 pass 6: the list's offer refinements travel with the context.
+  const refined = profileContextOf(
+    { availability: "any", page: "2", modality: "synthetic_video" },
+    J_A,
+  );
+  assert.deepEqual(refined.refinements, {
+    modality: "synthetic_video",
+    durationMinutes: null,
+    maxPriceMinor: null,
+  });
+  assert.equal(
+    profilePathFor(ATTORNEY, refined),
+    `/attorneys/${ATTORNEY}?jurisdiction=${J_A}&availability=any&page=2&modality=synthetic_video`,
+  );
   // No context: a direct link (nothing but the jurisdiction), no
   // jurisdiction, or any malformed value. A malformed value never becomes a
   // broader context.
@@ -72,6 +93,8 @@ test("SR-1. a profile carries the directory context it was opened from; a direct
     [{ practice_area: "not-a-uuid" }, J_A],
     [{ practice_area: [AREA, AREA] }, J_A],
     [{ availability: ["any", "any"] }, J_A],
+    [{ modality: "Video" }, J_A],
+    [{ max_price: "0" }, J_A],
   ]) {
     assert.equal(
       profileContextOf(values, jurisdiction),
@@ -87,6 +110,7 @@ test("SR-2. a selection from a profile records the context's filter and page wit
     practiceAreaId: AREA,
     availability: "any",
     page: 3,
+    refinements: NONE,
   };
   for (const path of ["instant", "scheduled"]) {
     assert.deepEqual(profileSelectionOf(ATTORNEY, J_A, context, path), {
@@ -96,6 +120,7 @@ test("SR-2. a selection from a profile records the context's filter and page wit
       availability: "any",
       page: 3,
       requestPath: path,
+      refinements: NONE,
     });
     // D1 interim: a direct link records the path as the filter, page 1.
     assert.deepEqual(profileSelectionOf(ATTORNEY, J_B, null, path), {
@@ -105,6 +130,7 @@ test("SR-2. a selection from a profile records the context's filter and page wit
       availability: path,
       page: 1,
       requestPath: path,
+      refinements: NONE,
     });
   }
   const selection = profileSelectionOf(ATTORNEY, J_A, context, "instant");
@@ -142,7 +168,7 @@ test("SR-3. directory and home cards send the page's own filter and page, with t
   const directory = codeOf(read("app/find-an-attorney/page.tsx"));
   assert.match(
     directory,
-    /const seen = \{\n\s+attorneyId: entry\.attorneyId,\n\s+jurisdictionId: jurisdiction\.id,\n\s+practiceAreaId: query\.practiceAreaId,\n\s+availability: query\.availability,\n\s+page: results\.page,/,
+    /const seen = \{\n\s+attorneyId: entry\.attorneyId,\n\s+jurisdictionId: jurisdiction\.id,\n\s+practiceAreaId: query\.practiceAreaId,\n\s+availability: query\.availability,\n\s+page: results\.page,\n\s+refinements: query\.refinements,/,
   );
   assert.match(
     directory,
@@ -153,8 +179,21 @@ test("SR-3. directory and home cards send the page's own filter and page, with t
     /entry\.scheduledAvailability\n\s+\? selectionPath\(\{ \.\.\.seen, requestPath: "scheduled" \}\)/,
   );
   assert.match(directory, /profileHref=\{profilePathFor\(/);
-  // The card's path is never sent as the availability filter.
-  assert.doesNotMatch(directory, /availability: "(?:instant|scheduled)"/);
+  // The card's path is never sent as the availability filter (the only
+  // literal filter is the no-one-live state's "Show open times" directory
+  // link, never a selection).
+  assert.doesNotMatch(
+    directory,
+    /(?:const seen = \{|selectionPath\(\{)[^}]*availability: "(?:instant|scheduled)"/,
+  );
+  assert.equal(
+    directory.match(/availability: "(?:instant|scheduled)"/g)?.length,
+    1,
+  );
+  assert.match(
+    directory,
+    /href=\{directoryPathOf\(\{\n\s+\.\.\.context,\n\s+availability: "scheduled",\n\s+page: 1,\n\s+\}\)\}/,
+  );
   const profile = codeOf(read("app/attorneys/[attorney]/page.tsx"));
   assert.match(
     profile,

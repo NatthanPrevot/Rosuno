@@ -1619,6 +1619,9 @@ async function inventoryChecks() {
         // attorney profile photo migration (20261203050000).
         "attorney_profile_photo_content(uuid,text)",
         "public_attorney_directory(uuid,uuid,text,integer)",
+        // DEV-001 pass 6 re-pin: and exactly the three public reads of the
+        // discovery refinements migration (20261204010000).
+        "public_attorney_directory_filtered(uuid,uuid,text,integer,text,integer,bigint)",
         "public_attorney_offers(uuid,uuid)",
         "public_attorney_photo_digests(uuid[])",
         // DEV-001 pass 5 re-pin: and exactly the public practice-area read
@@ -1626,7 +1629,9 @@ async function inventoryChecks() {
         "public_attorney_practice_areas(uuid,uuid)",
         "public_attorney_profile(uuid,uuid)",
         "public_attorney_reviews(uuid)",
+        "public_directory_card_details(uuid,uuid[])",
         "public_discovery_filters()",
+        "public_discovery_offer_options(uuid)",
         "public_site_appearance()",
         "public_site_appearance_asset(text)",
       ]);

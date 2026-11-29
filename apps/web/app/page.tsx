@@ -48,6 +48,7 @@ import {
 } from "../src/application/appearance-schema.ts";
 import {
   discoveryQueryOf,
+  NO_REFINEMENTS,
   profilePathFor,
   resolveDirectory,
   selectionPath,
@@ -312,6 +313,7 @@ function AvailableNow({
                 practiceAreaId: area?.id ?? null,
                 availability: "instant" as const,
                 page: 1,
+                refinements: NO_REFINEMENTS,
               };
               return (
                 <div

@@ -68,6 +68,27 @@ export function StartIntakeForm({
           {continuation.requestPath === null ? null : (
             <input type="hidden" name="path" value={continuation.requestPath} />
           )}
+          {continuation.refinements.modality === null ? null : (
+            <input
+              type="hidden"
+              name="modality"
+              value={continuation.refinements.modality}
+            />
+          )}
+          {continuation.refinements.durationMinutes === null ? null : (
+            <input
+              type="hidden"
+              name="duration"
+              value={String(continuation.refinements.durationMinutes)}
+            />
+          )}
+          {continuation.refinements.maxPriceMinor === null ? null : (
+            <input
+              type="hidden"
+              name="max_price"
+              value={String(continuation.refinements.maxPriceMinor)}
+            />
+          )}
         </>
       )}
       {message === null ? null : (

@@ -71,6 +71,9 @@ export default async function SelectAttorneyPage({
     readonly availability?: QueryValue;
     readonly page?: QueryValue;
     readonly path?: QueryValue;
+    readonly modality?: QueryValue;
+    readonly duration?: QueryValue;
+    readonly max_price?: QueryValue;
   }>;
 }) {
   // Access belongs to each request on the server; never prerender or cache it.

@@ -3174,14 +3174,20 @@ const SCHEDULE_RPCS = Object.freeze([
 const DISCOVERY_ADAPTER = "src/infrastructure/discovery/discovery-adapter.ts";
 const DISCOVERY_RPCS = Object.freeze([
   "public_discovery_filters",
-  "public_attorney_directory",
+  // DEV-001 pass 6: the directory and the referral are called through their
+  // refinement functions (public_attorney_directory and referral_create are
+  // now their exact wrappers, which no app file calls).
+  "public_attorney_directory_filtered",
   "public_attorney_profile",
   "client_referrals",
-  "referral_create",
+  "referral_create_filtered",
   // MVP-001 S6 PS-A3: the public offer read, called the same way.
   "public_attorney_offers",
   // DEV-001 pass 5: the public practice-area read, called the same way.
   "public_attorney_practice_areas",
+  // DEV-001 pass 6: the directory menus' choices and the cards' facts.
+  "public_discovery_offer_options",
+  "public_directory_card_details",
 ]);
 // MVP-001 S6: the consultation request adapter calls the database's own six
 // request reads (review, options, slot starts, quote preview, the client's

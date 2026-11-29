@@ -61,16 +61,24 @@ import { resolveSession, type ServerSessionSource } from "./session.ts";
 import {
   AVAILABILITY_FILTERS,
   directoryPageOf,
+  hasRefinements,
+  NO_REFINEMENTS,
+  refinementQuery,
+  refinementsFrom,
   selectionFrom,
   selectionPath,
   signInPathFor,
   type AvailabilityFilter,
+  type Refinements,
   type Selection,
 } from "./sign-in-continuation.ts";
 
 export {
   AVAILABILITY_FILTERS,
+  hasRefinements,
+  NO_REFINEMENTS,
   type AvailabilityFilter,
+  type Refinements,
   type Selection,
 } from "./sign-in-continuation.ts";
 
@@ -148,6 +156,9 @@ export type DirectoryQueryInput = {
   readonly practiceAreaId: string | null;
   readonly availability: AvailabilityFilter;
   readonly page: number;
+  // DEV-001 pass 6: the client's offer refinements (public_attorney_
+  // directory_filtered).
+  readonly refinements: Refinements;
 };
 
 export type ReferralInput = {
@@ -158,13 +169,24 @@ export type ReferralInput = {
   readonly path: RequestPath;
   readonly availability: AvailabilityFilter;
   readonly page: number;
+  // DEV-001 pass 6: the refinements of the page the attorney was chosen
+  // from (referral_create_filtered).
+  readonly refinements: Refinements;
 };
 
 export type DiscoveryReads = {
   // public_discovery_filters()
   readonly filters: () => Promise<RowsResult>;
-  // public_attorney_directory(...)
+  // public_attorney_directory_filtered(...) (DEV-001 pass 6)
   readonly directory: (query: DirectoryQueryInput) => Promise<RowsResult>;
+  // DEV-001 pass 6: the menus' choices for one jurisdiction
+  // (public_discovery_offer_options) and one page's card facts
+  // (public_directory_card_details: offers and the next window).
+  readonly offerOptions?: (jurisdictionId: string) => Promise<RowsResult>;
+  readonly cardDetails?: (
+    jurisdictionId: string,
+    attorneyIds: readonly string[],
+  ) => Promise<RowsResult>;
   // public_attorney_profile(...)
   readonly profile: (
     attorneyId: string,
@@ -422,6 +444,8 @@ export type DiscoveryQuery = {
   readonly practiceAreaId: string | null;
   readonly availability: AvailabilityFilter;
   readonly page: number;
+  // DEV-001 pass 6: the client's offer refinements (none when absent).
+  readonly refinements: Refinements;
   // Whether a value was present but not one the server accepts.
   readonly malformed: boolean;
 };
@@ -445,6 +469,9 @@ export function discoveryQueryOf(values: {
   readonly practice_area?: QueryValue;
   readonly availability?: QueryValue;
   readonly page?: QueryValue;
+  readonly modality?: QueryValue;
+  readonly duration?: QueryValue;
+  readonly max_price?: QueryValue;
 }): DiscoveryQuery {
   const jurisdiction = single(values.jurisdiction);
   const practiceArea = single(values.practice_area);
@@ -471,11 +498,18 @@ export function discoveryQueryOf(values: {
         : ((malformed = true), "any");
   const pageNumber =
     page === undefined ? 1 : (directoryPageOf(page) ?? ((malformed = true), 1));
+  const refinements =
+    refinementsFrom({
+      modality: single(values.modality),
+      duration: single(values.duration),
+      max_price: single(values.max_price),
+    }) ?? ((malformed = true), NO_REFINEMENTS);
   return Object.freeze({
     jurisdictionId,
     practiceAreaId,
     availability: filter,
     page: pageNumber,
+    refinements,
     malformed,
   });
 }
@@ -500,7 +534,154 @@ export type DirectoryView =
         readonly previousPage: number | null;
         readonly nextPage: number | null;
       } | null;
+      // DEV-001 pass 6: the refinement menus' choices for the chosen
+      // jurisdiction (none without one, or when not configured or not
+      // readable), each listed attorney's card facts (offers and the next
+      // window; empty when not readable), and, for an empty first page of
+      // the "available now" filter, how many can be scheduled instead.
+      readonly options: OfferOptions | null;
+      readonly details: ReadonlyMap<string, CardDetails>;
+      readonly scheduledAlternative: {
+        readonly count: number;
+        readonly more: boolean;
+      } | null;
     };
+
+// DEV-001 pass 6: the refinement menus' choices: the jurisdiction's fee
+// currency, and the modalities and durations the platform permits (the
+// database's own configuration, read strictly).
+export type OfferOptions = {
+  readonly currency: string;
+  readonly modalities: readonly string[];
+  readonly durations: readonly number[];
+};
+
+// DEV-001 pass 6: one listed attorney's card facts (public offers and the
+// first offered window's start).
+export type CardOffer = {
+  readonly modality: string;
+  readonly durationMinutes: number;
+  readonly listedPriceMinor: number;
+  readonly currency: string;
+};
+
+export type CardDetails = {
+  readonly nextWindowStart: string | null;
+  readonly offers: readonly CardOffer[];
+};
+
+// The design's price-ceiling presets of the filter bar (user-interface
+// choices, not policy), by currency; another currency offers none.
+export const PRICE_CEILINGS: Readonly<Record<string, readonly number[]>> =
+  Object.freeze({ USD: Object.freeze([10000, 15000, 20000]) });
+
+export const OFFER_OPTION_COLUMNS = Object.freeze(["option_kind", "value"]);
+export const CARD_DETAIL_COLUMNS = Object.freeze([
+  "attorney_id",
+  "next_window_start",
+  "offers",
+]);
+
+function readOfferOptions(rows: readonly unknown[]): OfferOptions | null {
+  let currency: string | null = null;
+  const modalities: string[] = [];
+  const durations: number[] = [];
+  for (const [index, row] of rows.entries()) {
+    const fields = readExact(row, OFFER_OPTION_COLUMNS);
+    const kind = fields?.get("option_kind");
+    const value = fields?.get("value");
+    if (typeof value !== "string") {
+      return null;
+    }
+    if (kind === "currency" && index === 0 && /^[A-Z]{3}$/.test(value)) {
+      currency = value;
+    } else if (
+      kind === "modality" &&
+      currency !== null &&
+      durations.length === 0 &&
+      /^[a-z][a-z0-9_]{1,31}$/.test(value) &&
+      !modalities.includes(value)
+    ) {
+      modalities.push(value);
+    } else if (
+      kind === "duration" &&
+      currency !== null &&
+      /^[1-9][0-9]{0,3}$/.test(value) &&
+      Number(value) <= 1440 &&
+      !durations.includes(Number(value))
+    ) {
+      durations.push(Number(value));
+    } else {
+      return null;
+    }
+  }
+  return currency === null
+    ? null
+    : Object.freeze({
+        currency,
+        modalities: Object.freeze(modalities),
+        durations: Object.freeze(durations),
+      });
+}
+
+function readCardOffer(value: unknown): CardOffer | null {
+  const fields = readExact(value, [
+    "modality",
+    "duration_minutes",
+    "listed_price_minor",
+    "currency_code",
+  ]);
+  const modality = fields?.get("modality");
+  const duration = fields?.get("duration_minutes");
+  const price = fields?.get("listed_price_minor");
+  const currency = fields?.get("currency_code");
+  if (
+    typeof modality !== "string" ||
+    !/^[a-z][a-z0-9_]{1,31}$/.test(modality) ||
+    !Number.isSafeInteger(duration) ||
+    (duration as number) < 1 ||
+    (duration as number) > 1440 ||
+    !Number.isSafeInteger(price) ||
+    (price as number) < 1 ||
+    (price as number) > 1_000_000_000_000 ||
+    typeof currency !== "string" ||
+    !/^[A-Z]{3}$/.test(currency)
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    modality,
+    durationMinutes: duration as number,
+    listedPriceMinor: price as number,
+    currency,
+  });
+}
+
+function readCardDetails(
+  row: unknown,
+): (CardDetails & { readonly attorneyId: string }) | null {
+  const fields = readExact(row, CARD_DETAIL_COLUMNS);
+  const attorneyId = fields?.get("attorney_id");
+  const next = fields?.get("next_window_start");
+  const offers = fields?.get("offers");
+  if (
+    !isUuid(attorneyId) ||
+    !(next === null || isTimestamp(next)) ||
+    !Array.isArray(offers) ||
+    offers.length > MAX_PUBLIC_OFFERS
+  ) {
+    return null;
+  }
+  const read = offers.map(readCardOffer);
+  if (read.some((offer) => offer === null)) {
+    return null;
+  }
+  return Object.freeze({
+    attorneyId,
+    nextWindowStart: next,
+    offers: Object.freeze(read as CardOffer[]),
+  });
+}
 
 const UNAVAILABLE_VIEW = Object.freeze({ status: "unavailable" } as const);
 
@@ -528,6 +709,92 @@ async function filtersOf(reads: DiscoveryReads): Promise<{
   };
 }
 
+// One page of the directory, read strictly: positions contiguous from the
+// page's first, no attorney twice; null when unreadable.
+async function directoryPage(
+  reads: DiscoveryReads,
+  input: DirectoryQueryInput,
+): Promise<{ readonly entries: readonly DirectoryEntry[] } | null> {
+  const rows = rowsOf(await attempt(() => reads.directory(input)));
+  if (rows === null || rows.length > DIRECTORY_PAGE_SIZE) {
+    return null;
+  }
+  const entries = readRows(rows, readDirectoryRow);
+  const first = (input.page - 1) * DIRECTORY_PAGE_SIZE + 1;
+  if (
+    entries === null ||
+    entries.some((entry, index) => entry.position !== first + index) ||
+    new Set(entries.map((entry) => entry.attorneyId)).size !== entries.length
+  ) {
+    return null;
+  }
+  return { entries: Object.freeze(entries) };
+}
+
+async function offerOptionsOf(
+  reads: DiscoveryReads,
+  jurisdictionId: string,
+): Promise<OfferOptions | null> {
+  const read = reads.offerOptions;
+  if (read === undefined) {
+    return null;
+  }
+  const rows = rowsOf(await attempt(() => read(jurisdictionId)));
+  return rows === null || rows.length > 200 ? null : readOfferOptions(rows);
+}
+
+// Whether every given refinement is one of the menus' choices.
+function refinementsOffered(
+  refinements: Refinements,
+  options: OfferOptions | null,
+): boolean {
+  if (!hasRefinements(refinements)) {
+    return true;
+  }
+  if (options === null) {
+    return false;
+  }
+  const ceilings = PRICE_CEILINGS[options.currency] ?? [];
+  return (
+    (refinements.modality === null ||
+      options.modalities.includes(refinements.modality)) &&
+    (refinements.durationMinutes === null ||
+      options.durations.includes(refinements.durationMinutes)) &&
+    (refinements.maxPriceMinor === null ||
+      ceilings.includes(refinements.maxPriceMinor))
+  );
+}
+
+async function cardDetailsOf(
+  reads: DiscoveryReads,
+  jurisdictionId: string,
+  attorneyIds: readonly string[],
+): Promise<ReadonlyMap<string, CardDetails>> {
+  const none = new Map<string, CardDetails>();
+  const read = reads.cardDetails;
+  if (read === undefined || attorneyIds.length === 0) {
+    return none;
+  }
+  const rows = rowsOf(await attempt(() => read(jurisdictionId, attorneyIds)));
+  if (rows === null || rows.length > attorneyIds.length) {
+    return none;
+  }
+  const details = readRows(rows, readCardDetails);
+  if (
+    details === null ||
+    details.some((d) => !attorneyIds.includes(d.attorneyId)) ||
+    new Set(details.map((d) => d.attorneyId)).size !== details.length
+  ) {
+    return none;
+  }
+  return new Map(
+    details.map((d) => [
+      d.attorneyId,
+      Object.freeze({ nextWindowStart: d.nextWindowStart, offers: d.offers }),
+    ]),
+  );
+}
+
 export async function resolveDirectory(
   sources: Pick<DiscoverySources, "reads">,
   query: DiscoveryQuery,
@@ -549,40 +816,85 @@ export async function resolveDirectory(
       practiceAreas: catalog.practiceAreas,
       query,
     };
+    const empty = {
+      options: null,
+      details: new Map<string, CardDetails>(),
+      scheduledAlternative: null,
+    };
     if (
       query.malformed ||
       !known(catalog.jurisdictions, query.jurisdictionId) ||
       !known(catalog.practiceAreas, query.practiceAreaId)
     ) {
-      return Object.freeze({ ...base, prompt: "invalid", results: null });
+      return Object.freeze({
+        ...base,
+        ...empty,
+        prompt: "invalid",
+        results: null,
+      });
     }
     if (query.jurisdictionId === null) {
-      return Object.freeze({ ...base, prompt: "choose", results: null });
+      return Object.freeze({
+        ...base,
+        ...empty,
+        prompt: "choose",
+        results: null,
+      });
     }
-    const rows = rowsOf(
-      await attempt(() =>
-        reads.directory({
-          jurisdictionId: query.jurisdictionId as string,
-          practiceAreaId: query.practiceAreaId,
-          availability: query.availability,
-          page: query.page,
-        }),
-      ),
-    );
-    if (rows === null || rows.length > DIRECTORY_PAGE_SIZE) {
+    const jurisdictionId = query.jurisdictionId;
+    // DEV-001 pass 6: the menus' choices for the jurisdiction; a refinement
+    // that is not one of them (or a price that is not one of the currency's
+    // presets) is not a listed choice and shows no result, never a broader
+    // one.
+    const options = await offerOptionsOf(reads, jurisdictionId);
+    if (!refinementsOffered(query.refinements, options)) {
+      return Object.freeze({
+        ...base,
+        ...empty,
+        options,
+        prompt: "invalid",
+        results: null,
+      });
+    }
+    const page = await directoryPage(reads, {
+      jurisdictionId,
+      practiceAreaId: query.practiceAreaId,
+      availability: query.availability,
+      page: query.page,
+      refinements: query.refinements,
+    });
+    if (page === null) {
       return UNAVAILABLE_VIEW;
     }
-    const entries = readRows(rows, readDirectoryRow);
-    const first = (query.page - 1) * DIRECTORY_PAGE_SIZE + 1;
-    if (
-      entries === null ||
-      entries.some((entry, index) => entry.position !== first + index) ||
-      new Set(entries.map((entry) => entry.attorneyId)).size !== entries.length
-    ) {
-      return UNAVAILABLE_VIEW;
-    }
+    const { entries } = page;
     const more =
       entries.length > 0 && entries.every((entry) => entry.moreAfter);
+    // DEV-001 pass 6: an empty first page of the "available now" filter
+    // says how many can be scheduled instead (one more read, the same
+    // filters).
+    let scheduledAlternative: { count: number; more: boolean } | null = null;
+    if (
+      query.availability === "instant" &&
+      query.page === 1 &&
+      entries.length === 0
+    ) {
+      const scheduled = await directoryPage(reads, {
+        jurisdictionId,
+        practiceAreaId: query.practiceAreaId,
+        availability: "scheduled",
+        page: 1,
+        refinements: query.refinements,
+      });
+      scheduledAlternative =
+        scheduled === null
+          ? null
+          : Object.freeze({
+              count: scheduled.entries.length,
+              more:
+                scheduled.entries.length > 0 &&
+                scheduled.entries.every((entry) => entry.moreAfter),
+            });
+    }
     return Object.freeze({
       ...base,
       prompt: null,
@@ -592,6 +904,13 @@ export async function resolveDirectory(
         previousPage: query.page > 1 ? query.page - 1 : null,
         nextPage: more ? query.page + 1 : null,
       }),
+      options,
+      details: await cardDetailsOf(
+        reads,
+        jurisdictionId,
+        entries.map((entry) => entry.attorneyId),
+      ),
+      scheduledAlternative,
     });
   } catch {
     return UNAVAILABLE_VIEW;
@@ -762,6 +1081,9 @@ export function selectionOf(values: {
   readonly availability?: QueryValue;
   readonly page?: QueryValue;
   readonly path?: QueryValue;
+  readonly modality?: QueryValue;
+  readonly duration?: QueryValue;
+  readonly max_price?: QueryValue;
 }): Selection | null {
   return selectionFrom({
     attorney: single(values.attorney),
@@ -770,6 +1092,9 @@ export function selectionOf(values: {
     availability: single(values.availability),
     page: single(values.page),
     path: single(values.path),
+    modality: single(values.modality),
+    duration: single(values.duration),
+    max_price: single(values.max_price),
   });
 }
 
@@ -804,6 +1129,8 @@ export type DirectoryContext = {
   readonly practiceAreaId: string | null;
   readonly availability: AvailabilityFilter;
   readonly page: number;
+  // DEV-001 pass 6: and the offer refinements of that list.
+  readonly refinements: Refinements;
 };
 
 function directoryContextQuery(context: DirectoryContext): string {
@@ -814,6 +1141,7 @@ function directoryContextQuery(context: DirectoryContext): string {
       : [`practice_area=${context.practiceAreaId}`]),
     `availability=${context.availability}`,
     `page=${context.page}`,
+    ...refinementQuery(context.refinements),
   ].join("&");
 }
 
@@ -845,6 +1173,9 @@ export function profileContextOf(
     readonly practice_area?: QueryValue;
     readonly availability?: QueryValue;
     readonly page?: QueryValue;
+    readonly modality?: QueryValue;
+    readonly duration?: QueryValue;
+    readonly max_price?: QueryValue;
   },
   jurisdictionId: string | null,
 ): DirectoryContext | null {
@@ -852,7 +1183,10 @@ export function profileContextOf(
     jurisdictionId === null ||
     (values.practice_area === undefined &&
       values.availability === undefined &&
-      values.page === undefined)
+      values.page === undefined &&
+      values.modality === undefined &&
+      values.duration === undefined &&
+      values.max_price === undefined)
   ) {
     return null;
   }
@@ -865,6 +1199,7 @@ export function profileContextOf(
     practiceAreaId: query.practiceAreaId,
     availability: query.availability,
     page: query.page,
+    refinements: query.refinements,
   });
 }
 
@@ -884,6 +1219,7 @@ export function profileSelectionOf(
     availability: context?.availability ?? requestPath,
     page: context?.page ?? 1,
     requestPath,
+    refinements: context?.refinements ?? NO_REFINEMENTS,
   });
 }
 
@@ -1000,15 +1336,27 @@ const SELECTION_FIELDS = Object.freeze([
   "practice_area",
   "availability",
   "page",
+  // DEV-001 pass 6: the optional offer refinements.
+  "modality",
+  "duration",
+  "max_price",
 ]);
 
-// Each selection field at most once and as text (practice_area may be
-// absent); a repeated or non-text field is null. Other names are not read.
+const OPTIONAL_FIELDS = Object.freeze([
+  "practice_area",
+  "modality",
+  "duration",
+  "max_price",
+]);
+
+// Each selection field at most once and as text (practice_area and the
+// refinements may be absent); a repeated or non-text field is null. Other
+// names are not read.
 function strictFields(formData: FormData): ReadonlyMap<string, string> | null {
   const fields = new Map<string, string>();
   for (const name of SELECTION_FIELDS) {
     const values = formData.getAll(name);
-    if (values.length === 0 && name === "practice_area") {
+    if (values.length === 0 && OPTIONAL_FIELDS.includes(name)) {
       continue;
     }
     const [value] = values;
@@ -1060,6 +1408,9 @@ export async function createReferral(
       practice_area: fields.get("practice_area") ?? "",
       availability: fields.get("availability"),
       page: fields.get("page"),
+      modality: fields.get("modality") ?? "",
+      duration: fields.get("duration") ?? "",
+      max_price: fields.get("max_price") ?? "",
     });
     const intakeId = fields.get("intake");
     const path = fields.get("path");
@@ -1099,6 +1450,7 @@ export async function createReferral(
           path,
           availability: selection.availability,
           page: selection.page,
+          refinements: selection.refinements,
         }),
       ),
     );

@@ -1809,6 +1809,11 @@ function probes() {
           // MVP-001 S5 re-pin (20261121020000): the three public discovery
           // reads (anon and authenticated), stable, which write nothing.
           "public_attorney_directory:s",
+          // DEV-001 pass 6 (20261204010000): the directory with the client's
+          // offer refinements and the two public reads of the menus' choices
+          // and the cards' offers (anon and authenticated), stable, which
+          // write nothing.
+          "public_attorney_directory_filtered:s",
           // MVP-001 S6 PS-A3 re-pin (20261122040000): the public offer read
           // (anon and authenticated), stable, which writes nothing.
           "public_attorney_offers:s",
@@ -1820,7 +1825,9 @@ function probes() {
           // MVP-001 S11 (20261127040000): the public read of a listed attorney's
           // published reviews (anon and authenticated), which writes nothing.
           "public_attorney_reviews:s",
+          "public_directory_card_details:s",
           "public_discovery_filters:s",
+          "public_discovery_offer_options:s",
           // DEV-001: website & appearance studio (20261130010000): the public
           // reads of the published appearance (anon, authenticated; stable)
           // and the staff appearance reads (authenticated, aal2,
@@ -1833,6 +1840,10 @@ function probes() {
           // eligibility_evaluations rows (append-only for every role since
           // 20261121010000).
           "referral_create:v",
+          // DEV-001 pass 6 (20261204010000): the client's selection with the
+          // client's offer refinements (authenticated only), the body of
+          // referral_create; referral_create is now its exact wrapper.
+          "referral_create_filtered:v",
           // MVP-001 S5 re-pin (20261121010000): the two deferred referral
           // evidence checks (trigger functions, executable by no API role),
           // which only read.

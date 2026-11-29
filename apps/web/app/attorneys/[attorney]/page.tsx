@@ -74,6 +74,9 @@ export default async function AttorneyProfilePage({
     readonly practice_area?: string | string[];
     readonly availability?: string | string[];
     readonly page?: string | string[];
+    readonly modality?: string | string[];
+    readonly duration?: string | string[];
+    readonly max_price?: string | string[];
   }>;
 }) {
   await connection();

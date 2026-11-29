@@ -1273,6 +1273,12 @@ async function inventoryChecks() {
         "public_attorney_reviews(uuid)",
         "public_site_appearance()",
         "public_site_appearance_asset(text)",
+        // DEV-001 pass 6 re-pin: and exactly the three public reads of the
+        // later registered discovery refinements migration (20261204010000;
+        // inventoried by the DEV-001 discovery filters proof).
+        "public_attorney_directory_filtered(uuid, uuid, text, integer, text, integer, bigint)",
+        "public_directory_card_details(uuid, uuid[])",
+        "public_discovery_offer_options(uuid)",
       ]
         .map((signature) =>
           sql(`select 'public.${signature}'::regprocedure::text;`),
