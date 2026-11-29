@@ -326,7 +326,7 @@ export const ATTORNEY_REQUEST_SOURCES: AttorneyRequestSources = Object.freeze({
   writes: createAttorneyRequestWrites(),
   environment: () => readEnvironmentConfiguration(),
   // DEV-001 (immediate processing): a decision's jobs run inline at once.
-  drain: async () => {
-    await runDueJobsInline();
+  drain: async (scope) => {
+    await runDueJobsInline(scope);
   },
 });

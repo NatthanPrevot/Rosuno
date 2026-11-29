@@ -2936,6 +2936,7 @@
         "Fifth migration 20261201020000_dev_001_session_renewal_observation: the body of scheduling_observe_session replaced (create or replace, nothing else changed) so a provider session whose token was renewed while no page observed it is observed again and its stored expiry moved forward first, while an ended or revoked session, an expired token and another User's session are still refused and no Instant intent is revived, with its disposable-database proof apps/web/tests/dev-001-session-renewal-db-proof.mjs.",
         "Sixth migration 20261202010000_dev_001_talk_now_response_window: the bodies of payment_advance_request and consultation_request_integrity replaced (create or replace, comments updated, nothing else changed) so an instant Request's response deadline restarts when its payment authorization is confirmed and the Request reaches the attorney, to at most the policy's instant window from then and the quote validity, never earlier and never on the scheduled path, with expiry unchanged, with its disposable-database proof apps/web/tests/dev-001-talk-now-window-db-proof.mjs.",
         "Seventh migration 20261202020000_dev_001_record_links: two read-only functions for the record links of the UI/UX integration (client_referral_matter, the practice area of the caller's own Referral's Intake under client_request_review's authorization; staff_payment_consultation, the Consultation id of one payment's Request under staff_finance_payment's authorization), with its disposable-database proof apps/web/tests/dev-001-record-links-db-proof.mjs.",
+        "Migration 20261203040000_dev_001_scoped_job_claim: action-scoped immediate job processing (pass 5; the owner's approval of action-specific job processing, 2026-11-29): the internal operational_job_matter (the Consultation Request a payment, media room or notification job serves) and the service_role-only job_claim_for_matter (job_claim restricted to one Request's or Consultation's due jobs created since the Request, same lease, attempts, escalation and FOR UPDATE SKIP LOCKED; job_claim unchanged), with its disposable-database proof apps/web/tests/dev-001-scoped-job-claim-db-proof.mjs.",
         "Fact records allowed under a grant: this work item, its decision, unapplied register rows and readiness items."
       ],
       "out_of_scope": [
@@ -2989,7 +2990,8 @@
         "20261201010000_dev_001_staff_member_identities",
         "20261201020000_dev_001_session_renewal_observation",
         "20261202010000_dev_001_talk_now_response_window",
-        "20261202020000_dev_001_record_links"
+        "20261202020000_dev_001_record_links",
+        "20261203040000_dev_001_scoped_job_claim"
       ],
       "rollback_reference": "Forward-only: a defect is corrected by a further DEV-001 change, a migration by a separately authorized forward corrective migration. The owner revokes the program by setting DEV-001 or the activation to revoked on rosuno-grants.",
       "created_at": "2026-11-25T06:19:41Z",

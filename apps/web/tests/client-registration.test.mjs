@@ -3051,9 +3051,13 @@ const CONFIGURATION_RPCS = Object.freeze([
 // operational job worker functions, each exactly once, as a literal call on
 // its own privileged worker client, with exactly its named arguments and a
 // deadline; no other file names them.
+// DEV-001 pass 5: and the fourth, the scoped claim of one matter
+// (job_claim_for_matter), on the same terms.
 const JOB_WORKER_RPCS = Object.freeze({
   job_claim:
     'await admin\n          .rpc("job_claim", {\n            p_worker: workerId,\n            p_lease_seconds: leaseSeconds,\n            p_limit: limit,\n          })\n          .abortSignal(AbortSignal.timeout(JOB_CALL_DEADLINE_MS));',
+  job_claim_for_matter:
+    'await admin\n          .rpc("job_claim_for_matter", {\n            p_worker: workerId,\n            p_lease_seconds: leaseSeconds,\n            p_limit: limit,\n            p_scope_type: scope.kind,\n            p_scope_id: scope.id,\n          })\n          .abortSignal(AbortSignal.timeout(JOB_CALL_DEADLINE_MS));',
   job_complete:
     'await admin\n          .rpc("job_complete", {\n            p_job_id: jobId,\n            p_worker: workerId,\n          })\n          .abortSignal(AbortSignal.timeout(JOB_CALL_DEADLINE_MS));',
   job_fail:
@@ -4065,11 +4069,12 @@ function assertQuotaRpcContract(codes) {
     worker,
     /\): Promise<JobWorkerPort \| null> \{\n {2}const binding = readProjectBinding\(environment\);\n {2}if \(binding === null\) \{\n {4}return null;\n {2}\}\n {2}const admin = create\(binding\.url, binding\.adminKey, clientOptions\(\)\);\n {2}return Object\.freeze\(\{\n {4}claim: async /,
   );
+  // DEV-001 pass 5: and the scoped claim of one matter.
   assert.deepEqual(
     [...worker.matchAll(/^ {4}(\w+): async /gm)].map((match) => match[1]),
-    ["claim", "complete", "fail"],
+    ["claim", "claimScoped", "complete", "fail"],
   );
-  assert.equal(worker.match(/\.rpc\(/g).length, 3);
+  assert.equal(worker.match(/\.rpc\(/g).length, 4);
   assert.doesNotMatch(
     worker,
     /\.from\(|\.insert\(|\.update\(|\.upsert\(|\.delete\(|auth\.admin|job_enqueue|job_cancel_for_subject|operational_jobs|return admin\b|admin[,;)]|process\.env|\.\.\./,

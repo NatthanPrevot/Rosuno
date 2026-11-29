@@ -1728,6 +1728,9 @@ function probes() {
           // MVP-001 S2 re-pin (20261118010000): the worker functions
           // (service_role only), which write no M4 relation.
           "job_claim:v",
+          // DEV-001 pass 5 (20261203040000): the scoped worker claim of one
+          // matter (service_role only), which writes no M4 relation.
+          "job_claim_for_matter:v",
           "job_complete:v",
           "job_fail:v",
           // MVP-001 S9 (20261125030000): the media worker and webhook recording

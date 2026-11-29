@@ -65,6 +65,7 @@ import {
   rowsOf,
   type RowsResult,
 } from "./professional-identity.ts";
+import type { JobScope } from "./job-worker.ts";
 import {
   isOneOf,
   isTimestamp,
@@ -268,8 +269,9 @@ type SharedSources = {
   // The server-side environment setting compared with the database's own
   // record before a change (PS-A2 section 6).
   readonly environment: () => EnvironmentConfiguration;
-  // One bounded worker run (the recipient's email Notification).
-  readonly drain: () => Promise<void>;
+  // One bounded worker run (the recipient's email Notification). DEV-001
+  // pass 5: of that Consultation's own jobs.
+  readonly drain: (scope: JobScope) => Promise<void>;
 };
 
 export type ClientCommunicationSources = SharedSources & {
@@ -838,9 +840,12 @@ async function boundEnvironment(sources: SharedSources): Promise<Ports | null> {
     : { reads, writes };
 }
 
-async function drainAfter(sources: SharedSources): Promise<void> {
+async function drainAfter(
+  sources: SharedSources,
+  consultationId: string,
+): Promise<void> {
   try {
-    await sources.drain();
+    await sources.drain({ kind: "consultation", id: consultationId });
   } catch {
     // The delivery job stays pending until the next worker run.
   }
@@ -882,7 +887,7 @@ async function send(
     }
     switch (answer.outcome) {
       case "sent":
-        await drainAfter(sources);
+        await drainAfter(sources, consultationId);
         return outcome("message_sent");
       case "invalid":
         return invalid("body");
@@ -978,7 +983,7 @@ async function upload(
       type,
     );
     if (completion === "available") {
-      await drainAfter(sources);
+      await drainAfter(sources, consultationId);
       return outcome("document_shared");
     }
     if (completion === "not_editable") {
@@ -1130,7 +1135,7 @@ async function replace(
     );
     switch (replaced) {
       case "available":
-        await drainAfter(sources);
+        await drainAfter(sources, consultationId);
         return outcome("document_replaced");
       case "already_superseded":
         return outcome("already_superseded");

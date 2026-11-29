@@ -44,6 +44,7 @@ import {
   type Refusal,
   type RowsResult,
 } from "./professional-identity.ts";
+import type { JobScope } from "./job-worker.ts";
 import {
   isOneOf,
   isTimestamp,
@@ -313,7 +314,7 @@ type ParticipantShared = {
   readonly writes: () => Promise<ParticipantOutcomeWrites | null>;
   readonly environment: () => EnvironmentConfiguration;
   // One bounded worker run.
-  readonly drain: () => Promise<void>;
+  readonly drain: (scope: JobScope) => Promise<void>;
 };
 
 export type ClientOutcomeSources = ParticipantShared & {
@@ -371,7 +372,7 @@ export type OperationsSources = {
   readonly writes: () => Promise<OperationsWrites | null>;
   readonly exceptionWrites: () => Promise<ExceptionWrites | null>;
   readonly environment: () => EnvironmentConfiguration;
-  readonly drain: () => Promise<void>;
+  readonly drain: (scope: JobScope) => Promise<void>;
 };
 
 // ---------------------------------------------------------------------------
@@ -763,7 +764,10 @@ async function participantCommand<Outcome extends string>(
       table,
     );
     if (state.status === "outcome" && state.outcome === success) {
-      await drainAfter(sources.drain);
+      await drainAfter(sources.drain, {
+        kind: "consultation",
+        id: consultationId,
+      });
     }
     return state;
   } catch {
@@ -1199,7 +1203,10 @@ export async function recordConsultationOutcome(
       RECORD_TABLE,
     );
     if (state.status === "outcome" && state.outcome === "outcome_recorded") {
-      await drainAfter(sources.drain);
+      await drainAfter(sources.drain, {
+        kind: "consultation",
+        id: consultationId,
+      });
     }
     return state;
   } catch {

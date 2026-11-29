@@ -607,8 +607,8 @@ export const CLIENT_PAYMENT_SOURCES: ClientPaymentSources = Object.freeze({
   writes: createClientPaymentWrites(),
   environment: () => readEnvironmentConfiguration(),
   checkoutLinks: async () => createStripeProvider(),
-  drain: async () => {
-    await runDueJobsInline();
+  drain: async (scope) => {
+    await runDueJobsInline(scope);
   },
 });
 

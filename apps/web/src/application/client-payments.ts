@@ -47,6 +47,7 @@ import {
   rowsOf,
   type RowsResult,
 } from "./professional-identity.ts";
+import type { JobScope } from "./job-worker.ts";
 import {
   isOneOf,
   isTimestamp,
@@ -188,7 +189,8 @@ export type ClientPaymentSources = {
   readonly checkoutLinks: () => Promise<CheckoutLinks | null>;
   // One bounded run of the operational job worker, so the hosted checkout
   // the new attempt enqueued is usually ready at once. Never throws.
-  readonly drain: () => Promise<void>;
+  // DEV-001 pass 5: of that Request's own jobs.
+  readonly drain: (scope: JobScope) => Promise<void>;
 };
 
 // ---------------------------------------------------------------------------
@@ -591,7 +593,7 @@ export async function authorizeRequestPayment(
           return AUTHORIZE_STATE("outcome-unknown");
         }
         try {
-          await sources.drain();
+          await sources.drain({ kind: "consultation_request", id: requestId });
         } catch {
           // The checkout job stays pending until the next worker run.
         }
