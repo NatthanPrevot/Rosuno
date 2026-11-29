@@ -383,7 +383,10 @@ export default async function AttorneyConsultationPage({
           access.
         </Text>
         <Cluster>
-          <ButtonLink variant="primary" href="/sign-in">
+          <ButtonLink
+            variant="primary"
+            href={`/sign-in?continuation=%2Fattorney%2Fconsultations%2F${encodeURIComponent(consultation)}`}
+          >
             Sign in
           </ButtonLink>
         </Cluster>

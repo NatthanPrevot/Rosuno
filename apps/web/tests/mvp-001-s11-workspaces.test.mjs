@@ -344,7 +344,13 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
       file,
     );
     assert.match(code, /"sign-in-required"/, file);
-    assert.match(code, /href="\/sign-in"/, file);
+    // DEV-001: the sign-in link names the page's own path as its
+    // continuation (checked again by the sign-in page and action).
+    assert.match(
+      code,
+      /href="\/sign-in\?continuation=%2F(?:client|attorney)(?:%2F[a-z-]+)*"/,
+      file,
+    );
     assert.match(code, /"denied"/, file);
     for (const specifier of importsOf(source)) {
       // MVP-001 S11 PS-A6 section 3: the privacy and data page also renders

@@ -139,7 +139,10 @@ export default async function AttorneyNotificationsPage() {
           Notifications are available only to signed-in attorney accounts.
         </Text>
         <Cluster>
-          <ButtonLink variant="primary" href="/sign-in">
+          <ButtonLink
+            variant="primary"
+            href="/sign-in?continuation=%2Fattorney%2Fnotifications"
+          >
             Sign in
           </ButtonLink>
         </Cluster>

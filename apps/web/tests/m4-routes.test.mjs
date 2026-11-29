@@ -306,7 +306,12 @@ test("M4-R3. sign-in, no application, denied, and unavailable states show fixed 
   const { w } = world();
   const me = addAttorney(w, 10, "applicant");
   const cases = [
-    [attorneySources(w, null), "Sign in to continue", ["/sign-in"]],
+    // DEV-001: the sign-in link returns to the professional setup.
+    [
+      attorneySources(w, null),
+      "Sign in to continue",
+      ["/sign-in?continuation=%2Fattorney%2Fprofessional"],
+    ],
     [
       attorneySources(w, addStaff(w, 30).authId),
       "Start an application first",

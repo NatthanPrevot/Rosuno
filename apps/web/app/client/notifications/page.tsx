@@ -126,7 +126,10 @@ export default async function ClientNotificationsPage() {
           <p className="sm muted">
             Notifications are available only to signed-in client accounts.
           </p>
-          <a className="btn btn-ink" href="/sign-in">
+          <a
+            className="btn btn-ink"
+            href="/sign-in?continuation=%2Fclient%2Fnotifications"
+          >
             Sign in
           </a>
         </ClientGate>

@@ -69,7 +69,10 @@ export default async function ClientPaymentsPage({
           <p className="sm muted">
             Your payments are available only to their signed-in client.
           </p>
-          <a className="btn btn-ink" href="/sign-in">
+          <a
+            className="btn btn-ink"
+            href="/sign-in?continuation=%2Fclient%2Fpayments"
+          >
             Sign in
           </a>
         </ClientGate>

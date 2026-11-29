@@ -92,7 +92,10 @@ export default async function AttorneyWeekPage({
           access.
         </Text>
         <Cluster>
-          <ButtonLink variant="primary" href="/sign-in">
+          <ButtonLink
+            variant="primary"
+            href="/sign-in?continuation=%2Fattorney%2Fschedule%2Fweek"
+          >
             Sign in
           </ButtonLink>
         </Cluster>

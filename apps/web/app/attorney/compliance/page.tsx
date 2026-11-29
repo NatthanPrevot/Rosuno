@@ -97,7 +97,10 @@ export default async function AttorneyCompliancePage() {
           profile.
         </Text>
         <Cluster>
-          <ButtonLink variant="primary" href="/sign-in">
+          <ButtonLink
+            variant="primary"
+            href="/sign-in?continuation=%2Fattorney%2Fcompliance"
+          >
             Sign in
           </ButtonLink>
         </Cluster>

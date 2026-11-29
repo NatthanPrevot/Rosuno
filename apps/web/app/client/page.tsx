@@ -169,7 +169,7 @@ export default async function ClientWorkspacePage() {
       <SitePage session={shell.session} signOut={signOut}>
         <ClientGate heading="Sign in to continue">
           <p className="sm muted">Sign in to see your account.</p>
-          <a className="btn btn-ink" href="/sign-in">
+          <a className="btn btn-ink" href="/sign-in?continuation=%2Fclient">
             Sign in
           </a>
         </ClientGate>

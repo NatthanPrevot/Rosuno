@@ -85,7 +85,10 @@ export default async function StaffVerificationQueuePage({
             tone="neutral"
             role="status"
             links={
-              <a className="btn btn-ink btn-sm" href="/sign-in">
+              <a
+                className="btn btn-ink btn-sm"
+                href="/sign-in?continuation=%2Fstaff%2Fverification"
+              >
                 Sign in
               </a>
             }

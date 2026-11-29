@@ -128,7 +128,10 @@ export default async function ProfessionalSetupPage() {
           attorney application.
         </Text>
         <Cluster>
-          <ButtonLink variant="primary" href="/sign-in">
+          <ButtonLink
+            variant="primary"
+            href="/sign-in?continuation=%2Fattorney%2Fprofessional"
+          >
             Sign in
           </ButtonLink>
         </Cluster>

@@ -189,7 +189,10 @@ export default async function ClientConsultationsPage({
           <p className="sm muted">
             Your consultations are available only to their signed-in client.
           </p>
-          <a className="btn btn-ink" href="/sign-in">
+          <a
+            className="btn btn-ink"
+            href="/sign-in?continuation=%2Fclient%2Fconsultations"
+          >
             Sign in
           </a>
         </ClientGate>

@@ -25,7 +25,9 @@
 // DEV-001: the owner's UI/UX design (UIUX-HANDOFF-P2 build_p8, the attorney
 // workspace): the admitted attorney sees the entry inside the workspace frame;
 // every other state renders the design's signed-out panel, which shows no
-// workspace navigation.
+// workspace navigation. DEV-001 registration and routing: the sign-in link
+// returns here after signing in (the attorney layout's account strip links
+// an application's status page).
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -199,7 +201,10 @@ export default async function AttorneyWorkspacePage() {
           existing attorney access.
         </Text>
         <Cluster>
-          <ButtonLink variant="primary" href="/sign-in">
+          <ButtonLink
+            variant="primary"
+            href="/sign-in?continuation=%2Fattorney"
+          >
             Sign in
           </ButtonLink>
           <ButtonLink variant="tertiary" href="/">

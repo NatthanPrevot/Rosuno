@@ -130,7 +130,10 @@ export default async function AttorneyRequestsPage() {
           access.
         </Text>
         <Cluster>
-          <ButtonLink variant="primary" href="/sign-in">
+          <ButtonLink
+            variant="primary"
+            href="/sign-in?continuation=%2Fattorney%2Frequests"
+          >
             Sign in
           </ButtonLink>
         </Cluster>

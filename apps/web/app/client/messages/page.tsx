@@ -61,7 +61,10 @@ export default async function ClientMessagesPage() {
           <p className="sm muted">
             Your messages are available only to their signed-in client.
           </p>
-          <a className="btn btn-ink" href="/sign-in">
+          <a
+            className="btn btn-ink"
+            href="/sign-in?continuation=%2Fclient%2Fmessages"
+          >
             Sign in
           </a>
         </ClientGate>

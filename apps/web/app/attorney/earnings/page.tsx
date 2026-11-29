@@ -82,7 +82,10 @@ export default async function AttorneyEarningsPage() {
           access.
         </Text>
         <Cluster>
-          <ButtonLink variant="primary" href="/sign-in">
+          <ButtonLink
+            variant="primary"
+            href="/sign-in?continuation=%2Fattorney%2Fearnings"
+          >
             Sign in
           </ButtonLink>
         </Cluster>

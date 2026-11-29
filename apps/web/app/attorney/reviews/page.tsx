@@ -74,7 +74,10 @@ export default async function AttorneyReviewsPage() {
       <GateFrame>
         <Text tone="muted">Sign in to see your reviews.</Text>
         <Cluster>
-          <ButtonLink variant="primary" href="/sign-in">
+          <ButtonLink
+            variant="primary"
+            href="/sign-in?continuation=%2Fattorney%2Freviews"
+          >
             Sign in
           </ButtonLink>
         </Cluster>

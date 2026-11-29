@@ -157,7 +157,10 @@ export default async function StaffReviewPage({
             tone="neutral"
             role="status"
             links={
-              <a className="btn btn-ink btn-sm" href="/sign-in">
+              <a
+                className="btn btn-ink btn-sm"
+                href={`/sign-in?continuation=%2Fstaff%2Fverification%2F${encodeURIComponent(attorney)}`}
+              >
                 Sign in
               </a>
             }

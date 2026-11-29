@@ -183,7 +183,10 @@ export default async function RequestPage({
     return (
       <RequestFrame session={shell.session} title="Sign in to continue">
         <Text>Sign in to your client account to see your request.</Text>
-        <a className="btn btn-ink rz-rq-start" href="/sign-in">
+        <a
+          className="btn btn-ink rz-rq-start"
+          href={`/sign-in?continuation=%2Fclient%2Frequests%2F${encodeURIComponent(request)}`}
+        >
           Sign in
         </a>
       </RequestFrame>

@@ -52,7 +52,10 @@ export default async function ClientReviewsPage() {
       <SitePage session={shell.session} signOut={signOut}>
         <ClientGate heading="Sign in to continue">
           <p className="sm muted">Sign in to see and write your reviews.</p>
-          <a className="btn btn-ink" href="/sign-in">
+          <a
+            className="btn btn-ink"
+            href="/sign-in?continuation=%2Fclient%2Freviews"
+          >
             Sign in
           </a>
         </ClientGate>

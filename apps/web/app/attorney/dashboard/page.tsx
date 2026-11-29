@@ -315,7 +315,10 @@ export default async function AttorneyDashboardPage() {
           access.
         </Text>
         <Cluster>
-          <ButtonLink variant="primary" href="/sign-in">
+          <ButtonLink
+            variant="primary"
+            href="/sign-in?continuation=%2Fattorney%2Fdashboard"
+          >
             Sign in
           </ButtonLink>
         </Cluster>

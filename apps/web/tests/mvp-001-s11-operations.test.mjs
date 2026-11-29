@@ -227,6 +227,11 @@ function operationsSources(grants, answers = {}) {
 // MBS section 18.6: every protected surface is behind its gate
 // ---------------------------------------------------------------------------
 
+// DEV-001: a protected page's sign-in link with its own path as the
+// continuation: a fixed literal, or the record page's own id appended.
+const SIGN_IN_BACK =
+  /href=(?:"\/sign-in\?continuation=%2F[A-Za-z0-9%-]+"|\{`\/sign-in\?continuation=%2F[A-Za-z0-9%-]+\$\{encodeURIComponent\(\w+\)\}`\}|\{signInPathTo\("\/[a-z/-]+"\)\})/;
+
 test("S11B-1 (MBS section 18.6) every page and server action under app/client, app/attorney and app/staff is enumerated from the file system and is behind its gate: pages are server pages rendered per request and unindexed; client and attorney pages send a signed-out caller to sign-in and refuse a wrong principal; every attorney and staff page asks the step-up gate first and every staff page refuses through the fixed refusal page or its own denied state; every attorney and staff action asks the step-up gate before anything; every client action hands the request's trusted sources to a use case that re-verifies the client; so a new unprotected surface fails this test", () => {
   const pages = [
     ...filesIn("app/client/"),
@@ -263,7 +268,10 @@ test("S11B-1 (MBS section 18.6) every page and server action under app/client, a
     );
     if (file.startsWith("app/client/")) {
       assert.match(code, /"sign-in-required"/, file);
-      assert.match(code, /href="\/sign-in"/, file);
+      // DEV-001: the sign-in link names the page's own path as its
+      // continuation, so the caller returns to it after signing in (the
+      // sign-in page and action check it again).
+      assert.match(code, SIGN_IN_BACK, file);
       assert.match(code, /"denied"/, file);
     } else {
       const kind = file.startsWith("app/staff/") ? "staff" : "attorney";
@@ -273,7 +281,15 @@ test("S11B-1 (MBS section 18.6) every page and server action under app/client, a
         ),
         file,
       );
-      if (kind === "attorney") {
+      if (file === "app/attorney/application/page.tsx") {
+        // DEV-001: the application status page reads the account standing:
+        // a signed-out caller is sent to sign-in (back to this page), and an
+        // account without an attorney profile is refused with the start
+        // link, never shown any workspace.
+        assert.match(code, /standing\.status === "sign-in-required"/, file);
+        assert.match(code, /signInPathTo\("\/attorney\/application"\)/, file);
+        assert.match(code, /standing\.attorney === null/, file);
+      } else if (kind === "attorney") {
         assert.match(code, /"sign-in-required"/, file);
         assert.match(code, /"denied"/, file);
       } else {
@@ -288,7 +304,8 @@ test("S11B-1 (MBS section 18.6) every page and server action under app/client, a
   // without the capability.
   const frame = codeOf(read("app/staff/frame.tsx"));
   assert.match(frame, /view\.status === "sign-in-required"/);
-  assert.match(frame, /href="\/sign-in"/);
+  // DEV-001: back to the staff home after signing in.
+  assert.match(frame, /href="\/sign-in\?continuation=%2Fstaff"/);
   assert.match(frame, /view\.status === "denied"/);
   const actions = [
     ...filesIn("app/client/"),

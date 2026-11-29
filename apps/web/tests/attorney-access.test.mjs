@@ -1177,7 +1177,8 @@ test("13. the route is a server-rendered, parameter-free page that reads access 
       "/attorney/complaints",
       "/attorney/notifications",
       "/",
-      "/sign-in",
+      // DEV-001: the sign-in link returns to this page after signing in.
+      "/sign-in?continuation=%2Fattorney",
       "/attorney/apply",
     ],
   );
@@ -1480,6 +1481,10 @@ const DASHBOARD_LINK =
   '<a class="btn btn-line" data-variant="secondary" href="/attorney/dashboard">Dashboard</a>';
 const GRANTED_TITLE = "Restricted attorney workspace";
 
+// DEV-001: the anonymous state's sign-in link, which returns to the attorney
+// workspace after signing in (a fixed, checked continuation).
+const SIGN_IN_BACK = "/sign-in?continuation=%2Fattorney";
+
 function assertFrame(html, title, name) {
   if (title === REFUSAL_TITLE) {
     assert.equal(html.includes("/attorney/dashboard"), false, name);
@@ -1719,7 +1724,8 @@ test("15. denied, unavailable, and anonymous requests each render one fixed, non
   );
   assertFrame(signIn.html, "Sign in to continue", "anonymous");
   assert.deepEqual(signIn.log, ["connection", "session"]);
-  assert.deepEqual(hrefsOf(signIn.html), ["/sign-in", "/"]);
+  // DEV-001: the sign-in link returns to this page after signing in.
+  assert.deepEqual(hrefsOf(signIn.html), [SIGN_IN_BACK, "/"]);
   const denials = {
     "suspended profile": withState("suspended"),
     "removed profile": withState("removed"),
@@ -1829,7 +1835,7 @@ test("16. direct URL entry and repeated requests are decided afresh on the serve
     sourceOver(readClient()).source,
     hostile,
   );
-  assert.deepEqual(hrefsOf(anonymous.html), ["/sign-in", "/"]);
+  assert.deepEqual(hrefsOf(anonymous.html), [SIGN_IN_BACK, "/"]);
   assert.equal(anonymous.html.includes("elsewhere"), false);
   // Repeated requests through one source follow the current state each time.
   const stands = {
@@ -2169,5 +2175,5 @@ test("19. the route renders through the real trusted wiring over the installed c
   const anonymous = trustedWiring(anonymousApi, { signedIn: false });
   const { html } = await renderPage(anonymous.session, anonymous.attorney);
   assertFrame(html, "Sign in to continue", "anonymous");
-  assert.deepEqual(hrefsOf(html), ["/sign-in", "/"]);
+  assert.deepEqual(hrefsOf(html), [SIGN_IN_BACK, "/"]);
 });

@@ -89,7 +89,10 @@ export default async function AttorneyComplaintsPage({
       <GateFrame>
         <Text tone="muted">Sign in to report a problem.</Text>
         <Cluster>
-          <ButtonLink variant="primary" href="/sign-in">
+          <ButtonLink
+            variant="primary"
+            href="/sign-in?continuation=%2Fattorney%2Fcomplaints"
+          >
             Sign in
           </ButtonLink>
         </Cluster>
