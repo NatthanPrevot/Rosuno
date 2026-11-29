@@ -583,6 +583,9 @@ export const STAFF_VERIFICATION_SOURCES = delegate;
 export const ATTORNEY_PROFESSIONAL_SOURCES = delegate;
 export const ATTORNEY_PRINCIPAL_SOURCE = delegate;
 export const SUPABASE_SERVER_SESSION_SOURCE = delegate;
+export const DISCOVERY_SOURCES = delegate;
+export const OFFER_SOURCES = delegate;
+export const ATTORNEY_SCHEDULE_SOURCES = delegate;
 `;
 const NEXT_SERVER = `import { wiring } from "./wiring.mjs";
 export async function connection() { wiring.log.push("connection"); }
@@ -670,6 +673,11 @@ const WIRED = {
     "wiring.mjs",
   "src/infrastructure/identity/attorney-principal-source.ts": "wiring.mjs",
   "src/infrastructure/identity/server-session-source.ts": "wiring.mjs",
+  // DEV-001 (journey fixes): the professional page's listing and "To
+  // finish" reads after approval (a stopped page reads none of them).
+  "src/infrastructure/discovery/discovery-adapter.ts": "wiring.mjs",
+  "src/infrastructure/offers/consultation-offer-adapter.ts": "wiring.mjs",
+  "src/infrastructure/scheduling/attorney-schedule-adapter.ts": "wiring.mjs",
 };
 
 // Account pages and the real gate and account actions, over synthetic

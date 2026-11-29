@@ -67,10 +67,16 @@ function relink(code, targets) {
   return linked;
 }
 
+// DEV-001 (journey fixes): after approval the professional page also asks
+// the public profile read, the offer read and the schedule read; here those
+// sources answer nothing usable, so the page shows them as not checked.
 const WIRING = `export const wiring = { sources: null, log: [] };
 const delegate = new Proxy({}, { get: (_t, key) => wiring.sources[key] });
 export const ATTORNEY_PROFESSIONAL_SOURCES = delegate;
 export const STAFF_VERIFICATION_SOURCES = delegate;
+export const DISCOVERY_SOURCES = Object.freeze({ reads: async () => null });
+export const OFFER_SOURCES = Object.freeze({});
+export const ATTORNEY_SCHEDULE_SOURCES = Object.freeze({});
 `;
 const NEXT_SERVER = `import { wiring } from "./wiring.mjs";
 export async function connection() { wiring.log.push("connection"); }
@@ -106,6 +112,20 @@ write(
   relink(transpile(read("src/presentation/design-system.tsx"), "design.tsx"), {
     "react/jsx-runtime": jsxRuntime,
   }),
+);
+write(
+  "sticky-disclosure.mjs",
+  relink(
+    transpile(
+      read("src/presentation/sticky-disclosure.tsx"),
+      "sticky-disclosure.tsx",
+    ),
+    {
+      react,
+      "react/jsx-runtime": jsxRuntime,
+      "./design-system.tsx": target("design-system.mjs"),
+    },
+  ),
 );
 write(
   "attorney-forms.mjs",
@@ -146,6 +166,26 @@ write(
     "../../../src/presentation/design-system.tsx": target("design-system.mjs"),
     "../../account/gate.ts": target("attorney-gate.mjs"),
     "./forms.tsx": target("attorney-forms.mjs"),
+    // DEV-001 (journey fixes): the listing and "To finish" reads after
+    // approval, and the disclosure that stays open after a form's change.
+    "../../../src/application/attorney-schedule.ts": real(
+      "src/application/attorney-schedule.ts",
+    ),
+    "../../../src/application/consultation-offers.ts": real(
+      "src/application/consultation-offers.ts",
+    ),
+    "../../../src/application/discovery.ts": real(
+      "src/application/discovery.ts",
+    ),
+    "../../../src/infrastructure/discovery/discovery-adapter.ts":
+      target("wiring.mjs"),
+    "../../../src/infrastructure/offers/consultation-offer-adapter.ts":
+      target("wiring.mjs"),
+    "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts":
+      target("wiring.mjs"),
+    "../../../src/presentation/sticky-disclosure.tsx": target(
+      "sticky-disclosure.mjs",
+    ),
   }),
 );
 // DEV-001: the owner's UI/UX design's staff workspace presentation, linked
@@ -260,7 +300,9 @@ test("M4-R1. professional setup keeps the five readiness facts apart and offers 
     "Application stage Applicant (not yet submitted)",
     "Verification evidence No claims yet",
     "Current eligibility Not determined",
-    "Marketplace and scheduling Not activated at this stage",
+    // DEV-001 (journey fixes): before approval the row says when listing
+    // becomes possible; after approval it shows the listing read.
+    "Marketplace and scheduling Available after approval",
   ]) {
     assert.ok(text.includes(row), row);
   }
@@ -293,13 +335,19 @@ test("M4-R2. under review, a checked claim shows its source status and no form o
   assert.ok(text.includes("Source check recorded"));
   assert.ok(text.includes("synthetic-active"));
   assert.ok(text.includes("Application stage Under review"));
+  // DEV-001 (journey fixes): under review the design's status says the
+  // application is submitted and that approval alone lists nothing.
+  assert.ok(text.includes("Your application is submitted"));
+  assert.ok(text.includes("Approval alone doesn"));
   // An approved stage is labeled as a stage only.
   w.attorney_profiles[0].profile_state = "approved";
-  assert.ok(
-    (await render(attorneyPage, attorneySources(w, me.authId))).text.includes(
-      "Approved (profile stage only)",
-    ),
-  );
+  const approved = await render(attorneyPage, attorneySources(w, me.authId));
+  assert.ok(approved.text.includes("Approved (profile stage only)"));
+  // DEV-001 (journey fixes): the listing per licensed jurisdiction and the
+  // "To finish" list; here the public read answers nothing and the offer and
+  // schedule reads nothing usable, so nothing is claimed.
+  assert.ok(approved.text.includes("Not listed yet in"));
+  assert.ok(approved.text.includes("Could not be checked right now"));
 });
 
 test("M4-R3. sign-in, no application, denied, and unavailable states show fixed messages and no record or form", async () => {

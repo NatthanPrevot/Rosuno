@@ -243,6 +243,9 @@ export type ProfessionalSetupView =
   | { readonly status: "no-application" }
   | {
       readonly status: "ready";
+      // DEV-001: the caller's own Attorney Profile, to link its public
+      // profile and ask whether it is listed.
+      readonly attorneyId: string;
       readonly stage: ProfileState;
       readonly editable: boolean;
       readonly canSubmit: boolean;
@@ -655,6 +658,7 @@ export async function resolveProfessionalSetup(
     const editable = profile.state === "applicant";
     return Object.freeze({
       status: "ready",
+      attorneyId: profile.id,
       stage: profile.state,
       editable,
       canSubmit: editable,

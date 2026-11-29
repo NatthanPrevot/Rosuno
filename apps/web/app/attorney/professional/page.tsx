@@ -17,6 +17,20 @@
 // holding the existing tables and forms, with the section's switch to the
 // published reviews. A visitor the page does not admit sees the design's
 // signed-out panel.
+//
+// DEV-001 (journey fixes A-APP-2, A-APP-3, A-PROF-1; hosted-test D5, D6):
+// - before submission the page is "Your application" with the design's steps
+//   (profile details, licences, practice areas, insurance, review and
+//   submit), each marked from the claims already recorded and linking to its
+//   card; under review it shows the design's status (submitted, under review,
+//   decision) and that approval alone does not make the attorney visible;
+// - after approval it shows, per licensed jurisdiction, whether the public
+//   profile is listed (the public profile read, as a visitor sees it) with a
+//   link to it, and a "To finish" list from the attorney's own fees, weekly
+//   hours and Talk Now (the existing offer and schedule reads);
+// - the read-only profile details show the biography too;
+// - the forms that add a claim stay open after their own change, so their
+//   "Saved" message stays in view.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -27,8 +41,14 @@ import {
   type ClaimVerification,
   type EligibilityView,
 } from "../../../src/application/attorney-professional.ts";
+import { resolveAttorneySchedule } from "../../../src/application/attorney-schedule.ts";
+import { resolveAttorneyOffers } from "../../../src/application/consultation-offers.ts";
+import { resolveAttorneyProfile } from "../../../src/application/discovery.ts";
 import type { ProfileState } from "../../../src/application/professional-records.ts";
+import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discovery-adapter.ts";
+import { OFFER_SOURCES } from "../../../src/infrastructure/offers/consultation-offer-adapter.ts";
 import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
+import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
 import {
   AttorneyGate,
   AttorneyWorkspace,
@@ -46,6 +66,7 @@ import {
   Text,
   type Tone,
 } from "../../../src/presentation/design-system.tsx";
+import { StickyDisclosure } from "../../../src/presentation/sticky-disclosure.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import {
   DetailsForm,
@@ -178,6 +199,97 @@ export default async function ProfessionalSetupPage() {
       </GateFrame>
     );
   }
+  const applying = view.stage === "applicant";
+  const reviewing = view.stage === "under_review";
+  const approved = view.stage === "approved";
+  const steps = [
+    {
+      label: "Profile details",
+      href: "#professional-details-title",
+      done:
+        view.details.displayName.trim() !== "" &&
+        view.details.headline.trim() !== "" &&
+        view.details.bio.trim() !== "",
+    },
+    {
+      label: "Licences",
+      href: "#professional-licenses-title",
+      done: view.licenses.length > 0,
+    },
+    {
+      label: "Practice areas",
+      href: "#professional-areas-title",
+      done: view.authorisations.some((entry) => entry.status !== "withdrawn"),
+    },
+    {
+      label: "Insurance",
+      href: "#professional-insurance-title",
+      done: view.insurance.length > 0,
+    },
+  ];
+  // After approval: whether the public profile is listed in each licensed
+  // jurisdiction (the public read a visitor's page makes), and what remains.
+  const licensed = [
+    ...new Map(
+      view.licenses.map((license) => [
+        license.jurisdictionId,
+        license.jurisdiction,
+      ]),
+    ),
+  ];
+  const listings = approved
+    ? await Promise.all(
+        licensed.map(async ([jurisdictionId, jurisdiction]) => ({
+          jurisdictionId,
+          jurisdiction,
+          listed:
+            (
+              await resolveAttorneyProfile(
+                DISCOVERY_SOURCES,
+                view.attorneyId,
+                jurisdictionId,
+              )
+            ).status === "ready",
+        })),
+      )
+    : [];
+  const [offers, schedule] = approved
+    ? await Promise.all([
+        resolveAttorneyOffers(OFFER_SOURCES),
+        resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES),
+      ])
+    : [null, null];
+  const toFinish = approved
+    ? [
+        {
+          label: "Set your fees",
+          href: "/attorney/offers",
+          done:
+            offers !== null &&
+            offers.status === "ready" &&
+            offers.current.length > 0,
+          known: offers !== null && offers.status === "ready",
+        },
+        {
+          label: "Add weekly hours",
+          href: "/attorney/schedule",
+          done:
+            schedule !== null &&
+            schedule.status === "ready" &&
+            schedule.rules.length > 0,
+          known: schedule !== null && schedule.status === "ready",
+        },
+        {
+          label: "Turn on Talk Now (optional)",
+          href: "/attorney/schedule",
+          done:
+            schedule !== null &&
+            schedule.status === "ready" &&
+            schedule.instant?.on === true,
+          known: schedule !== null && schedule.status === "ready",
+        },
+      ]
+    : [];
   const checked = [...view.licenses, ...view.insurance];
   const evidenceSummary =
     checked.length === 0
@@ -187,8 +299,12 @@ export default async function ProfessionalSetupPage() {
     <AttorneyWorkspace
       section="profile"
       titleId="professional-setup-title"
-      title="Public profile"
-      description="Professional setup: your profile details and the claims Rosuno reviews"
+      title={applying ? "Your application" : "Public profile"}
+      description={
+        applying
+          ? "Your profile details and the claims Rosuno reviews, then submit"
+          : "Professional setup: your profile details and the claims Rosuno reviews"
+      }
       width="medium"
       pages={{
         label: "Public profile pages",
@@ -201,6 +317,133 @@ export default async function ProfessionalSetupPage() {
         reviewed by Rosuno staff against their sources; nothing you enter is
         treated as verified because it was entered.
       </p>
+      {applying ? (
+        <Card id="professional-steps-title" title="Your application">
+          <ol className="w-steps aw-appsteps">
+            {steps.map((step) => (
+              <li key={step.label} className={step.done ? "done" : undefined}>
+                <a className="xs b link" href={step.href}>
+                  {step.label}
+                </a>
+                <span className="xs muted">
+                  {step.done ? "Added" : "To do"}
+                </span>
+              </li>
+            ))}
+            <li>
+              <a className="xs b link" href="#professional-submit-title">
+                Review &amp; submit
+              </a>
+              <span className="xs muted">
+                {steps.every((step) => step.done)
+                  ? "Ready to submit"
+                  : "Submit when the steps above are done"}
+              </span>
+            </li>
+          </ol>
+        </Card>
+      ) : null}
+      {reviewing ? (
+        <Card id="professional-status-title" title="Application submitted">
+          <p className="w-note ok" role="status">
+            Your application is submitted and with Rosuno review staff.
+          </p>
+          <ol className="w-steps aw-appsteps">
+            <li className="done">
+              <span className="xs b">Submitted</span>
+              <span className="xs muted">
+                Your claims are with review staff
+              </span>
+            </li>
+            <li className="wait">
+              <span className="xs b">Under review</span>
+              <span className="xs muted">
+                Review staff check your licences and claims against their
+                sources, and may ask for more information
+              </span>
+            </li>
+            <li>
+              <span className="xs b">Decision</span>
+              <span className="xs muted">
+                You are told the outcome here and by email
+              </span>
+            </li>
+          </ol>
+          <p className="xs subtle">
+            Approval alone doesn&apos;t make you visible to clients: after
+            approval you set your fees and hours, and your profile is listed
+            where your licence and eligibility allow.
+          </p>
+        </Card>
+      ) : null}
+      {approved ? (
+        <Card
+          id="professional-listing-title"
+          title="Listing and what to finish"
+        >
+          {listings.length === 0 ? (
+            <Text tone="muted">
+              No licence is recorded, so the profile is not listed anywhere.
+            </Text>
+          ) : (
+            <ul className="w-feed">
+              {listings.map((listing) => (
+                <li key={listing.jurisdictionId}>
+                  <span
+                    className={listing.listed ? "w-fd ok" : "w-fd hold"}
+                    aria-hidden="true"
+                  ></span>
+                  <span className="col grow l-g0-minw0">
+                    <span className="sm">
+                      {listing.listed
+                        ? `Listed in ${listing.jurisdiction}`
+                        : `Not listed yet in ${listing.jurisdiction}`}
+                    </span>
+                    {listing.listed ? null : (
+                      <span className="xs muted">
+                        Listing needs fees, weekly hours or Talk Now, and a
+                        current eligibility recorded by Rosuno.
+                      </span>
+                    )}
+                  </span>
+                  {listing.listed ? (
+                    <a
+                      className="link xs"
+                      href={`/attorneys/${view.attorneyId}?jurisdiction=${listing.jurisdictionId}`}
+                    >
+                      View your public profile
+                    </a>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="lbl aw-perf-ledger">To finish</p>
+          <ul className="w-feed">
+            {toFinish.map((item) => (
+              <li key={item.label}>
+                <span
+                  className={item.done ? "w-fd ok" : "w-fd hold"}
+                  aria-hidden="true"
+                ></span>
+                <span className="col grow l-g0-minw0">
+                  <span className="sm">{item.label}</span>
+                  <span className="xs muted">
+                    {!item.known
+                      ? "Could not be checked right now"
+                      : item.done
+                        ? "Done"
+                        : "Not done yet"}
+                  </span>
+                </span>
+                <a className="link xs" href={item.href}>
+                  {item.done ? "Review" : "Open"}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
       <Card
         id="professional-standing-title"
         title="Where your application stands"
@@ -256,7 +499,24 @@ export default async function ProfessionalSetupPage() {
             <tr>
               <th scope="row">Marketplace and scheduling</th>
               <td>
-                <Status tone="neutral">Not activated at this stage</Status>
+                {approved ? (
+                  <Status
+                    tone={
+                      listings.some((listing) => listing.listed)
+                        ? "success"
+                        : "warning"
+                    }
+                  >
+                    {listings.some((listing) => listing.listed)
+                      ? `Listed in ${listings
+                          .filter((listing) => listing.listed)
+                          .map((listing) => listing.jurisdiction)
+                          .join(", ")}`
+                      : "Not listed yet"}
+                  </Status>
+                ) : (
+                  <Status tone="neutral">Available after approval</Status>
+                )}
               </td>
             </tr>
           </tbody>
@@ -321,6 +581,10 @@ export default async function ProfessionalSetupPage() {
               <tr>
                 <th scope="row">Years of experience</th>
                 <td>{view.details.yearsExperience || "Not provided"}</td>
+              </tr>
+              <tr>
+                <th scope="row">Biography</th>
+                <td>{view.details.bio || "Not provided"}</td>
               </tr>
             </tbody>
           </Table>
@@ -391,12 +655,12 @@ export default async function ProfessionalSetupPage() {
               jurisdictions.
             </Alert>
           ) : (
-            <Disclosure
+            <StickyDisclosure
               summary="Add a license claim"
               open={view.licenses.length === 0}
             >
               <LicenseForm jurisdictions={view.jurisdictions} />
-            </Disclosure>
+            </StickyDisclosure>
           )
         ) : null}
       </Card>
@@ -448,9 +712,9 @@ export default async function ProfessionalSetupPage() {
             </Disclosure>
           ))}
         {view.editable && view.jurisdictions.length > 0 ? (
-          <Disclosure summary="Add an insurance claim">
+          <StickyDisclosure summary="Add an insurance claim">
             <InsuranceForm jurisdictions={view.jurisdictions} />
-          </Disclosure>
+          </StickyDisclosure>
         ) : null}
       </Card>
 
@@ -505,12 +769,12 @@ export default async function ProfessionalSetupPage() {
               areas and jurisdictions.
             </Alert>
           ) : (
-            <Disclosure summary="Request a practice area">
+            <StickyDisclosure summary="Request a practice area">
               <PracticeAreaRequestForm
                 jurisdictions={view.jurisdictions}
                 practiceAreas={view.practiceAreas}
               />
-            </Disclosure>
+            </StickyDisclosure>
           )
         ) : null}
       </Card>

@@ -2770,11 +2770,12 @@ function assertNoAdvertisedCapability(html, name) {
 // hold an application.
 const BREADCRUMB =
   '<nav class="crumbs" aria-label="Breadcrumb"><a href="/for-attorneys">For attorneys</a><span aria-hidden="true">/</span><span class="l-cink" aria-current="page">Apply</span></nav>';
+// DEV-001 (hosted-test D8): an application on record is shown without the
+// start steps, which the entry page cannot keep current; its progress is on
+// the application pages it links.
 const STEPS_TEXT = {
   "Start an attorney application":
     "1 Start your application 2 Professional details 3 Review by Rosuno One application is kept per account. Step 1 of 3",
-  "Attorney application on record":
-    "✓ Start your application 2 Professional details 3 Review by Rosuno One application is kept per account. Step 1 of 3 · done",
 };
 
 function assertFrame(html, title, name) {

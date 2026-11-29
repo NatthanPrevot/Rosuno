@@ -29,6 +29,10 @@
 // gate, as before); the start state says plainly that the attorney pages
 // then ask for the authenticator code (the MVP-001 S2 step-up for every
 // attorney principal, an applicant included, which is unchanged).
+//
+// DEV-001 (hosted-test D8): an application on record is shown without the
+// start steps, which this page cannot keep current (it reads no stage): its
+// progress and current stage are on the application pages it links.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -211,17 +215,14 @@ export default async function AttorneyApplicationPage() {
   }
   if (entry.status === "on-record") {
     return (
-      <ApplicationFrame
-        title="Attorney application on record"
-        steps="on-record"
-      >
+      <ApplicationFrame title="Attorney application on record">
         <Alert tone="success" title="Application on record" role="status">
           This account has an attorney application. Another cannot be started,
           and the existing application is unchanged.
         </Alert>
         <Text tone="muted">
           Continue with your professional details, or see where your application
-          stands.
+          stands: your application page shows each step and its current stage.
         </Text>
         <ApplicationMeaning />
         <Cluster>
