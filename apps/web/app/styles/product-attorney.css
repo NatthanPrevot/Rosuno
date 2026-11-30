@@ -2804,3 +2804,12 @@
     display: none;
   }
 }
+/* The Client preview's lengths keep the price and its mark apart in a narrow column. */
+.aw .aw-chooser .dopt .tx {
+  overflow: hidden;
+}
+@media (max-width: 1280px) {
+  .aw .aw-chooser .dur {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
