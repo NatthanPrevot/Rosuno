@@ -200,6 +200,24 @@
     text-align: left;
   }
 }
+/* DEV-001 hosted E2E r116 R5: up to 980 px (where the explorer's rows already wrap) the "See … attorneys" button
+   wraps a long area name instead of widening the page (it was 436 px wide at 390), and its row with the finder link
+   wraps under it. */
+@media (max-width: 980px) {
+  .rz #legal-issues .row.l-g16 {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .rz #legal-issues .row.l-g16 > .btn {
+    height: auto;
+    min-height: 42px;
+    max-width: 100%;
+    padding-top: 9px;
+    padding-bottom: 9px;
+    white-space: normal;
+    text-align: left;
+  }
+}
 @media (max-width: 700px) {
   .rz .rz-hero-figure {
     height: 220px !important;
@@ -688,6 +706,31 @@
   }
   .rz .rz-dopt .dv {
     font-size: 15px;
+  }
+}
+/* DEV-001 hosted E2E r116 R6: on a phone an open filter menu spans the filter bar below its button instead of starting
+   at the button and running off the right edge (the bar is the menus' positioned ancestor), and the directory's "no one
+   is available" panel stacks its text over its buttons, which wrap (the page was 549 px wide at 390). */
+@media (max-width: 700px) {
+  .rz .rz-fbar .rz-fmenu-wrap,
+  .rz .rz-fbar .rz-fmenu {
+    position: static;
+  }
+  .rz .rz-fbar .fmenu {
+    top: auto;
+    left: 10px;
+    right: 10px;
+    min-width: 0;
+    margin-top: 6px;
+  }
+  .rz .panel.l-mt18-p36-40-g40-jcspace-between {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 20px !important;
+    padding: 24px 20px !important;
+  }
+  .rz .panel.l-mt18-p36-40-g40-jcspace-between > .row {
+    flex-wrap: wrap;
   }
 }
 

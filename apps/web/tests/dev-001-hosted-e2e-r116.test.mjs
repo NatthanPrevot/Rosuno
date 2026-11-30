@@ -527,3 +527,97 @@ test("R9. the staff verification record shows every time as its exact UTC minute
     }
   }
 });
+
+// ---------------------------------------------------------------------------
+// R5, R6, R7: overflow at 390 px
+// ---------------------------------------------------------------------------
+
+// The body of the one @media block with this condition that holds the
+// selector, or null.
+function mediaBlockWith(css, condition, selector) {
+  const head = `@media ${condition} {`;
+  let from = 0;
+  for (;;) {
+    const at = css.indexOf(head, from);
+    if (at === -1) {
+      return null;
+    }
+    let depth = 0;
+    for (let i = at + head.length - 1; i < css.length; i += 1) {
+      if (css[i] === "{") depth += 1;
+      if (css[i] === "}") depth -= 1;
+      if (depth === 0) {
+        const body = css.slice(at + head.length, i);
+        if (body.includes(selector)) {
+          return body;
+        }
+        from = i;
+        break;
+      }
+    }
+  }
+}
+
+test("R5, R6, R7. phone widths: the explorer's button wraps a long area name, an open filter menu spans the filter bar, the 'no one available' panel stacks, and the staff ribbon's hidden table is clipped by a hidden block", () => {
+  const css = read("app/styles/product.css");
+  // R5: up to 980 px the button wraps and its row wraps.
+  const explorer = mediaBlockWith(
+    css,
+    "(max-width: 980px)",
+    ".rz #legal-issues .row.l-g16 > .btn",
+  );
+  assert.ok(explorer !== null);
+  assert.match(
+    explorer,
+    /\.rz #legal-issues \.row\.l-g16 \{\n\s*flex-wrap: wrap;\n\s*min-width: 0;\n\s*\}/,
+  );
+  assert.match(
+    explorer,
+    /\.rz #legal-issues \.row\.l-g16 > \.btn \{[^}]*max-width: 100%;[^}]*white-space: normal;[^}]*\}/,
+  );
+  // The markup the rule targets.
+  assert.match(
+    codeOf(read("src/presentation/home-issues.tsx")),
+    /<div className="row l-g16">\n\s*<a className="btn btn-ink" href=\{current\.directoryHref\}>/,
+  );
+  // R6: on a phone the menus are positioned by the bar and span it.
+  const phone = mediaBlockWith(
+    css,
+    "(max-width: 700px)",
+    ".rz .rz-fbar .fmenu",
+  );
+  assert.ok(phone !== null);
+  assert.match(
+    phone,
+    /\.rz \.rz-fbar \.rz-fmenu-wrap,\n\s*\.rz \.rz-fbar \.rz-fmenu \{\n\s*position: static;\n\s*\}/,
+  );
+  assert.match(
+    phone,
+    /\.rz \.rz-fbar \.fmenu \{\n\s*top: auto;\n\s*left: 10px;\n\s*right: 10px;\n\s*min-width: 0;/,
+  );
+  assert.match(
+    phone,
+    /\.rz \.panel\.l-mt18-p36-40-g40-jcspace-between \{\n\s*flex-direction: column;/,
+  );
+  assert.match(
+    phone,
+    /\.rz \.panel\.l-mt18-p36-40-g40-jcspace-between > \.row \{\n\s*flex-wrap: wrap;/,
+  );
+  // The bar is the menus' positioned ancestor.
+  assert.match(
+    codeOf(read("src/presentation/directory-filters.tsx")),
+    /<div className="fbar l-mt24-posrelative-z20 rz-fbar">/,
+  );
+  assert.match(
+    read("app/styles/layout.css"),
+    /\.rz \.l-mt24-posrelative-z20,\n\.rzw \.l-mt24-posrelative-z20 \{\n {2}margin-top: 24px !important;\n {2}position: relative !important;/,
+  );
+  // R7: the visually hidden table is inside a visually hidden block.
+  const ribbon = codeOf(read("src/presentation/staff-schedule-ribbon.tsx"));
+  assert.match(ribbon, /<div className="st-sr">\n\s*<table>\n\s*<caption>/);
+  assert.doesNotMatch(ribbon, /<table className=/);
+  assert.match(
+    read("app/styles/staff.css"),
+    /\.W\.st \.st-sr \{\n {2}position: absolute !important;\n {2}width: 1px;\n {2}height: 1px;\n {2}padding: 0;\n {2}margin: -1px;\n {2}overflow: hidden;/,
+  );
+});
