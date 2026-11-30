@@ -343,9 +343,9 @@ function useEntry(
     commit(text);
     // Only a change of what the entry is read against (the currency) reads
     // the typed text again.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reparse]);
-  useEffect(() => () => editor.report(key, null), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // An entry that goes away takes its problem with it.
+  useEffect(() => () => editor.report(key, null), [key]);
   return [
     text,
     (next: string) => {

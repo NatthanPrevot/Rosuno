@@ -123,12 +123,14 @@ export function CreatePolicyForm(props: CreateProps) {
     props.mode === "new"
       ? (props.policyTypes.find((t) => t.value === type)?.label ?? null)
       : null;
+  // Only the editor on screen can block saving.
+  const blocked = blocking && typeCode !== "" && scoped !== null;
   return (
     <form
       action={formAction}
       onReset={keepEverything}
       onSubmit={(event) => {
-        if (blocking) {
+        if (blocked) {
           event.preventDefault();
         }
       }}
@@ -252,11 +254,7 @@ export function CreatePolicyForm(props: CreateProps) {
           </FieldGroup>
         ) : null}
         <Cluster>
-          <Button
-            variant="primary"
-            type="submit"
-            disabled={pending || blocking}
-          >
+          <Button variant="primary" type="submit" disabled={pending || blocked}>
             {props.mode === "new"
               ? "Create draft version"
               : "Create successor draft"}
