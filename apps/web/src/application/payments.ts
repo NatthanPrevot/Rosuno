@@ -904,6 +904,81 @@ export function createPaymentJobHandlers(
 // Provider events (after the webhook adapter verified authenticity)
 // ---------------------------------------------------------------------------
 
+// DEV-001 release 4 (authorization provenance; release-4 payment hardening):
+// an authorization reported by a PaymentIntent event names Rosuno's payment
+// only through the PaymentIntent's own metadata. Before it is recorded, the
+// provider is asked which Checkout Session holds that PaymentIntent, as the
+// checkout.session.completed path learns the PaymentIntent from the session
+// itself (its reconciliation retrieves the recorded session):
+// - exactly one session holds it: the authorization carries that session's
+//   reference, so the database compares it with the checkout Rosuno
+//   recorded for the payment and, when they differ, opens its existing
+//   provider_reference_mismatch Reconciliation Exception instead of
+//   authorizing;
+// - no session (or more than one) holds it: nothing is authorized; the event
+//   is recorded as a provider snapshot with the status below, which the
+//   database cannot place, so it opens its existing reconciliation_mismatch
+//   exception (a genuine payment is still authorized through its completed
+//   checkout's reconciliation);
+// - the provider gave no definitive answer: null, so nothing is recorded and
+//   the provider delivers the event again.
+// Every other event is returned unchanged, without asking the provider.
+export type CheckoutLookup = (
+  paymentReference: string,
+) => Promise<ProviderResult<readonly CheckoutView[]>>;
+
+export const UNVERIFIED_CHECKOUT_STATUS = "checkout_unverified";
+
+export async function withCheckoutProvenance(
+  event: ProviderEvent,
+  lookup: CheckoutLookup,
+): Promise<ProviderEvent | null> {
+  const observation = event.observation;
+  if (observation.kind !== "authorization_confirmed") {
+    return event;
+  }
+  const reference = observation.payment_reference;
+  if (!isProviderReference(reference)) {
+    // The database records an authorization without a reference as having
+    // no effect.
+    return event;
+  }
+  let answer: ProviderResult<readonly CheckoutView[]>;
+  try {
+    answer = await lookup(reference);
+  } catch {
+    return null;
+  }
+  if (answer.kind !== "ok" || !Array.isArray(answer.value)) {
+    return null;
+  }
+  const holding = answer.value.filter(
+    (checkout) =>
+      isProviderReference(checkout.reference) &&
+      checkout.paymentReference === reference,
+  );
+  if (holding.length === 1) {
+    return Object.freeze({
+      ...event,
+      observation: Object.freeze({
+        ...observation,
+        checkout_reference: holding[0].reference,
+      }),
+    });
+  }
+  return Object.freeze({
+    ...event,
+    observation: Object.freeze({
+      kind: "provider_state",
+      payment_transaction_id: observation.payment_transaction_id ?? null,
+      payment_reference: reference,
+      provider_status: UNVERIFIED_CHECKOUT_STATUS,
+      amount_capturable_minor: observation.amount_minor ?? null,
+      currency_code: observation.currency_code ?? null,
+    } satisfies Observation),
+  });
+}
+
 export type EventHandling = "accepted" | "rejected" | "unavailable";
 
 // Records one authenticated provider event: accepted when the database

@@ -16,18 +16,31 @@
 // response, so a release, refund or reconciliation the event caused usually
 // follows at once (nothing depends on it).
 //
+// DEV-001 release 4 (authorization provenance): before an authorization
+// reported by a PaymentIntent event is recorded, Stripe is asked which
+// Checkout Session holds that PaymentIntent (withCheckoutProvenance): the
+// database then compares that session with the checkout Rosuno recorded and
+// opens its existing Reconciliation Exception instead of authorizing when
+// they differ, or when no session holds it. Without a definitive Stripe
+// answer (or without the Stripe API configuration) nothing is recorded and
+// the answer is 503, so Stripe delivers again. No other event asks Stripe
+// anything.
+//
 // Each refusal writes one log line naming only the outcome; nothing the
 // request carried (no header, signature, body, identifier or provider
 // message) is logged or echoed, and every answer is a fixed body.
 
 import {
   recordProviderEvent,
+  withCheckoutProvenance,
+  type CheckoutLookup,
   type PaymentRecorder,
 } from "../../application/payments.ts";
 import { createPaymentRecorder } from "../identity/registration-provisioning.ts";
 import { scheduleJobDrainAfterCommit } from "../jobs/after-commit.ts";
 import { logRequestEvent } from "../observability/request-log.ts";
 import {
+  createStripeProvider,
   readStripeWebhookSecret,
   stripeEventOf,
   verifyStripeSignature,
@@ -46,6 +59,9 @@ export type WebhookSources = {
   readonly recorder: () => Promise<PaymentRecorder | null>;
   readonly clock: () => number;
   readonly afterResponse: () => Promise<boolean>;
+  // DEV-001 release 4: the Checkout Sessions Stripe holds for a
+  // PaymentIntent, or null without the Stripe API configuration.
+  readonly checkouts: () => Promise<CheckoutLookup | null>;
 };
 
 export const WEBHOOK_SOURCES: WebhookSources = Object.freeze({
@@ -53,6 +69,7 @@ export const WEBHOOK_SOURCES: WebhookSources = Object.freeze({
   recorder: () => createPaymentRecorder(),
   clock: () => Date.now(),
   afterResponse: () => scheduleJobDrainAfterCommit(),
+  checkouts: async () => createStripeProvider()?.checkoutsOfPayment ?? null,
 });
 
 const RESPONSES = Object.freeze({
@@ -149,9 +166,21 @@ export async function handleStripeWebhook(
     ) {
       return await refuse(RESPONSES.invalid, "signature_invalid");
     }
-    const event = stripeEventOf(body);
-    if (event === null) {
+    const parsed = stripeEventOf(body);
+    if (parsed === null) {
       return await refuse(RESPONSES.invalid, "event_invalid");
+    }
+    let event = parsed;
+    if (parsed.observation.kind === "authorization_confirmed") {
+      const checkouts = await sources.checkouts();
+      if (checkouts === null) {
+        return await refuse(RESPONSES.unavailable, "provenance_unconfigured");
+      }
+      const checked = await withCheckoutProvenance(parsed, checkouts);
+      if (checked === null) {
+        return await refuse(RESPONSES.unavailable, "provenance_unknown");
+      }
+      event = checked;
     }
     const recorder = await sources.recorder();
     if (recorder === null) {

@@ -25,8 +25,12 @@ import { after, before, test } from "node:test";
 import {
   createPaymentJobHandlers,
   idempotencyKeyFor,
+  UNVERIFIED_CHECKOUT_STATUS,
+  withCheckoutProvenance,
 } from "../src/application/payments.ts";
 import {
+  CHECKOUT_LIST_MAX,
+  checkoutListOf,
   checkoutOf,
   createStripeProvider,
   errorKindOf,
@@ -785,16 +789,36 @@ function deliveryOf(body, signature) {
   });
 }
 
+// DEV-001 release 4 (authorization provenance): a fake Checkout Session
+// lookup; by default Stripe answers that the event's PaymentIntent belongs to
+// the one recorded test session.
+const HOLDING_SESSION = Object.freeze({
+  reference: "cs_test_l3session",
+  status: "complete",
+  paymentReference: "pi_l3intent",
+  url: null,
+});
+
 function webhookSources({
   signingKey = SIGNING_KEY,
   answer = { kind: "answer", outcome: "recorded", processing: "applied" },
+  checkouts = { kind: "ok", value: [HOLDING_SESSION] },
 } = {}) {
   const recorded = [];
+  const looked = [];
   let scheduled = 0;
   return {
     recorded,
+    looked,
     scheduled: () => scheduled,
     sources: {
+      checkouts: async () =>
+        checkouts === null
+          ? null
+          : async (reference) => {
+              looked.push(reference);
+              return checkouts;
+            },
       secret: () => signingKey,
       recorder: async () => ({
         jobContext: async () => null,
@@ -865,13 +889,18 @@ test("S7-L3-7 (simulated; IMP section 23 provider security gate) the webhook han
     },
   );
   assert.equal(accepted.recorded.length, 1);
+  // DEV-001 release 4: the authorization carries the Checkout Session Stripe
+  // says holds the PaymentIntent (the database compares it with the recorded
+  // checkout).
   assert.deepEqual(accepted.recorded[0].observation, {
     kind: "authorization_confirmed",
     payment_transaction_id: PAYMENT,
     payment_reference: "pi_l3intent",
     amount_minor: 5225,
     currency_code: "USD",
+    checkout_reference: "cs_test_l3session",
   });
+  assert.deepEqual(accepted.looked, ["pi_l3intent"]);
   assert.equal(accepted.scheduled(), 1);
   const replay = webhookSources({
     answer: { kind: "answer", outcome: "duplicate", processing: "applied" },
@@ -921,6 +950,284 @@ test("S7-L3-7 (simulated; IMP section 23 provider security gate) the webhook han
     413,
   );
   assert.equal(largeRun.recorded.length, 0);
+});
+
+// DEV-001 release 4 (authorization provenance; release-4 payment hardening):
+// an authorization reported by a PaymentIntent event is matched to Rosuno's
+// payment only through the PaymentIntent's metadata, so Stripe is asked which
+// Checkout Session holds that PaymentIntent before anything is recorded.
+test("DEV-001-R4-STRIPE-1 (simulated) the Checkout Sessions of a PaymentIntent: one GET with Stripe's payment_intent filter, no body or Idempotency-Key, read strictly (a malformed list or session is transient, an unusable reference sends nothing)", async () => {
+  reset();
+  const p = provider();
+  respondWith(() => [
+    200,
+    {
+      object: "list",
+      data: [
+        SESSION({
+          status: "complete",
+          payment_intent: "pi_l3intent",
+          url: null,
+        }),
+      ],
+      has_more: false,
+    },
+  ]);
+  assert.deepEqual(await p.checkoutsOfPayment("pi_l3intent"), {
+    kind: "ok",
+    value: [
+      {
+        reference: "cs_test_l3session",
+        status: "complete",
+        paymentReference: "pi_l3intent",
+        url: null,
+      },
+    ],
+  });
+  assert.equal(fake.requests.length, 1);
+  const [request] = fake.requests;
+  assert.equal(request.method, "GET");
+  assert.equal(
+    request.url,
+    `/v1/checkout/sessions?payment_intent=pi_l3intent&limit=${CHECKOUT_LIST_MAX}`,
+  );
+  assert.equal(request.body, "");
+  assert.equal(request.headers["idempotency-key"], undefined);
+  assert.equal(request.headers["stripe-version"], STRIPE_API_VERSION);
+  respondWith(() => [200, { object: "list", data: [], has_more: false }]);
+  assert.deepEqual(await p.checkoutsOfPayment("pi_l3intent"), {
+    kind: "ok",
+    value: [],
+  });
+  for (const malformed of [
+    { object: "list", data: [{ object: "checkout.session", id: "x" }] },
+    { object: "list", data: "none" },
+    { object: "checkout.session", data: [] },
+    {
+      object: "list",
+      data: Array.from({ length: CHECKOUT_LIST_MAX + 1 }, () => SESSION()),
+    },
+  ]) {
+    assert.equal(checkoutListOf(malformed), null);
+    respondWith(() => [200, malformed]);
+    assert.deepEqual(await p.checkoutsOfPayment("pi_l3intent"), {
+      kind: "transient",
+    });
+  }
+  respondWith(() => [500, { error: { type: "api_error" } }]);
+  assert.deepEqual(await p.checkoutsOfPayment("pi_l3intent"), {
+    kind: "transient",
+  });
+  const sent = fake.requests.length;
+  assert.deepEqual(await p.checkoutsOfPayment("pi_l3/../charges"), {
+    kind: "rejected",
+  });
+  assert.deepEqual(await p.checkoutsOfPayment("pi?x=1"), {
+    kind: "rejected",
+  });
+  assert.equal(fake.requests.length, sent);
+});
+
+const AUTHORIZATION_EVENT = Object.freeze({
+  providerCode: "stripe",
+  eventReference: "evt_l3event",
+  eventType: "payment_intent.amount_capturable_updated",
+  occurredAt: new Date(NOW * 1000).toISOString(),
+  payloadDigest: `sha256:${"0".repeat(64)}`,
+  observation: Object.freeze({
+    kind: "authorization_confirmed",
+    payment_transaction_id: PAYMENT,
+    payment_reference: "pi_l3intent",
+    amount_minor: 5225,
+    currency_code: "USD",
+  }),
+});
+
+const UNVERIFIED = Object.freeze({
+  kind: "provider_state",
+  payment_transaction_id: PAYMENT,
+  payment_reference: "pi_l3intent",
+  provider_status: UNVERIFIED_CHECKOUT_STATUS,
+  amount_capturable_minor: 5225,
+  currency_code: "USD",
+});
+
+test("DEV-001-R4-STRIPE-2 (simulated) withCheckoutProvenance: only an authorization asks the provider; exactly one session holding the PaymentIntent adds its reference (the database compares it with the recorded checkout); none, another PaymentIntent's session or two sessions become an unplaceable snapshot that authorizes nothing; no definitive answer records nothing", async () => {
+  const lookups = [];
+  const lookupOf = (answer) => async (reference) => {
+    lookups.push(reference);
+    if (answer instanceof Error) {
+      throw answer;
+    }
+    return answer;
+  };
+  const session = (reference, payment) => ({
+    reference,
+    status: "complete",
+    paymentReference: payment,
+    url: null,
+  });
+  // Every other observation passes unchanged, and the provider is not asked.
+  for (const observation of [
+    { kind: "checkout_completed", checkout_reference: "cs_test_l3session" },
+    { kind: "authorization_failed", payment_reference: "pi_l3intent" },
+    { kind: "capture_confirmed", payment_reference: "pi_l3intent" },
+    { kind: "ignored" },
+  ]) {
+    const event = { ...AUTHORIZATION_EVENT, observation };
+    assert.equal(
+      await withCheckoutProvenance(event, lookupOf(new Error("asked"))),
+      event,
+    );
+  }
+  assert.deepEqual(lookups, []);
+  // The session Stripe says holds the PaymentIntent is carried.
+  const held = await withCheckoutProvenance(
+    AUTHORIZATION_EVENT,
+    lookupOf({
+      kind: "ok",
+      value: [session("cs_test_l3session", "pi_l3intent")],
+    }),
+  );
+  assert.deepEqual(held, {
+    ...AUTHORIZATION_EVENT,
+    observation: {
+      ...AUTHORIZATION_EVENT.observation,
+      checkout_reference: "cs_test_l3session",
+    },
+  });
+  assert.ok(Object.isFrozen(held) && Object.isFrozen(held.observation));
+  assert.deepEqual(lookups, ["pi_l3intent"]);
+  // A session Rosuno never recorded is still carried as Stripe answered it:
+  // the database's reference check refuses it (provider_reference_mismatch).
+  assert.equal(
+    (
+      await withCheckoutProvenance(
+        AUTHORIZATION_EVENT,
+        lookupOf({
+          kind: "ok",
+          value: [session("cs_test_othersession", "pi_l3intent")],
+        }),
+      )
+    ).observation.checkout_reference,
+    "cs_test_othersession",
+  );
+  // No session, only another PaymentIntent's session, an open session with
+  // no PaymentIntent, or two sessions: nothing is authorized.
+  for (const value of [
+    [],
+    [session("cs_test_l3session", "pi_otherintent")],
+    [session("cs_test_l3session", null)],
+    [
+      session("cs_test_l3session", "pi_l3intent"),
+      session("cs_test_othersession", "pi_l3intent"),
+    ],
+  ]) {
+    const unverified = await withCheckoutProvenance(
+      AUTHORIZATION_EVENT,
+      lookupOf({ kind: "ok", value }),
+    );
+    assert.deepEqual(unverified, {
+      ...AUTHORIZATION_EVENT,
+      observation: UNVERIFIED,
+    });
+    assert.notEqual(unverified.observation.kind, "authorization_confirmed");
+  }
+  // No definitive answer: nothing is recorded (Stripe delivers again).
+  for (const answer of [
+    { kind: "transient" },
+    { kind: "rejected" },
+    { kind: "not_found" },
+    { kind: "invalid_state" },
+    { kind: "declined" },
+    { kind: "ok", value: null },
+    new Error("network"),
+  ]) {
+    assert.equal(
+      await withCheckoutProvenance(AUTHORIZATION_EVENT, lookupOf(answer)),
+      null,
+    );
+  }
+});
+
+test("DEV-001-R4-STRIPE-3 (simulated) the webhook handler checks an authorization's Checkout Session before recording it: a mismatch or a missing session is recorded so the database opens its Reconciliation Exception instead of authorizing; without the Stripe API or a definitive answer, 503 with nothing recorded; other events never ask Stripe", async () => {
+  const body = JSON.stringify(
+    EVENT("payment_intent.amount_capturable_updated", INTENT()),
+  );
+  // Another session holds the PaymentIntent: carried, so the database
+  // compares it with the recorded checkout.
+  const other = webhookSources({
+    checkouts: {
+      kind: "ok",
+      value: [{ ...HOLDING_SESSION, reference: "cs_test_othersession" }],
+    },
+  });
+  assert.equal(
+    (await handleStripeWebhook(deliveryOf(body, header(body)), other.sources))
+      .status,
+    200,
+  );
+  assert.equal(
+    other.recorded[0].observation.checkout_reference,
+    "cs_test_othersession",
+  );
+  // No session holds it: recorded as the unplaceable snapshot.
+  const none = webhookSources({ checkouts: { kind: "ok", value: [] } });
+  assert.equal(
+    (await handleStripeWebhook(deliveryOf(body, header(body)), none.sources))
+      .status,
+    200,
+  );
+  assert.deepEqual(none.recorded[0].observation, UNVERIFIED);
+  assert.equal(none.scheduled(), 1);
+  // Without the Stripe API configuration, or without a definitive answer:
+  // 503, nothing recorded or scheduled.
+  for (const checkouts of [null, { kind: "transient" }, { kind: "rejected" }]) {
+    const unknown = webhookSources({ checkouts });
+    assert.deepEqual(
+      await handleStripeWebhook(
+        deliveryOf(body, header(body)),
+        unknown.sources,
+      ),
+      { status: 503, body: { status: "unavailable" } },
+    );
+    assert.equal(unknown.recorded.length, 0);
+    assert.equal(unknown.scheduled(), 0);
+  }
+  // A refused signature asks Stripe nothing.
+  const refused = webhookSources();
+  assert.equal(
+    (await handleStripeWebhook(deliveryOf(body, null), refused.sources)).status,
+    400,
+  );
+  assert.deepEqual(refused.looked, []);
+  // Every other event is recorded without asking Stripe.
+  for (const [type, object] of [
+    [
+      "checkout.session.completed",
+      SESSION({ status: "complete", payment_intent: "pi_l3intent" }),
+    ],
+    ["payment_intent.payment_failed", INTENT({ status: "canceled" })],
+    ["payment_intent.succeeded", INTENT({ status: "succeeded" })],
+    [
+      "payment_intent.amount_capturable_updated",
+      INTENT({ status: "processing" }),
+    ],
+  ]) {
+    const event = JSON.stringify(EVENT(type, object));
+    const run = webhookSources({ checkouts: null });
+    assert.equal(
+      (await handleStripeWebhook(deliveryOf(event, header(event)), run.sources))
+        .status,
+      200,
+    );
+    assert.deepEqual(run.looked, []);
+    assert.equal(run.recorded.length, 1);
+    assert.notEqual(
+      run.recorded[0].observation.kind,
+      "authorization_confirmed",
+    );
+  }
 });
 
 test("S7-L3-8 (simulated) the route answers POST through the webhook handler (unconfigured here: 503) and every other method 405 with no body", async () => {

@@ -41,6 +41,7 @@ import {
   isObservation,
   isProviderReference,
   type CheckoutInput,
+  type CheckoutLookup,
   type CheckoutView,
   type Observation,
   type PaymentProvider,
@@ -245,6 +246,28 @@ export function checkoutOf(body: unknown): CheckoutView | null {
   });
 }
 
+// DEV-001 release 4 (authorization provenance): the most Checkout Sessions
+// read for one PaymentIntent. A PaymentIntent Checkout created belongs to
+// exactly one session; more than one is read only to be refused.
+export const CHECKOUT_LIST_MAX = 3;
+
+// A list of Checkout Sessions (GET /v1/checkout/sessions), each read
+// strictly, or null.
+export function checkoutListOf(body: unknown): readonly CheckoutView[] | null {
+  if (
+    !isRecord(body) ||
+    body.object !== "list" ||
+    !Array.isArray(body.data) ||
+    body.data.length > CHECKOUT_LIST_MAX
+  ) {
+    return null;
+  }
+  const sessions = body.data.map(checkoutOf);
+  return sessions.includes(null)
+    ? null
+    : Object.freeze(sessions as CheckoutView[]);
+}
+
 function paymentStatusOf(status: unknown): ProviderPaymentStatus | null {
   switch (status) {
     case "requires_payment_method":
@@ -347,6 +370,7 @@ type Reader<T> = (body: unknown) => T | null;
 export function createStripeProvider(options: StripeProviderOptions = {}):
   | (PaymentProvider & {
       readonly checkoutUrl: (reference: string) => Promise<string | null>;
+      readonly checkoutsOfPayment: CheckoutLookup;
     })
   | null {
   const read = readStripeApiConfiguration(options.environment);
@@ -517,6 +541,19 @@ export function createStripeProvider(options: StripeProviderOptions = {}):
     retrieveRefund: async (reference: string) =>
       idOk(reference)
         ? call("GET", `/v1/refunds/${reference}`, refundOf, null, null)
+        : REJECTED,
+    // DEV-001 release 4 (authorization provenance): the Checkout Sessions
+    // Stripe holds for one PaymentIntent (Stripe's own payment_intent
+    // filter), read strictly; GET, so no body or Idempotency-Key.
+    checkoutsOfPayment: async (reference: string) =>
+      idOk(reference)
+        ? call(
+            "GET",
+            `/v1/checkout/sessions?payment_intent=${reference}&limit=${CHECKOUT_LIST_MAX}`,
+            checkoutListOf,
+            null,
+            null,
+          )
         : REJECTED,
     // The hosted page of an open checkout, or null.
     checkoutUrl: async (reference: string) => {
