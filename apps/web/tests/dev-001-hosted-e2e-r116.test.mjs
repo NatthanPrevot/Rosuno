@@ -678,9 +678,16 @@ test("R8. the hour lines, the hour labels and the entries share one 56 px-per-ho
     css,
     /\.aw \.aw-grid \.aw-wkstart \{[^}]*position: absolute;[^}]*scroll-initial-target: nearest;[^}]*\}/,
   );
+  // DEV-001 release 4 (pass 14b) re-pin: the Day view's one column and the
+  // Week view's seven share the grid; the opening marker sits 16 px above its
+  // row so the hour label there shows whole (the clipped first label).
   assert.match(
     page,
-    /<div className="w-cgi aw-cg7 aw-cgi24">\n\s*\{\}\n\s*<span\n\s*className=\{`aw-wkstart q-t\$\{initialRowOf\(grid\)\}`\}\n\s*aria-hidden="true"\n\s*><\/span>/,
+    /\? "w-cgi aw-cg1 aw-cgi24"\n\s*: "w-cgi aw-cg7 aw-cgi24"\n\s*\}\n\s*>\n\s*\{\}\n\s*<span\n\s*className=\{`aw-wkstart q-t\$\{initialRowOf\(grid\)\}`\}\n\s*aria-hidden="true"\n\s*><\/span>/,
+  );
+  assert.match(
+    css,
+    /\.aw \.aw-grid \.aw-wkstart \{\n\s*margin-top: -16px;\n\}/,
   );
   assert.doesNotMatch(page, /\bstyle=|scrollTo|scrollTop/);
   const dates = [

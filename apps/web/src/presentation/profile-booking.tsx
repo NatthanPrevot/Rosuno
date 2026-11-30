@@ -13,6 +13,10 @@
 // prices there and the start times the database derives: nothing here holds,
 // books or prices anything. The summary only repeats the choices made; with
 // script it follows each choice.
+//
+// DEV-001 release 4 (pass 14b): the attorney's own Client preview shows the
+// same panel with nothing to submit (preview): no address, no fields, and
+// "Continue to review" shown but inert.
 
 import { useState, type ChangeEvent } from "react";
 
@@ -53,6 +57,7 @@ export function ProfileBookingForm({
   first,
   options,
   windows,
+  preview = false,
 }: {
   // The selection page (a fixed first-party path).
   readonly action: string;
@@ -64,6 +69,8 @@ export function ProfileBookingForm({
   readonly options: readonly BookingOption[];
   // The attorney's open windows (Schedule only).
   readonly windows: readonly BookingWindow[];
+  // DEV-001 release 4: the attorney's own preview (nothing is submitted).
+  readonly preview?: boolean;
 }) {
   const [option, setOption] = useState<string | null>(null);
   const [day, setDay] = useState<string | null>(null);
@@ -96,9 +103,10 @@ export function ProfileBookingForm({
   return (
     <form
       className="rz-book"
-      action={action}
+      action={preview ? undefined : action}
       method="get"
       onChange={follow}
+      onSubmit={preview ? (event) => event.preventDefault() : undefined}
       aria-label={`Request a consultation with ${first}`}
     >
       {fields.map(([name, value]) => (
@@ -190,9 +198,15 @@ export function ProfileBookingForm({
               {detail}
             </span>
           </div>
-          <button className="btn btn-ink l-minw176" type="submit">
-            Continue to review
-          </button>
+          {preview ? (
+            <span className="btn btn-ink l-minw176" aria-disabled="true">
+              Continue to review
+            </span>
+          ) : (
+            <button className="btn btn-ink l-minw176" type="submit">
+              Continue to review
+            </button>
+          )}
         </div>
       </div>
     </form>

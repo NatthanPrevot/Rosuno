@@ -17,11 +17,17 @@
 import { revalidatePath } from "next/cache";
 
 import {
+  closeWeekday,
+  copyWeeklyHours,
   createAvailabilityRule,
   createBlackout,
+  createTimeOff,
   deactivateAvailabilityRule,
+  moveScheduleZone,
   observeScheduleSession,
   removeBlackout,
+  replaceWeeklyHours,
+  setDateHours,
   switchInstantMode,
   type HeartbeatState,
   type ScheduleActionState,
@@ -87,6 +93,54 @@ export async function setInstantMode(
   formData: FormData,
 ): Promise<ScheduleActionState> {
   return gated(() => switchInstantMode(ATTORNEY_SCHEDULE_SOURCES, formData));
+}
+
+// DEV-001 release 4 (pass 14b; Attorney.dc.html Availability & pricing):
+// the availability tool's composed changes, each a sequence of the existing
+// schedule writes (create a rule, end a rule, add time off) decided again by
+// the database one by one: editing a weekly chip, turning a weekday off,
+// "Copy to Mon–Fri", "Set hours" on a date, "Add time off" on a date, and
+// moving the hours to the attorney's time zone.
+export async function replaceWeeklyRule(
+  _previous: ScheduleActionState,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  return gated(() => replaceWeeklyHours(ATTORNEY_SCHEDULE_SOURCES, formData));
+}
+
+export async function turnOffWeekday(
+  _previous: ScheduleActionState,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  return gated(() => closeWeekday(ATTORNEY_SCHEDULE_SOURCES, formData));
+}
+
+export async function copyToWeekdays(
+  _previous: ScheduleActionState,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  return gated(() => copyWeeklyHours(ATTORNEY_SCHEDULE_SOURCES, formData));
+}
+
+export async function setHoursOnDate(
+  _previous: ScheduleActionState,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  return gated(() => setDateHours(ATTORNEY_SCHEDULE_SOURCES, formData));
+}
+
+export async function addTimeOff(
+  _previous: ScheduleActionState,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  return gated(() => createTimeOff(ATTORNEY_SCHEDULE_SOURCES, formData));
+}
+
+export async function moveToZone(
+  _previous: ScheduleActionState,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  return gated(() => moveScheduleZone(ATTORNEY_SCHEDULE_SOURCES, formData));
 }
 
 // The heartbeat: asks the server to observe this session. It reads nothing

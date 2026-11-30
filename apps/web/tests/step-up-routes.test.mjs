@@ -480,8 +480,14 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       "app/staff/verification/actions.ts": 7, // DEV-001
       // DEV-001 release 4: the schedule's five changes, its heartbeat and
       // the Talk Now switch's listing status read (one more), every one
-      // through the same guarded helper.
-      "app/attorney/schedule/actions.ts": 7,
+      // through the same guarded helper. DEV-001 release 4 (pass 14b): and
+      // the availability tool's six composed changes (a weekly chip, a
+      // weekday off, Copy to Mon–Fri, Set hours on a date, Add time off, the
+      // time zone move), each a sequence of the existing writes.
+      "app/attorney/schedule/actions.ts": 13,
+      // DEV-001 release 4 (pass 14b): the offers' two changes and "Publish
+      // changes" (one plan of the same two writes).
+      "app/attorney/offers/actions.ts": 3,
     };
     const verification = file === "app/staff/verification/actions.ts";
     const offers = file === "app/attorney/offers/actions.ts";

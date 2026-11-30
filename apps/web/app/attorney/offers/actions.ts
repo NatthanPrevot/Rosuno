@@ -18,6 +18,7 @@
 import { revalidatePath } from "next/cache";
 
 import {
+  publishConsultationOfferings,
   setConsultationOffer,
   withdrawConsultationOffer,
   type OfferActionState,
@@ -53,4 +54,15 @@ export async function withdrawOfferAction(
   formData: FormData,
 ): Promise<OfferActionState> {
   return gated(() => withdrawConsultationOffer(OFFER_SOURCES, formData));
+}
+
+// DEV-001 release 4 (pass 14b; Attorney.dc.html Offerings & fees): the
+// design's one "Publish changes": the lengths, fees and consultation types
+// as one plan of the existing set and withdraw writes, each decided again by
+// the database.
+export async function publishOfferings(
+  _previous: OfferActionState,
+  formData: FormData,
+): Promise<OfferActionState> {
+  return gated(() => publishConsultationOfferings(OFFER_SOURCES, formData));
 }

@@ -1555,9 +1555,11 @@ function assertFrame(html, title, name) {
 // account links), no section marked (the entry is not one of them), Instant
 // mode's state not shown (this page does not read it), and no form, field or
 // button. It is exactly the frame module's own sidebar.
+// DEV-001 release 4 (pass 14b) re-pin: the Talk Now card's settings link
+// opens the Talk Now card of the Availability & pricing page.
 const SIDEBAR_HREFS = [
   "/",
-  "/attorney/schedule",
+  "/attorney/schedule#talk-now",
   "/attorney/dashboard",
   "/attorney/requests",
   "/attorney/schedule/week",

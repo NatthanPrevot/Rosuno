@@ -2201,3 +2201,606 @@
 .aw .rz-pe-managed dt {
   white-space: nowrap;
 }
+
+/* ---------- Availability & pricing tool (DEV-001 release 4, pass 14b; Attorney.dc.html 469-626) ---------- */
+/* The month calendar, the date editor beside it (sticky), the weekly hours and the dates list; one column on a phone,
+   the editor right after the calendar. */
+.aw .aw-avgrid2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  grid-template-areas:
+    "month editor"
+    "weekly editor"
+    "dates editor"
+    "talk editor";
+  grid-template-rows: auto auto auto 1fr;
+  gap: 16px;
+  align-items: start;
+}
+.aw .aw-month {
+  grid-area: month;
+}
+.aw .aw-weekly {
+  grid-area: weekly;
+}
+.aw .aw-dates {
+  grid-area: dates;
+}
+.aw .aw-talkcard {
+  grid-area: talk;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.aw .aw-talkcard > .w-ch {
+  margin-bottom: 0;
+}
+.aw .aw-dated {
+  grid-area: editor;
+  position: sticky;
+  top: 0;
+  max-height: none;
+  overflow: visible;
+  scroll-margin-top: 16px;
+}
+.aw .aw-mnav {
+  gap: 2px;
+}
+.aw a.xbtn {
+  text-decoration: none;
+}
+.aw .xbtn[aria-disabled="true"] {
+  opacity: 0.35;
+  pointer-events: none;
+}
+.aw a.w-amc {
+  color: inherit;
+  text-decoration: none;
+}
+.aw a.w-amc:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.aw span.w-amc {
+  cursor: default;
+}
+.aw .w-amc.past.sel {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.aw .lg.aw-lgextra {
+  background: rgba(18, 161, 80, 0.12);
+  box-shadow: inset 0 0 0 1px var(--open-line);
+}
+.aw .aw-month .w-legend-in .w-amb {
+  margin-right: 0;
+}
+/* Weekly hours: name, switch, chips and "+", and the quiet saved word. */
+.aw .w-wr.aw-wr2 {
+  grid-template-columns: 108px 42px minmax(0, 1fr) auto;
+}
+.aw .w-wr.aw-wr2:last-of-type {
+  border-bottom: 1px solid var(--line);
+}
+.aw .w-wk > .w-wr.aw-wr2:last-child {
+  border-bottom: 0;
+}
+.aw button.w-chip {
+  cursor: pointer;
+}
+.aw .aw-chipz {
+  font-weight: 400;
+  opacity: 0.75;
+}
+.aw .w-wt .aw-saved {
+  color: var(--live-ink);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.aw .aw-wnote {
+  padding: 4px 0 10px;
+}
+.aw .w-wed.aw-wed2 {
+  margin: 2px 0 10px;
+}
+.aw .aw-wedf {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.aw .w-wed.aw-wed2 .selx {
+  width: 124px;
+}
+.aw .w-wed .link {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+/* The date editor: the "why" disclosure, the removals and the saved word. */
+.aw .aw-why > summary {
+  list-style: none;
+  cursor: pointer;
+  margin-top: 4px;
+  align-self: flex-start;
+}
+.aw .aw-why > summary::-webkit-details-marker {
+  display: none;
+}
+.aw .aw-why[open] > summary .w-chev {
+  transform: rotate(180deg);
+}
+.aw .aw-why-note {
+  margin-top: 6px;
+}
+.aw .w-avform .rz-alert {
+  margin: 0;
+}
+.aw .w-avform .btn[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.aw .w-after.same b {
+  font-weight: 500;
+}
+.aw .w-avform .check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.aw .aw-dshort {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding-top: 4px;
+}
+.aw .aw-rmform {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.aw .aw-rmform .link {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.aw .aw-saved {
+  color: var(--live-ink);
+}
+.aw .aw-dlr .w-dld {
+  color: inherit;
+  text-decoration: none;
+}
+.aw .aw-dlr a.w-dld:hover {
+  text-decoration: underline;
+}
+.aw .aw-dlr .aw-rmform {
+  flex: none;
+}
+/* The one time zone: the switch row's end, a searchable list and the move confirmation. */
+.aw .aw-zone {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 100%;
+}
+.aw .aw-zone-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.aw .aw-zone-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink);
+  max-width: 320px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.aw .aw-zone-btn:hover {
+  box-shadow: inset 0 0 0 1px var(--line-3);
+}
+.aw .aw-zone-pop {
+  position: absolute;
+  top: 36px;
+  right: 0;
+  z-index: 20;
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  padding: 8px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 12px 32px rgba(15, 16, 19, 0.14);
+}
+.aw .aw-zone-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.aw .aw-zone-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.aw .aw-zone-opt.on {
+  background: var(--paper);
+}
+.aw .aw-zone-opt[aria-selected="true"] .sm {
+  font-weight: 600;
+}
+.aw .aw-zone-none {
+  padding: 8px;
+}
+.aw .aw-zone-move {
+  max-width: 380px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--hold-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.aw .aw-zone-acts {
+  gap: 8px;
+  justify-content: flex-end;
+}
+.aw .aw-clock {
+  margin-left: auto;
+  padding-left: 16px;
+}
+/* Talk Now's status line in the sidebar card. */
+.aw .aw-talk-status:empty {
+  display: none;
+}
+.aw .aw-talk-line {
+  margin: 2px 0 0;
+}
+/* Response hours and the client preview. */
+.aw .aw-rsp {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.aw .aw-rsp .aw-gated {
+  margin-top: 12px;
+}
+.aw .aw-rsp-set .set-row:last-child {
+  border-bottom: 0;
+}
+.aw .aw-rsp-set .ph {
+  white-space: normal;
+  text-align: right;
+}
+.aw .w-pvw.aw-pvw {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.aw .aw-chooser {
+  min-width: 0;
+}
+.aw .aw-chooser .aw-chooser-panel {
+  position: static;
+  width: 100%;
+}
+.aw .aw-chooser-more {
+  margin-top: 8px;
+}
+@media (max-width: 1100px) {
+  .aw .aw-avgrid2 {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "month" "editor" "weekly" "dates" "talk";
+    grid-template-rows: auto;
+  }
+  .aw .aw-dated {
+    position: static;
+  }
+  .aw .w-pvw.aw-pvw {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 700px) {
+  .aw .w-amg,
+  .aw .w-amh {
+    gap: 3px;
+  }
+  .aw .w-amc {
+    min-height: 58px;
+    padding: 5px 5px 4px;
+  }
+  .aw .w-amb {
+    min-width: 14px;
+    height: 14px;
+    font-size: 9px;
+    padding: 0 3px;
+  }
+  .aw .w-amt {
+    display: none;
+  }
+  .aw .w-wr.aw-wr2 {
+    grid-template-columns: minmax(0, 1fr) 42px;
+    gap: 8px 12px;
+  }
+  .aw .w-wr.aw-wr2 > .w-wch {
+    grid-column: 1 / -1;
+  }
+  .aw .w-wr.aw-wr2 > .w-wt {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+  .aw .w-wr.aw-wr2 > .w-wt:empty {
+    display: none;
+  }
+  .aw .w-wed.aw-wed2 .selx {
+    width: auto;
+    flex: 1;
+  }
+  .aw .aw-zone {
+    align-items: flex-start;
+    width: 100%;
+  }
+  .aw .aw-zone-pop {
+    left: 0;
+    right: auto;
+  }
+  .aw .aw-clock {
+    display: none;
+  }
+  .aw .aw-dlr {
+    flex-wrap: wrap;
+  }
+}
+.aw .aw-dshort .w-danger {
+  color: var(--accent);
+}
+
+/* ---------- Offerings & fees (DEV-001 release 4, pass 14b; Attorney.dc.html 592-607): one form ---------- */
+.aw .w-offer.aw-offer2 {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  grid-template-areas:
+    "lengths types"
+    "lengths see"
+    "publish publish";
+}
+.aw .aw-offer2 > .aw-lengths {
+  grid-area: lengths;
+  grid-row: auto;
+}
+.aw .aw-offer2 > .aw-types {
+  grid-area: types;
+}
+.aw .aw-offer2 > .aw-clientsee {
+  grid-area: see;
+}
+.aw .aw-offer2 > .aw-publish {
+  grid-area: publish;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.aw .aw-publish-row {
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.aw .aw-publish-row .btn[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.aw .w-durs.aw-durs3 {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+.aw .aw-offer-note {
+  margin-top: 12px;
+}
+.aw .aw-types .set-row:last-of-type {
+  border-bottom: 1px solid var(--line);
+}
+.aw .aw-cur {
+  width: auto;
+  height: 30px;
+}
+.aw .w-dur .err {
+  color: var(--no);
+}
+/* The design's switch over a real checkbox. */
+.aw .aw-sw {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.aw .aw-swi {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 1;
+}
+.aw .aw-swi:focus-visible + .switch {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.aw .aw-others,
+.aw .aw-history {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+}
+.aw .aw-history > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.aw .aw-history > summary::-webkit-details-marker {
+  display: none;
+}
+.aw .aw-history > summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border-right: 1.6px solid currentColor;
+  border-bottom: 1.6px solid currentColor;
+  transform: rotate(45deg);
+  color: var(--subtle);
+}
+.aw .aw-history[open] > summary::after {
+  transform: rotate(225deg);
+}
+.aw .aw-history[open] > summary {
+  margin-bottom: 10px;
+}
+@media (max-width: 1100px) {
+  .aw .w-offer.aw-offer2 {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "lengths" "types" "see" "publish";
+  }
+}
+@media (max-width: 700px) {
+  .aw .aw-dlr > .grow {
+    flex: 1 1 100%;
+    order: 4;
+    white-space: normal;
+  }
+  .aw .aw-dlr .w-dld {
+    width: auto;
+    flex: 1 1 auto;
+  }
+}
+
+/* ---------- Calendar views (DEV-001 release 4, pass 14b; Attorney.dc.html 294-381) ---------- */
+.aw .aw-cg1 {
+  grid-template-columns: 56px minmax(0, 1fr);
+}
+.aw .aw-steps {
+  gap: 2px;
+}
+.aw a.w-nb {
+  text-decoration: none;
+}
+.aw .aw-grid a.w-chd {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.aw .aw-grid a.w-chd:hover {
+  background: var(--paper);
+}
+/* Open hours open that date's editor. */
+.aw .aw-grid a.w-win.aw-winlink {
+  pointer-events: auto;
+  cursor: pointer;
+  z-index: 1;
+}
+.aw .aw-grid a.w-win.aw-winlink:hover {
+  background: rgba(18, 161, 80, 0.13);
+}
+.aw .aw-grid a.w-win.aw-winlink:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+/* The first hour label stays whole: the grid opens 16 px above its opening row. */
+.aw .aw-grid .aw-wkstart {
+  margin-top: -16px;
+}
+.aw .aw-grid .w-hrs > span {
+  white-space: nowrap;
+}
+.aw .aw-mon .w-mong {
+  overflow: visible;
+  grid-auto-rows: minmax(104px, auto);
+}
+.aw a.w-mc {
+  color: inherit;
+  text-decoration: none;
+}
+.aw .w-mc.past:not(.out) {
+  background: #fcfcfb;
+}
+.aw .aw-mcopen {
+  margin-top: auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.aw .aw-agview {
+  max-width: none;
+}
+.aw .aw-agview .w-agr {
+  grid-template-columns: 132px 4px minmax(0, 1fr);
+}
+@media (max-width: 700px) {
+  .aw .aw-weekbar {
+    gap: 8px;
+  }
+  .aw .aw-weekbar > .w-crange {
+    flex: 1 1 100%;
+  }
+  .aw .aw-mon .w-mong {
+    grid-auto-rows: minmax(64px, auto);
+  }
+  .aw .aw-mon .w-mc {
+    padding: 4px;
+  }
+  .aw .aw-mon .w-mci,
+  .aw .aw-mon .aw-mcopen {
+    display: none;
+  }
+  .aw .aw-mon .w-mc.has-items::after {
+    content: "";
+  }
+  .aw .aw-agview .w-agr {
+    grid-template-columns: 4px minmax(0, 1fr);
+  }
+  .aw .aw-agview .w-agr > .num {
+    grid-column: 1 / -1;
+  }
+}
+.aw .rz.w-box.aw-chooser {
+  overflow: hidden;
+  align-self: start;
+}
+.aw .aw-chooser .aw-chooser-panel {
+  border: 0;
+  box-shadow: none;
+}
+.aw .aw-chooser-more {
+  padding: 0 24px 16px;
+}
+@media (max-width: 700px) {
+  .aw .aw-weekbar > .grow {
+    display: none;
+  }
+}

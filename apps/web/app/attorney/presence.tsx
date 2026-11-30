@@ -26,7 +26,9 @@
 //   src/presentation/talk-now-alerts.ts (the tab title, a desktop
 //   notification only when already permitted, a chime only after a gesture
 //   in the workspace); when Instant mode lapsed without the attorney turning
-//   it off, the server check line and the hidden tab's title say so;
+//   it off, the status line and the hidden tab's title say so (DEV-001
+//   release 4, pass 14b: the status line is in the sidebar's Talk Now card,
+//   in local time);
 // - DEV-001 pass 3 (A-WS-2): the sidebar's Requests count, where the page
 //   has none of its own: the number of Requests that same read answers.
 // - DEV-001 release 4: clients find an attorney through the directory, so
@@ -75,10 +77,10 @@ import { describeHeartbeat, useHeartbeat } from "./schedule/heartbeat.tsx";
 const POLL_MS = 10000;
 const RING_STEPS = 12;
 
-// The sidebar's slot for the switch and the schedule page's slot for the
-// server check line (fixed ids in the frame and the page).
+// The sidebar's slots for the switch and (DEV-001 release 4, pass 14b) for
+// Talk Now's status line (fixed ids in the frame).
 const SWITCH_SLOT = "aw-talk-switch";
-const CHECK_SLOT = "instant-heartbeat";
+const CHECK_SLOT = "aw-talk-status";
 // DEV-001 pass 3 (A-WS-2): the sidebar's slot for the Requests count.
 const COUNT_SLOT = "aw-requests-count";
 
@@ -704,7 +706,7 @@ export function AttorneyPresence() {
       {checkSlot === null || check === null
         ? null
         : createPortal(
-            <p className="xs muted" role="status">
+            <p className="xs muted aw-talk-line" role="status">
               {check.text}{" "}
               {check.signIn ? (
                 <a

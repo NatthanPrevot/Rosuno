@@ -49,7 +49,7 @@ import {
 import type { StepUpRequired } from "./session-assurance.ts";
 import type { ServerSessionSource } from "./session.ts";
 // DEV-001 pass 11: the zone arithmetic, shared with the week view.
-import { wallClockOf } from "./zone-clock.ts";
+import { wallClockOf, zonedDateOf } from "./zone-clock.ts";
 
 // ---------------------------------------------------------------------------
 // Ports
@@ -312,6 +312,10 @@ export type ScheduleView =
       readonly stage: AttorneyWorkspaceStage;
       readonly today: string;
       readonly displayZone: string;
+      // DEV-001 release 4 (pass 14b): the server clock reading the view was
+      // read at, and today's date in the display zone.
+      readonly now: number;
+      readonly localToday: string;
       readonly calendar: readonly CalendarEntry[];
       readonly rules: readonly RuleView[];
       readonly blackouts: readonly BlackoutView[];
@@ -546,11 +550,14 @@ export async function resolveAttorneySchedule(
       return UNAVAILABLE;
     }
     const ruleViews = rules as RuleView[];
+    const displayZone = displayZoneOf(ruleViews);
     return Object.freeze({
       status: "ready",
       stage: access.stage,
       today,
-      displayZone: displayZoneOf(ruleViews),
+      displayZone,
+      now,
+      localToday: zonedDateOf(now, displayZone) ?? today,
       calendar: Object.freeze(calendar as CalendarEntry[]),
       rules: Object.freeze(ruleViews),
       blackouts: Object.freeze(blackouts as BlackoutView[]),
@@ -614,6 +621,14 @@ export const SCHEDULE_OUTCOMES = Object.freeze([
   "instant_unchanged",
   "no_session",
   "not_configured",
+  // DEV-001 release 4 (pass 14b): the composed changes' outcomes.
+  "hours_saved",
+  "hours_copied",
+  "day_closed",
+  "date_hours_set",
+  "time_off_added",
+  "zone_changed",
+  "partly_saved",
 ] as const);
 export type ScheduleOutcome = (typeof SCHEDULE_OUTCOMES)[number];
 
@@ -931,6 +946,709 @@ export async function switchInstantMode(
       invalid: REJECTED_BY_DATABASE,
     }),
   );
+}
+
+// ---------------------------------------------------------------------------
+// DEV-001 release 4 (pass 14b; Attorney.dc.html Availability & pricing): the
+// month calendar's read and the availability tool's composed changes
+// ---------------------------------------------------------------------------
+
+// The most local days one calendar read covers (the database's own bound),
+// and the most a composed read spans (a month's six weeks fit in two reads).
+export const CALENDAR_CALL_DAYS = 31;
+export const MAX_CALENDAR_SPAN = 62;
+
+const ISO_DAY_MS = 86400000;
+
+// A date (YYYY-MM-DD) moved by whole days.
+export function addDays(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * ISO_DAY_MS)
+    .toISOString()
+    .slice(0, 10);
+}
+
+// The ISO weekday (1 Monday to 7 Sunday) of a date.
+export function isoWeekdayOf(date: string): number {
+  const day = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return day === 0 ? 7 : day;
+}
+
+// The attorney's own calendar for dayCount local days from fromDate (at most
+// MAX_CALENDAR_SPAN, read as consecutive spans of at most CALENDAR_CALL_DAYS,
+// the database's own bound), after the same admission as the schedule read.
+// An entry around both spans is answered by both and kept once. Null when
+// anything cannot be read or does not add up; nothing is shown without the
+// attorney principal.
+export async function resolveScheduleCalendar(
+  sources: AttorneyScheduleSources,
+  fromDate: string,
+  dayCount: number,
+): Promise<readonly CalendarEntry[] | null> {
+  try {
+    if (
+      !isDate(fromDate) ||
+      !Number.isSafeInteger(dayCount) ||
+      dayCount < 1 ||
+      dayCount > MAX_CALENDAR_SPAN
+    ) {
+      return null;
+    }
+    const access = await resolveAttorneyWorkspaceAccess({
+      session: sources.session,
+      attorney: sources.attorney,
+    });
+    if (access.status !== "granted") {
+      return null;
+    }
+    const reads = await portFrom(sources.reads);
+    if (reads === null) {
+      return null;
+    }
+    const spans: (readonly [string, number])[] = [];
+    for (let offset = 0; offset < dayCount; offset += CALENDAR_CALL_DAYS) {
+      spans.push([
+        addDays(fromDate, offset),
+        Math.min(CALENDAR_CALL_DAYS, dayCount - offset),
+      ]);
+    }
+    const answers = (
+      await Promise.all(
+        spans.map(([from, days]) => attempt(() => reads.calendar(from, days))),
+      )
+    ).map(rowsOf);
+    const kept = new Map<string, CalendarEntry>();
+    for (const rows of answers) {
+      if (rows === null) {
+        return null;
+      }
+      for (const row of rows) {
+        const entry = readCalendarEntry(row);
+        if (entry === null) {
+          return null;
+        }
+        kept.set(`${entry.kind}:${entry.id}:${entry.startsAt}`, entry);
+      }
+    }
+    return Object.freeze(
+      [...kept.values()].sort(
+        (a, b) =>
+          Date.parse(a.startsAt) - Date.parse(b.startsAt) ||
+          (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0) ||
+          (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+      ),
+    );
+  } catch {
+    return null;
+  }
+}
+
+// Today's date in a zone by the schedule sources' own server clock (the
+// Calendar's Today and default date); null when the clock or zone is not
+// usable. It reads nothing else and reveals nothing.
+export function scheduleTodayOf(
+  sources: AttorneyScheduleSources,
+  zone: string,
+): string | null {
+  try {
+    const now = sources.clock();
+    return Number.isFinite(now) ? zonedDateOf(now, zone) : null;
+  } catch {
+    return null;
+  }
+}
+
+// The composed changes' own outcomes: each is a sequence of the existing
+// writes (attorney_create_availability_rule,
+// attorney_deactivate_availability_rule, attorney_create_blackout), and
+// "partly_saved" says that a later write did not go through after an earlier
+// one did (nothing is rolled back; the attorney sees the schedule as saved).
+export const COMPOSED_OUTCOMES = Object.freeze([
+  "hours_saved",
+  "hours_copied",
+  "day_closed",
+  "date_hours_set",
+  "time_off_added",
+  "zone_changed",
+  "partly_saved",
+] as const);
+
+// The most active rules a time zone move re-creates in one change.
+export const MAX_ZONE_MOVE = 60;
+
+// Admits the request's attorney principal once, then hands both ports to the
+// composed change. Nothing is read or sent without the principal.
+async function withPorts(
+  sources: AttorneyScheduleSources,
+  change: (
+    writes: AttorneyScheduleWrites,
+    reads: AttorneyScheduleReads,
+  ) => Promise<ScheduleActionState>,
+): Promise<ScheduleActionState> {
+  try {
+    const access = await resolveAttorneyWorkspaceAccess({
+      session: sources.session,
+      attorney: sources.attorney,
+    });
+    if (access.status === "sign-in-required") {
+      return SIGN_IN_REQUIRED;
+    }
+    if (access.status === "denied") {
+      return DENIED;
+    }
+    if (access.status !== "granted") {
+      return UNAVAILABLE;
+    }
+    const writes = await portFrom(sources.writes);
+    const reads = await portFrom(sources.reads);
+    if (writes === null || reads === null) {
+      return UNAVAILABLE;
+    }
+    return await change(writes, reads);
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// The attorney's own active rules, read strictly, or null.
+async function activeRulesOf(
+  reads: AttorneyScheduleReads,
+): Promise<readonly RuleView[] | null> {
+  const rows = rowsOf(await attempt(() => reads.activeRules()));
+  if (rows === null || rows.length > MAX_RULES) {
+    return null;
+  }
+  const rules = rows.map(readRule);
+  return rules.includes(null) ? null : (rules as RuleView[]);
+}
+
+type Step =
+  | { readonly kind: "create-rule"; readonly input: RuleInput }
+  | { readonly kind: "end-rule"; readonly ruleId: string }
+  | { readonly kind: "create-blackout"; readonly input: BlackoutInput };
+
+const STEP_ANSWERS: Readonly<
+  Record<Step["kind"], Readonly<Record<string, ScheduleActionState>>>
+> = Object.freeze({
+  "create-rule": {
+    created: outcomeState("rule_created"),
+    rate_limited: outcomeState("rate_limited"),
+    invalid: REJECTED_BY_DATABASE,
+  },
+  "end-rule": {
+    deactivated: outcomeState("rule_deactivated"),
+    // Already gone: what this step wanted is true.
+    already_inactive: outcomeState("rule_already_inactive"),
+    not_found: outcomeState("not_found"),
+  },
+  "create-blackout": {
+    created: outcomeState("blackout_created"),
+    rate_limited: outcomeState("rate_limited"),
+    invalid: REJECTED_BY_DATABASE,
+  },
+});
+
+const STEP_DONE: Readonly<Record<Step["kind"], readonly string[]>> =
+  Object.freeze({
+    "create-rule": ["rule_created"],
+    "end-rule": ["rule_deactivated", "rule_already_inactive"],
+    "create-blackout": ["blackout_created"],
+  });
+
+// Runs the steps in order, each one existing write. The first refusal stops
+// the sequence: before any step went through it is that write's own answer
+// (nothing changed); after one went through it is "partly_saved".
+async function runSteps(
+  writes: AttorneyScheduleWrites,
+  steps: readonly Step[],
+  done: ScheduleOutcome,
+): Promise<ScheduleActionState> {
+  let applied = 0;
+  for (const step of steps) {
+    const answer = await attempt(() =>
+      step.kind === "create-rule"
+        ? writes.createRule(step.input)
+        : step.kind === "end-rule"
+          ? writes.deactivateRule(step.ruleId)
+          : writes.createBlackout(step.input),
+    );
+    const state = settle(answer, STEP_ANSWERS[step.kind]);
+    const ok =
+      state.status === "outcome" &&
+      STEP_DONE[step.kind].includes(state.outcome);
+    if (!ok) {
+      return applied === 0 ? state : outcomeState("partly_saved");
+    }
+    applied += 1;
+  }
+  return outcomeState(done);
+}
+
+function formOf(entries: Readonly<Record<string, string>>): FormData {
+  const form = new FormData();
+  for (const [name, value] of Object.entries(entries)) {
+    form.set(name, value);
+  }
+  return form;
+}
+
+// A weekly rule's input from checked parts, through the existing parser.
+function weeklyInput(
+  weekday: number,
+  timezone: string,
+  startTime: string,
+  endTime: string,
+  from: string,
+  until: string | null,
+  today: string,
+): RuleInput | ReturnType<typeof invalid> {
+  const read = readRuleForm(
+    formOf({
+      kind: "recurring",
+      weekday: String(weekday),
+      timezone,
+      start_time: startTime,
+      end_time: endTime,
+      effective_from: from,
+      effective_until: until ?? "",
+    }),
+    today,
+  );
+  return "ok" in read ? read.input : read;
+}
+
+function todayOf(sources: AttorneyScheduleSources): string {
+  return new Date(sources.clock()).toISOString().slice(0, 10);
+}
+
+// The first date a re-created weekly rule takes: its own when still ahead,
+// else today (the database accepts no earlier first date).
+function carriedFrom(rule: RuleView, today: string): string {
+  return rule.effectiveFrom !== null && rule.effectiveFrom > today
+    ? rule.effectiveFrom
+    : today;
+}
+
+function carriedUntil(rule: RuleView, from: string): string | null {
+  return rule.effectiveUntil !== null && rule.effectiveUntil >= from
+    ? rule.effectiveUntil
+    : null;
+}
+
+function weekdayField(fields: ReadonlyMap<string, string>): number | null {
+  const day = field(fields, "weekday");
+  return day !== null && /^[1-7]$/.test(day) ? Number(day) : null;
+}
+
+function zoneField(fields: ReadonlyMap<string, string>): string | null {
+  const zone = field(fields, "timezone");
+  return isTimeZone(zone) && knownTimeZones().includes(zone) ? zone : null;
+}
+
+const NO_ZONE = invalid({ timezone: ["Choose your time zone from the list."] });
+
+// Editing one weekly chip: the weekday's new hours replace one of its rules.
+// The new rule is created first (in the attorney's time zone, keeping the old
+// rule's first and last dates when still ahead), then the old one is ended,
+// so a refusal never leaves the weekday without its hours.
+export async function replaceWeeklyHours(
+  sources: AttorneyScheduleSources,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  const fields = readFormFields(formData);
+  const ruleId = fields.get("rule");
+  const weekday = weekdayField(fields);
+  const timezone = zoneField(fields);
+  if (!isUuid(ruleId) || weekday === null) {
+    return outcomeState("not_found");
+  }
+  if (timezone === null) {
+    return NO_ZONE;
+  }
+  const today = todayOf(sources);
+  return withPorts(sources, async (writes, reads) => {
+    const rules = await activeRulesOf(reads);
+    if (rules === null) {
+      return UNAVAILABLE;
+    }
+    const old = rules.find(
+      (rule) =>
+        rule.id === ruleId &&
+        rule.kind === "recurring" &&
+        rule.weekday === weekday,
+    );
+    if (old === undefined) {
+      return outcomeState("not_found");
+    }
+    const from = carriedFrom(old, today);
+    const input = weeklyInput(
+      weekday,
+      timezone,
+      field(fields, "start_time") ?? "",
+      field(fields, "end_time") ?? "",
+      from,
+      carriedUntil(old, from),
+      today,
+    );
+    if ("status" in input) {
+      return input;
+    }
+    return runSteps(
+      writes,
+      [
+        { kind: "create-rule", input },
+        { kind: "end-rule", ruleId: old.id },
+      ],
+      "hours_saved",
+    );
+  });
+}
+
+// The weekday switch turned off: every weekly rule of that weekday ends.
+export async function closeWeekday(
+  sources: AttorneyScheduleSources,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  const weekday = weekdayField(readFormFields(formData));
+  if (weekday === null) {
+    return invalid({ weekday: ["Choose a day of the week."] });
+  }
+  return withPorts(sources, async (writes, reads) => {
+    const rules = await activeRulesOf(reads);
+    if (rules === null) {
+      return UNAVAILABLE;
+    }
+    return runSteps(
+      writes,
+      rules
+        .filter((rule) => rule.kind === "recurring" && rule.weekday === weekday)
+        .map((rule) => ({ kind: "end-rule", ruleId: rule.id })),
+      "day_closed",
+    );
+  });
+}
+
+const WORKDAYS = Object.freeze([1, 2, 3, 4, 5]);
+
+function timesOf(rules: readonly RuleView[]): string {
+  return rules
+    .map((rule) => `${rule.timezone} ${rule.startTime}-${rule.endTime}`)
+    .sort()
+    .join(",");
+}
+
+// "Copy to Mon–Fri": the chosen weekday's weekly hours become the hours of
+// every other weekday from Monday to Friday. For each of those days whose
+// hours differ, the copies are created first (in the attorney's time zone)
+// and then that day's own weekly rules end.
+export async function copyWeeklyHours(
+  sources: AttorneyScheduleSources,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  const fields = readFormFields(formData);
+  const weekday = weekdayField(fields);
+  const timezone = zoneField(fields);
+  if (weekday === null) {
+    return invalid({ weekday: ["Choose a day of the week."] });
+  }
+  if (timezone === null) {
+    return NO_ZONE;
+  }
+  const today = todayOf(sources);
+  return withPorts(sources, async (writes, reads) => {
+    const rules = await activeRulesOf(reads);
+    if (rules === null) {
+      return UNAVAILABLE;
+    }
+    const weekly = rules.filter((rule) => rule.kind === "recurring");
+    const source = weekly.filter((rule) => rule.weekday === weekday);
+    if (source.length === 0) {
+      return invalid({ submit: ["Add hours to this day first."] });
+    }
+    const wanted = source.map((rule) => ({
+      ...rule,
+      timezone,
+    }));
+    const steps: Step[] = [];
+    for (const target of WORKDAYS) {
+      if (target === weekday) {
+        continue;
+      }
+      const own = weekly.filter((rule) => rule.weekday === target);
+      if (timesOf(own) === timesOf(wanted)) {
+        continue;
+      }
+      for (const rule of wanted) {
+        const input = weeklyInput(
+          target,
+          timezone,
+          rule.startTime,
+          rule.endTime,
+          today,
+          null,
+          today,
+        );
+        if ("status" in input) {
+          return input;
+        }
+        steps.push({ kind: "create-rule", input });
+      }
+      for (const rule of own) {
+        steps.push({ kind: "end-rule", ruleId: rule.id });
+      }
+    }
+    return runSteps(writes, steps, "hours_copied");
+  });
+}
+
+// The instant a local date and time ("24:00" being the next midnight) occur
+// in a zone, or null.
+function localInstant(date: string, time: string, zone: string): number | null {
+  const at =
+    time === "24:00"
+      ? zonedInstant(addDays(date, 1), "00:00", zone)
+      : zonedInstant(date, time, zone);
+  return at === null ? null : Date.parse(at);
+}
+
+// "Set hours" on one date: clients can request only these hours that day,
+// and other weeks keep their weekly hours. The database adds a date's own
+// hours to its weekly hours and takes time off away from both, so the
+// change is: the date's new hours (a one-time rule), then time off for each
+// part of that date's weekly hours outside them (only what is still ahead),
+// then the date's earlier one-time rules end.
+export async function setDateHours(
+  sources: AttorneyScheduleSources,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  const fields = readFormFields(formData);
+  const timezone = zoneField(fields);
+  if (timezone === null) {
+    return NO_ZONE;
+  }
+  const date = field(fields, "date");
+  const startTime = field(fields, "start_time") ?? "";
+  const endTime = field(fields, "end_time") ?? "";
+  const now = sources.clock();
+  const today = new Date(now).toISOString().slice(0, 10);
+  const read = readRuleForm(
+    formOf({
+      kind: "one_time",
+      date: date ?? "",
+      timezone,
+      start_time: startTime,
+      end_time: endTime,
+    }),
+    today,
+  );
+  if (!("ok" in read)) {
+    return read;
+  }
+  const day = read.input.date as string;
+  const from = localInstant(day, startTime, timezone);
+  const until = localInstant(day, endTime, timezone);
+  if (from === null || until === null || until <= from) {
+    return invalid({ start_time: [DST_MESSAGE] });
+  }
+  return withPorts(sources, async (writes, reads) => {
+    const rules = await activeRulesOf(reads);
+    if (rules === null) {
+      return UNAVAILABLE;
+    }
+    const weekday = isoWeekdayOf(day);
+    const pieces: [number, number][] = [];
+    for (const rule of rules) {
+      if (
+        rule.kind !== "recurring" ||
+        rule.weekday !== weekday ||
+        (rule.effectiveFrom !== null && rule.effectiveFrom > day) ||
+        (rule.effectiveUntil !== null && rule.effectiveUntil < day)
+      ) {
+        continue;
+      }
+      const start = localInstant(day, rule.startTime, rule.timezone);
+      const end = localInstant(day, rule.endTime, rule.timezone);
+      if (start === null || end === null || end <= start) {
+        continue;
+      }
+      for (const [a, b] of [
+        [start, Math.min(end, from)],
+        [Math.max(start, until), end],
+      ] as const) {
+        const begin = Math.max(a, now);
+        if (b > begin) {
+          pieces.push([begin, b]);
+        }
+      }
+    }
+    const steps: Step[] = [{ kind: "create-rule", input: read.input }];
+    for (const [a, b] of mergedIntervals(pieces)) {
+      steps.push({
+        kind: "create-blackout",
+        input: Object.freeze({
+          startsAt: new Date(a).toISOString(),
+          endsAt: new Date(b).toISOString(),
+        }),
+      });
+    }
+    for (const rule of rules) {
+      if (rule.kind === "one_time" && rule.date === day) {
+        steps.push({ kind: "end-rule", ruleId: rule.id });
+      }
+    }
+    return runSteps(writes, steps, "date_hours_set");
+  });
+}
+
+function mergedIntervals(
+  intervals: readonly (readonly [number, number])[],
+): [number, number][] {
+  const sorted = [...intervals].sort((a, b) => a[0] - b[0]);
+  const merged: [number, number][] = [];
+  for (const [a, b] of sorted) {
+    const last = merged[merged.length - 1];
+    if (last !== undefined && a <= last[1]) {
+      last[1] = Math.max(last[1], b);
+    } else {
+      merged.push([a, b]);
+    }
+  }
+  return merged;
+}
+
+// The most days one time-off entry spans (the database's own bound is 366).
+export const MAX_TIME_OFF_DAYS = 366;
+
+// "Add time off" on one date: all day (optionally through a later date) or
+// between two times that day, entered in the attorney's time zone and sent as
+// one Blackout through the existing parser and write.
+export async function createTimeOff(
+  sources: AttorneyScheduleSources,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  const fields = readFormFields(formData);
+  const timezone = zoneField(fields);
+  if (timezone === null) {
+    return NO_ZONE;
+  }
+  const date = field(fields, "date");
+  if (!isDate(date)) {
+    return invalid({ date: ["Choose a date."] });
+  }
+  const allDay = fields.get("all_day") === "on";
+  let entries: Record<string, string>;
+  if (allDay) {
+    const through = field(fields, "through");
+    const last = through === null || through === "" ? date : through;
+    if (
+      !isDate(last) ||
+      last < date ||
+      Date.parse(`${last}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`) >=
+        MAX_TIME_OFF_DAYS * ISO_DAY_MS
+    ) {
+      return invalid({
+        through: [
+          "Choose a last day on or after this date, within a year of it.",
+        ],
+      });
+    }
+    entries = {
+      timezone,
+      start_date: date,
+      start_time: "00:00",
+      end_date: addDays(last, 1),
+      end_time: "00:00",
+    };
+  } else {
+    const startTime = field(fields, "start_time") ?? "";
+    const endTime = field(fields, "end_time") ?? "";
+    if (!isLocalTime(startTime)) {
+      return invalid({ start_time: ["Choose a start time."] });
+    }
+    if (
+      !(isLocalTime(endTime) || endTime === "24:00") ||
+      endTime <= startTime
+    ) {
+      return invalid({ end_time: ["The end must be after the start."] });
+    }
+    entries = {
+      timezone,
+      start_date: date,
+      start_time: startTime,
+      end_date: endTime === "24:00" ? addDays(date, 1) : date,
+      end_time: endTime === "24:00" ? "00:00" : endTime,
+    };
+  }
+  return createBlackout(sources, formOf(entries)).then((state) =>
+    state.status === "outcome" && state.outcome === "blackout_created"
+      ? outcomeState("time_off_added")
+      : state,
+  );
+}
+
+// "Your time zone" for an attorney whose hours are kept in another zone:
+// every active rule still ahead is re-created in the chosen zone with the
+// same local times (9 AM stays 9 AM), then the old one ends. A one-time rule
+// for a date already past, and a weekly rule whose last date has passed, are
+// left as they are. Time off is a pair of instants and does not move.
+export async function moveScheduleZone(
+  sources: AttorneyScheduleSources,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  const timezone = zoneField(readFormFields(formData));
+  if (timezone === null) {
+    return NO_ZONE;
+  }
+  const today = todayOf(sources);
+  return withPorts(sources, async (writes, reads) => {
+    const rules = await activeRulesOf(reads);
+    if (rules === null) {
+      return UNAVAILABLE;
+    }
+    const moving = rules.filter(
+      (rule) =>
+        rule.timezone !== timezone &&
+        (rule.kind === "recurring"
+          ? rule.effectiveUntil === null || rule.effectiveUntil >= today
+          : (rule.date as string) >= today),
+    );
+    if (moving.length > MAX_ZONE_MOVE) {
+      return outcomeState("rate_limited");
+    }
+    const steps: Step[] = [];
+    for (const rule of moving) {
+      let input: RuleInput | ReturnType<typeof invalid>;
+      if (rule.kind === "recurring") {
+        const from = carriedFrom(rule, today);
+        input = weeklyInput(
+          rule.weekday as number,
+          timezone,
+          rule.startTime,
+          rule.endTime,
+          from,
+          carriedUntil(rule, from),
+          today,
+        );
+      } else {
+        const read = readRuleForm(
+          formOf({
+            kind: "one_time",
+            date: rule.date as string,
+            timezone,
+            start_time: rule.startTime,
+            end_time: rule.endTime,
+          }),
+          today,
+        );
+        input = "ok" in read ? read.input : read;
+      }
+      if ("status" in input) {
+        return input;
+      }
+      steps.push({ kind: "create-rule", input });
+      steps.push({ kind: "end-rule", ruleId: rule.id });
+    }
+    return runSteps(writes, steps, "zone_changed");
+  });
 }
 
 // ---------------------------------------------------------------------------

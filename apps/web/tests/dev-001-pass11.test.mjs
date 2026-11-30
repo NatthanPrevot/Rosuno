@@ -332,17 +332,28 @@ test("P11-2. the week view is laid out in the zone the schedule is shown in: loc
   );
 
   const page = codeOf(read("app/attorney/schedule/week/page.tsx"));
+  // DEV-001 release 4 (pass 14b) re-pin: the zone, then today in it by the
+  // schedule sources' own clock, then the week (its Monday in the Week view)
+  // read in that zone; the legend names the zone in words.
+  const order = [
+    '  const zone = (await resolveScheduleZone(ATTORNEY_SCHEDULE_SOURCES)) ?? "UTC";\n',
+    "  const today = scheduleTodayOf(ATTORNEY_SCHEDULE_SOURCES, zone);\n",
+    "? addDays(anchor, 1 - isoWeekdayOf(anchor))",
+    "  const view = await resolveScheduleWeek(ATTORNEY_SCHEDULE_SOURCES, week, zone);\n",
+  ].map((step) => page.indexOf(step));
   assert.ok(
-    page.includes(
-      '  const zone = (await resolveScheduleZone(ATTORNEY_SCHEDULE_SOURCES)) ?? "UTC";\n  const view = await resolveScheduleWeek(ATTORNEY_SCHEDULE_SOURCES, week, zone);\n',
-    ),
+    order.every((at, n) => at > 0 && (n === 0 || at > order[n - 1])),
+    String(order),
   );
   assert.doesNotMatch(page, /\(UTC\)|TIMES_IN_UTC|formatUtc|times in UTC/);
   assert.ok(page.includes("<WeekNowLine dates={dates} zone={view.zone} />"));
-  assert.ok(page.includes("{`Times in ${view.zone}`}"));
+  assert.ok(
+    page.includes("{`Times in ${shortName(shownDate)} · ${zoneName}`}"),
+  );
+  assert.ok(page.includes("const zoneName = zoneLabelOf(view.zone);"));
 });
 
-test("P11-3. fees: one row per length the platform permits, each with its own price form (the row's length as a hidden field; type, currency and the attorney's own price; nothing prefilled), prices no longer permitted listed apart and still withdrawable; 'What clients see' shows only the public profile's own listed prices and types per listed jurisdiction, read after the offers, never a client fee or total", () => {
+test("P11-3. fees: one card per length the platform permits (DEV-001 release 4, pass 14b: the design's one form; the fee field holds that length's current published fee, the attorney's own entry, never a suggestion), prices no longer permitted or in another currency listed apart and still withdrawable; 'What clients see' shows only the public profile's own listed prices and types per listed jurisdiction, read after the offers, never a client fee or total", () => {
   const page = codeOf(read("app/attorney/offers/page.tsx"));
   const forms = codeOf(read("app/attorney/offers/forms.tsx"));
   const order = [
@@ -350,35 +361,31 @@ test("P11-3. fees: one row per length the platform permits, each with its own pr
     "await resolveOwnListings(",
   ].map((step) => page.indexOf(step));
   assert.ok(order[0] > 0 && order[1] > order[0], String(order));
-  assert.equal(page.match(/<SetOfferForm\b/g).length, 1);
+  assert.equal(page.match(/<OfferingsForm\b/g).length, 1);
+  const flat = page.replace(/\s+/g, " ");
   assert.ok(
-    page
-      .replace(/\s+/g, " ")
-      .includes(
-        "{settable.durations.map((minutes) => { const own = view.current.filter( (offer) => offer.permitted && offer.durationMinutes === minutes, );",
-      ),
+    flat.includes(
+      ": settable.durations.map((minutes) => { const own = view.current.filter( (offer) => inForm(offer) && offer.durationMinutes === minutes, );",
+    ),
   );
+  // The fee shown is the length's own current offer, else empty.
   assert.ok(
-    page
-      .replace(/\s+/g, " ")
-      .includes(
-        "<SetOfferForm duration={minutes} modalities={settable.modalities} currencies={settable.currencies} />",
-      ),
+    flat.includes(
+      'fee: own.length === 0 ? "" : feeInputOf(own[0].listedPriceMinor, own[0].currency),',
+    ),
   );
   assert.equal(
     page.match(/<WithdrawOfferForm offerId=\{offer\.id\} \/>/g).length,
-    2,
+    1,
   );
-  assert.ok(
-    forms.includes(
-      '<input type="hidden" name="duration" value={String(duration)} />',
-    ),
-  );
-  assert.doesNotMatch(forms, /defaultValue=\{[^}]*price/i);
+  assert.ok(forms.includes("name={`price_${length.minutes}`}"));
+  assert.ok(forms.includes('name="length"'));
+  assert.ok(forms.includes('name="type"'));
+  assert.doesNotMatch(forms + page, /suggest|recommend/i);
   // What clients see: the public read's own offers only.
   const summary = page.slice(
     page.indexOf("function WhatClientsSee("),
-    page.indexOf("export default async function"),
+    page.indexOf("function nowText("),
   );
   assert.ok(summary.includes("listing.profile.offers"));
   assert.ok(summary.includes("offer.listedPriceMinor"));
@@ -388,43 +395,45 @@ test("P11-3. fees: one row per length the platform permits, each with its own pr
   );
 });
 
-test("P11-4. schedule: weekly hours are added from each weekday's own '+' (a native disclosure with that weekday's form: the weekly kind and the weekday as hidden fields), and a single date from 'Open a specific date' (the single-date kind as a hidden field); what each form posts is a valid rule for the existing parser, and the combined form is gone", async () => {
+test("P11-4. schedule (DEV-001 release 4, pass 14b): weekly hours are added from each weekday's own '+' (the inline editor's form: the weekly kind, the weekday and the attorney's time zone as hidden fields, posting the existing rule action), and a date's extra hours from the date editor (the single-date kind as a hidden field, posting the same action); what each form posts is a valid rule for the existing parser", async () => {
   const page = codeOf(read("app/attorney/schedule/page.tsx"));
   const forms = codeOf(read("app/attorney/schedule/forms.tsx"));
-  assert.doesNotMatch(page + forms, /\bRuleForm\b/);
+  assert.doesNotMatch(
+    page + forms,
+    /\bRuleForm\b|WeeklyHoursForm|SpecificDateForm/,
+  );
+  assert.equal(page.match(/<WeeklyHours rows=\{weeklyRows\} \/>/g).length, 1);
+  assert.equal(page.match(/<DateEditor\b/g).length, 1);
+  const add = forms.slice(
+    forms.indexOf("function AddHours("),
+    forms.indexOf("function TurnOff("),
+  );
+  assert.ok(add.includes("useForm(addAvailabilityRule)"));
   assert.ok(
-    page
-      .replace(/\s+/g, " ")
-      .includes(
-        '<details className="aw-wadd"> <summary className="w-add" aria-label={`Add hours on ${WEEKDAY_LABELS[weekday]}s`} > + </summary> <div className="aw-form aw-wed"> <WeeklyHoursForm weekday={weekday}',
-      ),
-  );
-  assert.ok(page.includes('<Disclosure summary="Open a specific date">'));
-  assert.equal(page.match(/<SpecificDateForm\b/g).length, 1);
-  const weekly = forms.slice(
-    forms.indexOf("export function WeeklyHoursForm("),
-    forms.indexOf("export function SpecificDateForm("),
-  );
-  const single = forms.slice(
-    forms.indexOf("export function SpecificDateForm("),
-    forms.indexOf("export function EndRuleForm("),
+    add.includes('<input type="hidden" name="kind" value="recurring" />'),
   );
   assert.ok(
-    weekly.includes('<input type="hidden" name="kind" value="recurring" />'),
-  );
-  assert.ok(
-    weekly.includes(
-      '<input type="hidden" name="weekday" value={String(weekday)} />',
+    add.includes(
+      '<input type="hidden" name="weekday" value={String(row.weekday)} />',
     ),
   );
-  assert.doesNotMatch(weekly, /name="date"/);
   assert.ok(
-    single.includes('<input type="hidden" name="kind" value="one_time" />'),
+    add.includes('<input type="hidden" name="timezone" value={zone} />'),
   );
-  assert.doesNotMatch(single, /name="weekday"|name="effective_/);
-  for (const part of [weekly, single]) {
-    assert.ok(part.includes("useForm(addAvailabilityRule)"));
-  }
+  assert.ok(add.includes("aria-label={`Add hours on ${label}s`}"));
+  assert.doesNotMatch(add, /name="date"/);
+  const editor = forms.slice(
+    forms.indexOf("export function DateEditor("),
+    forms.indexOf("function DateRemovals("),
+  );
+  assert.ok(editor.includes("useForm(addAvailabilityRule)"));
+  assert.ok(
+    editor.includes('<input type="hidden" name="kind" value="one_time" />'),
+  );
+  assert.ok(
+    editor.includes('<input type="hidden" name="date" value={date} />'),
+  );
+  assert.doesNotMatch(editor, /name="weekday"|name="effective_/);
   // What each form posts parses as a rule.
   const { readRuleForm } =
     await import("../src/application/attorney-schedule.ts");
@@ -437,11 +446,11 @@ test("P11-4. schedule: weekly hours are added from each weekday's own '+' (a nat
     form({
       kind: "recurring",
       weekday: "2",
-      start_time: "09:00",
-      end_time: "12:00",
       timezone: "UTC",
       effective_from: "",
       effective_until: "",
+      start_time: "09:00",
+      end_time: "12:00",
     }),
     "2026-11-30",
   );
@@ -449,11 +458,11 @@ test("P11-4. schedule: weekly hours are added from each weekday's own '+' (a nat
   assert.equal(weeklyPost.input.weekday, 2);
   const datePost = readRuleForm(
     form({
-      kind: "one_time",
       date: "2026-12-04",
-      start_time: "13:00",
-      end_time: "15:00",
       timezone: "UTC",
+      kind: "one_time",
+      start_time: "13:00",
+      end_time: "24:00",
     }),
     "2026-11-30",
   );
@@ -461,7 +470,7 @@ test("P11-4. schedule: weekly hours are added from each weekday's own '+' (a nat
   assert.equal(datePost.input.date, "2026-12-04");
 });
 
-test("P11-5. schedule: 'Times a client can pick' shows the open times the public profile shows (upcoming_windows of the public read, per listed jurisdiction, after the schedule), in the viewer's zone; nothing is computed from the attorney's own rules", () => {
+test("P11-5. schedule: 'Times a client can pick' (DEV-001 release 4, pass 14b: on the Client preview) shows the open times the public profile shows (upcoming_windows of the public read, per listed jurisdiction, after the schedule), in the viewer's zone; nothing is computed from the attorney's own rules", () => {
   const page = codeOf(read("app/attorney/schedule/page.tsx"));
   const order = [
     "await resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES);",
@@ -470,17 +479,16 @@ test("P11-5. schedule: 'Times a client can pick' shows the open times the public
   assert.ok(order[0] > 0 && order[1] > order[0], String(order));
   const times = page.slice(
     page.indexOf("function ClientTimes("),
-    page.indexOf("function entryWhen("),
+    page.indexOf("function ClientChooser("),
   );
   assert.ok(times.includes("listing.profile.profile.windows"));
   assert.ok(
     times.includes('<LocalTime at={window.startsAt} style="day-time" />'),
   );
   assert.doesNotMatch(times, /view\.|rules|calendar/);
+  assert.ok(page.includes('<h2 className="w-h2" id="client-times-title">'));
   assert.ok(
-    page.includes(
-      '<Card id="client-times-title" title="Times a client can pick">',
-    ),
+    page.includes("<ClientTimes listings={listings as OwnListingsView} />"),
   );
 });
 

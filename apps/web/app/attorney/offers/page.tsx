@@ -7,26 +7,25 @@
 // database: the consultation types and lengths the platform permits now, the
 // currencies available for the attorney's licensed jurisdictions, the current
 // offers (an offer the platform no longer permits is marked so) and the
-// withdrawn history, with every instant in UTC. The page reads no route
-// parameter, query, header, or cookie of its own. Nothing of a client, a
-// request or an Intake is shown, and nothing suggests a price.
+// withdrawn history. The page reads no route parameter, query, header, or
+// cookie of its own. Nothing of a client, a request or an Intake is shown,
+// and nothing suggests a price.
 //
-// DEV-001: the owner's UI/UX design (UIUX-HANDOFF-P2 build_p8, the attorney
-// workspace Availability & pricing, Offerings & fees): the workspace frame
-// around the design's consultation lengths and fees (one card per current
-// offer, with the existing withdrawal form), the existing price form and
-// the earlier prices. A visitor the page does not admit sees the design's
-// signed-out panel.
-//
-// DEV-001 pass 11 (PASS3 A-PRICE-1/2; Attorney.dc.html 596-606):
-// - one row per length the platform permits now, each with its current
-//   prices (and their withdrawal) and its own price form; prices for a
-//   length or type no longer permitted are listed apart, still withdrawable;
-// - "What clients see": per licensed jurisdiction where the profile is
-//   listed, the listed prices exactly as the public profile shows them (the
-//   public profile and offer reads, made as a visitor's page makes them,
-//   through the shared listing helper after the offers read). Never a client
-//   fee or a total (A8): only what the public profile already shows.
+// DEV-001 release 4 (pass 14b; HOSTED-UX-AUDIT A3, UX plan 3.6; the owner's
+// UI/UX design, Attorney.dc.html 592-607 Offerings & fees): the design's
+// cards in one form: a card for each length the platform permits, with a
+// switch and the fee field holding that length's current published fee (the
+// attorney's own earlier entry, never a suggestion), a switch for each
+// permitted consultation type, one fee per length applied to each type
+// switched on, and one "Publish changes" (one plan of the existing set and
+// withdraw writes). "What clients see" shows only what the public profile
+// already shows (DEV-001 pass 11, A-PRICE-1: the public profile and offer
+// reads, made as a visitor's page makes them, through the shared listing
+// helper after the offers read; never a client fee or a total, A8). Earlier
+// prices are collapsed, in local dates; a price the platform no longer
+// permits (or in another currency) stays listed apart, still withdrawable.
+// Wherever the platform has not set something up, the design's "Not
+// available yet" says why.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -37,7 +36,10 @@ import {
   resolveOwnListings,
   type OwnListingsView,
 } from "../../../src/application/attorney-listing.ts";
-import { resolveAttorneyOffers } from "../../../src/application/consultation-offers.ts";
+import {
+  resolveAttorneyOffers,
+  type OfferView,
+} from "../../../src/application/consultation-offers.ts";
 import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discovery-adapter.ts";
 import { OFFER_SOURCES } from "../../../src/infrastructure/offers/consultation-offer-adapter.ts";
 import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
@@ -45,32 +47,27 @@ import {
   AttorneyGate,
   AttorneyWorkspace,
   AVAILABILITY_PAGES,
-  Card,
-  Pill,
+  NotAvailableYet,
 } from "../../../src/presentation/attorney-workspace.tsx";
 import {
   Alert,
   ButtonLink,
   Cluster,
-  Table,
   Text,
 } from "../../../src/presentation/design-system.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import {
-  durationText,
+  feeInputOf,
+  feeText,
   modalityText,
-  moneyText,
-  NO_CURRENCY,
   NOT_OFFERED_NOW,
-  OFFERS_INTRO,
-  OFFERS_NOT_APPROVED,
-  OFFERS_NOT_CONFIGURED,
-  utcText,
+  TYPE_NOTES,
 } from "../../../src/presentation/offer-labels.ts";
 import { requireSteppedUp } from "../../account/gate.ts";
-import { SetOfferForm, WithdrawOfferForm } from "./forms.tsx";
+import { OfferingsForm, WithdrawOfferForm, type LengthCard } from "./forms.tsx";
 
 export const metadata: Metadata = {
-  title: "Offers",
+  title: "Offerings & fees",
   robots: { index: false, follow: false },
 };
 
@@ -124,12 +121,14 @@ function WhatClientsSee({ listings }: { readonly listings: OwnListingsView }) {
           <p className="sm b">
             {offers.length === 0
               ? "No lengths offered"
-              : offers
-                  .map(
-                    (offer) =>
-                      `${durationText(offer.durationMinutes)} ${moneyText(offer.listedPriceMinor, offer.currency)}`,
-                  )
-                  .join(" · ")}
+              : [
+                  ...new Map(
+                    offers.map((offer) => [
+                      `${offer.durationMinutes}:${offer.listedPriceMinor}:${offer.currency}`,
+                      `${offer.durationMinutes} min ${feeText(offer.listedPriceMinor, offer.currency)}`,
+                    ]),
+                  ).values(),
+                ].join(" · ")}
           </p>
           <p className="xs muted">
             {[
@@ -141,6 +140,24 @@ function WhatClientsSee({ listings }: { readonly listings: OwnListingsView }) {
       ))}
     </div>
   );
+}
+
+// What clients see for one length now: its fee (one per type when they
+// differ).
+function nowText(offers: readonly OfferView[]): string {
+  const fees = [
+    ...new Set(
+      offers.map((offer) => feeText(offer.listedPriceMinor, offer.currency)),
+    ),
+  ];
+  return fees.length <= 1
+    ? (fees[0] ?? "Not offered")
+    : offers
+        .map(
+          (offer) =>
+            `${feeText(offer.listedPriceMinor, offer.currency)} ${modalityText(offer.modality).toLowerCase()}`,
+        )
+        .join(" · ");
 }
 
 export default async function AttorneyOffersPage() {
@@ -204,12 +221,70 @@ export default async function AttorneyOffersPage() {
     options !== null && options.configured && options.currencies.length > 0
       ? options
       : null;
-  // Prices for a length or type the platform no longer permits.
-  const others = view.current.filter(
-    (offer) =>
-      !offer.permitted ||
-      settable === null ||
-      !settable.durations.includes(offer.durationMinutes),
+  // The currency the form publishes in: the one most current offers use,
+  // else the first allowed one.
+  const currency =
+    settable === null
+      ? null
+      : (settable.currencies.find((code) =>
+          view.current.some(
+            (offer) => offer.permitted && offer.currency === code,
+          ),
+        ) ?? settable.currencies[0]);
+  const inForm = (offer: OfferView) =>
+    settable !== null &&
+    offer.permitted &&
+    offer.currency === currency &&
+    settable.durations.includes(offer.durationMinutes) &&
+    settable.modalities.includes(offer.modality);
+  // Prices outside the form: a length or type the platform no longer
+  // permits, or another currency.
+  const others = view.current.filter((offer) => !inForm(offer));
+  const lengths: readonly LengthCard[] =
+    settable === null || currency === null
+      ? []
+      : settable.durations.map((minutes) => {
+          const own = view.current.filter(
+            (offer) => inForm(offer) && offer.durationMinutes === minutes,
+          );
+          return {
+            minutes,
+            on: own.length > 0,
+            fee:
+              own.length === 0
+                ? ""
+                : feeInputOf(own[0].listedPriceMinor, own[0].currency),
+            now: nowText(own),
+          };
+        });
+  const anyOffer = view.current.some(inForm);
+  const types =
+    settable === null
+      ? []
+      : settable.modalities.map((code) => ({
+          code,
+          label: modalityText(code),
+          note: TYPE_NOTES[code] ?? null,
+          // Without any offer yet, every permitted type starts switched on.
+          on: anyOffer
+            ? view.current.some(
+                (offer) => inForm(offer) && offer.modality === code,
+              )
+            : true,
+        }));
+  const clientsSee = (
+    <section
+      className="w-box w-card2 w-ocard aw-clientsee"
+      aria-labelledby="offer-public-title"
+    >
+      <div className="w-ch">
+        <h2 className="w-h2" id="offer-public-title">
+          What clients see
+        </h2>
+        <span className="tag">Published</span>
+      </div>
+      <WhatClientsSee listings={listings} />
+    </section>
   );
   return (
     <AttorneyWorkspace
@@ -217,143 +292,103 @@ export default async function AttorneyOffersPage() {
       titleId="attorney-offers-title"
       title="Availability & pricing"
       description="When clients can request you, and what you charge"
-      width="medium"
+      width="wide"
       pages={{
         label: "Availability sections",
         links: AVAILABILITY_PAGES,
         current: "/attorney/offers",
       }}
     >
-      <p className="xs subtle aw-lead">{OFFERS_INTRO}</p>
-      <div className="w-offer aw-offer">
-        <Card id="current-offers-title" title="Consultation lengths & fees">
-          {options === null ? (
-            <Text tone="muted">{OFFERS_NOT_APPROVED}</Text>
-          ) : !options.configured ? (
-            <Alert tone="information" title="Not configured yet" role="status">
-              {OFFERS_NOT_CONFIGURED}
-            </Alert>
-          ) : options.currencies.length === 0 ? (
-            <Alert tone="information" title="No currency yet" role="status">
-              {NO_CURRENCY}
-            </Alert>
-          ) : null}
-          {settable === null ? null : (
-            <>
-              <Text tone="muted">
-                Setting a price for a consultation you already offer in the same
-                currency replaces its price for new requests.
-              </Text>
-              <div className="w-durs aw-durs aw-lenfees">
-                {settable.durations.map((minutes) => {
-                  const own = view.current.filter(
-                    (offer) =>
-                      offer.permitted && offer.durationMinutes === minutes,
-                  );
-                  return (
-                    <div
-                      className={own.length === 0 ? "w-dur" : "w-dur on"}
-                      key={minutes}
-                    >
-                      <span className="b">{durationText(minutes)}</span>
-                      {own.length === 0 ? (
-                        <span className="xs muted">
-                          No fee set · clients can’t request this length yet
-                        </span>
-                      ) : (
-                        own.map((offer) => (
-                          <div className="stack" key={offer.id}>
-                            <span className="xs muted">
-                              {modalityText(offer.modality)}
-                            </span>
-                            <span className="w-big num">
-                              {moneyText(
-                                offer.listedPriceMinor,
-                                offer.currency,
-                              )}
-                            </span>
-                            <Pill tone="success">Offered</Pill>
-                            <WithdrawOfferForm offerId={offer.id} />
-                          </div>
-                        ))
-                      )}
-                      <SetOfferForm
-                        duration={minutes}
-                        modalities={settable.modalities}
-                        currencies={settable.currencies}
-                      />
-                    </div>
-                  );
-                })}
+      {settable === null || currency === null ? (
+        <div className="w-offer aw-offer2">
+          <section
+            className="w-box w-card2 aw-lengths"
+            aria-labelledby="current-offers-title"
+          >
+            <div className="w-ch">
+              <h2 className="w-h2" id="current-offers-title">
+                Consultation lengths &amp; fees
+              </h2>
+            </div>
+            <NotAvailableYet
+              reason={
+                options === null
+                  ? "you can set your fees once your attorney profile is approved."
+                  : !options.configured
+                    ? "Rosuno hasn’t set up consultation lengths and types yet, so fees can’t be set."
+                    : "no currency is set up for your licensed jurisdictions yet, so fees can’t be set."
+              }
+            />
+          </section>
+          {clientsSee}
+        </div>
+      ) : (
+        <OfferingsForm
+          lengths={lengths}
+          types={types}
+          currencies={settable.currencies}
+          currency={currency}
+          clientsSee={clientsSee}
+        />
+      )}
+      {others.length === 0 ? null : (
+        <section
+          className="w-box w-card2 aw-others"
+          aria-labelledby="offer-others-title"
+        >
+          <div className="w-ch">
+            <h2 className="w-h2" id="offer-others-title">
+              {settable === null ? "Your current prices" : "Other prices"}
+            </h2>
+          </div>
+          <div className="w-dl">
+            {others.map((offer) => (
+              <div className="w-dlr aw-dlr" key={offer.id}>
+                <span className="sm b w-dld">
+                  {`${offer.durationMinutes} min · ${modalityText(offer.modality)}`}
+                </span>
+                <span className="sm num">
+                  {feeText(offer.listedPriceMinor, offer.currency)}
+                </span>
+                <span className="xs muted grow">
+                  {offer.permitted
+                    ? "In another currency · not changed by the form above"
+                    : NOT_OFFERED_NOW}
+                </span>
+                <WithdrawOfferForm offerId={offer.id} />
               </div>
-            </>
-          )}
-          {others.length === 0 ? null : (
-            <>
-              <p className="lbl aw-perf-ledger">
-                {settable === null ? "Your current prices" : "Not offered now"}
-              </p>
-              <div className="w-durs aw-durs">
-                {others.map((offer) => (
-                  <div
-                    className={offer.permitted ? "w-dur on" : "w-dur"}
-                    key={offer.id}
-                  >
-                    <span className="b">
-                      {`${modalityText(offer.modality)}, ${durationText(offer.durationMinutes)}`}
-                    </span>
-                    <span className="w-big num">
-                      {moneyText(offer.listedPriceMinor, offer.currency)}
-                    </span>
-                    {offer.permitted ? (
-                      <Pill tone="success">Offered</Pill>
-                    ) : (
-                      <Pill tone="neutral">{NOT_OFFERED_NOW}</Pill>
-                    )}
-                    <WithdrawOfferForm offerId={offer.id} />
-                  </div>
-                ))}
+            ))}
+          </div>
+        </section>
+      )}
+      {view.history.length === 0 ? null : (
+        <details className="w-box w-card2 aw-history">
+          <summary className="aw-history-sum">
+            <span className="w-h2">Earlier prices</span>
+            <span className="xs muted">{`${view.history.length} earlier`}</span>
+          </summary>
+          <div className="w-dl">
+            {view.history.map((offer) => (
+              <div className="w-dlr aw-dlr" key={offer.id}>
+                <span className="sm b w-dld">
+                  {`${offer.durationMinutes} min · ${modalityText(offer.modality)}`}
+                </span>
+                <span className="sm num">
+                  {feeText(offer.listedPriceMinor, offer.currency)}
+                </span>
+                <span className="xs muted grow">
+                  <LocalTime at={offer.createdAt} style="date" />
+                  {" – "}
+                  <LocalTime
+                    at={offer.withdrawnAt ?? offer.createdAt}
+                    style="date"
+                  />
+                </span>
               </div>
-            </>
-          )}
-          {settable === null && view.current.length === 0 ? (
-            <Text tone="muted">You do not offer any consultation yet.</Text>
-          ) : null}
-        </Card>
-        <Card id="offer-public-title" title="What clients see">
-          <p className="xs subtle">As shown on your public profile</p>
-          <WhatClientsSee listings={listings} />
-        </Card>
-        <Card id="offer-history-title" title="Earlier prices">
-          {view.history.length === 0 ? (
-            <Text tone="muted">No earlier prices.</Text>
-          ) : (
-            <Table id="attorney-offer-history" caption="Your earlier prices">
-              <thead>
-                <tr>
-                  <th scope="col">Consultation</th>
-                  <th scope="col">Price</th>
-                  <th scope="col">From</th>
-                  <th scope="col">Until</th>
-                </tr>
-              </thead>
-              <tbody>
-                {view.history.map((offer) => (
-                  <tr key={offer.id}>
-                    <th scope="row">
-                      {`${modalityText(offer.modality)}, ${durationText(offer.durationMinutes)}`}
-                    </th>
-                    <td>{moneyText(offer.listedPriceMinor, offer.currency)}</td>
-                    <td>{utcText(offer.createdAt)}</td>
-                    <td>{utcText(offer.withdrawnAt ?? offer.createdAt)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-          )}
-        </Card>
-      </div>
-      {WORKSPACE}
+            ))}
+          </div>
+        </details>
+      )}
     </AttorneyWorkspace>
   );
 }

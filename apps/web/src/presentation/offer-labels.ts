@@ -101,6 +101,82 @@ export const OFFER_OUTCOME_MESSAGES: Readonly<
     title: "Changed at the same time",
     body: "Another change to this offer was saved at the same moment. Nothing was saved. Reload the page and try again.",
   },
+  offerings_published: {
+    tone: "success",
+    title: "Changes published",
+    body: "Clients see your new lengths and fees on your public profile. Requests already made keep their fee.",
+  },
+  offerings_unchanged: {
+    tone: "information",
+    title: "Nothing to publish",
+    body: "Your lengths, fees and consultation types are already published as shown.",
+  },
+  offerings_partial: {
+    tone: "warning",
+    title: "Only part of your changes was published",
+    body: "Check your lengths and fees on this page, then publish again.",
+  },
+});
+
+// DEV-001 release 4 (pass 14b; HOSTED-UX-AUDIT A3): a fee as the design
+// shows it, with the currency's own symbol and no ".00" on a whole amount
+// ("$90", "$90.50", "€120").
+export function feeText(minor: number, currency: string): string {
+  try {
+    const digits =
+      new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency,
+      }).resolvedOptions().maximumFractionDigits ?? 2;
+    const amount = minor / 10 ** digits;
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+      currencyDisplay: "narrowSymbol",
+      minimumFractionDigits: Number.isInteger(amount) ? 0 : digits,
+      maximumFractionDigits: digits,
+    }).format(amount);
+  } catch {
+    return String(minor);
+  }
+}
+
+// A fee in minor units as the design's fee field holds it ("90", "90.50").
+export function feeInputOf(minor: number, currency: string): string {
+  try {
+    const digits =
+      new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency,
+      }).resolvedOptions().maximumFractionDigits ?? 2;
+    const amount = minor / 10 ** digits;
+    return Number.isInteger(amount) ? String(amount) : amount.toFixed(digits);
+  } catch {
+    return "";
+  }
+}
+
+// The currency's own symbol ("$"), else its code.
+export function currencySymbolOf(currency: string): string {
+  try {
+    return (
+      new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency,
+        currencyDisplay: "narrowSymbol",
+      })
+        .formatToParts(0)
+        .find((part) => part.type === "currency")?.value ?? currency
+    );
+  } catch {
+    return currency;
+  }
+}
+
+// The design's words for the two consultation types it describes.
+export const TYPE_NOTES: Readonly<Record<string, string>> = Object.freeze({
+  video: "Camera and microphone, in your browser",
+  audio: "Microphone only, in your browser · no phone dial-in",
 });
 
 export function offerMessage(state: OfferActionState): {
