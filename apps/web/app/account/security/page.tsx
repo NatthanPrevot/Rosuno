@@ -10,15 +10,14 @@
 // against the principal's own kinds and returns only to a fixed address. The
 // page reads no route parameter, header, or cookie of its own, and shows no
 // factor, key, or provider detail beyond what the setup form itself returns.
+// DEV-001 pass 7 (hosted E2E D2 residual): or the one page inside the served
+// workspace that to names, checked by the step-up rules (stepUpTargetOf);
+// the setup's code form, the code confirmation link and Continue carry it.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
-import {
-  ACCOUNT_PAGES,
-  STEP_UP_DESTINATIONS,
-} from "../../../src/application/session-assurance.ts";
 import { resolveAccountSecurity } from "../../../src/application/totp-step-up.ts";
 import { AUTHENTICATOR_SOURCES } from "../../../src/infrastructure/identity/authenticator-provider.ts";
 import {
@@ -79,7 +78,7 @@ export default async function AccountSecurityPage({
           from an authenticator app on a device you keep with you. Set one up
           now to continue.
         </Text>
-        <EnrollmentForms kind={view.kind} />
+        <EnrollmentForms kind={view.kind} to={view.target} />
       </SecurityFrame>
     );
   }
@@ -91,7 +90,7 @@ export default async function AccountSecurityPage({
           it to continue.
         </Text>
         <Cluster>
-          <ButtonLink variant="primary" href={ACCOUNT_PAGES[view.kind].stepUp}>
+          <ButtonLink variant="primary" href={view.stepUp}>
             Confirm a code
           </ButtonLink>
         </Cluster>
@@ -105,7 +104,7 @@ export default async function AccountSecurityPage({
           This session is confirmed with a code from your authenticator app.
         </Alert>
         <Cluster>
-          <ButtonLink variant="primary" href={STEP_UP_DESTINATIONS[view.kind]}>
+          <ButtonLink variant="primary" href={view.destination}>
             Continue
           </ButtonLink>
         </Cluster>

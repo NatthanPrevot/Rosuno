@@ -14,13 +14,16 @@
 // document, and opening an uploaded document asks the server for a
 // short-lived download link to that one document after the database
 // authorized the reviewer; a refused or failed opening writes one log line
-// naming only the action and its fixed outcome.
+// naming only the action and its fixed outcome. DEV-001 pass 5 (Feature 4):
+// and the publication or rejection of an attorney's pending profile photo
+// (the database decides again: the global verification grant, never the
+// reviewer's own profile, at the digest the reviewer saw).
 
 import { revalidatePath } from "next/cache";
 
+import { decideAttorneyPhoto } from "../../../src/application/attorney-photo.ts";
 import {
   changeProfileStage,
-  decidePracticeArea,
   openVerificationArtifact,
   recordDisciplineFinding,
   recordEligibilityDetermination,
@@ -30,6 +33,7 @@ import {
   type StaffActionState,
 } from "../../../src/application/staff-verification.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
+import { ATTORNEY_PHOTO_SOURCES } from "../../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import { STAFF_VERIFICATION_SOURCES } from "../../../src/infrastructure/staff/staff-verification-adapter.ts";
 import { stepUpRefusal } from "../../account/gate.ts";
 
@@ -75,13 +79,6 @@ export async function recordDiscipline(
   );
 }
 
-export async function decideArea(
-  _previous: StaffActionState,
-  formData: FormData,
-): Promise<StaffActionState> {
-  return gated(() => decidePracticeArea(STAFF_VERIFICATION_SOURCES, formData));
-}
-
 export async function changeStage(
   _previous: StaffActionState,
   formData: FormData,
@@ -96,6 +93,13 @@ export async function recordDetermination(
   return gated(() =>
     recordEligibilityDetermination(STAFF_VERIFICATION_SOURCES, formData),
   );
+}
+
+export async function decidePhoto(
+  _previous: StaffActionState,
+  formData: FormData,
+): Promise<StaffActionState> {
+  return gated(() => decideAttorneyPhoto(ATTORNEY_PHOTO_SOURCES, formData));
 }
 
 // MVP-001 S3: an opening that did not complete writes one warning line, and

@@ -629,6 +629,9 @@ test("M4-E8. practice areas: permitted, pending, refused, withdrawn, absent, not
       "authorisation_not_current",
     ],
     [{ status: "something-else" }, "undetermined", "status_not_classified"],
+    // DEV-001 pass 5 (20261203020000): a suspended or revoked approval fails.
+    [{ status: "suspended" }, "fail", "authorisation_suspended"],
+    [{ status: "revoked" }, "fail", "authorisation_revoked"],
   ];
   function T() {
     return Date.parse("2026-11-04T12:00:00Z");

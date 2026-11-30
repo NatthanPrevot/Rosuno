@@ -2,7 +2,7 @@
 //
 // Rendered on the server for every request. The only request values read are
 // the selection's own query values (attorney, jurisdiction, practice area,
-// availability, page), which the discovery use case checks on the server; a
+// availability, page and, DEV-001 pass 6, the card's request path), which the discovery use case checks on the server; a
 // malformed or manipulated selection is not found. An anonymous visitor is
 // offered sign-in, which continues to exactly this selection afterwards. A
 // verified client chooses one of their own open Intakes and how soon they
@@ -70,6 +70,10 @@ export default async function SelectAttorneyPage({
     readonly practice_area?: QueryValue;
     readonly availability?: QueryValue;
     readonly page?: QueryValue;
+    readonly path?: QueryValue;
+    readonly modality?: QueryValue;
+    readonly duration?: QueryValue;
+    readonly max_price?: QueryValue;
   }>;
 }) {
   // Access belongs to each request on the server; never prerender or cache it.

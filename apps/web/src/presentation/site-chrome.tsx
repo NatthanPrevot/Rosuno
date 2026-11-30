@@ -116,19 +116,24 @@ export function SiteHeader({ session, signOut }: SiteHeaderProps) {
               <a className="btn btn-quiet btn-sm" href="/workspace">
                 Your workspace
               </a>
+              {/* DEV-001 (hosted E2E D13): where a signed-in area draws its
+                  account strip, the strip's Account and Sign out are the
+                  only ones shown (rz-hdr-acct, product.css). */}
               <a
-                className="btn btn-quiet btn-sm"
+                className="btn btn-quiet btn-sm rz-hdr-acct"
                 href="/account"
                 aria-label="Your account"
               >
                 Account
               </a>
               {signOut === undefined ? null : (
-                <form action={signOut}>
-                  <button className="btn btn-quiet btn-sm" type="submit">
-                    Sign out
-                  </button>
-                </form>
+                <span className="rz-hdr-acct">
+                  <form action={signOut}>
+                    <button className="btn btn-quiet btn-sm" type="submit">
+                      Sign out
+                    </button>
+                  </form>
+                </span>
               )}
             </>
           )}

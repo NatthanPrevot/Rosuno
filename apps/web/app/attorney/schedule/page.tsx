@@ -25,6 +25,10 @@
 // platform has not configured Instant mode. A date opened on its own (a
 // one-time availability rule) is listed with the availability, in its own
 // "Specific dates" card; "Time off" lists only blackouts.
+//
+// DEV-001 pass 5 (the owner's decision of 2026-11-29): Talk Now stays on in
+// a background tab while the workspace keeps reaching the server; the panel
+// says so and offers the explicit "Allow desktop alerts" button.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -58,6 +62,7 @@ import {
   formatUtc,
   WEEKDAY_LABELS,
 } from "../../../src/presentation/schedule-labels.ts";
+import { TalkNowDesktopAlerts } from "../../../src/presentation/talk-now-alerts.ts";
 import { requireSteppedUp } from "../../account/gate.ts";
 import {
   BlackoutForm,
@@ -109,10 +114,10 @@ function InstantSection({
         )}
       </div>
       <Text tone="muted">
-        Instant mode lets clients ask for a consultation now. It applies only to
-        this signed-in session, only while this page or another page of the
-        workspace keeps the session active, and it turns off when you sign out.
-        It is always off when you sign in again.
+        Talk Now stays on while a Rosuno workspace tab is open and connected,
+        even in the background. It turns off shortly after Rosuno stops hearing
+        from this browser, and when you sign out. It is always off when you sign
+        in again.
       </Text>
       {instant === null ? (
         <Alert tone="warning" title="Status not available" role="status">
@@ -154,6 +159,7 @@ function InstantSection({
         </>
       )}
       <div id="instant-heartbeat"></div>
+      <TalkNowDesktopAlerts />
     </aside>
   );
 }
@@ -166,7 +172,7 @@ function entryWhen(entry: CalendarEntry, displayZone: string): string {
 export default async function AttorneySchedulePage() {
   // The schedule belongs to each request on the server; never prerender it.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp("attorney", "/attorney/schedule");
   const view = await resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES);
   if (view.status === "sign-in-required") {
     return (
@@ -211,7 +217,7 @@ export default async function AttorneySchedulePage() {
           Your schedule could not be read right now. Please try again later.
         </Alert>
         <Cluster>
-          <ButtonLink variant="tertiary" href="/attorney">
+          <ButtonLink variant="tertiary" href="/attorney/dashboard">
             Attorney workspace
           </ButtonLink>
         </Cluster>

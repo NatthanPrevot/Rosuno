@@ -147,8 +147,10 @@ export const AVAILABILITY_PAGES: readonly AttorneyPageLink[] = Object.freeze([
   { href: "/attorney/offers", label: "Offerings & fees" },
 ]);
 
+// DEV-001 pass 5: and the attorney's practice areas and specializations.
 export const PROFILE_PAGES: readonly AttorneyPageLink[] = Object.freeze([
   { href: "/attorney/professional", label: "Profile" },
+  { href: "/attorney/practice-areas", label: "Practice areas" },
   { href: "/attorney/reviews", label: "Reviews" },
 ]);
 

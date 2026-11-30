@@ -5,13 +5,24 @@
 // and the open times are the database's own allowlisted answer, shown in its
 // own order; the published reviews come through the public review sources
 // only. The booking panel links to the selection page for each request path
-// the attorney offers; nothing is requested, held or stored here.
+// the attorney offers; nothing is requested, held or stored here. DEV-001
+// pass 6: a profile opened from a result carries that result's directory
+// context (practice area, availability filter, page), which the selection
+// records as the filters the client saw; the request path travels
+// separately. Without a context (a direct link) the path is the filter, on
+// the first page (owner decision D1 interim). DEV-001
+// pass 5 (Feature 4): the attorney's published profile photo, from the one
+// public photo read, in the portrait (initials without one).
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 
+import { resolvePublicPhotoPaths } from "../../../src/application/attorney-photo.ts";
 import {
+  directoryPathOf,
+  profileContextOf,
+  profileSelectionOf,
   resolveAttorneyProfile,
   selectionPath,
 } from "../../../src/application/discovery.ts";
@@ -21,10 +32,12 @@ import { PUBLIC_REVIEW_SOURCES } from "../../../src/infrastructure/consultations
 import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discovery-adapter.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../src/infrastructure/identity/server-session-source.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
+import { ATTORNEY_PHOTO_SOURCES } from "../../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import {
   PUBLIC_REVIEWS_NOTE,
   RATING_LABELS,
 } from "../../../src/presentation/completion-labels.ts";
+import { AttorneyPortrait } from "../../../src/presentation/attorney-portrait.tsx";
 import { Alert } from "../../../src/presentation/design-system.tsx";
 import {
   AVAILABLE_NOW,
@@ -39,21 +52,13 @@ import {
   yearsText,
 } from "../../../src/presentation/discovery-labels.ts";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
+import { PUBLIC_AREAS_NOTE } from "../../../src/presentation/practice-area-labels.ts";
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../sign-in/actions.ts";
 
 export const metadata: Metadata = {
   title: "Attorney profile",
 };
-
-function initialsOf(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter((part) => /^[\p{L}]/u.test(part))
-    .slice(0, 2)
-    .map((part) => part[0].toUpperCase())
-    .join("");
-}
 
 function firstNameOf(name: string): string {
   return name.split(/\s+/)[0] ?? name;
@@ -66,11 +71,17 @@ export default async function AttorneyProfilePage({
   readonly params: Promise<{ readonly attorney: string }>;
   readonly searchParams: Promise<{
     readonly jurisdiction?: string | string[];
+    readonly practice_area?: string | string[];
+    readonly availability?: string | string[];
+    readonly page?: string | string[];
+    readonly modality?: string | string[];
+    readonly duration?: string | string[];
+    readonly max_price?: string | string[];
   }>;
 }) {
   await connection();
   const { attorney } = await params;
-  const { jurisdiction } = await searchParams;
+  const { jurisdiction, ...seen } = await searchParams;
   const view = await resolveAttorneyProfile(
     DISCOVERY_SOURCES,
     attorney,
@@ -102,31 +113,29 @@ export default async function AttorneyProfilePage({
   }
   const { profile, jurisdictionId, offers } = view;
   const years = yearsText(profile.yearsExperience);
-  const reviews = await resolvePublicReviews(PUBLIC_REVIEW_SOURCES, attorney);
+  const [reviews, photos] = await Promise.all([
+    resolvePublicReviews(PUBLIC_REVIEW_SOURCES, attorney),
+    resolvePublicPhotoPaths(ATTORNEY_PHOTO_SOURCES, [attorney]),
+  ]);
   const first = firstNameOf(profile.displayName);
+  const context = profileContextOf(seen, jurisdictionId);
   const directory =
-    jurisdictionId === null
-      ? "/find-an-attorney"
-      : `/find-an-attorney?jurisdiction=${jurisdictionId}`;
+    context !== null
+      ? directoryPathOf(context)
+      : jurisdictionId === null
+        ? "/find-an-attorney"
+        : `/find-an-attorney?jurisdiction=${jurisdictionId}`;
   const talkNow =
     jurisdictionId !== null && profile.availableNow
-      ? selectionPath({
-          attorneyId: attorney,
-          jurisdictionId,
-          practiceAreaId: null,
-          availability: "instant",
-          page: 1,
-        })
+      ? selectionPath(
+          profileSelectionOf(attorney, jurisdictionId, context, "instant"),
+        )
       : null;
   const schedule =
     jurisdictionId !== null && profile.windows.length > 0
-      ? selectionPath({
-          attorneyId: attorney,
-          jurisdictionId,
-          practiceAreaId: null,
-          availability: "scheduled",
-          page: 1,
-        })
+      ? selectionPath(
+          profileSelectionOf(attorney, jurisdictionId, context, "scheduled"),
+        )
       : null;
   return (
     <SitePage session={shell.session} signOut={signOut}>
@@ -144,9 +153,10 @@ export default async function AttorneyProfilePage({
           <div className="pm2-l">
             <div className="pm2-head">
               <div className="pm-portrait rz-portrait">
-                <span className="rz-portrait__initials" aria-hidden="true">
-                  {initialsOf(profile.displayName)}
-                </span>
+                <AttorneyPortrait
+                  name={profile.displayName}
+                  photoUrl={photos.get(attorney) ?? null}
+                />
               </div>
               <div className="stack l-g0-minw0">
                 <div className="row l-g8-fwrwrap">
@@ -205,18 +215,35 @@ export default async function AttorneyProfilePage({
                 <p className="body prose-pl l-mt8-cink-2-fs15">{profile.bio}</p>
               </section>
             )}
+            {/* DEV-001 pass 5: the practice areas offered on Rosuno in the
+                chosen jurisdiction, each with its specializations, and the
+                note that Rosuno approval is not a licence or certification. */}
             {profile.practiceAreas.length === 0 ? null : (
               <section className="pm2-sec" aria-labelledby="pm-areas">
                 <h2 className="lbl-sm" id="pm-areas">
-                  Practice areas
+                  Practice areas offered on Rosuno
                 </h2>
-                <div className="row l-g6-mt10-fwrwrap">
-                  {profile.practiceAreas.map((area) => (
-                    <span className="tag l-h26" key={area}>
-                      {area}
-                    </span>
-                  ))}
-                </div>
+                {view.areaDetails.length === 0 ? (
+                  <div className="row l-g6-mt10-fwrwrap">
+                    {profile.practiceAreas.map((area) => (
+                      <span className="tag l-h26" key={area}>
+                        {area}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  view.areaDetails.map((area) => (
+                    <div className="row l-g6-mt10-fwrwrap" key={area.name}>
+                      <span className="tag l-h26">{area.name}</span>
+                      {area.subcategories.map((sub) => (
+                        <span className="xs subtle" key={sub}>
+                          {sub}
+                        </span>
+                      ))}
+                    </div>
+                  ))
+                )}
+                <p className="xs subtle l-mt8">{PUBLIC_AREAS_NOTE}</p>
               </section>
             )}
             {reviews === null || reviews.count === 0 ? null : (

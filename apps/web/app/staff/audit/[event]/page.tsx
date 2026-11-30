@@ -64,7 +64,7 @@ export default async function AuditEventPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp("staff", "/staff/audit/[event]", params);
   const { event: eventId } = await params;
   const view = await resolveAuditEvent(OPERATIONS_WORKSPACE_SOURCES, eventId);
   if (view.status !== "ready") {

@@ -32,6 +32,8 @@ import {
   formatInZone,
   formatUtc,
 } from "../src/presentation/schedule-labels.ts";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -640,12 +642,30 @@ test("S4-A9. the heartbeat only asks the server to observe the session and then 
     status: "refused",
   });
   assert.deepEqual(anonymous.calls, []);
-  // The client component asks only while visible, about every 30 seconds,
-  // and calls the server action with no argument.
+  // The client component asks about every 30 seconds and calls the server
+  // action with no argument.
+  // DEV-001 pass 5 (the owner's decision of 2026-11-29: Talk Now stays
+  // available in a background tab while presence stays reliable): it keeps
+  // asking while the tab is hidden, and asks at once when the page becomes
+  // visible, comes back online, is shown again or resumes.
   const heartbeat = read("app/attorney/schedule/heartbeat.tsx");
   assert.match(heartbeat, /^"use client";\n/);
   assert.match(heartbeat, /const INTERVAL_MS = 30000;/);
-  assert.match(heartbeat, /document\.visibilityState !== "visible"/);
+  assert.doesNotMatch(heartbeat, /document\.visibilityState !== "visible"/);
+  assert.match(
+    heartbeat,
+    /document\.addEventListener\("visibilitychange", now\);/,
+  );
+  assert.match(heartbeat, /document\.addEventListener\("resume", now\);/);
+  assert.match(heartbeat, /window\.addEventListener\("online", now\);/);
+  assert.match(heartbeat, /window\.addEventListener\("pageshow", now\);/);
+  for (const listener of ["visibilitychange", "resume", "online", "pageshow"]) {
+    assert.match(
+      heartbeat,
+      new RegExp(`removeEventListener\\("${listener}", now\\);`),
+      listener,
+    );
+  }
   assert.equal(heartbeat.match(/observeSession\(\)/g).length, 1);
   assert.doesNotMatch(
     heartbeat,
@@ -725,7 +745,8 @@ test("S4-A11. the page is server-rendered per request behind the step-up gate, n
   assert.match(page, /robots: \{ index: false, follow: false \},/);
   assert.ok(
     page.includes(
-      'await connection();\n  await requireSteppedUp("attorney");\n',
+      // DEV-001 pass 7: naming the page's own route.
+      stepUpPrefixOf("app/attorney/schedule/page.tsx").trimStart(),
     ),
   );
   const pageCode = page.replace(/^\s*\/\/.*$/gm, "");

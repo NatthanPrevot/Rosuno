@@ -1175,8 +1175,14 @@ async function inventoryChecks() {
       }
       // MVP-001 S11 PS-A6 adds exactly one policy type, complaint (registered
       // and checked by the S11 PS-A6 proof).
-      assert.equal(count("policy_types"), 16);
+      // DEV-001 pass 5 re-pin: and the practice-area foundation migration
+      // (20261203010000) exactly the practice_area_request policy type
+      // (checked by the DEV-001 practice-area proof), and the attorney
+      // profile photo migration (20261203050000) exactly profile_photo.
+      assert.equal(count("policy_types"), 18);
+      assert.equal(count("policy_types", "code = 'profile_photo'"), 1);
       assert.equal(count("policy_types", "code = 'complaint'"), 1);
+      assert.equal(count("policy_types", "code = 'practice_area_request'"), 1);
       assert.equal(
         sql(
           "select count(*) from pg_policies where schemaname = 'public' and tablename in ('referrals', 'referral_eligible_pool_entries', 'referral_presentations');",
@@ -1252,12 +1258,31 @@ async function inventoryChecks() {
       // DEV-001: website & appearance studio (20261130010000): and exactly the
       // two public reads of the published appearance (inventoried by the
       // DEV-001 site appearance proof).
+      // DEV-001 pass 5 re-pin: and exactly the two public photo reads of the
+      // later registered attorney profile photo migration (20261203050000;
+      // inventoried by the DEV-001 attorney photo proof).
       const expected = [
+        "attorney_profile_photo_content(uuid, text)",
+        "public_attorney_photo_digests(uuid[])",
         ...Object.keys(PUBLIC_FUNCTIONS),
         "public_attorney_offers(uuid, uuid)",
+        // DEV-001 pass 5 re-pin: and exactly the public practice-area read of
+        // the later registered practice-area discovery migration
+        // (20261203030000; inventoried by the DEV-001 practice-area proof).
+        "public_attorney_practice_areas(uuid, uuid)",
         "public_attorney_reviews(uuid)",
         "public_site_appearance()",
         "public_site_appearance_asset(text)",
+        // DEV-001 pass 6 re-pin: and exactly the three public reads of the
+        // later registered discovery refinements migration (20261204010000;
+        // inventoried by the DEV-001 discovery filters proof).
+        "public_attorney_directory_filtered(uuid, uuid, text, integer, text, integer, bigint)",
+        "public_directory_card_details(uuid, uuid[])",
+        "public_discovery_offer_options(uuid)",
+        // DEV-001 pass 7 re-pin: and exactly the public read of the later
+        // registered practice-area presentations migration (20261205020000;
+        // inventoried by the DEV-001 practice-area presentations proof).
+        "public_practice_area_presentations()",
       ]
         .map((signature) =>
           sql(`select 'public.${signature}'::regprocedure::text;`),

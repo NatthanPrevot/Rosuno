@@ -37,7 +37,7 @@ export const metadata: Metadata = {
 export default async function AppearanceStudioPage() {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp("staff", "/staff/appearance");
   const view = await resolveAppearanceStudio(
     APPEARANCE_SOURCES,
     validateWithRegistry,

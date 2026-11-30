@@ -28,6 +28,7 @@ import {
   type Refusal,
   type RowsResult,
 } from "./professional-identity.ts";
+import type { JobScope } from "./job-worker.ts";
 import { readExact, readRows } from "./professional-records.ts";
 import type { StepUpRequired } from "./session-assurance.ts";
 import type { ServerSessionSource } from "./session.ts";
@@ -162,10 +163,13 @@ export async function environmentBound(
 
 // One bounded worker run after a change (a room's closing, a provider
 // release, an email): nothing depends on it, and the worker route drains the
-// backlog later.
-export async function drainAfter(drain: () => Promise<void>): Promise<void> {
+// backlog later. DEV-001 pass 5: of the changed matter's own jobs.
+export async function drainAfter(
+  drain: (scope: JobScope) => Promise<void>,
+  scope: JobScope,
+): Promise<void> {
   try {
-    await drain();
+    await drain(scope);
   } catch {
     // The jobs stay pending until the next worker run.
   }

@@ -1,0 +1,186 @@
+// Server-only staff practice-area adapter (DEV-001 pass 5).
+//
+// Builds the staff practice-area ports for one request. Every read goes
+// through the request-scoped, unprivileged server client: the queue and the
+// membership header are the database's own scope-checked reads, and the
+// requests, history, subcategories and selections are read under their row
+// policies. The one change is staff_review_practice_area called through that
+// same client with exactly its named arguments, so the database decides the
+// actor and the scope from the request's own session. Every call answers
+// within its deadline; anything that fails, throws or is too slow is
+// unreadable.
+
+import {
+  DOCUMENT_COLUMNS,
+  EVENT_COLUMNS,
+  MAX_REQUEST_DOCUMENTS,
+  REQUEST_COLUMNS,
+  SUBCATEGORY_COLUMNS,
+} from "../../application/practice-areas.ts";
+import {
+  rowsResultOf,
+  USER_COLUMNS,
+  withinDeadline,
+} from "../../application/professional-identity.ts";
+import type {
+  ReviewInput,
+  StaffPracticeAreaReads,
+  StaffPracticeAreaSources,
+  StaffPracticeAreaTab,
+  StaffPracticeAreaWrites,
+} from "../../application/staff-practice-areas.ts";
+import { SUPABASE_SERVER_SESSION_SOURCE } from "../identity/server-session-source.ts";
+import { textAnswerOf } from "../professional/practice-area-adapter.ts";
+import {
+  createResourceCalls,
+  createStorageSource,
+} from "../resources/protected-resource-adapter.ts";
+import {
+  boundedPort,
+  CALL_DEADLINE_MS,
+  checkDeadline,
+  createDefaultRequestClient,
+  createRequestAccountSource,
+  type RequestClientSource,
+} from "../professional/professional-request-client.ts";
+
+const MAX_ROWS = 200;
+
+export function createStaffPracticeAreaReads(
+  clientSource: RequestClientSource = createDefaultRequestClient,
+  deadlineMs: number = CALL_DEADLINE_MS,
+): () => Promise<StaffPracticeAreaReads | null> {
+  checkDeadline(deadlineMs);
+  return async () => {
+    const client = await withinDeadline(clientSource, null, deadlineMs);
+    if (client === null) {
+      return null;
+    }
+    return boundedPort(
+      {
+        usersOf: async (accountId: string) =>
+          rowsResultOf(
+            await client
+              .from("users")
+              .select(USER_COLUMNS)
+              .eq("auth_user_id", accountId)
+              .limit(2),
+          ),
+        staffProfilesOf: async (userId: string) =>
+          rowsResultOf(
+            await client
+              .from("staff_profiles")
+              .select("id, user_id, staff_state")
+              .eq("user_id", userId)
+              .limit(2),
+          ),
+        queue: async (tab: StaffPracticeAreaTab, offset: number) =>
+          rowsResultOf(
+            await client.rpc("staff_practice_area_queue", {
+              p_tab: tab,
+              p_offset: offset,
+            }),
+          ),
+        review: async (authorisationId: string) =>
+          rowsResultOf(
+            await client.rpc("staff_practice_area_review", {
+              p_authorisation_id: authorisationId,
+            }),
+          ),
+        requestsOf: async (authorisationId: string) =>
+          rowsResultOf(
+            await client
+              .from("practice_area_requests")
+              .select(REQUEST_COLUMNS.join(", "))
+              .eq("authorisation_id", authorisationId)
+              .order("created_at", { ascending: false })
+              .limit(MAX_ROWS),
+          ),
+        eventsOf: async (authorisationId: string) =>
+          rowsResultOf(
+            await client
+              .from("practice_area_request_events")
+              .select(EVENT_COLUMNS.join(", "))
+              .eq("authorisation_id", authorisationId)
+              .order("occurred_at")
+              .limit(MAX_ROWS),
+          ),
+        subcategoriesOf: async (practiceAreaId: string) =>
+          rowsResultOf(
+            await client
+              .from("practice_area_subcategories")
+              .select(SUBCATEGORY_COLUMNS.join(", "))
+              .eq("practice_area_id", practiceAreaId)
+              .order("name")
+              .limit(MAX_ROWS),
+          ),
+        selectionsOf: async (authorisationId: string) =>
+          rowsResultOf(
+            await client
+              .from("attorney_practice_subcategories")
+              .select("subcategory_id, state")
+              .eq("authorisation_id", authorisationId)
+              .limit(MAX_ROWS),
+          ),
+        // DEV-001 pass 6: one request's supporting documents.
+        documentsOf: async (requestId: string) =>
+          rowsResultOf(
+            await client
+              .from("practice_area_request_documents")
+              .select(DOCUMENT_COLUMNS.join(", "))
+              .eq("request_id", requestId)
+              .order("created_at")
+              .limit(MAX_REQUEST_DOCUMENTS + 1),
+          ),
+      } satisfies StaffPracticeAreaReads,
+      deadlineMs,
+    );
+  };
+}
+
+export function createStaffPracticeAreaWrites(
+  clientSource: RequestClientSource = createDefaultRequestClient,
+  deadlineMs: number = CALL_DEADLINE_MS,
+): () => Promise<StaffPracticeAreaWrites | null> {
+  checkDeadline(deadlineMs);
+  return async () => {
+    const client = await withinDeadline(clientSource, null, deadlineMs);
+    if (client === null) {
+      return null;
+    }
+    return Object.freeze({
+      review: (input: ReviewInput) =>
+        withinDeadline(
+          async () =>
+            textAnswerOf(
+              await client.rpc("staff_review_practice_area", {
+                p_authorisation_id: input.authorisationId,
+                p_request_id: input.requestId,
+                p_expected_updated_at: input.expectedUpdatedAt,
+                p_action: input.action,
+                p_effective_from: input.effectiveFrom,
+                p_effective_until: input.effectiveUntil,
+                p_approved_subcategory_ids: input.approvedSubcategoryIds,
+                p_message: input.message,
+                p_note: input.note,
+              }),
+            ),
+          Object.freeze({ kind: "unreadable" } as const),
+          deadlineMs,
+        ),
+    } satisfies StaffPracticeAreaWrites);
+  };
+}
+
+// The trusted wiring for one request of the staff practice-area review.
+export const STAFF_PRACTICE_AREA_SOURCES: StaffPracticeAreaSources =
+  Object.freeze({
+    session: SUPABASE_SERVER_SESSION_SOURCE,
+    account: createRequestAccountSource(),
+    reads: createStaffPracticeAreaReads(),
+    writes: createStaffPracticeAreaWrites(),
+    clock: () => Date.now(),
+    // DEV-001 pass 6: opening a supporting document.
+    resources: createResourceCalls(),
+    storage: createStorageSource(),
+  });

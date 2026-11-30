@@ -58,7 +58,7 @@ export default async function FinanceSummaryPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp("staff", "/staff/finance/summary");
   const search = await searchParams;
   const view = await resolveFinanceSummary(
     OPERATIONS_WORKSPACE_SOURCES,

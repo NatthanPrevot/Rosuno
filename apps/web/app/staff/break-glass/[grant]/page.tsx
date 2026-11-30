@@ -61,7 +61,7 @@ export default async function BreakGlassViewPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp("staff", "/staff/break-glass/[grant]", params);
   const { grant } = await params;
   const view = await resolveBreakGlassAccess(BREAK_GLASS_SOURCES, grant);
   if (view.status === "not-active") {

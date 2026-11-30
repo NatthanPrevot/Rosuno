@@ -35,8 +35,10 @@ import {
   addJurisdiction,
   addPolicyType,
   addPolicyVersion,
+  addPracticeArea,
   addReviewIntake,
   addStaff,
+  addSubcategory,
   configurationSources,
   createWorld,
   grant,
@@ -52,6 +54,8 @@ import {
   createWorld as createVerificationWorld,
   staffSources,
 } from "./m4-fixtures.mjs";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -506,7 +510,10 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
   );
   for (const [file, [segment, resolver]] of Object.entries(DETAIL_PAGES)) {
     const code = codeOf(read(file));
-    assert.equal(code.match(/\bparams\b/g)?.length, 3, file);
+    // DEV-001 pass 7: and once handed to the step-up gate with the page's
+    // own route (the gate builds the path from it and checks it again).
+    assert.equal(code.match(/\bparams\b/g)?.length, 4, file);
+    assert.ok(code.includes(stepUpPrefixOf(file)), file);
     assert.ok(code.includes(`const { ${segment} } = await params;`), file);
     assert.match(
       code.replace(/\s+/g, " "),
@@ -548,11 +555,16 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
   const layout = read("app/staff/layout.tsx");
   const layoutCode = codeOf(layout);
   assert.doesNotMatch(layout, /["']use (?:client|server)["']/);
+  // DEV-001 pass 7 (hosted E2E D2 residual): the layout asks the gate
+  // without redirecting (only a page knows its own route, and its own gate
+  // sends the request to the step-up page with it); without a stepped-up
+  // session the staff home is not read and the frame has no navigation.
   assert.ok(
     layoutCode.includes(
-      '  await connection();\n  await requireSteppedUp("staff");\n  const home = await resolveStaffHome(STAFF_CONFIGURATION_SOURCES);\n',
+      '  await connection();\n  const home = (await steppedUp("staff"))\n    ? await resolveStaffHome(STAFF_CONFIGURATION_SOURCES)\n    : null;\n  if (home === null || home.status !== "ready") {\n',
     ),
   );
+  assert.doesNotMatch(layoutCode, /requireSteppedUp|redirect/);
   assert.equal(layoutCode.match(/\bawait /g).length, 3);
   assert.doesNotMatch(layoutCode, FORBIDDEN_IN_PAGES);
   assert.doesNotMatch(
@@ -615,9 +627,12 @@ test("SR-2. the server actions hand the form and the trusted sources to the use 
   // MVP-001 S2: eighteen configuration actions and the two job actions.
   // MVP-001 S3 part 2: and the one jurisdiction assessment review action.
   // DEV-001: and the one development test configuration action, through the
-  // same gated runner.
-  assert.equal(exported.length, 22);
-  assert.equal(code.match(/^export /gm).length, 22);
+  // same gated runner. DEV-001 pass 6: and the two subcategory catalogue
+  // actions (create; switch on or off and approval), on the same runner.
+  // DEV-001 pass 7: and the practice area's home page text action, on the
+  // same runner.
+  assert.equal(exported.length, 25);
+  assert.equal(code.match(/^export /gm).length, 25);
   for (const name of exported) {
     assert.match(name, /^[a-z][A-Za-z]+Action$/);
     const operation = name.replace(/Action$/, "");
@@ -684,11 +699,16 @@ const react = import.meta.resolve("react");
 
 write(
   "wiring.mjs",
-  `export const wiring = { sources: null, log: [], path: "/staff" };
+  `export const wiring = { sources: null, log: [], path: "/staff", dashboard: null };
 const delegate = new Proxy({}, { get: (_t, key) => wiring.sources[key] });
 export const STAFF_CONFIGURATION_SOURCES = delegate;
 export const STAFF_VERIFICATION_SOURCES = delegate;
 export const ADMINISTRATION_SOURCES = delegate;
+// DEV-001 pass 6: the staff dashboard's reads, given by the test.
+export const STAFF_DASHBOARD_SOURCES = {
+  get staff() { return delegate; },
+  reads: async () => wiring.dashboard,
+};
 `,
 );
 write(
@@ -718,6 +738,16 @@ write(
   if (kind !== "staff") {
     throw new Error("unexpected principal kind");
   }
+}
+// DEV-001 pass 7: the layout's non-redirecting question: "passes" unless a
+// test says otherwise (wiring.stoppedLayout).
+export async function steppedUp(kind) {
+  if (kind !== "staff") {
+    throw new Error("unexpected principal kind");
+  }
+  const { wiring } = await import("./wiring.mjs");
+  wiring.log.push("gate");
+  return wiring.stoppedLayout !== true;
 }
 `,
 );
@@ -788,7 +818,9 @@ function targetOf(from, specifier) {
     path === "src/infrastructure/staff/staff-configuration-adapter.ts" ||
     path === "src/infrastructure/staff/staff-verification-adapter.ts" ||
     // DEV-001: the Attorneys list's administration sources (SR-14).
-    path === "src/infrastructure/staff/operations-adapter.ts"
+    path === "src/infrastructure/staff/operations-adapter.ts" ||
+    // DEV-001 pass 6: the staff dashboard's sources.
+    path === "src/infrastructure/staff/staff-dashboard-adapter.ts"
   ) {
     return target("wiring.mjs");
   }
@@ -814,9 +846,20 @@ function targetOf(from, specifier) {
 const { wiring } = await import(target("wiring.mjs"));
 const page = async (path) => import(build(path));
 
-async function render(path, sources, props) {
+// DEV-001 pass 6: the staff dashboard's reads answer nothing unless a test
+// gives them (a staff member whose grants open no dashboard figure).
+const rowsAnswer = (rows) => Promise.resolve({ kind: "rows", rows });
+const dashboardReads = (counts = []) => ({
+  queueCounts: () => rowsAnswer(counts),
+  schedule: () => rowsAnswer([]),
+  marketplaceCounts: () => rowsAnswer([]),
+  jurisdictionNames: () => rowsAnswer([]),
+});
+
+async function render(path, sources, props, dashboard = dashboardReads()) {
   wiring.sources = sources;
   wiring.log.length = 0;
+  wiring.dashboard = dashboard;
   const module = await page(path);
   const html = renderToStaticMarkup(await module.default(props));
   return {
@@ -862,9 +905,27 @@ const firstPage = { searchParams: Promise.resolve({}) };
 
 test("SR-4. the staff home links only to the surfaces the caller holds, and refused callers see a fixed message and no surface", async () => {
   const { w, admin, scoped, plain } = world();
-  const home = await render("app/staff/page.tsx", sources(w, admin));
+  // DEV-001 pass 6 (PASS6-SPEC §3.4, Staff.dc.html Dashboard): the database
+  // answers the verification queues for this holder of
+  // manage_attorney_verification; the dashboard's figure and tasks link to
+  // them, then the staff tools follow.
+  const queue = (name, value) => ({ queue: name, value, marker_at: null });
+  const home = await render(
+    "app/staff/page.tsx",
+    sources(w, admin),
+    undefined,
+    dashboardReads([
+      queue("verification.under_review", 2),
+      queue("practice_areas.waiting", 1),
+      queue("practice_areas.information_requested", 0),
+    ]),
+  );
   assert.deepEqual(home.log, ["connection"]);
   assert.deepEqual(home.hrefs, [
+    // DEV-001 pass 6: the headline figure, then the two tasks.
+    "/staff/verification",
+    "/staff/verification",
+    "/staff/verification/practice-areas",
     "/staff/verification",
     "/staff/policies",
     "/staff/jurisdictions",
@@ -1047,12 +1108,23 @@ test("SR-7. a policy version offers only the changes its state allows; a scoped 
     firstPage,
   );
   assert.ok(catalog.text.includes("No access"));
+  // DEV-001 pass 6: an area with one switched-off subcategory.
+  const area = addPracticeArea(w, 1);
+  addSubcategory(w, area, 1, { name: "Synthetic sub off", active: false });
   const adminCatalog = await render(
     "app/staff/catalog/page.tsx",
     sources(w, admin),
     firstPage,
   );
   assert.ok(adminCatalog.text.includes("Add a practice area"));
+  // DEV-001 pass 6: each listed area's subcategories, their changes and
+  // their creation form.
+  assert.ok(adminCatalog.text.includes("Synthetic area 1: 1 subcategory"));
+  assert.ok(adminCatalog.text.includes("Synthetic sub off"));
+  assert.ok(adminCatalog.text.includes("Switch on"));
+  assert.ok(adminCatalog.text.includes("Require approval"));
+  assert.ok(adminCatalog.text.includes("Add subcategory"));
+  assert.equal(adminCatalog.html.includes("style="), false);
 });
 
 test("SR-8. launch offers gate changes and authorization only to their own capability holders, and nobody is offered a grant to themselves", async () => {
@@ -1451,7 +1523,8 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
   // holding the surfaces the staff home answered, each to its first held
   // view, then the account link; the page follows unchanged.
   const full = await renderLayout(sources(w, admin), "/staff/launch");
-  assert.deepEqual(full.log, ["connection"]);
+  // DEV-001 pass 7: the layout asks the gate (without redirecting) first.
+  assert.deepEqual(full.log, ["connection", "gate"]);
   assert.deepEqual(nav(full.html), [
     "/staff",
     "/staff/policies",
@@ -1595,6 +1668,28 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
       frame.html.includes('<p id="page-marker">Page content</p>'),
       name,
     );
+  }
+  // DEV-001 pass 7: a session the gate stops sees the same bare frame, and
+  // the staff home is never read (no source is asked anything); the page's
+  // own gate sends the request to the step-up page with its exact path.
+  const { wiring: layoutWiring } = await import(target("wiring.mjs"));
+  layoutWiring.stoppedLayout = true;
+  try {
+    const asked = [];
+    const watched = new Proxy(sources(w, admin), {
+      get: (object, key) => {
+        asked.push(String(key));
+        return object[key];
+      },
+    });
+    const stopped = await renderLayout(watched, "/staff/finance");
+    assert.deepEqual(stopped.log, ["connection", "gate"]);
+    assert.deepEqual(stopped.hrefs, ["/"]);
+    assert.equal(stopped.html.includes("<nav"), false);
+    assert.ok(stopped.html.includes('<p id="page-marker">Page content</p>'));
+    assert.deepEqual(asked, []);
+  } finally {
+    layoutWiring.stoppedLayout = false;
   }
   // The frame offers no form, field or button of its own.
   assert.doesNotMatch(full.html, /<form|<input|<select|<textarea|<button/);

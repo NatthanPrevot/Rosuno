@@ -10,7 +10,6 @@
 
 import { useActionState } from "react";
 
-import type { PrincipalKind } from "../../../src/application/session-assurance.ts";
 import {
   CODE_FIELD,
   DESTINATION_FIELD,
@@ -26,7 +25,10 @@ import {
 } from "../../../src/presentation/design-system.tsx";
 import { confirmStepUp } from "../actions.ts";
 
-export function StepUpForm({ kind }: { readonly kind: PrincipalKind }) {
+// DEV-001 (hosted E2E D2): the form posts back what the page was asked to
+// return to (a page inside the served workspace, or the kind); the server
+// checks it again before using it.
+export function StepUpForm({ to }: { readonly to: string }) {
   const [state, formAction, pending] = useActionState(
     confirmStepUp,
     INITIAL_CODE_STATE,
@@ -44,7 +46,7 @@ export function StepUpForm({ kind }: { readonly kind: PrincipalKind }) {
         </Alert>
       )}
       <form action={formAction}>
-        <input type="hidden" name={DESTINATION_FIELD} value={kind} />
+        <input type="hidden" name={DESTINATION_FIELD} value={to} />
         <Stack>
           <TextField
             id="step-up-code"

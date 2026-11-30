@@ -84,7 +84,7 @@ export default async function OperationalJobsPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp("staff", "/staff/jobs");
   const { state, page } = await searchParams;
   const view = await resolveOperationalJobs(
     STAFF_CONFIGURATION_SOURCES,

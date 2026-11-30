@@ -861,6 +861,13 @@ const MVP001_STAFF_APP = [
   "app/staff/appearance/publish-dialog.tsx",
   "app/staff/appearance/studio.tsx",
   "app/staff/appearance/versions.tsx",
+  // DEV-001 pass 5: the practice-area review (queue, one membership's review,
+  // its one server action module and its forms); their own contract is
+  // staff-practice-areas.test.mjs.
+  "app/staff/verification/practice-areas/[authorisation]/page.tsx",
+  "app/staff/verification/practice-areas/actions.ts",
+  "app/staff/verification/practice-areas/forms.tsx",
+  "app/staff/verification/practice-areas/page.tsx",
 ];
 
 // MVP-001 D-4: the verification queue page reads exactly one query value,

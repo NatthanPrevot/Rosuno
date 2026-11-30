@@ -36,6 +36,8 @@ import {
   PROJECT_REF,
   stamp,
 } from "./configuration-fixtures.mjs";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 const read = (path) =>
   readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -57,6 +59,9 @@ const RUNBOOK = [
   ["cancellation", "cancellation", "jurisdiction", true],
   ["refund", "refund", "jurisdiction", true],
   ["engagement", "engagement", "jurisdiction", true],
+  // DEV-001 pass 6: the pass 5 features' test configuration (PASS5-SPEC I-6).
+  ["practice-area-request", "practice_area_request", "global", false],
+  ["profile-photo", "profile_photo", "global", false],
 ];
 
 const MODE = idOf(7, 1);
@@ -100,8 +105,9 @@ function setup() {
 const sourcesOf = (s, who) => configurationSources(s.world, who.authId);
 const confirmed = () => form({ confirmation: DEVELOPMENT_TEST_CONFIRMATION });
 
-test("DTC-1. the definitions are exactly the runbook's thirteen, frozen, labelled DEV TEST, and unique by type, scope and label", () => {
-  assert.equal(DEVELOPMENT_TEST_DEFINITIONS.length, 13);
+test("DTC-1. the definitions are exactly the runbook's thirteen and the two pass 5 test versions, frozen, labelled DEV TEST, and unique by type, scope and label", () => {
+  // DEV-001 pass 6: fifteen (two more for the pass 5 features).
+  assert.equal(DEVELOPMENT_TEST_DEFINITIONS.length, 15);
   assert.deepEqual(
     DEVELOPMENT_TEST_DEFINITIONS.map((d) => [
       d.key,
@@ -123,14 +129,16 @@ test("DTC-1. the definitions are exactly the runbook's thirteen, frozen, labelle
     assert.ok(d.versionLabel.length <= 80, d.key);
     keys.add(JSON.stringify([d.policyTypeCode, d.scope, d.versionLabel]));
   }
-  assert.equal(keys.size, 13);
+  assert.equal(keys.size, 15);
   // The parameters are exactly the runbook's JSON (spot checks of the
   // values the runbook explains).
   const byKey = Object.fromEntries(
     DEVELOPMENT_TEST_DEFINITIONS.map((d) => [d.key, d.parameters]),
   );
   assert.equal(byKey.scheduling.minimum_notice_seconds, 1800);
-  assert.equal(byKey.bookability.presence_window_seconds, 120);
+  // DEV-001 pass 5: 180 seconds, so a background tab slowed to about one
+  // heartbeat a minute survives one late beat (development value only).
+  assert.equal(byKey.bookability.presence_window_seconds, 180);
   assert.deepEqual(
     byKey["fee-options"].permitted_durations_minutes,
     [30, 60, 90],
@@ -140,6 +148,26 @@ test("DTC-1. the definitions are exactly the runbook's thirteen, frozen, labelle
     byKey.engagement.post_consultation_message_window_seconds,
     86400,
   );
+  // DEV-001 pass 6: test values only; every acknowledgment is exactly the
+  // placeholder, never final wording, and photos are reviewed by staff.
+  assert.deepEqual(byKey["profile-photo"], {
+    schema: "rosuno.profile_photo.v1",
+    review_required: true,
+    acknowledgment_text: "[final text pending counsel]",
+  });
+  const requestSet = byKey["practice-area-request"];
+  assert.equal(requestSet.schema, "rosuno.practice_area_request.v1");
+  assert.deepEqual(Object.keys(requestSet), ["schema", "default"]);
+  for (const kind of ["area", "subcategories"]) {
+    const reqs = requestSet.default[kind];
+    assert.equal(reqs.statement_required, true);
+    assert.equal(reqs.questions.length, 1);
+    assert.match(reqs.questions[0].label, /^DEV TEST /);
+    assert.deepEqual(reqs.acknowledgments, [
+      { key: "dev_test_acknowledgment", text: "[final text pending counsel]" },
+    ]);
+    assert.ok(reqs.documents.max_count >= 1 && reqs.documents.max_count <= 5);
+  }
   // No id is written into the definitions: the jurisdiction and the mode are
   // resolved at run time.
   assert.doesNotMatch(
@@ -195,7 +223,7 @@ test("DTC-2. every definition passes the application's own validators: the polic
   assert.equal(selection.status, "selected");
 });
 
-test("DTC-3. the action creates the thirteen versions through the policy creation use case, as development configuration effective from now, with the resolved jurisdiction and mode", async () => {
+test("DTC-3. the action creates the fifteen versions through the policy creation use case, as development configuration effective from now, with the resolved jurisdiction and mode", async () => {
   const s = setup();
   const state = await createDevelopmentTestConfiguration(
     sourcesOf(s, s.admin),
@@ -206,7 +234,7 @@ test("DTC-3. the action creates the thirteen versions through the policy creatio
     state.results.map((r) => [r.key, r.outcome, r.state]),
     RUNBOOK.map(([key]) => [key, "created", null]),
   );
-  assert.equal(s.world.writes.length, 13);
+  assert.equal(s.world.writes.length, 15);
   const from = new Date(Math.floor(s.world.now / 1000) * 1000).toISOString();
   s.world.writes.forEach((write, index) => {
     const [, type, scope, mode] = RUNBOOK[index];
@@ -258,9 +286,9 @@ test("DTC-4. it is idempotent: a version whose type, scope and label exist is sk
   assert.equal(state.status, "completed");
   assert.deepEqual(
     state.results.map((r) => r.outcome),
-    ["exists", "created", "exists", ...Array(10).fill("created")],
+    ["exists", "created", "exists", ...Array(12).fill("created")],
   );
-  assert.equal(s.world.writes.length, 11);
+  assert.equal(s.world.writes.length, 13);
   // A creation the database refuses is reported with its own outcome.
   s.world.writes.length = 0;
   s.world.answers.set("createPolicyVersion", {
@@ -412,7 +440,8 @@ test("DTC-6. the workspace offers the panel only to a global holder on developme
 
 test("DTC-7. source pins: the panel's visibility, the page's step-up check, and the server action's step-up gate and checks", () => {
   const page = read("app/staff/policies/page.tsx");
-  assert.match(page, /\n {2}await requireSteppedUp\("staff"\);\n/);
+  // DEV-001 pass 7: naming the page's own route.
+  assert.ok(page.includes(`\n${stepUpGateOf("app/staff/policies/page.tsx")}`));
   assert.ok(
     page.includes(
       `{view.canChange &&

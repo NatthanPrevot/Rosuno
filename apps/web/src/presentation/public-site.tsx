@@ -100,6 +100,86 @@ export const CONTENT_ACTIONS: Readonly<
   ]),
 });
 
+// DEV-001 visual reconciliation: the For attorneys page also shows two of
+// the design's workspace illustrations (ForAttorneys.dc.html, "Meet in the
+// browser" and "Your profile, previewed"), drawn with the design's
+// self-hosted illustrative images. They are pictures only: they add no
+// text, link or claim to the page (its statement stays the fail-closed one),
+// name no one and show no figure; the profile preview's text is drawn as
+// blank lines.
+function ForAttorneysIllustration() {
+  return (
+    <div className="rz-fa-visuals">
+      <div className="well fa-pv">
+        <div className="l-posrelative-w100pc-h160-r12-ovhidd-036d40">
+          <img
+            className="l-w100pc-h100pc-ofcover"
+            src="/images/illustrations/client-video-self-view.jpg"
+            alt="A client on a video consultation in the browser"
+            width={480}
+            height={320}
+            loading="lazy"
+            decoding="async"
+          />
+          <span
+            className="row l-posabsolute-l50pc-bo10-tftranslate-2280e9"
+            aria-hidden="true"
+          >
+            <span className="cbtn l-w32-h32" />
+            <span className="cbtn l-w32-h32" />
+            <span className="cbtn end l-h32-fs12-p0-12-dgrid-picenter">
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M4 15.5c4.4-4 11.6-4 16 0l-2 2.5-3-1.2v-2.2a9 9 0 0 0-6 0v2.2L6 18z" />
+              </svg>
+            </span>
+          </span>
+        </div>
+      </div>
+      <div className="well fa-pv" aria-hidden="true">
+        <div className="row l-g12-w100pc-aistretch">
+          <div className="panel l-w120-p5-ovhidden-fnone">
+            <img
+              className="l-w100pc-h80-ofcover-object50pc-22pc-r8"
+              src="/images/illustrations/portrait-1.jpg"
+              alt=""
+              width={880}
+              height={1100}
+              loading="lazy"
+              decoding="async"
+            />
+            <span className="rz-ill-line rz-ill-line--name" />
+            <span className="rz-ill-line rz-ill-line--short" />
+          </div>
+          <div className="panel stack l-f1-p12-g8">
+            <span className="rz-ill-line rz-ill-line--label" />
+            <span className="rz-ill-line" />
+            <span className="rz-ill-line rz-ill-line--label" />
+            <span className="row l-g4-fwrwrap">
+              <span className="tag rz-ill-tag" />
+              <span className="tag rz-ill-tag" />
+            </span>
+            <span className="btn btn-ink btn-sm rz-ill-button" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const CONTENT_ILLUSTRATIONS: Readonly<Record<string, () => ReactNode>> =
+  Object.freeze({
+    "For attorneys": ForAttorneysIllustration,
+  });
+
 export function PublicContentPage({
   title,
   statement,
@@ -113,6 +193,9 @@ export function PublicContentPage({
   const actions = Object.hasOwn(CONTENT_ACTIONS, title)
     ? CONTENT_ACTIONS[title]
     : [];
+  const Illustration = Object.hasOwn(CONTENT_ILLUSTRATIONS, title)
+    ? CONTENT_ILLUSTRATIONS[title]
+    : null;
   return (
     <SitePage session="anonymous">
       <div className="wrap l-pt40-pb96">
@@ -150,6 +233,7 @@ export function PublicContentPage({
                 </a>
               </div>
             )}
+            {Illustration === null ? null : <Illustration />}
           </article>
         </div>
       </div>

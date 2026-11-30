@@ -73,7 +73,7 @@ const BACK = (
 export default async function AttorneyEarningsPage() {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp("attorney", "/attorney/earnings");
   const view = await resolveAttorneyEarnings(EARNINGS_SOURCES);
   if (view.status === "sign-in-required") {
     return (

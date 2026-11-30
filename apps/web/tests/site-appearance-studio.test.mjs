@@ -68,6 +68,8 @@ import {
   APPEARANCE_REGISTRY,
   HOME_SECTIONS,
 } from "../src/presentation/appearance/registry.ts";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -107,7 +109,8 @@ test("ST-1 the studio page asks the step-up gate first, then only its use case w
   const code = codeOf(read(`${STUDIO}page.tsx`));
   assert.ok(
     code.includes(
-      '  await connection();\n  await requireSteppedUp("staff");\n  const view = await resolveAppearanceStudio(\n    APPEARANCE_SOURCES,\n    validateWithRegistry,\n  );\n',
+      // DEV-001 pass 7: naming the page's own route.
+      `${stepUpPrefixOf("app/staff/appearance/page.tsx")}  const view = await resolveAppearanceStudio(\n    APPEARANCE_SOURCES,\n    validateWithRegistry,\n  );\n`,
     ),
   );
   assert.equal(code.match(/\bawait /g).length, 3);

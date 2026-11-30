@@ -42,6 +42,7 @@ import {
   rowsOf,
   type RowsResult,
 } from "./professional-identity.ts";
+import type { JobScope } from "./job-worker.ts";
 import {
   isOneOf,
   isTimestamp,
@@ -187,9 +188,12 @@ export type AttorneyRequestWrites = {
 // DEV-001 (immediate processing): an accepted or declined Request runs the
 // due operational jobs inline (its notifications, the Consultation's room
 // and any payment step); nothing depends on it, and it never throws.
-async function drained(sources: { readonly drain?: () => Promise<void> }) {
+async function drained(
+  sources: { readonly drain?: (scope: JobScope) => Promise<void> },
+  requestId: string,
+) {
   try {
-    await sources.drain?.();
+    await sources.drain?.({ kind: "consultation_request", id: requestId });
   } catch {
     // What did not run stays queued for the next run or the worker route.
   }
@@ -203,8 +207,9 @@ export type AttorneyRequestSources = {
   // The server-side environment setting compared with the database's own
   // record before a decision (PS-A2 section 6).
   readonly environment: () => EnvironmentConfiguration;
-  // DEV-001 (immediate processing): the inline run after a decision.
-  readonly drain?: () => Promise<void>;
+  // DEV-001 (immediate processing): the inline run after a decision (DEV-001
+  // pass 5: of that Request's own jobs).
+  readonly drain?: (scope: JobScope) => Promise<void>;
 };
 
 // ---------------------------------------------------------------------------
@@ -764,7 +769,7 @@ async function decide(
       (state.outcome === "request_accepted" ||
         state.outcome === "request_declined")
     ) {
-      await drained(sources);
+      await drained(sources, requestId);
     }
     return state;
   } catch {

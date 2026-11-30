@@ -82,7 +82,7 @@ const WORKSPACE = (
 export default async function AttorneyOffersPage() {
   // The offers belong to each request on the server; never prerender them.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp("attorney", "/attorney/offers");
   const view = await resolveAttorneyOffers(OFFER_SOURCES);
   if (view.status === "sign-in-required") {
     return (

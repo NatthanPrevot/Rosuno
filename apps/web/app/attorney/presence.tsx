@@ -5,19 +5,28 @@
 // and the bottom-right Talk Now alert on every tab).
 //
 // Mounted once by the attorney layout, so it runs on every attorney page:
-// - the heartbeat (./schedule/heartbeat.tsx): while a page is visible the
-//   server observes this session about every 30 seconds and renews Instant
-//   mode's server lease; the browser declares nothing;
+// - the heartbeat (./schedule/heartbeat.tsx): while a page is open (DEV-001
+//   pass 5: hidden too) the server observes this session about every 30
+//   seconds and renews Instant mode's server lease; the browser declares
+//   nothing;
 // - the Talk Now switch, drawn into the sidebar's own slot when the page has
 //   one: on or off as the server's last answer says, posting the existing
 //   Instant mode action; it is disabled until the attorney profile is
 //   approved and while the platform has not configured Instant mode;
-// - the incoming-request alert: while a page is visible it asks the server
+// - the incoming-request alert: while a page is open it asks the server
 //   every 10 seconds for the Requests awaiting the attorney (the existing
 //   queue read, through the step-up gate) and shows the most urgent Talk Now
 //   Request with its server deadline counting down, Accept, Decline (with a
 //   confirmation step) and, once accepted, Join (the Consultation's own
 //   page, where Start opens the room at once);
+// - DEV-001 pass 5 (the owner's decision of 2026-11-29: Talk Now stays
+//   available in a background tab while presence and alerts stay reliable):
+//   the poll keeps running while the tab is hidden, and a Talk Now Request
+//   this tab has not seen yet raises the background alerts of
+//   src/presentation/talk-now-alerts.ts (the tab title, a desktop
+//   notification only when already permitted, a chime only after a gesture
+//   in the workspace); when Instant mode lapsed without the attorney turning
+//   it off, the server check line and the hidden tab's title say so;
 // - DEV-001 pass 3 (A-WS-2): the sidebar's Requests count, where the page
 //   has none of its own: the number of Requests that same read answers.
 // Every decision is the server's: the alert posts the existing decision
@@ -25,7 +34,7 @@
 // Nothing about the client is shown. Nothing is stored in the browser.
 
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 
 import {
@@ -42,6 +51,13 @@ import {
   durationText,
   modalityText,
 } from "../../src/presentation/request-labels.ts";
+import {
+  alertTalkNow,
+  newInstantEntries,
+  primeChime,
+  restoreTitle,
+  showTitleAlert,
+} from "../../src/presentation/talk-now-alerts.ts";
 import {
   acceptRequestAction,
   declineRequestAction,
@@ -70,7 +86,8 @@ function useSlot(id: string): HTMLElement | null {
 }
 
 // The incoming poll: the server's last answer, asked again every 10 seconds
-// while the page is visible, at once when it becomes visible, and on demand.
+// (DEV-001 pass 5: hidden too), at once when the page becomes visible, and
+// on demand.
 function useIncoming(watching: string | null) {
   const [view, setView] = useState<IncomingView | null>(null);
   const [round, setRound] = useState(0);
@@ -79,9 +96,6 @@ function useIncoming(watching: string | null) {
     let active = true;
     let timer: ReturnType<typeof setInterval> | undefined;
     const poll = async () => {
-      if (document.visibilityState !== "visible") {
-        return;
-      }
       try {
         const next = await pollIncomingAction(watching);
         if (active) {
@@ -117,11 +131,13 @@ function TalkSwitch({
   approved,
   configured,
   onChanged,
+  onToggle,
 }: {
   readonly on: boolean;
   readonly approved: boolean | null;
   readonly configured: boolean;
   readonly onChanged: () => void;
+  readonly onToggle: () => void;
 }) {
   const [pending, startTransition] = useTransition();
   const [refused, setRefused] = useState<string | null>(null);
@@ -136,6 +152,8 @@ function TalkSwitch({
     if (disabled) {
       return;
     }
+    primeChime();
+    onToggle();
     startTransition(async () => {
       const form = new FormData();
       form.set("instant", on ? "off" : "on");
@@ -495,6 +513,92 @@ export function AttorneyPresence() {
     : [];
   const showing =
     held !== null && !dismissed.includes(held.id) ? held : (urgent[0] ?? null);
+  // DEV-001 pass 5: the Talk Now Requests this tab has already seen, the one
+  // the background alert names, and whether Instant mode lapsed without the
+  // attorney turning it off.
+  const [seen, setSeen] = useState<readonly string[]>([]);
+  const [alerting, setAlerting] = useState<string | null>(null);
+  const [lapsed, setLapsed] = useState(false);
+  const last = useRef<{
+    on: boolean;
+    expiresAt: string | null;
+    missed: boolean;
+  }>({ on: false, expiresAt: null, missed: false });
+  const toggling = useRef<"no" | "sent" | "settling">("no");
+  useEffect(() => {
+    if (!ready) {
+      return;
+    }
+    const fresh = newInstantEntries(incoming.entries, seen);
+    if (fresh.length > 0) {
+      setSeen((list) => [...list, ...fresh.map((entry) => entry.id)]);
+      const first = [...fresh].sort(
+        (a, b) =>
+          Date.parse(a.decideBy ?? a.createdAt) -
+          Date.parse(b.decideBy ?? b.createdAt),
+      )[0];
+      alertTalkNow(first, (path) => router.push(path));
+      setAlerting(first.id);
+    } else if (
+      alerting !== null &&
+      !incoming.entries.some((entry) => entry.id === alerting)
+    ) {
+      // Decided elsewhere or past its deadline: the title is restored.
+      restoreTitle();
+      setAlerting(null);
+    }
+  }, [ready, incoming, seen, alerting, router]);
+  useEffect(() => {
+    if (heartbeat === null) {
+      return;
+    }
+    if (heartbeat.status !== "observed") {
+      if (heartbeat.status === "unavailable") {
+        last.current = { ...last.current, missed: true };
+      }
+      return;
+    }
+    const on = heartbeat.instant?.on ?? false;
+    const previous = last.current;
+    if (on) {
+      setLapsed(false);
+    } else if (previous.on && toggling.current === "no") {
+      // On before, off now, not turned off here: lapsed when a server check
+      // failed in between or the last deadline the server gave has passed.
+      const expired =
+        previous.expiresAt !== null &&
+        Date.parse(previous.expiresAt) <= Date.now();
+      if (previous.missed || expired) {
+        setLapsed(true);
+        showTitleAlert("off");
+      }
+    }
+    if (toggling.current === "settling") {
+      toggling.current = "no";
+      setLapsed(false);
+    }
+    last.current = {
+      on,
+      expiresAt: heartbeat.instant?.expiresAt ?? null,
+      missed: false,
+    };
+  }, [heartbeat]);
+  useEffect(() => {
+    // The chime's audio may start only from a gesture in the workspace.
+    const prime = () => primeChime();
+    const visible = () => {
+      if (document.visibilityState === "visible") {
+        restoreTitle();
+      }
+    };
+    document.addEventListener("pointerdown", prime, { once: true });
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      document.removeEventListener("pointerdown", prime);
+      document.removeEventListener("visibilitychange", visible);
+      restoreTitle();
+    };
+  }, []);
   useEffect(() => {
     if (held === null && urgent[0] !== undefined) {
       setHeld(urgent[0]);
@@ -509,7 +613,7 @@ export function AttorneyPresence() {
       setHeld(null);
     }
   }, [held, urgent, watching, ready, incoming]);
-  const check = describeHeartbeat(heartbeat);
+  const check = describeHeartbeat(heartbeat, lapsed);
   return (
     <>
       {switchSlot === null || heartbeat === null
@@ -519,7 +623,11 @@ export function AttorneyPresence() {
               on={instant?.on ?? false}
               approved={approved}
               configured={instant?.configured ?? false}
+              onToggle={() => {
+                toggling.current = "sent";
+              }}
               onChanged={() => {
+                toggling.current = "settling";
                 beatAgain();
                 router.refresh();
               }}
@@ -561,10 +669,12 @@ export function AttorneyPresence() {
             others={Math.max(urgent.length - 1, 0)}
             view={incoming}
             onWatch={(id) => {
+              restoreTitle();
               setWatching(id);
               pollAgain();
             }}
             onDone={(id) => {
+              restoreTitle();
               setDismissed((list) => [...list, id]);
               setHeld(null);
               setWatching(null);

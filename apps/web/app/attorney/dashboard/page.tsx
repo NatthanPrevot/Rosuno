@@ -360,7 +360,7 @@ function NextUp({ entry }: { readonly entry: ConsultationEntry }) {
 export default async function AttorneyDashboardPage() {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp("attorney", "/attorney/dashboard");
   const kept: Kept = {};
   const view = await resolveAttorneyDashboard(keepingSources(kept));
   if (view.status === "sign-in-required") {

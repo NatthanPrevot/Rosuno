@@ -23,13 +23,26 @@
 // current assessment's result, each line linking to where it is decided;
 // offers and hours are set by the attorney. A "Recorded" notice stays in view
 // after any change on the page (hosted-test D5).
+//
+// DEV-001 pass 5 (Feature 4): a "Profile photo" block (with the profile in
+// scope): the attorney's photo, previewed privately through the photo route,
+// its state, and Approve and Reject while it waits for review.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
+import {
+  resolveStaffPhoto,
+  type PhotoState,
+} from "../../../../src/application/attorney-photo.ts";
 import type { ProfileState } from "../../../../src/application/professional-records.ts";
-import { resolveStaffReview } from "../../../../src/application/staff-verification.ts";
+import {
+  instantShown,
+  resolveStaffReview,
+} from "../../../../src/application/staff-verification.ts";
+import { ATTORNEY_PHOTO_SOURCES } from "../../../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import { STAFF_VERIFICATION_SOURCES } from "../../../../src/infrastructure/staff/staff-verification-adapter.ts";
+import { AttorneyPortrait } from "../../../../src/presentation/attorney-portrait.tsx";
 import {
   Alert,
   Disclosure,
@@ -56,10 +69,10 @@ import {
 import { requireSteppedUp } from "../../../account/gate.ts";
 import {
   ArtifactDownload,
-  DecisionForm,
   DeterminationForm,
   DisciplineForm,
   FindingForm,
+  PhotoReviewForm,
   RecordedNotice,
   SourceUnavailableForm,
   StageForm,
@@ -78,12 +91,12 @@ const STAGE_LABELS: Readonly<Record<ProfileState, string>> = {
   removed: "Removed",
 };
 
-const KIND_HEADINGS = {
-  license: "License",
-  insurance: "Insurance",
-  discipline: "Discipline",
-  practice_area_authorisation: "Practice area",
-} as const;
+// DEV-001 pass 5 (Feature 4): the profile photo's states.
+const PHOTO_STATES: Readonly<Record<PhotoState, string>> = {
+  pending_review: "Waiting for review",
+  published: "Published",
+  rejected: "Rejected",
+};
 
 const TITLE_ID = "staff-review-title";
 
@@ -153,7 +166,7 @@ export default async function StaffReviewPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp("staff", "/staff/verification/[attorney]", params);
   const { attorney } = await params;
   const view = await resolveStaffReview(STAFF_VERIFICATION_SOURCES, attorney);
   if (view.status === "sign-in-required") {
@@ -224,6 +237,10 @@ export default async function StaffReviewPage({
     );
   }
   const profile = view.profile;
+  const photo =
+    profile === null
+      ? null
+      : await resolveStaffPhoto(ATTORNEY_PHOTO_SOURCES, view.attorneyId);
   return (
     <RecordPanel
       titleId={TITLE_ID}
@@ -364,6 +381,67 @@ export default async function StaffReviewPage({
           )}
         </Block>
       )}
+      {photo === null ? null : (
+        <Block title="Profile photo" id="staff-review-photo">
+          {photo.status !== "ready" ? (
+            <p className="st-emd">
+              The profile photo could not be read right now.
+            </p>
+          ) : photo.photo === null ? (
+            <p className="st-emd">No profile photo.</p>
+          ) : (
+            <>
+              <div className="rz-photo-preview">
+                <AttorneyPortrait
+                  name={profile?.name ?? ""}
+                  photoUrl={photo.photo.path}
+                />
+              </div>
+              <KeyValues
+                items={[
+                  [
+                    "State",
+                    <Status
+                      key="photo-state"
+                      tone={
+                        photo.photo.state === "published"
+                          ? "success"
+                          : photo.photo.state === "rejected"
+                            ? "warning"
+                            : "neutral"
+                      }
+                    >
+                      {PHOTO_STATES[photo.photo.state]}
+                    </Status>,
+                  ],
+                ]}
+              />
+              {photo.photo.state === "pending_review" ? (
+                <>
+                  <Disclosure summary="Approve the photo">
+                    <Text tone="muted">
+                      Approval lets the photo show on the attorney&apos;s public
+                      profile wherever the profile is listed.
+                    </Text>
+                    <PhotoReviewForm
+                      attorney={view.attorneyId}
+                      photo={photo.photo.sha256}
+                      decision="publish"
+                    />
+                  </Disclosure>
+                  <Disclosure summary="Reject the photo">
+                    <PhotoReviewForm
+                      attorney={view.attorneyId}
+                      photo={photo.photo.sha256}
+                      decision="reject"
+                    />
+                  </Disclosure>
+                </>
+              ) : null}
+            </>
+          )}
+        </Block>
+      )}
 
       <Block
         title="Professional records and evidence"
@@ -379,7 +457,9 @@ export default async function StaffReviewPage({
               aria-labelledby={`record-${record.id}`}
             >
               <h3 className="st-h2s" id={`record-${record.id}`}>
-                {`${KIND_HEADINGS[record.kind]}: ${record.title} (${record.jurisdiction})`}
+                {/* DEV-001 (hosted E2E D11): each title already names its
+                    kind ("License …", "Practice area: …"). */}
+                {`${record.title} (${record.jurisdiction})`}
               </h3>
               <KeyValues items={record.details} />
               {record.evidence.length === 0 ? (
@@ -401,7 +481,7 @@ export default async function StaffReviewPage({
                   <tbody>
                     {record.evidence.map((evidence) => (
                       <tr key={evidence.id}>
-                        <td>{evidence.retrievedAt}</td>
+                        <td>{instantShown(evidence.retrievedAt)}</td>
                         <td>
                           {evidence.artifactId === null ? (
                             `${evidence.sourceType}: ${evidence.sourceReference}`
@@ -448,10 +528,17 @@ export default async function StaffReviewPage({
                   Findings can be recorded once the application is under review.
                 </p>
               )}
-              {record.canDecide ? (
-                <Disclosure summary="Decide this practice-area request">
-                  <DecisionForm record={record.id} />
-                </Disclosure>
+              {/* DEV-001 pass 5: practice areas are decided on their own
+                  review page, with the attorney's dossier and history. */}
+              {record.kind === "practice_area_authorisation" ? (
+                <p className="sm">
+                  <a
+                    className="link"
+                    href={`/staff/verification/practice-areas/${record.id}`}
+                  >
+                    Open the practice-area review
+                  </a>
+                </p>
               ) : null}
             </article>
           ))

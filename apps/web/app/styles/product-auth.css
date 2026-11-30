@@ -19,3 +19,8 @@
 .rz .rz-auth .rz-columns[data-columns="2"] {
   gap: 10px;
 }
+
+/* DEV-001 pass 7 (PASS6-SPEC §4 row 28): the design's full-width account button (Auth.dc.html: width 100%, 22px above). */
+.rz .rz-btn-block {
+  width: 100%;
+}

@@ -236,6 +236,8 @@ const exportedComponents = Object.freeze(
     "Text",
     "TextAreaField",
     "TextField",
+    // DEV-001 pass 7 (PASS6-SPEC §4 row 28): the design's inline text link.
+    "TextLink",
   ].sort(),
 );
 
@@ -260,10 +262,40 @@ test("1. the design system is exactly its contracted files and entry chain", () 
       ),
     ),
   ]);
+  // DEV-001 visual reconciliation: the design's illustrative images, self-
+  // hosted byte for byte (the owner's direction of 2026-11-29; decision R-1
+  // replaces them with consented images before production), and nothing else.
+  const illustrationFiles = [
+    "attorney-video-call.jpg",
+    "client-video-self-view.jpg",
+    "home-hero-video-consultation.jpg",
+    "portrait-1.jpg",
+    "portrait-2.jpg",
+    "portrait-3.jpg",
+    "portrait-4.jpg",
+  ].map((file) => `public/images/illustrations/${file}`);
   assert.deepEqual(
     filesIn("public/"),
-    [...fontFiles, "public/icons/chevron-down.svg"].sort(),
+    [
+      ...fontFiles,
+      // DEV-001 pass 6 (PASS6-SPEC §4 row 33): the Rosuno mark as the
+      // favicon.
+      "public/favicon.svg",
+      "public/icons/chevron-down.svg",
+      ...illustrationFiles,
+    ].sort(),
   );
+  // The favicon is presentation attributes only: no style, script, link or
+  // embedded document.
+  assert.doesNotMatch(
+    read("public/favicon.svg"),
+    /<style|<script|href|foreignObject|\son[a-z]+=/i,
+  );
+  // Each illustration is a real JPEG (the start-of-image marker).
+  for (const file of illustrationFiles) {
+    const bytes = readFileSync(new URL(file, appRoot));
+    assert.deepEqual([...bytes.subarray(0, 3)], [0xff, 0xd8, 0xff], file);
+  }
   // The layout loads the one global stylesheet, which loads the entry, which
   // loads the layers in cascade order. DEV-001: website & appearance studio:
   // the layout also renders the preview loader (a client component that
@@ -333,9 +365,11 @@ test("3. stylesheets reference only same-origin assets that exist", () => {
       path,
     );
     for (const [, target] of code.matchAll(/url\(\s*"([^"]+)"\s*\)/g)) {
+      // DEV-001 visual reconciliation: also the self-hosted illustrations
+      // (the Home hero's default background).
       assert.match(
         target,
-        /^\/(?:fonts|icons)\/[a-z0-9./-]+$/,
+        /^\/(?:fonts|icons|images\/illustrations)\/[a-z0-9./-]+$/,
         `${path}: ${target}`,
       );
       assert.ok(

@@ -85,7 +85,7 @@ function GateFrame({
 export default async function AttorneyWorkspacePage() {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp("attorney", "/attorney");
   const access = await resolveAttorneyWorkspaceAccess({
     session: SUPABASE_SERVER_SESSION_SOURCE,
     attorney: ATTORNEY_PRINCIPAL_SOURCE,

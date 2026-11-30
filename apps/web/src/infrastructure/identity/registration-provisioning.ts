@@ -88,6 +88,7 @@ import {
   isClaimLimit,
   isJobErrorCode,
   isJobErrorMessage,
+  isJobScope,
   isLeaseSeconds,
   isWorkerId,
   UNKNOWN_CLAIM,
@@ -1069,6 +1070,8 @@ export async function createAuthenticationAbusePort(
 // refused, aborted, or thrown call, is "unknown", so nothing is ever
 // reported as done that the database did not answer. The database derives
 // every other value (lease, attempts, backoff, escalation, audit) itself.
+// DEV-001 pass 5: and the fourth, the scoped claim of one matter
+// (job_claim_for_matter), read exactly as job_claim's answer.
 const JOB_CALL_DEADLINE_MS = 10_000;
 
 export async function createJobWorkerPort(
@@ -1095,6 +1098,30 @@ export async function createJobWorkerPort(
             p_worker: workerId,
             p_lease_seconds: leaseSeconds,
             p_limit: limit,
+          })
+          .abortSignal(AbortSignal.timeout(JOB_CALL_DEADLINE_MS));
+        return error === null ? claimAnswerOf(data, limit) : UNKNOWN_CLAIM;
+      } catch {
+        return UNKNOWN_CLAIM;
+      }
+    },
+    claimScoped: async (workerId, leaseSeconds, limit, scope) => {
+      if (
+        !isWorkerId(workerId) ||
+        !isLeaseSeconds(leaseSeconds) ||
+        !isClaimLimit(limit) ||
+        !isJobScope(scope)
+      ) {
+        return UNKNOWN_CLAIM;
+      }
+      try {
+        const { data, error } = await admin
+          .rpc("job_claim_for_matter", {
+            p_worker: workerId,
+            p_lease_seconds: leaseSeconds,
+            p_limit: limit,
+            p_scope_type: scope.kind,
+            p_scope_id: scope.id,
           })
           .abortSignal(AbortSignal.timeout(JOB_CALL_DEADLINE_MS));
         return error === null ? claimAnswerOf(data, limit) : UNKNOWN_CLAIM;

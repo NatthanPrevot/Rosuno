@@ -9,8 +9,9 @@
 // created.
 //
 // DEV-001 (journey fixes; C-REQ-2): when the directory card already chose
-// Talk now or Schedule (the selection's availability), the path is posted as
-// that choice and not asked again; with one open legal matter it is chosen
+// Talk now or Schedule (DEV-001 pass 6: the selection's own request path,
+// never its availability filter, which stays the filter the client saw), the
+// path is posted as that choice and not asked again; with one open legal matter it is chosen
 // already; once the database records the selection the client goes straight
 // to Review for exactly the Referral it created (the link stays for a page
 // without script).
@@ -60,11 +61,7 @@ export function SelectionForm({
       router.push(requestReviewPathFor(state.referralId));
     }
   }, [state, router]);
-  const chosenPath =
-    selection.availability === "instant" ||
-    selection.availability === "scheduled"
-      ? selection.availability
-      : null;
+  const chosenPath = selection.requestPath;
   return (
     <Stack>
       {message === null ? null : (
@@ -106,6 +103,28 @@ export function SelectionForm({
             value={selection.availability}
           />
           <input type="hidden" name="page" value={String(selection.page)} />
+          {/* DEV-001 pass 6: the refinements of the list the client saw. */}
+          {selection.refinements.modality === null ? null : (
+            <input
+              type="hidden"
+              name="modality"
+              value={selection.refinements.modality}
+            />
+          )}
+          {selection.refinements.durationMinutes === null ? null : (
+            <input
+              type="hidden"
+              name="duration"
+              value={String(selection.refinements.durationMinutes)}
+            />
+          )}
+          {selection.refinements.maxPriceMinor === null ? null : (
+            <input
+              type="hidden"
+              name="max_price"
+              value={String(selection.refinements.maxPriceMinor)}
+            />
+          )}
           <Stack>
             <FieldGroup legend="Which Intake is this for?">
               {intakes.map((intake) => (

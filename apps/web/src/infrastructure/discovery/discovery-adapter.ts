@@ -23,6 +23,7 @@ import {
   type DiscoverySources,
   type DiscoveryWrites,
   type ReferralInput,
+  type Refinements,
 } from "../../application/discovery.ts";
 import {
   rowsResultOf,
@@ -212,6 +213,21 @@ const isPage = (value: unknown): value is number =>
   (value as number) <= 25;
 const AVAILABILITY = Object.freeze(["any", "instant", "scheduled"]);
 const PATHS = Object.freeze(["instant", "scheduled"]);
+// DEV-001 pass 6: the refinements as the database checks them again.
+const isRefinements = (value: Refinements): boolean =>
+  value !== null &&
+  typeof value === "object" &&
+  (value.modality === null ||
+    (typeof value.modality === "string" &&
+      /^[a-z][a-z0-9_]{1,31}$/.test(value.modality))) &&
+  (value.durationMinutes === null ||
+    (Number.isSafeInteger(value.durationMinutes) &&
+      value.durationMinutes >= 1 &&
+      value.durationMinutes <= 1440)) &&
+  (value.maxPriceMinor === null ||
+    (Number.isSafeInteger(value.maxPriceMinor) &&
+      value.maxPriceMinor >= 1 &&
+      value.maxPriceMinor <= 1_000_000_000_000));
 
 export function createDiscoveryReads(
   clientSource: RequestClientSource = createDefaultRequestClient,
@@ -233,17 +249,50 @@ export function createDiscoveryReads(
           observedRead("public_discovery_filters", deadlineMs, () =>
             client.rpc("public_discovery_filters"),
           ),
+        // DEV-001 pass 6: the directory with the client's refinements.
         directory: async (query: DirectoryQueryInput) =>
           isId(query.jurisdictionId) &&
           isOptionalId(query.practiceAreaId) &&
           AVAILABILITY.includes(query.availability) &&
-          isPage(query.page)
-            ? observedRead("public_attorney_directory", deadlineMs, () =>
-                client.rpc("public_attorney_directory", {
-                  p_jurisdiction_id: query.jurisdictionId,
-                  p_practice_area_id: query.practiceAreaId,
-                  p_availability: query.availability,
-                  p_page: query.page,
+          isPage(query.page) &&
+          isRefinements(query.refinements)
+            ? observedRead(
+                "public_attorney_directory_filtered",
+                deadlineMs,
+                () =>
+                  client.rpc("public_attorney_directory_filtered", {
+                    p_jurisdiction_id: query.jurisdictionId,
+                    p_practice_area_id: query.practiceAreaId,
+                    p_availability: query.availability,
+                    p_page: query.page,
+                    p_modality: query.refinements.modality,
+                    p_duration_minutes: query.refinements.durationMinutes,
+                    p_max_listed_price_minor: query.refinements.maxPriceMinor,
+                  }),
+              )
+            : UNREADABLE_ROWS,
+        // DEV-001 pass 6: the menus' choices and the cards' facts.
+        offerOptions: async (jurisdictionId: string) =>
+          isId(jurisdictionId)
+            ? observedRead("public_discovery_offer_options", deadlineMs, () =>
+                client.rpc("public_discovery_offer_options", {
+                  p_jurisdiction_id: jurisdictionId,
+                }),
+              )
+            : UNREADABLE_ROWS,
+        cardDetails: async (
+          jurisdictionId: string,
+          attorneyIds: readonly string[],
+        ) =>
+          isId(jurisdictionId) &&
+          attorneyIds.length >= 1 &&
+          attorneyIds.length <= 20 &&
+          attorneyIds.every(isId) &&
+          new Set(attorneyIds).size === attorneyIds.length
+            ? observedRead("public_directory_card_details", deadlineMs, () =>
+                client.rpc("public_directory_card_details", {
+                  p_jurisdiction_id: jurisdictionId,
+                  p_attorney_ids: [...attorneyIds],
                 }),
               )
             : UNREADABLE_ROWS,
@@ -266,6 +315,21 @@ export function createDiscoveryReads(
                 }),
               )
             : UNREADABLE_ROWS,
+        // DEV-001 pass 5: the public practice-area read (anon).
+        practiceAreas: async (attorneyId: string, jurisdictionId: string) =>
+          isId(attorneyId) && isId(jurisdictionId)
+            ? observedRead("public_attorney_practice_areas", deadlineMs, () =>
+                client.rpc("public_attorney_practice_areas", {
+                  p_attorney_id: attorneyId,
+                  p_jurisdiction_id: jurisdictionId,
+                }),
+              )
+            : UNREADABLE_ROWS,
+        // DEV-001 pass 7: the practice areas' home page copy (anon).
+        areaPresentations: () =>
+          observedRead("public_practice_area_presentations", deadlineMs, () =>
+            client.rpc("public_practice_area_presentations"),
+          ),
         clientReferrals: async (intakeId: string) =>
           isId(intakeId)
             ? observedRead("client_referrals", deadlineMs, () =>
@@ -306,9 +370,11 @@ export function createDiscoveryWrites(
         isOptionalId(input.practiceAreaId) &&
         PATHS.includes(input.path) &&
         AVAILABILITY.includes(input.availability) &&
-        isPage(input.page)
-          ? observedWrite("referral_create", deadlineMs, () =>
-              client.rpc("referral_create", {
+        isPage(input.page) &&
+        isRefinements(input.refinements)
+          ? // DEV-001 pass 6: the selection with the client's refinements.
+            observedWrite("referral_create_filtered", deadlineMs, () =>
+              client.rpc("referral_create_filtered", {
                 p_intake_id: input.intakeId,
                 p_attorney_id: input.attorneyId,
                 p_jurisdiction_id: input.jurisdictionId,
@@ -316,6 +382,9 @@ export function createDiscoveryWrites(
                 p_path: input.path,
                 p_availability_filter: input.availability,
                 p_page: input.page,
+                p_modality: input.refinements.modality,
+                p_duration_minutes: input.refinements.durationMinutes,
+                p_max_listed_price_minor: input.refinements.maxPriceMinor,
               }),
             )
           : REJECTED,

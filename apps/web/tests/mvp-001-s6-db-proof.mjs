@@ -1516,8 +1516,14 @@ async function inventoryChecks() {
       assert.equal(count("attorney_consultation_offers"), 0);
       // MVP-001 S11 PS-A6 adds exactly one policy type, complaint (registered
       // and checked by the S11 PS-A6 proof).
-      assert.equal(count("policy_types"), 16);
+      // DEV-001 pass 5 re-pin: and the practice-area foundation migration
+      // (20261203010000) exactly the practice_area_request policy type
+      // (checked by the DEV-001 practice-area proof), and the attorney
+      // profile photo migration (20261203050000) exactly profile_photo.
+      assert.equal(count("policy_types"), 18);
+      assert.equal(count("policy_types", "code = 'profile_photo'"), 1);
       assert.equal(count("policy_types", "code = 'complaint'"), 1);
+      assert.equal(count("policy_types", "code = 'practice_area_request'"), 1);
       assert.equal(
         sql(
           "select string_agg(tablename || '.' || policyname, ',' order by tablename, policyname) from pg_policies where schemaname = 'public' and tablename in ('consultation_requests', 'fee_calculations', 'slot_holds', 'attorney_consultation_offers');",
@@ -1609,11 +1615,26 @@ async function inventoryChecks() {
       // public reads of the published appearance of the later registered site
       // appearance migration (20261130010000).
       assert.deepEqual(executable, [
+        // DEV-001 pass 5 re-pin: and exactly the two public photo reads of the
+        // attorney profile photo migration (20261203050000).
+        "attorney_profile_photo_content(uuid,text)",
         "public_attorney_directory(uuid,uuid,text,integer)",
+        // DEV-001 pass 6 re-pin: and exactly the three public reads of the
+        // discovery refinements migration (20261204010000).
+        "public_attorney_directory_filtered(uuid,uuid,text,integer,text,integer,bigint)",
         "public_attorney_offers(uuid,uuid)",
+        "public_attorney_photo_digests(uuid[])",
+        // DEV-001 pass 5 re-pin: and exactly the public practice-area read
+        // of the practice-area discovery migration (20261203030000).
+        "public_attorney_practice_areas(uuid,uuid)",
         "public_attorney_profile(uuid,uuid)",
         "public_attorney_reviews(uuid)",
+        "public_directory_card_details(uuid,uuid[])",
         "public_discovery_filters()",
+        "public_discovery_offer_options(uuid)",
+        // DEV-001 pass 7 re-pin: and exactly the public read of the
+        // practice-area presentations migration (20261205020000).
+        "public_practice_area_presentations()",
         "public_site_appearance()",
         "public_site_appearance_asset(text)",
       ]);

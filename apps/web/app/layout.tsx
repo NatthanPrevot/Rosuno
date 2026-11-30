@@ -4,8 +4,11 @@ import type { ReactNode } from "react";
 import { AppearancePreviewLoader } from "../src/presentation/appearance/preview-loader.tsx";
 import "./globals.css";
 
+// DEV-001 pass 6 (PASS6-SPEC §4 row 33): the Rosuno mark as the favicon, a
+// same-origin SVG with presentation attributes only.
 export const metadata: Metadata = {
   title: "Rosuno",
+  icons: { icon: [{ url: "/favicon.svg", type: "image/svg+xml" }] },
 };
 
 // Root layout shared by every route and boundary. DEV-001 website and

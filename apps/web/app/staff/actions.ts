@@ -22,10 +22,12 @@ import {
   addAuthorityReference,
   cancelOperationalJob,
   changeJurisdictionLifecycle,
+  changePracticeAreaSubcategory,
   createDevelopmentTestConfiguration,
   createJurisdiction,
   createPolicyVersion,
   createPracticeArea,
+  createPracticeAreaSubcategory,
   createServiceArea,
   decideAuthorityReference,
   defineLaunchGate,
@@ -40,6 +42,7 @@ import {
   revokeCapability,
   revokeLaunchAuthorization,
   setPracticeAreaActive,
+  setPracticeAreaPresentation,
   transitionPolicyVersion,
   type ConfigurationActionState,
   type ConfigurationSources,
@@ -231,6 +234,44 @@ export async function setPracticeAreaActiveAction(
   return run(
     "setPracticeAreaActive",
     setPracticeAreaActive,
+    "catalog",
+    formData,
+  );
+}
+
+// DEV-001 pass 6: the practice-area subcategory catalogue (pass 5 functions).
+export async function createPracticeAreaSubcategoryAction(
+  _previous: ConfigurationActionState,
+  formData: FormData,
+): Promise<ConfigurationActionState> {
+  return run(
+    "createPracticeAreaSubcategory",
+    createPracticeAreaSubcategory,
+    "catalog",
+    formData,
+  );
+}
+
+export async function changePracticeAreaSubcategoryAction(
+  _previous: ConfigurationActionState,
+  formData: FormData,
+): Promise<ConfigurationActionState> {
+  return run(
+    "changePracticeAreaSubcategory",
+    changePracticeAreaSubcategory,
+    "catalog",
+    formData,
+  );
+}
+
+// DEV-001 pass 7: a practice area's home page copy (PASS6-SPEC §1.3).
+export async function setPracticeAreaPresentationAction(
+  _previous: ConfigurationActionState,
+  formData: FormData,
+): Promise<ConfigurationActionState> {
+  return run(
+    "setPracticeAreaPresentation",
+    setPracticeAreaPresentation,
     "catalog",
     formData,
   );

@@ -1197,6 +1197,9 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
       "app/appearance/draft.css/route.ts",
       "app/appearance/editor/route.ts",
       "app/appearance/theme.css/route.ts",
+      // DEV-001 pass 5 (Feature 4): the attorney profile photo route, admitted
+      // by its exact path; pinned below with the appearance routes.
+      "app/attorneys/[attorney]/photo/[asset]/route.ts",
       "app/auth/confirm/route.ts",
       "app/build-info/route.ts",
     ],
@@ -1252,6 +1255,34 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
     assert.deepEqual(
       [
         ...codeOf(appearanceSource).matchAll(
+          /^export (?:async function|function|const) (\w+)/gm,
+        ),
+      ].map((match) => match[1]),
+      ["dynamic", "GET"],
+      route,
+    );
+  }
+  // DEV-001 pass 5 (Feature 4): the attorney profile photo route has no
+  // sign-out or session capability either: it imports only the request
+  // logger, the photo adapter and the photo delivery module, names no cookie,
+  // session or authentication call itself, never ends a session, and answers
+  // GET only.
+  {
+    const route = "app/attorneys/[attorney]/photo/[asset]/route.ts";
+    const photoSource = read(route);
+    assert.deepEqual(importsOf(photoSource), [
+      "../../../../../src/infrastructure/observability/request-log.ts",
+      "../../../../../src/infrastructure/professional/attorney-photo-adapter.ts",
+      "../../../../../src/presentation/attorney-photo-delivery.ts",
+    ]);
+    assert.doesNotMatch(
+      codeOf(photoSource),
+      /sign-in\/actions|signOut|sign-?out|\.auth\.|cookies|getSession|getClaims|getUser|supabase-server|server-session-source|next\/headers|\bimport\s*\(/i,
+      route,
+    );
+    assert.deepEqual(
+      [
+        ...codeOf(photoSource).matchAll(
           /^export (?:async function|function|const) (\w+)/gm,
         ),
       ].map((match) => match[1]),
@@ -1402,6 +1433,8 @@ test("10. the sign-in page is an accessible design-system form that shows only f
     "../../src/presentation/design-system.tsx",
     "../../src/presentation/auth-frame.tsx",
     "../../src/presentation/form-entries.ts",
+    // DEV-001 pass 7: the fixed copy of the checked continuation.
+    "../../src/presentation/sign-in-entry.ts",
     "./actions.ts",
   ]);
   assert.match(
@@ -1431,7 +1464,10 @@ test("10. the sign-in page is an accessible design-system form that shows only f
     code,
     /\n {2}const continuation = continuationOf\(use\(searchParams\)\.continuation\);\n/,
   );
-  assert.equal(code.match(/\bcontinuation\b/g)?.length, 6);
+  // DEV-001 pass 7: and once handed, already checked, to the fixed copy
+  // (signInEntryOf), which only chooses among three fixed texts.
+  assert.equal(code.match(/\bcontinuation\b/g)?.length, 7);
+  assert.ok(code.includes("const entry = signInEntryOf(continuation);"));
   assert.equal(code.match(/\bsearchParams\b/g)?.length, 3);
   assert.doesNotMatch(
     code
@@ -1447,11 +1483,13 @@ test("10. the sign-in page is an accessible design-system form that shows only f
   );
   assert.match(
     code,
-    /<TextField\n\s+id="sign-in-password"\n\s+name="password"\n\s+label="Password"\n\s+type="password"\n\s+autoComplete="current-password"\n\s+required\n\s+errors=\{fieldErrors\.password\}\n\s+\/>/,
+    // DEV-001 pass 7 (Auth.dc.html): with the recovery link beside the label.
+    /<TextField\n\s+id="sign-in-password"\n\s+name="password"\n\s+label="Password"\n\s+labelAside=\{\n\s+<TextLink href="\/forgot-password" size="xs">\n\s+Forgot password\?\n\s+<\/TextLink>\n\s+\}\n\s+type="password"\n\s+autoComplete="current-password"\n\s+required\n\s+errors=\{fieldErrors\.password\}\n\s+\/>/,
   );
   assert.match(
     code,
-    /<Button variant="primary" type="submit" disabled=\{pending\}>\n\s+Sign in\n\s+<\/Button>/,
+    // DEV-001 pass 7 (Auth.dc.html): the full-width account button.
+    /<Button variant="primary" type="submit" disabled=\{pending\} block>\n\s+Sign in\n\s+<\/Button>/,
   );
   // State is read only to choose a fixed message or to present the fixed
   // field messages from validation.

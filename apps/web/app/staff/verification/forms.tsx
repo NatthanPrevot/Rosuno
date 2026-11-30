@@ -16,8 +16,12 @@
 // decided form's own panel may then be gone (an approved stage, a decided
 // request). The notice says only that a change and its audit record were
 // saved; nothing is stored.
+//
+// DEV-001 pass 5 (Feature 4): the decision on an attorney's pending profile
+// photo (publish or reject, with an optional staff note), naming the
+// attorney and the digest the reviewer saw; the server decides again.
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useMemo } from "react";
 
 import {
   INITIAL_ARTIFACT_ACCESS,
@@ -39,8 +43,12 @@ import {
   TextField,
 } from "../../../src/presentation/design-system.tsx";
 import {
+  announcing,
+  RecordedNotice,
+} from "../../../src/presentation/recorded-notice.tsx";
+import {
   changeStage,
-  decideArea,
+  decidePhoto,
   openArtifact,
   recordDetermination,
   recordDiscipline,
@@ -125,37 +133,17 @@ function Outcome({ state }: { readonly state: StaffActionState }) {
   }
 }
 
-const RECORDED_EVENT = "rosuno:staff-recorded";
+// DEV-001 (hosted E2E D7): a recorded answer is announced to the page's
+// notice when it arrives, before the refreshed page may remove the form
+// (the effect-based announcement never ran for a form that was removed).
+const isRecorded = (state: StaffActionState) => state.status === "recorded";
 
 function useForm(action: Action) {
-  const form = useActionState(action, INITIAL_STAFF_STATE);
-  const [state] = form;
-  useEffect(() => {
-    if (state.status === "recorded") {
-      window.dispatchEvent(new Event(RECORDED_EVENT));
-    }
-  }, [state]);
-  return form;
+  const announced = useMemo(() => announcing(action, isRecorded), [action]);
+  return useActionState(announced, INITIAL_STAFF_STATE);
 }
 
-// The review's "Recorded" notice: shown after any form on the page recorded
-// a change, until the reviewer dismisses it.
-export function RecordedNotice() {
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    const show = () => setShown(true);
-    window.addEventListener(RECORDED_EVENT, show);
-    return () => window.removeEventListener(RECORDED_EVENT, show);
-  }, []);
-  return shown ? (
-    <Alert tone="success" title="Recorded" role="status">
-      The change and its audit record were saved; the record below shows it.{" "}
-      <button type="button" className="st-link" onClick={() => setShown(false)}>
-        Dismiss
-      </button>
-    </Alert>
-  ) : null;
-}
+export { RecordedNotice };
 
 function EvidenceFields({
   prefix,
@@ -431,62 +419,6 @@ export function DisciplineForm({
   );
 }
 
-export function DecisionForm({ record }: { readonly record: string }) {
-  const [state, formAction, pending] = useForm(decideArea);
-  const prefix = `decision-${record}`;
-  return (
-    <form action={formAction}>
-      <Stack>
-        <Outcome state={state} />
-        <input type="hidden" name="record" value={record} />
-        <FieldGroup id={`${prefix}-decision`} legend="Decision">
-          <Choice
-            type="radio"
-            name="decision"
-            value="authorised"
-            label="Authorise this practice area"
-            required
-          />
-          <Choice
-            type="radio"
-            name="decision"
-            value="refused"
-            label="Do not authorise"
-          />
-        </FieldGroup>
-        <TextField
-          id={`${prefix}-from`}
-          name="effective_from"
-          type="datetime-local"
-          label="Effective from (UTC, required to authorise)"
-          errors={errorsOf(state, "effective_from")}
-        />
-        <TextField
-          id={`${prefix}-until`}
-          name="effective_until"
-          type="datetime-local"
-          label="Effective until (UTC, optional)"
-          errors={errorsOf(state, "effective_until")}
-        />
-        <TextAreaField
-          id={`${prefix}-note`}
-          name="note"
-          label="Basis for the decision"
-          maxLength={500}
-          rows={3}
-          required
-          errors={errorsOf(state, "note")}
-        />
-        <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
-            Record decision
-          </Button>
-        </Cluster>
-      </Stack>
-    </form>
-  );
-}
-
 const INTENT_LABELS: Readonly<Record<ReviewIntent, string>> = {
   approve: "Approve the profile stage",
   request_information: "Return to the applicant for more information",
@@ -536,6 +468,45 @@ export function StageForm({
             disabled={pending}
           >
             {INTENT_LABELS[intent]}
+          </Button>
+        </Cluster>
+      </Stack>
+    </form>
+  );
+}
+
+export function PhotoReviewForm({
+  attorney,
+  photo,
+  decision,
+}: {
+  readonly attorney: string;
+  readonly photo: string;
+  readonly decision: "publish" | "reject";
+}) {
+  const [state, formAction, pending] = useForm(decidePhoto);
+  return (
+    <form action={formAction}>
+      <Stack>
+        <Outcome state={state} />
+        <input type="hidden" name="attorney" value={attorney} />
+        <input type="hidden" name="photo" value={photo} />
+        <input type="hidden" name="decision" value={decision} />
+        <TextAreaField
+          id={`photo-${decision}-note`}
+          name="note"
+          label="Staff note (optional, staff only)"
+          maxLength={1000}
+          rows={3}
+          errors={errorsOf(state, "note")}
+        />
+        <Cluster>
+          <Button
+            variant={decision === "publish" ? "primary" : "secondary"}
+            type="submit"
+            disabled={pending}
+          >
+            {decision === "publish" ? "Approve the photo" : "Reject the photo"}
           </Button>
         </Cluster>
       </Stack>

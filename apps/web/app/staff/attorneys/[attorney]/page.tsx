@@ -55,7 +55,7 @@ export default async function AttorneyOperationsPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp("staff", "/staff/attorneys/[attorney]", params);
   const { attorney: attorneyId } = await params;
   const view = await resolveAttorneyLifecycle(
     ADMINISTRATION_SOURCES,

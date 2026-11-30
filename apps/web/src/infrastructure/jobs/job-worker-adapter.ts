@@ -43,6 +43,15 @@
 // lost or late is left to its lease; both are then taken by the next inline
 // run or by the scheduled worker route, which stays the durable backstop.
 // Nothing new runs anywhere: no queue, timer or service is added.
+//
+// DEV-001 pass 5 (action-scoped immediate processing, the owner's approval of
+// 2026-11-29): the inline run is given the matter the action changed (its
+// Consultation Request or Consultation) and claims only that matter's due
+// jobs (job_claim_for_matter: the same lease, attempts, escalation and
+// skip-locked claims), so older work elsewhere never keeps the action's own
+// jobs waiting; then it schedules one general after-commit drain (one batch
+// of five after the response), so the backlog keeps moving without delaying
+// the user. Without a scope it runs as before.
 
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 
@@ -52,6 +61,7 @@ import {
   type JobDrainResult,
   type JobHandler,
   type JobHandlers,
+  type JobScope,
   type JobWorkerPort,
 } from "../../application/job-worker.ts";
 import {
@@ -63,6 +73,7 @@ import { MEDIA_JOB_HANDLERS } from "../media/media-jobs.ts";
 import { NOTIFICATION_JOB_HANDLERS } from "../notifications/notification-jobs.ts";
 import { logRequestEvent } from "../observability/request-log.ts";
 import { PAYMENT_JOB_HANDLERS } from "../payments/payment-jobs.ts";
+import { scheduleJobDrainAfterCommit } from "./after-commit.ts";
 
 // The production handler registry: job type -> handler. It was empty in S2;
 // MVP-001 S7 registers exactly the five payment job types (payment.checkout,
@@ -215,12 +226,14 @@ export const JOB_WORKER_WIRING: JobWorkerWiring = Object.freeze({
   workerId: () => `rosuno-web:${randomUUID()}`,
 });
 
-// Runs one bounded drain. Without a verified project binding nothing is
-// claimed and the drain is unavailable. It never throws.
+// Runs one bounded drain (DEV-001 pass 5: of one matter's own jobs when a
+// scope is given). Without a verified project binding nothing is claimed and
+// the drain is unavailable. It never throws.
 export async function drainOperationalJobs(
   bounds: DrainBounds = WORKER_ROUTE_BOUNDS,
   wiring: JobWorkerWiring = JOB_WORKER_WIRING,
   timing: DrainTiming = DRAIN_TIMING,
+  scope?: JobScope,
 ): Promise<OperationalDrainResult> {
   try {
     const port = await wiring.port();
@@ -243,6 +256,7 @@ export async function drainOperationalJobs(
         budgetMs: timing.budgetMs,
       }),
       clock: wiring.clock,
+      ...(scope === undefined ? {} : { scope }),
       observer: Object.freeze({
         batch: (counts) =>
           logRequestEvent("info", "operational_jobs.batch", {
@@ -279,10 +293,28 @@ export async function drainOperationalJobs(
 // action's committed change, with the inline bounds and short deadlines (see
 // the top of this module). It never throws and answers counts only; what it
 // does not finish stays queued for the next run or the worker route.
+// DEV-001 pass 5: with the action's matter, only that matter's own due jobs
+// are claimed (awaited, so they run before the answer), and one general
+// after-commit drain is scheduled for the rest of the backlog.
 export async function runDueJobsInline(
+  scope?: JobScope,
   wiring: JobWorkerWiring = JOB_WORKER_WIRING,
+  afterCommit: () => Promise<unknown> = () => scheduleJobDrainAfterCommit(),
 ): Promise<OperationalDrainResult> {
-  return drainOperationalJobs(INLINE_BOUNDS, wiring, INLINE_TIMING);
+  const result = await drainOperationalJobs(
+    INLINE_BOUNDS,
+    wiring,
+    INLINE_TIMING,
+    scope,
+  );
+  if (scope !== undefined) {
+    try {
+      await afterCommit();
+    } catch {
+      // The worker route drains the backlog later.
+    }
+  }
+  return result;
 }
 
 // One answer of the worker route: an HTTP status and a body of fixed words

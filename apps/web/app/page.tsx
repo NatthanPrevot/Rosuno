@@ -19,20 +19,41 @@
 // form are never slots. In the studio's preview mode (rz-preview=1) the
 // page renders the editor's saved draft instead, only for a holder of
 // manage_site_appearance (decided by the use case and the database).
+//
+// DEV-001 visual reconciliation: the design's illustrative imagery is back
+// (the hero image as the figure's default background, the two ways'
+// consultation and example-calendar illustrations, the four step pictures),
+// self-hosted and drawn by the illustrations module; none represents a
+// listed attorney or carries a name, rating, review count or price. The
+// trust row returns with the attorney status statement as the design's
+// placeholder (a status claim is not ours to make).
+//
+// DEV-001 pass 6: the available-now cards show each listed attorney's
+// published profile photo from one public photo read (initials otherwise),
+// as the directory does. The design's interactions: a legal-issue filter on
+// the available-now list (a GET form back here; the server reads the
+// directory's instant list for that area and never broadens an unknown
+// one), the carousel's count and arrows, the legal-issue explorer's tabs and
+// panel, and the schedule links to the directory's scheduled filter.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import { resolvePageAppearance } from "../src/application/appearance.ts";
+import { resolvePublicPhotoPaths } from "../src/application/attorney-photo.ts";
 import {
   sectionOrderOf,
   type ValidAppearance,
 } from "../src/application/appearance-schema.ts";
 import {
   discoveryQueryOf,
+  NO_REFINEMENTS,
+  profilePathFor,
+  resolveAreaPresentations,
   resolveDirectory,
   selectionPath,
+  type AreaPresentation,
   type DirectoryView,
   type FilterOption,
 } from "../src/application/discovery.ts";
@@ -40,12 +61,29 @@ import { getShellView } from "../src/application/shell.ts";
 import { APPEARANCE_SOURCES } from "../src/infrastructure/appearance/appearance-adapter.ts";
 import { DISCOVERY_SOURCES } from "../src/infrastructure/discovery/discovery-adapter.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../src/infrastructure/identity/server-session-source.ts";
+import { ATTORNEY_PHOTO_SOURCES } from "../src/infrastructure/professional/attorney-photo-adapter.ts";
 import {
   HOME_SECTIONS,
   validateWithRegistry,
 } from "../src/presentation/appearance/registry.ts";
 import { SlotText } from "../src/presentation/appearance/slot.tsx";
 import { AttorneyCard } from "../src/presentation/attorney-card.tsx";
+import {
+  HomeAreaFilter,
+  HomeCarousel,
+} from "../src/presentation/home-available.tsx";
+import {
+  LegalIssueExplorer,
+  type LegalIssue,
+} from "../src/presentation/home-issues.tsx";
+import {
+  exampleCalendar,
+  HeroImageDescription,
+  ScheduleIllustration,
+  StepIllustration,
+  TalkNowIllustration,
+  type StepNumber,
+} from "../src/presentation/illustrations.tsx";
 import { SitePage } from "../src/presentation/site-chrome.tsx";
 import { HomeFinder } from "./home-finder.tsx";
 import { signOut } from "./sign-in/actions.ts";
@@ -57,20 +95,28 @@ export const metadata: Metadata = {
 type QueryValue = string | string[] | undefined;
 type Appearance = ValidAppearance | null;
 
-const STEPS = Object.freeze([
+const STEPS: readonly {
+  readonly step: StepNumber;
+  readonly title: string;
+  readonly detail: string;
+}[] = Object.freeze([
   {
+    step: 1,
     title: "Describe your issue",
     detail: "A few words is enough — or pick a legal issue.",
   },
   {
+    step: 2,
     title: "Choose an attorney",
     detail: "Compare practice areas, prices and availability.",
   },
   {
+    step: 3,
     title: "Request a consultation",
     detail: "It’s confirmed only once the attorney accepts.",
   },
   {
+    step: 4,
     title: "Meet by video or audio",
     detail: "Right in your browser — nothing to install.",
   },
@@ -95,24 +141,56 @@ function ArrowIcon() {
   );
 }
 
+function CompassIcon() {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8z" />
+    </svg>
+  );
+}
+
+// The directory for a jurisdiction (when known) and a practice area (when
+// chosen); DEV-001 pass 6: an area without a jurisdiction is kept, and the
+// directory then asks for the state.
 function directoryHref(
   jurisdictionId: string | null,
   practiceAreaId: string | null,
 ): string {
-  if (jurisdictionId === null) {
-    return "/find-an-attorney";
-  }
-  return `/find-an-attorney?${[
-    `jurisdiction=${jurisdictionId}`,
+  const query = [
+    ...(jurisdictionId === null ? [] : [`jurisdiction=${jurisdictionId}`]),
     ...(practiceAreaId === null ? [] : [`practice_area=${practiceAreaId}`]),
-  ].join("&")}`;
+  ];
+  return query.length === 0
+    ? "/find-an-attorney"
+    : `/find-an-attorney?${query.join("&")}`;
 }
 
-// The visitor's jurisdiction, or the only listed one.
-async function homeDirectory(jurisdiction: QueryValue): Promise<DirectoryView> {
+// The visitor's jurisdiction, or the only listed one, and (DEV-001 pass 6)
+// the legal issue the available-now filter chose: the directory's own
+// instant list for exactly that area. A malformed or unknown area is the
+// directory's "invalid" answer, never a broader list.
+async function homeDirectory(
+  jurisdiction: QueryValue,
+  practiceArea: QueryValue,
+): Promise<DirectoryView> {
   const first = await resolveDirectory(
     DISCOVERY_SOURCES,
-    discoveryQueryOf({ jurisdiction, availability: "instant" }),
+    discoveryQueryOf({
+      jurisdiction,
+      practice_area: practiceArea,
+      availability: "instant",
+    }),
   );
   if (
     first.status === "ready" &&
@@ -123,6 +201,7 @@ async function homeDirectory(jurisdiction: QueryValue): Promise<DirectoryView> {
       DISCOVERY_SOURCES,
       discoveryQueryOf({
         jurisdiction: first.jurisdictions[0].id,
+        practice_area: practiceArea,
         availability: "instant",
       }),
     );
@@ -130,18 +209,52 @@ async function homeDirectory(jurisdiction: QueryValue): Promise<DirectoryView> {
   return first;
 }
 
+// The directory's scheduled list for the home's jurisdiction and area.
+function openTimesHref(
+  jurisdictionId: string | null,
+  practiceAreaId: string | null,
+): string {
+  return `/find-an-attorney?${[
+    ...(jurisdictionId === null ? [] : [`jurisdiction=${jurisdictionId}`]),
+    ...(practiceAreaId === null ? [] : [`practice_area=${practiceAreaId}`]),
+    "availability=scheduled",
+  ].join("&")}`;
+}
+
 function AvailableNow({
   directory,
   appearance,
+  photos,
 }: {
   readonly directory: DirectoryView;
   readonly appearance: Appearance;
+  // DEV-001 pass 6: the listed attorneys' published photo addresses.
+  readonly photos: ReadonlyMap<string, string>;
 }) {
   const ready = directory.status === "ready" ? directory : null;
   const jurisdictionId = ready?.query.jurisdictionId ?? null;
   const jurisdiction =
     ready?.jurisdictions.find((option) => option.id === jurisdictionId) ?? null;
-  const entries = ready?.results?.entries ?? [];
+  const results = ready?.results ?? null;
+  const entries = results?.entries ?? [];
+  // DEV-001 pass 6: the legal issue the filter chose (only a listed one).
+  const area =
+    ready?.practiceAreas.find(
+      (option) => option.id === ready.query.practiceAreaId,
+    ) ?? null;
+  const filter =
+    ready !== null && ready.practiceAreas.length > 0 ? (
+      <HomeAreaFilter
+        areas={ready.practiceAreas.map((option) => ({
+          id: option.id,
+          name: option.name,
+        }))}
+        jurisdictionId={jurisdictionId}
+        selected={area?.id ?? null}
+      />
+    ) : null;
+  const more = entries.length > 0 && results?.nextPage !== null;
+  const shown = jurisdiction !== null && entries.length > 0;
   return (
     <section
       className="l-posrelative-z1-mt72-p96-0-88-bgpaper"
@@ -190,50 +303,64 @@ function AvailableNow({
             ))}
           </nav>
         ) : null}
-        {jurisdiction !== null && entries.length > 0 ? (
-          <div
-            className="car l-mt20"
-            aria-label="Attorneys available now"
-            role="region"
-          >
-            {entries.map((entry) => (
-              <AttorneyCard
-                key={entry.attorneyId}
-                entry={entry}
-                jurisdictionName={jurisdiction.name}
-                profileHref={`/attorneys/${entry.attorneyId}?jurisdiction=${jurisdiction.id}`}
-                talkNowHref={selectionPath({
-                  attorneyId: entry.attorneyId,
-                  jurisdictionId: jurisdiction.id,
-                  practiceAreaId: null,
-                  availability: "instant",
-                  page: 1,
-                })}
-                scheduleHref={
-                  entry.scheduledAvailability
-                    ? selectionPath({
-                        attorneyId: entry.attorneyId,
-                        jurisdictionId: jurisdiction.id,
-                        practiceAreaId: null,
-                        availability: "scheduled",
-                        page: 1,
-                      })
-                    : null
-                }
-              />
-            ))}
-          </div>
-        ) : (
+        {shown && jurisdiction !== null ? (
+          <HomeCarousel count={entries.length} more={more} filter={filter}>
+            {entries.map((entry, index) => {
+              // DEV-001 pass 6: the list the client saw is the first page of
+              // the "available now" filter for the chosen legal issue; the
+              // card's choice travels as the request path.
+              const seen = {
+                attorneyId: entry.attorneyId,
+                jurisdictionId: jurisdiction.id,
+                practiceAreaId: area?.id ?? null,
+                availability: "instant" as const,
+                page: 1,
+                refinements: NO_REFINEMENTS,
+              };
+              return (
+                <div
+                  className="rz-slide"
+                  role="group"
+                  aria-roledescription="slide"
+                  aria-label={`${index + 1} of ${entries.length}`}
+                  key={entry.attorneyId}
+                >
+                  <AttorneyCard
+                    entry={entry}
+                    jurisdictionName={jurisdiction.name}
+                    photoUrl={photos.get(entry.attorneyId) ?? null}
+                    profileHref={profilePathFor(entry.attorneyId, seen)}
+                    talkNowHref={selectionPath({
+                      ...seen,
+                      requestPath: "instant",
+                    })}
+                    scheduleHref={
+                      entry.scheduledAvailability
+                        ? selectionPath({ ...seen, requestPath: "scheduled" })
+                        : null
+                    }
+                  />
+                </div>
+              );
+            })}
+          </HomeCarousel>
+        ) : null}
+        {shown || filter === null || jurisdiction === null ? null : (
+          <div className="row between l-mt32-g24">{filter}</div>
+        )}
+        {shown ? null : (
           <div className="panel row l-mt20-p36-40-g40-jcspace-between">
             <div className="stack l-g6-mw620">
               <p className="h3 l-fs22">
-                {ready === null
+                {ready === null || ready.prompt === "invalid"
                   ? "Attorney listings aren’t available right now"
                   : ready.jurisdictions.length === 0
                     ? "No states are listed yet"
                     : jurisdiction === null
                       ? "Choose the state connected to your matter"
-                      : "No one is available right now"}
+                      : area === null
+                        ? "No one is available to talk right now"
+                        : `No ${area.name.toLowerCase()} attorneys are available right now`}
               </p>
               <p className="body">
                 Attorneys turn on Talk Now when they’re ready to take requests.
@@ -241,6 +368,12 @@ function AvailableNow({
               </p>
             </div>
             <div className="row l-g8">
+              <a
+                className="btn btn-ink"
+                href={openTimesHref(jurisdictionId, area?.id ?? null)}
+              >
+                See open times
+              </a>
               <a
                 className="btn btn-line"
                 data-rz="home.available.browse"
@@ -266,7 +399,19 @@ function AvailableNow({
   );
 }
 
-function TwoWays({ appearance }: { readonly appearance: Appearance }) {
+// DEV-001 visual reconciliation: each way ends with the design's
+// illustration (a consultation in the browser; an example calendar for the
+// current month), drawn by the illustrations module.
+function TwoWays({
+  appearance,
+  now,
+  jurisdictionId,
+}: {
+  readonly appearance: Appearance;
+  readonly now: Date;
+  // DEV-001 pass 6: the home's jurisdiction, for the open-times link.
+  readonly jurisdictionId: string | null;
+}) {
   return (
     <section
       className="l-p120-0"
@@ -293,7 +438,7 @@ function TwoWays({ appearance }: { readonly appearance: Appearance }) {
         </div>
         <div className="l-dgrid-cols1fr-1fr-g20-mt48">
           <article
-            className="well stack l-p36-36-0-ovhidden rz-way"
+            className="well stack l-p36-36-0-ovhidden"
             data-rz="home.ways.card"
           >
             <span className="kicker l-clive-ink">
@@ -312,7 +457,7 @@ function TwoWays({ appearance }: { readonly appearance: Appearance }) {
               accept, you meet right in your browser.
             </p>
             <a
-              className="link sm"
+              className="link sm l-mb26"
               data-rz="home.ways.now.link"
               data-rz-slot="home.ways.now.link"
               href="#available"
@@ -320,12 +465,29 @@ function TwoWays({ appearance }: { readonly appearance: Appearance }) {
               <SlotText appearance={appearance} id="home.ways.now.link" />
               <ArrowIcon />
             </a>
+            <TalkNowIllustration />
           </article>
           <article
-            className="well stack l-p36-36-0-ovhidden rz-way"
+            className="well stack l-p36-36-0-ovhidden"
             data-rz="home.ways.card"
           >
-            <span className="kicker">Schedule</span>
+            <span className="kicker">
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
+                <path d="M3.5 10h17M8 3v4M16 3v4" />
+              </svg>
+              Schedule
+            </span>
             <h3
               className="h3 l-mt12"
               data-rz="home.ways.schedule.title"
@@ -338,14 +500,15 @@ function TwoWays({ appearance }: { readonly appearance: Appearance }) {
               while they review your request.
             </p>
             <a
-              className="link sm"
+              className="link sm l-mb26"
               data-rz="home.ways.schedule.link"
               data-rz-slot="home.ways.schedule.link"
-              href="/find-an-attorney"
+              href={openTimesHref(jurisdictionId, null)}
             >
               <SlotText appearance={appearance} id="home.ways.schedule.link" />
               <ArrowIcon />
             </a>
+            <ScheduleIllustration calendar={exampleCalendar(now)} />
           </article>
         </div>
       </div>
@@ -384,6 +547,10 @@ function HowItWorks({ appearance }: { readonly appearance: Appearance }) {
               Four simple steps. Nothing is confirmed until the attorney
               accepts.
             </p>
+            <a className="link sm" href="/how-it-works">
+              More about how it works
+              <ArrowIcon />
+            </a>
           </div>
         </div>
         <ol
@@ -392,6 +559,7 @@ function HowItWorks({ appearance }: { readonly appearance: Appearance }) {
         >
           {STEPS.map((step, index) => (
             <li className="stack" key={step.title}>
+              <StepIllustration step={step.step} />
               <div className="row l-g12-mt24">
                 <span className="num l-fnone-w28-h28-r50pc-dgrid-picenter-7eb0e7">
                   {index + 1}
@@ -414,16 +582,31 @@ function HowItWorks({ appearance }: { readonly appearance: Appearance }) {
   );
 }
 
+// DEV-001 pass 6: the design's legal-issue explorer over the active
+// catalogue areas (the public discovery read), each linking to the
+// directory for that area. Area summaries and example situations are the
+// owner's configuration; none is written here. DEV-001 pass 7: each area's
+// summary and examples come from the public presentation read (the staff
+// catalogue's "Home page text"); an area without copy shows none.
 function BrowseByIssue({
   directory,
   appearance,
+  presentations,
 }: {
   readonly directory: DirectoryView;
   readonly appearance: Appearance;
+  readonly presentations: ReadonlyMap<string, AreaPresentation>;
 }) {
   const ready = directory.status === "ready" ? directory : null;
-  const areas: readonly FilterOption[] = ready?.practiceAreas ?? [];
+  const catalogue: readonly FilterOption[] = ready?.practiceAreas ?? [];
   const jurisdictionId = ready?.query.jurisdictionId ?? null;
+  const areas: readonly LegalIssue[] = catalogue.map((area) => ({
+    id: area.id,
+    name: area.name,
+    summary: presentations.get(area.id)?.summary ?? null,
+    examples: presentations.get(area.id)?.examples ?? [],
+    directoryHref: directoryHref(jurisdictionId, area.id),
+  }));
   return (
     <section
       className="l-p120-0-104"
@@ -458,35 +641,22 @@ function BrowseByIssue({
           </p>
         </div>
         {areas.length === 0 ? (
-          <div className="panel stack l-p32-32-28 l-mt44 rz-issues-empty">
-            <p className="h3">No legal issues are listed yet.</p>
-            <a className="link sm" href="/client/intakes">
-              Help me find an attorney
-            </a>
-          </div>
-        ) : (
-          <div className="rz-issues l-mt44" data-rz="home.issues.grid">
-            {areas.map((area) => (
-              <a
-                className="xtab rz-issue"
-                data-rz="home.issues.tile"
-                key={area.id}
-                href={directoryHref(jurisdictionId, area.id)}
-              >
-                <span className="stack l-g1-minw0">
-                  <span className="l-fff-display-fs16-fw600-ls0_012em">
-                    {area.name}
-                  </span>
-                  <span className="xs subtle">See attorneys</span>
-                </span>
+          <>
+            <div className="panel stack l-p32-32-28 l-mt44 rz-issues-empty">
+              <p className="h3">No legal issues are listed yet.</p>
+              <a className="link sm" href="/client/intakes">
+                <CompassIcon />
+                Help me find an attorney
               </a>
-            ))}
-          </div>
+            </div>
+            <p className="xs subtle l-mt14">
+              Examples only — choosing an area isn’t legal advice or a legal
+              classification.
+            </p>
+          </>
+        ) : (
+          <LegalIssueExplorer areas={areas} />
         )}
-        <p className="xs subtle l-mt14">
-          Examples only — choosing an area isn’t legal advice or a legal
-          classification.
-        </p>
       </div>
     </section>
   );
@@ -509,6 +679,24 @@ function AttorneyInvitation({
           className="well row l-g20-p26-28-26-26"
           data-rz="home.attorneys.card"
         >
+          <span
+            className="l-w44-h44-r12-dgrid-picenter-fnone-b-811191"
+            aria-hidden="true"
+          >
+            <svg
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <rect x="3" y="7" width="18" height="13" rx="2.5" />
+              <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12.5h18" />
+            </svg>
+          </span>
           <span className="stack l-f1-g2">
             <span
               className="h4 l-fs17"
@@ -540,11 +728,20 @@ function AttorneyInvitation({
             href="/for-attorneys"
           >
             <SlotText appearance={appearance} id="home.attorneys.explore" />
+            <ArrowIcon />
           </a>
         </div>
       </div>
     </section>
   );
+}
+
+// DEV-001 visual reconciliation: the design's hero image is the figure's
+// default background (product.css); a published (or, in preview mode, saved
+// draft) studio background for the figure replaces it in the stylesheet,
+// and then the designed image's description is no longer rendered.
+function heroImageReplaced(appearance: Appearance): boolean {
+  return appearance?.components?.["home.hero.figure"]?.background !== undefined;
 }
 
 function HomeHero({
@@ -587,6 +784,7 @@ function HomeHero({
             className="l-posrelative-h580-rcalcr-1_6-ovhidd-b518bf rz-hero-figure"
             data-rz="home.hero.figure"
           >
+            {heroImageReplaced(appearance) ? null : <HeroImageDescription />}
             <span className="status l-l16-bo16-h32-p0-12-fs13-fw500-cink-2">
               <svg
                 width="15"
@@ -606,6 +804,81 @@ function HomeHero({
             </span>
           </figure>
         </div>
+        <ul className="trust l-mt56">
+          <li>
+            <span className="ti">
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 3v18M8 21h8M5 7h14M5 7l-2.5 6a3 3 0 0 0 5 0zM19 7l-2.5 6a3 3 0 0 0 5 0z" />
+              </svg>
+            </span>
+            <span className="stack l-g2">
+              <span className="sm l-fw600">
+                <span className="ph">
+                  [Attorney status statement — per policy]
+                </span>
+              </span>
+              <span className="sm muted">
+                Each sets their own prices and hours
+              </span>
+            </span>
+          </li>
+          <li>
+            <span className="ti">
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="5" y="11" width="14" height="10" rx="2" />
+                <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+              </svg>
+            </span>
+            <span className="stack l-g2">
+              <span className="sm l-fw600">Private consultations</span>
+              <span className="sm muted">Video or audio · never recorded</span>
+            </span>
+          </li>
+          <li>
+            <span className="ti">
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3 12V4h8l10 10-8 8z" />
+                <circle cx="7.5" cy="8.5" r="1.5" />
+              </svg>
+            </span>
+            <span className="stack l-g2">
+              <span className="sm l-fw600">Prices before you request</span>
+              <span className="sm muted">
+                Nothing is booked until the attorney accepts
+              </span>
+            </span>
+          </li>
+        </ul>
       </div>
     </section>
   );
@@ -616,6 +889,8 @@ export default async function HomePage({
 }: {
   readonly searchParams: Promise<{
     readonly jurisdiction?: QueryValue;
+    // DEV-001 pass 6: the available-now filter's legal issue.
+    readonly practice_area?: QueryValue;
     readonly "rz-preview"?: QueryValue;
   }>;
 }) {
@@ -623,7 +898,17 @@ export default async function HomePage({
   await connection();
   const view = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);
   const { jurisdiction, "rz-preview": previewValue } = await searchParams;
-  const directory = await homeDirectory(jurisdiction);
+  // DEV-001 pass 6: the available-now filter's legal issue.
+  const { practice_area: practiceArea } = await searchParams;
+  const directory = await homeDirectory(jurisdiction, practiceArea);
+  // DEV-001 pass 7: the practice areas' home page copy (none without it).
+  const presentations = await resolveAreaPresentations(DISCOVERY_SOURCES);
+  const photos = await resolvePublicPhotoPaths(
+    ATTORNEY_PHOTO_SOURCES,
+    directory.status === "ready"
+      ? (directory.results?.entries.map((entry) => entry.attorneyId) ?? [])
+      : [],
+  );
   // The published appearance; in the studio's preview mode (exactly
   // rz-preview=1) a holder of manage_site_appearance sees the saved draft
   // (the use case decides; anyone else still sees the published version).
@@ -645,15 +930,26 @@ export default async function HomePage({
         key="home.available"
         directory={directory}
         appearance={configuration}
+        photos={photos}
       />
     ),
-    "home.ways": <TwoWays key="home.ways" appearance={configuration} />,
+    "home.ways": (
+      <TwoWays
+        key="home.ways"
+        appearance={configuration}
+        now={new Date()}
+        jurisdictionId={
+          directory.status === "ready" ? directory.query.jurisdictionId : null
+        }
+      />
+    ),
     "home.how": <HowItWorks key="home.how" appearance={configuration} />,
     "home.issues": (
       <BrowseByIssue
         key="home.issues"
         directory={directory}
         appearance={configuration}
+        presentations={presentations}
       />
     ),
     "home.attorneys": (

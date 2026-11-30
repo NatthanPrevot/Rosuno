@@ -429,7 +429,7 @@ export const REQUEST_SOURCES: RequestSources = Object.freeze({
   environment: () => readEnvironmentConfiguration(),
   // DEV-001 (immediate processing): a created or withdrawn request's jobs
   // run inline at once.
-  drain: async () => {
-    await runDueJobsInline();
+  drain: async (scope) => {
+    await runDueJobsInline(scope);
   },
 });

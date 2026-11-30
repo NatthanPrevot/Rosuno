@@ -485,6 +485,7 @@ const CARD = "src/presentation/attorney-card.tsx";
 const DIRECTORY = "app/find-an-attorney/page.tsx";
 const PROFILE = "app/attorneys/[attorney]/page.tsx";
 const HOME = "app/page.tsx";
+const HOME_ISSUES = "src/presentation/home-issues.tsx";
 const CLIENT = "src/presentation/client-account.tsx";
 const ATTORNEY = "src/presentation/attorney-workspace.tsx";
 const STAFF = "src/presentation/staff-workspace.tsx";
@@ -883,13 +884,15 @@ const HOME_COMPONENTS: readonly ComponentSpec[] = [
     ["muted"],
     { within: "home.issues" },
   ),
+  // DEV-001 pass 6: the legal-issue explorer's tab list and tiles (the
+  // design's tabs; the tile id marks each tab's text, never the control).
   instance(
     "home.issues.grid",
     "Legal issue grid",
     "grid",
     "site",
     HOME_PAGE,
-    HOME,
+    HOME_ISSUES,
     "page",
     [],
   ),
@@ -899,7 +902,7 @@ const HOME_COMPONENTS: readonly ComponentSpec[] = [
     "card",
     "site",
     HOME_PAGE,
-    HOME,
+    HOME_ISSUES,
     "page",
     ["ink", "subtle"],
   ),

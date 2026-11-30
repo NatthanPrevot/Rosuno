@@ -236,6 +236,58 @@ const WRITES = [
     { p_practice_area_id: ID(6), p_active: false },
     null,
   ],
+  // DEV-001 pass 6: the pass 5 subcategory catalogue functions.
+  [
+    (w) =>
+      w.createPracticeAreaSubcategory(
+        ID(6),
+        "synthetic_sub",
+        "Synthetic",
+        true,
+      ),
+    "staff_create_practice_area_subcategory",
+    {
+      p_practice_area_id: ID(6),
+      p_code: "synthetic_sub",
+      p_name: "Synthetic",
+      p_approval_required: true,
+    },
+    "subcategory_id",
+  ],
+  [
+    (w) =>
+      w.changePracticeAreaSubcategory(
+        ID(7),
+        "2026-11-29T10:00:00.000Z",
+        false,
+        true,
+      ),
+    "staff_change_practice_area_subcategory",
+    {
+      p_subcategory_id: ID(7),
+      p_expected_updated_at: "2026-11-29T10:00:00.000Z",
+      p_active: false,
+      p_approval_required: true,
+    },
+    null,
+  ],
+  // DEV-001 pass 7: a practice area's home page copy (PASS6-SPEC §1.3). Its
+  // one row is { outcome, updated_at }; a created answer carries the area's
+  // own id (the created record's key).
+  [
+    (w) =>
+      w.setPracticeAreaPresentation(ID(99), null, "Synthetic summary", [
+        "Synthetic example",
+      ]),
+    "staff_set_practice_area_presentation",
+    {
+      p_practice_area_id: ID(99),
+      p_expected_updated_at: null,
+      p_summary: "Synthetic summary",
+      p_examples: ["Synthetic example"],
+    },
+    "updated_at",
+  ],
   [
     (w) => w.defineLaunchGate(ID(5), "synthetic_gate", false, null),
     "staff_define_launch_gate",
@@ -336,7 +388,11 @@ test("SC-I1. each write calls exactly one fixed staff function with only its nam
             chain[0][1] === "staff_publish_intake_question_set"
               ? "published"
               : "created",
-          [column]: ID(99),
+          // DEV-001 pass 7: the presentation answers its new version.
+          [column]:
+            chain[0][1] === "staff_set_practice_area_presentation"
+              ? "2026-11-29T10:00:00+00:00"
+              : ID(99),
         },
       ],
       error: null,
@@ -948,6 +1004,12 @@ test("SC-I6. the adapter's source stays request-scoped: exact imports, named tab
       "policy_authority_references",
       "policy_types",
       "policy_versions",
+      // DEV-001 pass 7: the catalog page's home page copy, read under its
+      // row policy (staff only).
+      "practice_area_presentations",
+      // DEV-001 pass 6: the catalog page's subcategories, read under their
+      // row policy (pass 5).
+      "practice_area_subcategories",
       "practice_areas",
       "service_areas",
       "staff_profiles",

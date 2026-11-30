@@ -67,7 +67,7 @@ const shellAppFiles = Object.freeze([
   "app/global-error.tsx",
   globalStylesheet,
   "app/layout.tsx",
-  "app/loading.tsx",
+  // DEV-001 (hosted E2E D8): the root loading boundary is removed (test 3).
   "app/not-found.tsx",
 ]);
 
@@ -348,7 +348,9 @@ test("2. root layout is shared by every route and renders its children", () => {
   );
   assert.match(
     source,
-    /export const metadata: Metadata = \{\s*title: "Rosuno",\s*\};/,
+    // DEV-001 pass 6 (PASS6-SPEC §4 row 33, the design's Rosuno mark): and
+    // the favicon, one same-origin SVG.
+    /export const metadata: Metadata = \{\s*title: "Rosuno",\s*icons: \{ icon: \[\{ url: "\/favicon\.svg", type: "image\/svg\+xml" \}\] \},\s*\};/,
   );
   // The component is its return alone: no code runs in its parameters or
   // before its JSX tree.
@@ -367,45 +369,44 @@ test("2. root layout is shared by every route and renders its children", () => {
   });
 });
 
-test("3. loading boundary renders generic status without artificial delay", () => {
-  // DEV-001 pass 3 (N-P1): the design's loading state in the site frame:
-  // the same generic status, now visually hidden beside skeleton blocks
-  // (class names only). Still one component that is its return alone, with
-  // no import, no expression, no effect and no timer.
-  const source = read("app/loading.tsx");
-  assert.match(
-    source,
-    /^export default function Loading\(\) \{\n {2}return \(\n[\s\S]*\n {2}\);\n\}\n$/,
+test("3. no loading boundary sits above a page that can answer not found", () => {
+  // DEV-001 (hosted E2E D8): a loading boundary streams its segment's pages,
+  // so the response's status is sent before a page can call notFound() and a
+  // missing record answered 200 with the not-found page. The root boundary
+  // (formerly this test's generic loading status) is removed, and every
+  // remaining loading boundary sits only above pages that never answer not
+  // found; Next.js keeps the current page on screen while the next one
+  // renders.
+  assert.equal(existsSync(new URL("app/loading.tsx", appRoot)), false);
+  const pages = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(new URL(dir, appRoot), {
+      withFileTypes: true,
+    })) {
+      const path = `${dir}${entry.name}`;
+      if (entry.isDirectory()) {
+        walk(`${path}/`);
+      } else if (entry.name === "page.tsx") {
+        pages.push(path);
+      }
+    }
+  };
+  walk("app/");
+  const notFoundPages = pages.filter((page) =>
+    /\bnotFound\(\)/.test(codeOf(read(page))),
   );
-  assert.match(
-    source,
-    /<p className="sr-only" role="status">\s*Loading\.\.\.\s*<\/p>/,
-  );
-  assert.deepEqual(importsOf(source), []);
-  assert.doesNotMatch(
-    codeOf(source),
-    /useEffect|useLayoutEffect|setTimeout|setInterval|requestAnimationFrame|queueMicrotask|globalThis|window\.|document\.|console\.|dangerouslySetInnerHTML/,
-  );
-  assert.deepEqual(componentShape(source), {
-    functions: 1,
-    returns: 1,
-    arrows: 0,
-    tags: ["div", "div", "section", "p", "div", "div", "div", "div"],
-    attributes: [
-      "className",
-      "className",
-      "className",
-      "aria-busy",
-      "className",
-      "role",
-      "className",
-      "className",
-      "className",
-      "className",
-    ],
-    expressions: [],
-    text: ["Loading..."],
-  });
+  assert.ok(notFoundPages.length >= 5);
+  for (const page of notFoundPages) {
+    const segments = page.split("/").slice(0, -1);
+    for (let n = 1; n <= segments.length; n += 1) {
+      const loading = `${segments.slice(0, n).join("/")}/loading.tsx`;
+      assert.equal(
+        existsSync(new URL(loading, appRoot)),
+        false,
+        `${page}: ${loading}`,
+      );
+    }
+  }
 });
 
 test("4. not-found boundary renders generic unknown-route text", () => {
@@ -443,14 +444,23 @@ test("4. not-found boundary renders generic unknown-route text", () => {
       ],
     },
   );
-  assert.deepEqual(
-    [...new Set(shape.tags)].sort(),
-    ["a", "div", "h1", "header", "p", "section", "span"],
-  );
-  assert.deepEqual(
-    [...new Set(shape.attributes)].sort(),
-    ["aria-hidden", "aria-label", "aria-labelledby", "className", "href", "id"],
-  );
+  assert.deepEqual([...new Set(shape.tags)].sort(), [
+    "a",
+    "div",
+    "h1",
+    "header",
+    "p",
+    "section",
+    "span",
+  ]);
+  assert.deepEqual([...new Set(shape.attributes)].sort(), [
+    "aria-hidden",
+    "aria-label",
+    "aria-labelledby",
+    "className",
+    "href",
+    "id",
+  ]);
   assert.deepEqual(
     [...source.matchAll(/href="([^"]*)"/g)].map((m) => m[1]),
     ["/", "/", "/help"],
@@ -1106,15 +1116,27 @@ test("12. presentation reaches application state only through application module
     // and the text slot component.
     "react",
     "../src/application/appearance.ts",
+    // DEV-001 pass 6: the listed attorneys' published photos (pass 5's
+    // public photo read), as on the directory.
+    "../src/application/attorney-photo.ts",
     "../src/application/appearance-schema.ts",
     "../src/application/discovery.ts",
     "../src/application/shell.ts",
     "../src/infrastructure/appearance/appearance-adapter.ts",
     "../src/infrastructure/discovery/discovery-adapter.ts",
     "../src/infrastructure/identity/server-session-source.ts",
+    "../src/infrastructure/professional/attorney-photo-adapter.ts",
     "../src/presentation/appearance/registry.ts",
     "../src/presentation/appearance/slot.tsx",
     "../src/presentation/attorney-card.tsx",
+    // DEV-001 pass 6: the design's Home interactions (Home.dc.html): the
+    // available-now filter and carousel, and the legal-issue explorer.
+    "../src/presentation/home-available.tsx",
+    "../src/presentation/home-issues.tsx",
+    // DEV-001 visual reconciliation: the design's illustrations (the hero
+    // image's description, the two ways and the how-it-works steps), static
+    // presentation only.
+    "../src/presentation/illustrations.tsx",
     "../src/presentation/site-chrome.tsx",
     "./home-finder.tsx",
     "./sign-in/actions.ts",
@@ -1258,7 +1280,12 @@ test("13. generic shell contains no feature-specific business logic or records",
       .replace(/^"use client";\n/, "")
       .replace(/^import [^;]*;\n/gm, "")
       .replace(/^type \w+ = \{\n[^}]*\};\n/gm, "")
-      .replace(/^export const metadata: Metadata = \{\n[^}]*\};\n/m, "");
+      // DEV-001 pass 6 (PASS6-SPEC §4 row 33): the root metadata's one
+      // nested literal is the favicon.
+      .replace(
+        /^export const metadata: Metadata = \{\n(?:[^{}\n]*\n| {2}icons: \{ icon: \[\{ url: "\/favicon\.svg", type: "image\/svg\+xml" \}\] \},\n)*\};\n/m,
+        "",
+      );
     assert.equal(preamble.trim(), "", file);
   }
 });
@@ -1279,8 +1306,9 @@ test("14. generated Next.js state stays in ignored app-local locations", async (
   // DEV-001: website & appearance studio: one more fixed rule, the
   // appearance image headers, and (G3, D3 pending owner decision) two more,
   // the studio page frame source and the preview framing rule (all pinned in
-  // full by tests/security-headers.test.mjs).
-  assert.equal((await nextConfig.headers()).length, 5);
+  // full by tests/security-headers.test.mjs). DEV-001 pass 5 (Feature 4): one
+  // more, the attorney profile photo route's image headers (pinned there too).
+  assert.equal((await nextConfig.headers()).length, 6); // DEV-001
   // Next.js copies every own key of the config, enumerable or not, and runs it
   // in its own process, so the file itself is exactly these three directives
   // and their fixed header values: nothing hidden or conditional on how it is
@@ -1299,13 +1327,22 @@ test("14. generated Next.js state stays in ignored app-local locations", async (
   // page policy: frame-src self for the studio page, and
   // frame-ancestors self and SAMEORIGIN for page addresses with exactly
   // rz-preview=1 (every case pinned in tests/security-headers.test.mjs).
+  // DEV-001 pass 5 (Feature 4): the page rule also leaves out exactly the
+  // paths the profile photo route answers; their own rule, the last one,
+  // gives them the image headers.
   assert.equal(
     codeOf(read("next.config.ts")),
-    'import type { NextConfig } from "next";\nconst SUPABASE_ORIGIN =\n  /^(?:https:\\/\\/[a-z]{20}\\.supabase\\.co|http:\\/\\/(?:127\\.0\\.0\\.1|localhost):54321)$/;\n\nfunction mediaSource(url: string | undefined): string {\n  const origin = typeof url === "string" ? url.replace(/\\/$/, "") : "";\n  return SUPABASE_ORIGIN.test(origin) ? origin : "\'none\'";\n}\nconst DAILY_DOMAIN_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;\n\nfunction frameSource(label: string | undefined): string {\n  return typeof label === "string" && DAILY_DOMAIN_LABEL.test(label)\n    ? `https://${label}.daily.co`\n    : "\'none\'";\n}\n\nconst CONTENT_SECURITY_POLICY = [\n  "default-src \'self\'",\n  "script-src \'self\' \'unsafe-inline\'",\n  "style-src \'self\'",\n  "img-src \'self\'",\n  "font-src \'self\'",\n  "connect-src \'self\'",\n  `media-src ${mediaSource(process.env.NEXT_PUBLIC_SUPABASE_URL)}`,\n  `frame-src ${frameSource(process.env.ROSUNO_DAILY_DOMAIN)}`,\n  "object-src \'none\'",\n  "base-uri \'none\'",\n  "form-action \'self\'",\n  "frame-ancestors \'none\'",\n].join("; ");\n\nconst TRANSPORT_SECURITY = {\n  key: "Strict-Transport-Security",\n  value: "max-age=31536000; includeSubDomains",\n};\n\nconst SECURITY_HEADERS = [\n  { key: "Content-Security-Policy", value: CONTENT_SECURITY_POLICY },\n  { key: "X-Frame-Options", value: "DENY" },\n  { key: "Referrer-Policy", value: "same-origin" },\n  { key: "X-Content-Type-Options", value: "nosniff" },\n  TRANSPORT_SECURITY,\n];\nconst ASSET_HEADERS = [\n  {\n    key: "Content-Security-Policy",\n    value: "default-src \'none\'; frame-ancestors \'none\'; sandbox",\n  },\n  { key: "X-Frame-Options", value: "DENY" },\n  { key: "Referrer-Policy", value: "same-origin" },\n  { key: "X-Content-Type-Options", value: "nosniff" },\n  { key: "Cross-Origin-Resource-Policy", value: "same-origin" },\n  TRANSPORT_SECURITY,\n];\nconst PREVIEW_FRAMING_RULES = [\n  {\n    source: "/staff/appearance",\n    headers: [\n      {\n        key: "Content-Security-Policy",\n        value: CONTENT_SECURITY_POLICY.replace(\n          /frame-src [^;]+/,\n          "frame-src \'self\'",\n        ),\n      },\n    ],\n  },\n  {\n    source: "/((?!auth/confirm$|appearance/).*)",\n    has: [{ type: "query" as const, key: "rz-preview", value: "1" }],\n    headers: [\n      {\n        key: "Content-Security-Policy",\n        value: CONTENT_SECURITY_POLICY.replace(\n          "frame-ancestors \'none\'",\n          "frame-ancestors \'self\'",\n        ),\n      },\n      { key: "X-Frame-Options", value: "SAMEORIGIN" },\n    ],\n  },\n];\n\nconst nextConfig: NextConfig = {\n  agentRules: false,\n  distDir: "dist",\n  async headers() {\n    return [\n      {\n        source: "/((?!auth/confirm$|appearance/assets/[^/]+$).*)",\n        headers: SECURITY_HEADERS,\n      },\n      { source: "/auth/confirm", headers: [TRANSPORT_SECURITY] },\n      { source: "/appearance/assets/:asset", headers: ASSET_HEADERS },\n      ...PREVIEW_FRAMING_RULES,\n    ];\n  },\n};\n\nexport default nextConfig;\n',
+    'import type { NextConfig } from "next";\nconst SUPABASE_ORIGIN =\n  /^(?:https:\\/\\/[a-z]{20}\\.supabase\\.co|http:\\/\\/(?:127\\.0\\.0\\.1|localhost):54321)$/;\n\nfunction mediaSource(url: string | undefined): string {\n  const origin = typeof url === "string" ? url.replace(/\\/$/, "") : "";\n  return SUPABASE_ORIGIN.test(origin) ? origin : "\'none\'";\n}\nconst DAILY_DOMAIN_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;\n\nfunction frameSource(label: string | undefined): string {\n  return typeof label === "string" && DAILY_DOMAIN_LABEL.test(label)\n    ? `https://${label}.daily.co`\n    : "\'none\'";\n}\n\nconst CONTENT_SECURITY_POLICY = [\n  "default-src \'self\'",\n  "script-src \'self\' \'unsafe-inline\'",\n  "style-src \'self\'",\n  "img-src \'self\'",\n  "font-src \'self\'",\n  "connect-src \'self\'",\n  `media-src ${mediaSource(process.env.NEXT_PUBLIC_SUPABASE_URL)}`,\n  `frame-src ${frameSource(process.env.ROSUNO_DAILY_DOMAIN)}`,\n  "object-src \'none\'",\n  "base-uri \'none\'",\n  "form-action \'self\'",\n  "frame-ancestors \'none\'",\n].join("; ");\n\nconst TRANSPORT_SECURITY = {\n  key: "Strict-Transport-Security",\n  value: "max-age=31536000; includeSubDomains",\n};\n\nconst SECURITY_HEADERS = [\n  { key: "Content-Security-Policy", value: CONTENT_SECURITY_POLICY },\n  { key: "X-Frame-Options", value: "DENY" },\n  { key: "Referrer-Policy", value: "same-origin" },\n  { key: "X-Content-Type-Options", value: "nosniff" },\n  TRANSPORT_SECURITY,\n];\nconst ASSET_HEADERS = [\n  {\n    key: "Content-Security-Policy",\n    value: "default-src \'none\'; frame-ancestors \'none\'; sandbox",\n  },\n  { key: "X-Frame-Options", value: "DENY" },\n  { key: "Referrer-Policy", value: "same-origin" },\n  { key: "X-Content-Type-Options", value: "nosniff" },\n  { key: "Cross-Origin-Resource-Policy", value: "same-origin" },\n  TRANSPORT_SECURITY,\n];\nconst PREVIEW_FRAMING_RULES = [\n  {\n    source: "/staff/appearance",\n    headers: [\n      {\n        key: "Content-Security-Policy",\n        value: CONTENT_SECURITY_POLICY.replace(\n          /frame-src [^;]+/,\n          "frame-src \'self\'",\n        ),\n      },\n    ],\n  },\n  {\n    source: "/((?!auth/confirm$|appearance/).*)",\n    has: [{ type: "query" as const, key: "rz-preview", value: "1" }],\n    headers: [\n      {\n        key: "Content-Security-Policy",\n        value: CONTENT_SECURITY_POLICY.replace(\n          "frame-ancestors \'none\'",\n          "frame-ancestors \'self\'",\n        ),\n      },\n      { key: "X-Frame-Options", value: "SAMEORIGIN" },\n    ],\n  },\n];\nconst NOT_INDEXED_CLASSES: readonly string[] = ["development", "staging"];\nconst NOT_INDEXED_RULES = NOT_INDEXED_CLASSES.includes(\n  process.env.ROSUNO_ENVIRONMENT_CLASS ?? "",\n)\n  ? [\n      {\n        source: "/:path*",\n        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],\n      },\n    ]\n  : [];\n\nconst nextConfig: NextConfig = {\n  agentRules: false,\n  distDir: "dist",\n  async headers() {\n    return [\n      {\n        source:\n          "/((?!auth/confirm$|appearance/assets/[^/]+$|attorneys/[^/]+/photo/[^/]+$).*)",\n        headers: SECURITY_HEADERS,\n      },\n      { source: "/auth/confirm", headers: [TRANSPORT_SECURITY] },\n      { source: "/appearance/assets/:asset", headers: ASSET_HEADERS },\n      ...PREVIEW_FRAMING_RULES,\n      {\n        source: "/attorneys/:attorney/photo/:asset",\n        headers: ASSET_HEADERS,\n      },\n      ...NOT_INDEXED_RULES,\n    ];\n  },\n};\n\nexport default nextConfig;\n',
   );
+  // DEV-001 pass 7 (PASS6-SPEC §5, PASS3 N-P2): and exactly one more, the
+  // configured environment class, which adds only the non-production
+  // crawler header for exactly "development" or "staging" (every case
+  // pinned in tests/security-headers.test.mjs); it changes no security
+  // header.
   assert.deepEqual(read("next.config.ts").match(/process\.env\.\w+/g), [
     "process.env.NEXT_PUBLIC_SUPABASE_URL",
     "process.env.ROSUNO_DAILY_DOMAIN",
+    "process.env.ROSUNO_ENVIRONMENT_CLASS",
   ]);
   // Next.js loads next.config.js or next.config.mjs ahead of next.config.ts,
   // so no other config file may exist beside it.

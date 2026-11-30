@@ -7,14 +7,17 @@
 // workspaces the account holds; sign-out is the existing server action. A
 // request that is not signed in, or whose standing cannot be read, draws
 // nothing here (each page shows its own signed-out or unavailable state).
-// It reads nothing the request carries and decides no access.
+// It reads nothing the request carries and decides no access. DEV-001
+// (hosted E2E D6): it reads the standing with the staff requests for more
+// information (only for an application in progress), so its label matches
+// the application page ("More information needed").
 
 import {
   accountSummaryOf,
   resolveAccountStanding,
   type WorkspaceRole,
 } from "../../src/application/workspace-routing.ts";
-import { ACCOUNT_STANDING_SOURCES } from "../../src/infrastructure/identity/account-standing-source.ts";
+import { ACCOUNT_STANDING_WITH_REQUESTS } from "../../src/infrastructure/identity/account-standing-source.ts";
 import { AccountStrip } from "../../src/presentation/account-strip.tsx";
 import { signOut } from "../sign-in/actions.ts";
 
@@ -24,7 +27,7 @@ export async function SignedInStrip({
   readonly area: WorkspaceRole | null;
 }) {
   const summary = accountSummaryOf(
-    await resolveAccountStanding(ACCOUNT_STANDING_SOURCES),
+    await resolveAccountStanding(ACCOUNT_STANDING_WITH_REQUESTS),
     area,
   );
   return summary === null ? null : (

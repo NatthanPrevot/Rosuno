@@ -25,6 +25,8 @@ import { PRACTICE_AREA_COLUMNS } from "../src/application/professional-records.t
 import {
   AUTHORITY_COLUMNS,
   CAPABILITY_DEFINITION_COLUMNS,
+  CATALOG_PRESENTATION_COLUMNS,
+  CATALOG_SUBCATEGORY_COLUMNS,
   CONFIGURATION_JURISDICTION_COLUMNS,
   CONFIGURATION_POLICY_COLUMNS,
   GATE_EVALUATION_COLUMNS,
@@ -101,6 +103,10 @@ export function createWorld() {
     launch_gate_evaluations: [],
     launch_authorizations: [],
     practice_areas: [],
+    // DEV-001 pass 6: the subcategory catalogue (pass 5).
+    practice_area_subcategories: [],
+    // DEV-001 pass 7: the practice areas' home page copy.
+    practice_area_presentations: [],
     intake_question_sets: [],
     operational_jobs: [],
     // MVP-001 S3 part 2: Intakes (id, state, created_at only) and their
@@ -275,6 +281,22 @@ export function addAuthorization(world, jurisdictionId, overrides = {}) {
   return row;
 }
 
+// DEV-001 pass 6: one subcategory of a practice area.
+export function addSubcategory(world, areaId, n, overrides = {}) {
+  const row = {
+    id: idOf(16, n),
+    practice_area_id: areaId,
+    code: `synthetic_sub_${String(n).padStart(3, "0")}`,
+    name: `Synthetic subcategory ${n}`,
+    active: true,
+    approval_required: false,
+    updated_at: stamp(world.now - n * 1000),
+    ...overrides,
+  };
+  world.practice_area_subcategories.push(row);
+  return row;
+}
+
 export function addPracticeArea(world, n, active = true) {
   const id = idOf(6, n);
   world.practice_areas.push({
@@ -416,6 +438,14 @@ function policies(world, authId) {
     practice_areas: (a) =>
       a.active ||
       holds("manage_attorney_verification", null, true) ||
+      holds("manage_jurisdiction_configuration", null),
+    // DEV-001 pass 6: practice_area_subcategories_select (pass 5).
+    practice_area_subcategories: (c) =>
+      c.active ||
+      holds("manage_attorney_verification", null, true) ||
+      holds("manage_jurisdiction_configuration", null),
+    // DEV-001 pass 7: practice_area_presentations_select.
+    practice_area_presentations: () =>
       holds("manage_jurisdiction_configuration", null),
     capability_definitions: () => holds("manage_staff_capabilities", null),
     capability_grants: () => holds("manage_staff_capabilities", null),
@@ -574,6 +604,37 @@ export function configurationReadsFor(world, authId) {
         PRACTICE_AREA_COLUMNS,
         (a, b) => compare(a.code, b.code) || compare(a.id, b.id),
       )(offset, count),
+    ),
+    practiceAreaSubcategories: call("practiceAreaSubcategories", async (ids) =>
+      rows(
+        world.practice_area_subcategories
+          .filter(
+            (c) =>
+              ids.includes(c.practice_area_id) &&
+              visible.practice_area_subcategories(c),
+          )
+          .sort(
+            (a, b) =>
+              compare(a.practice_area_id, b.practice_area_id) ||
+              compare(a.code, b.code) ||
+              compare(a.id, b.id),
+          )
+          .slice(0, 1001)
+          .map((c) => pick(c, CATALOG_SUBCATEGORY_COLUMNS)),
+      ),
+    ),
+    // DEV-001 pass 7: the home page copy of one page's areas.
+    practiceAreaPresentations: call("practiceAreaPresentations", async (ids) =>
+      rows(
+        world.practice_area_presentations
+          .filter(
+            (p) =>
+              ids.includes(p.practice_area_id) &&
+              visible.practice_area_presentations(p),
+          )
+          .sort((a, b) => compare(a.practice_area_id, b.practice_area_id))
+          .map((p) => pick(p, CATALOG_PRESENTATION_COLUMNS)),
+      ),
     ),
     staffMembers: call("staffMembers", async (offset, count) =>
       list(
@@ -783,6 +844,7 @@ export const ROW_WRITES = Object.freeze([
   "createJurisdiction",
   "createServiceArea",
   "createPracticeArea",
+  "createPracticeAreaSubcategory",
   "defineLaunchGate",
   "recordLaunchGateEvaluation",
   "grantLaunchAuthorization",
@@ -802,6 +864,11 @@ export const WRITE_NAMES = Object.freeze([
   "createServiceArea",
   "createPracticeArea",
   "setPracticeAreaActive",
+  // DEV-001 pass 6.
+  "createPracticeAreaSubcategory",
+  "changePracticeAreaSubcategory",
+  // DEV-001 pass 7 (answers "applied" unless a test configures it).
+  "setPracticeAreaPresentation",
   "defineLaunchGate",
   "recordLaunchGateEvaluation",
   "grantLaunchAuthorization",

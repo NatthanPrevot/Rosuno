@@ -325,6 +325,22 @@
   font-size: 13px;
 }
 
+/* DEV-001 (hosted E2E D11): a record's evidence table wraps its long cells
+   inside the card instead of cutting off its last (Reviewer) column; on a
+   phone it keeps a readable width and scrolls sideways. */
+.W.st .st-subcard .rz-table {
+  table-layout: fixed;
+}
+.W.st .st-subcard .rz-table th,
+.W.st .st-subcard .rz-table td {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .W.st .st-subcard .rz-table {
+    min-width: 560px;
+  }
+}
+
 /* ---------- DEV-001: the website and appearance studio (/staff/appearance) ---------- */
 /* The studio keeps the owner's design whatever theme is published: its root sets every workspace token back to the
    owner's workspace value, and the three appearance hooks back to the guaranteed-invalid value (so every wrapped

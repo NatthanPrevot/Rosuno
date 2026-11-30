@@ -47,6 +47,7 @@ import {
   type Refusal,
   type RowsResult,
 } from "./professional-identity.ts";
+import type { JobScope } from "./job-worker.ts";
 import {
   isOneOf,
   isTimestamp,
@@ -267,15 +268,19 @@ export type RequestSources = {
   readonly environment: () => EnvironmentConfiguration;
   // DEV-001 (immediate processing): runs the due operational jobs inline
   // after a committed creation or withdrawal (its notifications and any
-  // payment step it started); nothing depends on it.
-  readonly drain?: () => Promise<void>;
+  // payment step it started); nothing depends on it. DEV-001 pass 5: the
+  // jobs of that Request only (its matter).
+  readonly drain?: (scope: JobScope) => Promise<void>;
 };
 
 // DEV-001: the inline run never changes or delays an answer beyond its own
 // short deadlines, and never throws.
-async function drained(sources: { readonly drain?: () => Promise<void> }) {
+async function drained(
+  sources: { readonly drain?: (scope: JobScope) => Promise<void> },
+  requestId: string,
+) {
   try {
-    await sources.drain?.();
+    await sources.drain?.({ kind: "consultation_request", id: requestId });
   } catch {
     // What did not run stays queued for the next run or the worker route.
   }
@@ -1022,7 +1027,7 @@ export async function createConsultationRequest(
         if (!isUuid(answer.requestId)) {
           return STATE("outcome-unknown");
         }
-        await drained(sources);
+        await drained(sources, answer.requestId);
         return Object.freeze({
           status: "created",
           requestId: answer.requestId,
@@ -1442,7 +1447,7 @@ export async function withdrawConsultationRequest(
     }
     switch (answer.outcome) {
       case "withdrawn":
-        await drained(sources);
+        await drained(sources, requestId);
         return WITHDRAW_STATE("withdrawn");
       case "expired":
         return WITHDRAW_STATE("expired");

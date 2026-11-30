@@ -77,6 +77,8 @@ export const STAFF_VERIFICATION_SOURCES = delegate;
 export const DISCOVERY_SOURCES = Object.freeze({ reads: async () => null });
 export const OFFER_SOURCES = Object.freeze({});
 export const ATTORNEY_SCHEDULE_SOURCES = Object.freeze({});
+export const PRACTICE_AREA_SOURCES = delegate;
+export const ATTORNEY_PHOTO_SOURCES = Object.freeze({});
 `;
 const NEXT_SERVER = `import { wiring } from "./wiring.mjs";
 export async function connection() { wiring.log.push("connection"); }
@@ -93,6 +95,7 @@ const ACTIONS = `const action = async (state) => state;
 export const saveDetails = action, saveLicense = action, saveInsurance = action, requestArea = action, changeAreaRequest = action, submitForReview = action;
 export const recordFinding = action, recordUnavailableSource = action, recordDiscipline = action, decideArea = action, changeStage = action, recordDetermination = action;
 export const openArtifact = action;
+export const uploadPhoto = action, removePhoto = action, decidePhoto = action;
 `;
 
 const directory = mkdtempSync(join(tmpdir(), "rosuno-p3-003-"));
@@ -127,6 +130,21 @@ write(
     },
   ),
 );
+// DEV-001 (hosted E2E D7): the staff pages' "Recorded" notice.
+write(
+  "recorded-notice.mjs",
+  relink(
+    transpile(
+      read("src/presentation/recorded-notice.tsx"),
+      "recorded-notice.tsx",
+    ),
+    {
+      react,
+      "react/jsx-runtime": jsxRuntime,
+      "./design-system.tsx": target("design-system.mjs"),
+    },
+  ),
+);
 write(
   "attorney-forms.mjs",
   relink(transpile(read("app/attorney/professional/forms.tsx"), "forms.tsx"), {
@@ -138,6 +156,17 @@ write(
     "../../../src/presentation/design-system.tsx": target("design-system.mjs"),
     "./actions.ts": target("actions.mjs"),
   }),
+);
+// DEV-001 pass 5 (Feature 4): the attorney portrait, linked as written.
+write(
+  "attorney-portrait.mjs",
+  relink(
+    transpile(
+      read("src/presentation/attorney-portrait.tsx"),
+      "attorney-portrait.tsx",
+    ),
+    { "react/jsx-runtime": jsxRuntime },
+  ),
 );
 // DEV-001: the owner's UI/UX design's workspace frame, linked as written.
 write(
@@ -186,6 +215,24 @@ write(
     "../../../src/presentation/sticky-disclosure.tsx": target(
       "sticky-disclosure.mjs",
     ),
+    // DEV-001 pass 5: the practice-area summary and application rule (here
+    // the practice-area read answers nothing usable, so the page falls back
+    // to the database's own checks at submission).
+    "../../../src/application/practice-areas.ts": real(
+      "src/application/practice-areas.ts",
+    ),
+    "../../../src/infrastructure/professional/practice-area-adapter.ts":
+      target("wiring.mjs"),
+    // DEV-001 pass 5 (Feature 4): the profile photo card (here the photo
+    // sources answer nothing usable, so the card says it could not be read).
+    "../../../src/application/attorney-photo.ts": real(
+      "src/application/attorney-photo.ts",
+    ),
+    "../../../src/infrastructure/professional/attorney-photo-adapter.ts":
+      target("wiring.mjs"),
+    "../../../src/presentation/attorney-portrait.tsx": target(
+      "attorney-portrait.mjs",
+    ),
   }),
 );
 // DEV-001: the owner's UI/UX design's staff workspace presentation, linked
@@ -209,6 +256,9 @@ write(
       "src/application/staff-verification.ts",
     ),
     "../../../src/presentation/design-system.tsx": target("design-system.mjs"),
+    "../../../src/presentation/recorded-notice.tsx": target(
+      "recorded-notice.mjs",
+    ),
     "./actions.ts": target("actions.mjs"),
   }),
 );
@@ -257,6 +307,16 @@ write(
       ),
       "../../../account/gate.ts": target("staff-gate.mjs"),
       "../forms.tsx": target("staff-forms.mjs"),
+      // DEV-001 pass 5 (Feature 4): the profile photo block (here the photo
+      // sources answer nothing usable).
+      "../../../../src/application/attorney-photo.ts": real(
+        "src/application/attorney-photo.ts",
+      ),
+      "../../../../src/infrastructure/professional/attorney-photo-adapter.ts":
+        target("wiring.mjs"),
+      "../../../../src/presentation/attorney-portrait.tsx": target(
+        "attorney-portrait.mjs",
+      ),
     },
   ),
 );
@@ -373,7 +433,8 @@ test("M4-R3. sign-in, no application, denied, and unavailable states show fixed 
     [
       attorneySources(w, me.authId, { provisioning: async () => null }),
       "Professional setup unavailable",
-      ["/attorney"],
+      // DEV-001 pass 7 (O1): the workspace link opens the Overview.
+      ["/attorney/dashboard"],
     ],
   ];
   for (const [sources, title, hrefs] of cases) {

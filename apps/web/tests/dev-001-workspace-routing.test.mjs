@@ -46,6 +46,8 @@ import {
   workspacesOf,
 } from "../src/application/workspace-routing.ts";
 import { createAccountStandingReads } from "../src/infrastructure/identity/account-standing-source.ts";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 
@@ -204,13 +206,14 @@ test("DWR-1. the routing matrix: each standing lands on exactly one fixed destin
     [ready({ attorney: "in-progress" }), "/attorney/professional"],
     [ready({ attorney: "more-information" }), "/attorney/professional"],
     [ready({ attorney: "under-review" }), "/attorney/application"],
-    [ready({ attorney: "approved" }), "/attorney"],
+    // DEV-001 pass 7 (O1): an approved attorney lands on the Overview.
+    [ready({ attorney: "approved" }), "/attorney/dashboard"],
     [ready({ attorney: "suspended" }), "/attorney/application"],
     [ready({ attorney: "removed" }), "/attorney/application"],
     // The hint never outranks an attorney profile's own standing.
     [
       ready({ attorney: "approved", registrationPath: "attorney" }),
-      "/attorney",
+      "/attorney/dashboard",
     ],
     [
       ready({ attorney: "under-review", registrationPath: "client" }),
@@ -256,7 +259,8 @@ test("DWR-2. resolved end to end: the owner's defect (attorney entry, confirmed 
     [{}, "/client"],
     [{ attorney: { profile_state: "applicant" } }, "/attorney/professional"],
     [{ attorney: { profile_state: "under_review" } }, "/attorney/application"],
-    [{ attorney: { profile_state: "approved" } }, "/attorney"],
+    // DEV-001 pass 7 (O1): the Overview.
+    [{ attorney: { profile_state: "approved" } }, "/attorney/dashboard"],
     [{ attorney: { profile_state: "suspended" } }, "/attorney/application"],
     [{ attorney: { profile_state: "removed" } }, "/attorney/application"],
     [{ staff: { staff_state: "active" } }, "/staff"],
@@ -265,7 +269,7 @@ test("DWR-2. resolved end to end: the owner's defect (attorney entry, confirmed 
         staff: { staff_state: "deactivated" },
         attorney: { profile_state: "approved" },
       },
-      "/attorney",
+      "/attorney/dashboard",
     ],
     [{ user: { account_state: "pending_verification" } }, "/auth/confirm"],
     [{ user: { account_state: "suspended" } }, "/client"],
@@ -579,7 +583,8 @@ test("DWR-6. an account with several roles lands on the highest one and sees lin
   const approved = ready({ attorney: "approved" });
   assert.deepEqual(workspacesOf(approved)[0], {
     role: "attorney",
-    href: "/attorney",
+    // DEV-001 pass 7 (O1): the Overview.
+    href: "/attorney/dashboard",
     label: "Attorney workspace",
   });
   assert.equal(accountSummaryOf(approved, "attorney").standing, null);
@@ -608,7 +613,9 @@ test("DWR-7. the account strip is drawn by each signed-in area's layout from the
   const strip = read("app/account/strip.tsx");
   assert.ok(
     strip.includes(
-      "const summary = accountSummaryOf(\n    await resolveAccountStanding(ACCOUNT_STANDING_SOURCES),\n    area,\n  );",
+      // DEV-001 (hosted E2E D6): with the requests for more information,
+      // so the strip's label matches the application page.
+      "const summary = accountSummaryOf(\n    await resolveAccountStanding(ACCOUNT_STANDING_WITH_REQUESTS),\n    area,\n  );",
     ),
   );
   assert.match(
@@ -1259,7 +1266,8 @@ test("DWR-13. the application status page: each stage is a coherent attorney pag
       title: "Application under review",
       primary: "/attorney/professional",
     },
-    approved: { title: "Application approved", primary: "/attorney" },
+    // DEV-001 pass 7 (O1): the approved application opens the Overview.
+    approved: { title: "Application approved", primary: "/attorney/dashboard" },
   };
   for (const [state, expected] of Object.entries(stages)) {
     const page = await renderStatus({ attorney: { profile_state: state } });
@@ -1363,5 +1371,10 @@ test("DWR-14. the signed-in site header names no one role's pages, and the appli
       "Starting needs no code. Once it is started, attorney pages ask for sign-in security: you&apos;ll set up an authenticator app and confirm a 6-digit code, then continue with your professional details.",
     ),
   );
-  assert.ok(apply.includes('await requireSteppedUp("attorney");'));
+  // DEV-001 pass 7: naming the page's own route.
+  assert.ok(
+    apply.includes(
+      stepUpGateOf("app/attorney/apply/page.tsx").replace(/\s+/g, " ").trim(),
+    ),
+  );
 });

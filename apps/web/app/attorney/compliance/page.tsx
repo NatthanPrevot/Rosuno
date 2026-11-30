@@ -84,7 +84,7 @@ const recorded = (count: number) =>
 export default async function AttorneyCompliancePage() {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp("attorney", "/attorney/compliance");
   const view = await resolveAttorneyCompliance({
     professional: ATTORNEY_PROFESSIONAL_SOURCES,
     workspace: ATTORNEY_WORKSPACE_SOURCES,

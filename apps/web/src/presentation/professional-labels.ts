@@ -99,6 +99,9 @@ export const REASON_LABELS: Readonly<Record<string, string>> = Object.freeze({
   authorisation_withdrawn: "The practice-area request was withdrawn.",
   authorisation_not_current:
     "The practice-area authorisation is not in effect.",
+  // DEV-001 pass 5: a suspended or revoked practice-area approval.
+  authorisation_suspended: "The practice-area approval is suspended.",
+  authorisation_revoked: "The practice-area approval was revoked.",
 });
 
 export function reasonLabel(code: string): string {

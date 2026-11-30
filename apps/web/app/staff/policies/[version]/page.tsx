@@ -59,7 +59,7 @@ export default async function PolicyVersionPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp("staff", "/staff/policies/[version]", params);
   const { version } = await params;
   const view = await resolvePolicyVersion(STAFF_CONFIGURATION_SOURCES, version);
   if (view.status !== "ready") {

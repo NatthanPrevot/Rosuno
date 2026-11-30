@@ -103,7 +103,7 @@ function groupsOf(entries: readonly ConsultationEntry[]) {
 export default async function AttorneyConsultationsPage() {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp("attorney", "/attorney/consultations");
   const view = await resolveAttorneyConsultations(
     ATTORNEY_CONSULTATION_SOURCES,
   );

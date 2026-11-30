@@ -82,6 +82,8 @@ import { NOTIFICATION_LABELS } from "../src/presentation/communication-labels.ts
 // MVP-001 S11 PS-A6: the data request wording is held to the same rules.
 import * as privacyLabels from "../src/presentation/privacy-labels.ts";
 import * as labels from "../src/presentation/workspace-labels.ts";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -151,6 +153,10 @@ const REQUEST_PAGES = Object.freeze({
     'resolveClientRequests( CLIENT_WORKSPACE_SOURCES, "open", "1", );',
   "app/client/consultations/page.tsx":
     'resolveClientRequests( CLIENT_WORKSPACE_SOURCES, "open", pending ? page : "1", );',
+  // DEV-001 pass 7 (PASS6-SPEC §5, PASS3 N-C9): the client layout's Talk Now
+  // bar reads the first page of the client's own open Requests the same way.
+  "app/client/layout.tsx":
+    'resolveClientRequests( CLIENT_WORKSPACE_SOURCES, "open", "1", );',
 });
 const pathOf = (file) =>
   `/${file.replace(/^app\//, "").replace(/\/page\.tsx$/, "")}`;
@@ -399,12 +405,8 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
       );
     }
     if (file.startsWith("app/attorney/")) {
-      assert.ok(
-        code.includes(
-          '  await connection();\n  await requireSteppedUp("attorney");\n',
-        ),
-        file,
-      );
+      // DEV-001 pass 7: naming the page's own route.
+      assert.ok(code.includes(stepUpPrefixOf(file)), file);
     } else {
       assert.doesNotMatch(code, /requireSteppedUp/, file);
     }
@@ -447,7 +449,8 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
       assert.doesNotMatch(code, /Date\.now|new Date\(|performance\.now/, file);
       const order = [
         "await connection();",
-        'await requireSteppedUp("attorney");',
+        // DEV-001 pass 7: naming the page's own route.
+        stepUpGateOf(file).trim(),
         "await resolveAttorneyDashboard(",
         'if (view.status !== "ready") {',
         "await resolveAttorneyActivity(",
@@ -2456,10 +2459,15 @@ function databaseVocabulary() {
 
 test("S11C-14 (correction D14) the application's notification types equal the database vocabulary of the latest migration that defines it (the notification_types() list and the type check), in order, so the two cannot drift; every type has a fixed email template and a notification center label", () => {
   const { latest, types, checked } = databaseVocabulary();
-  assert.equal(latest, "20261127070000_mvp_001_s11_notification_events.sql");
+  // DEV-001 pass 5: the practice-area review migration (20261203020000)
+  // added exactly three more types. DEV-001 pass 7 re-pin: the application
+  // notifications migration (20261205010000) is now the latest to define the
+  // vocabulary, with exactly four more types (the withdrawal and the three
+  // application types); the equality with the database lists is unchanged.
+  assert.equal(latest, "20261205010000_dev_001_application_notifications.sql");
   assert.deepEqual([...NOTIFICATION_TYPES], types);
   assert.deepEqual([...NOTIFICATION_TYPES], checked);
-  assert.equal(NOTIFICATION_TYPES.length, 11);
+  assert.equal(NOTIFICATION_TYPES.length, 18);
   assert.deepEqual(Object.keys(EMAIL_TEMPLATES), [...NOTIFICATION_TYPES]);
   assert.deepEqual(Object.keys(NOTIFICATION_LABELS), [...NOTIFICATION_TYPES]);
   for (const type of S11_TYPES) {

@@ -10,6 +10,13 @@
 // The provider stand-in performs one effect per idempotency key, as the
 // payment, media and email providers do with the key the drain passes.
 // Every job, subject and effect is synthetic test data.
+//
+// DEV-001 pass 5 (action-scoped immediate processing): the stand-in also
+// keeps job_claim_for_matter (the same claim restricted to the jobs of one
+// matter, from a map of subject to matter); an inline run with the action's
+// matter claims only that matter's jobs and then schedules one general
+// after-commit drain (INL-8 to INL-10). The general inline run (no matter)
+// is the first argument left undefined.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -37,6 +44,8 @@ const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 function jobStore() {
   const clock = { now: Date.parse("2026-11-29T12:00:00Z") };
   const jobs = new Map();
+  // DEV-001 pass 5: subject -> the matter (Request) its job serves.
+  const matters = new Map();
   let next = 1;
   const enqueue = (jobType, subjectId, maxAttempts = 8) => {
     const job = {
@@ -54,41 +63,56 @@ function jobStore() {
     jobs.set(job.id, job);
     return job;
   };
-  const port = {
-    claim: async (workerId, leaseSeconds, limit) => {
-      const due = [...jobs.values()]
-        .filter(
-          (job) =>
-            (job.state === "pending" || job.state === "running") &&
-            job.availableAt <= clock.now,
-        )
-        .sort(
-          (a, b) => a.availableAt - b.availableAt || a.createdAt - b.createdAt,
-        )
-        .slice(0, limit);
-      const claimed = [];
-      for (const job of due) {
-        if (job.attempt >= job.maxAttempts) {
-          job.state = "escalated";
-          job.lockedBy = null;
-          continue;
-        }
-        job.state = "running";
-        job.lockedBy = workerId;
-        job.attempt += 1;
-        job.availableAt = clock.now + leaseSeconds * 1000;
-        claimed.push(
-          Object.freeze({
-            jobId: job.id,
-            jobType: job.jobType,
-            subjectType: job.subjectType,
-            subjectId: job.subjectId,
-            attempt: job.attempt,
-            maxAttempts: job.maxAttempts,
-          }),
-        );
+  const claimWhere = (workerId, leaseSeconds, limit, belongs) => {
+    const due = [...jobs.values()]
+      .filter(
+        (job) =>
+          (job.state === "pending" || job.state === "running") &&
+          job.availableAt <= clock.now &&
+          belongs(job),
+      )
+      .sort(
+        (a, b) => a.availableAt - b.availableAt || a.createdAt - b.createdAt,
+      )
+      .slice(0, limit);
+    const claimed = [];
+    for (const job of due) {
+      if (job.attempt >= job.maxAttempts) {
+        job.state = "escalated";
+        job.lockedBy = null;
+        continue;
       }
-      return { kind: "claimed", jobs: claimed };
+      job.state = "running";
+      job.lockedBy = workerId;
+      job.attempt += 1;
+      job.availableAt = clock.now + leaseSeconds * 1000;
+      claimed.push(
+        Object.freeze({
+          jobId: job.id,
+          jobType: job.jobType,
+          subjectType: job.subjectType,
+          subjectId: job.subjectId,
+          attempt: job.attempt,
+          maxAttempts: job.maxAttempts,
+        }),
+      );
+    }
+    return { kind: "claimed", jobs: claimed };
+  };
+  const port = {
+    claim: async (workerId, leaseSeconds, limit) =>
+      claimWhere(workerId, leaseSeconds, limit, () => true),
+    // job_claim_for_matter: a consultation scope resolves to its Request.
+    claimScoped: async (workerId, leaseSeconds, limit, scope) => {
+      const request =
+        scope.kind === "consultation" ? matters.get(scope.id) : scope.id;
+      return claimWhere(
+        workerId,
+        leaseSeconds,
+        limit,
+        (job) =>
+          request !== undefined && matters.get(job.subjectId) === request,
+      );
     },
     complete: async (jobId, workerId) => {
       const job = jobs.get(jobId);
@@ -122,7 +146,7 @@ function jobStore() {
       return "retry_scheduled";
     },
   };
-  return { clock, jobs, enqueue, port };
+  return { clock, jobs, matters, enqueue, port };
 }
 
 // A provider that performs one effect per idempotency key: a call with a key
@@ -197,7 +221,7 @@ test("INL-2. idempotency: a job the inline run completed is not run again by the
   const handlers = new Map([["synthetic.notify", effect.handler]]);
   const job = store.enqueue("synthetic.notify", id(900));
   const inline = await silenced(() =>
-    runDueJobsInline(wiringOf(store, handlers)),
+    runDueJobsInline(undefined, wiringOf(store, handlers)),
   );
   assert.equal(inline.status, "ran");
   assert.equal(inline.completed, 1);
@@ -223,7 +247,10 @@ test("INL-3. idempotency: when the inline run's completion answer is lost, the l
     },
   };
   const inline = await silenced(() =>
-    runDueJobsInline(wiringOf(store, handlers, { port: async () => lost })),
+    runDueJobsInline(
+      undefined,
+      wiringOf(store, handlers, { port: async () => lost }),
+    ),
   );
   assert.equal(inline.unconfirmed, 1);
   assert.equal(store.jobs.get(job.id).state, "running");
@@ -253,7 +280,7 @@ test("INL-4. failure fallback: a provider failure in the inline run is reported 
   const stranger = store.enqueue("synthetic.unknown", id(903));
   effect.failOnce();
   const inline = await silenced(() =>
-    runDueJobsInline(wiringOf(store, handlers)),
+    runDueJobsInline(undefined, wiringOf(store, handlers)),
   );
   assert.equal(inline.status, "ran");
   assert.equal(inline.retried, 2);
@@ -262,7 +289,7 @@ test("INL-4. failure fallback: a provider failure in the inline run is reported 
   assert.equal(store.jobs.get(stranger.id).state, "pending");
   // Another inline run before the backoff takes nothing.
   const again = await silenced(() =>
-    runDueJobsInline(wiringOf(store, handlers)),
+    runDueJobsInline(undefined, wiringOf(store, handlers)),
   );
   assert.equal(again.claimed, 0);
   store.clock.now += 31_000;
@@ -281,11 +308,15 @@ test("INL-5. the inline run never throws: without a verified binding, or when th
   const handlers = new Map([["synthetic.notify", effect.handler]]);
   const job = store.enqueue("synthetic.notify", id(904));
   const unbound = await silenced(() =>
-    runDueJobsInline(wiringOf(store, handlers, { port: async () => null })),
+    runDueJobsInline(
+      undefined,
+      wiringOf(store, handlers, { port: async () => null }),
+    ),
   );
   assert.equal(unbound.status, "unavailable");
   const throwing = await silenced(() =>
     runDueJobsInline(
+      undefined,
       wiringOf(store, handlers, {
         port: async () => ({
           ...store.port,
@@ -342,15 +373,19 @@ test("INL-6. a request decision runs the inline run after acceptance or decline 
     [acceptAttorneyRequest, "expired", "expired", 0],
     [declineAttorneyRequest, "already_decided", "already_decided", 0],
   ]) {
-    let ran = 0;
+    const ran = [];
     const state = await decide(
-      sourcesWith(outcome, async () => {
-        ran += 1;
+      sourcesWith(outcome, async (scope) => {
+        ran.push(scope);
       }),
       form,
     );
     assert.deepEqual(state, { status: "outcome", outcome: expected });
-    assert.equal(ran, runs, outcome);
+    assert.equal(ran.length, runs, outcome);
+    // DEV-001 pass 5: the run is scoped to the decided Request.
+    for (const scope of ran) {
+      assert.deepEqual(scope, { kind: "consultation_request", id: REQUEST });
+    }
   }
   const failing = await acceptAttorneyRequest(
     sourcesWith("accepted", async () => {
@@ -381,19 +416,224 @@ test("INL-7. the time-sensitive actions run the inline run through their adapter
       /^import \{ runDueJobsInline \} from "\.\.\/jobs\/job-worker-adapter\.ts";$/m,
       path,
     );
-    assert.match(source, /await runDueJobsInline\(\);/, path);
+    // DEV-001 pass 5: each adapter passes the action's matter through.
+    assert.equal(
+      source.match(/await runDueJobsInline\(scope\);/g)?.length,
+      1,
+      path,
+    );
+    assert.doesNotMatch(source, /await runDueJobsInline\(\);/, path);
     assert.doesNotMatch(source, /AFTER_COMMIT_BOUNDS/, path);
   }
   const request = read("src/application/consultation-request.ts");
-  assert.equal(request.match(/await drained\(sources\);/g)?.length, 2);
+  assert.equal(request.match(/await drained\(sources, /g)?.length, 2);
   assert.match(
     request,
-    /case "created":\n\s+if \(!isUuid\(answer\.requestId\)\) \{\n\s+return STATE\("outcome-unknown"\);\n\s+\}\n\s+await drained\(sources\);/,
+    /case "created":\n\s+if \(!isUuid\(answer\.requestId\)\) \{\n\s+return STATE\("outcome-unknown"\);\n\s+\}\n\s+await drained\(sources, answer\.requestId\);/,
   );
   assert.match(
     request,
-    /case "withdrawn":\n\s+await drained\(sources\);\n\s+return WITHDRAW_STATE\("withdrawn"\);/,
+    /case "withdrawn":\n\s+await drained\(sources, requestId\);\n\s+return WITHDRAW_STATE\("withdrawn"\);/,
+  );
+  assert.match(
+    request,
+    /await sources\.drain\?\.\(\{ kind: "consultation_request", id: requestId \}\);/,
   );
   const decisions = read("src/application/attorney-requests.ts");
-  assert.equal(decisions.match(/await drained\(sources\);/g)?.length, 1);
+  assert.equal(
+    decisions.match(/await drained\(sources, requestId\);/g)?.length,
+    1,
+  );
+  assert.match(
+    decisions,
+    /await sources\.drain\?\.\(\{ kind: "consultation_request", id: requestId \}\);/,
+  );
+  // DEV-001 pass 5: the payment authorization and the Consultation actions
+  // pass their own Request or Consultation.
+  assert.match(
+    read("src/application/client-payments.ts"),
+    /await sources\.drain\(\{ kind: "consultation_request", id: requestId \}\);/,
+  );
+  assert.equal(
+    read("src/application/consultations.ts").match(
+      /await sources\.drain\(\{ kind: "consultation", id: consultationId \}\);/g,
+    )?.length,
+    2,
+  );
+  const outcomes = read("src/application/consultation-outcomes.ts");
+  assert.equal(
+    outcomes.match(
+      /await drainAfter\(sources\.drain, \{\n\s+kind: "consultation",\n\s+id: consultationId,\n\s+\}\);/g,
+    )?.length,
+    2,
+  );
+  const communication = read("src/application/consultation-communication.ts");
+  assert.equal(
+    communication.match(/await drainAfter\(sources, consultationId\);/g)
+      ?.length,
+    3,
+  );
+  assert.match(
+    communication,
+    /await sources\.drain\(\{ kind: "consultation", id: consultationId \}\);/,
+  );
+});
+
+const REQUEST_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const REQUEST_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const CONSULTATION_A = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+// DEV-001 pass 5: forty older due jobs of other matters and the action's two
+// new jobs; the inline run with the action's matter completes exactly the
+// two, and the backlog waits for the after-commit drain or the worker route.
+test("INL-8. a scoped inline run completes exactly the action's own jobs whatever older work is waiting, then schedules the general after-commit drain", async () => {
+  const store = jobStore();
+  const effect = provider();
+  const handlers = new Map([["synthetic.notify", effect.handler]]);
+  const backlog = [];
+  for (let n = 0; n < 40; n += 1) {
+    const job = store.enqueue("synthetic.notify", id(1000 + n));
+    store.matters.set(job.subjectId, REQUEST_B);
+    backlog.push(job);
+  }
+  store.clock.now += 1000;
+  const own = [
+    store.enqueue("synthetic.notify", id(2000)),
+    store.enqueue("synthetic.notify", id(2001)),
+  ];
+  for (const job of own) {
+    store.matters.set(job.subjectId, REQUEST_A);
+  }
+  const scheduled = [];
+  const inline = await silenced(() =>
+    runDueJobsInline(
+      { kind: "consultation_request", id: REQUEST_A },
+      wiringOf(store, handlers),
+      async () => {
+        scheduled.push("after-commit");
+      },
+    ),
+  );
+  assert.equal(inline.status, "ran");
+  assert.equal(inline.claimed, 2);
+  assert.equal(inline.completed, 2);
+  for (const job of own) {
+    assert.equal(store.jobs.get(job.id).state, "completed");
+  }
+  for (const job of backlog) {
+    assert.equal(store.jobs.get(job.id).state, "pending");
+    assert.equal(store.jobs.get(job.id).attempt, 0);
+  }
+  assert.deepEqual(scheduled, ["after-commit"]);
+  // The general drains then take the backlog in due order; the action's jobs
+  // are never run again.
+  const afterCommit = await silenced(() =>
+    drainOperationalJobs(
+      { batchLimit: 5, maxBatches: 1 },
+      wiringOf(store, handlers),
+    ),
+  );
+  assert.equal(afterCommit.completed, 5);
+  assert.deepEqual(
+    backlog.slice(0, 5).map((job) => store.jobs.get(job.id).state),
+    ["completed", "completed", "completed", "completed", "completed"],
+  );
+  const route = await silenced(() =>
+    drainOperationalJobs(WORKER_ROUTE_BOUNDS, wiringOf(store, handlers)),
+  );
+  assert.equal(route.completed, 35);
+  assert.equal(effect.effects.size, 42);
+  assert.equal(effect.keys.length, 42);
+  // Without a scope the inline run is the general one and schedules nothing.
+  const general = [];
+  await silenced(() =>
+    runDueJobsInline(undefined, wiringOf(store, handlers), async () => {
+      general.push("after-commit");
+    }),
+  );
+  assert.deepEqual(general, []);
+});
+
+test("INL-9. two concurrent inline runs for the same matter give one effect per job; a consultation scope reaches its Request's jobs", async () => {
+  const store = jobStore();
+  const effect = provider();
+  const handlers = new Map([["synthetic.notify", effect.handler]]);
+  const own = [
+    store.enqueue("synthetic.notify", id(3000)),
+    store.enqueue("synthetic.notify", id(3001)),
+    store.enqueue("synthetic.notify", id(3002)),
+  ];
+  for (const job of own) {
+    store.matters.set(job.subjectId, REQUEST_A);
+  }
+  store.matters.set(CONSULTATION_A, REQUEST_A);
+  const other = store.enqueue("synthetic.notify", id(3003));
+  store.matters.set(other.subjectId, REQUEST_B);
+  const none = async () => undefined;
+  const [first, second] = await silenced(() =>
+    Promise.all([
+      runDueJobsInline(
+        { kind: "consultation_request", id: REQUEST_A },
+        wiringOf(store, handlers),
+        none,
+      ),
+      runDueJobsInline(
+        { kind: "consultation", id: CONSULTATION_A },
+        wiringOf(store, handlers),
+        none,
+      ),
+    ]),
+  );
+  assert.equal(first.claimed + second.claimed, 3);
+  assert.equal(first.completed + second.completed, 3);
+  assert.deepEqual(
+    [...effect.effects].sort(),
+    own.map((job) => `rosuno-job-${job.id}`).sort(),
+  );
+  assert.equal(effect.keys.length, 3);
+  assert.equal(store.jobs.get(other.id).state, "pending");
+});
+
+test("INL-10. an unknown scope claims nothing inline and the general after-commit drain is still scheduled; an invalid scope refuses the drain; a failing schedule never throws", async () => {
+  const store = jobStore();
+  const effect = provider();
+  const handlers = new Map([["synthetic.notify", effect.handler]]);
+  const job = store.enqueue("synthetic.notify", id(4000));
+  store.matters.set(job.subjectId, REQUEST_B);
+  const scheduled = [];
+  const unknown = await silenced(() =>
+    runDueJobsInline(
+      { kind: "consultation_request", id: REQUEST_A },
+      wiringOf(store, handlers),
+      async () => {
+        scheduled.push("after-commit");
+      },
+    ),
+  );
+  assert.equal(unknown.status, "ran");
+  assert.equal(unknown.claimed, 0);
+  assert.deepEqual(scheduled, ["after-commit"]);
+  assert.equal(store.jobs.get(job.id).state, "pending");
+  // A scope that is not a matter refuses the drain: nothing is claimed.
+  const invalid = await silenced(() =>
+    runDueJobsInline(
+      { kind: "intake", id: REQUEST_A },
+      wiringOf(store, handlers),
+      async () => undefined,
+    ),
+  );
+  assert.equal(invalid.status, "refused");
+  assert.equal(invalid.claimed, 0);
+  assert.equal(store.jobs.get(job.id).state, "pending");
+  const failing = await silenced(() =>
+    runDueJobsInline(
+      { kind: "consultation_request", id: REQUEST_A },
+      wiringOf(store, handlers),
+      async () => {
+        throw new Error("synthetic schedule failure");
+      },
+    ),
+  );
+  assert.equal(failing.status, "ran");
+  assert.equal(effect.effects.size, 0);
 });

@@ -168,7 +168,13 @@ test("J-I1. the worker port is built only from a verified binding, as one cookie
     ],
   ]);
   assert.ok(Object.isFrozen(port));
-  assert.deepEqual(Object.keys(port), ["claim", "complete", "fail"]);
+  // DEV-001 pass 5: and the scoped claim of one matter.
+  assert.deepEqual(Object.keys(port), [
+    "claim",
+    "claimScoped",
+    "complete",
+    "fail",
+  ]);
   assert.deepEqual(factory.calls, []);
 });
 
@@ -288,6 +294,104 @@ test("J-I2. each worker call is one fixed function with exactly its named argume
     const answer = await call();
     assert.ok(answer === "unknown" || answer.kind === "unknown");
   }
+  assert.equal(factory.calls.length, before);
+});
+
+// DEV-001 pass 5: the scoped claim of one matter is the one fixed function
+// job_claim_for_matter with exactly its named arguments and a deadline, read
+// exactly as job_claim's answer; a scope that is not one of the two matter
+// kinds with a valid id is never sent.
+test("J-I2b. the scoped claim is job_claim_for_matter with exactly its named arguments and a deadline, read strictly; an invalid scope is never sent", async () => {
+  const answers = [];
+  const factory = recordingFactory(() => answers.shift());
+  const port = await createJobWorkerPort(localEnvironment(), factory.create);
+  const row = {
+    job_id: ID(1),
+    job_type: "synthetic.check",
+    subject_type: "synthetic",
+    subject_id: ID(2),
+    attempt: 1,
+    max_attempts: 3,
+  };
+  answers.push({ data: [row], error: null });
+  assert.deepEqual(
+    await port.claimScoped("synthetic-worker", 120, 10, {
+      kind: "consultation_request",
+      id: ID(7),
+    }),
+    claimAnswerOf([row], 10),
+  );
+  answers.push({ data: [], error: null });
+  assert.deepEqual(
+    await port.claimScoped("synthetic-worker", 120, 10, {
+      kind: "consultation",
+      id: ID(8),
+    }),
+    { kind: "claimed", jobs: [] },
+  );
+  assert.deepEqual(
+    factory.calls.map(({ name, args }) => [name, args]),
+    [
+      [
+        "job_claim_for_matter",
+        {
+          p_worker: "synthetic-worker",
+          p_lease_seconds: 120,
+          p_limit: 10,
+          p_scope_type: "consultation_request",
+          p_scope_id: ID(7),
+        },
+      ],
+      [
+        "job_claim_for_matter",
+        {
+          p_worker: "synthetic-worker",
+          p_lease_seconds: 120,
+          p_limit: 10,
+          p_scope_type: "consultation",
+          p_scope_id: ID(8),
+        },
+      ],
+    ],
+  );
+  for (const call of factory.calls) {
+    assert.ok(call.signal instanceof AbortSignal, call.name);
+  }
+  for (const answer of [
+    { data: [row], error: { code: "42501" } },
+    { data: [row, row], error: null },
+    { data: null, error: null },
+  ]) {
+    answers.push(answer);
+    assert.deepEqual(
+      await port.claimScoped("synthetic-worker", 120, 10, {
+        kind: "consultation",
+        id: ID(8),
+      }),
+      UNKNOWN_CLAIM,
+    );
+  }
+  const before = factory.calls.length;
+  for (const scope of [
+    null,
+    undefined,
+    { kind: "intake", id: ID(1) },
+    { kind: "consultation", id: "not-an-id" },
+    { kind: "consultation", id: ID(1), extra: true },
+    "consultation",
+  ]) {
+    assert.deepEqual(
+      await port.claimScoped("synthetic-worker", 120, 10, scope),
+      UNKNOWN_CLAIM,
+    );
+  }
+  assert.deepEqual(
+    await port.claimScoped("synthetic worker", 120, 10, {
+      kind: "consultation",
+      id: ID(1),
+    }),
+    UNKNOWN_CLAIM,
+  );
   assert.equal(factory.calls.length, before);
 });
 
@@ -661,7 +765,10 @@ test("J-I8. an after-commit drain is scheduled after the response, bounded to on
       /\.tsx?$/.test(file) &&
       importsOf(read(file)).some((s) => /(?:^|\/)after-commit\.ts$/.test(s)),
   );
+  // DEV-001 pass 5: and the worker adapter, whose scoped inline run
+  // schedules one general after-commit drain for the rest of the backlog.
   assert.deepEqual(importers, [
+    "src/infrastructure/jobs/job-worker-adapter.ts",
     "src/infrastructure/media/daily-webhook.ts",
     "src/infrastructure/payments/stripe-webhook.ts",
   ]);
@@ -890,6 +997,8 @@ test("J-I12. the route and the adapter stay narrow: exact imports, no cookie, se
     "../observability/request-log.ts",
     // MVP-001 S7: the payment job handlers, and nothing else.
     "../payments/payment-jobs.ts",
+    // DEV-001 pass 5: the after-commit drain the scoped inline run schedules.
+    "./after-commit.ts",
   ]);
   assert.doesNotMatch(
     adapter,

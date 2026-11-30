@@ -47,6 +47,7 @@ import {
   rowsOf,
   type RowsResult,
 } from "./professional-identity.ts";
+import type { JobScope } from "./job-worker.ts";
 import {
   isOneOf,
   isTimestamp,
@@ -188,7 +189,8 @@ export type ClientPaymentSources = {
   readonly checkoutLinks: () => Promise<CheckoutLinks | null>;
   // One bounded run of the operational job worker, so the hosted checkout
   // the new attempt enqueued is usually ready at once. Never throws.
-  readonly drain: () => Promise<void>;
+  // DEV-001 pass 5: of that Request's own jobs.
+  readonly drain: (scope: JobScope) => Promise<void>;
 };
 
 // ---------------------------------------------------------------------------
@@ -451,6 +453,41 @@ export async function resolveRequestPayment(
 }
 
 // ---------------------------------------------------------------------------
+// A payment confirmation in flight (DEV-001, hosted E2E D1)
+// ---------------------------------------------------------------------------
+
+// How long after the attempt began a return from Checkout is still plausibly
+// waiting for the provider's confirmation.
+export const PAYMENT_CHECK_WINDOW_MS = 15 * 60 * 1000;
+
+// Whether the request page shows "Checking your payment": only right after
+// a success return from Checkout, while the attempt is still waiting for
+// its authorization, within the window above and before the payment's
+// deadline. Otherwise an attempt left open (the client left Checkout
+// unpaid) shows the payment panel again, so the client can continue to
+// payment while the time left runs. Display only: the server decides every
+// state and expiry.
+export function paymentCheckInFlight(
+  latest: { readonly state: string; readonly createdAt: string } | null,
+  returnedFromCheckout: boolean,
+  deadline: string | null,
+  now: number,
+): boolean {
+  if (
+    latest === null ||
+    latest.state !== "pending_authorization" ||
+    !returnedFromCheckout
+  ) {
+    return false;
+  }
+  const started = Date.parse(latest.createdAt);
+  if (!Number.isFinite(started) || now - started > PAYMENT_CHECK_WINDOW_MS) {
+    return false;
+  }
+  return deadline === null || now < Date.parse(deadline);
+}
+
+// ---------------------------------------------------------------------------
 // Authorizing a payment (server action)
 // ---------------------------------------------------------------------------
 
@@ -591,7 +628,7 @@ export async function authorizeRequestPayment(
           return AUTHORIZE_STATE("outcome-unknown");
         }
         try {
-          await sources.drain();
+          await sources.drain({ kind: "consultation_request", id: requestId });
         } catch {
           // The checkout job stays pending until the next worker run.
         }

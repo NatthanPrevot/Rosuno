@@ -32,6 +32,8 @@ import {
   form,
   sourcesFor,
 } from "./step-up-fixtures.mjs";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -121,6 +123,10 @@ const GATED_ACTIONS = {
   // reset, discard and upload, and its reads of the studio, versions and
   // images.
   "app/staff/appearance/actions.ts": "staff",
+  // DEV-001 pass 5: the attorney's practice-area requests and
+  // specializations, and the staff practice-area review.
+  "app/attorney/practice-areas/actions.ts": "attorney",
+  "app/staff/verification/practice-areas/actions.ts": "staff",
 };
 
 // ---------------------------------------------------------------------------
@@ -160,7 +166,14 @@ test("S2-R1. the account routes are exactly these files: two server pages, two c
     for (const href of code.matchAll(/href=(\{[^}]*\}|"[^"]*")/g)) {
       assert.match(
         href[1],
-        /^(?:"\/sign-in"|"\/"|\{ACCOUNT_PAGES\[view\.kind\]\.(?:stepUp|security)\}|\{STEP_UP_DESTINATIONS\[view\.kind\]\})$/,
+        // DEV-001 (hosted E2E D2): or the step-up view's destination,
+        // which the application checks (stepUpDestinationOf, step-up.test
+        // S2-A5): a protected page in the served workspace or the central
+        // workspace routing, never an open redirect.
+        // DEV-001 pass 7: or the security view's code confirmation page,
+        // which the application builds by the same checked rule
+        // (stepUpPathOf over stepUpTargetOf; step-up.test S2-A4).
+        /^(?:"\/sign-in"|"\/"|\{ACCOUNT_PAGES\[view\.kind\]\.(?:stepUp|security)\}|\{STEP_UP_DESTINATIONS\[view\.kind\]\}|\{view\.destination\}|\{view\.stepUp\})$/,
         `${file}: ${href[1]}`,
       );
     }
@@ -222,7 +235,17 @@ test("S2-R3. every attorney page and every staff page asks the step-up gate firs
   // owner's UI/UX design's staff Attorneys list. DEV-001: website &
   // appearance studio: and the studio page. DEV-001 registration and
   // routing: and the attorney application status page.
-  assert.equal(GATED_PAGES.length, 60);
+  // DEV-001 pass 5: and the attorney's practice areas and one request, and
+  // the staff practice-area queue and one membership's review.
+  assert.equal(GATED_PAGES.length, 64);
+  for (const file of [
+    "app/attorney/practice-areas/page.tsx",
+    "app/attorney/practice-areas/requests/[request]/page.tsx",
+    "app/staff/verification/practice-areas/page.tsx",
+    "app/staff/verification/practice-areas/[authorisation]/page.tsx",
+  ]) {
+    assert.ok(GATED_PAGES.includes(file), file);
+  }
   assert.ok(GATED_PAGES.includes("app/attorney/application/page.tsx"));
   assert.ok(GATED_PAGES.includes("app/staff/attorneys/page.tsx"));
   assert.ok(GATED_PAGES.includes("app/staff/appearance/page.tsx"));
@@ -303,9 +326,18 @@ test("S2-R3. every attorney page and every staff page asks the step-up gate firs
       code.includes(`import { requireSteppedUp } from "${specifier}";`),
       file,
     );
-    const gate = `  await connection();\n  await requireSteppedUp("${kind}");\n`;
+    // DEV-001 pass 7 (hosted E2E D2 residual): the gate call names exactly
+    // the page's own route (its location under app/), and only a dynamic
+    // route hands over its route values (params), so a step-up returns to
+    // exactly this page.
+    const gate = stepUpPrefixOf(file);
     assert.equal(code.split(gate).length, 2, file);
     assert.equal(code.match(/requireSteppedUp\(/g).length, 1, file);
+    assert.equal(
+      /requireSteppedUp\([^)]*\bparams\b/.test(code),
+      file.includes("["),
+      file,
+    );
     // Nothing else is awaited before the gate.
     const beforeGate = code.slice(0, code.indexOf(gate));
     assert.doesNotMatch(
@@ -392,6 +424,19 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       // publish, restore, reset, discard, upload) and the four reads (the
       // studio, a page of versions, one version, a page of images).
       "app/staff/appearance/actions.ts": 10,
+      // DEV-001 pass 5: the attorney's practice-area requests (start, save,
+      // submit, withdraw) and specializations; the professional setup no
+      // longer requests or changes practice areas (four changes); the staff
+      // practice-area review (one action); the verification workspace no
+      // longer decides practice areas (six).
+      // DEV-001 pass 6: and a request's supporting documents (upload,
+      // removal and opening), and the staff opening of one (one more).
+      "app/attorney/practice-areas/actions.ts": 8,
+      "app/staff/verification/practice-areas/actions.ts": 2,
+      // DEV-001 pass 5 (Feature 4): and the profile photo's upload and
+      // removal (two more), and the photo decision (one more).
+      "app/attorney/professional/actions.ts": 6, // DEV-001
+      "app/staff/verification/actions.ts": 7, // DEV-001
     };
     const verification = file === "app/staff/verification/actions.ts";
     const offers = file === "app/attorney/offers/actions.ts";
@@ -451,9 +496,16 @@ test("S2-R5. the gate and the account actions read no request input and return o
   ]);
   assert.equal(gate.match(/\bredirect\(/g).length, 1);
   assert.match(gate, /if \(path !== null\) \{\n {4}redirect\(path\);\n {2}\}/);
+  // DEV-001 pass 7: with the page's own route, built by the application
+  // (routePathOf) and checked again there (stepUpPathOf).
   assert.match(
     gate,
-    /const path = stepUpPathOf\(\n {4}await resolveStepUpGate\(STEP_UP_SOURCES, kind\),\n {4}kind,\n {2}\);/,
+    /const path = stepUpPathOf\(\n {4}await resolveStepUpGate\(STEP_UP_SOURCES, kind\),\n {4}kind,\n {4}routePathOf\(route, await routeValues\),\n {2}\);/,
+  );
+  // DEV-001 pass 7: the layout's question redirects nowhere.
+  assert.match(
+    gate,
+    /export async function steppedUp\(kind: PrincipalKind\): Promise<boolean> \{\n {2}return \(\n {4}stepUpPathOf\(await resolveStepUpGate\(STEP_UP_SOURCES, kind\), kind\) === null\n {2}\);\n\}/,
   );
   assert.doesNotMatch(
     gate,
@@ -587,6 +639,10 @@ export const SUPABASE_SERVER_SESSION_SOURCE = delegate;
 export const DISCOVERY_SOURCES = delegate;
 export const OFFER_SOURCES = delegate;
 export const ATTORNEY_SCHEDULE_SOURCES = delegate;
+export const PRACTICE_AREA_SOURCES = delegate;
+export const ATTORNEY_PHOTO_SOURCES = delegate;
+// DEV-001 pass 6: the staff dashboard's sources (a stopped page reads none).
+export const STAFF_DASHBOARD_SOURCES = delegate;
 `;
 const NEXT_SERVER = `import { wiring } from "./wiring.mjs";
 export async function connection() { wiring.log.push("connection"); }
@@ -679,6 +735,15 @@ const WIRED = {
   "src/infrastructure/discovery/discovery-adapter.ts": "wiring.mjs",
   "src/infrastructure/offers/consultation-offer-adapter.ts": "wiring.mjs",
   "src/infrastructure/scheduling/attorney-schedule-adapter.ts": "wiring.mjs",
+  // DEV-001 pass 5: the professional page's practice-area summary (a stopped
+  // page reads none of it).
+  "src/infrastructure/professional/practice-area-adapter.ts": "wiring.mjs",
+  // DEV-001 pass 5 (Feature 4): the professional page's profile photo and
+  // the verification review's photo decision (a stopped page or refused
+  // action reads none of it).
+  "src/infrastructure/professional/attorney-photo-adapter.ts": "wiring.mjs",
+  // DEV-001 pass 6: the staff dashboard's reads (a stopped page reads none).
+  "src/infrastructure/staff/staff-dashboard-adapter.ts": "wiring.mjs",
 };
 
 // Account pages and the real gate and account actions, over synthetic
@@ -809,7 +874,9 @@ test("S2-R8. the step-up page offers the code form only to a principal at aal1 w
     sourcesFor(w, stepped.authId),
     query("staff"),
   );
-  assert.deepEqual(done.hrefs, ["/attorney"]);
+  // DEV-001 (hosted E2E D2): an attorney who is not also staff continues
+  // through the central workspace routing.
+  assert.deepEqual(done.hrefs, ["/workspace"]);
   assert.ok(
     (await render(page, sourcesFor(w, client.authId), query())).text.includes(
       "Not available",
@@ -854,6 +921,58 @@ test("S2-R9. the real gate sends a principal at aal1 to a fixed account page, pa
     await stopped(fresh, "attorney"),
     "/account/security?to=attorney",
   );
+  // DEV-001 pass 7 (hosted E2E D2 residual): a page naming its own route
+  // (with its route values) is returned to exactly; anything the checked
+  // rule refuses leaves the fixed account page.
+  const stoppedAt = async (account, kind, route, values) => {
+    reset(sourcesFor(w, account?.authId ?? null));
+    try {
+      await gate.requireSteppedUp(
+        kind,
+        route,
+        values === undefined ? undefined : Promise.resolve(values),
+      );
+      return null;
+    } catch (error) {
+      assert.ok(error instanceof SyntheticRedirect);
+      return error.message;
+    }
+  };
+  assert.equal(
+    await stoppedAt(enrolled, "staff", "/staff/finance"),
+    "/account/step-up?to=%2Fstaff%2Ffinance",
+  );
+  assert.equal(
+    await stoppedAt(enrolled, "staff", "/staff/finance/[payment]", {
+      payment: "00000000-0000-4000-8000-000000000001",
+    }),
+    "/account/step-up?to=%2Fstaff%2Ffinance%2F00000000-0000-4000-8000-000000000001",
+  );
+  assert.equal(
+    await stoppedAt(fresh, "attorney", "/attorney/offers"),
+    "/account/security?to=%2Fattorney%2Foffers",
+  );
+  for (const [kind, route, values] of [
+    ["staff", "/attorney/offers"],
+    ["staff", "https://elsewhere.invalid/staff"],
+    ["staff", "//elsewhere.invalid/staff"],
+    ["staff", "/staff/../account"],
+    ["staff", "/staff/finance?x=1"],
+    ["staff", "/staff/finance#x"],
+    ["staff", "/staff/%2e%2e"],
+    ["staff", "/staff/finance/[payment]", {}],
+    ["staff", "/staff/finance/[payment]", { payment: "../account" }],
+    ["staff", "/staff/finance/[payment]", { payment: "a/b" }],
+    ["staff", "/staff/finance/[payment]", { payment: ["a", "b"] }],
+    ["staff", "/staff/finance/[payment]", { payment: "x?to=//e" }],
+  ]) {
+    assert.equal(
+      await stoppedAt(enrolled, kind, route, values),
+      "/account/step-up?to=staff",
+      `${route} ${JSON.stringify(values)}`,
+    );
+  }
+  assert.equal(await stoppedAt(stepped, "staff", "/staff/finance"), null);
   assert.equal(await stopped(stepped, "staff"), null);
   assert.equal(await stopped(client, "staff"), null);
   assert.equal(await stopped(null, "attorney"), null);
@@ -904,10 +1023,11 @@ test("S2-R10. a confirmed code returns only to the fixed workspace; any other ou
       form({ code: "123456", to: "https://elsewhere.invalid" }),
     ),
     {
-      redirected: "/attorney",
+      // DEV-001 pass 7 (O1): the attorney workspace's Overview.
+      redirected: "/attorney/dashboard",
       log: [
-        ["revalidatePath", "/attorney"],
-        ["redirect", "/attorney"],
+        ["revalidatePath", "/attorney/dashboard"],
+        ["redirect", "/attorney/dashboard"],
       ],
     },
   );

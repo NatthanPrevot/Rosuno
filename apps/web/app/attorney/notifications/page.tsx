@@ -207,7 +207,7 @@ async function TalkNowReadiness() {
 export default async function AttorneyNotificationsPage() {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp("attorney", "/attorney/notifications");
   const view = await resolveAttorneyNotifications(ATTORNEY_CENTER_SOURCES);
   if (view.status === "sign-in-required") {
     return (

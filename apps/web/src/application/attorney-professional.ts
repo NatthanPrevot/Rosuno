@@ -217,7 +217,13 @@ export type AuthorisationView = {
   readonly jurisdiction: string;
   readonly practiceArea: string;
   readonly status:
-    "requested" | "withdrawn" | "authorised" | "refused" | "other";
+    | "requested"
+    | "withdrawn"
+    | "authorised"
+    | "refused"
+    | "suspended"
+    | "revoked"
+    | "other";
   readonly canWithdraw: boolean;
   readonly canRenew: boolean;
 };
@@ -541,8 +547,16 @@ function informationRequestsOf(
 }
 
 function authorisationStatusOf(status: string): AuthorisationView["status"] {
+  // DEV-001 pass 5: and a suspended or revoked approval.
   return isOneOf(
-    ["requested", "withdrawn", "authorised", "refused"] as const,
+    [
+      "requested",
+      "withdrawn",
+      "authorised",
+      "refused",
+      "suspended",
+      "revoked",
+    ] as const,
     status,
   )
     ? status

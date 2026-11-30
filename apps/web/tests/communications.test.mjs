@@ -50,6 +50,8 @@ import {
 } from "../src/application/notification-center.ts";
 import { NOTIFICATION_TYPES } from "../src/application/notifications.ts";
 import * as labels from "../src/presentation/communication-labels.ts";
+// DEV-001 pass 7: each page names its own route to the step-up gate.
+import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -1209,8 +1211,9 @@ test("S10-C7. source contracts: the new pages are server pages that opt out of p
     );
   }
   assert.ok(
+    // DEV-001 pass 7: naming the page's own route.
     codeOf(read("app/attorney/notifications/page.tsx")).includes(
-      '  await connection();\n  await requireSteppedUp("attorney");\n',
+      stepUpPrefixOf("app/attorney/notifications/page.tsx"),
     ),
   );
   for (const file of [

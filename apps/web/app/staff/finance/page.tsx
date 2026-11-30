@@ -68,7 +68,7 @@ export default async function FinancePaymentsPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp("staff", "/staff/finance");
   const { group, page } = await searchParams;
   const view = await resolveFinancePayments(FINANCE_SOURCES, group, page);
   if (view.status !== "ready") {

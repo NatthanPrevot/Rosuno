@@ -31,6 +31,15 @@
 // No handler is defined here, and the production registry is empty in S2
 // (the provider job types arrive with S3, S4 and S10). Synthetic handlers
 // exist only in tests.
+//
+// DEV-001 pass 5 (action-scoped immediate processing, the owner's approval of
+// 2026-11-29): a drain may be given one matter (a Consultation Request or a
+// Consultation). It then claims through the port's scoped claim (the
+// database's job_claim_for_matter: the same lease, attempts, escalation and
+// skip-locked claims, restricted to that matter's due jobs), so a server
+// action runs its own jobs at once whatever older work is waiting; the same
+// batches, budget and stop rules apply. A scope that is not one of the two
+// matter kinds with a valid id refuses the drain: nothing is claimed.
 
 import { isUuid, readExact } from "./professional-records.ts";
 
@@ -145,15 +154,43 @@ export type ClaimAnswer =
   | { readonly kind: "claimed"; readonly jobs: readonly ClaimedJob[] }
   | { readonly kind: "unknown" };
 
+// DEV-001 pass 5: the matter a server action changed, whose own due jobs an
+// inline drain claims.
+export type JobScope = {
+  readonly kind: "consultation_request" | "consultation";
+  readonly id: string;
+};
+
+export const JOB_SCOPE_KINDS = Object.freeze([
+  "consultation_request",
+  "consultation",
+] as const);
+
+export function isJobScope(value: unknown): value is JobScope {
+  const fields = readExact(value, ["kind", "id"]);
+  return (
+    fields !== null &&
+    (JOB_SCOPE_KINDS as readonly unknown[]).includes(fields.get("kind")) &&
+    isUuid(fields.get("id"))
+  );
+}
+
 export const UNKNOWN_CLAIM: ClaimAnswer = Object.freeze({ kind: "unknown" });
 
 // The three worker calls, each one fixed database function. A port answers
 // "unknown" for anything it cannot read strictly; it never throws.
+// DEV-001 pass 5: and, optionally, the scoped claim of one matter.
 export type JobWorkerPort = {
   readonly claim: (
     workerId: string,
     leaseSeconds: number,
     limit: number,
+  ) => Promise<ClaimAnswer>;
+  readonly claimScoped?: (
+    workerId: string,
+    leaseSeconds: number,
+    limit: number,
+    scope: JobScope,
   ) => Promise<ClaimAnswer>;
   readonly complete: (
     jobId: string,
@@ -328,6 +365,9 @@ export type JobWorkerRun = {
   readonly settings: JobWorkerSettings;
   readonly clock: () => number;
   readonly observer?: JobWorkerObserver;
+  // DEV-001 pass 5: the matter whose own due jobs this drain claims (through
+  // the port's scoped claim, when it has one).
+  readonly scope?: JobScope;
 };
 
 type JobOutcome =
@@ -507,14 +547,20 @@ async function processJob(
 // side, so every job's lease covers its own handler and report. The drain
 // stops after the last batch allowed, a batch smaller than the limit (no
 // more due work), a claim whose answer is unknown, or once its time budget
-// has passed.
+// has passed. DEV-001 pass 5: with a scope, each claim is the port's scoped
+// claim of that matter (when the port has one).
 export async function drainJobs(run: JobWorkerRun): Promise<JobDrainResult> {
   const totals: Record<keyof JobDrainCounts, number> = { ...ZERO };
   try {
     if (!areJobWorkerSettings(run.settings)) {
       return REFUSED_DRAIN;
     }
+    if (run.scope !== undefined && !isJobScope(run.scope)) {
+      return REFUSED_DRAIN;
+    }
     const { port, settings, clock, observer } = run;
+    const scope = run.scope;
+    const claimScoped = port.claimScoped;
     const started = clock();
     for (let batch = 0; batch < settings.maxBatches; batch += 1) {
       if (batch > 0 && clock() - started >= settings.budgetMs) {
@@ -522,11 +568,18 @@ export async function drainJobs(run: JobWorkerRun): Promise<JobDrainResult> {
       }
       const claim = await withinDeadline(
         () =>
-          port.claim(
-            settings.workerId,
-            settings.leaseSeconds,
-            settings.batchLimit,
-          ),
+          scope !== undefined && claimScoped !== undefined
+            ? claimScoped(
+                settings.workerId,
+                settings.leaseSeconds,
+                settings.batchLimit,
+                scope,
+              )
+            : port.claim(
+                settings.workerId,
+                settings.leaseSeconds,
+                settings.batchLimit,
+              ),
         UNKNOWN_CLAIM,
         settings.callDeadlineMs,
       );

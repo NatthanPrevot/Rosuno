@@ -18,6 +18,14 @@
 // seven-day agenda (each UTC day with its entries and their meaning in
 // words) and its legend; the week links are the existing ones. A visitor the
 // page does not admit sees the design's signed-out panel.
+//
+// DEV-001 pass 7 (PASS6-SPEC §5, PASS3 N-A3; Attorney.dc.html week grid):
+// above 700 px the same seven UTC days as the design's time grid (a column
+// per day, a row per quarter hour, the semantic colours of the legend), each
+// entry placed by the fixed placement classes computed on the server
+// (src/presentation/week-grid.ts), an entry crossing midnight continuing in
+// the next column, and today's "now" line drawn in the browser; at 700 px
+// and below the agenda stays. The data and the UTC times are unchanged.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -44,6 +52,11 @@ import {
   formatUtc,
 } from "../../../../src/presentation/schedule-labels.ts";
 import {
+  GRID_HOURS,
+  weekGridOf,
+} from "../../../../src/presentation/week-grid.ts";
+import { WeekNowLine } from "../../../../src/presentation/week-now-line.tsx";
+import {
   NO_ENTRIES,
   WEEK_INTRO,
 } from "../../../../src/presentation/workspace-labels.ts";
@@ -61,6 +74,19 @@ const ENTRY_BARS = Object.freeze({
   hold: "w-tlb sem-hold",
   booking: "w-tlb sem-conf",
 } as const);
+
+// The grid's colour for each entry kind (the legend's own).
+const GRID_COLOURS = Object.freeze({
+  window: "w-win sem-open",
+  blackout: "w-ev sem-off",
+  hold: "w-ev sem-hold",
+  booking: "w-ev sem-conf",
+} as const);
+
+const WEEKDAY = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  timeZone: "UTC",
+});
 
 function GateFrame({ children }: { readonly children: ReactNode }) {
   return (
@@ -81,7 +107,7 @@ export default async function AttorneyWeekPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp("attorney", "/attorney/schedule/week");
   const { week } = await searchParams;
   const view = await resolveScheduleWeek(ATTORNEY_SCHEDULE_SOURCES, week);
   if (view.status === "sign-in-required") {
@@ -124,6 +150,11 @@ export default async function AttorneyWeekPage({
       </GateFrame>
     );
   }
+  const dates = view.days.map((day) => day.date);
+  const grid = weekGridOf(
+    dates,
+    view.days.flatMap((day) => day.entries),
+  );
   return (
     <AttorneyWorkspace
       section="calendar"
@@ -159,7 +190,64 @@ export default async function AttorneyWeekPage({
         className="w-box w-calbox aw-calbox"
         aria-labelledby="attorney-week-range"
       >
-        <div className="w-ag">
+        <div
+          className="w-cg aw-grid"
+          role="group"
+          aria-label="Week grid, times in UTC"
+        >
+          <div className="w-cgh aw-cg7">
+            <span className="xs subtle w-tzc">UTC</span>
+            {grid.map((day) => (
+              <div
+                className={day.date === view.today ? "w-chd today" : "w-chd"}
+                key={day.date}
+              >
+                <span className="xs muted">
+                  {WEEKDAY.format(new Date(`${day.date}T00:00:00Z`))}
+                </span>
+                <b className="num">{day.date.slice(8, 10)}</b>
+              </div>
+            ))}
+          </div>
+          <div className="w-cgb aw-cgb">
+            <div className="w-cgi aw-cg7 aw-cgi24">
+              <div className="w-hrs" aria-hidden="true">
+                {GRID_HOURS.map((hour) => (
+                  <span className={`q-t${hour * 4}`} key={hour}>
+                    {`${String(hour).padStart(2, "0")}:00`}
+                  </span>
+                ))}
+              </div>
+              {grid.map((day) => (
+                <div
+                  className={day.date < view.today ? "w-cc past" : "w-cc"}
+                  key={day.date}
+                  aria-label={day.date}
+                >
+                  {day.blocks.map((block) =>
+                    block.kind === "window" ? (
+                      <div
+                        className={`${GRID_COLOURS.window} q-t${block.top} q-h${block.height}`}
+                        key={block.key}
+                        aria-hidden="true"
+                      ></div>
+                    ) : (
+                      <div
+                        className={`${GRID_COLOURS[block.kind]} q-t${block.top} q-h${block.height}${block.height < 3 ? " short" : ""}`}
+                        key={block.key}
+                      >
+                        <b>{ENTRY_LABELS[block.kind]}</b>
+                        <span className="num">{`${block.timeText} UTC`}</span>
+                      </div>
+                    ),
+                  )}
+                </div>
+              ))}
+              <WeekNowLine dates={dates} />
+            </div>
+          </div>
+        </div>
+        <div className="w-ag aw-agenda">
           {view.days.map((day) => (
             <section
               className={day.date === view.today ? "w-agd today" : "w-agd"}

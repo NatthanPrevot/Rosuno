@@ -53,7 +53,7 @@ export default async function ComplaintQueuePage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp("staff", "/staff/complaints");
   const { state, page } = await searchParams;
   const view = await resolveComplaintQueue(
     STAFF_COMPLAINT_SOURCES,

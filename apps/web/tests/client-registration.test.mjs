@@ -2748,13 +2748,15 @@ test("36. the sign-up page is an accessible design-system form with show and hid
     code,
     /<TextField\n\s+id="sign-up-email"\n\s+name="email"\n\s+label="Email address"\n\s+type="email"\n\s+autoComplete="email"\n\s+autoCapitalize="none"\n\s+spellCheck=\{false\}\n\s+required\n\s+errors=\{fieldErrors\.email\}\n\s+\/>/,
   );
+  // DEV-001 pass 7 (PASS6-SPEC §4 row 29): each password's show and hide
+  // control sits beside its label (pinned below).
   assert.match(
     code,
-    /<TextField\n\s+id="sign-up-password"\n\s+name="password"\n\s+label="Password"\n\s+type=\{passwordShown \? "text" : "password"\}\n\s+autoComplete="new-password"\n\s+autoCapitalize="none"\n\s+spellCheck=\{false\}\n\s+required\n\s+hint="Use at least 15 characters\. Emojis aren't allowed\."\n\s+errors=\{fieldErrors\.password\}\n\s+\/>/,
+    /<TextField\n\s+id="sign-up-password"\n\s+name="password"\n\s+label="Password"\n\s+labelAside=\{\n[\s\S]*?\n\s+\}\n\s+type=\{passwordShown \? "text" : "password"\}\n\s+autoComplete="new-password"\n\s+autoCapitalize="none"\n\s+spellCheck=\{false\}\n\s+required\n\s+hint="Use at least 15 characters\. Emojis aren't allowed\."\n\s+errors=\{fieldErrors\.password\}\n\s+\/>/,
   );
   assert.match(
     code,
-    /<TextField\n\s+id="sign-up-confirm-password"\n\s+name="confirm_password"\n\s+label="Confirm password"\n\s+type=\{confirmationShown \? "text" : "password"\}\n\s+autoComplete="new-password"\n\s+autoCapitalize="none"\n\s+spellCheck=\{false\}\n\s+required\n\s+errors=\{fieldErrors\.confirm_password\}\n\s+\/>/,
+    /<TextField\n\s+id="sign-up-confirm-password"\n\s+name="confirm_password"\n\s+label="Confirm password"\n\s+labelAside=\{\n[\s\S]*?\n\s+\}\n\s+type=\{confirmationShown \? "text" : "password"\}\n\s+autoComplete="new-password"\n\s+autoCapitalize="none"\n\s+spellCheck=\{false\}\n\s+required\n\s+errors=\{fieldErrors\.confirm_password\}\n\s+\/>/,
   );
   // DEV-001: the design's first and last names, side by side, each labelled
   // with its own autocomplete token and its own server message.
@@ -2781,21 +2783,25 @@ test("36. the sign-up page is an accessible design-system form with show and hid
     /\n {2}const agreementErrors = fieldErrors\[AGREEMENT_FIELD\] \?\? \[\];\n/,
   );
   // Each show and hide control is a native button (the design system's
-  // default type), named for its state and pointed at its own field, so it
-  // is keyboard-operable and never submits the form.
+  // default type), pointed at its own field, so it is keyboard-operable and
+  // never submits the form. DEV-001 pass 7 (PASS6-SPEC §4 row 29;
+  // Auth.dc.html): it sits beside its field's label as the label's aside, a
+  // toggle with a fixed accessible name whose pressed state says whether the
+  // password is shown; its visible text is the design's Show or Hide.
   assert.match(
     code,
-    /<Button\n\s+variant="tertiary"\n\s+aria-controls="sign-up-password"\n\s+onClick=\{\(\) => setPasswordShown\(!passwordShown\)\}\n\s+>\n\s+\{passwordShown \? "Hide password" : "Show password"\}\n\s+<\/Button>/,
+    /labelAside=\{\n\s+<Button\n\s+variant="tertiary"\n\s+aria-controls="sign-up-password"\n\s+aria-label="Show password"\n\s+aria-pressed=\{passwordShown\}\n\s+onClick=\{\(\) => setPasswordShown\(!passwordShown\)\}\n\s+>\n\s+\{passwordShown \? "Hide" : "Show"\}\n\s+<\/Button>\n\s+\}/,
   );
   assert.match(
     code,
-    /<Button\n\s+variant="tertiary"\n\s+aria-controls="sign-up-confirm-password"\n\s+onClick=\{\(\) => setConfirmationShown\(!confirmationShown\)\}\n\s+>\n\s+\{confirmationShown\n\s+\? "Hide confirm password"\n\s+: "Show confirm password"\}\n\s+<\/Button>/,
+    /labelAside=\{\n\s+<Button\n\s+variant="tertiary"\n\s+aria-controls="sign-up-confirm-password"\n\s+aria-label="Show confirm password"\n\s+aria-pressed=\{confirmationShown\}\n\s+onClick=\{\(\) => setConfirmationShown\(!confirmationShown\)\}\n\s+>\n\s+\{confirmationShown \? "Hide" : "Show"\}\n\s+<\/Button>\n\s+\}/,
   );
   assert.equal(code.match(/\btype="button"/g), null);
   assert.equal(code.match(/<Button\b/g).length, 3);
+  // DEV-001 pass 7 (row 29): the design's full-width account button.
   assert.match(
     code,
-    /<Button variant="primary" type="submit" disabled=\{pending\}>\n\s+Create account\n\s+<\/Button>/,
+    /<Button variant="primary" type="submit" disabled=\{pending\} block>\n\s+Create account\n\s+<\/Button>/,
   );
   // State is read only to choose a fixed message or present fixed field
   // messages.
@@ -2838,14 +2844,17 @@ test("36. the sign-up page is an accessible design-system form with show and hid
     '<Eyebrow>{attorneyPath ? "Apply to join" : "Sign up"}</Eyebrow>',
     '{attorneyPath ? "Create your attorney account" : "Create your account"}',
     '{attorneyPath ? ( <Text tone="muted"> Start with your Rosuno account. Once you confirm your email address, you&apos;ll continue to the attorney application. Creating an account doesn&apos;t verify you or make you visible to clients: your application is reviewed separately. </Text> ) : (',
-    '{attorneyPath ? ( <Text tone="muted"> Already have a Rosuno account? Sign in with it instead, and you&apos;ll continue to the attorney application. </Text> ) : ( <Text tone="muted">Are you an attorney?</Text> )}',
-    '{attorneyPath ? ( <ButtonLink variant="tertiary" href="/sign-up"> Looking for legal help? Create a client account </ButtonLink> ) : ( <ButtonLink variant="tertiary" href="/sign-up?path=attorney"> Apply to join as an attorney </ButtonLink> )}',
-    'href={ attorneyPath ? "/sign-in?continuation=%2Fattorney%2Fapply" : "/sign-in" }',
+    // DEV-001 pass 7 (row 29): the design's plain questions with a text
+    // link: sign in (the attorney entry continuing to its application), and
+    // the other entry.
+    '<Text tone="muted"> {attorneyPath ? "Already have a Rosuno account? You\'ll continue to the attorney application." : "Already have an account?"}{" "} <TextLink href={ attorneyPath ? "/sign-in?continuation=%2Fattorney%2Fapply" : "/sign-in" } > Sign in </TextLink> </Text>',
+    '<Text tone="muted"> {attorneyPath ? "Looking for legal help?" : "Are you an attorney?"}{" "} <TextLink href={attorneyPath ? "/sign-up" : "/sign-up?path=attorney"} > {attorneyPath ? "Create a client account" : "Apply to join"} </TextLink> </Text>',
   ];
   for (const piece of attorneyCopy) {
     assert.equal(flat.split(piece).length, 2, piece);
   }
-  assert.equal(code.match(/\battorneyPath\b/g).length, 10);
+  // DEV-001 pass 7 (row 29): the two links' copy reads the entry twice more.
+  assert.equal(code.match(/\battorneyPath\b/g).length, 12);
   assert.doesNotMatch(
     flat,
     /\b(?:created|sent|success|welcome|verified|signed in)\b/i,
@@ -2886,9 +2895,18 @@ test("36. the sign-up page is an accessible design-system form with show and hid
     [...code.matchAll(/\bdensity="([^"]+)"/g)].map((match) => match[1]),
     [],
   );
+  // DEV-001 pass 7 (row 29): the sign-in and other-entry links are the
+  // fixed pairs pinned above; the header's logo returns home.
   assert.deepEqual(
     [...code.matchAll(/\bhref="([^"]+)"/g)].map((match) => match[1]),
-    ["/terms", "/privacy", "/", "/sign-up", "/sign-up?path=attorney"],
+    ["/terms", "/privacy"],
+  );
+  assert.deepEqual(
+    [...flat.matchAll(/\bhref=\{([^}]+)\}/g)].map((match) => match[1].trim()),
+    [
+      'attorneyPath ? "/sign-in?continuation=%2Fattorney%2Fapply" : "/sign-in"',
+      'attorneyPath ? "/sign-up" : "/sign-up?path=attorney"',
+    ],
   );
   assert.doesNotMatch(
     source,
@@ -3045,15 +3063,25 @@ const CONFIGURATION_RPCS = Object.freeze([
   // DEV-001 (20261201010000): the staff member identity read of the
   // capability administration pages.
   "staff_member_identities",
+  // DEV-001 pass 6: the pass 5 subcategory catalogue functions, on the
+  // practice-area catalog page.
+  "staff_create_practice_area_subcategory",
+  "staff_change_practice_area_subcategory",
+  // DEV-001 pass 7: a practice area's home page copy, on the same page.
+  "staff_set_practice_area_presentation",
   "has_staff_capability",
 ]);
 // MVP-001 S2: the privileged module's only other calls are the three fixed
 // operational job worker functions, each exactly once, as a literal call on
 // its own privileged worker client, with exactly its named arguments and a
 // deadline; no other file names them.
+// DEV-001 pass 5: and the fourth, the scoped claim of one matter
+// (job_claim_for_matter), on the same terms.
 const JOB_WORKER_RPCS = Object.freeze({
   job_claim:
     'await admin\n          .rpc("job_claim", {\n            p_worker: workerId,\n            p_lease_seconds: leaseSeconds,\n            p_limit: limit,\n          })\n          .abortSignal(AbortSignal.timeout(JOB_CALL_DEADLINE_MS));',
+  job_claim_for_matter:
+    'await admin\n          .rpc("job_claim_for_matter", {\n            p_worker: workerId,\n            p_lease_seconds: leaseSeconds,\n            p_limit: limit,\n            p_scope_type: scope.kind,\n            p_scope_id: scope.id,\n          })\n          .abortSignal(AbortSignal.timeout(JOB_CALL_DEADLINE_MS));',
   job_complete:
     'await admin\n          .rpc("job_complete", {\n            p_job_id: jobId,\n            p_worker: workerId,\n          })\n          .abortSignal(AbortSignal.timeout(JOB_CALL_DEADLINE_MS));',
   job_fail:
@@ -3166,12 +3194,22 @@ const SCHEDULE_RPCS = Object.freeze([
 const DISCOVERY_ADAPTER = "src/infrastructure/discovery/discovery-adapter.ts";
 const DISCOVERY_RPCS = Object.freeze([
   "public_discovery_filters",
-  "public_attorney_directory",
+  // DEV-001 pass 6: the directory and the referral are called through their
+  // refinement functions (public_attorney_directory and referral_create are
+  // now their exact wrappers, which no app file calls).
+  "public_attorney_directory_filtered",
   "public_attorney_profile",
   "client_referrals",
-  "referral_create",
+  "referral_create_filtered",
   // MVP-001 S6 PS-A3: the public offer read, called the same way.
   "public_attorney_offers",
+  // DEV-001 pass 5: the public practice-area read, called the same way.
+  "public_attorney_practice_areas",
+  // DEV-001 pass 6: the directory menus' choices and the cards' facts.
+  "public_discovery_offer_options",
+  "public_directory_card_details",
+  // DEV-001 pass 7: the practice areas' home page copy (PASS6-SPEC §1.3).
+  "public_practice_area_presentations",
 ]);
 // MVP-001 S6: the consultation request adapter calls the database's own six
 // request reads (review, options, slot starts, quote preview, the client's
@@ -3389,6 +3427,58 @@ const PRIVACY_RPCS = Object.freeze([
 // functions.
 const APPEARANCE_ADAPTER =
   "src/infrastructure/appearance/appearance-adapter.ts";
+// DEV-001 pass 5: the practice-area adapters call the attorney's practice-area
+// functions and standing read, and the staff queue, review read and review
+// function, each exactly once as a literal call through the request's own
+// unprivileged session; they build or receive no privileged client, and no
+// other file names any of these functions.
+const PRACTICE_AREA_ADAPTER =
+  "src/infrastructure/professional/practice-area-adapter.ts";
+const PRACTICE_AREA_RPCS = Object.freeze([
+  "attorney_practice_area_standing",
+  "attorney_save_practice_area_request",
+  "attorney_submit_practice_area_request",
+  "attorney_withdraw_practice_area_request",
+  "attorney_set_practice_subcategory",
+  // DEV-001 pass 6: a request's supporting documents (start and detach).
+  "resource_begin_practice_area_document",
+  "attorney_detach_practice_area_document",
+]);
+const STAFF_PRACTICE_AREA_ADAPTER =
+  "src/infrastructure/staff/staff-practice-area-adapter.ts";
+const STAFF_PRACTICE_AREA_RPCS = Object.freeze([
+  "staff_practice_area_queue",
+  "staff_practice_area_review",
+  "staff_review_practice_area",
+]);
+// DEV-001 pass 6 (PASS6-SPEC §3.4): the staff dashboard adapter calls the
+// three dashboard reads, each exactly once as a literal call through the
+// request's own unprivileged session (the jurisdictions' names come through
+// the operations adapter's own read); no other file names them.
+const STAFF_DASHBOARD_ADAPTER =
+  "src/infrastructure/staff/staff-dashboard-adapter.ts";
+const STAFF_DASHBOARD_RPCS = Object.freeze([
+  "staff_queue_counts",
+  "staff_dashboard_schedule",
+  "staff_marketplace_counts",
+]);
+// DEV-001 pass 5 (Feature 4): the attorney photo adapter calls the
+// attorney's photo functions, the staff photo read and decision, and the two
+// public photo reads, each exactly once as a literal call through the
+// request's own unprivileged session; it builds or receives no privileged
+// client, and no other file names any of these functions.
+const ATTORNEY_PHOTO_ADAPTER =
+  "src/infrastructure/professional/attorney-photo-adapter.ts";
+const ATTORNEY_PHOTO_RPCS = Object.freeze([
+  "attorney_profile_photo_requirements",
+  "attorney_profile_photo_status",
+  "attorney_profile_photo_content",
+  "public_attorney_photo_digests",
+  "staff_attorney_profile_photo",
+  "attorney_save_profile_photo",
+  "attorney_remove_profile_photo",
+  "staff_decide_profile_photo",
+]);
 const APPEARANCE_RPCS = Object.freeze([
   "public_site_appearance",
   "public_site_appearance_asset",
@@ -3500,6 +3590,13 @@ const RPC_OCCURRENCES = Object.freeze({
   // DEV-001: website & appearance studio: the fourteen appearance functions,
   // plus the environment accessor.
   [APPEARANCE_ADAPTER]: APPEARANCE_RPCS.length + 1,
+  // DEV-001 pass 5: the practice-area functions and reads.
+  [PRACTICE_AREA_ADAPTER]: PRACTICE_AREA_RPCS.length,
+  [STAFF_PRACTICE_AREA_ADAPTER]: STAFF_PRACTICE_AREA_RPCS.length,
+  // DEV-001 pass 6: the staff dashboard reads.
+  [STAFF_DASHBOARD_ADAPTER]: STAFF_DASHBOARD_RPCS.length,
+  // DEV-001 pass 5 (Feature 4): the attorney photo functions and reads.
+  [ATTORNEY_PHOTO_ADAPTER]: ATTORNEY_PHOTO_RPCS.length,
 });
 
 // codes: app/ and src/ source paths mapped to their comment-free code.
@@ -3842,6 +3939,42 @@ function assertQuotaRpcContract(codes) {
         );
       }
     }
+    // DEV-001 pass 5: the practice-area functions, each exactly once in its
+    // own adapter and named nowhere else.
+    for (const [adapter, names] of [
+      [PRACTICE_AREA_ADAPTER, PRACTICE_AREA_RPCS],
+      [STAFF_PRACTICE_AREA_ADAPTER, STAFF_PRACTICE_AREA_RPCS],
+      // DEV-001 pass 6: the staff dashboard reads.
+      [STAFF_DASHBOARD_ADAPTER, STAFF_DASHBOARD_RPCS],
+      // DEV-001 pass 5 (Feature 4).
+      [ATTORNEY_PHOTO_ADAPTER, ATTORNEY_PHOTO_RPCS],
+    ]) {
+      for (const name of names) {
+        assert.equal(
+          code.match(new RegExp(`client\\.rpc\\(\\s*"${name}"`, "g"))?.length ??
+            0,
+          file === adapter ? 1 : 0,
+          `${file}: ${name}`,
+        );
+        if (file !== adapter) {
+          assert.equal(
+            code.match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0,
+            0,
+            `${file}: ${name}`,
+          );
+        }
+      }
+      if (file === adapter) {
+        assert.equal(
+          code.match(/client\.rpc\("[a-z_]+"/g)?.length,
+          names.length,
+        );
+        assert.doesNotMatch(
+          code,
+          /\badmin\b|createClient\b|adminKey|ADMIN_KEY|service_role|registration-provisioning/i,
+        );
+      }
+    }
     if (file === APPEARANCE_ADAPTER) {
       assert.equal(
         code.match(/client\.rpc\("[a-z_]+"/g)?.length,
@@ -4065,11 +4198,12 @@ function assertQuotaRpcContract(codes) {
     worker,
     /\): Promise<JobWorkerPort \| null> \{\n {2}const binding = readProjectBinding\(environment\);\n {2}if \(binding === null\) \{\n {4}return null;\n {2}\}\n {2}const admin = create\(binding\.url, binding\.adminKey, clientOptions\(\)\);\n {2}return Object\.freeze\(\{\n {4}claim: async /,
   );
+  // DEV-001 pass 5: and the scoped claim of one matter.
   assert.deepEqual(
     [...worker.matchAll(/^ {4}(\w+): async /gm)].map((match) => match[1]),
-    ["claim", "complete", "fail"],
+    ["claim", "claimScoped", "complete", "fail"],
   );
-  assert.equal(worker.match(/\.rpc\(/g).length, 3);
+  assert.equal(worker.match(/\.rpc\(/g).length, 4);
   assert.doesNotMatch(
     worker,
     /\.from\(|\.insert\(|\.update\(|\.upsert\(|\.delete\(|auth\.admin|job_enqueue|job_cancel_for_subject|operational_jobs|return admin\b|admin[,;)]|process\.env|\.\.\./,
@@ -4869,13 +5003,24 @@ test("37. the privileged module stays server-only, and no public signUp or enrol
 
 test("38. registration navigation is fixed first-party links on the sign-in and home pages", () => {
   // MVP-001 S1 (D-1 corrected forward to the sign-in page): while account
-  // creation is refused by design, sign-in offers no account-creation link;
-  // its only links are exactly the recovery link and the home page.
+  // creation was refused by design, sign-in offered no account-creation
+  // link. DEV-001 pass 7 (PASS6-SPEC §4 row 28; P2-923 DECISION C opened
+  // self-registration): the design's sign-up question links exactly one of
+  // the two fixed sign-up entries, chosen by the fixed copy of the checked
+  // continuation (src/presentation/sign-in-entry.ts); the recovery link is
+  // the page's one literal address and the header's logo returns home.
   const signIn = codeOf(read("app/sign-in/page.tsx"));
   assert.doesNotMatch(signIn, /\/sign-up|Create an account/);
   assert.deepEqual(
     [...signIn.matchAll(/\bhref="([^"]*)"/g)].map((match) => match[1]),
-    ["/forgot-password", "/"],
+    ["/forgot-password"],
+  );
+  const entry = codeOf(read("src/presentation/sign-in-entry.ts"));
+  assert.deepEqual(
+    [...entry.matchAll(/^ {2}switchHref: "([^"]*)",$/gm)].map(
+      (match) => match[1],
+    ),
+    ["/sign-up", "/sign-up?path=attorney"],
   );
   // P2-923 (DECISION C) activated hosted self-registration, so the site
   // chrome's visitor header offers sign-up beside sign-in (DEV-001, the

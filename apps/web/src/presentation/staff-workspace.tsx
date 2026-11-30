@@ -192,6 +192,12 @@ export const STAFF_NAVIGATION: readonly StaffNavigationGroup[] = Object.freeze([
             label: "Applications",
             surface: "verification",
           },
+          // DEV-001 pass 5: the practice-area review queue.
+          {
+            href: "/staff/verification/practice-areas",
+            label: "Practice areas",
+            surface: "verification",
+          },
           {
             href: "/staff/compliance",
             label: "Compliance review",

@@ -1510,18 +1510,35 @@ function probes() {
           "attorney_create_blackout:v",
           "attorney_deactivate_availability_rule:v",
           "attorney_decline_request:v",
+          // DEV-001 pass 5 (20261203010000-030000): the practice-area functions
+          // (authenticated, aal2; the public read anon too), which write only the
+          // practice-area relations, Notifications, delivery jobs, resources and
+          // audit events, and practice_area_authorisations only through the
+          // operation-specific staff review and the attorney's request submission
+          // (requested) and withdrawal.
+          "attorney_detach_practice_area_document:v",
           // MVP-001 S11 pass 2B (see attorney_compliance_records above).
           "attorney_documents:s",
           "attorney_instant_status:s",
           // MVP-001 S7 re-pin (20261123020000): the attorney's own ledger-derived
           // earnings read (authenticated, aal2), which writes nothing.
           "attorney_payment_earnings:s",
+          // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
+          "attorney_practice_area_standing:s",
+          // DEV-001 pass 5 (20261203050000): the attorney profile photo functions
+          // (authenticated; the content and digest reads anon too), which write
+          // only attorney_profile_photos and audit events; no M4 relation.
+          "attorney_profile_photo_content:s",
+          "attorney_profile_photo_requirements:s",
+          "attorney_profile_photo_status:s",
           // MVP-001 S11 pass 2 (20261127110000): the rejoin detection triggers,
           // which write only Reconciliation Exceptions and audit events; no M4
           // relation.
           "attorney_rejoin_application_submitted:v",
           "attorney_rejoin_license_saved:v",
           "attorney_remove_blackout:v",
+          // DEV-001 pass 5 (see attorney_profile_photo_content above).
+          "attorney_remove_profile_photo:v",
           // MVP-001 S8 (20261124020000): the attorney's own request reads
           // (authenticated, aal2), which write nothing.
           "attorney_request:s",
@@ -1532,7 +1549,11 @@ function probes() {
           "attorney_reviews:s",
           "attorney_save_insurance_claim:v",
           "attorney_save_license_claim:v",
+          // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
+          "attorney_save_practice_area_request:v",
           "attorney_save_profile_details:v",
+          // DEV-001 pass 5 (see attorney_profile_photo_content above).
+          "attorney_save_profile_photo:v",
           // MVP-001 S4 re-pin (20261120020000): read and switch, as above.
           "attorney_schedule_calendar:s",
           // MVP-001 S6 PS-A3 re-pin (20261122040000): the attorney's offer
@@ -1540,12 +1561,18 @@ function probes() {
           // attorney_consultation_offers and audit events; no M4 relation.
           "attorney_set_consultation_offer:v",
           "attorney_set_instant_intent:v",
+          // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
+          "attorney_set_practice_subcategory:v",
           "attorney_start_application:v",
           "attorney_submit_application:v",
+          // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
+          "attorney_submit_practice_area_request:v",
           // MVP-001 S6 PS-A3 re-pin (20261122040000): the attorney's offer
           // withdrawal (authenticated, aal2), which writes only the offer's
           // withdrawal and an audit event; no M4 relation.
           "attorney_withdraw_consultation_offer:v",
+          // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
+          "attorney_withdraw_practice_area_request:v",
           // MVP-001 S2 re-pin (20261118040000, PS-A4): the authentication-
           // abuse decision functions (service_role only), which write only
           // their own counters and security audit events, no M4 relation.
@@ -1728,6 +1755,9 @@ function probes() {
           // MVP-001 S2 re-pin (20261118010000): the worker functions
           // (service_role only), which write no M4 relation.
           "job_claim:v",
+          // DEV-001 pass 5 (20261203040000): the scoped worker claim of one
+          // matter (service_role only), which writes no M4 relation.
+          "job_claim_for_matter:v",
           "job_complete:v",
           "job_fail:v",
           // MVP-001 S9 (20261125030000): the media worker and webhook recording
@@ -1779,14 +1809,29 @@ function probes() {
           // MVP-001 S5 re-pin (20261121020000): the three public discovery
           // reads (anon and authenticated), stable, which write nothing.
           "public_attorney_directory:s",
+          // DEV-001 pass 6 (20261204010000): the directory with the client's
+          // offer refinements and the two public reads of the menus' choices
+          // and the cards' offers (anon and authenticated), stable, which
+          // write nothing.
+          "public_attorney_directory_filtered:s",
           // MVP-001 S6 PS-A3 re-pin (20261122040000): the public offer read
           // (anon and authenticated), stable, which writes nothing.
           "public_attorney_offers:s",
+          // DEV-001 pass 5 (see attorney_profile_photo_content above).
+          "public_attorney_photo_digests:s",
+          // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
+          "public_attorney_practice_areas:s",
           "public_attorney_profile:s",
           // MVP-001 S11 (20261127040000): the public read of a listed attorney's
           // published reviews (anon and authenticated), which writes nothing.
           "public_attorney_reviews:s",
+          "public_directory_card_details:s",
           "public_discovery_filters:s",
+          "public_discovery_offer_options:s",
+          // DEV-001 pass 7 (20261205020000): the public read of the practice
+          // areas' home page copy (anon and authenticated), stable, which
+          // writes nothing.
+          "public_practice_area_presentations:s",
           // DEV-001: website & appearance studio (20261130010000): the public
           // reads of the published appearance (anon, authenticated; stable)
           // and the staff appearance reads (authenticated, aal2,
@@ -1799,6 +1844,10 @@ function probes() {
           // eligibility_evaluations rows (append-only for every role since
           // 20261121010000).
           "referral_create:v",
+          // DEV-001 pass 6 (20261204010000): the client's selection with the
+          // client's offer refinements (authenticated only), the body of
+          // referral_create; referral_create is now its exact wrapper.
+          "referral_create_filtered:v",
           // MVP-001 S5 re-pin (20261121010000): the two deferred referral
           // evidence checks (trigger functions, executable by no API role),
           // which only read.
@@ -1836,6 +1885,8 @@ function probes() {
           // an artifact only through the M4 finding functions).
           "resource_abandon_upload:v",
           "resource_authorize_access:v",
+          // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
+          "resource_begin_practice_area_document:v",
           "resource_begin_verification_artifact:v",
           "resource_begin_voice_memo:v",
           "resource_finalize_upload:v",
@@ -1870,6 +1921,8 @@ function probes() {
           // workspace reads (authenticated, aal2, view_audit_events), which write
           // only their own audit event; no M4 relation.
           "staff_attorney_profile:s",
+          // DEV-001 pass 5 (see attorney_profile_photo_content above).
+          "staff_attorney_profile_photo:s",
           "staff_audit_event:v",
           "staff_audit_events:v",
           // MVP-001 S11 PS-A6 (see client_data_requests above).
@@ -1887,6 +1940,8 @@ function probes() {
           "staff_change_attorney_lifecycle:v",
           "staff_change_client_account:v",
           "staff_change_jurisdiction_lifecycle:v",
+          // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
+          "staff_change_practice_area_subcategory:v",
           "staff_change_profile_stage:v",
           // MVP-001 S11 (20261127060000): the complaint workspace (authenticated,
           // aal2, manage_complaints): reads, and steps that write only Complaint
@@ -1909,13 +1964,20 @@ function probes() {
           "staff_create_jurisdiction:v",
           "staff_create_policy_version:v",
           "staff_create_practice_area:v",
+          // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
+          "staff_create_practice_area_subcategory:v",
           "staff_create_service_area:v",
+          // DEV-001 pass 6 (20261204020000): the staff dashboard reads (authenticated,
+          // aal2), stable, which write nothing.
+          "staff_dashboard_schedule:s",
           // MVP-001 S11 PS-A6 (see client_data_requests above).
           "staff_data_request:s",
           "staff_data_request_queue:s",
           "staff_decide_data_request:v",
           "staff_decide_policy_authority_reference:v",
           "staff_decide_practice_area:v",
+          // DEV-001 pass 5 (see attorney_profile_photo_content above).
+          "staff_decide_profile_photo:v",
           "staff_define_launch_gate:v",
           // DEV-001: website & appearance studio (20261130010000): the staff
           // appearance commands (authenticated, aal2, manage_site_appearance),
@@ -1947,6 +2009,8 @@ function probes() {
           // MVP-001 S11 (20261127050000): the Legal Hold list (authenticated,
           // aal2, manage_legal_holds), which writes nothing.
           "staff_legal_holds:s",
+          // DEV-001 pass 6 (see staff_dashboard_schedule above).
+          "staff_marketplace_counts:s",
           // DEV-001 (20261201010000): the staff member identity read of the
           // capability administration pages (authenticated, aal2, a global
           // manage_staff_capabilities grant; stable), which writes nothing.
@@ -1972,12 +2036,17 @@ function probes() {
           // MVP-001 S11 pass 2 (20261127110000): policy version status changes
           // (authenticated, aal2, manage_policy_configuration), which writes nothing.
           "staff_policy_changes:s",
+          // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
+          "staff_practice_area_queue:s",
+          "staff_practice_area_review:s",
           "staff_publish_intake_question_set:v",
           // DEV-001: website & appearance studio (20261130010000): the staff
           // appearance commands (authenticated, aal2, manage_site_appearance),
           // which write only the appearance relations and audit events; no M4
           // relation.
           "staff_publish_site_appearance:v",
+          // DEV-001 pass 6 (see staff_dashboard_schedule above).
+          "staff_queue_counts:s",
           // MVP-001 S11 (20261127020000): staff outcome recording (authenticated,
           // aal2, manage_consultation_operations), which writes only the
           // Consultation, payment transitions through the S7 release path,
@@ -2030,6 +2099,8 @@ function probes() {
           // writes only a jurisdiction assessment's review and its audit
           // event; no M4 relation.
           "staff_review_jurisdiction_assessment:v",
+          // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
+          "staff_review_practice_area:v",
           // MVP-001 S11 (20261127040000): the review moderation queue
           // (authenticated, aal2, moderate_reviews), which writes nothing.
           "staff_review_queue:s",
@@ -2044,6 +2115,11 @@ function probes() {
           // relation.
           "staff_save_site_appearance_draft:v",
           "staff_set_practice_area_active:v",
+          // DEV-001 pass 7 (20261205020000): a practice area's home page copy
+          // (authenticated, aal2, manage_jurisdiction_configuration), which
+          // writes only practice_area_presentations and audit events; no M4
+          // relation.
+          "staff_set_practice_area_presentation:v",
           // DEV-001: website & appearance studio (20261130010000): the public
           // reads of the published appearance (anon, authenticated; stable)
           // and the staff appearance reads (authenticated, aal2,

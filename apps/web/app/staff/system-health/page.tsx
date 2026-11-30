@@ -55,7 +55,7 @@ export const metadata: Metadata = {
 export default async function SystemHealthPage() {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff");
+  await requireSteppedUp("staff", "/staff/system-health");
   const view = await resolveSystemHealth(OPERATIONS_WORKSPACE_SOURCES);
   if (view.status !== "ready") {
     return refusalPage(view, "/staff/system-health", "System health");

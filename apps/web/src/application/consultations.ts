@@ -61,6 +61,7 @@ import {
   rowsOf,
   type RowsResult,
 } from "./professional-identity.ts";
+import type { JobScope } from "./job-worker.ts";
 import {
   isOneOf,
   isTimestamp,
@@ -221,8 +222,9 @@ type SharedSources = {
   // record before an action (PS-A2 section 6).
   readonly environment: () => EnvironmentConfiguration;
   readonly media: () => Promise<MediaJoin | null>;
-  // One bounded worker run (the provider room's creation job).
-  readonly drain: () => Promise<void>;
+  // One bounded worker run (the provider room's creation job). DEV-001 pass
+  // 5: of that Consultation's own jobs.
+  readonly drain: (scope: JobScope) => Promise<void>;
   readonly clock: () => number;
 };
 
@@ -810,7 +812,7 @@ async function join(
       AccessAnswer | undefined;
     if (answer?.kind === "answer" && answer.outcome === "preparing") {
       try {
-        await sources.drain();
+        await sources.drain({ kind: "consultation", id: consultationId });
       } catch {
         // The creation job stays pending until the next worker run.
       }
@@ -967,7 +969,7 @@ async function command(
       // every participant (after an end), usually follows at once; nothing
       // depends on it (the worker route drains the backlog later).
       try {
-        await sources.drain();
+        await sources.drain({ kind: "consultation", id: consultationId });
       } catch {
         // The job stays pending until the next worker run.
       }

@@ -31,11 +31,27 @@
 // - the read-only profile details show the biography too;
 // - the forms that add a claim stay open after their own change, so their
 //   "Saved" message stays in view.
+//
+// DEV-001 pass 5 (practice-area approval and expansion): the practice areas
+// are managed on their own page (/attorney/practice-areas); this page shows
+// a summary of the attorney's memberships and requests and links there. The
+// application can be submitted once at least one practice-area request is
+// drafted and every application draft is complete (or, for an application
+// returned for more information, a practice area is already requested).
+//
+// DEV-001 pass 5 (Feature 4): a "Profile photo" card: the attorney's own
+// photo (its private preview through the photo route) and its state, the
+// upload with the configured acknowledgment when uploads are offered (a
+// profile_photo configuration is in force), and its removal.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
+import {
+  resolveOwnPhoto,
+  type PhotoState,
+} from "../../../src/application/attorney-photo.ts";
 import {
   resolveProfessionalSetup,
   type ClaimVerification,
@@ -44,11 +60,18 @@ import {
 import { resolveAttorneySchedule } from "../../../src/application/attorney-schedule.ts";
 import { resolveAttorneyOffers } from "../../../src/application/consultation-offers.ts";
 import { resolveAttorneyProfile } from "../../../src/application/discovery.ts";
+import {
+  applicationAreasFrom,
+  resolvePracticeAreaOverview,
+} from "../../../src/application/practice-areas.ts";
 import type { ProfileState } from "../../../src/application/professional-records.ts";
 import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discovery-adapter.ts";
 import { OFFER_SOURCES } from "../../../src/infrastructure/offers/consultation-offer-adapter.ts";
+import { ATTORNEY_PHOTO_SOURCES } from "../../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
+import { PRACTICE_AREA_SOURCES } from "../../../src/infrastructure/professional/practice-area-adapter.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
+import { AttorneyPortrait } from "../../../src/presentation/attorney-portrait.tsx";
 import {
   AttorneyGate,
   AttorneyWorkspace,
@@ -72,8 +95,8 @@ import {
   DetailsForm,
   InsuranceForm,
   LicenseForm,
-  PracticeAreaChangeForm,
-  PracticeAreaRequestForm,
+  PhotoRemoveForm,
+  PhotoUploadForm,
   SubmitApplicationForm,
 } from "./forms.tsx";
 
@@ -110,12 +133,24 @@ const ELIGIBILITY: Readonly<
   other: { tone: "neutral", label: "Recorded" },
 };
 
-const AREA_STATUS: Readonly<Record<string, string>> = {
-  requested: "Requested, awaiting decision",
-  withdrawn: "Withdrawn",
-  authorised: "Authorised by review staff",
-  refused: "Not authorised",
-  other: "Recorded",
+// DEV-001 pass 5: the summary of the attorney's practice-area memberships.
+const AREA_SUMMARY: Readonly<Record<string, string>> = {
+  authorised: "approved",
+  requested: "pending review",
+  refused: "not approved",
+  withdrawn: "withdrawn",
+  suspended: "suspended",
+  revoked: "revoked",
+  other: "recorded",
+};
+
+// DEV-001 pass 5 (Feature 4): the profile photo's states.
+const PHOTO_STATES: Readonly<
+  Record<PhotoState, { readonly tone: Tone; readonly label: string }>
+> = {
+  pending_review: { tone: "neutral", label: "Waiting for Rosuno review" },
+  published: { tone: "success", label: "Published" },
+  rejected: { tone: "warning", label: "Not approved" },
 };
 
 function GateFrame({
@@ -139,7 +174,7 @@ function dateOf(timestamp: string): string {
 export default async function ProfessionalSetupPage() {
   // Setup belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("attorney");
+  await requireSteppedUp("attorney", "/attorney/professional");
   const view = await resolveProfessionalSetup(ATTORNEY_PROFESSIONAL_SOURCES);
   if (view.status === "sign-in-required") {
     return (
@@ -192,13 +227,26 @@ export default async function ProfessionalSetupPage() {
           changed until it can. Please try again later.
         </Alert>
         <Cluster>
-          <ButtonLink variant="tertiary" href="/attorney">
+          <ButtonLink variant="tertiary" href="/attorney/dashboard">
             Attorney workspace
           </ButtonLink>
         </Cluster>
       </GateFrame>
     );
   }
+  // DEV-001 pass 5: the practice areas (summary and application rule) and
+  // the profile photo.
+  const [areas, photo] = await Promise.all([
+    resolvePracticeAreaOverview(PRACTICE_AREA_SOURCES),
+    resolveOwnPhoto(ATTORNEY_PHOTO_SOURCES, view.attorneyId),
+  ]);
+  const areasReady = applicationAreasFrom(areas);
+  const applicationDrafts =
+    areas.status === "ready"
+      ? areas.requests.filter(
+          (r) => r.state === "draft" && r.origin === "application",
+        )
+      : [];
   const applying = view.stage === "applicant";
   const reviewing = view.stage === "under_review";
   const approved = view.stage === "approved";
@@ -218,8 +266,10 @@ export default async function ProfessionalSetupPage() {
     },
     {
       label: "Practice areas",
-      href: "#professional-areas-title",
-      done: view.authorisations.some((entry) => entry.status !== "withdrawn"),
+      href: "/attorney/practice-areas",
+      done:
+        areasReady.status === "ready" ||
+        view.authorisations.some((entry) => entry.status !== "withdrawn"),
     },
     {
       label: "Insurance",
@@ -591,6 +641,72 @@ export default async function ProfessionalSetupPage() {
         )}
       </Card>
 
+      <Card id="professional-photo-title" title="Profile photo">
+        {photo.status !== "ready" ? (
+          <Text tone="muted">
+            {photo.status === "unavailable"
+              ? "Your profile photo could not be read right now."
+              : "Profile photos are not available for this account."}
+          </Text>
+        ) : (
+          <>
+            <div className="row l-g14-mt12-fwrwrap">
+              <div className="rz-photo-preview">
+                <AttorneyPortrait
+                  name={view.details.displayName}
+                  photoUrl={photo.photo?.path ?? null}
+                />
+              </div>
+              <Stack gap="tight">
+                {photo.photo === null ? (
+                  <Text tone="muted">No profile photo yet.</Text>
+                ) : (
+                  <Status tone={PHOTO_STATES[photo.photo.state].tone}>
+                    {PHOTO_STATES[photo.photo.state].label}
+                  </Status>
+                )}
+                {photo.photo?.state === "published" ? (
+                  <Text size="small" tone="muted">
+                    Shown on your public profile and directory card wherever
+                    your profile is listed.
+                  </Text>
+                ) : photo.photo?.state === "pending_review" ? (
+                  <Text size="small" tone="muted">
+                    Only you and Rosuno review staff can see it until it is
+                    approved.
+                  </Text>
+                ) : photo.photo?.state === "rejected" ? (
+                  <Text size="small" tone="muted">
+                    It is not shown to anyone else. You can upload another
+                    photo.
+                  </Text>
+                ) : null}
+              </Stack>
+            </div>
+            {photo.configuration.outcome !== "selected" ? (
+              <Text tone="muted">
+                Profile photos are not available on Rosuno yet. Your profile
+                shows your initials.
+              </Text>
+            ) : (
+              <>
+                {photo.configuration.reviewRequired ? (
+                  <Text size="small" tone="muted">
+                    Rosuno review staff check each photo before it is shown to
+                    anyone else.
+                  </Text>
+                ) : null}
+                <PhotoUploadForm
+                  acknowledgment={photo.configuration.acknowledgmentText}
+                  replacing={photo.photo !== null}
+                />
+              </>
+            )}
+            {photo.photo === null ? null : <PhotoRemoveForm />}
+          </>
+        )}
+      </Card>
+
       <Card id="professional-licenses-title" title="License claims">
         {view.licenses.length === 0 ? (
           <Text tone="muted">No license claims yet.</Text>
@@ -718,70 +834,47 @@ export default async function ProfessionalSetupPage() {
         ) : null}
       </Card>
 
-      <Card id="professional-areas-title" title="Practice-area requests">
+      <Card
+        id="professional-areas-title"
+        title="Practice areas"
+        link={{ href: "/attorney/practice-areas", label: "Manage" }}
+      >
         <Text tone="muted">
-          A request asks review staff to authorise a practice area in one
-          jurisdiction. It is not an authorisation, and an authorisation is not
-          panel membership.
+          Rosuno approval lets you offer a practice area on Rosuno in one
+          jurisdiction. It is not a licence and not a specialist certification.
         </Text>
-        {/* DEV-001 pass 3 (A-PROF-3; GATED A40: no link). */}
-        <Text tone="muted">
-          A practice area that isn&apos;t listed is requested through Rosuno
-          support.
-        </Text>
-        {view.authorisations.length === 0 ? (
-          <Text tone="muted">No practice-area requests yet.</Text>
+        {areas.status !== "ready" ? (
+          <Text tone="muted">Practice areas could not be read right now.</Text>
+        ) : areas.memberships.length === 0 && applicationDrafts.length === 0 ? (
+          <Text tone="muted">No practice areas requested yet.</Text>
         ) : (
-          <Table id="practice-area-requests" caption="Practice-area requests">
-            <thead>
-              <tr>
-                <th scope="col">Jurisdiction</th>
-                <th scope="col">Practice area</th>
-                <th scope="col">Status</th>
-                <th scope="col">Change</th>
-              </tr>
-            </thead>
-            <tbody>
-              {view.authorisations.map((entry) => (
-                <tr key={entry.id}>
-                  <td>{entry.jurisdiction}</td>
-                  <td>{entry.practiceArea}</td>
-                  <td>{AREA_STATUS[entry.status]}</td>
-                  <td>
-                    {entry.canWithdraw ? (
-                      <PracticeAreaChangeForm
-                        record={entry.id}
-                        intent="withdraw"
-                      />
-                    ) : entry.canRenew ? (
-                      <PracticeAreaChangeForm
-                        record={entry.id}
-                        intent="renew"
-                      />
-                    ) : (
-                      "None available"
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
+          <Text tone="muted">
+            {[
+              ...Object.entries(
+                areas.memberships.reduce<Record<string, number>>(
+                  (counts, m) => ({
+                    ...counts,
+                    [m.status]: (counts[m.status] ?? 0) + 1,
+                  }),
+                  {},
+                ),
+              ).map(
+                ([status, n]) =>
+                  `${n} ${AREA_SUMMARY[status] ?? AREA_SUMMARY.other}`,
+              ),
+              ...(applicationDrafts.length === 0
+                ? []
+                : [
+                    `${applicationDrafts.length} draft (sent with the application)`,
+                  ]),
+            ].join(" · ")}
+          </Text>
         )}
-        {view.editable ? (
-          view.practiceAreas.length === 0 || view.jurisdictions.length === 0 ? (
-            <Alert tone="warning" title="Practice areas are not configured">
-              Practice-area requests can be made once Rosuno configures practice
-              areas and jurisdictions.
-            </Alert>
-          ) : (
-            <StickyDisclosure summary="Request a practice area">
-              <PracticeAreaRequestForm
-                jurisdictions={view.jurisdictions}
-                practiceAreas={view.practiceAreas}
-              />
-            </StickyDisclosure>
-          )
-        ) : null}
+        <Cluster>
+          <ButtonLink variant="secondary" href="/attorney/practice-areas">
+            Open Practice Areas &amp; Specializations
+          </ButtonLink>
+        </Cluster>
       </Card>
 
       {view.editable ? (
@@ -806,9 +899,30 @@ export default async function ProfessionalSetupPage() {
                   more information.
                 </Alert>
               )}
-              <SubmitApplicationForm
-                returned={view.informationRequests.length > 0}
-              />
+              {areasReady.status === "incomplete" ? (
+                <Alert tone="warning" title="Practice areas to complete">
+                  Complete these practice-area requests before submitting:{" "}
+                  {areasReady.drafts
+                    .map((d) => `${d.practiceArea} (${d.jurisdiction})`)
+                    .join(", ")}
+                  .
+                </Alert>
+              ) : areasReady.status === "ready" ||
+                areasReady.status === "unavailable" ? (
+                // When the practice areas cannot be read here, submission
+                // stays possible: the database checks every draft again.
+                <SubmitApplicationForm
+                  returned={view.informationRequests.length > 0}
+                />
+              ) : (
+                <Alert tone="information" title="Request a practice area first">
+                  Your application needs at least one practice-area request.{" "}
+                  <a className="link" href="/attorney/practice-areas">
+                    Request a practice area
+                  </a>
+                  .
+                </Alert>
+              )}
             </>
           ) : null}
         </Card>
