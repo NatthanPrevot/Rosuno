@@ -1658,6 +1658,10 @@ function probes() {
           // MVP-001 S11 PS-A6 (see client_data_requests above).
           "client_submit_data_request:v",
           "client_submit_intake:v",
+          // DEV-001 pass 8 (20261206010000): the client's accepted Talk Now
+          // consultation (authenticated; the authorization of
+          // client_requests), stable, which writes nothing.
+          "client_talk_now_consultation:s",
           // MVP-001 S11 PS-A6 (see client_data_requests above).
           "client_withdraw_data_request:v",
           // MVP-001 S11 (20261127060000): the complainant's own Complaint Cases

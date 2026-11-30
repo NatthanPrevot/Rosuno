@@ -203,6 +203,14 @@ export const CLIENT_REQUEST_COLUMNS = Object.freeze([
   "consultation_id",
 ]);
 
+// DEV-001 pass 8: the client's newest accepted Talk Now Request whose
+// Consultation has not ended, at most one (client_talk_now_consultation).
+export const CLIENT_TALK_NOW_CONSULTATION_COLUMNS = Object.freeze([
+  "request_id",
+  "consultation_id",
+  "attorney_display_name",
+]);
+
 // The segments the database pages the client's Requests by: the undecided
 // ones, or every one.
 export const REQUEST_SEGMENTS = Object.freeze(["open", "all"] as const);
@@ -266,6 +274,8 @@ export type ClientWorkspaceReads = {
     segment: RequestSegment,
     offset: number,
   ) => Promise<RowsResult>;
+  // DEV-001 pass 8: client_talk_now_consultation()
+  readonly talkNowConsultation: () => Promise<RowsResult>;
 };
 
 export type AttorneyWorkspaceReads = {
@@ -854,6 +864,75 @@ export async function resolveClientRequests(
       requests: read.rows,
       pager: read.pager,
     });
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// DEV-001 pass 8: the client's accepted Talk Now Request and its
+// Consultation, which has not ended (the Talk Now bar's accepted variant).
+export type TalkNowConsultation = {
+  readonly requestId: string;
+  readonly consultationId: string;
+  readonly attorneyName: string | null;
+};
+
+export type TalkNowConsultationView =
+  | {
+      readonly status: "ready";
+      readonly consultation: TalkNowConsultation | null;
+    }
+  | Refusal;
+
+function readTalkNowConsultation(row: unknown): TalkNowConsultation | null {
+  const f = readExact(row, CLIENT_TALK_NOW_CONSULTATION_COLUMNS);
+  if (f === null) {
+    return null;
+  }
+  const requestId = f.get("request_id");
+  const consultationId = f.get("consultation_id");
+  const name = f.get("attorney_display_name");
+  if (
+    !isUuid(requestId) ||
+    !isUuid(consultationId) ||
+    !(name === null || isName(name))
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    requestId,
+    consultationId,
+    attorneyName: name as string | null,
+  });
+}
+
+// The client's newest accepted Talk Now Request whose Consultation has not
+// ended, or none. The database decides which one and re-verifies the client;
+// more than one row, or a malformed one, makes it unavailable. It never
+// throws.
+export async function resolveClientTalkNowConsultation(
+  sources: ClientWorkspaceSources,
+): Promise<TalkNowConsultationView> {
+  try {
+    const access = await admittedClient(sources.clientIntake);
+    if (access !== "granted") {
+      return access;
+    }
+    const reads = await portFrom(sources.reads);
+    if (reads === null) {
+      return UNAVAILABLE;
+    }
+    const rows = rowsOf(await attempt(() => reads.talkNowConsultation()));
+    if (rows === null || rows.length > 1) {
+      return UNAVAILABLE;
+    }
+    if (rows.length === 0) {
+      return Object.freeze({ status: "ready", consultation: null });
+    }
+    const consultation = readTalkNowConsultation(rows[0]);
+    return consultation === null
+      ? UNAVAILABLE
+      : Object.freeze({ status: "ready", consultation });
   } catch {
     return UNAVAILABLE;
   }

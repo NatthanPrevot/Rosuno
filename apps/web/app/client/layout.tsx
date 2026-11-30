@@ -13,15 +13,26 @@
 // answer, if any, is handed to the bar: the attorney's first name, the
 // stored response deadline and its request page. The bar hides itself on
 // the request and consultation pages.
+//
+// DEV-001 pass 8 (the design's accepted variant): with no request waiting,
+// the client's newest accepted Talk Now request whose Consultation has not
+// ended is read through its own client read (client_talk_now_consultation,
+// the same authorization as the open requests), and the bar is handed the
+// attorney's first name and the client's own consultation page.
 
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import { requestPathFor } from "../../src/application/consultation-request.ts";
-import { resolveClientRequests } from "../../src/application/participant-workspaces.ts";
+import { clientConsultationPathFor } from "../../src/application/consultations.ts";
+import {
+  resolveClientRequests,
+  resolveClientTalkNowConsultation,
+} from "../../src/application/participant-workspaces.ts";
 import { CLIENT_WORKSPACE_SOURCES } from "../../src/infrastructure/workspaces/workspace-adapter.ts";
 import {
   ClientTalkNowBar,
+  type TalkNowBarAccepted,
   type TalkNowBarRequest,
 } from "../../src/presentation/client-talk-now-bar.tsx";
 import { firstNameOf } from "../../src/presentation/consultation-labels.ts";
@@ -53,6 +64,19 @@ async function waitingTalkNowRequest(): Promise<TalkNowBarRequest | null> {
       });
 }
 
+// The client's newest accepted Talk Now request whose Consultation has not
+// ended, or none (also when it cannot be read).
+async function acceptedTalkNowConsultation(): Promise<TalkNowBarAccepted | null> {
+  const view = await resolveClientTalkNowConsultation(CLIENT_WORKSPACE_SOURCES);
+  if (view.status !== "ready" || view.consultation === null) {
+    return null;
+  }
+  return Object.freeze({
+    attorneyFirstName: firstNameOf(view.consultation.attorneyName),
+    href: clientConsultationPathFor(view.consultation.consultationId),
+  });
+}
+
 export default async function ClientLayout({
   children,
 }: {
@@ -61,10 +85,16 @@ export default async function ClientLayout({
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
   const talkNow = await waitingTalkNowRequest();
+  const accepted =
+    talkNow === null ? await acceptedTalkNowConsultation() : null;
   return (
     <>
       <SignedInStrip area="client" />
-      <ClientTalkNowBar request={talkNow} serverNow={Date.now()} />
+      <ClientTalkNowBar
+        request={talkNow}
+        accepted={accepted}
+        serverNow={Date.now()}
+      />
       {children}
     </>
   );

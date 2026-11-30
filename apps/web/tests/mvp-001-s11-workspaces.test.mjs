@@ -526,8 +526,27 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
       /^import \{ CLIENT_WORKSPACE_SOURCES \} from "(?:\.\.\/)+src\/infrastructure\/workspaces\/workspace-adapter\.ts";$/m,
       file,
     );
-    assert.equal(code.match(/\bCLIENT_WORKSPACE_SOURCES\b/g).length, 2, file);
+    // DEV-001 pass 8 re-pin: the client layout also hands the same sources to
+    // its one client_talk_now_consultation read (the Talk Now bar's accepted
+    // variant); every other request page keeps exactly the one call.
+    const talkNowReads =
+      file === "app/client/layout.tsx"
+        ? ["resolveClientTalkNowConsultation(CLIENT_WORKSPACE_SOURCES)"]
+        : [];
+    assert.equal(
+      code.match(/\bCLIENT_WORKSPACE_SOURCES\b/g).length,
+      2 + talkNowReads.length,
+      file,
+    );
     assert.equal(code.match(/resolveClientRequests\(/g).length, 1, file);
+    assert.equal(
+      code.match(/resolveClientTalkNowConsultation\(/g)?.length ?? 0,
+      talkNowReads.length,
+      file,
+    );
+    for (const read of talkNowReads) {
+      assert.ok(code.replace(/\s+/g, " ").includes(read), `${file}: ${read}`);
+    }
     assert.ok(code.replace(/\s+/g, " ").includes(call), `${file}: ${call}`);
     assert.doesNotMatch(
       code,
@@ -848,6 +867,9 @@ test("S11C-3 the participant workspace adapter calls each of its six reads by it
   // DEV-001 (20261129010000): the client's own Requests (one segment, one
   // page of 25) and the attorney's own activity counts (one period).
   await clientReads.requests("open", 25);
+  // DEV-001 pass 8 (20261206010000): the client's accepted Talk Now
+  // consultation (no argument).
+  await clientReads.talkNowConsultation();
   await attorneyReads.activity(
     "2026-11-01T00:00:00.000Z",
     "2026-12-01T00:00:00.000Z",
@@ -861,6 +883,7 @@ test("S11C-3 the participant workspace adapter calls each of its six reads by it
     ["attorney_documents", undefined],
     ["attorney_compliance_records", undefined],
     ["client_requests", { p_segment: "open", p_offset: 25 }],
+    ["client_talk_now_consultation", undefined],
     [
       "attorney_activity_counts",
       {
@@ -897,10 +920,12 @@ test("S11C-3 the participant workspace adapter calls each of its six reads by it
     assert.deepEqual(await attorneyReads.activity(from, until), UNREADABLE);
   }
   assert.deepEqual(log, []);
+  // DEV-001 pass 8 re-pin: and the client's accepted Talk Now consultation.
   assert.deepEqual(Object.keys(clientReads).sort(), [
     "overview",
     "payments",
     "requests",
+    "talkNowConsultation",
     "threads",
   ]);
   assert.deepEqual(Object.keys(attorneyReads).sort(), [
