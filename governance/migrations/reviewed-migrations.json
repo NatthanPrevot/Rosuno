@@ -2603,6 +2603,34 @@
       "drift_check": "clean",
       "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may drop the function attorney_requests_resolved; it writes nothing and no relation, column, policy or row is changed. This migration, every earlier migration and the migration history stay byte-identical.",
       "depends_on": ["20261206030000_dev_001_finance_payment_parties"]
+    },
+    {
+      "migration_id": "20261207020000_dev_001_client_documents",
+      "migration_kind": "product",
+      "sequence": 97,
+      "artifact_path": "supabase/migrations/20261207020000_dev_001_client_documents.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "FINANCIAL-PROVENANCE-PHYSICAL-CORRECTION-FP-1-LOCKED",
+        "PAYMENT-ENGAGEMENT-MATRIX-V0.2-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may drop the function client_documents; it writes nothing and no relation, column, policy or row is changed. This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261207010000_dev_001_attorney_requests_resolved"]
     }
   ]
 }

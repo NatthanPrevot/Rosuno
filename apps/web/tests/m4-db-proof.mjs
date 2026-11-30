@@ -1616,6 +1616,11 @@ function probes() {
           // access and data requests (authenticated; staff at aal2), which write
           // only break_glass_grants, data_requests and audit events; no M4 relation.
           "client_data_requests:s",
+          // DEV-001 pass 9 (20261207020000): the client's documents across
+          // their Consultations (authenticated; the authorization of
+          // consultation_documents for the client), stable, which writes
+          // nothing.
+          "client_documents:s",
           "client_intake_jurisdictions:s",
           "client_intake_practice_areas:s",
           // MVP-001 S6 re-pin (20261122030000): the client's own Intake

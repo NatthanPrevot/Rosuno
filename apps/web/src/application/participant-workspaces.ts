@@ -10,7 +10,8 @@
 // an identifier). The dashboards and the week view reuse the existing use
 // cases and reads unchanged and only summarize what they answer. DEV-001
 // adds two more such reads: one page of the client's Requests across their
-// Intakes, and the attorney's activity counts for a period.
+// Intakes, and the attorney's activity counts for a period (pass 9: and the
+// client's documents across their Consultations, attorney_documents' mirror).
 //
 // Nothing here decides anything the database decides: every answer is read
 // strictly (an unexpected column, value or combination makes the whole
@@ -167,6 +168,10 @@ export const ATTORNEY_DOCUMENT_COLUMNS = Object.freeze([
   "accessible",
 ]);
 
+// DEV-001 pass 9: the client's documents across their Consultations
+// (client_documents), the attorney read's own columns.
+export const CLIENT_DOCUMENT_COLUMNS = ATTORNEY_DOCUMENT_COLUMNS;
+
 export const RECORD_KINDS = Object.freeze([
   "license",
   "insurance",
@@ -276,6 +281,8 @@ export type ClientWorkspaceReads = {
   ) => Promise<RowsResult>;
   // DEV-001 pass 8: client_talk_now_consultation()
   readonly talkNowConsultation: () => Promise<RowsResult>;
+  // DEV-001 pass 9: client_documents()
+  readonly documents: () => Promise<RowsResult>;
 };
 
 export type AttorneyWorkspaceReads = {
@@ -445,7 +452,9 @@ function readThread(row: unknown): MessageThread | null {
   });
 }
 
-export type AttorneyDocument = {
+// One current document version a participant may see (DEV-001 pass 9: the
+// client's as well as the attorney's).
+export type ParticipantDocument = {
   readonly consultationId: string;
   readonly documentId: string;
   readonly versionLabel: string;
@@ -457,8 +466,14 @@ export type AttorneyDocument = {
   readonly sharing: "active" | "revoked";
   readonly accessible: boolean;
 };
+export type AttorneyDocument = ParticipantDocument;
 
-function readDocument(row: unknown): AttorneyDocument | null {
+// One document row as the reader's own read answers it: mine exactly when
+// the reader's role uploaded it, and the reader's own upload always opens.
+function readDocumentOf(
+  row: unknown,
+  reader: ThreadRole,
+): ParticipantDocument | null {
   const f = readExact(row, ATTORNEY_DOCUMENT_COLUMNS);
   if (f === null) {
     return null;
@@ -485,7 +500,7 @@ function readDocument(row: unknown): AttorneyDocument | null {
     !isTimestamp(createdAt) ||
     !isOneOf(THREAD_ROLES, uploadedBy) ||
     typeof mine !== "boolean" ||
-    mine !== (uploadedBy === "attorney") ||
+    mine !== (uploadedBy === reader) ||
     (sharing !== "active" && sharing !== "revoked") ||
     typeof accessible !== "boolean" ||
     (mine && !accessible)
@@ -505,6 +520,9 @@ function readDocument(row: unknown): AttorneyDocument | null {
     accessible,
   });
 }
+
+const readDocument = (row: unknown) => readDocumentOf(row, "attorney");
+const readClientDocument = (row: unknown) => readDocumentOf(row, "client");
 
 export type ComplianceRecord = {
   readonly kind: RecordKind;
@@ -938,6 +956,42 @@ export async function resolveClientTalkNowConsultation(
   }
 }
 
+// DEV-001 pass 9: the current document versions the client may see across
+// their own Consultations, newest first (at most 200, and whether more
+// exist), each by the Consultation's own document rule. It never throws.
+export async function resolveClientDocuments(
+  sources: ClientWorkspaceSources,
+): Promise<DocumentsView> {
+  try {
+    const access = await admittedClient(sources.clientIntake);
+    if (access !== "granted") {
+      return access;
+    }
+    const reads = await portFrom(sources.reads);
+    if (reads === null) {
+      return UNAVAILABLE;
+    }
+    const rows = rowsOf(await attempt(() => reads.documents()));
+    if (rows === null || rows.length > MAX_DOCUMENTS + 1) {
+      return UNAVAILABLE;
+    }
+    const documents = readRows(rows, readClientDocument);
+    if (
+      documents === null ||
+      new Set(documents.map((d) => d.documentId)).size !== documents.length
+    ) {
+      return UNAVAILABLE;
+    }
+    return Object.freeze({
+      status: "ready",
+      documents: Object.freeze(documents.slice(0, MAX_DOCUMENTS)),
+      more: documents.length > MAX_DOCUMENTS,
+    });
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
 export type ThreadsView =
   | { readonly status: "ready"; readonly threads: readonly MessageThread[] }
   | Refusal;
@@ -1079,7 +1133,7 @@ export async function resolveAttorneyHistory(
 export type DocumentsView =
   | {
       readonly status: "ready";
-      readonly documents: readonly AttorneyDocument[];
+      readonly documents: readonly ParticipantDocument[];
       readonly more: boolean;
     }
   | Refusal;

@@ -126,6 +126,10 @@ const CLIENT_PAGES = Object.freeze({
   // account overview, held to the same contract.
   "app/client/settings/security/page.tsx":
     "resolveClientAccount(CLIENT_WORKSPACE_SOURCES)",
+  // DEV-001 pass 9 (PASS3 REC-5): the client's documents across their
+  // Consultations, held to the same contract.
+  "app/client/documents/page.tsx":
+    "resolveClientDocuments(CLIENT_WORKSPACE_SOURCES)",
 });
 const ATTORNEY_PAGES = Object.freeze({
   // DEV-001: the owner's UI/UX design's Overview hands the dashboard use case
@@ -639,6 +643,9 @@ test("S11C-2 one consistent navigation per workspace: fixed first-party links, e
       '<ClientAccount area="settings" heading="Settings">',
     "app/client/settings/security/page.tsx":
       '<ClientAccount area="settings" heading="Settings">',
+    // DEV-001 pass 9 (PASS3 REC-5): beside My consultations, as the messages.
+    "app/client/documents/page.tsx":
+      '<ClientAccount area="consultations" heading="Your documents">',
   };
   const settingsNavigation = [
     ...codeOf(read("src/presentation/client-account.tsx"))
@@ -870,6 +877,9 @@ test("S11C-3 the participant workspace adapter calls each of its six reads by it
   // DEV-001 pass 8 (20261206010000): the client's accepted Talk Now
   // consultation (no argument).
   await clientReads.talkNowConsultation();
+  // DEV-001 pass 9 (20261207020000): the client's documents across their
+  // Consultations (no argument).
+  await clientReads.documents();
   await attorneyReads.activity(
     "2026-11-01T00:00:00.000Z",
     "2026-12-01T00:00:00.000Z",
@@ -884,6 +894,7 @@ test("S11C-3 the participant workspace adapter calls each of its six reads by it
     ["attorney_compliance_records", undefined],
     ["client_requests", { p_segment: "open", p_offset: 25 }],
     ["client_talk_now_consultation", undefined],
+    ["client_documents", undefined],
     [
       "attorney_activity_counts",
       {
@@ -920,8 +931,10 @@ test("S11C-3 the participant workspace adapter calls each of its six reads by it
     assert.deepEqual(await attorneyReads.activity(from, until), UNREADABLE);
   }
   assert.deepEqual(log, []);
-  // DEV-001 pass 8 re-pin: and the client's accepted Talk Now consultation.
+  // DEV-001 pass 8 re-pin: and the client's accepted Talk Now consultation
+  // (pass 9: and the client's documents).
   assert.deepEqual(Object.keys(clientReads).sort(), [
+    "documents",
     "overview",
     "payments",
     "requests",

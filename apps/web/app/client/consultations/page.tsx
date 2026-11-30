@@ -385,6 +385,10 @@ export default async function ClientConsultationsPage({
           <a className="cx-link" href="/client/messages">
             Messages
           </a>
+          {/* DEV-001 pass 9 (PASS3 REC-5): the documents across them. */}
+          <a className="cx-link" href="/client/documents">
+            Documents
+          </a>
           <a className="cx-link" href="/client/reviews">
             Your reviews
           </a>

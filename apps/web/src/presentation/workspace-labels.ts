@@ -255,6 +255,9 @@ export const NO_ENTRIES = "Nothing scheduled.";
 export const DOCUMENTS_INTRO =
   "The current versions of the documents you uploaded or that were shared with you, across your consultations, newest first. Open the consultation to download or manage one.";
 export const NO_ATTORNEY_DOCUMENTS = "No documents yet.";
+// DEV-001 pass 9: the client's documents page (the same intro and note).
+export const NO_CLIENT_DOCUMENTS =
+  "No documents yet. Documents you or your attorney share in a consultation appear here.";
 export const MORE_DOCUMENTS_NOTE =
   "Only the newest 200 documents are listed here; every document is on its consultation's page.";
 

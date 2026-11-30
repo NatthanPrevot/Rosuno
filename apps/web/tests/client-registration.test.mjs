@@ -3408,6 +3408,9 @@ const WORKSPACE_RPCS = Object.freeze([
   // DEV-001 pass 8 (20261206010000): the client's accepted Talk Now
   // consultation.
   "client_talk_now_consultation",
+  // DEV-001 pass 9 (20261207020000): the client's documents across their
+  // Consultations.
+  "client_documents",
 ]);
 // MVP-001 S11 PS-A6: the privacy and security actions adapter calls the six
 // break-glass and seven data request functions, each as a literal call
