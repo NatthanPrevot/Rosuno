@@ -2630,7 +2630,8 @@ export function informationRequestOf(
   const lines = [
     ...(listed.length === 0
       ? []
-      : ["Please send:", ...listed.map((item) => `- ${item}`)]),
+      : // DEV-001 pass 15c: the items are what the applicant can do.
+        ["Please:", ...listed.map((item) => `- ${item}`)]),
     ...(message === null
       ? []
       : listed.length === 0

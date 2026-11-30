@@ -193,7 +193,8 @@ test("M4-A2. the setup view keeps account, stage, evidence status, recorded elig
   );
   assert.deepEqual(view.eligibility, [
     {
-      jurisdiction: "Synthetic SYN_A (SYN_A)",
+      // DEV-001 pass 15c: the jurisdiction by its name (codes are technical).
+      jurisdiction: "Synthetic SYN_A",
       context: "Jurisdiction",
       result: "undetermined",
       evaluatedAt: "2026-11-03T10:00:00.000000+00:00",

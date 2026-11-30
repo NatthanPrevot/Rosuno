@@ -416,7 +416,8 @@ test("DTC-6. the workspace offers the panel only to a global holder on developme
   assert.equal(view.status, "ready");
   assert.deepEqual(view.developmentTest, {
     jurisdictionId: s.j,
-    jurisdictionLabel: "Synthetic SYN_DEV (SYN_DEV)",
+    // DEV-001 pass 15c: the jurisdiction by its name.
+    jurisdictionLabel: "Synthetic SYN_DEV",
     regulatoryModeId: MODE,
     regulatoryModeLabel:
       "Development configuration (not a regulatory approval) (DEV_SYN_DEV)",

@@ -232,7 +232,8 @@ test("DASH-2. each section is read only for the surfaces that open it, and an un
   assert.equal(full.schedule.kind, "ready");
   assert.equal(full.schedule.value.complete, true);
   assert.equal(full.marketplace.kind, "unavailable");
-  assert.equal(full.jurisdictionNames.get(J_A), "Synthetic A (SYN_A)");
+  // DEV-001 pass 15c: the jurisdiction by its name (codes are technical).
+  assert.equal(full.jurisdictionNames.get(J_A), "Synthetic A");
   // A malformed schedule row: only the schedule is unavailable.
   const broken = await resolveStaffDashboard(
     sources({

@@ -142,9 +142,15 @@ export function claimStateOf(record: RecordView): Label {
 }
 
 // The standard items an information request can ask for, from the
-// application's own claims (the design's list: a certificate of good
-// standing for each licence's jurisdiction, the insurance declarations
-// page, and more detail about a discipline record), each once.
+// application's own claims, each once. DEV-001 release 4 (pass 15c; the
+// owner's directive): only what the applicant can act on in the application
+// today: correct a licence or insurance claim no evidence has been recorded
+// on yet (once evidence is recorded the claim can't be changed), add
+// insurance when none is on file, and complete the profile details. The
+// design's document asks (a certificate of good standing, the insurance
+// declarations page, more detail about a discipline record) are not offered:
+// the applicant has no way to upload or reply to them yet. "Something else"
+// and the message stay for anything else.
 export function informationAsksOf(records: readonly RecordView[]): string[] {
   const asks: string[] = [];
   const add = (ask: string) => {
@@ -153,16 +159,20 @@ export function informationAsksOf(records: readonly RecordView[]): string[] {
     }
   };
   for (const record of records) {
-    if (record.kind === "license") {
-      add(`Certificate of good standing · ${record.jurisdiction}`);
+    if (record.kind === "license" && record.evidence.length === 0) {
+      add(`Check and correct your licence details · ${record.jurisdiction}`);
     }
   }
-  if (records.some((record) => record.kind === "insurance")) {
-    add("Insurance declarations page");
+  const insurance = records.filter((record) => record.kind === "insurance");
+  if (insurance.length === 0) {
+    add("Add your professional liability insurance");
   }
-  if (records.some((record) => record.kind === "discipline")) {
-    add("More detail about the discipline record");
+  for (const record of insurance) {
+    if (record.evidence.length === 0) {
+      add(`Check and correct your insurance details · ${record.jurisdiction}`);
+    }
   }
+  add("Complete your profile: name, headline and about you");
   return asks;
 }
 

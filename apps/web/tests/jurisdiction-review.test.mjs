@@ -69,7 +69,21 @@ function setup() {
   addAssessment(world, draft.id, a, { source_type: "ai_suggestion" });
   const closed = addReviewIntake(world, "closed");
   addAssessment(world, closed.id, a);
-  return { world, a, b, global, scoped, other, several, inA, inB, one, none, draft, closed };
+  return {
+    world,
+    a,
+    b,
+    global,
+    scoped,
+    other,
+    several,
+    inA,
+    inB,
+    one,
+    none,
+    draft,
+    closed,
+  };
 }
 
 const sources = (s, who) => configurationSources(s.world, who.authId);
@@ -81,15 +95,36 @@ test("JR-1. a global reviewer sees the Intakes holding unreviewed assessments wi
   assert.equal(view.group, "unreviewed");
   assert.equal(view.global, true);
   assert.deepEqual(
-    view.intakes.map((i) => [i.intakeId, i.state, i.candidates, i.ambiguity, i.unreviewed]),
+    view.intakes.map((i) => [
+      i.intakeId,
+      i.state,
+      i.candidates,
+      i.ambiguity,
+      i.unreviewed,
+    ]),
     [[s.several.id, "submitted", 2, "several", 2]],
   );
   const [row] = view.intakes;
   assert.deepEqual(
-    row.assessments.map((a) => [a.id, a.jurisdiction, a.source, a.status, a.reviewable, a.reviewedBy]),
+    // DEV-001 pass 15c: each jurisdiction by its name (codes are technical).
+    row.assessments.map((a) => [
+      a.id,
+      a.jurisdiction,
+      a.source,
+      a.status,
+      a.reviewable,
+      a.reviewedBy,
+    ]),
     [
-      [s.inA.id, "Synthetic SYN_A (SYN_A)", "client_statement", "unreviewed", true, null],
-      [s.inB.id, "Synthetic SYN_B (SYN_B)", "ai_suggestion", "unreviewed", true, null],
+      [
+        s.inA.id,
+        "Synthetic SYN_A",
+        "client_statement",
+        "unreviewed",
+        true,
+        null,
+      ],
+      [s.inB.id, "Synthetic SYN_B", "ai_suggestion", "unreviewed", true, null],
     ],
   );
   assert.deepEqual(Object.keys(row).sort(), [
@@ -103,9 +138,17 @@ test("JR-1. a global reviewer sees the Intakes holding unreviewed assessments wi
   ]);
   // The unnamed group: the Intake naming no jurisdiction, with nothing to
   // review.
-  const unnamed = await resolveJurisdictionReview(sources(s, s.global), "unnamed");
+  const unnamed = await resolveJurisdictionReview(
+    sources(s, s.global),
+    "unnamed",
+  );
   assert.deepEqual(
-    unnamed.intakes.map((i) => [i.intakeId, i.candidates, i.ambiguity, i.assessments.length]),
+    unnamed.intakes.map((i) => [
+      i.intakeId,
+      i.candidates,
+      i.ambiguity,
+      i.assessments.length,
+    ]),
     [[s.none.id, 0, "none", 0]],
   );
   assert.equal(reviewGroupOf("anything"), "unreviewed");
@@ -117,7 +160,12 @@ test("JR-2. a scoped reviewer sees only its own jurisdiction's assessments and n
   const scoped = await resolveJurisdictionReview(sources(s, s.scoped));
   assert.equal(scoped.global, false);
   assert.deepEqual(
-    scoped.intakes.map((i) => [i.intakeId, i.candidates, i.ambiguity, i.unreviewed]),
+    scoped.intakes.map((i) => [
+      i.intakeId,
+      i.candidates,
+      i.ambiguity,
+      i.unreviewed,
+    ]),
     [[s.several.id, 2, "several", 1]],
   );
   assert.deepEqual(
@@ -284,11 +332,18 @@ test("JR-4. a review sends exactly one call with the assessment and one fixed de
   const u = setup();
   for (const [who, fields, expected] of [
     [u.global, { assessment: u.inA.id, decision: "governing_law" }, "invalid"],
-    [u.global, { assessment: u.inA.id, decision: ["confirmed", "confirmed"] }, "invalid"],
+    [
+      u.global,
+      { assessment: u.inA.id, decision: ["confirmed", "confirmed"] },
+      "invalid",
+    ],
     [u.global, { assessment: "x", decision: "confirmed" }, "unavailable"],
     [u.other, { assessment: u.inA.id, decision: "confirmed" }, "denied"],
   ]) {
-    const state = await reviewJurisdictionAssessment(sources(u, who), form(fields));
+    const state = await reviewJurisdictionAssessment(
+      sources(u, who),
+      form(fields),
+    );
     assert.equal(state.status, expected, JSON.stringify(fields));
   }
   assert.equal(
@@ -322,13 +377,18 @@ test("JR-5. the review is stepped up (aal2) before anything: its page asks the s
     // DEV-001 pass 7: naming the page's own route.
     page.includes(stepUpPrefixOf("app/staff/jurisdiction-review/page.tsx")),
   );
-  const actions = readFileSync(new URL("../app/staff/actions.ts", import.meta.url), "utf8");
+  const actions = readFileSync(
+    new URL("../app/staff/actions.ts", import.meta.url),
+    "utf8",
+  );
   // DEV-001: the gated runner is generic over the operation's state (the
   // development test configuration's own state); the order is unchanged.
   const run = actions.slice(actions.indexOf("async function run<"));
   assert.ok(
     run.indexOf('const refusal = await stepUpRefusal("staff");') <
-      run.indexOf("const state = await operation(STAFF_CONFIGURATION_SOURCES, formData);"),
+      run.indexOf(
+        "const state = await operation(STAFF_CONFIGURATION_SOURCES, formData);",
+      ),
   );
   assert.match(
     actions.replace(/\s+/g, " "),
@@ -343,9 +403,13 @@ test("JR-5. the review is stepped up (aal2) before anything: its page asks the s
     ),
     "utf8",
   );
-  assert.match(migration, /lock_current_capability_staff\('manage_intake_configuration', v_jurisdiction\)/);
+  assert.match(
+    migration,
+    /lock_current_capability_staff\('manage_intake_configuration', v_jurisdiction\)/,
+  );
   assert.equal(
-    migration.match(/has_staff_capability\('manage_intake_configuration'/g).length,
+    migration.match(/has_staff_capability\('manage_intake_configuration'/g)
+      .length,
     4,
   );
 });

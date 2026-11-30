@@ -1521,11 +1521,13 @@ async function jurisdictionsBounded(
   return boundedOf((count) => reads.jurisdictions(0, count), readJurisdiction);
 }
 
+// DEV-001 release 4 (pass 15c): the name people read; the code stays a
+// technical detail (the Marketplace record's Technical details show it).
 function jurisdictionLabel(j: {
   readonly name: string;
   readonly code: string;
 }) {
-  return `${j.name} (${j.code})`;
+  return j.name;
 }
 
 // ---------------------------------------------------------------------------

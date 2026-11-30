@@ -1587,7 +1587,9 @@ test("SR-12. MVP-001 S3 part 2: the jurisdiction assessment review lists the Int
   assert.ok(view.text.includes(`Legal matter · Ref. ${ref(several.id)}`));
   assert.equal(view.text.includes(`Intake ${several.id}`), false);
   assert.ok(view.text.includes("Several jurisdictions named; none is chosen"));
-  assert.ok(view.text.includes("Synthetic SYN_A (SYN_A)"));
+  // DEV-001 pass 15c: the jurisdiction by its name, never its code.
+  assert.ok(view.text.includes("Synthetic SYN_A"));
+  assert.equal(view.text.includes("(SYN_A)"), false);
   assert.ok(view.text.includes("Not reviewed"));
   assert.ok(view.text.includes("Not confirmed"));
   assert.ok(view.text.includes("By you ·"));

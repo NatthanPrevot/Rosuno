@@ -505,6 +505,11 @@ test("R15A-9. through the use case, the one form writes exactly the existing fin
 // ---------------------------------------------------------------------------
 
 test("R15A-10. the information request's standard items come from the claims, and the ticked items, something else and the message compose the one message of the existing request for more information", async () => {
+  // DEV-001 release 4 (pass 15c; the owner's directive): only what the
+  // applicant can act on in the application today: a claim with no evidence
+  // recorded can be corrected, insurance added when none is on file, and the
+  // profile completed. Document asks (good standing, declarations page,
+  // discipline detail) are not offered: the applicant can't upload or reply.
   const records = [
     {
       kind: "license",
@@ -532,15 +537,42 @@ test("R15A-10. the information request's standard items come from the claims, an
     },
   ];
   assert.deepEqual(informationAsksOf(records), [
-    "Certificate of good standing · State A",
-    "Certificate of good standing · State B",
-    "Insurance declarations page",
+    "Check and correct your licence details · State A",
+    "Check and correct your licence details · State B",
+    "Check and correct your insurance details · State A",
+    "Complete your profile: name, headline and about you",
   ]);
+  // A claim with evidence recorded can't be changed by the applicant, so it
+  // is not offered; without insurance, adding it is; a discipline record
+  // offers nothing the applicant can do.
+  assert.deepEqual(
+    informationAsksOf([
+      {
+        kind: "license",
+        jurisdiction: "State A",
+        title: "License 1",
+        evidence: [{ discrepancy: true }],
+      },
+      {
+        kind: "discipline",
+        jurisdiction: "State A",
+        title: "Discipline",
+        evidence: [],
+      },
+    ]),
+    [
+      "Add your professional liability insurance",
+      "Complete your profile: name, headline and about you",
+    ],
+  );
+  for (const ask of informationAsksOf(records)) {
+    assert.doesNotMatch(ask, /certificate|declarations|discipline|upload/i);
+  }
   const composed = informationRequestOf(
     fields([
       ["attorney", ID],
-      ["ask", "Certificate of good standing · State A"],
-      ["ask", "Insurance declarations page"],
+      ["ask", "Check and correct your licence details · State A"],
+      ["ask", "Add your professional liability insurance"],
       ["ask_other", "A photo ID"],
       ["ask_message", "Thanks — please reply this week."],
     ]),
@@ -550,7 +582,7 @@ test("R15A-10. the information request's standard items come from the claims, an
   assert.equal(composed.get("attorney"), ID);
   assert.equal(
     composed.get("message"),
-    "Please send:\n- Certificate of good standing · State A\n- Insurance declarations page\n- A photo ID\n\nThanks — please reply this week.",
+    "Please:\n- Check and correct your licence details · State A\n- Add your professional liability insurance\n- A photo ID\n\nThanks — please reply this week.",
   );
   const only = informationRequestOf(
     fields([
@@ -573,7 +605,7 @@ test("R15A-10. the information request's standard items come from the claims, an
     staffSources(w, reviewer.authId),
     fields([
       ["attorney", applicant.attorneyId],
-      ["ask", "Insurance declarations page"],
+      ["ask", "Add your professional liability insurance"],
     ]),
   );
   assert.deepEqual(state, { status: "recorded" });
@@ -582,7 +614,7 @@ test("R15A-10. the information request's standard items come from the claims, an
   assert.equal(audit.length, 1);
   assert.equal(
     audit[0].after_snapshot.message_to_applicant,
-    "Please send:\n- Insurance declarations page",
+    "Please:\n- Add your professional liability insurance",
   );
 });
 

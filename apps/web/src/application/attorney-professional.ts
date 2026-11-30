@@ -901,9 +901,8 @@ export async function resolveProfessionalSetup(
     ) {
       return UNAVAILABLE;
     }
-    const jurisdictionNames = new Map(
-      jurisdictions.map((j) => [j.id, `${j.name} (${j.code})`]),
-    );
+    // DEV-001 release 4 (pass 15c): jurisdictions by the name people read.
+    const jurisdictionNames = new Map(jurisdictions.map((j) => [j.id, j.name]));
     // MVP-001 S11 (MB section 22): the jurisdictions on the waitlist, from
     // the lifecycle state each row already carries (read strictly above).
     const waitlisted = new Set(
@@ -1017,9 +1016,7 @@ export async function resolveProfessionalSetup(
       // history (the application history card), not an open request.
       informationRequests: editable ? informationRequests : NO_REQUESTS,
       jurisdictions: Object.freeze(
-        jurisdictions.map((j) =>
-          Object.freeze({ value: j.id, label: `${j.name} (${j.code})` }),
-        ),
+        jurisdictions.map((j) => Object.freeze({ value: j.id, label: j.name })),
       ),
       practiceAreas: Object.freeze(
         areas

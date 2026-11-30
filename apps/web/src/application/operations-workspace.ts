@@ -155,7 +155,9 @@ function readJurisdictionName(
   ) {
     return null;
   }
-  return Object.freeze({ id, label: `${name} (${code})` });
+  // DEV-001 release 4 (pass 15c): people read the name; the code stays a
+  // checked technical detail (shown under Technical details where needed).
+  return Object.freeze({ id, label: name });
 }
 
 // The names of the jurisdictions, read strictly (every row or none), or null.
