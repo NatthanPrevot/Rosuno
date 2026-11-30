@@ -1504,3 +1504,54 @@ test("DWR-14. the signed-in site header names no one role's pages, and the appli
     ),
   );
 });
+
+test("DWR-15. DEV-001 release 4: before approval a workspace-framed page shows the applicant's own short navigation, never the workspace sections or Talk Now", async () => {
+  const shell = await import(statusTarget("attorney-workspace.mjs"));
+  const render = (applicant) =>
+    renderToStaticMarkup(
+      shell.AttorneyWorkspace({
+        section: "profile",
+        titleId: "synthetic-title",
+        title: "Synthetic",
+        applicant,
+        children: null,
+      }),
+    );
+  const applicant = render("/attorney/practice-areas");
+  const hrefs = [...applicant.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
+  assert.deepEqual(hrefs, [
+    "/",
+    "/attorney/professional",
+    "/attorney/practice-areas",
+    "/attorney/application",
+    "/account/security?to=attorney",
+    "/help",
+  ]);
+  assert.ok(
+    applicant.includes(
+      '<a class="w-ni on" href="/attorney/practice-areas" aria-current="page">',
+    ),
+  );
+  for (const absent of [
+    "Talk Now",
+    "aw-talk-switch",
+    "aw-requests-count",
+    "/attorney/requests",
+    "/attorney/earnings",
+    "/attorney/schedule",
+  ]) {
+    assert.equal(applicant.includes(absent), false, absent);
+  }
+  // An approved attorney keeps the workspace's sections and Talk Now.
+  const approved = render(null);
+  assert.ok(approved.includes("aw-talk-switch"));
+  assert.ok(approved.includes('href="/attorney/requests"'));
+  // The practice areas page asks for it exactly before approval, with the
+  // way back to the application's practice areas step.
+  const page = read("app/attorney/practice-areas/page.tsx");
+  assert.ok(page.includes('const applying = view.stage !== "approved";'));
+  assert.ok(
+    page.includes('applicant={applying ? "/attorney/practice-areas" : null}'),
+  );
+  assert.ok(page.includes('href="/attorney/professional?step=practice-areas"'));
+});

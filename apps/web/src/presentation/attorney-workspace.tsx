@@ -123,6 +123,18 @@ export const ATTORNEY_SECTIONS: readonly AttorneySectionLink[] = Object.freeze([
 
 export const ATTORNEY_SECTIONS_LABEL = "Sections";
 
+// DEV-001 release 4: an attorney who is not approved has no workspace yet:
+// the pages it opens in this frame show the applicant's own short
+// navigation instead of the sections (the same links as the application
+// frame's, src/presentation/applicant-frame.tsx), and no Talk Now card.
+export const APPLICANT_LINKS: readonly AttorneyPageLink[] = Object.freeze([
+  { href: "/attorney/professional", label: "Application" },
+  { href: "/attorney/practice-areas", label: "Practice areas" },
+  { href: "/attorney/application", label: "Status" },
+  { href: "/account/security?to=attorney", label: "Security" },
+  { href: "/help", label: "Help" },
+]);
+
 const GROUPS: readonly AttorneySectionGroup[] = Object.freeze([
   "Work",
   "Practice",
@@ -223,6 +235,45 @@ const WRAP_CLASSES: Readonly<Record<WorkspaceWidth, string>> = {
   wide: "w-wide",
   settings: "w-setwrap",
 };
+
+// DEV-001 release 4: the applicant's sidebar: the brand and the short
+// navigation, with the page's own link marked.
+function ApplicantSidebar({ current }: { readonly current: string | null }) {
+  return (
+    <aside className="w-side" data-rz="attorney.sidebar" aria-label="Workspace">
+      <div className="w-brand">
+        <a
+          className="brand"
+          data-rz="attorney.sidebar.brand"
+          href="/"
+          aria-label="Rosuno home — open the public site"
+        >
+          <span className="mark" aria-hidden="true"></span>rosuno
+        </a>
+        <span className="xs subtle">for attorneys</span>
+      </div>
+      <nav
+        className="w-nav"
+        data-rz="attorney.sidebar.nav"
+        aria-label="Your application"
+      >
+        <div className="aw-ngroup">
+          <p className="w-ng">Your application</p>
+          {APPLICANT_LINKS.map((link) => (
+            <a
+              key={link.href}
+              className={link.href === current ? "w-ni on" : "w-ni"}
+              href={link.href}
+              aria-current={link.href === current ? "page" : undefined}
+            >
+              <span className="grow">{link.label}</span>
+            </a>
+          ))}
+        </div>
+      </nav>
+    </aside>
+  );
+}
 
 function Sidebar({
   section,
@@ -340,6 +391,9 @@ type AttorneyWorkspaceProps = {
     readonly links: readonly AttorneyPageLink[];
     readonly current: string;
   };
+  // DEV-001 release 4: the page's own path in the applicant's navigation,
+  // for an attorney who is not approved (null: the workspace's sections).
+  readonly applicant?: string | null;
   readonly children: ReactNode;
 };
 
@@ -354,12 +408,17 @@ export function AttorneyWorkspace({
   talk = null,
   waiting = null,
   pages,
+  applicant = null,
   children,
 }: AttorneyWorkspaceProps) {
   return (
     <div className="rzw W aw" data-rz="attorney.workspace">
       <div className="w-app">
-        <Sidebar section={section} talk={talk} waiting={waiting} />
+        {applicant === null ? (
+          <Sidebar section={section} talk={talk} waiting={waiting} />
+        ) : (
+          <ApplicantSidebar current={applicant} />
+        )}
         <div
           className={section === null ? "w-main" : `w-main w-tab-${section}`}
         >

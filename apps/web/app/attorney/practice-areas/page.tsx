@@ -8,6 +8,9 @@
 // from the database through the request's own session; every state shown is
 // the database's, and every change is a request the review staff decide.
 // Rosuno approval is not a licence and not a specialist certification.
+// DEV-001 release 4: before approval the frame shows the applicant's own
+// navigation (no workspace sections or Talk Now) and a link back to the
+// application's practice areas step.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -274,6 +277,9 @@ export default async function PracticeAreasPage() {
     (r) => r.state === "denied" || r.state === "withdrawn",
   );
   const applicant = view.stage === "applicant";
+  // DEV-001 release 4: before approval, the applicant's own navigation and
+  // the way back to the application's practice areas step.
+  const applying = view.stage !== "approved";
   return (
     <AttorneyWorkspace
       section="profile"
@@ -281,12 +287,24 @@ export default async function PracticeAreasPage() {
       title="Practice Areas & Specializations"
       description="Your Rosuno-approved practice areas, specializations and requests"
       width="medium"
-      pages={{
-        label: "Public profile pages",
-        links: PROFILE_PAGES,
-        current: "/attorney/practice-areas",
-      }}
+      pages={
+        applying
+          ? undefined
+          : {
+              label: "Public profile pages",
+              links: PROFILE_PAGES,
+              current: "/attorney/practice-areas",
+            }
+      }
+      applicant={applying ? "/attorney/practice-areas" : null}
     >
+      {applying ? (
+        <p className="sm">
+          <a className="link" href="/attorney/professional?step=practice-areas">
+            Back to your application
+          </a>
+        </p>
+      ) : null}
       <p className="xs subtle aw-lead">{APPROVAL_NOTE}</p>
       <Card id="practice-areas-approved-title" title="Approved">
         {approved.length === 0 ? (
