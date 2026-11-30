@@ -453,3 +453,29 @@ test("R10. an applied practice-area submission or resubmission is announced to t
         page.indexOf('<Card id="practice-area-request-status-title"'),
   );
 });
+
+// ---------------------------------------------------------------------------
+// R11: /client/intakes/<unknown> answered 200
+// ---------------------------------------------------------------------------
+
+test("R11. an Intake that is not the caller's, or a malformed id, is a real 404 (notFound) right after the read, as on the other client record pages", () => {
+  const page = codeOf(read("app/client/intakes/[intake]/page.tsx"));
+  assert.match(page, /^import \{ notFound \} from "next\/navigation";$/m);
+  assert.match(
+    page,
+    /const view = await resolveIntake\(\n\s*CLIENT_INTAKE_SOURCES,\n\s*intake,\n\s*questions === "current",\n\s*\);\n\s*if \(view\.status === "not-found"\) \{\n\s*notFound\(\);\n\s*\}\n\s*if \(view\.status === "ready"\) \{/,
+  );
+  assert.equal(page.match(/notFound\(\)/g).length, 1);
+  assert.doesNotMatch(page, /Legal matter not found/);
+  for (const file of [
+    "app/client/requests/[request]/page.tsx",
+    "app/client/consultations/[consultation]/page.tsx",
+    "app/client/payments/[payment]/page.tsx",
+  ]) {
+    assert.match(
+      codeOf(read(file)),
+      /if \(view\.status === "not-found"\) \{\n\s*notFound\(\);\n\s*\}/,
+      file,
+    );
+  }
+});

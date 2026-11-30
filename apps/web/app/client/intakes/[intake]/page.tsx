@@ -32,6 +32,7 @@
 // review.
 
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
@@ -431,6 +432,11 @@ export default async function ClientIntakePage({
     intake,
     questions === "current",
   );
+  // DEV-001 hosted E2E r116 R11: an Intake that is not the caller's (or a
+  // malformed id) is a real 404, as on the other record pages.
+  if (view.status === "not-found") {
+    notFound();
+  }
   if (view.status === "ready") {
     const state = INTAKE_STATE_LABELS[view.state];
     const memo = await resolveVoiceMemo(VOICE_MEMO_SOURCES, intake);
@@ -623,13 +629,6 @@ export default async function ClientIntakePage({
         />
         <VoiceMemoSection view={memo} />
         {view.closable ? <CloseIntakeForm intakeId={view.intakeId} /> : null}
-      </IntakeFrame>
-    );
-  }
-  if (view.status === "not-found") {
-    return (
-      <IntakeFrame session={shell.session} title="Legal matter not found">
-        <Text>We could not find that Intake in your workspace.</Text>
       </IntakeFrame>
     );
   }
