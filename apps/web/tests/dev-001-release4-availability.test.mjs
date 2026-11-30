@@ -1212,3 +1212,50 @@ test("R4-AV-13. the Calendar: Day, Week, Month and Agenda from its own strictly 
     /\.aw \.aw-cg1 \{\n\s*grid-template-columns: 56px minmax\(0, 1fr\);\n\}/,
   );
 });
+
+test("R4-AV-14. an approved attorney's Public profile keeps the live editor first and the practice-areas link; its records are on Compliance & readiness as plain status cards (no 'profile stage only', no 'Each of these is a separate fact', no tables)", () => {
+  const profile = codeOf(read("app/attorney/professional/page.tsx"));
+  const approved = profile.slice(
+    profile.indexOf('    <AttorneyWorkspace\n      section="profile"'),
+  );
+  const order = [
+    'title="Profile details"',
+    'title="Listing and what to finish"',
+    'title="Profile photo"',
+    'title="Licences, insurance and your application"',
+    'title="Practice areas"',
+  ].map((step) => approved.indexOf(step));
+  assert.ok(
+    order.every((at, n) => at > 0 && (n === 0 || at > order[n - 1])),
+    String(order),
+  );
+  assert.ok(
+    approved.includes('href: "/attorney/practice-areas", label: "Manage"'),
+  );
+  assert.doesNotMatch(
+    approved,
+    /License claims|Insurance claims|Where your application stands|separate fact|profile stage only|professional-history-title/,
+  );
+  const compliance = codeOf(read("app/attorney/compliance/page.tsx"));
+  for (const title of [
+    'title="Where you stand"',
+    'title="Licences"',
+    'title="Insurance"',
+    'title="Dates to note"',
+    'title="Practice areas"',
+    'title="Discipline"',
+    'title="Application history"',
+  ]) {
+    assert.ok(compliance.includes(title), title);
+  }
+  assert.doesNotMatch(
+    compliance,
+    /<Table|profile stage only|separate fact|Evidence reaches its age|utcText|Source check recorded/,
+  );
+  assert.ok(compliance.includes("<RecordRow"));
+  assert.ok(
+    compliance.includes(
+      "resolveListingReadiness(ATTORNEY_PROFESSIONAL_SOURCES),",
+    ),
+  );
+});

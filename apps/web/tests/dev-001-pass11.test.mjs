@@ -907,16 +907,24 @@ test("P11-9. the attorney's application history: admitted as the professional se
     "denied",
   );
   assert.deepEqual(calls, []);
-  // The card.
+  // The card. DEV-001 release 4 (pass 14b) re-pin: an approved attorney's
+  // history card is on Compliance & readiness (a status card, each step in
+  // plain words with its time in the viewer's zone); the guided application
+  // still reads it for its own review step.
   const page = codeOf(read("app/attorney/professional/page.tsx"));
-  assert.ok(
-    page.includes(
-      '<Card id="professional-history-title" title="Application history">',
-    ),
-  );
-  assert.ok(page.includes("<LocalTime at={event.occurredAt} />"));
   assert.ok(
     page.includes("resolveApplicationHistory(ATTORNEY_PROFESSIONAL_SOURCES),"),
   );
-  assert.doesNotMatch(page, /actor|staff note/i);
+  assert.doesNotMatch(page, /professional-history-title|actor|staff note/i);
+  const compliance = codeOf(read("app/attorney/compliance/page.tsx"));
+  assert.ok(compliance.includes('title="Application history"'));
+  assert.ok(
+    compliance.includes("detail={<LocalTime at={event.occurredAt} />}"),
+  );
+  assert.ok(
+    compliance.includes(
+      "resolveApplicationHistory(ATTORNEY_PROFESSIONAL_SOURCES),",
+    ),
+  );
+  assert.doesNotMatch(compliance, /actor|staff note/i);
 });

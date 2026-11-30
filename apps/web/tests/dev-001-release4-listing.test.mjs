@@ -222,10 +222,9 @@ test("R4-L3. each gap is worded plainly with its next action: the licence by its
     context,
   );
   assert.equal(expired.title, "Your licence has passed its end date");
-  assert.equal(
-    expired.href,
-    "/attorney/professional#professional-licenses-title",
-  );
+  // DEV-001 release 4 (pass 14b) re-pin: an approved attorney's licences
+  // are on Compliance & readiness.
+  assert.equal(expired.href, "/attorney/compliance#licences");
   assert.equal(
     gapText(
       { kind: "license", reason: "license_expired", recordId: null },

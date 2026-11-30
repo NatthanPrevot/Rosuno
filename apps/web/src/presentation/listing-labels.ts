@@ -28,11 +28,13 @@ export type GapContext = {
 export const SUPPORT_HREF = "/contact";
 const SUPPORT = "Contact support";
 
+// DEV-001 release 4 (pass 14b): an approved attorney's licences and
+// insurance are on Compliance & readiness.
 function pages(approved: boolean) {
   return approved
     ? {
-        licences: "/attorney/professional#professional-licenses-title",
-        insurance: "/attorney/professional#professional-insurance-title",
+        licences: "/attorney/compliance#licences",
+        insurance: "/attorney/compliance#insurance",
         details: "/attorney/professional#professional-details-title",
       }
     : {

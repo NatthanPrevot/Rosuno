@@ -623,8 +623,16 @@ test("M4-R2. under review, the application is shown read-only with each claim's 
     NO_STEP,
   );
   assert.ok(approved.html.includes('data-rz="attorney.workspace"'));
-  assert.ok(approved.text.includes("Approved (profile stage only)"));
-  assert.ok(approved.text.includes("Each of these is a separate fact"));
+  // DEV-001 release 4 (pass 14b) re-pin: after approval the Public profile
+  // keeps its editor; where the application stands, the claims and the
+  // separate-facts notes are on Compliance & readiness in plain words.
+  assert.equal(approved.text.includes("profile stage only"), false);
+  assert.equal(
+    approved.text.includes("Each of these is a separate fact"),
+    false,
+  );
+  assert.ok(approved.text.includes("Licences, insurance and your application"));
+  assert.ok(approved.html.includes('href="/attorney/compliance"'));
   // DEV-001 (journey fixes): the listing per licensed jurisdiction and the
   // "To finish" list; here the public read answers nothing and the offer and
   // schedule reads nothing usable, so nothing is claimed.

@@ -78,6 +78,13 @@
 // works". After approval the page is the workspace's Public profile, as
 // before.
 
+// DEV-001 release 4 (pass 14b; HOSTED-UX-AUDIT A5, section 4.3 item 7): for
+// an approved attorney the live editor and its preview come first; the
+// application history, "Where your application stands", the licence and
+// insurance claims and the notes about separate facts moved to Compliance &
+// readiness, in plain words (claims cannot be changed once submitted, so no
+// form moved). The practice-areas link stays.
+
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
@@ -1205,17 +1212,12 @@ export default async function ProfessionalSetupPage({
       known: schedule.status === "ready",
     },
   ];
-  const checked = [...view.licenses, ...view.insurance];
-  const evidenceSummary =
-    checked.length === 0
-      ? "No claims yet"
-      : `${checked.filter((c) => c.verification === "source_checked").length} of ${checked.length} claims have a recorded source check`;
   return (
     <AttorneyWorkspace
       section="profile"
       titleId="professional-setup-title"
       title="Public profile"
-      description="Your profile details, licences and insurance as Rosuno reviewed them"
+      description="What clients see on Rosuno"
       width="medium"
       pages={{
         label: "Public profile pages",
@@ -1223,6 +1225,47 @@ export default async function ProfessionalSetupPage({
         current: "/attorney/professional",
       }}
     >
+      <Card id="professional-details-title" title="Profile details">
+        {view.detailsEditable ? (
+          <>
+            {view.yearsEditable ? null : (
+              <Text tone="muted">
+                {`Your display name, headline, and biography can be updated. Years of experience (${view.details.yearsExperience || "not provided"}) was reviewed and stays as recorded.`}
+              </Text>
+            )}
+            <ProfileEditor
+              displayName={view.details.displayName}
+              headline={view.details.headline}
+              bio={view.details.bio}
+              yearsExperience={view.details.yearsExperience}
+              yearsEditable={view.yearsEditable}
+              facts={previewFactsOf(view, areas, photo, preview)}
+            />
+          </>
+        ) : (
+          <Table id="profile-details" caption="Profile details">
+            <tbody>
+              <tr>
+                <th scope="row">Display name</th>
+                <td>{view.details.displayName || "Not provided"}</td>
+              </tr>
+              <tr>
+                <th scope="row">Headline</th>
+                <td>{view.details.headline || "Not provided"}</td>
+              </tr>
+              <tr>
+                <th scope="row">Years of experience</th>
+                <td>{view.details.yearsExperience || "Not provided"}</td>
+              </tr>
+              <tr>
+                <th scope="row">Biography</th>
+                <td>{view.details.bio || "Not provided"}</td>
+              </tr>
+            </tbody>
+          </Table>
+        )}
+      </Card>
+
       <Card id="professional-listing-title" title="Listing and what to finish">
         {listings.length === 0 ? (
           <Text tone="muted">
@@ -1287,294 +1330,22 @@ export default async function ProfessionalSetupPage({
           ))}
         </ul>
       </Card>
-      <Card id="professional-details-title" title="Profile details">
-        {view.detailsEditable ? (
-          <>
-            {view.yearsEditable ? null : (
-              <Text tone="muted">
-                {`Your display name, headline, and biography can be updated. Years of experience (${view.details.yearsExperience || "not provided"}) was reviewed and stays as recorded.`}
-              </Text>
-            )}
-            <ProfileEditor
-              displayName={view.details.displayName}
-              headline={view.details.headline}
-              bio={view.details.bio}
-              yearsExperience={view.details.yearsExperience}
-              yearsEditable={view.yearsEditable}
-              facts={previewFactsOf(view, areas, photo, preview)}
-            />
-          </>
-        ) : (
-          <Table id="profile-details" caption="Profile details">
-            <tbody>
-              <tr>
-                <th scope="row">Display name</th>
-                <td>{view.details.displayName || "Not provided"}</td>
-              </tr>
-              <tr>
-                <th scope="row">Headline</th>
-                <td>{view.details.headline || "Not provided"}</td>
-              </tr>
-              <tr>
-                <th scope="row">Years of experience</th>
-                <td>{view.details.yearsExperience || "Not provided"}</td>
-              </tr>
-              <tr>
-                <th scope="row">Biography</th>
-                <td>{view.details.bio || "Not provided"}</td>
-              </tr>
-            </tbody>
-          </Table>
-        )}
-      </Card>
-
-      <Card id="professional-history-title" title="Application history">
-        {history.status !== "ready" ? (
-          <Text tone="muted">
-            Your application history could not be shown right now.
-          </Text>
-        ) : history.events.length === 0 ? (
-          <Text tone="muted">Nothing has been submitted yet.</Text>
-        ) : (
-          <>
-            <ol className="aw-hist">
-              {history.events.map((event, index) => (
-                <li key={`${event.occurredAt}-${index}`}>
-                  <span className="xs subtle">
-                    <LocalTime at={event.occurredAt} />
-                  </span>
-                  <span className="sm">{historyText(event)}</span>
-                </li>
-              ))}
-            </ol>
-            {history.more ? (
-              <p className="xs subtle">Only the newest 50 steps are shown.</p>
-            ) : null}
-          </>
-        )}
-      </Card>
-      <Card
-        id="professional-standing-title"
-        title="Where your application stands"
-      >
-        <Table
-          id="professional-readiness"
-          caption="Where your application stands"
-        >
-          <thead>
-            <tr>
-              <th scope="col">Item</th>
-              <th scope="col">Current state</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row">Account access</th>
-              <td>
-                <Status tone="success">Active</Status>
-              </td>
-            </tr>
-            <tr>
-              <th scope="row">Application stage</th>
-              <td>
-                <Status tone="neutral">{STAGE_LABELS[view.stage]}</Status>
-              </td>
-            </tr>
-            <tr>
-              <th scope="row">Verification evidence</th>
-              <td>
-                <Status tone="neutral">{evidenceSummary}</Status>
-              </td>
-            </tr>
-            <tr>
-              <th scope="row">Current eligibility</th>
-              <td>
-                {view.eligibility.length === 0 ? (
-                  <Status tone="warning">Not determined</Status>
-                ) : (
-                  <Stack gap="tight">
-                    {view.eligibility.map((entry) => (
-                      <Status
-                        key={`${entry.jurisdiction}-${entry.context}`}
-                        tone={ELIGIBILITY[entry.result].tone}
-                      >
-                        {`${entry.jurisdiction}, ${entry.context}: ${ELIGIBILITY[entry.result].label} on `}
-                        <LocalTime at={entry.evaluatedAt} style="date" />
-                      </Status>
-                    ))}
-                  </Stack>
-                )}
-              </td>
-            </tr>
-            <tr>
-              <th scope="row">Marketplace and scheduling</th>
-              <td>
-                <Status
-                  tone={
-                    listings.some((listing) => listing.listed)
-                      ? "success"
-                      : "warning"
-                  }
-                >
-                  {listings.some((listing) => listing.listed)
-                    ? `Listed in ${listings
-                        .filter((listing) => listing.listed)
-                        .map((listing) => listing.jurisdiction)
-                        .join(", ")}`
-                    : "Not listed yet"}
-                </Status>
-              </td>
-            </tr>
-          </tbody>
-        </Table>
-        <Alert tone="information" title="Each of these is a separate fact">
-          An approved profile stage is not verification, a recorded source check
-          is not eligibility, and eligibility does not make you bookable or
-          visible to clients. Recorded eligibility is a dated staff
-          determination, not a live status.
-        </Alert>
-        {view.editable ? null : (
-          <Alert tone="information" title="Claims are with review staff">
-            While your application is under review or after a decision, claims
-            cannot be changed here. Review staff will ask if anything more is
-            needed.
-          </Alert>
-        )}
-      </Card>
-
       <Card id="professional-photo-title" title="Profile photo">
         <PhotoPanel view={view} photo={photo} />
       </Card>
 
-      <Card id="professional-licenses-title" title="License claims">
-        {view.licenses.length === 0 ? (
-          <Text tone="muted">No license claims yet.</Text>
-        ) : (
-          <Table id="license-claims" caption="License claims">
-            <thead>
-              <tr>
-                <th scope="col">Jurisdiction</th>
-                <th scope="col">Number</th>
-                <th scope="col">Verification</th>
-                <th scope="col">Status reported by source</th>
-              </tr>
-            </thead>
-            <tbody>
-              {view.licenses.map((license) => (
-                <tr key={license.id}>
-                  <td>
-                    {license.jurisdiction}
-                    {license.waitlist ? (
-                      <>
-                        {" "}
-                        <Status tone="neutral">Waitlist</Status>
-                      </>
-                    ) : null}
-                  </td>
-                  <td>{license.licenseNumber}</td>
-                  <td>
-                    <Status tone={VERIFICATION[license.verification].tone}>
-                      {VERIFICATION[license.verification].label}
-                    </Status>
-                  </td>
-                  <td>{license.observedStatus ?? "Not yet checked"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        )}
-        {view.licenses.some((license) => license.waitlist) ? (
-          <Text size="small" tone="muted">
-            Waitlist: this jurisdiction is not open yet. A licence there gives
-            no marketplace visibility, referrals or consultations until it
-            opens.
-          </Text>
-        ) : null}
-        {view.licenses
-          .filter((license) => license.editable)
-          .map((license) => (
-            <Disclosure
-              key={license.id}
-              summary={`Edit license ${license.licenseNumber}`}
-            >
-              <LicenseForm
-                jurisdictions={view.jurisdictions}
-                license={license}
-              />
-            </Disclosure>
-          ))}
-        {view.editable ? (
-          view.jurisdictions.length === 0 ? (
-            <Alert tone="warning" title="No jurisdictions are configured">
-              License claims can be added once Rosuno configures licensing
-              jurisdictions.
-            </Alert>
-          ) : (
-            <StickyDisclosure
-              summary="Add a license claim"
-              open={view.licenses.length === 0}
-            >
-              <LicenseForm jurisdictions={view.jurisdictions} />
-            </StickyDisclosure>
-          )
-        ) : null}
-      </Card>
-
-      <Card id="professional-insurance-title" title="Insurance claims">
-        {view.insurance.length === 0 ? (
-          <Text tone="muted">No insurance claims yet.</Text>
-        ) : (
-          <Table id="insurance-claims" caption="Insurance claims">
-            <thead>
-              <tr>
-                <th scope="col">Jurisdiction</th>
-                <th scope="col">Insurer</th>
-                <th scope="col">Coverage</th>
-                <th scope="col">Verification</th>
-              </tr>
-            </thead>
-            <tbody>
-              {view.insurance.map((record) => (
-                <tr key={record.id}>
-                  <td>{record.jurisdiction}</td>
-                  <td>{record.carrierName}</td>
-                  <td>
-                    {record.coverageFrom || record.coverageUntil
-                      ? `${record.coverageFrom ? calendarDateText(record.coverageFrom) : "?"} to ${record.coverageUntil ? calendarDateText(record.coverageUntil) : "?"}`
-                      : "Dates not stated"}
-                  </td>
-                  <td>
-                    <Status tone={VERIFICATION[record.verification].tone}>
-                      {VERIFICATION[record.verification].label}
-                    </Status>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        )}
-        {view.insurance
-          .filter((record) => record.editable)
-          .map((record) => (
-            <Disclosure
-              key={record.id}
-              summary={`Edit insurance with ${record.carrierName}`}
-            >
-              <InsuranceForm
-                jurisdictions={view.jurisdictions}
-                currencies={currencyOptions()}
-                record={record}
-              />
-            </Disclosure>
-          ))}
-        {view.editable && view.jurisdictions.length > 0 ? (
-          <StickyDisclosure summary="Add an insurance claim">
-            <InsuranceForm
-              jurisdictions={view.jurisdictions}
-              currencies={currencyOptions()}
-            />
-          </StickyDisclosure>
-        ) : null}
+      {/* DEV-001 release 4 (pass 14b): the application history, where the
+          application stands and the licence and insurance claims are on
+          Compliance & readiness, in plain words. */}
+      <Card
+        id="professional-records-title"
+        title="Licences, insurance and your application"
+        link={{ href: "/attorney/compliance", label: "Open" }}
+      >
+        <Text tone="muted">
+          Your licences, insurance, review history and where you&rsquo;re listed
+          are on Compliance &amp; readiness.
+        </Text>
       </Card>
 
       <Card
