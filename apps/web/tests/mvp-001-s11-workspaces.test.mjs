@@ -372,6 +372,20 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
       ) {
         continue;
       }
+      // DEV-001 pass 10: Account security also renders its own client
+      // module's "Send reset link", which posts only the signed-in email
+      // address to the existing password recovery action (the page itself
+      // still renders no form and offers no action of its own).
+      if (
+        file === "app/client/settings/security/page.tsx" &&
+        specifier === "./forms.tsx"
+      ) {
+        assert.ok(
+          source.includes('\nimport { SendResetLink } from "./forms.tsx";\n'),
+          file,
+        );
+        continue;
+      }
       // DEV-001 (journey fixes): the Overview's Talk Now rows offer the
       // request page's own decision forms (InlineDecision, posting the
       // existing gated accept and decline actions); the page itself still
@@ -492,6 +506,9 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
         [
           "app/client/privacy/actions.ts",
           "app/client/privacy/forms.tsx",
+          // DEV-001 pass 10: Account security's "Send reset link" form
+          // (it posts to the existing recovery action; no action here).
+          "app/client/settings/security/forms.tsx",
           "app/attorney/consultations/actions.ts",
           "app/attorney/consultations/page.tsx",
           "app/attorney/schedule/actions.ts",

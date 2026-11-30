@@ -6,7 +6,10 @@
 // client of the request decides access (the client intake sources, through
 // the existing account overview read); nothing else is read and nothing here
 // changes anything. A client account signs in with its email address and
-// password: the page says where the existing password reset starts. Two-step
+// password: the page says where the existing password reset starts. DEV-001
+// pass 10: with the signed-in email address (the account standing read), the
+// design's "Send reset link" asks the existing password recovery request
+// for it (the forgot-password page's own action; nothing else is offered). Two-step
 // sign-in (the authenticator setup page serves attorney and staff accounts
 // only), the signed-in devices and the account activity of the design have
 // no record for a client yet, so each shows the design's "Not available yet"
@@ -17,6 +20,8 @@ import { connection } from "next/server";
 
 import { resolveClientAccount } from "../../../../src/application/participant-workspaces.ts";
 import { getShellView } from "../../../../src/application/shell.ts";
+import { resolveAccountStanding } from "../../../../src/application/workspace-routing.ts";
+import { ACCOUNT_STANDING_SOURCES } from "../../../../src/infrastructure/identity/account-standing-source.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../../src/infrastructure/identity/server-session-source.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
 import { CLIENT_WORKSPACE_SOURCES } from "../../../../src/infrastructure/workspaces/workspace-adapter.ts";
@@ -30,6 +35,7 @@ import { Alert } from "../../../../src/presentation/design-system.tsx";
 import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
 import { SIGN_IN_SECURITY_NOTE } from "../../../../src/presentation/workspace-labels.ts";
 import { signOut } from "../../../sign-in/actions.ts";
+import { SendResetLink } from "./forms.tsx";
 
 export const metadata: Metadata = {
   title: "Account security",
@@ -84,6 +90,10 @@ export default async function ClientSecurityPage() {
       </SitePage>
     );
   }
+  // DEV-001 pass 10: the signed-in email address, from the centralized
+  // account standing (the same request's own session), as My profile reads
+  // it.
+  const standing = await resolveAccountStanding(ACCOUNT_STANDING_SOURCES);
   return (
     <SitePage session={shell.session} signOut={signOut}>
       <ClientAccount area="settings" heading="Settings">
@@ -92,12 +102,26 @@ export default async function ClientSecurityPage() {
             Account security
           </h2>
           <div className="cx-rows l-mt8">
-            <div className="cx-srow">
-              <div>
-                <p className="cx-st">Password</p>
-                <p className="cx-sd">{SIGN_IN_SECURITY_NOTE}</p>
+            {/* DEV-001 pass 10: the design's "Send reset link", through the
+                existing password recovery request for the signed-in email
+                address (the forgot-password page's own action and neutral
+                messages); without that address, the note as before. */}
+            {standing.status === "ready" ? (
+              <div className="cx-srow">
+                <div>
+                  <p className="cx-st">Password</p>
+                  <p className="cx-sd">{`Change it with a secure link sent to ${standing.email}.`}</p>
+                </div>
+                <SendResetLink email={standing.email} />
               </div>
-            </div>
+            ) : (
+              <div className="cx-srow">
+                <div>
+                  <p className="cx-st">Password</p>
+                  <p className="cx-sd">{SIGN_IN_SECURITY_NOTE}</p>
+                </div>
+              </div>
+            )}
             <div className="cx-srow">
               <div>
                 <p className="cx-st">Two-step sign-in</p>

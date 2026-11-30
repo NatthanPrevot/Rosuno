@@ -2646,10 +2646,21 @@ test("32. recovery adds exactly two routes, no route handler, and leaves signup 
   for (const file of sources) {
     const code = codeOf(read(file));
     if (/\/forgot-password\b/.test(code)) {
-      assert.ok(
-        ["app/sign-in/page.tsx", "app/reset-password/page.tsx"].includes(file),
-        file,
-      );
+      // DEV-001 pass 10: Account security's "Send reset link" reaches the
+      // request route's own action by its one import and nothing else (no
+      // link to the route); it posts only the signed-in email address.
+      if (file === "app/client/settings/security/forms.tsx") {
+        assert.deepEqual(code.match(/[^\n]*\/forgot-password\b[^\n]*/g), [
+          'import { requestRecovery } from "../../../forgot-password/actions.ts";',
+        ]);
+      } else {
+        assert.ok(
+          ["app/sign-in/page.tsx", "app/reset-password/page.tsx"].includes(
+            file,
+          ),
+          file,
+        );
+      }
     }
     if (/\/reset-password\b/.test(code)) {
       assert.equal(file, "src/application/account-recovery.ts");

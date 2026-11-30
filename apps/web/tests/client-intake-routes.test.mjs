@@ -108,6 +108,8 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
     "app/client/reviews/forms.tsx",
     "app/client/reviews/page.tsx",
     "app/client/settings/page.tsx",
+    // DEV-001 pass 10: Account security's "Send reset link" form.
+    "app/client/settings/security/forms.tsx",
     "app/client/settings/security/page.tsx",
   ]);
   assert.match(read("app/client/actions.ts"), /^"use server";\n/);
@@ -133,6 +135,8 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
     "app/client/reviews/forms.tsx",
     // MVP-001 S11 PS-A6.
     "app/client/privacy/forms.tsx",
+    // DEV-001 pass 10.
+    "app/client/settings/security/forms.tsx",
   ]) {
     assert.match(read(file), /^"use client";\n/, file);
   }

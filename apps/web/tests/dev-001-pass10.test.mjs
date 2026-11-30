@@ -503,3 +503,53 @@ test("P10-7. consultation rows offer Join once the server reports the window ope
     /\{shown === "live" \|\|\s+shown === "ready" \|\|\s+shown === "created" \|\|\s+shown === "scheduled" \? \(/,
   );
 });
+
+test("P10-8. Account security's 'Send reset link' posts only the signed-in email address (the account standing read) to the existing password recovery action, and shows exactly the forgot-password page's neutral messages; without that address the page keeps its note", () => {
+  const form = read("app/client/settings/security/forms.tsx");
+  assert.match(form, /^"use client";\n/);
+  const code = codeOf(form);
+  assert.ok(
+    code.includes(
+      'import { requestRecovery } from "../../../forgot-password/actions.ts";',
+    ),
+  );
+  assert.ok(
+    code.includes(
+      "const [state, formAction, pending] = useActionState(\n    requestRecovery,\n    INITIAL_RECOVERY_REQUEST_STATE,\n  );",
+    ),
+  );
+  assert.deepEqual(
+    [...code.matchAll(/\bname="([^"]+)"/g)].map((m) => m[1]),
+    ["email"],
+  );
+  assert.ok(
+    code.includes('<input type="hidden" name="email" value={email} />'),
+  );
+  // The same neutral messages as the forgot-password page, word for word.
+  const flat = (text) =>
+    text
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  const recovery = flat(read("app/forgot-password/page.tsx"));
+  for (const message of [
+    "If this email address belongs to an account, a recovery link has been requested for it. Delivery isn&apos;t guaranteed. Open the link in this browser, and request a new one if no email arrives.",
+    "Password recovery isn&apos;t available right now. Please try again later.",
+    "Some details need attention before you can request a recovery link.",
+  ]) {
+    assert.ok(recovery.includes(message), message);
+    assert.ok(flat(form).includes(message), message);
+  }
+  assert.doesNotMatch(code, /\bsent\b(?! to)|delivered|fetch\(|\bstyle=/i);
+  const page = codeOf(read("app/client/settings/security/page.tsx"));
+  assert.ok(
+    page.includes(
+      "const standing = await resolveAccountStanding(ACCOUNT_STANDING_SOURCES);",
+    ),
+  );
+  assert.ok(page.includes("<SendResetLink email={standing.email} />"));
+  assert.match(
+    page,
+    /\{standing\.status === "ready" \? \([\s\S]*<SendResetLink[\s\S]*\) : \([\s\S]*\{SIGN_IN_SECURITY_NOTE\}[\s\S]*\)\}/,
+  );
+});
