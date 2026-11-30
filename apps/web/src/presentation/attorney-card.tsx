@@ -59,7 +59,21 @@ type AttorneyCardProps = {
   readonly photoUrl?: string | null;
   // DEV-001 pass 6: the page's card facts for this attorney, when read.
   readonly details?: AttorneyCardDetails | null;
+  // DEV-001 hosted E2E r116 O-d: the legal issue the list is filtered to;
+  // the card names it when the attorney practises it (else their first).
+  readonly filteredArea?: string | null;
 };
+
+// The practice area a card names: the list's filtered legal issue when the
+// attorney practises it, else the attorney's first; null without any.
+export function cardAreaOf(
+  practiceAreas: readonly string[],
+  filteredArea: string | null,
+): string | null {
+  return filteredArea !== null && practiceAreas.includes(filteredArea)
+    ? filteredArea
+    : (practiceAreas[0] ?? null);
+}
 
 function CameraIcon() {
   return (
@@ -151,8 +165,9 @@ export function AttorneyCard({
   scheduleHref,
   photoUrl = null,
   details = null,
+  filteredArea = null,
 }: AttorneyCardProps) {
-  const area = entry.practiceAreas[0] ?? null;
+  const area = cardAreaOf(entry.practiceAreas, filteredArea);
   const chips = lengthChips(details);
   const next = details?.nextWindowStart ?? null;
   return (

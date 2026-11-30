@@ -329,6 +329,7 @@ function AvailableNow({
                     entry={entry}
                     jurisdictionName={jurisdiction.name}
                     photoUrl={photos.get(entry.attorneyId) ?? null}
+                    filteredArea={area?.name ?? null}
                     profileHref={profilePathFor(entry.attorneyId, seen)}
                     talkNowHref={selectionPath({
                       ...seen,
@@ -360,7 +361,7 @@ function AvailableNow({
                       ? "Choose the state connected to your matter"
                       : area === null
                         ? "No one is available to talk right now"
-                        : `No ${area.name.toLowerCase()} attorneys are available right now`}
+                        : `No ${area.name} attorneys are available right now`}
               </p>
               <p className="body">
                 Attorneys turn on Talk Now when they’re ready to take requests.

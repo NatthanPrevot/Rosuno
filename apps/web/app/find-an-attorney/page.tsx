@@ -363,7 +363,7 @@ export default async function FindAnAttorneyPage({
                   <p className="h3 l-fs22">
                     {area === null
                       ? "No one is available to talk right now"
-                      : `No ${area.name.toLowerCase()} attorneys are available right now`}
+                      : `No ${area.name} attorneys are available right now`}
                   </p>
                   <p className="body">
                     Attorneys turn on Talk Now when they’re ready to take
@@ -445,6 +445,7 @@ export default async function FindAnAttorneyPage({
                       jurisdictionName={jurisdiction.name}
                       photoUrl={photos.get(entry.attorneyId) ?? null}
                       details={view.details.get(entry.attorneyId) ?? null}
+                      filteredArea={area?.name ?? null}
                       profileHref={profilePathFor(entry.attorneyId, seen)}
                       talkNowHref={
                         entry.availableNow

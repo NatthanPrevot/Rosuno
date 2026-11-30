@@ -398,6 +398,7 @@ export default async function PracticeAreasPage() {
               label: j.name,
             }))}
             practiceAreas={view.practiceAreas}
+            blocked={view.startBlocked}
           />
         )}
       </Card>

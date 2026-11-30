@@ -19,6 +19,10 @@ import nextConfig from "../next.config.ts";
 import { MAX_ASSET_BYTES } from "../src/application/appearance-image.ts";
 import { PHOTO_MAX_BYTES } from "../src/application/attorney-photo.ts";
 import { resolveProfessionalSetup } from "../src/application/attorney-professional.ts";
+import {
+  startableAreas,
+  startBlockedPairs,
+} from "../src/application/practice-areas.ts";
 import { resolveSuspendedAttorneyNotifications } from "../src/application/notification-center.ts";
 import {
   DEFAULT_START_ROW,
@@ -47,11 +51,16 @@ const requireHere = createRequire(import.meta.url);
 const directory = mkdtempSync(join(tmpdir(), "rosuno-dev-001-e2e-r116-"));
 after(() => rmSync(directory, { recursive: true, force: true }));
 
-// A client presentation module, transpiled with its imports relinked to
-// React and a stand-in design system.
-async function loadPresentation(file) {
-  const output = ts.transpileModule(read(file), {
-    fileName: file,
+// A presentation module, transpiled with its imports relinked: React to the
+// installed package, another .tsx module to its own transpiled copy, any
+// other module to its source file.
+const loaded = new Map();
+async function loadPresentation(path) {
+  if (loaded.has(path)) {
+    return loaded.get(path);
+  }
+  const output = ts.transpileModule(read(path), {
+    fileName: path,
     reportDiagnostics: true,
     compilerOptions: {
       jsx: ts.JsxEmit.ReactJSX,
@@ -60,26 +69,31 @@ async function loadPresentation(file) {
       verbatimModuleSyntax: true,
     },
   });
-  assert.deepEqual(output.diagnostics, []);
-  writeFileSync(
-    join(directory, "design-system.mjs"),
-    "export function Alert() { return null; }\n",
-  );
+  assert.deepEqual(output.diagnostics, [], path);
+  const imports = [];
   const code = output.outputText.replace(
     /(\bfrom\s+|\bimport\s+)"([^"]+)"/g,
     (_m, keyword, specifier) => {
       if (specifier === "react" || specifier === "react/jsx-runtime") {
         return `${keyword}"${import.meta.resolve(specifier)}"`;
       }
-      if (specifier === "./design-system.tsx") {
-        return `${keyword}"${pathToFileURL(join(directory, "design-system.mjs")).href}"`;
+      const target = new URL(specifier, new URL(path, appRoot));
+      if (specifier.endsWith(".tsx")) {
+        const relative = target.pathname.slice(appRoot.pathname.length);
+        imports.push(relative);
+        return `${keyword}"${pathToFileURL(join(directory, `${relative.replace(/[/[\]]/g, "_")}.mjs`)).href}"`;
       }
-      throw new Error(`unexpected import ${specifier}`);
+      return `${keyword}"${target.href}"`;
     },
   );
-  const target = join(directory, `${file.replaceAll("/", "_")}.mjs`);
+  for (const dependency of imports) {
+    await loadPresentation(dependency);
+  }
+  const target = join(directory, `${path.replace(/[/[\]]/g, "_")}.mjs`);
   writeFileSync(target, code);
-  return import(pathToFileURL(target).href);
+  const module = await import(pathToFileURL(target).href);
+  loaded.set(path, module);
+  return module;
 }
 
 // ---------------------------------------------------------------------------
@@ -860,4 +874,208 @@ test("R12. a signed-out record page's sign-in link returns to the record itself,
     page.replace(/\s+/g, " "),
     /href=\{signInPathTo\( protectedContinuationOf\( routePathOf\("\/attorney\/practice-areas\/requests\/\[request\]", \{ request: requestId, \}\), \) \?\? "\/attorney\/practice-areas", \)\}/,
   );
+});
+
+// ---------------------------------------------------------------------------
+// Copy and logic observations O-b, O-d, O-e, O-f
+// ---------------------------------------------------------------------------
+
+test("O-b. the empty states name the practice area as written, never lower-cased", () => {
+  for (const file of ["app/page.tsx", "app/find-an-attorney/page.tsx"]) {
+    const code = codeOf(read(file));
+    assert.match(
+      code,
+      /`No \$\{area\.name\} attorneys are available right now`/,
+      file,
+    );
+    assert.doesNotMatch(code, /\.name\.toLowerCase\(\)/, file);
+  }
+});
+
+test("O-d. a card in a list filtered to a legal issue names that issue when the attorney practises it, else the attorney's first; the home carousel and the directory pass the filter", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const card = await loadPresentation("src/presentation/attorney-card.tsx");
+  assert.equal(
+    card.cardAreaOf(["Area One", "Area Two"], "Area Two"),
+    "Area Two",
+  );
+  assert.equal(card.cardAreaOf(["Area One", "Area Two"], null), "Area One");
+  assert.equal(card.cardAreaOf(["Area One"], "Area Three"), "Area One");
+  assert.equal(card.cardAreaOf([], "Area Two"), null);
+  const html = (filteredArea) =>
+    renderToStaticMarkup(
+      createElement(card.AttorneyCard, {
+        entry: {
+          attorneyId: "00000000-0000-4000-8000-0000000000a1",
+          displayName: "Synthetic Attorney",
+          headline: null,
+          yearsExperience: null,
+          practiceAreas: ["Area One", "Area Two"],
+          availableNow: true,
+          scheduledAvailability: false,
+        },
+        jurisdictionName: "Synthetic State",
+        profileHref: "/attorneys/x",
+        talkNowHref: null,
+        scheduleHref: null,
+        filteredArea,
+      }),
+    );
+  assert.match(html("Area Two"), /<p class="area">Area Two<\/p>/);
+  assert.match(html(undefined), /<p class="area">Area One<\/p>/);
+  for (const file of ["app/page.tsx", "app/find-an-attorney/page.tsx"]) {
+    assert.match(
+      codeOf(read(file)),
+      /<AttorneyCard[^>]*filteredArea=\{area\?\.name \?\? null\}/,
+      file,
+    );
+  }
+});
+
+test("O-e. the Talk Now readiness never says Ready before the profile is approved: both Talk Now checks then say Not yet with the reason", () => {
+  const page = codeOf(read("app/attorney/notifications/page.tsx"));
+  assert.match(
+    page,
+    /const approved =\n\s*scheduleReady === null \? null : scheduleReady\.stage === "approved";/,
+  );
+  assert.match(
+    page,
+    /approved === true && \(scheduleReady\.instant\?\.configured \?\? false\)/,
+  );
+  assert.match(
+    page,
+    /approved === true && \(scheduleReady\.instant\?\.on \?\? false\)/,
+  );
+  assert.equal(
+    page.match(/approved === false\n\s*\? AFTER_APPROVAL/g).length,
+    2,
+  );
+  assert.doesNotMatch(
+    page,
+    /: \(scheduleReady\.instant\?\.(?:configured|on) \?\? false\)/,
+  );
+});
+
+test("O-f. Request a practice area offers no pair the database would refuse: approved or suspended memberships and open area requests (draft, submitted, under review, information requested); by jurisdiction once one is chosen", () => {
+  const J1 = "00000000-0000-4000-8000-0000000000b1";
+  const J2 = "00000000-0000-4000-8000-0000000000b2";
+  const A = (n) => `00000000-0000-4000-8000-0000000000c${n}`;
+  const blocked = startBlockedPairs(
+    [
+      { jurisdictionId: J1, practiceAreaId: A(1), status: "authorised" },
+      { jurisdictionId: J1, practiceAreaId: A(2), status: "suspended" },
+      { jurisdictionId: J1, practiceAreaId: A(3), status: "refused" },
+      { jurisdictionId: J1, practiceAreaId: A(4), status: "withdrawn" },
+      { jurisdictionId: J1, practiceAreaId: A(5), status: "revoked" },
+    ],
+    [
+      {
+        jurisdictionId: J1,
+        practiceAreaId: A(6),
+        kind: "area",
+        state: "submitted",
+      },
+      {
+        jurisdictionId: J1,
+        practiceAreaId: A(7),
+        kind: "area",
+        state: "under_review",
+      },
+      {
+        jurisdictionId: J2,
+        practiceAreaId: A(1),
+        kind: "area",
+        state: "information_requested",
+      },
+      {
+        jurisdictionId: J2,
+        practiceAreaId: A(8),
+        kind: "area",
+        state: "draft",
+      },
+      {
+        jurisdictionId: J2,
+        practiceAreaId: A(3),
+        kind: "area",
+        state: "denied",
+      },
+      {
+        jurisdictionId: J2,
+        practiceAreaId: A(4),
+        kind: "area",
+        state: "withdrawn",
+      },
+      {
+        jurisdictionId: J2,
+        practiceAreaId: A(5),
+        kind: "subcategories",
+        state: "submitted",
+      },
+      {
+        jurisdictionId: J1,
+        practiceAreaId: A(6),
+        kind: "area",
+        state: "submitted",
+      },
+    ],
+  );
+  assert.deepEqual(
+    blocked
+      .map((p) => `${p.jurisdictionId.slice(-2)}:${p.practiceAreaId.slice(-2)}`)
+      .sort(),
+    ["b1:c1", "b1:c2", "b1:c6", "b1:c7", "b2:c1", "b2:c8"],
+  );
+  const areas = [1, 2, 3, 6, 8].map((n) => ({
+    value: A(n),
+    label: `Area ${n}`,
+  }));
+  const one = [{ value: J1, label: "One" }];
+  const both = [...one, { value: J2, label: "Two" }];
+  const labels = (list) => list.map((a) => a.label);
+  // One jurisdiction: only what can be started there.
+  assert.deepEqual(labels(startableAreas(areas, one, blocked, "")), [
+    "Area 3",
+    "Area 8",
+  ]);
+  // Two: before choosing, an area startable in at least one of them.
+  assert.deepEqual(labels(startableAreas(areas, both, blocked, "")), [
+    "Area 2",
+    "Area 3",
+    "Area 6",
+    "Area 8",
+  ]);
+  assert.deepEqual(labels(startableAreas(areas, both, blocked, J2)), [
+    "Area 2",
+    "Area 3",
+    "Area 6",
+  ]);
+  // A value that is not one of the attorney's jurisdictions narrows nothing.
+  assert.deepEqual(labels(startableAreas(areas, both, blocked, "x")), [
+    "Area 2",
+    "Area 3",
+    "Area 6",
+    "Area 8",
+  ]);
+  // The page hands the pairs to the form, which offers only startable areas
+  // and resets the area choice when the jurisdiction changes.
+  assert.match(
+    codeOf(read("app/attorney/practice-areas/page.tsx")),
+    /blocked=\{view\.startBlocked\}/,
+  );
+  const forms = codeOf(read("app/attorney/practice-areas/forms.tsx"));
+  assert.match(
+    forms,
+    /const offered = startableAreas\(\n\s*practiceAreas,\n\s*jurisdictions,\n\s*blocked,\n\s*jurisdiction,\n\s*\);/,
+  );
+  assert.match(
+    forms,
+    /onChange=\{\(event\) => setJurisdiction\(event\.currentTarget\.value\)\}/,
+  );
+  assert.match(
+    forms,
+    /<SelectField\n\s*key=\{jurisdiction\}\n\s*id="pa-start-area"/,
+  );
+  assert.match(forms, /\{offered\.map\(\(a\) => \(/);
+  assert.doesNotMatch(forms, /\{practiceAreas\.map\(\(a\) => \(/);
 });

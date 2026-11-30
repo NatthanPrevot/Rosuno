@@ -8,13 +8,15 @@
 // membership field only names which of the attorney's own records a form
 // concerns; the server checks that ownership itself.
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 
 import {
   INITIAL_PRACTICE_AREA_STATE,
   type Option,
   type PracticeAreaActionState,
   type RequirementQuestion,
+  startableAreas,
+  type StartBlockedPair,
   type Subcategory,
 } from "../../../src/application/practice-areas.ts";
 import {
@@ -149,11 +151,20 @@ export function Outcome({
 export function StartRequestForm({
   jurisdictions,
   practiceAreas,
+  blocked,
 }: {
   readonly jurisdictions: readonly Option[];
   readonly practiceAreas: readonly Option[];
+  readonly blocked: readonly StartBlockedPair[];
 }) {
   const [state, formAction, pending] = useForm(startRequest);
+  const [jurisdiction, setJurisdiction] = useState("");
+  const offered = startableAreas(
+    practiceAreas,
+    jurisdictions,
+    blocked,
+    jurisdiction,
+  );
   return (
     <form action={formAction}>
       <Stack>
@@ -167,6 +178,7 @@ export function StartRequestForm({
           errors={errorsOf(state, "jurisdiction")}
           required
           defaultValue=""
+          onChange={(event) => setJurisdiction(event.currentTarget.value)}
         >
           <option value="" disabled>
             Choose a jurisdiction
@@ -178,9 +190,15 @@ export function StartRequestForm({
           ))}
         </SelectField>
         <SelectField
+          key={jurisdiction}
           id="pa-start-area"
           name="practice_area"
           label="Practice area"
+          hint={
+            offered.length === 0
+              ? "Every practice area here is already approved or requested."
+              : undefined
+          }
           errors={errorsOf(state, "practice_area")}
           required
           defaultValue=""
@@ -188,7 +206,7 @@ export function StartRequestForm({
           <option value="" disabled>
             Choose a practice area
           </option>
-          {practiceAreas.map((a) => (
+          {offered.map((a) => (
             <option key={a.value} value={a.value}>
               {a.label}
             </option>

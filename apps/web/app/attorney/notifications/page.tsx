@@ -172,12 +172,13 @@ async function TalkNowReadiness() {
   ]);
   const scheduleReady = schedule.status === "ready" ? schedule : null;
   const offersReady = offers.status === "ready" ? offers : null;
+  // Hosted E2E r116 O-e: Talk Now is never "Ready" before approval; until
+  // then both Talk Now checks say "Not yet" with the reason.
+  const approved =
+    scheduleReady === null ? null : scheduleReady.stage === "approved";
+  const AFTER_APPROVAL = "Talk Now starts after your profile is approved.";
   const checks: readonly (readonly [string, boolean | null, string])[] = [
-    [
-      "Your profile is approved",
-      scheduleReady === null ? null : scheduleReady.stage === "approved",
-      "Requests start after approval.",
-    ],
+    ["Your profile is approved", approved, "Requests start after approval."],
     [
       "At least one consultation option is set",
       offersReady === null ? null : offersReady.current.length > 0,
@@ -187,13 +188,19 @@ async function TalkNowReadiness() {
       "Talk Now is available for your profile",
       scheduleReady === null
         ? null
-        : (scheduleReady.instant?.configured ?? false),
-      "Talk Now isn\u2019t configured for your profile yet.",
+        : approved === true && (scheduleReady.instant?.configured ?? false),
+      approved === false
+        ? AFTER_APPROVAL
+        : "Talk Now isn\u2019t configured for your profile yet.",
     ],
     [
       "Talk Now is on in this session",
-      scheduleReady === null ? null : (scheduleReady.instant?.on ?? false),
-      "Turn on Talk Now in the workspace header while you can answer.",
+      scheduleReady === null
+        ? null
+        : approved === true && (scheduleReady.instant?.on ?? false),
+      approved === false
+        ? AFTER_APPROVAL
+        : "Turn on Talk Now in the workspace header while you can answer.",
     ],
   ];
   return (

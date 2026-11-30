@@ -268,10 +268,12 @@ test("HI-5. the home page reads the area into the directory query, shows the des
     /practice_area: practiceArea,\n\s+availability: "instant",\n\s+\}\),\n\s+\);\n\s+\}\n\s+return first;/,
   );
   assert.match(page, /"No one is available to talk right now"/);
+  // DEV-001 hosted E2E r116 O-b: the area's own name, never lower-cased.
   assert.match(
     page,
-    /`No \$\{area\.name\.toLowerCase\(\)\} attorneys are available right now`/,
+    /`No \$\{area\.name\} attorneys are available right now`/,
   );
+  assert.doesNotMatch(page, /area\.name\.toLowerCase\(\)/);
   assert.match(page, /ready === null \|\| ready\.prompt === "invalid"/);
   assert.match(page, /"availability=scheduled"/);
   assert.match(page, /href=\{openTimesHref\(jurisdictionId, null\)\}/);
