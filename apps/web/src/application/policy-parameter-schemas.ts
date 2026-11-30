@@ -633,8 +633,7 @@ const ELIGIBILITY: ParameterSchema = {
         {
           kind: "statuses",
           key: "qualifying_reported_statuses",
-          label:
-            "License statuses that qualify, exactly as the source reports them",
+          label: "License statuses that qualify",
           presence: "required",
           minItems: 1,
           itemLabel: "status",

@@ -426,7 +426,9 @@ function wholeHint(node: Extract<FieldNode, { kind: "integer" }>): string {
         ? " characters"
         : ` ${node.unit}`;
   return node.max >= Number.MAX_SAFE_INTEGER
-    ? `At least ${node.min.toLocaleString("en-US")}${unit}.${optional}`
+    ? `At least ${node.min.toLocaleString("en-US")}${
+        node.min === 1 ? unit.replace(/s$/, "") : unit
+      }.${optional}`
     : `${node.min.toLocaleString("en-US")} to ${node.max.toLocaleString("en-US")}${unit}.${optional}`;
 }
 
