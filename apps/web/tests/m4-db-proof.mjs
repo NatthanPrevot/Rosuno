@@ -1523,6 +1523,9 @@ function probes() {
           // MVP-001 S11 pass 2B (see attorney_compliance_records above).
           "attorney_documents:s",
           "attorney_instant_status:s",
+          // DEV-001 release 4 (20261209010000): the attorney's own listing
+          // readiness (authenticated, aal2), stable, which writes nothing.
+          "attorney_listing_readiness:s",
           // MVP-001 S7 re-pin (20261123020000): the attorney's own ledger-derived
           // earnings read (authenticated, aal2), which writes nothing.
           "attorney_payment_earnings:s",
