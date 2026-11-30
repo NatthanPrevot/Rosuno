@@ -358,6 +358,353 @@
   }
 }
 
+/* ---------- DEV-001 release 4 (pass 15a): the list and its record panel (Staff.dc.html "list + slide-over detail") ---------- */
+/* The panel is the design's own .st-det: docked beside the list from 1440 px (staff.css), over the list below that and
+   full screen on a phone. The app has no prototype bar above the frame, so the overlay starts at the top. */
+.W.st .st-split {
+  min-width: 0;
+}
+.W.st .st-det-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.W.st .st-det-side > .st-dh,
+.W.st .st-det-side > .st-dt,
+.W.st .st-det-side > .st-dsub {
+  flex: none;
+}
+.W.st a.st-x {
+  color: var(--muted);
+}
+.W.st a.st-scrim {
+  cursor: default;
+}
+.W.st .st-dback {
+  display: none;
+}
+.W.st .st-dref {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+@media (max-width: 1439px) {
+  .W.st .st-scrim,
+  .W.st .st-det.st-det-side {
+    top: 0;
+  }
+  .W.st .st-det.st-det-side {
+    width: 480px;
+  }
+}
+@media (max-width: 700px) {
+  .W.st .st-det.st-det-side {
+    width: 100vw;
+    max-width: 100vw;
+  }
+  .W.st .st-dback {
+    display: inline-flex;
+    margin-bottom: 8px;
+    min-height: 44px;
+  }
+  .W.st .st-det-side .st-x {
+    display: none;
+  }
+}
+/* In the narrow panel a long label shares the row with its value instead of squeezing it (a phone stacks them). */
+@media (min-width: 701px) {
+  .W.st .st-det-side .st-kv {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+}
+/* The selected row's mark is the design's own (.st-row.on); a link row keeps its colour. */
+.W.st a.st-row.on {
+  color: inherit;
+}
+/* Six columns of the review queue: a name, two lists, a time, the wait and the status pill. */
+.W.st .st-split .st-thead[data-cols="6"],
+.W.st .st-split .st-row[data-cols="6"] {
+  grid-template-columns:
+    minmax(0, 1.15fr) minmax(0, 0.9fr) minmax(0, 0.9fr) minmax(0, 0.95fr)
+    minmax(0, 0.7fr) minmax(0, 1.1fr);
+}
+@media (max-width: 700px) {
+  .W.st .st-split .st-row > .st-cell.pc .pill {
+    max-width: 128px;
+  }
+  .W.st .st-ph > form[role="search"] {
+    flex: 1 1 100%;
+  }
+  .W.st .st-ph > form[role="search"] .st-search {
+    width: 100%;
+  }
+  .W.st .st-checks .st-link {
+    display: inline;
+    min-height: 0;
+  }
+}
+.W.st .st-tabs .num {
+  margin-left: 6px;
+  color: var(--subtle);
+  font-weight: 500;
+}
+.W.st .st-tabs a.w-tb.on .num {
+  color: var(--ink-2);
+}
+
+/* The record reference ("Ref. 3F2A-91C0") and its copy button. */
+.W.st .rz-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--subtle);
+  white-space: nowrap;
+}
+.W.st .rz-ref-copy {
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.W.st .rz-ref-copy:hover {
+  color: var(--ink);
+}
+
+/* "Technical details": collapsed, quiet. */
+.W.st .st-tech {
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.W.st .st-tech > summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+  list-style: none;
+}
+.W.st .st-tech > summary::-webkit-details-marker {
+  display: none;
+}
+.W.st .st-tech > summary::after {
+  content: " ▾";
+  color: var(--faint);
+}
+.W.st .st-tech[open] > summary::after {
+  content: " ▴";
+}
+.W.st .st-tech-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+.W.st .st-kv-tech {
+  font-size: 12px;
+}
+.W.st .st-kv-tech dd {
+  font-weight: 400;
+  font-family: var(--f-mono, ui-monospace, monospace);
+  font-size: 11.5px;
+}
+
+/* A record's list of items (claims, authorisations, determinations). */
+.W.st .st-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.W.st .st-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+  scroll-margin-top: 16px;
+}
+.W.st .st-item:target {
+  background: #fffcf5;
+  box-shadow:
+    -8px 0 0 #fffcf5,
+    8px 0 0 #fffcf5;
+}
+.W.st .st-itemtop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+  font-size: 13px;
+}
+.W.st .st-itemt {
+  min-width: 0;
+  font-weight: 500;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.W.st .st-itemtop .pill {
+  flex: none;
+  max-width: 55%;
+  height: auto;
+  min-height: 22px;
+  white-space: normal;
+  text-align: left;
+}
+.W.st .st-itemd {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.W.st .st-item .st-link {
+  align-self: flex-start;
+  font-size: 12.5px;
+}
+.W.st .st-evlist {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.W.st .st-evlist > li {
+  display: grid;
+  grid-template-columns: minmax(84px, 30%) minmax(0, 1fr);
+  gap: 4px 10px;
+  font-size: 12.5px;
+}
+.W.st .st-evlist > li > form {
+  grid-column: 2;
+}
+.W.st .st-evat {
+  color: var(--subtle);
+  font-size: 12px;
+}
+.W.st .st-evt {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+}
+.W.st .st-evs {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+/* The eligibility factors: name, Met / Not met, reason. */
+.W.st .st-factors {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+}
+.W.st .st-factors > li {
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+  line-height: 1.5;
+}
+.W.st .st-factorn {
+  font-weight: 500;
+}
+.W.st .st-factorr {
+  display: block;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.W.st .st-checks > li[data-done="true"] > .st-link {
+  color: var(--ink-2);
+}
+
+/* The one evidence form (the design's form part, .p2-form). */
+.W.st .st-evform {
+  padding: 12px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.W.st .st-det .rz-stack > .fld {
+  margin: 0;
+}
+
+/* The decision bar, kept at the foot of the panel (sticky inside it). */
+.W.st .st-decbar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 20px -22px -22px;
+  padding: 12px 22px 14px;
+  background: #fff;
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -10px 18px -14px rgba(15, 16, 19, 0.18);
+}
+.W.st .st-det-page .st-decbar {
+  bottom: 0;
+  border-radius: 0 0 var(--st-r) var(--st-r);
+}
+.W.st .st-decbtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.W.st .st-decitem {
+  display: inline-flex;
+}
+.W.st .st-decform {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.W.st .st-decform > .rz-alert,
+.W.st .st-decform > .st-note {
+  max-width: 420px;
+}
+.W.st button.st-decoff {
+  color: var(--faint);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line);
+  cursor: not-allowed;
+}
+.W.st .st-decwhy {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.W.st .st-decwhy b {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+@media (max-width: 700px) {
+  .W.st .st-decbar {
+    margin: 20px -16px -28px;
+    padding: 10px 16px 14px;
+  }
+  .W.st .st-decbtns .btn {
+    min-height: 44px;
+  }
+  .W.st .st-evlist > li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .W.st .st-evlist > li > form {
+    grid-column: 1;
+  }
+}
+
 /* ---------- DEV-001: the website and appearance studio (/staff/appearance) ---------- */
 /* The studio keeps the owner's design whatever theme is published: its root sets every workspace token back to the
    owner's workspace value, and the three appearance hooks back to the guaranteed-invalid value (so every wrapped

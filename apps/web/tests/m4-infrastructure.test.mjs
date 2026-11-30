@@ -734,6 +734,10 @@ const P3003_APP = [
   "app/staff/verification/actions.ts",
   "app/staff/verification/forms.tsx",
   "app/staff/verification/page.tsx",
+  // DEV-001 release 4 (pass 15a): the application record, drawn as the
+  // queue's record panel and on the record's own page (a server module that
+  // reads no request input of its own).
+  "app/staff/verification/record.tsx",
 ];
 const P3003_APPLICATION = [
   "src/application/attorney-professional.ts",
@@ -876,10 +880,14 @@ const MVP001_STAFF_APP = [
 // to every other check below, unchanged.
 // DEV-001 (journey fixes, S-APP-1): and the design's stage tab and name
 // search, handed unread to the queue use case, which checks them.
+// DEV-001 release 4 (pass 15a): and the open record, handed unread to the
+// review's own use case (resolveStaffReview checks it and decides access
+// exactly as the record's own page does).
 const QUEUE_PAGE_QUERY = [
   "export default async function StaffVerificationQueuePage({\n  searchParams,\n}: {",
-  "  readonly searchParams: Promise<{\n    readonly page?: string | string[];\n    readonly stage?: string | string[];\n    readonly q?: string | string[];\n  }>;\n",
-  "  const { page, stage, q } = await searchParams;\n  const view = await resolveStaffQueue(\n    STAFF_VERIFICATION_SOURCES,\n    page,\n    stage,\n    q,\n  );",
+  "  readonly searchParams: Promise<{\n    readonly page?: string | string[];\n    readonly stage?: string | string[];\n    readonly q?: string | string[];\n    readonly record?: string | string[];\n  }>;\n",
+  "  const { page, stage, q, record } = await searchParams;\n  const view = await resolveStaffQueue(\n    STAFF_VERIFICATION_SOURCES,\n    page,\n    stage,\n    q,\n  );",
+  '  const open = typeof record === "string" && record !== "" ? record : null;\n  const review =\n    open === null\n      ? null\n      : await resolveStaffReview(STAFF_VERIFICATION_SOURCES, open);',
 ];
 
 function withoutQueuePageQuery(code) {
@@ -938,6 +946,16 @@ test("M4-I5. the new routes are exactly these files, server-rendered per request
       code,
       /searchParams|headers\(|cookies\(|process\.env|\bconsole\b|dangerouslySetInnerHTML|\.from\(|getUser|\.insert\(|\.update\(/,
       file,
+    );
+  }
+  // DEV-001 release 4 (pass 15a): the record module is a server module
+  // that reads no request input and nothing this list forbids.
+  {
+    const record = read("app/staff/verification/record.tsx");
+    assert.doesNotMatch(record, /["']use (?:client|server)["']/);
+    assert.doesNotMatch(
+      codeOf(record),
+      /searchParams|\bparams\b|headers\(|cookies\(|process\.env|\bconsole\b|dangerouslySetInnerHTML|\.from\(|getUser|\.insert\(|\.update\(|\bstyle=\{/,
     );
   }
   for (const file of [

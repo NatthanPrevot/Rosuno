@@ -186,7 +186,8 @@ test("M4-S2. scope: global staff see profiles; jurisdiction-scoped staff see onl
     ]),
     [[s.applicant.attorneyId, null, 1, 1]],
   );
-  assert.deepEqual(scopedQueue.scope, ["Synthetic SYN_A (SYN_A)"]);
+  // DEV-001 release 4 (pass 15a): a jurisdiction by its name only.
+  assert.deepEqual(scopedQueue.scope, ["Synthetic SYN_A"]);
   const scopedView = await resolveStaffReview(
     staffSources(s.world, s.scopedA.authId),
     s.applicant.attorneyId,
@@ -657,10 +658,7 @@ test("M4-S8. viewing computes assessments without persisting; an explicit determ
     ["eligible", "jurisdiction", s.a],
   );
   assert.ok(t1.evidence_references.evidence_ids.length >= 2);
-  assert.equal(
-    t1.policy_references[0].policy_type_code,
-    "eligibility",
-  );
+  assert.equal(t1.policy_references[0].policy_type_code, "eligibility");
   const [recorded] = auditsOf(s.world, "eligibility_evaluation_recorded");
   assert.equal(recorded.resource_id, t1.id);
   assert.equal(recorded.actor_user_id, s.global.userId);

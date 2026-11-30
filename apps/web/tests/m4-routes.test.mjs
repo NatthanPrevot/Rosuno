@@ -94,6 +94,7 @@ const gateFor = (kind) => `export async function requireSteppedUp(kind) {
 const ACTIONS = `const action = async (state) => state;
 export const saveDetails = action, saveLicense = action, saveInsurance = action, requestArea = action, changeAreaRequest = action, submitForReview = action;
 export const recordFinding = action, recordUnavailableSource = action, recordDiscipline = action, decideArea = action, changeStage = action, recordDetermination = action;
+export const recordEvidence = action, requestInformation = action;
 export const openArtifact = action;
 export const uploadPhoto = action, removePhoto = action, decidePhoto = action;
 `;
@@ -391,6 +392,57 @@ write(
     { "react/jsx-runtime": jsxRuntime },
   ),
 );
+// DEV-001 release 4 (pass 15a): the shared presentation the staff record
+// panel uses (the confirmation dialog, the local date-and-time field, the
+// record reference, the list-and-record layout and the review's labels),
+// linked as written.
+write(
+  "confirm-dialog.mjs",
+  relink(
+    transpile(read("src/presentation/confirm-dialog.tsx"), "confirm.tsx"),
+    { react, "react/jsx-runtime": jsxRuntime },
+  ),
+);
+write(
+  "local-datetime-field.mjs",
+  relink(
+    transpile(
+      read("src/presentation/local-datetime-field.tsx"),
+      "local-datetime-field.tsx",
+    ),
+    {
+      react,
+      "react/jsx-runtime": jsxRuntime,
+      "./design-system.tsx": target("design-system.mjs"),
+      "./local-datetime.ts": real("src/presentation/local-datetime.ts"),
+      "./local-time.tsx": target("local-time.mjs"),
+    },
+  ),
+);
+write(
+  "record-reference.mjs",
+  relink(
+    transpile(
+      read("src/presentation/record-reference.tsx"),
+      "record-reference.tsx",
+    ),
+    {
+      react,
+      "react/jsx-runtime": jsxRuntime,
+      "./code-labels.ts": real("src/presentation/code-labels.ts"),
+    },
+  ),
+);
+write(
+  "staff-record.mjs",
+  relink(
+    transpile(read("src/presentation/staff-record.tsx"), "staff-record.tsx"),
+    {
+      "react/jsx-runtime": jsxRuntime,
+      "./staff-workspace.tsx": target("staff-workspace.mjs"),
+    },
+  ),
+);
 write(
   "staff-forms.mjs",
   relink(transpile(read("app/staff/verification/forms.tsx"), "forms.tsx"), {
@@ -399,11 +451,65 @@ write(
     "../../../src/application/staff-verification.ts": real(
       "src/application/staff-verification.ts",
     ),
+    "../../../src/presentation/confirm-dialog.tsx":
+      target("confirm-dialog.mjs"),
     "../../../src/presentation/design-system.tsx": target("design-system.mjs"),
+    "../../../src/presentation/local-datetime-field.tsx": target(
+      "local-datetime-field.mjs",
+    ),
     "../../../src/presentation/recorded-notice.tsx": target(
       "recorded-notice.mjs",
     ),
+    "../../../src/presentation/staff-review-labels.ts": real(
+      "src/presentation/staff-review-labels.ts",
+    ),
     "./actions.ts": target("actions.mjs"),
+  }),
+);
+write(
+  "labels.mjs",
+  relink(
+    transpile(read("src/presentation/professional-labels.ts"), "labels.ts"),
+    {},
+  ),
+);
+// DEV-001 release 4 (pass 15a): the application record, the review queue's
+// record panel and the record's own page.
+write(
+  "staff-record-panel.mjs",
+  relink(transpile(read("app/staff/verification/record.tsx"), "record.tsx"), {
+    "react/jsx-runtime": jsxRuntime,
+    "../../../src/presentation/design-system.tsx": target("design-system.mjs"),
+    "../../../src/presentation/professional-labels.ts": target("labels.mjs"),
+    "../../../src/presentation/staff-workspace.tsx": target(
+      "staff-workspace.mjs",
+    ),
+    "../../../src/presentation/staff-record.tsx": target("staff-record.mjs"),
+    "../../../src/presentation/staff-review-labels.ts": real(
+      "src/presentation/staff-review-labels.ts",
+    ),
+    "../../../src/presentation/record-reference.tsx": target(
+      "record-reference.mjs",
+    ),
+    "../../../src/presentation/local-time.tsx": target("local-time.mjs"),
+    "./forms.tsx": target("staff-forms.mjs"),
+    // DEV-001 pass 5 (Feature 4): the profile photo block (here the photo
+    // sources answer nothing usable).
+    "../../../src/application/attorney-photo.ts": real(
+      "src/application/attorney-photo.ts",
+    ),
+    "../../../src/infrastructure/professional/attorney-photo-adapter.ts":
+      target("wiring.mjs"),
+    "../../../src/presentation/attorney-portrait.tsx": target(
+      "attorney-portrait.mjs",
+    ),
+    // DEV-001 release 4: "Listed now" from the public profile read (here
+    // the discovery sources answer nothing usable).
+    "../../../src/application/discovery.ts": real(
+      "src/application/discovery.ts",
+    ),
+    "../../../src/infrastructure/discovery/discovery-adapter.ts":
+      target("wiring.mjs"),
   }),
 );
 write(
@@ -420,17 +526,15 @@ write(
     "../../../src/presentation/staff-workspace.tsx": target(
       "staff-workspace.mjs",
     ),
-    // DEV-001 pass 11 (S-APP-3): the "Waiting since" time.
+    "../../../src/presentation/staff-record.tsx": target("staff-record.mjs"),
+    "../../../src/presentation/staff-review-labels.ts": real(
+      "src/presentation/staff-review-labels.ts",
+    ),
+    // DEV-001 pass 11 (S-APP-3): the "Submitted" time.
     "../../../src/presentation/local-time.tsx": target("local-time.mjs"),
     "../../account/gate.ts": target("staff-gate.mjs"),
+    "./record.tsx": target("staff-record-panel.mjs"),
   }),
-);
-write(
-  "labels.mjs",
-  relink(
-    transpile(read("src/presentation/professional-labels.ts"), "labels.ts"),
-    {},
-  ),
 );
 write(
   "staff-review.mjs",
@@ -444,32 +548,11 @@ write(
       ),
       "../../../../src/infrastructure/staff/staff-verification-adapter.ts":
         target("wiring.mjs"),
-      "../../../../src/presentation/design-system.tsx":
-        target("design-system.mjs"),
-      "../../../../src/presentation/professional-labels.ts":
-        target("labels.mjs"),
       "../../../../src/presentation/staff-workspace.tsx": target(
         "staff-workspace.mjs",
       ),
       "../../../account/gate.ts": target("staff-gate.mjs"),
-      "../forms.tsx": target("staff-forms.mjs"),
-      // DEV-001 pass 5 (Feature 4): the profile photo block (here the photo
-      // sources answer nothing usable).
-      "../../../../src/application/attorney-photo.ts": real(
-        "src/application/attorney-photo.ts",
-      ),
-      "../../../../src/infrastructure/professional/attorney-photo-adapter.ts":
-        target("wiring.mjs"),
-      "../../../../src/presentation/attorney-portrait.tsx": target(
-        "attorney-portrait.mjs",
-      ),
-      // DEV-001 release 4: "Listed now" from the public profile read (here
-      // the discovery sources answer nothing usable).
-      "../../../../src/application/discovery.ts": real(
-        "src/application/discovery.ts",
-      ),
-      "../../../../src/infrastructure/discovery/discovery-adapter.ts":
-        target("wiring.mjs"),
+      "../record.tsx": target("staff-record-panel.mjs"),
     },
   ),
 );
@@ -708,17 +791,34 @@ test("M4-R4. the staff queue and review render only within the reviewer's scope,
     firstPage,
   );
   assert.ok(queue.text.includes("Synthetic Applicant"));
+  // DEV-001 release 4 (pass 15a): a row opens the record in the panel
+  // beside the list (?record=), with the design's columns.
   assert.ok(
-    queue.html.includes(`href="/staff/verification/${applicant.attorneyId}"`),
+    queue.html.includes(
+      `href="/staff/verification?record=${applicant.attorneyId}"`,
+    ),
+  );
+  assert.ok(
+    queue.text.includes(
+      "Applicant Jurisdictions Practice areas Submitted Waiting Status Synthetic Applicant Synthetic SYN_A None requested",
+    ),
   );
   const review = await render(staffReview, staffSources(w, global.authId), {
     params: Promise.resolve({ attorney: applicant.attorneyId }),
   });
-  assert.ok(review.text.includes("Profile stage Under review"));
-  assert.ok(review.text.includes("Shown, not recorded"));
+  // DEV-001 release 4 (pass 15a): the status block in plain words, and the
+  // assessment still shown, never recorded.
+  assert.ok(review.text.includes("Status Application Under review"));
+  assert.ok(
+    review.text.includes(
+      "Worked out now from the current records, evidence and the approved policy, and never stored by viewing it.",
+    ),
+  );
   // Under review is a definite "not eligible" on the profile factor, while
   // the policy-dependent factors stay on hold rather than assumed.
-  assert.ok(review.text.includes("Synthetic SYN_A (SYN_A) Not eligible"));
+  // DEV-001 release 4 (pass 15a): a jurisdiction by its name only.
+  assert.ok(review.text.includes("Synthetic SYN_A Not eligible As of"));
+  assert.equal(review.text.includes("(SYN_A)"), false);
   assert.ok(
     review.text.includes(
       "Profile stage Not met The profile stage is not approved.",
@@ -863,10 +963,20 @@ test("M4-R6. MVP-001 S3: a finding whose source is an uploaded document shows it
     ].map((m) => m[1]),
     [artifact],
   );
-  assert.equal(review.html.match(/<input[^>]*type="file"[^>]*>/g)?.length, 1);
+  // DEV-001 release 4 (pass 15a): the one evidence form offers the
+  // uploaded document as a source type; its file field (PDF, PNG or JPEG,
+  // named "artifact" as before) appears once that source is chosen, and the
+  // server maps it onto the existing finding unchanged
+  // (dev-001-release4-staff-review.test.mjs).
+  assert.ok(
+    review.html.includes(
+      '<option value="uploaded_document">Source document — attach it</option>',
+    ),
+  );
+  assert.equal(review.html.match(/<input[^>]*type="file"[^>]*>/g), null);
   assert.match(
-    review.html,
-    /<input accept="application\/pdf,image\/png,image\/jpeg"[^>]*type="file"[^>]*name="artifact"\/>/,
+    read("app/staff/verification/forms.tsx"),
+    /name="artifact"\n\s+type="file"\n\s+accept="application\/pdf,image\/png,image\/jpeg"/,
   );
   // The document's signed URL never appears in the page itself.
   assert.doesNotMatch(review.html, /storage\/v1|token=/);

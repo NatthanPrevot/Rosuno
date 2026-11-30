@@ -762,8 +762,9 @@ test("PA-APP-9. the pages and actions: server pages behind the step-up gate, nev
   );
   assert.match(professional, /href="\/attorney\/practice-areas"/);
   // The staff verification review links to the practice-area review and no
-  // longer decides practice areas itself.
-  const staff = read("app/staff/verification/[attorney]/page.tsx");
+  // longer decides practice areas itself. DEV-001 release 4 (pass 15a): the
+  // record is drawn by record.tsx.
+  const staff = read("app/staff/verification/record.tsx");
   assert.doesNotMatch(staff, /DecisionForm/);
   assert.match(
     staff,

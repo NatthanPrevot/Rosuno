@@ -133,11 +133,15 @@ test("E2E-D7. a recorded staff change is announced to the page's notice when the
     verification,
     /const announced = useMemo\(\(\) => announcing\(action, isRecorded\), \[action\]\);\n\s+return useActionState\(announced, INITIAL_STAFF_STATE\);/,
   );
+  // DEV-001 release 4 (pass 15a): the one evidence form (recordEvidence:
+  // a finding or an unavailable source) and the prepared information
+  // request (requestInformation: the request for more information) go
+  // through the same hook.
   for (const action of [
-    "recordFinding",
-    "recordUnavailableSource",
+    "recordEvidence",
     "recordDiscipline",
     "changeStage",
+    "requestInformation",
     "decidePhoto",
     "recordDetermination",
   ]) {
@@ -145,7 +149,7 @@ test("E2E-D7. a recorded staff change is announced to the page's notice when the
   }
   assert.doesNotMatch(
     verification,
-    /useActionState\((?:recordFinding|changeStage|recordDetermination)\b/,
+    /useActionState\((?:recordEvidence|recordFinding|changeStage|recordDetermination|requestInformation)\b/,
   );
   // The practice-area decisions announce an applied decision, and the
   // review page shows the notice.
@@ -163,8 +167,10 @@ test("E2E-D7. a recorded staff change is announced to the page's notice when the
     ),
     /<RecordedNotice \/>/,
   );
+  // DEV-001 release 4 (pass 15a): the record (record.tsx) is drawn on the
+  // record's own page and beside the queue, with its notice.
   assert.match(
-    codeOf(read("app/staff/verification/[attorney]/page.tsx")),
+    codeOf(read("app/staff/verification/record.tsx")),
     /<RecordedNotice \/>/,
   );
 });
@@ -188,17 +194,26 @@ test("E2E-D11. the staff verification record: one prefix per heading, UTC times,
   const application = codeOf(read("src/application/staff-verification.ts"));
   assert.doesNotMatch(application, /\$\{shown\([^)]*\)\} to \$\{shown/);
   assert.match(application, /\["Requested", instantShown\(r\.requestedAt\)\]/);
-  const page = codeOf(read("app/staff/verification/[attorney]/page.tsx"));
-  assert.match(
-    page,
-    /\{`\$\{record\.title\} \(\$\{record\.jurisdiction\}\)`\}/,
-  );
+  // DEV-001 release 4 (pass 15a): the record panel names each claim once
+  // by its kind and jurisdiction ("License SYN-1 · State"), lists each
+  // claim's evidence in the viewer's time (LocalTime) instead of a table,
+  // and keeps the exact instant only under Technical details (R9).
+  const page = codeOf(read("app/staff/verification/record.tsx"));
   assert.doesNotMatch(page, /KIND_HEADINGS/);
-  assert.match(page, /<td>\{instantShown\(evidence\.retrievedAt\)\}<\/td>/);
+  assert.match(
+    read("src/presentation/staff-review-labels.ts"),
+    /return `\$\{record\.title\} · \$\{record\.jurisdiction\}`;/,
+  );
+  assert.match(page, /title=\{claimTitleOf\(record\)\}/);
+  assert.doesNotMatch(page, /<Table\b/);
   const css = read("app/styles/product-staff.css");
   assert.match(
     css,
     /\.W\.st \.st-subcard \.rz-table th,\n\.W\.st \.st-subcard \.rz-table td \{\n {2}overflow-wrap: anywhere;\n\}/,
+  );
+  assert.match(
+    css,
+    /\.W\.st \.st-evt \{\n {2}min-width: 0;\n {2}overflow-wrap: anywhere;/,
   );
 });
 

@@ -734,6 +734,36 @@ export function staffReadsFor(world, authId) {
           .map((r) => pick(r, PRACTICE_AUTHORISATION_COLUMNS)),
       );
     },
+    // DEV-001 release 4 (pass 15a): the queue's practice-area column and
+    // its stage counts, filtered as the adapter asks the database to.
+    authorisationsOfAttorneys: async (ids, count) => {
+      world.calls.push(`authorisationsOfAttorneys:${ids.length}:${count}`);
+      return rows(
+        world.practice_area_authorisations
+          .filter((r) => ids.includes(r.attorney_id) && visible("x")(r))
+          .slice(0, count)
+          .map((r) => pick(r, PRACTICE_AUTHORISATION_COLUMNS)),
+      );
+    },
+    queueStageCounts: async (excluded, name) => {
+      world.calls.push("queueStageCounts");
+      return rows(
+        ["under_review", "applicant", "approved", "suspended"].map((stage) => ({
+          profile_state: stage,
+          profiles: world.attorney_profiles.filter(
+            (p) =>
+              p.id !== excluded &&
+              p.profile_state === stage &&
+              (name == null ||
+                (p.display_name ?? "")
+                  .toLowerCase()
+                  .includes(name.toLowerCase())) &&
+              (ownsAttorney(world, authId, p.id) ||
+                predicate(world, authId, null)),
+          ).length,
+        })),
+      );
+    },
     recordById: async (kind, id) => {
       const table = RECORD_TABLE[kind];
       return rows(

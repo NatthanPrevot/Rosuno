@@ -713,6 +713,10 @@ const delegate = new Proxy({}, { get: (_t, key) => wiring.sources[key] });
 export const STAFF_CONFIGURATION_SOURCES = delegate;
 export const STAFF_VERIFICATION_SOURCES = delegate;
 export const ADMINISTRATION_SOURCES = delegate;
+// DEV-001 release 4 (pass 15a): the verification record's photo and
+// public-profile reads, answering nothing usable here.
+export const ATTORNEY_PHOTO_SOURCES = Object.freeze({});
+export const DISCOVERY_SOURCES = Object.freeze({ reads: async () => null });
 // DEV-001 pass 6: the staff dashboard's reads, given by the test.
 export const STAFF_DASHBOARD_SOURCES = {
   get staff() { return delegate; },
@@ -829,7 +833,11 @@ function targetOf(from, specifier) {
     // DEV-001: the Attorneys list's administration sources (SR-14).
     path === "src/infrastructure/staff/operations-adapter.ts" ||
     // DEV-001 pass 6: the staff dashboard's sources.
-    path === "src/infrastructure/staff/staff-dashboard-adapter.ts"
+    path === "src/infrastructure/staff/staff-dashboard-adapter.ts" ||
+    // DEV-001 release 4 (pass 15a): the verification record's photo and
+    // public-profile reads (the queue opens a record beside its list).
+    path === "src/infrastructure/professional/attorney-photo-adapter.ts" ||
+    path === "src/infrastructure/discovery/discovery-adapter.ts"
   ) {
     return target("wiring.mjs");
   }
@@ -1198,21 +1206,25 @@ test("SR-9. D-4: the verification queue page links to its neighbouring pages (DE
   // DEV-001: the owner's UI/UX design reaches the other staff tools through
   // the staff layout's navigation (SR-13), so the queue page itself links
   // only its rows and its neighbouring pages.
-  // DEV-001 (journey fixes, S-APP-1): and the design's stage tabs (Under
-  // review, the default, first).
+  // DEV-001 (journey fixes, S-APP-1): and the design's stage tabs.
+  // DEV-001 release 4 (pass 15a): in the design's order (All first; Under
+  // review stays the default), and each row opens its record in the panel
+  // beside the list (?record=), keeping the tab and page.
+  const isRow = (h) => /[?&]record=/.test(h);
   assert.deepEqual(
-    first.hrefs.filter((h) => !/^\/staff\/verification\/.+/.test(h)),
+    first.hrefs.filter((h) => !isRow(h)),
     [
+      "/staff/verification?stage=all",
       "/staff/verification",
       "/staff/verification?stage=applicant",
       "/staff/verification?stage=approved",
       "/staff/verification?stage=suspended",
-      "/staff/verification?stage=all",
       "/staff/verification?page=2",
     ],
   );
   assert.equal(
-    first.hrefs.filter((h) => /^\/staff\/verification\/.+/.test(h)).length,
+    first.hrefs.filter((h) => /^\/staff\/verification\?record=.+$/.test(h))
+      .length,
     25,
   );
   const second = await render(
@@ -1224,7 +1236,9 @@ test("SR-9. D-4: the verification queue page links to its neighbouring pages (DE
   assert.ok(second.hrefs.includes("/staff/verification"));
   assert.equal(second.hrefs.includes("/staff/verification?page=3"), false);
   assert.equal(
-    second.hrefs.filter((h) => /^\/staff\/verification\/.+/.test(h)).length,
+    second.hrefs.filter((h) =>
+      /^\/staff\/verification\?page=2&(?:amp;)?record=.+$/.test(h),
+    ).length,
     5,
   );
   // A page value the server does not accept shows the first page.

@@ -504,29 +504,33 @@ test("R11. an Intake that is not the caller's, or a malformed id, is a real 404 
 // R9: raw ISO times on the staff verification record
 // ---------------------------------------------------------------------------
 
-test("R9. the staff verification record shows every time as its exact UTC minute: the assessment caption, the recorded determinations and the history, as the evidence already is; no raw instant is rendered", async () => {
+// DEV-001 release 4 (pass 15a): the owner asked for every staff time in the
+// viewer's own zone; the exact UTC instant the record keeps is kept, but
+// only under the record's collapsed "Technical details". R9 now pins that:
+// each instant on the record is drawn through LocalTime (the viewer's zone,
+// UTC labelled until the browser knows it), and the only other use of an
+// instant is a React key, the Technical details' exact value or the instant
+// the "Time waiting" text is measured to.
+test("R9. the staff verification record shows every time in the viewer's zone (the assessment's as-of, the recorded determinations, the history and the evidence), keeps the exact UTC instant only under Technical details, and renders no raw instant elsewhere", async () => {
   const { instantShown } =
     await import("../src/application/staff-verification.ts");
   assert.equal(
     instantShown("2026-11-30T04:07:12.286912+00:00"),
     "2026-11-30 04:07 UTC",
   );
-  assert.equal(
-    instantShown("2026-11-30T04:07:12.000Z"),
-    "2026-11-30 04:07 UTC",
-  );
-  const page = codeOf(read("app/staff/verification/[attorney]/page.tsx"));
+  const page = codeOf(read("app/staff/verification/record.tsx"));
+  assert.match(page, /<LocalTime at=\{entry\.assessment\.asOf\} \/>/);
+  assert.match(page, /<LocalTime at=\{evaluation\.evaluatedAt\} \/>/);
   assert.match(
     page,
-    /caption=\{`Factors as of \$\{instantShown\(entry\.assessment\.asOf\)\}`\}/,
+    /at: <LocalTime at=\{entry\.occurredAt\} style="day-time" \/>,/,
   );
   assert.match(
     page,
-    /summary=\{`\$\{instantShown\(evaluation\.evaluatedAt\)\}: \$\{evaluation\.jurisdiction\}, \$\{evaluation\.context\}: \$\{result\.label\}`\}/,
+    /<LocalTime\n\s+at=\{evidence\.retrievedAt\}\n\s+style="day-time"\n\s+\/>/,
   );
-  assert.match(page, /at: instantShown\(entry\.occurredAt\),/);
-  assert.match(page, /<td>\{instantShown\(evidence\.retrievedAt\)\}<\/td>/);
-  // Every other mention of an instant field is a React key only.
+  assert.match(page, /`retrieved \$\{evidence\.retrievedAt\}\$\{/);
+  assert.match(page, /<TechnicalDetails\n/);
   for (const field of [
     "asOf",
     "evaluatedAt",
@@ -539,9 +543,14 @@ test("R9. the staff verification record shows every time as its exact UTC minute
     for (const match of page.matchAll(
       new RegExp(`[.\\w]*\\.${field}\\b`, "g"),
     )) {
-      const before = page.slice(Math.max(0, match.index - 14), match.index);
+      const before = page.slice(Math.max(0, match.index - 32), match.index);
       assert.ok(
-        /instantShown\($/.test(before) || /key: `\$\{$/.test(before),
+        /at=\{$/.test(before) ||
+          /at=\{\s*$/.test(before) ||
+          /key: `\$\{$/.test(before) ||
+          /retrieved \$\{$/.test(before) ||
+          // The instant "Time waiting" is measured to (computed, not shown).
+          /waitingText\(submittedAt, $/.test(before),
         `${field}: ${page.slice(match.index - 30, match.index + 30)}`,
       );
     }

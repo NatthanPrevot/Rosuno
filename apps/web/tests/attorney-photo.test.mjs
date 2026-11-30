@@ -852,7 +852,9 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
     "app/attorneys/[attorney]/page.tsx",
     "app/attorney/professional/page.tsx",
     "app/attorney/professional/forms.tsx",
-    "app/staff/verification/[attorney]/page.tsx",
+    // DEV-001 release 4 (pass 15a): the staff record is drawn by
+    // record.tsx (the queue's record panel and the record's own page).
+    "app/staff/verification/record.tsx",
     "app/find-an-attorney/page.tsx",
   ]) {
     const code = codeOf(read(file));
@@ -862,7 +864,9 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
     "src/presentation/attorney-card.tsx",
     "app/attorneys/[attorney]/page.tsx",
     "app/attorney/professional/page.tsx",
-    "app/staff/verification/[attorney]/page.tsx",
+    // DEV-001 release 4 (pass 15a): the staff record is drawn by
+    // record.tsx (the queue's record panel and the record's own page).
+    "app/staff/verification/record.tsx",
   ]) {
     assert.match(codeOf(read(file)), /<AttorneyPortrait\b/, file);
   }
@@ -895,7 +899,7 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
       "acknowledgment={photo.configuration.acknowledgmentText}",
     ),
   );
-  const staff = codeOf(read("app/staff/verification/[attorney]/page.tsx"));
+  const staff = codeOf(read("app/staff/verification/record.tsx"));
   assert.ok(staff.includes('photo.photo.state === "pending_review" ? ('));
   assert.equal(staff.match(/<PhotoReviewForm\b/g).length, 2);
   // The application module is provider-neutral.

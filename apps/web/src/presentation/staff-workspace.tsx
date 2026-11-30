@@ -814,20 +814,29 @@ export function ListRow({
   href,
   columns,
   sub = false,
+  selected = false,
   children,
 }: {
   readonly href?: string;
   readonly columns: Columns;
   readonly sub?: boolean;
+  // DEV-001 release 4 (pass 15a): the row whose record is open beside the
+  // list (the design's highlighted row).
+  readonly selected?: boolean;
   readonly children: ReactNode;
 }) {
-  const className = sub ? "st-row sub2" : "st-row";
+  const className = `${sub ? "st-row sub2" : "st-row"}${selected ? " on" : ""}`;
   return href === undefined ? (
     <div className={className} data-cols={columns}>
       {children}
     </div>
   ) : (
-    <a className={className} href={href} data-cols={columns}>
+    <a
+      className={className}
+      href={href}
+      data-cols={columns}
+      aria-current={selected ? "true" : undefined}
+    >
       {children}
     </a>
   );

@@ -477,7 +477,10 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       // DEV-001 pass 5 (Feature 4): and the profile photo's upload and
       // removal (two more), and the photo decision (one more).
       "app/attorney/professional/actions.ts": 6, // DEV-001
-      "app/staff/verification/actions.ts": 7, // DEV-001
+      // DEV-001 release 4 (pass 15a): and the record's one evidence form and
+      // its prepared information request (two more), each mapped by its use
+      // case onto the existing changes.
+      "app/staff/verification/actions.ts": 9, // DEV-001
       // DEV-001 release 4: the schedule's five changes, its heartbeat and
       // the Talk Now switch's listing status read (one more), every one
       // through the same guarded helper. DEV-001 release 4 (pass 14b): and

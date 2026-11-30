@@ -803,15 +803,18 @@ test("P11-8. the small items: Recent updates from the notification read the dash
   const staffVerification = codeOf(
     read("src/application/staff-verification.ts"),
   );
+  // DEV-001 release 4 (pass 15a): an application under review waits from
+  // its latest submission in the profile's audit history, or from the
+  // profile's last change when the history records none.
   assert.ok(
     staffVerification.includes(
-      'waitingSince:\n            profile.state === "under_review" ? profile.updatedAt : null,',
+      'waitingSince:\n            profile.state === "under_review"\n              ? (submission?.submittedAt ?? profile.updatedAt)\n              : null,',
     ),
   );
   const forms = codeOf(read("app/staff/verification/forms.tsx"));
   assert.ok(
     forms.includes(
-      '{state.status === "recorded" ? (\n          <p className="st-note" role="status">\n            {`The attorney now sees: ${ATTORNEY_NOW_SEES[intent]}`}',
+      '{state.status === "recorded" ? (\n        <p className="st-note" role="status">\n          {`The attorney now sees: ${ATTORNEY_NOW_SEES[intent]}`}',
     ),
   );
   assert.ok(

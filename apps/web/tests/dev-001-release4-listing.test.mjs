@@ -363,7 +363,10 @@ test("R4-L5. the attorney side uses the readiness read: the dashboard's to-dos w
 });
 
 test("R4-L6. the staff record follows the directory's own rule: the licence line from the current assessment's licence factor with each record's reason and a link to that licence's finding form, the practice-area line for filters only, a 'Listed now' line from the public profile read, the corrected note, record reasons in the factor tables; and a licence finding's status is chosen from the policy's lists (qualifying first, no status kept possible with a warning, no free text unless no policy applies)", () => {
-  const page = codeOf(read("app/staff/verification/[attorney]/page.tsx"));
+  // DEV-001 release 4 (pass 15a): the record is drawn by record.tsx (the
+  // queue's record panel and the record's own page); a licence's line links
+  // to that licence's claim row, which the one evidence form then names.
+  const page = codeOf(read("app/staff/verification/record.tsx"));
   assert.doesNotMatch(
     page,
     /Listing also needs a\s+recorded eligibility determination|licenceChecked/,
@@ -379,8 +382,13 @@ test("R4-L6. the staff record follows the directory's own rule: the licence line
   assert.ok(
     page.includes("Listing follows the current assessment, never a recorded"),
   );
-  assert.ok(page.includes("<div id={`finding-${record.id}`}>"));
+  assert.ok(page.includes("id={`finding-${record.id}`}"));
   assert.ok(page.includes("titleOf={titleOf}"));
+  assert.ok(
+    page.includes(
+      "? (assessmentOf(record.jurisdictionId)?.licenceStatuses ??\n                    null)",
+    ),
+  );
   const forms = codeOf(read("app/staff/verification/forms.tsx"));
   assert.ok(
     forms.includes('<option value="">No status stated by the source</option>'),
@@ -403,6 +411,7 @@ test("R4-L6. the staff record follows the directory's own rule: the licence line
   assert.ok(staff.includes("licenceStatuses: assessed.licenceStatuses,"));
   for (const file of [
     "app/staff/verification/[attorney]/page.tsx",
+    "app/staff/verification/record.tsx",
     "app/staff/verification/forms.tsx",
   ]) {
     assert.doesNotMatch(
