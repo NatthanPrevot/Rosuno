@@ -717,3 +717,35 @@ test("R8. the hour lines, the hour labels and the entries share one 56 px-per-ho
     0,
   );
 });
+
+// ---------------------------------------------------------------------------
+// D4 residual: the Availability card alone on its row of the Overview
+// ---------------------------------------------------------------------------
+
+test("D4 residual. with nothing waiting, the Overview's Availability (To finish) card shares the last row with the updates, as the design's layout with that card pairs them (7 and 5 columns); Up next and Coming up stack beside Performance", () => {
+  const css = read("app/styles/product-attorney.css");
+  const at = css.indexOf(
+    ".W .w-ov:has(> .w-att .w-calm):has(> .w-todo) {\n  grid-template-areas:",
+  );
+  assert.ok(at > -1);
+  const rule = css.slice(at, css.indexOf("}", at));
+  const rows = [...rule.matchAll(/"([a-z ]+)"/g)].map((m) => m[1].split(" "));
+  assert.equal(rows.length, 4);
+  for (const row of rows) {
+    assert.equal(row.length, 12);
+  }
+  const count = (row, area) => row.filter((cell) => cell === area).length;
+  assert.equal(count(rows[0], "att"), 12);
+  assert.deepEqual([count(rows[1], "today"), count(rows[1], "perf")], [5, 7]);
+  assert.deepEqual([count(rows[2], "up"), count(rows[2], "perf")], [5, 7]);
+  assert.deepEqual([count(rows[3], "rec"), count(rows[3], "todo")], [7, 5]);
+  // The same pairing as the design's own layout with the card.
+  assert.match(
+    read("app/styles/attorney.css"),
+    /\.W \.w-ov:has\(> \.w-todo\) \{\n\s*grid-template-areas:\n\s*"att att att att att att att today today today today today"\n\s*"perf perf perf perf perf perf perf up up up up up"\n\s*"rec rec rec rec rec rec rec todo todo todo todo todo";/,
+  );
+  // No row holds the card alone.
+  for (const row of rows) {
+    assert.ok(!row.every((cell) => cell === "todo"));
+  }
+});

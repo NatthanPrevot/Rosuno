@@ -910,15 +910,18 @@
   display: contents;
 }
 
-/* DEV-001 (hosted E2E D4): the Overview with nothing waiting and the Availability card. The design's calm layout
-   names no place for that card, so it fell into a row of its own; it sits under "Up next" beside the alerts. On a
-   phone the calm strip stacks, so "You're all caught up" stays inside its card. */
+/* DEV-001 (hosted E2E D4): the Overview with nothing waiting and the Availability ("To finish") card. The design's
+   calm layout names no place for that card. DEV-001 hosted E2E r116 (D4 residual): under "Up next" it still sat alone
+   in the left column beside a stretched updates card. The design's own layout with that card pairs the updates (7
+   columns) with it (5) on the last row, as the widest windows here already do; "Up next" and "Coming up" stack
+   beside "Performance", the tallest card. On a phone the calm strip stacks, so "You're all caught up" stays inside
+   its card. */
 .W .w-ov:has(> .w-att .w-calm):has(> .w-todo) {
   grid-template-areas:
     "att att att att att att att att att att att att"
     "today today today today today perf perf perf perf perf perf perf"
-    "up up up up up rec rec rec rec rec rec rec"
-    "todo todo todo todo todo rec rec rec rec rec rec rec";
+    "up up up up up perf perf perf perf perf perf perf"
+    "rec rec rec rec rec rec rec todo todo todo todo todo";
 }
 @media (min-width: 1760px) {
   .W .w-ov:has(> .w-att .w-calm):has(> .w-todo) {
