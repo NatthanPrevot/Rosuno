@@ -83,6 +83,8 @@ export type OperationsReads = {
   readonly referrals: (offset: number) => Promise<RowsResult>;
   // staff_referral_counts()
   readonly referralCounts: () => Promise<RowsResult>;
+  // DEV-001 pass 11 (20261208020000): staff_open_requests(p_offset)
+  readonly openRequests: (offset: number) => Promise<RowsResult>;
   // staff_finance_summary(p_from, p_until, p_jurisdiction_id)
   readonly financeSummary: (
     from: string,
@@ -937,6 +939,124 @@ export async function resolveReferralOperations(
       status: "ready",
       counts: Object.freeze(counts) as Record<ReferralCountMetric, number>,
       referrals: read.rows,
+      pager: read.pager,
+      names,
+    });
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The Requests awaiting the attorney's response (DEV-001 pass 11; PASS3
+// S-CONS-2)
+// ---------------------------------------------------------------------------
+
+export const OPEN_REQUEST_COLUMNS = Object.freeze([
+  "request_id",
+  "referral_id",
+  "jurisdiction_id",
+  "request_path",
+  "requested_modality",
+  "duration_minutes",
+  "slot_start_at",
+  "slot_end_at",
+  "created_at",
+  "response_deadline_at",
+  "decide_by",
+  "expired_due",
+]);
+
+export type OpenRequestRow = {
+  readonly id: string;
+  readonly referralId: string;
+  readonly jurisdictionId: string;
+  readonly path: "instant" | "scheduled";
+  readonly modality: string;
+  readonly durationMinutes: number;
+  readonly slotStart: string | null;
+  readonly slotEnd: string | null;
+  readonly createdAt: string;
+  readonly responseDeadline: string | null;
+  readonly decideBy: string | null;
+  readonly expiredDue: boolean;
+};
+
+const MODALITY = /^[a-z][a-z0-9_]{1,31}$/;
+
+function readOpenRequest(row: unknown): OpenRequestRow | null {
+  const f = readExact(row, OPEN_REQUEST_COLUMNS);
+  if (f === null) {
+    return null;
+  }
+  const value = {
+    id: f.get("request_id"),
+    referralId: f.get("referral_id"),
+    jurisdictionId: f.get("jurisdiction_id"),
+    path: f.get("request_path"),
+    modality: f.get("requested_modality"),
+    durationMinutes: f.get("duration_minutes"),
+    slotStart: f.get("slot_start_at"),
+    slotEnd: f.get("slot_end_at"),
+    createdAt: f.get("created_at"),
+    responseDeadline: f.get("response_deadline_at"),
+    decideBy: f.get("decide_by"),
+    expiredDue: f.get("expired_due"),
+  };
+  if (
+    !isUuid(value.id) ||
+    !isUuid(value.referralId) ||
+    !isUuid(value.jurisdictionId) ||
+    !(value.path === "instant" || value.path === "scheduled") ||
+    typeof value.modality !== "string" ||
+    !MODALITY.test(value.modality) ||
+    !(isCount(value.durationMinutes) && value.durationMinutes >= 1) ||
+    !isOptionalTimestamp(value.slotStart) ||
+    !isOptionalTimestamp(value.slotEnd) ||
+    (value.slotStart === null) !== (value.slotEnd === null) ||
+    !isTimestamp(value.createdAt) ||
+    !isOptionalTimestamp(value.responseDeadline) ||
+    !isOptionalTimestamp(value.decideBy) ||
+    typeof value.expiredDue !== "boolean"
+  ) {
+    return null;
+  }
+  return Object.freeze(value) as OpenRequestRow;
+}
+
+export type OpenRequestsView =
+  | {
+      readonly status: "ready";
+      readonly requests: readonly OpenRequestRow[];
+      readonly pager: StaffPager;
+      readonly names: JurisdictionNames;
+    }
+  | Refusal;
+
+// One page of the Requests awaiting the attorney's decision, in the
+// jurisdictions the caller holds referral operations for (the database
+// decides again); never a participant's identity.
+export async function resolveOpenRequests(
+  sources: OperationsSources,
+  pageValue: unknown,
+): Promise<OpenRequestsView> {
+  try {
+    const page = staffPageOf(pageValue);
+    const staff = await context(sources, REFERRAL_CAPABILITY, "any");
+    if (!("reads" in staff)) {
+      return staff;
+    }
+    const [names, listRows] = await Promise.all([
+      jurisdictionNamesOf(() => staff.reads.jurisdictionNames()),
+      attempt(() => staff.reads.openRequests(staffOffsetOf(page))),
+    ]);
+    const read = staffPageRows(rowsOf(listRows), readOpenRequest, page);
+    if (names === null || read === null) {
+      return UNAVAILABLE;
+    }
+    return Object.freeze({
+      status: "ready",
+      requests: read.rows,
       pager: read.pager,
       names,
     });

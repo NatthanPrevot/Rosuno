@@ -1985,6 +1985,10 @@ function probes() {
           // payment id for finance staff (authenticated, aal2, global
           // manage_financial_operations), stable, which writes nothing.
           "staff_consultation_payment:s",
+          // DEV-001 pass 11 (20261208020000): the Consultations of one state
+          // group for operations staff (authenticated, aal2,
+          // manage_consultation_operations), stable, which writes nothing.
+          "staff_consultations:s",
           "staff_create_jurisdiction:v",
           "staff_create_policy_version:v",
           "staff_create_practice_area:v",
@@ -2052,6 +2056,10 @@ function probes() {
           // events; no M4 relation.
           // MVP-001 S11 pass 2 (20261127100000): the counts-only operations summary
           // (authenticated, aal2, view_operations), which writes nothing.
+          // DEV-001 pass 11 (20261208020000): the Requests awaiting the
+          // attorney's response for referral operations staff (authenticated,
+          // aal2, view_referral_operations), stable, which writes nothing.
+          "staff_open_requests:s",
           "staff_operations_summary:s",
           // DEV-001 (20261202020000): one payment's Consultation id for
           // finance staff (authenticated, aal2, manage_financial_operations;

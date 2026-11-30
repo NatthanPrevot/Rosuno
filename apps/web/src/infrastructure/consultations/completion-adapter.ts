@@ -26,12 +26,14 @@
 
 import {
   CANCEL_OUTCOMES,
+  CONSULTATION_LIST_STATES,
   END_EARLY_OUTCOMES,
   RECORD_OUTCOMES,
   REVIEW_FAMILIES,
   STAFF_OUTCOME_CODES,
   type AttorneyOutcomeSources,
   type ClientOutcomeSources,
+  type ConsultationListState,
   type ExceptionStatus,
   type OperationsReads,
   type OperationsSources,
@@ -426,6 +428,16 @@ function callsOf(client: RequestClient, deadlineMs: number) {
             client.rpc("staff_stale_consultations", { p_offset: offset }),
           )
         : refusedRead(),
+    // DEV-001 pass 11 (20261208020000): one state group's Consultations.
+    consultations: (state: ConsultationListState, offset: number) =>
+      isListed(CONSULTATION_LIST_STATES, state) && isOffset(offset)
+        ? observedRead("staff_consultations", deadlineMs, () =>
+            client.rpc("staff_consultations", {
+              p_state: state,
+              p_offset: offset,
+            }),
+          )
+        : refusedRead(),
     consultation: (consultationId: string) =>
       isId(consultationId)
         ? observedRead("staff_consultation", deadlineMs, () =>
@@ -713,6 +725,7 @@ export function createOperationsReads(
   return portSource(
     (calls): OperationsReads => ({
       stale: calls.stale,
+      consultations: calls.consultations,
       consultation: calls.consultation,
       exceptions: calls.exceptions,
       environmentIdentity: calls.environmentIdentity,

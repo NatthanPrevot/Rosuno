@@ -243,6 +243,24 @@ export const STALE_COLUMNS = Object.freeze([
   "payment_state",
 ]);
 
+// DEV-001 pass 11 (20261208020000; PASS3 S-CONS-1): staff_consultations.
+export const CONSULTATION_LIST_COLUMNS = Object.freeze([
+  "consultation_id",
+  "jurisdiction_id",
+  "state",
+  "outcome_code",
+  "request_path",
+  "duration_minutes",
+  "booking_starts_at",
+  "booking_ends_at",
+  "started_at",
+  "ended_at",
+  "attorney_joined",
+  "client_joined",
+  "both_present",
+  "payment_state",
+]);
+
 export const STAFF_CONSULTATION_COLUMNS = Object.freeze([
   "consultation_id",
   "jurisdiction_id",
@@ -326,9 +344,22 @@ export type AttorneyOutcomeSources = ParticipantShared & {
   readonly attorney: AttorneyPrincipalSource;
 };
 
+// DEV-001 pass 11: the state groups staff_consultations lists.
+export const CONSULTATION_LIST_STATES = Object.freeze([
+  "upcoming",
+  "live",
+  "closed",
+] as const);
+export type ConsultationListState = (typeof CONSULTATION_LIST_STATES)[number];
+
 export type OperationsReads = {
   // staff_stale_consultations(p_offset)
   readonly stale: (offset: number) => Promise<RowsResult>;
+  // DEV-001 pass 11: staff_consultations(p_state, p_offset)
+  readonly consultations: (
+    state: ConsultationListState,
+    offset: number,
+  ) => Promise<RowsResult>;
   // staff_consultation(p_consultation_id)
   readonly consultation: (consultationId: string) => Promise<RowsResult>;
   // staff_review_exceptions(p_family, p_status, p_offset)
@@ -962,6 +993,130 @@ export async function resolveStaleConsultations(
           consultations: read.rows,
           pager: read.pager,
           reviewItems: context.global,
+        });
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Staff: the Consultations of one state group (DEV-001 pass 11; PASS3 S-CONS-1)
+// ---------------------------------------------------------------------------
+
+export type ListedConsultationRow = {
+  readonly id: string;
+  readonly jurisdictionId: string;
+  readonly state: ConsultationState;
+  readonly outcomeCode: OutcomeCode | null;
+  readonly path: "instant" | "scheduled";
+  readonly durationMinutes: number | null;
+  readonly bookingStart: string | null;
+  readonly bookingEnd: string | null;
+  readonly startedAt: string | null;
+  readonly endedAt: string | null;
+  readonly attorneyJoined: boolean;
+  readonly clientJoined: boolean;
+  readonly bothPresent: boolean;
+  readonly paymentState: PaymentState | null;
+};
+
+const LIST_STATES_OF: Readonly<
+  Record<ConsultationListState, readonly ConsultationState[]>
+> = Object.freeze({
+  upcoming: Object.freeze(["created", "scheduled", "ready"] as const),
+  live: Object.freeze(["live"] as const),
+  closed: TERMINAL_STATES,
+});
+
+function listedRowReader(group: ConsultationListState) {
+  return (row: unknown): ListedConsultationRow | null => {
+    const f = readExact(row, CONSULTATION_LIST_COLUMNS);
+    if (f === null) {
+      return null;
+    }
+    const value = {
+      id: f.get("consultation_id"),
+      jurisdictionId: f.get("jurisdiction_id"),
+      state: f.get("state"),
+      outcomeCode: f.get("outcome_code"),
+      path: f.get("request_path"),
+      durationMinutes: f.get("duration_minutes"),
+      bookingStart: f.get("booking_starts_at"),
+      bookingEnd: f.get("booking_ends_at"),
+      startedAt: f.get("started_at"),
+      endedAt: f.get("ended_at"),
+      attorneyJoined: f.get("attorney_joined"),
+      clientJoined: f.get("client_joined"),
+      bothPresent: f.get("both_present"),
+      paymentState: f.get("payment_state"),
+    };
+    if (
+      !isUuid(value.id) ||
+      !isUuid(value.jurisdictionId) ||
+      !isOneOf(LIST_STATES_OF[group], value.state) ||
+      !outcomeFits(value.state, value.outcomeCode) ||
+      !(value.path === "instant" || value.path === "scheduled") ||
+      !(value.durationMinutes === null || isDuration(value.durationMinutes)) ||
+      !nullableTime(value.bookingStart) ||
+      !nullableTime(value.bookingEnd) ||
+      (value.bookingStart === null) !== (value.bookingEnd === null) ||
+      !nullableTime(value.startedAt) ||
+      !nullableTime(value.endedAt) ||
+      isTerminalState(value.state) !== (value.endedAt !== null) ||
+      (value.state === "live" && value.startedAt === null) ||
+      typeof value.attorneyJoined !== "boolean" ||
+      typeof value.clientJoined !== "boolean" ||
+      typeof value.bothPresent !== "boolean" ||
+      (value.bothPresent && !(value.attorneyJoined && value.clientJoined)) ||
+      !nullablePaymentState(value.paymentState)
+    ) {
+      return null;
+    }
+    return Object.freeze(value) as ListedConsultationRow;
+  };
+}
+
+export type ConsultationListView =
+  | {
+      readonly status: "ready";
+      readonly group: ConsultationListState;
+      readonly consultations: readonly ListedConsultationRow[];
+      readonly pager: StaffPager;
+    }
+  | Refusal;
+
+// One page of the Consultations of one state group, in the jurisdictions the
+// caller holds the operations capability for (the database decides again).
+export async function resolveConsultationList(
+  sources: OperationsSources,
+  group: ConsultationListState,
+  pageValue: unknown,
+): Promise<ConsultationListView> {
+  try {
+    if (!isOneOf(CONSULTATION_LIST_STATES, group)) {
+      return UNAVAILABLE;
+    }
+    const page = staffPageOf(pageValue);
+    const context = await operationsContext(sources);
+    if (!("userId" in context)) {
+      return context;
+    }
+    const read = staffPageRows(
+      rowsOf(
+        await attempt(() =>
+          context.reads.consultations(group, staffOffsetOf(page)),
+        ),
+      ),
+      listedRowReader(group),
+      page,
+    );
+    return read === null
+      ? UNAVAILABLE
+      : Object.freeze({
+          status: "ready",
+          group,
+          consultations: read.rows,
+          pager: read.pager,
         });
   } catch {
     return UNAVAILABLE;

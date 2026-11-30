@@ -14,6 +14,12 @@ import {
   isListed,
   notListedFactOf,
 } from "../src/application/attorney-listing.ts";
+import {
+  addStaff,
+  configurationSources,
+  createWorld,
+  grant,
+} from "./configuration-fixtures.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -509,5 +515,192 @@ test("P11-6. staff times in the viewer's zone (PASS3 N-S2): the lists and record
     ["app/staff/policies/forms.tsx", /Effective from \(UTC/],
   ]) {
     assert.match(codeOf(read(file)), pattern, file);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// P11-7: the staff consultation lists (20261208020000)
+// ---------------------------------------------------------------------------
+
+const T = "2026-11-20T10:00:00+00:00";
+const LATER = "2026-11-20T10:30:00+00:00";
+const DEV = rows([{ environment_class: "development", project_ref: null }]);
+
+function staffSources(grants, reads) {
+  const world = createWorld();
+  const staff = addStaff(world, 7);
+  for (const [capability, jurisdiction] of grants) {
+    grant(world, staff.userId, capability, {
+      jurisdiction_id: jurisdiction ?? null,
+    });
+  }
+  const calls = [];
+  return {
+    calls,
+    sources: {
+      staff: configurationSources(world, staff.authId),
+      reads: async () => reads(calls),
+      environment: () => ({
+        configuredClass: "development",
+        expectedProjectRef: null,
+      }),
+      providers: () => ({}),
+    },
+  };
+}
+
+test("P11-7. the staff Closed list and the Requests awaiting the attorney: each use case admits staff with its own capability in some scope, sends the group and the page's offset, reads every row strictly (a closed row needs its end and an outcome of its state, a held slot both its ends; nothing else is accepted) and never names a participant; the adapters call the literal functions once each; the page offers the two tabs and pages them", async () => {
+  const { resolveConsultationList } =
+    await import("../src/application/consultation-outcomes.ts");
+  const { resolveOpenRequests } =
+    await import("../src/application/operations-workspace.ts");
+  const closedRow = {
+    consultation_id: ID(1),
+    jurisdiction_id: ID(5),
+    state: "cancelled",
+    outcome_code: "client_cancelled",
+    request_path: "scheduled",
+    duration_minutes: 30,
+    booking_starts_at: T,
+    booking_ends_at: LATER,
+    started_at: null,
+    ended_at: LATER,
+    attorney_joined: false,
+    client_joined: false,
+    both_present: false,
+    payment_state: "authorized",
+  };
+  const listWorld = (grants, answer) =>
+    staffSources(grants, (calls) => ({
+      consultations: async (state, offset) => {
+        calls.push(["consultations", state, offset]);
+        return rows(answer);
+      },
+      environmentIdentity: async () => DEV,
+    }));
+  const ok = listWorld(
+    [["manage_consultation_operations", ID(5)]],
+    [closedRow],
+  );
+  const view = await resolveConsultationList(ok.sources, "closed", "2");
+  assert.equal(view.status, "ready");
+  assert.deepEqual(ok.calls, [["consultations", "closed", 25]]);
+  assert.equal(view.consultations[0].outcomeCode, "client_cancelled");
+  for (const broken of [
+    { ...closedRow, ended_at: null },
+    { ...closedRow, outcome_code: "normal" },
+    { ...closedRow, state: "scheduled", outcome_code: null, ended_at: null },
+    { ...closedRow, booking_ends_at: null },
+    { ...closedRow, both_present: true },
+    { ...closedRow, client_user_id: ID(9) },
+  ]) {
+    const b = listWorld([["manage_consultation_operations"]], [broken]);
+    assert.equal(
+      (await resolveConsultationList(b.sources, "closed", "1")).status,
+      "unavailable",
+      JSON.stringify(broken),
+    );
+  }
+  assert.equal(
+    (
+      await resolveConsultationList(
+        listWorld([["view_referral_operations"]], []).sources,
+        "closed",
+        "1",
+      )
+    ).status,
+    "denied",
+  );
+  assert.equal(
+    (
+      await resolveConsultationList(
+        listWorld([["manage_consultation_operations"]], []).sources,
+        "archived",
+        "1",
+      )
+    ).status,
+    "unavailable",
+  );
+  const openRow = {
+    request_id: ID(11),
+    referral_id: ID(12),
+    jurisdiction_id: ID(5),
+    request_path: "scheduled",
+    requested_modality: "video",
+    duration_minutes: 30,
+    slot_start_at: T,
+    slot_end_at: LATER,
+    created_at: T,
+    response_deadline_at: LATER,
+    decide_by: LATER,
+    expired_due: false,
+  };
+  const openWorld = (grants, answer) =>
+    staffSources(grants, (calls) => ({
+      openRequests: async (offset) => {
+        calls.push(["openRequests", offset]);
+        return rows(answer);
+      },
+      jurisdictionNames: async () =>
+        rows([{ jurisdiction_id: ID(5), code: "SYN_A", name: "Synthetic A" }]),
+      environmentIdentity: async () => DEV,
+    }));
+  const open = openWorld([["view_referral_operations", ID(5)]], [openRow]);
+  const openView = await resolveOpenRequests(open.sources, "1");
+  assert.equal(openView.status, "ready");
+  assert.deepEqual(open.calls, [["openRequests", 0]]);
+  assert.equal(openView.requests[0].decideBy, LATER);
+  for (const broken of [
+    { ...openRow, slot_end_at: null },
+    { ...openRow, expired_due: "no" },
+    { ...openRow, duration_minutes: 0 },
+    { ...openRow, attorney_id: ID(9) },
+  ]) {
+    const b = openWorld([["view_referral_operations"]], [broken]);
+    assert.equal(
+      (await resolveOpenRequests(b.sources, "1")).status,
+      "unavailable",
+      JSON.stringify(broken),
+    );
+  }
+  assert.equal(
+    (
+      await resolveOpenRequests(
+        openWorld([["manage_consultation_operations"]], []).sources,
+        "1",
+      )
+    ).status,
+    "denied",
+  );
+  // The adapters: one literal call each, through the request's session.
+  const completion = read(
+    "src/infrastructure/consultations/completion-adapter.ts",
+  );
+  const operations = read("src/infrastructure/staff/operations-adapter.ts");
+  assert.equal(
+    completion.match(/client\.rpc\("staff_consultations"/g).length,
+    1,
+  );
+  assert.equal(
+    operations.match(/client\.rpc\("staff_open_requests"/g).length,
+    1,
+  );
+  assert.ok(
+    completion.includes(
+      'client.rpc("staff_consultations", {\n              p_state: state,\n              p_offset: offset,\n            }),',
+    ),
+  );
+  // The page: the two tabs and their pages.
+  const page = codeOf(read("app/staff/consultations/page.tsx"));
+  for (const text of [
+    'href: "/staff/consultations?view=closed", label: "Closed" }',
+    'href: "/staff/consultations?view=awaiting",',
+    'label: "Awaiting attorney response",',
+    'if (list === "closed") {\n    return ClosedConsultations({ page });',
+    'if (list === "awaiting") {\n    return AwaitingRequests({ page });',
+    'resolveConsultationList(\n    OPERATIONS_SOURCES,\n    "closed",\n    page,\n  );',
+    "resolveOpenRequests(OPERATIONS_WORKSPACE_SOURCES, page);",
+  ]) {
+    assert.ok(page.includes(text), text);
   }
 });

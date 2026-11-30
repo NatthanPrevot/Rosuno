@@ -3358,6 +3358,9 @@ const COMPLETION_RPCS = Object.freeze([
   // DEV-001 (20261129010000): the attorney name and practice area on the
   // client's own consultations.
   "client_consultation_parties",
+  // DEV-001 pass 11 (20261208020000): one state group's Consultations for
+  // operations staff (the Closed tab).
+  "staff_consultations",
 ]);
 // MVP-001 S11 pass 2: the staff operations adapter calls the database's own
 // audit reads, the counts-only operations summary, the referral reads, the
@@ -3385,6 +3388,9 @@ const OPERATIONS_RPCS = Object.freeze([
   "staff_compliance_summary",
   "staff_compliance_records",
   "staff_policy_changes",
+  // DEV-001 pass 11 (20261208020000): the Requests awaiting the attorney's
+  // response for referral operations staff.
+  "staff_open_requests",
 ]);
 // MVP-001 S11 pass 2B: the participant workspace adapter calls the
 // database's own six workspace reads (the client's payment history and
