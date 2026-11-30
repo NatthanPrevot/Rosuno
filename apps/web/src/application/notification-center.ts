@@ -14,6 +14,15 @@
 // acknowledgement-required Notification can be acknowledged once; the
 // database decides again and audits it. Reads are strict (an unexpected
 // column or value makes the whole answer unavailable, never partly shown).
+//
+// DEV-001 pass 8 (the design's notification bell and its badge; PASS3
+// NOT-1): the count of the caller's own unread in-app Notifications (the
+// newest 100 the center shows, without a read marker) and marking read the
+// ones the center showed. Both go through the same admission as the center;
+// the database answers only the caller's own (aal2 for a User holding an
+// Attorney or Staff Profile) and marks only the caller's own in-app
+// Notifications, once (marking again writes nothing). The delivered and
+// acknowledged states and the acknowledgement are unchanged.
 
 import {
   resolveAttorneyWorkspaceAccess,
@@ -59,6 +68,10 @@ export const CENTER_COLUMNS = Object.freeze([
 // The database's own bound.
 export const MAX_NOTIFICATIONS = 100;
 
+// DEV-001 pass 8: notification_unread_count() and notification_mark_read().
+export const UNREAD_COLUMNS = Object.freeze(["unread_count"]);
+export const MARK_READ_COLUMNS = Object.freeze(["marked"]);
+
 export const ACKNOWLEDGE_OUTCOMES = Object.freeze([
   "acknowledged",
   "already_acknowledged",
@@ -92,6 +105,8 @@ const APPLICATION_TYPES: readonly string[] = Object.freeze([
 export type CenterReads = {
   // notification_center()
   readonly center: () => Promise<RowsResult>;
+  // DEV-001 pass 8: notification_unread_count()
+  readonly unreadCount: () => Promise<RowsResult>;
 };
 
 export type AcknowledgeAnswer =
@@ -102,6 +117,10 @@ export type AcknowledgeAnswer =
 export type CenterWrites = {
   // notification_acknowledge(p_notification_id)
   readonly acknowledge: (notificationId: string) => Promise<AcknowledgeAnswer>;
+  // DEV-001 pass 8: notification_mark_read(p_notification_ids)
+  readonly markRead: (
+    notificationIds: readonly string[],
+  ) => Promise<RowsResult>;
 };
 
 type SharedSources = {
@@ -268,6 +287,142 @@ export function resolveAttorneyNotifications(
   sources: Pick<AttorneyCenterSources, "session" | "attorney" | "reads">,
 ): Promise<CenterView> {
   return centerView(() => admittedAttorney(sources), sources.reads);
+}
+
+// ---------------------------------------------------------------------------
+// DEV-001 pass 8: the unread count and marking the shown ones read
+// ---------------------------------------------------------------------------
+
+export type UnreadView =
+  | { readonly status: "sign-in-required" }
+  | { readonly status: "denied" }
+  | { readonly status: "unavailable" }
+  | { readonly status: "ready"; readonly unread: number };
+
+const isCount = (value: unknown, max: number): value is number =>
+  Number.isSafeInteger(value) &&
+  (value as number) >= 0 &&
+  (value as number) <= max;
+
+async function unreadView(
+  admit: () => Promise<Admission>,
+  source: () => Promise<CenterReads | null>,
+): Promise<UnreadView> {
+  try {
+    const access = await admit();
+    if (access !== "granted") {
+      return access;
+    }
+    const reads = await portFrom(source);
+    if (reads === null) {
+      return UNAVAILABLE;
+    }
+    const rows = rowsOf(await attempt(() => reads.unreadCount()));
+    if (rows === null || rows.length !== 1) {
+      return UNAVAILABLE;
+    }
+    const unread = readExact(rows[0], UNREAD_COLUMNS)?.get("unread_count");
+    return isCount(unread, MAX_NOTIFICATIONS)
+      ? Object.freeze({ status: "ready", unread })
+      : UNAVAILABLE;
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// The client's own unread in-app Notifications (of the newest 100). It never
+// throws.
+export function resolveClientUnreadCount(
+  sources: Pick<ClientCenterSources, "clientIntake" | "reads">,
+): Promise<UnreadView> {
+  return unreadView(() => admittedClient(sources), sources.reads);
+}
+
+// The attorney's own unread in-app Notifications (of the newest 100). It
+// never throws.
+export function resolveAttorneyUnreadCount(
+  sources: Pick<AttorneyCenterSources, "session" | "attorney" | "reads">,
+): Promise<UnreadView> {
+  return unreadView(() => admittedAttorney(sources), sources.reads);
+}
+
+export type MarkReadState =
+  | { readonly status: "marked"; readonly marked: number }
+  | { readonly status: "invalid" }
+  | { readonly status: "sign-in-required" }
+  | { readonly status: "denied" }
+  | { readonly status: "unavailable" };
+
+// The ids a page asks to mark: 1 to 100 distinct Notification ids, nothing
+// else.
+export function isShownNotificationIds(
+  value: unknown,
+): value is readonly string[] {
+  return (
+    Array.isArray(value) &&
+    value.length >= 1 &&
+    value.length <= MAX_NOTIFICATIONS &&
+    value.every((id) => isUuid(id)) &&
+    new Set(value).size === value.length
+  );
+}
+
+async function markRead(
+  admit: () => Promise<Admission>,
+  source: () => Promise<CenterWrites | null>,
+  value: unknown,
+): Promise<MarkReadState> {
+  try {
+    if (!isShownNotificationIds(value)) {
+      return Object.freeze({ status: "invalid" });
+    }
+    const ids = Object.freeze([...value]);
+    const access = await admit();
+    if (access !== "granted") {
+      return access;
+    }
+    const writes = await portFrom(source);
+    if (writes === null) {
+      return UNAVAILABLE;
+    }
+    const rows = rowsOf(await attempt(() => writes.markRead(ids)));
+    if (rows === null || rows.length !== 1) {
+      return UNAVAILABLE;
+    }
+    const marked = readExact(rows[0], MARK_READ_COLUMNS)?.get("marked");
+    return isCount(marked, ids.length)
+      ? Object.freeze({ status: "marked", marked })
+      : UNAVAILABLE;
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// Marks read the client's own in-app Notifications among the ones its center
+// showed; the database writes nothing for anyone else's. It never throws.
+export function markClientNotificationsRead(
+  sources: Pick<ClientCenterSources, "clientIntake" | "writes">,
+  notificationIds: unknown,
+): Promise<MarkReadState> {
+  return markRead(
+    () => admittedClient(sources),
+    sources.writes,
+    notificationIds,
+  );
+}
+
+// Marks read the attorney's own in-app Notifications among the ones its
+// center showed; the database writes nothing for anyone else's. It never
+// throws.
+export function markAttorneyNotificationsRead(
+  sources: Pick<AttorneyCenterSources, "session" | "attorney" | "writes">,
+  notificationIds: unknown,
+): Promise<MarkReadState> {
+  return markRead(
+    () => admittedAttorney(sources),
+    sources.writes,
+    notificationIds,
+  );
 }
 
 export type AcknowledgeActionState =

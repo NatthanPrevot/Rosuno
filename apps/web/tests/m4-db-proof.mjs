@@ -1792,9 +1792,16 @@ function probes() {
           "notification_consultation_outcome_events:v",
           "notification_job_context:s",
           "notification_job_escalated:v",
+          // DEV-001 pass 8 (20261206020000): the recipient's mark of the
+          // shown Notifications (authenticated; the notification center's
+          // caller), which writes only notification_reads, and the unread
+          // count (authenticated), stable, which writes nothing; no M4
+          // relation.
+          "notification_mark_read:v",
           "notification_record_attempt:v",
           "notification_record_provider_event:v",
           "notification_request_events:v",
+          "notification_unread_count:s",
           // MVP-001 S7 re-pin (20261123020000): the payment worker and webhook
           // recording functions (service_role only) and the two payment
           // trigger functions (executable by no API role), which write only

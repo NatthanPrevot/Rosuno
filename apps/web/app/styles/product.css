@@ -316,6 +316,15 @@
 .rz-acct .rz-acct__btn:hover {
   background: var(--paper-2);
 }
+/* DEV-001 pass 8: the design's notification bell (client.css .cx-bell, .cx-bdg) sized to the slim strip. */
+.rz-acct .rz-acct__bell {
+  width: 32px;
+  height: 32px;
+}
+.rz-acct .rz-acct__bell .cx-bdg {
+  top: -2px;
+  right: -4px;
+}
 /* A workspace frame below the strip fills the rest of the viewport, as it fills the whole viewport without one. */
 .rz-acct-area:has(> .rzw.W) {
   display: flex;

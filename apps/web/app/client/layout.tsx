@@ -18,17 +18,23 @@
 // the client's newest accepted Talk Now request whose Consultation has not
 // ended is read through its own client read (client_talk_now_consultation,
 // the same authorization as the open requests), and the bar is handed the
-// attorney's first name and the client's own consultation page.
+// attorney's first name and the client's own consultation page. The account
+// strip carries the design's notification bell with the count of the
+// client's own unread notifications, read through the notification center's
+// own use case (resolveClientUnreadCount, the verified client); with no
+// answer there is no bell.
 
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import { requestPathFor } from "../../src/application/consultation-request.ts";
 import { clientConsultationPathFor } from "../../src/application/consultations.ts";
+import { resolveClientUnreadCount } from "../../src/application/notification-center.ts";
 import {
   resolveClientRequests,
   resolveClientTalkNowConsultation,
 } from "../../src/application/participant-workspaces.ts";
+import { CLIENT_CENTER_SOURCES } from "../../src/infrastructure/communications/communication-adapter.ts";
 import { CLIENT_WORKSPACE_SOURCES } from "../../src/infrastructure/workspaces/workspace-adapter.ts";
 import {
   ClientTalkNowBar,
@@ -36,6 +42,7 @@ import {
   type TalkNowBarRequest,
 } from "../../src/presentation/client-talk-now-bar.tsx";
 import { firstNameOf } from "../../src/presentation/consultation-labels.ts";
+import { NotificationBell } from "../../src/presentation/notification-bell.tsx";
 import { SignedInStrip } from "../account/strip.tsx";
 
 // The newest Talk Now request of the client's own still waiting for the
@@ -87,9 +94,20 @@ export default async function ClientLayout({
   const talkNow = await waitingTalkNowRequest();
   const accepted =
     talkNow === null ? await acceptedTalkNowConsultation() : null;
+  const unread = await resolveClientUnreadCount(CLIENT_CENTER_SOURCES);
   return (
     <>
-      <SignedInStrip area="client" />
+      <SignedInStrip
+        area="client"
+        notifications={
+          unread.status === "ready" ? (
+            <NotificationBell
+              href="/client/notifications"
+              unread={unread.unread}
+            />
+          ) : null
+        }
+      />
       <ClientTalkNowBar
         request={talkNow}
         accepted={accepted}

@@ -622,13 +622,27 @@ test("DWR-7. the account strip is drawn by each signed-in area's layout from the
     strip,
     /import \{ signOut \} from "\.\.\/sign-in\/actions\.ts";/,
   );
-  for (const [file, area] of [
-    ["app/client/layout.tsx", '"client"'],
-    ["app/attorney/layout.tsx", '"attorney"'],
-    ["app/account/layout.tsx", "{null}"],
+  // DEV-001 pass 8 re-pin: the client and attorney layouts also hand the
+  // strip the notification bell, drawn only from their notification center's
+  // own unread count (checked in dev-001-pass8); the account layout's strip
+  // is unchanged.
+  for (const [file, area, strip] of [
+    [
+      "app/client/layout.tsx",
+      '"client"',
+      '<SignedInStrip area="client" notifications={ unread.status === "ready" ? ( <NotificationBell href="/client/notifications" unread={unread.unread} /> ) : null } />',
+    ],
+    [
+      "app/attorney/layout.tsx",
+      '"attorney"',
+      '<SignedInStrip area="attorney" notifications={ unread.status === "ready" ? ( <NotificationBell href="/attorney/notifications" unread={unread.unread} /> ) : null } />',
+    ],
+    ["app/account/layout.tsx", "{null}", "<SignedInStrip area={null} />"],
   ]) {
     const code = read(file);
-    assert.ok(code.includes(`<SignedInStrip area=${area} />`), file);
+    assert.ok(code.replace(/\s+/g, " ").includes(strip), file);
+    assert.equal(code.match(/<SignedInStrip\b/g).length, 1, file);
+    assert.ok(code.includes(`area=${area}`), file);
     assert.ok(code.includes("await connection();"), file);
     assert.doesNotMatch(
       code,

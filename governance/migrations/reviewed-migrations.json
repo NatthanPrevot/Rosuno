@@ -2519,6 +2519,34 @@
       "drift_check": "clean",
       "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may drop the function client_talk_now_consultation; it writes nothing and no relation, column, policy or row is changed. This migration, every earlier migration and the migration history stay byte-identical.",
       "depends_on": ["20261205020000_dev_001_practice_area_presentations"]
+    },
+    {
+      "migration_id": "20261206020000_dev_001_notification_reads",
+      "migration_kind": "product",
+      "sequence": 94,
+      "artifact_path": "supabase/migrations/20261206020000_dev_001_notification_reads.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "FINANCIAL-PROVENANCE-PHYSICAL-CORRECTION-FP-1-LOCKED",
+        "PAYMENT-ENGAGEMENT-MATRIX-V0.2-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may drop the functions notification_mark_read and notification_unread_count, the relation notification_reads and its guard notification_reads_guard; no existing relation, column, policy or row is changed. This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261206010000_dev_001_client_talk_now_consultation"]
     }
   ]
 }

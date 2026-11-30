@@ -12,6 +12,8 @@
 // design places the notification center in the client account's Settings,
 // Notifications, with the table's existing markup; the design's notification
 // preferences have no record yet and show its "Not available yet" state.
+// DEV-001 pass 8: once shown, the Notifications listed are marked read for
+// the bell's count (MarkShownRead; the database marks only the client's own).
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -49,7 +51,7 @@ import {
 } from "../../../src/presentation/design-system.tsx";
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../sign-in/actions.ts";
-import { AcknowledgeForm } from "./forms.tsx";
+import { AcknowledgeForm, MarkShownRead } from "./forms.tsx";
 
 export const metadata: Metadata = {
   title: "Notifications",
@@ -176,6 +178,9 @@ export default async function ClientNotificationsPage() {
             </h2>
             <Text tone="muted">{CENTER_INTRO}</Text>
             <CenterTable entries={view.entries} prefix="client" />
+            <MarkShownRead
+              notificationIds={view.entries.map((entry) => entry.id)}
+            />
           </div>
           <p className="cx-sgrp">Notification preferences</p>
           <NotAvailableYet

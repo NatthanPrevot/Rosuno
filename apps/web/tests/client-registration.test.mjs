@@ -3310,6 +3310,10 @@ const COMMUNICATION_RPCS = Object.freeze([
   "document_versions",
   "document_begin_replacement",
   "document_finalize_replacement",
+  // DEV-001 pass 8 (20261206020000): the notification bell's unread count
+  // and marking the shown ones read.
+  "notification_unread_count",
+  "notification_mark_read",
 ]);
 // MVP-001 S11: the completion adapter calls the database's own participant
 // cancellation and early completion, the client's Consultation list, the

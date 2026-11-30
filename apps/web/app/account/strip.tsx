@@ -12,6 +12,8 @@
 // information (only for an application in progress), so its label matches
 // the application page ("More information needed").
 
+import type { ReactNode } from "react";
+
 import {
   accountSummaryOf,
   resolveAccountStanding,
@@ -23,14 +25,21 @@ import { signOut } from "../sign-in/actions.ts";
 
 export async function SignedInStrip({
   area,
+  notifications = null,
 }: {
   readonly area: WorkspaceRole | null;
+  // DEV-001 pass 8: the notification bell the area's layout read, if any.
+  readonly notifications?: ReactNode;
 }) {
   const summary = accountSummaryOf(
     await resolveAccountStanding(ACCOUNT_STANDING_WITH_REQUESTS),
     area,
   );
   return summary === null ? null : (
-    <AccountStrip view={summary} signOut={signOut} />
+    <AccountStrip
+      view={summary}
+      signOut={signOut}
+      notifications={notifications}
+    />
   );
 }

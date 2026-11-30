@@ -1,8 +1,9 @@
 // DEV-001 pass 8: the client Talk Now bar's accepted variant (the owner's
 // UI/UX design, Main.dc.html tnBar C-2; PASS3 N-C9) over the client's own
-// accepted Talk Now consultation read (client_talk_now_consultation). CSP
-// holds throughout: no inline style, no inline script, no storage and no
-// fetch.
+// accepted Talk Now consultation read (client_talk_now_consultation); the
+// notification bell's unread count over the per-notification read marker
+// (Main.dc.html cx-bell; PASS3 NOT-1). CSP holds throughout: no inline
+// style, no inline script, no storage and no fetch.
 
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -16,9 +17,22 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 
 import {
+  isShownNotificationIds,
+  MARK_READ_COLUMNS,
+  markAttorneyNotificationsRead,
+  markClientNotificationsRead,
+  resolveAttorneyUnreadCount,
+  resolveClientUnreadCount,
+  UNREAD_COLUMNS,
+} from "../src/application/notification-center.ts";
+import {
   CLIENT_TALK_NOW_CONSULTATION_COLUMNS,
   resolveClientTalkNowConsultation,
 } from "../src/application/participant-workspaces.ts";
+import {
+  createCenterReads,
+  createCenterWrites,
+} from "../src/infrastructure/communications/communication-adapter.ts";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -249,4 +263,325 @@ test("P8-3. the accepted Talk Now consultation is read strictly for the verified
     "ready",
   );
   assert.deepEqual(w.calls, []);
+});
+
+// ---------------------------------------------------------------------------
+// The notification bell and the read marker
+// ---------------------------------------------------------------------------
+
+test("P8-4. the bell links the area's notification center with the design's badge of the unread count ('9+' above nine) and a label saying how many; none when nothing is unread or on the center itself", async () => {
+  const module = await loadModule(
+    "src/presentation/notification-bell.tsx",
+    "notification-bell",
+  );
+  const render = (path, props) => {
+    globalThis.__pass8Path = path;
+    return renderToStaticMarkup(createElement(module.NotificationBell, props));
+  };
+  const svg =
+    '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.5a6 6 0 0 1 12 0c0 4.6 1.6 6.3 2.4 7H3.6C4.4 15.8 6 14.1 6 9.5z"></path><path d="M10 20a2.2 2.2 0 0 0 4 0"></path></svg>';
+  try {
+    assert.equal(
+      render("/client", { href: "/client/notifications", unread: 3 }),
+      `<a class="cx-bell rz-acct__bell" href="/client/notifications" aria-label="Notifications, 3 unread">${svg}<span class="cx-bdg" aria-hidden="true">3</span></a>`,
+    );
+    assert.ok(
+      render("/attorney/requests", {
+        href: "/attorney/notifications",
+        unread: 12,
+      }).includes('aria-label="Notifications, 12 unread"'),
+    );
+    assert.ok(
+      render("/attorney/requests", {
+        href: "/attorney/notifications",
+        unread: 12,
+      }).includes('<span class="cx-bdg" aria-hidden="true">9+</span>'),
+    );
+    for (const [path, props] of [
+      ["/client", { href: "/client/notifications", unread: 0 }],
+      ["/client/notifications", { href: "/client/notifications", unread: 4 }],
+      [
+        "/attorney/notifications",
+        { href: "/attorney/notifications", unread: 1 },
+      ],
+    ]) {
+      assert.equal(
+        render(path, props),
+        `<a class="cx-bell rz-acct__bell" href="${props.href}" aria-label="Notifications">${svg}</a>`,
+        path,
+      );
+    }
+  } finally {
+    delete globalThis.__pass8Path;
+  }
+  assert.deepEqual(
+    [0, 1, 9, 10, 100].map((n) => module.badgeText(n)),
+    [null, "1", "9", "9+", "9+"],
+  );
+  const code = codeOf(read("src/presentation/notification-bell.tsx"));
+  assert.doesNotMatch(
+    code,
+    /\bstyle=|dangerouslySetInnerHTML|fetch\(|localStorage|sessionStorage|setInterval|setTimeout/,
+  );
+});
+
+const centerWorld = (answers, { client = true, subject = SUBJECT } = {}) => {
+  const base = clientWorld(null, { client, subject });
+  const calls = [];
+  const reads = {
+    center: async () => rows([]),
+    unreadCount: async () => {
+      calls.push(["unreadCount"]);
+      return answers.unread ?? rows([]);
+    },
+  };
+  const writes = {
+    acknowledge: async () => ({ kind: "unreadable" }),
+    markRead: async (ids) => {
+      calls.push(["markRead", ids]);
+      return answers.mark ?? rows([]);
+    },
+  };
+  return {
+    calls,
+    sources: {
+      clientIntake: base.sources.clientIntake,
+      reads: async () => reads,
+      writes: async () => writes,
+    },
+  };
+};
+
+const attorneySources = (stage, answers) => {
+  const calls = [];
+  return {
+    calls,
+    sources: {
+      session: { currentSubject: async () => SUBJECT },
+      attorney: {
+        contextsOf: async () => (stage === null ? [] : ["attorney"]),
+        principalOf: async () =>
+          stage === null
+            ? { contexts: [], stage: null }
+            : { contexts: ["attorney"], stage },
+      },
+      reads: async () => ({
+        center: async () => rows([]),
+        unreadCount: async () => {
+          calls.push(["unreadCount"]);
+          return answers.unread ?? rows([]);
+        },
+      }),
+      writes: async () => ({
+        acknowledge: async () => ({ kind: "unreadable" }),
+        markRead: async (ids) => {
+          calls.push(["markRead", ids]);
+          return answers.mark ?? rows([]);
+        },
+      }),
+    },
+  };
+};
+
+test("P8-5. the unread count is read strictly through the center's own admission: one row of a whole count 0 to 100 is ready; no row, two rows, another column, a negative, fractional or larger count or an unreadable answer is unavailable; a visitor, a non-client and an attorney without an attorney profile are refused before anything is read", async () => {
+  assert.deepEqual([...UNREAD_COLUMNS], ["unread_count"]);
+  for (const n of [0, 7, 100]) {
+    const w = centerWorld({ unread: rows([{ unread_count: n }]) });
+    assert.deepEqual(await resolveClientUnreadCount(w.sources), {
+      status: "ready",
+      unread: n,
+    });
+    assert.deepEqual(w.calls, [["unreadCount"]]);
+  }
+  for (const answer of [
+    rows([]),
+    rows([{ unread_count: 1 }, { unread_count: 1 }]),
+    rows([{ unread: 1 }]),
+    rows([{ unread_count: 1, extra: 1 }]),
+    rows([{ unread_count: -1 }]),
+    rows([{ unread_count: 1.5 }]),
+    rows([{ unread_count: 101 }]),
+    rows([{ unread_count: "3" }]),
+    UNREADABLE,
+  ]) {
+    const w = centerWorld({ unread: answer });
+    assert.equal(
+      (await resolveClientUnreadCount(w.sources)).status,
+      "unavailable",
+      JSON.stringify(answer),
+    );
+  }
+  let w = centerWorld(
+    { unread: rows([{ unread_count: 1 }]) },
+    { subject: null },
+  );
+  assert.equal(
+    (await resolveClientUnreadCount(w.sources)).status,
+    "sign-in-required",
+  );
+  assert.deepEqual(w.calls, []);
+  w = centerWorld({ unread: rows([{ unread_count: 1 }]) }, { client: false });
+  assert.notEqual((await resolveClientUnreadCount(w.sources)).status, "ready");
+  assert.deepEqual(w.calls, []);
+  let a = attorneySources("approved", { unread: rows([{ unread_count: 2 }]) });
+  assert.deepEqual(await resolveAttorneyUnreadCount(a.sources), {
+    status: "ready",
+    unread: 2,
+  });
+  a = attorneySources(null, { unread: rows([{ unread_count: 2 }]) });
+  assert.notEqual(
+    (await resolveAttorneyUnreadCount(a.sources)).status,
+    "ready",
+  );
+  assert.deepEqual(a.calls, []);
+});
+
+test("P8-6. marking the shown ones read sends only 1 to 100 distinct Notification ids through the center's own admission and reads one row of a whole count no larger than the ids sent; anything else is invalid before anything is sent, and an unexpected answer is unavailable", async () => {
+  assert.deepEqual([...MARK_READ_COLUMNS], ["marked"]);
+  const ids = [ID(11), ID(12), ID(13)];
+  let w = centerWorld({ mark: rows([{ marked: 2 }]) });
+  assert.deepEqual(await markClientNotificationsRead(w.sources, ids), {
+    status: "marked",
+    marked: 2,
+  });
+  assert.deepEqual(w.calls, [["markRead", ids]]);
+  const hundred = Array.from({ length: 100 }, (_, n) => ID(1000 + n));
+  assert.equal(isShownNotificationIds(hundred), true);
+  for (const value of [
+    [],
+    [...hundred, ID(2000)],
+    [ID(1), ID(1)],
+    [ID(1), "not-an-id"],
+    "00000000-0000-4000-8000-000000000001",
+    null,
+    undefined,
+    { 0: ID(1), length: 1 },
+  ]) {
+    assert.equal(isShownNotificationIds(value), false, JSON.stringify(value));
+    w = centerWorld({ mark: rows([{ marked: 0 }]) });
+    assert.deepEqual(await markClientNotificationsRead(w.sources, value), {
+      status: "invalid",
+    });
+    assert.deepEqual(w.calls, []);
+  }
+  for (const answer of [
+    rows([]),
+    rows([{ marked: 4 }]),
+    rows([{ marked: -1 }]),
+    rows([{ marked: 1 }, { marked: 1 }]),
+    rows([{ count: 1 }]),
+    UNREADABLE,
+  ]) {
+    w = centerWorld({ mark: answer });
+    assert.equal(
+      (await markClientNotificationsRead(w.sources, ids)).status,
+      "unavailable",
+      JSON.stringify(answer),
+    );
+  }
+  w = centerWorld({ mark: rows([{ marked: 1 }]) }, { subject: null });
+  assert.equal(
+    (await markClientNotificationsRead(w.sources, ids)).status,
+    "sign-in-required",
+  );
+  assert.deepEqual(w.calls, []);
+  let a = attorneySources("approved", { mark: rows([{ marked: 3 }]) });
+  assert.deepEqual(await markAttorneyNotificationsRead(a.sources, ids), {
+    status: "marked",
+    marked: 3,
+  });
+  a = attorneySources(null, { mark: rows([{ marked: 3 }]) });
+  assert.notEqual(
+    (await markAttorneyNotificationsRead(a.sources, ids)).status,
+    "marked",
+  );
+  assert.deepEqual(a.calls, []);
+});
+
+test("P8-7. the communication adapter calls the count and the mark by their literal names with exactly their arguments through the request's own client; malformed ids are refused before anything is sent", async () => {
+  const log = [];
+  const client = {
+    rpc: async (name, args) => {
+      log.push([name, args]);
+      return { data: [], error: null };
+    },
+  };
+  const reads = await createCenterReads(async () => client)();
+  const writes = await createCenterWrites(async () => client)();
+  await reads.unreadCount();
+  const ids = [ID(21), ID(22)];
+  await writes.markRead(ids);
+  assert.deepEqual(log, [
+    ["notification_unread_count", undefined],
+    ["notification_mark_read", { p_notification_ids: ids }],
+  ]);
+  log.length = 0;
+  for (const value of [[], [ID(1), ID(1)], ["x"], null]) {
+    assert.deepEqual(await writes.markRead(value), UNREADABLE);
+  }
+  assert.deepEqual(
+    await writes.markRead(Array.from({ length: 101 }, (_, n) => ID(n + 1))),
+    UNREADABLE,
+  );
+  assert.deepEqual(log, []);
+});
+
+test("P8-8. the wiring: the client and attorney layouts draw the bell only from their notification center's own unread count; both centers render the mark of the ids they show; the client action hands them to the client use case and the attorney action goes through the step-up gate first; the forms send only the ids; the staff area has no bell (no staff notification center)", () => {
+  const norm = (file) => codeOf(read(file)).replace(/\s+/g, " ");
+  for (const [file, area] of [
+    ["app/client/layout.tsx", "Client"],
+    ["app/attorney/layout.tsx", "Attorney"],
+  ]) {
+    const code = norm(file);
+    const lower = area.toLowerCase();
+    assert.ok(
+      code.includes(
+        `const unread = await resolve${area}UnreadCount(${area.toUpperCase()}_CENTER_SOURCES);`,
+      ),
+      file,
+    );
+    assert.ok(
+      code.includes(
+        `<NotificationBell href="/${lower}/notifications" unread={unread.unread} />`,
+      ),
+      file,
+    );
+    assert.equal(code.match(/<NotificationBell\b/g).length, 1, file);
+    assert.doesNotMatch(code, /headers\(|cookies\(|\.rpc\(|process\.env/, file);
+  }
+  assert.doesNotMatch(read("app/staff/layout.tsx"), /NotificationBell|Unread/);
+  for (const area of ["client", "attorney"]) {
+    const page = norm(`app/${area}/notifications/page.tsx`);
+    assert.ok(
+      page.includes(
+        "<MarkShownRead notificationIds={view.entries.map((entry) => entry.id)} />",
+      ),
+      area,
+    );
+    const forms = norm(`app/${area}/notifications/forms.tsx`);
+    assert.ok(
+      forms.includes(
+        'void markShownNotificationsReadAction(key.split(",")).catch(() => {});',
+      ),
+      area,
+    );
+  }
+  const clientAction = norm("app/client/notifications/actions.ts");
+  assert.ok(
+    clientAction.includes(
+      "await markClientNotificationsRead(CLIENT_CENTER_SOURCES, notificationIds);",
+    ),
+  );
+  const attorneyAction = norm("app/attorney/notifications/actions.ts");
+  assert.ok(
+    attorneyAction.includes(
+      "return gated(() => markAttorneyNotificationsRead(ATTORNEY_CENTER_SOURCES, notificationIds), );",
+    ),
+  );
+  const strip = read("src/presentation/account-strip.tsx");
+  assert.ok(
+    strip.includes(
+      "          {notifications}\n          {view.workspaces.map(",
+    ),
+  );
 });

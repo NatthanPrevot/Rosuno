@@ -6,8 +6,12 @@
 // the state that action returns. A hidden field only names which of the
 // account's own Notifications the request concerns; the server decides afresh
 // whether it is the account's own and needs an acknowledgement.
+//
+// DEV-001 pass 8: MarkShownRead asks the server once, after the center is
+// shown, to mark the shown Notifications read (only their ids are sent; the
+// server decides again whose they are). It renders nothing.
 
-import { useActionState } from "react";
+import { useActionState, useEffect } from "react";
 
 import { INITIAL_ACKNOWLEDGE_STATE } from "../../../src/application/notification-center.ts";
 import {
@@ -19,7 +23,10 @@ import {
   Button,
   Stack,
 } from "../../../src/presentation/design-system.tsx";
-import { acknowledgeNotificationAction } from "./actions.ts";
+import {
+  acknowledgeNotificationAction,
+  markShownNotificationsReadAction,
+} from "./actions.ts";
 
 export function AcknowledgeForm({
   notificationId,
@@ -50,4 +57,18 @@ export function AcknowledgeForm({
       </Stack>
     </form>
   );
+}
+
+export function MarkShownRead({
+  notificationIds,
+}: {
+  readonly notificationIds: readonly string[];
+}) {
+  const key = notificationIds.join(",");
+  useEffect(() => {
+    if (key !== "") {
+      void markShownNotificationsReadAction(key.split(",")).catch(() => {});
+    }
+  }, [key]);
+  return null;
 }

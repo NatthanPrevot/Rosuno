@@ -20,6 +20,9 @@
 // visitor the page does not admit sees the design's signed-out panel.
 //
 // DEV-001 pass 3 (A-TN-3): and the Talk Now readiness checks.
+// DEV-001 pass 8: once shown, the Notifications listed are marked read for
+// the bell's count (MarkShownRead, behind the step-up gate; the database
+// marks only the attorney's own).
 
 import type { Metadata } from "next";
 
@@ -59,7 +62,7 @@ import {
   Text,
 } from "../../../src/presentation/design-system.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
-import { AcknowledgeForm } from "./forms.tsx";
+import { AcknowledgeForm, MarkShownRead } from "./forms.tsx";
 
 export const metadata: Metadata = {
   title: "Notifications",
@@ -268,6 +271,9 @@ export default async function AttorneyNotificationsPage() {
         </div>
         <p className="sm muted w-setlead">{CENTER_INTRO}</p>
         <CenterRows entries={view.entries} />
+        <MarkShownRead
+          notificationIds={view.entries.map((entry) => entry.id)}
+        />
         <TalkNowReadiness />
         <h3 className="w-setgrp">Preferences</h3>
         <NotAvailableYet

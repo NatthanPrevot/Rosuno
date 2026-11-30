@@ -7,7 +7,8 @@
 // thread and document reads, a document's version history, the messaging
 // status, the PS-A2 environment accessor, sending a Message, starting a
 // document upload, starting and completing a replacement (PS-A5), revoking a
-// grant, the notification center and an acknowledgement, so the database decides
+// grant, the notification center and an acknowledgement (DEV-001 pass 8: and
+// the unread count and marking the shown ones read), so the database decides
 // the actor, the aal2 session, the Consultation's own participant and the
 // recipient from the request's own authenticated session. Each function is
 // called by its literal name, exactly once in this module. No privileged
@@ -359,6 +360,11 @@ export function createCenterReads(
           observedRead("notification_center", deadlineMs, () =>
             client.rpc("notification_center"),
           ),
+        // DEV-001 pass 8: the caller's own unread count.
+        unreadCount: () =>
+          observedRead("notification_unread_count", deadlineMs, () =>
+            client.rpc("notification_unread_count"),
+          ),
       },
       deadlineMs,
     );
@@ -395,6 +401,20 @@ export function createCenterWrites(
           ? Object.freeze({ kind: "answer", outcome: answer.outcome })
           : (answer as AcknowledgeAnswer);
       },
+      // DEV-001 pass 8: marks read the caller's own shown Notifications (1 to
+      // 100 distinct ids; anything else is refused before anything is sent).
+      markRead: async (notificationIds: readonly string[]) =>
+        Array.isArray(notificationIds) &&
+        notificationIds.length >= 1 &&
+        notificationIds.length <= 100 &&
+        notificationIds.every(isId) &&
+        new Set(notificationIds).size === notificationIds.length
+          ? observedRead("notification_mark_read", deadlineMs, () =>
+              client.rpc("notification_mark_read", {
+                p_notification_ids: [...notificationIds],
+              }),
+            )
+          : UNREADABLE_ROWS,
     } satisfies CenterWrites);
   };
 }

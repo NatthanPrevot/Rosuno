@@ -9,12 +9,14 @@
 // acknowledge one of the client's own in-app Notifications that requires it
 // (the database decides again and audits it). Next.js accepts this only as a
 // POST request and applies its Server Action origin checks. The previous
-// state comes back from the browser and is never read.
+// state comes back from the browser and is never read. DEV-001 pass 8: and
+// the mark-read action below.
 
 import { revalidatePath } from "next/cache";
 
 import {
   acknowledgeClientNotification,
+  markClientNotificationsRead,
   type AcknowledgeActionState,
 } from "../../../src/application/notification-center.ts";
 import { CLIENT_CENTER_SOURCES } from "../../../src/infrastructure/communications/communication-adapter.ts";
@@ -31,4 +33,15 @@ export async function acknowledgeNotificationAction(
     revalidatePath("/client/notifications");
   }
   return state;
+}
+
+// DEV-001 pass 8: opening the notification center marks the shown ones read.
+// The page hands over only the ids it showed; the use case re-establishes the
+// verified client and the database marks only the client's own in-app
+// Notifications, once (nothing for anyone else's). Nothing is revalidated:
+// the bell's count is read again on the next page.
+export async function markShownNotificationsReadAction(
+  notificationIds: readonly string[],
+): Promise<void> {
+  await markClientNotificationsRead(CLIENT_CENTER_SOURCES, notificationIds);
 }
