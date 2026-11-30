@@ -312,3 +312,49 @@ test("P11-2. the week view is laid out in the zone the schedule is shown in: loc
   assert.ok(page.includes("<WeekNowLine dates={dates} zone={view.zone} />"));
   assert.ok(page.includes("{`Times in ${view.zone}`}"));
 });
+
+test("P11-3. fees: one row per length the platform permits, each with its own price form (the row's length as a hidden field; type, currency and the attorney's own price; nothing prefilled), prices no longer permitted listed apart and still withdrawable; 'What clients see' shows only the public profile's own listed prices and types per listed jurisdiction, read after the offers, never a client fee or total", () => {
+  const page = codeOf(read("app/attorney/offers/page.tsx"));
+  const forms = codeOf(read("app/attorney/offers/forms.tsx"));
+  const order = [
+    "await resolveAttorneyOffers(OFFER_SOURCES);",
+    "await resolveOwnListings(",
+  ].map((step) => page.indexOf(step));
+  assert.ok(order[0] > 0 && order[1] > order[0], String(order));
+  assert.equal(page.match(/<SetOfferForm\b/g).length, 1);
+  assert.ok(
+    page
+      .replace(/\s+/g, " ")
+      .includes(
+        "{settable.durations.map((minutes) => { const own = view.current.filter( (offer) => offer.permitted && offer.durationMinutes === minutes, );",
+      ),
+  );
+  assert.ok(
+    page
+      .replace(/\s+/g, " ")
+      .includes(
+        "<SetOfferForm duration={minutes} modalities={settable.modalities} currencies={settable.currencies} />",
+      ),
+  );
+  assert.equal(
+    page.match(/<WithdrawOfferForm offerId=\{offer\.id\} \/>/g).length,
+    2,
+  );
+  assert.ok(
+    forms.includes(
+      '<input type="hidden" name="duration" value={String(duration)} />',
+    ),
+  );
+  assert.doesNotMatch(forms, /defaultValue=\{[^}]*price/i);
+  // What clients see: the public read's own offers only.
+  const summary = page.slice(
+    page.indexOf("function WhatClientsSee("),
+    page.indexOf("export default async function"),
+  );
+  assert.ok(summary.includes("listing.profile.offers"));
+  assert.ok(summary.includes("offer.listedPriceMinor"));
+  assert.doesNotMatch(
+    summary,
+    /client_fee|clientFee|total|platform|options|view\.current/i,
+  );
+});

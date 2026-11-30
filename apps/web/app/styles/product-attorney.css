@@ -293,6 +293,11 @@
 .aw .aw-durs {
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
 }
+/* DEV-001 pass 11 (A-PRICE-2): one row per length, each with its own price form. */
+.aw .aw-durs.aw-lenfees {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  align-items: start;
+}
 .aw .w-dur > .pill {
   align-self: flex-start;
   height: auto;
