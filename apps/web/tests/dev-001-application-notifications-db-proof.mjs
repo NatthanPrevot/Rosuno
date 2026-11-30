@@ -1338,6 +1338,31 @@ async function notificationChecks() {
           "attorney_profile.stage_changed",
           link,
         );
+        // Hosted E2E r116 R3: while the profile is suspended, the attorney's
+        // own center at aal2 answers the suspension Notification first (the
+        // page the suspension email links to reads it), and nothing at aal1.
+        if (stageAfter === "suspended") {
+          const own = rowsAs(
+            "authenticated",
+            p.auth,
+            "select notification_type || '=' || coalesce(link_path, 'null') from public.notification_center();",
+          );
+          assert.equal(
+            own[0],
+            "application_status_changed=/attorney/application",
+            name,
+          );
+          assert.deepEqual(
+            rowsAs(
+              "authenticated",
+              p.auth,
+              "select notification_type from public.notification_center();",
+              { aal: "aal1" },
+            ),
+            [],
+            name,
+          );
+        }
         seen.push(`${name}:${link}`);
       }
       assert.equal(notes(p.user, "application_status_changed").length, 8);

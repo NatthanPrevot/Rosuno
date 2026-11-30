@@ -23,6 +23,16 @@
 // Attorney or Staff Profile) and marks only the caller's own in-app
 // Notifications, once (marking again writes nothing). The delivered and
 // acknowledged states and the acknowledgement are unchanged.
+//
+// DEV-001 hosted E2E r116 R3: the suspension email links to the attorney
+// notification center, which the workspace admission refuses to a suspended
+// attorney. A suspended attorney (an active User whose own Attorney Profile
+// is suspended, from the centralized account standing read through the
+// request's own session) may now read their own center, and nothing else:
+// no acknowledgement, no marking read, no other workspace read. The page's
+// step-up gate still runs first (a suspended profile is an attorney
+// principal there) and the database still answers only the caller's own
+// Notifications at aal2. A removed profile is still refused.
 
 import {
   resolveAttorneyWorkspaceAccess,
@@ -53,6 +63,10 @@ import {
 } from "./professional-records.ts";
 import type { StepUpRequired } from "./session-assurance.ts";
 import type { ServerSessionSource } from "./session.ts";
+import {
+  resolveAccountStanding,
+  type AccountStandingSources,
+} from "./workspace-routing.ts";
 
 export const CENTER_COLUMNS = Object.freeze([
   "notification_id",
@@ -135,6 +149,12 @@ export type ClientCenterSources = SharedSources & {
 export type AttorneyCenterSources = SharedSources & {
   readonly session: ServerSessionSource;
   readonly attorney: AttorneyPrincipalSource;
+};
+
+// DEV-001 hosted E2E r116 R3: the read only center of a suspended attorney.
+export type SuspendedAttorneyCenterSources = {
+  readonly standing: AccountStandingSources;
+  readonly reads: () => Promise<CenterReads | null>;
 };
 
 export type CenterEntry = {
@@ -287,6 +307,31 @@ export function resolveAttorneyNotifications(
   sources: Pick<AttorneyCenterSources, "session" | "attorney" | "reads">,
 ): Promise<CenterView> {
   return centerView(() => admittedAttorney(sources), sources.reads);
+}
+
+// DEV-001 hosted E2E r116 R3: admitted only when the account standing names
+// an active User whose own Attorney Profile is suspended.
+async function admittedSuspendedAttorney(
+  sources: Pick<SuspendedAttorneyCenterSources, "standing">,
+): Promise<Admission> {
+  const standing = await resolveAccountStanding(sources.standing);
+  if (standing.status === "sign-in-required") {
+    return SIGN_IN_REQUIRED;
+  }
+  if (standing.status !== "ready") {
+    return UNAVAILABLE;
+  }
+  return standing.accountState === "active" && standing.attorney === "suspended"
+    ? "granted"
+    : DENIED;
+}
+
+// A suspended attorney's own in-app Notifications, read only. It never
+// throws.
+export function resolveSuspendedAttorneyNotifications(
+  sources: SuspendedAttorneyCenterSources,
+): Promise<CenterView> {
+  return centerView(() => admittedSuspendedAttorney(sources), sources.reads);
 }
 
 // ---------------------------------------------------------------------------

@@ -23,6 +23,11 @@
 // DEV-001 pass 8: once shown, the Notifications listed are marked read for
 // the bell's count (MarkShownRead, behind the step-up gate; the database
 // marks only the attorney's own).
+// DEV-001 hosted E2E r116 R3: the suspension email links here, so a
+// suspended attorney the workspace refuses reads their own Notifications in
+// the signed-out frame, read only (no acknowledgement, no marking read, no
+// workspace navigation), with a link only to the application status page,
+// the one linked page a suspended profile can open.
 
 import type { Metadata } from "next";
 
@@ -35,9 +40,13 @@ import type { ReactNode } from "react";
 
 import {
   resolveAttorneyNotifications,
+  resolveSuspendedAttorneyNotifications,
   type CenterEntry,
 } from "../../../src/application/notification-center.ts";
-import { ATTORNEY_CENTER_SOURCES } from "../../../src/infrastructure/communications/communication-adapter.ts";
+import {
+  ATTORNEY_CENTER_SOURCES,
+  SUSPENDED_ATTORNEY_CENTER_SOURCES,
+} from "../../../src/infrastructure/communications/communication-adapter.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 import {
   AttorneyGate,
@@ -91,9 +100,20 @@ const BACK = (
   </Cluster>
 );
 
+// The application status page: the one linked page a suspended profile can
+// open (R3).
+const SUSPENDED_LINK = "/attorney/application";
+
 // The notification center as the design's Settings rows: what happened and
-// when on the left, what can be done on the right.
-function CenterRows({ entries }: { readonly entries: readonly CenterEntry[] }) {
+// when on the left, what can be done on the right. Read only (R3): no
+// acknowledgement, and a link only to the application status page.
+function CenterRows({
+  entries,
+  readOnly = false,
+}: {
+  readonly entries: readonly CenterEntry[];
+  readonly readOnly?: boolean;
+}) {
   if (entries.length === 0) {
     return <Text tone="muted">{NO_NOTIFICATIONS}</Text>;
   }
@@ -119,12 +139,15 @@ function CenterRows({ entries }: { readonly entries: readonly CenterEntry[] }) {
             </p>
           </div>
           <div className="aw-row-acts">
-            {entry.linkPath === null ? null : (
+            {entry.linkPath === null ||
+            (readOnly && entry.linkPath !== SUSPENDED_LINK) ? null : (
               <a className="link sm" href={entry.linkPath}>
                 {OPEN_NOTIFICATION_LABEL}
               </a>
             )}
-            {entry.acknowledgementRequired && entry.state !== "acknowledged" ? (
+            {!readOnly &&
+            entry.acknowledgementRequired &&
+            entry.state !== "acknowledged" ? (
               <AcknowledgeForm notificationId={entry.id} />
             ) : null}
             {entry.state === "acknowledged" ? (
@@ -230,6 +253,30 @@ export default async function AttorneyNotificationsPage() {
     );
   }
   if (view.status === "denied") {
+    // R3: a suspended attorney's own Notifications, read only.
+    const own = await resolveSuspendedAttorneyNotifications(
+      SUSPENDED_ATTORNEY_CENTER_SOURCES,
+    );
+    if (own.status === "ready") {
+      return (
+        <GateFrame title={CENTER_TITLE}>
+          <Alert
+            tone="warning"
+            title="Your attorney profile is suspended"
+            role="status"
+          >
+            While it is suspended you can&apos;t use the attorney workspace or
+            take requests. You can still read your notifications here.
+          </Alert>
+          <CenterRows entries={own.entries} readOnly />
+          <Cluster>
+            <ButtonLink variant="primary" href={SUSPENDED_LINK}>
+              Application status
+            </ButtonLink>
+          </Cluster>
+        </GateFrame>
+      );
+    }
     return (
       <GateFrame title="Notifications not available">
         <Alert tone="warning" title="Not available" role="status">

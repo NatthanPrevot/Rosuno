@@ -13,6 +13,7 @@ import { test } from "node:test";
 import nextConfig from "../next.config.ts";
 import { MAX_ASSET_BYTES } from "../src/application/appearance-image.ts";
 import { PHOTO_MAX_BYTES } from "../src/application/attorney-photo.ts";
+import { resolveSuspendedAttorneyNotifications } from "../src/application/notification-center.ts";
 import {
   bytesOf,
   RESOURCE_BYTE_CEILING,
@@ -85,5 +86,172 @@ test("R2. every upload still refuses a file over its own ceiling before reading 
   assert.match(
     appearance,
     /file\.size < 1 \|\| file\.size > MAX_ASSET_BYTES\n\s*\? Promise\.resolve\(TOO_LARGE\)\n\s*: file\n\s*\.arrayBuffer\(\)/,
+  );
+});
+
+// ---------------------------------------------------------------------------
+// R3: the suspension notification was a dead end
+// ---------------------------------------------------------------------------
+
+const rows = (list) => ({ kind: "rows", rows: list });
+const SUBJECT = "00000000-0000-4000-8000-0000000000e1";
+const USER_ID = "00000000-0000-4000-8000-0000000010e1";
+const ATTORNEY_ID = "00000000-0000-4000-8000-0000000030e1";
+const NOTE_ID = "00000000-0000-4000-8000-0000000060e1";
+const CENTER_ROW = Object.freeze({
+  notification_id: NOTE_ID,
+  notification_type: "application_status_changed",
+  state: "delivered",
+  critical: false,
+  ack_required: false,
+  created_at: "2026-11-30T05:00:00+00:00",
+  link_path: "/attorney/application",
+  email_state: "delivered",
+});
+
+// The account standing ports and the center read of one synthetic account.
+function suspendedWorld({
+  subject = SUBJECT,
+  accountState = "active",
+  profileState = "suspended",
+  attorney = true,
+} = {}) {
+  const calls = [];
+  const reads = {
+    currentAccount: async () => {
+      calls.push("currentAccount");
+      return {
+        kind: "user",
+        id: SUBJECT,
+        email: "suspended@synthetic.invalid",
+        emailConfirmedAt: "2026-11-20T00:00:00Z",
+        registrationPath: undefined,
+      };
+    },
+    usersOf: async () => {
+      calls.push("usersOf");
+      return rows([
+        {
+          id: USER_ID,
+          auth_user_id: SUBJECT,
+          display_name: "Synthetic Suspended",
+          account_state: accountState,
+        },
+      ]);
+    },
+    staffProfilesOf: async () => rows([]),
+    attorneyProfilesOf: async () =>
+      rows(
+        attorney
+          ? [{ id: ATTORNEY_ID, user_id: USER_ID, profile_state: profileState }]
+          : [],
+      ),
+    clientProfilesOf: async () => rows([]),
+  };
+  return {
+    calls,
+    sources: {
+      standing: {
+        session: { currentSubject: async () => subject },
+        reads: async () => reads,
+      },
+      reads: async () => ({
+        center: async () => {
+          calls.push("center");
+          return rows([CENTER_ROW]);
+        },
+        unreadCount: async () => {
+          calls.push("unreadCount");
+          return rows([{ unread_count: 0 }]);
+        },
+      }),
+    },
+  };
+}
+
+test("R3. a suspended attorney reads their own notification center, read only; every other standing is refused before the center is read", async () => {
+  const suspended = suspendedWorld();
+  const view = await resolveSuspendedAttorneyNotifications(suspended.sources);
+  assert.equal(view.status, "ready");
+  assert.deepEqual(
+    view.entries.map((entry) => [entry.type, entry.linkPath]),
+    [["application_status_changed", "/attorney/application"]],
+  );
+  assert.deepEqual(suspended.calls.slice(-1), ["center"]);
+  for (const [options, status] of [
+    [{ profileState: "removed" }, "denied"],
+    [{ profileState: "approved" }, "denied"],
+    [{ profileState: "applicant" }, "denied"],
+    [{ profileState: "under_review" }, "denied"],
+    [{ attorney: false }, "denied"],
+    [{ accountState: "suspended" }, "denied"],
+    [{ accountState: "closed" }, "denied"],
+    [{ subject: null }, "sign-in-required"],
+  ]) {
+    const w = suspendedWorld(options);
+    const answer = await resolveSuspendedAttorneyNotifications(w.sources);
+    assert.equal(answer.status, status, JSON.stringify(options));
+    assert.ok(!w.calls.includes("center"), JSON.stringify(options));
+  }
+  // Unreadable standing: unavailable, nothing read.
+  const broken = suspendedWorld();
+  const answer = await resolveSuspendedAttorneyNotifications({
+    ...broken.sources,
+    standing: { ...broken.sources.standing, reads: async () => null },
+  });
+  assert.equal(answer.status, "unavailable");
+  assert.ok(!broken.calls.includes("center"));
+});
+
+test("R3. the center page keeps the step-up gate first, tries the suspended read only after the workspace refuses, and shows it without acknowledgement, marking read or workspace navigation, linking only to the application status page", () => {
+  const page = codeOf(read("app/attorney/notifications/page.tsx"));
+  const gate = page.indexOf(
+    'await requireSteppedUp("attorney", "/attorney/notifications");',
+  );
+  const workspace = page.indexOf(
+    "await resolveAttorneyNotifications(ATTORNEY_CENTER_SOURCES)",
+  );
+  const denied = page.indexOf('if (view.status === "denied") {');
+  const suspended = page.indexOf(
+    "await resolveSuspendedAttorneyNotifications(\n      SUSPENDED_ATTORNEY_CENTER_SOURCES,\n    )",
+  );
+  assert.ok(gate > -1 && gate < workspace, "gate first");
+  assert.ok(workspace < denied && denied < suspended, "suspended read after");
+  const block = page.slice(
+    suspended,
+    page.indexOf("return (", suspended + 1) + 900,
+  );
+  assert.match(block, /<GateFrame title=\{CENTER_TITLE\}>/);
+  assert.match(block, /<CenterRows entries=\{own\.entries\} readOnly \/>/);
+  assert.match(block, /href=\{SUSPENDED_LINK\}/);
+  assert.doesNotMatch(
+    block,
+    /MarkShownRead|AcknowledgeForm|AttorneyWorkspace|TalkNowReadiness/,
+  );
+  assert.match(page, /const SUSPENDED_LINK = "\/attorney\/application";/);
+  // Read only rows: no acknowledgement and no other link.
+  assert.match(
+    page,
+    /\{entry\.linkPath === null \|\|\n\s*\(readOnly && entry\.linkPath !== SUSPENDED_LINK\) \? null : \(/,
+  );
+  assert.match(
+    page,
+    /\{!readOnly &&\n\s*entry\.acknowledgementRequired &&\n\s*entry\.state !== "acknowledged" \? \(\n\s*<AcknowledgeForm/,
+  );
+  // The suspended sources carry the center read and the account standing
+  // only: no write port.
+  const adapter = codeOf(
+    read("src/infrastructure/communications/communication-adapter.ts"),
+  );
+  assert.match(
+    adapter,
+    /export const SUSPENDED_ATTORNEY_CENTER_SOURCES: SuspendedAttorneyCenterSources =\n\s*Object\.freeze\(\{\n\s*reads: CENTER_SHARED\.reads,\n\s*standing: ACCOUNT_STANDING_SOURCES,\n\s*\}\);/,
+  );
+  // The mark-read and acknowledge actions still admit the workspace only.
+  const center = codeOf(read("src/application/notification-center.ts"));
+  assert.equal(center.match(/admittedSuspendedAttorney\(/g).length, 2);
+  assert.match(
+    center,
+    /return centerView\(\(\) => admittedSuspendedAttorney\(sources\), sources\.reads\);/,
   );
 });

@@ -44,6 +44,7 @@ import {
   type CenterReads,
   type CenterWrites,
   type ClientCenterSources,
+  type SuspendedAttorneyCenterSources,
 } from "../../application/notification-center.ts";
 import {
   rowsResultOf,
@@ -58,6 +59,7 @@ import {
   textAnswerOf,
 } from "../client/client-intake-adapter.ts";
 import { readEnvironmentConfiguration } from "../environment/environment-configuration.ts";
+import { ACCOUNT_STANDING_SOURCES } from "../identity/account-standing-source.ts";
 import { ATTORNEY_PRINCIPAL_SOURCE } from "../identity/attorney-principal-source.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../identity/server-session-source.ts";
 import type { JobScope } from "../../application/job-worker.ts";
@@ -459,3 +461,12 @@ export const ATTORNEY_CENTER_SOURCES: AttorneyCenterSources = Object.freeze({
   session: SUPABASE_SERVER_SESSION_SOURCE,
   attorney: ATTORNEY_PRINCIPAL_SOURCE,
 });
+
+// DEV-001 hosted E2E r116 R3: a suspended attorney's read only center: the
+// same center read, admitted by the account standing of the request's own
+// session (no write port).
+export const SUSPENDED_ATTORNEY_CENTER_SOURCES: SuspendedAttorneyCenterSources =
+  Object.freeze({
+    reads: CENTER_SHARED.reads,
+    standing: ACCOUNT_STANDING_SOURCES,
+  });
