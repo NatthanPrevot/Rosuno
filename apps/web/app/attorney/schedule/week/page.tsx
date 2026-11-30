@@ -64,6 +64,7 @@ import {
 } from "../../../../src/presentation/schedule-labels.ts";
 import {
   GRID_HOURS,
+  initialRowOf,
   weekGridOf,
 } from "../../../../src/presentation/week-grid.ts";
 import { WeekNowLine } from "../../../../src/presentation/week-now-line.tsx";
@@ -228,6 +229,12 @@ export default async function AttorneyWeekPage({
           </div>
           <div className="w-cgb aw-cgb">
             <div className="w-cgi aw-cg7 aw-cgi24">
+              {/* R8: the grid opens scrolled to this row (CSS initial
+                  scroll target). */}
+              <span
+                className={`aw-wkstart q-t${initialRowOf(grid)}`}
+                aria-hidden="true"
+              ></span>
               <div className="w-hrs" aria-hidden="true">
                 {GRID_HOURS.map((hour) => (
                   <span className={`q-t${hour * 4}`} key={hour}>

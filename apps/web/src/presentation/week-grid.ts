@@ -120,6 +120,20 @@ export function weekGridOf(
   );
 }
 
+// DEV-001 hosted E2E r116 R8: the quarter-hour row the grid opens at (the
+// grid's own scroll container starts there, through the CSS initial scroll
+// target, no script): one hour before the earliest entry part of the week
+// (its working hours, a Hold or a Booking), or 08:00 when the week has none.
+// The rows are those of the grid's zone, as the parts themselves.
+export const DEFAULT_START_ROW = 32;
+export function initialRowOf(days: readonly GridDay[]): number {
+  const tops = days.flatMap((day) => day.blocks.map((block) => block.top));
+  if (tops.length === 0) {
+    return DEFAULT_START_ROW;
+  }
+  return Math.min(Math.max(Math.min(...tops) - 4, 0), QUARTERS_PER_DAY - 1);
+}
+
 // The quarter-hour row of an instant inside a local date of the zone (UTC by
 // default), or null outside it.
 export function quarterOf(

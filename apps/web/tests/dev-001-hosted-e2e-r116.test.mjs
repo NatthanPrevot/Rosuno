@@ -21,6 +21,12 @@ import { PHOTO_MAX_BYTES } from "../src/application/attorney-photo.ts";
 import { resolveProfessionalSetup } from "../src/application/attorney-professional.ts";
 import { resolveSuspendedAttorneyNotifications } from "../src/application/notification-center.ts";
 import {
+  DEFAULT_START_ROW,
+  GRID_HOURS,
+  initialRowOf,
+  weekGridOf,
+} from "../src/presentation/week-grid.ts";
+import {
   bytesOf,
   RESOURCE_BYTE_CEILING,
 } from "../src/application/protected-resources.ts";
@@ -619,5 +625,95 @@ test("R5, R6, R7. phone widths: the explorer's button wraps a long area name, an
   assert.match(
     read("app/styles/staff.css"),
     /\.W\.st \.st-sr \{\n {2}position: absolute !important;\n {2}width: 1px;\n {2}height: 1px;\n {2}padding: 0;\n {2}margin: -1px;\n {2}overflow: hidden;/,
+  );
+});
+
+// ---------------------------------------------------------------------------
+// R8: week-grid hour lines drifted from the labels; the grid opened at 00:00
+// ---------------------------------------------------------------------------
+
+test("R8. the hour lines, the hour labels and the entries share one 56 px-per-hour scale at every window height, and the grid opens one hour before the week's first entry (08:00 without one), in the schedule's zone", () => {
+  const css = read("app/styles/product-attorney.css");
+  // One scale: lines every 56 px, a quarter row 14 px, the day 24 x 56 px.
+  assert.match(
+    css,
+    /\.aw \.aw-grid \.w-cgi \{\n\s*background: repeating-linear-gradient\(\n\s*to bottom,\n\s*var\(--line\) 0 1px,\n\s*transparent 1px 56px\n\s*\);\n\}/,
+  );
+  assert.match(css, /\.aw \.aw-cgi24 \{\n\s*height: 1344px;\n\}/);
+  for (let row = 0; row < 96; row += 1) {
+    assert.match(
+      css,
+      new RegExp(
+        `\\.aw \\.aw-grid \\.q-t${row} \\{\\n\\s*top: ${row * 14}px;\\n\\}`,
+      ),
+      String(row),
+    );
+  }
+  // The rule that scales lines with the window height (attorney.css) is
+  // overridden for this grid by a more specific selector.
+  assert.match(
+    read("app/styles/attorney.css"),
+    /\.W \.w-cgi \{\n\s*background: repeating-linear-gradient\(\n\s*to bottom,\n\s*var\(--line\) 0 1px,\n\s*transparent 1px calc\(56px \* var\(--hk\)\)/,
+  );
+  // Every hour label sits on its line (row = hour x 4).
+  const page = codeOf(read("app/attorney/schedule/week/page.tsx"));
+  assert.match(page, /<span className=\{`q-t\$\{hour \* 4\}`\} key=\{hour\}>/);
+  assert.deepEqual(GRID_HOURS.slice(0, 2), [1, 2]);
+  // The opening row: the CSS initial scroll target, no script or style.
+  assert.match(
+    css,
+    /\.aw \.aw-grid \.aw-wkstart \{[^}]*position: absolute;[^}]*scroll-initial-target: nearest;[^}]*\}/,
+  );
+  assert.match(
+    page,
+    /<div className="w-cgi aw-cg7 aw-cgi24">\n\s*\{\}\n\s*<span\n\s*className=\{`aw-wkstart q-t\$\{initialRowOf\(grid\)\}`\}\n\s*aria-hidden="true"\n\s*><\/span>/,
+  );
+  assert.doesNotMatch(page, /\bstyle=|scrollTo|scrollTop/);
+  const dates = [
+    "2026-11-30",
+    "2026-12-01",
+    "2026-12-02",
+    "2026-12-03",
+    "2026-12-04",
+    "2026-12-05",
+    "2026-12-06",
+  ];
+  assert.equal(initialRowOf(weekGridOf(dates, [])), DEFAULT_START_ROW);
+  assert.equal(DEFAULT_START_ROW, 32);
+  const entries = [
+    {
+      kind: "window",
+      id: "w",
+      startsAt: "2026-11-30T14:00:00Z",
+      endsAt: "2026-11-30T22:00:00Z",
+    },
+    {
+      kind: "booking",
+      id: "b",
+      startsAt: "2026-12-02T12:15:00Z",
+      endsAt: "2026-12-02T12:45:00Z",
+    },
+  ];
+  // UTC: the booking at 12:15 is the earliest (row 49), so 11:15 (row 45).
+  assert.equal(initialRowOf(weekGridOf(dates, entries)), 45);
+  // In the schedule's zone (pass 11): New York, the booking at 07:15 local
+  // is the earliest (row 29), so 06:15 (row 25).
+  assert.equal(
+    initialRowOf(weekGridOf(dates, entries, "America/New_York")),
+    25,
+  );
+  // An entry from midnight opens at the top.
+  assert.equal(
+    initialRowOf(
+      weekGridOf(dates, [
+        {
+          kind: "hold",
+          id: "h",
+          startsAt: "2026-12-01T00:00:00Z",
+          endsAt: "2026-12-01T01:00:00Z",
+        },
+      ]),
+    ),
+    0,
   );
 });

@@ -955,6 +955,25 @@
 .aw .aw-grid .w-chd {
   cursor: default;
 }
+/* DEV-001 hosted E2E r116 R8: the hour lines use the grid's own scale (56 px an hour, 14 px a quarter, as the labels
+   and the entries' q-t/q-h placements), not the design's viewport-height factor (--hk), which drew them 64 px apart
+   on tall windows; and the grid's scroll container opens at the marker the page places one hour before the week's
+   first entry (or at 08:00), through the CSS initial scroll target: no script, no inline style. */
+.aw .aw-grid .w-cgi {
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--line) 0 1px,
+    transparent 1px 56px
+  );
+}
+.aw .aw-grid .aw-wkstart {
+  position: absolute;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+  scroll-initial-target: nearest;
+}
 .aw .aw-grid .w-ev {
   left: 3px;
   right: 3px;
