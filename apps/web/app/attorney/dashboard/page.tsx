@@ -86,13 +86,11 @@ import {
   Card,
   clockText,
   CountdownRing,
-  DateBadge,
   dayText,
   monthPeriodOf,
   monthText,
   Pill,
   ringStepOf,
-  whenText,
 } from "../../../src/presentation/attorney-workspace.tsx";
 import {
   ATTORNEY_STATE_LABELS,
@@ -127,7 +125,12 @@ import {
 } from "../../../src/presentation/workspace-labels.ts";
 import { respondByOf } from "../../../src/presentation/request-labels.ts";
 import { LiveRefresh } from "../../../src/presentation/live-refresh.tsx";
-import { LocalTime } from "../../../src/presentation/local-time.tsx";
+// DEV-001 pass 10 (PASS3 T0-3): the queue's and "Coming up" rows' date
+// badges and times in the viewer's zone.
+import {
+  LocalDateBadge,
+  LocalTime,
+} from "../../../src/presentation/local-time.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { InlineDecision } from "../requests/[request]/forms.tsx";
 
@@ -220,7 +223,7 @@ function QueueRow({
           {minutes < 1 ? "<1m" : `${minutes}m`}
         </CountdownRing>
       ) : entry.slotStart !== null ? (
-        <DateBadge timestamp={entry.slotStart} />
+        <LocalDateBadge timestamp={entry.slotStart} />
       ) : null}
       <div className="col grow l-g1-minw0">
         <span className="row l-g6-minw0">
@@ -230,9 +233,11 @@ function QueueRow({
           </span>
         </span>
         <span className="xs muted ell">
-          {entry.slotStart === null
-            ? PATH_LABELS[entry.path]
-            : whenText(entry.slotStart)}
+          {entry.slotStart === null ? (
+            PATH_LABELS[entry.path]
+          ) : (
+            <LocalTime at={entry.slotStart} style="day-time" />
+          )}
         </span>
         {respondBy === null ? null : instant ? (
           <span className="xs w-qmeta u">
@@ -268,13 +273,15 @@ function ComingRow({ entry }: { readonly entry: ConsultationEntry }) {
   return (
     <a className="w-upr" href={attorneyConsultationPathFor(entry.id)}>
       {entry.bookingStart === null ? null : (
-        <DateBadge timestamp={entry.bookingStart} />
+        <LocalDateBadge timestamp={entry.bookingStart} />
       )}
       <span className="col grow l-g0-minw0">
         <span className="sm b ell">
-          {entry.bookingStart === null
-            ? PATH_LABELS[entry.path]
-            : clockText(entry.bookingStart)}
+          {entry.bookingStart === null ? (
+            PATH_LABELS[entry.path]
+          ) : (
+            <LocalTime at={entry.bookingStart} style="time" />
+          )}
         </span>
         <span className="xs muted ell">{consultationText(entry)}</span>
       </span>

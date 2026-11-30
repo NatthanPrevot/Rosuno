@@ -330,3 +330,63 @@ test("P10-4. the profile's tabs are its own addresses for a path the attorney of
     /fetch\(|localStorage|sessionStorage|document\.cookie|\bstyle=|dangerouslySetInnerHTML/,
   );
 });
+
+test("P10-5. times on the client and attorney pages of PASS3 T0-3 are in the viewer's zone: no fixed 'Times in UTC' or '(UTC)' label remains on them, each says the viewer's zone (UTC before the browser names it), and the attorney's consultations are grouped by the viewer's day", async () => {
+  const pages = {
+    "app/attorney/consultations/page.tsx": "<LocalZoneLabel />",
+    "app/client/consultations/page.tsx": "<LocalZoneLabel />",
+    "app/client/reviews/page.tsx": "<LocalZoneLabel />",
+    "app/client/payments/[payment]/page.tsx": "<LocalZoneLabel />",
+    "app/client/settings/page.tsx":
+      '<LocalZoneLabel prefix="Times shown in" />',
+    "app/client/notifications/page.tsx": "<LocalTime",
+  };
+  for (const [file, label] of Object.entries(pages)) {
+    const code = codeOf(read(file));
+    assert.doesNotMatch(
+      code,
+      /TIMES_IN_UTC|\(UTC\)|Times shown in UTC|\butcText\(|\bwhenText\(|\bdateText\(|\bclockText\(|\bdayText\(/,
+      file,
+    );
+    assert.ok(code.includes(label), file);
+  }
+  const dashboard = codeOf(read("app/attorney/dashboard/page.tsx"));
+  assert.equal(dashboard.match(/<LocalDateBadge timestamp=/g).length, 2);
+  assert.doesNotMatch(
+    codeOf(read("src/presentation/attorney-workspace.tsx")),
+    /export function DateBadge/,
+  );
+  // The grouping: the read's own order, consecutive rows of one day under
+  // its heading, rows without a time under the undated label; UTC days on
+  // the server.
+  const { LocalDayGroups } = await loadModule(
+    "src/presentation/local-day-groups.tsx",
+  );
+  const html = renderToStaticMarkup(
+    createElement(LocalDayGroups, {
+      undatedLabel: "Now",
+      rows: [
+        { key: "a", at: null, row: createElement("p", null, "live") },
+        {
+          key: "b",
+          at: "2026-12-01T23:30:00.000Z",
+          row: createElement("p", null, "late"),
+        },
+        {
+          key: "c",
+          at: "2026-12-02T00:30:00.000Z",
+          row: createElement("p", null, "early"),
+        },
+        {
+          key: "d",
+          at: "2026-12-02T10:00:00.000Z",
+          row: createElement("p", null, "morning"),
+        },
+      ],
+    }),
+  );
+  assert.equal(
+    html,
+    '<div class="w-clist"><section class="w-cgrp" aria-label="Now"><h2 class="w-gh">Now</h2><div class="w-box w-crs"><p>live</p></div></section><section class="w-cgrp" aria-label="Tue, Dec 1"><h2 class="w-gh">Tue, Dec 1</h2><div class="w-box w-crs"><p>late</p></div></section><section class="w-cgrp" aria-label="Wed, Dec 2"><h2 class="w-gh">Wed, Dec 2</h2><div class="w-box w-crs"><p>early</p><p>morning</p></div></section></div>',
+  );
+});

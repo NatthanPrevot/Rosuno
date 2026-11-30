@@ -39,7 +39,6 @@ import {
   NO_NOTIFICATIONS,
   NOTIFICATION_LABELS,
   OPEN_NOTIFICATION_LABEL,
-  utcText,
 } from "../../../src/presentation/communication-labels.ts";
 import {
   Alert,
@@ -49,6 +48,7 @@ import {
   Table,
   Text,
 } from "../../../src/presentation/design-system.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../sign-in/actions.ts";
 import { AcknowledgeForm, MarkShownRead } from "./forms.tsx";
@@ -73,7 +73,9 @@ function CenterTable({
       <thead>
         <tr>
           <th scope="col">Notification</th>
-          <th scope="col">Received (UTC)</th>
+          {/* DEV-001 pass 10 (PASS3 T0-3): each time in the viewer's zone,
+              named with it. */}
+          <th scope="col">Received</th>
           <th scope="col">Email</th>
           <th scope="col">Actions</th>
         </tr>
@@ -87,7 +89,9 @@ function CenterTable({
               ) : null}{" "}
               {NOTIFICATION_LABELS[entry.type]}
             </td>
-            <td>{utcText(entry.createdAt)}</td>
+            <td>
+              <LocalTime at={entry.createdAt} style="datetime" />
+            </td>
             <td>
               {entry.emailState === null
                 ? "No email"

@@ -613,14 +613,6 @@ export function NotAvailableYet({
 }
 
 // Server instants in the design's forms, always in UTC.
-const WEEKDAY = new Intl.DateTimeFormat("en-US", {
-  timeZone: "UTC",
-  weekday: "short",
-});
-const DAY_NUMBER = new Intl.DateTimeFormat("en-US", {
-  timeZone: "UTC",
-  day: "numeric",
-});
 const CLOCK = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
   hour: "numeric",
@@ -648,16 +640,8 @@ export function whenText(timestamp: string): string {
 
 export const TIMES_IN_UTC = "Times in UTC";
 
-// The design's date badge (weekday above the day of the month), in UTC.
-export function DateBadge({ timestamp }: { readonly timestamp: string }) {
-  const date = new Date(timestamp);
-  return (
-    <span className="w-dbadge" aria-hidden="true">
-      <em>{WEEKDAY.format(date).toUpperCase()}</em>
-      <b>{DAY_NUMBER.format(date)}</b>
-    </span>
-  );
-}
+// DEV-001 pass 10 (PASS3 T0-3): the design's date badge is LocalDateBadge
+// (local-time.tsx), in the viewer's zone.
 
 // The design's countdown ring, drawn in one of thirteen steps (twelfths of
 // the response window still to run, as the server's clock read at render

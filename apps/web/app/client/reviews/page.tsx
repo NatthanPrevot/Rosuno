@@ -27,9 +27,6 @@ import {
   ClientAccount,
   ClientGate,
   ClientPill,
-  dateText,
-  TIMES_IN_UTC,
-  whenText,
 } from "../../../src/presentation/client-account.tsx";
 import {
   RATING_LABELS,
@@ -37,6 +34,10 @@ import {
   REVIEW_STATE_LABELS,
 } from "../../../src/presentation/completion-labels.ts";
 import { Alert } from "../../../src/presentation/design-system.tsx";
+import {
+  LocalTime,
+  LocalZoneLabel,
+} from "../../../src/presentation/local-time.tsx";
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../sign-in/actions.ts";
 import { ReviewForm } from "./forms.tsx";
@@ -110,7 +111,9 @@ export default async function ClientReviewsPage() {
         </a>
         <div className="cx-tools l-mt14">
           <p className="xs subtle l-mw640">{REVIEW_NOTE}</p>
-          <span className="cx-note">{TIMES_IN_UTC}</span>
+          <span className="cx-note">
+            <LocalZoneLabel />
+          </span>
         </div>
         {view.consultations.length === 0 ? (
           <section
@@ -134,14 +137,17 @@ export default async function ClientReviewsPage() {
               <div className="row between l-g12-fwrwrap-aiflex-start">
                 <div className="stack l-g2-minw0">
                   <h2 className="h4" id={`review-${entry.consultationId}`}>
-                    {`Consultation ended ${dateText(entry.endedAt)}`}
+                    {"Consultation ended "}
+                    <LocalTime at={entry.endedAt} style="date" />
                   </h2>
                   {/* DEV-001 pass 3 (REC-1): the attorney's presentable
                       name, when the parties read answers it. */}
                   {nameOf(entry.consultationId) === null ? null : (
                     <p className="sm">{nameOf(entry.consultationId)}</p>
                   )}
-                  <p className="xs subtle">{whenText(entry.endedAt)}</p>
+                  <p className="xs subtle">
+                    <LocalTime at={entry.endedAt} style="day-time" />
+                  </p>
                 </div>
                 {entry.review === null ? null : (
                   <ClientPill
@@ -168,7 +174,8 @@ export default async function ClientReviewsPage() {
                     <p className="cx-quote">{entry.review.text}</p>
                   )}
                   <p className="xs subtle">
-                    {`Submitted ${whenText(entry.review.submittedAt)}`}
+                    {"Submitted "}
+                    <LocalTime at={entry.review.submittedAt} style="day-time" />
                   </p>
                 </div>
               )}

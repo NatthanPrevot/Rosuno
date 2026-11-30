@@ -1849,13 +1849,16 @@ test("S11C-18 (DEV-001) the owner's UI/UX design's workspace reads on the pages:
   );
   // The design's card and rows read only the client_requests columns they
   // show, link only to the request page (and, past the first page, to the
-  // Pending view), and import nothing at run time but the state labels.
+  // Pending view), and import nothing at run time but the state labels
+  // (DEV-001 pass 10, PASS3 T0-3: and the shared LocalTime, which shows the
+  // same instants in the viewer's zone, UTC before the browser names it).
   const accountSource = read("src/presentation/client-account.tsx");
   const account = codeOf(accountSource);
   assert.deepEqual(importsOf(accountSource), [
     "react",
     "../application/participant-workspaces.ts",
     "./design-system.tsx",
+    "./local-time.tsx",
     "./request-labels.ts",
   ]);
   assert.match(
@@ -2101,12 +2104,20 @@ const activityRows = (values) => [
 ];
 
 test("S11C-19 (DEV-001) rendered: the client's open Requests read through the use case show the design's card and rows (the presentable name or the request page's fallback, the path, the time asked for and the reply deadline in UTC, the state, a Request past its deadline as expired, a link to its request page and nothing of a message, amount or quote); no open Request shows no card and the Pending view's empty row; an unreadable or refused read shows the unavailable line and no row; the attorney's counts for the server clock's UTC month show the design's KPIs and both outcome lists with zeros as zeros and nothing derived, and without counts or a clock reading the panel's unavailable line", async () => {
+  // DEV-001 pass 10 (PASS3 T0-3): the shared LocalTime, transpiled and
+  // linked as written (a server render shows its UTC text, labelled).
+  await presentationModule("src/presentation/local-time.tsx", {
+    react: import.meta.resolve("react"),
+  });
   const account = await presentationModule(
     "src/presentation/client-account.tsx",
     {
       "./request-labels.ts": new URL(
         "src/presentation/request-labels.ts",
         appRoot,
+      ).href,
+      "./local-time.tsx": pathToFileURL(
+        join(renderDirectory, "src_presentation_local-time_tsx.mjs"),
       ).href,
     },
   );
@@ -2135,12 +2146,14 @@ test("S11C-19 (DEV-001) rendered: the client's open Requests read through the us
       "Awaiting attorney response",
       "Nothing is booked until the attorney accepts.",
       "Synthetic Attorney Waiting for the attorney",
-      "Scheduled · Sat, Nov 21 · 10:30 AM UTC",
-      "Reply due Fri, Nov 20 · 6:00 PM UTC",
+      // DEV-001 pass 10 (PASS3 T0-3): the LocalTime text, UTC and labelled
+      // on the server.
+      "Scheduled · Sat, Nov 21, 10:30 AM UTC",
+      "Reply due Fri, Nov 20, 6:00 PM UTC",
       "View request",
       "Attorney not shown Expired",
-      "Talk now · Requested Fri, Nov 20 · 10:00 AM UTC",
-      "Reply due Fri, Nov 20 · 10:05 AM UTC",
+      "Talk now · Requested Fri, Nov 20, 10:00 AM UTC",
+      "Reply due Fri, Nov 20, 10:05 AM UTC",
       "View request",
     ].join(" "),
   );
@@ -2263,10 +2276,10 @@ test("S11C-19 (DEV-001) rendered: the client's open Requests read through the us
     pendingRows.text,
     [
       "Synthetic Attorney Scheduled",
-      "Sat, Nov 21 · 10:30 AM UTC Reply due Fri, Nov 20 · 6:00 PM UTC",
+      "Sat, Nov 21, 10:30 AM UTC Reply due Fri, Nov 20, 6:00 PM UTC",
       "Waiting for the attorney",
       "Attorney not shown Talk now",
-      "Requested Fri, Nov 20 · 10:00 AM UTC Reply due Fri, Nov 20 · 10:05 AM UTC",
+      "Requested Fri, Nov 20, 10:00 AM UTC Reply due Fri, Nov 20, 10:05 AM UTC",
       "Expired",
     ].join(" "),
   );
