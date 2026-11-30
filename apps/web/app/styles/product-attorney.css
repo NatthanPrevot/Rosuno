@@ -1910,3 +1910,146 @@
   font-weight: 600;
   color: var(--ink);
 }
+
+/* DEV-001 release 4 (UX plan WP2; Apply.dc.html practice areas and its focus-area picker): the catalog picker and
+   the cards of the attorney's practice areas, on the design's msel, tok, seg and check primitives. */
+.rz.rz-pa {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  background: transparent;
+}
+.rz .rz-pa-tabs {
+  align-self: flex-start;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.rz .rz-pa-tabs button {
+  gap: 6px;
+}
+.rz .rz-pa-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--ink);
+  color: var(--page);
+  font-size: 11px;
+  font-weight: 600;
+}
+.rz .rz-pa-toks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rz .rz-pa-toks .tok {
+  height: 28px;
+  font-size: 12.5px;
+}
+.rz .rz-pa-find {
+  height: 36px;
+  margin-top: 8px;
+}
+.rz .rz-pa-find > svg {
+  color: var(--subtle);
+}
+.rz .rz-pa .msel-list.rz-pa-list {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-height: 248px;
+}
+.rz .rz-pa-list .check {
+  padding: 5px 4px;
+}
+.rz .rz-pa-review {
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+.rz .rz-pa-area {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.rz .rz-pa-areah {
+  gap: 10px;
+  align-items: flex-start;
+}
+.rz .rz-pa-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rz .rz-pa-results > li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: inset 3px 0 0 var(--line-3);
+}
+.rz .rz-pa-results > li[data-tone="success"] {
+  box-shadow: inset 3px 0 0 var(--live);
+}
+.rz .rz-pa-results > li[data-tone="warning"],
+.rz .rz-pa-results > li[data-tone="error"] {
+  box-shadow: inset 3px 0 0 var(--star);
+}
+.rz.rz-pa-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: transparent;
+}
+.rz .rz-pa-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--page);
+  box-shadow:
+    0 0 0 1px var(--line),
+    var(--e1);
+}
+.rz .rz-pa-cardh {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.rz .rz-pa-cardh > .col {
+  min-width: 0;
+}
+.rz .rz-pa-cardh .pill {
+  flex: none;
+}
+.rz .rz-pa-acts {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.rz .rz-pa-acts:empty {
+  display: none;
+}
+.rz .rz-pa-subrow {
+  gap: 10px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+@media (max-width: 640px) {
+  .rz .rz-pa .msel-list.rz-pa-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

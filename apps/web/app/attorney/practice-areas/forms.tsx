@@ -7,11 +7,21 @@
 // page; the server decides afresh on every submission. A hidden request or
 // membership field only names which of the attorney's own records a form
 // concerns; the server checks that ownership itself.
+//
+// DEV-001 release 4 (UX plan WP2; Apply.dc.html "Practice areas" and its
+// focus-area picker): the catalog picker: one tab per licensed jurisdiction,
+// a searchable checkbox list of the configured practice areas offering only
+// those the database would accept (never one approved, suspended or already
+// requested there), each chosen area opening its specializations (those that
+// need review marked) and an optional statement; it posts every chosen area
+// at once and shows each one's own result. Each area remains its own request
+// and the server decides each one.
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 
 import {
   INITIAL_PRACTICE_AREA_STATE,
+  MAX_BATCH_AREAS,
   type Option,
   type PracticeAreaActionState,
   type RequirementQuestion,
@@ -30,7 +40,10 @@ import {
   TextAreaField,
   TextField,
 } from "../../../src/presentation/design-system.tsx";
-import { OUTCOME_MESSAGES } from "../../../src/presentation/practice-area-labels.ts";
+import {
+  batchResultText,
+  OUTCOME_MESSAGES,
+} from "../../../src/presentation/practice-area-labels.ts";
 import {
   announcingSubmission,
   SubmittedNotice,
@@ -41,6 +54,7 @@ import {
   saveRequest,
   setSubcategory,
   startRequest,
+  startRequests,
   submitRequest,
   uploadDocument,
   withdrawRequest,
@@ -148,76 +162,381 @@ export function Outcome({
   }
 }
 
-export function StartRequestForm({
+function SearchIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <circle cx="11" cy="11" r="7"></circle>
+      <path d="m20 20-3.5-3.5"></path>
+    </svg>
+  );
+}
+
+function RemoveIcon() {
+  return (
+    <svg
+      width="10"
+      height="10"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <path d="M6 6l12 12M18 6 6 18"></path>
+    </svg>
+  );
+}
+
+const matching = (label: string, query: string) =>
+  label.toLowerCase().includes(query.trim().toLowerCase());
+
+// One chosen practice area: its specializations (searchable, those that need
+// review marked) and an optional statement, posted with the pair.
+function ChosenArea({
+  pair,
+  area,
+  jurisdiction,
+  subcategories,
+  selected,
+  onToggle,
+  onRemove,
+  state,
+}: {
+  readonly pair: string;
+  readonly area: string;
+  readonly jurisdiction: string;
+  readonly subcategories: readonly Subcategory[];
+  readonly selected: readonly string[];
+  readonly onToggle: (id: string) => void;
+  readonly onRemove: () => void;
+  readonly state: PracticeAreaActionState;
+}) {
+  const [query, setQuery] = useState("");
+  const shown = subcategories.filter((sub) => matching(sub.name, query));
+  const id = `pa-${pair.replace(":", "-")}`;
+  return (
+    <section className="rz-pa-area" aria-labelledby={`${id}-title`}>
+      <input type="hidden" name="area" value={pair} />
+      <div className="row between rz-pa-areah">
+        <span className="col">
+          <b className="sm" id={`${id}-title`}>
+            {area}
+          </b>
+          <span className="xs muted">{jurisdiction}</span>
+        </span>
+        <button
+          type="button"
+          className="btn btn-quiet btn-sm"
+          onClick={onRemove}
+        >
+          Remove
+        </button>
+      </div>
+      {subcategories.length === 0 ? (
+        <p className="xs subtle">
+          No specializations are listed for this area.
+        </p>
+      ) : (
+        <div className="fld">
+          <span className="fl">
+            Specializations{" "}
+            <span className="opt-t">Optional · choose any that apply</span>
+          </span>
+          <div className="msel">
+            <div className="rz-pa-toks">
+              {selected.length === 0 ? (
+                <span className="xs subtle">None selected yet</span>
+              ) : (
+                subcategories
+                  .filter((sub) => selected.includes(sub.id))
+                  .map((sub) => (
+                    <span className="tok" key={sub.id}>
+                      <span>{sub.name}</span>
+                      <button
+                        type="button"
+                        className="x"
+                        onClick={() => onToggle(sub.id)}
+                        aria-label={`Remove ${sub.name}`}
+                      >
+                        <RemoveIcon />
+                      </button>
+                    </span>
+                  ))
+              )}
+            </div>
+            {subcategories.length > 6 ? (
+              <label className="field rz-pa-find">
+                <SearchIcon />
+                <input
+                  value={query}
+                  onChange={(event) => setQuery(event.currentTarget.value)}
+                  placeholder={`Search ${area} specializations`}
+                  aria-label={`Search ${area} specializations`}
+                />
+              </label>
+            ) : null}
+            <div className="msel-list rz-pa-list">
+              {shown.map((sub) => (
+                <label className="check" key={sub.id}>
+                  <input
+                    type="checkbox"
+                    name={`subcategory.${pair}`}
+                    value={sub.id}
+                    checked={selected.includes(sub.id)}
+                    onChange={() => onToggle(sub.id)}
+                  />
+                  <span className="sm">
+                    {sub.name}
+                    {sub.approvalRequired ? (
+                      <span className="tag rz-pa-review">Needs review</span>
+                    ) : null}
+                  </span>
+                </label>
+              ))}
+              {shown.length === 0 ? (
+                <p className="xs subtle">No matches.</p>
+              ) : null}
+            </div>
+          </div>
+          {errorsOf(state, `subcategory.${pair}`) === undefined ? null : (
+            <span className="err">
+              {errorsOf(state, `subcategory.${pair}`)?.[0]}
+            </span>
+          )}
+        </div>
+      )}
+      <TextAreaField
+        id={`${id}-statement`}
+        name={`statement.${pair}`}
+        label="About your practice in this area (optional)"
+        hint="Rosuno’s review team reads this with your request. You can add more details after it’s saved."
+        rows={3}
+        maxLength={8000}
+        errors={errorsOf(state, `statement.${pair}`)}
+      />
+    </section>
+  );
+}
+
+// The catalog picker (DEV-001 release 4).
+export function CatalogPicker({
   jurisdictions,
   practiceAreas,
+  subcategories,
   blocked,
+  applicant,
 }: {
   readonly jurisdictions: readonly Option[];
   readonly practiceAreas: readonly Option[];
+  readonly subcategories: readonly Subcategory[];
   readonly blocked: readonly StartBlockedPair[];
+  // Before approval the areas are sent with the application.
+  readonly applicant: boolean;
 }) {
-  const [state, formAction, pending] = useForm(startRequest);
-  const [jurisdiction, setJurisdiction] = useState("");
+  const [state, formAction, pending] = useForm(startRequests);
+  const [jurisdiction, setJurisdiction] = useState(
+    jurisdictions[0]?.value ?? "",
+  );
+  const [query, setQuery] = useState("");
+  const [chosen, setChosen] = useState<readonly string[]>([]);
+  const [specializations, setSpecializations] = useState<
+    Readonly<Record<string, readonly string[]>>
+  >({});
+  // A batch the server answered leaves the picker empty again.
+  useEffect(() => {
+    if (state.status === "batch") {
+      setChosen([]);
+      setSpecializations({});
+    }
+  }, [state]);
   const offered = startableAreas(
     practiceAreas,
     jurisdictions,
     blocked,
     jurisdiction,
   );
+  const shown = offered.filter((a) => matching(a.label, query));
+  const pairOf = (area: string) => `${jurisdiction}:${area}`;
+  const toggle = (pair: string) =>
+    setChosen((list) =>
+      list.includes(pair)
+        ? list.filter((entry) => entry !== pair)
+        : list.length >= MAX_BATCH_AREAS
+          ? list
+          : [...list, pair],
+    );
+  const label = (list: readonly Option[], value: string) =>
+    list.find((entry) => entry.value === value)?.label ?? "";
+  const here = chosen.filter((pair) => pair.startsWith(`${jurisdiction}:`));
   return (
-    <form action={formAction}>
-      <Stack>
-        <Outcome state={state} />
-        <input type="hidden" name="kind" value="area" />
-        <SelectField
-          id="pa-start-jurisdiction"
-          name="jurisdiction"
-          label="Jurisdiction"
-          hint="Only jurisdictions where you hold a licence on file."
-          errors={errorsOf(state, "jurisdiction")}
-          required
-          defaultValue=""
-          onChange={(event) => setJurisdiction(event.currentTarget.value)}
+    <form action={formAction} className="rz rz-pa">
+      <Outcome state={state} />
+      {state.status === "batch" ? (
+        <ul
+          className="rz-pa-results"
+          aria-label="What happened to each practice area"
+          role="status"
         >
-          <option value="" disabled>
-            Choose a jurisdiction
-          </option>
+          {state.results.map((result) => {
+            const text = batchResultText(result);
+            return (
+              <li
+                key={`${result.jurisdictionId}:${result.practiceAreaId}`}
+                data-tone={text.tone}
+              >
+                <b className="sm">
+                  {`${label(practiceAreas, result.practiceAreaId)} · ${label(jurisdictions, result.jurisdictionId)}`}
+                </b>
+                <span className="xs">{text.text}</span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      {jurisdictions.length > 1 ? (
+        <div className="seg rz-pa-tabs" role="group" aria-label="Jurisdiction">
           {jurisdictions.map((j) => (
-            <option key={j.value} value={j.value}>
+            <button
+              type="button"
+              key={j.value}
+              className={j.value === jurisdiction ? "on" : undefined}
+              aria-pressed={j.value === jurisdiction}
+              onClick={() => {
+                setJurisdiction(j.value);
+                setQuery("");
+              }}
+            >
               {j.label}
-            </option>
+              {chosen.some((pair) => pair.startsWith(`${j.value}:`)) ? (
+                <span className="rz-pa-count">
+                  {
+                    chosen.filter((pair) => pair.startsWith(`${j.value}:`))
+                      .length
+                  }
+                </span>
+              ) : null}
+            </button>
           ))}
-        </SelectField>
-        <SelectField
-          key={jurisdiction}
-          id="pa-start-area"
-          name="practice_area"
-          label="Practice area"
-          hint={
-            offered.length === 0
-              ? "Every practice area here is already approved or requested."
-              : undefined
-          }
-          errors={errorsOf(state, "practice_area")}
-          required
-          defaultValue=""
+        </div>
+      ) : null}
+      <div className="fld">
+        <span className="fl">
+          {`Practice areas in ${label(jurisdictions, jurisdiction)}`}{" "}
+          <span className="opt-t">Choose all that apply</span>
+        </span>
+        <div className="msel">
+          <div className="rz-pa-toks">
+            {here.length === 0 ? (
+              <span className="xs subtle">None selected yet</span>
+            ) : (
+              here.map((pair) => {
+                const name = label(practiceAreas, pair.split(":")[1]);
+                return (
+                  <span className="tok" key={pair}>
+                    <span>{name}</span>
+                    <button
+                      type="button"
+                      className="x"
+                      onClick={() => toggle(pair)}
+                      aria-label={`Remove ${name}`}
+                    >
+                      <RemoveIcon />
+                    </button>
+                  </span>
+                );
+              })
+            )}
+          </div>
+          <label className="field rz-pa-find">
+            <SearchIcon />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.currentTarget.value)}
+              placeholder="Search practice areas"
+              aria-label="Search practice areas"
+            />
+          </label>
+          <div className="msel-list rz-pa-list">
+            {shown.map((a) => (
+              <label className="check" key={a.value}>
+                <input
+                  type="checkbox"
+                  checked={chosen.includes(pairOf(a.value))}
+                  onChange={() => toggle(pairOf(a.value))}
+                />
+                <span className="sm">{a.label}</span>
+              </label>
+            ))}
+            {offered.length === 0 ? (
+              <p className="xs subtle">
+                Every practice area here is already approved or requested.
+              </p>
+            ) : shown.length === 0 ? (
+              <p className="xs subtle">No matches.</p>
+            ) : null}
+          </div>
+        </div>
+        {errorsOf(state, "area") === undefined ? null : (
+          <span className="err">{errorsOf(state, "area")?.[0]}</span>
+        )}
+      </div>
+      {chosen.map((pair) => {
+        const [j, a] = pair.split(":");
+        return (
+          <ChosenArea
+            key={pair}
+            pair={pair}
+            area={label(practiceAreas, a)}
+            jurisdiction={label(jurisdictions, j)}
+            subcategories={subcategories.filter(
+              (sub) => sub.practiceAreaId === a,
+            )}
+            selected={specializations[pair] ?? []}
+            onToggle={(id) =>
+              setSpecializations((all) => {
+                const now = all[pair] ?? [];
+                return {
+                  ...all,
+                  [pair]: now.includes(id)
+                    ? now.filter((entry) => entry !== id)
+                    : [...now, id],
+                };
+              })
+            }
+            onRemove={() => toggle(pair)}
+            state={state}
+          />
+        );
+      })}
+      <p className="xs subtle">
+        {applicant
+          ? "The areas you add are sent with your application. Rosuno reviews each one on its own."
+          : "Each area is sent to Rosuno’s review on its own: approving one doesn’t approve another."}
+      </p>
+      <Cluster>
+        <Button
+          variant="primary"
+          type="submit"
+          disabled={pending || chosen.length === 0}
         >
-          <option value="" disabled>
-            Choose a practice area
-          </option>
-          {offered.map((a) => (
-            <option key={a.value} value={a.value}>
-              {a.label}
-            </option>
-          ))}
-        </SelectField>
-        <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
-            Start the request
-          </Button>
-        </Cluster>
-      </Stack>
+          {chosen.length === 0
+            ? "Choose practice areas"
+            : applicant
+              ? `Add ${chosen.length === 1 ? "1 practice area" : `${chosen.length} practice areas`}`
+              : `Request ${chosen.length === 1 ? "1 practice area" : `${chosen.length} practice areas`}`}
+        </Button>
+      </Cluster>
     </form>
   );
 }
@@ -286,7 +605,11 @@ export function RequestDetailsForm({
   subcategories,
   chosen,
   statementRequired,
+  idPrefix = "pa",
 }: {
+  // DEV-001 release 4: several of these forms can share a page (one per
+  // practice area), each with its own field ids.
+  readonly idPrefix?: string;
   readonly request: string;
   readonly statement: string;
   readonly answers: Readonly<Record<string, string>>;
@@ -307,7 +630,7 @@ export function RequestDetailsForm({
         <Outcome state={state} />
         <input type="hidden" name="request" value={request} />
         <TextAreaField
-          id="pa-statement"
+          id={`${idPrefix}-statement`}
           name="statement"
           label={
             statementRequired ? "Your statement" : "Your statement (optional)"
@@ -321,7 +644,7 @@ export function RequestDetailsForm({
         {questions.map((question) => (
           <TextAreaField
             key={question.key}
-            id={`pa-answer-${question.key}`}
+            id={`${idPrefix}-answer-${question.key}`}
             name={`answer.${question.key}`}
             label={
               question.required
@@ -337,7 +660,7 @@ export function RequestDetailsForm({
         ))}
         {subcategories.length === 0 ? null : (
           <FieldGroup
-            id="pa-subcategories"
+            id={`${idPrefix}-subcategories`}
             legend="Specializations"
             hint="Those marked “Needs review” are shown only after Rosuno approves them."
           >
@@ -356,7 +679,10 @@ export function RequestDetailsForm({
           </FieldGroup>
         )}
         {acknowledgments.length === 0 ? null : (
-          <FieldGroup id="pa-acknowledgments" legend="Acknowledgments">
+          <FieldGroup
+            id={`${idPrefix}-acknowledgments`}
+            legend="Acknowledgments"
+          >
             {acknowledgments.map((a) => (
               <Choice
                 key={a.key}

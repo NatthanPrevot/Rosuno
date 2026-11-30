@@ -1059,9 +1059,17 @@ test("O-f. Request a practice area offers no pair the database would refuse: app
   ]);
   // The page hands the pairs to the form, which offers only startable areas
   // and resets the area choice when the jurisdiction changes.
+  // DEV-001 release 4 (UX plan WP2): the form is now the catalog picker, one
+  // tab per jurisdiction, offering in each tab only the areas startable
+  // there (the same helper and pairs), searched within those only; the
+  // wizard's practice areas step hands it the same pairs.
   assert.match(
     codeOf(read("app/attorney/practice-areas/page.tsx")),
     /blocked=\{view\.startBlocked\}/,
+  );
+  assert.match(
+    codeOf(read("app/attorney/professional/page.tsx")),
+    /blocked=\{areas\.startBlocked\}/,
   );
   const forms = codeOf(read("app/attorney/practice-areas/forms.tsx"));
   assert.match(
@@ -1070,12 +1078,12 @@ test("O-f. Request a practice area offers no pair the database would refuse: app
   );
   assert.match(
     forms,
-    /onChange=\{\(event\) => setJurisdiction\(event\.currentTarget\.value\)\}/,
+    /onClick=\{\(\) => \{\n\s*setJurisdiction\(j\.value\);\n\s*setQuery\(""\);\n\s*\}\}/,
   );
   assert.match(
     forms,
-    /<SelectField\n\s*key=\{jurisdiction\}\n\s*id="pa-start-area"/,
+    /const shown = offered\.filter\(\(a\) => matching\(a\.label, query\)\);/,
   );
-  assert.match(forms, /\{offered\.map\(\(a\) => \(/);
+  assert.match(forms, /\{shown\.map\(\(a\) => \(/);
   assert.doesNotMatch(forms, /\{practiceAreas\.map\(\(a\) => \(/);
 });

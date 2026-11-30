@@ -7,8 +7,10 @@
 // decision shown is the database's.
 
 import type {
+  BatchResult,
   CompletenessGap,
   EventType,
+  Membership,
   MembershipStatus,
   PracticeAreaOutcome,
   RequestKind,
@@ -167,4 +169,80 @@ export function gapText(gap: CompletenessGap): string {
     default:
       return "Supporting documents";
   }
+}
+
+// DEV-001 release 4 (UX plan WP2): one practice area's own result when
+// several were requested at once, in plain words.
+export function batchResultText(result: BatchResult): {
+  readonly tone: Tone;
+  readonly text: string;
+} {
+  if (result.saved === "created") {
+    if (result.submitted === null) {
+      return {
+        tone: "success",
+        text: "Added. It’s sent with your application.",
+      };
+    }
+    if (result.submitted === "applied") {
+      return { tone: "success", text: "Sent to Rosuno for review." };
+    }
+    if (
+      result.submitted === "incomplete" ||
+      result.submitted === "requirements_changed"
+    ) {
+      return {
+        tone: "warning",
+        text: "Saved as a draft. Add the details Rosuno asks for below, then send it.",
+      };
+    }
+    return {
+      tone: "warning",
+      text: "Saved as a draft, but it couldn’t be sent yet. Open it below to send it.",
+    };
+  }
+  if (result.saved === "conflict") {
+    return {
+      tone: "information",
+      text: "Already requested or approved here, so nothing new was added.",
+    };
+  }
+  if (result.saved === "unavailable") {
+    return {
+      tone: "error",
+      text: "This couldn’t be completed right now. Please try again later.",
+    };
+  }
+  const message = OUTCOME_MESSAGES[result.saved];
+  return {
+    tone: message.tone,
+    text: `Not added. ${message.body}`,
+  };
+}
+
+// DEV-001 release 4 (UX plan WP2 2.4): why an approved practice area isn't
+// shown in search yet, in the attorney's words (never the review staff's
+// factor wording): the jurisdiction isn't open, the approval isn't in effect,
+// or the profile isn't listed in that jurisdiction yet.
+export function areaShownText(
+  membership: Pick<Membership, "listed" | "waitlist" | "reasons">,
+): string {
+  if (membership.listed) {
+    return "Shown when clients filter by this practice area.";
+  }
+  if (membership.waitlist) {
+    return "Shown once Rosuno opens in this jurisdiction.";
+  }
+  if (
+    membership.reasons.some((reason) =>
+      [
+        "authorisation_not_current",
+        "authorisation_suspended",
+        "authorisation_revoked",
+      ].includes(reason),
+    )
+  ) {
+    return "This approval isn’t in effect right now.";
+  }
+  return "Shown once your profile is listed in this jurisdiction. Your Overview says what’s missing.";
 }

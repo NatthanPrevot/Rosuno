@@ -835,6 +835,17 @@ export type RequestSummary = {
   readonly updatedAt: string;
   readonly complete: boolean;
   readonly lastMessage: string | null;
+  // DEV-001 release 4: the pair the request concerns and, for filling it in
+  // where it is listed, its own saved details and the requirements it was
+  // last saved with (the attorney's own request, as the request page reads
+  // it).
+  readonly jurisdictionId: string;
+  readonly practiceAreaId: string;
+  readonly statement: string | null;
+  readonly answers: Readonly<Record<string, string>>;
+  readonly acknowledgedKeys: readonly string[];
+  readonly subcategoryIds: readonly string[];
+  readonly requirements: Requirements | null;
 };
 
 export type JurisdictionRestriction = {
@@ -1006,6 +1017,13 @@ export async function resolvePracticeAreaOverview(
               documents: 0,
             }).filter((gap) => gap.kind !== "documents").length === 0,
           lastMessage: events,
+          jurisdictionId: request.jurisdictionId,
+          practiceAreaId: request.practiceAreaId,
+          statement: request.statement,
+          answers: request.answers,
+          acknowledgedKeys: request.acknowledgedKeys,
+          subcategoryIds: request.subcategoryIds,
+          requirements: request.requirements,
         });
       })
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -1249,8 +1267,22 @@ export type PracticeAreaActionState =
       readonly result: "uploaded" | "upload_failed" | "not_available" | "held";
     }
   | { readonly status: "download"; readonly url: string }
+  // DEV-001 release 4: several practice areas requested at once, each with
+  // its own result (the draft's, then its submission's when one is made).
+  | {
+      readonly status: "batch";
+      readonly results: readonly BatchResult[];
+    }
   | Refusal
   | StepUpRequired;
+
+export type BatchResult = {
+  readonly jurisdictionId: string;
+  readonly practiceAreaId: string;
+  readonly saved: PracticeAreaOutcome | "unknown" | "unavailable";
+  readonly submitted: PracticeAreaOutcome | "unknown" | "unavailable" | null;
+  readonly requestId: string | null;
+};
 
 export const INITIAL_PRACTICE_AREA_STATE: PracticeAreaActionState =
   Object.freeze({ status: "idle" });
@@ -1399,6 +1431,164 @@ export async function startPracticeAreaRequest(
         subcategoryIds: subcategories,
       }),
     );
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// DEV-001 release 4 (UX plan WP2): several practice areas at once, from the
+// catalog picker: each chosen jurisdiction and practice area (a pair the
+// database would not refuse to start: never one already approved, suspended
+// or with an open request), with its chosen specializations (active ones of
+// that area) and an optional statement. Each pair is one draft through the
+// existing attorney_save_practice_area_request, in order, and, for an
+// approved attorney (a supplemental request), then submitted through the
+// existing attorney_submit_practice_area_request at the version the save
+// answered (an application draft goes with the application instead). Every
+// pair answers its own outcome; one pair's refusal never stops the others,
+// and each approval stays separate: the database decides each request on
+// its own.
+export const MAX_BATCH_AREAS = 20;
+
+export async function startPracticeAreaRequests(
+  sources: PracticeAreaSources,
+  formData: unknown,
+): Promise<PracticeAreaActionState> {
+  try {
+    if (!(formData instanceof FormData)) {
+      return UNAVAILABLE;
+    }
+    const ready = await writesOf(sources);
+    if (!("writes" in ready)) {
+      return ready;
+    }
+    const overview = await resolvePracticeAreaOverview(sources);
+    if (overview.status !== "ready") {
+      return overview;
+    }
+    if (!overview.canRequest) {
+      return outcomeState({
+        kind: "outcome",
+        outcome: "locked",
+        requestId: null,
+        updatedAt: null,
+      });
+    }
+    const raw = formData.getAll("area");
+    if (
+      raw.length === 0 ||
+      raw.length > MAX_BATCH_AREAS ||
+      raw.some((value) => typeof value !== "string")
+    ) {
+      return invalid({ area: ["Choose at least one practice area."] });
+    }
+    const pairs = [...new Set(raw as string[])].map((value) => {
+      const [jurisdictionId, practiceAreaId, extra] = value.split(":");
+      return { value, jurisdictionId, practiceAreaId, extra };
+    });
+    const errors: Record<string, string[]> = {};
+    const chosen: {
+      readonly jurisdictionId: string;
+      readonly practiceAreaId: string;
+      readonly statement: string | null;
+      readonly subcategoryIds: string[];
+    }[] = [];
+    for (const pair of pairs) {
+      if (
+        pair.extra !== undefined ||
+        !overview.jurisdictions.some((j) => j.id === pair.jurisdictionId) ||
+        !overview.practiceAreas.some((a) => a.value === pair.practiceAreaId) ||
+        overview.startBlocked.some(
+          (b) =>
+            b.jurisdictionId === pair.jurisdictionId &&
+            b.practiceAreaId === pair.practiceAreaId,
+        )
+      ) {
+        errors.area = ["One of the chosen practice areas can’t be requested."];
+        continue;
+      }
+      const subcategories = uuidsOf(formData, `subcategory.${pair.value}`);
+      if (
+        subcategories === null ||
+        !subcategories.every((id) =>
+          overview.subcategories.some(
+            (s) => s.id === id && s.practiceAreaId === pair.practiceAreaId,
+          ),
+        )
+      ) {
+        errors[`subcategory.${pair.value}`] = [
+          "Choose at most 20 specializations of this area.",
+        ];
+        continue;
+      }
+      const statementRaw = single(formData, `statement.${pair.value}`) ?? "";
+      const statement = statementRaw.trim() === "" ? null : statementRaw.trim();
+      if (statement !== null && statement.length > STATEMENT_MAX) {
+        errors[`statement.${pair.value}`] = [
+          `Use at most ${STATEMENT_MAX} characters.`,
+        ];
+        continue;
+      }
+      chosen.push({
+        jurisdictionId: pair.jurisdictionId,
+        practiceAreaId: pair.practiceAreaId,
+        statement,
+        subcategoryIds: subcategories,
+      });
+    }
+    if (Object.keys(errors).length > 0) {
+      return invalid(errors);
+    }
+    const supplemental = overview.stage === "approved";
+    const results: BatchResult[] = [];
+    for (const pair of chosen) {
+      const saved = await ready.writes.save({
+        requestId: null,
+        expectedUpdatedAt: null,
+        jurisdictionId: pair.jurisdictionId,
+        practiceAreaId: pair.practiceAreaId,
+        kind: "area",
+        statement: pair.statement,
+        answers: {},
+        acknowledgedKeys: [],
+        subcategoryIds: pair.subcategoryIds,
+      });
+      const savedOutcome =
+        saved.kind === "outcome"
+          ? saved.outcome
+          : saved.kind === "rejected"
+            ? "unavailable"
+            : "unknown";
+      let submitted: BatchResult["submitted"] = null;
+      if (
+        supplemental &&
+        saved.kind === "outcome" &&
+        saved.outcome === "created" &&
+        saved.requestId !== null &&
+        saved.updatedAt !== null
+      ) {
+        const answer = await ready.writes.submit(
+          saved.requestId,
+          saved.updatedAt,
+        );
+        submitted =
+          answer.kind === "outcome"
+            ? answer.outcome
+            : answer.kind === "rejected"
+              ? "unavailable"
+              : "unknown";
+      }
+      results.push(
+        Object.freeze({
+          jurisdictionId: pair.jurisdictionId,
+          practiceAreaId: pair.practiceAreaId,
+          saved: savedOutcome,
+          submitted,
+          requestId: saved.kind === "outcome" ? saved.requestId : null,
+        }),
+      );
+    }
+    return Object.freeze({ status: "batch", results: Object.freeze(results) });
   } catch {
     return UNAVAILABLE;
   }

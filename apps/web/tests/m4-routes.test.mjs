@@ -212,6 +212,70 @@ write(
     { "react/jsx-runtime": jsxRuntime },
   ),
 );
+// DEV-001 release 4 (UX plan WP2): the practice areas forms and cards, with
+// the actions replaced by stand-ins.
+write(
+  "pa-actions.mjs",
+  `const action = async (state) => state;
+export const startRequest = action, startRequests = action, saveRequest = action, submitRequest = action, withdrawRequest = action, setSubcategory = action, uploadDocument = action, detachDocument = action, openDocument = action;
+`,
+);
+write(
+  "submitted-notice.mjs",
+  relink(
+    transpile(
+      read("src/presentation/submitted-notice.tsx"),
+      "submitted-notice.tsx",
+    ),
+    {
+      react,
+      "react/jsx-runtime": jsxRuntime,
+      "./design-system.tsx": target("design-system.mjs"),
+    },
+  ),
+);
+write(
+  "pa-forms.mjs",
+  relink(
+    transpile(read("app/attorney/practice-areas/forms.tsx"), "forms.tsx"),
+    {
+      react,
+      "react/jsx-runtime": jsxRuntime,
+      "../../../src/application/practice-areas.ts": real(
+        "src/application/practice-areas.ts",
+      ),
+      "../../../src/presentation/design-system.tsx":
+        target("design-system.mjs"),
+      "../../../src/presentation/practice-area-labels.ts": real(
+        "src/presentation/practice-area-labels.ts",
+      ),
+      "../../../src/presentation/submitted-notice.tsx": target(
+        "submitted-notice.mjs",
+      ),
+      "./actions.ts": target("pa-actions.mjs"),
+    },
+  ),
+);
+write(
+  "pa-cards.mjs",
+  relink(
+    transpile(read("app/attorney/practice-areas/cards.tsx"), "cards.tsx"),
+    {
+      "react/jsx-runtime": jsxRuntime,
+      "../../../src/presentation/applicant-frame.tsx": target(
+        "applicant-frame.mjs",
+      ),
+      "../../../src/presentation/local-time.tsx": target("local-time.mjs"),
+      "../../../src/presentation/practice-area-labels.ts": real(
+        "src/presentation/practice-area-labels.ts",
+      ),
+      "../../../src/presentation/sticky-disclosure.tsx": target(
+        "sticky-disclosure.mjs",
+      ),
+      "./forms.tsx": target("pa-forms.mjs"),
+    },
+  ),
+);
 write(
   "attorney-page.mjs",
   relink(transpile(read("app/attorney/professional/page.tsx"), "page.tsx"), {
@@ -288,6 +352,11 @@ write(
     "../../../src/presentation/listing-labels.ts": real(
       "src/presentation/listing-labels.ts",
     ),
+    // DEV-001 release 4 (UX plan WP2): the practice areas step's catalog
+    // picker and cards, linked as written (here the practice-area read
+    // answers nothing usable, so the step says so).
+    "../practice-areas/cards.tsx": target("pa-cards.mjs"),
+    "../practice-areas/forms.tsx": target("pa-forms.mjs"),
   }),
 );
 // DEV-001: the owner's UI/UX design's staff workspace presentation, linked

@@ -141,6 +141,8 @@ import {
 } from "../../../src/presentation/practice-area-labels.ts";
 import { StickyDisclosure } from "../../../src/presentation/sticky-disclosure.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
+import { PracticeAreaCards } from "../practice-areas/cards.tsx";
+import { CatalogPicker } from "../practice-areas/forms.tsx";
 import {
   DetailsForm,
   InsuranceForm,
@@ -519,52 +521,49 @@ function ApplicationWizard({
           </Text>
           {areas.status !== "ready" ? (
             <Text tone="muted">
-              Your practice areas can&apos;t be shown right now.
-            </Text>
-          ) : areas.memberships.length === 0 &&
-            applicationDrafts.length === 0 ? (
-            <Text tone="muted">
-              You haven&apos;t chosen any practice areas yet.
+              Your practice areas can&apos;t be shown right now.{" "}
+              <a className="link" href="/attorney/practice-areas">
+                Open your practice areas
+              </a>
             </Text>
           ) : (
-            <ul className="rz-ap-recs">
-              {areas.memberships.map((membership) => (
-                <RecordRow
-                  key={membership.id}
-                  title={membership.practiceArea}
-                  detail={membership.jurisdiction}
-                  pill={
-                    <StatusPill
-                      tone={MEMBERSHIP_LABELS[membership.status].tone}
-                    >
-                      {MEMBERSHIP_LABELS[membership.status].label}
-                    </StatusPill>
-                  }
-                />
-              ))}
-              {applicationDrafts
-                .filter((request) => request.state === "draft")
-                .map((request) => (
-                  <RecordRow
-                    key={request.id}
-                    title={request.practiceArea}
-                    detail={
-                      request.complete
-                        ? `${request.jurisdiction} · ready to send with your application`
-                        : `${request.jurisdiction} · needs a few more details`
-                    }
-                    pill={
-                      <StatusPill
-                        tone={request.complete ? "neutral" : "warning"}
-                      >
-                        {request.complete
-                          ? REQUEST_STATE_LABELS.draft.label
-                          : "To finish"}
-                      </StatusPill>
-                    }
+            <>
+              {/* DEV-001 release 4 (UX plan WP2): the catalog picker right
+                  in the step, then one card per area and jurisdiction. */}
+              {view.editable && areas.canRequest ? (
+                areas.jurisdictions.length === 0 ? (
+                  <Alert tone="information" title="Add a licence first">
+                    Practice areas are requested in each jurisdiction where you
+                    hold a licence.{" "}
+                    <a className="link" href={stepHref("licences")}>
+                      Add a licence
+                    </a>
+                  </Alert>
+                ) : areas.practiceAreas.length === 0 ? (
+                  <Alert tone="information" title="Not available yet">
+                    Rosuno hasn&apos;t configured practice areas yet. Please
+                    come back later.
+                  </Alert>
+                ) : (
+                  <CatalogPicker
+                    jurisdictions={areas.jurisdictions.map((j) => ({
+                      value: j.id,
+                      label: j.name,
+                    }))}
+                    practiceAreas={areas.practiceAreas}
+                    subcategories={areas.subcategories}
+                    blocked={areas.startBlocked}
+                    applicant
                   />
-                ))}
-            </ul>
+                )
+              ) : null}
+              <h3 className="h4">Your practice areas</h3>
+              <PracticeAreaCards
+                view={areas}
+                applicant={view.stage === "applicant"}
+                readOnly={!view.editable}
+              />
+            </>
           )}
           {areasReady.status === "incomplete" ? (
             <Alert tone="warning" title="Finish these practice areas">
@@ -574,13 +573,6 @@ function ApplicationWizard({
               still need a few details before you submit.
             </Alert>
           ) : null}
-          <Cluster>
-            <ButtonLink variant="primary" href="/attorney/practice-areas">
-              {view.editable
-                ? "Choose your practice areas"
-                : "See your practice areas"}
-            </ButtonLink>
-          </Cluster>
         </>
       ) : null}
       {current === "insurance" ? (
@@ -763,7 +755,7 @@ function ApplicationWizard({
                     .map((d) => `${d.practiceArea} (${d.jurisdiction})`)
                     .join(", ")}
                   .{" "}
-                  <a className="link" href="/attorney/practice-areas">
+                  <a className="link" href={stepHref("practice-areas")}>
                     Finish them
                   </a>
                 </Alert>
@@ -777,7 +769,7 @@ function ApplicationWizard({
               ) : (
                 <Alert tone="information" title="Choose a practice area first">
                   Your application needs at least one practice area.{" "}
-                  <a className="link" href="/attorney/practice-areas">
+                  <a className="link" href={stepHref("practice-areas")}>
                     Choose your practice areas
                   </a>
                   .

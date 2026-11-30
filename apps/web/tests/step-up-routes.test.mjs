@@ -470,7 +470,9 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       // longer decides practice areas (six).
       // DEV-001 pass 6: and a request's supporting documents (upload,
       // removal and opening), and the staff opening of one (one more).
-      "app/attorney/practice-areas/actions.ts": 8,
+      // DEV-001 release 4: and the catalog picker's several areas at once
+      // (one more).
+      "app/attorney/practice-areas/actions.ts": 9,
       "app/staff/verification/practice-areas/actions.ts": 2,
       // DEV-001 pass 5 (Feature 4): and the profile photo's upload and
       // removal (two more), and the photo decision (one more).
