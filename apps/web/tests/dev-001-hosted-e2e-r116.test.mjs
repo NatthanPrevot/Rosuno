@@ -13,11 +13,19 @@ import { test } from "node:test";
 import nextConfig from "../next.config.ts";
 import { MAX_ASSET_BYTES } from "../src/application/appearance-image.ts";
 import { PHOTO_MAX_BYTES } from "../src/application/attorney-photo.ts";
+import { resolveProfessionalSetup } from "../src/application/attorney-professional.ts";
 import { resolveSuspendedAttorneyNotifications } from "../src/application/notification-center.ts";
 import {
   bytesOf,
   RESOURCE_BYTE_CEILING,
 } from "../src/application/protected-resources.ts";
+import {
+  addAttorney,
+  addJurisdiction,
+  addPracticeArea,
+  attorneySources,
+  createWorld,
+} from "./m4-fixtures.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -254,4 +262,73 @@ test("R3. the center page keeps the step-up gate first, tries the suspended read
     center,
     /return centerView\(\(\) => admittedSuspendedAttorney\(sources\), sources\.reads\);/,
   );
+});
+
+// ---------------------------------------------------------------------------
+// R4: approved attorneys still saw "Review staff asked for more information"
+// ---------------------------------------------------------------------------
+
+test("R4. the staff requests for more information are shown only while the profile is in the applicant stage (the information requested state), never once resubmitted, approved or decided", async () => {
+  const ask = (world, attorneyId, at, message) =>
+    world.audit_events.push({
+      id: world.nextId(),
+      resource_type: "attorney_profile",
+      resource_id: attorneyId,
+      action_code: "attorney_information_requested",
+      occurred_at: at,
+      after_snapshot: { message_to_applicant: message },
+    });
+  for (const [stage, shown] of [
+    ["applicant", true],
+    ["under_review", false],
+    ["approved", false],
+  ]) {
+    const world = createWorld();
+    addJurisdiction(world, 1, "SYN_A");
+    addPracticeArea(world, 1);
+    const me = addAttorney(world, 10, stage);
+    ask(
+      world,
+      me.attorneyId,
+      "2026-11-20T10:00:00.000000+00:00",
+      "Older synthetic question.",
+    );
+    ask(
+      world,
+      me.attorneyId,
+      "2026-11-25T10:00:00.000000+00:00",
+      "Newer synthetic question.",
+    );
+    const view = await resolveProfessionalSetup(
+      attorneySources(world, me.authId),
+    );
+    assert.equal(view.status, "ready", stage);
+    assert.deepEqual(
+      view.informationRequests.map((r) => r.message),
+      shown ? ["Newer synthetic question.", "Older synthetic question."] : [],
+      stage,
+    );
+  }
+  // A malformed request row still makes the whole view unavailable, in
+  // every stage (the read stays strict).
+  for (const stage of ["applicant", "approved"]) {
+    const world = createWorld();
+    addJurisdiction(world, 1, "SYN_A");
+    addPracticeArea(world, 1);
+    const me = addAttorney(world, 10, stage);
+    world.audit_events.push({
+      id: "not-a-uuid",
+      resource_type: "attorney_profile",
+      resource_id: me.attorneyId,
+      action_code: "attorney_information_requested",
+      occurred_at: "2026-11-25T10:00:00.000000+00:00",
+      after_snapshot: { message_to_applicant: "Synthetic." },
+    });
+    assert.equal(
+      (await resolveProfessionalSetup(attorneySources(world, me.authId)))
+        .status,
+      "unavailable",
+      stage,
+    );
+  }
 });

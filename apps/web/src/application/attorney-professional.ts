@@ -510,6 +510,8 @@ function snapshotField(snapshot: unknown, key: string): unknown {
 // first. Each audit row is written in the same transaction as the return to
 // the applicant stage it records, so every row read is a change that
 // happened. Only the message written for the applicant is ever read.
+const NO_REQUESTS: readonly InformationRequestView[] = Object.freeze([]);
+
 function informationRequestsOf(
   rows: readonly unknown[],
 ): readonly InformationRequestView[] | null {
@@ -851,7 +853,11 @@ export async function resolveProfessionalSetup(
         }),
       ),
       eligibility,
-      informationRequests,
+      // Hosted E2E r116 R4: the staff requests for more information only
+      // while the profile is back in the applicant stage, the information
+      // requested state; once resubmitted (under review) or decided they are
+      // history (the application history card), not an open request.
+      informationRequests: editable ? informationRequests : NO_REQUESTS,
       jurisdictions: Object.freeze(
         jurisdictions.map((j) =>
           Object.freeze({ value: j.id, label: `${j.name} (${j.code})` }),
