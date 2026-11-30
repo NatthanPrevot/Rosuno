@@ -72,8 +72,8 @@ export default async function StepUpPage({
     return (
       <StepUpFrame title="Confirm your sign-in">
         <Text tone="muted">
-          Attorney and staff work needs a confirmed sign-in. Enter the 6-digit
-          code your authenticator app shows now for this account.
+          Open your authenticator app and enter the 6-digit code it shows for
+          Rosuno. Attorney and staff accounts confirm each sign-in this way.
         </Text>
         <StepUpForm to={view.target} />
       </StepUpFrame>
@@ -83,8 +83,9 @@ export default async function StepUpPage({
     return (
       <StepUpFrame title="Set up an authenticator app first">
         <Text tone="muted">
-          No authenticator app is set up for this account yet. Set one up to
-          continue.
+          Attorney and staff accounts confirm each sign-in with a 6-digit code
+          from an authenticator app. None is set up for this account yet; it
+          takes about two minutes.
         </Text>
         <Cluster>
           <ButtonLink

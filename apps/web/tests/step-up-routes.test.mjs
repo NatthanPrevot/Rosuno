@@ -191,26 +191,65 @@ test("S2-R1. the account routes are exactly these files: two server pages, two c
   }
 });
 
-test("S2-R2. no setup picture, embedded markup, or image is ever rendered, and the setup key and link are read-only text that is never posted", () => {
+test("S2-R2. no provider picture, embedded markup, or image is ever rendered; the QR code is drawn from numbers only; and the setup key and link are read-only and never posted", () => {
+  // DEV-001 release 4: the provider's picture travels only from the adapter
+  // (exactly as reported) to the application's strict reader, which keeps
+  // numbers only (tests/authenticator-qr.test.mjs); nothing else names it.
+  const CARRIED = {
+    "src/infrastructure/identity/authenticator-provider.ts": [
+      'qrCode: ownField(totp, "qr_code"),',
+    ],
+    "src/application/totp-step-up.ts": [
+      "readonly qrCode: unknown;",
+      '"qrCode",',
+      'qr: qrModulesOf(enrolled.get("qrCode")),',
+    ],
+  };
   for (const file of [...ACCOUNT_FILES, ...NEW_MODULES]) {
-    const code = codeOf(read(file));
+    let code = codeOf(read(file));
+    for (const line of CARRIED[file] ?? []) {
+      assert.equal(code.split(line).length, 2, `${file}: ${line}`);
+      code = code.replace(line, "");
+    }
     assert.doesNotMatch(
       code,
-      /dangerouslySetInnerHTML|<img\b|qr_?code|qrCode|data:image|\bsrc=|innerHTML/i,
+      /dangerouslySetInnerHTML|<img\b|qr_?code|data:image|\bsrc=|innerHTML/i,
       file,
     );
   }
   const forms = codeOf(read("app/account/security/forms.tsx"));
-  for (const id of ["authenticator-setup-key", "authenticator-setup-link"]) {
-    const field = forms.slice(
-      forms.indexOf(`id="${id}"`),
-      forms.indexOf("/>", forms.indexOf(`id="${id}"`)),
-    );
-    assert.match(field, /\breadOnly\b/, id);
-    assert.doesNotMatch(field, /\bname=/, id);
-  }
-  assert.equal(forms.match(/value=\{setup\.secret\}/g).length, 1);
-  assert.equal(forms.match(/value=\{setup\.uri\}/g).length, 1);
+  // The QR code is drawn by the presentation module from the grid alone.
+  assert.equal(
+    forms.match(
+      /<AuthenticatorQr\n\s+qr=\{setup\.qr\}\n\s+label="QR code that adds your Rosuno account to an authenticator app"\n\s+\/>/g,
+    ).length,
+    1,
+  );
+  assert.equal(forms.match(/\bsetup\.qr\b/g).length, 4);
+  // The setup key is a read-only field with no name, outside any form.
+  const id = "authenticator-setup-key";
+  const field = forms.slice(
+    forms.lastIndexOf("<input", forms.indexOf(`id="${id}"`)),
+    forms.indexOf("/>", forms.indexOf(`id="${id}"`)),
+  );
+  assert.match(field, /\breadOnly\b/, id);
+  assert.doesNotMatch(field, /\bname=/, id);
+  assert.equal(forms.match(/value=\{groupedKey\(setup\.secret\)\}/g).length, 1);
+  // The setup link is only the phone's "Open in authenticator app" link: no
+  // field holds it and no form posts it.
+  assert.equal(forms.match(/href=\{setup\.uri\}/g).length, 1);
+  assert.equal(forms.match(/\bsetup\.uri\b/g).length, 1);
+  assert.doesNotMatch(
+    forms,
+    /value=\{setup\.(?:uri|secret)\}|authenticator-setup-link/,
+  );
+  // The key is copied only to the browser's own clipboard.
+  assert.equal(forms.match(/\bsetup\.secret\b/g).length, 2);
+  assert.equal(
+    forms.match(/navigator\.clipboard\.writeText\(secret\)/g).length,
+    1,
+  );
+  assert.doesNotMatch(forms, /\bfetch\s*\(|localStorage|sessionStorage/);
   // The setup key is shown only by the pending-setup branch, outside any form.
   const pending = forms.slice(forms.indexOf('if (setup.status !== "pending")'));
   assert.ok(

@@ -184,3 +184,106 @@
 .rz .rz-btn-block[aria-busy="true"] {
   cursor: progress;
 }
+
+/* DEV-001 release 4: the authenticator setup (account security): what an authenticator app is, the three-step
+   plan, then each numbered step: the QR code on a white tile with its quiet zone, "Open in authenticator app" on
+   phones only, the setup key in groups of four with Copy, and the 6-digit code. */
+.rz .rz-mfa__what {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--paper);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rz .rz-mfa__plan {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rz .rz-mfa__plan li,
+.rz .rz-mfa__title {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.rz .rz-mfa__plan li {
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.rz .rz-mfa__plan b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.rz .rz-mfa__plan .sn,
+.rz .rz-mfa__title .sn {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1.5px var(--line-3);
+  color: var(--ink);
+  margin-top: 1px;
+}
+.rz .rz-mfa__title .sn {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+.rz .rz-mfa__step {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.rz .rz-mfa__step:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.rz .rz-mfa__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+.rz .rz-mfa__tile {
+  align-self: flex-start;
+  padding: 12px;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px var(--line-2),
+    var(--e1);
+}
+.rz .rz-mfa__qr {
+  display: block;
+  width: 196px;
+  height: 196px;
+}
+.rz .rz-mfa__open {
+  display: none;
+  align-self: flex-start;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .rz .rz-mfa__open {
+    display: inline-flex;
+  }
+}
+.rz .rz-mfa__key {
+  gap: 8px;
+  align-items: center;
+}
+.rz .rz-mfa__keyfield {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}

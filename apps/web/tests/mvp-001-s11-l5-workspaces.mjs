@@ -432,8 +432,13 @@ async function stepUp(page, target) {
       await page.waitForLoadState("networkidle").catch(() => null);
       await page.waitForTimeout(1000);
     }
+    // DEV-001 release 4: the setup key sits behind the closed "Can't scan?"
+    // disclosure (the QR code comes first) and is shown in groups of four.
+    if (!(await page.isVisible("#authenticator-setup-key"))) {
+      await page.click("text=Can't scan? Enter a setup key instead");
+    }
     await page.waitForSelector("#authenticator-setup-key");
-    const secret = await page.inputValue("#authenticator-setup-key");
+    const secret = (await page.inputValue("#authenticator-setup-key")).replace(/\s+/g, "");
     await page.fill("#authenticator-setup-code", await freshCode(secret));
     await Promise.all([page.waitForLoadState("networkidle"), page.click("text=Confirm code")]);
     await page.waitForTimeout(1500);

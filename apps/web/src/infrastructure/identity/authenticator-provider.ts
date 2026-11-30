@@ -16,8 +16,10 @@
 // or is too slow is reported as unreadable or unavailable, never as success.
 // A failed call writes one log line naming only the operation, a fixed
 // outcome, and the error's class, code, and HTTP status: never a code, a
-// setup key or link, a token, or a factor or challenge id. The provider's
-// picture of the setup link is dropped and never handed on.
+// setup key or link, a token, or a factor or challenge id. DEV-001 release
+// 4: the provider's picture of the setup link is handed on as reported, to
+// the application, which reads it strictly into a module grid; it is never
+// logged.
 
 import type {
   AssuranceRead,
@@ -344,6 +346,7 @@ export function createAuthenticatorFactors(
           factorId: ownField(data, "id"),
           secret: key,
           uri: ownField(totp, "uri"),
+          qrCode: ownField(totp, "qr_code"),
         });
       },
       challenge: async (factorId: string) => {

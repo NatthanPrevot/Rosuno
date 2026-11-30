@@ -13,6 +13,9 @@
 // DEV-001 pass 7 (hosted E2E D2 residual): or the one page inside the served
 // workspace that to names, checked by the step-up rules (stepUpTargetOf);
 // the setup's code form, the code confirmation link and Continue carry it.
+// DEV-001 release 4: the setup in plain words (what an authenticator app is,
+// then scan, or enter the key, then the code); the QR code the setup form
+// shows is drawn from the server's strict reading of the provider's picture.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -72,12 +75,20 @@ export default async function AccountSecurityPage({
   const view = await resolveAccountSecurity(AUTHENTICATOR_SOURCES, to);
   if (view.status === "set-up") {
     return (
-      <SecurityFrame title="Set up an authenticator app">
+      <SecurityFrame title="Secure your account">
         <Text tone="muted">
           Attorney and staff accounts confirm each sign-in with a 6-digit code
-          from an authenticator app on a device you keep with you. Set one up
-          now to continue.
+          from an authenticator app. It keeps your account safe even if someone
+          learns your password, and it takes about two minutes to set up.
         </Text>
+        <div className="rz-mfa__what">
+          <p className="sm b">What&apos;s an authenticator app?</p>
+          <p className="sm muted">
+            A free app on your phone that shows a new 6-digit code every 30
+            seconds, for example Google Authenticator, Microsoft Authenticator
+            or 1Password.
+          </p>
+        </div>
         <EnrollmentForms kind={view.kind} to={view.target} />
       </SecurityFrame>
     );
