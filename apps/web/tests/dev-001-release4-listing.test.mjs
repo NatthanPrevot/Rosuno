@@ -413,3 +413,19 @@ test("R4-L6. the staff record follows the directory's own rule: the licence line
     );
   }
 });
+
+test("R4-L7. the applicant status cards: each licence's own live verification state from the readiness read (its own record, by licence and jurisdiction), each practice area's own outcome in plain words, and no claim that listing needs fees or hours", () => {
+  const page = codeOf(read("app/attorney/application/page.tsx"));
+  assert.ok(
+    page.includes("resolveListingReadiness(ATTORNEY_PROFESSIONAL_SOURCES),"),
+  );
+  assert.ok(page.includes("licenceRecord(license.id, license.jurisdictionId)"));
+  assert.ok(
+    page.includes('?.factors.find((factor) => factor.factor === "license")'),
+  );
+  assert.ok(
+    page.includes("${membership.jurisdiction} · ${areaShownText(membership)}"),
+  );
+  assert.doesNotMatch(page, /listed only once your fees and hours are set/);
+  assert.doesNotMatch(page, /style=\{|dangerouslySetInnerHTML/);
+});

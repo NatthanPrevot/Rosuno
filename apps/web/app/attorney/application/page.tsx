@@ -34,11 +34,13 @@ import type { ReactNode } from "react";
 
 import {
   resolveApplicationHistory,
+  resolveListingReadiness,
   resolveProfessionalSetup,
   type ClaimVerification,
 } from "../../../src/application/attorney-professional.ts";
 import { resolveAttorneySchedule } from "../../../src/application/attorney-schedule.ts";
 import { resolveAttorneyOffers } from "../../../src/application/consultation-offers.ts";
+import type { ReadinessRecord } from "../../../src/application/listing-readiness.ts";
 import { resolvePracticeAreaOverview } from "../../../src/application/practice-areas.ts";
 import {
   ATTORNEY_STANDING_LABELS,
@@ -65,7 +67,10 @@ import {
   type Tone,
 } from "../../../src/presentation/design-system.tsx";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
-import { MEMBERSHIP_LABELS } from "../../../src/presentation/practice-area-labels.ts";
+import {
+  areaShownText,
+  MEMBERSHIP_LABELS,
+} from "../../../src/presentation/practice-area-labels.ts";
 import { requireSteppedUp } from "../../account/gate.ts";
 
 export const metadata: Metadata = {
@@ -256,16 +261,21 @@ type StatusReads = {
   readonly history: Awaited<ReturnType<typeof resolveApplicationHistory>>;
   readonly offers: Awaited<ReturnType<typeof resolveAttorneyOffers>> | null;
   readonly schedule: Awaited<ReturnType<typeof resolveAttorneySchedule>> | null;
+  // DEV-001 release 4: the listing readiness (each licence's own live
+  // verification state).
+  readonly readiness: Awaited<ReturnType<typeof resolveListingReadiness>>;
 };
 
 // The status cards' own reads, each deciding access again: the
 // professional setup, the practice areas and the application history, and
-// once approved the attorney's own offers and schedule.
+// once approved the attorney's own offers and schedule. DEV-001 release 4:
+// and the listing readiness.
 async function statusReadsOf(stage: Stage): Promise<StatusReads> {
-  const [setup, areas, history] = await Promise.all([
+  const [setup, areas, history, readiness] = await Promise.all([
     resolveProfessionalSetup(ATTORNEY_PROFESSIONAL_SOURCES),
     resolvePracticeAreaOverview(PRACTICE_AREA_SOURCES),
     resolveApplicationHistory(ATTORNEY_PROFESSIONAL_SOURCES),
+    resolveListingReadiness(ATTORNEY_PROFESSIONAL_SOURCES),
   ]);
   const [offers, schedule] =
     stage === "approved"
@@ -274,7 +284,52 @@ async function statusReadsOf(stage: Stage): Promise<StatusReads> {
           resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES),
         ])
       : [null, null];
-  return { setup, areas, history, offers, schedule };
+  return { setup, areas, history, offers, schedule, readiness };
+}
+
+// DEV-001 release 4: a licence's own live verification state (the listing
+// readiness read's record outcome for it), in plain words.
+function licenceStateOf(record: ReadinessRecord | null): {
+  readonly text: string | null;
+  readonly verified: boolean;
+} {
+  if (record === null) {
+    return { text: null, verified: false };
+  }
+  if (record.outcome === "pass") {
+    return { text: "Verified with the licensing authority", verified: true };
+  }
+  switch (record.reason) {
+    case "no_evidence":
+    case "evidence_after_assessment":
+      return {
+        text: "Not checked with the licensing authority yet",
+        verified: false,
+      };
+    case "evidence_stale":
+      return { text: "Needs a fresh check by Rosuno", verified: false };
+    case "evidence_discrepancy_unresolved":
+      return {
+        text: "Doesn’t match the licensing authority’s record",
+        verified: false,
+      };
+    case "no_source_observation":
+      return {
+        text: "Checked; the licensing authority’s status isn’t recorded yet",
+        verified: false,
+      };
+    case "reported_status_not_qualifying":
+      return {
+        text: "The licensing authority’s status doesn’t allow listing",
+        verified: false,
+      };
+    case "license_expired":
+      return { text: "Past its end date", verified: false };
+    case "license_not_yet_effective":
+      return { text: "Not in effect yet", verified: false };
+    default:
+      return { text: "Not confirmed yet", verified: false };
+  }
 }
 
 function StatusPage({
@@ -291,7 +346,14 @@ function StatusPage({
 }) {
   const approved = stage === "approved";
   const submitted = stage === "under-review" || approved;
-  const { setup, areas, history, offers, schedule } = reads;
+  const { setup, areas, history, offers, schedule, readiness } = reads;
+  const licenceRecord = (licenseId: string, jurisdictionId: string) =>
+    readiness.status !== "ready"
+      ? null
+      : (readiness.rows
+          .find((row) => row.jurisdictionId === jurisdictionId)
+          ?.factors.find((factor) => factor.factor === "license")
+          ?.records.find((record) => record.id === licenseId) ?? null);
   const feesDone =
     offers !== null && offers.status === "ready" && offers.current.length > 0;
   const hoursDone =
@@ -479,14 +541,30 @@ function StatusPage({
             <RecordRow title="Your licences and insurance can't be shown right now." />
           ) : (
             <>
-              {ready.licenses.map((license) => (
-                <RecordRow
-                  key={license.id}
-                  title={`Licence · ${license.jurisdiction}`}
-                  detail={license.licenseNumber}
-                  pill={checkPill(license.verification, submitted)}
-                />
-              ))}
+              {ready.licenses.map((license) => {
+                // DEV-001 release 4: the licence's own live state.
+                const state = licenceStateOf(
+                  licenceRecord(license.id, license.jurisdictionId),
+                );
+                return (
+                  <RecordRow
+                    key={license.id}
+                    title={`Licence · ${license.jurisdiction}`}
+                    detail={
+                      state.text === null
+                        ? license.licenseNumber
+                        : `${license.licenseNumber} · ${state.text}`
+                    }
+                    pill={
+                      state.verified ? (
+                        <StatusPill tone="success">Verified</StatusPill>
+                      ) : (
+                        checkPill(license.verification, submitted)
+                      )
+                    }
+                  />
+                );
+              })}
               {ready.insurance.map((record) => (
                 <RecordRow
                   key={record.id}
@@ -556,7 +634,11 @@ function StatusPage({
           ) : memberships.length + drafts.length === 0 ? (
             <RecordRow
               title="No practice area chosen yet"
-              action={<Action href="/attorney/practice-areas">Choose</Action>}
+              action={
+                <Action href="/attorney/professional?step=practice-areas">
+                  Choose
+                </Action>
+              }
               pill={<StatusPill tone="neutral">To do</StatusPill>}
             />
           ) : (
@@ -565,7 +647,14 @@ function StatusPage({
                 <RecordRow
                   key={membership.id}
                   title={membership.practiceArea}
-                  detail={membership.jurisdiction}
+                  detail={
+                    // DEV-001 release 4: each area's own outcome.
+                    membership.status === "authorised"
+                      ? `${membership.jurisdiction} · ${areaShownText(membership)}`
+                      : membership.status === "requested"
+                        ? `${membership.jurisdiction} · Rosuno reviews this area on its own`
+                        : membership.jurisdiction
+                  }
                   pill={
                     <StatusPill
                       tone={MEMBERSHIP_LABELS[membership.status].tone}
@@ -582,7 +671,9 @@ function StatusPage({
                   detail={request.jurisdiction}
                   action={
                     request.complete ? undefined : (
-                      <Action href="/attorney/practice-areas">Finish</Action>
+                      <Action href="/attorney/professional?step=practice-areas">
+                        Finish
+                      </Action>
                     )
                   }
                   pill={
@@ -612,7 +703,7 @@ function StatusPage({
           }
           note={
             approved
-              ? "Your profile is listed only once your fees and hours are set."
+              ? "Clients can book once your fees are set; scheduled requests also need weekly hours."
               : "Unlocks once your application is approved."
           }
         >
