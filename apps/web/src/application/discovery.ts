@@ -60,8 +60,10 @@ import {
 import { resolveSession, type ServerSessionSource } from "./session.ts";
 import {
   AVAILABILITY_FILTERS,
+  bookingChoiceFrom,
   directoryPageOf,
   hasRefinements,
+  NO_BOOKING_CHOICE,
   NO_REFINEMENTS,
   refinementQuery,
   refinementsFrom,
@@ -69,15 +71,20 @@ import {
   selectionPath,
   signInPathFor,
   type AvailabilityFilter,
+  type BookingChoice,
   type Refinements,
   type Selection,
 } from "./sign-in-continuation.ts";
 
 export {
   AVAILABILITY_FILTERS,
+  bookingChoiceQuery,
   hasRefinements,
+  NO_BOOKING_CHOICE,
   NO_REFINEMENTS,
+  selectionFields,
   type AvailabilityFilter,
+  type BookingChoice,
   type Refinements,
   type Selection,
 } from "./sign-in-continuation.ts";
@@ -880,9 +887,15 @@ export async function resolveAreaPresentations(
   }
 }
 
+// DEV-001 pass 10 (PASS3 C-DISC-2; PASS6 "Licensed in"): with
+// chooseOnlyJurisdiction, a well-formed query that names no jurisdiction
+// while the database lists exactly one is answered for that one, as the
+// home page does; the view's query then names it. Anything else is answered
+// as asked.
 export async function resolveDirectory(
   sources: Pick<DiscoverySources, "reads">,
-  query: DiscoveryQuery,
+  asked: DiscoveryQuery,
+  settings: { readonly chooseOnlyJurisdiction?: boolean } = {},
 ): Promise<DirectoryView> {
   try {
     const reads = await portFrom(sources.reads);
@@ -893,6 +906,16 @@ export async function resolveDirectory(
     if (catalog === null) {
       return UNAVAILABLE_VIEW;
     }
+    const query: DiscoveryQuery =
+      settings.chooseOnlyJurisdiction === true &&
+      !asked.malformed &&
+      asked.jurisdictionId === null &&
+      catalog.jurisdictions.length === 1
+        ? Object.freeze({
+            ...asked,
+            jurisdictionId: catalog.jurisdictions[0].id,
+          })
+        : asked;
     const known = (list: readonly FilterOption[], id: string | null) =>
       id === null || list.some((option) => option.id === id);
     const base = {
@@ -1183,10 +1206,27 @@ export function selectionOf(values: {
   });
 }
 
+// DEV-001 pass 10 (PASS3 C-PROF-1): the profile booking panel's choice a
+// selection request carries (option and day), checked; null when either is
+// present but malformed (the selection is then invalid, never broadened).
+export function bookingChoiceOf(values: {
+  readonly option?: QueryValue;
+  readonly day?: QueryValue;
+}): BookingChoice | null {
+  const option = single(values.option);
+  const day = single(values.day);
+  return option === null || day === null
+    ? null
+    : bookingChoiceFrom({ option, day });
+}
+
 export type SelectableIntake = {
   readonly id: string;
   readonly state: "submitted" | "active";
   readonly createdAt: string;
+  // DEV-001 pass 10 (PASS3 C-INT-2): the practice area's public name of the
+  // Intake's latest saved version, or null (the date titles it then).
+  readonly practiceArea: string | null;
 };
 
 export type SelectionView =
@@ -1198,6 +1238,8 @@ export type SelectionView =
   | {
       readonly status: "ready";
       readonly selection: Selection;
+      // DEV-001 pass 10: the booking panel's choice, carried to Review.
+      readonly choice: BookingChoice;
       readonly attorneyName: string;
       readonly intakes: readonly SelectableIntake[];
       // Whether the client has more Intakes than the newest page shown.
@@ -1313,21 +1355,24 @@ const OPEN_STATES = Object.freeze(["submitted", "active"] as const);
 export async function resolveSelection(
   sources: DiscoverySources,
   selection: Selection | null,
+  // DEV-001 pass 10: the booking panel's choice (none by default); null
+  // when malformed.
+  choice: BookingChoice | null = NO_BOOKING_CHOICE,
 ): Promise<SelectionView> {
   try {
-    if (selection === null) {
+    if (selection === null || choice === null) {
       return Object.freeze({ status: "invalid" });
     }
     const session = await resolveSession(sources.session);
     if (session.status !== "authenticated") {
       return Object.freeze({
         status: "sign-in-required",
-        signInHref: signInPathFor(selection),
+        signInHref: signInPathFor(selection, choice),
       });
     }
     const client = await verifiedClientOf(sources.clientIntake);
     if (!("clientId" in client)) {
-      return refusalView(client, selection);
+      return refusalView(client, selection, choice);
     }
     const reads = await portFrom(sources.reads);
     if (reads === null) {
@@ -1350,7 +1395,7 @@ export async function resolveSelection(
     }
     const workspace = await resolveClientWorkspace(sources.clientIntake, "1");
     if (workspace.status !== "ready") {
-      return refusalView(workspace, selection);
+      return refusalView(workspace, selection, choice);
     }
     const intakes = workspace.intakes
       .filter(
@@ -1362,11 +1407,13 @@ export async function resolveSelection(
           id: intake.id,
           state: intake.state,
           createdAt: intake.createdAt,
+          practiceArea: intake.practiceArea,
         }),
       );
     return Object.freeze({
       status: "ready",
       selection,
+      choice,
       attorneyName: profile.displayName,
       intakes: Object.freeze(intakes),
       moreIntakes: workspace.olderPage !== null,
@@ -1377,11 +1424,15 @@ export async function resolveSelection(
   }
 }
 
-function refusalView(refusal: Refusal, selection: Selection): SelectionView {
+function refusalView(
+  refusal: Refusal,
+  selection: Selection,
+  choice: BookingChoice,
+): SelectionView {
   if (refusal.status === "sign-in-required") {
     return Object.freeze({
       status: "sign-in-required",
-      signInHref: signInPathFor(selection),
+      signInHref: signInPathFor(selection, choice),
     });
   }
   return refusal.status === "denied"

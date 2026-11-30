@@ -555,7 +555,10 @@ test("DASH-7. the ribbon's markup: labelled counts, at most three pips, a data t
   );
   assert.match(html, /<span class="st-dc num z">0<\/span>/);
   assert.equal(html.match(/<div class="st-day/g).length, 14);
-  assert.match(html, /<table class="st-sr"><caption>/);
+  // Hosted E2E r116 R7: the visually hidden table sits in a visually hidden
+  // block that clips it (a table is never narrower than its cells).
+  assert.match(html, /<div class="st-sr"><table><caption>/);
+  assert.equal(html.match(/<table/g).length, 1);
   assert.equal(html.match(/<tr>/g).length, 15);
   assert.match(html, /Confirmed · <b class="num">3<\/b>/);
   assert.match(html, /Awaiting response · <b class="num">2<\/b>/);

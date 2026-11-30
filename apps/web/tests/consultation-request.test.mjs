@@ -1218,10 +1218,29 @@ test("S6-11. the request routes are exactly the review page, the request page, t
       '<form action={action} method="get" onChange={choose}>',
     ),
   );
+  // DEV-001 pass 10 (PASS3 N-C12; the owner's UI/UX design's month calendar
+  // and day column): the start time radios moved into the slot calendar
+  // the second choice form renders; the page itself names the same four
+  // fields, the calendar exactly the one start time field ("slot"), and its
+  // dates belong to no form (an id that names no form element), so the
+  // second form still submits exactly the Referral, the option and the start.
   assert.deepEqual(
     [...review.matchAll(/\bname="([^"]+)"/g)].map((m) => m[1]),
-    ["referral", "option", "referral", "option", "slot"],
+    ["referral", "option", "referral", "option"],
   );
+  assert.equal(review.match(/<SlotCalendar\b/g)?.length, 1);
+  assert.ok(review.includes('dayForm="request-review-days"'));
+  assert.doesNotMatch(review, /id="request-review-days"/);
+  const calendar = codeOf(read("src/presentation/slot-calendar.tsx"));
+  assert.match(read("src/presentation/slot-calendar.tsx"), /^"use client";\n/);
+  assert.deepEqual(
+    [...calendar.matchAll(/\bname="([^"]+)"/g)].map((m) => m[1]),
+    ["slot"],
+  );
+  assert.ok(calendar.includes('dayName="slot-day"'));
+  assert.ok(calendar.includes("form={dayForm ?? undefined}"));
+  assert.ok(calendar.includes("event.stopPropagation();"));
+  assert.doesNotMatch(calendar, /<form\b|\bstyle=|dangerouslySetInnerHTML/);
   assert.ok(review.includes("{PRICING_NOT_AVAILABLE}"));
   const detail = codeOf(read("app/client/requests/[request]/page.tsx"));
   assert.match(detail, /await connection\(\);/);
@@ -1281,6 +1300,8 @@ test("S6-11. the request routes are exactly the review page, the request page, t
     "src/application/consultation-request.ts",
     "src/presentation/request-labels.ts",
     "src/infrastructure/requests/consultation-request-adapter.ts",
+    // DEV-001 pass 10: the review page's slot calendar too.
+    "src/presentation/slot-calendar.tsx",
   ]) {
     const code = codeOf(read(file));
     assert.doesNotMatch(

@@ -14,12 +14,19 @@
 // DEV-001: the owner's UI/UX design (Staff.dc.html, Platform › Finance,
 // payments): the design's group tabs and list, one row per payment opening its
 // record, and the reconciliation request for every live payment.
+//
+// DEV-001 pass 8 (hosted E2E D12): each row names the attorney, read for
+// the page's payments through the finance read of the parties (the same
+// global capability at aal2; the recorded display name only, never the
+// client's); when it cannot be read the list says so and is shown without
+// it.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
 import {
   PAYMENT_GROUPS,
+  resolveFinancePaymentParties,
   resolveFinancePayments,
 } from "../../../src/application/finance-workspace.ts";
 import { FINANCE_SOURCES } from "../../../src/infrastructure/payments/payment-adapter.ts";
@@ -27,8 +34,8 @@ import {
   FINANCE_INTRO,
   moneyText,
   PAYMENT_GROUP_LINKS,
+  partiesText,
   STAFF_PAYMENT_STATE_LABELS,
-  utcText,
 } from "../../../src/presentation/payment-labels.ts";
 import {
   Cell,
@@ -43,6 +50,7 @@ import {
 import { requireSteppedUp } from "../../account/gate.ts";
 import { refusalPage, StaffFrame } from "../frame.tsx";
 import { ReconcileForm } from "./forms.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Finance",
@@ -50,7 +58,8 @@ export const metadata: Metadata = {
 };
 
 const COLUMNS = [
-  "Created (UTC)",
+  "Created",
+  "Attorney",
   "Total",
   "Captured",
   "Refunded",
@@ -75,12 +84,19 @@ export default async function FinancePaymentsPage({
     return refusalPage(view, "/staff/finance", "Finance");
   }
   const base = PAYMENT_GROUP_LINKS[view.group].href;
+  const parties =
+    view.payments.length === 0
+      ? null
+      : await resolveFinancePaymentParties(
+          FINANCE_SOURCES,
+          view.payments.map((payment) => payment.id),
+        );
   return (
     <StaffFrame
       title="Finance"
       subtitle="Payments as Rosuno records them, with their ledger and reconciliation."
       lead={<p>{FINANCE_INTRO}</p>}
-      utc
+      local
     >
       <TabLinks
         label="Payments by group"
@@ -107,10 +123,13 @@ export default async function FinancePaymentsPage({
             <ListRow
               key={payment.id}
               href={`/staff/finance/${payment.id}`}
-              columns={6}
+              columns={7}
             >
               <Cell label="Created" strong>
-                {utcText(payment.createdAt)}
+                <LocalTime at={payment.createdAt} />
+              </Cell>
+              <Cell label="Attorney">
+                {partiesText(parties?.get(payment.id) ?? null)}
               </Cell>
               <Cell label="Total">
                 {moneyText(payment.totalMinor, payment.currency)}

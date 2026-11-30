@@ -43,6 +43,19 @@
 // photo (its private preview through the photo route) and its state, the
 // upload with the configured acknowledgment when uploads are offered (a
 // profile_photo configuration is in force), and its removal.
+//
+// DEV-001 pass 11 (PASS3 A-PROF-2): after approval, a preview of the
+// attorney's own directory card (the shared AttorneyCard), built only from
+// the public profile read the listing card already makes (in the first
+// jurisdiction where the profile is listed) and the public photo read, so it
+// shows exactly what a visitor's directory card shows; its booking links are
+// left out.
+//
+// DEV-001 pass 11 (PASS3 A-APP-5; Apply.dc.html "Application history"): the
+// attorney's own application steps (submitted, more information requested,
+// each stage decision) with their times in the viewer's zone, from the
+// database's own read of the caller's application audit events
+// (attorney_application_history: never an actor, a note or a message).
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -50,10 +63,13 @@ import type { ReactNode } from "react";
 
 import {
   resolveOwnPhoto,
+  resolvePublicPhotoPaths,
   type PhotoState,
 } from "../../../src/application/attorney-photo.ts";
 import {
+  resolveApplicationHistory,
   resolveProfessionalSetup,
+  type ApplicationEvent,
   type ClaimVerification,
   type EligibilityView,
 } from "../../../src/application/attorney-professional.ts";
@@ -71,6 +87,7 @@ import { ATTORNEY_PHOTO_SOURCES } from "../../../src/infrastructure/professional
 import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
 import { PRACTICE_AREA_SOURCES } from "../../../src/infrastructure/professional/practice-area-adapter.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
+import { AttorneyCard } from "../../../src/presentation/attorney-card.tsx";
 import { AttorneyPortrait } from "../../../src/presentation/attorney-portrait.tsx";
 import {
   AttorneyGate,
@@ -89,6 +106,7 @@ import {
   Text,
   type Tone,
 } from "../../../src/presentation/design-system.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import { StickyDisclosure } from "../../../src/presentation/sticky-disclosure.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import {
@@ -171,6 +189,26 @@ function dateOf(timestamp: string): string {
   return timestamp.slice(0, 10);
 }
 
+// DEV-001 pass 11 (A-APP-5): one application step in plain words.
+function historyText(event: ApplicationEvent): string {
+  switch (event.kind) {
+    case "submitted":
+      return "Application submitted";
+    case "information_requested":
+      return "More information requested by Rosuno review staff";
+    default:
+      return event.stageAfter === "approved"
+        ? event.stageBefore === "suspended"
+          ? "Reinstated"
+          : "Approved"
+        : event.stageAfter === "suspended"
+          ? "Suspended"
+          : event.stageAfter === "removed"
+            ? "Removed"
+            : "Profile stage changed";
+  }
+}
+
 export default async function ProfessionalSetupPage() {
   // Setup belongs to each request on the server; never prerender or cache it.
   await connection();
@@ -235,10 +273,11 @@ export default async function ProfessionalSetupPage() {
     );
   }
   // DEV-001 pass 5: the practice areas (summary and application rule) and
-  // the profile photo.
-  const [areas, photo] = await Promise.all([
+  // the profile photo. DEV-001 pass 11: and the application history.
+  const [areas, photo, history] = await Promise.all([
     resolvePracticeAreaOverview(PRACTICE_AREA_SOURCES),
     resolveOwnPhoto(ATTORNEY_PHOTO_SOURCES, view.attorneyId),
+    resolveApplicationHistory(ATTORNEY_PROFESSIONAL_SOURCES),
   ]);
   const areasReady = applicationAreasFrom(areas);
   const applicationDrafts =
@@ -289,20 +328,38 @@ export default async function ProfessionalSetupPage() {
   ];
   const listings = approved
     ? await Promise.all(
-        licensed.map(async ([jurisdictionId, jurisdiction]) => ({
-          jurisdictionId,
-          jurisdiction,
-          listed:
-            (
-              await resolveAttorneyProfile(
-                DISCOVERY_SOURCES,
-                view.attorneyId,
-                jurisdictionId,
-              )
-            ).status === "ready",
-        })),
+        licensed.map(async ([jurisdictionId, jurisdiction]) => {
+          const profile = await resolveAttorneyProfile(
+            DISCOVERY_SOURCES,
+            view.attorneyId,
+            jurisdictionId,
+          );
+          return {
+            jurisdictionId,
+            jurisdiction,
+            listed: profile.status === "ready",
+            profile,
+          };
+        }),
       )
     : [];
+  // DEV-001 pass 11 (A-PROF-2): the card as the directory shows it, from
+  // the first jurisdiction where the profile is listed.
+  const shown = listings.find((listing) => listing.listed) ?? null;
+  const preview =
+    shown !== null && shown.profile.status === "ready"
+      ? {
+          jurisdiction: shown.jurisdiction,
+          jurisdictionId: shown.jurisdictionId,
+          view: shown.profile,
+          photoUrl:
+            (
+              await resolvePublicPhotoPaths(ATTORNEY_PHOTO_SOURCES, [
+                view.attorneyId,
+              ])
+            ).get(view.attorneyId) ?? null,
+        }
+      : null;
   const [offers, schedule] = approved
     ? await Promise.all([
         resolveAttorneyOffers(OFFER_SOURCES),
@@ -494,6 +551,61 @@ export default async function ProfessionalSetupPage() {
           </ul>
         </Card>
       ) : null}
+      {preview === null ? null : (
+        <Card id="professional-card-title" title="Your card as clients see it">
+          <p className="xs subtle">
+            {`As the directory shows it in ${preview.jurisdiction}, from your public profile.`}
+          </p>
+          <div className="aw-cardpreview">
+            <AttorneyCard
+              entry={{
+                attorneyId: preview.view.profile.attorneyId,
+                displayName: preview.view.profile.displayName,
+                headline: preview.view.profile.headline,
+                yearsExperience: preview.view.profile.yearsExperience,
+                practiceAreas: preview.view.profile.practiceAreas,
+                availableNow: preview.view.profile.availableNow,
+                scheduledAvailability: preview.view.profile.windows.length > 0,
+              }}
+              jurisdictionName={preview.jurisdiction}
+              profileHref={`/attorneys/${view.attorneyId}?jurisdiction=${preview.jurisdictionId}`}
+              talkNowHref={null}
+              scheduleHref={null}
+              photoUrl={preview.photoUrl}
+              details={{
+                nextWindowStart:
+                  preview.view.profile.windows[0]?.startsAt ?? null,
+                offers: preview.view.offers,
+              }}
+            />
+          </div>
+        </Card>
+      )}
+      <Card id="professional-history-title" title="Application history">
+        {history.status !== "ready" ? (
+          <Text tone="muted">
+            Your application history could not be shown right now.
+          </Text>
+        ) : history.events.length === 0 ? (
+          <Text tone="muted">Nothing has been submitted yet.</Text>
+        ) : (
+          <>
+            <ol className="aw-hist">
+              {history.events.map((event, index) => (
+                <li key={`${event.occurredAt}-${index}`}>
+                  <span className="xs subtle">
+                    <LocalTime at={event.occurredAt} />
+                  </span>
+                  <span className="sm">{historyText(event)}</span>
+                </li>
+              ))}
+            </ol>
+            {history.more ? (
+              <p className="xs subtle">Only the newest 50 steps are shown.</p>
+            ) : null}
+          </>
+        )}
+      </Card>
       <Card
         id="professional-standing-title"
         title="Where your application stands"

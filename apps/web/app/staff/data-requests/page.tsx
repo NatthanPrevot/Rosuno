@@ -22,7 +22,6 @@ import {
   staffDataRequestPathFor,
 } from "../../../src/application/data-requests.ts";
 import { STAFF_DATA_REQUEST_SOURCES } from "../../../src/infrastructure/privacy/privacy-adapter.ts";
-import { utcText } from "../../../src/presentation/completion-labels.ts";
 import {
   DATA_REQUEST_STAFF_NOTE,
   OUTCOME_LABELS,
@@ -40,6 +39,7 @@ import {
 } from "../../../src/presentation/staff-workspace.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { refusalPage, StaffFrame } from "../frame.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Data requests",
@@ -74,7 +74,7 @@ export default async function DataRequestsPage({
       title="Settings"
       subtitle="Privacy requests: the data requests clients submit."
       lead={<p>{DATA_REQUEST_STAFF_NOTE}</p>}
-      utc
+      local
     >
       <TabLinks
         label="Privacy requests by state"
@@ -108,7 +108,10 @@ export default async function DataRequestsPage({
               <Cell label="Request" strong>
                 {STAFF_REQUEST_TYPE_LABELS[request.type]}
               </Cell>
-              <Cell label="">{`Submitted ${utcText(request.submittedAt)}`}</Cell>
+              <Cell label="">
+                {"Submitted "}
+                <LocalTime at={request.submittedAt} />
+              </Cell>
               <Cell label="Assignment">
                 {request.assignedToMe
                   ? "Assigned to you"

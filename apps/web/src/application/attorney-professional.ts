@@ -51,6 +51,7 @@ import {
   isDate,
   isOneOf,
   isTimestamp,
+  PROFILE_STATES,
   isUuid,
   readExact,
   readInsurance,
@@ -79,6 +80,8 @@ export type AttorneyProfessionalReads = {
   readonly insuranceOf: (attorneyId: string) => Promise<RowsResult>;
   readonly authorisationsOf: (attorneyId: string) => Promise<RowsResult>;
   readonly practiceAreas: () => Promise<RowsResult>;
+  // DEV-001 pass 11 (20261208030000): attorney_application_history()
+  readonly applicationHistory: () => Promise<RowsResult>;
 };
 
 export type ProfileDetails = {
@@ -507,6 +510,8 @@ function snapshotField(snapshot: unknown, key: string): unknown {
 // first. Each audit row is written in the same transaction as the return to
 // the applicant stage it records, so every row read is a change that
 // happened. Only the message written for the applicant is ever read.
+const NO_REQUESTS: readonly InformationRequestView[] = Object.freeze([]);
+
 function informationRequestsOf(
   rows: readonly unknown[],
 ): readonly InformationRequestView[] | null {
@@ -561,6 +566,112 @@ function authorisationStatusOf(status: string): AuthorisationView["status"] {
   )
     ? status
     : "other";
+}
+
+// ---------------------------------------------------------------------------
+// The attorney's own application history (DEV-001 pass 11; PASS3 A-APP-5)
+// ---------------------------------------------------------------------------
+
+export const APPLICATION_HISTORY_COLUMNS = Object.freeze([
+  "occurred_at",
+  "event_kind",
+  "stage_before",
+  "stage_after",
+]);
+export const APPLICATION_EVENT_KINDS = Object.freeze([
+  "submitted",
+  "information_requested",
+  "stage_changed",
+] as const);
+// The page shows the newest 50; the read answers one more to say older
+// steps exist.
+export const APPLICATION_HISTORY_SHOWN = 50;
+
+export type ApplicationEvent = {
+  readonly occurredAt: string;
+  readonly kind: (typeof APPLICATION_EVENT_KINDS)[number];
+  readonly stageBefore: ProfileState | null;
+  readonly stageAfter: ProfileState | null;
+};
+
+export type ApplicationHistoryView =
+  | typeof SIGN_IN_REQUIRED
+  | typeof DENIED
+  | typeof UNAVAILABLE
+  | { readonly status: "no-application" }
+  | {
+      readonly status: "ready";
+      readonly events: readonly ApplicationEvent[];
+      readonly more: boolean;
+    };
+
+const nullableStage = (value: unknown): value is ProfileState | null =>
+  value === null || isOneOf(PROFILE_STATES, value);
+
+function readApplicationEvent(row: unknown): ApplicationEvent | null {
+  const f = readExact(row, APPLICATION_HISTORY_COLUMNS);
+  const occurredAt = f?.get("occurred_at");
+  const kind = f?.get("event_kind");
+  const stageBefore = f?.get("stage_before");
+  const stageAfter = f?.get("stage_after");
+  if (
+    f === null ||
+    !isTimestamp(occurredAt) ||
+    !isOneOf(APPLICATION_EVENT_KINDS, kind) ||
+    !nullableStage(stageBefore) ||
+    !nullableStage(stageAfter)
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    occurredAt,
+    kind,
+    stageBefore: stageBefore ?? null,
+    stageAfter: stageAfter ?? null,
+  });
+}
+
+// The caller's own application steps, newest first: admitted as the
+// professional setup admits (the verified account, its active User and its
+// own Attorney Profile, never a suspended or removed one), then the
+// database's own read (which decides again at aal2). Never an actor, a note
+// or a message. It never throws.
+export async function resolveApplicationHistory(
+  sources: AttorneyProfessionalSources,
+): Promise<ApplicationHistoryView> {
+  try {
+    const reads = await portFrom(sources.reads);
+    if (reads === null) {
+      return UNAVAILABLE;
+    }
+    const context = await attorneyContextOf(sources, reads);
+    if (!("profile" in context)) {
+      return context;
+    }
+    const rows = rowsOf(await attempt(() => reads.applicationHistory()));
+    if (rows === null || rows.length > APPLICATION_HISTORY_SHOWN + 1) {
+      return UNAVAILABLE;
+    }
+    const events = readRows(rows, readApplicationEvent);
+    if (
+      events === null ||
+      events.some(
+        (event, index) =>
+          index > 0 &&
+          Date.parse(event.occurredAt) >
+            Date.parse(events[index - 1].occurredAt),
+      )
+    ) {
+      return UNAVAILABLE;
+    }
+    return Object.freeze({
+      status: "ready",
+      events: Object.freeze(events.slice(0, APPLICATION_HISTORY_SHOWN)),
+      more: events.length > APPLICATION_HISTORY_SHOWN,
+    });
+  } catch {
+    return UNAVAILABLE;
+  }
 }
 
 // Resolves the professional setup page for the current request. It only
@@ -742,7 +853,11 @@ export async function resolveProfessionalSetup(
         }),
       ),
       eligibility,
-      informationRequests,
+      // Hosted E2E r116 R4: the staff requests for more information only
+      // while the profile is back in the applicant stage, the information
+      // requested state; once resubmitted (under review) or decided they are
+      // history (the application history card), not an open request.
+      informationRequests: editable ? informationRequests : NO_REQUESTS,
       jurisdictions: Object.freeze(
         jurisdictions.map((j) =>
           Object.freeze({ value: j.id, label: `${j.name} (${j.code})` }),

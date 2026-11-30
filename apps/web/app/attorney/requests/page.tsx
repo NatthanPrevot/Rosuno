@@ -18,6 +18,13 @@
 // (Talk Now requests first, then scheduled ones by their deadline), each row
 // opening the request's own page, beside the details panel. A visitor the
 // page does not admit sees the design's signed-out panel.
+//
+// DEV-001 pass 9 (PASS3 A-REQ-3): the design's "Resolved" group below them:
+// the attorney's 25 newest resolved Requests (attorney_requests_resolved,
+// under the queue's own authorization), each with how it ended, the
+// consultation asked for and its timing, opening the request's own page.
+// Nothing of the client and no amount. When that read is unavailable the
+// waiting Requests are shown as before, with a note.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -26,7 +33,9 @@ import type { ReactNode } from "react";
 import {
   attorneyRequestPathFor,
   resolveAttorneyQueue,
+  resolveAttorneyResolvedRequests,
   type QueueEntry,
+  type ResolvedEntry,
 } from "../../../src/application/attorney-requests.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 import { ATTORNEY_REQUEST_SOURCES } from "../../../src/infrastructure/requests/attorney-request-adapter.ts";
@@ -35,9 +44,12 @@ import {
   DECIDE_BY_NOTE,
   durationText,
   modalityText,
+  MORE_RESOLVED_NOTE,
   moneyText,
   NO_REQUESTS,
   QUEUE_INTRO,
+  RESOLVED_OUTCOME_LABELS,
+  RESOLVED_UNAVAILABLE_NOTE,
   respondByOf,
 } from "../../../src/presentation/attorney-request-labels.ts";
 import {
@@ -135,6 +147,45 @@ function RequestRow({ entry }: { readonly entry: QueueEntry }) {
   );
 }
 
+// DEV-001 pass 9: one resolved Request in the design's Resolved row: the
+// consultation asked for, how it ended, its timing and when it was decided
+// (or asked for). Nothing about the client is shown.
+function ResolvedRow({ entry }: { readonly entry: ResolvedEntry }) {
+  const outcome = RESOLVED_OUTCOME_LABELS[entry.outcome];
+  return (
+    <a className="w-lrow" href={attorneyRequestPathFor(entry.id)}>
+      <ModalityTile modality={entry.modality} urgent={false} />
+      <span className="col grow l-g1-minw0">
+        <span className="row between l-g8">
+          <span className="sm b ell">{`${modalityText(entry.modality)} · ${durationText(entry.durationMinutes)}`}</span>
+          <span className={`xs w-rst ${outcome.status}`}>{outcome.label}</span>
+        </span>
+        <span className="xs muted ell">
+          {entry.slotStart === null ? (
+            ATTORNEY_REQUEST_PATH_LABELS[entry.path]
+          ) : (
+            <>
+              {`${ATTORNEY_REQUEST_PATH_LABELS[entry.path]} · `}
+              <LocalTime at={entry.slotStart} style="day-time" />
+            </>
+          )}
+        </span>
+        <span className="xs subtle">
+          {entry.decidedAt === null ? (
+            <>
+              Requested <LocalTime at={entry.createdAt} style="day-time" />
+            </>
+          ) : (
+            <>
+              Decided <LocalTime at={entry.decidedAt} style="day-time" />
+            </>
+          )}
+        </span>
+      </span>
+    </a>
+  );
+}
+
 export default async function AttorneyRequestsPage() {
   // The queue belongs to each request on the server; never prerender it.
   await connection();
@@ -192,6 +243,17 @@ export default async function AttorneyRequestsPage() {
   }
   const instant = view.entries.filter((entry) => entry.path === "instant");
   const scheduled = view.entries.filter((entry) => entry.path === "scheduled");
+  // DEV-001 pass 9: the Resolved group, under the same admission; without it
+  // the waiting Requests are shown as before.
+  const resolved = await resolveAttorneyResolvedRequests(
+    ATTORNEY_REQUEST_SOURCES,
+  );
+  if (resolved.status !== "ready") {
+    await logRequestEvent("warn", "attorney_decision.resolved_unavailable", {
+      route: "/attorney/requests",
+      outcome: resolved.status,
+    });
+  }
   return (
     <AttorneyWorkspace
       section="requests"
@@ -202,10 +264,7 @@ export default async function AttorneyRequestsPage() {
     >
       <LiveRefresh seconds={15} />
       <div className="w-reqgrid aw-reqgrid">
-        <section
-          className="w-box w-rlist"
-          aria-label="Requests waiting for you"
-        >
+        <section className="w-box w-rlist" aria-label="Requests">
           {instant.length === 0 ? null : (
             <>
               <p className="w-grp u">Urgent · Talk Now</p>
@@ -227,6 +286,19 @@ export default async function AttorneyRequestsPage() {
               <p className="sm b">{NO_REQUESTS}</p>
             </div>
           ) : null}
+          {resolved.status !== "ready" ? (
+            <p className="xs subtle">{RESOLVED_UNAVAILABLE_NOTE}</p>
+          ) : resolved.entries.length === 0 ? null : (
+            <>
+              <p className="w-grp">Resolved</p>
+              {resolved.entries.map((entry) => (
+                <ResolvedRow key={entry.id} entry={entry} />
+              ))}
+              {resolved.more ? (
+                <p className="xs subtle">{MORE_RESOLVED_NOTE}</p>
+              ) : null}
+            </>
+          )}
         </section>
         <section className="w-box w-rdet" aria-label="Request details">
           <div className="w-empty">

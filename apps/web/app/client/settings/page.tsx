@@ -35,9 +35,12 @@ import {
   ClientAccount,
   ClientGate,
   NotAvailableYet,
-  dateText,
 } from "../../../src/presentation/client-account.tsx";
 import { Alert } from "../../../src/presentation/design-system.tsx";
+import {
+  LocalTime,
+  LocalZoneLabel,
+} from "../../../src/presentation/local-time.tsx";
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
 import {
   ACCOUNT_STATE_LABELS,
@@ -171,11 +174,17 @@ export default async function ClientSettingsPage() {
             </div>
             <div className="cx-mrow">
               <span className="muted">Account created</span>
-              <span>{dateText(view.account.createdAt)}</span>
+              <span>
+                <LocalTime at={view.account.createdAt} style="date" />
+              </span>
             </div>
             <div className="cx-mrow">
               <span className="muted">Time zone</span>
-              <span>Times shown in UTC</span>
+              {/* DEV-001 pass 10 (PASS3 T0-3): the browser's own zone (no
+                  zone is stored for the account). */}
+              <span>
+                <LocalZoneLabel prefix="Times shown in" />
+              </span>
             </div>
             <div className="cx-mrow">
               <span className="muted">Sign-in</span>

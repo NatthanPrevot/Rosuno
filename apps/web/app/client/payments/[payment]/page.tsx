@@ -6,7 +6,8 @@
 // client's or an unknown id gets the same not-found page. The receipt shows
 // the client-side amounts of the Request's immutable Fee Calculation, the
 // attempt's recorded state and amounts, and each refund as the ledger
-// recorded it, with every instant in UTC. Rosuno holds no card data, so none
+// recorded it, with every instant in the viewer's zone (DEV-001 pass 10;
+// UTC before the browser names it). Rosuno holds no card data, so none
 // is shown. The wording is fixed and neutral; nothing here states an
 // entitlement or a settlement. DEV-001: the owner's UI/UX design, the client
 // account's payment detail: the price rows, the payment history as the
@@ -27,10 +28,12 @@ import {
   ClientGate,
   ClientPill,
   NotAvailableYet,
-  TIMES_IN_UTC,
-  whenText,
 } from "../../../../src/presentation/client-account.tsx";
 import { Alert } from "../../../../src/presentation/design-system.tsx";
+import {
+  LocalTime,
+  LocalZoneLabel,
+} from "../../../../src/presentation/local-time.tsx";
 import {
   moneyText,
   PAYMENT_STATE_LABELS,
@@ -76,7 +79,10 @@ function HistoryEntry({
       <span className="l-minw0">
         <span className="l-dblock">{label}</span>
       </span>
-      <span className="at">{whenText(at)}</span>
+      {/* DEV-001 pass 10 (PASS3 T0-3): in the viewer's zone. */}
+      <span className="at">
+        <LocalTime at={at} style="day-time" />
+      </span>
     </div>
   );
 }
@@ -163,7 +169,8 @@ export default async function PaymentReceiptPage({
                 Consultation request payment
               </h2>
               <p className="xs subtle">
-                {`Started ${whenText(receipt.createdAt)}`}
+                {"Started "}
+                <LocalTime at={receipt.createdAt} style="day-time" />
               </p>
             </div>
             <ClientPill tone={state.tone}>{state.label}</ClientPill>
@@ -200,7 +207,9 @@ export default async function PaymentReceiptPage({
             <h3 className="sm l-fw600" id="receipt-history">
               Payment history
             </h3>
-            <span className="xs subtle">{TIMES_IN_UTC}</span>
+            <span className="xs subtle">
+              <LocalZoneLabel />
+            </span>
           </div>
           <div className="cx-tl">
             <HistoryEntry label="Started" at={receipt.createdAt} />

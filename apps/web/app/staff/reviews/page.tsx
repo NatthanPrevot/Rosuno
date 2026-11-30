@@ -25,7 +25,6 @@ import { MODERATION_SOURCES } from "../../../src/infrastructure/consultations/co
 import {
   RATING_LABELS,
   REVIEW_STATE_LABELS,
-  utcText,
 } from "../../../src/presentation/completion-labels.ts";
 import {
   Empty,
@@ -37,6 +36,7 @@ import {
 import { requireSteppedUp } from "../../account/gate.ts";
 import { refusalPage, StaffFrame } from "../frame.tsx";
 import { ModerationForm } from "./forms.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Review moderation",
@@ -71,7 +71,7 @@ export default async function ReviewModerationPage({
           is published automatically.
         </p>
       }
-      utc
+      local
     >
       <TabLinks
         label="Reviews by state"
@@ -113,7 +113,14 @@ export default async function ReviewModerationPage({
               <Note>{review.text}</Note>
             )}
             <p className="st-emd">
-              {`Submitted ${utcText(review.submittedAt)}${review.publishedAt === null ? "" : `; published ${utcText(review.publishedAt)}`}`}
+              {"Submitted "}
+              <LocalTime at={review.submittedAt} />
+              {review.publishedAt === null ? null : (
+                <>
+                  {"; published "}
+                  <LocalTime at={review.publishedAt} />
+                </>
+              )}
             </p>
             <ModerationForm review={review.id} state={review.state} />
           </section>

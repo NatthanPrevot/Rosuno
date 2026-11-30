@@ -306,9 +306,16 @@ test("S11B-1 (MBS section 18.6) every page and server action under app/client, a
   // DEV-001: back to the staff home after signing in. DEV-001 (hosted E2E
   // D2): back to the page's own route when it is a plain protected path
   // (the sign-in continuation's checked rules), else the staff home.
+  // DEV-001 hosted E2E r116 R12: a record page's route is rebuilt from its
+  // checked route values first (routePathOf), then held to the same checked
+  // rules, else the staff home.
   assert.match(
     frame,
-    /href=\{`\/sign-in\?continuation=\$\{encodeURIComponent\(protectedContinuationOf\(route\) \?\? "\/staff"\)\}`\}/,
+    /const continuation =\n\s*protectedContinuationOf\(routePathOf\(route, await routeValues\)\) \?\?\n\s*"\/staff";/,
+  );
+  assert.match(
+    frame,
+    /href=\{`\/sign-in\?continuation=\$\{encodeURIComponent\(continuation\)\}`\}/,
   );
   assert.match(frame, /view\.status === "denied"/);
   const actions = [

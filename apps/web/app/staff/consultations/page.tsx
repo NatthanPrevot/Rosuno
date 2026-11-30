@@ -22,22 +22,36 @@
 // upcoming and live consultations of the next 14 days the dashboard's
 // schedule read lists, each opening its own page). The view value is read
 // strictly; anything else is the default.
+//
+// DEV-001 pass 11 (PASS3 S-CONS-1 residual and S-CONS-2; Staff.dc.html
+// Bookings & consultations): two more tabs, "Closed" (view=closed: the
+// completed, cancelled, no-show and technical-failure Consultations, newest
+// first, under the operations capability per jurisdiction, through
+// staff_consultations) and "Awaiting attorney response" (view=awaiting: the
+// Requests waiting for the attorney's decision, soonest deadline first,
+// under referral operations per jurisdiction, through staff_open_requests),
+// each paged by 25. Never a participant's identity.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
 import {
+  resolveConsultationList,
   resolveFamilyExceptions,
   resolveStaleConsultations,
 } from "../../../src/application/consultation-outcomes.ts";
-import { jurisdictionLabel } from "../../../src/application/operations-workspace.ts";
+import {
+  jurisdictionLabel,
+  resolveOpenRequests,
+} from "../../../src/application/operations-workspace.ts";
 import { resolveUpcomingConsultations } from "../../../src/application/staff-dashboard.ts";
 import { OPERATIONS_SOURCES } from "../../../src/infrastructure/consultations/completion-adapter.ts";
+import { OPERATIONS_WORKSPACE_SOURCES } from "../../../src/infrastructure/staff/operations-adapter.ts";
 import { STAFF_DASHBOARD_SOURCES } from "../../../src/infrastructure/staff/staff-dashboard-adapter.ts";
 import {
   FAMILY_TITLES,
   OPERATIONS_NOTE,
-  utcText,
+  outcomeLabelOf,
   WINDOW_BASIS_LABELS,
 } from "../../../src/presentation/completion-labels.ts";
 import { PATH_LABELS } from "../../../src/presentation/consultation-labels.ts";
@@ -61,6 +75,7 @@ import {
   assignOperationsItemAction,
   resolveOperationsItemAction,
 } from "./actions.ts";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Consultation operations",
@@ -69,25 +84,211 @@ export const metadata: Metadata = {
 
 const yes = (value: boolean) => (value ? "yes" : "no");
 
-const COLUMNS = [
-  "Consultation (UTC)",
-  "Attendance",
-  "Payment",
-  "State",
-] as const;
+const COLUMNS = ["Consultation", "Attendance", "Payment", "State"] as const;
 
 const UPCOMING_COLUMNS = [
-  "Time (UTC)",
+  "Time",
   "Consultation",
   "Jurisdiction",
   "State",
 ] as const;
 
-// DEV-001 pass 6: the page's two lists.
+// DEV-001 pass 6: the page's two lists. DEV-001 pass 11: and two more.
 const VIEW_TABS = [
   { href: "/staff/consultations", label: "Outcome due" },
   { href: "/staff/consultations?view=upcoming", label: "Upcoming and live" },
+  { href: "/staff/consultations?view=closed", label: "Closed" },
+  {
+    href: "/staff/consultations?view=awaiting",
+    label: "Awaiting attorney response",
+  },
 ] as const;
+
+const CLOSED_COLUMNS = [
+  "Consultation",
+  "Attendance",
+  "Payment",
+  "Outcome",
+] as const;
+
+const AWAITING_COLUMNS = [
+  "Request",
+  "Decide by",
+  "Jurisdiction",
+  "State",
+] as const;
+
+// DEV-001 pass 11 (S-CONS-1): the closed Consultations, newest first.
+async function ClosedConsultations({ page }: { readonly page: unknown }) {
+  const view = await resolveConsultationList(
+    OPERATIONS_SOURCES,
+    "closed",
+    page,
+  );
+  if (view.status !== "ready") {
+    return refusalPage(view, "/staff/consultations", "Consultation operations");
+  }
+  return (
+    <StaffFrame
+      title="Bookings & consultations"
+      subtitle="Closed consultations, newest first."
+      lead={<p>{OPERATIONS_NOTE}</p>}
+      local
+    >
+      <TabLinks
+        label="Consultation lists"
+        links={VIEW_TABS}
+        current="/staff/consultations?view=closed"
+      />
+      <ListBox label="Closed consultations" columns={CLOSED_COLUMNS}>
+        {view.consultations.length === 0 ? (
+          <Empty
+            title={
+              view.pager.page === 1
+                ? "No closed consultations"
+                : "There are no consultations on this page."
+            }
+            note="Completed, cancelled, no-show and technical-failure consultations appear here."
+          />
+        ) : (
+          view.consultations.map((entry) => (
+            <ListRow
+              key={entry.id}
+              href={`/staff/consultations/${entry.id}`}
+              columns={4}
+            >
+              <Cell label="Consultation" strong>
+                {entry.bookingStart === null ? (
+                  PATH_LABELS[entry.path]
+                ) : (
+                  <LocalTime at={entry.bookingStart} />
+                )}
+                {entry.endedAt === null ? null : (
+                  <>
+                    {" · ended "}
+                    <LocalTime at={entry.endedAt} />
+                  </>
+                )}
+              </Cell>
+              <Cell label="Attendance">
+                {`Attorney ${yes(entry.attorneyJoined)} · client ${yes(entry.clientJoined)} · together ${yes(entry.bothPresent)}`}
+              </Cell>
+              <Cell label="Payment">
+                {entry.paymentState === null
+                  ? "No payment"
+                  : `payment ${entry.paymentState.replaceAll("_", " ")}`}
+              </Cell>
+              <PillCell label="Outcome" tone="neutral">
+                {outcomeLabelOf(entry.outcomeCode) ??
+                  entry.state.replaceAll("_", " ")}
+              </PillCell>
+            </ListRow>
+          ))
+        )}
+      </ListBox>
+      {view.pager.page === 1 && !view.pager.hasNext ? null : (
+        <PagerRow
+          note={`Page ${view.pager.page} of the closed consultations.`}
+          previous={
+            view.pager.page > 1
+              ? `/staff/consultations?view=closed&page=${view.pager.page - 1}`
+              : null
+          }
+          next={
+            view.pager.hasNext
+              ? `/staff/consultations?view=closed&page=${view.pager.page + 1}`
+              : null
+          }
+        />
+      )}
+    </StaffFrame>
+  );
+}
+
+// DEV-001 pass 11 (S-CONS-2): the Requests awaiting the attorney's
+// response, soonest decision deadline first.
+async function AwaitingRequests({ page }: { readonly page: unknown }) {
+  const view = await resolveOpenRequests(OPERATIONS_WORKSPACE_SOURCES, page);
+  if (view.status !== "ready") {
+    return refusalPage(view, "/staff/consultations", "Referral operations");
+  }
+  return (
+    <StaffFrame
+      title="Bookings & consultations"
+      subtitle="Requests waiting for the attorney's response, soonest deadline first."
+      local
+    >
+      <TabLinks
+        label="Consultation lists"
+        links={VIEW_TABS}
+        current="/staff/consultations?view=awaiting"
+      />
+      <ListBox label="Awaiting attorney response" columns={AWAITING_COLUMNS}>
+        {view.requests.length === 0 ? (
+          <Empty
+            title={
+              view.pager.page === 1
+                ? "No request is waiting for an attorney"
+                : "There are no requests on this page."
+            }
+            note="A request appears here once it reaches the attorney, until they accept or decline it or it expires."
+          />
+        ) : (
+          view.requests.map((request) => (
+            <ListRow key={request.id} columns={4}>
+              <Cell label="Request" strong>
+                {[
+                  modalityText(request.modality),
+                  durationText(request.durationMinutes),
+                  PATH_LABELS[request.path],
+                ].join(" · ")}
+                {request.slotStart === null ? null : (
+                  <>
+                    {" · for "}
+                    <LocalTime at={request.slotStart} />
+                  </>
+                )}
+              </Cell>
+              <Cell label="Decide by">
+                {request.decideBy === null ? (
+                  "Not recorded"
+                ) : (
+                  <LocalTime at={request.decideBy} />
+                )}
+              </Cell>
+              <Cell label="Jurisdiction">
+                {jurisdictionLabel(view.names, request.jurisdictionId)}
+              </Cell>
+              <PillCell
+                label="State"
+                tone={request.expiredDue ? "warning" : "neutral"}
+              >
+                {request.expiredDue
+                  ? "Past its deadline"
+                  : "Waiting for the attorney"}
+              </PillCell>
+            </ListRow>
+          ))
+        )}
+      </ListBox>
+      {view.pager.page === 1 && !view.pager.hasNext ? null : (
+        <PagerRow
+          note={`Page ${view.pager.page} of the requests waiting for an attorney.`}
+          previous={
+            view.pager.page > 1
+              ? `/staff/consultations?view=awaiting&page=${view.pager.page - 1}`
+              : null
+          }
+          next={
+            view.pager.hasNext
+              ? `/staff/consultations?view=awaiting&page=${view.pager.page + 1}`
+              : null
+          }
+        />
+      )}
+    </StaffFrame>
+  );
+}
 
 async function UpcomingConsultations() {
   const view = await resolveUpcomingConsultations(STAFF_DASHBOARD_SOURCES);
@@ -99,7 +300,7 @@ async function UpcomingConsultations() {
       title="Bookings & consultations"
       subtitle="Upcoming and live consultations in the next 14 days."
       lead={<p>{OPERATIONS_NOTE}</p>}
-      utc
+      local
     >
       <TabLinks
         label="Consultation lists"
@@ -123,9 +324,19 @@ async function UpcomingConsultations() {
               columns={4}
             >
               <Cell label="Time" strong>
-                {item.startsAt === null
-                  ? PATH_LABELS[item.path]
-                  : `${utcText(item.startsAt)} to ${item.endsAt === null ? "" : utcText(item.endsAt)}`}
+                {item.startsAt === null ? (
+                  PATH_LABELS[item.path]
+                ) : (
+                  <>
+                    <LocalTime at={item.startsAt} />
+                    {item.endsAt === null ? null : (
+                      <>
+                        {" to "}
+                        <LocalTime at={item.endsAt} />
+                      </>
+                    )}
+                  </>
+                )}
               </Cell>
               <Cell label="Consultation">
                 {[
@@ -177,6 +388,12 @@ export default async function StaffConsultationsPage({
   if (list === "upcoming") {
     return UpcomingConsultations();
   }
+  if (list === "closed") {
+    return ClosedConsultations({ page });
+  }
+  if (list === "awaiting") {
+    return AwaitingRequests({ page });
+  }
   const view = await resolveStaleConsultations(OPERATIONS_SOURCES, page);
   if (view.status !== "ready") {
     return refusalPage(view, "/staff/consultations", "Consultation operations");
@@ -194,7 +411,7 @@ export default async function StaffConsultationsPage({
       title="Bookings & consultations"
       subtitle="Consultations waiting for an outcome, and the operations review items."
       lead={<p>{OPERATIONS_NOTE}</p>}
-      utc
+      local
     >
       <TabLinks
         label="Consultation lists"
@@ -227,12 +444,24 @@ export default async function StaffConsultationsPage({
               sub
             >
               <Cell label="Consultation" strong>
-                {entry.bookingStart === null
-                  ? PATH_LABELS[entry.path]
-                  : `${utcText(entry.bookingStart)} to ${entry.bookingEnd === null ? "" : utcText(entry.bookingEnd)}`}
+                {entry.bookingStart === null ? (
+                  PATH_LABELS[entry.path]
+                ) : (
+                  <>
+                    <LocalTime at={entry.bookingStart} />
+                    {entry.bookingEnd === null ? null : (
+                      <>
+                        {" to "}
+                        <LocalTime at={entry.bookingEnd} />
+                      </>
+                    )}
+                  </>
+                )}
               </Cell>
               <Cell label="">
-                {`Outcome may be recorded since ${utcText(entry.recordableSince)} (${WINDOW_BASIS_LABELS[entry.windowBasis]})`}
+                {"Outcome may be recorded since "}
+                <LocalTime at={entry.recordableSince} />
+                {` (${WINDOW_BASIS_LABELS[entry.windowBasis]})`}
               </Cell>
               <Cell label="Attendance">
                 {`Attorney ${yes(entry.attorneyJoined)} · client ${yes(entry.clientJoined)} · together ${yes(entry.bothPresent)}`}

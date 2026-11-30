@@ -852,11 +852,34 @@ let licenceNumber = 0;
 // One synthetic attorney: User, Attorney Profile, a licence with fresh
 // verification evidence in each given jurisdiction, practice-area
 // authorisations, and optional all-day availability (UTC, every weekday).
+// DEV-001 pass 8 (fixture robustness): the synthetic attorneys'
+// availability zone, a whole-hour offset from UTC chosen when the proof
+// starts so that local midnight, where one day's availability window ends
+// and the next begins, falls about twelve hours from now. A Talk Now Request
+// (now to now plus its length) or a slot starting near now is then inside one
+// window whatever the hour the proof runs (with 'UTC' the Hold-stage
+// fixture's slot five minutes ahead crossed midnight between about 23:25 and
+// 24:00 UTC and was refused as outside_availability instead of too_late),
+// and slots on UTC whole and half hours never straddle a window's end. Used
+// for the attorney of that probe only; every assertion is unchanged.
+// (Etc/GMT names invert the sign: Etc/GMT-5 is five hours ahead of UTC.)
+const AVAILABILITY_ZONE = (() => {
+  const offset = 12 - new Date().getUTCHours();
+  return offset === 0
+    ? "UTC"
+    : offset > 0
+      ? `Etc/GMT-${offset}`
+      : `Etc/GMT+${-offset}`;
+})();
+
 function attorney({
   name,
   jurisdictions = [],
   areas = [],
   available = true,
+  // DEV-001 pass 8 (fixture robustness): the zone of the recurring
+  // availability rules; UTC unless a probe needs AVAILABILITY_ZONE.
+  zone = "UTC",
 } = {}) {
   const account = newAccount();
   const profile = uid();
@@ -883,7 +906,7 @@ function attorney({
     for (let weekday = 1; weekday <= 7; weekday += 1) {
       sql(
         `insert into public.availability_rules (attorney_id, rule_kind, timezone_name, weekday, local_start_time, local_end_time, effective_from, active)
-         values ('${profile}', 'recurring', 'UTC', ${weekday}, '00:00', '24:00', current_date - 7, true);`,
+         values ('${profile}', 'recurring', ${lit(zone)}, ${weekday}, '00:00', '24:00', current_date - 7, true);`,
       );
     }
   }
@@ -1261,7 +1284,11 @@ function seed() {
     jurisdictions: [J.A, J.C, J.D],
   });
   instant(world.dot);
-  world.cy = attorney({ name: "Cy Synthetic", jurisdictions: [J.C] });
+  world.cy = attorney({
+    name: "Cy Synthetic",
+    jurisdictions: [J.C],
+    zone: AVAILABILITY_ZONE,
+  });
   world.stranger = newClient(["submitted"]);
 }
 

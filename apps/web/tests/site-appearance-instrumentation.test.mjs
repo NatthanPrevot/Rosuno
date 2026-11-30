@@ -518,6 +518,11 @@ test("SI-6 no stylesheet selects a data-rz attribute; the three hook tokens are 
     "app/styles/layout.css | .rz .l-h26-bgink-cfff, .rzw .l-h26-bgink-cfff | color: var(--rz-on-ink, #fff) !important",
     "app/styles/layout.css | .rz .l-w28-h28-r50pc-dgrid-picenter-bgink-c8181b, .rzw .l-w28-h28-r50pc-dgrid-picenter-bgink-c8181b | color: var(--rz-on-ink, #fff) !important",
     "app/styles/layout.css | .rz .l-w30-h30-r50pc-dgrid-picenter-bgink-cfff, .rzw .l-w30-h30-r50pc-dgrid-picenter-bgink-cfff | color: var(--rz-on-ink, #fff) !important",
+    // DEV-001 pass 10 (PASS3 N-C12): the slot calendar's chosen date and
+    // time, the canonical radio forms of the owner's .cal .d.sel and .slot.on
+    // below, read the same hook with the same literal fallback.
+    "app/styles/product-client.css | .rz .rz-slotcal .cal .d.av:has(input:checked) | color: var(--rz-on-ink, #fff)",
+    "app/styles/product-client.css | .rz .rz-slotcal .slot:has(input:checked) | color: var(--rz-on-ink, #fff)",
     "app/styles/product-staff.css | .W.st button.btn-ink | color: var(--rz-on-ink, #fff)",
     "app/styles/site.css | .rz .rz-ink | color: var(--rz-on-ink, #fff)",
     "app/styles/staff.css | .W.st .st-nav .w-ni.on | color: var(--rz-on-ink, #fff)",

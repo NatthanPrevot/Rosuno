@@ -76,8 +76,10 @@ export { QUESTION_SET_COLUMNS } from "./intake-question-set.ts";
 
 export const CLIENT_PROFILE_COLUMNS = "id, user_id";
 export const INTAKE_COLUMNS = "id, client_id, state, created_at, closed_at";
+// DEV-001 pass 10 (PASS3 C-INT-2): with the latest version's practice area,
+// so each listed legal matter is titled by it.
 export const REVISION_SUMMARY_COLUMNS =
-  "intake_id, revision_number, created_at";
+  "intake_id, revision_number, practice_area_id, created_at";
 export const REVISION_COLUMNS =
   "intake_id, revision_number, question_set_id, practice_area_id, description, structured_answers, created_at";
 export const ASSESSMENT_COLUMNS =
@@ -357,6 +359,7 @@ function readIntake(row: unknown): IntakeRecord | null {
 type RevisionSummary = {
   readonly intakeId: string;
   readonly revisionNumber: number;
+  readonly practiceAreaId: string | null;
   readonly createdAt: string;
 };
 
@@ -364,11 +367,13 @@ function readRevisionSummary(row: unknown): RevisionSummary | null {
   const fields = readExact(row, REVISION_SUMMARY_COLUMNS.split(", "));
   const intakeId = fields?.get("intake_id");
   const revisionNumber = fields?.get("revision_number");
+  const practiceAreaId = fields?.get("practice_area_id");
   const createdAt = fields?.get("created_at");
   if (
     !isUuid(intakeId) ||
     !Number.isSafeInteger(revisionNumber) ||
     (revisionNumber as number) < 1 ||
+    !(practiceAreaId === null || isUuid(practiceAreaId)) ||
     !isTimestamp(createdAt)
   ) {
     return null;
@@ -376,6 +381,7 @@ function readRevisionSummary(row: unknown): RevisionSummary | null {
   return Object.freeze({
     intakeId,
     revisionNumber: revisionNumber as number,
+    practiceAreaId: practiceAreaId as string | null,
     createdAt,
   });
 }
@@ -408,6 +414,7 @@ function readRevision(row: unknown): RevisionRecord | null {
   const summary = readRevisionSummary({
     intake_id: fields.get("intake_id"),
     revision_number: fields.get("revision_number"),
+    practice_area_id: fields.get("practice_area_id"),
     created_at: fields.get("created_at"),
   });
   const questionSetId = fields.get("question_set_id");
@@ -670,6 +677,11 @@ export type IntakeSummary = {
   readonly createdAt: string;
   readonly lastSavedAt: string | null;
   readonly revisions: number;
+  // DEV-001 pass 10 (PASS3 C-INT-2): the public name of the practice area
+  // the latest saved version chose, from the client practice-area catalog;
+  // null without one, or when the catalog cannot be read (the date titles
+  // the matter then).
+  readonly practiceArea: string | null;
 };
 
 export type WorkspaceView =
@@ -767,14 +779,31 @@ export async function resolveClientWorkspace(
     if (sets === null) {
       return UNAVAILABLE;
     }
+    // DEV-001 pass 10 (PASS3 C-INT-2): the practice areas' public names,
+    // read once and only when a shown version chose one; an unreadable
+    // catalog names none (the list is shown with its dates, as before).
+    const summaries = latest as readonly (RevisionSummary | null)[];
+    const areas = summaries.some(
+      (summary) => summary !== null && summary.practiceAreaId !== null,
+    )
+      ? listOf(
+          await attempt(() => reads.practiceAreas()),
+          readPracticeAreaEntry,
+        )
+      : null;
     const view = shown.map((intake, index) => {
-      const summary = latest[index] as RevisionSummary | null;
+      const summary = summaries[index];
+      const areaId = summary?.practiceAreaId ?? null;
       return Object.freeze({
         id: intake.id,
         state: intake.state,
         createdAt: intake.createdAt,
         lastSavedAt: summary?.createdAt ?? null,
         revisions: summary?.revisionNumber ?? 0,
+        practiceArea:
+          areaId === null
+            ? null
+            : (areas?.find((area) => area.id === areaId)?.name ?? null),
       });
     });
     return Object.freeze({

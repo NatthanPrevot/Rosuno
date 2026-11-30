@@ -480,6 +480,11 @@ export type QueueEntry = {
   readonly stage: ProfileState | null;
   readonly pendingRequests: number;
   readonly licenseClaims: number;
+  // DEV-001 pass 11 (PASS3 S-APP-3): for a profile under review, the
+  // profile's last change as the queue read already answers it (its
+  // submission: an attorney cannot edit a profile under review); null
+  // otherwise or out of scope.
+  readonly waitingSince: string | null;
 };
 
 export type StaffQueueView =
@@ -706,6 +711,7 @@ export async function resolveStaffQueue(
         stage: null,
         pendingRequests: 0,
         licenseClaims: 0,
+        waitingSince: null,
       });
     }
     for (const profile of profiles) {
@@ -715,6 +721,8 @@ export async function resolveStaffQueue(
           ...entry,
           name: profile.displayName?.trim() || "Name not provided",
           stage: profile.state,
+          waitingSince:
+            profile.state === "under_review" ? profile.updatedAt : null,
         });
       }
     }

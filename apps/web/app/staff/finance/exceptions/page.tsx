@@ -37,7 +37,6 @@ import { FINANCE_SOURCES } from "../../../../src/infrastructure/payments/payment
 import {
   EXCEPTION_STATUS_LINKS,
   SEVERITY_TONES,
-  utcText,
 } from "../../../../src/presentation/payment-labels.ts";
 import {
   Block,
@@ -51,6 +50,7 @@ import {
 import { requireSteppedUp } from "../../../account/gate.ts";
 import { refusalPage, StaffFrame } from "../../frame.tsx";
 import { AssignExceptionForm, ResolveExceptionForm } from "../forms.tsx";
+import { LocalTime } from "../../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Reconciliation exceptions",
@@ -86,7 +86,7 @@ export default async function ReconciliationExceptionsPage({
           silently.
         </p>
       }
-      utc
+      local
     >
       <TabLinks
         label="Exceptions by status"
@@ -124,7 +124,7 @@ export default async function ReconciliationExceptionsPage({
             </div>
             <KeyValues
               items={[
-                ["Detected", utcText(exception.detectedAt)],
+                ["Detected", <LocalTime at={exception.detectedAt} />],
                 ["From", exception.sourceType.replaceAll("_", " ")],
                 [
                   "Assignment",
@@ -150,7 +150,13 @@ export default async function ReconciliationExceptionsPage({
             <QuietNote>{exception.evidence}</QuietNote>
             {exception.status === "resolved" ? (
               <Block title="Resolution">
-                <p className="st-note">{`Resolved ${exception.resolvedAt === null ? "" : utcText(exception.resolvedAt)}: ${exception.resolutionNotes ?? ""}`}</p>
+                <p className="st-note">
+                  {"Resolved "}
+                  {exception.resolvedAt === null ? null : (
+                    <LocalTime at={exception.resolvedAt} />
+                  )}
+                  {`: ${exception.resolutionNotes ?? ""}`}
+                </p>
               </Block>
             ) : (
               <>

@@ -10,6 +10,8 @@
 // which of the attorney's own offers a withdrawal concerns; the server checks
 // that ownership itself. Plain entries are kept when React resets a form
 // after a refused submission (MVP-001 D-2).
+//
+// DEV-001 pass 11: one price form per permitted length (below).
 
 import { useActionState } from "react";
 
@@ -54,13 +56,19 @@ function Outcome({ state }: { readonly state: OfferActionState }) {
   );
 }
 
+// DEV-001 pass 11 (PASS3 A-PRICE-2; Attorney.dc.html Offerings & fees): the
+// price form of one permitted length (the design's one row per length): the
+// length is the row's own (a hidden field, checked again by the server like
+// every field), the type and currency are chosen from the platform's
+// permitted types and the attorney's allowed currencies, and the price is the
+// attorney's own entry. Nothing is prefilled.
 export function SetOfferForm({
+  duration,
   modalities,
-  durations,
   currencies,
 }: {
+  readonly duration: number;
   readonly modalities: readonly string[];
-  readonly durations: readonly number[];
   readonly currencies: readonly string[];
 }) {
   const [state, formAction, pending] = useActionState(
@@ -72,10 +80,10 @@ export function SetOfferForm({
       action={formAction}
       onReset={keepEntries(["modality", "duration", "currency", "price"])}
     >
-      <Stack>
+      <Stack gap="tight">
         <Outcome state={state} />
         <SelectField
-          id="offer-modality"
+          id={`offer-modality-${duration}`}
           name="modality"
           label="Consultation type"
           defaultValue={modalities[0]}
@@ -87,21 +95,9 @@ export function SetOfferForm({
             </option>
           ))}
         </SelectField>
+        <input type="hidden" name="duration" value={String(duration)} />
         <SelectField
-          id="offer-duration"
-          name="duration"
-          label="Length"
-          defaultValue={String(durations[0])}
-          errors={errorsOf(state, "duration")}
-        >
-          {durations.map((minutes) => (
-            <option key={minutes} value={String(minutes)}>
-              {durationText(minutes)}
-            </option>
-          ))}
-        </SelectField>
-        <SelectField
-          id="offer-currency"
+          id={`offer-currency-${duration}`}
           name="currency"
           label="Currency"
           defaultValue={currencies[0]}
@@ -114,18 +110,18 @@ export function SetOfferForm({
           ))}
         </SelectField>
         <TextField
-          id="offer-price"
+          id={`offer-price-${duration}`}
           name="price"
-          label="Your price"
+          label={`Your fee for ${durationText(duration)}`}
           hint={PRICE_HINT}
           inputMode="decimal"
           autoComplete="off"
           required
-          errors={errorsOf(state, "price")}
+          errors={errorsOf(state, "price") ?? errorsOf(state, "duration")}
         />
         <Cluster>
           <Button variant="primary" type="submit" disabled={pending}>
-            Save price
+            Save fee
           </Button>
         </Cluster>
       </Stack>

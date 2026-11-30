@@ -169,6 +169,18 @@ const nextConfig: NextConfig = {
   // Build and dev output goes to dist/, which the root .gitignore already
   // ignores. Prettier reads that file too, so format:check never scans output.
   distDir: "dist",
+  // DEV-001 (hosted E2E r116 R2): a Server Action request body may be at
+  // most 2 MB instead of the 1 MB default, so a file over an upload's own
+  // ceiling (1,000,000 bytes for documents and evidence, 900,000 for images)
+  // still reaches its action and gets that field's own message; the rest is
+  // room for the multipart boundaries, part headers and the form's other
+  // fields. Each action still checks its own ceiling before reading a file,
+  // and Next.js refuses a larger body before any action runs.
+  experimental: {
+    serverActions: {
+      bodySizeLimit: "2mb",
+    },
+  },
   async headers() {
     return [
       {

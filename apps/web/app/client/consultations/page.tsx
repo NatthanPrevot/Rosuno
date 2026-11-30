@@ -19,7 +19,8 @@
 // sources, which re-verify the client), 25 a page: the page value only names
 // the page and is read in the Pending view only. Each Request shows the
 // attorney's presentable name, the path, the time asked for and the response
-// deadline (UTC) and links to its request page; one the server reports past
+// deadline (DEV-001 pass 10: in the viewer's zone) and links to its request
+// page; one the server reports past
 // its deadline is shown expired, as the request page shows it. The Pending
 // count is that of the first page (25 and more when another page follows).
 // Each Consultation shows the attorney's presentable name and the client's
@@ -51,8 +52,6 @@ import {
   ModalityIcon,
   RequestRows,
   RowChevron,
-  TIMES_IN_UTC,
-  whenText,
 } from "../../../src/presentation/client-account.tsx";
 import {
   CLIENT_GROUPS,
@@ -65,6 +64,11 @@ import {
   PATH_LABELS,
 } from "../../../src/presentation/consultation-labels.ts";
 import { Alert } from "../../../src/presentation/design-system.tsx";
+import { JoinAction } from "../../../src/presentation/join-window.tsx";
+import {
+  LocalTime,
+  LocalZoneLabel,
+} from "../../../src/presentation/local-time.tsx";
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../sign-in/actions.ts";
 
@@ -93,13 +97,15 @@ const VIEWS = Object.freeze({
   past: ["ended", "cancelled"],
 } as const satisfies Record<string, readonly Group[]>);
 
-function whenOf(entry: ClientConsultationEntry): string {
-  if (entry.bookingStart !== null) {
-    return whenText(entry.bookingStart);
-  }
-  return entry.startedAt === null
-    ? PATH_LABELS[entry.path]
-    : whenText(entry.startedAt);
+// DEV-001 pass 10 (PASS3 T0-3): in the viewer's zone (UTC, labelled, before
+// the browser names it).
+function WhenOf({ entry }: { readonly entry: ClientConsultationEntry }) {
+  const at = entry.bookingStart ?? entry.startedAt;
+  return at === null ? (
+    <>{PATH_LABELS[entry.path]}</>
+  ) : (
+    <LocalTime at={at} style="day-time" />
+  );
 }
 
 // DEV-001: the owner's UI/UX design's row: the attorney's presentable name
@@ -112,7 +118,8 @@ function ConsultationRow({
   readonly entry: ClientConsultationEntry;
   readonly party: ConsultationParty | null;
 }) {
-  const state = CLIENT_STATE_LABELS[clientDisplayStateOf(entry)];
+  const shown = clientDisplayStateOf(entry);
+  const state = CLIENT_STATE_LABELS[shown];
   const outcome = outcomeLabelOf(entry.outcomeCode);
   const name = party?.attorneyName ?? null;
   const matter = [
@@ -135,7 +142,9 @@ function ConsultationRow({
           <span className="cx-rm l-dblock">{matter}</span>
         </span>
         <span className="l-minw0">
-          <span className="cx-rw l-dblock">{whenOf(entry)}</span>
+          <span className="cx-rw l-dblock">
+            <WhenOf entry={entry} />
+          </span>
           {name === null ? (
             entry.durationMinutes === null ? null : (
               <span className="cx-rw2 l-dblock">
@@ -157,6 +166,24 @@ function ConsultationRow({
         </span>
         <RowChevron />
       </a>
+      {/* DEV-001 pass 10 (PASS3 N-C5): on an upcoming row, Join once the
+          server reports the window open (ready) or the consultation live,
+          else disabled with when it opens. */}
+      {shown === "live" ||
+      shown === "ready" ||
+      shown === "created" ||
+      shown === "scheduled" ? (
+        <div className="cx-x2 rz-cx-join">
+          <div className="cx-xacts">
+            <JoinAction
+              id={entry.id}
+              href={`/client/consultations/${entry.id}`}
+              active={shown === "live" || shown === "ready"}
+              opensAt={entry.opensAt}
+            />
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -311,7 +338,9 @@ export default async function ClientConsultationsPage({
               </a>
             </nav>
           </div>
-          <span className="cx-note">{TIMES_IN_UTC}</span>
+          <span className="cx-note">
+            <LocalZoneLabel />
+          </span>
         </div>
         {pending ? (
           <>
@@ -384,6 +413,10 @@ export default async function ClientConsultationsPage({
         <nav className="rz-cx-links" aria-label="More about your consultations">
           <a className="cx-link" href="/client/messages">
             Messages
+          </a>
+          {/* DEV-001 pass 9 (PASS3 REC-5): the documents across them. */}
+          <a className="cx-link" href="/client/documents">
+            Documents
           </a>
           <a className="cx-link" href="/client/reviews">
             Your reviews

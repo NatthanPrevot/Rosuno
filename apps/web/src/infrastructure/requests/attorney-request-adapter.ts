@@ -2,7 +2,8 @@
 //
 // Builds the attorney request ports for one request. Every call goes through
 // the request-scoped, unprivileged server client (the publishable key and the
-// request's own cookie session): the attorney's queue and one Request, the
+// request's own cookie session): the attorney's queue and one Request (DEV-001
+// pass 9: and the attorney's resolved Requests), the
 // PS-A2 environment accessor, and the two decision functions (accepting and
 // declining), so the database decides the actor, the aal2 session and the
 // attorney's own approved profile from the request's own authenticated
@@ -256,6 +257,11 @@ export function createAttorneyRequestReads(
         queue: () =>
           observedRead("attorney_requests", deadlineMs, () =>
             client.rpc("attorney_requests"),
+          ),
+        // DEV-001 pass 9: the attorney's resolved Requests (no argument).
+        resolved: () =>
+          observedRead("attorney_requests_resolved", deadlineMs, () =>
+            client.rpc("attorney_requests_resolved"),
           ),
         request: (requestId: string) =>
           isRequestId(requestId)

@@ -14,9 +14,15 @@
 // the Dashboard): the design's headline figures, each one exact count the
 // summary answered, above one panel per counted metric with its states,
 // counts and oldest entries. Nothing is summed, estimated or sampled.
+//
+// DEV-001 pass 11 (PASS3 S-DASH-2): the at-a-glance metrics link to the
+// lists they count (the Requests awaiting the attorney, the upcoming and live
+// Consultations, those needing an outcome, the escalated jobs); each list
+// page decides its own access.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
+import type { ReactNode } from "react";
 
 import {
   resolveOperationsDashboard,
@@ -28,7 +34,6 @@ import {
   FAMILY_LABELS,
   METRIC_TITLES,
   OPERATIONS_INTRO,
-  utcText,
 } from "../../../src/presentation/operations-labels.ts";
 import {
   Metric,
@@ -38,6 +43,7 @@ import {
 } from "../../../src/presentation/staff-workspace.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { refusalPage, StaffFrame } from "../frame.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Operations dashboard",
@@ -78,10 +84,15 @@ function countOf(
   return counts[metric]?.find((count) => count.dimension === dimension) ?? null;
 }
 
-function oldestNote(count: SummaryCount | null, none: string): string {
-  return count === null || count.oldestAt === null
-    ? none
-    : `Oldest ${utcText(count.oldestAt)}`;
+function oldestNote(count: SummaryCount | null, none: string): ReactNode {
+  return count === null || count.oldestAt === null ? (
+    none
+  ) : (
+    <>
+      {"Oldest "}
+      <LocalTime at={count.oldestAt} />
+    </>
+  );
 }
 
 // The design's count table in a panel: each state, its count and its oldest
@@ -105,7 +116,7 @@ function CountTable({
             Count
           </th>
           <th scope="col" className="r">
-            Oldest (UTC)
+            Oldest
           </th>
         </tr>
       </thead>
@@ -115,7 +126,11 @@ function CountTable({
             <th scope="row">{dimensionLabel(count.dimension)}</th>
             <td className="r num">{count.value}</td>
             <td className="d num">
-              {count.oldestAt === null ? "—" : utcText(count.oldestAt)}
+              {count.oldestAt === null ? (
+                "—"
+              ) : (
+                <LocalTime at={count.oldestAt} />
+              )}
             </td>
           </tr>
         ))}
@@ -142,13 +157,14 @@ export default async function OperationsDashboardPage() {
       title="Dashboard"
       subtitle="Operations: counts from the database at the moment this page was loaded."
       lead={<p>{OPERATIONS_INTRO}</p>}
-      utc
+      local
     >
       <Metrics label="At a glance" count={4}>
         <Metric
           label="Awaiting the attorney"
           value={awaiting?.value ?? "—"}
           note={oldestNote(awaiting, "No request waiting")}
+          href="/staff/consultations?view=awaiting"
         />
         <Metric
           label="In progress now"
@@ -158,11 +174,13 @@ export default async function OperationsDashboardPage() {
               ? "Live now"
               : "No consultation is live"
           }
+          href="/staff/consultations?view=upcoming"
         />
         <Metric
           label="Need an outcome"
           value={stale?.value ?? "—"}
           note={oldestNote(stale, "None waiting")}
+          href="/staff/consultations"
         />
         <Metric
           label="Escalated jobs"

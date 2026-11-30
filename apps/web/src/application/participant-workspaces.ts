@@ -10,7 +10,8 @@
 // an identifier). The dashboards and the week view reuse the existing use
 // cases and reads unchanged and only summarize what they answer. DEV-001
 // adds two more such reads: one page of the client's Requests across their
-// Intakes, and the attorney's activity counts for a period.
+// Intakes, and the attorney's activity counts for a period (pass 9: and the
+// client's documents across their Consultations, attorney_documents' mirror).
 //
 // Nothing here decides anything the database decides: every answer is read
 // strictly (an unexpected column, value or combination makes the whole
@@ -30,6 +31,7 @@ import { resolveProfessionalSetup } from "./attorney-professional.ts";
 import type { AttorneyQueueView } from "./attorney-requests.ts";
 import {
   CALENDAR_DAYS,
+  isTimeZone,
   readCalendarEntry,
   type AttorneyScheduleSources,
   type CalendarEntry,
@@ -97,6 +99,7 @@ import {
   staffPageRows,
   type StaffPager,
 } from "./workspace-support.ts";
+import { zonedDateOf, zonedDayStart } from "./zone-clock.ts";
 
 // ---------------------------------------------------------------------------
 // Vocabulary and ports
@@ -167,6 +170,10 @@ export const ATTORNEY_DOCUMENT_COLUMNS = Object.freeze([
   "accessible",
 ]);
 
+// DEV-001 pass 9: the client's documents across their Consultations
+// (client_documents), the attorney read's own columns.
+export const CLIENT_DOCUMENT_COLUMNS = ATTORNEY_DOCUMENT_COLUMNS;
+
 export const RECORD_KINDS = Object.freeze([
   "license",
   "insurance",
@@ -201,6 +208,14 @@ export const CLIENT_REQUEST_COLUMNS = Object.freeze([
   "response_deadline_at",
   "created_at",
   "consultation_id",
+]);
+
+// DEV-001 pass 8: the client's newest accepted Talk Now Request whose
+// Consultation has not ended, at most one (client_talk_now_consultation).
+export const CLIENT_TALK_NOW_CONSULTATION_COLUMNS = Object.freeze([
+  "request_id",
+  "consultation_id",
+  "attorney_display_name",
 ]);
 
 // The segments the database pages the client's Requests by: the undecided
@@ -266,6 +281,10 @@ export type ClientWorkspaceReads = {
     segment: RequestSegment,
     offset: number,
   ) => Promise<RowsResult>;
+  // DEV-001 pass 8: client_talk_now_consultation()
+  readonly talkNowConsultation: () => Promise<RowsResult>;
+  // DEV-001 pass 9: client_documents()
+  readonly documents: () => Promise<RowsResult>;
 };
 
 export type AttorneyWorkspaceReads = {
@@ -435,7 +454,9 @@ function readThread(row: unknown): MessageThread | null {
   });
 }
 
-export type AttorneyDocument = {
+// One current document version a participant may see (DEV-001 pass 9: the
+// client's as well as the attorney's).
+export type ParticipantDocument = {
   readonly consultationId: string;
   readonly documentId: string;
   readonly versionLabel: string;
@@ -447,8 +468,14 @@ export type AttorneyDocument = {
   readonly sharing: "active" | "revoked";
   readonly accessible: boolean;
 };
+export type AttorneyDocument = ParticipantDocument;
 
-function readDocument(row: unknown): AttorneyDocument | null {
+// One document row as the reader's own read answers it: mine exactly when
+// the reader's role uploaded it, and the reader's own upload always opens.
+function readDocumentOf(
+  row: unknown,
+  reader: ThreadRole,
+): ParticipantDocument | null {
   const f = readExact(row, ATTORNEY_DOCUMENT_COLUMNS);
   if (f === null) {
     return null;
@@ -475,7 +502,7 @@ function readDocument(row: unknown): AttorneyDocument | null {
     !isTimestamp(createdAt) ||
     !isOneOf(THREAD_ROLES, uploadedBy) ||
     typeof mine !== "boolean" ||
-    mine !== (uploadedBy === "attorney") ||
+    mine !== (uploadedBy === reader) ||
     (sharing !== "active" && sharing !== "revoked") ||
     typeof accessible !== "boolean" ||
     (mine && !accessible)
@@ -495,6 +522,9 @@ function readDocument(row: unknown): AttorneyDocument | null {
     accessible,
   });
 }
+
+const readDocument = (row: unknown) => readDocumentOf(row, "attorney");
+const readClientDocument = (row: unknown) => readDocumentOf(row, "client");
 
 export type ComplianceRecord = {
   readonly kind: RecordKind;
@@ -859,6 +889,111 @@ export async function resolveClientRequests(
   }
 }
 
+// DEV-001 pass 8: the client's accepted Talk Now Request and its
+// Consultation, which has not ended (the Talk Now bar's accepted variant).
+export type TalkNowConsultation = {
+  readonly requestId: string;
+  readonly consultationId: string;
+  readonly attorneyName: string | null;
+};
+
+export type TalkNowConsultationView =
+  | {
+      readonly status: "ready";
+      readonly consultation: TalkNowConsultation | null;
+    }
+  | Refusal;
+
+function readTalkNowConsultation(row: unknown): TalkNowConsultation | null {
+  const f = readExact(row, CLIENT_TALK_NOW_CONSULTATION_COLUMNS);
+  if (f === null) {
+    return null;
+  }
+  const requestId = f.get("request_id");
+  const consultationId = f.get("consultation_id");
+  const name = f.get("attorney_display_name");
+  if (
+    !isUuid(requestId) ||
+    !isUuid(consultationId) ||
+    !(name === null || isName(name))
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    requestId,
+    consultationId,
+    attorneyName: name as string | null,
+  });
+}
+
+// The client's newest accepted Talk Now Request whose Consultation has not
+// ended, or none. The database decides which one and re-verifies the client;
+// more than one row, or a malformed one, makes it unavailable. It never
+// throws.
+export async function resolveClientTalkNowConsultation(
+  sources: ClientWorkspaceSources,
+): Promise<TalkNowConsultationView> {
+  try {
+    const access = await admittedClient(sources.clientIntake);
+    if (access !== "granted") {
+      return access;
+    }
+    const reads = await portFrom(sources.reads);
+    if (reads === null) {
+      return UNAVAILABLE;
+    }
+    const rows = rowsOf(await attempt(() => reads.talkNowConsultation()));
+    if (rows === null || rows.length > 1) {
+      return UNAVAILABLE;
+    }
+    if (rows.length === 0) {
+      return Object.freeze({ status: "ready", consultation: null });
+    }
+    const consultation = readTalkNowConsultation(rows[0]);
+    return consultation === null
+      ? UNAVAILABLE
+      : Object.freeze({ status: "ready", consultation });
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// DEV-001 pass 9: the current document versions the client may see across
+// their own Consultations, newest first (at most 200, and whether more
+// exist), each by the Consultation's own document rule. It never throws.
+export async function resolveClientDocuments(
+  sources: ClientWorkspaceSources,
+): Promise<DocumentsView> {
+  try {
+    const access = await admittedClient(sources.clientIntake);
+    if (access !== "granted") {
+      return access;
+    }
+    const reads = await portFrom(sources.reads);
+    if (reads === null) {
+      return UNAVAILABLE;
+    }
+    const rows = rowsOf(await attempt(() => reads.documents()));
+    if (rows === null || rows.length > MAX_DOCUMENTS + 1) {
+      return UNAVAILABLE;
+    }
+    const documents = readRows(rows, readClientDocument);
+    if (
+      documents === null ||
+      new Set(documents.map((d) => d.documentId)).size !== documents.length
+    ) {
+      return UNAVAILABLE;
+    }
+    return Object.freeze({
+      status: "ready",
+      documents: Object.freeze(documents.slice(0, MAX_DOCUMENTS)),
+      more: documents.length > MAX_DOCUMENTS,
+    });
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
 export type ThreadsView =
   | { readonly status: "ready"; readonly threads: readonly MessageThread[] }
   | Refusal;
@@ -1000,7 +1135,7 @@ export async function resolveAttorneyHistory(
 export type DocumentsView =
   | {
       readonly status: "ready";
-      readonly documents: readonly AttorneyDocument[];
+      readonly documents: readonly ParticipantDocument[];
       readonly more: boolean;
     }
   | Refusal;
@@ -1522,18 +1657,26 @@ export type ScheduleWeekView =
       readonly previous: string | null;
       readonly next: string | null;
       readonly today: string;
+      // DEV-001 pass 11 (PASS3 N-A3): the zone whose local days the week
+      // shows (UTC unless the page names the schedule's zone).
+      readonly zone: string;
     }
   | Refusal;
 
 const dateText = (epoch: number) => new Date(epoch).toISOString().slice(0, 10);
 
 // The first day of the week a query value names: a whole UTC date inside the
-// span; today for anything else.
-export function weekStartOf(value: unknown, now: number): string {
+// span; today for anything else (DEV-001 pass 11: the zone's today when the
+// week is laid out in a zone; the span stays counted from the UTC date).
+export function weekStartOf(
+  value: unknown,
+  now: number,
+  zoneToday: string = dateText(now),
+): string {
   const today = Date.parse(`${dateText(now)}T00:00:00Z`);
   const text = Array.isArray(value) ? undefined : value;
   if (typeof text !== "string" || !isDate(text)) {
-    return dateText(today);
+    return zoneToday;
   }
   const start = Date.parse(`${text}T00:00:00Z`);
   if (
@@ -1541,7 +1684,7 @@ export function weekStartOf(value: unknown, now: number): string {
     start < today - WEEK_BACK_DAYS * DAY_MS ||
     start > today + WEEK_AHEAD_DAYS * DAY_MS
   ) {
-    return dateText(today);
+    return zoneToday;
   }
   return text;
 }
@@ -1550,9 +1693,17 @@ export function weekStartOf(value: unknown, now: number): string {
 // Blackouts, Holds and Bookings, from the existing calendar read of the week
 // and one local day on each side); each entry is shown once, on the first day
 // of the week it overlaps. It never throws.
+//
+// DEV-001 pass 11 (PASS3 N-A3): given the zone the schedule is shown in, the
+// seven days are that zone's local days (each from its own local midnight,
+// so a daylight-saving day is 23 or 25 hours), today is the zone's date, and
+// an entry is shown on the first local day of the week it overlaps. The read
+// is unchanged: one day on each side of the dates covers any zone's local
+// week. A zone that is not usable is UTC, and the view says which it used.
 export async function resolveScheduleWeek(
   sources: AttorneyScheduleSources,
   weekValue: unknown,
+  zoneValue: string = "UTC",
 ): Promise<ScheduleWeekView> {
   try {
     const access = await admittedAttorney(sources.session, sources.attorney);
@@ -1567,10 +1718,24 @@ export async function resolveScheduleWeek(
     if (!Number.isFinite(now)) {
       return UNAVAILABLE;
     }
-    const start = weekStartOf(weekValue, now);
-    const from = Date.parse(`${start}T00:00:00Z`);
-    const until = from + WEEK_DAYS * DAY_MS;
-    const readFrom = dateText(from - DAY_MS);
+    const zone = isTimeZone(zoneValue) ? zoneValue : "UTC";
+    const zoneToday = zonedDateOf(now, zone);
+    if (zoneToday === null) {
+      return UNAVAILABLE;
+    }
+    const start = weekStartOf(weekValue, now, zoneToday);
+    const first = Date.parse(`${start}T00:00:00Z`);
+    // Each local day's first instant, and the day after the week's.
+    const bounds = Array.from({ length: WEEK_DAYS + 1 }, (_, index) =>
+      zonedDayStart(dateText(first + index * DAY_MS), zone),
+    );
+    if (bounds.some((bound) => bound === null)) {
+      return UNAVAILABLE;
+    }
+    const starts = bounds as number[];
+    const from = starts[0];
+    const until = starts[WEEK_DAYS];
+    const readFrom = dateText(first - DAY_MS);
     const rows = rowsOf(
       await attempt(() => reads.calendar(readFrom, WEEK_READ_DAYS)),
     );
@@ -1593,10 +1758,10 @@ export async function resolveScheduleWeek(
       return true;
     });
     const days = Array.from({ length: WEEK_DAYS }, (_, index) => {
-      const dayStart = from + index * DAY_MS;
-      const dayEnd = dayStart + DAY_MS;
+      const dayStart = starts[index];
+      const dayEnd = starts[index + 1];
       return Object.freeze({
-        date: dateText(dayStart),
+        date: dateText(first + index * DAY_MS),
         entries: Object.freeze(
           entries.filter((entry) => {
             const s = Date.parse(entry.startsAt);
@@ -1611,8 +1776,8 @@ export async function resolveScheduleWeek(
       });
     });
     const today = Date.parse(`${dateText(now)}T00:00:00Z`);
-    const previous = from - WEEK_DAYS * DAY_MS;
-    const next = from + WEEK_DAYS * DAY_MS;
+    const previous = first - WEEK_DAYS * DAY_MS;
+    const next = first + WEEK_DAYS * DAY_MS;
     return Object.freeze({
       status: "ready",
       start,
@@ -1620,7 +1785,8 @@ export async function resolveScheduleWeek(
       previous:
         previous >= today - WEEK_BACK_DAYS * DAY_MS ? dateText(previous) : null,
       next: next <= today + WEEK_AHEAD_DAYS * DAY_MS ? dateText(next) : null,
-      today: dateText(today),
+      today: zoneToday,
+      zone,
     });
   } catch {
     return UNAVAILABLE;

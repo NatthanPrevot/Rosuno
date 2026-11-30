@@ -24,6 +24,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
+import type { ReactNode } from "react";
 
 import {
   resolveComplaintCase,
@@ -38,7 +39,6 @@ import {
 import {
   COMPLAINT_STATE_LABELS,
   outcomeLabelOf,
-  utcText,
 } from "../../../../src/presentation/completion-labels.ts";
 import {
   Block,
@@ -50,6 +50,10 @@ import { requireSteppedUp } from "../../../account/gate.ts";
 import { refusalPage } from "../../frame.tsx";
 import { PlaceHoldForm } from "../../legal-holds/forms.tsx";
 import { CaseActionsForm, DecideCaseForm } from "../forms.tsx";
+import {
+  LocalTime,
+  LocalZoneLabel,
+} from "../../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Reported problem",
@@ -88,26 +92,31 @@ export default async function ComplaintCasePage({
     notFound();
   }
   if (view.status !== "ready") {
-    return refusalPage(view, "/staff/complaints/[case]", "Reported problems");
+    return refusalPage(
+      view,
+      "/staff/complaints/[case]",
+      "Reported problems",
+      params,
+    );
   }
   const record = view.complaintCase;
-  const caseRows: [string, string][] = [
+  const caseRows: [string, ReactNode][] = [
     [
       "Reported by",
       record.complainantRole === "client" ? "The client" : "The attorney",
     ],
-    ["Reported", utcText(record.openedAt)],
+    ["Reported", <LocalTime at={record.openedAt} />],
     ["Assigned to you", yes(record.assignedToMe)],
     ["Category", record.categoryCode ?? "Not classified"],
     ...(record.resolvedAt === null
       ? []
       : ([
-          ["Resolved", utcText(record.resolvedAt)],
+          ["Resolved", <LocalTime at={record.resolvedAt} />],
           ["Resolution", record.resolutionCode ?? ""],
-        ] as [string, string][])),
+        ] as [string, ReactNode][])),
     ["Legal Holds in force", String(record.activeLegalHolds)],
   ];
-  const consultationRows: [string, string][] = [
+  const consultationRows: [string, ReactNode][] = [
     [
       "Consultation",
       record.consultationId === null
@@ -140,7 +149,14 @@ export default async function ComplaintCasePage({
     <RecordPanel
       titleId="staff-configuration-title"
       title="Reported problem"
-      sub={`Reported ${utcText(record.openedAt)} · times in UTC`}
+      sub={
+        <>
+          {"Reported "}
+          <LocalTime at={record.openedAt} />
+          {" · "}
+          <LocalZoneLabel prefix="times in" />
+        </>
+      }
       pill={{
         tone: COMPLAINT_STATE_LABELS[record.state].tone,
         label: COMPLAINT_STATE_LABELS[record.state].label,

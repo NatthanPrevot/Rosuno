@@ -493,6 +493,29 @@ export function createFinanceReads(
                 }),
               )
             : UNREADABLE_ROWS,
+        // DEV-001 pass 10: one Consultation's latest payment id.
+        consultationPayment: async (consultationId: string) =>
+          isId(consultationId)
+            ? observedRead("staff_consultation_payment", deadlineMs, () =>
+                client.rpc("staff_consultation_payment", {
+                  p_consultation_id: consultationId,
+                }),
+              )
+            : UNREADABLE_ROWS,
+        // DEV-001 pass 8 (hosted E2E D12): the parties of 1 to 26 distinct
+        // payments; anything else is refused before anything is sent.
+        paymentParties: async (paymentIds: readonly string[]) =>
+          Array.isArray(paymentIds) &&
+          paymentIds.length >= 1 &&
+          paymentIds.length <= 26 &&
+          paymentIds.every(isId) &&
+          new Set(paymentIds).size === paymentIds.length
+            ? observedRead("staff_finance_payment_parties", deadlineMs, () =>
+                client.rpc("staff_finance_payment_parties", {
+                  p_payment_ids: [...paymentIds],
+                }),
+              )
+            : UNREADABLE_ROWS,
         environmentIdentity: () => environmentRead(client, deadlineMs),
       },
       deadlineMs,

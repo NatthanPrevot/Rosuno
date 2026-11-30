@@ -168,6 +168,28 @@ write(
     { "react/jsx-runtime": jsxRuntime },
   ),
 );
+// DEV-001 pass 11 (PASS3 A-PROF-2): the attorney's own card preview (the
+// shared directory card and its viewer-zone time), linked as written.
+write(
+  "local-time.mjs",
+  relink(transpile(read("src/presentation/local-time.tsx"), "local-time.tsx"), {
+    react,
+    "react/jsx-runtime": jsxRuntime,
+  }),
+);
+write(
+  "attorney-card.mjs",
+  relink(
+    transpile(read("src/presentation/attorney-card.tsx"), "attorney-card.tsx"),
+    {
+      "react/jsx-runtime": jsxRuntime,
+      "./attorney-portrait.tsx": target("attorney-portrait.mjs"),
+      "./discovery-labels.ts": real("src/presentation/discovery-labels.ts"),
+      "./local-time.tsx": target("local-time.mjs"),
+      "./request-labels.ts": real("src/presentation/request-labels.ts"),
+    },
+  ),
+);
 // DEV-001: the owner's UI/UX design's workspace frame, linked as written.
 write(
   "attorney-workspace.mjs",
@@ -233,6 +255,12 @@ write(
     "../../../src/presentation/attorney-portrait.tsx": target(
       "attorney-portrait.mjs",
     ),
+    // DEV-001 pass 11 (A-PROF-2): the card preview (here nothing is listed,
+    // so it is not shown).
+    "../../../src/presentation/attorney-card.tsx": target("attorney-card.mjs"),
+    // DEV-001 pass 11 (A-APP-5): the application history's times (here the
+    // history read answers nothing usable, so the card says so).
+    "../../../src/presentation/local-time.tsx": target("local-time.mjs"),
   }),
 );
 // DEV-001: the owner's UI/UX design's staff workspace presentation, linked
@@ -276,6 +304,8 @@ write(
     "../../../src/presentation/staff-workspace.tsx": target(
       "staff-workspace.mjs",
     ),
+    // DEV-001 pass 11 (S-APP-3): the "Waiting since" time.
+    "../../../src/presentation/local-time.tsx": target("local-time.mjs"),
     "../../account/gate.ts": target("staff-gate.mjs"),
   }),
 );

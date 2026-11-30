@@ -16,6 +16,9 @@
 // consultations record): the design's record panel with the state pill, the
 // time from which an outcome may be recorded as its key fact, the details,
 // the attendance evidence and the payment facts, then the outcome command.
+// DEV-001 pass 10: for a viewer who also holds finance access, the payment
+// facts link the latest payment's record (staff_consultation_payment, under
+// the finance reads' own authorization; nothing else of the payment).
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -23,10 +26,11 @@ import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import { resolveStaffConsultation } from "../../../../src/application/consultation-outcomes.ts";
+import { resolveFinanceConsultationPayment } from "../../../../src/application/finance-workspace.ts";
 import { OPERATIONS_SOURCES } from "../../../../src/infrastructure/consultations/completion-adapter.ts";
+import { FINANCE_SOURCES } from "../../../../src/infrastructure/payments/payment-adapter.ts";
 import {
   outcomeLabelOf,
-  utcText,
   WINDOW_BASIS_LABELS,
 } from "../../../../src/presentation/completion-labels.ts";
 import {
@@ -77,9 +81,17 @@ export default async function StaffConsultationPage({
       view,
       "/staff/consultations/[consultation]",
       "Consultation operations",
+      params,
     );
   }
   const record = view.consultation;
+  // DEV-001 pass 10: the payment record of the Consultation's latest payment,
+  // read only for a viewer with finance access (the finance read's own
+  // authorization), after the record itself; without it, no link.
+  const paymentId = await resolveFinanceConsultationPayment(
+    FINANCE_SOURCES,
+    record.id,
+  );
   // DEV-001 pass 3 (N-S1, N-S2): the window facts in the viewer's zone.
   const details: [ReactNode, ReactNode][] = [
     ["How soon", PATH_LABELS[record.path]],
@@ -175,6 +187,20 @@ export default async function StaffConsultationPage({
                 : record.paymentState.replaceAll("_", " "),
             ],
             ["Open review items", String(record.openExceptions)],
+            ...(paymentId === null
+              ? []
+              : ([
+                  [
+                    "Payment",
+                    <a
+                      key="payment"
+                      className="link"
+                      href={`/staff/finance/${paymentId}`}
+                    >
+                      Open the payment record
+                    </a>,
+                  ],
+                ] as const)),
           ]}
         />
       </Block>

@@ -12,8 +12,8 @@
 //
 // DEV-001: the owner's UI/UX design (UIUX-HANDOFF-P2 build_p8, the attorney
 // workspace Consultations): the workspace frame around the design's
-// consultation rows grouped by their UTC day (each opens the
-// consultation's own page), with the section's switch to past consultations
+// consultation rows grouped by their day (DEV-001 pass 10: the viewer's
+// day and zone; each opens the consultation's own page), with the section's switch to past consultations
 // and documents. A visitor the page does not admit sees the design's
 // signed-out panel.
 
@@ -25,19 +25,15 @@ import {
   attorneyConsultationPathFor,
   displayStateOf,
   resolveAttorneyConsultations,
-  type ConsultationEntry,
 } from "../../../src/application/consultations.ts";
 import { ATTORNEY_CONSULTATION_SOURCES } from "../../../src/infrastructure/consultations/consultation-adapter.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 import {
   AttorneyGate,
   AttorneyWorkspace,
-  clockText,
   CONSULTATION_PAGES,
-  dayText,
   Pill,
   RowChevron,
-  TIMES_IN_UTC,
 } from "../../../src/presentation/attorney-workspace.tsx";
 import {
   ATTORNEY_STATE_LABELS,
@@ -46,7 +42,6 @@ import {
   modalityText,
   NO_CONSULTATIONS,
   PATH_LABELS,
-  utcText,
 } from "../../../src/presentation/consultation-labels.ts";
 import {
   Alert,
@@ -54,6 +49,12 @@ import {
   Cluster,
   Text,
 } from "../../../src/presentation/design-system.tsx";
+import { JoinAction } from "../../../src/presentation/join-window.tsx";
+import { LocalDayGroups } from "../../../src/presentation/local-day-groups.tsx";
+import {
+  LocalTime,
+  LocalZoneLabel,
+} from "../../../src/presentation/local-time.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 
 export const metadata: Metadata = {
@@ -82,23 +83,6 @@ const BACK = (
     </ButtonLink>
   </Cluster>
 );
-
-// The UTC day a consultation belongs to, or "Now" for one without a booked
-// time; consecutive entries of one day share a group, in the list's order.
-function groupsOf(entries: readonly ConsultationEntry[]) {
-  const groups: { label: string; entries: ConsultationEntry[] }[] = [];
-  for (const entry of entries) {
-    const label =
-      entry.bookingStart === null ? "Now" : dayText(entry.bookingStart);
-    const last = groups[groups.length - 1];
-    if (last !== undefined && last.label === label) {
-      last.entries.push(entry);
-    } else {
-      groups.push({ label, entries: [entry] });
-    }
-  }
-  return groups;
-}
 
 export default async function AttorneyConsultationsPage() {
   // Access belongs to each request on the server; never prerender or cache it.
@@ -161,61 +145,78 @@ export default async function AttorneyConsultationsPage() {
         current: "/attorney/consultations",
       }}
     >
-      <p className="xs subtle aw-lead">{`${LIST_INTRO} ${TIMES_IN_UTC}.`}</p>
+      {/* DEV-001 pass 10 (PASS3 T0-3): times and days in the viewer's
+          zone (UTC before the browser names it). */}
+      <p className="xs subtle aw-lead">
+        {`${LIST_INTRO} `}
+        <LocalZoneLabel />.
+      </p>
       {view.entries.length === 0 ? (
         <div className="w-box w-empty">
           <p className="sm b">{NO_CONSULTATIONS}</p>
         </div>
       ) : (
-        <div className="w-clist">
-          {groupsOf(view.entries).map((group, index) => (
-            <section
-              className="w-cgrp"
-              key={`${group.label}-${index}`}
-              aria-label={group.label}
-            >
-              <h2 className="w-gh">{group.label}</h2>
-              <div className="w-box w-crs">
-                {group.entries.map((entry) => {
-                  const state = ATTORNEY_STATE_LABELS[displayStateOf(entry)];
-                  return (
-                    <div className="w-cr" key={entry.id}>
-                      <a
-                        className="w-crh"
-                        href={attorneyConsultationPathFor(entry.id)}
-                      >
-                        <span className="w-crt num">
-                          <b>
-                            {entry.bookingStart === null
-                              ? entry.startedAt === null
-                                ? "Not started"
-                                : utcText(entry.startedAt)
-                              : clockText(entry.bookingStart)}
-                          </b>
-                          <span className="xs muted">
-                            {entry.durationMinutes === null
-                              ? ""
-                              : durationText(entry.durationMinutes)}
-                          </span>
-                        </span>
-                        <span className="col grow l-g1-minw0">
-                          <span className="sm b ell">
-                            {modalityText(entry.modality)}
-                          </span>
-                          <span className="xs muted ell">
-                            {PATH_LABELS[entry.path]}
-                          </span>
-                        </span>
-                        <Pill tone={state.tone}>{state.label}</Pill>
-                        <RowChevron />
-                      </a>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
-        </div>
+        <LocalDayGroups
+          undatedLabel="Now"
+          rows={view.entries.map((entry) => {
+            const state = ATTORNEY_STATE_LABELS[displayStateOf(entry)];
+            return {
+              key: entry.id,
+              at: entry.bookingStart,
+              row: (
+                <div className="w-cr">
+                  <a
+                    className="w-crh"
+                    href={attorneyConsultationPathFor(entry.id)}
+                  >
+                    <span className="w-crt num">
+                      <b>
+                        {entry.bookingStart === null ? (
+                          entry.startedAt === null ? (
+                            "Not started"
+                          ) : (
+                            <LocalTime at={entry.startedAt} style="datetime" />
+                          )
+                        ) : (
+                          <LocalTime at={entry.bookingStart} style="time" />
+                        )}
+                      </b>
+                      <span className="xs muted">
+                        {entry.durationMinutes === null
+                          ? ""
+                          : durationText(entry.durationMinutes)}
+                      </span>
+                    </span>
+                    <span className="col grow l-g1-minw0">
+                      <span className="sm b ell">
+                        {modalityText(entry.modality)}
+                      </span>
+                      <span className="xs muted ell">
+                        {PATH_LABELS[entry.path]}
+                      </span>
+                    </span>
+                    <Pill tone={state.tone}>{state.label}</Pill>
+                    <RowChevron />
+                  </a>
+                  {/* DEV-001 pass 10 (PASS3 N-C5): Join once the server
+                      reports the window open, else disabled with when it
+                      opens. */}
+                  <div className="row rz-w-crjoin">
+                    <JoinAction
+                      id={entry.id}
+                      href={attorneyConsultationPathFor(entry.id)}
+                      active={
+                        displayStateOf(entry) === "ready" ||
+                        displayStateOf(entry) === "live"
+                      }
+                      opensAt={entry.opensAt}
+                    />
+                  </div>
+                </div>
+              ),
+            };
+          })}
+        />
       )}
       {BACK}
     </AttorneyWorkspace>

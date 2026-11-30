@@ -39,20 +39,54 @@
 // decision actions; a scheduled Request shows the earlier of its decide-by
 // time and its start. Before approval, the performance panel says the counts
 // become available after approval instead of reading them.
+//
+// DEV-001 pass 11 (PASS3 A-PROF-1; Attorney.dc.html Overview "To finish"):
+// after approval, what is left to finish, from what the professional setup's
+// listing card already reads and shows: each permitted length without a fee
+// (the attorney's own offers), no weekly hours (the schedule the dashboard
+// already read, kept like the queue), and each licensed jurisdiction where
+// the public profile is not listed (the public profile read, as a visitor's
+// page makes it), with the fact the attorney's own records give for it (the
+// jurisdiction is not open yet, or no recorded determination says eligible
+// there). These reads come after the dashboard and the activity counts, each
+// deciding access again; one that cannot be read says so. With nothing left
+// the card is the availability summary as before.
+//
+// DEV-001 pass 11 (PASS3 A-UP-2, A-UP-3): "Recent updates": the attorney's
+// newest Notifications, from the notification read the dashboard already
+// makes (kept by the wrapper), each with its link and time in the viewer's
+// zone, above the alerts; and the performance panel's period switch (today,
+// this week, this month, this year, each a whole UTC period of the
+// dashboard's own clock reading, the activity read's own bound of 366 days):
+// the one query value read, period, only chooses it, read strictly.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import {
+  isListed,
+  notListedFactOf,
+  resolveOwnListings,
+  type NotListedFact,
+  type OwnListingsView,
+} from "../../../src/application/attorney-listing.ts";
+import {
   attorneyRequestPathFor,
   resolveAttorneyQueue,
   type AttorneyQueueView,
   type QueueEntry,
 } from "../../../src/application/attorney-requests.ts";
-import { resolveAttorneySchedule } from "../../../src/application/attorney-schedule.ts";
+import {
+  resolveAttorneySchedule,
+  type ScheduleView,
+} from "../../../src/application/attorney-schedule.ts";
 import { resolveAttorneyEarnings } from "../../../src/application/client-payments.ts";
 import { resolveAttorneyComplaints } from "../../../src/application/complaints.ts";
+import {
+  resolveAttorneyOffers,
+  type OffersView,
+} from "../../../src/application/consultation-offers.ts";
 import {
   attorneyConsultationPathFor,
   displayStateOf,
@@ -60,7 +94,11 @@ import {
   type ConsultationEntry,
   type ConsultationListView,
 } from "../../../src/application/consultations.ts";
-import { resolveAttorneyNotifications } from "../../../src/application/notification-center.ts";
+import {
+  resolveAttorneyNotifications,
+  type CenterEntry,
+  type CenterView,
+} from "../../../src/application/notification-center.ts";
 import {
   resolveAttorneyActivity,
   resolveAttorneyComplianceRecords,
@@ -71,14 +109,22 @@ import {
 import { ATTORNEY_CENTER_SOURCES } from "../../../src/infrastructure/communications/communication-adapter.ts";
 import { ATTORNEY_COMPLAINT_SOURCES } from "../../../src/infrastructure/consultations/completion-adapter.ts";
 import { ATTORNEY_CONSULTATION_SOURCES } from "../../../src/infrastructure/consultations/consultation-adapter.ts";
+import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discovery-adapter.ts";
 import { ATTORNEY_PRINCIPAL_SOURCE } from "../../../src/infrastructure/identity/attorney-principal-source.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../src/infrastructure/identity/server-session-source.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
+import { OFFER_SOURCES } from "../../../src/infrastructure/offers/consultation-offer-adapter.ts";
 import { EARNINGS_SOURCES } from "../../../src/infrastructure/payments/payment-adapter.ts";
+import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
 import { ATTORNEY_REQUEST_SOURCES } from "../../../src/infrastructure/requests/attorney-request-adapter.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
 import { ATTORNEY_WORKSPACE_SOURCES } from "../../../src/infrastructure/workspaces/workspace-adapter.ts";
 import {
+  ACTIVITY_CHOICE_LABELS,
+  ACTIVITY_CHOICES,
+  activityChoiceOf,
+  activityLabelOf,
+  activityPeriodOf,
   ActivityPanel,
   AttorneyGate,
   AttorneyWorkspace,
@@ -86,13 +132,9 @@ import {
   Card,
   clockText,
   CountdownRing,
-  DateBadge,
   dayText,
-  monthPeriodOf,
-  monthText,
   Pill,
   ringStepOf,
-  whenText,
 } from "../../../src/presentation/attorney-workspace.tsx";
 import {
   ATTORNEY_STATE_LABELS,
@@ -126,8 +168,14 @@ import {
   unacknowledgedText,
 } from "../../../src/presentation/workspace-labels.ts";
 import { respondByOf } from "../../../src/presentation/request-labels.ts";
+import { NOTIFICATION_LABELS } from "../../../src/presentation/communication-labels.ts";
 import { LiveRefresh } from "../../../src/presentation/live-refresh.tsx";
-import { LocalTime } from "../../../src/presentation/local-time.tsx";
+// DEV-001 pass 10 (PASS3 T0-3): the queue's and "Coming up" rows' date
+// badges and times in the viewer's zone.
+import {
+  LocalDateBadge,
+  LocalTime,
+} from "../../../src/presentation/local-time.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { InlineDecision } from "../requests/[request]/forms.tsx";
 
@@ -154,9 +202,13 @@ const DASHBOARD_SOURCES: AttorneyDashboardSources = Object.freeze({
 
 // DEV-001: what this request's dashboard read through its own sources, kept
 // for the design's lists (each source still runs once, as the dashboard asks).
+// DEV-001 pass 11: and the schedule, for the "To finish" card, and the
+// notification center, for "Recent updates".
 type Kept = {
   queue?: AttorneyQueueView;
   consultations?: ConsultationListView;
+  schedule?: ScheduleView;
+  notifications?: CenterView;
   now?: number;
 };
 
@@ -166,8 +218,122 @@ function keepingSources(kept: Kept): AttorneyDashboardSources {
     consultations: async () =>
       (kept.consultations = await DASHBOARD_SOURCES.consultations()),
     requests: async () => (kept.queue = await DASHBOARD_SOURCES.requests()),
+    schedule: async () => (kept.schedule = await DASHBOARD_SOURCES.schedule()),
+    notifications: async () =>
+      (kept.notifications = await DASHBOARD_SOURCES.notifications()),
     clock: () => (kept.now = DASHBOARD_SOURCES.clock()),
   });
+}
+
+// DEV-001 pass 11: one row of the design's "To finish" card.
+type Todo = {
+  readonly key: string;
+  readonly title: string;
+  readonly detail: string;
+  readonly href: string;
+  readonly action: string;
+};
+
+const ELIGIBILITY_RESULTS = Object.freeze({
+  eligible: "Eligible",
+  not_eligible: "Not eligible",
+  undetermined: "Not determined",
+  other: "Recorded",
+} as const);
+
+// The fact the attorney's own records give for a jurisdiction where the
+// public profile is not listed; the plain fact when they give none.
+function notListedText(fact: NotListedFact | null): string {
+  if (fact === null) {
+    return "Your public profile is not shown to clients there yet.";
+  }
+  switch (fact.kind) {
+    case "waitlist":
+      return "Rosuno is not open to clients in this jurisdiction yet.";
+    case "no-determination":
+      return "No eligibility determination is recorded for you here yet.";
+    default:
+      return `Latest recorded eligibility: ${ELIGIBILITY_RESULTS[fact.result]} (${fact.evaluatedAt.slice(0, 10)}).`;
+  }
+}
+
+// What is left to finish after approval: each permitted length without a
+// current fee, no weekly hours, and each licensed jurisdiction where the
+// public profile is not listed. A read that could not be made says so.
+function todosOf(
+  offers: OffersView | null,
+  schedule: ScheduleView | null,
+  listings: OwnListingsView | null,
+): readonly Todo[] {
+  const todos: Todo[] = [];
+  if (offers === null || offers.status !== "ready") {
+    todos.push({
+      key: "fees",
+      title: "Your fees could not be checked right now",
+      detail: "Open Pricing to see them.",
+      href: "/attorney/offers",
+      action: "Open",
+    });
+  } else if (offers.options !== null && offers.options.configured) {
+    for (const minutes of offers.options.durations) {
+      if (
+        !offers.current.some(
+          (offer) => offer.permitted && offer.durationMinutes === minutes,
+        )
+      ) {
+        todos.push({
+          key: `fee-${minutes}`,
+          title: `No fee set for ${durationText(minutes)}`,
+          detail: "Clients can’t request this length yet",
+          href: "/attorney/offers",
+          action: "Set fee",
+        });
+      }
+    }
+  }
+  if (schedule === null || schedule.status !== "ready") {
+    todos.push({
+      key: "hours",
+      title: "Your weekly hours could not be checked right now",
+      detail: "Open your schedule to see them.",
+      href: "/attorney/schedule",
+      action: "Open",
+    });
+  } else if (schedule.rules.length === 0) {
+    todos.push({
+      key: "hours",
+      title: "Add weekly hours",
+      detail: "No availability is set, so clients can’t schedule with you",
+      href: "/attorney/schedule",
+      action: "Add hours",
+    });
+  }
+  if (listings === null || listings.status !== "ready") {
+    todos.push({
+      key: "listing",
+      title: "Your listing could not be checked right now",
+      detail: "Open your public profile to see it.",
+      href: "/attorney/professional",
+      action: "Open",
+    });
+  } else {
+    for (const listing of listings.listings) {
+      if (isListed(listing)) {
+        continue;
+      }
+      todos.push({
+        key: `listing-${listing.jurisdictionId}`,
+        title: `Not listed yet in ${listing.jurisdiction}`,
+        detail:
+          listing.profile?.status === "unavailable"
+            ? "Could not be checked right now"
+            : notListedText(notListedFactOf(listing, listings.eligibility)),
+        href: "/attorney/professional#professional-listing-title",
+        action: "Review",
+      });
+    }
+  }
+  return todos;
 }
 
 function GateFrame({ children }: { readonly children: ReactNode }) {
@@ -220,7 +386,7 @@ function QueueRow({
           {minutes < 1 ? "<1m" : `${minutes}m`}
         </CountdownRing>
       ) : entry.slotStart !== null ? (
-        <DateBadge timestamp={entry.slotStart} />
+        <LocalDateBadge timestamp={entry.slotStart} />
       ) : null}
       <div className="col grow l-g1-minw0">
         <span className="row l-g6-minw0">
@@ -230,9 +396,11 @@ function QueueRow({
           </span>
         </span>
         <span className="xs muted ell">
-          {entry.slotStart === null
-            ? PATH_LABELS[entry.path]
-            : whenText(entry.slotStart)}
+          {entry.slotStart === null ? (
+            PATH_LABELS[entry.path]
+          ) : (
+            <LocalTime at={entry.slotStart} style="day-time" />
+          )}
         </span>
         {respondBy === null ? null : instant ? (
           <span className="xs w-qmeta u">
@@ -268,13 +436,15 @@ function ComingRow({ entry }: { readonly entry: ConsultationEntry }) {
   return (
     <a className="w-upr" href={attorneyConsultationPathFor(entry.id)}>
       {entry.bookingStart === null ? null : (
-        <DateBadge timestamp={entry.bookingStart} />
+        <LocalDateBadge timestamp={entry.bookingStart} />
       )}
       <span className="col grow l-g0-minw0">
         <span className="sm b ell">
-          {entry.bookingStart === null
-            ? PATH_LABELS[entry.path]
-            : clockText(entry.bookingStart)}
+          {entry.bookingStart === null ? (
+            PATH_LABELS[entry.path]
+          ) : (
+            <LocalTime at={entry.bookingStart} style="time" />
+          )}
         </span>
         <span className="xs muted ell">{consultationText(entry)}</span>
       </span>
@@ -357,10 +527,28 @@ function NextUp({ entry }: { readonly entry: ConsultationEntry }) {
   );
 }
 
-export default async function AttorneyDashboardPage() {
+// DEV-001 pass 11 (A-UP-2): the feed dot of each Notification type.
+const UPDATE_TONES: Readonly<Partial<Record<CenterEntry["type"], string>>> =
+  Object.freeze({
+    request_awaiting_decision: "w-fd hold",
+    request_accepted: "w-fd ok",
+    consultation_ready: "w-fd ok",
+    request_declined: "w-fd muted",
+    request_expired: "w-fd muted",
+    request_withdrawn: "w-fd muted",
+    consultation_cancelled: "w-fd muted",
+  });
+
+export default async function AttorneyDashboardPage({
+  searchParams,
+}: {
+  readonly searchParams: Promise<{ readonly period?: string | string[] }>;
+}) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
   await requireSteppedUp("attorney", "/attorney/dashboard");
+  const { period: chosen } = await searchParams;
+  const choice = activityChoiceOf(chosen);
   const kept: Kept = {};
   const view = await resolveAttorneyDashboard(keepingSources(kept));
   if (view.status === "sign-in-required") {
@@ -421,7 +609,8 @@ export default async function AttorneyDashboardPage() {
     kept.now !== undefined && Number.isFinite(kept.now) ? kept.now : null;
   // DEV-001: the owner's UI/UX design's performance panel: the calendar month
   // in UTC of the dashboard's own clock reading, read after the dashboard.
-  const period = monthPeriodOf(now);
+  // DEV-001 pass 11 (A-UP-3): or the chosen whole UTC period.
+  const period = activityPeriodOf(choice, now);
   const activity = await resolveAttorneyActivity(
     ATTORNEY_WORKSPACE_SOURCES,
     period,
@@ -436,6 +625,27 @@ export default async function AttorneyDashboardPage() {
       outcome: activity.status,
     });
   }
+  // DEV-001 pass 11 (A-PROF-1): once approved, what is left to finish, from
+  // the attorney's own offers, the schedule kept above and the public
+  // listing per licensed jurisdiction (each deciding access again).
+  const [offers, listings] =
+    activity.status === "ready"
+      ? await Promise.all([
+          resolveAttorneyOffers(OFFER_SOURCES),
+          resolveOwnListings(ATTORNEY_PROFESSIONAL_SOURCES, DISCOVERY_SOURCES),
+        ])
+      : [null, null];
+  const todos =
+    activity.status === "ready"
+      ? todosOf(offers, kept.schedule ?? null, listings)
+      : [];
+  // DEV-001 pass 11 (A-UP-2): the newest Notifications the dashboard's own
+  // notification read answered (newest first), four beside "To finish", six
+  // otherwise (the design's own counts).
+  const updates =
+    kept.notifications?.status === "ready"
+      ? kept.notifications.entries.slice(0, todos.length === 0 ? 6 : 4)
+      : null;
   // Every upcoming Consultation of the list, in its order.
   const coming =
     consultations !== null && kept.consultations?.status === "ready"
@@ -526,8 +736,33 @@ export default async function AttorneyDashboardPage() {
           link={{ href: "/attorney/earnings", label: "Earnings" }}
           place="w-z7 w-perf"
         >
+          <div className="seg w-segsm" role="group" aria-label="Period">
+            {ACTIVITY_CHOICES.map((option) => (
+              <a
+                key={option}
+                className={option === choice ? "on" : undefined}
+                aria-current={option === choice ? "true" : undefined}
+                href={
+                  option === "month"
+                    ? "/attorney/dashboard"
+                    : `/attorney/dashboard?period=${option}`
+                }
+              >
+                {ACTIVITY_CHOICE_LABELS[option]}
+              </a>
+            ))}
+          </div>
           <ActivityPanel
-            month={period === null ? null : monthText(period.from)}
+            month={
+              period === null
+                ? null
+                : activityLabelOf(choice, period.from).label
+            }
+            phrase={
+              period === null
+                ? undefined
+                : activityLabelOf(choice, period.from).phrase
+            }
             activity={activity.status === "ready" ? activity.activity : null}
             afterApproval={activity.status === "not-approved"}
           />
@@ -586,7 +821,42 @@ export default async function AttorneyDashboardPage() {
             )}
           </Card>
         )}
-        <Card id="dashboard-alerts" title="Alerts" place="w-rec">
+        <Card id="dashboard-alerts" title="Recent updates" place="w-rec">
+          {/* DEV-001 pass 11 (A-UP-2): the newest Notifications, then the
+              alerts under their own label. */}
+          {updates === null ? (
+            <Unavailable />
+          ) : updates.length === 0 ? (
+            <p className="sm muted">
+              Nothing yet. Updates about requests and consultations appear here.
+            </p>
+          ) : (
+            <ul className={todos.length === 0 ? "w-feed two" : "w-feed"}>
+              {updates.map((entry) => (
+                <li key={entry.id}>
+                  <span
+                    className={UPDATE_TONES[entry.type] ?? "w-fd info"}
+                    aria-hidden="true"
+                  ></span>
+                  <span className="col grow l-g0-minw0">
+                    {entry.linkPath === null ? (
+                      <span className="sm ell">
+                        {NOTIFICATION_LABELS[entry.type]}
+                      </span>
+                    ) : (
+                      <a className="sm ell link" href={entry.linkPath}>
+                        {NOTIFICATION_LABELS[entry.type]}
+                      </a>
+                    )}
+                  </span>
+                  <span className="xs subtle num">
+                    <LocalTime at={entry.createdAt} style="day-time" />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="lbl aw-perf-ledger">Alerts</p>
           {alerts === null ? (
             <Unavailable />
           ) : (
@@ -678,10 +948,30 @@ export default async function AttorneyDashboardPage() {
         </Card>
         <Card
           id="dashboard-availability"
-          title="Availability"
+          title={todos.length === 0 ? "Availability" : "To finish"}
           link={{ href: "/attorney/schedule", label: "Schedule" }}
           place="w-z5 w-todo"
         >
+          {/* DEV-001 pass 11 (A-PROF-1): the design's "To finish" rows,
+              then the availability summary under its own label. */}
+          {todos.length === 0 ? null : (
+            <>
+              <div>
+                {todos.map((todo) => (
+                  <div className="w-todor" key={todo.key}>
+                    <span className="col grow l-g0-minw0">
+                      <span className="sm">{todo.title}</span>
+                      <span className="xs muted">{todo.detail}</span>
+                    </span>
+                    <a className="link sm" href={todo.href}>
+                      {todo.action}
+                    </a>
+                  </div>
+                ))}
+              </div>
+              <p className="lbl aw-perf-ledger">Availability</p>
+            </>
+          )}
           {availability === null ? (
             <Unavailable />
           ) : (

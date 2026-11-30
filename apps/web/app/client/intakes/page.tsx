@@ -205,13 +205,23 @@ export default async function ClientIntakesPage({
                     href={`/client/intakes/${intake.id}`}
                   >
                     <span className="stack l-g2-minw0">
+                      {/* DEV-001 pass 10 (PASS3 C-INT-2): titled by the
+                          practice area its latest version chose (the
+                          area's public name), otherwise by its start
+                          date, as before. */}
                       <span className="sm l-fw600 rz-cx-rt">
-                        {`Legal matter started ${dateText(intake.createdAt)}`}
+                        {intake.practiceArea ??
+                          `Legal matter started ${dateText(intake.createdAt)}`}
                       </span>
                       <span className="xs subtle">
-                        {intake.lastSavedAt === null
-                          ? "Not saved yet"
-                          : `Version ${intake.revisions} · Updated ${dateText(intake.lastSavedAt)}`}
+                        {[
+                          ...(intake.practiceArea === null
+                            ? []
+                            : [`Started ${dateText(intake.createdAt)}`]),
+                          intake.lastSavedAt === null
+                            ? "Not saved yet"
+                            : `Version ${intake.revisions} · Updated ${dateText(intake.lastSavedAt)}`,
+                        ].join(" · ")}
                       </span>
                     </span>
                     <ClientPill tone={state.tone}>{state.label}</ClientPill>

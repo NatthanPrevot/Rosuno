@@ -688,11 +688,20 @@ async function observationChecks() {
       const session = newSession(2);
       assert.equal(touch(world.A, session), "observed");
       const row = sessionRow(session);
+      assert.ok(
+        ms(row.started_at) < ms(row.expires_at),
+        "the observed session starts before it expires",
+      );
       // Planted by the owner (triggers bypassed): an intent bound to the
-      // session whose lease ended a second before the session's own expiry.
+      // session whose lease ends before the session's own expiry. DEV-001
+      // pass 11 (test reliability): halfway between the session's start and
+      // its expiry, so the lease always ends after it began (the expiry
+      // check) and before the session's expiry, whatever the sub-second of
+      // the whole-second session expiry; a fixed second before the expiry
+      // could land before the start (seen once).
       sql(
         `set session_replication_role = replica;
-         insert into public.instant_availability_intents (attorney_id, application_session_id, enabled_at, expires_at) values ('${world.A.profile}', '${row.id}', '${row.started_at}', timestamptz '${row.expires_at}' - interval '1 second');
+         insert into public.instant_availability_intents (attorney_id, application_session_id, enabled_at, expires_at) values ('${world.A.profile}', '${row.id}', '${row.started_at}', timestamptz '${row.started_at}' + (timestamptz '${row.expires_at}' - timestamptz '${row.started_at}') / 2);
          set session_replication_role = origin;`,
       );
       const lease = sql(

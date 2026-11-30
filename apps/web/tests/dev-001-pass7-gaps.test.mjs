@@ -152,9 +152,16 @@ test("PG-2. the Talk Now bar shows the waiting request's attorney, the countdown
       'entry.path === "instant" && entry.displayState === "awaiting_attorney" && entry.responseDeadline !== null',
     ),
   );
+  // DEV-001 pass 8 re-pin: the bar is also handed the accepted variant,
+  // read only when no request is waiting (checked in dev-001-pass8).
   assert.ok(
     layout.includes(
-      "<ClientTalkNowBar request={talkNow} serverNow={Date.now()} />",
+      "<ClientTalkNowBar request={talkNow} accepted={accepted} serverNow={Date.now()} />",
+    ),
+  );
+  assert.ok(
+    layout.includes(
+      "const accepted = talkNow === null ? await acceptedTalkNowConsultation() : null;",
     ),
   );
   assert.doesNotMatch(layout, /headers\(|cookies\(|\bparams\b|searchParams/);

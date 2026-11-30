@@ -20,10 +20,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
+import type { ReactNode } from "react";
 
 import { resolveDataRequest } from "../../../../src/application/data-requests.ts";
 import { STAFF_DATA_REQUEST_SOURCES } from "../../../../src/infrastructure/privacy/privacy-adapter.ts";
-import { utcText } from "../../../../src/presentation/completion-labels.ts";
 import {
   ACCOUNT_STATE_LABELS,
   DATA_REQUEST_STAFF_NOTE,
@@ -42,6 +42,7 @@ import {
 import { requireSteppedUp } from "../../../account/gate.ts";
 import { refusalPage } from "../../frame.tsx";
 import { AssignRequestForm, DecideRequestForm } from "../forms.tsx";
+import { LocalTime } from "../../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Data request",
@@ -64,12 +65,17 @@ export default async function DataRequestPage({
     notFound();
   }
   if (view.status !== "ready") {
-    return refusalPage(view, "/staff/data-requests/[request]", "Data requests");
+    return refusalPage(
+      view,
+      "/staff/data-requests/[request]",
+      "Data requests",
+      params,
+    );
   }
   const request = view.request;
-  const rows: [string, string][] = [
+  const rows: [string, ReactNode][] = [
     ["Kind of request", STAFF_REQUEST_TYPE_LABELS[request.type]],
-    ["Submitted", utcText(request.submittedAt)],
+    ["Submitted", <LocalTime at={request.submittedAt} />],
     ["Description", request.details ?? "No description given"],
     [
       "Assigned",
@@ -82,9 +88,9 @@ export default async function DataRequestPage({
       ? []
       : ([
           ["Decision", OUTCOME_LABELS[request.outcome]],
-          ["Decided", utcText(request.decidedAt)],
-        ] as [string, string][])),
-    ["Last changed", utcText(request.updatedAt)],
+          ["Decided", <LocalTime at={request.decidedAt} />],
+        ] as [string, ReactNode][])),
+    ["Last changed", <LocalTime at={request.updatedAt} />],
   ];
   const reviewing: StepState =
     request.state === "submitted" || request.state === "in_review"
@@ -96,19 +102,19 @@ export default async function DataRequestPage({
           {
             label: "Received",
             state: "done" as const,
-            note: utcText(request.submittedAt),
+            note: <LocalTime at={request.submittedAt} />,
           },
           {
             label: "Withdrawn",
             state: "done" as const,
-            note: utcText(request.updatedAt),
+            note: <LocalTime at={request.updatedAt} />,
           },
         ]
       : [
           {
             label: "Received",
             state: "done" as const,
-            note: utcText(request.submittedAt),
+            note: <LocalTime at={request.submittedAt} />,
           },
           {
             label: "In review",
@@ -123,9 +129,13 @@ export default async function DataRequestPage({
             label: "Decided",
             state: (request.state === "decided" ? "done" : "todo") as StepState,
             note:
-              request.outcome === null || request.decidedAt === null
-                ? undefined
-                : `${OUTCOME_LABELS[request.outcome]} · ${utcText(request.decidedAt)}`,
+              request.outcome === null ||
+              request.decidedAt === null ? undefined : (
+                <>
+                  {`${OUTCOME_LABELS[request.outcome]} · `}
+                  <LocalTime at={request.decidedAt} />
+                </>
+              ),
           },
           {
             label: "Carried out",
@@ -137,7 +147,12 @@ export default async function DataRequestPage({
     <RecordPanel
       titleId="staff-configuration-title"
       title={STAFF_REQUEST_TYPE_LABELS[request.type]}
-      sub={`Data request · submitted ${utcText(request.submittedAt)}`}
+      sub={
+        <>
+          {"Data request · submitted "}
+          <LocalTime at={request.submittedAt} />
+        </>
+      }
       pill={{
         tone: REQUEST_STATE_LABELS[request.state].tone,
         label: REQUEST_STATE_LABELS[request.state].label,

@@ -5,18 +5,32 @@
 // column when today is in the week shown, with the fixed placement class of
 // that row (no inline style). It reads the browser clock once, holds no
 // timer, storage or network call, and renders nothing on the server.
+//
+// DEV-001 pass 11: today and its quarter hour are those of the zone the grid
+// is laid out in (UTC unless the page names the schedule's zone).
 
 import { useEffect, useState } from "react";
 
+import { zonedDateOf } from "../application/zone-clock.ts";
 import { quarterOf } from "./week-grid.ts";
 
-export function WeekNowLine({ dates }: { readonly dates: readonly string[] }) {
+export function WeekNowLine({
+  dates,
+  zone = "UTC",
+}: {
+  readonly dates: readonly string[];
+  readonly zone?: string;
+}) {
   const [row, setRow] = useState<number | null>(null);
   useEffect(() => {
     const now = Date.now();
-    const today = new Date(now).toISOString().slice(0, 10);
-    setRow(dates.includes(today) ? quarterOf(today, now) : null);
-  }, [dates]);
+    const today = zonedDateOf(now, zone);
+    setRow(
+      today !== null && dates.includes(today)
+        ? quarterOf(today, now, zone)
+        : null,
+    );
+  }, [dates, zone]);
   return row === null ? null : (
     <div className={`w-now q-t${row}`} aria-hidden="true">
       <span></span>

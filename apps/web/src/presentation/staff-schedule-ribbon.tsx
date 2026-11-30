@@ -191,27 +191,33 @@ export function ScheduleRibbon({
           );
         })}
       </div>
-      <table className="st-sr">
-        <caption>
-          Confirmed consultations and requests awaiting a response, by day
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">Day</th>
-            <th scope="col">Confirmed</th>
-            <th scope="col">Awaiting response</th>
-          </tr>
-        </thead>
-        <tbody>
-          {days.map((day) => (
-            <tr key={day.key}>
-              <th scope="row">{day.label}</th>
-              <td>{day.confirmed}</td>
-              <td>{day.awaiting}</td>
+      {/* Hosted E2E r116 R7: a table is never narrower than its cells (its
+          own 1 px width and clipping do not apply), so the visually hidden
+          table sits in a visually hidden block that clips it; on its own it
+          widened the dashboard to 468 px on a phone. */}
+      <div className="st-sr">
+        <table>
+          <caption>
+            Confirmed consultations and requests awaiting a response, by day
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Day</th>
+              <th scope="col">Confirmed</th>
+              <th scope="col">Awaiting response</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {days.map((day) => (
+              <tr key={day.key}>
+                <th scope="row">{day.label}</th>
+                <td>{day.confirmed}</td>
+                <td>{day.awaiting}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <div className="st-legend">
         <span>
           <i className="st-lg-c" aria-hidden="true"></i>Confirmed ·{" "}

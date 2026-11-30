@@ -72,6 +72,8 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
   // read-only server page (no form and no action). DEV-001 registration and
   // routing: plus exactly the client area's layout, a server layout that
   // draws the signed-in account strip above each page and decides nothing.
+  // DEV-001 pass 9 (PASS3 REC-5): plus exactly the documents page, a
+  // read-only server page (no form and no action).
   assert.deepEqual(filesIn("app/client/"), [
     "app/client/actions.ts",
     "app/client/complaints/actions.ts",
@@ -81,6 +83,7 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
     "app/client/consultations/[consultation]/page.tsx",
     "app/client/consultations/actions.ts",
     "app/client/consultations/page.tsx",
+    "app/client/documents/page.tsx",
     "app/client/forms.tsx",
     "app/client/intakes/[intake]/forms.tsx",
     "app/client/intakes/[intake]/page.tsx",
@@ -105,6 +108,8 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
     "app/client/reviews/forms.tsx",
     "app/client/reviews/page.tsx",
     "app/client/settings/page.tsx",
+    // DEV-001 pass 10: Account security's "Send reset link" form.
+    "app/client/settings/security/forms.tsx",
     "app/client/settings/security/page.tsx",
   ]);
   assert.match(read("app/client/actions.ts"), /^"use server";\n/);
@@ -130,6 +135,8 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
     "app/client/reviews/forms.tsx",
     // MVP-001 S11 PS-A6.
     "app/client/privacy/forms.tsx",
+    // DEV-001 pass 10.
+    "app/client/settings/security/forms.tsx",
   ]) {
     assert.match(read(file), /^"use client";\n/, file);
   }
@@ -149,6 +156,8 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
     // DEV-001.
     "app/client/intakes/page.tsx",
     "app/client/settings/security/page.tsx",
+    // DEV-001 pass 9.
+    "app/client/documents/page.tsx",
   ]) {
     assert.doesNotMatch(read(file), /["']use (?:client|server)["']/, file);
   }

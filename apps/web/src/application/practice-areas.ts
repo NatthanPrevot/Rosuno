@@ -854,7 +854,67 @@ export type PracticeAreaOverview =
       readonly practiceAreas: readonly Option[];
       readonly subcategories: readonly Subcategory[];
       readonly canRequest: boolean;
+      // DEV-001 hosted E2E r116 O-f: the jurisdiction and practice-area
+      // pairs a new practice-area request cannot be started for.
+      readonly startBlocked: readonly StartBlockedPair[];
     };
+
+export type StartBlockedPair = {
+  readonly jurisdictionId: string;
+  readonly practiceAreaId: string;
+};
+
+// DEV-001 hosted E2E r116 O-f: the pairs "Request a practice area" must not
+// offer, exactly those the database refuses to start an area request for:
+// a membership already approved (or suspended), or an open area request
+// (a draft, or one submitted, under review or waiting for information).
+// The database still decides on every submission.
+export function startBlockedPairs(
+  memberships: readonly Pick<
+    Membership,
+    "jurisdictionId" | "practiceAreaId" | "status"
+  >[],
+  requests: readonly Pick<
+    PracticeAreaRequest,
+    "jurisdictionId" | "practiceAreaId" | "kind" | "state"
+  >[],
+): readonly StartBlockedPair[] {
+  const pairs = new Map<string, StartBlockedPair>();
+  const add = (jurisdictionId: string, practiceAreaId: string) =>
+    pairs.set(
+      `${jurisdictionId}:${practiceAreaId}`,
+      Object.freeze({ jurisdictionId, practiceAreaId }),
+    );
+  for (const m of memberships) {
+    if (m.status === "authorised" || m.status === "suspended") {
+      add(m.jurisdictionId, m.practiceAreaId);
+    }
+  }
+  for (const r of requests) {
+    if (r.kind === "area" && OPEN_REQUEST_STATES.includes(r.state)) {
+      add(r.jurisdictionId, r.practiceAreaId);
+    }
+  }
+  return Object.freeze([...pairs.values()]);
+}
+
+// DEV-001 hosted E2E r116 O-f: the practice areas "Request a practice area"
+// offers: those a request can still be started for in the chosen
+// jurisdiction, or, before one is chosen (and without script), in at least
+// one of the attorney's jurisdictions.
+export function startableAreas(
+  practiceAreas: readonly Option[],
+  jurisdictions: readonly Option[],
+  blocked: readonly StartBlockedPair[],
+  jurisdiction: string,
+): readonly Option[] {
+  const isBlocked = (j: string, a: string) =>
+    blocked.some((p) => p.jurisdictionId === j && p.practiceAreaId === a);
+  const among = jurisdictions.some((j) => j.value === jurisdiction)
+    ? [jurisdiction]
+    : jurisdictions.map((j) => j.value);
+  return practiceAreas.filter((a) => among.some((j) => !isBlocked(j, a.value)));
+}
 
 // Whether a new request can be started in this stage (applicant or
 // approved; never while the application is under review).
@@ -962,6 +1022,7 @@ export async function resolvePracticeAreaOverview(
       ),
       subcategories: Object.freeze(subcategories.filter((s) => s.active)),
       canRequest: canStartRequest(profile.state),
+      startBlocked: startBlockedPairs(memberships, requests),
     });
   } catch {
     return UNAVAILABLE;

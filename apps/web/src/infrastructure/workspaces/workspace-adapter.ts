@@ -3,7 +3,9 @@
 // Builds the read ports of the client's payment history, account overview
 // and Message threads and of the attorney's Message threads, ended
 // Consultations, documents and compliance records for one request (DEV-001:
-// and of the client's Requests and the attorney's activity counts). Every
+// and of the client's Requests and the attorney's activity counts; pass 8:
+// and of the client's accepted Talk Now consultation; pass 9: and of the
+// client's documents). Every
 // database call goes through the request-scoped, unprivileged server client
 // (the publishable key and the request's own cookie session), so the
 // database decides the caller, the profile and (for the attorney reads) the
@@ -178,6 +180,16 @@ function callsOf(client: RequestClient, deadlineMs: number) {
             }),
           )
         : refusedRead(),
+    // DEV-001 pass 8: the client's accepted Talk Now consultation.
+    talkNowConsultation: () =>
+      observedRead("client_talk_now_consultation", deadlineMs, () =>
+        client.rpc("client_talk_now_consultation"),
+      ),
+    // DEV-001 pass 9: the client's documents across their Consultations.
+    clientDocuments: () =>
+      observedRead("client_documents", deadlineMs, () =>
+        client.rpc("client_documents"),
+      ),
     activity: (from: string, until: string) =>
       isActivityPeriod({ from, until })
         ? observedRead("attorney_activity_counts", deadlineMs, () =>
@@ -224,6 +236,8 @@ export function createClientWorkspaceReads(
       overview: calls.overview,
       threads: calls.threads,
       requests: calls.requests,
+      talkNowConsultation: calls.talkNowConsultation,
+      documents: calls.clientDocuments,
     }),
     clientSource,
     deadlineMs,

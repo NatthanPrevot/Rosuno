@@ -237,10 +237,13 @@ test("E2E-D3-D5-D13. the layout corrections: wrapping card facts, the calm Overv
     /<div className="rz rz-acct">/,
   );
   // D4: the calm Overview names a place for the Availability card.
+  // DEV-001 hosted E2E r116 (D4 residual): the card now shares the last row
+  // with the updates (the design's own pairing), Up next and Coming up
+  // stacked beside Performance (also pinned in dev-001-hosted-e2e-r116).
   const attorney = read("app/styles/product-attorney.css");
   assert.match(
     attorney,
-    /\.W \.w-ov:has\(> \.w-att \.w-calm\):has\(> \.w-todo\) \{\n {2}grid-template-areas:\n {4}"att att att att att att att att att att att att"\n {4}"today today today today today perf perf perf perf perf perf perf"\n {4}"up up up up up rec rec rec rec rec rec rec"\n {4}"todo todo todo todo todo rec rec rec rec rec rec rec";/,
+    /\.W \.w-ov:has\(> \.w-att \.w-calm\):has\(> \.w-todo\) \{\n {2}grid-template-areas:\n {4}"att att att att att att att att att att att att"\n {4}"today today today today today perf perf perf perf perf perf perf"\n {4}"up up up up up perf perf perf perf perf perf perf"\n {4}"rec rec rec rec rec rec rec todo todo todo todo todo";/,
   );
   assert.match(
     attorney,

@@ -14,14 +14,19 @@
 // and the database decides everything again. MVP-001 S6 PS-A3: the options
 // are the attorney's current offers the database prices now, and the
 // confirmation offers the optional message with the maximum the database
-// reports (or says that no message can be added). Times are shown in UTC; the
-// server decides every expiry. Nothing here ranks or recommends an attorney,
+// reports (or says that no message can be added). Times are shown in the
+// viewer's zone (UTC before the browser names it); the server decides every
+// expiry. Nothing here ranks or recommends an attorney,
 // and nothing shows a price the database did not derive.
 //
 // DEV-001: the owner's UI/UX design, Review and send: the progress steps,
 // the attorney and consultation panel with the choice forms beside the price
 // panel, which holds the confirmation form. The choice forms, the
 // confirmation and every read are unchanged.
+//
+// DEV-001 pass 10 (PASS3 N-C12, C-PROF-1): the start times in the design's
+// month calendar and day column, and the date the profile chose (the "day"
+// value, a view of the start times only).
 
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
@@ -34,6 +39,7 @@ import {
   resolveReviewMatter,
   requestReviewQueryOf,
   resolveRequestReview,
+  reviewDayOf,
 } from "../../../../src/application/consultation-request.ts";
 import {
   getShellView,
@@ -78,6 +84,7 @@ import {
   LocalZoneLabel,
 } from "../../../../src/presentation/local-time.tsx";
 import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
+import { SlotCalendar } from "../../../../src/presentation/slot-calendar.tsx";
 import { signOut } from "../../../sign-in/actions.ts";
 import { ConfirmRequestForm } from "./forms.tsx";
 
@@ -192,6 +199,8 @@ export default async function RequestReviewPage({
     readonly referral?: QueryValue;
     readonly option?: QueryValue;
     readonly slot?: QueryValue;
+    // DEV-001 pass 10: the date the profile chose.
+    readonly day?: QueryValue;
   }>;
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
@@ -208,6 +217,9 @@ export default async function RequestReviewPage({
   if (view.status === "not-found") {
     notFound();
   }
+  // DEV-001 pass 10 (C-PROF-1): the date the profile chose, if any, which
+  // only opens the slot calendar on that date.
+  const day = reviewDayOf(await searchParams);
   if (view.status === "sign-in-required") {
     return (
       <RequestFrame session={shell.session} title="Sign in to continue">
@@ -409,27 +421,19 @@ export default async function RequestReviewPage({
                           value={optionValueOf(option)}
                         />
                         <Stack>
+                          {/* DEV-001 pass 10 (PASS3 N-C12, C-PROF-2;
+                              Profile.dc.html 135-175): the same start times
+                              as the design's month calendar and day column,
+                              grouped by the viewer's day; the field is still
+                              "slot", one radio per start. */}
                           <FieldGroup legend="Start time" hint={CHOOSE_TIME}>
-                            {view.slotStarts.map((slot) => (
-                              <Choice
-                                key={slot.start}
-                                type="radio"
-                                name="slot"
-                                value={slot.start}
-                                required
-                                defaultChecked={view.slotStart === slot.start}
-                                label={
-                                  <>
-                                    <LocalTime
-                                      at={slot.start}
-                                      style="day-time"
-                                    />
-                                    {" to "}
-                                    <LocalTime at={slot.end} style="time" />
-                                  </>
-                                }
-                              />
-                            ))}
+                            <SlotCalendar
+                              heading="Date and time"
+                              slots={view.slotStarts}
+                              selected={view.slotStart}
+                              initialDay={day}
+                              dayForm="request-review-days"
+                            />
                           </FieldGroup>
                           <Cluster>
                             <Button variant="secondary" type="submit">

@@ -22,7 +22,6 @@ import { ADMINISTRATION_SOURCES } from "../../../src/infrastructure/staff/operat
 import {
   ACCOUNT_STATE_LABELS,
   CLIENTS_INTRO,
-  utcText,
 } from "../../../src/presentation/operations-labels.ts";
 import {
   Cell,
@@ -35,6 +34,7 @@ import {
 } from "../../../src/presentation/staff-workspace.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { refusalPage, StaffFrame } from "../frame.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Client accounts",
@@ -43,7 +43,7 @@ export const metadata: Metadata = {
 
 const COLUMNS = [
   "Client",
-  "Created (UTC)",
+  "Created",
   "Requests",
   "Consultations",
   "State",
@@ -74,7 +74,7 @@ export default async function ClientAccountsPage({
       title="Clients"
       subtitle="Client accounts and their requests."
       lead={<p>{CLIENTS_INTRO}</p>}
-      utc
+      local
     >
       <TabLinks
         label="Client accounts by state"
@@ -112,7 +112,9 @@ export default async function ClientAccountsPage({
                 <Cell label="Client" strong>
                   {client.displayName ?? "No name recorded"}
                 </Cell>
-                <Cell label="Created">{utcText(client.createdAt)}</Cell>
+                <Cell label="Created">
+                  <LocalTime at={client.createdAt} />
+                </Cell>
                 <Cell label="Requests">{client.requests}</Cell>
                 <Cell label="Consultations">{client.consultations}</Cell>
                 <PillCell label="State" tone={label.tone}>

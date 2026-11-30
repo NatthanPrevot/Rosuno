@@ -10,6 +10,10 @@
 // Presentation only: caller-supplied text and fixed first-party links. It
 // reads nothing and decides nothing: every linked page decides its own access
 // on the server. Nothing here writes an inline style.
+//
+// DEV-001 pass 8: the area's layout may hand over the notification bell (an
+// area with a notification center: the client and attorney areas), drawn
+// first among the links.
 
 export type AccountStripView = {
   readonly email: string;
@@ -30,9 +34,11 @@ export type AccountStripView = {
 export function AccountStrip({
   view,
   signOut,
+  notifications = null,
 }: {
   readonly view: AccountStripView;
   readonly signOut: () => Promise<void>;
+  readonly notifications?: React.ReactNode;
 }) {
   return (
     <div className="rz rz-acct">
@@ -55,6 +61,7 @@ export function AccountStrip({
           )}
         </p>
         <nav className="rz-acct__links" aria-label="Your account">
+          {notifications}
           {view.workspaces.map((workspace) => (
             <a
               className="rz-acct__link"

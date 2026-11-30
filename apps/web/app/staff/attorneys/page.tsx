@@ -24,7 +24,6 @@ import {
   COMPLIANCE_SECTION_LABELS,
   COMPLIANCE_SECTION_NOTES,
   PROFILE_STAGE_LABELS,
-  utcText,
 } from "../../../src/presentation/operations-labels.ts";
 import {
   Cell,
@@ -37,6 +36,7 @@ import {
 } from "../../../src/presentation/staff-workspace.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { refusalPage, StaffFrame } from "../frame.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Attorneys",
@@ -48,7 +48,7 @@ const STAGES = ["under_review", "approved", "suspended", "removed"] as const;
 
 // A profile stage answers no jurisdiction; its time is the profile's last
 // change.
-const COLUMNS = ["Attorney", "Last changed (UTC)", "Stage"];
+const COLUMNS = ["Attorney", "Last changed", "Stage"];
 
 export default async function AttorneysPage({
   searchParams,
@@ -95,7 +95,7 @@ export default async function AttorneysPage({
           authorize a practice area or make an attorney eligible.
         </p>
       }
-      utc
+      local
     >
       <TabLinks
         label="Attorney profiles by stage"
@@ -135,9 +135,11 @@ export default async function AttorneysPage({
                   {record.displayName ?? "No name recorded"}
                 </Cell>
                 <Cell label="Last changed">
-                  {record.recordedAt === null
-                    ? "Not recorded"
-                    : utcText(record.recordedAt)}
+                  {record.recordedAt === null ? (
+                    "Not recorded"
+                  ) : (
+                    <LocalTime at={record.recordedAt} />
+                  )}
                 </Cell>
                 <PillCell label="Stage" tone={stage.tone}>
                   {stage.label}

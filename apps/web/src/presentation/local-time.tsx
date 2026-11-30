@@ -128,3 +128,41 @@ export function LocalZoneLabel({
   }, []);
   return <span suppressHydrationWarning>{`${prefix} ${zone}`}</span>;
 }
+
+// DEV-001 pass 10 (T0-3): the design's date badge (the weekday above the day
+// of the month) in the viewer's own zone; UTC on the server and the
+// browser's first render, as every LocalTime. Display only.
+function badgeOf(
+  timestamp: string,
+  timeZone: string | undefined,
+): { readonly weekday: string; readonly day: string } {
+  const at = new Date(timestamp);
+  if (Number.isNaN(at.getTime())) {
+    return { weekday: "", day: "" };
+  }
+  return {
+    weekday: new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" })
+      .format(at)
+      .toUpperCase(),
+    day: new Intl.DateTimeFormat("en-US", { timeZone, day: "numeric" }).format(
+      at,
+    ),
+  };
+}
+
+export function LocalDateBadge({ timestamp }: { readonly timestamp: string }) {
+  const [badge, setBadge] = useState(() => badgeOf(timestamp, "UTC"));
+  useEffect(() => {
+    try {
+      setBadge(badgeOf(timestamp, undefined));
+    } catch {
+      // The UTC badge stays.
+    }
+  }, [timestamp]);
+  return (
+    <span className="w-dbadge" aria-hidden="true">
+      <em suppressHydrationWarning>{badge.weekday}</em>
+      <b suppressHydrationWarning>{badge.day}</b>
+    </span>
+  );
+}

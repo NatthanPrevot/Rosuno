@@ -68,7 +68,7 @@ export default async function AuditEventPage({
   const { event: eventId } = await params;
   const view = await resolveAuditEvent(OPERATIONS_WORKSPACE_SOURCES, eventId);
   if (view.status !== "ready") {
-    return refusalPage(view, "/staff/audit/[event]", "Audit event");
+    return refusalPage(view, "/staff/audit/[event]", "Audit event", params);
   }
   const { event } = view;
   if (event === null) {

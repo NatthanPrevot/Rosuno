@@ -3268,6 +3268,8 @@ const ATTORNEY_REQUEST_RPCS = Object.freeze([
   "attorney_request",
   "attorney_accept_request",
   "attorney_decline_request",
+  // DEV-001 pass 9 (20261207010000): the attorney's resolved Requests.
+  "attorney_requests_resolved",
 ]);
 // MVP-001 S9: the consultation adapter calls the database's own three
 // Consultation reads (the client's, the attorney's and the attorney's list),
@@ -3310,6 +3312,10 @@ const COMMUNICATION_RPCS = Object.freeze([
   "document_versions",
   "document_begin_replacement",
   "document_finalize_replacement",
+  // DEV-001 pass 8 (20261206020000): the notification bell's unread count
+  // and marking the shown ones read.
+  "notification_unread_count",
+  "notification_mark_read",
 ]);
 // MVP-001 S11: the completion adapter calls the database's own participant
 // cancellation and early completion, the client's Consultation list, the
@@ -3352,6 +3358,9 @@ const COMPLETION_RPCS = Object.freeze([
   // DEV-001 (20261129010000): the attorney name and practice area on the
   // client's own consultations.
   "client_consultation_parties",
+  // DEV-001 pass 11 (20261208020000): one state group's Consultations for
+  // operations staff (the Closed tab).
+  "staff_consultations",
 ]);
 // MVP-001 S11 pass 2: the staff operations adapter calls the database's own
 // audit reads, the counts-only operations summary, the referral reads, the
@@ -3379,6 +3388,9 @@ const OPERATIONS_RPCS = Object.freeze([
   "staff_compliance_summary",
   "staff_compliance_records",
   "staff_policy_changes",
+  // DEV-001 pass 11 (20261208020000): the Requests awaiting the attorney's
+  // response for referral operations staff.
+  "staff_open_requests",
 ]);
 // MVP-001 S11 pass 2B: the participant workspace adapter calls the
 // database's own six workspace reads (the client's payment history and
@@ -3399,6 +3411,12 @@ const WORKSPACE_RPCS = Object.freeze([
   // own activity counts.
   "client_requests",
   "attorney_activity_counts",
+  // DEV-001 pass 8 (20261206010000): the client's accepted Talk Now
+  // consultation.
+  "client_talk_now_consultation",
+  // DEV-001 pass 9 (20261207020000): the client's documents across their
+  // Consultations.
+  "client_documents",
 ]);
 // MVP-001 S11 PS-A6: the privacy and security actions adapter calls the six
 // break-glass and seven data request functions, each as a literal call
@@ -3479,6 +3497,16 @@ const ATTORNEY_PHOTO_RPCS = Object.freeze([
   "attorney_remove_profile_photo",
   "staff_decide_profile_photo",
 ]);
+// DEV-001 pass 11 (20261208030000, PASS3 A-APP-5): the attorney
+// professional adapter's one database read, the caller's own application
+// history, exactly once as a literal call through the request's own
+// unprivileged session; its writes stay with the shared request-client
+// module, and no other file names the function.
+const ATTORNEY_PROFESSIONAL_ADAPTER =
+  "src/infrastructure/professional/attorney-professional-adapter.ts";
+const ATTORNEY_PROFESSIONAL_RPCS = Object.freeze([
+  "attorney_application_history",
+]);
 const APPEARANCE_RPCS = Object.freeze([
   "public_site_appearance",
   "public_site_appearance_asset",
@@ -3519,6 +3547,12 @@ const PAYMENT_RPCS = Object.freeze([
   // DEV-001 pass 3 (20261202020000, REC-4): one payment's Consultation id for
   // finance staff.
   "staff_payment_consultation",
+  // DEV-001 pass 8 (20261206030000, hosted E2E D12): the parties of payments
+  // for finance staff.
+  "staff_finance_payment_parties",
+  // DEV-001 pass 10 (20261208010000): one Consultation's latest payment id
+  // for finance staff (the staff consultation record's link).
+  "staff_consultation_payment",
 ]);
 const CAPABILITY_PREDICATE_RPC =
   'const result = await client.rpc("has_staff_capability", {\n                p_capability: capability,\n                p_jurisdiction: jurisdictionId,\n                p_any_jurisdiction: anyJurisdiction,\n              });';
@@ -3597,6 +3631,8 @@ const RPC_OCCURRENCES = Object.freeze({
   [STAFF_DASHBOARD_ADAPTER]: STAFF_DASHBOARD_RPCS.length,
   // DEV-001 pass 5 (Feature 4): the attorney photo functions and reads.
   [ATTORNEY_PHOTO_ADAPTER]: ATTORNEY_PHOTO_RPCS.length,
+  // DEV-001 pass 11: the application history read.
+  [ATTORNEY_PROFESSIONAL_ADAPTER]: ATTORNEY_PROFESSIONAL_RPCS.length,
 });
 
 // codes: app/ and src/ source paths mapped to their comment-free code.
@@ -3974,6 +4010,34 @@ function assertQuotaRpcContract(codes) {
           /\badmin\b|createClient\b|adminKey|ADMIN_KEY|service_role|registration-provisioning/i,
         );
       }
+    }
+    // DEV-001 pass 11: the professional adapter's one read, exactly once
+    // and named nowhere else, made on the request-scoped client of its
+    // unprivileged reads port (the adapter's privileged provisioning port is
+    // the server-only module's, which makes no database function call).
+    for (const name of ATTORNEY_PROFESSIONAL_RPCS) {
+      assert.equal(
+        code.match(new RegExp(`client\\.rpc\\(\\s*"${name}"`, "g"))?.length ??
+          0,
+        file === ATTORNEY_PROFESSIONAL_ADAPTER ? 1 : 0,
+        `${file}: ${name}`,
+      );
+      if (file !== ATTORNEY_PROFESSIONAL_ADAPTER) {
+        assert.equal(
+          code.match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0,
+          0,
+          `${file}: ${name}`,
+        );
+      }
+    }
+    if (file === ATTORNEY_PROFESSIONAL_ADAPTER) {
+      assert.equal(code.match(/client\.rpc\("[a-z_]+"/g)?.length, 1);
+      assert.ok(
+        code.includes(
+          'applicationHistory: async () =>\n          rowsResultOf(await client.rpc("attorney_application_history")),',
+        ),
+      );
+      assert.doesNotMatch(code, /admin\.rpc|adminKey|ADMIN_KEY|service_role/);
     }
     if (file === APPEARANCE_ADAPTER) {
       assert.equal(

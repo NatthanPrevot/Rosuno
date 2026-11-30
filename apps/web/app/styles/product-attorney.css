@@ -233,6 +233,24 @@
   display: inline-flex;
   align-items: center;
 }
+/* DEV-001 pass 11 (A-AVL-1): each weekday's "+" opens that weekday's form on a line of its own, in the design's
+   inline editor colours (a native disclosure; no script needed). */
+.aw .aw-wadd > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.aw .aw-wadd > summary::-webkit-details-marker {
+  display: none;
+}
+.aw .aw-wadd[open] {
+  flex-basis: 100%;
+}
+.aw .aw-wed {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+}
 .aw .aw-form {
   max-width: 560px;
 }
@@ -292,6 +310,11 @@
 }
 .aw .aw-durs {
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+/* DEV-001 pass 11 (A-PRICE-2): one row per length, each with its own price form. */
+.aw .aw-durs.aw-lenfees {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  align-items: start;
 }
 .aw .w-dur > .pill {
   align-self: flex-start;
@@ -887,15 +910,18 @@
   display: contents;
 }
 
-/* DEV-001 (hosted E2E D4): the Overview with nothing waiting and the Availability card. The design's calm layout
-   names no place for that card, so it fell into a row of its own; it sits under "Up next" beside the alerts. On a
-   phone the calm strip stacks, so "You're all caught up" stays inside its card. */
+/* DEV-001 (hosted E2E D4): the Overview with nothing waiting and the Availability ("To finish") card. The design's
+   calm layout names no place for that card. DEV-001 hosted E2E r116 (D4 residual): under "Up next" it still sat alone
+   in the left column beside a stretched updates card. The design's own layout with that card pairs the updates (7
+   columns) with it (5) on the last row, as the widest windows here already do; "Up next" and "Coming up" stack
+   beside "Performance", the tallest card. On a phone the calm strip stacks, so "You're all caught up" stays inside
+   its card. */
 .W .w-ov:has(> .w-att .w-calm):has(> .w-todo) {
   grid-template-areas:
     "att att att att att att att att att att att att"
     "today today today today today perf perf perf perf perf perf perf"
-    "up up up up up rec rec rec rec rec rec rec"
-    "todo todo todo todo todo rec rec rec rec rec rec rec";
+    "up up up up up perf perf perf perf perf perf perf"
+    "rec rec rec rec rec rec rec todo todo todo todo todo";
 }
 @media (min-width: 1760px) {
   .W .w-ov:has(> .w-att .w-calm):has(> .w-todo) {
@@ -931,6 +957,25 @@
 }
 .aw .aw-grid .w-chd {
   cursor: default;
+}
+/* DEV-001 hosted E2E r116 R8: the hour lines use the grid's own scale (56 px an hour, 14 px a quarter, as the labels
+   and the entries' q-t/q-h placements), not the design's viewport-height factor (--hk), which drew them 64 px apart
+   on tall windows; and the grid's scroll container opens at the marker the page places one hour before the week's
+   first entry (or at 08:00), through the CSS initial scroll target: no script, no inline style. */
+.aw .aw-grid .w-cgi {
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--line) 0 1px,
+    transparent 1px 56px
+  );
+}
+.aw .aw-grid .aw-wkstart {
+  position: absolute;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+  scroll-initial-target: nearest;
 }
 .aw .aw-grid .w-ev {
   left: 3px;
@@ -1524,4 +1569,50 @@
   .aw .aw-agenda {
     display: none;
   }
+}
+
+/* DEV-001 pass 10 (PASS3 N-C5): Join (or the disabled Join with when it opens) under a consultation row, aligned with
+   the row's text. */
+.aw .rz-w-crjoin {
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 0 18px 12px 106px;
+}
+@media (max-width: 640px) {
+  .aw .rz-w-crjoin {
+    padding-left: 14px;
+  }
+}
+
+/* DEV-001 pass 11 (A-PROF-2): the attorney's own directory card, at the directory's card width. */
+.aw .aw-cardpreview {
+  max-width: 320px;
+}
+
+/* DEV-001 pass 11 (A-REQ-4): "Your day" on a scheduled request, a native disclosure in the design's w-disc style. */
+.aw .aw-yourday > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.aw .aw-yourday > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* DEV-001 pass 11 (A-APP-5): the application history (Apply.dc.html), a time column beside each step. */
+.aw .aw-hist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.aw .aw-hist > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: baseline;
+}
+.aw .aw-hist > li > .xs {
+  min-width: 200px;
 }

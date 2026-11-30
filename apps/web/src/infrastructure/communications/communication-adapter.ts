@@ -7,7 +7,8 @@
 // thread and document reads, a document's version history, the messaging
 // status, the PS-A2 environment accessor, sending a Message, starting a
 // document upload, starting and completing a replacement (PS-A5), revoking a
-// grant, the notification center and an acknowledgement, so the database decides
+// grant, the notification center and an acknowledgement (DEV-001 pass 8: and
+// the unread count and marking the shown ones read), so the database decides
 // the actor, the aal2 session, the Consultation's own participant and the
 // recipient from the request's own authenticated session. Each function is
 // called by its literal name, exactly once in this module. No privileged
@@ -43,6 +44,7 @@ import {
   type CenterReads,
   type CenterWrites,
   type ClientCenterSources,
+  type SuspendedAttorneyCenterSources,
 } from "../../application/notification-center.ts";
 import {
   rowsResultOf,
@@ -57,6 +59,7 @@ import {
   textAnswerOf,
 } from "../client/client-intake-adapter.ts";
 import { readEnvironmentConfiguration } from "../environment/environment-configuration.ts";
+import { ACCOUNT_STANDING_SOURCES } from "../identity/account-standing-source.ts";
 import { ATTORNEY_PRINCIPAL_SOURCE } from "../identity/attorney-principal-source.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../identity/server-session-source.ts";
 import type { JobScope } from "../../application/job-worker.ts";
@@ -359,6 +362,11 @@ export function createCenterReads(
           observedRead("notification_center", deadlineMs, () =>
             client.rpc("notification_center"),
           ),
+        // DEV-001 pass 8: the caller's own unread count.
+        unreadCount: () =>
+          observedRead("notification_unread_count", deadlineMs, () =>
+            client.rpc("notification_unread_count"),
+          ),
       },
       deadlineMs,
     );
@@ -395,6 +403,20 @@ export function createCenterWrites(
           ? Object.freeze({ kind: "answer", outcome: answer.outcome })
           : (answer as AcknowledgeAnswer);
       },
+      // DEV-001 pass 8: marks read the caller's own shown Notifications (1 to
+      // 100 distinct ids; anything else is refused before anything is sent).
+      markRead: async (notificationIds: readonly string[]) =>
+        Array.isArray(notificationIds) &&
+        notificationIds.length >= 1 &&
+        notificationIds.length <= 100 &&
+        notificationIds.every(isId) &&
+        new Set(notificationIds).size === notificationIds.length
+          ? observedRead("notification_mark_read", deadlineMs, () =>
+              client.rpc("notification_mark_read", {
+                p_notification_ids: [...notificationIds],
+              }),
+            )
+          : UNREADABLE_ROWS,
     } satisfies CenterWrites);
   };
 }
@@ -439,3 +461,12 @@ export const ATTORNEY_CENTER_SOURCES: AttorneyCenterSources = Object.freeze({
   session: SUPABASE_SERVER_SESSION_SOURCE,
   attorney: ATTORNEY_PRINCIPAL_SOURCE,
 });
+
+// DEV-001 hosted E2E r116 R3: a suspended attorney's read only center: the
+// same center read, admitted by the account standing of the request's own
+// session (no write port).
+export const SUSPENDED_ATTORNEY_CENTER_SOURCES: SuspendedAttorneyCenterSources =
+  Object.freeze({
+    reads: CENTER_SHARED.reads,
+    standing: ACCOUNT_STANDING_SOURCES,
+  });

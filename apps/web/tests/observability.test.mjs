@@ -445,6 +445,9 @@ test("6. the logger depends on nothing, and only server modules write log lines,
     "app/client/consultations/[consultation]/page.tsx",
     "app/client/consultations/actions.ts",
     "app/client/consultations/page.tsx",
+    // DEV-001 pass 9: the client's documents page (a view unavailable, with
+    // the route and outcome only).
+    "app/client/documents/page.tsx",
     "app/client/intakes/[intake]/page.tsx",
     "app/client/intakes/page.tsx",
     "app/client/messages/page.tsx",

@@ -28,7 +28,6 @@ import { Alert } from "../../../../src/presentation/design-system.tsx";
 import {
   PROFILE_STAGE_LABELS,
   REJOIN_REVIEW_NOTE,
-  utcText,
 } from "../../../../src/presentation/operations-labels.ts";
 import {
   Block,
@@ -40,6 +39,10 @@ import {
 import { requireSteppedUp } from "../../../account/gate.ts";
 import { BackLink, refusalPage, StaffFrame } from "../../frame.tsx";
 import { AttorneyLifecyclePanel } from "../forms.tsx";
+import {
+  LocalTime,
+  LocalZoneLabel,
+} from "../../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Attorney operations",
@@ -66,6 +69,7 @@ export default async function AttorneyOperationsPage({
       view,
       "/staff/attorneys/[attorney]",
       "Attorney operations",
+      params,
     );
   }
   const { attorney } = view;
@@ -85,7 +89,11 @@ export default async function AttorneyOperationsPage({
     <RecordPanel
       titleId="staff-configuration-title"
       title={attorney.displayName ?? "No name recorded"}
-      sub="Attorney operations · times in UTC"
+      sub={
+        <>
+          Attorney operations · <LocalZoneLabel prefix="times in" />
+        </>
+      }
       pill={{ tone: stage.tone, label: stage.label }}
       back={BACK}
     >
@@ -95,7 +103,7 @@ export default async function AttorneyOperationsPage({
             ["Profile identifier", attorney.id],
             ["Name", attorney.displayName ?? "No name recorded"],
             ["Stage", stage.label],
-            ["Last changed (UTC)", utcText(attorney.updatedAt)],
+            ["Last changed", <LocalTime at={attorney.updatedAt} />],
           ]}
         />
         <Note>
@@ -108,6 +116,15 @@ export default async function AttorneyOperationsPage({
             href={`/staff/verification/${attorney.id}`}
           >
             Open the verification record
+          </a>
+          {/* DEV-001 pass 11 (PASS3 S-ATT-1): straight to the verification
+              record's "What remains before listing" block (that page reads
+              the verification data under its own access). */}
+          <a
+            className="btn btn-quiet btn-sm"
+            href={`/staff/verification/${attorney.id}#staff-review-listing`}
+          >
+            What remains before listing
           </a>
         </div>
       </Block>

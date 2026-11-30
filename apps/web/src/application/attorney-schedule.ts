@@ -48,6 +48,8 @@ import {
 } from "./professional-records.ts";
 import type { StepUpRequired } from "./session-assurance.ts";
 import type { ServerSessionSource } from "./session.ts";
+// DEV-001 pass 11: the zone arithmetic, shared with the week view.
+import { wallClockOf } from "./zone-clock.ts";
 
 // ---------------------------------------------------------------------------
 // Ports
@@ -212,36 +214,6 @@ export function isTimeZone(value: unknown): value is string {
   }
 }
 
-// The local wall-clock time of an instant in a zone, as epoch milliseconds
-// read as if the wall clock were UTC; null when the zone is unusable.
-function wallClockOf(instant: number, zone: string): number | null {
-  try {
-    const parts = new Intl.DateTimeFormat("en-US", {
-      timeZone: zone,
-      hourCycle: "h23",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    }).formatToParts(new Date(instant));
-    const part = (type: string) =>
-      Number(parts.find((entry) => entry.type === type)?.value);
-    const value = Date.UTC(
-      part("year"),
-      part("month") - 1,
-      part("day"),
-      part("hour"),
-      part("minute"),
-      part("second"),
-    );
-    return Number.isFinite(value) ? value : null;
-  } catch {
-    return null;
-  }
-}
-
 // The one UTC instant (ISO 8601) at which a local date and HH:MM time occur
 // in an IANA zone, or null when that local time does not occur there (a
 // daylight-saving gap) or occurs twice (an overlap), or the input is
@@ -269,6 +241,12 @@ export function zonedInstant(
   ].filter((candidate) => wallClockOf(candidate, zone) === local);
   const distinct = [...new Set(candidates)];
   return distinct.length === 1 ? new Date(distinct[0]).toISOString() : null;
+}
+
+// The zone the attorney's schedule is shown in: the first active rule's
+// zone, else UTC (no zone is stored for the attorney).
+export function displayZoneOf(rules: readonly RuleView[]): string {
+  return rules[0]?.timezone ?? "UTC";
 }
 
 const LOCAL_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
@@ -572,7 +550,7 @@ export async function resolveAttorneySchedule(
       status: "ready",
       stage: access.stage,
       today,
-      displayZone: ruleViews[0]?.timezone ?? "UTC",
+      displayZone: displayZoneOf(ruleViews),
       calendar: Object.freeze(calendar as CalendarEntry[]),
       rules: Object.freeze(ruleViews),
       blackouts: Object.freeze(blackouts as BlackoutView[]),
@@ -580,6 +558,39 @@ export async function resolveAttorneySchedule(
     });
   } catch {
     return UNAVAILABLE;
+  }
+}
+
+// DEV-001 pass 11 (PASS3 N-A3): the zone the schedule is shown in, read alone
+// for the week view: the attorney's own active rules, after the same
+// admission as the schedule read; null when it cannot be read or does not
+// add up (the week view then stays in UTC and says so).
+export async function resolveScheduleZone(
+  sources: AttorneyScheduleSources,
+): Promise<string | null> {
+  try {
+    const access = await resolveAttorneyWorkspaceAccess({
+      session: sources.session,
+      attorney: sources.attorney,
+    });
+    if (access.status !== "granted") {
+      return null;
+    }
+    const reads = await portFrom(sources.reads);
+    if (reads === null) {
+      return null;
+    }
+    const rows = rowsOf(await attempt(() => reads.activeRules()));
+    if (rows === null || rows.length > MAX_RULES) {
+      return null;
+    }
+    const rules = rows.map(readRule);
+    if (rules.includes(null)) {
+      return null;
+    }
+    return displayZoneOf(rules as RuleView[]);
+  } catch {
+    return null;
   }
 }
 

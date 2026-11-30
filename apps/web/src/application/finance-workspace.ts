@@ -275,6 +275,14 @@ export type FinanceReads = {
   readonly disputeEvents: (paymentId: string) => Promise<RowsResult>;
   // DEV-001 pass 3 (REC-4): staff_payment_consultation(payment)
   readonly paymentConsultation?: (paymentId: string) => Promise<RowsResult>;
+  // DEV-001 pass 10: staff_consultation_payment(consultation)
+  readonly consultationPayment?: (
+    consultationId: string,
+  ) => Promise<RowsResult>;
+  // DEV-001 pass 8 (hosted E2E D12): staff_finance_payment_parties(payments)
+  readonly paymentParties?: (
+    paymentIds: readonly string[],
+  ) => Promise<RowsResult>;
   // deployment_environment_identity()
   readonly environmentIdentity: () => Promise<RowsResult>;
 };
@@ -1019,6 +1027,142 @@ export async function resolveFinancePaymentConsultation(
       : null;
   } catch {
     return null;
+  }
+}
+
+// DEV-001 pass 10: the payment of one Consultation's Request, for the staff
+// consultation record's link to the payment record (staff_consultation_payment,
+// the mirror of staff_payment_consultation under the same authorization: a
+// global manage_financial_operations grant at aal2). Its latest payment, the
+// one whose state the consultation record reports. Null when there is none,
+// the caller holds no finance access, or it cannot be read; the record is
+// then shown without the link. It never throws.
+export async function resolveFinanceConsultationPayment(
+  sources: FinanceSources,
+  consultationId: unknown,
+): Promise<string | null> {
+  try {
+    if (!isUuid(consultationId)) {
+      return null;
+    }
+    const context = await financeContext(sources);
+    if (!("userId" in context)) {
+      return null;
+    }
+    const read = context.reads.consultationPayment;
+    if (read === undefined) {
+      return null;
+    }
+    const rows = rowsOf(await attempt(() => read(consultationId)));
+    if (rows === null || rows.length !== 1) {
+      return null;
+    }
+    const fields = readExact(rows[0], [
+      "consultation_id",
+      "payment_transaction_id",
+    ]);
+    const payment = fields?.get("payment_transaction_id");
+    return fields !== null &&
+      fields.get("consultation_id") === consultationId &&
+      isUuid(payment)
+      ? payment
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+// DEV-001 pass 8 (hosted E2E D12): the parties of payments, for the finance
+// list and the payment record (staff_finance_payment_parties, under the
+// payment read's own authorization: a global manage_financial_operations
+// grant at aal2). Each payment's Request and the attorney's recorded display
+// name, as the design's finance screens show; nothing of the client (showing
+// the client's name to finance staff is left to the owner's decision).
+export const PAYMENT_PARTIES_COLUMNS = Object.freeze([
+  "payment_transaction_id",
+  "consultation_request_id",
+  "attorney_display_name",
+]);
+// The database's own bound: a list page and the row that says another page
+// follows.
+export const MAX_PAYMENT_PARTIES = FINANCE_PAGE_SIZE + 1;
+
+export type PaymentParties = {
+  readonly paymentId: string;
+  readonly requestId: string;
+  readonly attorneyName: string | null;
+};
+
+const isRecordedName = (value: unknown): value is string | null =>
+  value === null ||
+  (typeof value === "string" && value.trim() !== "" && value.length <= 200);
+
+function readPaymentParties(row: unknown): PaymentParties | null {
+  const f = readExact(row, PAYMENT_PARTIES_COLUMNS);
+  if (f === null) {
+    return null;
+  }
+  const paymentId = f.get("payment_transaction_id");
+  const requestId = f.get("consultation_request_id");
+  const attorneyName = f.get("attorney_display_name");
+  if (
+    !isUuid(paymentId) ||
+    !isUuid(requestId) ||
+    !isRecordedName(attorneyName)
+  ) {
+    return null;
+  }
+  return Object.freeze({ paymentId, requestId, attorneyName });
+}
+
+const NO_PARTIES: ReadonlyMap<string, PaymentParties> = new Map();
+
+// The parties of the given payments (1 to 26 distinct ids), by payment id.
+// Every answered row must be one of the payments asked for, once, and read
+// strictly; anything else answers no parties at all, and the list or record
+// is shown without them. It never throws.
+export async function resolveFinancePaymentParties(
+  sources: FinanceSources,
+  paymentIds: unknown,
+): Promise<ReadonlyMap<string, PaymentParties>> {
+  try {
+    if (
+      !Array.isArray(paymentIds) ||
+      paymentIds.length < 1 ||
+      paymentIds.length > MAX_PAYMENT_PARTIES ||
+      !paymentIds.every((id) => isUuid(id)) ||
+      new Set(paymentIds).size !== paymentIds.length
+    ) {
+      return NO_PARTIES;
+    }
+    const ids = Object.freeze([...paymentIds] as string[]);
+    const context = await financeContext(sources);
+    if (!("userId" in context)) {
+      return NO_PARTIES;
+    }
+    const read = context.reads.paymentParties;
+    if (read === undefined) {
+      return NO_PARTIES;
+    }
+    const rows = rowsOf(await attempt(() => read(ids)));
+    if (rows === null || rows.length > ids.length) {
+      return NO_PARTIES;
+    }
+    const parties = new Map<string, PaymentParties>();
+    for (const row of rows) {
+      const entry = readPaymentParties(row);
+      if (
+        entry === null ||
+        !ids.includes(entry.paymentId) ||
+        parties.has(entry.paymentId)
+      ) {
+        return NO_PARTIES;
+      }
+      parties.set(entry.paymentId, entry);
+    }
+    return parties;
+  } catch {
+    return NO_PARTIES;
   }
 }
 

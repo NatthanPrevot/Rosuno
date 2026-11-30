@@ -23,6 +23,13 @@
 // oldest first; a timeline that cannot be read says so without withholding
 // the payment. What the parties see of a dispute and its outcome wait for a
 // decision (A18) and are not offered.
+//
+// DEV-001 pass 8 (hosted E2E D12): the record names the attorney (the
+// recorded display name, read through the finance read of the parties under
+// the same global capability at aal2; never the client's name), and the
+// Request leads to its consultation record when one exists (a Request has no
+// staff record page of its own); without a readable answer the name is not
+// shown.
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -32,6 +39,7 @@ import {
   REFUND_COMPONENTS,
   resolveFinanceDisputeTimeline,
   resolveFinancePaymentConsultation,
+  resolveFinancePaymentParties,
   resolveFinancePayment,
   type DisputeEventType,
   type RefundComponent,
@@ -42,9 +50,9 @@ import { Table } from "../../../../src/presentation/design-system.tsx";
 import {
   ENTRY_TYPE_LABELS,
   moneyText,
+  NO_NAME_RECORDED,
   REFUND_NOTE,
   STAFF_PAYMENT_STATE_LABELS,
-  utcText,
 } from "../../../../src/presentation/payment-labels.ts";
 import {
   Block,
@@ -57,6 +65,10 @@ import {
 import { requireSteppedUp } from "../../../account/gate.ts";
 import { refusalPage } from "../../frame.tsx";
 import { ReconcileForm, RefundForm, ReleaseForm } from "../forms.tsx";
+import {
+  LocalTime,
+  LocalZoneLabel,
+} from "../../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Payment",
@@ -94,7 +106,7 @@ export default async function FinancePaymentPage({
     notFound();
   }
   if (view.status !== "ready") {
-    return refusalPage(view, "/staff/finance/[payment]", "Finance");
+    return refusalPage(view, "/staff/finance/[payment]", "Finance", params);
   }
   const disputes = await resolveFinanceDisputeTimeline(
     FINANCE_SOURCES,
@@ -107,7 +119,13 @@ export default async function FinancePaymentPage({
     FINANCE_SOURCES,
     paymentId,
   );
+  // DEV-001 pass 8 (hosted E2E D12): the payment's attorney.
+  const parties =
+    (await resolveFinancePaymentParties(FINANCE_SOURCES, [paymentId])).get(
+      paymentId,
+    ) ?? null;
   const { payment, ledger, receipts, refundable } = view;
+  const requestText = `${payment.requestPath === "instant" ? "Talk Now" : "Scheduled"} request, ${payment.requestState.replaceAll("_", " ")} (${payment.requestId})`;
   const refundableNow =
     payment.state === "captured" || payment.state === "partially_refunded";
   const remaining = Object.fromEntries(
@@ -120,7 +138,14 @@ export default async function FinancePaymentPage({
     <RecordPanel
       titleId="staff-configuration-title"
       title="Payment"
-      sub={`Created ${utcText(payment.createdAt)} · times in UTC`}
+      sub={
+        <>
+          {"Created "}
+          <LocalTime at={payment.createdAt} />
+          {" · "}
+          <LocalZoneLabel prefix="times in" />
+        </>
+      }
       pill={{
         tone: "neutral",
         label: STAFF_PAYMENT_STATE_LABELS[payment.state],
@@ -137,8 +162,23 @@ export default async function FinancePaymentPage({
             ["State", STAFF_PAYMENT_STATE_LABELS[payment.state]],
             [
               "Request",
-              `${payment.requestId} (${payment.requestPath}, ${payment.requestState.replaceAll("_", " ")})`,
+              consultationId === null ? (
+                requestText
+              ) : (
+                <a
+                  key="request"
+                  className="link"
+                  href={staffConsultationPathFor(consultationId)}
+                >
+                  {requestText}
+                </a>
+              ),
             ],
+            ...(parties === null || parties.requestId !== payment.requestId
+              ? []
+              : ([
+                  ["Attorney", parties.attorneyName ?? NO_NAME_RECORDED],
+                ] as const)),
             ...(consultationId === null
               ? []
               : ([
@@ -155,25 +195,45 @@ export default async function FinancePaymentPage({
                 ] as const)),
             [
               "Authorized",
-              payment.authorizedMinor === null
-                ? "None"
-                : `${moneyText(payment.authorizedMinor, payment.currency)}${payment.authorizedAt === null ? "" : ` on ${utcText(payment.authorizedAt)}`}`,
+              payment.authorizedMinor === null ? (
+                "None"
+              ) : (
+                <>
+                  {moneyText(payment.authorizedMinor, payment.currency)}
+                  {payment.authorizedAt === null ? null : (
+                    <>
+                      {" on "}
+                      <LocalTime at={payment.authorizedAt} />
+                    </>
+                  )}
+                </>
+              ),
             ],
             [
               "Captured",
-              payment.capturedMinor === null
-                ? "None"
-                : `${moneyText(payment.capturedMinor, payment.currency)}${payment.capturedAt === null ? "" : ` on ${utcText(payment.capturedAt)}`}`,
+              payment.capturedMinor === null ? (
+                "None"
+              ) : (
+                <>
+                  {moneyText(payment.capturedMinor, payment.currency)}
+                  {payment.capturedAt === null ? null : (
+                    <>
+                      {" on "}
+                      <LocalTime at={payment.capturedAt} />
+                    </>
+                  )}
+                </>
+              ),
             ],
             ["Refunded", moneyText(payment.refundedMinor, payment.currency)],
             ...(payment.failedAt === null
               ? []
-              : ([["Failed", utcText(payment.failedAt)]] as const)),
+              : ([["Failed", <LocalTime at={payment.failedAt} />]] as const)),
             [
               "Provider",
               `${payment.providerCode}${payment.providerReference === null ? "" : `: ${payment.providerReference}`}`,
             ],
-            ["Created", utcText(payment.createdAt)],
+            ["Created", <LocalTime at={payment.createdAt} />],
           ]}
         />
       </Block>
@@ -231,7 +291,9 @@ export default async function FinancePaymentPage({
             <tbody>
               {ledger.map((line) => (
                 <tr key={line.id}>
-                  <td>{utcText(line.effectiveAt)}</td>
+                  <td>
+                    <LocalTime at={line.effectiveAt} />
+                  </td>
                   <td>{ENTRY_TYPE_LABELS[line.entryType]}</td>
                   <td>{line.direction}</td>
                   <td>{moneyText(line.amountMinor, line.currency)}</td>
@@ -246,7 +308,7 @@ export default async function FinancePaymentPage({
         <Timeline
           items={receipts.map((receipt) => ({
             key: receipt.eventReference,
-            at: utcText(receipt.receivedAt),
+            at: <LocalTime at={receipt.receivedAt} />,
             text: `${receipt.eventType}: ${receipt.processing.replaceAll("_", " ")}`,
           }))}
           none="No provider event is recorded for this payment."
@@ -261,10 +323,20 @@ export default async function FinancePaymentPage({
           <Timeline
             items={disputes.events.map((event) => ({
               key: event.id,
-              at: utcText(event.detectedAt),
+              at: <LocalTime at={event.detectedAt} />,
               text: (
                 <>
-                  {`${DISPUTE_EVENT_LABELS[event.eventType]} · ${event.severity} · ${event.status === "resolved" ? `resolved ${event.resolvedAt === null ? "" : utcText(event.resolvedAt)}` : "open"}`}
+                  {`${DISPUTE_EVENT_LABELS[event.eventType]} · ${event.severity} · `}
+                  {event.status === "resolved" ? (
+                    <>
+                      {"resolved "}
+                      {event.resolvedAt === null ? null : (
+                        <LocalTime at={event.resolvedAt} />
+                      )}
+                    </>
+                  ) : (
+                    "open"
+                  )}
                   <span className="st-tle">{event.evidence}</span>
                   {event.resolutionNotes === null ? null : (
                     <span className="st-tle">{event.resolutionNotes}</span>

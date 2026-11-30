@@ -10,6 +10,15 @@
 // the next day's column; nothing outside the week is drawn. The times are the
 // stored instants the existing calendar read answered, in UTC like the rest
 // of the week view.
+//
+// DEV-001 pass 11 (PASS3 N-A3): given a zone (the one the attorney's
+// schedule is shown in), each date is that zone's local day, from its own
+// local midnight to the next, and an entry part is placed and labelled by
+// its wall-clock time there (on a daylight-saving day the repeated or
+// skipped hour shares or leaves its rows). Without a zone it is UTC, exactly
+// as before.
+
+import { zonedDayStart, zonedWallOf } from "../application/zone-clock.ts";
 
 export const QUARTER_MS = 15 * 60000;
 export const QUARTERS_PER_DAY = 96;
@@ -35,7 +44,7 @@ export type GridBlock = {
   readonly kind: GridEntryKind;
   readonly top: number;
   readonly height: number;
-  // "09:00–10:30" in UTC, for the part shown in this column.
+  // "09:00–10:30" in the grid's zone, for the part shown in this column.
   readonly timeText: string;
 };
 
@@ -44,23 +53,33 @@ export type GridDay = {
   readonly blocks: readonly GridBlock[];
 };
 
-const hhmm = (epoch: number) => new Date(epoch).toISOString().slice(11, 16);
+const hhmm = (wall: number) => new Date(wall).toISOString().slice(11, 16);
 
-// The parts of the given entries inside each of the given UTC dates.
+const nextDate = (date: string) =>
+  new Date(Date.parse(`${date}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
+
+// The parts of the given entries inside each of the given local dates of the
+// zone (UTC by default).
 export function weekGridOf(
   dates: readonly string[],
   entries: readonly GridEntry[],
+  zone: string = "UTC",
 ): readonly GridDay[] {
   return Object.freeze(
     dates.map((date) => {
-      const dayStart = Date.parse(`${date}T00:00:00Z`);
-      const dayEnd = dayStart + DAY_MS;
+      const dayStart = zonedDayStart(date, zone) ?? NaN;
+      const dayEnd = zonedDayStart(nextDate(date), zone) ?? NaN;
+      // Wall-clock milliseconds since the local midnight of this date.
+      const midnight = Date.parse(`${date}T00:00:00Z`);
+      const wallOf = (epoch: number) =>
+        (zonedWallOf(epoch, zone) ?? NaN) - midnight;
       const blocks: GridBlock[] = [];
       for (const entry of entries) {
         const s = Date.parse(entry.startsAt);
         const e = Date.parse(entry.endsAt);
         if (
           !Number.isFinite(dayStart) ||
+          !Number.isFinite(dayEnd) ||
           !Number.isFinite(s) ||
           !Number.isFinite(e) ||
           !(s < dayEnd && e > dayStart && e > s)
@@ -69,21 +88,23 @@ export function weekGridOf(
         }
         const from = Math.max(s, dayStart);
         const until = Math.min(e, dayEnd);
+        const fromWall = wallOf(from);
+        const untilWall = until === dayEnd ? DAY_MS : wallOf(until);
+        if (!Number.isFinite(fromWall) || !Number.isFinite(untilWall)) {
+          continue;
+        }
         const top = Math.min(
-          Math.floor((from - dayStart) / QUARTER_MS),
+          Math.max(Math.floor(fromWall / QUARTER_MS), 0),
           QUARTERS_PER_DAY - 1,
         );
-        const end = Math.max(
-          Math.ceil((until - dayStart) / QUARTER_MS),
-          top + 1,
-        );
+        const end = Math.max(Math.ceil(untilWall / QUARTER_MS), top + 1);
         blocks.push(
           Object.freeze({
             key: `${entry.kind}-${entry.id}-${entry.startsAt}`,
             kind: entry.kind,
             top,
             height: Math.min(end, QUARTERS_PER_DAY) - top,
-            timeText: `${hhmm(from)}–${until === dayEnd ? "24:00" : hhmm(until)}`,
+            timeText: `${hhmm(midnight + fromWall)}–${until === dayEnd ? "24:00" : hhmm(midnight + untilWall)}`,
           }),
         );
       }
@@ -99,15 +120,44 @@ export function weekGridOf(
   );
 }
 
-// The quarter-hour row of an instant inside a UTC date, or null outside it.
-export function quarterOf(date: string, epoch: number): number | null {
-  const dayStart = Date.parse(`${date}T00:00:00Z`);
+// DEV-001 hosted E2E r116 R8: the quarter-hour row the grid opens at (the
+// grid's own scroll container starts there, through the CSS initial scroll
+// target, no script): one hour before the earliest entry part of the week
+// (its working hours, a Hold or a Booking), or 08:00 when the week has none.
+// The rows are those of the grid's zone, as the parts themselves.
+export const DEFAULT_START_ROW = 32;
+export function initialRowOf(days: readonly GridDay[]): number {
+  const tops = days.flatMap((day) => day.blocks.map((block) => block.top));
+  if (tops.length === 0) {
+    return DEFAULT_START_ROW;
+  }
+  return Math.min(Math.max(Math.min(...tops) - 4, 0), QUARTERS_PER_DAY - 1);
+}
+
+// The quarter-hour row of an instant inside a local date of the zone (UTC by
+// default), or null outside it.
+export function quarterOf(
+  date: string,
+  epoch: number,
+  zone: string = "UTC",
+): number | null {
+  const dayStart = zonedDayStart(date, zone);
+  const dayEnd = zonedDayStart(nextDate(date), zone);
+  const wall = zonedWallOf(epoch, zone);
   if (
-    !Number.isFinite(dayStart) ||
+    dayStart === null ||
+    dayEnd === null ||
+    wall === null ||
     epoch < dayStart ||
-    epoch >= dayStart + DAY_MS
+    epoch >= dayEnd
   ) {
     return null;
   }
-  return Math.floor((epoch - dayStart) / QUARTER_MS);
+  return Math.min(
+    Math.max(
+      Math.floor((wall - Date.parse(`${date}T00:00:00Z`)) / QUARTER_MS),
+      0,
+    ),
+    QUARTERS_PER_DAY - 1,
+  );
 }

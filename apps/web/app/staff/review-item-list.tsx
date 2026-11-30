@@ -14,10 +14,7 @@ import type {
   FamilyExceptionsView,
   ReviewItemActionState,
 } from "../../src/application/consultation-outcomes.ts";
-import {
-  SEVERITY_TONES,
-  utcText,
-} from "../../src/presentation/payment-labels.ts";
+import { SEVERITY_TONES } from "../../src/presentation/payment-labels.ts";
 import {
   Block,
   Empty,
@@ -28,6 +25,7 @@ import {
   TabLinks,
 } from "../../src/presentation/staff-workspace.tsx";
 import { ReviewItemControls } from "./review-items.tsx";
+import { LocalTime } from "../../src/presentation/local-time.tsx";
 
 type ItemAction = (
   previous: ReviewItemActionState,
@@ -89,7 +87,7 @@ export function ReviewItemList({
             </div>
             <KeyValues
               items={[
-                ["Detected", utcText(item.detectedAt)],
+                ["Detected", <LocalTime at={item.detectedAt} />],
                 ["From", item.sourceType.replaceAll("_", " ")],
                 [
                   "Assignment",
@@ -114,7 +112,13 @@ export function ReviewItemList({
             <QuietNote>{item.evidence}</QuietNote>
             {item.status === "resolved" ? (
               <Block title="Resolution">
-                <p className="st-note">{`Resolved ${item.resolvedAt === null ? "" : utcText(item.resolvedAt)}: ${item.resolutionNotes ?? ""}`}</p>
+                <p className="st-note">
+                  {"Resolved "}
+                  {item.resolvedAt === null ? null : (
+                    <LocalTime at={item.resolvedAt} />
+                  )}
+                  {`: ${item.resolutionNotes ?? ""}`}
+                </p>
               </Block>
             ) : (
               <ReviewItemControls

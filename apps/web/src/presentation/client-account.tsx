@@ -10,8 +10,10 @@
 // here names a person of its own (the one name shown, an attorney's, is the
 // presentable name the caller's read answered), shows a portrait, states a
 // policy value or keeps state of its own, and nothing writes an inline style
-// (the Content-Security-Policy refuses them). Times are always shown in UTC
-// with the label saying so: the viewer's time zone is not part of the reads.
+// (the Content-Security-Policy refuses them). Times are shown in UTC with the
+// label saying so: the viewer's time zone is not part of the reads (DEV-001
+// pass 10: the open Requests' times are shown in the browser's own zone once
+// it names it, UTC before, as LocalTime does everywhere).
 //
 // DEV-001: the owner's UI/UX design's open Requests (the Overview's "Awaiting
 // attorney response" card and My consultations' Pending rows), drawn from
@@ -27,7 +29,9 @@ import type {
   ClientRequestEntry,
   ClientRequestsView,
 } from "../application/participant-workspaces.ts";
+import { PendingChip } from "./client-navigation-count.tsx";
 import type { Tone } from "./design-system.tsx";
+import { LocalTime } from "./local-time.tsx";
 import { REQUEST_STATE_LABELS } from "./request-labels.ts";
 
 export type ClientArea =
@@ -168,6 +172,9 @@ export function ClientAccount({ area, heading, children }: ClientAccountProps) {
             >
               <NavigationIcon area={link.area} />
               <span>{link.label}</span>
+              {/* DEV-001 pass 10 (PASS3 C-ONB-3): the client's own open
+                  Requests awaiting an answer, as the layout read them. */}
+              {link.area === "consultations" ? <PendingChip /> : null}
             </a>
           ))}
         </nav>
@@ -453,19 +460,32 @@ export function requestHref(entry: ClientRequestEntry): string {
   return `/client/requests/${entry.id}`;
 }
 
-// The time the Request asked for: the held start of a scheduled one, or else
-// when it was sent (UTC, labelled).
-export function requestTimeText(entry: ClientRequestEntry): string {
-  return entry.slotStart === null
-    ? `Requested ${whenText(entry.createdAt)}`
-    : whenText(entry.slotStart);
+// The time the Request asked for (the held start of a scheduled one, or
+// else when it was sent) and the server's latest time for the attorney's
+// answer. DEV-001 pass 10 (PASS3 T0-3): in the viewer's zone (UTC,
+// labelled, before the browser names it).
+// LocalTime's text format (its "style" prop names a format, never an inline
+// style; this module writes no inline style at all).
+const DAY_TIME = Object.freeze({ style: "day-time" } as const);
+
+function RequestTime({ entry }: { readonly entry: ClientRequestEntry }) {
+  return entry.slotStart === null ? (
+    <>
+      {"Requested "}
+      <LocalTime at={entry.createdAt} {...DAY_TIME} />
+    </>
+  ) : (
+    <LocalTime at={entry.slotStart} {...DAY_TIME} />
+  );
 }
 
-// The server's latest time for the attorney's answer (UTC, labelled).
-export function replyDueText(entry: ClientRequestEntry): string | null {
-  return entry.responseDeadline === null
-    ? null
-    : `Reply due ${whenText(entry.responseDeadline)}`;
+function ReplyDue({ entry }: { readonly entry: ClientRequestEntry }) {
+  return entry.responseDeadline === null ? null : (
+    <>
+      {"Reply due "}
+      <LocalTime at={entry.responseDeadline} {...DAY_TIME} />
+    </>
+  );
 }
 
 // The state shown: the database's own, or expired once it reports the
@@ -485,7 +505,6 @@ export function RequestItem({
   readonly primary: boolean;
 }) {
   const name = entry.attorneyName ?? ATTORNEY_NOT_SHOWN;
-  const due = replyDueText(entry);
   return (
     <div className="cx-li3">
       <ConsultationTile modality={entry.modality} size="list" />
@@ -495,9 +514,14 @@ export function RequestItem({
           <RequestPill entry={entry} />
         </span>
         <span className="cx-ls3">
-          {`${REQUEST_PATH_TEXT[entry.path]} · ${requestTimeText(entry)}`}
+          {`${REQUEST_PATH_TEXT[entry.path]} · `}
+          <RequestTime entry={entry} />
         </span>
-        {due === null ? null : <span className="cx-ls3">{due}</span>}
+        {entry.responseDeadline === null ? null : (
+          <span className="cx-ls3">
+            <ReplyDue entry={entry} />
+          </span>
+        )}
       </span>
       <a
         className={primary ? "btn btn-sm btn-ink" : "btn btn-sm btn-line"}
@@ -559,7 +583,6 @@ export function AwaitingRequests({
 // One open Request in My consultations' Pending list (the design's record
 // row), opening the request page.
 export function RequestRow({ entry }: { readonly entry: ClientRequestEntry }) {
-  const due = replyDueText(entry);
   return (
     <div className="cx-rec">
       <a className="cx-rbtn2 rz-cx-row" href={requestHref(entry)}>
@@ -573,8 +596,14 @@ export function RequestRow({ entry }: { readonly entry: ClientRequestEntry }) {
           </span>
         </span>
         <span className="l-minw0">
-          <span className="cx-rw l-dblock">{requestTimeText(entry)}</span>
-          {due === null ? null : <span className="cx-rw2 l-dblock">{due}</span>}
+          <span className="cx-rw l-dblock">
+            <RequestTime entry={entry} />
+          </span>
+          {entry.responseDeadline === null ? null : (
+            <span className="cx-rw2 l-dblock">
+              <ReplyDue entry={entry} />
+            </span>
+          )}
         </span>
         <span className="cx-rs">
           <RequestPill entry={entry} />

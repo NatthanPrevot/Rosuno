@@ -25,7 +25,6 @@ import { LEGAL_HOLD_SOURCES } from "../../../src/infrastructure/consultations/co
 import {
   HOLD_SCOPE_LABELS,
   HOLD_STATUS_LABELS,
-  utcText,
 } from "../../../src/presentation/completion-labels.ts";
 import {
   Empty,
@@ -38,6 +37,7 @@ import {
 import { requireSteppedUp } from "../../account/gate.ts";
 import { refusalPage, StaffFrame } from "../frame.tsx";
 import { PlaceHoldForm, ReleaseHoldForm } from "./forms.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Legal Holds",
@@ -65,7 +65,7 @@ export default async function LegalHoldsPage({
     <StaffFrame
       title="Settings"
       subtitle="Legal holds: place and release them, and see which are in force."
-      utc
+      local
     >
       <Panel id="place-title" title="Place a Legal Hold">
         <PlaceHoldForm scope={null} />
@@ -113,10 +113,12 @@ export default async function LegalHoldsPage({
             <KeyValues
               items={[
                 ["Reason", hold.reason],
-                ["Started", utcText(hold.startedAt)],
+                ["Started", <LocalTime at={hold.startedAt} />],
                 ...(hold.releasedAt === null
                   ? []
-                  : ([["Released", utcText(hold.releasedAt)]] as const)),
+                  : ([
+                      ["Released", <LocalTime at={hold.releasedAt} />],
+                    ] as const)),
               ]}
             />
             {hold.status === "active" ? (

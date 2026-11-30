@@ -20,10 +20,7 @@ import { connection } from "next/server";
 
 import { resolveClient } from "../../../../src/application/administration-workspace.ts";
 import { ADMINISTRATION_SOURCES } from "../../../../src/infrastructure/staff/operations-adapter.ts";
-import {
-  ACCOUNT_STATE_LABELS,
-  utcText,
-} from "../../../../src/presentation/operations-labels.ts";
+import { ACCOUNT_STATE_LABELS } from "../../../../src/presentation/operations-labels.ts";
 import {
   Block,
   Empty,
@@ -33,6 +30,10 @@ import {
 import { requireSteppedUp } from "../../../account/gate.ts";
 import { BackLink, refusalPage, StaffFrame } from "../../frame.tsx";
 import { ClientAccountForm } from "../forms.tsx";
+import {
+  LocalTime,
+  LocalZoneLabel,
+} from "../../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Client account",
@@ -50,7 +51,12 @@ export default async function ClientAccountPage({
   const { client: clientId } = await params;
   const view = await resolveClient(ADMINISTRATION_SOURCES, clientId);
   if (view.status !== "ready") {
-    return refusalPage(view, "/staff/clients/[client]", "Client account");
+    return refusalPage(
+      view,
+      "/staff/clients/[client]",
+      "Client account",
+      params,
+    );
   }
   const { client } = view;
   if (client === null) {
@@ -68,7 +74,11 @@ export default async function ClientAccountPage({
     <RecordPanel
       titleId="staff-configuration-title"
       title={client.displayName ?? "No name recorded"}
-      sub="Client account · times in UTC"
+      sub={
+        <>
+          Client account · <LocalZoneLabel prefix="times in" />
+        </>
+      }
       pill={{ tone: label.tone, label: label.label }}
       back={{ href: "/staff/clients", label: "Client accounts" }}
     >
@@ -78,7 +88,7 @@ export default async function ClientAccountPage({
             ["User identifier", client.id],
             ["Name", client.displayName ?? "No name recorded"],
             ["State", label.label],
-            ["Created (UTC)", utcText(client.createdAt)],
+            ["Created", <LocalTime at={client.createdAt} />],
           ]}
         />
       </Block>

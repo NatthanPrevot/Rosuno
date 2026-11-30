@@ -55,7 +55,6 @@ import {
   COMPLIANCE_SECTION_NOTES,
   POLICY_STATUS_TEXT,
   PROFILE_STAGE_LABELS,
-  utcText,
 } from "../../../src/presentation/operations-labels.ts";
 import {
   ActionCell,
@@ -76,6 +75,7 @@ import {
   assignComplianceItemAction,
   resolveComplianceItemAction,
 } from "./actions.ts";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Compliance review items",
@@ -93,19 +93,13 @@ const COUNT_GROUPS = [
 const RECORD_COLUMNS = [
   "Attorney",
   "Jurisdiction",
-  "Recorded (UTC)",
+  "Recorded",
   "Date",
   "Stage",
   "Open",
 ] as const;
 
-const CHANGE_COLUMNS = [
-  "When (UTC)",
-  "Policy type",
-  "Scope",
-  "From",
-  "To",
-] as const;
+const CHANGE_COLUMNS = ["When", "Policy type", "Scope", "From", "To"] as const;
 
 export default async function ComplianceItemsPage({
   searchParams,
@@ -155,7 +149,7 @@ export default async function ComplianceItemsPage({
       title="Applications & verification"
       subtitle="Compliance: attorney records, review items and policy status changes."
       lead={<p>{COMPLIANCE_INTRO}</p>}
-      utc
+      local
     >
       {groups.length === 0 ? null : (
         <PanelGrid>
@@ -252,9 +246,11 @@ export default async function ComplianceItemsPage({
                           )}
                     </Cell>
                     <Cell label="Recorded">
-                      {record.recordedAt === null
-                        ? "No evidence recorded"
-                        : utcText(record.recordedAt)}
+                      {record.recordedAt === null ? (
+                        "No evidence recorded"
+                      ) : (
+                        <LocalTime at={record.recordedAt} />
+                      )}
                     </Cell>
                     <Cell label="Date">
                       {[record.lapsesOn, record.statusCode]
@@ -347,7 +343,7 @@ export default async function ComplianceItemsPage({
                   columns={5}
                 >
                   <Cell label="When" strong>
-                    {utcText(change.occurredAt)}
+                    <LocalTime at={change.occurredAt} />
                   </Cell>
                   <Cell label="Policy type">{change.typeCode}</Cell>
                   <Cell label="Scope">

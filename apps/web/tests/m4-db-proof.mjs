@@ -1486,6 +1486,9 @@ function probes() {
           // DEV-001 (20261129010000): four participant and finance reads
           // (authenticated; stable), which write nothing.
           "attorney_activity_counts:s",
+          // DEV-001 pass 11 (20261208030000): the attorney's own application
+          // history (authenticated, aal2), stable, which writes nothing.
+          "attorney_application_history:s",
           "attorney_change_practice_area_request:v",
           // MVP-001 S11 pass 2B (20261127170000): the participants' own
           // workspace reads (authenticated; the attorney reads at aal2), which
@@ -1544,6 +1547,10 @@ function probes() {
           "attorney_request:s",
           "attorney_request_practice_area:v",
           "attorney_requests:s",
+          // DEV-001 pass 9 (20261207010000): the attorney's resolved Requests
+          // (authenticated; the authorization of attorney_requests), stable,
+          // which writes nothing.
+          "attorney_requests_resolved:s",
           // MVP-001 S11 (20261127040000): the attorney's own published reviews
           // (authenticated, aal2), which writes nothing.
           "attorney_reviews:s",
@@ -1612,6 +1619,11 @@ function probes() {
           // access and data requests (authenticated; staff at aal2), which write
           // only break_glass_grants, data_requests and audit events; no M4 relation.
           "client_data_requests:s",
+          // DEV-001 pass 9 (20261207020000): the client's documents across
+          // their Consultations (authenticated; the authorization of
+          // consultation_documents for the client), stable, which writes
+          // nothing.
+          "client_documents:s",
           "client_intake_jurisdictions:s",
           "client_intake_practice_areas:s",
           // MVP-001 S6 re-pin (20261122030000): the client's own Intake
@@ -1658,6 +1670,10 @@ function probes() {
           // MVP-001 S11 PS-A6 (see client_data_requests above).
           "client_submit_data_request:v",
           "client_submit_intake:v",
+          // DEV-001 pass 8 (20261206010000): the client's accepted Talk Now
+          // consultation (authenticated; the authorization of
+          // client_requests), stable, which writes nothing.
+          "client_talk_now_consultation:s",
           // MVP-001 S11 PS-A6 (see client_data_requests above).
           "client_withdraw_data_request:v",
           // MVP-001 S11 (20261127060000): the complainant's own Complaint Cases
@@ -1788,9 +1804,16 @@ function probes() {
           "notification_consultation_outcome_events:v",
           "notification_job_context:s",
           "notification_job_escalated:v",
+          // DEV-001 pass 8 (20261206020000): the recipient's mark of the
+          // shown Notifications (authenticated; the notification center's
+          // caller), which writes only notification_reads, and the unread
+          // count (authenticated), stable, which writes nothing; no M4
+          // relation.
+          "notification_mark_read:v",
           "notification_record_attempt:v",
           "notification_record_provider_event:v",
           "notification_request_events:v",
+          "notification_unread_count:s",
           // MVP-001 S7 re-pin (20261123020000): the payment worker and webhook
           // recording functions (service_role only) and the two payment
           // trigger functions (executable by no API role), which write only
@@ -1961,6 +1984,14 @@ function probes() {
           // (authenticated, aal2, manage_consultation_operations), which writes
           // nothing.
           "staff_consultation:s",
+          // DEV-001 pass 10 (20261208010000): one Consultation's latest
+          // payment id for finance staff (authenticated, aal2, global
+          // manage_financial_operations), stable, which writes nothing.
+          "staff_consultation_payment:s",
+          // DEV-001 pass 11 (20261208020000): the Consultations of one state
+          // group for operations staff (authenticated, aal2,
+          // manage_consultation_operations), stable, which writes nothing.
+          "staff_consultations:s",
           "staff_create_jurisdiction:v",
           "staff_create_policy_version:v",
           "staff_create_practice_area:v",
@@ -1989,6 +2020,10 @@ function probes() {
           "staff_finance_exceptions:s",
           "staff_finance_ledger:s",
           "staff_finance_payment:s",
+          // DEV-001 pass 8 (20261206030000): the parties of payments
+          // (authenticated, aal2, global manage_financial_operations),
+          // stable, which writes nothing.
+          "staff_finance_payment_parties:s",
           "staff_finance_payments:s",
           "staff_finance_receipts:s",
           // MVP-001 S11 pass 2 (20261127130000): the financial activity summary
@@ -2024,6 +2059,10 @@ function probes() {
           // events; no M4 relation.
           // MVP-001 S11 pass 2 (20261127100000): the counts-only operations summary
           // (authenticated, aal2, view_operations), which writes nothing.
+          // DEV-001 pass 11 (20261208020000): the Requests awaiting the
+          // attorney's response for referral operations staff (authenticated,
+          // aal2, view_referral_operations), stable, which writes nothing.
+          "staff_open_requests:s",
           "staff_operations_summary:s",
           // DEV-001 (20261202020000): one payment's Consultation id for
           // finance staff (authenticated, aal2, manage_financial_operations;

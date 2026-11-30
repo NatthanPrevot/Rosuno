@@ -8,13 +8,15 @@
 // membership field only names which of the attorney's own records a form
 // concerns; the server checks that ownership itself.
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 
 import {
   INITIAL_PRACTICE_AREA_STATE,
   type Option,
   type PracticeAreaActionState,
   type RequirementQuestion,
+  startableAreas,
+  type StartBlockedPair,
   type Subcategory,
 } from "../../../src/application/practice-areas.ts";
 import {
@@ -29,6 +31,10 @@ import {
   TextField,
 } from "../../../src/presentation/design-system.tsx";
 import { OUTCOME_MESSAGES } from "../../../src/presentation/practice-area-labels.ts";
+import {
+  announcingSubmission,
+  SubmittedNotice,
+} from "../../../src/presentation/submitted-notice.tsx";
 import {
   detachDocument,
   openDocument,
@@ -48,6 +54,24 @@ type Action = (
 function useForm(action: Action) {
   return useActionState(action, INITIAL_PRACTICE_AREA_STATE);
 }
+
+// Hosted E2E r116 R10: a submitted or resubmitted request leaves the
+// refreshed page without its form, so an applied submission is announced to
+// the page's notice (SubmittedNotice, at the top of the request page).
+const applied = (state: PracticeAreaActionState) =>
+  state.status === "outcome" && state.outcome === "applied";
+const announcedSubmit = announcingSubmission(
+  submitRequest,
+  applied,
+  "submitted",
+);
+const announcedResubmit = announcingSubmission(
+  submitRequest,
+  applied,
+  "resubmitted",
+);
+
+export { SubmittedNotice };
 
 function errorsOf(state: PracticeAreaActionState, field: string) {
   return state.status === "invalid" ? state.errors[field] : undefined;
@@ -127,11 +151,20 @@ export function Outcome({
 export function StartRequestForm({
   jurisdictions,
   practiceAreas,
+  blocked,
 }: {
   readonly jurisdictions: readonly Option[];
   readonly practiceAreas: readonly Option[];
+  readonly blocked: readonly StartBlockedPair[];
 }) {
   const [state, formAction, pending] = useForm(startRequest);
+  const [jurisdiction, setJurisdiction] = useState("");
+  const offered = startableAreas(
+    practiceAreas,
+    jurisdictions,
+    blocked,
+    jurisdiction,
+  );
   return (
     <form action={formAction}>
       <Stack>
@@ -145,6 +178,7 @@ export function StartRequestForm({
           errors={errorsOf(state, "jurisdiction")}
           required
           defaultValue=""
+          onChange={(event) => setJurisdiction(event.currentTarget.value)}
         >
           <option value="" disabled>
             Choose a jurisdiction
@@ -156,9 +190,15 @@ export function StartRequestForm({
           ))}
         </SelectField>
         <SelectField
+          key={jurisdiction}
           id="pa-start-area"
           name="practice_area"
           label="Practice area"
+          hint={
+            offered.length === 0
+              ? "Every practice area here is already approved or requested."
+              : undefined
+          }
           errors={errorsOf(state, "practice_area")}
           required
           defaultValue=""
@@ -166,7 +206,7 @@ export function StartRequestForm({
           <option value="" disabled>
             Choose a practice area
           </option>
-          {practiceAreas.map((a) => (
+          {offered.map((a) => (
             <option key={a.value} value={a.value}>
               {a.label}
             </option>
@@ -346,7 +386,9 @@ export function SubmitRequestForm({
   readonly request: string;
   readonly resubmit: boolean;
 }) {
-  const [state, formAction, pending] = useForm(submitRequest);
+  const [state, formAction, pending] = useForm(
+    resubmit ? announcedResubmit : announcedSubmit,
+  );
   return (
     <form action={formAction}>
       <Stack>

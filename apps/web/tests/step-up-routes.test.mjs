@@ -455,7 +455,8 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
             : consultations
               ? 10
               : notifications
-                ? 1
+                ? // DEV-001 pass 8: and marking the shown ones read.
+                  2
                 : 6;
     const exported = [...code.matchAll(/^export async function (\w+)\(/gm)];
     assert.equal(exported.length, expected, file);

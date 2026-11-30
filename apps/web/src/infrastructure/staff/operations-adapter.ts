@@ -291,6 +291,13 @@ function callsOf(client: RequestClient, deadlineMs: number) {
       observedRead("staff_referral_counts", deadlineMs, () =>
         client.rpc("staff_referral_counts"),
       ),
+    // DEV-001 pass 11 (20261208020000): the Requests awaiting the attorney.
+    openRequests: (offset: number) =>
+      isOffset(offset)
+        ? observedRead("staff_open_requests", deadlineMs, () =>
+            client.rpc("staff_open_requests", { p_offset: offset }),
+          )
+        : refusedRead(),
     financeSummary: (
       from: string,
       until: string,
@@ -418,6 +425,7 @@ export function createOperationsReads(
       auditEvent: calls.auditEvent,
       operationsSummary: calls.operationsSummary,
       referrals: calls.referrals,
+      openRequests: calls.openRequests,
       referralCounts: calls.referralCounts,
       financeSummary: calls.financeSummary,
       jurisdictionNames: calls.jurisdictionNames,

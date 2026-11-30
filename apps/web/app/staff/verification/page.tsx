@@ -22,6 +22,11 @@
 // Suspended, All) and a search on the display name, both applied by the
 // database before the page is cut; the stage and search query values are
 // checked by the use case and anything else falls back to the default.
+//
+// DEV-001 pass 11 (PASS3 S-APP-3): a "Waiting since" column: for a profile
+// under review, its last change as the queue read already answers it (the
+// submission; the attorney cannot edit a profile under review), in the
+// viewer's zone.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -35,6 +40,7 @@ import {
 import type { ProfileState } from "../../../src/application/professional-records.ts";
 import { STAFF_VERIFICATION_SOURCES } from "../../../src/infrastructure/staff/staff-verification-adapter.ts";
 import { Alert } from "../../../src/presentation/design-system.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import {
   Cell,
   DenyCard,
@@ -66,6 +72,7 @@ const TITLE_ID = "staff-verification-title";
 
 const COLUMNS = [
   "Attorney",
+  "Waiting since",
   "License claims",
   "Pending practice-area requests",
   "Profile stage",
@@ -267,10 +274,19 @@ export default async function StaffVerificationQueuePage({
             <ListRow
               key={entry.attorneyId}
               href={`/staff/verification/${entry.attorneyId}`}
-              columns={4}
+              columns={5}
             >
               <Cell label="Attorney" strong>
                 {entry.name}
+              </Cell>
+              {/* DEV-001 pass 11 (S-APP-3): since the profile entered review
+                  (its last change), in the viewer's zone. */}
+              <Cell label="Waiting since">
+                {entry.waitingSince === null ? (
+                  "—"
+                ) : (
+                  <LocalTime at={entry.waitingSince} />
+                )}
               </Cell>
               <Cell label="License claims">{entry.licenseClaims}</Cell>
               <Cell label="Pending practice-area requests">
