@@ -431,16 +431,19 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
     // DEV-001: the Overview's wrapper hands the dashboard exactly its own
     // production sources, keeping the queue, the Consultation list and the
     // clock reading each source answered; every source still runs once, as
-    // the dashboard asks, and nothing else is read.
+    // the dashboard asks, and nothing else is read through them.
+    // DEV-001 pass 11 re-pin (PASS3 A-PROF-1): the wrapper also keeps the
+    // schedule the dashboard's own schedule source answered (for the "To
+    // finish" card), held to the same exact shape.
     if (file === "app/attorney/dashboard/page.tsx") {
       assert.ok(
         code.includes(
-          "function keepingSources(kept: Kept): AttorneyDashboardSources {\n  return Object.freeze({\n    ...DASHBOARD_SOURCES,\n    consultations: async () =>\n      (kept.consultations = await DASHBOARD_SOURCES.consultations()),\n    requests: async () => (kept.queue = await DASHBOARD_SOURCES.requests()),\n    clock: () => (kept.now = DASHBOARD_SOURCES.clock()),\n  });\n}\n",
+          "function keepingSources(kept: Kept): AttorneyDashboardSources {\n  return Object.freeze({\n    ...DASHBOARD_SOURCES,\n    consultations: async () =>\n      (kept.consultations = await DASHBOARD_SOURCES.consultations()),\n    requests: async () => (kept.queue = await DASHBOARD_SOURCES.requests()),\n    schedule: async () => (kept.schedule = await DASHBOARD_SOURCES.schedule()),\n    clock: () => (kept.now = DASHBOARD_SOURCES.clock()),\n  });\n}\n",
         ),
         file,
       );
       assert.equal(code.match(/keepingSources\(/g).length, 2, file);
-      assert.equal(code.match(/DASHBOARD_SOURCES\./g).length, 3, file);
+      assert.equal(code.match(/DASHBOARD_SOURCES\./g).length, 4, file);
       assert.ok(
         code.includes(
           "  const kept: Kept = {};\n  const view = await resolveAttorneyDashboard(keepingSources(kept));\n",

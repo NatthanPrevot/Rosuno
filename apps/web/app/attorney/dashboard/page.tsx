@@ -39,20 +39,46 @@
 // decision actions; a scheduled Request shows the earlier of its decide-by
 // time and its start. Before approval, the performance panel says the counts
 // become available after approval instead of reading them.
+//
+// DEV-001 pass 11 (PASS3 A-PROF-1; Attorney.dc.html Overview "To finish"):
+// after approval, what is left to finish, from what the professional setup's
+// listing card already reads and shows: each permitted length without a fee
+// (the attorney's own offers), no weekly hours (the schedule the dashboard
+// already read, kept like the queue), and each licensed jurisdiction where
+// the public profile is not listed (the public profile read, as a visitor's
+// page makes it), with the fact the attorney's own records give for it (the
+// jurisdiction is not open yet, or no recorded determination says eligible
+// there). These reads come after the dashboard and the activity counts, each
+// deciding access again; one that cannot be read says so. With nothing left
+// the card is the availability summary as before.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import {
+  isListed,
+  notListedFactOf,
+  resolveOwnListings,
+  type NotListedFact,
+  type OwnListingsView,
+} from "../../../src/application/attorney-listing.ts";
+import {
   attorneyRequestPathFor,
   resolveAttorneyQueue,
   type AttorneyQueueView,
   type QueueEntry,
 } from "../../../src/application/attorney-requests.ts";
-import { resolveAttorneySchedule } from "../../../src/application/attorney-schedule.ts";
+import {
+  resolveAttorneySchedule,
+  type ScheduleView,
+} from "../../../src/application/attorney-schedule.ts";
 import { resolveAttorneyEarnings } from "../../../src/application/client-payments.ts";
 import { resolveAttorneyComplaints } from "../../../src/application/complaints.ts";
+import {
+  resolveAttorneyOffers,
+  type OffersView,
+} from "../../../src/application/consultation-offers.ts";
 import {
   attorneyConsultationPathFor,
   displayStateOf,
@@ -71,10 +97,13 @@ import {
 import { ATTORNEY_CENTER_SOURCES } from "../../../src/infrastructure/communications/communication-adapter.ts";
 import { ATTORNEY_COMPLAINT_SOURCES } from "../../../src/infrastructure/consultations/completion-adapter.ts";
 import { ATTORNEY_CONSULTATION_SOURCES } from "../../../src/infrastructure/consultations/consultation-adapter.ts";
+import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discovery-adapter.ts";
 import { ATTORNEY_PRINCIPAL_SOURCE } from "../../../src/infrastructure/identity/attorney-principal-source.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../src/infrastructure/identity/server-session-source.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
+import { OFFER_SOURCES } from "../../../src/infrastructure/offers/consultation-offer-adapter.ts";
 import { EARNINGS_SOURCES } from "../../../src/infrastructure/payments/payment-adapter.ts";
+import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
 import { ATTORNEY_REQUEST_SOURCES } from "../../../src/infrastructure/requests/attorney-request-adapter.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
 import { ATTORNEY_WORKSPACE_SOURCES } from "../../../src/infrastructure/workspaces/workspace-adapter.ts";
@@ -157,9 +186,11 @@ const DASHBOARD_SOURCES: AttorneyDashboardSources = Object.freeze({
 
 // DEV-001: what this request's dashboard read through its own sources, kept
 // for the design's lists (each source still runs once, as the dashboard asks).
+// DEV-001 pass 11: and the schedule, for the "To finish" card.
 type Kept = {
   queue?: AttorneyQueueView;
   consultations?: ConsultationListView;
+  schedule?: ScheduleView;
   now?: number;
 };
 
@@ -169,8 +200,120 @@ function keepingSources(kept: Kept): AttorneyDashboardSources {
     consultations: async () =>
       (kept.consultations = await DASHBOARD_SOURCES.consultations()),
     requests: async () => (kept.queue = await DASHBOARD_SOURCES.requests()),
+    schedule: async () => (kept.schedule = await DASHBOARD_SOURCES.schedule()),
     clock: () => (kept.now = DASHBOARD_SOURCES.clock()),
   });
+}
+
+// DEV-001 pass 11: one row of the design's "To finish" card.
+type Todo = {
+  readonly key: string;
+  readonly title: string;
+  readonly detail: string;
+  readonly href: string;
+  readonly action: string;
+};
+
+const ELIGIBILITY_RESULTS = Object.freeze({
+  eligible: "Eligible",
+  not_eligible: "Not eligible",
+  undetermined: "Not determined",
+  other: "Recorded",
+} as const);
+
+// The fact the attorney's own records give for a jurisdiction where the
+// public profile is not listed; the plain fact when they give none.
+function notListedText(fact: NotListedFact | null): string {
+  if (fact === null) {
+    return "Your public profile is not shown to clients there yet.";
+  }
+  switch (fact.kind) {
+    case "waitlist":
+      return "Rosuno is not open to clients in this jurisdiction yet.";
+    case "no-determination":
+      return "No eligibility determination is recorded for you here yet.";
+    default:
+      return `Latest recorded eligibility: ${ELIGIBILITY_RESULTS[fact.result]} (${fact.evaluatedAt.slice(0, 10)}).`;
+  }
+}
+
+// What is left to finish after approval: each permitted length without a
+// current fee, no weekly hours, and each licensed jurisdiction where the
+// public profile is not listed. A read that could not be made says so.
+function todosOf(
+  offers: OffersView | null,
+  schedule: ScheduleView | null,
+  listings: OwnListingsView | null,
+): readonly Todo[] {
+  const todos: Todo[] = [];
+  if (offers === null || offers.status !== "ready") {
+    todos.push({
+      key: "fees",
+      title: "Your fees could not be checked right now",
+      detail: "Open Pricing to see them.",
+      href: "/attorney/offers",
+      action: "Open",
+    });
+  } else if (offers.options !== null && offers.options.configured) {
+    for (const minutes of offers.options.durations) {
+      if (
+        !offers.current.some(
+          (offer) => offer.permitted && offer.durationMinutes === minutes,
+        )
+      ) {
+        todos.push({
+          key: `fee-${minutes}`,
+          title: `No fee set for ${durationText(minutes)}`,
+          detail: "Clients can’t request this length yet",
+          href: "/attorney/offers",
+          action: "Set fee",
+        });
+      }
+    }
+  }
+  if (schedule === null || schedule.status !== "ready") {
+    todos.push({
+      key: "hours",
+      title: "Your weekly hours could not be checked right now",
+      detail: "Open your schedule to see them.",
+      href: "/attorney/schedule",
+      action: "Open",
+    });
+  } else if (schedule.rules.length === 0) {
+    todos.push({
+      key: "hours",
+      title: "Add weekly hours",
+      detail: "No availability is set, so clients can’t schedule with you",
+      href: "/attorney/schedule",
+      action: "Add hours",
+    });
+  }
+  if (listings === null || listings.status !== "ready") {
+    todos.push({
+      key: "listing",
+      title: "Your listing could not be checked right now",
+      detail: "Open your public profile to see it.",
+      href: "/attorney/professional",
+      action: "Open",
+    });
+  } else {
+    for (const listing of listings.listings) {
+      if (isListed(listing)) {
+        continue;
+      }
+      todos.push({
+        key: `listing-${listing.jurisdictionId}`,
+        title: `Not listed yet in ${listing.jurisdiction}`,
+        detail:
+          listing.profile?.status === "unavailable"
+            ? "Could not be checked right now"
+            : notListedText(notListedFactOf(listing, listings.eligibility)),
+        href: "/attorney/professional#professional-listing-title",
+        action: "Review",
+      });
+    }
+  }
+  return todos;
 }
 
 function GateFrame({ children }: { readonly children: ReactNode }) {
@@ -443,6 +586,20 @@ export default async function AttorneyDashboardPage() {
       outcome: activity.status,
     });
   }
+  // DEV-001 pass 11 (A-PROF-1): once approved, what is left to finish, from
+  // the attorney's own offers, the schedule kept above and the public
+  // listing per licensed jurisdiction (each deciding access again).
+  const [offers, listings] =
+    activity.status === "ready"
+      ? await Promise.all([
+          resolveAttorneyOffers(OFFER_SOURCES),
+          resolveOwnListings(ATTORNEY_PROFESSIONAL_SOURCES, DISCOVERY_SOURCES),
+        ])
+      : [null, null];
+  const todos =
+    activity.status === "ready"
+      ? todosOf(offers, kept.schedule ?? null, listings)
+      : [];
   // Every upcoming Consultation of the list, in its order.
   const coming =
     consultations !== null && kept.consultations?.status === "ready"
@@ -685,10 +842,30 @@ export default async function AttorneyDashboardPage() {
         </Card>
         <Card
           id="dashboard-availability"
-          title="Availability"
+          title={todos.length === 0 ? "Availability" : "To finish"}
           link={{ href: "/attorney/schedule", label: "Schedule" }}
           place="w-z5 w-todo"
         >
+          {/* DEV-001 pass 11 (A-PROF-1): the design's "To finish" rows,
+              then the availability summary under its own label. */}
+          {todos.length === 0 ? null : (
+            <>
+              <div>
+                {todos.map((todo) => (
+                  <div className="w-todor" key={todo.key}>
+                    <span className="col grow l-g0-minw0">
+                      <span className="sm">{todo.title}</span>
+                      <span className="xs muted">{todo.detail}</span>
+                    </span>
+                    <a className="link sm" href={todo.href}>
+                      {todo.action}
+                    </a>
+                  </div>
+                ))}
+              </div>
+              <p className="lbl aw-perf-ledger">Availability</p>
+            </>
+          )}
           {availability === null ? (
             <Unavailable />
           ) : (
