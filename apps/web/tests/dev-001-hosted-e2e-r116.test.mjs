@@ -479,3 +479,51 @@ test("R11. an Intake that is not the caller's, or a malformed id, is a real 404 
     );
   }
 });
+
+// ---------------------------------------------------------------------------
+// R9: raw ISO times on the staff verification record
+// ---------------------------------------------------------------------------
+
+test("R9. the staff verification record shows every time as its exact UTC minute: the assessment caption, the recorded determinations and the history, as the evidence already is; no raw instant is rendered", async () => {
+  const { instantShown } =
+    await import("../src/application/staff-verification.ts");
+  assert.equal(
+    instantShown("2026-11-30T04:07:12.286912+00:00"),
+    "2026-11-30 04:07 UTC",
+  );
+  assert.equal(
+    instantShown("2026-11-30T04:07:12.000Z"),
+    "2026-11-30 04:07 UTC",
+  );
+  const page = codeOf(read("app/staff/verification/[attorney]/page.tsx"));
+  assert.match(
+    page,
+    /caption=\{`Factors as of \$\{instantShown\(entry\.assessment\.asOf\)\}`\}/,
+  );
+  assert.match(
+    page,
+    /summary=\{`\$\{instantShown\(evaluation\.evaluatedAt\)\}: \$\{evaluation\.jurisdiction\}, \$\{evaluation\.context\}: \$\{result\.label\}`\}/,
+  );
+  assert.match(page, /at: instantShown\(entry\.occurredAt\),/);
+  assert.match(page, /<td>\{instantShown\(evidence\.retrievedAt\)\}<\/td>/);
+  // Every other mention of an instant field is a React key only.
+  for (const field of [
+    "asOf",
+    "evaluatedAt",
+    "occurredAt",
+    "retrievedAt",
+    "recordedAt",
+    "createdAt",
+    "decidedAt",
+  ]) {
+    for (const match of page.matchAll(
+      new RegExp(`[.\\w]*\\.${field}\\b`, "g"),
+    )) {
+      const before = page.slice(Math.max(0, match.index - 14), match.index);
+      assert.ok(
+        /instantShown\($/.test(before) || /key: `\$\{$/.test(before),
+        `${field}: ${page.slice(match.index - 30, match.index + 30)}`,
+      );
+    }
+  }
+});

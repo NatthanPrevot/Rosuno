@@ -27,6 +27,11 @@
 // DEV-001 pass 5 (Feature 4): a "Profile photo" block (with the profile in
 // scope): the attorney's photo, previewed privately through the photo route,
 // its state, and Approve and Reject while it waits for review.
+//
+// DEV-001 hosted E2E r116 R9: every time on the record (evidence retrieval,
+// the assessment's as-of instant, the recorded determinations and the
+// application history) is shown as its exact UTC minute (instantShown), the
+// audit record's own time, never as a raw ISO string.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -577,7 +582,7 @@ export default async function StaffReviewPage({
                 </div>
                 <FactorTable
                   id={`assessment-${entry.jurisdictionId}`}
-                  caption={`Factors as of ${entry.assessment.asOf}`}
+                  caption={`Factors as of ${instantShown(entry.assessment.asOf)}`}
                   factors={entry.assessment.factors}
                 />
                 {entry.canRecord ? (
@@ -605,7 +610,7 @@ export default async function StaffReviewPage({
             return (
               <Disclosure
                 key={evaluation.id}
-                summary={`${evaluation.evaluatedAt}: ${evaluation.jurisdiction}, ${evaluation.context}: ${result.label}`}
+                summary={`${instantShown(evaluation.evaluatedAt)}: ${evaluation.jurisdiction}, ${evaluation.context}: ${result.label}`}
               >
                 <FactorTable
                   id={`evaluation-${evaluation.id}`}
@@ -623,7 +628,7 @@ export default async function StaffReviewPage({
           <Timeline
             items={view.history.map((entry, index) => ({
               key: `${entry.occurredAt}-${index}`,
-              at: entry.occurredAt,
+              at: instantShown(entry.occurredAt),
               text:
                 entry.detail === ""
                   ? entry.action
