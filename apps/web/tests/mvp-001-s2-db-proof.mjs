@@ -2563,6 +2563,7 @@ async function abuseChecks() {
     "ABUSE-3 constraints reject a bad purpose, dimension, digest, window length or alignment, expiry, or count, and a duplicate key",
     () => {
       const hour = "date_trunc('hour', now())";
+      const day = "date_trunc('day', now())";
       const insert = (overrides = {}) => {
         const values = {
           purpose: "'sign_in'",
@@ -2608,11 +2609,15 @@ async function abuseChecks() {
           },
           "23514",
         ],
+        // DEV-001 pass 8 (fixture robustness): a 24-hour window starting at
+        // 01:00 UTC of the current day, never at midnight (the next whole
+        // hour, used before, is midnight from 23:00 UTC on, which made this
+        // misaligned window aligned there).
         [
           {
-            window_start: `${hour} + interval '1 hour'`,
-            window_end: `${hour} + interval '25 hours'`,
-            expires_at: `${hour} + interval '49 hours'`,
+            window_start: `${day} + interval '1 hour'`,
+            window_end: `${day} + interval '25 hours'`,
+            expires_at: `${day} + interval '49 hours'`,
           },
           "23514",
         ],
