@@ -64,6 +64,7 @@ import {
   PATH_LABELS,
 } from "../../../src/presentation/consultation-labels.ts";
 import { Alert } from "../../../src/presentation/design-system.tsx";
+import { JoinAction } from "../../../src/presentation/join-window.tsx";
 import {
   LocalTime,
   LocalZoneLabel,
@@ -117,7 +118,8 @@ function ConsultationRow({
   readonly entry: ClientConsultationEntry;
   readonly party: ConsultationParty | null;
 }) {
-  const state = CLIENT_STATE_LABELS[clientDisplayStateOf(entry)];
+  const shown = clientDisplayStateOf(entry);
+  const state = CLIENT_STATE_LABELS[shown];
   const outcome = outcomeLabelOf(entry.outcomeCode);
   const name = party?.attorneyName ?? null;
   const matter = [
@@ -164,6 +166,24 @@ function ConsultationRow({
         </span>
         <RowChevron />
       </a>
+      {/* DEV-001 pass 10 (PASS3 N-C5): on an upcoming row, Join once the
+          server reports the window open (ready) or the consultation live,
+          else disabled with when it opens. */}
+      {shown === "live" ||
+      shown === "ready" ||
+      shown === "created" ||
+      shown === "scheduled" ? (
+        <div className="cx-x2 rz-cx-join">
+          <div className="cx-xacts">
+            <JoinAction
+              id={entry.id}
+              href={`/client/consultations/${entry.id}`}
+              active={shown === "live" || shown === "ready"}
+              opensAt={entry.opensAt}
+            />
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -437,3 +437,69 @@ test("P10-6. 'N pending' beside My consultations: the client layout's one open-r
     /fetch\(|localStorage|sessionStorage|\bstyle=|dangerouslySetInnerHTML|import\s.*application/,
   );
 });
+
+test("P10-7. consultation rows offer Join once the server reports the window open (ready) or the consultation live, to the consultation page's room; before that a disabled Join described by when it opens (in the viewer's zone); client rows only while upcoming", async () => {
+  // The component is a server module; its one import (LocalTime) is the
+  // stand-in below, which shows the UTC fallback the real one renders first.
+  const source = read("src/presentation/join-window.tsx");
+  assert.doesNotMatch(source, /^"use client"/);
+  const output = ts.transpileModule(source, {
+    fileName: "join-window.tsx",
+    compilerOptions: {
+      jsx: ts.JsxEmit.ReactJSX,
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2022,
+      verbatimModuleSyntax: true,
+    },
+  });
+  const standIn = join(directory, "join-local-time.mjs");
+  writeFileSync(
+    standIn,
+    "export function LocalTime({ at }) { return `[${at}]`; }",
+  );
+  const out = join(directory, "join-window.mjs");
+  writeFileSync(
+    out,
+    output.outputText
+      .replace('"./local-time.tsx"', `"${pathToFileURL(standIn).href}"`)
+      .replace(
+        '"react/jsx-runtime"',
+        `"${import.meta.resolve("react/jsx-runtime")}"`,
+      ),
+  );
+  const { JoinAction } = await import(pathToFileURL(out).href);
+  const render = (props) =>
+    renderToStaticMarkup(
+      createElement(JoinAction, {
+        id: ID(7),
+        href: `/client/consultations/${ID(7)}`,
+        ...props,
+      }),
+    );
+  assert.equal(
+    render({ active: true, opensAt: "2026-12-03T14:50:00.000Z" }),
+    `<a class="btn btn-ink btn-sm" href="/client/consultations/${ID(7)}#room">Join</a>`,
+  );
+  assert.equal(
+    render({ active: false, opensAt: "2026-12-03T14:50:00.000Z" }),
+    `<button class="btn btn-ink btn-sm" type="button" disabled="" aria-describedby="join-opens-${ID(7)}">Join</button><span class="xs subtle rz-join-note" id="join-opens-${ID(7)}">Join opens at [2026-12-03T14:50:00.000Z]</span>`,
+  );
+  assert.match(
+    render({ active: false, opensAt: null }),
+    />Join opens when the room opens<\/span>$/,
+  );
+  const attorney = codeOf(read("app/attorney/consultations/page.tsx"));
+  assert.match(
+    attorney,
+    /<JoinAction\s+id=\{entry\.id\}\s+href=\{attorneyConsultationPathFor\(entry\.id\)\}\s+active=\{\s+displayStateOf\(entry\) === "ready" \|\|\s+displayStateOf\(entry\) === "live"\s+\}\s+opensAt=\{entry\.opensAt\}\s+\/>/,
+  );
+  const client = codeOf(read("app/client/consultations/page.tsx"));
+  assert.match(
+    client,
+    /<JoinAction\s+id=\{entry\.id\}\s+href=\{`\/client\/consultations\/\$\{entry\.id\}`\}\s+active=\{shown === "live" \|\| shown === "ready"\}\s+opensAt=\{entry\.opensAt\}\s+\/>/,
+  );
+  assert.match(
+    client,
+    /\{shown === "live" \|\|\s+shown === "ready" \|\|\s+shown === "created" \|\|\s+shown === "scheduled" \? \(/,
+  );
+});

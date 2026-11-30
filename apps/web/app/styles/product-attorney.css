@@ -1525,3 +1525,16 @@
     display: none;
   }
 }
+
+/* DEV-001 pass 10 (PASS3 N-C5): Join (or the disabled Join with when it opens) under a consultation row, aligned with
+   the row's text. */
+.aw .rz-w-crjoin {
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 0 18px 12px 106px;
+}
+@media (max-width: 640px) {
+  .aw .rz-w-crjoin {
+    padding-left: 14px;
+  }
+}

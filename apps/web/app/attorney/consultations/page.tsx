@@ -49,6 +49,7 @@ import {
   Cluster,
   Text,
 } from "../../../src/presentation/design-system.tsx";
+import { JoinAction } from "../../../src/presentation/join-window.tsx";
 import { LocalDayGroups } from "../../../src/presentation/local-day-groups.tsx";
 import {
   LocalTime,
@@ -197,6 +198,20 @@ export default async function AttorneyConsultationsPage() {
                     <Pill tone={state.tone}>{state.label}</Pill>
                     <RowChevron />
                   </a>
+                  {/* DEV-001 pass 10 (PASS3 N-C5): Join once the server
+                      reports the window open, else disabled with when it
+                      opens. */}
+                  <div className="row rz-w-crjoin">
+                    <JoinAction
+                      id={entry.id}
+                      href={attorneyConsultationPathFor(entry.id)}
+                      active={
+                        displayStateOf(entry) === "ready" ||
+                        displayStateOf(entry) === "live"
+                      }
+                      opensAt={entry.opensAt}
+                    />
+                  </div>
                 </div>
               ),
             };

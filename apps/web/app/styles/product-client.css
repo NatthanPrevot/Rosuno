@@ -473,3 +473,13 @@
 .rz .rz-book-types {
   grid-column: 1 / -1;
 }
+
+/* DEV-001 pass 10 (PASS3 N-C5): Join (or the disabled Join with when it opens) under an upcoming consultation row,
+   in the design's expansion inset. */
+.cx .rz-cx-join {
+  padding-top: 0;
+  padding-bottom: 14px;
+}
+.cx .rz-cx-join .cx-xacts {
+  align-items: center;
+}
