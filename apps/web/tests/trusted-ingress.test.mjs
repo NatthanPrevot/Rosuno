@@ -296,10 +296,14 @@ test("9. the module reads exactly one header through next/headers, pins the evid
 
 test("10. the sign-up action takes its client address from the trusted ingress only", () => {
   const action = codeOf(read("app/sign-up/actions.ts"));
+  // DEV-001 release 4: registration and its resend request, each its own
+  // abuse control over the trusted ingress (tests/client-registration.test.mjs
+  // pins both).
   assert.equal(
     action.match(/trustedClientAddress: await trustedClientAddress\(\),/g)
       .length,
-    1,
+    2,
   );
+  assert.equal(action.match(/\btrustedClientAddress\(/g).length, 2);
   assert.doesNotMatch(action, /next\/headers|x-forwarded-for|headers\(\)/);
 });

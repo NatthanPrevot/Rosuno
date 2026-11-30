@@ -24,3 +24,163 @@
 .rz .rz-btn-block {
   width: 100%;
 }
+
+/* DEV-001 release 4: the sign-up page's two selection cards (the design's radio-card, theme.css), each a native
+   radio kept for keyboards and assistive technology but drawn by the card; the focus ring follows the radio. */
+.rz .rz-path {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.rz .rz-path > legend {
+  padding: 0;
+  margin-bottom: 8px;
+}
+.rz .rz-path__cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.rz .rz-path .radio-card {
+  align-items: flex-start;
+  cursor: pointer;
+  position: relative;
+}
+.rz .rz-path .radio-card .rd {
+  margin-top: 1px;
+}
+.rz .rz-path__text {
+  gap: 2px;
+  min-width: 0;
+}
+.rz .rz-path__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  opacity: 0;
+}
+.rz .rz-path .radio-card:has(.rz-path__input:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+@media (max-width: 420px) {
+  .rz .rz-path__cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* DEV-001 release 4: the panel that replaces the sign-up form once the neutral answer arrives (icon tile, heading,
+   the address as typed, numbered next steps, the "No email yet?" well with the resend request, and the links). */
+.rz .rz-auth-sent {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.rz .rz-auth-sent__icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--ink);
+}
+.rz .rz-auth .rz-auth-sent h1 {
+  margin-top: -4px;
+  scroll-margin-top: 96px;
+}
+.rz .rz-auth-sent h1:focus {
+  outline: none;
+}
+.rz .rz-auth-sent__address {
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.rz .rz-auth-sent__steps {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rz .rz-auth-sent__steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.rz .rz-auth-sent__steps .sn {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1.5px var(--line-3);
+  color: var(--ink);
+}
+.rz .rz-auth-sent__help {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--paper);
+}
+.rz .rz-auth-sent__tips {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.rz .rz-auth-sent__actions {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* DEV-001 release 4: the request for another confirmation email (sign-up panel and sign-in): the button, the wait
+   in seconds beside it, and the one neutral answer below. */
+.rz .rz-resend {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rz .rz-resend__row {
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+/* The live region stays in the page (so its answer is announced) and takes no room while empty. */
+.rz .rz-resend__result:empty {
+  margin-top: -10px;
+}
+.rz .rz-resend__note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--ink-2);
+}
+.rz .rz-resend__note > .rz-icon {
+  margin-top: 2px;
+  color: var(--live-ink);
+}
+.rz .rz-resend__note[data-tone="error"] > .rz-icon {
+  color: #9b2c21;
+}
+.rz .rz-btn-block[aria-busy="true"] {
+  cursor: progress;
+}

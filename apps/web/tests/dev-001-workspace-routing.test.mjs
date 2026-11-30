@@ -789,6 +789,14 @@ test("DWR-8. the attorney entry's registration records the hint 'attorney' on ac
     status: "submitted",
   });
   assert.equal(client.calls[0][2], "client");
+  // DEV-001 release 4: the client selection card posts "client", which is
+  // the client path.
+  const chosen = recordingRegistration();
+  await registerClientAccount(
+    chosen.sources,
+    form([...BASE, [REGISTRATION_PATH_FIELD, "client"]]),
+  );
+  assert.equal(chosen.calls[0][2], "client");
   // Any other, repeated or foreign value is the default client path.
   for (const extra of [
     [[REGISTRATION_PATH_FIELD, "staff"]],
@@ -815,16 +823,24 @@ test("DWR-8. the attorney entry's registration records the hint 'attorney' on ac
     1,
   );
   assert.doesNotMatch(provisioning, /app_metadata/);
-  // The sign-up page posts it only on the attorney entry.
+  // DEV-001 release 4: the sign-up page posts it from its two selection
+  // cards, one radio of the field for each path; the attorney card starts
+  // checked for the attorney entry (path=attorney) and either can be chosen.
   const page = read("app/sign-up/page.tsx");
+  assert.equal(page.match(/name=\{REGISTRATION_PATH_FIELD\}/g).length, 2);
   assert.match(
     page,
-    /\{attorneyPath \? \(\n\s+<input\n\s+type="hidden"\n\s+name=\{REGISTRATION_PATH_FIELD\}\n\s+value="attorney"\n\s+\/>\n\s+\) : null\}/,
+    /type="radio"\n\s+name=\{REGISTRATION_PATH_FIELD\}\n\s+value="client"\n\s+checked=\{!attorneyPath\}/,
   );
   assert.match(
     page,
-    /const attorneyPath = use\(searchParams\)\.path === "attorney";/,
+    /type="radio"\n\s+name=\{REGISTRATION_PATH_FIELD\}\n\s+value="attorney"\n\s+checked=\{attorneyPath\}/,
   );
+  assert.match(
+    page,
+    /const queryPath =\n\s+use\(searchParams\)\.path === "attorney" \? "attorney" : "client";/,
+  );
+  assert.match(page, /const attorneyPath = path === "attorney";/);
 });
 
 test("DWR-9. the design's names and acknowledgment are required and checked on the server before the abuse control or any provider is asked; no date of birth or age is asked", async () => {

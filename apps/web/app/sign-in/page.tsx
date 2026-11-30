@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useActionState } from "react";
+import { use, useActionState, useState, type FormEvent } from "react";
 
 import { INITIAL_SIGN_IN_STATE } from "../../src/application/authentication-entry.ts";
 import type { FieldErrors } from "../../src/application/form-operation.ts";
@@ -21,7 +21,9 @@ import {
 } from "../../src/presentation/design-system.tsx";
 import { AuthFrame } from "../../src/presentation/auth-frame.tsx";
 import { keepEntries } from "../../src/presentation/form-entries.ts";
+import { ResendConfirmation } from "../../src/presentation/registration-feedback.tsx";
 import { signInEntryOf } from "../../src/presentation/sign-in-entry.ts";
+import { resendConfirmation } from "../sign-up/actions.ts";
 import { signIn } from "./actions.ts";
 
 // Sign-in entry for an existing account. The server action decides the
@@ -38,6 +40,14 @@ import { signIn } from "./actions.ts";
 // lead say the request's choices are kept. Each text is the fixed copy of
 // the checked continuation (src/presentation/sign-in-entry.ts); the header's
 // logo returns home.
+//
+// DEV-001 release 4: when the provider refuses a correct password because
+// the email address is not confirmed yet (it says so only after the right
+// password, so nobody else learns anything), the page says so and offers
+// another confirmation email for the address typed in this browser, through
+// the registration's own resend action (its own abuse limits and one neutral
+// answer). The address is read from the form's email field when it is
+// submitted, for that offer only; the password never is.
 export default function SignInPage({
   searchParams,
 }: {
@@ -50,8 +60,16 @@ export default function SignInPage({
     signIn,
     INITIAL_SIGN_IN_STATE,
   );
+  const [submittedEmail, setSubmittedEmail] = useState<string | null>(null);
   const fieldErrors: FieldErrors =
     state.status === "invalid" ? state.fieldErrors : {};
+  // The address as typed, for the confirmation offer only.
+  const rememberEmail = (event: FormEvent<HTMLFormElement>) => {
+    const email = event.currentTarget.elements.namedItem("email");
+    setSubmittedEmail(
+      email instanceof HTMLInputElement ? email.value.trim() : null,
+    );
+  };
   // DEV-001 pass 7: the design's heading, lead and sign-up link.
   const entry = signInEntryOf(continuation);
   return (
@@ -68,6 +86,24 @@ export default function SignInPage({
               The email address or password was not accepted. Check them and try
               again.
             </Alert>
+          ) : null}
+          {state.status === "unconfirmed" ? (
+            <Alert
+              tone="warning"
+              title="Confirm your email address first"
+              role="alert"
+            >
+              Your email address hasn&apos;t been confirmed yet. Open the
+              confirmation link in the email from Rosuno, or ask for a new one.
+            </Alert>
+          ) : null}
+          {state.status === "unconfirmed" && !pending ? (
+            <ResendConfirmation
+              id="sign-in-resend"
+              action={resendConfirmation}
+              email={submittedEmail}
+              coolingDown={false}
+            />
           ) : null}
           {state.status === "throttled" ? (
             <Alert tone="error" title="Too many attempts" role="alert">
@@ -96,7 +132,11 @@ export default function SignInPage({
               Some details need attention before you can sign in.
             </Alert>
           ) : null}
-          <form action={formAction} onReset={keepEntries(["email"])}>
+          <form
+            action={formAction}
+            onSubmit={rememberEmail}
+            onReset={keepEntries(["email"])}
+          >
             {continuation === null ? null : (
               <input
                 type="hidden"

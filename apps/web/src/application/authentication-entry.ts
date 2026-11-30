@@ -42,8 +42,12 @@ export type SignInCredentials = {
 
 // What the provider reports for a password sign-in attempt. "rejected" means
 // it refused the credentials and started no session; "unavailable" means it
-// could not answer and started no session.
-export type PasswordSignInOutcome = "accepted" | "rejected" | "unavailable";
+// could not answer and started no session. DEV-001 release 4: "unconfirmed"
+// means it refused because the account's email address is not confirmed
+// yet, which the provider says only after the correct password, and started
+// no session.
+export type PasswordSignInOutcome =
+  "accepted" | "rejected" | "unconfirmed" | "unavailable";
 
 // One verified read of a provider session. "none": the read succeeded and
 // found no session. "session": it found one, named by the provider's opaque
@@ -97,10 +101,14 @@ export type AuthenticationProviderSource =
 // whatever it did receive through the trusted boundary. "throttled" means too
 // many attempts were made for this address or in total; nothing was asked of
 // the provider, and the result is the same whether or not an account exists.
+// DEV-001 release 4: "unconfirmed" means the provider accepted the password
+// but the email address still needs confirming; only someone holding the
+// account's password ever sees it, so it reveals nothing to anyone else.
 export type SignInState =
   | { readonly status: "idle" }
   | { readonly status: "invalid"; readonly fieldErrors: FieldErrors }
   | { readonly status: "rejected" }
+  | { readonly status: "unconfirmed" }
   | { readonly status: "throttled" }
   | { readonly status: "unavailable" }
   | { readonly status: "uncertain" }
@@ -114,6 +122,7 @@ export const INITIAL_SIGN_IN_STATE: SignInState = Object.freeze({
 });
 
 const REJECTED: SignInState = Object.freeze({ status: "rejected" });
+const UNCONFIRMED: SignInState = Object.freeze({ status: "unconfirmed" });
 const THROTTLED: SignInState = Object.freeze({ status: "throttled" });
 const UNAVAILABLE: SignInState = Object.freeze({ status: "unavailable" });
 // Sign-in failed, and a session it may have started could not be shown to be
@@ -414,11 +423,13 @@ export async function signInExistingAccount(
     // The provider's state is unknown, so any session it started is ended.
     return failAfterPossibleSession(provider);
   }
-  if (outcome === "rejected") {
+  // DEV-001 release 4: an unconfirmed address is counted as the rejection
+  // it is (no session started), exactly as before; only its message differs.
+  if (outcome === "rejected" || outcome === "unconfirmed") {
     if (protection === "allow") {
       await recordRejection(provider, email);
     }
-    return REJECTED;
+    return outcome === "unconfirmed" ? UNCONFIRMED : REJECTED;
   }
   if (outcome === "unavailable") {
     return UNAVAILABLE;

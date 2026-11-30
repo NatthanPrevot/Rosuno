@@ -2528,27 +2528,36 @@ function assertRegistrationActionContract(source) {
     "../../src/infrastructure/identity/registration-provisioning.ts",
     "../../src/infrastructure/identity/trusted-ingress.ts",
   ]);
+  // DEV-001 release 4: the module also names the resend boundary and its
+  // state type.
   assert.match(
     code,
-    /^import \{\n {2}registerClientAccount,\n {2}type RegistrationState,\n\} from "\.\.\/\.\.\/src\/application\/client-registration\.ts";\nimport \{ createRegistrationAbuseControl \} from "\.\.\/\.\.\/src\/infrastructure\/identity\/registration-abuse-control\.ts";\nimport \{\n {2}createConfirmationDispatch,\n {2}createRegistrationProvisioning,\n {2}decideQuotaRpc,\n\} from "\.\.\/\.\.\/src\/infrastructure\/identity\/registration-provisioning\.ts";\nimport \{ trustedClientAddress \} from "\.\.\/\.\.\/src\/infrastructure\/identity\/trusted-ingress\.ts";$/m,
+    /^import \{\n {2}registerClientAccount,\n {2}resendSignupConfirmation,\n {2}type RegistrationState,\n {2}type ResendState,\n\} from "\.\.\/\.\.\/src\/application\/client-registration\.ts";\nimport \{ createRegistrationAbuseControl \} from "\.\.\/\.\.\/src\/infrastructure\/identity\/registration-abuse-control\.ts";\nimport \{\n {2}createConfirmationDispatch,\n {2}createRegistrationProvisioning,\n {2}decideQuotaRpc,\n\} from "\.\.\/\.\.\/src\/infrastructure\/identity\/registration-provisioning\.ts";\nimport \{ trustedClientAddress \} from "\.\.\/\.\.\/src\/infrastructure\/identity\/trusted-ingress\.ts";$/m,
   );
+  // DEV-001 release 4: exactly two actions: registration, and the resend
+  // request for another confirmation email.
   assert.deepEqual(
     [...code.matchAll(/\bexport\b[^\n]*/g)].map((match) => match[0]),
-    ["export async function register("],
+    [
+      "export async function register(",
+      "export async function resendConfirmation(",
+    ],
   );
   // A new abuse control is built inside each call, with the address the
   // trusted ingress establishes for that request (or none) and only the
   // narrow quota capability; the other ports and the form pass through
-  // unchanged.
+  // unchanged. DEV-001 release 4: the resend action is wired the same way,
+  // with only the unprivileged confirmation dispatch (no provisioning).
   assert.match(
     code,
-    /\nexport async function register\(\n {2}_previous: RegistrationState,\n {2}formData: FormData,\n\): Promise<RegistrationState> \{\n {2}return registerClientAccount\(\n {4}\{\n {6}abuseControl: createRegistrationAbuseControl\(\{\n {8}trustedClientAddress: await trustedClientAddress\(\),\n {8}decideQuota: decideQuotaRpc,\n {6}\}\),\n {6}provisioning: \(\) => createRegistrationProvisioning\(\),\n {6}dispatch: \(\) => createConfirmationDispatch\(\),\n {4}\},\n {4}formData,\n {2}\);\n\}\n$/,
+    /\nexport async function register\(\n {2}_previous: RegistrationState,\n {2}formData: FormData,\n\): Promise<RegistrationState> \{\n {2}return registerClientAccount\(\n {4}\{\n {6}abuseControl: createRegistrationAbuseControl\(\{\n {8}trustedClientAddress: await trustedClientAddress\(\),\n {8}decideQuota: decideQuotaRpc,\n {6}\}\),\n {6}provisioning: \(\) => createRegistrationProvisioning\(\),\n {6}dispatch: \(\) => createConfirmationDispatch\(\),\n {4}\},\n {4}formData,\n {2}\);\n\}\nexport async function resendConfirmation\(\n {2}_previous: ResendState,\n {2}formData: FormData,\n\): Promise<ResendState> \{\n {2}return resendSignupConfirmation\(\n {4}\{\n {6}abuseControl: createRegistrationAbuseControl\(\{\n {8}trustedClientAddress: await trustedClientAddress\(\),\n {8}decideQuota: decideQuotaRpc,\n {6}\}\),\n {6}dispatch: \(\) => createConfirmationDispatch\(\),\n {4}\},\n {4}formData,\n {2}\);\n\}\n$/,
   );
-  assert.equal(code.match(/\bcreateRegistrationAbuseControl\(/g).length, 1);
-  assert.equal(code.match(/\btrustedClientAddress\(/g).length, 1);
-  assert.equal(code.match(/\bawait\b/g).length, 1);
-  assert.equal(code.match(/\b_previous\b/g).length, 1);
-  assert.equal(code.match(/\bformData\b/g).length, 2);
+  assert.equal(code.match(/\bcreateRegistrationAbuseControl\(/g).length, 2);
+  assert.equal(code.match(/\btrustedClientAddress\(/g).length, 2);
+  assert.equal(code.match(/\bcreateRegistrationProvisioning\(/g).length, 1);
+  assert.equal(code.match(/\bawait\b/g).length, 2);
+  assert.equal(code.match(/\b_previous\b/g).length, 2);
+  assert.equal(code.match(/\bformData\b/g).length, 4);
   assert.doesNotMatch(
     code,
     /formData\.get|redirect|revalidate|cookies|headers|searchParams|process\.env|\bconsole\b|signUp|allow"/,
@@ -2691,19 +2700,213 @@ test("35. the sign-up server action is POST-only, takes its client address only 
   }
 });
 
+test("35a. DEV-001 release 4: a request for another confirmation email reads only the email address, needs an allowing abuse decision, and answers one neutral result for every address", async () => {
+  const {
+    INITIAL_RESEND_STATE,
+    resendSignupConfirmation,
+    validateResendEmail,
+  } = registration;
+  assertExactly(INITIAL_RESEND_STATE, { status: "idle" });
+  const REQUESTED = { status: "requested" };
+  // One stand-in per run: the decision it answers and the dispatch it
+  // builds, recording every call.
+  const run = async (payload, options = {}) => {
+    const { dispatch } = options;
+    const gate = abuseControl(
+      "decision" in options ? options.decision : "allow",
+    );
+    const sent = [];
+    let built = 0;
+    const state = await resendSignupConfirmation(
+      {
+        abuseControl: gate.control,
+        dispatch: async () => {
+          built += 1;
+          return dispatch === undefined
+            ? {
+                requestSignupConfirmation: async (email) => {
+                  sent.push(email);
+                  return true;
+                },
+              }
+            : dispatch(sent);
+        },
+      },
+      payload,
+    );
+    return { state, asked: gate.asked, sent, built };
+  };
+  // Allowed: exactly one provider request for the address in lower case,
+  // and the neutral answer.
+  const mixed = "Applicant@Synthetic.invalid";
+  const allowed = await run(
+    form([
+      ["email", `  ${mixed}  `],
+      ["password", PHRASE],
+      ["role", "staff"],
+      ["redirect", "https://elsewhere.invalid/"],
+    ]),
+  );
+  assertExactly(allowed.state, REQUESTED);
+  assert.deepEqual(Reflect.ownKeys(allowed.state), ["status"]);
+  assert.deepEqual(allowed.asked, [[{ email: mixed }]]);
+  assert.deepEqual(allowed.sent, [mixed.toLowerCase()]);
+  assert.equal(allowed.built, 1);
+  // A provider refusal, a rate limit (HTTP 429 answers false), a throw, or
+  // a malformed answer reads exactly the same, and nothing is retried.
+  for (const answer of [
+    async () => false,
+    async () => {
+      throw Object.assign(new Error(DETAIL), { status: 429 });
+    },
+    async () => DETAIL,
+    async () => undefined,
+  ]) {
+    const result = await run(form([["email", EMAIL]]), {
+      dispatch: (sent) => ({
+        requestSignupConfirmation: async (email) => {
+          sent.push(email);
+          return answer();
+        },
+      }),
+    });
+    assertExactly(result.state, REQUESTED);
+    assert.deepEqual(result.sent, [EMAIL]);
+  }
+  // Too many attempts reads like the provider's own rate limit: the same
+  // neutral answer, and the provider is never asked.
+  const throttled = await run(form([["email", EMAIL]]), {
+    decision: "throttle",
+  });
+  assertExactly(throttled.state, REQUESTED);
+  assert.deepEqual(throttled.sent, []);
+  assert.equal(throttled.built, 0);
+  // An unavailable, denying, missing, malformed, or throwing decision, or an
+  // unbound dispatch, could not try at all: unavailable, which is the same
+  // for every address, and the provider is never asked.
+  for (const decision of [
+    "unavailable",
+    "deny",
+    undefined,
+    "ALLOW",
+    new Error(DETAIL),
+  ]) {
+    const refused = await run(form([["email", EMAIL]]), { decision });
+    assertExactly(refused.state, UNAVAILABLE);
+    assert.deepEqual(refused.sent, []);
+    assert.equal(refused.built, 0);
+  }
+  for (const dispatch of [
+    () => null,
+    () => {
+      throw new Error(DETAIL);
+    },
+  ]) {
+    const unbound = await run(form([["email", EMAIL]]), { dispatch });
+    assertExactly(unbound.state, UNAVAILABLE);
+    assert.deepEqual(unbound.sent, []);
+  }
+  // The address is validated exactly as registration validates it, before
+  // any decision or provider call.
+  for (const [payload, message] of [
+    [form([]), "Enter your email address."],
+    [form([["email", "   "]]), "Enter your email address."],
+    [form([["email", "no-at-sign"]]), "Enter a valid email address."],
+    [
+      form([
+        ["email", EMAIL],
+        ["email", EMAIL],
+      ]),
+      "Enter a valid email address.",
+    ],
+    [form([["email", new Blob([EMAIL])]]), "Enter a valid email address."],
+    [
+      form([["email", `${"m".repeat(245)}@synthetic.invalid`]]),
+      "Enter a valid email address.",
+    ],
+    [{ email: EMAIL }, "Enter your email address."],
+  ]) {
+    const invalid = await run(payload);
+    assertExactly(invalid.state, {
+      status: "invalid",
+      fieldErrors: { email: [message] },
+    });
+    assert.deepEqual(invalid.asked, []);
+    assert.equal(invalid.built, 0);
+  }
+  assert.deepEqual(validateResendEmail(form([["email", ` ${EMAIL} `]])), {
+    ok: true,
+    value: EMAIL,
+  });
+  // The previous state is not an input.
+  assert.equal(resendSignupConfirmation.length, 2);
+  // Outside a request the trusted ingress establishes no address, so the
+  // action refuses before any quota or provider request, with every runtime
+  // input bound. All values are synthetic and restored.
+  const key = Buffer.alloc(32, 0x5a).toString("base64");
+  const configured = {
+    ...boundEnvironment(),
+    REGISTRATION_QUOTA_IP_MAX_PER_HOUR: "10",
+    REGISTRATION_QUOTA_IDENTITY_MAX_PER_DAY: "10",
+    REGISTRATION_QUOTA_GLOBAL_MAX_PER_HOUR: "120",
+    REGISTRATION_QUOTA_HMAC_SECRET: key,
+  };
+  const previous = Object.fromEntries(
+    Object.keys(configured).map((name) => [name, process.env[name]]),
+  );
+  const previousFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (...args) => {
+    requests.push(args);
+    return new Response("{}", { status: 500 });
+  };
+  try {
+    Object.assign(process.env, configured);
+    const { resendConfirmation } = await import("../app/sign-up/actions.ts");
+    assertExactly(
+      await resendConfirmation(INITIAL_RESEND_STATE, form([["email", EMAIL]])),
+      UNAVAILABLE,
+    );
+    assert.deepEqual(requests, []);
+  } finally {
+    globalThis.fetch = previousFetch;
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = value;
+      }
+    }
+  }
+});
+
 test("36. the sign-up page is an accessible design-system form with show and hide controls and fixed messages only", () => {
   const source = read("app/sign-up/page.tsx");
   const code = codeOf(source);
   assert.match(source, /^"use client";\n/);
+  // DEV-001 release 4: react-dom only for the synchronous update that brings
+  // the form back ("Use a different email"), and the registration feedback
+  // panel that replaces the form once the neutral answer arrives.
   assert.deepEqual(importsOf(source), [
     "react",
+    "react-dom",
     "../../src/application/client-registration.ts",
     "../../src/application/form-operation.ts",
     "../../src/presentation/design-system.tsx",
     "../../src/presentation/auth-frame.tsx",
     "../../src/presentation/form-entries.ts",
+    "../../src/presentation/registration-feedback.tsx",
     "./actions.ts",
   ]);
+  assert.match(code, /^import \{ flushSync \} from "react-dom";$/m);
+  assert.match(
+    code,
+    /^import \{ RegistrationSent \} from "\.\.\/\.\.\/src\/presentation\/registration-feedback\.tsx";$/m,
+  );
+  assert.match(
+    code,
+    /^import \{ register, resendConfirmation \} from "\.\/actions\.ts";$/m,
+  );
   // DEV-001: the page also imports the sign-up form's fixed field names and
   // values from the registration boundary.
   assert.match(
@@ -2715,33 +2918,100 @@ test("36. the sign-up page is an accessible design-system form with show and hid
     /useActionState\(\n {4}register,\n {4}INITIAL_REGISTRATION_STATE,\n {2}\);/,
   );
   // One semantic form submitted through the server action; nothing blocks
-  // paste, autofill, or password managers, and no value is held.
+  // paste, autofill, or password managers, and no password is held.
   assert.equal(code.match(/<form\b[^>]*>/g).length, 1);
   // MVP-001 D-2: the one form also keeps the typed email address when React
   // resets it after a submission; neither password is named, so both are
   // cleared. That exact handler is the one reset handler admitted, and
   // everything below is still refused in the rest of the page. DEV-001: the
   // names and the acknowledgment are kept too (plain, non-secret fields).
+  // DEV-001 release 4: and the chosen selection card. The one submit handler
+  // only remembers the typed email address for the panel (pinned below); it
+  // never prevents, blocks or changes the submission.
   const keptForm =
-    '<form action={formAction} onReset={keepEntries([ "first_name", "last_name", "email", AGREEMENT_FIELD, ])} >';
+    '<form action={formAction} onSubmit={rememberEmail} onReset={keepEntries([ REGISTRATION_PATH_FIELD, "first_name", "last_name", "email", AGREEMENT_FIELD, ])} >';
   const flat = code.replace(/\s+/g, " ");
   assert.equal(flat.split(keptForm).length, 2);
   assert.equal(code.match(/\bonReset\b/g).length, 1);
+  assert.equal(code.match(/\bonSubmit\b/g).length, 1);
+  const remembered =
+    '  const rememberEmail = (event: FormEvent<HTMLFormElement>) => {\n    const email = event.currentTarget.elements.namedItem("email");\n    setSubmittedEmail(\n      email instanceof HTMLInputElement ? email.value.trim() : null,\n    );\n    setEditing(false);\n  };\n';
+  assert.equal(code.split(remembered).length, 2);
+  assert.equal(code.match(/\brememberEmail\b/g).length, 2);
+  assert.equal(code.match(/\bsubmittedEmail\b/g).length, 2);
+  assert.equal(code.match(/\bsetSubmittedEmail\b/g).length, 2);
   assert.doesNotMatch(
     code,
-    /\bmethod=|\bonSubmit\b|\bonPaste\b|\bonCopy\b|\bonCut\b|preventDefault|\bfetch\s*\(|localStorage|sessionStorage|document\.cookie|indexedDB|useEffect|\bdefaultValue\b|dangerouslySetInnerHTML|maxLength|minLength|pattern=/,
+    /namedItem\("(?:password|confirm_password)"\)|password[^\n]*\.value\b/,
   );
-  // DEV-001: the only values written are the two fixed ones: the attorney
-  // entry's hidden registration path and the acknowledgment's checked value.
-  assert.deepEqual(
-    [...code.matchAll(/\bvalue=(\{[^}]*\}|"[^"]*")/g)].map((m) => m[1]),
-    ['"attorney"', "{AGREEMENT_VALUE}"],
+  assert.doesNotMatch(
+    code,
+    /\bmethod=|\bonPaste\b|\bonCopy\b|\bonCut\b|preventDefault|\bfetch\s*\(|localStorage|sessionStorage|document\.cookie|indexedDB|useEffect|\bdefaultValue\b|dangerouslySetInnerHTML|maxLength|minLength|pattern=/,
+  );
+  // DEV-001 release 4: the neutral answer replaces the form with the panel
+  // (never while a new submission is pending), which receives the address
+  // as typed, the chosen entry, the resend action and the way back to the
+  // form; the form stays in the page, hidden, so its entries are kept. "Use
+  // a different email" shows the form again and puts the cursor in the
+  // email field.
+  assert.match(
+    code,
+    /\n {2}const checkEmail = state\.status === "submitted" && !pending && !editing;\n/,
   );
   assert.ok(
     flat.includes(
-      '{attorneyPath ? ( <input type="hidden" name={REGISTRATION_PATH_FIELD} value="attorney" /> ) : null}',
+      '{checkEmail ? ( <RegistrationSent titleId="sign-up-check-email-title" email={submittedEmail} attorney={attorneyPath} resend={resendConfirmation} onUseDifferentEmail={editAddress} /> ) : null} <div hidden={checkEmail}>',
     ),
   );
+  assert.ok(
+    flat.includes(
+      '<Surface emphasis="raised" labelledBy={checkEmail ? "sign-up-check-email-title" : "sign-up-title"} >',
+    ),
+  );
+  assert.equal(code.match(/<RegistrationSent\b/g).length, 1);
+  assert.equal(code.match(/\bresendConfirmation\b/g).length, 2);
+  assert.equal(code.match(/\bsetEditing\b/g).length, 3);
+  assert.ok(
+    code.includes(
+      '  const editAddress = () => {\n    flushSync(() => setEditing(true));\n    const email = document.getElementById("sign-up-email");\n    if (email instanceof HTMLInputElement) {\n      email.focus();\n      email.select();\n    }\n  };\n',
+    ),
+  );
+  // DEV-001 release 4: the only values written are the fixed ones: the two
+  // selection cards' registration path hints and the acknowledgment's
+  // checked value.
+  assert.deepEqual(
+    [...code.matchAll(/\bvalue=(\{[^}]*\}|"[^"]*")/g)].map((m) => m[1]),
+    ['"client"', '"attorney"', "{AGREEMENT_VALUE}"],
+  );
+  // DEV-001 release 4: the two selection cards: native radios of the one
+  // registration path field, drawn as the design's radio cards, choosing only
+  // the entry (fixed copy, aside and sign-in continuation).
+  for (const [value, checked, title, detail, on] of [
+    [
+      "client",
+      "!attorneyPath",
+      "I need legal help",
+      "Find an attorney and request a consultation",
+      'attorneyPath ? "radio-card" : "radio-card on"',
+    ],
+    [
+      "attorney",
+      "attorneyPath",
+      "I&apos;m an attorney",
+      "Apply to offer consultations on Rosuno",
+      'attorneyPath ? "radio-card on" : "radio-card"',
+    ],
+  ]) {
+    const card = `<label className={${on}} > <input className="rz-path__input" type="radio" name={REGISTRATION_PATH_FIELD} value="${value}" checked={${checked}} onChange={() => setPath("${value}")} /> <span className="rd" aria-hidden="true"></span> <span className="stack rz-path__text"> <span className="sm b">${title}</span> <span className="xs muted"> ${detail} </span> </span> </label>`;
+    assert.equal(flat.split(card).length, 2, value);
+  }
+  assert.ok(
+    flat.includes(
+      '<fieldset className="rz-path"> <legend className="fl">How will you use Rosuno?</legend> <div className="rz-path__cards">',
+    ),
+  );
+  assert.equal(code.match(/\bsetPath\(/g).length, 2);
+  assert.equal(code.match(/type="radio"/g).length, 2);
   // Labelled controls with the email, password, and confirm_password names,
   // matching autocomplete tokens, and the fixed policy hint.
   assert.match(
@@ -2799,9 +3069,11 @@ test("36. the sign-up page is an accessible design-system form with show and hid
   assert.equal(code.match(/\btype="button"/g), null);
   assert.equal(code.match(/<Button\b/g).length, 3);
   // DEV-001 pass 7 (row 29): the design's full-width account button.
-  assert.match(
-    code,
-    /<Button variant="primary" type="submit" disabled=\{pending\} block>\n\s+Create account\n\s+<\/Button>/,
+  // DEV-001 release 4: while the action runs it says so and is busy.
+  assert.ok(
+    flat.includes(
+      '<Button variant="primary" type="submit" disabled={pending} aria-busy={pending ? true : undefined} block > {pending ? "Creating your account…" : "Create account"} </Button>',
+    ),
   );
   // State is read only to choose a fixed message or present fixed field
   // messages.
@@ -2809,24 +3081,23 @@ test("36. the sign-up page is an accessible design-system form with show and hid
     [...new Set([...code.matchAll(/\bstate\.\w+/g)].map((match) => match[0]))],
     ["state.status", "state.fieldErrors"],
   );
-  // DEV-001: one more fixed message: the attorney entry's next step, shown
-  // only after a submission on that entry (pinned below).
-  assert.equal(code.match(/<Alert\b/g).length, 4);
-  // The neutral outcome claims no account, email, or session.
+  // DEV-001 release 4: the two fixed refusals; the neutral answer is the
+  // panel pinned above.
+  assert.equal(code.match(/<Alert\b/g).length, 2);
+  assert.doesNotMatch(code, /Check your email|submitted" \?/);
+  // DEV-001: two entries over the same form: the client entry by default and
+  // the attorney entry for exactly path=attorney, the one query value read,
+  // which only chooses the card selected first (the page keys the form on
+  // it, so a new query starts afresh). The entry chooses only fixed copy, the
+  // aside and the sign-in link's continuation; it confers nothing.
   assert.ok(
     flat.includes(
-      '{state.status === "submitted" ? ( <Alert tone="information" title="Check your email" role="status"> If this email address can be used for a new account, look for a confirmation link from Rosuno. Delivery isn&apos;t guaranteed, and nothing is active until you use the link. If no email arrives, you may already have an account: try signing in. </Alert> ) : null}',
+      'const queryPath = use(searchParams).path === "attorney" ? "attorney" : "client"; return <SignUpForm key={queryPath} initialPath={queryPath} />;',
     ),
   );
-  // DEV-001: two entries over the same form: the client entry by default and
-  // the attorney entry for exactly path=attorney, the one query value read
-  // (no account-type control remains). The entry chooses only fixed copy, the
-  // aside, the hidden routing hint, the sign-in link's continuation to the
-  // attorney application, and the link to the other entry; it confers
-  // nothing.
   assert.match(
     code,
-    /\n {2}const attorneyPath = use\(searchParams\)\.path === "attorney";\n/,
+    /\n {2}const \[path, setPath\] = useState\(initialPath\);\n {2}const attorneyPath = path === "attorney";\n/,
   );
   assert.equal(code.match(/searchParams/g).length, 3);
   assert.doesNotMatch(code, /account_type|setAttorneyPath|FieldGroup/);
@@ -2837,31 +3108,29 @@ test("36. the sign-up page is an accessible design-system form with show and hid
       "<AuthFrame aside={attorneyPath ? ATTORNEY_AUTH_ASIDE : undefined}>",
     ),
   );
-  const attorneyNext =
-    '{state.status === "submitted" && attorneyPath ? ( <Alert tone="information" title="Your next step as an attorney"> Confirm your email address. The link brings you back to Rosuno, where you&apos;ll start your attorney application. </Alert> ) : null}';
-  assert.equal(flat.split(attorneyNext).length, 2);
   const attorneyCopy = [
     '<Eyebrow>{attorneyPath ? "Apply to join" : "Sign up"}</Eyebrow>',
     '{attorneyPath ? "Create your attorney account" : "Create your account"}',
     '{attorneyPath ? ( <Text tone="muted"> Start with your Rosuno account. Once you confirm your email address, you&apos;ll continue to the attorney application. Creating an account doesn&apos;t verify you or make you visible to clients: your application is reviewed separately. </Text> ) : (',
-    // DEV-001 pass 7 (row 29): the design's plain questions with a text
-    // link: sign in (the attorney entry continuing to its application), and
-    // the other entry.
+    // DEV-001 pass 7 (row 29): the design's plain question with a text link
+    // to sign in (the attorney entry continuing to its application).
     '<Text tone="muted"> {attorneyPath ? "Already have a Rosuno account? You\'ll continue to the attorney application." : "Already have an account?"}{" "} <TextLink href={ attorneyPath ? "/sign-in?continuation=%2Fattorney%2Fapply" : "/sign-in" } > Sign in </TextLink> </Text>',
-    '<Text tone="muted"> {attorneyPath ? "Looking for legal help?" : "Are you an attorney?"}{" "} <TextLink href={attorneyPath ? "/sign-up" : "/sign-up?path=attorney"} > {attorneyPath ? "Create a client account" : "Apply to join"} </TextLink> </Text>',
   ];
   for (const piece of attorneyCopy) {
     assert.equal(flat.split(piece).length, 2, piece);
   }
-  // DEV-001 pass 7 (row 29): the two links' copy reads the entry twice more.
   assert.equal(code.match(/\battorneyPath\b/g).length, 12);
   assert.doesNotMatch(
     flat,
     /\b(?:created|sent|success|welcome|verified|signed in)\b/i,
   );
   // Every component comes from the design system; the native elements are
-  // the form, the attorney entry's hidden field and the acknowledgment's
-  // links, placeholder and message list, and nothing is styled inline.
+  // the form, the selection cards' fieldset, legend, labels, radios and
+  // marks, the hidden wrapper of the form, and the acknowledgment's links,
+  // placeholder and message list, and nothing is styled inline.
+  const markup = code
+    .replace("useState<string | null>(null)", "useState(null)")
+    .replace("FormEvent<HTMLFormElement>", "FormEvent");
   const imported = source
     .match(
       /import \{([^}]+)\} from "\.\.\/\.\.\/src\/presentation\/design-system\.tsx";/,
@@ -2870,20 +3139,48 @@ test("36. the sign-up page is an accessible design-system form with show and hid
     .map((name) => name.trim())
     .filter(Boolean);
   const used = [
-    ...new Set([...code.matchAll(/<([A-Z]\w*)/g)].map((match) => match[1])),
+    ...new Set([...markup.matchAll(/<([A-Z]\w*)/g)].map((match) => match[1])),
   ].sort();
   // DEV-001: the owner's UI/UX design frames the page in the shared auth
   // frame (public header, account card, plain statements); every other
   // component still comes from the design system, and the frame wraps
-  // the page exactly once.
-  assert.deepEqual(used, [...imported, "AuthFrame"].sort());
+  // the page exactly once. DEV-001 release 4: and the page's own form
+  // component and the registration feedback panel.
   assert.deepEqual(
-    [...new Set([...code.matchAll(/<([a-z]\w*)/g)].map((match) => match[1]))],
-    ["form", "input", "a", "span", "ul", "li"],
+    used,
+    [...imported, "AuthFrame", "RegistrationSent", "SignUpForm"].sort(),
+  );
+  assert.deepEqual(
+    [...new Set([...markup.matchAll(/<([a-z]\w*)/g)].map((match) => match[1]))],
+    [
+      "div",
+      "form",
+      "fieldset",
+      "legend",
+      "label",
+      "input",
+      "span",
+      "a",
+      "ul",
+      "li",
+    ],
   );
   assert.deepEqual(
     [...new Set([...code.matchAll(/className="([^"]+)"/g)].map((m) => m[1]))],
-    ["link sm", "ph", "rz-errors", "err"],
+    [
+      "rz-path",
+      "fl",
+      "rz-path__cards",
+      "rz-path__input",
+      "rd",
+      "stack rz-path__text",
+      "sm b",
+      "xs muted",
+      "link sm",
+      "ph",
+      "rz-errors",
+      "err",
+    ],
   );
   assert.doesNotMatch(
     code,
@@ -2895,44 +3192,46 @@ test("36. the sign-up page is an accessible design-system form with show and hid
     [...code.matchAll(/\bdensity="([^"]+)"/g)].map((match) => match[1]),
     [],
   );
-  // DEV-001 pass 7 (row 29): the sign-in and other-entry links are the
-  // fixed pairs pinned above; the header's logo returns home.
+  // DEV-001 pass 7 (row 29): the sign-in link is the fixed pair pinned
+  // above; the header's logo returns home. DEV-001 release 4: the selection
+  // cards replace the link to the other entry.
   assert.deepEqual(
     [...code.matchAll(/\bhref="([^"]+)"/g)].map((match) => match[1]),
     ["/terms", "/privacy"],
   );
   assert.deepEqual(
     [...flat.matchAll(/\bhref=\{([^}]+)\}/g)].map((match) => match[1].trim()),
-    [
-      'attorneyPath ? "/sign-in?continuation=%2Fattorney%2Fapply" : "/sign-in"',
-      'attorneyPath ? "/sign-up" : "/sign-up?path=attorney"',
-    ],
+    ['attorneyPath ? "/sign-in?continuation=%2Fattorney%2Fapply" : "/sign-in"'],
   );
   assert.doesNotMatch(
     source,
     /\b(?:demo|fake|mock|sample|dummy|lorem|ipsum|todo|fixme)\b|@[a-z0-9-]+\.[a-z]{2,}|WCAG|certif/i,
   );
-  // DEV-001: "attorney" appears only in the entry's own copy, the attorney
-  // next step and the routing hint, all pinned above.
-  let rest = flat.replace(attorneyNext, "");
+  // DEV-001: "attorney" appears only in the entry's own copy, the selection
+  // card and the routing hint, all pinned above.
+  let rest = flat;
   for (const piece of attorneyCopy) {
     rest = rest.replace(piece, "");
   }
   assert.doesNotMatch(
     rest
       .replace(
-        '{attorneyPath ? ( <input type="hidden" name={REGISTRATION_PATH_FIELD} value="attorney" /> ) : null}',
-        "",
-      )
-      .replace(
         "<AuthFrame aside={attorneyPath ? ATTORNEY_AUTH_ASIDE : undefined}>",
         "",
       )
       .replace(/import \{ ATTORNEY_AUTH_ASIDE, AuthFrame, \}/, "")
       .replace(
-        'const attorneyPath = use(searchParams).path === "attorney";',
+        'const queryPath = use(searchParams).path === "attorney" ? "attorney" : "client";',
         "",
       )
+      .replace(/initialPath: "client" \| "attorney"/, "")
+      .replace('const attorneyPath = path === "attorney";', "")
+      .replace(
+        /value="attorney"|setPath\("attorney"\)|attorney=\{attorneyPath\}/g,
+        "",
+      )
+      .replace("I&apos;m an attorney", "")
+      .replace("Find an attorney and request a consultation", "")
       .replace(/\battorneyPath\b/g, ""),
     /attorney|lawyer|\bstaff\b|capabilit|eligib|jurisdiction|booking|payment|subject|\.signUp\b/i,
   );
@@ -4566,6 +4865,91 @@ function assertPrivilegedExports(provisioning) {
   );
 }
 
+test("36a. DEV-001 release 4: the registration feedback panel and the resend request claim nothing, post only the email address, and wait 60 seconds between requests in the browser", () => {
+  const file = "src/presentation/registration-feedback.tsx";
+  const source = read(file);
+  const code = codeOf(source);
+  assert.match(source, /^"use client";\n/);
+  assert.deepEqual(importsOf(source), [
+    "react",
+    "../application/client-registration.ts",
+    "./design-system.tsx",
+  ]);
+  assert.deepEqual(
+    [...code.matchAll(/^export (?:const|function) (\w+)/gm)].map((m) => m[1]),
+    ["RESEND_COOLDOWN_SECONDS", "ResendConfirmation", "RegistrationSent"],
+  );
+  assert.match(code, /\nexport const RESEND_COOLDOWN_SECONDS = 60;\n/);
+  // The one form posts only the email address: typed, or the address this
+  // browser just submitted as its one hidden field.
+  assert.equal(code.match(/<form\b[^>]*>/g).length, 1);
+  assert.deepEqual(
+    [
+      ...code
+        .replace(/<Icon name="(?:check|error)" \/>/g, "")
+        .matchAll(/\bname="([^"]+)"/g),
+    ].map((m) => m[1]),
+    ["email", "email"],
+  );
+  assert.ok(
+    code.includes('<input type="hidden" name="email" value={email} />'),
+  );
+  assert.equal(code.match(/\bvalue=/g).length, 1);
+  // The server action is the page's; the browser keeps only the wait.
+  assert.match(
+    code,
+    /const next = await action\(previous, formData\);\n {6}if \(next\.status === "requested"\) \{\n {8}setReadyAt\(Date\.now\(\) \+ RESEND_COOLDOWN_SECONDS \* 1000\);\n {6}\}\n {6}return next;/,
+  );
+  assert.match(
+    code,
+    /disabled=\{pending \|\| wait > 0\}\n {10}aria-busy=\{pending \? true : undefined\}/,
+  );
+  assert.doesNotMatch(
+    code,
+    /\bstyle=|dangerouslySetInnerHTML|innerHTML|\bfetch\s*\(|localStorage|sessionStorage|document\.cookie|indexedDB|\beval\b|infrastructure|preventDefault|formData\.get/,
+  );
+  // The panel focuses its heading once, on arrival (a module-level ref).
+  assert.match(
+    code,
+    /\nfunction focusOnArrival\(node: HTMLHeadingElement \| null\): void \{\n {2}if \(node !== null\) \{\n {4}node\.focus\(\{ preventScroll: true \}\);\n {4}node\.scrollIntoView\(\{ block: "start" \}\);\n {2}\}\n\}\n/,
+  );
+  assert.ok(
+    code.includes(
+      '<h1 className="h2" id={titleId} tabIndex={-1} ref={focusOnArrival}>',
+    ),
+  );
+  // Every sentence holds whether or not an account exists, is waiting for
+  // confirmation, or was sent anything; the resend answers are the two
+  // fixed texts.
+  const flat = code.replace(/\s+/g, " ");
+  for (const piece of [
+    "can be used for a new Rosuno account, an email with a confirmation link will arrive there.",
+    "If this address is waiting for confirmation, a new email with a confirmation link will be sent to it. It can take a few minutes to arrive.",
+    "Another email can&apos;t be requested right now. Please try again later.",
+  ]) {
+    assert.equal(flat.split(piece).length, 2, piece);
+  }
+  assert.doesNotMatch(
+    flat,
+    /\b(?:created|success|welcome|verified|signed in)\b|has been sent|was sent|we(?:'|’|&apos;)ve sent|\bexists?\b/i,
+  );
+  // The fixed links: sign-in (the attorney entry continuing to its
+  // application) and the recovery request.
+  assert.deepEqual(
+    [...code.matchAll(/\bhref="([^"]+)"/g)].map((m) => m[1]),
+    ["/forgot-password"],
+  );
+  assert.ok(
+    flat.includes(
+      'href={ attorney ? "/sign-in?continuation=%2Fattorney%2Fapply" : "/sign-in" }',
+    ),
+  );
+  assert.doesNotMatch(
+    source,
+    /\b(?:demo|fake|mock|sample|dummy|lorem|ipsum|todo|fixme)\b|@[a-z0-9-]+\.[a-z]{2,}|WCAG|certif/i,
+  );
+});
+
 test("37. the privileged module stays server-only, and no public signUp or enrollment path exists", () => {
   const scope = [
     "app/sign-up/page.tsx",
@@ -5074,7 +5458,16 @@ test("38. registration navigation is fixed first-party links on the sign-in and 
   // continuation (src/presentation/sign-in-entry.ts); the recovery link is
   // the page's one literal address and the header's logo returns home.
   const signIn = codeOf(read("app/sign-in/page.tsx"));
-  assert.doesNotMatch(signIn, /\/sign-up|Create an account/);
+  // DEV-001 release 4: the page's one other mention of the sign-up route is
+  // its import of the registration's resend action (pinned in
+  // tests/authentication-entry.test.mjs); it links no sign-up page itself.
+  const resendImport =
+    'import { resendConfirmation } from "../sign-up/actions.ts";';
+  assert.equal(signIn.split(resendImport).length, 2);
+  assert.doesNotMatch(
+    signIn.replace(resendImport, ""),
+    /\/sign-up|Create an account/,
+  );
   assert.deepEqual(
     [...signIn.matchAll(/\bhref="([^"]*)"/g)].map((match) => match[1]),
     ["/forgot-password"],

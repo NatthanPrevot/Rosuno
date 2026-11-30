@@ -2653,6 +2653,13 @@ test("32. recovery adds exactly two routes, no route handler, and leaves signup 
         assert.deepEqual(code.match(/[^\n]*\/forgot-password\b[^\n]*/g), [
           'import { requestRecovery } from "../../../forgot-password/actions.ts";',
         ]);
+      } else if (file === "src/presentation/registration-feedback.tsx") {
+        // DEV-001 release 4: the sign-up panel's "Already have an account?
+        // Sign in · Reset password" links the request route by its one fixed
+        // address, and nothing else.
+        assert.deepEqual(code.match(/[^\n]*\/forgot-password\b[^\n]*/g), [
+          '        · <TextLink href="/forgot-password">Reset password</TextLink>',
+        ]);
       } else {
         assert.ok(
           ["app/sign-in/page.tsx", "app/reset-password/page.tsx"].includes(

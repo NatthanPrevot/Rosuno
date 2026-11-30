@@ -2351,11 +2351,13 @@ test("22. P3-002 adds no account creation, signup path, or registration mechanis
   }
   // The sign-up action takes its client address only from the server-only
   // trusted ingress (P2-923, owner DECISION C), and reads no header itself.
+  // DEV-001 release 4: so does its resend action, wired the same way
+  // (tests/client-registration.test.mjs pins both).
   const signUp = codeOf(read("app/sign-up/actions.ts"));
   assert.equal(
     signUp.match(/trustedClientAddress: await trustedClientAddress\(\),/g)
       .length,
-    1,
+    2,
   );
   assert.doesNotMatch(
     signUp,
@@ -2797,7 +2799,8 @@ const STEPS_TEXT = {
 // public site chrome (the visitor header first, the footer last, once each);
 // what lies between is the unchanged frame.
 function withoutSiteChrome(html, name) {
-  const prefix = '<div class="rz rz-site"><div class="app-scroll"><header class="rz-site-header" data-rz="site.header">';
+  const prefix =
+    '<div class="rz rz-site"><div class="app-scroll"><header class="rz-site-header" data-rz="site.header">';
   assert.ok(html.startsWith(prefix), name);
   const headerEnd = html.indexOf("</header>") + "</header>".length;
   const footerStart = html.lastIndexOf(

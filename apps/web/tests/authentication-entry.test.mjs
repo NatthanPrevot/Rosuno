@@ -445,6 +445,33 @@ test("4. rejected credentials and an unavailable provider fail without detail or
     assert.equal(calls.signOut, 0);
     assert.equal(jar.session, existing);
   }
+  // DEV-001 release 4: a correct password for an address that is not
+  // confirmed yet starts no session either, leaves any existing one alone,
+  // and is counted as the rejection it is; only its fixed result differs.
+  for (const existing of [null, "synthetic-existing-session"]) {
+    const jar = browser(existing);
+    const failures = [];
+    const { calls, source } = stubProvider(jar, {
+      signInWithPassword: async () => "unconfirmed",
+      abuseControl: Object.freeze({
+        ...allowingControl(),
+        recordFailure: async (email) => {
+          failures.push(email);
+          return "recorded";
+        },
+        recordSuccess: async () => {
+          throw new Error("an unconfirmed address is never a sign-in");
+        },
+      }),
+    });
+    const state = await signInExistingAccount(source, validForm());
+    assertExactly(state, { status: "unconfirmed" });
+    assert.deepEqual(Reflect.ownKeys(state), ["status"]);
+    assertNothingLeaks(state);
+    assert.deepEqual(failures, [EMAIL]);
+    assert.equal(calls.signOut, 0);
+    assert.equal(jar.session, existing);
+  }
   // A provider that reports it could not answer.
   const jar = browser();
   const unavailable = stubProvider(jar, {
@@ -951,6 +978,9 @@ test("8. the application boundary is provider-neutral and holds no credential", 
     [
       "INITIAL_SIGN_IN_STATE",
       "REJECTED",
+      // DEV-001 release 4: the one fixed result for a correct password whose
+      // email address is not confirmed yet.
+      "UNCONFIRMED",
       // MVP-001 S2: the one fixed throttled result.
       "THROTTLED",
       "UNAVAILABLE",
@@ -970,6 +1000,8 @@ test("8. the application boundary is provider-neutral and holds no credential", 
       "idle",
       "invalid",
       "rejected",
+      // DEV-001 release 4.
+      "unconfirmed",
       "throttled",
       "unavailable",
       "uncertain",
@@ -1034,10 +1066,15 @@ test("8. the application boundary is provider-neutral and holds no credential", 
     code,
     /if \(protection === "throttle"\) \{\n {4}return THROTTLED;\n {2}\}\n {2}if \(protection === "refused"\) \{\n {4}return UNAVAILABLE;\n {2}\}\n {2}let outcome: unknown;/,
   );
+  // DEV-001 release 4: an unconfirmed address is the provider's refusal of
+  // a correct password; it is counted exactly as a rejection is, and only
+  // its fixed result differs.
   assert.match(
     code,
-    /if \(outcome === "rejected"\) \{\n {4}if \(protection === "allow"\) \{\n {6}await recordRejection\(provider, email\);\n {4}\}\n {4}return REJECTED;/,
+    /if \(outcome === "rejected" \|\| outcome === "unconfirmed"\) \{\n {4}if \(protection === "allow"\) \{\n {6}await recordRejection\(provider, email\);\n {4}\}\n {4}return outcome === "unconfirmed" \? UNCONFIRMED : REJECTED;/,
   );
+  assert.equal(code.match(/\bUNCONFIRMED\b/g)?.length, 2);
+  assert.equal(code.match(/\brecordRejection\(/g)?.length, 2);
   assert.equal(code.match(/\bTHROTTLED\b/g)?.length, 2);
   assert.equal(code.match(/provider\.signOutOtherSessions\(/g)?.length, 1);
 });
@@ -1128,6 +1165,15 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
     /client\.auth\.signInWithPassword\(\{\n {8}email,\n {8}password,\n {6}\}\)/,
   );
   assert.equal(code.match(/\.signInWithPassword\(/g)?.length, 1);
+  // DEV-001 release 4: exactly the provider's "email not confirmed" code,
+  // which it gives only after the correct password, is its own outcome;
+  // every other answer maps as before.
+  assert.match(
+    code,
+    /if \(error === null\) \{\n {8}return "accepted";\n {6}\}\n {6}if \(error\.code === "email_not_confirmed"\) \{\n {8}return "unconfirmed";\n {6}\}\n {6}if \(error\.status !== 400\) \{/,
+  );
+  assert.equal(code.match(/error\.code/g)?.length, 1);
+  assert.equal(code.match(/"unconfirmed"/g)?.length, 1);
   assert.match(code, /client\.auth\.signOut\(\{ scope: "local" \}\)/);
   // MVP-001 S2: the second sign-out is exactly the one of the account's
   // other sessions, offered only as its own port member, on the same
@@ -1433,10 +1479,18 @@ test("10. the sign-in page is an accessible design-system form that shows only f
     "../../src/presentation/design-system.tsx",
     "../../src/presentation/auth-frame.tsx",
     "../../src/presentation/form-entries.ts",
+    // DEV-001 release 4: the request for another confirmation email, posted
+    // to the registration's own resend action (pinned below).
+    "../../src/presentation/registration-feedback.tsx",
     // DEV-001 pass 7: the fixed copy of the checked continuation.
     "../../src/presentation/sign-in-entry.ts",
+    "../sign-up/actions.ts",
     "./actions.ts",
   ]);
+  assert.match(
+    code,
+    /^import \{ resendConfirmation \} from "\.\.\/sign-up\/actions\.ts";$/m,
+  );
   assert.match(
     code,
     /useActionState\(\n {4}signIn,\n {4}INITIAL_SIGN_IN_STATE,\n {2}\);/,
@@ -1448,9 +1502,23 @@ test("10. the sign-in page is an accessible design-system form that shows only f
   // resets it after a submission; the password is never named, so it is
   // cleared. That exact handler is the one event handler admitted; every
   // other handler, value, and default value is still refused below.
+  // DEV-001 release 4: and the one submit handler, which only remembers the
+  // typed email address for the confirmation offer (pinned below); it never
+  // prevents, blocks or changes the submission.
   const keptForm =
-    '<form action={formAction} onReset={keepEntries(["email"])}>';
+    '<form\n            action={formAction}\n            onSubmit={rememberEmail}\n            onReset={keepEntries(["email"])}\n          >';
   assert.equal(code.split(keptForm).length, 2);
+  const remembered =
+    '  const rememberEmail = (event: FormEvent<HTMLFormElement>) => {\n    const email = event.currentTarget.elements.namedItem("email");\n    setSubmittedEmail(\n      email instanceof HTMLInputElement ? email.value.trim() : null,\n    );\n  };\n';
+  assert.equal(code.split(remembered).length, 2);
+  assert.match(
+    code,
+    /\n {2}const \[submittedEmail, setSubmittedEmail\] = useState<string \| null>\(null\);\n/,
+  );
+  assert.equal(code.match(/\bsubmittedEmail\b/g)?.length, 2);
+  assert.equal(code.match(/\bsetSubmittedEmail\b/g)?.length, 2);
+  assert.equal(code.match(/\brememberEmail\b/g)?.length, 2);
+  assert.doesNotMatch(code, /password\b[^\n]*\.value|namedItem\("password"\)/);
   // MVP-001 S5: the one value the page posts besides the typed fields is the
   // continuation, and only when its one query value names a selection the
   // pure continuation module accepts (it rebuilds the path from checked
@@ -1473,7 +1541,7 @@ test("10. the sign-in page is an accessible design-system form that shows only f
     code
       .replace(keptForm, "<form action={formAction}>")
       .replace(continuationField, ""),
-    /\bmethod=|\bonSubmit\b|\bon[A-Z]\w*=|\bfetch\s*\(|localStorage|sessionStorage|document\.cookie|indexedDB|useEffect|\bdefaultValue\b|\bvalue=|dangerouslySetInnerHTML/,
+    /\bmethod=|\bonSubmit\b|\bon[A-Z]\w*=|\bfetch\s*\(|localStorage|sessionStorage|document\.cookie|indexedDB|useEffect|\bdefaultValue\b|\bvalue=|dangerouslySetInnerHTML|preventDefault/,
   );
   // Labelled email and password controls with matching input types,
   // autocomplete tokens, and native required validation.
@@ -1525,7 +1593,20 @@ test("10. the sign-in page is an accessible design-system form that shows only f
         '{state.status === "uncertain" ? ( <Alert tone="warning" title="Sign-in could not be confirmed" role="alert" > Sign-in did not complete, and this browser may still be signed in. Return to the home page to check, and sign out there if it shows you as signed in. </Alert> ) : null}',
       ),
   );
-  assert.equal(code.match(/<Alert\b/g)?.length, 5);
+  // DEV-001 release 4: the unconfirmed address's fixed message, and the
+  // offer of another confirmation email for the address typed in this
+  // browser (never while a sign-in is pending), through the registration's
+  // resend action.
+  assert.ok(
+    code
+      .replace(/\s+/g, " ")
+      .includes(
+        '{state.status === "unconfirmed" ? ( <Alert tone="warning" title="Confirm your email address first" role="alert" > Your email address hasn&apos;t been confirmed yet. Open the confirmation link in the email from Rosuno, or ask for a new one. </Alert> ) : null} {state.status === "unconfirmed" && !pending ? ( <ResendConfirmation id="sign-in-resend" action={resendConfirmation} email={submittedEmail} coolingDown={false} /> ) : null}',
+      ),
+  );
+  assert.equal(code.match(/<ResendConfirmation\b/g)?.length, 1);
+  assert.equal(code.match(/\bresendConfirmation\b/g)?.length, 2);
+  assert.equal(code.match(/<Alert\b/g)?.length, 6);
   // Every component comes from the design system: no class, inline style,
   // color, or stylesheet of its own. Its only native element is the form.
   const imported = source
@@ -1535,19 +1616,28 @@ test("10. the sign-in page is an accessible design-system form that shows only f
     .split(",")
     .map((name) => name.trim())
     .filter(Boolean);
+  // DEV-001 release 4: the two type arguments of the remembered address are
+  // not markup.
+  const markup = code
+    .replace("useState<string | null>(null)", "useState(null)")
+    .replace("FormEvent<HTMLFormElement>", "FormEvent");
   const used = [
-    ...new Set([...code.matchAll(/<([A-Z]\w*)/g)].map((match) => match[1])),
+    ...new Set([...markup.matchAll(/<([A-Z]\w*)/g)].map((match) => match[1])),
   ].sort();
   // DEV-001: the owner's UI/UX design frames the page in the shared auth
   // frame (public header, account card, plain statements); every other
   // component still comes from the design system, and the frame wraps
   // the page exactly once.
-  assert.deepEqual(used, [...imported, "AuthFrame"].sort());
+  // DEV-001 release 4: and the resend request (pinned above).
+  assert.deepEqual(
+    used,
+    [...imported, "AuthFrame", "ResendConfirmation"].sort(),
+  );
   assert.equal(code.match(/<AuthFrame>/g)?.length, 1);
   // MVP-001 S5: besides the form, the one native element is the hidden
   // continuation field pinned above.
   assert.deepEqual(
-    [...new Set([...code.matchAll(/<([a-z]\w*)/g)].map((match) => match[1]))],
+    [...new Set([...markup.matchAll(/<([a-z]\w*)/g)].map((match) => match[1]))],
     ["form", "input"],
   );
   assert.equal(code.match(/<input\b/g)?.length, 1);
