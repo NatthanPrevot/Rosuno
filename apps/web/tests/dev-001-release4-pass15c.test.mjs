@@ -872,3 +872,28 @@ test("15C-9. the public profile page and the profile editor's preview draw the s
     /style=\{|dangerouslySetInnerHTML|<img\b/,
   );
 });
+
+test("15C-10. the review queue shows the submission date with its time on a quieter line, lets names wrap instead of cutting them, and keeps each status pill on one line", async () => {
+  const page = codeOf(read("app/staff/verification/page.tsx"));
+  assert.ok(page.includes('<LocalTime at={submitted} style="short-date" />'));
+  assert.match(
+    page,
+    /<span className="rz-st-time">\s+<LocalTime at=\{submitted\} style="time" \/>/,
+  );
+  assert.equal(page.includes('style="month-time"'), false);
+  assert.ok(page.includes('<div className="rz-st-queue">'));
+  const css = read("app/styles/product-staff.css");
+  assert.match(
+    css,
+    /\.W\.st \.rz-st-queue \.st-cell \.st-cv \{\n {2}white-space: normal;/,
+  );
+  assert.match(
+    css,
+    /\.W\.st \.rz-st-queue \.st-cell\.pc \.pill \{\n {2}max-width: none;\n {2}white-space: nowrap;/,
+  );
+  const { zonedText } = await load("src/presentation/local-time.tsx");
+  assert.equal(
+    zonedText("2026-11-30T10:27:00Z", "short-date", "UTC"),
+    "Nov 30, 2026",
+  );
+});

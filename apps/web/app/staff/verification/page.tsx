@@ -39,6 +39,10 @@
 // case, which checks it and decides access exactly as the record's own page
 // does); the list stays visible, the row is marked, and a phone shows the
 // record full screen with a way back.
+//
+// DEV-001 release 4 (pass 15c): Submitted shows the date, with the time on a
+// quieter line below it; names and lists wrap instead of being cut, and the
+// status pills stay on one line.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -316,94 +320,107 @@ export default async function StaffVerificationQueuePage({
         ) : null}
         <RecordSplit
           list={
-            <ListBox
-              label="Applications and records in scope"
-              columns={QUEUE_COLUMNS}
-            >
-              {view.entries.length === 0 && view.page === 1 ? (
-                <Empty
-                  title={
-                    view.name === null
-                      ? "Nothing in your scope is waiting."
-                      : "No applicant matches this search."
-                  }
-                  note="An application appears here once it is submitted through the attorney application."
-                />
-              ) : null}
-              {view.entries.length === 0 && view.page > 1 ? (
-                <Empty
-                  title="There is nothing on this page of the queue."
-                  note={
-                    <a className="st-link" href="/staff/verification">
-                      Show the first page
-                    </a>
-                  }
-                />
-              ) : null}
-              {view.entries.map((entry) => {
-                const status = queueStatusOf(
-                  entry.stage,
-                  entry.returned,
-                  entry.submittedAt,
-                );
-                const waiting =
-                  entry.waitingSince === null
-                    ? null
-                    : waitingText(entry.waitingSince, view.asOf);
-                // An application under review with no recorded submission
-                // was submitted when it entered review (its last change).
-                const submitted =
-                  entry.submittedAt ??
-                  (entry.stage === "under_review" ? entry.waitingSince : null);
-                return (
-                  <ListRow
-                    key={entry.attorneyId}
-                    href={queueHref(
-                      view.tab,
-                      view.name,
-                      view.page,
-                      entry.attorneyId,
-                    )}
-                    columns={6}
-                    selected={entry.attorneyId === open}
-                  >
-                    <Cell label="Applicant" strong>
-                      {entry.name}
-                    </Cell>
-                    <Cell label="Jurisdictions">
-                      {entry.jurisdictions.length === 0
-                        ? "None claimed"
-                        : entry.jurisdictions.join(", ")}
-                    </Cell>
-                    <Cell label="Practice areas">
-                      {entry.practiceAreas === null
-                        ? "Not shown right now"
-                        : entry.practiceAreas.length === 0
-                          ? "None requested"
-                          : entry.practiceAreas.join(", ")}
-                    </Cell>
-                    <Cell label="Submitted">
-                      {submitted === null ? (
-                        entry.stage === "applicant" ? (
-                          "Not submitted"
-                        ) : (
-                          "—"
-                        )
-                      ) : (
-                        <LocalTime at={submitted} style="month-time" />
+            // DEV-001 pass 15c: the queue's own layout (names wrap instead of
+            // being cut, status pills stay on one line).
+            <div className="rz-st-queue">
+              <ListBox
+                label="Applications and records in scope"
+                columns={QUEUE_COLUMNS}
+              >
+                {view.entries.length === 0 && view.page === 1 ? (
+                  <Empty
+                    title={
+                      view.name === null
+                        ? "Nothing in your scope is waiting."
+                        : "No applicant matches this search."
+                    }
+                    note="An application appears here once it is submitted through the attorney application."
+                  />
+                ) : null}
+                {view.entries.length === 0 && view.page > 1 ? (
+                  <Empty
+                    title="There is nothing on this page of the queue."
+                    note={
+                      <a className="st-link" href="/staff/verification">
+                        Show the first page
+                      </a>
+                    }
+                  />
+                ) : null}
+                {view.entries.map((entry) => {
+                  const status = queueStatusOf(
+                    entry.stage,
+                    entry.returned,
+                    entry.submittedAt,
+                  );
+                  const waiting =
+                    entry.waitingSince === null
+                      ? null
+                      : waitingText(entry.waitingSince, view.asOf);
+                  // An application under review with no recorded submission
+                  // was submitted when it entered review (its last change).
+                  const submitted =
+                    entry.submittedAt ??
+                    (entry.stage === "under_review"
+                      ? entry.waitingSince
+                      : null);
+                  return (
+                    <ListRow
+                      key={entry.attorneyId}
+                      href={queueHref(
+                        view.tab,
+                        view.name,
+                        view.page,
+                        entry.attorneyId,
                       )}
-                    </Cell>
-                    {/* DEV-001 pass 11 (S-APP-3), pass 15a: how long the
+                      columns={6}
+                      selected={entry.attorneyId === open}
+                    >
+                      <Cell label="Applicant" strong>
+                        {entry.name}
+                      </Cell>
+                      <Cell label="Jurisdictions">
+                        {entry.jurisdictions.length === 0
+                          ? "None claimed"
+                          : entry.jurisdictions.join(", ")}
+                      </Cell>
+                      <Cell label="Practice areas">
+                        {entry.practiceAreas === null
+                          ? "Not shown right now"
+                          : entry.practiceAreas.length === 0
+                            ? "None requested"
+                            : entry.practiceAreas.join(", ")}
+                      </Cell>
+                      {/* DEV-001 pass 15c: the date, with the time on its own
+                        quieter line. */}
+                      <Cell label="Submitted">
+                        {submitted === null ? (
+                          entry.stage === "applicant" ? (
+                            "Not submitted"
+                          ) : (
+                            "—"
+                          )
+                        ) : (
+                          <>
+                            <LocalTime at={submitted} style="short-date" />
+                            <span className="rz-st-time">
+                              <LocalTime at={submitted} style="time" />
+                            </span>
+                          </>
+                        )}
+                      </Cell>
+                      {/* DEV-001 pass 11 (S-APP-3), pass 15a: how long the
                         application has waited for review, from its latest
                         submission. */}
-                    <Cell label="Waiting">{waiting ?? "—"}</Cell>
-                    <PillCell label="Status" tone={status.tone}>
-                      {status.label}
-                    </PillCell>
-                  </ListRow>
-                );
-              })}
-            </ListBox>
+                      <Cell label="Waiting">{waiting ?? "—"}</Cell>
+                      <PillCell label="Status" tone={status.tone}>
+                        {status.label}
+                      </PillCell>
+                    </ListRow>
+                  );
+                })}
+              </ListBox>
+            </div>
           }
           record={
             review === null ? null : (

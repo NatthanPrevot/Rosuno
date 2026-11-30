@@ -1440,6 +1440,51 @@
   }
 }
 
+/* DEV-001 release 4 (pass 15c): the review queue (app/staff/verification): names and lists wrap instead of being cut
+   with an ellipsis, the status pill keeps one line in a column as wide as it, and Submitted shows its time on a quieter
+   line below the date. */
+.W.st .rz-st-queue {
+  min-width: 0;
+}
+.W.st .rz-st-queue .st-cell .st-cv {
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-overflow: clip;
+}
+.W.st .rz-st-queue .st-cell.pc {
+  overflow: visible;
+}
+.W.st .rz-st-queue .st-cell.pc .pill {
+  max-width: none;
+  white-space: nowrap;
+  align-items: center;
+}
+.W.st .rz-st-queue .st-cell.pc .pill i {
+  margin-top: 0;
+}
+.W.st .rz-st-queue .rz-st-time {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+@media (min-width: 701px) {
+  .W.st .st-split .rz-st-queue .st-thead[data-cols="6"],
+  .W.st .st-split .rz-st-queue .st-row[data-cols="6"] {
+    grid-template-columns:
+      minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.85fr)
+      minmax(0, 0.6fr) max-content;
+  }
+}
+@media (max-width: 700px) {
+  .W.st .st-split .rz-st-queue .st-row > .st-cell.pc .pill {
+    max-width: none;
+  }
+  .W.st .rz-st-queue .rz-st-time {
+    display: inline;
+    margin-left: 6px;
+  }
+}
+
 /* DEV-001 release 4 (pass 15c): the sign-in security pages of a staff member, in the staff frame without its
    navigation (src/presentation/staff-security-frame.tsx): one panel of a readable width holding the page's own text
    and the existing code or setup form. */
