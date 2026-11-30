@@ -3268,6 +3268,8 @@ const ATTORNEY_REQUEST_RPCS = Object.freeze([
   "attorney_request",
   "attorney_accept_request",
   "attorney_decline_request",
+  // DEV-001 pass 9 (20261207010000): the attorney's resolved Requests.
+  "attorney_requests_resolved",
 ]);
 // MVP-001 S9: the consultation adapter calls the database's own three
 // Consultation reads (the client's, the attorney's and the attorney's list),

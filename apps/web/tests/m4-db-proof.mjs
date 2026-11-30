@@ -1544,6 +1544,10 @@ function probes() {
           "attorney_request:s",
           "attorney_request_practice_area:v",
           "attorney_requests:s",
+          // DEV-001 pass 9 (20261207010000): the attorney's resolved Requests
+          // (authenticated; the authorization of attorney_requests), stable,
+          // which writes nothing.
+          "attorney_requests_resolved:s",
           // MVP-001 S11 (20261127040000): the attorney's own published reviews
           // (authenticated, aal2), which writes nothing.
           "attorney_reviews:s",

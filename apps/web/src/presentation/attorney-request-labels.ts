@@ -17,6 +17,7 @@ import type {
   ConsultationState,
   DecisionActionState,
   DecisionOutcome,
+  ResolvedOutcome,
 } from "../application/attorney-requests.ts";
 import type { Tone } from "./design-system.tsx";
 
@@ -41,6 +42,34 @@ export const ATTORNEY_REQUEST_STATE_LABELS: Readonly<
   cancelled: { label: "Withdrawn by the client", tone: "neutral" },
   could_not_proceed: { label: "Could not go ahead", tone: "warning" },
 });
+
+// DEV-001 pass 9: the Resolved group's status words (the request page's own
+// words) and the design's status classes (Attorney.dc.html statusCls:
+// accepted ok, declined no, expired and withdrawn muted).
+export const RESOLVED_OUTCOME_LABELS: Readonly<
+  Record<
+    ResolvedOutcome,
+    {
+      readonly label: string;
+      readonly status: "ok" | "no" | "muted";
+    }
+  >
+> = Object.freeze({
+  accepted: { label: "Accepted", status: "ok" },
+  declined: { label: "Declined", status: "no" },
+  expired: { label: "Expired", status: "muted" },
+  withdrawn: { label: "Withdrawn by the client", status: "muted" },
+  could_not_proceed: { label: "Could not go ahead", status: "muted" },
+});
+
+export const NO_RESOLVED_NOTE =
+  "Requests you accepted or declined, and those that expired or were withdrawn, appear here.";
+
+export const MORE_RESOLVED_NOTE =
+  "Showing your 25 most recent resolved requests.";
+
+export const RESOLVED_UNAVAILABLE_NOTE =
+  "Resolved requests could not be shown right now.";
 
 export const ATTORNEY_REQUEST_PATH_LABELS: Readonly<
   Record<AttorneyRequestPath, string>

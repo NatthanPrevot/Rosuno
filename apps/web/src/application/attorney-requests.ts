@@ -168,10 +168,37 @@ const MODALITY = /^[a-z][a-z0-9_]{1,31}$/;
 const CURRENCY = /^[A-Z]{3}$/;
 const MAX_MINOR = 1_000_000_000_000;
 
+// DEV-001 pass 9: the attorney's resolved Requests
+// (attorney_requests_resolved), newest first, with how each ended.
+export const RESOLVED_COLUMNS = Object.freeze([
+  "request_id",
+  "outcome",
+  "request_path",
+  "requested_modality",
+  "duration_minutes",
+  "slot_start_at",
+  "slot_end_at",
+  "created_at",
+  "decided_at",
+]);
+
+// How a resolved Request ended: accepted, or the database's own ended reason.
+export const RESOLVED_OUTCOMES = Object.freeze([
+  "accepted",
+  ...ENDED_REASONS,
+] as const);
+export type ResolvedOutcome = (typeof RESOLVED_OUTCOMES)[number];
+
+// The resolved Requests the list shows; the database answers one more to say
+// older ones exist.
+export const MAX_RESOLVED = 25;
+
 // Request-scoped, unprivileged reads through the database's own functions.
 export type AttorneyRequestReads = {
   // attorney_requests()
   readonly queue: () => Promise<RowsResult>;
+  // DEV-001 pass 9: attorney_requests_resolved()
+  readonly resolved: () => Promise<RowsResult>;
   // attorney_request(p_request_id)
   readonly request: (requestId: string) => Promise<RowsResult>;
   // deployment_environment_identity()
@@ -452,6 +479,121 @@ export async function resolveAttorneyQueue(
       return UNAVAILABLE;
     }
     return Object.freeze({ status: "ready", entries });
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// DEV-001 pass 9: the resolved Requests (the request list's Resolved group)
+// ---------------------------------------------------------------------------
+
+// One resolved Request: how it ended, the consultation asked for and its
+// timing as the database recorded them. Nothing of the client and no amount.
+export type ResolvedEntry = {
+  readonly id: string;
+  readonly outcome: ResolvedOutcome;
+  readonly path: AttorneyRequestPath;
+  readonly modality: string;
+  readonly durationMinutes: number;
+  readonly slotStart: string | null;
+  readonly slotEnd: string | null;
+  readonly createdAt: string;
+  // The decision instant: set exactly for an accepted or declined Request.
+  readonly decidedAt: string | null;
+};
+
+export type ResolvedRequestsView =
+  | {
+      readonly status: "ready";
+      readonly entries: readonly ResolvedEntry[];
+      // The database answered one more: older resolved Requests exist.
+      readonly more: boolean;
+    }
+  | { readonly status: "sign-in-required" }
+  | { readonly status: "denied" }
+  | { readonly status: "unavailable" };
+
+function readResolvedEntry(row: unknown): ResolvedEntry | null {
+  const fields = readExact(row, RESOLVED_COLUMNS);
+  if (fields === null) {
+    return null;
+  }
+  const id = fields.get("request_id");
+  const outcome = fields.get("outcome");
+  const path = fields.get("request_path");
+  const modality = fields.get("requested_modality");
+  const duration = fields.get("duration_minutes");
+  const slotStart = fields.get("slot_start_at");
+  const slotEnd = fields.get("slot_end_at");
+  const createdAt = fields.get("created_at");
+  const decidedAt = fields.get("decided_at");
+  if (
+    !isUuid(id) ||
+    !isOneOf(RESOLVED_OUTCOMES, outcome) ||
+    !isOneOf(ATTORNEY_REQUEST_PATHS, path) ||
+    !isModality(modality) ||
+    !isDuration(duration) ||
+    !nullableTime(slotStart) ||
+    !nullableTime(slotEnd) ||
+    (slotStart === null) !== (slotEnd === null) ||
+    (path === "instant" && slotStart !== null) ||
+    !isTimestamp(createdAt) ||
+    !nullableTime(decidedAt) ||
+    (decidedAt !== null) !== (outcome === "accepted" || outcome === "declined")
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    id,
+    outcome,
+    path,
+    modality,
+    durationMinutes: duration,
+    slotStart,
+    slotEnd,
+    createdAt,
+    decidedAt,
+  });
+}
+
+// The attorney's newest resolved Requests (at most 25, and whether older ones
+// exist). It never throws: anything that fails, cannot be read, or does not
+// add up is unavailable, and nothing is read without the attorney principal.
+export async function resolveAttorneyResolvedRequests(
+  sources: Pick<AttorneyRequestSources, "session" | "attorney" | "reads">,
+): Promise<ResolvedRequestsView> {
+  try {
+    const access = await admitted(sources);
+    if (access !== "granted") {
+      return access;
+    }
+    const reads = await portFrom(sources.reads);
+    if (reads === null) {
+      return UNAVAILABLE;
+    }
+    const rows = rowsOf(await attempt(() => reads.resolved()));
+    if (rows === null || rows.length > MAX_RESOLVED + 1) {
+      return UNAVAILABLE;
+    }
+    const entries = readRows(rows, readResolvedEntry);
+    if (
+      entries === null ||
+      new Set(entries.map((entry) => entry.id)).size !== entries.length ||
+      entries.some(
+        (entry, index) =>
+          index > 0 &&
+          Date.parse(entries[index - 1].createdAt) <
+            Date.parse(entry.createdAt),
+      )
+    ) {
+      return UNAVAILABLE;
+    }
+    return Object.freeze({
+      status: "ready",
+      entries: Object.freeze(entries.slice(0, MAX_RESOLVED)),
+      more: entries.length > MAX_RESOLVED,
+    });
   } catch {
     return UNAVAILABLE;
   }
