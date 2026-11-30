@@ -237,7 +237,7 @@ test("QR-4. the setup page shows the code first, then the phone link, then the s
     "Open in authenticator app",
     "Can't scan? Enter a setup key instead",
     'id="authenticator-setup-key"',
-    "<CopyKey secret={setup.secret} />",
+    "<CopyKey keyText={setup.secret} />",
     "<span>Enter the 6-digit code</span>",
     'id="authenticator-setup-code"',
     "Confirm code",
@@ -255,7 +255,7 @@ test("QR-4. the setup page shows the code first, then the phone link, then the s
   );
   // The key is shown in groups of four, read-only, and copied whole.
   assert.match(forms, /value=\{groupedKey\(setup\.secret\)\}\n\s+readOnly/);
-  assert.match(forms, /await navigator\.clipboard\.writeText\(secret\);/);
+  assert.match(forms, /await navigator\.clipboard\.writeText\(keyText\);/);
   // The phone link is the validated setup link itself.
   assert.equal(forms.match(/href=\{setup\.uri\}/g).length, 1);
   // Plain words for what an authenticator app is, with examples as a hint

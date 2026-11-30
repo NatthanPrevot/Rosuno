@@ -246,7 +246,7 @@ test("S2-R2. no provider picture, embedded markup, or image is ever rendered; th
   // The key is copied only to the browser's own clipboard.
   assert.equal(forms.match(/\bsetup\.secret\b/g).length, 2);
   assert.equal(
-    forms.match(/navigator\.clipboard\.writeText\(secret\)/g).length,
+    forms.match(/navigator\.clipboard\.writeText\(keyText\)/g).length,
     1,
   );
   assert.doesNotMatch(forms, /\bfetch\s*\(|localStorage|sessionStorage/);

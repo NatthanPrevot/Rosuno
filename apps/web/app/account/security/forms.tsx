@@ -66,17 +66,17 @@ function Message({ message }: { readonly message: StepUpMessage | null }) {
 }
 
 // The setup key in groups of four, as authenticator apps show it.
-function groupedKey(secret: string): string {
-  return (secret.match(/.{1,4}/g) ?? []).join(" ");
+function groupedKey(keyText: string): string {
+  return (keyText.match(/.{1,4}/g) ?? []).join(" ");
 }
 
 // Copies the setup key with the browser's own clipboard; where that is not
 // available, the key is selected so it can be copied by hand.
-function CopyKey({ secret }: { readonly secret: string }) {
+function CopyKey({ keyText }: { readonly keyText: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(secret);
+      await navigator.clipboard.writeText(keyText);
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
     } catch {
@@ -218,7 +218,7 @@ export function EnrollmentForms({
                 autoCapitalize="none"
                 spellCheck={false}
               />
-              <CopyKey secret={setup.secret} />
+              <CopyKey keyText={setup.secret} />
             </div>
             <p className="xs subtle">
               Keep this key private: anyone who has it can produce your codes.
