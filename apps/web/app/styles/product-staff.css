@@ -876,6 +876,406 @@
   }
 }
 
+/* ---------- DEV-001 release 4 (pass 15b): the policy settings editor, the policy list's filters and the version page ---------- */
+/* The settings box inside a policy form. */
+.W.st .st-pe-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.W.st .st-pe-boxtitle {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.W.st .st-pe,
+.W.st .st-pe-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.W.st .st-pe-title,
+.W.st .st-pe-note,
+.W.st .st-pe-empty,
+.W.st .st-pe-line {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.W.st .st-pe-empty {
+  color: var(--subtle);
+}
+.W.st .st-pe .fld,
+.W.st .st-pe-field {
+  margin: 0;
+  min-width: 0;
+}
+.W.st .st-pe .rz-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+/* An entry with its unit or currency beside it. */
+.W.st .st-pe-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 280px;
+  min-width: 0;
+}
+.W.st .st-pe-input.wide {
+  max-width: none;
+  flex: 1 1 auto;
+}
+.W.st .st-pe-input > .inp {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.W.st .st-pe-affix {
+  flex: none;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.W.st .st-pe-dur {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 360px;
+}
+.W.st .st-pe-dur > .selx {
+  flex: 0 0 120px;
+}
+.W.st .st-pe .selx {
+  max-width: 420px;
+}
+.W.st .st-pe-now {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.W.st .st-pe-radios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.W.st .st-pe-sub {
+  margin-top: 8px;
+}
+/* A group of settings (a fee component, a payment path, the license). */
+.W.st .st-pe-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--paper);
+  min-width: 0;
+}
+.W.st .st-pe-legend {
+  float: left;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.W.st .st-pe-legend + * {
+  clear: both;
+}
+.W.st .st-pe-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+/* Tokens (codes, statuses, lengths). */
+.W.st .st-pe-tokens {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.W.st .st-pe-token {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 4px 3px 10px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  font-size: 12.5px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.W.st .st-pe-tsub {
+  margin-left: 6px;
+  font-family: var(--f-mono, ui-monospace, monospace);
+  font-size: 11px;
+  color: var(--subtle);
+}
+.W.st button.st-pe-x {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--muted);
+  background: transparent;
+}
+.W.st button.st-pe-x:hover {
+  color: var(--ink);
+  background: var(--paper-2);
+}
+.W.st .st-pe-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.W.st .st-pe-add > .selx {
+  flex: 1 1 220px;
+  width: auto;
+}
+.W.st .st-pe-checks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 16px;
+}
+.W.st .st-pe-checks .check {
+  align-items: flex-start;
+  font-size: 13px;
+}
+.W.st .st-pe-checks .check input {
+  margin-top: 2px;
+}
+.W.st button.st-pe-clear {
+  align-self: flex-start;
+  font-size: 12.5px;
+  background: transparent;
+}
+/* The practice-area request requirements. */
+.W.st .st-pe-set {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  min-width: 0;
+}
+.W.st .st-pe-set .st-pe-set {
+  background: var(--paper);
+  box-shadow: none;
+}
+.W.st .st-pe-sethead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.W.st .st-pe-settitle {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.W.st .st-pe-items {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.W.st .st-pe-items > .btn {
+  align-self: flex-start;
+}
+.W.st .st-pe-item {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 12px;
+  border: 0;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--line);
+  min-width: 0;
+}
+.W.st .st-pe-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+.W.st .st-pe-itemfoot {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.W.st .st-pe-itemfoot > .st-tech {
+  flex: 1 1 auto;
+  margin-top: 0;
+}
+.W.st .st-pe-mono {
+  margin: 0;
+  font-family: var(--f-mono, ui-monospace, monospace);
+  font-size: 11.5px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.W.st .st-pe-json {
+  font-family: var(--f-mono, ui-monospace, monospace);
+  font-size: 12px;
+}
+.W.st .st-pe-advanced > summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.W.st .st-pe-other {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.W.st .st-pe-extras {
+  margin: 0;
+  padding-left: 18px;
+}
+/* Ready / not ready for approval. */
+.W.st .st-pe-ready {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  color: var(--live-ink);
+  background: var(--live-bg);
+}
+.W.st .st-pe-notready {
+  padding: 8px 10px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  color: var(--hold);
+  background: var(--hold-bg);
+}
+.W.st .st-pe-notready > summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.W.st .st-pe-notready > ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--ink-2);
+}
+/* The policy list's filters. */
+.W.st .st-pol-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 12px;
+}
+.W.st .st-pol-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 180px;
+  min-width: 0;
+  max-width: 280px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.W.st .st-pol-filterbtns {
+  display: flex;
+  gap: 6px;
+  padding-bottom: 1px;
+}
+/* The list shows the scope and the effective period in full. */
+.W.st .st-pol-list .st-cell .st-cv {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+.W.st .st-pol-list .st-row {
+  align-items: start;
+}
+/* The version page: the difference against the superseded version. */
+.W.st .st-pol-diff {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+}
+.W.st .st-pol-diffrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px 12px;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.W.st .st-pol-diffrow.head {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--subtle);
+  border-top: 0;
+}
+.W.st .st-pol-diffrow .k {
+  font-weight: 500;
+  color: var(--ink);
+}
+.W.st .st-pol-diffrow .was {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--faint);
+}
+.W.st .st-pol-this {
+  font-weight: 400;
+  color: var(--subtle);
+}
+@media (max-width: 700px) {
+  .W.st .st-pe-grid,
+  .W.st .st-pe-pair,
+  .W.st .st-pe-checks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .W.st .st-pe-input,
+  .W.st .st-pe-dur {
+    max-width: none;
+  }
+  .W.st .st-pol-filter {
+    max-width: none;
+    flex-basis: 100%;
+  }
+  .W.st .st-pol-diffrow {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .W.st .st-pol-diffrow .k {
+    grid-column: 1 / -1;
+  }
+  .W.st .st-pol-diffrow.head .k,
+  .W.st .st-pol-diffrow.head span:first-child {
+    display: none;
+  }
+  .W.st button.st-pe-x {
+    width: 32px;
+    height: 32px;
+  }
+  .W.st .st-pe-radios .check {
+    min-height: 36px;
+  }
+}
+
 /* ---------- DEV-001: the website and appearance studio (/staff/appearance) ---------- */
 /* The studio keeps the owner's design whatever theme is published: its root sets every workspace token back to the
    owner's workspace value, and the three appearance hooks back to the guaranteed-invalid value (so every wrapped

@@ -22,6 +22,7 @@ export function LocalDateTimeField({
   required = false,
   initial = null,
   errors,
+  withSeconds = false,
 }: {
   readonly id: string;
   readonly name: string;
@@ -31,6 +32,9 @@ export function LocalDateTimeField({
   // A stored instant to start from, "now" for the current minute, or null.
   readonly initial?: string | null;
   readonly errors?: FieldMessages;
+  // DEV-001 release 4 (pass 15b): to the second, so a stored time with
+  // seconds is shown and posted back unchanged.
+  readonly withSeconds?: boolean;
 }) {
   const [local, setLocal] = useState("");
   const [zone, setZone] = useState<string | null>(null);
@@ -38,14 +42,14 @@ export function LocalDateTimeField({
     try {
       setZone(zoneAbbreviation());
       if (initial === "now") {
-        setLocal(localFieldOf(new Date().toISOString()));
+        setLocal(localFieldOf(new Date().toISOString(), withSeconds));
       } else if (initial !== null) {
-        setLocal(localFieldOf(initial));
+        setLocal(localFieldOf(initial, withSeconds));
       }
     } catch {
       // The field stays empty and unlabelled by zone.
     }
-  }, [initial]);
+  }, [initial, withSeconds]);
   return (
     <>
       <TextField
@@ -54,6 +58,7 @@ export function LocalDateTimeField({
         label={zone === null ? label : `${label} (${zone})`}
         hint={hint}
         required={required}
+        step={withSeconds ? 1 : undefined}
         value={local}
         onChange={(event) => setLocal(event.currentTarget.value)}
         errors={errors}

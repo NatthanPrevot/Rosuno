@@ -543,10 +543,23 @@ test("P11-6. staff times in the viewer's zone (PASS3 N-S2): the lists and record
     ["app/staff/audit/[event]/page.tsx", /times in UTC/],
     ["app/staff/break-glass/[grant]/page.tsx", /times in UTC/],
     ["app/staff/finance/summary/page.tsx", /From \(UTC day\)/],
-    ["app/staff/policies/forms.tsx", /Effective from \(UTC/],
   ]) {
     assert.match(codeOf(read(file)), pattern, file);
   }
+  // DEV-001 release 4 (pass 15b; the owner's direction that administrators
+  // choose times in their own zone): the policy forms' times are local
+  // date-and-time fields that still post the same UTC field names the
+  // server reads (LocalDateTimeField), and say no "(UTC" in their labels.
+  const policyForms = codeOf(read("app/staff/policies/forms.tsx"));
+  assert.doesNotMatch(policyForms, /\(UTC|type="datetime-local"/);
+  for (const name of ["effective_from", "effective_until", "retrieved_at"]) {
+    assert.match(
+      policyForms,
+      new RegExp(`<LocalDateTimeField\\s[^>]*name="${name}"`),
+      name,
+    );
+  }
+  assert.equal(policyForms.match(/<LocalDateTimeField\b/g).length, 6);
 });
 
 // ---------------------------------------------------------------------------

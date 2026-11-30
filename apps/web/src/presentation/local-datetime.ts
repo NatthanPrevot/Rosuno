@@ -10,7 +10,10 @@
 // an empty string, so the server's own check then answers as for an empty
 // field.
 
-const LOCAL = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
+// DEV-001 release 4 (pass 15b): seconds are optional; a value with seconds
+// posts them too (a stored time shown with its seconds is sent back
+// unchanged).
+const LOCAL = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
 
 function two(value: number): string {
   return String(value).padStart(2, "0");
@@ -22,8 +25,10 @@ export function utcFieldOf(local: string): string {
     return "";
   }
   const [, y, mo, d, h, mi] = match.map(Number);
-  const at = new Date(y, mo - 1, d, h, mi, 0, 0);
+  const seconds = match[6] === undefined ? 0 : Number(match[6]);
+  const at = new Date(y, mo - 1, d, h, mi, seconds, 0);
   if (
+    seconds > 59 ||
     Number.isNaN(at.getTime()) ||
     at.getFullYear() !== y ||
     at.getMonth() !== mo - 1 ||
@@ -31,13 +36,14 @@ export function utcFieldOf(local: string): string {
   ) {
     return "";
   }
-  return at.toISOString().slice(0, 16);
+  return at.toISOString().slice(0, match[6] === undefined ? 16 : 19);
 }
 
-export function localFieldOf(instant: string): string {
+export function localFieldOf(instant: string, withSeconds = false): string {
   const at = new Date(instant);
   if (Number.isNaN(at.getTime())) {
     return "";
   }
-  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`;
+  const minute = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`;
+  return withSeconds ? `${minute}:${two(at.getSeconds())}` : minute;
 }

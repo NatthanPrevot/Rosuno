@@ -59,6 +59,7 @@ import {
   parseDefinition,
   QUESTION_SET_COLUMNS,
 } from "./intake-question-set.ts";
+import { parameterProblems } from "./policy-parameter-schemas.ts";
 import {
   activeUserOf,
   attempt,
@@ -293,6 +294,9 @@ export const CONFIGURATION_PAGE_SIZE = 25;
 export const LIST_BOUND = 200;
 // The recent evaluations shown for each launch gate.
 export const GATE_HISTORY_BOUND = 10;
+// DEV-001 release 4 (pass 15b): the versions of one policy a version page
+// lists.
+export const HISTORY_BOUND = 25;
 
 // The page a request asks for: a plain decimal page number from 1 to 999999,
 // or the first page for anything else.
@@ -565,9 +569,13 @@ export type ConfigurationReads = {
   // The database's own environment record (PS-A2 section 5).
   readonly environmentIdentity: () => Promise<RowsResult>;
   readonly policyTypes: (count: number) => Promise<RowsResult>;
+  // DEV-001 release 4 (pass 15b): with a filter, only the matching rows of
+  // the same row policies (the list's filters and "Versions of this
+  // policy"); never wider than the unfiltered read.
   readonly policyVersions: (
     offset: number,
     count: number,
+    filter?: PolicyVersionFilter,
   ) => Promise<RowsResult>;
   readonly policyVersionById: (versionId: string) => Promise<RowsResult>;
   readonly authorityReferencesOf: (
@@ -644,6 +652,17 @@ export type ConfigurationReads = {
   // MVP-001 S11 D2: the Regulatory Modes mapped to one jurisdiction
   // (staff_jurisdiction_regulatory_modes; manage_policy_configuration for it).
   readonly regulatoryModesOf: (jurisdictionId: string) => Promise<RowsResult>;
+};
+
+// DEV-001 release 4 (pass 15b): which policy versions a filtered read
+// answers. An absent key does not filter; jurisdictionId and
+// regulatoryModeId null mean "none" (the jurisdiction-free scope, no mode).
+export type PolicyVersionFilter = {
+  readonly typeCode?: string;
+  readonly jurisdictionId?: string | null;
+  readonly regulatoryModeId?: string | null;
+  readonly status?: PolicyStatus;
+  readonly developmentOnly?: boolean;
 };
 
 export type PolicyVersionInput = {
@@ -1845,7 +1864,29 @@ export type PolicyRow = {
   readonly effectiveFrom: string | null;
   readonly effectiveUntil: string | null;
   readonly developmentOnly: boolean;
+  // DEV-001 release 4 (pass 15b): the type's code and whether the version
+  // has a jurisdiction's scope, which choose its settings descriptor.
+  readonly typeCode: string;
+  readonly jurisdictionScoped: boolean;
 };
+
+// DEV-001 release 4 (pass 15b): a catalog practice area as the policy
+// editors name it (the practice-area request requirements).
+export type PolicyCatalogArea = {
+  readonly code: string;
+  readonly name: string;
+};
+
+// DEV-001 release 4 (pass 15b): the list's filters as chosen ("" for
+// none): a policy type code, a scope (GLOBAL_SCOPE or a jurisdiction id)
+// and a status (a policy status, or DEVELOPMENT_FILTER).
+export type PolicyListFilter = {
+  readonly type: string;
+  readonly scope: string;
+  readonly status: string;
+};
+
+export const DEVELOPMENT_FILTER = "development";
 
 export type PolicyWorkspaceView =
   | Refusal
@@ -1875,6 +1916,13 @@ export type PolicyWorkspaceView =
       // staging environment that matches this deployment, where exactly one
       // development regulatory mode exists; null otherwise.
       readonly developmentTest: DevelopmentTestTarget | null;
+      // DEV-001 release 4 (pass 15b): the filters as chosen and what they
+      // offer (every readable type and scope), and the catalog's practice
+      // areas the caller's session reads (null when unreadable).
+      readonly filter: PolicyListFilter;
+      readonly filterTypes: readonly Option[];
+      readonly filterScopes: readonly Option[];
+      readonly areas: readonly PolicyCatalogArea[] | null;
     };
 
 // MVP-001 S11 D2: the Regulatory Modes of one jurisdiction, read strictly
@@ -2016,7 +2064,72 @@ function policyRowOf(
     effectiveFrom: version.effectiveFrom,
     effectiveUntil: version.effectiveUntil,
     developmentOnly: version.developmentOnly,
+    typeCode: version.typeCode,
+    jurisdictionScoped: version.jurisdictionId !== null,
   });
+}
+
+// DEV-001 release 4 (pass 15b): the catalog's practice areas the caller's
+// session reads (the active ones for any staff member, every one for a
+// catalog grant), by code; null when unreadable or not complete.
+async function catalogAreasOf(
+  reads: ConfigurationReads,
+): Promise<readonly PolicyCatalogArea[] | null> {
+  const list = await boundedOf(
+    (count) => reads.practiceAreas(0, count),
+    readPracticeArea,
+  );
+  if (list === null || !list.complete) {
+    return null;
+  }
+  return Object.freeze(
+    list.items.map((a) => Object.freeze({ code: a.code, name: a.name })),
+  );
+}
+
+// The list's filters, each checked against what the page offers: an
+// unknown value is no filter.
+function policyListFilterOf(
+  requested: unknown,
+  types: readonly string[],
+  scopes: readonly string[],
+): { readonly chosen: PolicyListFilter; readonly read: PolicyVersionFilter } {
+  const raw = (key: string): string => {
+    const value =
+      requested !== null && typeof requested === "object"
+        ? (requested as Record<string, unknown>)[key]
+        : undefined;
+    return typeof value === "string" ? value : "";
+  };
+  const type = types.includes(raw("type")) ? raw("type") : "";
+  const scope = scopes.includes(raw("scope")) ? raw("scope") : "";
+  const statusRaw = raw("status");
+  const status =
+    statusRaw === DEVELOPMENT_FILTER || isOneOf(POLICY_STATUSES, statusRaw)
+      ? statusRaw
+      : "";
+  const read: {
+    typeCode?: string;
+    jurisdictionId?: string | null;
+    status?: PolicyStatus;
+    developmentOnly?: boolean;
+  } = {};
+  if (type !== "") {
+    read.typeCode = type;
+  }
+  if (scope !== "") {
+    read.jurisdictionId = scope === GLOBAL_SCOPE ? null : scope;
+  }
+  if (status === DEVELOPMENT_FILTER) {
+    read.developmentOnly = true;
+  } else if (status !== "") {
+    read.status = status as PolicyStatus;
+    read.developmentOnly = false;
+  }
+  return {
+    chosen: Object.freeze({ type, scope, status }),
+    read: Object.freeze(read),
+  };
 }
 
 // The policy versions the caller's grant lets it read, newest first, one
@@ -2024,6 +2137,7 @@ function policyRowOf(
 export async function resolvePolicyWorkspace(
   sources: ConfigurationSources,
   requestedPage?: unknown,
+  requestedFilter?: unknown,
 ): Promise<PolicyWorkspaceView> {
   try {
     const page = configurationPageOf(requestedPage);
@@ -2047,21 +2161,34 @@ export async function resolvePolicyWorkspace(
       null,
       false,
     );
-    const [types, jurisdictions, versions] = await Promise.all([
+    const [types, jurisdictions] = await Promise.all([
       boundedOf((count) => reads.policyTypes(count), readPolicyType),
       jurisdictionsBounded(reads),
-      pageOf(
-        (offset, count) => reads.policyVersions(offset, count),
-        page,
-        readPolicyVersion,
-      ),
     ]);
-    if (
-      global === null ||
-      types === null ||
-      jurisdictions === null ||
-      versions === null
-    ) {
+    if (global === null || types === null || jurisdictions === null) {
+      return UNAVAILABLE;
+    }
+    // DEV-001 release 4 (pass 15b): the filters offer every readable type
+    // and scope; an unknown value filters nothing.
+    const filterScopes: Option[] = [
+      option(GLOBAL_SCOPE, GLOBAL_SCOPE_LABEL),
+      ...jurisdictions.items.map((j) => option(j.id, jurisdictionLabel(j))),
+    ];
+    const filter = policyListFilterOf(
+      requestedFilter,
+      types.items.map((t) => t.code),
+      filterScopes.map((s) => s.value),
+    );
+    const filtered = Object.keys(filter.read).length > 0;
+    const versions = await pageOf(
+      (offset, count) =>
+        filtered
+          ? reads.policyVersions(offset, count, filter.read)
+          : reads.policyVersions(offset, count),
+      page,
+      readPolicyVersion,
+    );
+    if (versions === null) {
       return UNAVAILABLE;
     }
     const scopes: Option[] = global
@@ -2120,6 +2247,12 @@ export async function resolvePolicyWorkspace(
       scopesComplete: jurisdictions.complete,
       regulatoryModes: Object.freeze(regulatoryModes),
       developmentTest,
+      filter: filter.chosen,
+      filterTypes: Object.freeze(
+        types.items.map((t) => option(t.code, t.name)),
+      ),
+      filterScopes: Object.freeze(filterScopes),
+      areas: await catalogAreasOf(reads),
     });
   } catch {
     return UNAVAILABLE;
@@ -2148,7 +2281,26 @@ export type PolicyVersionView =
         readonly approvedBy: Who | null;
         readonly supersedesId: string | null;
         readonly parametersText: string;
+        // DEV-001 release 4 (pass 15b): the stored settings themselves, and
+        // the regulatory mode in words (null for none; "" when it could not
+        // be named).
+        readonly parameters: Readonly<Record<string, unknown>>;
+        readonly regulatoryModeId: string | null;
+        readonly regulatoryMode: string | null;
       };
+      // DEV-001 release 4 (pass 15b): the version this one supersedes, when
+      // the caller's session reads it (its settings give the difference),
+      // the other versions of the same policy (type, scope and mode), newest
+      // first, within a bound (null when unreadable), and the catalog's
+      // practice areas (null when unreadable).
+      readonly predecessor: {
+        readonly id: string;
+        readonly label: string;
+        readonly parameters: Readonly<Record<string, unknown>>;
+      } | null;
+      readonly history: readonly PolicyRow[] | null;
+      readonly historyComplete: boolean;
+      readonly areas: readonly PolicyCatalogArea[] | null;
       readonly references: readonly ReferenceRow[];
       readonly referencesComplete: boolean;
       readonly hasVerifiedReference: boolean;
@@ -2219,6 +2371,54 @@ export async function resolvePolicyVersion(
     );
     const draftFamily =
       !version.developmentOnly && DRAFT_FAMILY.includes(version.status);
+    // DEV-001 release 4 (pass 15b): the mode's name, the superseded version,
+    // the policy's other versions and the catalog, each read through the
+    // caller's own session; a read that fails leaves its part out.
+    let regulatoryMode: string | null = null;
+    if (version.regulatoryModeId !== null) {
+      const modes =
+        version.jurisdictionId === null
+          ? null
+          : await regulatoryModesOf(reads, version.jurisdictionId);
+      regulatoryMode =
+        modes?.find((mode) => mode.id === version.regulatoryModeId)?.name ?? "";
+    }
+    const previous =
+      version.supersedesId === null
+        ? null
+        : await oneOf(
+            () => reads.policyVersionById(version.supersedesId as string),
+            readPolicyVersion,
+            version.supersedesId,
+          );
+    const history = await boundedOf(
+      (count) =>
+        reads.policyVersions(0, count, {
+          typeCode: version.typeCode,
+          jurisdictionId: version.jurisdictionId,
+          regulatoryModeId: version.regulatoryModeId,
+        }),
+      readPolicyVersion,
+      HISTORY_BOUND,
+    );
+    const typeNames = new Map(types.items.map((t) => [t.code, t.name]));
+    const jurisdictionNames = new Map(
+      jurisdictions.items.map((j) => [j.id, jurisdictionLabel(j)]),
+    );
+    const historyRows =
+      history === null ||
+      history.items.some(
+        (v) =>
+          v.typeCode !== version.typeCode ||
+          v.jurisdictionId !== version.jurisdictionId ||
+          v.regulatoryModeId !== version.regulatoryModeId,
+      )
+        ? null
+        : Object.freeze(
+            history.items.map((v) =>
+              policyRowOf(v, typeNames, jurisdictionNames),
+            ),
+          );
     return Object.freeze({
       status: "ready",
       version: Object.freeze({
@@ -2229,7 +2429,21 @@ export async function resolvePolicyVersion(
         approvedBy: whoOf(version.approvedBy, userId),
         supersedesId: version.supersedesId,
         parametersText: JSON.stringify(version.parameters, null, 2),
+        parameters: version.parameters,
+        regulatoryModeId: version.regulatoryModeId,
+        regulatoryMode,
       }),
+      predecessor:
+        previous === null || previous === undefined
+          ? null
+          : Object.freeze({
+              id: previous.id,
+              label: previous.label,
+              parameters: previous.parameters,
+            }),
+      history: historyRows,
+      historyComplete: history?.complete ?? false,
+      areas: await catalogAreasOf(reads),
       references: Object.freeze(
         references.items.map((r) =>
           Object.freeze({
@@ -3904,6 +4118,11 @@ function environmentRefusal(
 
 const POLICY_TYPE_CODE = /^[a-z][a-z0-9_]{2,63}$/;
 
+// DEV-001 release 4 (pass 15b): the first message when a development
+// configuration's settings are not complete and valid.
+export const DEVELOPMENT_PARAMETERS_INCOMPLETE =
+  "A development configuration can't be revised once created, so its settings must be complete and valid first:";
+
 // An explicitly chosen scope: null for the jurisdiction-free scope, or one
 // jurisdiction id. undefined: refused (the error is collected).
 function scopeField(
@@ -4072,6 +4291,21 @@ export async function createPolicyVersion(
     const refusal = await required(reads, "manage_policy_configuration", scope);
     if (refusal !== null) {
       return refusal;
+    }
+    // DEV-001 release 4 (pass 15b): a development configuration is never
+    // approved and cannot be revised, so the database's approval check never
+    // reads it: its settings are checked here, against the mirror of that
+    // check, before anything is sent. A type with no check passes.
+    if (developmentOnly) {
+      const problems = parameterProblems(typeCode, scope !== null, parameters);
+      if (problems.length > 0) {
+        return invalid({
+          parameters: [
+            DEVELOPMENT_PARAMETERS_INCOMPLETE,
+            ...problems.slice(0, 12).map((problem) => problem.message),
+          ],
+        });
+      }
     }
     const input: PolicyVersionInput = {
       policyTypeCode: typeCode,

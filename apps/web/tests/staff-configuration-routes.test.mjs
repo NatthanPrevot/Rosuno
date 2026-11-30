@@ -28,6 +28,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 
+import { DEVELOPMENT_TEST_DEFINITIONS } from "../src/application/development-test-configuration.ts";
+import {
+  createPolicyVersion,
+  DEVELOPMENT_PARAMETERS_INCOMPLETE,
+} from "../src/application/staff-configuration.ts";
 import {
   addAssessment,
   addGate,
@@ -41,6 +46,7 @@ import {
   addSubcategory,
   configurationSources,
   createWorld,
+  form,
   grant,
   production,
   stamp,
@@ -112,6 +118,11 @@ const CONFIGURATION_FILES = [
   "app/staff/policies/[version]/page.tsx",
   "app/staff/policies/forms.tsx",
   "app/staff/policies/page.tsx",
+  // DEV-001 release 4 (pass 15b): the structured settings editor (a client
+  // module the policy forms draw) and the policy pages' shared parts (a
+  // server module drawing what the pages' own use cases answered).
+  "app/staff/policies/parameter-editor.tsx",
+  "app/staff/policies/policy-parts.tsx",
 ];
 
 // MVP-001 S11: the completion workspaces' staff files.
@@ -188,8 +199,9 @@ const APPEARANCE_STAFF_FILES = [
 // Each list page: its use case. Each reads exactly one query value, page.
 // DEV-001 release 4 (pass 15a): the catalog and jurisdiction lists read one
 // more (TWO_VALUE_LIST_PAGES).
+// DEV-001 release 4 (pass 15b): the policy list reads three more, its
+// filters (checked on their own below).
 const LIST_PAGES = {
-  "app/staff/policies/page.tsx": "resolvePolicyWorkspace",
   "app/staff/launch/page.tsx": "resolveLaunchList",
   "app/staff/capabilities/page.tsx": "resolveCapabilityAdministration",
   "app/staff/intake-configuration/page.tsx": "resolveIntakeConfiguration",
@@ -509,6 +521,54 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
     );
     assert.doesNotMatch(
       codeOf(marketplace),
+      /searchParams|\bparams\b|STAFF_CONFIGURATION_SOURCES|await /,
+    );
+  }
+  // DEV-001 release 4 (pass 15b): the policy list reads exactly four query
+  // values, page and its three filters, in exactly these three places, and
+  // hands them unread to its use case, which checks each against what it
+  // offers.
+  {
+    const file = "app/staff/policies/page.tsx";
+    const code = codeOf(read(file));
+    assert.equal(code.match(/\bsearchParams\b/g)?.length, 3, file);
+    assert.ok(
+      code.includes(
+        "readonly searchParams: Promise<{\n    readonly page?: Query;\n    readonly type?: Query;\n    readonly scope?: Query;\n    readonly status?: Query;\n  }>;",
+      ),
+      file,
+    );
+    assert.ok(code.includes("type Query = string | string[] | undefined;"));
+    assert.ok(
+      code.includes(
+        "const { page, type, scope, status } = await searchParams;",
+      ),
+      file,
+    );
+    assert.match(
+      code.replace(/\s+/g, " "),
+      /const view = await resolvePolicyWorkspace\( ?STAFF_CONFIGURATION_SOURCES, page, \{ type, scope, status,? \},? ?\);/,
+      file,
+    );
+    assert.doesNotMatch(code, /\bparams\b/, file);
+  }
+  // The editor is a client module that reaches no infrastructure; the
+  // shared parts are a server module that reads nothing of the request.
+  {
+    const editor = read("app/staff/policies/parameter-editor.tsx");
+    assert.match(editor, /^"use client";\n/);
+    assert.ok(
+      importsOf(editor).every((s) => !/infrastructure|provisioning/.test(s)),
+    );
+    assert.doesNotMatch(
+      codeOf(editor),
+      /\bstyle=|dangerouslySetInnerHTML|innerHTML|\.rpc\(|process\.env|fetch\(/,
+    );
+    const parts = read("app/staff/policies/policy-parts.tsx");
+    assert.doesNotMatch(parts, /["']use (?:client|server)["']/);
+    assert.doesNotMatch(codeOf(parts), FORBIDDEN_IN_PAGES);
+    assert.doesNotMatch(
+      codeOf(parts),
       /searchParams|\bparams\b|STAFF_CONFIGURATION_SOURCES|await /,
     );
   }
@@ -1137,7 +1197,10 @@ test("SR-6. development configuration is offered and marked only where the datab
     firstPage,
   );
   assert.equal(productionView.html.includes('name="development_only"'), false);
-  assert.ok(productionView.html.includes("<form"));
+  // DEV-001 release 4 (pass 15b): the page also holds the list's filters, a
+  // GET search form that changes nothing; the creation form is still there.
+  assert.ok(productionView.html.includes('name="policy_type"'));
+  assert.ok(productionView.html.includes('name="parameters"'));
   // The existing development configuration row stays marked as such.
   assert.ok(productionView.text.includes("Development configuration"));
   w.deployment_environment = null;
@@ -1147,7 +1210,24 @@ test("SR-6. development configuration is offered and marked only where the datab
     firstPage,
   );
   assert.ok(unrecorded.text.includes("Policy changes are refused"));
-  assert.equal(unrecorded.html.includes("<form"), false);
+  // DEV-001 release 4 (pass 15b): nothing but the filters' GET search form,
+  // which posts nothing and holds only the three filter selects.
+  const searches = [
+    ...unrecorded.html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/g),
+  ].map((m) => m[0]);
+  assert.equal(searches.length, 1);
+  assert.match(
+    searches[0],
+    /^<form class="st-pol-filters" role="search" aria-label="Filter policy versions" action="\/staff\/policies" method="get">/,
+  );
+  assert.deepEqual(
+    [...searches[0].matchAll(/name="([^"]+)"/g)].map((m) => m[1]),
+    ["type", "scope", "status"],
+  );
+  assert.equal(
+    unrecorded.html.replace(searches[0], "").includes("<form"),
+    false,
+  );
 });
 
 test("SR-7. a policy version offers only the changes its state allows; a scoped caller sees only its own scope; the catalog is refused without the global grant", async () => {
@@ -1959,4 +2039,312 @@ test("SR-14. DEV-001: the Attorneys list shows the attorney records only to hold
   );
   assert.equal(code.match(/await /g).length, 4);
   assert.doesNotMatch(code, /\bparams\b|STAFF_CONFIGURATION_SOURCES/);
+});
+
+// ---------------------------------------------------------------------------
+// DEV-001 release 4 (pass 15b): the structured policy settings editor, the
+// version page's summary, difference and history, and the list's filters.
+// ---------------------------------------------------------------------------
+
+const hiddenParameters = (html) => {
+  const found = [
+    ...html.matchAll(/<input type="hidden" name="parameters" value="([^"]*)"/g),
+  ].map((m) =>
+    m[1]
+      .replaceAll("&quot;", '"')
+      .replaceAll("&#x27;", "'")
+      .replaceAll("&lt;", "<")
+      .replaceAll("&gt;", ">")
+      .replaceAll("&amp;", "&"),
+  );
+  return found;
+};
+
+async function editorHtml(props) {
+  const editor = await page("app/staff/policies/parameter-editor.tsx");
+  return renderToStaticMarkup(
+    createElement(editor.ParameterEditor, {
+      idPrefix: "t",
+      areas: [{ code: "synthetic_area", name: "Synthetic area" }],
+      ...props,
+    }),
+  );
+}
+
+test("SR-15. the settings editor posts exactly the stored settings it was given (every development test definition, unknown keys included), as the one hidden parameters field", async () => {
+  for (const d of DEVELOPMENT_TEST_DEFINITIONS) {
+    const html = await editorHtml({
+      typeCode: d.policyTypeCode,
+      jurisdictionScoped: d.scope === "jurisdiction",
+      initial: d.parameters,
+    });
+    const posted = hiddenParameters(html);
+    assert.equal(posted.length, 1, d.key);
+    assert.deepEqual(JSON.parse(posted[0]), d.parameters, d.key);
+    assert.equal(html.includes("style="), false, d.key);
+    const defined =
+      d.policyTypeCode !== "payment" &&
+      d.policyTypeCode !== "cancellation" &&
+      d.policyTypeCode !== "refund";
+    assert.equal(html.includes("Settings not defined yet"), !defined, d.key);
+    if (defined) {
+      assert.ok(html.includes("Ready for approval"), d.key);
+    }
+    // The JSON is only under Technical details › Advanced.
+    const technical = html.indexOf("<summary>Technical details</summary>");
+    assert.ok(technical > 0, d.key);
+    assert.ok(html.indexOf("Advanced: the settings as JSON") > technical);
+  }
+  // Settings the descriptor does not describe are kept as they are.
+  const referral = {
+    outcome_codes: ["synthetic_closed"],
+    synthetic_kept: { a: [1, 2] },
+  };
+  const open = await editorHtml({
+    typeCode: "referral",
+    jurisdictionScoped: true,
+    initial: referral,
+  });
+  assert.deepEqual(JSON.parse(hiddenParameters(open)[0]), referral);
+  assert.ok(open.includes("Other settings, kept as they are"));
+  const complaint = {
+    category_codes: ["synthetic_category"],
+    resolution_codes: ["synthetic_resolution"],
+    synthetic_extra: true,
+  };
+  const exact = await editorHtml({
+    typeCode: "complaint",
+    jurisdictionScoped: true,
+    initial: complaint,
+  });
+  assert.deepEqual(JSON.parse(hiddenParameters(exact)[0]), complaint);
+  assert.ok(exact.includes("Settings this policy type doesn&#x27;t accept"));
+});
+
+test("SR-16. a new version's editor starts with nothing chosen: no amount, no list, no checked choice, no wording; only the fixed format markers are posted", async () => {
+  for (const [type, scoped, posted] of [
+    ["fee", true, {}],
+    ["fee", false, {}],
+    ["scheduling", true, {}],
+    ["eligibility", true, { schema: "rosuno.attorney_eligibility.v1" }],
+    [
+      "practice_area_request",
+      false,
+      { schema: "rosuno.practice_area_request.v1" },
+    ],
+    ["profile_photo", false, { schema: "rosuno.profile_photo.v1" }],
+    ["payment_flow", true, {}],
+    ["engagement", true, {}],
+    ["notification", false, {}],
+    ["complaint", true, {}],
+    ["referral", true, {}],
+    ["bookability", false, {}],
+    ["payment", true, {}],
+  ]) {
+    const html = await editorHtml({
+      typeCode: type,
+      jurisdictionScoped: scoped,
+      initial: null,
+    });
+    assert.deepEqual(JSON.parse(hiddenParameters(html)[0]), posted, type);
+    assert.equal(/\schecked=""/.test(html), false, type);
+    // Every visible entry is empty: only the hidden field holds a value.
+    for (const [input] of html.matchAll(/<input\b[^>]*>/g)) {
+      if (!input.includes('type="hidden"')) {
+        assert.match(input, /value=""|^(?!.*value=)/, `${type}: ${input}`);
+      }
+    }
+    for (const [select] of html.matchAll(/<select\b[\s\S]*?<\/select>/g)) {
+      const chosen = select.match(/<option[^>]*selected=""[^>]*>([^<]*)</);
+      if (chosen !== null && !select.includes('aria-label="Unit"')) {
+        assert.match(chosen[1], /^Choose/, `${type}: ${chosen[1]}`);
+      }
+    }
+    assert.equal(
+      /<textarea[^>]*>[^<]+<\/textarea>/.test(
+        html.replace(/<details class="st-tech">[\s\S]*$/, ""),
+      ),
+      false,
+      type,
+    );
+  }
+  const scheduling = await editorHtml({
+    typeCode: "scheduling",
+    jurisdictionScoped: true,
+    initial: null,
+  });
+  assert.ok(scheduling.includes('placeholder="Not set"'));
+  assert.ok(scheduling.includes("Leave empty for Not set."));
+});
+
+test("SR-17. the version page shows the settings in words, the regulatory mode, the superseded version as a link with the changes against it and the policy's other versions; the JSON only under Technical details", async () => {
+  const { w, a, admin } = world();
+  addPolicyType(w, "fee", "Fee");
+  const fee = DEVELOPMENT_TEST_DEFINITIONS.find((d) => d.key === "fee");
+  const before = addPolicyVersion(w, {
+    policy_type_code: "fee",
+    jurisdiction_id: a,
+    version_label: "synthetic fee v1",
+    parameters: fee.parameters,
+    status: "approved",
+    effective_from: stamp(w.now - 86_400_000),
+  });
+  const changed = JSON.parse(JSON.stringify(fee.parameters));
+  changed.client_fee.maximum_minor = null;
+  changed.rounding = "up";
+  const after = addPolicyVersion(w, {
+    policy_type_code: "fee",
+    jurisdiction_id: a,
+    version_label: "synthetic fee v2",
+    parameters: changed,
+    supersedes_policy_version_id: before.id,
+  });
+  addPolicyVersion(w, {
+    policy_type_code: "fee",
+    jurisdiction_id: null,
+    version_label: "synthetic fee other scope",
+    parameters: {},
+  });
+  const view = await render(
+    "app/staff/policies/[version]/page.tsx",
+    sources(w, admin),
+    { params: Promise.resolve({ version: after.id }) },
+  );
+  assert.ok(
+    view.text.includes("Client fee $0.50 + 2.5%, minimum $1.00, no maximum"),
+  );
+  assert.ok(view.text.includes("Rounding of percentage amounts Round up"));
+  assert.ok(view.text.includes("Regulatory mode None (the whole scope)"));
+  assert.ok(view.hrefs.includes(`/staff/policies/${before.id}`));
+  assert.ok(view.text.includes("Changes from synthetic fee v1"));
+  assert.ok(
+    view.text.includes("Client fee › Maximum $20.00 No maximum"),
+    view.text,
+  );
+  assert.ok(view.text.includes("Versions of this policy"));
+  assert.ok(view.text.includes("synthetic fee v2 · this version"));
+  assert.equal(view.text.includes("synthetic fee other scope"), false);
+  assert.ok(view.text.includes("Ready for approval"));
+  // The JSON is only inside Technical details.
+  const technical = view.html.indexOf("<summary>Technical details</summary>");
+  assert.ok(view.html.indexOf('id="policy-parameters"') > technical);
+  assert.equal(view.html.slice(0, technical).includes("basis_points"), false);
+  // The revision form's editor posts the stored settings unchanged.
+  const posted = hiddenParameters(view.html);
+  assert.ok(posted.length >= 2);
+  for (const value of posted) {
+    assert.deepEqual(JSON.parse(value), changed);
+  }
+  assert.equal(view.html.includes("style="), false);
+});
+
+test("SR-18. the list's filters narrow the caller's own rows by type, scope and status; an unknown value filters nothing; the pager keeps the filters", async () => {
+  const { w, a, admin, scoped } = world();
+  addPolicyType(w, "fee", "Fee");
+  const feeA = addPolicyVersion(w, {
+    policy_type_code: "fee",
+    jurisdiction_id: a,
+  });
+  const feeGlobal = addPolicyVersion(w, {
+    policy_type_code: "fee",
+    jurisdiction_id: null,
+  });
+  const other = addPolicyVersion(w, { jurisdiction_id: a, status: "approved" });
+  const dev = addPolicyVersion(w, {
+    jurisdiction_id: a,
+    development_only: true,
+    effective_from: stamp(w.now - 1000),
+  });
+  const list = async (who, searchParams) =>
+    render("app/staff/policies/page.tsx", sources(w, who), {
+      searchParams: Promise.resolve(searchParams),
+    });
+  const ids = (view) =>
+    view.hrefs
+      .filter((h) => /^\/staff\/policies\/[0-9a-f-]{36}$/.test(h))
+      .map((h) => h.slice("/staff/policies/".length))
+      .sort();
+  assert.deepEqual(
+    ids(await list(admin, { type: "fee" })),
+    [feeA.id, feeGlobal.id].sort(),
+  );
+  assert.deepEqual(ids(await list(admin, { type: "fee", scope: "global" })), [
+    feeGlobal.id,
+  ]);
+  assert.deepEqual(ids(await list(admin, { status: "approved" })), [other.id]);
+  assert.deepEqual(ids(await list(admin, { status: "development" })), [dev.id]);
+  assert.deepEqual(
+    ids(await list(admin, { status: "draft" })),
+    [feeA.id, feeGlobal.id].sort(),
+  );
+  // Unknown values filter nothing.
+  assert.deepEqual(
+    ids(await list(admin, { type: "nonsense", scope: "x", status: "y" })),
+    [feeA.id, feeGlobal.id, other.id, dev.id].sort(),
+  );
+  // A scoped caller's filter never widens its rows.
+  assert.deepEqual(ids(await list(scoped, { type: "fee" })), [feeA.id]);
+  const view = await list(admin, { type: "fee" });
+  assert.ok(view.html.includes('<option value="fee" selected="">Fee</option>'));
+  assert.ok(view.hrefs.includes("/staff/policies"));
+});
+
+test("SR-19. a development configuration whose settings the database's approval check would refuse is refused before anything is sent; a complete one is sent exactly as entered", async () => {
+  const { w, a, admin } = world();
+  addPolicyType(w, "scheduling", "Scheduling");
+  const count = w.writes.length;
+  const refusedState = await createPolicyVersion(
+    sources(w, admin),
+    form({
+      policy_type: "scheduling",
+      scope: a,
+      regulatory_mode: "",
+      version_label: "synthetic dev",
+      parameters: JSON.stringify({ pending_hold_cap: 0 }),
+      effective_from: "2026-11-20T10:00",
+      effective_until: "",
+      development_only: "yes",
+    }),
+  );
+  assert.equal(refusedState.status, "invalid");
+  assert.equal(
+    refusedState.fieldErrors.parameters[0],
+    DEVELOPMENT_PARAMETERS_INCOMPLETE,
+  );
+  assert.match(
+    refusedState.fieldErrors.parameters[1],
+    /Most held times waiting at once/,
+  );
+  assert.equal(w.writes.length, count);
+  const settings = { pending_hold_cap: 5, synthetic_kept: "x" };
+  const sentState = await createPolicyVersion(
+    sources(w, admin),
+    form({
+      policy_type: "scheduling",
+      scope: a,
+      regulatory_mode: "",
+      version_label: "synthetic dev 2",
+      parameters: JSON.stringify(settings),
+      effective_from: "2026-11-20T10:00",
+      effective_until: "",
+      development_only: "yes",
+    }),
+  );
+  assert.equal(sentState.status, "recorded");
+  assert.deepEqual(w.writes.at(-1).args[0].parameters, settings);
+  // A draft is never refused for its settings (the database checks them at
+  // approval).
+  const draftState = await createPolicyVersion(
+    sources(w, admin),
+    form({
+      policy_type: "scheduling",
+      scope: a,
+      regulatory_mode: "",
+      version_label: "synthetic draft",
+      parameters: JSON.stringify({ pending_hold_cap: 0 }),
+      effective_from: "",
+      effective_until: "",
+    }),
+  );
+  assert.equal(draftState.status, "recorded");
 });

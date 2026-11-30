@@ -84,8 +84,10 @@ import {
   type ConfigurationSources,
   type ConfigurationWrites,
   type JobGroup,
+  type PolicyVersionFilter,
   type ReviewDecision,
   type ReviewGroup,
+  POLICY_STATUSES,
 } from "../../application/staff-configuration.ts";
 import { STAFF_PROFILE_COLUMNS } from "../../application/staff-verification.ts";
 import { readEnvironmentConfiguration } from "../environment/environment-configuration.ts";
@@ -337,6 +339,40 @@ function isPage(offset: unknown, count: unknown): boolean {
   );
 }
 
+// DEV-001 release 4 (pass 15b): a policy version filter is read only when
+// every key it names has the shape of its column.
+function policyFilterOk(filter: PolicyVersionFilter | undefined): boolean {
+  if (filter === undefined) {
+    return true;
+  }
+  if (filter === null || typeof filter !== "object") {
+    return false;
+  }
+  const allowed = [
+    "typeCode",
+    "jurisdictionId",
+    "regulatoryModeId",
+    "status",
+    "developmentOnly",
+  ];
+  return (
+    Object.keys(filter).every((key) => allowed.includes(key)) &&
+    (filter.typeCode === undefined ||
+      (typeof filter.typeCode === "string" &&
+        /^[a-z][a-z0-9_]{2,63}$/.test(filter.typeCode))) &&
+    (filter.jurisdictionId === undefined ||
+      filter.jurisdictionId === null ||
+      isUuid(filter.jurisdictionId)) &&
+    (filter.regulatoryModeId === undefined ||
+      filter.regulatoryModeId === null ||
+      isUuid(filter.regulatoryModeId)) &&
+    (filter.status === undefined ||
+      (POLICY_STATUSES as readonly string[]).includes(filter.status)) &&
+    (filter.developmentOnly === undefined ||
+      typeof filter.developmentOnly === "boolean")
+  );
+}
+
 // A paged query: the first page skips nothing, so it needs no offset.
 type Rangeable<Q> = {
   readonly limit: (count: number) => Q;
@@ -444,19 +480,48 @@ export function createConfigurationReads(
                   .limit(count),
               )
             : UNREADABLE_ROWS,
-        policyVersions: async (offset: number, count: number) =>
-          isPage(offset, count)
-            ? observedRead("policyVersions", deadlineMs, () =>
-                pageQuery(
-                  client
-                    .from("policy_versions")
-                    .select(CONFIGURATION_POLICY_COLUMNS)
+        // DEV-001 release 4 (pass 15b): an optional filter narrows the same
+        // read (the row policies still decide which rows exist for it).
+        policyVersions: async (
+          offset: number,
+          count: number,
+          filter?: PolicyVersionFilter,
+        ) =>
+          isPage(offset, count) && policyFilterOk(filter)
+            ? observedRead("policyVersions", deadlineMs, () => {
+                // The filter's conditions, in a fixed order.
+                let query = client
+                  .from("policy_versions")
+                  .select(CONFIGURATION_POLICY_COLUMNS);
+                if (filter?.typeCode !== undefined) {
+                  query = query.eq("policy_type_code", filter.typeCode);
+                }
+                if (filter?.jurisdictionId !== undefined) {
+                  query =
+                    filter.jurisdictionId === null
+                      ? query.is("jurisdiction_id", null)
+                      : query.eq("jurisdiction_id", filter.jurisdictionId);
+                }
+                if (filter?.regulatoryModeId !== undefined) {
+                  query =
+                    filter.regulatoryModeId === null
+                      ? query.is("regulatory_mode_id", null)
+                      : query.eq("regulatory_mode_id", filter.regulatoryModeId);
+                }
+                if (filter?.status !== undefined) {
+                  query = query.eq("status", filter.status);
+                }
+                if (filter?.developmentOnly !== undefined) {
+                  query = query.eq("development_only", filter.developmentOnly);
+                }
+                return pageQuery(
+                  query
                     .order("created_at", { ascending: false })
                     .order("id", { ascending: false }),
                   offset,
                   count,
-                ),
-              )
+                );
+              })
             : UNREADABLE_ROWS,
         policyVersionById: byId(
           "policyVersionById",

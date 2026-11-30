@@ -527,12 +527,32 @@ export function configurationReadsFor(world, authId) {
         compare(a.code, b.code),
       )(0, count),
     ),
-    policyVersions: call("policyVersions", async (offset, count) =>
-      list(
-        "policy_versions",
-        CONFIGURATION_POLICY_COLUMNS,
-        (a, b) => compare(b.created_at, a.created_at) || compare(b.id, a.id),
-      )(offset, count),
+    // DEV-001 release 4 (pass 15b): an optional filter narrows the same
+    // visible rows (policy_versions under its row policy).
+    policyVersions: call("policyVersions", async (offset, count, filter) =>
+      rows(
+        world.policy_versions
+          .filter(visible.policy_versions)
+          .filter(
+            (v) =>
+              filter === undefined ||
+              ((filter.typeCode === undefined ||
+                v.policy_type_code === filter.typeCode) &&
+                (filter.jurisdictionId === undefined ||
+                  v.jurisdiction_id === filter.jurisdictionId) &&
+                (filter.regulatoryModeId === undefined ||
+                  v.regulatory_mode_id === filter.regulatoryModeId) &&
+                (filter.status === undefined || v.status === filter.status) &&
+                (filter.developmentOnly === undefined ||
+                  v.development_only === filter.developmentOnly)),
+          )
+          .sort(
+            (a, b) =>
+              compare(b.created_at, a.created_at) || compare(b.id, a.id),
+          )
+          .slice(offset, offset + count)
+          .map((r) => pick(r, CONFIGURATION_POLICY_COLUMNS)),
+      ),
     ),
     policyVersionById: call("policyVersionById", async (id) =>
       byId("policy_versions", CONFIGURATION_POLICY_COLUMNS)(id),
