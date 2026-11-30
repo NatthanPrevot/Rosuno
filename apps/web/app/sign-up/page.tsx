@@ -11,6 +11,10 @@ import {
 } from "../../src/application/client-registration.ts";
 import type { FieldErrors } from "../../src/application/form-operation.ts";
 import {
+  selectionContinuationOf,
+  signInPathWith,
+} from "../../src/application/sign-in-continuation.ts";
+import {
   Alert,
   Button,
   Choice,
@@ -63,25 +67,48 @@ import { register, resendConfirmation } from "./actions.ts";
 // sign-in or password recovery. The form stays in the page, hidden, so "Use
 // a different email" brings it back with the names and acknowledgment as
 // entered.
+//
+// DEV-001 release 4 (pass 15c; the owner's directive: selection continuations
+// survive registration): the one other query value read, continuation, may
+// name the attorney selection page with its own checked parameters (a client
+// who chose an attorney and then created an account from the sign-in page);
+// only the path selectionContinuationOf rebuilds from the checked parts is
+// used, and only on the client path. It is never posted with the
+// registration (which decides nothing from it) and never stored: the card
+// says the choices are kept, the sign-in links carry it back, and the "Check
+// your email" panel offers to continue the request once the address is
+// confirmed (the confirmation link itself names no destination, P2-006).
 export default function SignUpPage({
   searchParams,
 }: {
   readonly searchParams: Promise<{
     readonly path?: string | string[];
+    readonly continuation?: string | string[];
   }>;
 }) {
-  const queryPath =
-    use(searchParams).path === "attorney" ? "attorney" : "client";
-  return <SignUpForm key={queryPath} initialPath={queryPath} />;
+  const query = use(searchParams);
+  const queryPath = query.path === "attorney" ? "attorney" : "client";
+  return (
+    <SignUpForm
+      key={queryPath}
+      initialPath={queryPath}
+      continuation={selectionContinuationOf(query.continuation)}
+    />
+  );
 }
 
 function SignUpForm({
   initialPath,
+  continuation,
 }: {
   readonly initialPath: "client" | "attorney";
+  // The checked selection continuation, or null.
+  readonly continuation: string | null;
 }) {
   const [path, setPath] = useState(initialPath);
   const attorneyPath = path === "attorney";
+  // The selection continuation belongs to the client path only.
+  const selection = attorneyPath ? null : continuation;
   const [state, formAction, pending] = useActionState(
     register,
     INITIAL_REGISTRATION_STATE,
@@ -123,6 +150,7 @@ function SignUpForm({
             titleId="sign-up-check-email-title"
             email={submittedEmail}
             attorney={attorneyPath}
+            continuation={selection}
             resend={resendConfirmation}
             onUseDifferentEmail={editAddress}
           />
@@ -133,9 +161,17 @@ function SignUpForm({
             <Heading as="h1" size="lg" id="sign-up-title">
               {attorneyPath
                 ? "Create your attorney account"
-                : "Create your account"}
+                : selection !== null
+                  ? "Create an account to send your request"
+                  : "Create your account"}
             </Heading>
-            {attorneyPath ? (
+            {selection !== null ? (
+              <Text tone="muted">
+                Your attorney and consultation choices are kept. We will ask you
+                to confirm your email address first; then you can continue your
+                request.
+              </Text>
+            ) : attorneyPath ? (
               <Text tone="muted">
                 Start with your Rosuno account. Once you confirm your email
                 address, you&apos;ll continue to the attorney application.
@@ -348,7 +384,7 @@ function SignUpForm({
                 href={
                   attorneyPath
                     ? "/sign-in?continuation=%2Fattorney%2Fapply"
-                    : "/sign-in"
+                    : signInPathWith(selection)
                 }
               >
                 Sign in

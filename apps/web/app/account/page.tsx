@@ -10,6 +10,9 @@
 // and the staff frame link here. It changes nothing, reads no route
 // parameter, query, header or cookie of its own, and every linked page
 // decides its own access. A role or stage shown here is a record stage only.
+// DEV-001 release 4 (pass 15c): the neutral page where sign-in lands when the
+// standing cannot be read, the account holds no Rosuno User or the account
+// is not active; its unavailable state offers to try again.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -84,13 +87,23 @@ export default async function AccountPage() {
       </AccountFrame>
     );
   }
+  // DEV-001 pass 15c: sign-in lands here when the account's standing cannot
+  // be read (never on a workspace), so the page offers to try again.
   if (standing.status !== "ready") {
     return (
-      <AccountFrame title="Account unavailable">
+      <AccountFrame title="We couldn’t open your workspace">
         <Alert tone="error" title="Could not be shown" role="alert">
-          Your account details could not be shown right now. Please try again
-          later.
+          Your account details could not be shown right now. This is usually
+          temporary: try again in a moment.
         </Alert>
+        <Cluster>
+          <ButtonLink variant="primary" href="/workspace">
+            Try again
+          </ButtonLink>
+          <ButtonLink variant="tertiary" href="/">
+            Return to the home page
+          </ButtonLink>
+        </Cluster>
       </AccountFrame>
     );
   }

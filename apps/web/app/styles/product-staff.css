@@ -1440,6 +1440,24 @@
   }
 }
 
+/* DEV-001 release 4 (pass 15c): the sign-in security pages of a staff member, in the staff frame without its
+   navigation (src/presentation/staff-security-frame.tsx): one panel of a readable width holding the page's own text
+   and the existing code or setup form. */
+.W.st .st-panel.rz-st-secure {
+  max-width: 620px;
+  padding: 24px 26px 26px;
+}
+.W.st .rz-st-secure .inp[autocomplete="one-time-code"] {
+  max-width: 240px;
+  font-size: 18px;
+  letter-spacing: 0.18em;
+}
+@media (max-width: 700px) {
+  .W.st .st-panel.rz-st-secure {
+    padding: 18px 16px 20px;
+  }
+}
+
 /* ---------- DEV-001: the website and appearance studio (/staff/appearance) ---------- */
 /* The studio keeps the owner's design whatever theme is published: its root sets every workspace token back to the
    owner's workspace value, and the three appearance hooks back to the guaranteed-invalid value (so every wrapped

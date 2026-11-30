@@ -17,10 +17,16 @@
 // lands each account on its own workspace (staff, attorney or client), and
 // "Account" to the signed-in account page; the signed-in areas draw the
 // account strip that names the account and its role.
+//
+// DEV-001 release 4 (pass 15c; the owner's directive: administrators never
+// appear as clients): a signed-in staff member's header offers "Admin" (the
+// staff workspace) in place of "Your workspace"; the caller decides it from
+// the server's account standing (siteSessionOf). The staff workspace decides
+// its own access, as every destination does.
 
 import type { ReactNode } from "react";
 
-export type SiteSession = "anonymous" | "authenticated";
+export type SiteSession = "anonymous" | "authenticated" | "staff";
 
 // Primary navigation (the design's header links).
 export const SITE_NAVIGATION = Object.freeze([
@@ -113,9 +119,15 @@ export function SiteHeader({ session, signOut }: SiteHeaderProps) {
             </>
           ) : (
             <>
-              <a className="btn btn-quiet btn-sm" href="/workspace">
-                Your workspace
-              </a>
+              {session === "staff" ? (
+                <a className="btn btn-quiet btn-sm" href="/staff">
+                  Admin
+                </a>
+              ) : (
+                <a className="btn btn-quiet btn-sm" href="/workspace">
+                  Your workspace
+                </a>
+              )}
               {/* DEV-001 (hosted E2E D13): where a signed-in area draws its
                   account strip, the strip's Account and Sign out are the
                   only ones shown (rz-hdr-acct, product.css). */}

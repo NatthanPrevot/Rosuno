@@ -853,7 +853,18 @@ test("S2-R7. the security page shows one fixed state per principal and assurance
   assert.ok(setUp.text.includes("Set up an authenticator app"));
   assert.ok(setUp.html.includes("<form"));
   assert.ok(setUp.html.includes('value="start-authenticator-setup"'));
-  assert.deepEqual(setUp.hrefs, []);
+  // DEV-001 release 4 (pass 15c; the owner's directive: administrators never
+  // appear as clients while signing in): a staff member's states are drawn
+  // in the staff frame without its navigation; its one link is the frame's
+  // brand (the public home page), and no other workspace is offered.
+  const staffFramed = (view) => {
+    assert.ok(view.html.includes('data-rz="staff.workspace"'));
+    assert.ok(view.text.includes("Admin · Sign-in security"));
+    assert.equal(view.hrefs[0], "/");
+    assert.doesNotMatch(view.html, /href="\/client|Client workspace/);
+  };
+  staffFramed(setUp);
+  assert.deepEqual(setUp.hrefs, ["/"]);
   assert.equal(setUp.metadata.robots.index, false);
   assert.equal(setUp.metadata.robots.follow, false);
   assert.equal(setUp.html.includes("<img"), false);
@@ -871,7 +882,10 @@ test("S2-R7. the security page shows one fixed state per principal and assurance
     query("//elsewhere.invalid"),
   );
   assert.ok(done.text.includes("Sign-in confirmed"));
-  assert.deepEqual(done.hrefs, ["/staff"]);
+  staffFramed(done);
+  assert.deepEqual(done.hrefs, ["/", "/staff"]);
+  // An attorney's states keep the account card (no staff frame).
+  assert.equal(step.html.includes('data-rz="staff.workspace"'), false);
   const denied = await render(page, sourcesFor(w, client.authId), query());
   assert.ok(denied.text.includes("Sign-in security not available"));
   assert.deepEqual(denied.hrefs, ["/"]);
@@ -909,14 +923,20 @@ test("S2-R8. the step-up page offers the code form only to a principal at aal1 w
     sourcesFor(w, enrolled.authId),
     query("staff"),
   );
-  assert.ok(ready.text.includes("Confirm your sign-in"));
+  // DEV-001 release 4 (pass 15c): a staff member confirms in the staff frame
+  // with staff wording; the frame's one link is its brand (the public home
+  // page), and no client workspace is offered.
+  assert.ok(ready.text.includes("Confirm your staff sign-in"));
+  assert.ok(ready.text.includes("Admin · Sign-in security"));
+  assert.ok(ready.html.includes('data-rz="staff.workspace"'));
+  assert.doesNotMatch(ready.html, /href="\/client|Client workspace/);
   assert.ok(ready.html.includes('name="code"'));
   assert.ok(
     ready.html.includes('autoComplete="one-time-code"') ||
       ready.html.includes('autocomplete="one-time-code"'),
   );
   assert.ok(ready.html.includes('name="to" value="staff"'));
-  assert.deepEqual(ready.hrefs, []);
+  assert.deepEqual(ready.hrefs, ["/"]);
   const setUp = await render(
     page,
     sourcesFor(w, fresh.authId),
@@ -924,6 +944,8 @@ test("S2-R8. the step-up page offers the code form only to a principal at aal1 w
   );
   assert.deepEqual(setUp.hrefs, ["/account/security?to=attorney"]);
   assert.equal(setUp.html.includes("<form"), false);
+  // An attorney keeps the account card and its own wording.
+  assert.equal(setUp.html.includes('data-rz="staff.workspace"'), false);
   const done = await render(
     page,
     sourcesFor(w, stepped.authId),

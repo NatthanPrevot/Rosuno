@@ -192,15 +192,20 @@ function ready(overrides = {}) {
 // The routing matrix
 // ---------------------------------------------------------------------------
 
-test("DWR-1. the routing matrix: each standing lands on exactly one fixed destination, staff first, then the attorney standing, then the attorney entry's hint, then the client workspace", () => {
+test("DWR-1. the routing matrix: each standing lands on exactly one fixed destination, staff first, then the attorney standing, then the attorney entry's hint, then the home page", () => {
+  // DEV-001 release 4 (pass 15c; the owner's directive on routing): a client
+  // lands on the home page; an unreadable standing, an account without a
+  // Rosuno User and an inactive account land on the neutral account page,
+  // never on a workspace. The attorney and staff destinations are unchanged.
   const cases = [
     [{ status: "sign-in-required" }, "/sign-in"],
-    [{ status: "unavailable" }, "/client"],
-    [ready({ accountState: null, client: false }), "/client"],
+    [{ status: "unavailable" }, "/account"],
+    [ready({ accountState: null, client: false }), "/account"],
     [ready({ accountState: "pending_verification" }), "/auth/confirm"],
-    [ready({ accountState: "suspended" }), "/client"],
-    [ready({ accountState: "closed" }), "/client"],
-    [ready(), "/client"],
+    [ready({ accountState: "suspended" }), "/account"],
+    [ready({ accountState: "closed" }), "/account"],
+    [ready(), "/"],
+    [ready({ client: false }), "/"],
     [ready({ registrationPath: "attorney" }), "/attorney/apply"],
     [ready({ registrationPath: "attorney", client: false }), "/attorney/apply"],
     [ready({ attorney: "in-progress" }), "/attorney/professional"],
@@ -224,7 +229,7 @@ test("DWR-1. the routing matrix: each standing lands on exactly one fixed destin
     [ready({ staff: true, attorney: "approved" }), "/staff"],
     [ready({ staff: true, registrationPath: "attorney" }), "/staff"],
     // A suspended or closed account holds no workspace, whatever it holds.
-    [ready({ accountState: "suspended", staff: true }), "/client"],
+    [ready({ accountState: "suspended", staff: true }), "/account"],
   ];
   for (const [standing, destination] of cases) {
     assert.equal(
@@ -244,9 +249,10 @@ test("DWR-1. the routing matrix: each standing lands on exactly one fixed destin
   ]);
   assert.ok(Object.isFrozen(WORKSPACE_DESTINATIONS));
   assert.ok(Object.isFrozen(ATTORNEY_DESTINATIONS));
-  // Every destination is a fixed first-party path.
+  // Every destination is a fixed first-party path (DEV-001 pass 15c: the
+  // home page "/" among them).
   for (const destination of WORKSPACE_DESTINATIONS) {
-    assert.match(destination, /^\/[a-z/-]+$/);
+    assert.match(destination, /^\/(?:[a-z][a-z/-]*)?$/);
   }
 });
 
@@ -255,8 +261,8 @@ test("DWR-2. resolved end to end: the owner's defect (attorney entry, confirmed 
     // The reported defect: an account created through the attorney entry,
     // email confirmed, no attorney profile yet.
     [{ account: { registrationPath: "attorney" } }, "/attorney/apply"],
-    [{ account: { registrationPath: "client" } }, "/client"],
-    [{}, "/client"],
+    [{ account: { registrationPath: "client" } }, "/"],
+    [{}, "/"],
     [{ attorney: { profile_state: "applicant" } }, "/attorney/professional"],
     [{ attorney: { profile_state: "under_review" } }, "/attorney/application"],
     // DEV-001 pass 7 (O1): the Overview.
@@ -272,14 +278,14 @@ test("DWR-2. resolved end to end: the owner's defect (attorney entry, confirmed 
       "/attorney/dashboard",
     ],
     [{ user: { account_state: "pending_verification" } }, "/auth/confirm"],
-    [{ user: { account_state: "suspended" } }, "/client"],
-    [{ user: null }, "/client"],
-    // Signed out: sign-in. Anything unreadable: the client workspace.
+    [{ user: { account_state: "suspended" } }, "/account"],
+    [{ user: null }, "/account"],
+    // Signed out: sign-in. Anything unreadable: the neutral account page.
     [{ subject: null }, "/sign-in"],
-    [{ subject: new Error("synthetic") }, "/client"],
-    [{ account: { id: OTHER } }, "/client"],
-    [{ attorney: { profile_state: "verified" } }, "/client"],
-    [{ overrides: { usersOf: async () => UNREADABLE } }, "/client"],
+    [{ subject: new Error("synthetic") }, "/account"],
+    [{ account: { id: OTHER } }, "/account"],
+    [{ attorney: { profile_state: "verified" } }, "/account"],
+    [{ overrides: { usersOf: async () => UNREADABLE } }, "/account"],
   ];
   for (const [options, destination] of cases) {
     const w = world(options);
@@ -304,7 +310,7 @@ test("DWR-2. resolved end to end: the owner's defect (attorney entry, confirmed 
       session: { currentSubject: async () => SUBJECT },
       reads: async () => null,
     }),
-    "/client",
+    "/account",
   );
   assert.equal(
     await resolveWorkspaceDestination({
@@ -313,7 +319,7 @@ test("DWR-2. resolved end to end: the owner's defect (attorney entry, confirmed 
         throw new Error("synthetic");
       },
     }),
-    "/client",
+    "/account",
   );
 });
 
@@ -838,7 +844,9 @@ test("DWR-8. the attorney entry's registration records the hint 'attorney' on ac
   );
   assert.match(
     page,
-    /const queryPath =\n\s+use\(searchParams\)\.path === "attorney" \? "attorney" : "client";/,
+    // DEV-001 pass 15c: the query is read once (path and the booking
+    // continuation), and path alone chooses the card.
+    /const query = use\(searchParams\);\n\s+const queryPath = query\.path === "attorney" \? "attorney" : "client";/,
   );
   assert.match(page, /const attorneyPath = path === "attorney";/);
 });
@@ -1478,12 +1486,24 @@ test("DWR-14. the signed-in site header names no one role's pages, and the appli
     chrome.indexOf("export function SiteFooter"),
   );
   const authenticated = signedIn.slice(signedIn.indexOf(") : ("));
+  // DEV-001 release 4 (pass 15c; the owner's directive: administrators never
+  // appear as clients): a signed-in staff member's header offers "Admin"
+  // (the staff workspace) in place of "Your workspace"; every other signed-in
+  // header keeps the fixed workspace route. Neither names a client or
+  // attorney page.
   assert.deepEqual(
     [...authenticated.matchAll(/href="([^"]+)"/g)].map((m) => m[1]),
-    ["/workspace", "/account"],
+    ["/staff", "/workspace", "/account"],
+  );
+  assert.ok(
+    authenticated
+      .replace(/\s+/g, " ")
+      .includes(
+        '{session === "staff" ? ( <a className="btn btn-quiet btn-sm" href="/staff"> Admin </a> ) : ( <a className="btn btn-quiet btn-sm" href="/workspace"> Your workspace </a> )}',
+      ),
   );
   assert.match(authenticated, /<form action=\{signOut\}>/);
-  assert.doesNotMatch(authenticated, /\/client|\/attorney|\/staff/);
+  assert.doesNotMatch(authenticated, /\/client|\/attorney/);
   // The start is outside the step-up gate (pinned in step-up-routes S2-R4);
   // every attorney page, the application's included, keeps the gate, and
   // the start state says so before anything is started.

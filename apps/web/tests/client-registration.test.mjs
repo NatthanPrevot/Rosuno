@@ -2909,12 +2909,19 @@ test("36. the sign-up page is an accessible design-system form with show and hid
     "react-dom",
     "../../src/application/client-registration.ts",
     "../../src/application/form-operation.ts",
+    // DEV-001 release 4 (pass 15c): the booking continuation's own checks
+    // (selectionContinuationOf rebuilds it; signInPathWith links back with it).
+    "../../src/application/sign-in-continuation.ts",
     "../../src/presentation/design-system.tsx",
     "../../src/presentation/auth-frame.tsx",
     "../../src/presentation/form-entries.ts",
     "../../src/presentation/registration-feedback.tsx",
     "./actions.ts",
   ]);
+  assert.match(
+    code,
+    /^import \{\n {2}selectionContinuationOf,\n {2}signInPathWith,\n\} from "\.\.\/\.\.\/src\/application\/sign-in-continuation\.ts";$/m,
+  );
   assert.match(code, /^import \{ flushSync \} from "react-dom";$/m);
   assert.match(
     code,
@@ -2977,7 +2984,9 @@ test("36. the sign-up page is an accessible design-system form with show and hid
   );
   assert.ok(
     flat.includes(
-      '{checkEmail ? ( <RegistrationSent titleId="sign-up-check-email-title" email={submittedEmail} attorney={attorneyPath} resend={resendConfirmation} onUseDifferentEmail={editAddress} /> ) : null} <div hidden={checkEmail}>',
+      // DEV-001 pass 15c: and the checked booking continuation (client path
+      // only), which the panel offers once the address is confirmed.
+      '{checkEmail ? ( <RegistrationSent titleId="sign-up-check-email-title" email={submittedEmail} attorney={attorneyPath} continuation={selection} resend={resendConfirmation} onUseDifferentEmail={editAddress} /> ) : null} <div hidden={checkEmail}>',
     ),
   );
   assert.ok(
@@ -3107,15 +3116,22 @@ test("36. the sign-up page is an accessible design-system form with show and hid
   // which only chooses the card selected first (the page keys the form on
   // it, so a new query starts afresh). The entry chooses only fixed copy, the
   // aside and the sign-in link's continuation; it confers nothing.
+  // DEV-001 release 4 (pass 15c): the one other query value read,
+  // continuation, is only ever the booking continuation the pure module
+  // rebuilds from its checked parts (selectionContinuationOf), used on the
+  // client path only; it is never posted (the values written stay the fixed
+  // ones pinned above) and never stored.
   assert.ok(
     flat.includes(
-      'const queryPath = use(searchParams).path === "attorney" ? "attorney" : "client"; return <SignUpForm key={queryPath} initialPath={queryPath} />;',
+      'const query = use(searchParams); const queryPath = query.path === "attorney" ? "attorney" : "client"; return ( <SignUpForm key={queryPath} initialPath={queryPath} continuation={selectionContinuationOf(query.continuation)} /> );',
     ),
   );
   assert.match(
     code,
-    /\n {2}const \[path, setPath\] = useState\(initialPath\);\n {2}const attorneyPath = path === "attorney";\n/,
+    /\n {2}const \[path, setPath\] = useState\(initialPath\);\n {2}const attorneyPath = path === "attorney";\n {2}const selection = attorneyPath \? null : continuation;\n/,
   );
+  assert.equal(code.match(/\bquery\.continuation\b/g).length, 1);
+  assert.equal(code.match(/\bselection\b/g).length, 5);
   assert.equal(code.match(/searchParams/g).length, 3);
   assert.doesNotMatch(code, /account_type|setAttorneyPath|FieldGroup/);
   assert.equal(code.match(/<Choice\b/g).length, 1);
@@ -3127,16 +3143,21 @@ test("36. the sign-up page is an accessible design-system form with show and hid
   );
   const attorneyCopy = [
     '<Eyebrow>{attorneyPath ? "Apply to join" : "Sign up"}</Eyebrow>',
-    '{attorneyPath ? "Create your attorney account" : "Create your account"}',
-    '{attorneyPath ? ( <Text tone="muted"> Start with your Rosuno account. Once you confirm your email address, you&apos;ll continue to the attorney application. Creating an account doesn&apos;t verify you or make you visible to clients: your application is reviewed separately. </Text> ) : (',
+    // DEV-001 pass 15c: with a booking continuation, the request's heading
+    // and the statement that its choices are kept.
+    '{attorneyPath ? "Create your attorney account" : selection !== null ? "Create an account to send your request" : "Create your account"}',
+    '{selection !== null ? ( <Text tone="muted"> Your attorney and consultation choices are kept. We will ask you to confirm your email address first; then you can continue your request. </Text>',
+    ') : attorneyPath ? ( <Text tone="muted"> Start with your Rosuno account. Once you confirm your email address, you&apos;ll continue to the attorney application. Creating an account doesn&apos;t verify you or make you visible to clients: your application is reviewed separately. </Text> ) : (',
     // DEV-001 pass 7 (row 29): the design's plain question with a text link
     // to sign in (the attorney entry continuing to its application).
-    '<Text tone="muted"> {attorneyPath ? "Already have a Rosuno account? You\'ll continue to the attorney application." : "Already have an account?"}{" "} <TextLink href={ attorneyPath ? "/sign-in?continuation=%2Fattorney%2Fapply" : "/sign-in" } > Sign in </TextLink> </Text>',
+    // DEV-001 pass 15c: the client's sign-in link keeps the checked booking
+    // continuation (the plain sign-in page without one).
+    '<Text tone="muted"> {attorneyPath ? "Already have a Rosuno account? You\'ll continue to the attorney application." : "Already have an account?"}{" "} <TextLink href={ attorneyPath ? "/sign-in?continuation=%2Fattorney%2Fapply" : signInPathWith(selection) } > Sign in </TextLink> </Text>',
   ];
   for (const piece of attorneyCopy) {
     assert.equal(flat.split(piece).length, 2, piece);
   }
-  assert.equal(code.match(/\battorneyPath\b/g).length, 12);
+  assert.equal(code.match(/\battorneyPath\b/g).length, 13);
   assert.doesNotMatch(
     flat,
     /\b(?:created|sent|success|welcome|verified|signed in)\b/i,
@@ -3218,7 +3239,11 @@ test("36. the sign-up page is an accessible design-system form with show and hid
   );
   assert.deepEqual(
     [...flat.matchAll(/\bhref=\{([^}]+)\}/g)].map((match) => match[1].trim()),
-    ['attorneyPath ? "/sign-in?continuation=%2Fattorney%2Fapply" : "/sign-in"'],
+    // DEV-001 pass 15c: the client's sign-in link keeps the checked booking
+    // continuation (signInPathWith rebuilds it).
+    [
+      'attorneyPath ? "/sign-in?continuation=%2Fattorney%2Fapply" : signInPathWith(selection)',
+    ],
   );
   assert.doesNotMatch(
     source,
@@ -3238,7 +3263,7 @@ test("36. the sign-up page is an accessible design-system form with show and hid
       )
       .replace(/import \{ ATTORNEY_AUTH_ASIDE, AuthFrame, \}/, "")
       .replace(
-        'const queryPath = use(searchParams).path === "attorney" ? "attorney" : "client";',
+        'const queryPath = query.path === "attorney" ? "attorney" : "client";',
         "",
       )
       .replace(/initialPath: "client" \| "attorney"/, "")
@@ -4903,6 +4928,8 @@ test("36a. DEV-001 release 4: the registration feedback panel and the resend req
   assert.deepEqual(importsOf(source), [
     "react",
     "../application/client-registration.ts",
+    // DEV-001 release 4 (pass 15c): the booking continuation's own checks.
+    "../application/sign-in-continuation.ts",
     "./design-system.tsx",
   ]);
   assert.deepEqual(
@@ -4969,11 +4996,27 @@ test("36a. DEV-001 release 4: the registration feedback panel and the resend req
     [...code.matchAll(/\bhref="([^"]+)"/g)].map((m) => m[1]),
     ["/forgot-password"],
   );
+  // DEV-001 release 4 (pass 15c): the client's sign-in link keeps the
+  // checked booking continuation (signInPathWith rebuilds it; the plain
+  // sign-in page without one), and with one the panel offers to continue
+  // the request once confirmed: the selection page's own path, rebuilt from
+  // the checked parts again (never on the attorney entry).
   assert.ok(
     flat.includes(
-      'href={ attorney ? "/sign-in?continuation=%2Fattorney%2Fapply" : "/sign-in" }',
+      'href={ attorney ? "/sign-in?continuation=%2Fattorney%2Fapply" : signInPathWith(continuation) }',
     ),
   );
+  assert.ok(
+    code.includes(
+      "  const resume = attorney ? null : selectionContinuationOf(continuation);\n",
+    ),
+  );
+  assert.ok(
+    flat.includes(
+      '{resume === null ? null : ( <div className="rz-auth-sent__resume"> <a className="btn btn-ink" href={resume}> I’ve confirmed — continue my request </a> </div> )}',
+    ),
+  );
+  assert.equal(code.match(/\bhref=\{/g).length, 2);
   assert.doesNotMatch(
     source,
     /\b(?:demo|fake|mock|sample|dummy|lorem|ipsum|todo|fixme)\b|@[a-z0-9-]+\.[a-z]{2,}|WCAG|certif/i,
@@ -5518,7 +5561,9 @@ test("38. registration navigation is fixed first-party links on the sign-in and 
   const chrome = codeOf(read("src/presentation/site-chrome.tsx"));
   assert.match(
     home,
-    /<SitePage session=\{view\.session\} signOut=\{signOut\}>/,
+    // DEV-001 pass 15c: the header's session from the shell view and, for a
+    // signed-in request, the account standing (a staff member's header).
+    /<SitePage session=\{await siteSessionFor\(view\)\} signOut=\{signOut\}>/,
   );
   assert.equal(chrome.match(/href="\/sign-up"/g).length, 1);
   assert.equal(chrome.match(/href="\/sign-in"/g).length, 1);

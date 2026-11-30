@@ -21,6 +21,10 @@ import {
   INITIAL_RESEND_STATE,
   type ResendState,
 } from "../application/client-registration.ts";
+import {
+  selectionContinuationOf,
+  signInPathWith,
+} from "../application/sign-in-continuation.ts";
 import { Button, Icon, TextField, TextLink } from "./design-system.tsx";
 
 // How long the browser waits before offering another request.
@@ -153,6 +157,7 @@ export function RegistrationSent({
   titleId,
   email,
   attorney,
+  continuation = null,
   resend,
   onUseDifferentEmail,
 }: {
@@ -161,9 +166,16 @@ export function RegistrationSent({
   // (the page was submitted without scripts).
   readonly email: string | null;
   readonly attorney: boolean;
+  // DEV-001 pass 15c: the checked booking continuation the client's sign-up
+  // keeps, or null. The panel offers to continue the request once the
+  // address is confirmed (the selection page decides its own access and
+  // asks a signed-out visitor to sign in, keeping the request), and the
+  // sign-in link carries it; both are rebuilt from the checked path again.
+  readonly continuation?: string | null;
   readonly resend: ResendAction;
   readonly onUseDifferentEmail: () => void;
 }) {
+  const resume = attorney ? null : selectionContinuationOf(continuation);
   return (
     <div className="rz-auth-sent">
       <span className="rz-auth-sent__icon" aria-hidden="true">
@@ -215,10 +227,19 @@ export function RegistrationSent({
           <span>
             {attorney
               ? "You’ll continue to your attorney application."
-              : "You’ll continue to your Rosuno account."}
+              : resume !== null
+                ? "Come back here and continue your request: your attorney and consultation choices are kept."
+                : "You’ll continue to your Rosuno account."}
           </span>
         </li>
       </ol>
+      {resume === null ? null : (
+        <div className="rz-auth-sent__resume">
+          <a className="btn btn-ink" href={resume}>
+            I’ve confirmed — continue my request
+          </a>
+        </div>
+      )}
       <section
         className="rz-auth-sent__help"
         aria-labelledby={`${titleId}-help`}
@@ -247,7 +268,9 @@ export function RegistrationSent({
         Already have an account?{" "}
         <TextLink
           href={
-            attorney ? "/sign-in?continuation=%2Fattorney%2Fapply" : "/sign-in"
+            attorney
+              ? "/sign-in?continuation=%2Fattorney%2Fapply"
+              : signInPathWith(continuation)
           }
         >
           Sign in

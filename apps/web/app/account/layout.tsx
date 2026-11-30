@@ -18,10 +18,13 @@ export default async function AccountLayout({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
+  // DEV-001 pass 15c: one area, so a page drawn in the staff frame (the
+  // sign-in security pages of a staff member) fills the window below the
+  // strip, as in the staff layout.
   return (
-    <>
+    <div className="rz-acct-area">
       <SignedInStrip area={null} />
       {children}
-    </>
+    </div>
   );
 }

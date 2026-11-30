@@ -28,7 +28,15 @@
 //
 // Every answer is read strictly: an unexpected column, value or combination
 // makes the whole standing unavailable, and an unavailable standing lands on
-// the client workspace (fail closed), a signed-out request on sign-in.
+// the neutral account page (fail closed: it shows only what it can read and
+// opens no workspace), a signed-out request on sign-in.
+//
+// DEV-001 release 4 (pass 15c; the owner's directive on routing): a client
+// lands on the home page, not the client workspace; an account whose
+// standing cannot be read, that holds no Rosuno User or whose account is not
+// active lands on the neutral account page (/account), which says what it
+// can and links only to what the account holds. The attorney and staff
+// destinations are unchanged.
 
 import {
   attempt,
@@ -477,6 +485,8 @@ export async function resolveAccountStanding(
 // DEV-001 pass 7 (hosted run observation O1): an approved attorney lands on
 // the workspace Overview (/attorney/dashboard, the design's home of the
 // attorney workspace), not the restricted entry page at /attorney.
+// DEV-001 release 4 (pass 15c): a client lands on the home page ("/"), and
+// an unreadable or inactive account on the neutral account page.
 export const WORKSPACE_DESTINATIONS = Object.freeze([
   "/staff",
   "/attorney/dashboard",
@@ -484,6 +494,8 @@ export const WORKSPACE_DESTINATIONS = Object.freeze([
   "/attorney/application",
   "/attorney/apply",
   "/client",
+  "/",
+  "/account",
   "/auth/confirm",
   "/sign-in",
 ] as const);
@@ -508,10 +520,11 @@ export const ATTORNEY_DESTINATIONS: Readonly<
 // The one destination for a standing: staff first, then an existing
 // attorney profile by its standing, then an account created through the
 // attorney entry with no attorney profile yet (start the application), then
-// the client workspace. A signed-out request goes to sign-in; an unreadable
-// standing, an account without a Rosuno User, or a suspended or closed
-// account fails closed to the client workspace (which refuses it itself); a
-// User whose confirmed setup did not finish goes to the finish step.
+// the home page (DEV-001 pass 15c: a client's landing page). A signed-out
+// request goes to sign-in; an unreadable standing, an account without a
+// Rosuno User, or a suspended or closed account fails closed to the neutral
+// account page (which opens no workspace and decides what it shows itself);
+// a User whose confirmed setup did not finish goes to the finish step.
 export function workspaceDestinationOf(
   standing: AccountStanding,
 ): WorkspaceDestination {
@@ -519,13 +532,13 @@ export function workspaceDestinationOf(
     return "/sign-in";
   }
   if (standing.status !== "ready") {
-    return "/client";
+    return "/account";
   }
   if (standing.accountState === "pending_verification") {
     return "/auth/confirm";
   }
   if (standing.accountState !== "active") {
-    return "/client";
+    return "/account";
   }
   if (standing.staff) {
     return "/staff";
@@ -536,7 +549,7 @@ export function workspaceDestinationOf(
   if (standing.registrationPath === "attorney") {
     return "/attorney/apply";
   }
-  return "/client";
+  return "/";
 }
 
 export async function resolveWorkspaceDestination(
@@ -545,8 +558,25 @@ export async function resolveWorkspaceDestination(
   try {
     return workspaceDestinationOf(await resolveAccountStanding(sources));
   } catch {
-    return "/client";
+    return "/account";
   }
+}
+
+// DEV-001 release 4 (pass 15c): which public header a signed-in request
+// sees: a staff member's (an Admin link) or every other account's (the
+// fixed workspace route). It confers nothing; the staff workspace decides
+// its own access.
+export type SiteSessionKind = "anonymous" | "authenticated" | "staff";
+
+export function siteSessionOf(standing: AccountStanding): SiteSessionKind {
+  if (standing.status === "sign-in-required") {
+    return "anonymous";
+  }
+  return standing.status === "ready" &&
+    standing.accountState === "active" &&
+    standing.staff
+    ? "staff"
+    : "authenticated";
 }
 
 // ---------------------------------------------------------------------------
@@ -682,6 +712,11 @@ export function accountSummaryOf(
     role === "attorney" &&
     standing.attorney !== null &&
     standing.attorney !== "approved";
+  // DEV-001 release 4 (pass 15c; the owner's directive: administrators
+  // never appear as clients while signing in): on the account pages (the
+  // sign-in security pages among them), a staff member's strip lists no
+  // client workspace: staff takes precedence there.
+  const staffFirst = area === null && role === "staff";
   return Object.freeze({
     email: standing.email,
     displayName: standing.displayName,
@@ -690,7 +725,10 @@ export function accountSummaryOf(
     standingHref: application ? "/attorney/application" : null,
     workspaces: Object.freeze(
       workspacesOf(standing)
-        .filter((link) => link.role !== role)
+        .filter(
+          (link) =>
+            link.role !== role && !(staffFirst && link.role === "client"),
+        )
         .map((link) => Object.freeze({ href: link.href, label: link.label })),
     ),
   });

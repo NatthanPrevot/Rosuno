@@ -16,6 +16,8 @@
 // DEV-001 release 4: the setup in plain words (what an authenticator app is,
 // then scan, or enter the key, then the code); the QR code the setup form
 // shows is drawn from the server's strict reading of the provider's picture.
+// DEV-001 release 4 (pass 15c): for a staff member, every state is drawn in
+// the staff frame (StaffSecurityFrame); the forms and checks are unchanged.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -38,6 +40,7 @@ import {
   Surface,
   Text,
 } from "../../../src/presentation/design-system.tsx";
+import { StaffSecurityFrame } from "../../../src/presentation/staff-security-frame.tsx";
 import { EnrollmentForms } from "./forms.tsx";
 
 export const metadata: Metadata = {
@@ -47,11 +50,25 @@ export const metadata: Metadata = {
 
 function SecurityFrame({
   title,
+  staff = false,
   children,
 }: {
   readonly title: string;
+  // DEV-001 pass 15c: the page serves a staff member: the staff frame.
+  readonly staff?: boolean;
   readonly children: ReactNode;
 }) {
+  if (staff) {
+    return (
+      <StaffSecurityFrame
+        titleId="account-security-title"
+        title={title}
+        subtitle="Admin · Sign-in security"
+      >
+        <Stack>{children}</Stack>
+      </StaffSecurityFrame>
+    );
+  }
   // DEV-001 release 4: the account card on the design's paper page, as the
   // sign-in card is drawn.
   return (
@@ -146,7 +163,7 @@ export default async function AccountSecurityPage({
       );
     }
     return (
-      <SecurityFrame title="Secure your account">
+      <SecurityFrame title="Secure your account" staff={view.kind === "staff"}>
         <SetUpIntroduction />
         <EnrollmentForms kind={view.kind} to={view.target} />
       </SecurityFrame>
@@ -154,7 +171,10 @@ export default async function AccountSecurityPage({
   }
   if (view.status === "step-up-required") {
     return (
-      <SecurityFrame title="Authenticator app set up">
+      <SecurityFrame
+        title="Authenticator app set up"
+        staff={view.kind === "staff"}
+      >
         <Text tone="muted">
           An authenticator app is set up for this account. Confirm a code from
           it to continue.
@@ -169,7 +189,7 @@ export default async function AccountSecurityPage({
   }
   if (view.status === "protected") {
     return (
-      <SecurityFrame title="Sign-in confirmed">
+      <SecurityFrame title="Sign-in confirmed" staff={view.kind === "staff"}>
         <Alert tone="success" title="Authenticator app set up" role="status">
           This session is confirmed with a code from your authenticator app.
         </Alert>

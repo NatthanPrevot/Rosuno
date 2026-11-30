@@ -1304,7 +1304,9 @@ test("S5-13. the public navigation is the fixed list of public pages, linked as 
   // whose primary navigation is fixed first-party links.
   assert.match(
     codeOf(read("app/page.tsx")),
-    /<SitePage session=\{view\.session\} signOut=\{signOut\}>/,
+    // DEV-001 pass 15c: the header's session from the shell view and, for a
+    // signed-in request, the account standing (a staff member's header).
+    /<SitePage session=\{await siteSessionFor\(view\)\} signOut=\{signOut\}>/,
   );
   assert.deepEqual(
     [

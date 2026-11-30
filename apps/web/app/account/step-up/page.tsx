@@ -10,6 +10,13 @@
 // return to; the server checks it against the principal's own kinds and
 // returns only to a fixed address. The page reads no route parameter,
 // header, or cookie of its own.
+//
+// DEV-001 release 4 (pass 15c; the owner's directive: administrators never
+// appear as clients while signing in): when the page serves a staff member
+// (the principal kind the use case decided), each state is drawn in the
+// staff frame with staff wording (StaffSecurityFrame); the account strip
+// above lists no client workspace for a staff member. The states, the form,
+// the destinations and every check are unchanged.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -28,6 +35,7 @@ import {
   Surface,
   Text,
 } from "../../../src/presentation/design-system.tsx";
+import { StaffSecurityFrame } from "../../../src/presentation/staff-security-frame.tsx";
 import { StepUpForm } from "./forms.tsx";
 
 export const metadata: Metadata = {
@@ -37,11 +45,25 @@ export const metadata: Metadata = {
 
 function StepUpFrame({
   title,
+  staff = false,
   children,
 }: {
   readonly title: string;
+  // DEV-001 pass 15c: the page serves a staff member.
+  readonly staff?: boolean;
   readonly children: ReactNode;
 }) {
+  if (staff) {
+    return (
+      <StaffSecurityFrame
+        titleId="step-up-title"
+        title={title}
+        subtitle="Admin · Sign-in security"
+      >
+        <Stack>{children}</Stack>
+      </StaffSecurityFrame>
+    );
+  }
   // DEV-001 release 4: the account card on the design's paper page, as the
   // sign-in card is drawn.
   return (
@@ -72,23 +94,29 @@ export default async function StepUpPage({
   const { to } = await searchParams;
   const view = await resolveStepUp(AUTHENTICATOR_SOURCES, to);
   if (view.status === "ready") {
+    const staff = view.kind === "staff";
     return (
-      <StepUpFrame title="Confirm your sign-in">
+      <StepUpFrame
+        title={staff ? "Confirm your staff sign-in" : "Confirm your sign-in"}
+        staff={staff}
+      >
         <Text tone="muted">
-          Open your authenticator app and enter the 6-digit code it shows for
-          Rosuno. Attorney and staff accounts confirm each sign-in this way.
+          {staff
+            ? "Open your authenticator app and enter the 6-digit code it shows for Rosuno. Staff accounts confirm each sign-in this way before the administration workspace opens."
+            : "Open your authenticator app and enter the 6-digit code it shows for Rosuno. Attorney and staff accounts confirm each sign-in this way."}
         </Text>
         <StepUpForm to={view.target} />
       </StepUpFrame>
     );
   }
   if (view.status === "set-up-required") {
+    const staff = view.kind === "staff";
     return (
-      <StepUpFrame title="Set up an authenticator app first">
+      <StepUpFrame title="Set up an authenticator app first" staff={staff}>
         <Text tone="muted">
-          Attorney and staff accounts confirm each sign-in with a 6-digit code
-          from an authenticator app. None is set up for this account yet; it
-          takes about two minutes.
+          {staff
+            ? "Staff accounts confirm each sign-in with a 6-digit code from an authenticator app. None is set up for this account yet; it takes about two minutes."
+            : "Attorney and staff accounts confirm each sign-in with a 6-digit code from an authenticator app. None is set up for this account yet; it takes about two minutes."}
         </Text>
         <Cluster>
           <ButtonLink
@@ -103,7 +131,7 @@ export default async function StepUpPage({
   }
   if (view.status === "stepped-up") {
     return (
-      <StepUpFrame title="Sign-in confirmed">
+      <StepUpFrame title="Sign-in confirmed" staff={view.kind === "staff"}>
         <Alert tone="success" title="Already confirmed" role="status">
           This session is already confirmed with a code from your authenticator
           app.

@@ -1633,7 +1633,12 @@ test("10. the sign-in page is an accessible design-system form that shows only f
     used,
     [...imported, "AuthFrame", "ResendConfirmation"].sort(),
   );
-  assert.equal(code.match(/<AuthFrame>/g)?.length, 1);
+  // DEV-001 release 4 (pass 15c; the owner's directive: administrators never
+  // appear as clients while signing in): the frame's statement is chosen
+  // only from the fixed copy's audience: neutral by default, the client's
+  // for a booking continuation, the attorney's for the application.
+  assert.equal(code.match(/<AuthFrame\b/g)?.length, 1);
+  assert.ok(code.includes("<AuthFrame aside={asideOf(entry.audience)}>"));
   // MVP-001 S5: besides the form, the one native element is the hidden
   // continuation field pinned above.
   assert.deepEqual(

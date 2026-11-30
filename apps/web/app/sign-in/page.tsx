@@ -19,7 +19,7 @@ import {
   TextField,
   TextLink,
 } from "../../src/presentation/design-system.tsx";
-import { AuthFrame } from "../../src/presentation/auth-frame.tsx";
+import { AuthFrame, asideOf } from "../../src/presentation/auth-frame.tsx";
 import { keepEntries } from "../../src/presentation/form-entries.ts";
 import { ResendConfirmation } from "../../src/presentation/registration-feedback.tsx";
 import { signInEntryOf } from "../../src/presentation/sign-in-entry.ts";
@@ -48,6 +48,13 @@ import { signIn } from "./actions.ts";
 // the registration's own resend action (its own abuse limits and one neutral
 // answer). The address is read from the form's email field when it is
 // submitted, for that offer only; the password never is.
+//
+// DEV-001 release 4 (pass 15c; the owner's directive: administrators never
+// appear as clients while signing in): the plain card is role-neutral
+// ("Sign in to Rosuno") beside the neutral statement; the checked
+// continuation's fixed copy chooses another statement only for a booking or
+// the application (asideOf). With a booking continuation, "Create an
+// account" carries it to the sign-up page (rebuilt from the checked path).
 export default function SignInPage({
   searchParams,
 }: {
@@ -73,7 +80,7 @@ export default function SignInPage({
   // DEV-001 pass 7: the design's heading, lead and sign-up link.
   const entry = signInEntryOf(continuation);
   return (
-    <AuthFrame>
+    <AuthFrame aside={asideOf(entry.audience)}>
       <Surface emphasis="raised" labelledBy="sign-in-title">
         <Stack>
           <Eyebrow>Rosuno</Eyebrow>

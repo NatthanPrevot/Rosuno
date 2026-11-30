@@ -72,6 +72,7 @@ import {
 } from "../../../src/presentation/request-labels.ts";
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../sign-in/actions.ts";
+import { siteSessionFor } from "../../site-session.ts";
 
 export const metadata: Metadata = {
   title: "Attorney profile",
@@ -117,13 +118,15 @@ export default async function AttorneyProfilePage({
     notFound();
   }
   const shell = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);
+  // DEV-001 pass 15c: a staff member's header offers the staff workspace.
+  const session = await siteSessionFor(shell);
   if (view.status !== "ready") {
     await logRequestEvent("warn", "discovery.view_unavailable", {
       route: "/attorneys/[attorney]",
       outcome: view.status,
     });
     return (
-      <SitePage session={shell.session} signOut={signOut}>
+      <SitePage session={session} signOut={signOut}>
         <section className="wrap pg l-pt28 rz-section-end">
           <h1 className="h2 l-fs40" data-rz="profile.title" id="profile-title">
             Attorney profile
@@ -187,7 +190,7 @@ export default async function AttorneyProfilePage({
     }),
   );
   return (
-    <SitePage session={shell.session} signOut={signOut}>
+    <SitePage session={session} signOut={signOut}>
       <section className="wrap pg l-pt28 rz-section-end rz-profile">
         <nav className="crumbs" aria-label="Breadcrumb">
           <a href="/">Home</a>

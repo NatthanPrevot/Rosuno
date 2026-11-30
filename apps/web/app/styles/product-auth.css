@@ -155,6 +155,13 @@
 .rz .rz-auth-sent__actions .btn-quiet {
   padding-left: 0;
 }
+/* DEV-001 release 4 (pass 15c): with a request kept through sign-up, the way back to it once confirmed. */
+.rz .rz-auth-sent__resume {
+  display: flex;
+}
+.rz .rz-auth-sent__resume .btn {
+  width: 100%;
+}
 
 /* DEV-001 release 4: the request for another confirmation email (sign-up panel and sign-in): the button, the wait
    in seconds beside it, and the one neutral answer below. */

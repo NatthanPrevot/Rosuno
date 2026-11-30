@@ -170,7 +170,9 @@ test("PE-2. the entry points are reachable from the home page and the client wor
   const footer = chrome.slice(chrome.indexOf("SITE_FOOTER"));
   assert.match(
     home,
-    /<SitePage session=\{view\.session\} signOut=\{signOut\}>/,
+    // DEV-001 pass 15c: the header's session from the shell view and, for a
+    // signed-in request, the account standing (a staff member's header).
+    /<SitePage session=\{await siteSessionFor\(view\)\} signOut=\{signOut\}>/,
   );
   assert.equal(footer.match(/href: "\/help"/g).length, 1);
   assert.equal(footer.match(/href: "\/privacy"/g).length, 1);

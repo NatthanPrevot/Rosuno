@@ -9,10 +9,12 @@
 // the application status page while it is reviewed, suspended or removed,
 // the attorney workspace once approved); an account created through the
 // attorney entry with no attorney profile to start the application; and the
-// client workspace otherwise. A request that is not signed in goes to
-// sign-in; anything unreadable fails closed to the client workspace, which
-// decides its own access again, as every destination does. Nothing the
-// caller sends chooses the destination, and it confers nothing.
+// home page otherwise (DEV-001 pass 15c: a client's landing page). A request
+// that is not signed in goes to sign-in; anything unreadable, an account
+// without a Rosuno User or an inactive account fails closed to the neutral
+// account page, which decides what it shows again, as every destination
+// does. Nothing the caller sends chooses the destination, and it confers
+// nothing.
 
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
