@@ -502,6 +502,20 @@
 }
 .rz .rz-pf-more {
   margin-top: 8px;
+  color: var(--ink);
+  font-weight: 500;
+}
+/* The booking panel's length chips leave room for a price written with its currency code. */
+.rz .rz-book .dur.cmp .dopt {
+  padding: 0 8px 0 10px;
+  gap: 6px;
+}
+.rz .rz-book .dopt .tx {
+  min-width: 0;
+}
+.rz .rz-book .dopt .dv {
+  font-size: 14px;
+  white-space: nowrap;
 }
 .rz .rz-pf-stars {
   gap: 1px;
@@ -634,5 +648,44 @@
   }
   .rz-pf-preview .rz-pf-name {
     font-size: 26px !important;
+  }
+}
+/* DEV-001 pass 15c: a card's listed price written with its currency code ("USD 160.00") fits its chip instead of
+   ending in an ellipsis. */
+.rz .acard .rz-dopt .dv {
+  font-size: 15px;
+}
+.rz .acard .rz-dopt {
+  padding-left: 10px;
+  padding-right: 8px;
+}
+/* DEV-001 pass 15c: in a very narrow editor frame (a phone), the preview's portrait sits above the name and the facts
+   take one column, so nothing is cut or broken mid-word (over the design's phone rules, which are !important). */
+@container (max-width: 420px) {
+  .rz-pf-preview .pm2-l {
+    padding: 16px 14px 6px !important;
+  }
+  .rz-pf-preview .pm2-head {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 12px !important;
+  }
+  .rz-pf-preview .pm2-head .pm-portrait {
+    width: 72px;
+  }
+  .rz-pf-preview .pm2-facts {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .rz-pf-preview .rz-pf-pills .pill {
+    height: auto;
+    border-radius: 10px;
+    white-space: normal;
+  }
+  .rz-pf-preview .rz-pf-name {
+    font-size: 22px !important;
+  }
+  .rz-pf-preview .pm2-rh,
+  .rz-pf-preview .pm2-rb {
+    padding-left: 14px !important;
+    padding-right: 14px !important;
   }
 }

@@ -1442,7 +1442,8 @@
 
 /* DEV-001 release 4 (pass 15c): the review queue (app/staff/verification): names and lists wrap instead of being cut
    with an ellipsis, the status pill keeps one line in a column as wide as it, and Submitted shows its time on a quieter
-   line below the date. */
+   line below the date. The status column is wide enough for the longest pill, the same on every row (a phone keeps the
+   stacked row's narrower pill). */
 .W.st .rz-st-queue {
   min-width: 0;
 }
@@ -1471,13 +1472,19 @@
   .W.st .st-split .rz-st-queue .st-thead[data-cols="6"],
   .W.st .st-split .rz-st-queue .st-row[data-cols="6"] {
     grid-template-columns:
-      minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.85fr)
-      minmax(0, 0.6fr) max-content;
+      minmax(0, 1.05fr) minmax(0, 1fr) minmax(0, 1fr) minmax(92px, 0.8fr)
+      minmax(56px, 0.55fr) 178px;
   }
 }
 @media (max-width: 700px) {
+  /* A phone keeps the pass-15a pill width beside the stacked details, so the details keep their room. */
   .W.st .st-split .rz-st-queue .st-row > .st-cell.pc .pill {
-    max-width: none;
+    max-width: 128px;
+    white-space: normal;
+    align-items: flex-start;
+  }
+  .W.st .st-split .rz-st-queue .st-row > .st-cell.pc .pill i {
+    margin-top: 5px;
   }
   .W.st .rz-st-queue .rz-st-time {
     display: inline;

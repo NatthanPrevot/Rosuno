@@ -818,8 +818,8 @@ function ApplicationWizard({
       ) : null}
       {current === "review" ? (
         <>
-          {account === null ? null : (
-            <ul className="rz-ap-summary">
+          <ul className="rz-ap-summary">
+            {account === null ? null : (
               <li>
                 <span className="rz-ap-summary__t">
                   <span className="sm l-fw600">Your account</span>
@@ -833,9 +833,7 @@ function ApplicationWizard({
                   View
                 </a>
               </li>
-            </ul>
-          )}
-          <ul className="rz-ap-summary">
+            )}
             {(
               [
                 [
@@ -1006,27 +1004,25 @@ function WaitlistWarning({
         review ? "Your application can't be sent yet" : "Not open on Rosuno yet"
       }
     >
-      <Stack gap="tight">
-        <Text>
-          Rosuno isn&apos;t open in{" "}
-          {[...new Set(drafts.map((d) => d.jurisdiction))].join(", ")} yet, so
-          these practice areas can&apos;t be sent with your application. Open
-          each one and withdraw it to submit now; you can request it again once
-          Rosuno opens there.
-        </Text>
-        <ul className="rz-ap-waitlist">
-          {drafts.map((draft) => (
-            <li key={draft.id}>
-              <a
-                className="link sm"
-                href={`/attorney/practice-areas/requests/${draft.id}`}
-              >
-                {`${draft.practiceArea} (${draft.jurisdiction})`}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </Stack>
+      <p>
+        Rosuno isn&apos;t open in{" "}
+        {[...new Set(drafts.map((d) => d.jurisdiction))].join(", ")} yet, so
+        these practice areas can&apos;t be sent with your application. Open each
+        one and withdraw it to submit now; you can request it again once Rosuno
+        opens there.
+      </p>
+      <ul className="rz-ap-waitlist">
+        {drafts.map((draft) => (
+          <li key={draft.id}>
+            <a
+              className="link sm"
+              href={`/attorney/practice-areas/requests/${draft.id}`}
+            >
+              {`${draft.practiceArea} (${draft.jurisdiction})`}
+            </a>
+          </li>
+        ))}
+      </ul>
     </Alert>
   );
 }

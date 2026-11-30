@@ -687,18 +687,26 @@ function StatusPage({
                   title={request.practiceArea}
                   detail={request.jurisdiction}
                   action={
-                    request.complete ? undefined : (
+                    request.complete && !request.waitlist ? undefined : (
                       <Action href="/attorney/professional?step=practice-areas">
-                        Finish
+                        {request.waitlist ? "Review" : "Finish"}
                       </Action>
                     )
                   }
                   pill={
-                    <StatusPill tone={request.complete ? "neutral" : "warning"}>
-                      {request.complete
-                        ? "Sent with your application"
-                        : "To finish"}
-                    </StatusPill>
+                    // DEV-001 pass 15c: a draft where Rosuno is not open yet
+                    // can't be sent with the application.
+                    request.waitlist ? (
+                      <StatusPill tone="warning">Not open yet</StatusPill>
+                    ) : (
+                      <StatusPill
+                        tone={request.complete ? "neutral" : "warning"}
+                      >
+                        {request.complete
+                          ? "Sent with your application"
+                          : "To finish"}
+                      </StatusPill>
+                    )
                   }
                 />
               ))}

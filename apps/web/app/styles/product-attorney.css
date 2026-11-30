@@ -762,8 +762,9 @@
   text-align: left;
 }
 .rz .rz-ap-waitlist {
-  margin: 0;
+  margin: 6px 0 0;
   padding-left: 18px;
+  list-style: disc;
   display: flex;
   flex-direction: column;
   gap: 4px;
