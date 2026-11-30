@@ -111,6 +111,10 @@ export function createAttorneyProfessionalReads(
         // history (the database derives the caller; no argument).
         applicationHistory: async () =>
           rowsResultOf(await client.rpc("attorney_application_history")),
+        // DEV-001 release 4 (20261209010000): the caller's own listing
+        // readiness (the database derives the caller; no argument).
+        listingReadiness: async () =>
+          rowsResultOf(await client.rpc("attorney_listing_readiness")),
       } satisfies AttorneyProfessionalReads,
       deadlineMs,
     );

@@ -3,19 +3,26 @@
 // Availability "What clients see" and "Times a client can pick"; PASS3
 // A-PROF-1, A-PRICE-1 and A-AVL-2).
 //
-// Two existing reads, each deciding access again, and nothing else: the
+// Existing reads, each deciding access again, and nothing else: the
 // attorney's own professional setup (the trusted session, the request's own
 // Auth user, its active User and its own Attorney Profile: the stage, the
 // licensed jurisdictions with their waitlist state and the recorded
 // eligibility determinations), then, once the profile is approved, for each
 // licensed jurisdiction the public profile read exactly as a visitor's page
-// makes it (public_attorney_profile and public_attorney_offers: whether the
-// profile is listed there, its offered windows and its listed prices). No
-// new database read: what a visitor sees is read as a visitor reads it, so
-// nothing is shown to the attorney that the public profile does not show.
+// makes it (public_attorney_profile and public_attorney_offers: its offered
+// windows and its listed prices), so nothing is shown to the attorney that
+// the public profile does not show.
+//
+// DEV-001 release 4: and the attorney's own listing readiness
+// (attorney_listing_readiness, 20261209010000): whether the profile is
+// listed in each jurisdiction now, by the directory's own rule, and the live
+// facts that keep it from being listed there (never a recorded determination,
+// which listing does not use). Whether a listing is listed is the readiness
+// read's answer when it could be made, else the public profile read's.
 // It never throws.
 
 import {
+  resolveListingReadiness,
   resolveProfessionalSetup,
   type AttorneyProfessionalSources,
   type EligibilityView,
@@ -25,7 +32,14 @@ import {
   type DiscoverySources,
   type ProfileView,
 } from "./discovery.ts";
+import {
+  listedAnywhere,
+  listingGapsOf,
+  type JurisdictionReadiness,
+  type ListingGap,
+} from "./listing-readiness.ts";
 import type { ProfileState } from "./professional-records.ts";
+import type { StepUpRequired } from "./session-assurance.ts";
 
 // The most jurisdictions a public profile lists (public_attorney_profile's
 // own bound), so the most public reads one listing asks.
@@ -39,6 +53,9 @@ export type OwnListing = {
   // The public profile read in this jurisdiction (after approval only):
   // "ready" is listed; anything else is not, or could not be read.
   readonly profile: ProfileView | null;
+  // DEV-001 release 4: the jurisdiction's listing readiness, or null when
+  // the readiness read could not be made (or did not answer it).
+  readonly readiness: JurisdictionReadiness | null;
 };
 
 export type OwnListingsView =
@@ -52,6 +69,13 @@ export type OwnListingsView =
       readonly stage: ProfileState;
       readonly eligibility: readonly EligibilityView[];
       readonly listings: readonly OwnListing[];
+      // DEV-001 release 4: the licences by id (their numbers), for naming
+      // the record a gap concerns.
+      readonly licenses: readonly {
+        readonly id: string;
+        readonly jurisdictionId: string;
+        readonly licenseNumber: string;
+      }[];
     };
 
 const UNAVAILABLE = Object.freeze({ status: "unavailable" } as const);
@@ -74,6 +98,8 @@ export async function resolveOwnListings(
       ),
     ].slice(0, MAX_OWN_LISTINGS);
     const approved = setup.stage === "approved";
+    const readiness = await resolveListingReadiness(professional);
+    const rows = readiness.status === "ready" ? readiness.rows : [];
     const listings = await Promise.all(
       licensed.map(async ([jurisdictionId, { jurisdiction, waitlist }]) =>
         Object.freeze({
@@ -87,6 +113,8 @@ export async function resolveOwnListings(
                 jurisdictionId,
               )
             : null,
+          readiness:
+            rows.find((row) => row.jurisdictionId === jurisdictionId) ?? null,
         }),
       ),
     );
@@ -96,52 +124,62 @@ export async function resolveOwnListings(
       stage: setup.stage,
       eligibility: setup.eligibility,
       listings: Object.freeze(listings),
+      licenses: Object.freeze(
+        setup.licenses.map((license) =>
+          Object.freeze({
+            id: license.id,
+            jurisdictionId: license.jurisdictionId,
+            licenseNumber: license.licenseNumber,
+          }),
+        ),
+      ),
     });
   } catch {
     return UNAVAILABLE;
   }
 }
 
-// Whether the public profile read says the profile is listed.
+// Whether the profile is listed: the readiness read's answer (the directory's
+// own rule, now), else whether the public profile read shows it.
 export function isListed(listing: OwnListing): boolean {
-  return listing.profile?.status === "ready";
+  return listing.readiness !== null
+    ? listing.readiness.listed
+    : listing.profile?.status === "ready";
 }
 
-// What the attorney's own records say about a jurisdiction where the profile
-// is not listed, from facts the setup already answered (never a guess at the
-// public read's reasons): the jurisdiction is not open yet, or no recorded
-// determination says the attorney is eligible there. Null when neither fact
-// explains it.
-export type NotListedFact =
-  | { readonly kind: "waitlist" }
-  | { readonly kind: "no-determination" }
-  | {
-      readonly kind: "determination";
-      readonly result: EligibilityView["result"];
-      readonly evaluatedAt: string;
-    };
-
-export function notListedFactOf(
+// DEV-001 release 4: what keeps a jurisdiction where the profile is not
+// listed from listing it, from the readiness read's own facts; null when the
+// readiness read could not answer it (never a guess).
+export function notListedGapsOf(
   listing: OwnListing,
-  eligibility: readonly EligibilityView[],
-): NotListedFact | null {
-  if (listing.waitlist) {
-    return Object.freeze({ kind: "waitlist" });
+): readonly ListingGap[] | null {
+  return listing.readiness === null ? null : listingGapsOf(listing.readiness);
+}
+
+// DEV-001 release 4: whether the attorney is listed anywhere now, for the
+// workspace's Talk Now switch (the readiness read; it changes nothing).
+export type ListingStatusState =
+  | { readonly status: "sign-in-required" }
+  | { readonly status: "denied" }
+  | { readonly status: "unavailable" }
+  | { readonly status: "no-application" }
+  | {
+      readonly status: "ready";
+      readonly approved: boolean;
+      readonly listed: boolean;
+    }
+  | StepUpRequired;
+
+export async function resolveListingStatus(
+  professional: AttorneyProfessionalSources,
+): Promise<ListingStatusState> {
+  const readiness = await resolveListingReadiness(professional);
+  if (readiness.status !== "ready") {
+    return readiness;
   }
-  const recorded = eligibility.find(
-    (entry) =>
-      entry.jurisdiction === listing.jurisdiction &&
-      entry.context === "Jurisdiction",
-  );
-  if (recorded === undefined) {
-    return Object.freeze({ kind: "no-determination" });
-  }
-  if (recorded.result !== "eligible") {
-    return Object.freeze({
-      kind: "determination",
-      result: recorded.result,
-      evaluatedAt: recorded.evaluatedAt,
-    });
-  }
-  return null;
+  return Object.freeze({
+    status: "ready",
+    approved: readiness.stage === "approved",
+    listed: listedAnywhere(readiness.rows),
+  });
 }

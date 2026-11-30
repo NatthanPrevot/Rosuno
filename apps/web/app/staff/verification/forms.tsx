@@ -23,13 +23,21 @@
 //
 // DEV-001 pass 11 (PASS3 S-APP-4): a recorded stage decision also says what
 // the attorney now sees, in the attorney status page's own words.
+//
+// DEV-001 release 4: a licence finding's reported status is chosen from the
+// statuses the eligibility policy in force names (those that qualify for
+// listing first, then the policy's other statuses, which do not), or none;
+// the form warns that without a qualifying status the attorney stays
+// unlisted there. The policy offers no free-text status, so none is offered;
+// only when no policy applies is the status typed as the source states it.
 
-import { useActionState, useEffect, useMemo } from "react";
+import { useActionState, useEffect, useMemo, useState } from "react";
 
 import {
   INITIAL_ARTIFACT_ACCESS,
   INITIAL_STAFF_STATE,
   type ArtifactAccessState,
+  type LicenceStatusChoices,
   type ReviewIntent,
   type StaffActionState,
 } from "../../../src/application/staff-verification.ts";
@@ -268,7 +276,87 @@ type RecordFormProps = {
   readonly record: string;
 };
 
-export function FindingForm({ kind, record }: RecordFormProps) {
+const UNLISTED_WARNING =
+  "Without a qualifying status, the attorney stays unlisted in this jurisdiction.";
+
+// DEV-001 release 4: the licence's reported status, from the policy's lists.
+function LicenceStatusField({
+  prefix,
+  state,
+  statuses,
+}: {
+  readonly prefix: string;
+  readonly state: StaffActionState;
+  readonly statuses: LicenceStatusChoices | null;
+}) {
+  const [chosen, setChosen] = useState("");
+  if (statuses === null) {
+    return (
+      <>
+        <TextField
+          id={`${prefix}-observed`}
+          name="observed_status"
+          label="Status reported by the source"
+          hint="No eligibility policy applies in this jurisdiction right now, so its statuses can't be listed. Type the status exactly as the source states it, or leave it empty if the source stated none."
+          maxLength={40}
+          errors={errorsOf(state, "observed_status")}
+        />
+        <p className="st-note">{UNLISTED_WARNING}</p>
+      </>
+    );
+  }
+  const qualifies = statuses.qualifying.includes(chosen);
+  return (
+    <>
+      <SelectField
+        id={`${prefix}-observed`}
+        name="observed_status"
+        label="Status reported by the source"
+        hint="The status the source states, from the eligibility policy's lists. Choose “No status stated” only if the source stated none."
+        value={chosen}
+        onChange={(event) => setChosen(event.currentTarget.value)}
+        errors={errorsOf(state, "observed_status")}
+      >
+        <option value="">No status stated by the source</option>
+        <optgroup label="Qualifies for listing">
+          {statuses.qualifying.map((status) => (
+            <option key={status} value={status}>
+              {status}
+            </option>
+          ))}
+        </optgroup>
+        {statuses.other.length === 0 ? null : (
+          <optgroup label="Other statuses in the policy (don’t qualify)">
+            {statuses.other.map((status) => (
+              <option key={status} value={status}>
+                {status}
+              </option>
+            ))}
+          </optgroup>
+        )}
+      </SelectField>
+      {qualifies ? (
+        <p className="st-note">
+          This status qualifies the licence for listing once the rest of the
+          assessment is met.
+        </p>
+      ) : (
+        <Alert tone="warning" title="The attorney stays unlisted">
+          {UNLISTED_WARNING}
+        </Alert>
+      )}
+    </>
+  );
+}
+
+export function FindingForm({
+  kind,
+  record,
+  statuses = null,
+}: RecordFormProps & {
+  // DEV-001 release 4: for a licence, the statuses the policy names.
+  readonly statuses?: LicenceStatusChoices | null;
+}) {
   const [state, formAction, pending] = useForm(recordFinding);
   const prefix = `finding-${record}`;
   return (
@@ -279,13 +367,10 @@ export function FindingForm({ kind, record }: RecordFormProps) {
         <input type="hidden" name="record" value={record} />
         <EvidenceFields prefix={prefix} state={state} document />
         {kind === "license" ? (
-          <TextField
-            id={`${prefix}-observed`}
-            name="observed_status"
-            label="Status reported by the source (optional)"
-            hint="Exactly as the source states it. Leave empty if the source did not state one."
-            maxLength={40}
-            errors={errorsOf(state, "observed_status")}
+          <LicenceStatusField
+            prefix={prefix}
+            state={state}
+            statuses={statuses}
           />
         ) : null}
         {kind === "discipline" ? (

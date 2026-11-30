@@ -1891,3 +1891,22 @@
 .aw .aw-hist > li > .xs {
   min-width: 200px;
 }
+
+/* DEV-001 release 4: what keeps a jurisdiction unlisted, one fact per line under its listing row. */
+.aw .aw-gaps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.aw .aw-gaps > li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.aw .aw-gaps > li > .xs:first-child {
+  font-weight: 600;
+  color: var(--ink);
+}

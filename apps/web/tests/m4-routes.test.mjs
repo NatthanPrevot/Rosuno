@@ -280,6 +280,14 @@ write(
     // DEV-001 pass 11 (A-APP-5): the application history's times (here the
     // history read answers nothing usable, so the card says so).
     "../../../src/presentation/local-time.tsx": target("local-time.mjs"),
+    // DEV-001 release 4: the listing readiness gaps and their words (here the
+    // readiness read answers nothing usable, so nothing is guessed).
+    "../../../src/application/listing-readiness.ts": real(
+      "src/application/listing-readiness.ts",
+    ),
+    "../../../src/presentation/listing-labels.ts": real(
+      "src/presentation/listing-labels.ts",
+    ),
   }),
 );
 // DEV-001: the owner's UI/UX design's staff workspace presentation, linked
@@ -366,6 +374,13 @@ write(
       "../../../../src/presentation/attorney-portrait.tsx": target(
         "attorney-portrait.mjs",
       ),
+      // DEV-001 release 4: "Listed now" from the public profile read (here
+      // the discovery sources answer nothing usable).
+      "../../../../src/application/discovery.ts": real(
+        "src/application/discovery.ts",
+      ),
+      "../../../../src/infrastructure/discovery/discovery-adapter.ts":
+        target("wiring.mjs"),
     },
   ),
 );

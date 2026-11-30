@@ -81,6 +81,7 @@ import {
 } from "../../../src/application/attorney-photo.ts";
 import {
   resolveApplicationHistory,
+  resolveListingReadiness,
   resolveProfessionalSetup,
   type ApplicationEvent,
   type ClaimVerification,
@@ -93,6 +94,10 @@ import {
   applicationAreasFrom,
   resolvePracticeAreaOverview,
 } from "../../../src/application/practice-areas.ts";
+import {
+  listingGapsOf,
+  type JurisdictionReadiness,
+} from "../../../src/application/listing-readiness.ts";
 import type { ProfileState } from "../../../src/application/professional-records.ts";
 import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discovery-adapter.ts";
 import { OFFER_SOURCES } from "../../../src/infrastructure/offers/consultation-offer-adapter.ts";
@@ -128,6 +133,7 @@ import {
   Text,
   type Tone,
 } from "../../../src/presentation/design-system.tsx";
+import { gapText } from "../../../src/presentation/listing-labels.ts";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import {
   MEMBERSHIP_LABELS,
@@ -816,6 +822,54 @@ function ApplicationWizard({
   );
 }
 
+// DEV-001 release 4: what keeps the profile unlisted in one jurisdiction,
+// from the listing readiness read, each fact in plain words with its next
+// action; nothing is guessed when the read could not answer.
+function ListingGaps({
+  readiness,
+  jurisdiction,
+  licenseNumber,
+}: {
+  readonly readiness: JurisdictionReadiness | null;
+  readonly jurisdiction: string;
+  readonly licenseNumber: (id: string) => string | null;
+}) {
+  if (readiness === null) {
+    return (
+      <span className="xs muted">
+        What’s missing could not be checked right now.
+      </span>
+    );
+  }
+  return (
+    <ul className="aw-gaps">
+      {listingGapsOf(readiness).map((gap, index) => {
+        const text = gapText(gap, {
+          jurisdiction,
+          approved: true,
+          licenseNumber,
+        });
+        return (
+          <li key={index}>
+            <span className="xs">{text.title}</span>
+            <span className="xs muted">
+              {` ${text.detail}`}
+              {text.href === null || text.action === null ? null : (
+                <>
+                  {" "}
+                  <a className="link" href={text.href}>
+                    {text.action}
+                  </a>
+                </>
+              )}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 // The profile photo: the attorney's own photo and its state, the upload
 // with the configured acknowledgment when uploads are offered, and removal.
 function PhotoPanel({
@@ -1025,10 +1079,20 @@ export default async function ProfessionalSetupPage({
             ).get(view.attorneyId) ?? null,
         }
       : null;
-  const [offers, schedule] = await Promise.all([
+  // DEV-001 release 4: and the listing readiness (what keeps each
+  // jurisdiction unlisted, by the directory's own rule).
+  const [offers, schedule, readiness] = await Promise.all([
     resolveAttorneyOffers(OFFER_SOURCES),
     resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES),
+    resolveListingReadiness(ATTORNEY_PROFESSIONAL_SOURCES),
   ]);
+  const readinessOf = (jurisdictionId: string) =>
+    readiness.status === "ready"
+      ? (readiness.rows.find((row) => row.jurisdictionId === jurisdictionId) ??
+        null)
+      : null;
+  const licenseNumber = (id: string) =>
+    view.licenses.find((license) => license.id === id)?.licenseNumber ?? null;
   const toFinish = [
     {
       label: "Set your fees",
@@ -1087,10 +1151,11 @@ export default async function ProfessionalSetupPage({
                       : `Not listed yet in ${listing.jurisdiction}`}
                   </span>
                   {listing.listed ? null : (
-                    <span className="xs muted">
-                      Listing needs fees, weekly hours or Talk Now, and a
-                      current eligibility recorded by Rosuno.
-                    </span>
+                    <ListingGaps
+                      readiness={readinessOf(listing.jurisdictionId)}
+                      jurisdiction={listing.jurisdiction}
+                      licenseNumber={licenseNumber}
+                    />
                   )}
                 </span>
                 {listing.listed ? (

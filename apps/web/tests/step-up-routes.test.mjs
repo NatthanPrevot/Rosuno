@@ -476,6 +476,10 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       // removal (two more), and the photo decision (one more).
       "app/attorney/professional/actions.ts": 6, // DEV-001
       "app/staff/verification/actions.ts": 7, // DEV-001
+      // DEV-001 release 4: the schedule's five changes, its heartbeat and
+      // the Talk Now switch's listing status read (one more), every one
+      // through the same guarded helper.
+      "app/attorney/schedule/actions.ts": 7,
     };
     const verification = file === "app/staff/verification/actions.ts";
     const offers = file === "app/attorney/offers/actions.ts";

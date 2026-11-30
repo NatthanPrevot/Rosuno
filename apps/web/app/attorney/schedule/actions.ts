@@ -26,6 +26,11 @@ import {
   type HeartbeatState,
   type ScheduleActionState,
 } from "../../../src/application/attorney-schedule.ts";
+import {
+  resolveListingStatus,
+  type ListingStatusState,
+} from "../../../src/application/attorney-listing.ts";
+import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
 import { stepUpRefusal } from "../../account/gate.ts";
 
@@ -88,4 +93,12 @@ export async function setInstantMode(
 // from the browser and changes no page.
 export async function observeSession(): Promise<HeartbeatState> {
   return gated(() => observeScheduleSession(ATTORNEY_SCHEDULE_SOURCES));
+}
+
+// DEV-001 release 4: whether the attorney's profile is listed in at least one
+// jurisdiction now (the attorney's own listing readiness read), for the
+// workspace's Talk Now switch. It reads nothing from the browser and changes
+// nothing; turning Talk Now on stays the database's own decision.
+export async function listingStatus(): Promise<ListingStatusState> {
+  return gated(() => resolveListingStatus(ATTORNEY_PROFESSIONAL_SOURCES));
 }

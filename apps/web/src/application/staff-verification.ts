@@ -41,6 +41,7 @@ import {
 import {
   ELIGIBILITY_POLICY_TYPE,
   POLICY_VERSION_COLUMNS,
+  selectEligibilityPolicy,
 } from "./policy-selection.ts";
 import {
   AUDIT_ACTIONS,
@@ -800,11 +801,21 @@ export type RecordView = {
   readonly canDecide: boolean;
 };
 
+// DEV-001 release 4: the reported licence statuses the eligibility policy in
+// force names (the qualifying list first, then every other status its lists
+// name, which do not qualify a licence), for the staff finding form's choice;
+// null when no policy is selected for the jurisdiction at that instant.
+export type LicenceStatusChoices = {
+  readonly qualifying: readonly string[];
+  readonly other: readonly string[];
+};
+
 export type AssessmentView = {
   readonly jurisdictionId: string;
   readonly jurisdiction: string;
   readonly assessment: EligibilityAssessment;
   readonly canRecord: boolean;
+  readonly licenceStatuses: LicenceStatusChoices | null;
 };
 
 export type EvaluationView = {
@@ -994,6 +1005,32 @@ async function assessmentOf(
   asOfMs: number,
   environment: EnvironmentBinding,
 ): Promise<EligibilityAssessment> {
+  return (
+    await assessedWithPolicy(
+      provisioning,
+      attorneyId,
+      jurisdictionId,
+      practiceAreaId,
+      asOfMs,
+      environment,
+    )
+  ).assessment;
+}
+
+// DEV-001 release 4: the same assessment and, from the same policy reads,
+// the licence statuses the selected policy names (the pure selection the
+// assessment itself makes, at the same instant and environment).
+async function assessedWithPolicy(
+  provisioning: StaffProvisioning,
+  attorneyId: string,
+  jurisdictionId: string,
+  practiceAreaId: string | null,
+  asOfMs: number,
+  environment: EnvironmentBinding,
+): Promise<{
+  readonly assessment: EligibilityAssessment;
+  readonly licenceStatuses: LicenceStatusChoices | null;
+}> {
   const profileRows = rowsOf(
     await attempt(() => provisioning.attorneyProfileOf(attorneyId)),
   );
@@ -1072,7 +1109,7 @@ async function assessmentOf(
               provisioning.authorityReferencesFor(versionIds),
             ),
           );
-  return assessEligibility(
+  const assessment = assessEligibility(
     {
       attorneyId,
       jurisdictionId,
@@ -1091,6 +1128,30 @@ async function assessmentOf(
     },
     asOfMs,
   );
+  const selection = selectEligibilityPolicy(
+    jurisdictionId,
+    asOfMs,
+    versionRows,
+    authorities,
+    environment,
+  );
+  if (selection.status !== "selected") {
+    return { assessment, licenceStatuses: null };
+  }
+  const qualifying = [...selection.policy.license.qualifyingReportedStatuses];
+  const other = [
+    ...new Set([
+      ...selection.policy.discipline.disqualifyingStatuses,
+      ...selection.policy.discipline.clearedStatuses,
+    ]),
+  ].filter((status) => !qualifying.includes(status));
+  return {
+    assessment,
+    licenceStatuses: Object.freeze({
+      qualifying: Object.freeze(qualifying),
+      other: Object.freeze(other),
+    }),
+  };
 }
 
 // The privileged profile of an attorney, read for gating a change only.
@@ -1416,19 +1477,21 @@ export async function resolveStaffReview(
     );
     const assessments: AssessmentView[] = [];
     for (const jurisdictionId of assessedJurisdictions) {
+      const assessed = await assessedWithPolicy(
+        provisioning,
+        attorneyId,
+        jurisdictionId,
+        null,
+        asOfMs,
+        environment,
+      );
       assessments.push(
         Object.freeze({
           jurisdictionId,
           jurisdiction: jurisdictionNames.get(jurisdictionId) ?? "Unavailable",
-          assessment: await assessmentOf(
-            provisioning,
-            attorneyId,
-            jurisdictionId,
-            null,
-            asOfMs,
-            environment,
-          ),
+          assessment: assessed.assessment,
           canRecord: environment !== "unrecorded" && environment !== "mismatch",
+          licenceStatuses: assessed.licenceStatuses,
         }),
       );
     }

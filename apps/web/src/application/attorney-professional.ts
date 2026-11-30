@@ -68,6 +68,11 @@ import {
   type ProfileState,
   type SubjectKind,
 } from "./professional-records.ts";
+import {
+  MAX_READINESS_ROWS,
+  readReadinessRow,
+  type JurisdictionReadiness,
+} from "./listing-readiness.ts";
 import type { StepUpRequired } from "./session-assurance.ts";
 import type { ServerSessionSource } from "./session.ts";
 
@@ -82,6 +87,8 @@ export type AttorneyProfessionalReads = {
   readonly practiceAreas: () => Promise<RowsResult>;
   // DEV-001 pass 11 (20261208030000): attorney_application_history()
   readonly applicationHistory: () => Promise<RowsResult>;
+  // DEV-001 release 4 (20261209010000): attorney_listing_readiness()
+  readonly listingReadiness: () => Promise<RowsResult>;
 };
 
 export type ProfileDetails = {
@@ -758,6 +765,59 @@ export async function resolveApplicationHistory(
       status: "ready",
       events: Object.freeze(events.slice(0, APPLICATION_HISTORY_SHOWN)),
       more: events.length > APPLICATION_HISTORY_SHOWN,
+    });
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The attorney's own listing readiness (DEV-001 release 4)
+// ---------------------------------------------------------------------------
+
+export type ListingReadinessView =
+  | typeof SIGN_IN_REQUIRED
+  | typeof DENIED
+  | typeof UNAVAILABLE
+  | { readonly status: "no-application" }
+  | {
+      readonly status: "ready";
+      readonly stage: ProfileState;
+      readonly rows: readonly JurisdictionReadiness[];
+    };
+
+// The caller's own listing readiness per licensed jurisdiction: admitted as
+// the professional setup admits (the verified account, its active User and
+// its own Attorney Profile, never a suspended or removed one), then the
+// database's own read (which decides again at aal2). Every row strict, each
+// jurisdiction once, within the read's own bound. It never throws.
+export async function resolveListingReadiness(
+  sources: AttorneyProfessionalSources,
+): Promise<ListingReadinessView> {
+  try {
+    const reads = await portFrom(sources.reads);
+    if (reads === null) {
+      return UNAVAILABLE;
+    }
+    const context = await attorneyContextOf(sources, reads);
+    if (!("profile" in context)) {
+      return context;
+    }
+    const rows = rowsOf(await attempt(() => reads.listingReadiness()));
+    if (rows === null || rows.length > MAX_READINESS_ROWS) {
+      return UNAVAILABLE;
+    }
+    const read = readRows(rows, readReadinessRow);
+    if (
+      read === null ||
+      new Set(read.map((row) => row.jurisdictionId)).size !== read.length
+    ) {
+      return UNAVAILABLE;
+    }
+    return Object.freeze({
+      status: "ready",
+      stage: context.profile.state,
+      rows: read,
     });
   } catch {
     return UNAVAILABLE;

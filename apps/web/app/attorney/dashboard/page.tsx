@@ -63,6 +63,13 @@
 // DEV-001 release 4 (UX plan WP1 1.1): an attorney who is not approved is
 // sent to the applicant hub (the application status page, in the design's
 // application frame) instead of the Overview.
+//
+// DEV-001 release 4 (approved but not listed): a jurisdiction where the
+// profile is not listed shows each live fact that keeps it unlisted (the
+// attorney's own listing readiness read, by the directory's own rule; never
+// a recorded determination, which listing does not use), each in plain words
+// with its next action; and, once listed, a line when no approved practice
+// area shows, which matters for the practice-area filters only.
 
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
@@ -71,9 +78,8 @@ import type { ReactNode } from "react";
 
 import {
   isListed,
-  notListedFactOf,
+  notListedGapsOf,
   resolveOwnListings,
-  type NotListedFact,
   type OwnListingsView,
 } from "../../../src/application/attorney-listing.ts";
 import {
@@ -153,6 +159,10 @@ import {
   Cluster,
   Text,
 } from "../../../src/presentation/design-system.tsx";
+import {
+  AREA_FILTER_NOTE,
+  gapText,
+} from "../../../src/presentation/listing-labels.ts";
 import { formatInZone } from "../../../src/presentation/schedule-labels.ts";
 import {
   availabilityText,
@@ -239,29 +249,6 @@ type Todo = {
   readonly action: string;
 };
 
-const ELIGIBILITY_RESULTS = Object.freeze({
-  eligible: "Eligible",
-  not_eligible: "Not eligible",
-  undetermined: "Not determined",
-  other: "Recorded",
-} as const);
-
-// The fact the attorney's own records give for a jurisdiction where the
-// public profile is not listed; the plain fact when they give none.
-function notListedText(fact: NotListedFact | null): string {
-  if (fact === null) {
-    return "Your public profile is not shown to clients there yet.";
-  }
-  switch (fact.kind) {
-    case "waitlist":
-      return "Rosuno is not open to clients in this jurisdiction yet.";
-    case "no-determination":
-      return "No eligibility determination is recorded for you here yet.";
-    default:
-      return `Latest recorded eligibility: ${ELIGIBILITY_RESULTS[fact.result]} (${fact.evaluatedAt.slice(0, 10)}).`;
-  }
-}
-
 // What is left to finish after approval: each permitted length without a
 // current fee, no weekly hours, and each licensed jurisdiction where the
 // public profile is not listed. A read that could not be made says so.
@@ -322,19 +309,62 @@ function todosOf(
       action: "Open",
     });
   } else {
+    // DEV-001 release 4: each fact that keeps the profile from being listed
+    // in a jurisdiction, from the listing readiness read, in plain words
+    // with its next action.
+    const licenseNumber = (id: string) =>
+      listings.licenses.find((license) => license.id === id)?.licenseNumber ??
+      null;
     for (const listing of listings.listings) {
       if (isListed(listing)) {
         continue;
       }
+      const gaps = notListedGapsOf(listing);
+      if (gaps === null) {
+        todos.push({
+          key: `listing-${listing.jurisdictionId}`,
+          title: `Not listed yet in ${listing.jurisdiction}`,
+          detail: "What’s missing could not be checked right now",
+          href: "/attorney/professional#professional-listing-title",
+          action: "Review",
+        });
+        continue;
+      }
+      gaps.forEach((gap, index) => {
+        const text = gapText(gap, {
+          jurisdiction: listing.jurisdiction,
+          approved: true,
+          licenseNumber,
+        });
+        todos.push({
+          key: `listing-${listing.jurisdictionId}-${index}`,
+          title: text.title,
+          detail: `Not listed in ${listing.jurisdiction} until this is done. ${text.detail}`,
+          href:
+            text.href ?? "/attorney/professional#professional-listing-title",
+          action: text.action ?? "Details",
+        });
+      });
+    }
+    // Needed for the practice-area filters only (never for being listed):
+    // listed somewhere, but no approved practice area shows there.
+    const listedRows = listings.listings.filter(
+      (listing) => isListed(listing) && listing.readiness !== null,
+    );
+    if (
+      listedRows.length > 0 &&
+      listedRows.every((listing) =>
+        (listing.readiness?.practiceAreas ?? []).every(
+          (area) => !area.shownInAreaFilter,
+        ),
+      )
+    ) {
       todos.push({
-        key: `listing-${listing.jurisdictionId}`,
-        title: `Not listed yet in ${listing.jurisdiction}`,
-        detail:
-          listing.profile?.status === "unavailable"
-            ? "Could not be checked right now"
-            : notListedText(notListedFactOf(listing, listings.eligibility)),
-        href: "/attorney/professional#professional-listing-title",
-        action: "Review",
+        key: "area-filters",
+        title: "No approved practice area shown yet",
+        detail: AREA_FILTER_NOTE,
+        href: "/attorney/practice-areas",
+        action: "Practice areas",
       });
     }
   }

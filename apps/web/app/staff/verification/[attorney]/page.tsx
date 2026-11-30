@@ -32,6 +32,17 @@
 // the assessment's as-of instant, the recorded determinations and the
 // application history) is shown as its exact UTC minute (instantShown), the
 // audit record's own time, never as a raw ISO string.
+//
+// DEV-001 release 4 (approved but not listed): "What remains before listing"
+// follows the directory's own rule from what this page already computed: the
+// licence line is met only when the current assessment's licence factor is
+// (with each licence's own reason and a link to that licence's finding form),
+// the policy, insurance and discipline lines likewise, the practice-area line
+// says it matters for practice-area filters only, and a "Listed now" line
+// gives the public profile read exactly as a visitor's page makes it. Listing
+// never uses a recorded determination, and the note says so. The factor
+// tables show each record's own outcome and reason, and a licence's finding
+// form chooses its reported status from the policy's own lists.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -40,11 +51,13 @@ import {
   resolveStaffPhoto,
   type PhotoState,
 } from "../../../../src/application/attorney-photo.ts";
+import { resolveAttorneyProfile } from "../../../../src/application/discovery.ts";
 import type { ProfileState } from "../../../../src/application/professional-records.ts";
 import {
   instantShown,
   resolveStaffReview,
 } from "../../../../src/application/staff-verification.ts";
+import { DISCOVERY_SOURCES } from "../../../../src/infrastructure/discovery/discovery-adapter.ts";
 import { ATTORNEY_PHOTO_SOURCES } from "../../../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import { STAFF_VERIFICATION_SOURCES } from "../../../../src/infrastructure/staff/staff-verification-adapter.ts";
 import { AttorneyPortrait } from "../../../../src/presentation/attorney-portrait.tsx";
@@ -121,16 +134,26 @@ type Factor = {
   readonly factor: string;
   readonly outcome: string;
   readonly reason: string;
+  // DEV-001 release 4: each record's own outcome and reason (the current
+  // assessment's; a recorded determination's factors have none here).
+  readonly records?: readonly {
+    readonly id: string;
+    readonly outcome: string;
+    readonly reason: string;
+  }[];
 };
 
 function FactorTable({
   id,
   caption,
   factors,
+  titleOf = () => "A record",
 }: {
   readonly id: string;
   readonly caption: string;
   readonly factors: readonly Factor[];
+  // DEV-001 release 4: a record's own title on this page.
+  readonly titleOf?: (recordId: string) => string;
 }) {
   return (
     <Table id={id} caption={caption}>
@@ -155,7 +178,20 @@ function FactorTable({
               <td>
                 <Status tone={outcome.tone}>{outcome.label}</Status>
               </td>
-              <td>{reasonLabel(factor.reason)}</td>
+              <td>
+                {reasonLabel(factor.reason)}
+                {(factor.records ?? []).length === 0 ? null : (
+                  <ul className="st-recreasons">
+                    {(factor.records ?? []).map((record) => (
+                      <li key={record.id}>
+                        {`${titleOf(record.id)}: ${
+                          OUTCOME_LABELS[record.outcome]?.label ?? "Recorded"
+                        }. ${reasonLabel(record.reason)}`}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </td>
             </tr>
           );
         })}
@@ -246,6 +282,30 @@ export default async function StaffReviewPage({
     profile === null
       ? null
       : await resolveStaffPhoto(ATTORNEY_PHOTO_SOURCES, view.attorneyId);
+  // DEV-001 release 4: whether the profile is listed in each assessed
+  // jurisdiction now, as the public profile read answers a visitor.
+  const listedNow = new Map(
+    await Promise.all(
+      view.assessments.map(
+        async (entry) =>
+          [
+            entry.jurisdictionId,
+            (
+              await resolveAttorneyProfile(
+                DISCOVERY_SOURCES,
+                view.attorneyId,
+                entry.jurisdictionId,
+              )
+            ).status,
+          ] as const,
+      ),
+    ),
+  );
+  const titleOf = (recordId: string) =>
+    view.records.find((record) => record.id === recordId)?.title ?? "A record";
+  const statusesOf = (jurisdictionId: string | null) =>
+    view.assessments.find((entry) => entry.jurisdictionId === jurisdictionId)
+      ?.licenceStatuses ?? null;
   return (
     <RecordPanel
       titleId={TITLE_ID}
@@ -269,10 +329,6 @@ export default async function StaffReviewPage({
             const here = view.records.filter(
               (record) => record.jurisdictionId === entry.jurisdictionId,
             );
-            const licenceChecked = here.some(
-              (record) =>
-                record.kind === "license" && record.evidence.length > 0,
-            );
             const areaAuthorised = here.some(
               (record) =>
                 record.kind === "practice_area_authorisation" &&
@@ -282,26 +338,93 @@ export default async function StaffReviewPage({
                 ),
             );
             const result = RESULT_LABELS[entry.assessment.result];
-            const steps: readonly (readonly [
-              string,
-              boolean | null,
-              string,
-            ])[] = [
-              [
-                "Profile stage approved",
-                profile === null ? null : profile.stage === "approved",
-                "#staff-review-application",
-              ],
-              [
-                "Licence source check recorded",
-                licenceChecked,
-                "#staff-review-records",
-              ],
-              [
-                "Practice area authorised",
-                areaAuthorised,
-                "#staff-review-records",
-              ],
+            const factor = (name: string) =>
+              entry.assessment.factors.find((f) => f.factor === name);
+            // A factor's line: met when the current assessment's factor is
+            // met, else each record's own reason (or the factor's).
+            const line = (name: string) => {
+              const found = factor(name);
+              const unmet = (found?.records ?? []).filter(
+                (record) => record.outcome !== "pass",
+              );
+              return {
+                done:
+                  found === undefined
+                    ? false
+                    : found.outcome === "pass" ||
+                      found.outcome === "not_required",
+                note:
+                  found === undefined || found.outcome === "pass"
+                    ? null
+                    : unmet.length === 0
+                      ? reasonLabel(found.reason)
+                      : unmet
+                          .map(
+                            (record) =>
+                              `${titleOf(record.id)}: ${reasonLabel(record.reason)}`,
+                          )
+                          .join(" "),
+                first: unmet[0]?.id ?? null,
+              };
+            };
+            const policy = line("policy");
+            const licence = line("license");
+            const insurance = line("insurance");
+            const discipline = line("discipline");
+            const listed = listedNow.get(entry.jurisdictionId);
+            const steps: readonly {
+              readonly label: string;
+              readonly done: boolean | null;
+              readonly href: string;
+              readonly note: string | null;
+            }[] = [
+              {
+                label: "Profile stage approved",
+                done: profile === null ? null : profile.stage === "approved",
+                href: "#staff-review-application",
+                note: null,
+              },
+              {
+                label: "Eligibility policy in force",
+                done: policy.done,
+                href: "#staff-review-assessment",
+                note: policy.note,
+              },
+              {
+                label: "Licence verified with a qualifying reported status",
+                done: licence.done,
+                href:
+                  licence.first === null
+                    ? "#staff-review-records"
+                    : `#finding-${licence.first}`,
+                note: licence.note,
+              },
+              ...(factor("insurance")?.outcome === "not_required"
+                ? []
+                : [
+                    {
+                      label: "Insurance verified",
+                      done: insurance.done,
+                      href:
+                        insurance.first === null
+                          ? "#staff-review-records"
+                          : `#finding-${insurance.first}`,
+                      note: insurance.note,
+                    },
+                  ]),
+              {
+                label: "No disqualifying or unclassified discipline record",
+                done: discipline.done,
+                href: "#staff-review-records",
+                note: discipline.note,
+              },
+              {
+                label:
+                  "Practice area authorised (needed for practice-area filters only)",
+                done: areaAuthorised,
+                href: "#staff-review-records",
+                note: null,
+              },
             ];
             return (
               <div key={entry.jurisdictionId} className="st-subcard">
@@ -313,28 +436,53 @@ export default async function StaffReviewPage({
                   </Status>
                 </div>
                 <ul className="st-checks">
-                  {steps.map(([label, done, href]) => (
-                    <li key={label}>
-                      <a className="st-link" href={href}>
-                        {label}
+                  {steps.map((step) => (
+                    <li key={step.label}>
+                      <a className="st-link" href={step.href}>
+                        {step.label}
                       </a>
                       {": "}
-                      {done === null
+                      {step.done === null
                         ? "needs jurisdiction-free access to see"
-                        : done
+                        : step.done
                           ? "done"
                           : "not yet"}
+                      {step.done === false && step.note !== null ? (
+                        <span className="st-checknote">{step.note}</span>
+                      ) : null}
                     </li>
                   ))}
+                  <li>
+                    <b>Listed now</b>
+                    {": "}
+                    {listed === "ready" ? (
+                      <>
+                        {"yes. "}
+                        <a
+                          className="st-link"
+                          href={`/attorneys/${view.attorneyId}?jurisdiction=${entry.jurisdictionId}`}
+                        >
+                          Open the public profile
+                        </a>
+                      </>
+                    ) : listed === "not-found" ? (
+                      "no"
+                    ) : (
+                      "could not be checked right now"
+                    )}
+                  </li>
                 </ul>
               </div>
             );
           })
         )}
         <p className="st-emd">
-          Offers and hours are set by the attorney. Listing also needs a
-          recorded eligibility determination; record one from the current
-          assessment below.
+          Listing follows the current assessment, never a recorded
+          determination: the attorney is listed in a jurisdiction once its
+          assessment is eligible, the jurisdiction isn&apos;t on the waitlist
+          and their public name can be shown. Recording a determination keeps a
+          dated record only. Offers and hours are set by the attorney; they
+          decide what clients can book, not whether the profile is listed.
         </p>
       </Block>
       {profile === null ? (
@@ -518,9 +666,19 @@ export default async function StaffReviewPage({
               )}
               {record.canRecordFinding ? (
                 <>
-                  <Disclosure summary="Record a source-grounded finding">
-                    <FindingForm kind={record.kind} record={record.id} />
-                  </Disclosure>
+                  <div id={`finding-${record.id}`}>
+                    <Disclosure summary="Record a source-grounded finding">
+                      <FindingForm
+                        kind={record.kind}
+                        record={record.id}
+                        statuses={
+                          record.kind === "license"
+                            ? statusesOf(record.jurisdictionId)
+                            : null
+                        }
+                      />
+                    </Disclosure>
+                  </div>
                   <Disclosure summary="Record that the source was unavailable">
                     <SourceUnavailableForm
                       kind={record.kind}
@@ -558,7 +716,10 @@ export default async function StaffReviewPage({
         ) : null}
       </Block>
 
-      <Block title="Current eligibility assessment">
+      <Block
+        title="Current eligibility assessment"
+        id="staff-review-assessment"
+      >
         <Alert tone="information" title="Shown, not recorded">
           These assessments are computed now from current records, evidence, and
           applicable approved policy. Viewing them records nothing. Eligibility
@@ -584,6 +745,7 @@ export default async function StaffReviewPage({
                   id={`assessment-${entry.jurisdictionId}`}
                   caption={`Factors as of ${instantShown(entry.assessment.asOf)}`}
                   factors={entry.assessment.factors}
+                  titleOf={titleOf}
                 />
                 {entry.canRecord ? (
                   <DeterminationForm

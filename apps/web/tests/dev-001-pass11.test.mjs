@@ -12,7 +12,7 @@ import { test } from "node:test";
 
 import {
   isListed,
-  notListedFactOf,
+  notListedGapsOf,
 } from "../src/application/attorney-listing.ts";
 import {
   addStaff,
@@ -33,7 +33,7 @@ const codeOf = (source) =>
 
 const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-test("P11-1. the Overview's 'To finish' card: after the activity counts, and only once they are read (an approved attorney), the attorney's own offers and listing are read, each deciding access again; the rows name each permitted length without a fee, no weekly hours and each jurisdiction not listed with the fact the attorney's own records give, never a guess", () => {
+test("P11-1. the Overview's 'To finish' card: after the activity counts, and only once they are read (an approved attorney), the attorney's own offers and listing are read, each deciding access again; the rows name each permitted length without a fee, no weekly hours and (DEV-001 release 4) each fact the listing readiness read gives for a jurisdiction not listed, never a guess", () => {
   const code = codeOf(read("app/attorney/dashboard/page.tsx"));
   const order = [
     "await resolveAttorneyDashboard(",
@@ -58,12 +58,28 @@ test("P11-1. the Overview's 'To finish' card: after the activity counts, and onl
     code.includes('title={todos.length === 0 ? "Availability" : "To finish"}'),
   );
   assert.ok(code.includes('detail: "Clients can’t request this length yet",'));
-  // The listing facts, from the attorney's own records only.
+  // DEV-001 release 4: the listing facts, from the attorney's own listing
+  // readiness read (the directory's own rule, now), never a recorded
+  // determination (which listing does not use); the public profile read
+  // answers only when the readiness read could not.
   const listing = (overrides = {}) => ({
     jurisdictionId: ID(1),
     jurisdiction: "Synthetic One (SY1)",
     waitlist: false,
     profile: { status: "not-found" },
+    readiness: null,
+    ...overrides,
+  });
+  const readiness = (overrides = {}) => ({
+    jurisdictionId: ID(1),
+    waitlist: false,
+    listed: false,
+    namePresentable: true,
+    assessment: "eligible",
+    factors: [],
+    practiceAreas: [],
+    publicOffers: 0,
+    offeredWindow: false,
     ...overrides,
   });
   assert.equal(isListed(listing()), false);
@@ -72,33 +88,35 @@ test("P11-1. the Overview's 'To finish' card: after the activity counts, and onl
     true,
   );
   assert.equal(isListed(listing({ profile: null })), false);
-  assert.deepEqual(notListedFactOf(listing({ waitlist: true }), []), {
-    kind: "waitlist",
-  });
-  assert.deepEqual(notListedFactOf(listing(), []), {
-    kind: "no-determination",
-  });
-  const entry = (result, context = "Jurisdiction") => ({
-    jurisdiction: "Synthetic One (SY1)",
-    context,
-    result,
-    evaluatedAt: "2026-11-20T10:00:00Z",
-  });
-  // A practice-area determination is not the jurisdiction's.
-  assert.deepEqual(
-    notListedFactOf(listing(), [entry("eligible", "Synthetic area")]),
-    { kind: "no-determination" },
+  assert.equal(
+    isListed(
+      listing({
+        profile: { status: "ready", offers: [] },
+        readiness: readiness(),
+      }),
+    ),
+    false,
   );
-  assert.deepEqual(notListedFactOf(listing(), [entry("not_eligible")]), {
-    kind: "determination",
-    result: "not_eligible",
-    evaluatedAt: "2026-11-20T10:00:00Z",
-  });
-  assert.equal(notListedFactOf(listing(), [entry("eligible")]), null);
-  // The helper reads only the two existing use cases.
+  assert.equal(
+    isListed(listing({ readiness: readiness({ listed: true }) })),
+    true,
+  );
+  // Without the readiness read nothing is guessed.
+  assert.equal(notListedGapsOf(listing()), null);
+  assert.deepEqual(
+    notListedGapsOf(listing({ readiness: readiness({ waitlist: true }) })),
+    [{ kind: "waitlist" }],
+  );
+  assert.deepEqual(
+    notListedGapsOf(listing({ readiness: readiness({ listed: true }) })),
+    [],
+  );
+  // The helper reads only existing use cases (DEV-001 release 4: and the
+  // listing readiness, once for the listings and once for the switch).
   const helper = codeOf(read("src/application/attorney-listing.ts"));
   assert.equal(helper.match(/await resolveProfessionalSetup\(/g).length, 1);
   assert.equal(helper.match(/await resolveAttorneyProfile\(/g).length, 1);
+  assert.equal(helper.match(/await resolveListingReadiness\(/g).length, 2);
   assert.doesNotMatch(helper, /\.rpc\(|\.from\(|createClient|service_role/);
 });
 

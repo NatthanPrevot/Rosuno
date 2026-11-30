@@ -3817,11 +3817,14 @@ const ATTORNEY_PHOTO_RPCS = Object.freeze([
 // professional adapter's one database read, the caller's own application
 // history, exactly once as a literal call through the request's own
 // unprivileged session; its writes stay with the shared request-client
-// module, and no other file names the function.
+// module, and no other file names the function. DEV-001 release 4
+// (20261209010000): and its second read, the caller's own listing
+// readiness, exactly so.
 const ATTORNEY_PROFESSIONAL_ADAPTER =
   "src/infrastructure/professional/attorney-professional-adapter.ts";
 const ATTORNEY_PROFESSIONAL_RPCS = Object.freeze([
   "attorney_application_history",
+  "attorney_listing_readiness",
 ]);
 const APPEARANCE_RPCS = Object.freeze([
   "public_site_appearance",
@@ -3947,7 +3950,8 @@ const RPC_OCCURRENCES = Object.freeze({
   [STAFF_DASHBOARD_ADAPTER]: STAFF_DASHBOARD_RPCS.length,
   // DEV-001 pass 5 (Feature 4): the attorney photo functions and reads.
   [ATTORNEY_PHOTO_ADAPTER]: ATTORNEY_PHOTO_RPCS.length,
-  // DEV-001 pass 11: the application history read.
+  // DEV-001 pass 11: the application history read (DEV-001 release 4: and
+  // the listing readiness read).
   [ATTORNEY_PROFESSIONAL_ADAPTER]: ATTORNEY_PROFESSIONAL_RPCS.length,
 });
 
@@ -4347,10 +4351,19 @@ function assertQuotaRpcContract(codes) {
       }
     }
     if (file === ATTORNEY_PROFESSIONAL_ADAPTER) {
-      assert.equal(code.match(/client\.rpc\("[a-z_]+"/g)?.length, 1);
+      assert.equal(
+        code.match(/client\.rpc\("[a-z_]+"/g)?.length,
+        ATTORNEY_PROFESSIONAL_RPCS.length,
+      );
       assert.ok(
         code.includes(
           'applicationHistory: async () =>\n          rowsResultOf(await client.rpc("attorney_application_history")),',
+        ),
+      );
+      // DEV-001 release 4: no argument; the database derives the caller.
+      assert.ok(
+        code.includes(
+          'listingReadiness: async () =>\n          rowsResultOf(await client.rpc("attorney_listing_readiness")),',
         ),
       );
       assert.doesNotMatch(code, /admin\.rpc|adminKey|ADMIN_KEY|service_role/);

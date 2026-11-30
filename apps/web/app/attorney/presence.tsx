@@ -29,6 +29,12 @@
 //   it off, the server check line and the hidden tab's title say so;
 // - DEV-001 pass 3 (A-WS-2): the sidebar's Requests count, where the page
 //   has none of its own: the number of Requests that same read answers.
+// - DEV-001 release 4: clients find an attorney through the directory, so
+//   the switch cannot be turned on (only off) while the profile is listed in
+//   no jurisdiction, and says why; whether it is listed is the server's
+//   answer (the attorney's own listing readiness read, through the step-up
+//   gate), asked when a page opens and after each change. The database's
+//   own Instant mode rule is unchanged.
 // Every decision is the server's: the alert posts the existing decision
 // actions, and the countdown only displays the deadline the server gave.
 // Nothing about the client is shown. Nothing is stored in the browser.
@@ -63,7 +69,7 @@ import {
   declineRequestAction,
   pollIncomingAction,
 } from "./requests/actions.ts";
-import { setInstantMode } from "./schedule/actions.ts";
+import { listingStatus, setInstantMode } from "./schedule/actions.ts";
 import { describeHeartbeat, useHeartbeat } from "./schedule/heartbeat.tsx";
 
 const POLL_MS = 10000;
@@ -126,16 +132,46 @@ function useIncoming(watching: string | null) {
   return [view, again] as const;
 }
 
+// DEV-001 release 4: whether the profile is listed in at least one
+// jurisdiction, as the server last answered (null before an answer or when
+// it could not answer), asked when a page opens and on demand.
+function useListed() {
+  const pathname = usePathname();
+  const [listed, setListed] = useState<boolean | null>(null);
+  const [round, setRound] = useState(0);
+  const again = useCallback(() => setRound((n) => n + 1), []);
+  useEffect(() => {
+    let active = true;
+    listingStatus()
+      .then((state) => {
+        if (active) {
+          setListed(state.status === "ready" ? state.listed : null);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setListed(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [pathname, round]);
+  return [listed, again] as const;
+}
+
 function TalkSwitch({
   on,
   approved,
   configured,
+  listed,
   onChanged,
   onToggle,
 }: {
   readonly on: boolean;
   readonly approved: boolean | null;
   readonly configured: boolean;
+  readonly listed: boolean | null;
   readonly onChanged: () => void;
   readonly onToggle: () => void;
 }) {
@@ -144,10 +180,16 @@ function TalkSwitch({
   const blocked =
     approved === false
       ? "Available after your profile is approved"
-      : !configured && !on
-        ? "Not configured for the platform yet"
-        : null;
-  const disabled = pending || approved !== true || (!configured && !on);
+      : listed === false && !on
+        ? "Available once your profile is listed"
+        : !configured && !on
+          ? "Not configured for the platform yet"
+          : null;
+  const disabled =
+    pending ||
+    approved !== true ||
+    (listed === false && !on) ||
+    (!configured && !on);
   const toggle = () => {
     if (disabled) {
       return;
@@ -188,6 +230,17 @@ function TalkSwitch({
       {blocked === null && refused === null ? null : (
         <span className="xs subtle aw-talk-why" role="status">
           {refused ?? blocked}
+          {refused === null && listed === false && !on && approved === true ? (
+            <>
+              {" "}
+              <a
+                className="link"
+                href="/attorney/dashboard#dashboard-availability"
+              >
+                See what’s missing
+              </a>
+            </>
+          ) : null}
         </span>
       )}
     </span>
@@ -485,6 +538,7 @@ function TalkAlert({
 
 export function AttorneyPresence() {
   const [heartbeat, beatAgain] = useHeartbeat();
+  const [listed, listedAgain] = useListed();
   const [watching, setWatching] = useState<string | null>(null);
   const [incoming, pollAgain] = useIncoming(watching);
   const [dismissed, setDismissed] = useState<readonly string[]>([]);
@@ -623,12 +677,14 @@ export function AttorneyPresence() {
               on={instant?.on ?? false}
               approved={approved}
               configured={instant?.configured ?? false}
+              listed={listed}
               onToggle={() => {
                 toggling.current = "sent";
               }}
               onChanged={() => {
                 toggling.current = "settling";
                 beatAgain();
+                listedAgain();
                 router.refresh();
               }}
             />,
