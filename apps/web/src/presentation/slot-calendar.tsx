@@ -17,8 +17,9 @@
 // a view of the column: on the Review page they belong to no form, so the
 // submitted fields are exactly what they were). Without script the chosen
 // date's column is shown by CSS alone (`:has()`; without it every date's
-// column is shown); with script only the chosen one is rendered, and the
-// months page with the design's arrows. Choosing a date never submits the
+// column is shown); with script only the chosen one is shown (the others
+// stay in the document, hidden), and the months page with the design's
+// arrows. Choosing a date never submits the
 // enclosing choice form.
 
 import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
@@ -278,9 +279,8 @@ function MonthDayPicker({
     setChosen(event.currentTarget.value);
     setShownMonth(null);
   };
-  const visibleMonths = enhanced
-    ? months.filter((_, index) => index === monthIndex)
-    : months;
+  // With script, the months and day columns not shown stay in the document,
+  // hidden, so a date or start chosen in them is still the form's value.
   return (
     <div className="rz-slotcal-wrap">
       <div className="row between l-mt20-g10">
@@ -292,12 +292,16 @@ function MonthDayPicker({
       </div>
       <div className="m4-pcal rz-slotcal l-dgrid-colsauto-mm0-1fr-g16-mt10">
         <div role="radiogroup" aria-label="Dates with open times">
-          {visibleMonths.map((month) => {
+          {months.map((month, index) => {
             const first = civil(month.year, month.month, 1);
             const length = civil(month.year, month.month + 1, 0).getUTCDate();
             const lead = first.getUTCDay();
             return (
-              <div className="rz-slotcal-month" key={month.key}>
+              <div
+                className="rz-slotcal-month"
+                key={month.key}
+                hidden={enhanced && index !== monthIndex}
+              >
                 <div className="row between l-mb6">
                   <span className="sm l-fw600">
                     {MONTH_TITLE.format(first)}
@@ -382,14 +386,17 @@ function MonthDayPicker({
               <p className="xs subtle">{needDay}</p>
             </div>
           ) : null}
-          {days.map((day, position) =>
-            enhanced && day.key !== selected ? null : (
-              <div className="rz-slotday" data-day={position} key={day.key}>
-                <p className="xs l-fw600-cink-2-lh30-mb4">{dayTitleOf(day)}</p>
-                {column(day, zone, dayTitleOf(day))}
-              </div>
-            ),
-          )}
+          {days.map((day, position) => (
+            <div
+              className="rz-slotday"
+              data-day={position}
+              key={day.key}
+              hidden={enhanced && day.key !== selected}
+            >
+              <p className="xs l-fw600-cink-2-lh30-mb4">{dayTitleOf(day)}</p>
+              {column(day, zone, dayTitleOf(day))}
+            </div>
+          ))}
         </div>
       </div>
     </div>
