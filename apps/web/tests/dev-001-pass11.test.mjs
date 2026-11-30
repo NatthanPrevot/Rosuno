@@ -751,10 +751,20 @@ test("P11-8. the small items: Recent updates from the notification read the dash
     assert.ok(shell.includes(text), text);
   }
   // The card preview: the public read's own facts only, no booking links.
+  // DEV-001 release 4: the preview is the profile editor's (the real card,
+  // with the values being typed); the facts it is handed are still the
+  // public read's own (listed.view, from the same preview), and its card
+  // has no booking links.
   const professional = codeOf(read("app/attorney/professional/page.tsx"));
-  assert.ok(professional.includes("talkNowHref={null}"));
-  assert.ok(professional.includes("scheduleHref={null}"));
-  assert.ok(professional.includes("offers: preview.view.offers,"));
+  const editor = codeOf(read("app/attorney/professional/forms.tsx"));
+  assert.ok(editor.includes("talkNowHref={null}"));
+  assert.ok(editor.includes("scheduleHref={null}"));
+  assert.ok(professional.includes("offers: listed.view.offers,"));
+  assert.ok(
+    professional.includes(
+      "facts={previewFactsOf(view, areas, photo, preview)}",
+    ),
+  );
   assert.ok(
     professional.includes(
       "await resolvePublicPhotoPaths(ATTORNEY_PHOTO_SOURCES, [\n                view.attorneyId,\n              ])",

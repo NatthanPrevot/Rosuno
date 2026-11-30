@@ -2053,3 +2053,129 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* DEV-001 release 4 (Attorney.dc.html Public profile editor): the profile editor beside its live client preview
+   (the real directory card or the profile page in the design's browser frame); in the application frame it brings
+   the workspace root with it, without the workspace's full-height frame. */
+.rzw.W.rz-pe-host {
+  height: auto;
+  display: block;
+  overflow: visible;
+  background: transparent;
+}
+.aw .rz-pe {
+  container-type: inline-size;
+}
+.aw .rz-pe-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+@container (min-width: 840px) {
+  .aw .rz-pe-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  }
+  .aw .rz-pe-prev {
+    position: sticky;
+    top: 16px;
+  }
+}
+.aw .rz-pe-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.aw .rz-pe-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.aw .rz-pe-managed {
+  margin-top: 2px;
+}
+.aw .rz-pe-prev .w-pbar .seg button {
+  white-space: nowrap;
+}
+.aw .rz-pe-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.aw .rz-pe-stage > .w-note {
+  margin: 0;
+}
+.aw .rz-pe-card {
+  width: 100%;
+  max-width: 320px;
+}
+.aw .rz-pe-caption {
+  text-align: center;
+}
+.aw .rz-pe .pv-full {
+  margin-top: 0;
+  width: 100%;
+}
+.aw .rz-pe .pv-ph {
+  position: relative;
+}
+.aw .rz-pe .pv-ph .rz-portrait__initials {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--f-display);
+  font-size: 36px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  color: var(--subtle);
+}
+.aw .rz-pv-main {
+  gap: 0;
+  min-width: 0;
+}
+.aw .rz-pv-pills {
+  gap: 6px;
+}
+.aw .rz-pv-name {
+  margin-top: 12px;
+  font-size: 24px;
+  overflow-wrap: anywhere;
+}
+.aw .rz-pv-head {
+  margin-top: 6px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.aw .rz-pv-areas {
+  margin-top: 10px;
+}
+.aw .rz-pv-years {
+  margin-top: 8px;
+}
+.aw .rz-pv-about {
+  gap: 0;
+  min-width: 0;
+}
+.aw .rz-pe .pv-bio {
+  overflow-wrap: anywhere;
+}
+.aw .rz-pv-cta {
+  width: 100%;
+  margin-top: 12px;
+}
+.aw .rz-pv-only {
+  margin-top: 6px;
+  text-align: center;
+}
+@media (max-width: 640px) {
+  .aw .rz-pe .w-pbar {
+    flex-wrap: wrap;
+  }
+  .aw .rz-pe .w-purl {
+    display: none;
+  }
+}

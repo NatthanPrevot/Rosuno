@@ -51,6 +51,14 @@
 // shows exactly what a visitor's directory card shows; its booking links are
 // left out.
 //
+// DEV-001 release 4 (Attorney.dc.html Public profile editor): the profile
+// details are an interactive editor beside a live preview of the real
+// directory card (the shared AttorneyCard) and of the profile page; besides
+// what is being typed, the preview takes only the public reads' own facts
+// (where the profile is listed) and the published photo, so it replaces the
+// separate card preview. The guided application's "About you" step uses the
+// same editor.
+//
 // DEV-001 pass 11 (PASS3 A-APP-5; Apply.dc.html "Application history"): the
 // attorney's own application steps (submitted, more information requested,
 // each stage decision) with their times in the viewer's zone, from the
@@ -114,7 +122,6 @@ import {
   type ApplicationStep,
   type StepItem,
 } from "../../../src/presentation/applicant-frame.tsx";
-import { AttorneyCard } from "../../../src/presentation/attorney-card.tsx";
 import { AttorneyPortrait } from "../../../src/presentation/attorney-portrait.tsx";
 import {
   AttorneyGate,
@@ -144,12 +151,13 @@ import { requireSteppedUp } from "../../account/gate.ts";
 import { PracticeAreaCards } from "../practice-areas/cards.tsx";
 import { CatalogPicker } from "../practice-areas/forms.tsx";
 import {
-  DetailsForm,
   InsuranceForm,
   LicenseForm,
   PhotoRemoveForm,
   PhotoUploadForm,
+  ProfileEditor,
   SubmitApplicationForm,
+  type PreviewFacts,
 } from "./forms.tsx";
 
 export const metadata: Metadata = {
@@ -360,6 +368,94 @@ function HowReviewWorks() {
       </Text>
     </Disclosure>
   );
+}
+
+// DEV-001 release 4: what the profile editor's preview shows besides the
+// values being typed, from the page's own reads only: the jurisdiction the
+// card names and the public profile read's own facts where the profile is
+// listed (else the approved practice areas there, no availability and no
+// offers), the published photo only, and the facts Rosuno manages.
+type ListedPreview = {
+  readonly jurisdiction: string;
+  readonly jurisdictionId: string;
+  readonly view: Extract<
+    Awaited<ReturnType<typeof resolveAttorneyProfile>>,
+    { readonly status: "ready" }
+  >;
+  readonly photoUrl: string | null;
+};
+
+function previewFactsOf(
+  view: ReadyView,
+  areas: Awaited<ReturnType<typeof resolvePracticeAreaOverview>>,
+  photo: Awaited<ReturnType<typeof resolveOwnPhoto>>,
+  listed: ListedPreview | null,
+): PreviewFacts {
+  const jurisdictions = [
+    ...new Set(view.licenses.map((license) => license.jurisdiction)),
+  ];
+  const jurisdiction =
+    listed?.jurisdiction ?? jurisdictions[0] ?? "your jurisdiction";
+  const approvedAreas =
+    areas.status === "ready"
+      ? areas.memberships.filter((m) => m.status === "authorised")
+      : [];
+  const published =
+    photo.status === "ready" && photo.photo?.state === "published"
+      ? photo.photo.path
+      : null;
+  return {
+    attorneyId: view.attorneyId,
+    jurisdiction,
+    profileHref:
+      listed === null
+        ? null
+        : `/attorneys/${view.attorneyId}?jurisdiction=${listed.jurisdictionId}`,
+    practiceAreas:
+      listed !== null
+        ? listed.view.profile.practiceAreas
+        : approvedAreas
+            .filter((m) => m.jurisdiction === jurisdiction)
+            .map((m) => m.practiceArea),
+    availableNow: listed?.view.profile.availableNow ?? false,
+    scheduledAvailability:
+      listed !== null && listed.view.profile.windows.length > 0,
+    details:
+      listed === null
+        ? null
+        : {
+            nextWindowStart: listed.view.profile.windows[0]?.startsAt ?? null,
+            offers: listed.view.offers,
+          },
+    photoUrl: listed?.photoUrl ?? published,
+    listed: listed !== null,
+    managed: [
+      [
+        "Licensed in",
+        jurisdictions.length === 0
+          ? "No licence added yet"
+          : jurisdictions.join(", "),
+      ],
+      ...(approvedAreas.length === 0
+        ? []
+        : ([
+            [
+              "Approved practice areas",
+              [...new Set(approvedAreas.map((m) => m.practiceArea))].join(", "),
+            ],
+          ] as const)),
+      ...(view.yearsEditable
+        ? []
+        : ([
+            [
+              "Years in practice",
+              view.details.yearsExperience === ""
+                ? "Not provided"
+                : view.details.yearsExperience,
+            ],
+          ] as const)),
+    ],
+  };
 }
 
 function ApplicationWizard({
@@ -635,12 +731,14 @@ function ApplicationWizard({
       {current === "about" ? (
         <>
           {view.detailsEditable ? (
-            <DetailsForm
+            <ProfileEditor
+              host
               displayName={view.details.displayName}
               headline={view.details.headline}
               bio={view.details.bio}
               yearsExperience={view.details.yearsExperience}
               yearsEditable={view.yearsEditable}
+              facts={previewFactsOf(view, areas, photo, null)}
             />
           ) : (
             <ul className="rz-ap-recs">
@@ -1187,36 +1285,47 @@ export default async function ProfessionalSetupPage({
           ))}
         </ul>
       </Card>
-      {preview === null ? null : (
-        <Card id="professional-card-title" title="Your card as clients see it">
-          <p className="xs subtle">
-            {`As the directory shows it in ${preview.jurisdiction}, from your public profile.`}
-          </p>
-          <div className="aw-cardpreview">
-            <AttorneyCard
-              entry={{
-                attorneyId: preview.view.profile.attorneyId,
-                displayName: preview.view.profile.displayName,
-                headline: preview.view.profile.headline,
-                yearsExperience: preview.view.profile.yearsExperience,
-                practiceAreas: preview.view.profile.practiceAreas,
-                availableNow: preview.view.profile.availableNow,
-                scheduledAvailability: preview.view.profile.windows.length > 0,
-              }}
-              jurisdictionName={preview.jurisdiction}
-              profileHref={`/attorneys/${view.attorneyId}?jurisdiction=${preview.jurisdictionId}`}
-              talkNowHref={null}
-              scheduleHref={null}
-              photoUrl={preview.photoUrl}
-              details={{
-                nextWindowStart:
-                  preview.view.profile.windows[0]?.startsAt ?? null,
-                offers: preview.view.offers,
-              }}
+      <Card id="professional-details-title" title="Profile details">
+        {view.detailsEditable ? (
+          <>
+            {view.yearsEditable ? null : (
+              <Text tone="muted">
+                {`Your display name, headline, and biography can be updated. Years of experience (${view.details.yearsExperience || "not provided"}) was reviewed and stays as recorded.`}
+              </Text>
+            )}
+            <ProfileEditor
+              displayName={view.details.displayName}
+              headline={view.details.headline}
+              bio={view.details.bio}
+              yearsExperience={view.details.yearsExperience}
+              yearsEditable={view.yearsEditable}
+              facts={previewFactsOf(view, areas, photo, preview)}
             />
-          </div>
-        </Card>
-      )}
+          </>
+        ) : (
+          <Table id="profile-details" caption="Profile details">
+            <tbody>
+              <tr>
+                <th scope="row">Display name</th>
+                <td>{view.details.displayName || "Not provided"}</td>
+              </tr>
+              <tr>
+                <th scope="row">Headline</th>
+                <td>{view.details.headline || "Not provided"}</td>
+              </tr>
+              <tr>
+                <th scope="row">Years of experience</th>
+                <td>{view.details.yearsExperience || "Not provided"}</td>
+              </tr>
+              <tr>
+                <th scope="row">Biography</th>
+                <td>{view.details.bio || "Not provided"}</td>
+              </tr>
+            </tbody>
+          </Table>
+        )}
+      </Card>
+
       <Card id="professional-history-title" title="Application history">
         {history.status !== "ready" ? (
           <Text tone="muted">
@@ -1328,46 +1437,6 @@ export default async function ProfessionalSetupPage({
             cannot be changed here. Review staff will ask if anything more is
             needed.
           </Alert>
-        )}
-      </Card>
-
-      <Card id="professional-details-title" title="Profile details">
-        {view.detailsEditable ? (
-          <>
-            {view.yearsEditable ? null : (
-              <Text tone="muted">
-                {`Your display name, headline, and biography can be updated. Years of experience (${view.details.yearsExperience || "not provided"}) was reviewed and stays as recorded.`}
-              </Text>
-            )}
-            <DetailsForm
-              displayName={view.details.displayName}
-              headline={view.details.headline}
-              bio={view.details.bio}
-              yearsExperience={view.details.yearsExperience}
-              yearsEditable={view.yearsEditable}
-            />
-          </>
-        ) : (
-          <Table id="profile-details" caption="Profile details">
-            <tbody>
-              <tr>
-                <th scope="row">Display name</th>
-                <td>{view.details.displayName || "Not provided"}</td>
-              </tr>
-              <tr>
-                <th scope="row">Headline</th>
-                <td>{view.details.headline || "Not provided"}</td>
-              </tr>
-              <tr>
-                <th scope="row">Years of experience</th>
-                <td>{view.details.yearsExperience || "Not provided"}</td>
-              </tr>
-              <tr>
-                <th scope="row">Biography</th>
-                <td>{view.details.bio || "Not provided"}</td>
-              </tr>
-            </tbody>
-          </Table>
         )}
       </Card>
 

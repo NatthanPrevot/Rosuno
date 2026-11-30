@@ -155,7 +155,28 @@ write(
     ),
     "../../../src/presentation/design-system.tsx": target("design-system.mjs"),
     "./actions.ts": target("actions.mjs"),
+    // DEV-001 release 4: the profile editor's live preview of the real
+    // directory card and of the profile page.
+    "../../../src/presentation/attorney-card.tsx": target("attorney-card.mjs"),
+    "../../../src/presentation/profile-preview.tsx": target(
+      "profile-preview.mjs",
+    ),
   }),
+);
+write(
+  "profile-preview.mjs",
+  relink(
+    transpile(
+      read("src/presentation/profile-preview.tsx"),
+      "profile-preview.tsx",
+    ),
+    {
+      "react/jsx-runtime": jsxRuntime,
+      "./attorney-card.tsx": target("attorney-card.mjs"),
+      "./attorney-portrait.tsx": target("attorney-portrait.mjs"),
+      "./discovery-labels.ts": real("src/presentation/discovery-labels.ts"),
+    },
+  ),
 );
 // DEV-001 pass 5 (Feature 4): the attorney portrait, linked as written.
 write(
@@ -338,9 +359,8 @@ write(
     "../../../src/presentation/attorney-portrait.tsx": target(
       "attorney-portrait.mjs",
     ),
-    // DEV-001 pass 11 (A-PROF-2): the card preview (here nothing is listed,
-    // so it is not shown).
-    "../../../src/presentation/attorney-card.tsx": target("attorney-card.mjs"),
+    // DEV-001 release 4: the card preview moved into the profile editor
+    // (attorney-forms.mjs above).
     // DEV-001 pass 11 (A-APP-5): the application history's times (here the
     // history read answers nothing usable, so the card says so).
     "../../../src/presentation/local-time.tsx": target("local-time.mjs"),
