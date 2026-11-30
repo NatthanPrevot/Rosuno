@@ -483,3 +483,156 @@
 .cx .rz-cx-join .cx-xacts {
   align-items: center;
 }
+
+/* DEV-001 release 4 (pass 15c; Profile.dc.html): the shared public attorney profile (src/presentation/
+   attorney-profile.tsx), on its page and as the profile editor's preview. The first practice area as the design's
+   dark tag, the published reviews' stars and average, About's Read more, the inert choices of the preview, and on a
+   phone the sticky bar to the booking panel. */
+.rz .tag.rz-pf-area {
+  background: var(--ink);
+  color: var(--page);
+}
+.rz .rz-pf-headline {
+  color: var(--ink-2);
+}
+.rz .rz-pf-bio {
+  margin-top: 8px;
+  color: var(--ink-2);
+  font-size: 15px;
+}
+.rz .rz-pf-more {
+  margin-top: 8px;
+}
+.rz .rz-pf-stars {
+  gap: 1px;
+  color: var(--line-2);
+}
+.rz .rz-pf-star {
+  display: inline-flex;
+}
+.rz .rz-pf-star.on {
+  color: var(--star);
+}
+.rz .rz-pf-score {
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+}
+.rz .rz-pf-avg {
+  font-family: var(--f-display);
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+.rz .rz-pf-inert {
+  cursor: default;
+}
+.rz .rz-pf-inert:hover {
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.rz .rz-pf-only {
+  text-align: center;
+}
+.rz .rz-pfv .choice .ci svg {
+  display: block;
+}
+.rz .rz-pf-bar {
+  display: none;
+}
+@media (max-width: 980px) {
+  /* One column on a tablet or phone: the profile, the bar, then the booking panel; a flex column so the bar can
+     stick to the bottom of the window until the panel is reached. */
+  .rz .rz-profile .pm2 {
+    display: flex;
+    flex-direction: column;
+  }
+  .rz .rz-profile .rz-pf-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    padding: 12px 18px;
+    border-top: 1px solid var(--line);
+    background: var(--page);
+    box-shadow: 0 -10px 24px -18px rgba(15, 16, 19, 0.35);
+  }
+  .rz .rz-profile .rz-pf-bar .btn {
+    flex: none;
+  }
+  .rz .rz-profile .rz-pf-bar__t {
+    min-width: 0;
+  }
+}
+@media (max-width: 700px) {
+  /* The design's phone sheet rules are for its modal; on the page the profile scrolls with the page. */
+  .rz .rz-profile .pm2 {
+    height: auto !important;
+    overflow: visible !important;
+    border-radius: 16px;
+  }
+}
+/* The profile editor's preview: the same component in the editor's frame, one column when the frame is narrow. */
+.rz.rz-pf-preview {
+  container-type: inline-size;
+  width: 100%;
+  background: transparent;
+}
+.rz-pf-preview .pm2 {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  box-shadow: 0 0 0 1px rgba(15, 16, 19, 0.08);
+}
+.rz-pf-preview .pm2-l,
+.rz-pf-preview .pm2-rb {
+  overflow: visible;
+}
+.rz-pf-preview .pm-portrait {
+  position: relative;
+}
+.rz-pf-preview .pm-portrait .rz-portrait__initials {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--f-display);
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--subtle);
+}
+.rz-pf-preview .rz-pf-name {
+  overflow-wrap: anywhere;
+}
+@container (max-width: 900px) {
+  .rz-pf-preview .pm2 {
+    display: flex;
+    flex-direction: column;
+  }
+  .rz-pf-preview .pm2-l {
+    padding: 20px 18px 8px;
+  }
+  .rz-pf-preview .pm2-head {
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 14px;
+  }
+  .rz-pf-preview .pm2-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rz-pf-preview .pm2-r {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .rz-pf-preview .pm2-rh {
+    padding: 14px 18px 0;
+  }
+  .rz-pf-preview .pm2-rb {
+    padding: 14px 18px 18px;
+  }
+  .rz-pf-preview .rz-pf-name {
+    font-size: 26px !important;
+  }
+}

@@ -303,7 +303,9 @@ function ClientChooser({ listings }: { readonly listings: OwnListingsView }) {
     );
   }
   const { listing, view } = shown;
-  const first = view.profile.displayName.split(/\s+/)[0] ?? "";
+  // DEV-001 pass 15c: the attorney's display name as recorded, never its
+  // first word.
+  const name = view.profile.displayName;
   const options = view.offers.map((offer) =>
     Object.freeze({
       value: optionValueOf(offer),
@@ -330,7 +332,7 @@ function ClientChooser({ listings }: { readonly listings: OwnListingsView }) {
           action="/attorney/schedule"
           fields={[]}
           path="scheduled"
-          first={first}
+          name={name}
           options={options}
           windows={view.profile.windows.map((window) => ({
             start: window.startsAt,

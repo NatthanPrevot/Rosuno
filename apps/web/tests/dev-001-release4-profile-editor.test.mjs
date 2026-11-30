@@ -159,59 +159,71 @@ test("R4-PE2. the preview's other facts come only from the page's public reads: 
 });
 
 test("R4-PE3. the profile page preview shows exactly the values it is given (name, headline, biography, years, jurisdiction, approved areas, availability, public offers), the photo only through the photo route, initials otherwise, and a booking box that is never a control", async () => {
-  const preview = await load("src/presentation/profile-preview.tsx");
-  const html = renderToStaticMarkup(
-    createElement(preview.ProfilePagePreview, {
-      name: "Synthetic Attorney",
-      headline: "Synthetic headline",
-      bio: "Synthetic biography",
-      yearsExperience: 7,
-      jurisdiction: "Synthetic One",
-      practiceAreas: ["Synthetic Alpha", "Synthetic Beta"],
-      photoUrl: null,
-      availableNow: false,
-      details: {
-        nextWindowStart: null,
-        offers: [
-          {
-            modality: "synthetic_video",
-            durationMinutes: 30,
-            listedPriceMinor: 5000,
-            currency: "USD",
-          },
-        ],
+  // DEV-001 release 4 (pass 15c; the owner's directive): the preview is the
+  // public profile page's own component (src/presentation/attorney-profile
+  // .tsx), drawn without a booking panel of its own: nothing in it is a link
+  // or a control.
+  const profile = await load("src/presentation/attorney-profile.tsx");
+  const content = {
+    name: "Synthetic Attorney",
+    headline: "Synthetic headline",
+    bio: "Synthetic biography",
+    yearsExperience: 7,
+    practiceAreas: ["Synthetic Alpha", "Synthetic Beta"],
+    areaDetails: [],
+    licensedIn: ["Synthetic One"],
+    availableNow: false,
+    nextOpening: null,
+    offers: [
+      {
+        modality: "synthetic_video",
+        durationMinutes: 30,
+        listedPriceMinor: 5000,
+        currency: "USD",
       },
-    }),
-  );
+    ],
+    photoUrl: null,
+    reviews: null,
+  };
+  const render = (values) =>
+    renderToStaticMarkup(
+      createElement(profile.AttorneyProfile, {
+        titleId: "synthetic-preview-title",
+        title: createElement(
+          "h3",
+          { id: "synthetic-preview-title" },
+          values.name,
+        ),
+        content: values,
+        booking: null,
+      }),
+    );
+  const html = render(content);
   for (const text of [
     "Synthetic Attorney",
     "Synthetic headline",
     "Synthetic biography",
-    "7 years",
+    "7 years in practice",
     "Licensed in Synthetic One",
-    "Synthetic Alpha · Synthetic Beta",
+    ">Synthetic Alpha<",
+    ">Synthetic Beta<",
     "30 min",
     "Preview only",
   ]) {
     assert.ok(html.includes(text), text);
   }
   assert.ok(html.includes('class="rz-portrait__initials"'));
-  assert.ok(html.includes('aria-disabled="true"'));
   assert.doesNotMatch(html, /<a\b|<form\b|<button\b|style=/);
-  const bare = renderToStaticMarkup(
-    createElement(preview.ProfilePagePreview, {
-      name: "Synthetic Attorney",
-      headline: null,
-      bio: null,
-      yearsExperience: null,
-      jurisdiction: "Synthetic One",
-      practiceAreas: [],
-      // An address outside the photo route is never used.
-      photoUrl: "https://elsewhere.example/photo.png",
-      availableNow: false,
-      details: null,
-    }),
-  );
+  const bare = render({
+    ...content,
+    headline: null,
+    bio: null,
+    yearsExperience: null,
+    practiceAreas: [],
+    // An address outside the photo route is never used.
+    photoUrl: "https://elsewhere.example/photo.png",
+    offers: [],
+  });
   assert.doesNotMatch(bare, /<img\b|elsewhere/);
   assert.ok(bare.includes("Your biography appears here once you add it."));
   assert.ok(

@@ -454,6 +454,14 @@ function previewFactsOf(
           },
     photoUrl: listed?.photoUrl ?? published,
     listed: listed !== null,
+    // DEV-001 pass 15c: the full profile's Licensing and specializations, as
+    // the public read answers them where the profile is listed (else the
+    // licences on file and the plain area names).
+    licensedIn:
+      listed !== null
+        ? listed.view.profile.jurisdictions.map((j) => j.name)
+        : jurisdictions,
+    areaDetails: listed?.view.areaDetails ?? [],
     managed: [
       [
         "Licensed in",

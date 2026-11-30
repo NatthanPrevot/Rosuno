@@ -72,7 +72,10 @@ import {
   AttorneyCard,
   type AttorneyCardDetails,
 } from "../../../src/presentation/attorney-card.tsx";
-import { ProfilePagePreview } from "../../../src/presentation/profile-preview.tsx";
+import {
+  AttorneyProfile,
+  type AttorneyProfileContent,
+} from "../../../src/presentation/attorney-profile.tsx";
 import {
   removePhoto,
   saveDetails,
@@ -201,6 +204,11 @@ export type PreviewFacts = {
   readonly listed: boolean;
   // Facts Rosuno manages (changed only through verification).
   readonly managed: readonly (readonly [string, string])[];
+  // DEV-001 pass 15c: for the full profile (the public page's own
+  // component): where the profile is listed (else the licences on file) and
+  // each practice area's specializations, when read.
+  readonly licensedIn?: readonly string[];
+  readonly areaDetails?: AttorneyProfileContent["areaDetails"];
 };
 
 const PREVIEW_MODES = Object.freeze([
@@ -454,17 +462,37 @@ export function ProfileEditor({
                 />
               </div>
             ) : (
-              <ProfilePagePreview
-                name={name}
-                headline={trimmed(headline)}
-                bio={trimmed(bio)}
-                yearsExperience={yearsShown}
-                jurisdiction={facts.jurisdiction}
-                practiceAreas={facts.practiceAreas}
-                photoUrl={facts.photoUrl}
-                availableNow={facts.availableNow}
-                details={facts.details}
-              />
+              // DEV-001 pass 15c: the public profile page's own component,
+              // with the values being typed and the page's public facts;
+              // nothing in it is a link or a control.
+              <div className="rz rz-pf-preview">
+                <AttorneyProfile
+                  titleId="profile-editor-preview-title"
+                  title={
+                    <h3
+                      className="h2 l-fs32-mt12 rz-pf-name"
+                      id="profile-editor-preview-title"
+                    >
+                      {name}
+                    </h3>
+                  }
+                  content={{
+                    name,
+                    headline: trimmed(headline),
+                    bio: trimmed(bio),
+                    yearsExperience: yearsShown,
+                    practiceAreas: facts.practiceAreas,
+                    areaDetails: facts.areaDetails ?? [],
+                    licensedIn: facts.licensedIn ?? [facts.jurisdiction],
+                    availableNow: facts.availableNow,
+                    nextOpening: facts.details?.nextWindowStart ?? null,
+                    offers: facts.details?.offers ?? [],
+                    photoUrl: facts.photoUrl,
+                    reviews: null,
+                  }}
+                  booking={null}
+                />
+              </div>
             )}
             <p className="xs muted rz-pe-caption">
               {mode === "card"

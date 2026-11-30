@@ -165,24 +165,39 @@ write(
     // DEV-001 release 4: the profile editor's live preview of the real
     // directory card and of the profile page.
     "../../../src/presentation/attorney-card.tsx": target("attorney-card.mjs"),
-    "../../../src/presentation/profile-preview.tsx": target(
-      "profile-preview.mjs",
+    // DEV-001 pass 15c: the full-profile preview is the public profile
+    // page's own component.
+    "../../../src/presentation/attorney-profile.tsx": target(
+      "attorney-profile.mjs",
     ),
   }),
 );
 write(
-  "profile-preview.mjs",
+  "attorney-profile.mjs",
   relink(
     transpile(
-      read("src/presentation/profile-preview.tsx"),
-      "profile-preview.tsx",
+      read("src/presentation/attorney-profile.tsx"),
+      "attorney-profile.tsx",
     ),
     {
       "react/jsx-runtime": jsxRuntime,
-      "./attorney-card.tsx": target("attorney-card.mjs"),
       "./attorney-portrait.tsx": target("attorney-portrait.mjs"),
+      "./completion-labels.ts": real("src/presentation/completion-labels.ts"),
       "./discovery-labels.ts": real("src/presentation/discovery-labels.ts"),
+      "./local-time.tsx": target("local-time.mjs"),
+      "./practice-area-labels.ts": real(
+        "src/presentation/practice-area-labels.ts",
+      ),
+      "./profile-bio.tsx": target("profile-bio.mjs"),
+      "./request-labels.ts": real("src/presentation/request-labels.ts"),
     },
+  ),
+);
+write(
+  "profile-bio.mjs",
+  relink(
+    transpile(read("src/presentation/profile-bio.tsx"), "profile-bio.tsx"),
+    { react, "react/jsx-runtime": jsxRuntime },
   ),
 );
 // DEV-001 pass 5 (Feature 4): the attorney portrait, linked as written.

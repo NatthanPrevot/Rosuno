@@ -27,6 +27,7 @@ import {
   resolvePracticeAreaOverview,
   waitlistedDraftsOf,
 } from "../src/application/practice-areas.ts";
+import { moneyText } from "../src/presentation/request-labels.ts";
 import { informationAsksOf } from "../src/presentation/staff-review-labels.ts";
 import {
   accountSummaryOf,
@@ -696,4 +697,178 @@ test("15C-8. the information request offers only what the applicant can act on t
       file,
     );
   }
+});
+
+// ---------------------------------------------------------------------------
+// The public profile and its booking panel, shared with the editor preview
+// ---------------------------------------------------------------------------
+
+const PROFILE_CONTENT = Object.freeze({
+  name: "Synthetic Attorney QA-01",
+  headline: "Synthetic headline",
+  bio: "Synthetic biography",
+  yearsExperience: 11,
+  practiceAreas: ["Synthetic Housing"],
+  areaDetails: [
+    { name: "Synthetic Housing", subcategories: ["Synthetic deposits"] },
+  ],
+  licensedIn: ["Synthetic State A"],
+  availableNow: false,
+  nextOpening: "2026-12-04T15:00:00.000Z",
+  offers: [
+    {
+      modality: "video",
+      durationMinutes: 30,
+      listedPriceMinor: 9000,
+      currency: "USD",
+    },
+    {
+      modality: "audio",
+      durationMinutes: 60,
+      listedPriceMinor: 16000,
+      currency: "USD",
+    },
+  ],
+  photoUrl: null,
+  reviews: null,
+});
+
+test("15C-9. the public profile page and the profile editor's preview draw the same shared component; the page shows the design's next-opening pill, consultation types, Licensing, two-column fees, the next opening in the Schedule choice and a sticky phone bar, with stars only from published ratings, and no open-times list, languages or save", async () => {
+  // One component for both.
+  const page = codeOf(read("app/attorneys/[attorney]/page.tsx"));
+  const editor = codeOf(read("app/attorney/professional/forms.tsx"));
+  for (const source of [page, editor]) {
+    assert.match(
+      source,
+      /from "\.\.\/\.\.\/\.\.\/src\/presentation\/attorney-profile\.tsx";/,
+    );
+    assert.equal(source.match(/<AttorneyProfile\b/g).length, 1);
+  }
+  assert.ok(editor.includes("booking={null}"));
+  assert.doesNotMatch(editor, /ProfilePagePreview|profile-preview/);
+  // The page names the attorney by the display name, never its first word.
+  assert.doesNotMatch(page, /firstNameOf|split\(\/\\s\+\/\)/);
+  assert.ok(page.includes("const name = profile.displayName;"));
+  assert.doesNotMatch(page, /Open times|NO_WINDOWS|WINDOWS_NOTE/);
+  const { AttorneyProfile, consultationTypesText, feeRowsOf } = await load(
+    "src/presentation/attorney-profile.tsx",
+  );
+  assert.equal(consultationTypesText(PROFILE_CONTENT.offers), "Video or audio");
+  assert.deepEqual(
+    feeRowsOf(PROFILE_CONTENT.offers).map((row) => [row.label, row.price]),
+    [
+      ["30 min · Video", moneyText(9000, "USD")],
+      ["60 min · Audio", moneyText(16000, "USD")],
+    ],
+  );
+  const render = (content, booking) =>
+    renderToStaticMarkup(
+      createElement(AttorneyProfile, {
+        titleId: "profile-title",
+        title: createElement("h1", { id: "profile-title" }, content.name),
+        content,
+        booking,
+      }),
+    );
+  const live = render(PROFILE_CONTENT, {
+    jurisdictionKnown: true,
+    talkNowHref: null,
+    scheduleHref: "/attorneys/x?jurisdiction=y&book=scheduled#booking",
+    current: null,
+    form: null,
+    directoryHref: "/find-an-attorney?jurisdiction=y",
+  });
+  const text = live.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  for (const piece of [
+    "Next opening ·",
+    "11 years in practice",
+    "Consultation types",
+    "Video or audio",
+    "Licensing",
+    "Licensed in Synthetic State A",
+    "[Verification status — per verification policy]",
+    "Schedule a time",
+    "Lengths and fees · set by Synthetic Attorney QA-01",
+    "Nothing is booked until Synthetic Attorney QA-01 accepts.",
+    "Synthetic deposits",
+    "Request a consultation",
+  ]) {
+    assert.ok(text.includes(piece), piece);
+  }
+  assert.doesNotMatch(
+    text,
+    /Languages|Save\b|Open times|until Synthetic accepts/,
+  );
+  // Two columns: the length, then its price.
+  assert.ok(
+    live.includes(
+      `<span class="sm">30 min · Video</span><span class="sm num l-fw600">${moneyText(9000, "USD")}</span>`,
+    ),
+  );
+  // The sticky bar on a phone, to the Schedule tab (only while no tab is open).
+  assert.match(
+    live,
+    /<div class="rz-pf-bar">[\s\S]*href="\/attorneys\/x\?jurisdiction=y&amp;book=scheduled#booking"/,
+  );
+  // No reviews: no stars or rating anywhere.
+  assert.doesNotMatch(live, /rz-pf-star|Average rating/);
+  // Published reviews with real ratings: the average and one star row each.
+  const reviewed = render(
+    {
+      ...PROFILE_CONTENT,
+      reviews: {
+        count: 2,
+        average: 4.5,
+        reviews: [
+          {
+            rating: 5,
+            text: "Synthetic review",
+            publishedAt: "2026-11-02T10:00:00Z",
+          },
+          { rating: 4, text: null, publishedAt: "2026-11-01T10:00:00Z" },
+        ],
+      },
+    },
+    {
+      jurisdictionKnown: true,
+      talkNowHref: null,
+      scheduleHref: null,
+      current: null,
+      form: null,
+      directoryHref: "/find-an-attorney",
+    },
+  );
+  assert.ok(
+    reviewed.includes("Average rating 4.5 of 5 from 2 published reviews"),
+  );
+  assert.ok(reviewed.includes('aria-label="Rating: 5 of 5"'));
+  assert.equal(reviewed.match(/rz-pf-star on/g).length, 5 + 5 + 4);
+  // Nothing offered now: the design's well, and the bar goes to the directory.
+  assert.ok(reviewed.includes("Not taking requests right now"));
+  assert.match(
+    reviewed,
+    /<div class="rz-pf-bar">[\s\S]*href="\/find-an-attorney"/,
+  );
+  // An open tab: its form replaces the choices and the bar steps aside.
+  const tab = render(PROFILE_CONTENT, {
+    jurisdictionKnown: true,
+    talkNowHref: null,
+    scheduleHref: "/attorneys/x?jurisdiction=y&book=scheduled#booking",
+    current: "scheduled",
+    form: createElement("form", { className: "synthetic-form" }),
+    directoryHref: "/find-an-attorney",
+  });
+  assert.ok(tab.includes('class="synthetic-form"'));
+  assert.ok(tab.includes('aria-current="page"'));
+  assert.equal(tab.includes("rz-pf-bar"), false);
+  // The preview: the same profile, nothing a link or a control.
+  const preview = render(PROFILE_CONTENT, null);
+  assert.doesNotMatch(preview, /<a\b|<form\b|rz-pf-bar/);
+  assert.ok(preview.includes("Preview only — not clickable"));
+  assert.ok(preview.includes("Next opening ·"));
+  // No inline style anywhere.
+  assert.doesNotMatch(
+    codeOf(read("src/presentation/attorney-profile.tsx")),
+    /style=\{|dangerouslySetInnerHTML|<img\b/,
+  );
 });

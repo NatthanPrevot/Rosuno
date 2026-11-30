@@ -22,6 +22,18 @@
 // the open windows (the month calendar, in the viewer's zone); the Review
 // page offers the exact start times. No start time is read here, and the
 // selection records only its own fields: the panel's choice only travels.
+//
+// DEV-001 release 4 (pass 15c; the owner's directive: the attorney profile
+// and booking experience as designed, Profile.dc.html): the profile and its
+// panel are the shared presentation (src/presentation/attorney-profile.tsx),
+// which the attorney's own profile editor also uses as its live preview:
+// the next-opening pill, the consultation types, Licensing, the published
+// reviews with their stars (the database's own ratings), the lengths and
+// fees in two columns, the next opening in the Schedule choice and, on a
+// phone, a sticky bar to the panel. The separate list of open times left
+// the panel (the Schedule tab's calendar shows them). The attorney is named
+// by the display name as recorded, never its first word. The reads, the
+// selection, its checks and every address are unchanged.
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -45,26 +57,8 @@ import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discove
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../src/infrastructure/identity/server-session-source.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 import { ATTORNEY_PHOTO_SOURCES } from "../../../src/infrastructure/professional/attorney-photo-adapter.ts";
-import {
-  PUBLIC_REVIEWS_NOTE,
-  RATING_LABELS,
-} from "../../../src/presentation/completion-labels.ts";
-import { AttorneyPortrait } from "../../../src/presentation/attorney-portrait.tsx";
+import { AttorneyProfile } from "../../../src/presentation/attorney-profile.tsx";
 import { Alert } from "../../../src/presentation/design-system.tsx";
-import {
-  AVAILABLE_NOW,
-  NO_OFFERS,
-  NO_WINDOWS,
-  offerText,
-  OFFERS_JURISDICTION_NOTE,
-  OFFERS_NOTE,
-  PROFILE_JURISDICTION_NOTE,
-  utcText,
-  WINDOWS_NOTE,
-  yearsText,
-} from "../../../src/presentation/discovery-labels.ts";
-import { LocalTime } from "../../../src/presentation/local-time.tsx";
-import { PUBLIC_AREAS_NOTE } from "../../../src/presentation/practice-area-labels.ts";
 import { ProfileBookingForm } from "../../../src/presentation/profile-booking.tsx";
 import {
   modalityText,
@@ -77,10 +71,6 @@ import { siteSessionFor } from "../../site-session.ts";
 export const metadata: Metadata = {
   title: "Attorney profile",
 };
-
-function firstNameOf(name: string): string {
-  return name.split(/\s+/)[0] ?? name;
-}
 
 // DEV-001 pass 10 (PASS3 C-PROF-1): the booking panel's tab, the profile's
 // own "book" query value: exactly "instant" or "scheduled", else none (the
@@ -141,12 +131,13 @@ export default async function AttorneyProfilePage({
     );
   }
   const { profile, jurisdictionId, offers } = view;
-  const years = yearsText(profile.yearsExperience);
   const [reviews, photos] = await Promise.all([
     resolvePublicReviews(PUBLIC_REVIEW_SOURCES, attorney),
     resolvePublicPhotoPaths(ATTORNEY_PHOTO_SOURCES, [attorney]),
   ]);
-  const first = firstNameOf(profile.displayName);
+  // DEV-001 pass 15c: the attorney's display name as recorded, never its
+  // first word.
+  const name = profile.displayName;
   const context = profileContextOf(seen, jurisdictionId);
   const directory =
     context !== null
@@ -198,294 +189,64 @@ export default async function AttorneyProfilePage({
           <a href={directory}>Find an attorney</a>
           <span aria-hidden="true">/</span>
           <span className="l-cink" aria-current="page">
-            {profile.displayName}
+            {name}
           </span>
         </nav>
-        <div className="pm2 l-mt14" aria-labelledby="profile-title">
-          <div className="pm2-l">
-            <div className="pm2-head">
-              <div className="pm-portrait rz-portrait">
-                <AttorneyPortrait
-                  name={profile.displayName}
-                  photoUrl={photos.get(attorney) ?? null}
+        {/* DEV-001 pass 15c: the shared public profile (the profile editor's
+            preview is the same component), from the public reads' own
+            answers; the panel's tabs, choices and form are this profile's
+            own addresses and the selection page's plain GET form. */}
+        <AttorneyProfile
+          titleId="profile-title"
+          title={
+            <h1
+              className="h2 l-fs32-mt12"
+              data-rz="profile.title"
+              id="profile-title"
+            >
+              {name}
+            </h1>
+          }
+          content={{
+            name,
+            headline: profile.headline,
+            bio: profile.bio,
+            yearsExperience: profile.yearsExperience,
+            practiceAreas: profile.practiceAreas,
+            areaDetails: view.areaDetails,
+            licensedIn: profile.jurisdictions.map((j) => j.name),
+            availableNow: profile.availableNow,
+            nextOpening: profile.windows[0]?.startsAt ?? null,
+            offers,
+            photoUrl: photos.get(attorney) ?? null,
+            reviews,
+          }}
+          booking={{
+            jurisdictionKnown: jurisdictionId !== null,
+            talkNowHref: talkNow === null ? null : tabHref("instant"),
+            scheduleHref: schedule === null ? null : tabHref("scheduled"),
+            current: booking === null ? null : book,
+            directoryHref: directory,
+            form:
+              booking !== null && book !== null ? (
+                <ProfileBookingForm
+                  action={SELECTION_PATH}
+                  fields={selectionFields(booking)}
+                  path={book}
+                  name={name}
+                  options={bookingOptions}
+                  windows={
+                    book === "scheduled"
+                      ? profile.windows.map((window) => ({
+                          start: window.startsAt,
+                          end: window.endsAt,
+                        }))
+                      : []
+                  }
                 />
-              </div>
-              <div className="stack l-g0-minw0">
-                <div className="row l-g8-fwrwrap">
-                  {profile.availableNow ? (
-                    <span className="pill ok">
-                      <i />
-                      {AVAILABLE_NOW}
-                    </span>
-                  ) : null}
-                </div>
-                <h1
-                  className="h2 l-fs32-mt12"
-                  data-rz="profile.title"
-                  id="profile-title"
-                >
-                  {profile.displayName}
-                </h1>
-                {profile.practiceAreas.length === 0 ? null : (
-                  <p className="sm l-mt4-fs15-fw500-cink-2">
-                    {profile.practiceAreas[0]}
-                  </p>
-                )}
-                {profile.headline === null ? null : (
-                  <p className="body l-mt8-fs15_5">{profile.headline}</p>
-                )}
-                {reviews === null || reviews.count === 0 ? null : (
-                  <div className="row l-g14-mt12-fwrwrap">
-                    <a className="rev link l-fw600" href="#pm-reviews">
-                      {`${reviews.count} published ${reviews.count === 1 ? "review" : "reviews"}${
-                        reviews.average === null
-                          ? ""
-                          : `, average rating ${reviews.average.toFixed(1)} of 5`
-                      }`}
-                    </a>
-                  </div>
-                )}
-              </div>
-            </div>
-            <dl className="pm2-facts">
-              {years === null ? null : (
-                <div>
-                  <dt>Experience</dt>
-                  <dd>{years}</dd>
-                </div>
-              )}
-              <div>
-                <dt>Listed in</dt>
-                <dd>{profile.jurisdictions.map((j) => j.name).join(", ")}</dd>
-              </div>
-            </dl>
-            {profile.bio === null ? null : (
-              <section className="pm2-sec" aria-labelledby="pm-about">
-                <h2 className="lbl-sm" id="pm-about">
-                  About
-                </h2>
-                <p className="body prose-pl l-mt8-cink-2-fs15">{profile.bio}</p>
-              </section>
-            )}
-            {/* DEV-001 pass 5: the practice areas offered on Rosuno in the
-                chosen jurisdiction, each with its specializations, and the
-                note that Rosuno approval is not a licence or certification. */}
-            {profile.practiceAreas.length === 0 ? null : (
-              <section className="pm2-sec" aria-labelledby="pm-areas">
-                <h2 className="lbl-sm" id="pm-areas">
-                  Practice areas offered on Rosuno
-                </h2>
-                {view.areaDetails.length === 0 ? (
-                  <div className="row l-g6-mt10-fwrwrap">
-                    {profile.practiceAreas.map((area) => (
-                      <span className="tag l-h26" key={area}>
-                        {area}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  view.areaDetails.map((area) => (
-                    <div className="row l-g6-mt10-fwrwrap" key={area.name}>
-                      <span className="tag l-h26">{area.name}</span>
-                      {area.subcategories.map((sub) => (
-                        <span className="xs subtle" key={sub}>
-                          {sub}
-                        </span>
-                      ))}
-                    </div>
-                  ))
-                )}
-                <p className="xs subtle l-mt8">{PUBLIC_AREAS_NOTE}</p>
-              </section>
-            )}
-            {reviews === null || reviews.count === 0 ? null : (
-              <section
-                className="pm2-sec"
-                id="pm-reviews"
-                aria-labelledby="pm-rev-h"
-              >
-                <h2 className="lbl-sm" id="pm-rev-h">
-                  Client reviews
-                </h2>
-                <p className="xs subtle l-mt8">{PUBLIC_REVIEWS_NOTE}</p>
-                <div className="stack l-g0-mt8">
-                  {reviews.reviews.map((review, index) => (
-                    <div
-                      className="pm-rev"
-                      key={`${review.publishedAt}-${index}`}
-                    >
-                      <div className="row between">
-                        <span className="sm l-fw600">
-                          {`Rating: ${RATING_LABELS[review.rating]}`}
-                        </span>
-                        <span className="xs subtle">
-                          {`Published ${utcText(review.publishedAt)}`}
-                        </span>
-                      </div>
-                      {review.text === null ? null : (
-                        <p className="sm l-mt6-cink-2">{review.text}</p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-          </div>
-          <aside
-            className="pm2-r"
-            aria-label="Request a consultation"
-            id="booking"
-          >
-            <div className="pm2-rh">
-              <div className="stack l-g2-pr48">
-                <p className="h4 l-fs17">Request a consultation</p>
-                <p className="xs subtle">
-                  Nothing is booked until {first} accepts.
-                </p>
-              </div>
-              {/* DEV-001 pass 10 (PASS3 C-PROF-1): the design's tabs, one
-                  for each path the attorney offers now, as this profile's
-                  own addresses. */}
-              {booking === null ? null : (
-                <nav
-                  className="tabs l-mt12 rz-book-tabs"
-                  aria-label={`How to talk with ${first}`}
-                >
-                  {talkNow === null ? null : (
-                    <a
-                      className={book === "instant" ? "on" : undefined}
-                      href={tabHref("instant")}
-                      aria-current={book === "instant" ? "page" : undefined}
-                    >
-                      Talk now
-                    </a>
-                  )}
-                  {schedule === null ? null : (
-                    <a
-                      className={book === "scheduled" ? "on" : undefined}
-                      href={tabHref("scheduled")}
-                      aria-current={book === "scheduled" ? "page" : undefined}
-                    >
-                      Schedule
-                    </a>
-                  )}
-                </nav>
-              )}
-            </div>
-            {booking !== null && book !== null ? (
-              <ProfileBookingForm
-                action={SELECTION_PATH}
-                fields={selectionFields(booking)}
-                path={book}
-                first={first}
-                options={bookingOptions}
-                windows={
-                  book === "scheduled"
-                    ? profile.windows.map((window) => ({
-                        start: window.startsAt,
-                        end: window.endsAt,
-                      }))
-                    : []
-                }
-              />
-            ) : (
-              <div className="pm2-rb">
-                {jurisdictionId === null ? (
-                  <div className="well l-p16-18-r12">
-                    <p className="sm">{PROFILE_JURISDICTION_NOTE}</p>
-                    <a className="btn btn-line btn-sm l-mt10" href={directory}>
-                      Choose a state in the directory
-                    </a>
-                  </div>
-                ) : talkNow === null && schedule === null ? (
-                  <div className="well l-p16-18-r12">
-                    <p className="sm l-fw600">Not taking requests right now</p>
-                  </div>
-                ) : (
-                  <>
-                    <p className="sm l-fw600">How would you like to talk?</p>
-                    <div className="stack l-g8-mt10">
-                      {talkNow === null ? null : (
-                        <a className="choice" href={tabHref("instant")}>
-                          <span className="ci l-bge9f6ee">
-                            <span className="dot" />
-                          </span>
-                          <span className="stack l-g2-f1">
-                            <span className="sm l-fw600">Talk now</span>
-                            <span className="xs subtle">{AVAILABLE_NOW}</span>
-                            {/* DEV-001 pass 3 (N-P3, N-C2): the window runs
-                                from the payment check; no fixed time here. */}
-                            <span className="xs subtle">
-                              {`Once your payment is checked, ${first} has a few minutes to respond.`}
-                            </span>
-                          </span>
-                        </a>
-                      )}
-                      {schedule === null ? null : (
-                        <a className="choice" href={tabHref("scheduled")}>
-                          <span className="ci" aria-hidden="true" />
-                          <span className="stack l-g2-f1">
-                            <span className="sm l-fw600">Schedule a time</span>
-                            <span className="xs subtle">
-                              Choose one of the open times
-                            </span>
-                          </span>
-                        </a>
-                      )}
-                    </div>
-                  </>
-                )}
-                <p className="lbl-sm l-mt22">
-                  Lengths and fees · set by {first}
-                </p>
-                {offers.length === 0 ? (
-                  <p className="sm muted l-mt6">{NO_OFFERS}</p>
-                ) : (
-                  <>
-                    <div className="stack divide l-mt6">
-                      {offers.map((offer) => (
-                        <div
-                          className="row between l-p9-0"
-                          key={`${offer.modality}-${offer.durationMinutes}-${offer.currency}`}
-                        >
-                          <span className="sm">{offerText(offer)}</span>
-                        </div>
-                      ))}
-                    </div>
-                    <p className="xs subtle l-mt8">
-                      {jurisdictionId === null
-                        ? OFFERS_JURISDICTION_NOTE
-                        : OFFERS_NOTE}
-                    </p>
-                  </>
-                )}
-                <p className="lbl-sm l-mt22">Open times</p>
-                {jurisdictionId === null ? (
-                  <p className="sm muted l-mt6">{PROFILE_JURISDICTION_NOTE}</p>
-                ) : profile.windows.length === 0 ? (
-                  <p className="sm muted l-mt6">{NO_WINDOWS}</p>
-                ) : (
-                  <>
-                    <ul className="stack divide l-mt6">
-                      {profile.windows.map((window) => (
-                        <li className="sm l-p9-0" key={window.startsAt}>
-                          {/* DEV-001 pass 3 (C-PROF-2): in the viewer's zone. */}
-                          <LocalTime at={window.startsAt} style="day-time" />
-                          {" to "}
-                          <LocalTime at={window.endsAt} style="time" />
-                        </li>
-                      ))}
-                    </ul>
-                    <p className="xs subtle l-mt8">{WINDOWS_NOTE}</p>
-                  </>
-                )}
-                <a className="link sm l-mt22" href={directory}>
-                  Back to the directory
-                </a>
-              </div>
-            )}
-          </aside>
-        </div>
+              ) : null,
+          }}
+        />
       </section>
     </SitePage>
   );
