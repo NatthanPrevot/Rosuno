@@ -640,6 +640,89 @@ test("AP-6. the public photo read: one call for at most 50 distinct valid ids, t
   assert.deepEqual(none.calls, []);
 });
 
+// Hosted E2E r116 R1: attorney_profile_photo_content answers PostgreSQL's
+// encode(content, 'base64'), which breaks a line every 76 characters, and
+// the strict decoder refused it, so every published photo answered 503.
+// These literals are PostgreSQL 16's own answers for the synthetic bytes
+// 0, 1, 2, … of each length: 120 bytes (two full lines and a short one),
+// 57 (one full line of whole groups: PostgreSQL ends it with a line feed)
+// and 56 (one full line completed by the padded group: no line feed).
+const POSTGRES_WRAPPED = Object.freeze([
+  [
+    120,
+    "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4\nOTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3Bx\ncnN0dXZ3",
+  ],
+  [
+    57,
+    "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4\n",
+  ],
+  [
+    56,
+    "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc=",
+  ],
+]);
+const sequence = (length) => Uint8Array.from({ length }, (_, i) => i);
+const wrappedRow = (text) =>
+  rows([
+    { media_type: "image/png", content_base64: text, cache_class: "public" },
+  ]);
+
+test("AP-10. the photo route serves content the database answers wrapped exactly as PostgreSQL's encode(…, 'base64') wraps it (a line feed after every 76 characters) or unwrapped; any other line break, whitespace or line length is unavailable", async () => {
+  const serve = async (bytes, text) =>
+    attorneyPhoto(
+      request(),
+      ATTORNEY,
+      `${sha256(bytes)}.png`,
+      world({ content: wrappedRow(text) }).sources,
+    );
+  for (const [length, text] of POSTGRES_WRAPPED) {
+    const bytes = sequence(length);
+    const answer = await serve(bytes, text);
+    assert.equal(answer.response.status, 200, String(length));
+    assert.equal(answer.outcome, "served");
+    assert.deepEqual(
+      Buffer.from(await answer.response.arrayBuffer()),
+      Buffer.from(bytes),
+    );
+  }
+  // A real photo of several lines, wrapped as PostgreSQL wraps it.
+  const flat = Buffer.from(PHOTO).toString("base64");
+  assert.ok(flat.length > 4 * 76 && flat.length % 76 !== 0);
+  const wrapped = flat.match(/.{1,76}/g).join("\n");
+  const photo = await serve(PHOTO, wrapped);
+  assert.equal(photo.response.status, 200);
+  assert.deepEqual(
+    Buffer.from(await photo.response.arrayBuffer()),
+    Buffer.from(PHOTO),
+  );
+  // Only PostgreSQL's own line feeds are normalized.
+  const [, long] = POSTGRES_WRAPPED[0];
+  const [, full] = POSTGRES_WRAPPED[1];
+  const [, padded] = POSTGRES_WRAPPED[2];
+  for (const [bytes, text] of [
+    [sequence(120), long.replaceAll("\n", "\r\n")],
+    [sequence(120), long.replaceAll("\n", " ")],
+    [sequence(120), `${long}\n`],
+    [sequence(120), `\n${long}`],
+    [sequence(120), long.replace("\n", "\n\n")],
+    [
+      sequence(120),
+      long
+        .replaceAll("\n", "")
+        .match(/.{1,64}/g)
+        .join("\n"),
+    ],
+    [sequence(57), `${full}\n`],
+    [sequence(56), `${padded}\n`],
+    [PHOTO, `${wrapped}\n`],
+    [PHOTO, wrapped.replace("\n", "\t")],
+  ]) {
+    const answer = await serve(bytes, text);
+    assert.equal(answer.response.status, 503, JSON.stringify(text.slice(-8)));
+    assert.equal(answer.outcome, "unavailable");
+  }
+});
+
 // ---------------------------------------------------------------------------
 // The adapter
 // ---------------------------------------------------------------------------

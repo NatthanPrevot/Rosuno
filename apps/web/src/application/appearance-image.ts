@@ -174,6 +174,42 @@ export function bytesOfBase64(text: unknown): Uint8Array | null {
   return base64Of(out) === text ? out : null;
 }
 
+const POSTGRES_BASE64_LINE = 76;
+
+// Base64 exactly as PostgreSQL's encode(bytes, 'base64') writes it: the same
+// alphabet and padding, with a line feed after every 76 characters of whole
+// groups (so a last line of 76 whole-group characters ends with one too; a
+// last line completed by the padded group does not).
+export function postgresBase64Of(bytes: Uint8Array): string {
+  const flat = base64Of(bytes);
+  const padded = bytes.length % 3 !== 0;
+  let out = "";
+  for (let at = 0; at < flat.length; at += POSTGRES_BASE64_LINE) {
+    const end = at + POSTGRES_BASE64_LINE;
+    out += flat.slice(at, end);
+    if (end < flat.length || (end === flat.length && !padded)) {
+      out += "\n";
+    }
+  }
+  return out;
+}
+
+// The bytes of base64 a database function answers: strict, padded base64
+// either unwrapped or wrapped exactly as PostgreSQL's encode(…, 'base64')
+// wraps it. Only those line feeds are normalized; anything else (a carriage
+// return, a space, another line length, a missing or extra line feed, any
+// other character) is null, as for bytesOfBase64.
+export function bytesOfDatabaseBase64(text: unknown): Uint8Array | null {
+  if (typeof text !== "string") {
+    return null;
+  }
+  if (!text.includes("\n")) {
+    return bytesOfBase64(text);
+  }
+  const bytes = bytesOfBase64(text.replaceAll("\n", ""));
+  return bytes !== null && postgresBase64Of(bytes) === text ? bytes : null;
+}
+
 function accepted(
   format: AssetFormat,
   width: number,

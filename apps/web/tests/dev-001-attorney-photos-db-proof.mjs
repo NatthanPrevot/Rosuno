@@ -36,6 +36,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { readAttorneyPhoto } from "../src/application/attorney-photo.ts";
 import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
@@ -1031,6 +1032,71 @@ async function photoChecks() {
         assert.match(save(busy, png(40 + n)), /^applied\|/);
       }
       assert.equal(save(busy, png(60)), "rate_limited|");
+    },
+  );
+  await check(
+    "PH-8 (hosted E2E r116 R1) the application's photo read serves the exact stored bytes from the content the database answers (PostgreSQL's base64, a line feed after every 76 characters, also after a last full line): publicly while listed and privately to the owner",
+    async () => {
+      // The raw content_base64 text, carried as hex so its line feeds survive.
+      const raw = (role, account, row, sha, options = aal2) => {
+        const answer = as(
+          role,
+          account?.auth ?? null,
+          `select coalesce((select media_type || '|' || cache_class || '|' || encode(convert_to(content_base64, 'UTF8'), 'hex') from public.attorney_profile_photo_content(${lit(row.profile)}, ${lit(sha)})), 'none');`,
+          options,
+        );
+        const [media_type, cache_class, hex] = answer.split("|");
+        return {
+          media_type,
+          cache_class,
+          content_base64: Buffer.from(hex, "hex").toString("utf8"),
+        };
+      };
+      const serve = (row, sha, answer) =>
+        readAttorneyPhoto(
+          {
+            reads: async () => ({
+              content: async () => ({ kind: "rows", rows: [answer] }),
+            }),
+          },
+          row.profile,
+          `${sha}.png`,
+        );
+      // 285 bytes: five full lines of whole groups, so PostgreSQL ends the
+      // text with a line feed; 286 bytes: a short last line with padding.
+      for (const [n, size] of [
+        [0, 277],
+        [1, 278],
+      ]) {
+        const row = attorney(`Gus${n} Synthetic`, [world.J]);
+        const bytes = png(70 + n, size);
+        assert.equal(save(row, bytes), `applied|${digest(bytes)}`);
+        const sha = digest(bytes);
+        const own = raw("authenticated", row, row, sha);
+        assert.equal(own.cache_class, "private");
+        assert.match(own.content_base64, /^(?:[A-Za-z0-9+/]{76}\n)+/);
+        assert.equal(own.content_base64.endsWith("\n"), n === 0);
+        const ownView = await serve(row, sha, own);
+        assert.equal(ownView.status, "ready");
+        assert.equal(ownView.cacheClass, "private");
+        assert.deepEqual(Buffer.from(ownView.bytes), bytes);
+        assert.equal(decide(world.G, row, sha, "publish"), "applied");
+        const pub = raw("anon", null, row, sha);
+        assert.equal(pub.cache_class, "public");
+        assert.equal(pub.content_base64, own.content_base64);
+        const pubView = await serve(row, sha, pub);
+        assert.equal(pubView.status, "ready");
+        assert.equal(pubView.cacheClass, "public");
+        assert.equal(pubView.mediaType, "image/png");
+        assert.deepEqual(Buffer.from(pubView.bytes), bytes);
+      }
+      // The photo published earlier in this proof, too.
+      const listed = raw("anon", null, world.P1, world.p1);
+      assert.equal(listed.cache_class, "public");
+      assert.ok(listed.content_base64.includes("\n"));
+      const listedView = await serve(world.P1, world.p1, listed);
+      assert.equal(listedView.status, "ready");
+      assert.deepEqual(Buffer.from(listedView.bytes), png(6));
     },
   );
 }

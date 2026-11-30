@@ -19,9 +19,11 @@ import zlib from "node:zlib";
 import {
   base64Of,
   bytesOfBase64,
+  bytesOfDatabaseBase64,
   crc32,
   inspectImage,
   MAX_ASSET_BYTES,
+  postgresBase64Of,
 } from "../src/application/appearance-image.ts";
 import {
   cleanJpeg,
@@ -401,6 +403,62 @@ test("IMG-8 base64 and CRC helpers: standard padded base64 round-trips like Node
   for (const length of [0, 1, 13, 4096]) {
     const bytes = randomBytes(length);
     assert.equal(crc32(u8(bytes)), zlib.crc32(bytes) >>> 0);
+  }
+});
+
+// Hosted E2E r116 R1: PostgreSQL's encode(bytes, 'base64') puts a line feed
+// after every 76 characters of whole groups. The literals are PostgreSQL
+// 16's own answers for the bytes 0, 1, 2, … of each length.
+test("IMG-9 database base64: PostgreSQL's wrapping is reproduced exactly (a last full line of whole groups ends with a line feed, one completed by padding does not); the database decoder accepts that layout or unwrapped text only, and the strict decoder still refuses any line feed", () => {
+  const sequence = (length) => Uint8Array.from({ length }, (_, i) => i);
+  const line1 =
+    "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4";
+  const line2 =
+    "OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3Bx";
+  for (const [length, text] of [
+    [0, ""],
+    [3, "AAEC"],
+    [56, `${line1.slice(0, 75)}=`],
+    [57, `${line1}\n`],
+    [114, `${line1}\n${line2}\n`],
+    [120, `${line1}\n${line2}\ncnN0dXZ3`],
+  ]) {
+    assert.equal(postgresBase64Of(sequence(length)), text, String(length));
+    assert.deepEqual(bytesOfDatabaseBase64(text), sequence(length));
+    assert.equal(bytesOfBase64(text) === null, text.includes("\n"));
+    assert.deepEqual(
+      bytesOfDatabaseBase64(text.replaceAll("\n", "")),
+      sequence(length),
+    );
+  }
+  for (const length of [1, 2, 55, 58, 76, 171, 1024, 4096]) {
+    const bytes = randomBytes(length);
+    const flat = bytes.toString("base64");
+    const wrapped = postgresBase64Of(u8(bytes));
+    assert.equal(wrapped.replaceAll("\n", ""), flat);
+    assert.ok(wrapped.split("\n").every((line) => line.length <= 76));
+    assert.deepEqual(Buffer.from(bytesOfDatabaseBase64(wrapped)), bytes);
+  }
+  const long = `${line1}\n${line2}\ncnN0dXZ3`;
+  for (const bad of [
+    `${long}\n`,
+    `\n${long}`,
+    long.replace("\n", "\n\n"),
+    long.replaceAll("\n", "\r\n"),
+    long.replaceAll("\n", " "),
+    `${line1}\n${line2}`
+      .replaceAll("\n", "")
+      .match(/.{1,64}/g)
+      .join("\n"),
+    `${line1.slice(0, 75)}=\n`,
+    `${line1}\n\n`,
+    `${line1}`.replace("A", "\n"),
+    "Zm9v\n",
+    "\n",
+    1,
+    null,
+  ]) {
+    assert.equal(bytesOfDatabaseBase64(bad), null, JSON.stringify(bad));
   }
 });
 

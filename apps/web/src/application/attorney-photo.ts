@@ -23,7 +23,7 @@
 
 import {
   base64Of,
-  bytesOfBase64,
+  bytesOfDatabaseBase64,
   inspectImage,
   MAX_ASSET_BYTES,
   type AssetMediaType,
@@ -741,7 +741,10 @@ export async function readAttorneyPhoto(
     ]);
     const mediaType = f?.get("media_type");
     const cacheClass = f?.get("cache_class");
-    const bytes = bytesOfBase64(f?.get("content_base64"));
+    // attorney_profile_photo_content answers encode(content, 'base64'), which
+    // PostgreSQL wraps with a line feed every 76 characters; exactly that
+    // layout is unwrapped, everything else stays strict.
+    const bytes = bytesOfDatabaseBase64(f?.get("content_base64"));
     if (
       f === null ||
       !isMediaType(mediaType) ||
