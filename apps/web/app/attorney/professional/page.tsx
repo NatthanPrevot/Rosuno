@@ -396,6 +396,8 @@ function previewFactsOf(
   ];
   const jurisdiction =
     listed?.jurisdiction ?? jurisdictions[0] ?? "your jurisdiction";
+  const jurisdictionId =
+    listed?.jurisdictionId ?? view.licenses[0]?.jurisdictionId ?? null;
   const approvedAreas =
     areas.status === "ready"
       ? areas.memberships.filter((m) => m.status === "authorised")
@@ -415,7 +417,7 @@ function previewFactsOf(
       listed !== null
         ? listed.view.profile.practiceAreas
         : approvedAreas
-            .filter((m) => m.jurisdiction === jurisdiction)
+            .filter((m) => m.jurisdictionId === jurisdictionId)
             .map((m) => m.practiceArea),
     availableNow: listed?.view.profile.availableNow ?? false,
     scheduledAvailability:

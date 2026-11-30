@@ -157,7 +157,7 @@ const SUBTITLES: Readonly<Record<Stage, string>> = Object.freeze({
   "under-review":
     "Your application is with Rosuno's review team. We'll email you at each step.",
   approved:
-    "Next: set your fees and weekly hours. You'll appear to clients only once you're verified, eligible and set up.",
+    "Next: set your fees and weekly hours so clients can book you. You appear to clients once you're verified and eligible in a jurisdiction.",
 });
 
 const SEPARATE_TRACKS =
@@ -367,12 +367,21 @@ function StatusPage({
       : null;
   const ready = setup.status === "ready" ? setup : null;
   const claims = ready === null ? [] : [...ready.licenses, ...ready.insurance];
+  // DEV-001 release 4: a licence whose live record is not met is not
+  // "Checked", whatever evidence it has.
+  const licenceUnmet =
+    ready !== null &&
+    ready.licenses.some((license) => {
+      const record = licenceRecord(license.id, license.jurisdictionId);
+      return record !== null && record.outcome !== "pass";
+    });
   const verificationTone: Tone =
     claims.length === 0
       ? "neutral"
       : claims.some((c) => c.verification === "needs_attention")
         ? "error"
-        : claims.every((c) => c.verification === "source_checked")
+        : claims.every((c) => c.verification === "source_checked") &&
+            !licenceUnmet
           ? "success"
           : submitted
             ? "warning"
@@ -558,6 +567,9 @@ function StatusPage({
                     pill={
                       state.verified ? (
                         <StatusPill tone="success">Verified</StatusPill>
+                      ) : state.text !== null &&
+                        license.verification === "source_checked" ? (
+                        <StatusPill tone="warning">Not verified yet</StatusPill>
                       ) : (
                         checkPill(license.verification, submitted)
                       )

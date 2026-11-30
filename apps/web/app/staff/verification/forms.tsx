@@ -518,7 +518,7 @@ const INTENT_LABELS: Readonly<Record<ReviewIntent, string>> = {
 // attorney is also notified, with no outcome in the email).
 const ATTORNEY_NOW_SEES: Readonly<Record<ReviewIntent, string>> = {
   approve:
-    "Approved: “Your application is approved. Next, complete your professional setup.” They appear to clients only once they’re verified, eligible and set up.",
+    "Approved: “Your application is approved. Next, complete your professional setup.” They appear to clients once they’re verified and eligible in a jurisdiction (the current assessment).",
   request_information:
     "More information requested, with your message: “Your application is back with you. Update what review staff asked for in your professional details, then submit it again.”",
   suspend:
