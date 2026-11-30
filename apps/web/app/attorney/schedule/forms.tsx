@@ -19,7 +19,6 @@ import {
   Alert,
   Button,
   Cluster,
-  FieldGroup,
   SelectField,
   Stack,
   TextField,
@@ -157,38 +156,53 @@ function useStartZone(
 export const DST_NOTE =
   "Hours that cross a daylight-saving change aren\u2019t offered on that date.";
 
-export function RuleForm({ zones, defaultZone, firstUse = false }: ZoneProps) {
+// DEV-001 pass 11 (PASS3 A-AVL-1; Attorney.dc.html Weekly hours "+"): the
+// weekly hours of one weekday, opened from that weekday's own "+" (the
+// weekday and the weekly kind are the row's own, as hidden fields; the
+// server checks every field again).
+export function WeeklyHoursForm({
+  weekday,
+  zones,
+  defaultZone,
+  firstUse = false,
+}: ZoneProps & { readonly weekday: number }) {
   const [state, formAction, pending] = useForm(addAvailabilityRule);
   const startZone = useStartZone(zones, defaultZone, firstUse);
+  const id = (name: string) => `rule-${weekday}-${name}`;
   return (
     <form
       action={formAction}
       onReset={keepEntries([
-        "kind",
         "timezone",
-        "weekday",
-        "date",
         "start_time",
         "end_time",
         "effective_from",
         "effective_until",
       ])}
     >
-      <Stack>
+      <Stack gap="tight">
         <Outcome state={state} />
-        <SelectField
-          id="rule-kind"
-          name="kind"
-          label="Repeats"
-          defaultValue="recurring"
-          errors={errorsOf(state, "kind")}
-        >
-          <option value="recurring">Every week on one day</option>
-          <option value="one_time">On one date only</option>
-        </SelectField>
+        <input type="hidden" name="kind" value="recurring" />
+        <input type="hidden" name="weekday" value={String(weekday)} />
+        <TextField
+          id={id("start")}
+          name="start_time"
+          type="time"
+          label="From (local time)"
+          required
+          errors={errorsOf(state, "start_time")}
+        />
+        <TextField
+          id={id("end")}
+          name="end_time"
+          type="time"
+          label="Until (local time)"
+          required
+          errors={errorsOf(state, "end_time")}
+        />
         <SelectField
           key={startZone}
-          id="rule-timezone"
+          id={id("timezone")}
           name="timezone"
           label="Time zone"
           hint={DST_NOTE}
@@ -197,52 +211,57 @@ export function RuleForm({ zones, defaultZone, firstUse = false }: ZoneProps) {
         >
           <ZoneOptions zones={zones} />
         </SelectField>
-        <FieldGroup
-          legend="Weekly availability"
-          hint="Used when it repeats every week."
-        >
-          <SelectField
-            id="rule-weekday"
-            name="weekday"
-            label="Day of the week"
-            defaultValue="1"
-            errors={errorsOf(state, "weekday")}
-          >
-            {Object.entries(WEEKDAY_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </SelectField>
-          <TextField
-            id="rule-effective-from"
-            name="effective_from"
-            type="date"
-            label="First date (empty means today)"
-            errors={errorsOf(state, "effective_from")}
-          />
-          <TextField
-            id="rule-effective-until"
-            name="effective_until"
-            type="date"
-            label="Last date (optional)"
-            errors={errorsOf(state, "effective_until")}
-          />
-        </FieldGroup>
-        <FieldGroup
-          legend="Single date"
-          hint="Used when it is on one date only."
-        >
-          <TextField
-            id="rule-date"
-            name="date"
-            type="date"
-            label="Date"
-            errors={errorsOf(state, "date")}
-          />
-        </FieldGroup>
         <TextField
-          id="rule-start"
+          id={id("effective-from")}
+          name="effective_from"
+          type="date"
+          label="First date (empty means today)"
+          errors={errorsOf(state, "effective_from")}
+        />
+        <TextField
+          id={id("effective-until")}
+          name="effective_until"
+          type="date"
+          label="Last date (optional)"
+          errors={errorsOf(state, "effective_until")}
+        />
+        <Cluster>
+          <Button variant="primary" type="submit" disabled={pending}>
+            {`Add ${WEEKDAY_LABELS[weekday]} hours`}
+          </Button>
+        </Cluster>
+      </Stack>
+    </form>
+  );
+}
+
+// DEV-001 pass 11 (PASS3 A-AVL-1): one date opened on its own, apart from the
+// weekly hours (the single-date kind is the form's own hidden field).
+export function SpecificDateForm({
+  zones,
+  defaultZone,
+  firstUse = false,
+}: ZoneProps) {
+  const [state, formAction, pending] = useForm(addAvailabilityRule);
+  const startZone = useStartZone(zones, defaultZone, firstUse);
+  return (
+    <form
+      action={formAction}
+      onReset={keepEntries(["timezone", "date", "start_time", "end_time"])}
+    >
+      <Stack>
+        <Outcome state={state} />
+        <input type="hidden" name="kind" value="one_time" />
+        <TextField
+          id="date-rule-date"
+          name="date"
+          type="date"
+          label="Date"
+          required
+          errors={errorsOf(state, "date")}
+        />
+        <TextField
+          id="date-rule-start"
           name="start_time"
           type="time"
           label="From (local time)"
@@ -250,16 +269,27 @@ export function RuleForm({ zones, defaultZone, firstUse = false }: ZoneProps) {
           errors={errorsOf(state, "start_time")}
         />
         <TextField
-          id="rule-end"
+          id="date-rule-end"
           name="end_time"
           type="time"
           label="Until (local time)"
           required
           errors={errorsOf(state, "end_time")}
         />
+        <SelectField
+          key={startZone}
+          id="date-rule-timezone"
+          name="timezone"
+          label="Time zone"
+          hint={DST_NOTE}
+          defaultValue={startZone}
+          errors={errorsOf(state, "timezone")}
+        >
+          <ZoneOptions zones={zones} />
+        </SelectField>
         <Cluster>
           <Button variant="primary" type="submit" disabled={pending}>
-            Add availability
+            Open this date
           </Button>
         </Cluster>
       </Stack>

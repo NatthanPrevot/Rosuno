@@ -29,17 +29,34 @@
 // DEV-001 pass 5 (the owner's decision of 2026-11-29): Talk Now stays on in
 // a background tab while the workspace keeps reaching the server; the panel
 // says so and offers the explicit "Allow desktop alerts" button.
+//
+// DEV-001 pass 11 (PASS3 A-AVL-1; Attorney.dc.html Weekly hours): weekly
+// hours are added from each weekday's own "+" (a native disclosure holding
+// that weekday's form), and a single date is opened from "Open a specific
+// date" in the Specific dates card; both post the existing action.
+//
+// DEV-001 pass 11 (PASS3 A-AVL-2; Attorney.dc.html 619): "Times a client can
+// pick": the open times the public profile shows in each jurisdiction where
+// it is listed (public_attorney_profile's upcoming_windows, read as a
+// visitor's page reads it through the shared listing helper, after the
+// schedule), in the viewer's zone.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import {
+  resolveOwnListings,
+  type OwnListingsView,
+} from "../../../src/application/attorney-listing.ts";
+import {
   knownTimeZones,
   resolveAttorneySchedule,
   type CalendarEntry,
   type InstantView,
 } from "../../../src/application/attorney-schedule.ts";
+import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discovery-adapter.ts";
+import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
 import {
   AttorneyGate,
@@ -62,6 +79,7 @@ import {
   formatUtc,
   WEEKDAY_LABELS,
 } from "../../../src/presentation/schedule-labels.ts";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import { TalkNowDesktopAlerts } from "../../../src/presentation/talk-now-alerts.ts";
 import { requireSteppedUp } from "../../account/gate.ts";
 import {
@@ -69,7 +87,8 @@ import {
   EndRuleForm,
   InstantForm,
   RemoveBlackoutForm,
-  RuleForm,
+  SpecificDateForm,
+  WeeklyHoursForm,
 } from "./forms.tsx";
 
 export const metadata: Metadata = {
@@ -164,6 +183,58 @@ function InstantSection({
   );
 }
 
+// DEV-001 pass 11 (A-AVL-2): the open times the public profile shows, per
+// jurisdiction where it is listed.
+function ClientTimes({ listings }: { readonly listings: OwnListingsView }) {
+  if (listings.status !== "ready") {
+    return <Text tone="muted">This could not be checked right now.</Text>;
+  }
+  const listed = listings.listings.flatMap((listing) =>
+    listing.profile !== null && listing.profile.status === "ready"
+      ? [{ listing, windows: listing.profile.profile.windows }]
+      : [],
+  );
+  if (listed.length === 0) {
+    return (
+      <Text tone="muted">
+        Your public profile is not listed yet, so clients can&rsquo;t pick a
+        time.
+      </Text>
+    );
+  }
+  return (
+    <>
+      {listed.map(({ listing, windows }) => (
+        <div key={listing.jurisdictionId}>
+          {listed.length > 1 ? (
+            <p className="lbl aw-perf-ledger">{listing.jurisdiction}</p>
+          ) : null}
+          <div className="w-cvl">
+            {windows.length === 0 ? (
+              <div className="w-cvr none">
+                <span className="sm b">No open times</span>
+                <span className="sm">Next 14 days</span>
+              </div>
+            ) : (
+              windows.map((window) => (
+                <div className="w-cvr" key={window.startsAt}>
+                  <span className="sm b">
+                    <LocalTime at={window.startsAt} style="day-time" />
+                  </span>
+                  <span className="sm">
+                    {"until "}
+                    <LocalTime at={window.endsAt} style="time" />
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      ))}
+    </>
+  );
+}
+
 function entryWhen(entry: CalendarEntry, displayZone: string): string {
   const zone = entry.timezone ?? displayZone;
   return `${formatInZone(entry.startsAt, zone)} to ${formatInZone(entry.endsAt, zone)}`;
@@ -224,6 +295,12 @@ export default async function AttorneySchedulePage() {
       </GateFrame>
     );
   }
+  // DEV-001 pass 11 (A-AVL-2): what the public profile offers clients, read
+  // after the schedule (each deciding access again).
+  const listings = await resolveOwnListings(
+    ATTORNEY_PROFESSIONAL_SOURCES,
+    DISCOVERY_SOURCES,
+  );
   const zones = knownTimeZones();
   const removable = view.blackouts;
   const weekly = view.rules.filter((rule) => rule.kind === "recurring");
@@ -262,15 +339,30 @@ export default async function AttorneySchedulePage() {
                   >
                     <span className="w-wd sm b">{WEEKDAY_LABELS[weekday]}</span>
                     <div className="w-wch">
+                      {own.map((rule) => (
+                        <span className="w-chip" key={rule.id}>
+                          {`${rule.startTime}–${rule.endTime}`}
+                        </span>
+                      ))}
+                      <details className="aw-wadd">
+                        <summary
+                          className="w-add"
+                          aria-label={`Add hours on ${WEEKDAY_LABELS[weekday]}s`}
+                        >
+                          +
+                        </summary>
+                        <div className="aw-form aw-wed">
+                          <WeeklyHoursForm
+                            weekday={weekday}
+                            zones={zones}
+                            defaultZone={view.displayZone}
+                            firstUse={view.rules.length === 0}
+                          />
+                        </div>
+                      </details>
                       {own.length === 0 ? (
                         <span className="xs subtle">Unavailable</span>
-                      ) : (
-                        own.map((rule) => (
-                          <span className="w-chip" key={rule.id}>
-                            {`${rule.startTime}–${rule.endTime}`}
-                          </span>
-                        ))
-                      )}
+                      ) : null}
                     </div>
                   </div>
                 );
@@ -312,15 +404,6 @@ export default async function AttorneySchedulePage() {
                 </tbody>
               </Table>
             )}
-            <Disclosure summary="Add availability">
-              <div className="aw-form">
-                <RuleForm
-                  zones={zones}
-                  defaultZone={view.displayZone}
-                  firstUse={view.rules.length === 0}
-                />
-              </div>
-            </Disclosure>
           </Card>
           <Card id="dates-title" title="Specific dates">
             {dates.length === 0 ? (
@@ -338,10 +421,15 @@ export default async function AttorneySchedulePage() {
                 ))}
               </div>
             )}
-            <p className="xs subtle">
-              Open a single date with &ldquo;Add availability&rdquo; above,
-              choosing &ldquo;On one date only&rdquo;.
-            </p>
+            <Disclosure summary="Open a specific date">
+              <div className="aw-form">
+                <SpecificDateForm
+                  zones={zones}
+                  defaultZone={view.displayZone}
+                  firstUse={view.rules.length === 0}
+                />
+              </div>
+            </Disclosure>
           </Card>
           <Card id="blackouts-title" title="Time off">
             {removable.length === 0 ? null : (
@@ -430,6 +518,14 @@ export default async function AttorneySchedulePage() {
                 </tbody>
               </Table>
             )}
+          </Card>
+          <Card id="client-times-title" title="Times a client can pick">
+            <p className="xs muted">
+              Open hours minus time off, consultations and held requests: the
+              first open times your public profile shows in the next 14 days, in
+              your browser&rsquo;s time zone.
+            </p>
+            <ClientTimes listings={listings} />
           </Card>
         </div>
         <InstantSection

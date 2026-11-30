@@ -233,6 +233,24 @@
   display: inline-flex;
   align-items: center;
 }
+/* DEV-001 pass 11 (A-AVL-1): each weekday's "+" opens that weekday's form on a line of its own, in the design's
+   inline editor colours (a native disclosure; no script needed). */
+.aw .aw-wadd > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.aw .aw-wadd > summary::-webkit-details-marker {
+  display: none;
+}
+.aw .aw-wadd[open] {
+  flex-basis: 100%;
+}
+.aw .aw-wed {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+}
 .aw .aw-form {
   max-width: 560px;
 }
