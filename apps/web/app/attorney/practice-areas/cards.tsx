@@ -110,6 +110,18 @@ type State = {
 // can do), else the membership's own status.
 function stateOf(pair: Pair, applicant: boolean): State {
   const request = pair.request;
+  // DEV-001 pass 15c: a draft in a jurisdiction that is not open yet can't
+  // be sent (the database refuses it), whatever its details.
+  if (request !== null && request.state === "draft" && request.waitlist) {
+    return {
+      tone: "warning",
+      pill: "Not open yet",
+      note:
+        request.origin === "application"
+          ? `Rosuno isn’t open in ${pair.jurisdiction} yet, so this can’t be sent with your application. Withdraw it to submit now; you can request it again once Rosuno opens there.`
+          : `Rosuno isn’t open in ${pair.jurisdiction} yet. You can send it once Rosuno opens there.`,
+    };
+  }
   if (request !== null && OPEN.includes(request.state)) {
     switch (request.state) {
       case "draft":

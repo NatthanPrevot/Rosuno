@@ -78,6 +78,18 @@
 // works". After approval the page is the workspace's Public profile, as
 // before.
 
+// DEV-001 release 4 (pass 15c; the owner's directive on onboarding): before
+// approval the page also reads the account's own name and email address
+// (the centralized account standing, through the request's own session):
+// "Name shown to clients" starts from the account's name when none is saved
+// (still the applicant's to change), and the review step shows the account
+// the application belongs to. Each step's Continue is guarded against
+// unsaved changes (GuardedContinue), and About you offers "Save and
+// continue". The practice areas step says plainly that a licence comes
+// first, warns before submission about a draft in a jurisdiction that is not
+// open yet (it cannot be sent with the application: the database refuses
+// it) and counts a missing required document as unfinished.
+
 // DEV-001 release 4 (pass 14b; HOSTED-UX-AUDIT A5, section 4.3 item 7): for
 // an approved attorney the live editor and its preview come first; the
 // application history, "Where your application stands", the licence and
@@ -108,13 +120,16 @@ import { resolveAttorneyProfile } from "../../../src/application/discovery.ts";
 import {
   applicationAreasFrom,
   resolvePracticeAreaOverview,
+  waitlistedDraftsOf,
 } from "../../../src/application/practice-areas.ts";
 import {
   listingGapsOf,
   type JurisdictionReadiness,
 } from "../../../src/application/listing-readiness.ts";
 import type { ProfileState } from "../../../src/application/professional-records.ts";
+import { resolveAccountStanding } from "../../../src/application/workspace-routing.ts";
 import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discovery-adapter.ts";
+import { ACCOUNT_STANDING_SOURCES } from "../../../src/infrastructure/identity/account-standing-source.ts";
 import { OFFER_SOURCES } from "../../../src/infrastructure/offers/consultation-offer-adapter.ts";
 import { ATTORNEY_PHOTO_SOURCES } from "../../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
@@ -153,6 +168,7 @@ import {
   MEMBERSHIP_LABELS,
   REQUEST_STATE_LABELS,
 } from "../../../src/presentation/practice-area-labels.ts";
+import { GuardedContinue } from "../../../src/presentation/step-continue.tsx";
 import { StickyDisclosure } from "../../../src/presentation/sticky-disclosure.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { PracticeAreaCards } from "../practice-areas/cards.tsx";
@@ -473,15 +489,24 @@ function ApplicationWizard({
   photo,
   history,
   requested,
+  account,
 }: {
   readonly view: ReadyView;
   readonly areas: Awaited<ReturnType<typeof resolvePracticeAreaOverview>>;
   readonly photo: Awaited<ReturnType<typeof resolveOwnPhoto>>;
   readonly history: Awaited<ReturnType<typeof resolveApplicationHistory>>;
   readonly requested: unknown;
+  // DEV-001 pass 15c: the account's own name and email address, when read.
+  readonly account: {
+    readonly name: string | null;
+    readonly email: string;
+  } | null;
 }) {
   const submitted = view.stage !== "applicant";
   const areasReady = applicationAreasFrom(areas);
+  // DEV-001 pass 15c: application drafts in a jurisdiction that is not open
+  // yet (the database refuses to send them with the application).
+  const waitlisted = waitlistedDraftsOf(areas);
   const done: Readonly<Record<WizardStep, boolean>> = {
     licences: view.licenses.length > 0,
     "practice-areas":
@@ -638,8 +663,9 @@ function ApplicationWizard({
               {view.editable && areas.canRequest ? (
                 areas.jurisdictions.length === 0 ? (
                   <Alert tone="information" title="Add a licence first">
-                    Practice areas are requested in each jurisdiction where you
-                    hold a licence.{" "}
+                    You choose practice areas in each jurisdiction where you
+                    hold a licence, so add your licence first. Then every
+                    practice area Rosuno offers there is yours to choose.{" "}
                     <a className="link" href={stepHref("licences")}>
                       Add a licence
                     </a>
@@ -659,6 +685,9 @@ function ApplicationWizard({
                     subcategories={areas.subcategories}
                     blocked={areas.startBlocked}
                     applicant
+                    waitlisted={areas.jurisdictions
+                      .filter((j) => j.waitlist)
+                      .map((j) => j.id)}
                   />
                 )
               ) : null}
@@ -670,12 +699,16 @@ function ApplicationWizard({
               />
             </>
           )}
+          {waitlisted.length === 0 ? null : (
+            <WaitlistWarning drafts={waitlisted} />
+          )}
           {areasReady.status === "incomplete" ? (
             <Alert tone="warning" title="Finish these practice areas">
               {areasReady.drafts
                 .map((d) => `${d.practiceArea} (${d.jurisdiction})`)
                 .join(", ")}{" "}
-              still need a few details before you submit.
+              still need a few details before you submit: the answers,
+              acknowledgments or supporting documents Rosuno asks for.
             </Alert>
           ) : null}
         </>
@@ -748,6 +781,8 @@ function ApplicationWizard({
               yearsExperience={view.details.yearsExperience}
               yearsEditable={view.yearsEditable}
               facts={previewFactsOf(view, areas, photo, null)}
+              suggestedName={account?.name ?? null}
+              continueHref={stepHref("review")}
             />
           ) : (
             <ul className="rz-ap-recs">
@@ -775,6 +810,23 @@ function ApplicationWizard({
       ) : null}
       {current === "review" ? (
         <>
+          {account === null ? null : (
+            <ul className="rz-ap-summary">
+              <li>
+                <span className="rz-ap-summary__t">
+                  <span className="sm l-fw600">Your account</span>
+                  <span className="sm muted">
+                    {account.name === null
+                      ? account.email
+                      : `${account.name} · ${account.email}`}
+                  </span>
+                </span>
+                <a className="link sm" href="/account">
+                  View
+                </a>
+              </li>
+            </ul>
+          )}
           <ul className="rz-ap-summary">
             {(
               [
@@ -855,7 +907,9 @@ function ApplicationWizard({
                   you for more information.
                 </Alert>
               )}
-              {areasReady.status === "incomplete" ? (
+              {waitlisted.length > 0 ? (
+                <WaitlistWarning drafts={waitlisted} review />
+              ) : areasReady.status === "incomplete" ? (
                 <Alert tone="warning" title="Finish your practice areas first">
                   Complete these before you submit:{" "}
                   {areasReady.drafts
@@ -908,16 +962,64 @@ function ApplicationWizard({
         }
         next={
           next === null ? undefined : (
-            <ButtonLink
-              variant={done[current] ? "primary" : "secondary"}
+            // DEV-001 pass 15c: guarded against unsaved changes on the step.
+            <GuardedContinue
+              done={done[current]}
               href={stepHref(next)}
-            >
-              {`Continue to ${STEP_TITLES[next].title.toLowerCase()}`}
-            </ButtonLink>
+              label={`Continue to ${STEP_TITLES[next].title.toLowerCase()}`}
+            />
           )
         }
       />
     </ApplicantFrame>
+  );
+}
+
+// DEV-001 pass 15c: application drafts in a jurisdiction Rosuno has not
+// opened yet can't be sent with the application (the database refuses the
+// whole submission), so the steps say so before submission, plainly, with
+// what to do: open the draft and withdraw it, then request it again once
+// the jurisdiction opens.
+function WaitlistWarning({
+  drafts,
+  review = false,
+}: {
+  readonly drafts: readonly {
+    readonly id: string;
+    readonly practiceArea: string;
+    readonly jurisdiction: string;
+  }[];
+  readonly review?: boolean;
+}) {
+  return (
+    <Alert
+      tone="warning"
+      title={
+        review ? "Your application can't be sent yet" : "Not open on Rosuno yet"
+      }
+    >
+      <Stack gap="tight">
+        <Text>
+          Rosuno isn&apos;t open in{" "}
+          {[...new Set(drafts.map((d) => d.jurisdiction))].join(", ")} yet, so
+          these practice areas can&apos;t be sent with your application. Open
+          each one and withdraw it to submit now; you can request it again once
+          Rosuno opens there.
+        </Text>
+        <ul className="rz-ap-waitlist">
+          {drafts.map((draft) => (
+            <li key={draft.id}>
+              <a
+                className="link sm"
+                href={`/attorney/practice-areas/requests/${draft.id}`}
+              >
+                {`${draft.practiceArea} (${draft.jurisdiction})`}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </Stack>
+    </Alert>
   );
 }
 
@@ -1118,8 +1220,11 @@ export default async function ProfessionalSetupPage({
     resolveOwnPhoto(ATTORNEY_PHOTO_SOURCES, view.attorneyId),
     resolveApplicationHistory(ATTORNEY_PROFESSIONAL_SOURCES),
   ]);
-  // DEV-001 release 4: before approval, the guided application.
+  // DEV-001 release 4: before approval, the guided application. DEV-001
+  // pass 15c: with the account's own name and email address (the
+  // centralized account standing, read through the request's own session).
   if (view.stage !== "approved") {
+    const standing = await resolveAccountStanding(ACCOUNT_STANDING_SOURCES);
     return (
       <ApplicationWizard
         view={view}
@@ -1127,6 +1232,11 @@ export default async function ProfessionalSetupPage({
         photo={photo}
         history={history}
         requested={(await searchParams).step}
+        account={
+          standing.status === "ready"
+            ? { name: standing.displayName, email: standing.email }
+            : null
+        }
       />
     );
   }

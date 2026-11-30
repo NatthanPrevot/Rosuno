@@ -749,6 +749,25 @@
   flex-wrap: wrap;
   justify-content: flex-end;
 }
+/* DEV-001 release 4 (pass 15c): the guarded Continue (src/presentation/step-continue.tsx): its unsaved-changes
+   notice above the button, and the waitlist warning's list of drafts to withdraw. */
+.rz .rz-ap-continue {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  max-width: 520px;
+}
+.rz .rz-ap-continue .rz-alert {
+  text-align: left;
+}
+.rz .rz-ap-waitlist {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
 /* The status page: the progress line, the request panel and the five cards. */
 .rz .rz-ap-body {
   display: flex;
@@ -827,8 +846,13 @@
     align-items: stretch;
   }
   .rz .rz-ap-foot > .btn,
-  .rz .rz-ap-next > .btn {
+  .rz .rz-ap-next > .btn,
+  .rz .rz-ap-continue > .btn {
     width: 100%;
+  }
+  .rz .rz-ap-continue {
+    align-items: stretch;
+    max-width: none;
   }
   .rz .rz-apnav {
     width: 100%;
@@ -1962,6 +1986,14 @@
 }
 .rz .rz-pa-list .check {
   padding: 5px 4px;
+}
+/* DEV-001 pass 15c: the picker's note for a jurisdiction Rosuno has not opened yet. */
+.rz .rz-pa-wait {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink-2);
 }
 .rz .rz-pa-review {
   margin-left: 6px;

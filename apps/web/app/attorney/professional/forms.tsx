@@ -29,8 +29,22 @@
 // page (the public reads' own answers and the published photo only), so it
 // never shows what the public card would not; saving still posts the same
 // fields to the existing save action.
+//
+// DEV-001 release 4 (pass 15c; the owner's directive on onboarding): in the
+// guided application the editor starts "Name shown to clients" from the
+// account's own name when none is saved yet (still the applicant's to
+// change, and saved only with the form), marks its form data-unsaved while
+// it holds unsaved changes (the step's guarded Continue reads it), and
+// offers "Save and continue": the same save, then the next step once the
+// action answers "Saved" (or straight on when nothing changed).
 
-import { useActionState, useState, type FormEvent } from "react";
+import {
+  useActionState,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 
 import type { AttorneyPhotoActionState } from "../../../src/application/attorney-photo.ts";
 
@@ -200,15 +214,42 @@ const trimmed = (value: string) => (value.trim() === "" ? null : value.trim());
 export function ProfileEditor({
   facts,
   host = false,
+  suggestedName = null,
+  continueHref = null,
   ...props
 }: DetailsProps & {
   readonly facts: PreviewFacts;
   // Outside the workspace (the application frame), the editor brings the
   // workspace's own design root with it.
   readonly host?: boolean;
+  // DEV-001 pass 15c: the account's own name, the starting value of the
+  // name shown to clients when none is saved yet.
+  readonly suggestedName?: string | null;
+  // DEV-001 pass 15c: the guided application's next step, for "Save and
+  // continue" (a fixed first-party path), or null.
+  readonly continueHref?: string | null;
 }) {
   const [state, formAction, pending] = useForm(saveDetails);
-  const [displayName, setDisplayName] = useState(props.displayName);
+  const suggested =
+    props.displayName.trim() === "" &&
+    suggestedName !== null &&
+    suggestedName.trim() !== ""
+      ? suggestedName.trim().slice(0, 120)
+      : null;
+  const [displayName, setDisplayName] = useState(
+    suggested ?? props.displayName,
+  );
+  // "Save and continue" asked for the next step once this save answers.
+  const continuing = useRef(false);
+  useEffect(() => {
+    if (!continuing.current || pending) {
+      return;
+    }
+    continuing.current = false;
+    if (state.status === "saved" && continueHref !== null) {
+      window.location.assign(continueHref);
+    }
+  }, [state, pending, continueHref]);
   const [headline, setHeadline] = useState(props.headline);
   const [bio, setBio] = useState(props.bio);
   const [years, setYears] = useState(props.yearsExperience);
@@ -242,14 +283,18 @@ export function ProfileEditor({
               </span>
             ) : null}
           </div>
-          <form action={formAction}>
+          <form action={formAction} data-unsaved={changed ? "true" : undefined}>
             <Stack>
               <Outcome state={state} />
               <TextField
                 id="details-display-name"
                 name="display_name"
                 label="Name shown to clients"
-                hint="Usually your full professional name."
+                hint={
+                  suggested !== null && displayName === suggested
+                    ? "From your account. Change it if clients know you by another name."
+                    : "Usually your full professional name."
+                }
                 value={displayName}
                 onChange={(event) => setDisplayName(event.currentTarget.value)}
                 maxLength={120}
@@ -295,7 +340,30 @@ export function ProfileEditor({
                 </SelectField>
               ) : null}
               <Cluster>
-                <Button variant="primary" type="submit" disabled={pending}>
+                {continueHref === null ? null : (
+                  <Button
+                    variant="primary"
+                    type={changed ? "submit" : "button"}
+                    disabled={pending}
+                    onClick={() => {
+                      if (changed) {
+                        continuing.current = true;
+                      } else {
+                        window.location.assign(continueHref);
+                      }
+                    }}
+                  >
+                    Save and continue
+                  </Button>
+                )}
+                <Button
+                  variant={continueHref === null ? "primary" : "secondary"}
+                  type="submit"
+                  disabled={pending}
+                  onClick={() => {
+                    continuing.current = false;
+                  }}
+                >
                   Save
                 </Button>
                 {changed ? (

@@ -846,6 +846,10 @@ export type RequestSummary = {
   readonly acknowledgedKeys: readonly string[];
   readonly subcategoryIds: readonly string[];
   readonly requirements: Requirements | null;
+  // DEV-001 release 4 (pass 15c): whether the request's jurisdiction is on
+  // the waitlist (Rosuno is not open there yet: the database refuses to
+  // send a request there, an application draft included).
+  readonly waitlist: boolean;
 };
 
 export type JurisdictionRestriction = {
@@ -986,6 +990,38 @@ export async function resolvePracticeAreaOverview(
       return UNAVAILABLE;
     }
     const nameOf = new Map(names.map((j) => [j.id, j]));
+    // DEV-001 release 4 (pass 15c): the supporting documents of each request
+    // the attorney can still change whose requirements ask for one, counted
+    // as the request page counts them (an available document; every listed
+    // one while their stored state cannot be read), so a missing required
+    // document makes the request unfinished. A list that cannot be read
+    // leaves the count unknown, and the documents then decide nothing here
+    // (as before); the database checks every request again on submission.
+    const documentCounts = new Map<string, number>();
+    await Promise.all(
+      requests
+        .filter(
+          (request) =>
+            request.requirements?.documentsRequired === true &&
+            EDITABLE_REQUEST_STATES.includes(request.state),
+        )
+        .map(async (request) => {
+          const listed = await readAll(
+            () => reads.documentsOf(request.id),
+            documentRowOf,
+          );
+          if (listed === null || listed.length > MAX_REQUEST_DOCUMENTS) {
+            return;
+          }
+          const documents = await documentsWithState(reads, listed);
+          documentCounts.set(
+            request.id,
+            documents.every((d) => d.state !== "unknown")
+              ? documents.filter((d) => d.state === "available").length
+              : documents.length,
+          );
+        }),
+    );
     const areaOf = new Map(areas.map((a) => [a.id, a.name]));
     for (const m of memberships) {
       areaOf.set(m.practiceAreaId, m.practiceArea);
@@ -1014,8 +1050,11 @@ export async function resolvePracticeAreaOverview(
               statement: request.statement,
               answers: request.answers,
               acknowledgedKeys: request.acknowledgedKeys,
-              documents: 0,
-            }).filter((gap) => gap.kind !== "documents").length === 0,
+              documents: documentCounts.get(request.id) ?? 0,
+            }).filter(
+              (gap) =>
+                gap.kind !== "documents" || documentCounts.has(request.id),
+            ).length === 0,
           lastMessage: events,
           jurisdictionId: request.jurisdictionId,
           practiceAreaId: request.practiceAreaId,
@@ -1024,6 +1063,7 @@ export async function resolvePracticeAreaOverview(
           acknowledgedKeys: request.acknowledgedKeys,
           subcategoryIds: request.subcategoryIds,
           requirements: request.requirements,
+          waitlist: nameOf.get(request.jurisdictionId)?.waitlist === true,
         });
       })
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -1112,6 +1152,23 @@ function readDocumentResource(row: unknown): {
   });
 }
 
+// One listed document of a request (its resource and when it was linked),
+// or null.
+function documentRowOf(row: unknown): {
+  readonly resourceId: string;
+  readonly createdAt: string;
+} | null {
+  const f = readExact(row, DOCUMENT_COLUMNS);
+  return f !== null &&
+    isUuid(f.get("resource_id")) &&
+    isTimestamp(f.get("created_at"))
+    ? Object.freeze({
+        resourceId: f.get("resource_id") as string,
+        createdAt: f.get("created_at") as string,
+      })
+    : null;
+}
+
 // The documents with their stored state. Without a readable state every
 // document is "unknown" (the page still lists them).
 async function documentsWithState(
@@ -1171,20 +1228,7 @@ export async function resolvePracticeAreaRequest(
     }
     const [events, documents] = await Promise.all([
       readAll(() => context.reads.eventsOf(request.id), readEvent),
-      readAll(
-        () => context.reads.documentsOf(request.id),
-        (row) => {
-          const f = readExact(row, DOCUMENT_COLUMNS);
-          return f !== null &&
-            isUuid(f.get("resource_id")) &&
-            isTimestamp(f.get("created_at"))
-            ? Object.freeze({
-                resourceId: f.get("resource_id") as string,
-                createdAt: f.get("created_at") as string,
-              })
-            : null;
-        },
-      ),
+      readAll(() => context.reads.documentsOf(request.id), documentRowOf),
     ]);
     if (events === null || documents === null) {
       return UNAVAILABLE;
@@ -2025,6 +2069,23 @@ export function applicationAreasFrom(
     return Object.freeze({ status: "ready" });
   }
   return Object.freeze({ status: "none" });
+}
+
+// DEV-001 release 4 (pass 15c): the application drafts in a jurisdiction
+// that is on the waitlist; the database refuses to send any of them with
+// the application (the whole submission answers invalid), so the steps say
+// so before submission. Empty when the overview could not be read.
+export function waitlistedDraftsOf(
+  overview: PracticeAreaOverview,
+): readonly RequestSummary[] {
+  return overview.status !== "ready"
+    ? Object.freeze([])
+    : Object.freeze(
+        overview.requests.filter(
+          (r) =>
+            r.state === "draft" && r.origin === "application" && r.waitlist,
+        ),
+      );
 }
 
 export async function applicationAreasOf(

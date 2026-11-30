@@ -1410,7 +1410,15 @@ test("DWR-13. the application status page: each stage is a coherent attorney pag
       page.text.includes("Your practice areas can&#x27;t be shown right now."),
       state,
     );
-    assert.equal(page.text.includes("Locked"), state !== "approved", state);
+    // DEV-001 release 4 (pass 15c; the owner's directive): nothing is shown
+    // as "Locked" to an applicant: weekly hours can be set now, and fees say
+    // plainly that they open after approval.
+    assert.equal(page.text.includes("Locked"), false, state);
+    assert.equal(
+      page.text.includes("Fees after approval"),
+      state !== "approved",
+      state,
+    );
     assert.ok(page.hrefs.includes(expected.primary), state);
     assert.ok(
       page.text.includes(

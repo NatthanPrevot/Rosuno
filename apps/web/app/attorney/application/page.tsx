@@ -24,9 +24,15 @@
 // standing above and the application history), verification (each licence
 // and insurance policy with its recorded check, from the professional
 // setup read), practice areas (each area and jurisdiction, from the
-// practice-area overview), setup (locked until approval; then the
-// attorney's own fees and weekly hours) and Talk Now (its state once
-// approved). A card whose read is unavailable says so; nothing is claimed.
+// practice-area overview), setup (the attorney's own weekly hours, which
+// an applicant may already set, and fees, which open once approved) and
+// Talk Now (its state once approved). A card whose read is unavailable says
+// so; nothing is claimed.
+//
+// DEV-001 release 4 (pass 15c; the owner's directive): the setup card no
+// longer shows "Locked" to an applicant: weekly hours and time off can be
+// set now (the schedule read is made at every stage), and fees say plainly
+// that they open after approval.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -277,13 +283,12 @@ async function statusReadsOf(stage: Stage): Promise<StatusReads> {
     resolveApplicationHistory(ATTORNEY_PROFESSIONAL_SOURCES),
     resolveListingReadiness(ATTORNEY_PROFESSIONAL_SOURCES),
   ]);
-  const [offers, schedule] =
-    stage === "approved"
-      ? await Promise.all([
-          resolveAttorneyOffers(OFFER_SOURCES),
-          resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES),
-        ])
-      : [null, null];
+  // DEV-001 pass 15c: the schedule at every stage (an applicant may set
+  // weekly hours and time off); the offers once approved.
+  const [offers, schedule] = await Promise.all([
+    stage === "approved" ? resolveAttorneyOffers(OFFER_SOURCES) : null,
+    resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES),
+  ]);
   return { setup, areas, history, offers, schedule, readiness };
 }
 
@@ -706,7 +711,7 @@ function StatusPage({
           title="Fees and weekly hours"
           pill={
             !approved ? (
-              <StatusPill tone="neutral">Locked</StatusPill>
+              <StatusPill tone="neutral">Fees after approval</StatusPill>
             ) : feesDone && hoursDone ? (
               <StatusPill tone="success">Complete</StatusPill>
             ) : (
@@ -716,11 +721,16 @@ function StatusPage({
           note={
             approved
               ? "Clients can book once your fees are set; scheduled requests also need weekly hours."
-              : "Unlocks once your application is approved."
+              : "You can set your weekly hours and time off now. Fees open once your application is approved."
           }
         >
           <RecordRow
             title="Lengths and fees"
+            detail={
+              approved
+                ? undefined
+                : "Fees can be set once Rosuno approves your application."
+            }
             action={
               approved && !feesDone ? (
                 <Action href="/attorney/offers">Set fees</Action>
@@ -740,20 +750,25 @@ function StatusPage({
           />
           <RecordRow
             title="Weekly hours"
+            detail={
+              approved
+                ? undefined
+                : "Available now: set your weekly hours and time off."
+            }
             action={
-              approved && !hoursDone ? (
+              !hoursDone ? (
                 <Action href="/attorney/schedule">Add hours</Action>
               ) : undefined
             }
             pill={
-              !approved ? (
-                <StatusPill tone="neutral">After approval</StatusPill>
-              ) : schedule === null || schedule.status !== "ready" ? (
+              schedule === null || schedule.status !== "ready" ? (
                 <StatusPill tone="neutral">Can&apos;t be checked</StatusPill>
               ) : hoursDone ? (
                 <StatusPill tone="success">Done</StatusPill>
               ) : (
-                <StatusPill tone="warning">To do</StatusPill>
+                <StatusPill tone={approved ? "warning" : "neutral"}>
+                  {approved ? "To do" : "Not set yet"}
+                </StatusPill>
               )
             }
           />

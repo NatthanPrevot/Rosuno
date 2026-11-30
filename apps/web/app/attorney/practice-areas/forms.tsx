@@ -211,6 +211,7 @@ function ChosenArea({
   onToggle,
   onRemove,
   state,
+  applicant,
 }: {
   readonly pair: string;
   readonly area: string;
@@ -220,6 +221,9 @@ function ChosenArea({
   readonly onToggle: (id: string) => void;
   readonly onRemove: () => void;
   readonly state: PracticeAreaActionState;
+  // DEV-001 pass 15c: before approval every choice is reviewed with the
+  // application, so no specialization is marked as needing its own review.
+  readonly applicant: boolean;
 }) {
   const [query, setQuery] = useState("");
   const shown = subcategories.filter((sub) => matching(sub.name, query));
@@ -297,7 +301,7 @@ function ChosenArea({
                   />
                   <span className="sm">
                     {sub.name}
-                    {sub.approvalRequired ? (
+                    {sub.approvalRequired && !applicant ? (
                       <span className="tag rz-pa-review">Needs review</span>
                     ) : null}
                   </span>
@@ -335,6 +339,7 @@ export function CatalogPicker({
   subcategories,
   blocked,
   applicant,
+  waitlisted = [],
 }: {
   readonly jurisdictions: readonly Option[];
   readonly practiceAreas: readonly Option[];
@@ -342,6 +347,9 @@ export function CatalogPicker({
   readonly blocked: readonly StartBlockedPair[];
   // Before approval the areas are sent with the application.
   readonly applicant: boolean;
+  // DEV-001 pass 15c: the jurisdictions Rosuno has not opened yet (their
+  // requests can't be sent until it does), said before anything is added.
+  readonly waitlisted?: readonly string[];
 }) {
   const [state, formAction, pending] = useForm(startRequests);
   const [jurisdiction, setJurisdiction] = useState(
@@ -379,7 +387,11 @@ export function CatalogPicker({
     list.find((entry) => entry.value === value)?.label ?? "";
   const here = chosen.filter((pair) => pair.startsWith(`${jurisdiction}:`));
   return (
-    <form action={formAction} className="rz rz-pa">
+    <form
+      action={formAction}
+      className="rz rz-pa"
+      data-unsaved={chosen.length > 0 ? "true" : undefined}
+    >
       <Outcome state={state} />
       {state.status === "batch" ? (
         <ul
@@ -428,6 +440,13 @@ export function CatalogPicker({
             </button>
           ))}
         </div>
+      ) : null}
+      {waitlisted.includes(jurisdiction) ? (
+        <p className="xs rz-pa-wait" role="note">
+          {applicant
+            ? `Rosuno isn’t open in ${label(jurisdictions, jurisdiction)} yet. Areas added here can’t be sent with your application until it opens.`
+            : `Rosuno isn’t open in ${label(jurisdictions, jurisdiction)} yet. Requests here can be sent once it opens.`}
+        </p>
       ) : null}
       <div className="fld">
         <span className="fl">
@@ -516,6 +535,7 @@ export function CatalogPicker({
             }
             onRemove={() => toggle(pair)}
             state={state}
+            applicant={applicant}
           />
         );
       })}

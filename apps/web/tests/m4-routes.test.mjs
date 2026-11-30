@@ -79,6 +79,12 @@ export const OFFER_SOURCES = Object.freeze({});
 export const ATTORNEY_SCHEDULE_SOURCES = Object.freeze({});
 export const PRACTICE_AREA_SOURCES = delegate;
 export const ATTORNEY_PHOTO_SOURCES = Object.freeze({});
+// DEV-001 pass 15c: the guided application's account standing read (here
+// signed out, so no account name is offered).
+export const ACCOUNT_STANDING_SOURCES = Object.freeze({
+  session: { currentSubject: async () => null },
+  reads: async () => null,
+});
 `;
 const NEXT_SERVER = `import { wiring } from "./wiring.mjs";
 export async function connection() { wiring.log.push("connection"); }
@@ -378,7 +384,27 @@ write(
     // answers nothing usable, so the step says so).
     "../practice-areas/cards.tsx": target("pa-cards.mjs"),
     "../practice-areas/forms.tsx": target("pa-forms.mjs"),
+    // DEV-001 pass 15c: the account's own name and email address (the
+    // centralized account standing) and the guarded Continue, linked as
+    // written.
+    "../../../src/application/workspace-routing.ts": real(
+      "src/application/workspace-routing.ts",
+    ),
+    "../../../src/infrastructure/identity/account-standing-source.ts":
+      target("wiring.mjs"),
+    "../../../src/presentation/step-continue.tsx": target("step-continue.mjs"),
   }),
+);
+write(
+  "step-continue.mjs",
+  relink(
+    transpile(read("src/presentation/step-continue.tsx"), "step-continue.tsx"),
+    {
+      react,
+      "react/jsx-runtime": jsxRuntime,
+      "./design-system.tsx": target("design-system.mjs"),
+    },
+  ),
 );
 // DEV-001: the owner's UI/UX design's staff workspace presentation, linked
 // as written.

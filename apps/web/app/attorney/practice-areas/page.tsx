@@ -138,11 +138,26 @@ export default async function PracticeAreasPage() {
             New requests can be made again once your application review is
             complete.
           </Text>
-        ) : view.jurisdictions.length === 0 ||
-          view.practiceAreas.length === 0 ? (
+        ) : view.jurisdictions.length === 0 ? (
+          // DEV-001 pass 15c: a licence comes first, said plainly, with the
+          // way to add one (the application's licences step before approval).
+          <Alert tone="information" title="Add a licence first" role="status">
+            You choose practice areas in each jurisdiction where you hold a
+            licence, so add your licence first.{" "}
+            {applying ? (
+              <a className="link" href="/attorney/professional?step=licences">
+                Add a licence
+              </a>
+            ) : (
+              <a className="link" href="/attorney/compliance">
+                See your licences
+              </a>
+            )}
+          </Alert>
+        ) : view.practiceAreas.length === 0 ? (
           <Alert tone="information" title="Not available yet" role="status">
-            Requests can be made once you have a licence claim on file and
-            Rosuno has configured practice areas.
+            Rosuno hasn&apos;t configured practice areas yet. Please come back
+            later.
           </Alert>
         ) : (
           <CatalogPicker
@@ -154,6 +169,9 @@ export default async function PracticeAreasPage() {
             subcategories={view.subcategories}
             blocked={view.startBlocked}
             applicant={applicant}
+            waitlisted={view.jurisdictions
+              .filter((j) => j.waitlist)
+              .map((j) => j.id)}
           />
         )}
       </Card>

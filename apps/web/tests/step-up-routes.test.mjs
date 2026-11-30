@@ -698,6 +698,9 @@ export const PRACTICE_AREA_SOURCES = delegate;
 export const ATTORNEY_PHOTO_SOURCES = delegate;
 // DEV-001 pass 6: the staff dashboard's sources (a stopped page reads none).
 export const STAFF_DASHBOARD_SOURCES = delegate;
+// DEV-001 pass 15c: the account standing the guided application reads for
+// the account's own name (a stopped page reads none).
+export const ACCOUNT_STANDING_SOURCES = delegate;
 `;
 const NEXT_SERVER = `import { wiring } from "./wiring.mjs";
 export async function connection() { wiring.log.push("connection"); }
@@ -799,6 +802,9 @@ const WIRED = {
   "src/infrastructure/professional/attorney-photo-adapter.ts": "wiring.mjs",
   // DEV-001 pass 6: the staff dashboard's reads (a stopped page reads none).
   "src/infrastructure/staff/staff-dashboard-adapter.ts": "wiring.mjs",
+  // DEV-001 pass 15c: the guided application's account standing read (a
+  // stopped page reads none of it).
+  "src/infrastructure/identity/account-standing-source.ts": "wiring.mjs",
 };
 
 // Account pages and the real gate and account actions, over synthetic
