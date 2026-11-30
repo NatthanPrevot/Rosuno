@@ -2119,6 +2119,13 @@ function assertProtected(response) {
     response.headers.get("content-security-policy"),
     /^default-src 'none';/,
   );
+  // DEV-001 release 4: the policy admits exactly the one first-party
+  // stylesheet and the self-hosted fonts it names, instead of inline styles:
+  // still no script, image, frame, connection or outside resource.
+  assert.equal(
+    response.headers.get("content-security-policy"),
+    "default-src 'none'; style-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  );
   assert.equal(response.headers.get("set-cookie"), null);
 }
 
@@ -2130,9 +2137,19 @@ async function pageOf(response) {
   );
   const html = await response.text();
   // First-party only: no script, outside resource, or absolute URL.
+  // DEV-001 release 4: the one link is the page's own static stylesheet,
+  // by its fixed first-party path; no inline style remains.
+  const stylesheet = '<link rel="stylesheet" href="/styles/confirm.css">';
+  assert.equal(html.split(stylesheet).length, 2);
   assert.doesNotMatch(
-    html,
-    /<script\b|<link\b|<img\b|<iframe\b|https?:|\bsrc=/i,
+    html.replace(stylesheet, ""),
+    /<script\b|<link\b|<img\b|<iframe\b|<style\b|\sstyle=|https?:|\bsrc=/i,
+  );
+  // The brand's one link returns home.
+  assert.ok(
+    html.includes(
+      '<header class="bar"><a class="brand" href="/"><span class="mark" aria-hidden="true"></span>rosuno</a></header>',
+    ),
   );
   assert.match(
     html,

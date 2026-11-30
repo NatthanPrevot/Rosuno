@@ -18,6 +18,13 @@
 // every confirmation was refused). It loads no script or outside resource,
 // and the only destinations are fixed first-party paths (DEV-001: a
 // confirmed account goes to the fixed workspace route, which routes it).
+// DEV-001 release 4: each page carries the Rosuno brand and the design's
+// card and button from one static first-party stylesheet
+// (public/styles/confirm.css, with the self-hosted fonts it names), and says
+// what happens next; its policy admits exactly those (style-src and
+// font-src 'self') instead of inline styles, and still no script, image,
+// frame or connection. Verification, the origin checks, the fields and the
+// destinations are unchanged.
 
 import {
   confirmRegistrationEmail,
@@ -46,7 +53,7 @@ const RESPONSE_HEADERS = Object.freeze({
   "x-content-type-options": "nosniff",
   "x-frame-options": "DENY",
   "content-security-policy":
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "default-src 'none'; style-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
 });
 
 type Link =
@@ -189,9 +196,8 @@ function escapeHtml(text: string): string {
     .replaceAll("'", "&#39;");
 }
 
-// Layout and touch-target sizing only; the page brings no asset of its own.
-const STYLE =
-  "body{margin:0;font-family:system-ui,sans-serif;line-height:1.5}main{max-width:36rem;margin:0 auto;padding:2rem 1rem}button{min-height:2.75rem;padding:0 1.25rem;font:inherit}";
+// DEV-001 release 4: the one static, first-party stylesheet of these pages.
+const STYLESHEET = "/styles/confirm.css";
 
 function page(title: string, body: string, status: number): Response {
   const html = `<!doctype html>
@@ -202,12 +208,16 @@ function page(title: string, body: string, status: number): Response {
 <meta name="robots" content="noindex, nofollow, noarchive">
 <meta name="referrer" content="strict-origin">
 <title>${escapeHtml(title)} | Rosuno</title>
-<style>${STYLE}</style>
+<link rel="stylesheet" href="${STYLESHEET}">
 </head>
 <body>
+<header class="bar"><a class="brand" href="/"><span class="mark" aria-hidden="true"></span>rosuno</a></header>
 <main>
+<div class="card">
+<p class="kicker">Account confirmation</p>
 <h1>${escapeHtml(title)}</h1>
 ${body}
+</div>
 </main>
 </body>
 </html>
@@ -221,8 +231,13 @@ ${body}
   });
 }
 
-const HOME_LINK = '<p><a href="/">Return to the home page</a></p>';
-const SIGN_IN_LINK = '<p><a href="/sign-in">Sign in</a></p>';
+const HOME_LINK = '<a href="/">Return to the home page</a>';
+const SIGN_IN_LINK = '<a href="/sign-in">Sign in</a>';
+
+// The page's links, in one row below the card's content.
+function links(...items: readonly string[]): string {
+  return `<p class="links">${items.join("")}</p>`;
+}
 
 function confirmationPage(tokenHash: string): Response {
   return page(
@@ -233,7 +248,12 @@ function confirmationPage(tokenHash: string): Response {
 <input type="hidden" name="type" value="email">
 <button type="submit">Confirm email address</button>
 </form>
-${HOME_LINK}`,
+<h2>What happens next</h2>
+<ol>
+<li>Your email address is confirmed and your account is ready.</li>
+<li>You continue to your Rosuno account, or to your application if you signed up as an attorney.</li>
+</ol>
+${links(HOME_LINK)}`,
     200,
   );
 }
@@ -246,8 +266,7 @@ function resumePage(): Response {
 <input type="hidden" name="intent" value="resume">
 <button type="submit">Finish setup</button>
 </form>
-${SIGN_IN_LINK}
-${HOME_LINK}`,
+${links(SIGN_IN_LINK, HOME_LINK)}`,
     200,
   );
 }
@@ -256,7 +275,7 @@ function unusableLinkPage(): Response {
   return page(
     "This link can't be used",
     `<p>The confirmation link is incomplete or malformed. Open the most recent link from your confirmation email.</p>
-${HOME_LINK}`,
+${links(HOME_LINK)}`,
     400,
   );
 }
@@ -265,7 +284,7 @@ function unavailablePage(): Response {
   return page(
     "Confirmation is unavailable",
     `<p>Email confirmation isn't available right now. Please try again later.</p>
-${HOME_LINK}`,
+${links(HOME_LINK)}`,
     503,
   );
 }
@@ -274,7 +293,7 @@ function refusedPage(status: number): Response {
   return page(
     "This request can't be completed",
     `<p>Open the most recent link from your confirmation email and try again.</p>
-${HOME_LINK}`,
+${links(HOME_LINK)}`,
     status,
   );
 }
@@ -283,8 +302,7 @@ function failedPage(): Response {
   return page(
     "We couldn't confirm your account",
     `<p>The link may have expired or already been used, or setup couldn't finish right now. If you have already confirmed your email address, sign in, then use Finish account confirmation on the home page.</p>
-${SIGN_IN_LINK}
-${HOME_LINK}`,
+${links(SIGN_IN_LINK, HOME_LINK)}`,
     400,
   );
 }

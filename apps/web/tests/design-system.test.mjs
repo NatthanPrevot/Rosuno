@@ -283,8 +283,21 @@ test("1. the design system is exactly its contracted files and entry chain", () 
       "public/favicon.svg",
       "public/icons/chevron-down.svg",
       ...illustrationFiles,
+      // DEV-001 release 4: the email confirmation page's own static
+      // stylesheet (app/auth/confirm/route.ts), pinned below.
+      "public/styles/confirm.css",
     ].sort(),
   );
+  // It imports nothing and names only the self-hosted fonts as resources.
+  const confirmCss = read("public/styles/confirm.css");
+  assert.doesNotMatch(confirmCss, /@import|https?:|expression\(|javascript:/i);
+  for (const [, url] of confirmCss.matchAll(/url\("([^"]*)"\)/g)) {
+    assert.match(
+      url,
+      /^\/fonts\/(?:inter|instrument-sans)\/[a-z0-9-]+\.woff2$/,
+    );
+  }
+  assert.equal(confirmCss.match(/url\(/g).length, 3);
   // The favicon is presentation attributes only: no style, script, link or
   // embedded document.
   assert.doesNotMatch(
