@@ -14,6 +14,11 @@
 // the Dashboard): the design's headline figures, each one exact count the
 // summary answered, above one panel per counted metric with its states,
 // counts and oldest entries. Nothing is summed, estimated or sampled.
+//
+// DEV-001 pass 11 (PASS3 S-DASH-2): the at-a-glance metrics link to the
+// lists they count (the Requests awaiting the attorney, the upcoming and live
+// Consultations, those needing an outcome, the escalated jobs); each list
+// page decides its own access.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -159,6 +164,7 @@ export default async function OperationsDashboardPage() {
           label="Awaiting the attorney"
           value={awaiting?.value ?? "—"}
           note={oldestNote(awaiting, "No request waiting")}
+          href="/staff/consultations?view=awaiting"
         />
         <Metric
           label="In progress now"
@@ -168,11 +174,13 @@ export default async function OperationsDashboardPage() {
               ? "Live now"
               : "No consultation is live"
           }
+          href="/staff/consultations?view=upcoming"
         />
         <Metric
           label="Need an outcome"
           value={stale?.value ?? "—"}
           note={oldestNote(stale, "None waiting")}
+          href="/staff/consultations"
         />
         <Metric
           label="Escalated jobs"

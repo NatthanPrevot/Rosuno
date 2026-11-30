@@ -41,7 +41,10 @@ import type { ReactNode } from "react";
 
 import { resolveScheduleZone } from "../../../../src/application/attorney-schedule.ts";
 import { resolveScheduleWeek } from "../../../../src/application/participant-workspaces.ts";
-import { zoneShortName } from "../../../../src/application/zone-clock.ts";
+import {
+  zonedClockText as clockIn,
+  zoneShortName,
+} from "../../../../src/application/zone-clock.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
 import {
@@ -106,20 +109,6 @@ function GateFrame({ children }: { readonly children: ReactNode }) {
 
 function weekHref(start: string): string {
   return `/attorney/schedule/week?week=${start}`;
-}
-
-// DEV-001 pass 11: an instant's wall-clock time (HH:MM) in a zone.
-function clockIn(instant: string, zone: string): string {
-  try {
-    return new Intl.DateTimeFormat("en-GB", {
-      timeZone: zone,
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    }).format(new Date(instant));
-  } catch {
-    return "";
-  }
 }
 
 export default async function AttorneyWeekPage({

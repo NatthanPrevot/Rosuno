@@ -30,6 +30,13 @@
 // (the decision refreshes this page too) it shows the Consultation's own
 // link at once: "Start and join" for Talk Now, "Open consultation" for a
 // scheduled time. Times are also shown in the viewer's own time zone.
+//
+// DEV-001 pass 11 (PASS3 A-REQ-4; Attorney.dc.html "Your day"): for a
+// scheduled Request, the attorney's own calendar on the held time's day (in
+// the zone the schedule is shown in), from the existing calendar read of the
+// week view (resolveScheduleZone and resolveScheduleWeek, each deciding
+// access again), read after the Request: availability, time off, holds and
+// bookings, with the zone named. Nothing of anyone else is shown.
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -37,10 +44,22 @@ import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import { resolveAttorneyRequest } from "../../../../src/application/attorney-requests.ts";
+import {
+  resolveScheduleZone,
+  type CalendarEntry,
+} from "../../../../src/application/attorney-schedule.ts";
+import { resolveScheduleWeek } from "../../../../src/application/participant-workspaces.ts";
+import {
+  zonedClockText,
+  zonedDateOf,
+  zoneShortName,
+} from "../../../../src/application/zone-clock.ts";
 import { attorneyConsultationPathFor } from "../../../../src/application/consultations.ts";
 import { ATTORNEY_CONSULTATION_SOURCES } from "../../../../src/infrastructure/consultations/consultation-adapter.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
 import { ATTORNEY_REQUEST_SOURCES } from "../../../../src/infrastructure/requests/attorney-request-adapter.ts";
+import { ATTORNEY_SCHEDULE_SOURCES } from "../../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
+import { ENTRY_LABELS } from "../../../../src/presentation/schedule-labels.ts";
 import {
   ACCEPTED_NOTE,
   ATTORNEY_REQUEST_PATH_LABELS,
@@ -105,6 +124,40 @@ const BACK = (
   </Cluster>
 );
 
+// DEV-001 pass 11 (A-REQ-4): the design's calendar semantics per entry kind.
+const DAY_BARS = Object.freeze({
+  window: "w-tlb sem-open",
+  blackout: "w-tlb sem-off",
+  hold: "w-tlb sem-hold",
+  booking: "w-tlb sem-conf",
+} as const);
+
+const DAY_LABEL = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC",
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+});
+
+// The attorney's own calendar on the local day of a held time, in the zone
+// the schedule is shown in; null when it cannot be read.
+async function yourDayOf(slotStart: string): Promise<{
+  readonly date: string;
+  readonly zone: string;
+  readonly entries: readonly CalendarEntry[];
+} | null> {
+  const zone = (await resolveScheduleZone(ATTORNEY_SCHEDULE_SOURCES)) ?? "UTC";
+  const date = zonedDateOf(Date.parse(slotStart), zone);
+  if (date === null) {
+    return null;
+  }
+  const week = await resolveScheduleWeek(ATTORNEY_SCHEDULE_SOURCES, date, zone);
+  if (week.status !== "ready" || week.days[0]?.date !== date) {
+    return null;
+  }
+  return { date, zone, entries: week.days[0].entries };
+}
+
 export default async function AttorneyRequestPage({
   params,
 }: {
@@ -163,6 +216,12 @@ export default async function AttorneyRequestPage({
   const state = ATTORNEY_REQUEST_STATE_LABELS[view.displayState];
   const instant = record.path === "instant";
   const respondBy = respondByOf(record.decideBy, record.slotStart);
+  // DEV-001 pass 11 (A-REQ-4): the held time's day in the attorney's own
+  // calendar.
+  const day =
+    record.path === "scheduled" && record.slotStart !== null
+      ? await yourDayOf(record.slotStart)
+      : null;
   // DEV-001 pass 3 (T0-1): the server's clock reading for the countdowns.
   const serverNow = ATTORNEY_CONSULTATION_SOURCES.clock();
   return (
@@ -278,6 +337,37 @@ export default async function AttorneyRequestPage({
                 : ([["Decided", utcText(record.decidedAt)]] as const)),
             ]}
           />
+          {day === null ? null : (
+            <details className="aw-yourday">
+              <summary className="w-disc">
+                {`Your day · ${DAY_LABEL.format(new Date(`${day.date}T00:00:00Z`))}`}
+              </summary>
+              {day.entries.length === 0 ? (
+                <p className="xs subtle">Nothing else on this day.</p>
+              ) : (
+                <div className="w-ag">
+                  {day.entries.map((entry) => (
+                    <div
+                      className="w-agr"
+                      key={`${entry.kind}-${entry.id}-${entry.startsAt}`}
+                    >
+                      <span className="xs num muted">{`${zonedClockText(entry.startsAt, day.zone)}–${zonedClockText(entry.endsAt, day.zone)}`}</span>
+                      <i
+                        className={DAY_BARS[entry.kind]}
+                        aria-hidden="true"
+                      ></i>
+                      <span className="sm b ell">
+                        {ENTRY_LABELS[entry.kind]}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <p className="xs subtle">
+                {`Times in ${day.zone} (${zoneShortName(day.zone, Date.parse(`${day.date}T12:00:00Z`))}).`}
+              </p>
+            </details>
+          )}
           <div className="w-priv">
             <p className="lbl">From the client</p>
             <p className="sm muted aw-priv-note">

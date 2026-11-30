@@ -116,6 +116,15 @@ export default async function AttorneyOperationsPage({
           >
             Open the verification record
           </a>
+          {/* DEV-001 pass 11 (PASS3 S-ATT-1): straight to the verification
+              record's "What remains before listing" block (that page reads
+              the verification data under its own access). */}
+          <a
+            className="btn btn-quiet btn-sm"
+            href={`/staff/verification/${attorney.id}#staff-review-listing`}
+          >
+            What remains before listing
+          </a>
         </div>
       </Block>
       {attorney.rejoinReviewOpen ? (

@@ -760,6 +760,103 @@ export function monthPeriodOf(
   });
 }
 
+// DEV-001 pass 11 (PASS3 A-UP-3; Attorney.dc.html ov.pers): the
+// performance panel's periods, each a whole UTC period of the dashboard's
+// own clock reading (today, the Monday-to-Sunday week, the month, the year;
+// at most 366 days, the activity read's own bound). The query value is read
+// strictly: anything else is the month.
+export const ACTIVITY_CHOICES = Object.freeze([
+  "today",
+  "week",
+  "month",
+  "year",
+] as const);
+export type ActivityChoice = (typeof ACTIVITY_CHOICES)[number];
+
+export const ACTIVITY_CHOICE_LABELS: Readonly<Record<ActivityChoice, string>> =
+  Object.freeze({
+    today: "Today",
+    week: "This week",
+    month: "This month",
+    year: "This year",
+  });
+
+export function activityChoiceOf(value: unknown): ActivityChoice {
+  return typeof value === "string" &&
+    (ACTIVITY_CHOICES as readonly string[]).includes(value)
+    ? (value as ActivityChoice)
+    : "month";
+}
+
+const DAY_MS = 86400000;
+const DAYS_SINCE_MONDAY: readonly number[] = Object.freeze([
+  6, 0, 1, 2, 3, 4, 5,
+]);
+
+export function activityPeriodOf(
+  choice: ActivityChoice,
+  now: number | null,
+): { readonly from: string; readonly until: string } | null {
+  if (choice === "month") {
+    return monthPeriodOf(now);
+  }
+  if (now === null || !Number.isFinite(now)) {
+    return null;
+  }
+  const at = new Date(now);
+  if (Number.isNaN(at.getTime())) {
+    return null;
+  }
+  const year = at.getUTCFullYear();
+  const day = Date.UTC(year, at.getUTCMonth(), at.getUTCDate());
+  // Days since Monday, by the UTC weekday (Sunday is 0).
+  const monday = day - DAYS_SINCE_MONDAY[at.getUTCDay()] * DAY_MS;
+  const [from, until] =
+    choice === "today"
+      ? [day, day + DAY_MS]
+      : choice === "week"
+        ? [monday, monday + 7 * DAY_MS]
+        : [Date.UTC(year, 0, 1), Date.UTC(year + 1, 0, 1)];
+  return Object.freeze({
+    from: new Date(from).toISOString(),
+    until: new Date(until).toISOString(),
+  });
+}
+
+const DAY_LABEL = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC",
+  month: "long",
+  day: "numeric",
+  year: "numeric",
+});
+
+// The panel's label and phrase for a period: "November 2026" and "in
+// November 2026" for the month, as before.
+export function activityLabelOf(
+  choice: ActivityChoice,
+  from: string,
+): { readonly label: string; readonly phrase: string } {
+  switch (choice) {
+    case "today":
+      return { label: DAY_LABEL.format(new Date(from)), phrase: "today" };
+    case "week":
+      return {
+        label: `Week of ${DAY_LABEL.format(new Date(from))}`,
+        phrase: "this week",
+      };
+    case "year":
+      return {
+        label: from.slice(0, 4),
+        phrase: `in ${from.slice(0, 4)}`,
+      };
+    default:
+      return {
+        label: monthText(from),
+        phrase: `in ${monthText(from)}`,
+      };
+  }
+}
+
 const MONTH = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
   month: "long",
@@ -797,7 +894,7 @@ export const ACTIVITY_UNAVAILABLE =
 export const ACTIVITY_AFTER_APPROVAL =
   "Your activity appears here once your profile is approved.";
 export const ACTIVITY_NOTE =
-  "A request counts in the month it was received, whenever it was answered. Counts only, as Rosuno recorded them.";
+  "A request counts in the period it was received, whenever it was answered. Counts only, as Rosuno recorded them.";
 
 // One count of the design's KPI row.
 function Kpi({
@@ -846,16 +943,22 @@ function OutcomeCounts<K extends string>({
 // counts, one line says they could not be shown.
 export function ActivityPanel({
   month,
+  phrase,
   activity,
   afterApproval = false,
 }: {
   // The month's name ("November 2026"), or null without a clock reading.
+  // DEV-001 pass 11: or the chosen period's label.
   readonly month: string | null;
+  // DEV-001 pass 11: how the notes name the period ("in November 2026" when
+  // not given).
+  readonly phrase?: string;
   readonly activity: ActivityCounts | null;
   // DEV-001: the profile is not approved yet (the counts were not read).
   readonly afterApproval?: boolean;
 }) {
   const period = month ?? "This month";
+  const within = phrase ?? `in ${period}`;
   return (
     <div className="aw-perf">
       <p className="lbl">{`${period} · UTC`}</p>
@@ -869,22 +972,22 @@ export function ActivityPanel({
             <Kpi
               term="Requests answered"
               value={activity.answered}
-              note={`Accepted or declined, received in ${period}`}
+              note={`Accepted or declined, received ${within}`}
             />
             <Kpi
               term="Consultations completed"
               value={activity.consultations.completed}
-              note={`Ended in ${period}`}
+              note={`Ended ${within}`}
             />
           </div>
           <div className="aw-perf-split">
             <OutcomeCounts
-              title={`Requests received in ${period}`}
+              title={`Requests received ${within}`}
               labels={REQUEST_OUTCOME_TEXT}
               counts={activity.requests}
             />
             <OutcomeCounts
-              title={`Consultations ended in ${period}`}
+              title={`Consultations ended ${within}`}
               labels={CONSULTATION_OUTCOME_TEXT}
               counts={activity.consultations}
             />

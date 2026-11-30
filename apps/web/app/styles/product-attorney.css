@@ -1561,3 +1561,17 @@
     padding-left: 14px;
   }
 }
+
+/* DEV-001 pass 11 (A-PROF-2): the attorney's own directory card, at the directory's card width. */
+.aw .aw-cardpreview {
+  max-width: 320px;
+}
+
+/* DEV-001 pass 11 (A-REQ-4): "Your day" on a scheduled request, a native disclosure in the design's w-disc style. */
+.aw .aw-yourday > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.aw .aw-yourday > summary::-webkit-details-marker {
+  display: none;
+}

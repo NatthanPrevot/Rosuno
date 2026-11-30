@@ -436,18 +436,19 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
     // production sources, keeping the queue, the Consultation list and the
     // clock reading each source answered; every source still runs once, as
     // the dashboard asks, and nothing else is read through them.
-    // DEV-001 pass 11 re-pin (PASS3 A-PROF-1): the wrapper also keeps the
-    // schedule the dashboard's own schedule source answered (for the "To
-    // finish" card), held to the same exact shape.
+    // DEV-001 pass 11 re-pin (PASS3 A-PROF-1, A-UP-2): the wrapper also
+    // keeps the schedule and the notification center the dashboard's own
+    // sources answered (for the "To finish" card and "Recent updates"), held
+    // to the same exact shape.
     if (file === "app/attorney/dashboard/page.tsx") {
       assert.ok(
         code.includes(
-          "function keepingSources(kept: Kept): AttorneyDashboardSources {\n  return Object.freeze({\n    ...DASHBOARD_SOURCES,\n    consultations: async () =>\n      (kept.consultations = await DASHBOARD_SOURCES.consultations()),\n    requests: async () => (kept.queue = await DASHBOARD_SOURCES.requests()),\n    schedule: async () => (kept.schedule = await DASHBOARD_SOURCES.schedule()),\n    clock: () => (kept.now = DASHBOARD_SOURCES.clock()),\n  });\n}\n",
+          "function keepingSources(kept: Kept): AttorneyDashboardSources {\n  return Object.freeze({\n    ...DASHBOARD_SOURCES,\n    consultations: async () =>\n      (kept.consultations = await DASHBOARD_SOURCES.consultations()),\n    requests: async () => (kept.queue = await DASHBOARD_SOURCES.requests()),\n    schedule: async () => (kept.schedule = await DASHBOARD_SOURCES.schedule()),\n    notifications: async () =>\n      (kept.notifications = await DASHBOARD_SOURCES.notifications()),\n    clock: () => (kept.now = DASHBOARD_SOURCES.clock()),\n  });\n}\n",
         ),
         file,
       );
       assert.equal(code.match(/keepingSources\(/g).length, 2, file);
-      assert.equal(code.match(/DASHBOARD_SOURCES\./g).length, 4, file);
+      assert.equal(code.match(/DASHBOARD_SOURCES\./g).length, 5, file);
       assert.ok(
         code.includes(
           "  const kept: Kept = {};\n  const view = await resolveAttorneyDashboard(keepingSources(kept));\n",
@@ -459,17 +460,26 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
       // workspace sources (which admit the attorney through the Security
       // Shell again), after the dashboard and its refusals, for the calendar
       // month in UTC of the dashboard's own clock reading (kept above); the
-      // page reads no other clock.
+      // page reads no other clock. DEV-001 pass 11 re-pin (PASS3 A-UP-3): or
+      // the whole UTC period the strictly read period value chooses (today,
+      // week, month, year), of the same clock reading.
       assert.equal(code.match(/resolveAttorneyActivity\(/g).length, 1, file);
       assert.ok(
         code
           .replace(/\n(?:[ \t]*\n)+/g, "\n")
           .includes(
-            "  const now =\n    kept.now !== undefined && Number.isFinite(kept.now) ? kept.now : null;\n  const period = monthPeriodOf(now);\n  const activity = await resolveAttorneyActivity(\n    ATTORNEY_WORKSPACE_SOURCES,\n    period,\n  );\n",
+            "  const now =\n    kept.now !== undefined && Number.isFinite(kept.now) ? kept.now : null;\n  const period = activityPeriodOf(choice, now);\n  const activity = await resolveAttorneyActivity(\n    ATTORNEY_WORKSPACE_SOURCES,\n    period,\n  );\n",
           ),
         file,
       );
-      assert.equal(code.match(/\bmonthPeriodOf\(/g).length, 1, file);
+      assert.equal(code.match(/\bactivityPeriodOf\(/g).length, 1, file);
+      assert.equal(code.match(/\bmonthPeriodOf\(/g), null, file);
+      assert.ok(
+        code.includes(
+          "  const { period: chosen } = await searchParams;\n  const choice = activityChoiceOf(chosen);\n",
+        ),
+        file,
+      );
       assert.equal(code.match(/\bkept\.now\b/g).length, 4, file);
       assert.doesNotMatch(code, /Date\.now|new Date\(|performance\.now/, file);
       const order = [
@@ -492,6 +502,13 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
     } else if (file === "app/attorney/schedule/week/page.tsx") {
       assert.equal(queries, 3, file);
       assert.ok(code.includes("const { week } = await searchParams;"), file);
+    } else if (file === "app/attorney/dashboard/page.tsx") {
+      // DEV-001 pass 11 (A-UP-3): the dashboard reads only the period value.
+      assert.equal(queries, 3, file);
+      assert.ok(
+        code.includes("const { period: chosen } = await searchParams;"),
+        file,
+      );
     } else {
       assert.equal(queries, 0, file);
     }
@@ -2009,7 +2026,8 @@ test("S11C-18 (DEV-001) the owner's UI/UX design's workspace reads on the pages:
   // unavailable line), then the ledger net per currency, never added.
   const dashboard = codeOf(read("app/attorney/dashboard/page.tsx"));
   for (const line of [
-    "month={period === null ? null : monthText(period.from)}",
+    // DEV-001 pass 11 re-pin (A-UP-3): the chosen period's label.
+    "month={ period === null ? null : activityLabelOf(choice, period.from).label }",
     'activity={activity.status === "ready" ? activity.activity : null}',
     "{earnings.totals.map((total) => (",
     "{moneyText(total.netMinor, total.currency)}",
@@ -2350,6 +2368,51 @@ test("S11C-19 (DEV-001) rendered: the client's open Requests read through the us
     assert.equal(shell.monthPeriodOf(bad), null, String(bad));
   }
   assert.equal(shell.monthText("2026-11-01T00:00:00.000Z"), "November 2026");
+  // DEV-001 pass 11 (A-UP-3): the other whole UTC periods of the same clock
+  // reading (NOW is a Friday), each one the database counts; the query value
+  // is read strictly and anything else is the month.
+  assert.deepEqual(shell.activityPeriodOf("today", NOW), {
+    from: "2026-11-20T00:00:00.000Z",
+    until: "2026-11-21T00:00:00.000Z",
+  });
+  assert.deepEqual(shell.activityPeriodOf("week", NOW), {
+    from: "2026-11-16T00:00:00.000Z",
+    until: "2026-11-23T00:00:00.000Z",
+  });
+  assert.deepEqual(
+    shell.activityPeriodOf("week", Date.parse("2026-11-22T23:59:59Z")),
+    { from: "2026-11-16T00:00:00.000Z", until: "2026-11-23T00:00:00.000Z" },
+  );
+  assert.deepEqual(shell.activityPeriodOf("year", NOW), {
+    from: "2026-01-01T00:00:00.000Z",
+    until: "2027-01-01T00:00:00.000Z",
+  });
+  assert.deepEqual(
+    shell.activityPeriodOf("month", NOW),
+    shell.monthPeriodOf(NOW),
+  );
+  for (const choice of shell.ACTIVITY_CHOICES) {
+    assert.ok(isActivityPeriod(shell.activityPeriodOf(choice, NOW)), choice);
+    assert.ok(
+      isActivityPeriod(
+        shell.activityPeriodOf(choice, Date.parse("2028-12-31T23:00:00Z")),
+      ),
+      choice,
+    );
+    assert.equal(shell.activityPeriodOf(choice, null), null, choice);
+  }
+  for (const value of [undefined, "", "Month", ["week"], "decade", 1]) {
+    assert.equal(shell.activityChoiceOf(value), "month", String(value));
+  }
+  assert.equal(shell.activityChoiceOf("week"), "week");
+  assert.deepEqual(shell.activityLabelOf("month", "2026-11-01T00:00:00.000Z"), {
+    label: "November 2026",
+    phrase: "in November 2026",
+  });
+  assert.deepEqual(shell.activityLabelOf("week", "2026-11-16T00:00:00.000Z"), {
+    label: "Week of November 16, 2026",
+    phrase: "this week",
+  });
 
   // The counts as the use case read them, shown as they are.
   assert.deepEqual(Object.keys(activityRows([0, 0, 0, 0, 0, 0, 0, 0, 0])[0]), [

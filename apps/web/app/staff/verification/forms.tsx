@@ -20,6 +20,9 @@
 // DEV-001 pass 5 (Feature 4): the decision on an attorney's pending profile
 // photo (publish or reject, with an optional staff note), naming the
 // attorney and the digest the reviewer saw; the server decides again.
+//
+// DEV-001 pass 11 (PASS3 S-APP-4): a recorded stage decision also says what
+// the attorney now sees, in the attorney status page's own words.
 
 import { useActionState, useEffect, useMemo } from "react";
 
@@ -425,6 +428,18 @@ const INTENT_LABELS: Readonly<Record<ReviewIntent, string>> = {
   suspend: "Suspend the profile",
 };
 
+// DEV-001 pass 11 (PASS3 S-APP-4): once a stage decision is recorded, what
+// the attorney's own application status page now says (its own wording; the
+// attorney is also notified, with no outcome in the email).
+const ATTORNEY_NOW_SEES: Readonly<Record<ReviewIntent, string>> = {
+  approve:
+    "Approved: “Your application is approved. Next, complete your professional setup.” They appear to clients only once they’re verified, eligible and set up.",
+  request_information:
+    "More information requested, with your message: “Your application is back with you. Update what review staff asked for in your professional details, then submit it again.”",
+  suspend:
+    "Suspended: “While it is suspended you can’t use the attorney workspace or take requests.”",
+};
+
 export function StageForm({
   attorney,
   intent,
@@ -438,6 +453,11 @@ export function StageForm({
     <form action={formAction}>
       <Stack>
         <Outcome state={state} />
+        {state.status === "recorded" ? (
+          <p className="st-note" role="status">
+            {`The attorney now sees: ${ATTORNEY_NOW_SEES[intent]}`}
+          </p>
+        ) : null}
         <input type="hidden" name="attorney" value={attorney} />
         <input type="hidden" name="intent" value={intent} />
         {intent === "request_information" ? (

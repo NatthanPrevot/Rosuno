@@ -254,7 +254,7 @@ export default async function StaffReviewPage({
       back={BACK}
     >
       <RecordedNotice />
-      <Block title="What remains before listing">
+      <Block title="What remains before listing" id="staff-review-listing">
         {view.assessments.length === 0 ? (
           <p className="st-emd">
             No jurisdiction in your scope has records to assess yet.

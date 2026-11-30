@@ -704,3 +704,78 @@ test("P11-7. the staff Closed list and the Requests awaiting the attorney: each 
     assert.ok(page.includes(text), text);
   }
 });
+
+test("P11-8. the small items: Recent updates from the notification read the dashboard already makes; the performance period switch (whole UTC periods of the dashboard's own clock, within the activity read's 366 days); the attorney's own card preview from the public read only; 'Your day' from the week view's calendar read; the Operations metrics link to their lists; 'Waiting since' from the queue read's own instant; the attorney-now-sees line after a recorded stage decision; the attorney record links to the listing block", async () => {
+  const dashboard = codeOf(read("app/attorney/dashboard/page.tsx"));
+  assert.ok(
+    dashboard.includes(
+      'kept.notifications?.status === "ready"\n      ? kept.notifications.entries.slice(0, todos.length === 0 ? 6 : 4)\n      : null;',
+    ),
+  );
+  assert.ok(dashboard.includes('title="Recent updates"'));
+  assert.equal(dashboard.match(/resolveAttorneyNotifications\(/g).length, 1);
+  assert.ok(
+    dashboard.includes(
+      '<div className="seg w-segsm" role="group" aria-label="Period">',
+    ),
+  );
+  // The periods.
+  const shell = read("src/presentation/attorney-workspace.tsx");
+  for (const text of [
+    'export const ACTIVITY_CHOICES = Object.freeze([\n  "today",\n  "week",\n  "month",\n  "year",\n] as const);',
+    "return monthPeriodOf(now);",
+  ]) {
+    assert.ok(shell.includes(text), text);
+  }
+  // The card preview: the public read's own facts only, no booking links.
+  const professional = codeOf(read("app/attorney/professional/page.tsx"));
+  assert.ok(professional.includes("talkNowHref={null}"));
+  assert.ok(professional.includes("scheduleHref={null}"));
+  assert.ok(professional.includes("offers: preview.view.offers,"));
+  assert.ok(
+    professional.includes(
+      "await resolvePublicPhotoPaths(ATTORNEY_PHOTO_SOURCES, [\n                view.attorneyId,\n              ])",
+    ),
+  );
+  // Your day.
+  const request = codeOf(read("app/attorney/requests/[request]/page.tsx"));
+  assert.ok(
+    request.includes(
+      'record.path === "scheduled" && record.slotStart !== null\n      ? await yourDayOf(record.slotStart)\n      : null;',
+    ),
+  );
+  assert.ok(
+    request.includes(
+      "const week = await resolveScheduleWeek(ATTORNEY_SCHEDULE_SOURCES, date, zone);",
+    ),
+  );
+  // Operations metrics and the verification queue.
+  const operations = codeOf(read("app/staff/operations/page.tsx"));
+  for (const href of [
+    'href="/staff/consultations?view=awaiting"',
+    'href="/staff/consultations?view=upcoming"',
+    'href="/staff/consultations"',
+    'href="/staff/jobs"',
+  ]) {
+    assert.ok(operations.includes(href), href);
+  }
+  const staffVerification = codeOf(
+    read("src/application/staff-verification.ts"),
+  );
+  assert.ok(
+    staffVerification.includes(
+      'waitingSince:\n            profile.state === "under_review" ? profile.updatedAt : null,',
+    ),
+  );
+  const forms = codeOf(read("app/staff/verification/forms.tsx"));
+  assert.ok(
+    forms.includes(
+      '{state.status === "recorded" ? (\n          <p className="st-note" role="status">\n            {`The attorney now sees: ${ATTORNEY_NOW_SEES[intent]}`}',
+    ),
+  );
+  assert.ok(
+    codeOf(read("app/staff/attorneys/[attorney]/page.tsx")).includes(
+      "href={`/staff/verification/${attorney.id}#staff-review-listing`}",
+    ),
+  );
+});

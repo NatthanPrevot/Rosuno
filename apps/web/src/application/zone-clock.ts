@@ -122,3 +122,22 @@ export function zoneShortName(zone: string, instant: number): string {
   }
   return name("shortOffset") ?? zone;
 }
+
+// An instant's wall-clock time (HH:MM, 24-hour) in a zone; empty when the
+// zone or the instant is unusable.
+export function zonedClockText(instant: string, zone: string): string {
+  try {
+    const at = new Date(instant);
+    if (Number.isNaN(at.getTime())) {
+      return "";
+    }
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(at);
+  } catch {
+    return "";
+  }
+}

@@ -51,6 +51,14 @@
 // there). These reads come after the dashboard and the activity counts, each
 // deciding access again; one that cannot be read says so. With nothing left
 // the card is the availability summary as before.
+//
+// DEV-001 pass 11 (PASS3 A-UP-2, A-UP-3): "Recent updates": the attorney's
+// newest Notifications, from the notification read the dashboard already
+// makes (kept by the wrapper), each with its link and time in the viewer's
+// zone, above the alerts; and the performance panel's period switch (today,
+// this week, this month, this year, each a whole UTC period of the
+// dashboard's own clock reading, the activity read's own bound of 366 days):
+// the one query value read, period, only chooses it, read strictly.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -86,7 +94,11 @@ import {
   type ConsultationEntry,
   type ConsultationListView,
 } from "../../../src/application/consultations.ts";
-import { resolveAttorneyNotifications } from "../../../src/application/notification-center.ts";
+import {
+  resolveAttorneyNotifications,
+  type CenterEntry,
+  type CenterView,
+} from "../../../src/application/notification-center.ts";
 import {
   resolveAttorneyActivity,
   resolveAttorneyComplianceRecords,
@@ -108,6 +120,11 @@ import { ATTORNEY_REQUEST_SOURCES } from "../../../src/infrastructure/requests/a
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
 import { ATTORNEY_WORKSPACE_SOURCES } from "../../../src/infrastructure/workspaces/workspace-adapter.ts";
 import {
+  ACTIVITY_CHOICE_LABELS,
+  ACTIVITY_CHOICES,
+  activityChoiceOf,
+  activityLabelOf,
+  activityPeriodOf,
   ActivityPanel,
   AttorneyGate,
   AttorneyWorkspace,
@@ -116,8 +133,6 @@ import {
   clockText,
   CountdownRing,
   dayText,
-  monthPeriodOf,
-  monthText,
   Pill,
   ringStepOf,
 } from "../../../src/presentation/attorney-workspace.tsx";
@@ -153,6 +168,7 @@ import {
   unacknowledgedText,
 } from "../../../src/presentation/workspace-labels.ts";
 import { respondByOf } from "../../../src/presentation/request-labels.ts";
+import { NOTIFICATION_LABELS } from "../../../src/presentation/communication-labels.ts";
 import { LiveRefresh } from "../../../src/presentation/live-refresh.tsx";
 // DEV-001 pass 10 (PASS3 T0-3): the queue's and "Coming up" rows' date
 // badges and times in the viewer's zone.
@@ -186,11 +202,13 @@ const DASHBOARD_SOURCES: AttorneyDashboardSources = Object.freeze({
 
 // DEV-001: what this request's dashboard read through its own sources, kept
 // for the design's lists (each source still runs once, as the dashboard asks).
-// DEV-001 pass 11: and the schedule, for the "To finish" card.
+// DEV-001 pass 11: and the schedule, for the "To finish" card, and the
+// notification center, for "Recent updates".
 type Kept = {
   queue?: AttorneyQueueView;
   consultations?: ConsultationListView;
   schedule?: ScheduleView;
+  notifications?: CenterView;
   now?: number;
 };
 
@@ -201,6 +219,8 @@ function keepingSources(kept: Kept): AttorneyDashboardSources {
       (kept.consultations = await DASHBOARD_SOURCES.consultations()),
     requests: async () => (kept.queue = await DASHBOARD_SOURCES.requests()),
     schedule: async () => (kept.schedule = await DASHBOARD_SOURCES.schedule()),
+    notifications: async () =>
+      (kept.notifications = await DASHBOARD_SOURCES.notifications()),
     clock: () => (kept.now = DASHBOARD_SOURCES.clock()),
   });
 }
@@ -507,10 +527,28 @@ function NextUp({ entry }: { readonly entry: ConsultationEntry }) {
   );
 }
 
-export default async function AttorneyDashboardPage() {
+// DEV-001 pass 11 (A-UP-2): the feed dot of each Notification type.
+const UPDATE_TONES: Readonly<Partial<Record<CenterEntry["type"], string>>> =
+  Object.freeze({
+    request_awaiting_decision: "w-fd hold",
+    request_accepted: "w-fd ok",
+    consultation_ready: "w-fd ok",
+    request_declined: "w-fd muted",
+    request_expired: "w-fd muted",
+    request_withdrawn: "w-fd muted",
+    consultation_cancelled: "w-fd muted",
+  });
+
+export default async function AttorneyDashboardPage({
+  searchParams,
+}: {
+  readonly searchParams: Promise<{ readonly period?: string | string[] }>;
+}) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
   await requireSteppedUp("attorney", "/attorney/dashboard");
+  const { period: chosen } = await searchParams;
+  const choice = activityChoiceOf(chosen);
   const kept: Kept = {};
   const view = await resolveAttorneyDashboard(keepingSources(kept));
   if (view.status === "sign-in-required") {
@@ -571,7 +609,8 @@ export default async function AttorneyDashboardPage() {
     kept.now !== undefined && Number.isFinite(kept.now) ? kept.now : null;
   // DEV-001: the owner's UI/UX design's performance panel: the calendar month
   // in UTC of the dashboard's own clock reading, read after the dashboard.
-  const period = monthPeriodOf(now);
+  // DEV-001 pass 11 (A-UP-3): or the chosen whole UTC period.
+  const period = activityPeriodOf(choice, now);
   const activity = await resolveAttorneyActivity(
     ATTORNEY_WORKSPACE_SOURCES,
     period,
@@ -600,6 +639,13 @@ export default async function AttorneyDashboardPage() {
     activity.status === "ready"
       ? todosOf(offers, kept.schedule ?? null, listings)
       : [];
+  // DEV-001 pass 11 (A-UP-2): the newest Notifications the dashboard's own
+  // notification read answered (newest first), four beside "To finish", six
+  // otherwise (the design's own counts).
+  const updates =
+    kept.notifications?.status === "ready"
+      ? kept.notifications.entries.slice(0, todos.length === 0 ? 6 : 4)
+      : null;
   // Every upcoming Consultation of the list, in its order.
   const coming =
     consultations !== null && kept.consultations?.status === "ready"
@@ -690,8 +736,33 @@ export default async function AttorneyDashboardPage() {
           link={{ href: "/attorney/earnings", label: "Earnings" }}
           place="w-z7 w-perf"
         >
+          <div className="seg w-segsm" role="group" aria-label="Period">
+            {ACTIVITY_CHOICES.map((option) => (
+              <a
+                key={option}
+                className={option === choice ? "on" : undefined}
+                aria-current={option === choice ? "true" : undefined}
+                href={
+                  option === "month"
+                    ? "/attorney/dashboard"
+                    : `/attorney/dashboard?period=${option}`
+                }
+              >
+                {ACTIVITY_CHOICE_LABELS[option]}
+              </a>
+            ))}
+          </div>
           <ActivityPanel
-            month={period === null ? null : monthText(period.from)}
+            month={
+              period === null
+                ? null
+                : activityLabelOf(choice, period.from).label
+            }
+            phrase={
+              period === null
+                ? undefined
+                : activityLabelOf(choice, period.from).phrase
+            }
             activity={activity.status === "ready" ? activity.activity : null}
             afterApproval={activity.status === "not-approved"}
           />
@@ -750,7 +821,42 @@ export default async function AttorneyDashboardPage() {
             )}
           </Card>
         )}
-        <Card id="dashboard-alerts" title="Alerts" place="w-rec">
+        <Card id="dashboard-alerts" title="Recent updates" place="w-rec">
+          {/* DEV-001 pass 11 (A-UP-2): the newest Notifications, then the
+              alerts under their own label. */}
+          {updates === null ? (
+            <Unavailable />
+          ) : updates.length === 0 ? (
+            <p className="sm muted">
+              Nothing yet. Updates about requests and consultations appear here.
+            </p>
+          ) : (
+            <ul className={todos.length === 0 ? "w-feed two" : "w-feed"}>
+              {updates.map((entry) => (
+                <li key={entry.id}>
+                  <span
+                    className={UPDATE_TONES[entry.type] ?? "w-fd info"}
+                    aria-hidden="true"
+                  ></span>
+                  <span className="col grow l-g0-minw0">
+                    {entry.linkPath === null ? (
+                      <span className="sm ell">
+                        {NOTIFICATION_LABELS[entry.type]}
+                      </span>
+                    ) : (
+                      <a className="sm ell link" href={entry.linkPath}>
+                        {NOTIFICATION_LABELS[entry.type]}
+                      </a>
+                    )}
+                  </span>
+                  <span className="xs subtle num">
+                    <LocalTime at={entry.createdAt} style="day-time" />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="lbl aw-perf-ledger">Alerts</p>
           {alerts === null ? (
             <Unavailable />
           ) : (
