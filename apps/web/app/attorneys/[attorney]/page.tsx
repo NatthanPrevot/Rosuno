@@ -13,19 +13,31 @@
 // the first page (owner decision D1 interim). DEV-001
 // pass 5 (Feature 4): the attorney's published profile photo, from the one
 // public photo read, in the portrait (initials without one).
+//
+// DEV-001 pass 10 (PASS3 C-PROF-1, C-PROF-2; Profile.dc.html 77-198): the
+// booking panel's Talk now and Schedule tabs (the profile's own "book"
+// value, for a path the attorney offers now). Each tab is a plain GET form
+// of the selection page with the selection's own fields, a length and type
+// from the attorney's public offers and, for Schedule, an optional date from
+// the open windows (the month calendar, in the viewer's zone); the Review
+// page offers the exact start times. No start time is read here, and the
+// selection records only its own fields: the panel's choice only travels.
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 
 import { resolvePublicPhotoPaths } from "../../../src/application/attorney-photo.ts";
+import { optionValueOf } from "../../../src/application/consultation-request.ts";
 import {
   directoryPathOf,
   profileContextOf,
+  profilePathFor,
   profileSelectionOf,
   resolveAttorneyProfile,
-  selectionPath,
+  selectionFields,
 } from "../../../src/application/discovery.ts";
+import { SELECTION_PATH } from "../../../src/application/sign-in-continuation.ts";
 import { resolvePublicReviews } from "../../../src/application/reviews.ts";
 import { getShellView } from "../../../src/application/shell.ts";
 import { PUBLIC_REVIEW_SOURCES } from "../../../src/infrastructure/consultations/completion-adapter.ts";
@@ -53,6 +65,11 @@ import {
 } from "../../../src/presentation/discovery-labels.ts";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import { PUBLIC_AREAS_NOTE } from "../../../src/presentation/practice-area-labels.ts";
+import { ProfileBookingForm } from "../../../src/presentation/profile-booking.tsx";
+import {
+  modalityText,
+  moneyText,
+} from "../../../src/presentation/request-labels.ts";
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../sign-in/actions.ts";
 
@@ -62,6 +79,13 @@ export const metadata: Metadata = {
 
 function firstNameOf(name: string): string {
   return name.split(/\s+/)[0] ?? name;
+}
+
+// DEV-001 pass 10 (PASS3 C-PROF-1): the booking panel's tab, the profile's
+// own "book" query value: exactly "instant" or "scheduled", else none (the
+// panel then asks how to talk, as before).
+function bookOf(value: string | string[] | undefined) {
+  return value === "instant" || value === "scheduled" ? value : null;
 }
 
 export default async function AttorneyProfilePage({
@@ -77,11 +101,13 @@ export default async function AttorneyProfilePage({
     readonly modality?: string | string[];
     readonly duration?: string | string[];
     readonly max_price?: string | string[];
+    // DEV-001 pass 10: the booking panel's tab.
+    readonly book?: string | string[];
   }>;
 }) {
   await connection();
   const { attorney } = await params;
-  const { jurisdiction, ...seen } = await searchParams;
+  const { jurisdiction, book: bookValue, ...seen } = await searchParams;
   const view = await resolveAttorneyProfile(
     DISCOVERY_SOURCES,
     attorney,
@@ -127,16 +153,39 @@ export default async function AttorneyProfilePage({
         : `/find-an-attorney?jurisdiction=${jurisdictionId}`;
   const talkNow =
     jurisdictionId !== null && profile.availableNow
-      ? selectionPath(
-          profileSelectionOf(attorney, jurisdictionId, context, "instant"),
-        )
+      ? profileSelectionOf(attorney, jurisdictionId, context, "instant")
       : null;
   const schedule =
     jurisdictionId !== null && profile.windows.length > 0
-      ? selectionPath(
-          profileSelectionOf(attorney, jurisdictionId, context, "scheduled"),
-        )
+      ? profileSelectionOf(attorney, jurisdictionId, context, "scheduled")
       : null;
+  // DEV-001 pass 10 (PASS3 C-PROF-1): the booking panel's tab, only for a
+  // path the attorney offers now, and each tab's address (this profile, its
+  // context and the tab).
+  const asked = bookOf(bookValue);
+  const book =
+    (asked === "instant" && talkNow !== null) ||
+    (asked === "scheduled" && schedule !== null)
+      ? asked
+      : null;
+  const tabHref = (path: "instant" | "scheduled") =>
+    `${
+      context !== null
+        ? profilePathFor(attorney, context)
+        : `/attorneys/${attorney}?jurisdiction=${jurisdictionId}`
+    }&book=${path}#booking`;
+  const booking =
+    book === "instant" ? talkNow : book === null ? null : schedule;
+  // The attorney's public offers as the panel's lengths: the Review page's
+  // own option value, the length, the type and the listed price.
+  const bookingOptions = offers.map((offer) =>
+    Object.freeze({
+      value: optionValueOf(offer),
+      length: `${offer.durationMinutes} min`,
+      type: modalityText(offer.modality),
+      price: moneyText(offer.listedPriceMinor, offer.currency),
+    }),
+  );
   return (
     <SitePage session={shell.session} signOut={signOut}>
       <section className="wrap pg l-pt28 rz-section-end rz-profile">
@@ -279,7 +328,11 @@ export default async function AttorneyProfilePage({
               </section>
             )}
           </div>
-          <aside className="pm2-r" aria-label="Request a consultation">
+          <aside
+            className="pm2-r"
+            aria-label="Request a consultation"
+            id="booking"
+          >
             <div className="pm2-rh">
               <div className="stack l-g2-pr48">
                 <p className="h4 l-fs17">Request a consultation</p>
@@ -287,99 +340,147 @@ export default async function AttorneyProfilePage({
                   Nothing is booked until {first} accepts.
                 </p>
               </div>
+              {/* DEV-001 pass 10 (PASS3 C-PROF-1): the design's tabs, one
+                  for each path the attorney offers now, as this profile's
+                  own addresses. */}
+              {booking === null ? null : (
+                <nav
+                  className="tabs l-mt12 rz-book-tabs"
+                  aria-label={`How to talk with ${first}`}
+                >
+                  {talkNow === null ? null : (
+                    <a
+                      className={book === "instant" ? "on" : undefined}
+                      href={tabHref("instant")}
+                      aria-current={book === "instant" ? "page" : undefined}
+                    >
+                      Talk now
+                    </a>
+                  )}
+                  {schedule === null ? null : (
+                    <a
+                      className={book === "scheduled" ? "on" : undefined}
+                      href={tabHref("scheduled")}
+                      aria-current={book === "scheduled" ? "page" : undefined}
+                    >
+                      Schedule
+                    </a>
+                  )}
+                </nav>
+              )}
             </div>
-            <div className="pm2-rb">
-              {jurisdictionId === null ? (
-                <div className="well l-p16-18-r12">
-                  <p className="sm">{PROFILE_JURISDICTION_NOTE}</p>
-                  <a className="btn btn-line btn-sm l-mt10" href={directory}>
-                    Choose a state in the directory
-                  </a>
-                </div>
-              ) : talkNow === null && schedule === null ? (
-                <div className="well l-p16-18-r12">
-                  <p className="sm l-fw600">Not taking requests right now</p>
-                </div>
-              ) : (
-                <>
-                  <p className="sm l-fw600">How would you like to talk?</p>
-                  <div className="stack l-g8-mt10">
-                    {talkNow === null ? null : (
-                      <a className="choice" href={talkNow}>
-                        <span className="ci l-bge9f6ee">
-                          <span className="dot" />
-                        </span>
-                        <span className="stack l-g2-f1">
-                          <span className="sm l-fw600">Talk now</span>
-                          <span className="xs subtle">{AVAILABLE_NOW}</span>
-                          {/* DEV-001 pass 3 (N-P3, N-C2): the window runs
-                              from the payment check; no fixed time here. */}
-                          <span className="xs subtle">
-                            {`Once your payment is checked, ${first} has a few minutes to respond.`}
-                          </span>
-                        </span>
-                      </a>
-                    )}
-                    {schedule === null ? null : (
-                      <a className="choice" href={schedule}>
-                        <span className="ci" aria-hidden="true" />
-                        <span className="stack l-g2-f1">
-                          <span className="sm l-fw600">Schedule a time</span>
-                          <span className="xs subtle">
-                            Choose one of the open times
-                          </span>
-                        </span>
-                      </a>
-                    )}
+            {booking !== null && book !== null ? (
+              <ProfileBookingForm
+                action={SELECTION_PATH}
+                fields={selectionFields(booking)}
+                path={book}
+                first={first}
+                options={bookingOptions}
+                windows={
+                  book === "scheduled"
+                    ? profile.windows.map((window) => ({
+                        start: window.startsAt,
+                        end: window.endsAt,
+                      }))
+                    : []
+                }
+              />
+            ) : (
+              <div className="pm2-rb">
+                {jurisdictionId === null ? (
+                  <div className="well l-p16-18-r12">
+                    <p className="sm">{PROFILE_JURISDICTION_NOTE}</p>
+                    <a className="btn btn-line btn-sm l-mt10" href={directory}>
+                      Choose a state in the directory
+                    </a>
                   </div>
-                </>
-              )}
-              <p className="lbl-sm l-mt22">Lengths and fees · set by {first}</p>
-              {offers.length === 0 ? (
-                <p className="sm muted l-mt6">{NO_OFFERS}</p>
-              ) : (
-                <>
-                  <div className="stack divide l-mt6">
-                    {offers.map((offer) => (
-                      <div
-                        className="row between l-p9-0"
-                        key={`${offer.modality}-${offer.durationMinutes}-${offer.currency}`}
-                      >
-                        <span className="sm">{offerText(offer)}</span>
-                      </div>
-                    ))}
+                ) : talkNow === null && schedule === null ? (
+                  <div className="well l-p16-18-r12">
+                    <p className="sm l-fw600">Not taking requests right now</p>
                   </div>
-                  <p className="xs subtle l-mt8">
-                    {jurisdictionId === null
-                      ? OFFERS_JURISDICTION_NOTE
-                      : OFFERS_NOTE}
-                  </p>
-                </>
-              )}
-              <p className="lbl-sm l-mt22">Open times</p>
-              {jurisdictionId === null ? (
-                <p className="sm muted l-mt6">{PROFILE_JURISDICTION_NOTE}</p>
-              ) : profile.windows.length === 0 ? (
-                <p className="sm muted l-mt6">{NO_WINDOWS}</p>
-              ) : (
-                <>
-                  <ul className="stack divide l-mt6">
-                    {profile.windows.map((window) => (
-                      <li className="sm l-p9-0" key={window.startsAt}>
-                        {/* DEV-001 pass 3 (C-PROF-2): in the viewer's zone. */}
-                        <LocalTime at={window.startsAt} style="day-time" />
-                        {" to "}
-                        <LocalTime at={window.endsAt} style="time" />
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="xs subtle l-mt8">{WINDOWS_NOTE}</p>
-                </>
-              )}
-              <a className="link sm l-mt22" href={directory}>
-                Back to the directory
-              </a>
-            </div>
+                ) : (
+                  <>
+                    <p className="sm l-fw600">How would you like to talk?</p>
+                    <div className="stack l-g8-mt10">
+                      {talkNow === null ? null : (
+                        <a className="choice" href={tabHref("instant")}>
+                          <span className="ci l-bge9f6ee">
+                            <span className="dot" />
+                          </span>
+                          <span className="stack l-g2-f1">
+                            <span className="sm l-fw600">Talk now</span>
+                            <span className="xs subtle">{AVAILABLE_NOW}</span>
+                            {/* DEV-001 pass 3 (N-P3, N-C2): the window runs
+                                from the payment check; no fixed time here. */}
+                            <span className="xs subtle">
+                              {`Once your payment is checked, ${first} has a few minutes to respond.`}
+                            </span>
+                          </span>
+                        </a>
+                      )}
+                      {schedule === null ? null : (
+                        <a className="choice" href={tabHref("scheduled")}>
+                          <span className="ci" aria-hidden="true" />
+                          <span className="stack l-g2-f1">
+                            <span className="sm l-fw600">Schedule a time</span>
+                            <span className="xs subtle">
+                              Choose one of the open times
+                            </span>
+                          </span>
+                        </a>
+                      )}
+                    </div>
+                  </>
+                )}
+                <p className="lbl-sm l-mt22">
+                  Lengths and fees · set by {first}
+                </p>
+                {offers.length === 0 ? (
+                  <p className="sm muted l-mt6">{NO_OFFERS}</p>
+                ) : (
+                  <>
+                    <div className="stack divide l-mt6">
+                      {offers.map((offer) => (
+                        <div
+                          className="row between l-p9-0"
+                          key={`${offer.modality}-${offer.durationMinutes}-${offer.currency}`}
+                        >
+                          <span className="sm">{offerText(offer)}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="xs subtle l-mt8">
+                      {jurisdictionId === null
+                        ? OFFERS_JURISDICTION_NOTE
+                        : OFFERS_NOTE}
+                    </p>
+                  </>
+                )}
+                <p className="lbl-sm l-mt22">Open times</p>
+                {jurisdictionId === null ? (
+                  <p className="sm muted l-mt6">{PROFILE_JURISDICTION_NOTE}</p>
+                ) : profile.windows.length === 0 ? (
+                  <p className="sm muted l-mt6">{NO_WINDOWS}</p>
+                ) : (
+                  <>
+                    <ul className="stack divide l-mt6">
+                      {profile.windows.map((window) => (
+                        <li className="sm l-p9-0" key={window.startsAt}>
+                          {/* DEV-001 pass 3 (C-PROF-2): in the viewer's zone. */}
+                          <LocalTime at={window.startsAt} style="day-time" />
+                          {" to "}
+                          <LocalTime at={window.endsAt} style="time" />
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="xs subtle l-mt8">{WINDOWS_NOTE}</p>
+                  </>
+                )}
+                <a className="link sm l-mt22" href={directory}>
+                  Back to the directory
+                </a>
+              </div>
+            )}
           </aside>
         </div>
       </section>

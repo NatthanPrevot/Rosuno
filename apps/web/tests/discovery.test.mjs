@@ -9,6 +9,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { test } from "node:test";
 
 import {
+  bookingChoiceOf,
   createReferral,
   DIRECTORY_COLUMNS,
   discoveryQueryOf,
@@ -27,9 +28,14 @@ import {
   PUBLIC_CONTENT_TOPICS,
 } from "../src/application/public-content.ts";
 import {
+  bookingChoiceFrom,
   CONTINUATION_FIELD,
   continuationOf,
   intakeContinuationOf,
+  isCalendarDay,
+  NO_BOOKING_CHOICE,
+  selectionFields,
+  selectionPathWith,
   intakeContinuationOfForm,
   intakeContinuationQuery,
   selectionPath,
@@ -1091,10 +1097,21 @@ test("S5-11. banned claims: no S5 label, message, navigation entry, content stat
     "Your selection is recorded for your Intake. You can now review the consultation options for this attorney and request a consultation.",
   );
   assert.equal(labels.REQUEST_REVIEW_LINK, "Review and request a consultation");
+  // DEV-001 pass 10 (PASS3 C-PROF-1): the link (and the automatic step)
+  // goes to exactly the recorded Referral's review, with the profile
+  // booking panel's checked choice appended after the review's own address.
+  const selectForms = codeOf(read("app/find-an-attorney/select/forms.tsx"));
   assert.ok(
-    codeOf(read("app/find-an-attorney/select/forms.tsx")).includes(
-      "href={requestReviewPathFor(state.referralId)}",
+    selectForms.includes("href={reviewHrefFor(state.referralId, choice)}"),
+  );
+  assert.ok(
+    selectForms.includes(
+      "router.push(reviewHrefFor(state.referralId, choice));",
     ),
+  );
+  assert.match(
+    selectForms,
+    /return \[requestReviewPathFor\(referralId\), \.\.\.bookingChoiceQuery\(choice\)\]\.join\(\s*"&",\s*\);/,
   );
   assert.equal(labels.ORDER_LABEL, "Sorted by name");
   // A recorded outcome is shown only as recorded.
@@ -1119,9 +1136,12 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
   ]);
   const directory = codeOf(read("app/find-an-attorney/page.tsx"));
   assert.match(directory, /await connection\(\);/);
+  // DEV-001 pass 10 (PASS3 C-DISC-2): the query is the request's own, and
+  // the page uses the query the directory answered (the only listed
+  // jurisdiction chosen when none is asked for; tested in pass 10).
   assert.match(
     directory,
-    /const query = discoveryQueryOf\(await searchParams\);\n {2}const view = await resolveDirectory\(DISCOVERY_SOURCES, query\);/,
+    /const asked = discoveryQueryOf\(await searchParams\);\n {2}const view = await resolveDirectory\(DISCOVERY_SOURCES, asked, \{\n {4}chooseOnlyJurisdiction: true,\n {2}\}\);\n {2}const query = view\.status === "ready" \? view\.query : asked;/,
   );
   // The filter form is a plain first-party GET of the directory's values.
   // DEV-001 pass 6 (Browse.dc.html filter bar): the form moved to its
@@ -1167,9 +1187,11 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
   );
   const select = codeOf(read("app/find-an-attorney/select/page.tsx"));
   assert.match(select, /await connection\(\);/);
+  // DEV-001 pass 10 (PASS3 C-PROF-1): and the booking panel's choice,
+  // checked by the same use case (a malformed one is not found either).
   assert.match(
     select,
-    /const view = await resolveSelection\(\n {4}DISCOVERY_SOURCES,\n {4}selectionOf\(await searchParams\),\n {2}\);\n {2}if \(view\.status === "invalid"\) \{\n {4}notFound\(\);\n {2}\}/,
+    /const view = await resolveSelection\(\n {4}DISCOVERY_SOURCES,\n {4}selectionOf\(await searchParams\),\n {4}bookingChoiceOf\(await searchParams\),\n {2}\);\n {2}if \(view\.status === "invalid"\) \{\n {4}notFound\(\);\n {2}\}/,
   );
   const actions = read("app/find-an-attorney/select/actions.ts");
   assert.match(actions, /^"use server";\n/);
@@ -1477,4 +1499,207 @@ test("S5-13b. the intake continuation carries exactly a checked selection and is
   form.append("attorney", ATTORNEY);
   assert.equal(intakeContinuationOfForm(form), null);
   assert.equal(intakeContinuationOfForm(new FormData()), null);
+});
+
+// ---------------------------------------------------------------------------
+// DEV-001 pass 10 (PASS3 C-PROF-1, C-DISC-2)
+// ---------------------------------------------------------------------------
+
+test("P10-D1. the profile booking panel's choice (an option and a calendar date) is checked like the selection, carried through sign-in rebuilt from its checked values, never a broadened or echoed value, and the selection itself is unchanged", () => {
+  assert.deepEqual(bookingChoiceFrom({}), NO_BOOKING_CHOICE);
+  assert.deepEqual(
+    bookingChoiceFrom({ option: "", day: "" }),
+    NO_BOOKING_CHOICE,
+  );
+  assert.deepEqual(
+    bookingChoiceFrom({ option: "synthetic_video-30", day: "2026-12-03" }),
+    { option: "synthetic_video-30", day: "2026-12-03" },
+  );
+  assert.deepEqual(bookingChoiceFrom({ option: "synthetic_video-30" }), {
+    option: "synthetic_video-30",
+    day: null,
+  });
+  for (const option of [
+    "Synthetic_video-30",
+    "synthetic video-30",
+    "synthetic_video-0",
+    "synthetic_video-10000",
+    "synthetic_video",
+    "-30",
+    ["synthetic_video-30"],
+    30,
+    null,
+  ]) {
+    assert.equal(bookingChoiceFrom({ option }), null, String(option));
+  }
+  for (const day of [
+    "2026-02-30",
+    "2026-13-01",
+    "2026-1-5",
+    "20261203",
+    "2026-12-03T00:00:00Z",
+    ["2026-12-03"],
+    null,
+  ]) {
+    assert.equal(bookingChoiceFrom({ day }), null, String(day));
+    assert.equal(isCalendarDay(day), false, String(day));
+  }
+  assert.equal(isCalendarDay("2028-02-29"), true);
+  // From the selection page's query: a repeated value is malformed.
+  assert.equal(
+    bookingChoiceOf({ option: ["synthetic_video-30", "synthetic_video-60"] }),
+    null,
+  );
+  assert.deepEqual(bookingChoiceOf({}), NO_BOOKING_CHOICE);
+  // The canonical selection path, then the choice, in a fixed order.
+  const choice = { option: "synthetic_video-30", day: "2026-12-03" };
+  const withChoice = `${CANONICAL}&option=synthetic_video-30&day=2026-12-03`;
+  assert.equal(selectionPathWith(SELECTION, choice), withChoice);
+  assert.equal(selectionPathWith(SELECTION, NO_BOOKING_CHOICE), CANONICAL);
+  assert.equal(continuationOf(withChoice), withChoice);
+  assert.equal(
+    continuationOf(`${CANONICAL}&day=2026-12-03&option=synthetic_video-30`),
+    withChoice,
+  );
+  assert.equal(continuationOf(`${CANONICAL}&option=`), CANONICAL);
+  for (const bad of [
+    `${CANONICAL}&option=synthetic_video-30&option=synthetic_video-60`,
+    `${CANONICAL}&option=Synthetic-30`,
+    `${CANONICAL}&day=2026-02-30`,
+    `${CANONICAL}&slot=2026-12-03`,
+    `${CANONICAL}&book=scheduled`,
+  ]) {
+    assert.equal(continuationOf(bad), null, bad);
+  }
+  assert.equal(
+    signInPathFor(SELECTION, choice),
+    `/sign-in?${CONTINUATION_FIELD}=${encodeURIComponent(withChoice)}`,
+  );
+  assert.equal(
+    signInPathFor(SELECTION),
+    `/sign-in?${CONTINUATION_FIELD}=${encodeURIComponent(CANONICAL)}`,
+  );
+  // The selection's own fields for a GET form: exactly the canonical path's
+  // pairs, in its order (and only the given optional ones).
+  assert.deepEqual(selectionFields(SELECTION), [
+    ["attorney", ATTORNEY],
+    ["jurisdiction", J_A],
+    ["availability", "any"],
+    ["page", "1"],
+  ]);
+  const full = selectionOf({
+    attorney: ATTORNEY,
+    jurisdiction: J_A,
+    practice_area: AREA,
+    availability: "scheduled",
+    page: "2",
+    path: "scheduled",
+    modality: "synthetic_video",
+    duration: "30",
+    max_price: "5000",
+  });
+  assert.deepEqual(
+    selectionFields(full).map(([name]) => name),
+    [
+      "attorney",
+      "jurisdiction",
+      "practice_area",
+      "availability",
+      "page",
+      "path",
+      "modality",
+      "duration",
+      "max_price",
+    ],
+  );
+  assert.equal(
+    `${"/find-an-attorney/select"}?${selectionFields(full)
+      .map(([name, value]) => `${name}=${value}`)
+      .join("&")}`,
+    selectionPath(full),
+  );
+});
+
+test("P10-D2. the selection page checks the booking choice with the selection (a malformed one is invalid), hands an anonymous visitor to sign-in with it, answers it to the form, and the Referral it records is exactly the selection's own", async () => {
+  const choice = { option: "synthetic_video-30", day: "2026-12-03" };
+  assert.deepEqual(await resolveSelection(harness().sources, SELECTION, null), {
+    status: "invalid",
+  });
+  const anonymous = harness({ subject: null });
+  assert.deepEqual(
+    await resolveSelection(anonymous.sources, SELECTION, choice),
+    {
+      status: "sign-in-required",
+      signInHref: `/sign-in?continuation=${encodeURIComponent(
+        `${CANONICAL}&option=synthetic_video-30&day=2026-12-03`,
+      )}`,
+    },
+  );
+  const { sources, calls } = harness();
+  const view = await resolveSelection(sources, SELECTION, choice);
+  assert.equal(view.status, "ready");
+  assert.deepEqual(view.choice, choice);
+  assert.deepEqual(view.selection, SELECTION);
+  assert.deepEqual(calls, [["profile", ATTORNEY, J_A]]);
+  // Without a choice it is none.
+  const plain = await resolveSelection(harness().sources, SELECTION);
+  assert.deepEqual(plain.choice, NO_BOOKING_CHOICE);
+  // The form posts no choice field: the selection action never reads one.
+  const forms = codeOf(read("app/find-an-attorney/select/forms.tsx"));
+  assert.doesNotMatch(forms, /name="(?:option|day)"/);
+});
+
+test("P10-D3. the directory chooses the only listed jurisdiction when none is asked for (and only when asked to, as the page does); two listed jurisdictions, a malformed value or an unknown one are answered as asked", async () => {
+  const only = harness();
+  const view = await resolveDirectory(
+    only.sources,
+    discoveryQueryOf({ availability: "any" }),
+    { chooseOnlyJurisdiction: true },
+  );
+  assert.equal(view.status, "ready");
+  assert.equal(view.prompt, null);
+  assert.equal(view.query.jurisdictionId, J_A);
+  assert.equal(view.results.entries.length, 2);
+  assert.ok(only.calls.some(([name]) => name === "directory"));
+  // Without the setting, the directory still asks (its own contract).
+  const asked = await resolveDirectory(harness().sources, discoveryQueryOf({}));
+  assert.equal(asked.prompt, "choose");
+  assert.equal(asked.query.jurisdictionId, null);
+  // Two listed jurisdictions: the visitor chooses.
+  const two = harness({
+    filters: [
+      {
+        filter_kind: "jurisdiction",
+        id: J_A,
+        code: "SYN_A",
+        name: "Synthetic A",
+      },
+      {
+        filter_kind: "jurisdiction",
+        id: J_B,
+        code: "SYN_B",
+        name: "Synthetic B",
+      },
+    ],
+  });
+  const both = await resolveDirectory(two.sources, discoveryQueryOf({}), {
+    chooseOnlyJurisdiction: true,
+  });
+  assert.equal(both.prompt, "choose");
+  assert.equal(both.query.jurisdictionId, null);
+  assert.ok(!two.calls.some(([name]) => name === "directory"));
+  // A malformed value is never replaced by the only jurisdiction.
+  const malformed = await resolveDirectory(
+    harness().sources,
+    discoveryQueryOf({ jurisdiction: "x" }),
+    { chooseOnlyJurisdiction: true },
+  );
+  assert.equal(malformed.prompt, "invalid");
+  // An unknown one is invalid too.
+  const unknown = await resolveDirectory(
+    harness().sources,
+    discoveryQueryOf({ jurisdiction: J_B }),
+    { chooseOnlyJurisdiction: true },
+  );
+  assert.equal(unknown.prompt, "invalid");
 });

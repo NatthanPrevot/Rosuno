@@ -12,6 +12,14 @@
 // a redirect. Anything else answers null, and sign-in then goes to the fixed
 // workspace route.
 //
+// DEV-001 pass 10 (PASS3 C-PROF-1): a selection made in the profile's
+// booking panel also carries the panel's choice (an option, written as the
+// Review page's own option value, and an optional calendar date), which
+// travels separately from the selection: it is never a filter, the selection
+// never records it, and the Review page checks it again (an option only
+// ever chooses one of the options the database prices there, a date only
+// opens its calendar). Each is checked and rebuilt like the rest.
+//
 // DEV-001: without a continuation, sign-in goes to the fixed workspace route,
 // which decides on the server, from existing reads only, which workspace the
 // signed-in user lands on (src/application/workspace-routing.ts). The other
@@ -157,6 +165,9 @@ const SELECTION_KEYS = Object.freeze([
   "max_price",
 ]);
 
+// DEV-001 pass 10: the booking panel's choice keys a continuation may carry.
+const CHOICE_KEYS = Object.freeze(["option", "day"]);
+
 // A page number written plainly: 1 to 25, no sign, no leading zero.
 export function directoryPageOf(value: unknown): number | null {
   if (typeof value !== "string" || !/^[1-9][0-9]?$/.test(value)) {
@@ -233,6 +244,103 @@ export function selectionPath(selection: Selection): string {
     ...refinementQuery(selection.refinements),
   ];
   return `${SELECTION_PATH}?${query.join("&")}`;
+}
+
+// DEV-001 pass 10 (PASS3 C-PROF-1): the profile booking panel's choice.
+export type BookingChoice = {
+  // The Review page's option value ("modality-duration"), or null.
+  readonly option: string | null;
+  // A calendar date ("YYYY-MM-DD") the Review page's calendar opens on, or
+  // null.
+  readonly day: string | null;
+};
+
+export const NO_BOOKING_CHOICE: BookingChoice = Object.freeze({
+  option: null,
+  day: null,
+});
+
+const BOOKING_OPTION = /^[a-z][a-z0-9_]{1,31}-[1-9][0-9]{0,3}$/;
+const CALENDAR_DAY = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
+
+// Whether a value is a real calendar date written as "YYYY-MM-DD".
+export function isCalendarDay(value: unknown): value is string {
+  if (typeof value !== "string") {
+    return false;
+  }
+  const match = CALENDAR_DAY.exec(value);
+  if (match === null) {
+    return false;
+  }
+  const [year, month, date] = [
+    Number(match[1]),
+    Number(match[2]),
+    Number(match[3]),
+  ];
+  const civil = new Date(Date.UTC(year, month - 1, date));
+  return (
+    civil.getUTCFullYear() === year &&
+    civil.getUTCMonth() === month - 1 &&
+    civil.getUTCDate() === date
+  );
+}
+
+// The choice from separated values (each absent or empty for none), or null
+// when any value is present but malformed (never broadened).
+export function bookingChoiceFrom(values: {
+  readonly option?: unknown;
+  readonly day?: unknown;
+}): BookingChoice | null {
+  const absent = (value: unknown) => value === undefined || value === "";
+  const option = absent(values.option)
+    ? null
+    : typeof values.option === "string" && BOOKING_OPTION.test(values.option)
+      ? values.option
+      : undefined;
+  const day = absent(values.day)
+    ? null
+    : isCalendarDay(values.day)
+      ? values.day
+      : undefined;
+  if (option === undefined || day === undefined) {
+    return null;
+  }
+  return option === null && day === null
+    ? NO_BOOKING_CHOICE
+    : Object.freeze({ option, day });
+}
+
+// The choice as query parts (only those given), in a fixed order.
+export function bookingChoiceQuery(choice: BookingChoice): readonly string[] {
+  return [
+    ...(choice.option === null ? [] : [`option=${choice.option}`]),
+    ...(choice.day === null ? [] : [`day=${choice.day}`]),
+  ];
+}
+
+// The canonical selection path with the panel's choice, rebuilt from
+// checked values only.
+export function selectionPathWith(
+  selection: Selection,
+  choice: BookingChoice,
+): string {
+  return [selectionPath(selection), ...bookingChoiceQuery(choice)].join("&");
+}
+
+// DEV-001 pass 10 (PASS3 C-PROF-1): the selection's own fields as name and
+// value pairs, in the canonical path's order: the hidden fields of a GET
+// form of the selection page (the profile's booking panel), rebuilt from the
+// checked selection only.
+export function selectionFields(
+  selection: Selection,
+): readonly (readonly [string, string])[] {
+  return selectionPath(selection)
+    .slice(SELECTION_PATH.length + 1)
+    .split("&")
+    .map((pair) => {
+      const [name, value] = pair.split("=");
+      return Object.freeze([name, value] as const);
+    });
 }
 
 // DEV-001 (journey fixes): a selection carried through starting a legal
@@ -389,7 +497,8 @@ export function signInPathTo(path: string): string {
 // other character; or a protected path (DEV-001, protectedContinuationOf).
 export function continuationOf(value: unknown): string | null {
   // DEV-001 pass 6: the longest canonical selection (with a path and every
-  // refinement) is under 300 characters; 400 keeps a margin.
+  // refinement) is under 300 characters; 400 keeps a margin (DEV-001 pass
+  // 10: with the booking choice, under 360).
   if (typeof value !== "string" || value.length > 400) {
     return null;
   }
@@ -409,7 +518,7 @@ export function continuationOf(value: unknown): string | null {
       parts.length !== 2 ||
       key === undefined ||
       entry === undefined ||
-      !SELECTION_KEYS.includes(key) ||
+      !(SELECTION_KEYS.includes(key) || CHOICE_KEYS.includes(key)) ||
       Object.hasOwn(values, key)
     ) {
       return null;
@@ -417,7 +526,11 @@ export function continuationOf(value: unknown): string | null {
     values[key] = entry;
   }
   const selection = selectionFrom(values);
-  return selection === null ? null : selectionPath(selection);
+  // DEV-001 pass 10: and the booking panel's choice, checked the same way.
+  const choice = bookingChoiceFrom({ option: values.option, day: values.day });
+  return selection === null || choice === null
+    ? null
+    : selectionPathWith(selection, choice);
 }
 
 // Where a successful sign-in goes: the canonical selection path the submitted
@@ -433,7 +546,11 @@ export function signInDestinationOf(formData: unknown): string {
   return continuationOf(values[0]) ?? WORKSPACE_PATH;
 }
 
-// The sign-in address that continues to a selection afterwards.
-export function signInPathFor(selection: Selection): string {
-  return `/sign-in?${CONTINUATION_FIELD}=${encodeURIComponent(selectionPath(selection))}`;
+// The sign-in address that continues to a selection afterwards (DEV-001
+// pass 10: with the booking panel's choice, if any).
+export function signInPathFor(
+  selection: Selection,
+  choice: BookingChoice = NO_BOOKING_CHOICE,
+): string {
+  return `/sign-in?${CONTINUATION_FIELD}=${encodeURIComponent(selectionPathWith(selection, choice))}`;
 }

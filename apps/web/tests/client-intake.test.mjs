@@ -202,6 +202,9 @@ function harness(overrides = {}) {
                   .map((r) => ({
                     intake_id: r.intake_id,
                     revision_number: r.revision_number,
+                    // DEV-001 pass 10 (C-INT-2): the summary carries the
+                    // version's practice area.
+                    practice_area_id: r.practice_area_id ?? null,
                     created_at: r.created_at,
                   })),
               );
@@ -848,4 +851,67 @@ test("11. submit, close and start send exactly the named Intake and token and ma
     "unavailable",
   );
   assert.deepEqual(calls, []);
+});
+
+// DEV-001 pass 10 (PASS3 C-INT-2): each listed legal matter carries the public
+// name of the practice area its latest saved version chose (from the client
+// practice-area catalog, read once), so the lists title it by that area.
+test("P10-CI1. each listed Intake carries its latest version's practice area name from the client catalog; none without a saved area or when the catalog cannot be read, and the list stays readable", async () => {
+  const named = await resolveClientWorkspace(harness().sources);
+  assert.equal(named.status, "ready");
+  assert.deepEqual(
+    named.intakes.map((i) => [i.id, i.practiceArea]),
+    [
+      [INTAKE, "Synthetic Family"],
+      [SUBMITTED, "Synthetic Family"],
+    ],
+  );
+  const noArea = await resolveClientWorkspace(
+    harness({
+      revisions: [
+        revision(INTAKE, 1, { practice_area_id: null }),
+        revision(SUBMITTED, 1, { practice_area_id: null }),
+      ],
+    }).sources,
+  );
+  assert.deepEqual(
+    noArea.intakes.map((i) => i.practiceArea),
+    [null, null],
+  );
+  const unreadable = await resolveClientWorkspace(
+    harness({ areas: [{ id: AREA, code: "SYN_FAMILY" }] }).sources,
+  );
+  assert.equal(unreadable.status, "ready");
+  assert.deepEqual(
+    unreadable.intakes.map((i) => i.practiceArea),
+    [null, null],
+  );
+  // An area id that is no catalog entry names nothing.
+  const unknown = await resolveClientWorkspace(harness({ areas: [] }).sources);
+  assert.deepEqual(
+    unknown.intakes.map((i) => i.practiceArea),
+    [null, null],
+  );
+  // A summary whose area id is malformed is an unreadable summary.
+  const malformed = await resolveClientWorkspace(
+    harness({
+      revisions: [revision(INTAKE, 1, { practice_area_id: "x" })],
+    }).sources,
+  );
+  assert.equal(malformed.status, "unavailable");
+  // The lists title a matter by that name, else by its start date.
+  const read = (path) =>
+    readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  const list = read("app/client/intakes/page.tsx");
+  assert.ok(
+    list.includes(
+      "{intake.practiceArea ??\n                          `Legal matter started ${dateText(intake.createdAt)}`}",
+    ),
+  );
+  const select = read("app/find-an-attorney/select/forms.tsx");
+  assert.ok(
+    select.includes(
+      "intake.practiceArea ??\n                    `Legal matter started ${utcText(intake.createdAt)}`",
+    ),
+  );
 });

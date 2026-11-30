@@ -312,3 +312,164 @@
     flex: 1 1 100%;
   }
 }
+
+/* DEV-001 pass 10 (PASS3 N-C12, C-PROF-1/2; Profile.dc.html 135-175): the month calendar's dates and the day column's
+   times are labels around visually hidden radios. The chosen one takes the design's .sel / .on look; without script
+   the chosen date's column is shown by :has() alone (every column shows where :has() is not supported). */
+.rz .rz-slotcal .cal .d.av {
+  cursor: pointer;
+}
+.rz .rz-slotcal .cal .d.av:has(input:checked) {
+  background: var(--ink);
+  color: var(--rz-on-ink, #fff);
+}
+.rz .rz-slotcal .slot {
+  position: relative;
+  cursor: pointer;
+}
+.rz .rz-slotcal .slot:has(input:checked) {
+  background: var(--ink);
+  color: var(--rz-on-ink, #fff);
+  box-shadow: none;
+}
+.rz .rz-slotcal .cal .d.av:has(input:focus-visible),
+.rz .rz-slotcal .slot:has(input:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.rz .rz-slotcal-zone {
+  gap: 5px;
+  min-width: 0;
+}
+.rz .rz-slotcal-arrows {
+  gap: 2px;
+}
+.rz .rz-slotcal-arrows .xbtn[aria-disabled="true"] {
+  opacity: 0.35;
+  cursor: default;
+}
+.rz .rz-slotcal-month + .rz-slotcal-month {
+  margin-top: 14px;
+}
+.rz .rz-slotcal-hours {
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@supports selector(:has(*)) {
+  .rz .rz-slotcal .rz-slotday {
+    display: none;
+  }
+  .rz .rz-slotcal:has(.d input:checked) .rz-slotcal-need {
+    display: none;
+  }
+  .rz .rz-slotcal:has(input[data-day="0"]:checked) .rz-slotday[data-day="0"],
+  .rz .rz-slotcal:has(input[data-day="1"]:checked) .rz-slotday[data-day="1"],
+  .rz .rz-slotcal:has(input[data-day="2"]:checked) .rz-slotday[data-day="2"],
+  .rz .rz-slotcal:has(input[data-day="3"]:checked) .rz-slotday[data-day="3"],
+  .rz .rz-slotcal:has(input[data-day="4"]:checked) .rz-slotday[data-day="4"],
+  .rz .rz-slotcal:has(input[data-day="5"]:checked) .rz-slotday[data-day="5"],
+  .rz .rz-slotcal:has(input[data-day="6"]:checked) .rz-slotday[data-day="6"],
+  .rz .rz-slotcal:has(input[data-day="7"]:checked) .rz-slotday[data-day="7"],
+  .rz .rz-slotcal:has(input[data-day="8"]:checked) .rz-slotday[data-day="8"],
+  .rz .rz-slotcal:has(input[data-day="9"]:checked) .rz-slotday[data-day="9"],
+  .rz .rz-slotcal:has(input[data-day="10"]:checked) .rz-slotday[data-day="10"],
+  .rz .rz-slotcal:has(input[data-day="11"]:checked) .rz-slotday[data-day="11"],
+  .rz .rz-slotcal:has(input[data-day="12"]:checked) .rz-slotday[data-day="12"],
+  .rz .rz-slotcal:has(input[data-day="13"]:checked) .rz-slotday[data-day="13"],
+  .rz .rz-slotcal:has(input[data-day="14"]:checked) .rz-slotday[data-day="14"],
+  .rz .rz-slotcal:has(input[data-day="15"]:checked) .rz-slotday[data-day="15"],
+  .rz .rz-slotcal:has(input[data-day="16"]:checked) .rz-slotday[data-day="16"],
+  .rz .rz-slotcal:has(input[data-day="17"]:checked) .rz-slotday[data-day="17"],
+  .rz .rz-slotcal:has(input[data-day="18"]:checked) .rz-slotday[data-day="18"],
+  .rz .rz-slotcal:has(input[data-day="19"]:checked) .rz-slotday[data-day="19"],
+  .rz .rz-slotcal:has(input[data-day="20"]:checked) .rz-slotday[data-day="20"] {
+    display: block;
+  }
+}
+@media (max-width: 560px) {
+  .rz .rz-slotcal {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .rz .rz-slotcal-col {
+    border-left: 0 !important;
+    padding-left: 0 !important;
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+  }
+}
+
+/* DEV-001 pass 10 (PASS3 C-PROF-1; Profile.dc.html 77-198): the profile's booking panel. The form is transparent to the
+   panel's column; the tabs are this profile's own addresses (links with the design's tab look); the lengths are
+   labels around hidden radios with the design's .on look once chosen; a single offered type shows as chosen. */
+.rz .rz-book {
+  display: contents;
+}
+.rz .rz-book-tabs a {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 42px;
+  padding: 0 14px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+  text-decoration: none;
+}
+.rz .rz-book-tabs a:hover {
+  color: var(--ink);
+}
+.rz .rz-book-tabs a.on {
+  color: var(--ink);
+  font-weight: 600;
+}
+.rz .rz-book-tabs a.on::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ink);
+}
+.rz .rz-book .dopt {
+  cursor: pointer;
+}
+.rz .rz-book .dopt:has(input:checked) {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+  background: var(--page);
+}
+.rz .rz-book .dopt:has(input:checked) .dl {
+  color: var(--ink-2);
+}
+.rz .rz-book .dopt:has(input:checked) .rd {
+  background: var(--ink);
+  box-shadow: none;
+}
+.rz .rz-book .dopt:has(input:checked) .rd svg {
+  opacity: 1;
+}
+.rz .rz-book .dopt:has(input:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.rz .rz-book-type {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--page);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.rz .rz-book-type .rdo {
+  box-shadow: inset 0 0 0 5px var(--ink);
+}
+.rz .rz-book-types {
+  grid-column: 1 / -1;
+}

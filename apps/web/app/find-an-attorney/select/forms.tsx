@@ -14,14 +14,17 @@
 // path is posted as that choice and not asked again; with one open legal matter it is chosen
 // already; once the database records the selection the client goes straight
 // to Review for exactly the Referral it created (the link stays for a page
-// without script).
+// without script). DEV-001 pass 10: with the profile booking panel's choice,
+// and each legal matter titled by its practice area (C-INT-2).
 
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect } from "react";
 
 import { requestReviewPathFor } from "../../../src/application/consultation-request.ts";
 import {
+  bookingChoiceQuery,
   INITIAL_SELECTION_STATE,
+  type BookingChoice,
   type Selection,
   type SelectableIntake,
 } from "../../../src/application/discovery.ts";
@@ -43,11 +46,23 @@ import {
 import { INTAKE_STATE_LABELS } from "../../../src/presentation/client-intake-labels.ts";
 import { selectAttorneyAction } from "./actions.ts";
 
+// DEV-001 pass 10 (PASS3 C-PROF-1): the Review page for exactly the
+// Referral the database created, with the profile booking panel's checked
+// choice (an option the Review page checks again, a date its calendar opens
+// on); the choice is never posted with the selection.
+function reviewHrefFor(referralId: string, choice: BookingChoice): string {
+  return [requestReviewPathFor(referralId), ...bookingChoiceQuery(choice)].join(
+    "&",
+  );
+}
+
 export function SelectionForm({
   selection,
+  choice,
   intakes,
 }: {
   readonly selection: Selection;
+  readonly choice: BookingChoice;
   readonly intakes: readonly SelectableIntake[];
 }) {
   const [state, action, pending] = useActionState(
@@ -58,9 +73,9 @@ export function SelectionForm({
   const router = useRouter();
   useEffect(() => {
     if (state.status === "created") {
-      router.push(requestReviewPathFor(state.referralId));
+      router.push(reviewHrefFor(state.referralId, choice));
     }
-  }, [state, router]);
+  }, [state, router, choice]);
   const chosenPath = selection.requestPath;
   return (
     <Stack>
@@ -77,7 +92,7 @@ export function SelectionForm({
         <Cluster>
           <ButtonLink
             variant="primary"
-            href={requestReviewPathFor(state.referralId)}
+            href={reviewHrefFor(state.referralId, choice)}
           >
             {REQUEST_REVIEW_LINK}
           </ButtonLink>
@@ -135,8 +150,15 @@ export function SelectionForm({
                   value={intake.id}
                   required
                   defaultChecked={intakes.length === 1}
-                  label={`Legal matter started ${utcText(intake.createdAt)}`}
-                  hint={INTAKE_STATE_LABELS[intake.state].label}
+                  label={
+                    intake.practiceArea ??
+                    `Legal matter started ${utcText(intake.createdAt)}`
+                  }
+                  hint={
+                    intake.practiceArea === null
+                      ? INTAKE_STATE_LABELS[intake.state].label
+                      : `${INTAKE_STATE_LABELS[intake.state].label} · Started ${utcText(intake.createdAt)}`
+                  }
                 />
               ))}
             </FieldGroup>

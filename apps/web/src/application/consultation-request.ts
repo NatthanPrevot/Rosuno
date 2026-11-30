@@ -505,6 +505,35 @@ export function requestReviewQueryOf(values: {
   });
 }
 
+// DEV-001 pass 10 (PASS3 N-C12, C-PROF-1): the calendar date the Review
+// page's slot calendar opens on (the profile's optional choice, "day"), a
+// plain calendar date or null. It is only a view of the start times: it is
+// never sent with a request, and the calendar uses it only when that date
+// holds one of the start times the database answered.
+export function reviewDayOf(values: {
+  readonly day?: QueryValue;
+}): string | null {
+  const day = single(values.day);
+  if (typeof day !== "string") {
+    return null;
+  }
+  const match = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(day);
+  if (match === null) {
+    return null;
+  }
+  const [year, month, date] = [
+    Number(match[1]),
+    Number(match[2]),
+    Number(match[3]),
+  ];
+  const civil = new Date(Date.UTC(year, month - 1, date));
+  return civil.getUTCFullYear() === year &&
+    civil.getUTCMonth() === month - 1 &&
+    civil.getUTCDate() === date
+    ? day
+    : null;
+}
+
 // The option's own query value.
 export function optionValueOf(option: ConsultationOption): string {
   return `${option.modality}-${option.durationMinutes}`;

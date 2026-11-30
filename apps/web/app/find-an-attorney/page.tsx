@@ -201,8 +201,14 @@ export default async function FindAnAttorneyPage({
 }) {
   // Derived on every request on the server; never prerendered or cached.
   await connection();
-  const query = discoveryQueryOf(await searchParams);
-  const view = await resolveDirectory(DISCOVERY_SOURCES, query);
+  // DEV-001 pass 10 (PASS3 C-DISC-2): the only listed jurisdiction is chosen
+  // when none is asked for (as the home page does); the page then uses the
+  // query the directory answered.
+  const asked = discoveryQueryOf(await searchParams);
+  const view = await resolveDirectory(DISCOVERY_SOURCES, asked, {
+    chooseOnlyJurisdiction: true,
+  });
+  const query = view.status === "ready" ? view.query : asked;
   const shell = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);
   if (view.status !== "ready") {
     await logRequestEvent("warn", "discovery.view_unavailable", {

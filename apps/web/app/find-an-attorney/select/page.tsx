@@ -17,12 +17,18 @@
 // submitted (the continuation is rebuilt from the checked selection, L6).
 // When the card already chose Talk now or Schedule, the path is not asked
 // again; after the selection is recorded the client goes straight to Review.
+//
+// DEV-001 pass 10 (PASS3 C-PROF-1): the profile booking panel's choice (an
+// option and an optional date, the query values option and day) is checked
+// with the selection (a malformed one is not found), kept through sign-in,
+// and carried to Review; it is never recorded with the selection.
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 
 import {
+  bookingChoiceOf,
   resolveSelection,
   selectionOf,
 } from "../../../src/application/discovery.ts";
@@ -74,6 +80,9 @@ export default async function SelectAttorneyPage({
     readonly modality?: QueryValue;
     readonly duration?: QueryValue;
     readonly max_price?: QueryValue;
+    // DEV-001 pass 10: the profile booking panel's choice.
+    readonly option?: QueryValue;
+    readonly day?: QueryValue;
   }>;
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
@@ -82,6 +91,7 @@ export default async function SelectAttorneyPage({
   const view = await resolveSelection(
     DISCOVERY_SOURCES,
     selectionOf(await searchParams),
+    bookingChoiceOf(await searchParams),
   );
   if (view.status === "invalid") {
     notFound();
@@ -189,7 +199,11 @@ export default async function SelectAttorneyPage({
           {view.moreIntakes ? (
             <Text tone="muted">{MORE_INTAKES_NOTE}</Text>
           ) : null}
-          <SelectionForm selection={view.selection} intakes={view.intakes} />
+          <SelectionForm
+            selection={view.selection}
+            choice={view.choice}
+            intakes={view.intakes}
+          />
         </>
       )}
       <Cluster>
