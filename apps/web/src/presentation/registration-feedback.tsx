@@ -223,7 +223,7 @@ export function RegistrationSent({
         className="rz-auth-sent__help"
         aria-labelledby={`${titleId}-help`}
       >
-        <h2 className="sm b" id={`${titleId}-help`}>
+        <h2 className="sm l-fw600" id={`${titleId}-help`}>
           No email yet?
         </h2>
         <ul className="rz-auth-sent__tips">

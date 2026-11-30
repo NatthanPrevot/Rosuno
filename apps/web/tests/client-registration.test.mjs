@@ -3008,18 +3008,18 @@ test("36. the sign-up page is an accessible design-system form with show and hid
       "client",
       "!attorneyPath",
       "I need legal help",
-      "Find an attorney and request a consultation",
+      "Find an attorney and talk it through",
       'attorneyPath ? "radio-card" : "radio-card on"',
     ],
     [
       "attorney",
       "attorneyPath",
       "I&apos;m an attorney",
-      "Apply to offer consultations on Rosuno",
+      "Apply to offer consultations",
       'attorneyPath ? "radio-card on" : "radio-card"',
     ],
   ]) {
-    const card = `<label className={${on}} > <input className="rz-path__input" type="radio" name={REGISTRATION_PATH_FIELD} value="${value}" checked={${checked}} onChange={() => setPath("${value}")} /> <span className="rd" aria-hidden="true"></span> <span className="stack rz-path__text"> <span className="sm b">${title}</span> <span className="xs muted"> ${detail} </span> </span> </label>`;
+    const card = `<label className={${on}} > <input className="rz-path__input" type="radio" name={REGISTRATION_PATH_FIELD} value="${value}" checked={${checked}} onChange={() => setPath("${value}")} /> <span className="rd" aria-hidden="true"></span> <span className="stack rz-path__text"> <span className="sm l-fw600">${title}</span> <span className="xs muted"> ${detail} </span> </span> </label>`;
     assert.equal(flat.split(card).length, 2, value);
   }
   assert.ok(
@@ -3191,7 +3191,7 @@ test("36. the sign-up page is an accessible design-system form with show and hid
       "rz-path__input",
       "rd",
       "stack rz-path__text",
-      "sm b",
+      "sm l-fw600",
       "xs muted",
       "link sm",
       "ph",
@@ -3248,7 +3248,7 @@ test("36. the sign-up page is an accessible design-system form with show and hid
         "",
       )
       .replace("I&apos;m an attorney", "")
-      .replace("Find an attorney and request a consultation", "")
+      .replace("Find an attorney and talk it through", "")
       .replace(/\battorneyPath\b/g, ""),
     /attorney|lawyer|\bstaff\b|capabilit|eligib|jurisdiction|booking|payment|subject|\.signUp\b/i,
   );

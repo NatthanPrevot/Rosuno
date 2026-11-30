@@ -34,7 +34,6 @@ import {
   Cluster,
   Eyebrow,
   Heading,
-  Page,
   Stack,
   Surface,
   Text,
@@ -53,18 +52,22 @@ function SecurityFrame({
   readonly title: string;
   readonly children: ReactNode;
 }) {
+  // DEV-001 release 4: the account card on the design's paper page, as the
+  // sign-in card is drawn.
   return (
-    <Page density="public">
-      <Surface emphasis="raised" labelledBy="account-security-title">
-        <Stack>
-          <Eyebrow>Sign-in security</Eyebrow>
-          <Heading as="h1" size="lg" id="account-security-title">
-            {title}
-          </Heading>
-          {children}
-        </Stack>
-      </Surface>
-    </Page>
+    <div className="rz rz-acard">
+      <div className="wrap rz-acard__wrap">
+        <Surface emphasis="raised" labelledBy="account-security-title">
+          <Stack>
+            <Eyebrow>Sign-in security</Eyebrow>
+            <Heading as="h1" size="lg" id="account-security-title">
+              {title}
+            </Heading>
+            {children}
+          </Stack>
+        </Surface>
+      </div>
+    </div>
   );
 }
 
@@ -102,7 +105,7 @@ function SetUpIntroduction() {
         learns your password, and it takes about two minutes to set up.
       </Text>
       <div className="rz-mfa__what">
-        <p className="sm b">What&apos;s an authenticator app?</p>
+        <p className="sm l-fw600">What&apos;s an authenticator app?</p>
         <p className="sm muted">
           A free app on your phone that shows a new 6-digit code every 30
           seconds, for example Google Authenticator, Microsoft Authenticator or

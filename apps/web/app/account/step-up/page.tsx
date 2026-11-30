@@ -24,7 +24,6 @@ import {
   Cluster,
   Eyebrow,
   Heading,
-  Page,
   Stack,
   Surface,
   Text,
@@ -43,18 +42,22 @@ function StepUpFrame({
   readonly title: string;
   readonly children: ReactNode;
 }) {
+  // DEV-001 release 4: the account card on the design's paper page, as the
+  // sign-in card is drawn.
   return (
-    <Page density="public">
-      <Surface emphasis="raised" labelledBy="step-up-title">
-        <Stack>
-          <Eyebrow>Sign-in security</Eyebrow>
-          <Heading as="h1" size="lg" id="step-up-title">
-            {title}
-          </Heading>
-          {children}
-        </Stack>
-      </Surface>
-    </Page>
+    <div className="rz rz-acard">
+      <div className="wrap rz-acard__wrap">
+        <Surface emphasis="raised" labelledBy="step-up-title">
+          <Stack>
+            <Eyebrow>Sign-in security</Eyebrow>
+            <Heading as="h1" size="lg" id="step-up-title">
+              {title}
+            </Heading>
+            {children}
+          </Stack>
+        </Surface>
+      </div>
+    </div>
   );
 }
 

@@ -833,6 +833,29 @@
   .rz .rz-apnav {
     width: 100%;
   }
+  /* On a phone the step list is a compact row of numbered steps; only the current step's name shows (every
+     name stays for assistive technology). */
+  .rz.rz-apply .ap-aside .vsteps {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+  }
+  .rz.rz-apply .ap-aside .vstep {
+    width: auto;
+    padding: 5px;
+  }
+  .rz.rz-apply .ap-aside .vstep.cur {
+    padding-right: 12px;
+  }
+  .rz.rz-apply .ap-aside .vstep:not(.cur) > span:not(.sn) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
 }
 
 /* ---------- DEV-001: the attorney application status (workspace root): the design's lifecycle line and request panel ---------- */

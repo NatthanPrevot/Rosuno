@@ -342,7 +342,7 @@ function StatusPage({
               {MARKS[step.state] ?? index + 1}
             </span>
             <span className="stack">
-              <span className="sm b">{step.title}</span>
+              <span className="sm l-fw600">{step.title}</span>
               <span className="xs subtle">{step.detail}</span>
             </span>
           </li>
@@ -353,7 +353,7 @@ function StatusPage({
           className="panel rz-ap-info"
           aria-labelledby="status-info-title"
         >
-          <h2 className="sm b" id="status-info-title">
+          <h2 className="sm l-fw600" id="status-info-title">
             We need more information
           </h2>
           <p className="xs subtle">
@@ -456,13 +456,15 @@ function StatusPage({
           title="Licences and insurance"
           pill={
             <StatusPill tone={verificationTone}>
-              {claims.length === 0
-                ? "Not started"
-                : verificationTone === "success"
-                  ? "Checked"
-                  : verificationTone === "error"
-                    ? "Needs attention"
-                    : "In progress"}
+              {ready === null
+                ? "Can't be checked"
+                : claims.length === 0
+                  ? "Not started"
+                  : verificationTone === "success"
+                    ? "Checked"
+                    : verificationTone === "error"
+                      ? "Needs attention"
+                      : "In progress"}
             </StatusPill>
           }
           note={
@@ -536,13 +538,15 @@ function StatusPage({
                     : "neutral"
               }
             >
-              {memberships.some((m) => m.status === "authorised")
-                ? "Approved"
-                : memberships.some((m) => m.status === "requested")
-                  ? "Pending review"
-                  : drafts.length > 0
-                    ? "Draft"
-                    : "Not started"}
+              {areas.status !== "ready"
+                ? "Can't be checked"
+                : memberships.some((m) => m.status === "authorised")
+                  ? "Approved"
+                  : memberships.some((m) => m.status === "requested")
+                    ? "Pending review"
+                    : drafts.length > 0
+                      ? "Draft"
+                      : "Not started"}
             </StatusPill>
           }
           note="Rosuno approves each practice area in each jurisdiction. An approval isn’t a licence or a specialist certification."

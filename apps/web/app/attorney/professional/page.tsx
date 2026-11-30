@@ -724,7 +724,7 @@ function ApplicationWizard({
             ).map(([step, label, value]) => (
               <li key={step}>
                 <span className="rz-ap-summary__t">
-                  <span className="sm b">{label}</span>
+                  <span className="sm l-fw600">{label}</span>
                   <span className="sm muted">{value}</span>
                 </span>
                 <a className="link sm" href={stepHref(step)}>
@@ -804,7 +804,7 @@ function ApplicationWizard({
         next={
           next === null ? undefined : (
             <ButtonLink
-              variant={current === "review" ? "secondary" : "primary"}
+              variant={done[current] ? "primary" : "secondary"}
               href={stepHref(next)}
             >
               {`Continue to ${STEP_TITLES[next].title.toLowerCase()}`}

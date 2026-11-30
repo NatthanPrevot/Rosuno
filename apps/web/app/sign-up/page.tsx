@@ -192,9 +192,9 @@ function SignUpForm({
                       />
                       <span className="rd" aria-hidden="true"></span>
                       <span className="stack rz-path__text">
-                        <span className="sm b">I need legal help</span>
+                        <span className="sm l-fw600">I need legal help</span>
                         <span className="xs muted">
-                          Find an attorney and request a consultation
+                          Find an attorney and talk it through
                         </span>
                       </span>
                     </label>
@@ -211,9 +211,9 @@ function SignUpForm({
                       />
                       <span className="rd" aria-hidden="true"></span>
                       <span className="stack rz-path__text">
-                        <span className="sm b">I&apos;m an attorney</span>
+                        <span className="sm l-fw600">I&apos;m an attorney</span>
                         <span className="xs muted">
-                          Apply to offer consultations on Rosuno
+                          Apply to offer consultations
                         </span>
                       </span>
                     </label>

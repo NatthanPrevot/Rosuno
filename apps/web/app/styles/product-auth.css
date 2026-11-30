@@ -141,6 +141,7 @@
 .rz .rz-auth-sent__tips {
   margin: 0;
   padding-left: 18px;
+  list-style: disc;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -150,6 +151,9 @@
 .rz .rz-auth-sent__actions {
   gap: 8px;
   flex-wrap: wrap;
+}
+.rz .rz-auth-sent__actions .btn-quiet {
+  padding-left: 0;
 }
 
 /* DEV-001 release 4: the request for another confirmation email (sign-up panel and sign-in): the button, the wait
@@ -180,9 +184,6 @@
 }
 .rz .rz-resend__note[data-tone="error"] > .rz-icon {
   color: #9b2c21;
-}
-.rz .rz-btn-block[aria-busy="true"] {
-  cursor: progress;
 }
 
 /* DEV-001 release 4: the authenticator setup (account security): what an authenticator app is, the three-step
@@ -286,4 +287,58 @@
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   font-size: 14px;
   letter-spacing: 0.04em;
+}
+
+/* DEV-001 release 4: a button that is waiting (the resend request during its wait, a form's submit while it runs)
+   looks unavailable. */
+.rz .rz-resend .btn:disabled:not([aria-busy="true"]),
+.rz .rz-auth .btn:disabled:not([aria-busy="true"]),
+.rz .rz-mfa__step .btn:disabled:not([aria-busy="true"]) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.rz .btn[aria-busy="true"] {
+  opacity: 0.85;
+  cursor: progress;
+}
+
+/* DEV-001 release 4: a field label with an aside (the password's Show and Hide, "Forgot password?") has the same
+   weight as every other field label on the account cards. */
+.rz .rz-auth .fld > .row.between > label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* DEV-001 release 4: the sign-in security pages (authenticator setup and code confirmation): one account card on
+   the design's paper page, as wide as the setup needs and no wider. */
+.rz.rz-acard {
+  background: var(--paper);
+  min-height: 100vh;
+}
+.rz .rz-acard__wrap {
+  max-width: 620px;
+  padding: 48px 16px 80px;
+}
+.rz.rz-acard .rz-surface.panel {
+  padding: 36px 36px 30px;
+}
+.rz.rz-acard .rz-surface.panel h1 {
+  font-size: 28px;
+}
+@media (max-width: 760px) {
+  .rz .rz-acard__wrap {
+    padding: 24px 16px 56px;
+  }
+  .rz.rz-acard .rz-surface.panel {
+    padding: 24px 20px 22px;
+  }
+}
+
+/* DEV-001 release 4: the 6-digit code field is as wide as a code. */
+.rz .rz-mfa__step .inp[autocomplete="one-time-code"],
+.rz.rz-acard .inp[autocomplete="one-time-code"] {
+  max-width: 240px;
+  font-size: 18px;
+  letter-spacing: 0.18em;
 }

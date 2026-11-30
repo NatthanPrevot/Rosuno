@@ -275,7 +275,7 @@ export function RecordRow({
   return (
     <li className="rz-ap-rec">
       <span className="rz-ap-rec__t">
-        <span className="sm b">{title}</span>
+        <span className="sm l-fw600">{title}</span>
         {detail === undefined ? null : (
           <span className="xs muted">{detail}</span>
         )}
