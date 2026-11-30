@@ -2409,3 +2409,42 @@ test("SR-20. Forms & intake: the builder lists the version in force, posts only 
     first.html.includes('name="version_key" value="intake-questions-v1"'),
   );
 });
+
+test("SR-21. a staff member's permissions: plain names in a compact list with scope, grantor and expiry, revoke behind a confirmation, codes only under Technical details, and the grant form posting the same fields", async () => {
+  const { w, a, admin } = world();
+  const member = addStaff(w, 20, { name: "Synthetic Member" });
+  grant(w, member.userId, "authorize_jurisdiction_launch", {
+    jurisdiction_id: a,
+  });
+  const view = await render(
+    "app/staff/capabilities/[member]/page.tsx",
+    sources(w, admin),
+    { params: Promise.resolve({ member: member.userId }) },
+  );
+  assert.ok(view.text.includes("Permissions"));
+  assert.ok(view.text.includes("Authorize a jurisdiction launch"));
+  assert.ok(view.text.includes("Revoke…"));
+  // The confirmation is closed until asked for; the revoke form posts only
+  // the grant.
+  assert.equal(view.text.includes("Revoke permission"), false);
+  const technical = view.html.indexOf("<summary>Technical details</summary>");
+  assert.ok(technical > 0);
+  const beforeTechnical = view.html.slice(0, technical);
+  assert.equal(
+    beforeTechnical.includes("authorize_jurisdiction_launch"),
+    false,
+  );
+  assert.equal(beforeTechnical.includes("Capability code"), false);
+  // The picker names each permission in words only; the codes stay the
+  // posted values.
+  assert.ok(
+    view.html.includes(
+      '<option value="authorize_jurisdiction_launch">Authorize a jurisdiction launch</option>',
+    ),
+  );
+  for (const name of ["member", "capability_code", "scope", "expires_at"]) {
+    assert.ok(view.html.includes(`name="${name}"`), name);
+  }
+  assert.equal(view.html.includes('type="datetime-local" name='), false);
+  assert.equal(view.html.includes("style="), false);
+});
