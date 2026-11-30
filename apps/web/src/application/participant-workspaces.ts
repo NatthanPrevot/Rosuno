@@ -31,6 +31,7 @@ import { resolveProfessionalSetup } from "./attorney-professional.ts";
 import type { AttorneyQueueView } from "./attorney-requests.ts";
 import {
   CALENDAR_DAYS,
+  isTimeZone,
   readCalendarEntry,
   type AttorneyScheduleSources,
   type CalendarEntry,
@@ -98,6 +99,7 @@ import {
   staffPageRows,
   type StaffPager,
 } from "./workspace-support.ts";
+import { zonedDateOf, zonedDayStart } from "./zone-clock.ts";
 
 // ---------------------------------------------------------------------------
 // Vocabulary and ports
@@ -1655,18 +1657,26 @@ export type ScheduleWeekView =
       readonly previous: string | null;
       readonly next: string | null;
       readonly today: string;
+      // DEV-001 pass 11 (PASS3 N-A3): the zone whose local days the week
+      // shows (UTC unless the page names the schedule's zone).
+      readonly zone: string;
     }
   | Refusal;
 
 const dateText = (epoch: number) => new Date(epoch).toISOString().slice(0, 10);
 
 // The first day of the week a query value names: a whole UTC date inside the
-// span; today for anything else.
-export function weekStartOf(value: unknown, now: number): string {
+// span; today for anything else (DEV-001 pass 11: the zone's today when the
+// week is laid out in a zone; the span stays counted from the UTC date).
+export function weekStartOf(
+  value: unknown,
+  now: number,
+  zoneToday: string = dateText(now),
+): string {
   const today = Date.parse(`${dateText(now)}T00:00:00Z`);
   const text = Array.isArray(value) ? undefined : value;
   if (typeof text !== "string" || !isDate(text)) {
-    return dateText(today);
+    return zoneToday;
   }
   const start = Date.parse(`${text}T00:00:00Z`);
   if (
@@ -1674,7 +1684,7 @@ export function weekStartOf(value: unknown, now: number): string {
     start < today - WEEK_BACK_DAYS * DAY_MS ||
     start > today + WEEK_AHEAD_DAYS * DAY_MS
   ) {
-    return dateText(today);
+    return zoneToday;
   }
   return text;
 }
@@ -1683,9 +1693,17 @@ export function weekStartOf(value: unknown, now: number): string {
 // Blackouts, Holds and Bookings, from the existing calendar read of the week
 // and one local day on each side); each entry is shown once, on the first day
 // of the week it overlaps. It never throws.
+//
+// DEV-001 pass 11 (PASS3 N-A3): given the zone the schedule is shown in, the
+// seven days are that zone's local days (each from its own local midnight,
+// so a daylight-saving day is 23 or 25 hours), today is the zone's date, and
+// an entry is shown on the first local day of the week it overlaps. The read
+// is unchanged: one day on each side of the dates covers any zone's local
+// week. A zone that is not usable is UTC, and the view says which it used.
 export async function resolveScheduleWeek(
   sources: AttorneyScheduleSources,
   weekValue: unknown,
+  zoneValue: string = "UTC",
 ): Promise<ScheduleWeekView> {
   try {
     const access = await admittedAttorney(sources.session, sources.attorney);
@@ -1700,10 +1718,24 @@ export async function resolveScheduleWeek(
     if (!Number.isFinite(now)) {
       return UNAVAILABLE;
     }
-    const start = weekStartOf(weekValue, now);
-    const from = Date.parse(`${start}T00:00:00Z`);
-    const until = from + WEEK_DAYS * DAY_MS;
-    const readFrom = dateText(from - DAY_MS);
+    const zone = isTimeZone(zoneValue) ? zoneValue : "UTC";
+    const zoneToday = zonedDateOf(now, zone);
+    if (zoneToday === null) {
+      return UNAVAILABLE;
+    }
+    const start = weekStartOf(weekValue, now, zoneToday);
+    const first = Date.parse(`${start}T00:00:00Z`);
+    // Each local day's first instant, and the day after the week's.
+    const bounds = Array.from({ length: WEEK_DAYS + 1 }, (_, index) =>
+      zonedDayStart(dateText(first + index * DAY_MS), zone),
+    );
+    if (bounds.some((bound) => bound === null)) {
+      return UNAVAILABLE;
+    }
+    const starts = bounds as number[];
+    const from = starts[0];
+    const until = starts[WEEK_DAYS];
+    const readFrom = dateText(first - DAY_MS);
     const rows = rowsOf(
       await attempt(() => reads.calendar(readFrom, WEEK_READ_DAYS)),
     );
@@ -1726,10 +1758,10 @@ export async function resolveScheduleWeek(
       return true;
     });
     const days = Array.from({ length: WEEK_DAYS }, (_, index) => {
-      const dayStart = from + index * DAY_MS;
-      const dayEnd = dayStart + DAY_MS;
+      const dayStart = starts[index];
+      const dayEnd = starts[index + 1];
       return Object.freeze({
-        date: dateText(dayStart),
+        date: dateText(first + index * DAY_MS),
         entries: Object.freeze(
           entries.filter((entry) => {
             const s = Date.parse(entry.startsAt);
@@ -1744,8 +1776,8 @@ export async function resolveScheduleWeek(
       });
     });
     const today = Date.parse(`${dateText(now)}T00:00:00Z`);
-    const previous = from - WEEK_DAYS * DAY_MS;
-    const next = from + WEEK_DAYS * DAY_MS;
+    const previous = first - WEEK_DAYS * DAY_MS;
+    const next = first + WEEK_DAYS * DAY_MS;
     return Object.freeze({
       status: "ready",
       start,
@@ -1753,7 +1785,8 @@ export async function resolveScheduleWeek(
       previous:
         previous >= today - WEEK_BACK_DAYS * DAY_MS ? dateText(previous) : null,
       next: next <= today + WEEK_AHEAD_DAYS * DAY_MS ? dateText(next) : null,
-      today: dateText(today),
+      today: zoneToday,
+      zone,
     });
   } catch {
     return UNAVAILABLE;

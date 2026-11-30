@@ -139,8 +139,12 @@ const ATTORNEY_PAGES = Object.freeze({
     "resolveAttorneyDashboard(keepingSources(kept))",
   "app/attorney/consultations/history/page.tsx":
     "resolveAttorneyHistory(ATTORNEY_WORKSPACE_SOURCES)",
+  // DEV-001 pass 11 re-pin (PASS3 N-A3): the week view is laid out in the
+  // zone the attorney's own schedule is shown in, read through the same
+  // schedule sources (resolveScheduleZone, pinned in dev-001-pass11 P11-2);
+  // the week value is still the one query value read.
   "app/attorney/schedule/week/page.tsx":
-    "resolveScheduleWeek(ATTORNEY_SCHEDULE_SOURCES, week)",
+    "resolveScheduleWeek(ATTORNEY_SCHEDULE_SOURCES, week, zone)",
   "app/attorney/messages/page.tsx":
     "resolveAttorneyThreads(ATTORNEY_WORKSPACE_SOURCES)",
   "app/attorney/documents/page.tsx":

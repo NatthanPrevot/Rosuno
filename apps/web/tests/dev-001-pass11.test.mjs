@@ -90,3 +90,225 @@ test("P11-1. the Overview's 'To finish' card: after the activity counts, and onl
   assert.equal(helper.match(/await resolveAttorneyProfile\(/g).length, 1);
   assert.doesNotMatch(helper, /\.rpc\(|\.from\(|createClient|service_role/);
 });
+
+// ---------------------------------------------------------------------------
+// P11-2: the calendar in the attorney's own zone
+// ---------------------------------------------------------------------------
+
+const SUBJECT = "6f1c2d3e-4a5b-4c6d-8e7f-901234567890";
+const rows = (list) => ({ kind: "rows", rows: list });
+const attorneyPrincipal = (stage = "approved") => ({
+  session: { currentSubject: async () => SUBJECT },
+  attorney: {
+    contextsOf: async () => ["attorney"],
+    principalOf: async () => ({ contexts: ["attorney"], stage }),
+  },
+});
+
+test("P11-2. the week view is laid out in the zone the schedule is shown in: local midnights (23- and 25-hour days at a daylight-saving change), the zone's today, each entry on the first local day of the week it overlaps, the grid placed and labelled by wall-clock time there, the now line in that zone; UTC exactly as before without one; the zone read is only the attorney's own rules", async () => {
+  const { zonedDayStart, zonedDateOf, zoneShortName } =
+    await import("../src/application/zone-clock.ts");
+  const NY = "America/New_York";
+  // 2026-11-01 is the New York fall-back day (25 hours).
+  assert.equal(
+    new Date(zonedDayStart("2026-11-01", NY)).toISOString(),
+    "2026-11-01T04:00:00.000Z",
+  );
+  assert.equal(
+    new Date(zonedDayStart("2026-11-02", NY)).toISOString(),
+    "2026-11-02T05:00:00.000Z",
+  );
+  // 2026-03-08 is the spring-forward day (23 hours).
+  assert.equal(
+    zonedDayStart("2026-03-09", NY) - zonedDayStart("2026-03-08", NY),
+    23 * 3600000,
+  );
+  assert.equal(
+    new Date(zonedDayStart("2026-11-20", "Asia/Tokyo")).toISOString(),
+    "2026-11-19T15:00:00.000Z",
+  );
+  assert.equal(
+    zonedDayStart("2026-11-20", "UTC"),
+    Date.parse("2026-11-20T00:00:00Z"),
+  );
+  assert.equal(zonedDayStart("2026-02-30", NY), null);
+  assert.equal(zonedDayStart("2026-11-20", "Mars/Phobos"), null);
+  assert.equal(
+    zonedDateOf(Date.parse("2026-11-20T03:00:00Z"), NY),
+    "2026-11-19",
+  );
+  assert.equal(zoneShortName("UTC", Date.parse("2026-11-20T12:00:00Z")), "UTC");
+  assert.equal(zoneShortName(NY, Date.parse("2026-11-20T12:00:00Z")), "EST");
+
+  const { weekGridOf, quarterOf } =
+    await import("../src/presentation/week-grid.ts");
+  const grid = weekGridOf(
+    ["2026-11-01", "2026-11-02"],
+    [
+      // 09:00-10:30 local on the 25-hour day (EST after the change).
+      {
+        kind: "booking",
+        id: "b1",
+        startsAt: "2026-11-01T14:00:00Z",
+        endsAt: "2026-11-01T15:30:00Z",
+      },
+      // 23:00 local on the 1st to 01:00 local on the 2nd.
+      {
+        kind: "hold",
+        id: "h1",
+        startsAt: "2026-11-02T04:00:00Z",
+        endsAt: "2026-11-02T06:00:00Z",
+      },
+    ],
+    NY,
+  );
+  assert.deepEqual(
+    grid.map((day) => [
+      day.date,
+      day.blocks.map((b) => [b.kind, b.top, b.height, b.timeText]),
+    ]),
+    [
+      [
+        "2026-11-01",
+        [
+          ["booking", 36, 6, "09:00–10:30"],
+          ["hold", 92, 4, "23:00–24:00"],
+        ],
+      ],
+      ["2026-11-02", [["hold", 0, 4, "00:00–01:00"]]],
+    ],
+  );
+  assert.equal(
+    quarterOf("2026-11-19", Date.parse("2026-11-20T03:00:00Z"), NY),
+    88,
+  );
+  assert.equal(
+    quarterOf("2026-11-20", Date.parse("2026-11-20T03:00:00Z"), NY),
+    null,
+  );
+
+  const { resolveScheduleWeek } =
+    await import("../src/application/participant-workspaces.ts");
+  const calls = [];
+  const entry = (id, kind, startsAt, endsAt) => ({
+    entry_kind: kind,
+    entry_id: id,
+    starts_at: startsAt,
+    ends_at: endsAt,
+    timezone_name: null,
+    local_date: null,
+    entry_state: "confirmed",
+    reason_code: null,
+  });
+  const sources = {
+    ...attorneyPrincipal(),
+    reads: async () => ({
+      calendar: async (from, days) => {
+        calls.push([from, days]);
+        return rows([
+          // Local 2026-11-19 22:00 EST: before the local week.
+          entry(
+            ID(1),
+            "booking",
+            "2026-11-20T03:00:00Z",
+            "2026-11-20T04:00:00Z",
+          ),
+          // Local 2026-11-20 09:00: the first local day.
+          entry(
+            ID(2),
+            "booking",
+            "2026-11-20T14:00:00Z",
+            "2026-11-20T15:00:00Z",
+          ),
+          // Local 2026-11-26 21:00: the last local day (the 27th in UTC).
+          entry(
+            ID(3),
+            "booking",
+            "2026-11-27T02:00:00Z",
+            "2026-11-27T03:00:00Z",
+          ),
+          // Local 2026-11-27 00:30: after the local week.
+          entry(
+            ID(4),
+            "booking",
+            "2026-11-27T05:30:00Z",
+            "2026-11-27T06:00:00Z",
+          ),
+        ]);
+      },
+    }),
+    writes: async () => ({}),
+    // 2026-11-20 03:00 UTC is still the 19th in New York.
+    clock: () => Date.parse("2026-11-20T03:00:00Z"),
+  };
+  const view = await resolveScheduleWeek(sources, "2026-11-20", NY);
+  assert.equal(view.status, "ready");
+  assert.equal(view.zone, NY);
+  assert.equal(view.today, "2026-11-19");
+  assert.deepEqual(calls, [["2026-11-19", 9]]);
+  assert.deepEqual(
+    view.days.map((day) => [day.date, day.entries.map((e) => e.id)]),
+    [
+      ["2026-11-20", [ID(2)]],
+      ["2026-11-21", []],
+      ["2026-11-22", []],
+      ["2026-11-23", []],
+      ["2026-11-24", []],
+      ["2026-11-25", []],
+      ["2026-11-26", [ID(3)]],
+    ],
+  );
+  // Without a value, the zone's today starts the week; an unusable zone is
+  // UTC, and the view says so.
+  assert.equal(
+    (await resolveScheduleWeek(sources, undefined, NY)).start,
+    "2026-11-19",
+  );
+  const utc = await resolveScheduleWeek(sources, undefined, "Mars/Phobos");
+  assert.equal(utc.zone, "UTC");
+  assert.equal(utc.start, "2026-11-20");
+
+  const { resolveScheduleZone } =
+    await import("../src/application/attorney-schedule.ts");
+  const rule = (zone) => ({
+    id: ID(9),
+    rule_kind: "recurring",
+    timezone_name: zone,
+    weekday: 1,
+    specific_date: null,
+    local_start_time: "09:00:00",
+    local_end_time: "17:00:00",
+    effective_from: "2026-11-01",
+    effective_until: null,
+    created_at: "2026-11-01T00:00:00Z",
+  });
+  const zoneSources = (answer, stage = "approved") => ({
+    ...attorneyPrincipal(stage),
+    reads: async () => ({ activeRules: async () => answer }),
+    writes: async () => ({}),
+    clock: () => Date.now(),
+  });
+  assert.equal(await resolveScheduleZone(zoneSources(rows([rule(NY)]))), NY);
+  assert.equal(await resolveScheduleZone(zoneSources(rows([]))), "UTC");
+  assert.equal(
+    await resolveScheduleZone(zoneSources(rows([{ ...rule(NY), extra: 1 }]))),
+    null,
+  );
+  assert.equal(
+    await resolveScheduleZone({
+      ...zoneSources(rows([rule(NY)])),
+      session: { currentSubject: async () => null },
+    }),
+    null,
+  );
+
+  const page = codeOf(read("app/attorney/schedule/week/page.tsx"));
+  assert.ok(
+    page.includes(
+      '  const zone = (await resolveScheduleZone(ATTORNEY_SCHEDULE_SOURCES)) ?? "UTC";\n  const view = await resolveScheduleWeek(ATTORNEY_SCHEDULE_SOURCES, week, zone);\n',
+    ),
+  );
+  assert.doesNotMatch(page, /\(UTC\)|TIMES_IN_UTC|formatUtc|times in UTC/);
+  assert.ok(page.includes("<WeekNowLine dates={dates} zone={view.zone} />"));
+  assert.ok(page.includes("{`Times in ${view.zone}`}"));
+});

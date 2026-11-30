@@ -26,19 +26,28 @@
 // (src/presentation/week-grid.ts), an entry crossing midnight continuing in
 // the next column, and today's "now" line drawn in the browser; at 700 px
 // and below the agenda stays. The data and the UTC times are unchanged.
+//
+// DEV-001 pass 11 (PASS3 N-A3 residual): the week is laid out in the zone
+// the attorney's schedule is already shown in (the first active rule's zone,
+// else UTC; resolveScheduleZone reads only the attorney's own rules, after
+// the same admission): its seven local days, today, the grid's rows and
+// labels, the "now" line and the agenda's times, each label naming the zone.
+// No zone is stored or invented; when the rules cannot be read the week
+// stays in UTC and says so.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
+import { resolveScheduleZone } from "../../../../src/application/attorney-schedule.ts";
 import { resolveScheduleWeek } from "../../../../src/application/participant-workspaces.ts";
+import { zoneShortName } from "../../../../src/application/zone-clock.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
 import {
   AttorneyGate,
   AttorneyWorkspace,
   dayText,
-  TIMES_IN_UTC,
 } from "../../../../src/presentation/attorney-workspace.tsx";
 import {
   Alert,
@@ -49,7 +58,6 @@ import {
 import {
   ENTRY_LABELS,
   formatInZone,
-  formatUtc,
 } from "../../../../src/presentation/schedule-labels.ts";
 import {
   GRID_HOURS,
@@ -100,6 +108,20 @@ function weekHref(start: string): string {
   return `/attorney/schedule/week?week=${start}`;
 }
 
+// DEV-001 pass 11: an instant's wall-clock time (HH:MM) in a zone.
+function clockIn(instant: string, zone: string): string {
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(new Date(instant));
+  } catch {
+    return "";
+  }
+}
+
 export default async function AttorneyWeekPage({
   searchParams,
 }: {
@@ -109,7 +131,9 @@ export default async function AttorneyWeekPage({
   await connection();
   await requireSteppedUp("attorney", "/attorney/schedule/week");
   const { week } = await searchParams;
-  const view = await resolveScheduleWeek(ATTORNEY_SCHEDULE_SOURCES, week);
+  // DEV-001 pass 11: the zone the schedule is shown in (UTC when unread).
+  const zone = (await resolveScheduleZone(ATTORNEY_SCHEDULE_SOURCES)) ?? "UTC";
+  const view = await resolveScheduleWeek(ATTORNEY_SCHEDULE_SOURCES, week, zone);
   if (view.status === "sign-in-required") {
     return (
       <GateFrame>
@@ -154,7 +178,11 @@ export default async function AttorneyWeekPage({
   const grid = weekGridOf(
     dates,
     view.days.flatMap((day) => day.entries),
+    view.zone,
   );
+  // The zone's short name on each day (it can change within a week).
+  const shortName = (date: string) =>
+    zoneShortName(view.zone, Date.parse(`${date}T12:00:00Z`));
   return (
     <AttorneyWorkspace
       section="calendar"
@@ -165,7 +193,7 @@ export default async function AttorneyWeekPage({
       <p className="xs subtle aw-lead">{WEEK_INTRO}</p>
       <div className="w-ph aw-weekbar">
         <h2 className="w-h2 w-crange" id="attorney-week-range">
-          {`Seven days from ${view.start} (UTC)`}
+          {`Seven days from ${view.start} (${view.zone})`}
         </h2>
         <span className="grow"></span>
         <Cluster>
@@ -193,10 +221,10 @@ export default async function AttorneyWeekPage({
         <div
           className="w-cg aw-grid"
           role="group"
-          aria-label="Week grid, times in UTC"
+          aria-label={`Week grid, times in ${view.zone}`}
         >
           <div className="w-cgh aw-cg7">
-            <span className="xs subtle w-tzc">UTC</span>
+            <span className="xs subtle w-tzc">{shortName(view.start)}</span>
             {grid.map((day) => (
               <div
                 className={day.date === view.today ? "w-chd today" : "w-chd"}
@@ -237,13 +265,13 @@ export default async function AttorneyWeekPage({
                         key={block.key}
                       >
                         <b>{ENTRY_LABELS[block.kind]}</b>
-                        <span className="num">{`${block.timeText} UTC`}</span>
+                        <span className="num">{`${block.timeText} ${shortName(day.date)}`}</span>
                       </div>
                     ),
                   )}
                 </div>
               ))}
-              <WeekNowLine dates={dates} />
+              <WeekNowLine dates={dates} zone={view.zone} />
             </div>
           </div>
         </div>
@@ -270,7 +298,7 @@ export default async function AttorneyWeekPage({
                     className="w-agr"
                     key={`${entry.kind}-${entry.id}-${entry.startsAt}`}
                   >
-                    <span className="xs num muted">{`${formatUtc(entry.startsAt).slice(11, 16)}–${formatUtc(entry.endsAt).slice(11, 16)} UTC`}</span>
+                    <span className="xs num muted">{`${clockIn(entry.startsAt, view.zone)}–${clockIn(entry.endsAt, view.zone)} ${shortName(day.date)}`}</span>
                     <i
                       className={ENTRY_BARS[entry.kind]}
                       aria-hidden="true"
@@ -280,9 +308,7 @@ export default async function AttorneyWeekPage({
                         {ENTRY_LABELS[entry.kind]}
                       </span>
                       <span className="xs muted ell">
-                        {entry.timezone === null
-                          ? `${formatUtc(entry.startsAt)} to ${formatUtc(entry.endsAt)}`
-                          : `${formatInZone(entry.startsAt, entry.timezone)} to ${formatInZone(entry.endsAt, entry.timezone)}`}
+                        {`${formatInZone(entry.startsAt, entry.timezone ?? view.zone)} to ${formatInZone(entry.endsAt, entry.timezone ?? view.zone)}`}
                       </span>
                     </span>
                   </div>
@@ -309,7 +335,7 @@ export default async function AttorneyWeekPage({
             {ENTRY_LABELS.window}
           </span>
           <span className="grow"></span>
-          <span className="subtle">{TIMES_IN_UTC}</span>
+          <span className="subtle">{`Times in ${view.zone}`}</span>
         </div>
       </section>
       <Cluster>
