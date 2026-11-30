@@ -493,6 +493,15 @@ export function createFinanceReads(
                 }),
               )
             : UNREADABLE_ROWS,
+        // DEV-001 pass 10: one Consultation's latest payment id.
+        consultationPayment: async (consultationId: string) =>
+          isId(consultationId)
+            ? observedRead("staff_consultation_payment", deadlineMs, () =>
+                client.rpc("staff_consultation_payment", {
+                  p_consultation_id: consultationId,
+                }),
+              )
+            : UNREADABLE_ROWS,
         // DEV-001 pass 8 (hosted E2E D12): the parties of 1 to 26 distinct
         // payments; anything else is refused before anything is sent.
         paymentParties: async (paymentIds: readonly string[]) =>

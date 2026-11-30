@@ -2950,6 +2950,7 @@
         "Migration 20261206030000_dev_001_finance_payment_parties: the parties of payments for finance staff (pass 8, hosted E2E D12): staff_finance_payment_parties (authenticated; staff_finance_payment's authorization, a global manage_financial_operations grant at aal2) answers for at most 26 payments each payment's Request and the selected attorney's recorded display name, nothing of the client and nothing else of the attorney, for the finance list and the payment record, with its disposable-database proof apps/web/tests/dev-001-finance-payment-parties-db-proof.mjs.",
         "Migration 20261207010000_dev_001_attorney_requests_resolved: the attorney's resolved Requests (pass 9; PASS3 A-REQ-3): attorney_requests_resolved (authenticated; the authorization of attorney_requests, an approved attorney at aal2) answers the caller's newest 26 Requests that attorney_request answers the caller and that are accepted, declined, expired or cancelled, with the outcome, path, modality, duration, held slot, creation and decision instants and nothing of the client and no amount, for the Resolved group of the attorney's request list, with its disposable-database proof apps/web/tests/dev-001-attorney-requests-resolved-db-proof.mjs.",
         "Migration 20261207020000_dev_001_client_documents: the client's documents across their Consultations (pass 9; PASS3 REC-5): client_documents (authenticated; the authorization of consultation_documents for the client, an active User, aal1) answers, as attorney_documents does for the attorney, the current document versions the client may see across their own Consultations by consultation_documents' own rule (uploaded by the client or shared with the client), newest first, at most 201, as metadata only (type, size, version, Consultation, when added, uploader, sharing, whether it opens), no storage path or content, for the client account's Documents page, with its disposable-database proof apps/web/tests/dev-001-client-documents-db-proof.mjs.",
+        "Migration 20261208010000_dev_001_staff_consultation_payment: the payment of one Consultation's Request for finance staff (pass 10): staff_consultation_payment (authenticated; the authorization of staff_payment_consultation, a global manage_financial_operations grant at aal2) answers, as the mirror of staff_payment_consultation, one Consultation's id and its Request's latest payment transaction id (the payment whose state staff_consultation reports), no amount, state or party, for the staff consultation record's link to the payment record, with its disposable-database proof apps/web/tests/dev-001-staff-consultation-payment-db-proof.mjs.",
         "Fact records allowed under a grant: this work item, its decision, unapplied register rows and readiness items."
       ],
       "out_of_scope": [
@@ -3017,7 +3018,8 @@
         "20261206020000_dev_001_notification_reads",
         "20261206030000_dev_001_finance_payment_parties",
         "20261207010000_dev_001_attorney_requests_resolved",
-        "20261207020000_dev_001_client_documents"
+        "20261207020000_dev_001_client_documents",
+        "20261208010000_dev_001_staff_consultation_payment"
       ],
       "rollback_reference": "Forward-only: a defect is corrected by a further DEV-001 change, a migration by a separately authorized forward corrective migration. The owner revokes the program by setting DEV-001 or the activation to revoked on rosuno-grants.",
       "created_at": "2026-11-25T06:19:41Z",

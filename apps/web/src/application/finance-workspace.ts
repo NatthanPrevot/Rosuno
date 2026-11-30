@@ -275,6 +275,10 @@ export type FinanceReads = {
   readonly disputeEvents: (paymentId: string) => Promise<RowsResult>;
   // DEV-001 pass 3 (REC-4): staff_payment_consultation(payment)
   readonly paymentConsultation?: (paymentId: string) => Promise<RowsResult>;
+  // DEV-001 pass 10: staff_consultation_payment(consultation)
+  readonly consultationPayment?: (
+    consultationId: string,
+  ) => Promise<RowsResult>;
   // DEV-001 pass 8 (hosted E2E D12): staff_finance_payment_parties(payments)
   readonly paymentParties?: (
     paymentIds: readonly string[],
@@ -1020,6 +1024,48 @@ export async function resolveFinancePaymentConsultation(
       fields.get("payment_transaction_id") === paymentId &&
       isUuid(consultation)
       ? consultation
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+// DEV-001 pass 10: the payment of one Consultation's Request, for the staff
+// consultation record's link to the payment record (staff_consultation_payment,
+// the mirror of staff_payment_consultation under the same authorization: a
+// global manage_financial_operations grant at aal2). Its latest payment, the
+// one whose state the consultation record reports. Null when there is none,
+// the caller holds no finance access, or it cannot be read; the record is
+// then shown without the link. It never throws.
+export async function resolveFinanceConsultationPayment(
+  sources: FinanceSources,
+  consultationId: unknown,
+): Promise<string | null> {
+  try {
+    if (!isUuid(consultationId)) {
+      return null;
+    }
+    const context = await financeContext(sources);
+    if (!("userId" in context)) {
+      return null;
+    }
+    const read = context.reads.consultationPayment;
+    if (read === undefined) {
+      return null;
+    }
+    const rows = rowsOf(await attempt(() => read(consultationId)));
+    if (rows === null || rows.length !== 1) {
+      return null;
+    }
+    const fields = readExact(rows[0], [
+      "consultation_id",
+      "payment_transaction_id",
+    ]);
+    const payment = fields?.get("payment_transaction_id");
+    return fields !== null &&
+      fields.get("consultation_id") === consultationId &&
+      isUuid(payment)
+      ? payment
       : null;
   } catch {
     return null;

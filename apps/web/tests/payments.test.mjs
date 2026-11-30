@@ -31,6 +31,7 @@ import {
   resolveFinanceException,
   resolveFinanceExceptions,
   resolveFinancePayment,
+  resolveFinanceConsultationPayment,
   resolveFinancePaymentConsultation,
   resolveFinancePaymentParties,
   resolveFinancePayments,
@@ -2158,4 +2159,103 @@ test("DEV-001-P8-1. the parties of 1 to 26 distinct payments are read for financ
     assert.deepEqual(await reads.paymentParties(value), { kind: "unreadable" });
   }
   assert.deepEqual(log, []);
+});
+
+// DEV-001 pass 10: the staff consultation record's link to its payment.
+test("DEV-001-P10-1. a Consultation's latest payment id is read for finance staff only, strictly (exactly the two columns, the same Consultation, a valid id), and is null when there is none, it cannot be read or the read is not offered; the adapter calls the read by its literal name with exactly the id; the staff consultation record links the payment record only from that answer, after the record itself", async () => {
+  const CONSULTATION = id(9201);
+  const linked = (answer, options = {}) => {
+    const w = financeWorld(options);
+    const reads = w.sources.reads;
+    w.sources.reads = async () => ({
+      ...(await reads()),
+      consultationPayment: async (consultationId) => {
+        w.calls.push(["consultationPayment", consultationId]);
+        return answer;
+      },
+    });
+    return w;
+  };
+  const row = (fields = {}) => ({
+    consultation_id: CONSULTATION,
+    payment_transaction_id: PAYMENT,
+    ...fields,
+  });
+  const ok = linked(rows([row()]));
+  assert.equal(
+    await resolveFinanceConsultationPayment(ok.sources, CONSULTATION),
+    PAYMENT,
+  );
+  assert.deepEqual(ok.calls, [["consultationPayment", CONSULTATION]]);
+  for (const answer of [
+    rows([]),
+    rows([row(), row()]),
+    rows([row({ consultation_id: REQUEST })]),
+    rows([row({ payment_transaction_id: "x" })]),
+    rows([row({ payment_transaction_id: null })]),
+    rows([{ ...row(), extra: 1 }]),
+    { kind: "unreadable" },
+  ]) {
+    assert.equal(
+      await resolveFinanceConsultationPayment(
+        linked(answer).sources,
+        CONSULTATION,
+      ),
+      null,
+    );
+  }
+  const refused = linked(rows([row()]), { capability: false });
+  assert.equal(
+    await resolveFinanceConsultationPayment(refused.sources, CONSULTATION),
+    null,
+  );
+  assert.deepEqual(refused.calls, []);
+  const malformed = linked(rows([row()]));
+  assert.equal(
+    await resolveFinanceConsultationPayment(malformed.sources, "x"),
+    null,
+  );
+  assert.deepEqual(malformed.calls, []);
+  assert.equal(
+    await resolveFinanceConsultationPayment(
+      financeWorld().sources,
+      CONSULTATION,
+    ),
+    null,
+  );
+  // The adapter: the literal name, exactly the id; a malformed id is never
+  // sent.
+  const sent = [];
+  const client = {
+    rpc: async (name, args) => {
+      sent.push([name, args]);
+      return { data: [], error: null };
+    },
+  };
+  const reads = await createFinanceReads(async () => client)();
+  await reads.consultationPayment(CONSULTATION);
+  assert.deepEqual(sent, [
+    ["staff_consultation_payment", { p_consultation_id: CONSULTATION }],
+  ]);
+  assert.deepEqual(await reads.consultationPayment("x"), {
+    kind: "unreadable",
+  });
+  assert.equal(sent.length, 1);
+  // The page: after the record is ready, through the finance use case and
+  // its production sources, for exactly the record's own id; the link is
+  // the payment record's own path.
+  const page = codeOf(
+    read("app/staff/consultations/[consultation]/page.tsx"),
+  ).replace(/\s+/g, " ");
+  assert.ok(
+    page.includes(
+      "const paymentId = await resolveFinanceConsultationPayment( FINANCE_SOURCES, record.id, );",
+    ),
+  );
+  assert.ok(
+    page.indexOf('"Consultation operations",') <
+      page.indexOf("await resolveFinanceConsultationPayment("),
+  );
+  assert.equal(page.match(/resolveFinanceConsultationPayment\(/g).length, 1);
+  assert.ok(page.includes("href={`/staff/finance/${paymentId}`}"));
 });

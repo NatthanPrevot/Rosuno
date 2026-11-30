@@ -1981,6 +1981,10 @@ function probes() {
           // (authenticated, aal2, manage_consultation_operations), which writes
           // nothing.
           "staff_consultation:s",
+          // DEV-001 pass 10 (20261208010000): one Consultation's latest
+          // payment id for finance staff (authenticated, aal2, global
+          // manage_financial_operations), stable, which writes nothing.
+          "staff_consultation_payment:s",
           "staff_create_jurisdiction:v",
           "staff_create_policy_version:v",
           "staff_create_practice_area:v",
