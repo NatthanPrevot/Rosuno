@@ -74,7 +74,7 @@ const MIGRATIONS = path.join(REPOSITORY_ROOT, "supabase/migrations");
 const PREVIOUS_MIGRATION = "20261206020000_dev_001_notification_reads.sql";
 const OWN_MIGRATION = "20261206030000_dev_001_finance_payment_parties.sql";
 const OWN_SHA256 =
-  "cc121ba8f1ec4b688facd97e93976e627c4719ef27a1f109285af2b8eafc47ed";
+  "8491a054a75bdcf7109cb955c00d5245a1dd74eabf97686edbe44498b01852a5";
 const OWN_SEQUENCE = 95;
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
 const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
@@ -84,7 +84,7 @@ const TMP_PREFIX = "rosuno-dev-001-finance-parties-db-proof-";
 // The one read, its identity arguments and result columns.
 const FUNCTION = "staff_finance_payment_parties(uuid[])";
 const RESULT =
-  "TABLE(payment_transaction_id uuid, consultation_request_id uuid, client_display_name text, attorney_display_name text)";
+  "TABLE(payment_transaction_id uuid, consultation_request_id uuid, attorney_display_name text)";
 const READ_NAMES = Object.freeze(["staff_finance_payment_parties"]);
 
 const report = {
@@ -1142,7 +1142,7 @@ async function migrationChecks() {
         fs.readFileSync(path.join(MIGRATIONS, OWN_MIGRATION), "utf8"),
       );
       assert.deepEqual(statements, [
-        "create function public.staff_finance_payment_parties(p_payment_ids uuid[]) returns table ( payment_transaction_id uuid, consultation_request_id uuid, client_display_name text, attorney_display_name text ) language sql stable security definer set search_path = pg_catalog, pg_temp as <body>",
+        "create function public.staff_finance_payment_parties(p_payment_ids uuid[]) returns table ( payment_transaction_id uuid, consultation_request_id uuid, attorney_display_name text ) language sql stable security definer set search_path = pg_catalog, pg_temp as <body>",
         "revoke all on function public.staff_finance_payment_parties(uuid[]) from public, anon, authenticated, service_role",
         "grant execute on function public.staff_finance_payment_parties(uuid[]) to authenticated",
         "comment on function public.staff_finance_payment_parties(uuid[]) is <comment>",
@@ -1232,10 +1232,9 @@ const plantName = (account, name) =>
     `update public.users set display_name = ${lit(name)} where id = '${account.user}';`,
   );
 
-const expectedRow = (p, clientName, attorneyName) => ({
+const expectedRow = (p, attorneyName) => ({
   payment_transaction_id: p.payment,
   consultation_request_id: p.request,
-  client_display_name: clientName,
   attorney_display_name: attorneyName,
 });
 const byPayment = (rows) =>
@@ -1245,7 +1244,7 @@ const byPayment = (rows) =>
 
 async function behaviourChecks() {
   await check(
-    "DATA-1 for a holder of a global manage_financial_operations grant at aal2 the read answers, for each given payment, exactly the payment id, its Request id (as staff_finance_payment answers it), the client's recorded display name and the selected attorney's recorded display name (a missing client name answered null, an attorney name answered as recorded), ordered by payment id, nothing else; it writes nothing",
+    "DATA-1 for a holder of a global manage_financial_operations grant at aal2 the read answers, for each given payment, exactly the payment id, its Request id (as staff_finance_payment answers it), and the selected attorney's recorded display name, ordered by payment id, nothing else: never the client's name, even when one is recorded; it writes nothing",
     () => {
       const authorized = authorizedRequest({
         key: "S",
@@ -1269,18 +1268,14 @@ async function behaviourChecks() {
       assert.deepEqual(
         rows,
         byPayment([
-          expectedRow(
-            authorized,
-            "Synthetic Client One",
-            "Best Attorney Synthetic",
-          ),
-          expectedRow(captured, null, "Ann Synthetic"),
+          expectedRow(authorized, "Best Attorney Synthetic"),
+          expectedRow(captured, "Ann Synthetic"),
         ]),
       );
       for (const row of rows) {
+        assert.ok(!Object.values(row).includes("Synthetic Client One"));
         assert.deepEqual(Object.keys(row).sort(), [
           "attorney_display_name",
-          "client_display_name",
           "consultation_request_id",
           "payment_transaction_id",
         ]);

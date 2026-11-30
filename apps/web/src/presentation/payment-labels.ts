@@ -201,13 +201,13 @@ export const SEVERITY_TONES: Readonly<Record<string, Tone>> = Object.freeze({
   critical: "error",
 });
 
-// DEV-001 pass 8 (hosted E2E D12): a payment's parties as the finance read
-// answered them (the recorded display names), or that they were not read.
+// DEV-001 pass 8 (hosted E2E D12): a payment's attorney as the finance read
+// answered it (the recorded display name), or that it was not read.
 export const NO_NAME_RECORDED = "No name recorded";
 export function partiesText(parties: PaymentParties | null): string {
   return parties === null
-    ? "Parties not shown"
-    : `${parties.clientName ?? NO_NAME_RECORDED} · ${parties.attorneyName ?? NO_NAME_RECORDED}`;
+    ? "Attorney not shown"
+    : (parties.attorneyName ?? NO_NAME_RECORDED);
 }
 
 export const FINANCE_INTRO =

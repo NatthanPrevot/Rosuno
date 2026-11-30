@@ -1029,12 +1029,12 @@ export async function resolveFinancePaymentConsultation(
 // DEV-001 pass 8 (hosted E2E D12): the parties of payments, for the finance
 // list and the payment record (staff_finance_payment_parties, under the
 // payment read's own authorization: a global manage_financial_operations
-// grant at aal2). Each payment's Request and the client's and the attorney's
-// recorded display names, nothing else of either party.
+// grant at aal2). Each payment's Request and the attorney's recorded display
+// name, as the design's finance screens show; nothing of the client (showing
+// the client's name to finance staff is left to the owner's decision).
 export const PAYMENT_PARTIES_COLUMNS = Object.freeze([
   "payment_transaction_id",
   "consultation_request_id",
-  "client_display_name",
   "attorney_display_name",
 ]);
 // The database's own bound: a list page and the row that says another page
@@ -1044,7 +1044,6 @@ export const MAX_PAYMENT_PARTIES = FINANCE_PAGE_SIZE + 1;
 export type PaymentParties = {
   readonly paymentId: string;
   readonly requestId: string;
-  readonly clientName: string | null;
   readonly attorneyName: string | null;
 };
 
@@ -1059,17 +1058,15 @@ function readPaymentParties(row: unknown): PaymentParties | null {
   }
   const paymentId = f.get("payment_transaction_id");
   const requestId = f.get("consultation_request_id");
-  const clientName = f.get("client_display_name");
   const attorneyName = f.get("attorney_display_name");
   if (
     !isUuid(paymentId) ||
     !isUuid(requestId) ||
-    !isRecordedName(clientName) ||
     !isRecordedName(attorneyName)
   ) {
     return null;
   }
-  return Object.freeze({ paymentId, requestId, clientName, attorneyName });
+  return Object.freeze({ paymentId, requestId, attorneyName });
 }
 
 const NO_PARTIES: ReadonlyMap<string, PaymentParties> = new Map();

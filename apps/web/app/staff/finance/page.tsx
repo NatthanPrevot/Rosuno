@@ -15,11 +15,11 @@
 // payments): the design's group tabs and list, one row per payment opening its
 // record, and the reconciliation request for every live payment.
 //
-// DEV-001 pass 8 (hosted E2E D12): each row names the client and the
-// attorney, read for the page's payments through the finance read of the
-// parties (the same global capability at aal2; the recorded display names
-// only); when they cannot be read the list says so and is shown without
-// them.
+// DEV-001 pass 8 (hosted E2E D12): each row names the attorney, read for
+// the page's payments through the finance read of the parties (the same
+// global capability at aal2; the recorded display name only, never the
+// client's); when it cannot be read the list says so and is shown without
+// it.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -59,7 +59,7 @@ export const metadata: Metadata = {
 
 const COLUMNS = [
   "Created (UTC)",
-  "Parties",
+  "Attorney",
   "Total",
   "Captured",
   "Refunded",
@@ -128,7 +128,7 @@ export default async function FinancePaymentsPage({
               <Cell label="Created" strong>
                 {utcText(payment.createdAt)}
               </Cell>
-              <Cell label="Parties">
+              <Cell label="Attorney">
                 {partiesText(parties?.get(payment.id) ?? null)}
               </Cell>
               <Cell label="Total">

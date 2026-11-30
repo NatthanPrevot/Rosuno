@@ -24,11 +24,12 @@
 // the payment. What the parties see of a dispute and its outcome wait for a
 // decision (A18) and are not offered.
 //
-// DEV-001 pass 8 (hosted E2E D12): the record names the client and the
-// attorney (the recorded display names, read through the finance read of the
-// parties under the same global capability at aal2), and the Request leads to
-// its consultation record when one exists (a Request has no staff record page
-// of its own); without a readable answer the names are not shown.
+// DEV-001 pass 8 (hosted E2E D12): the record names the attorney (the
+// recorded display name, read through the finance read of the parties under
+// the same global capability at aal2; never the client's name), and the
+// Request leads to its consultation record when one exists (a Request has no
+// staff record page of its own); without a readable answer the name is not
+// shown.
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -115,7 +116,7 @@ export default async function FinancePaymentPage({
     FINANCE_SOURCES,
     paymentId,
   );
-  // DEV-001 pass 8 (hosted E2E D12): the payment's client and attorney.
+  // DEV-001 pass 8 (hosted E2E D12): the payment's attorney.
   const parties =
     (await resolveFinancePaymentParties(FINANCE_SOURCES, [paymentId])).get(
       paymentId,
@@ -166,7 +167,6 @@ export default async function FinancePaymentPage({
             ...(parties === null || parties.requestId !== payment.requestId
               ? []
               : ([
-                  ["Client", parties.clientName ?? NO_NAME_RECORDED],
                   ["Attorney", parties.attorneyName ?? NO_NAME_RECORDED],
                 ] as const)),
             ...(consultationId === null
