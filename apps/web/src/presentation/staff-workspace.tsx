@@ -216,18 +216,20 @@ export const STAFF_NAVIGATION: readonly StaffNavigationGroup[] = Object.freeze([
         id: "marketplace",
         label: "Marketplace",
         icon: ICON.marketplace,
+        // DEV-001 release 4 (pass 15a): the design's tab order, Practice
+        // areas first.
         views: [
+          {
+            href: "/staff/catalog",
+            label: "Practice areas",
+            surface: "catalog",
+          },
           {
             href: "/staff/jurisdictions",
             label: "Jurisdictions",
             surface: "jurisdictions",
           },
           { href: "/staff/launch", label: "Launch", surface: "launch" },
-          {
-            href: "/staff/catalog",
-            label: "Practice areas",
-            surface: "catalog",
-          },
           {
             href: "/staff/intake-configuration",
             label: "Forms & intake",

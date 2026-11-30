@@ -469,18 +469,20 @@ test("PP-6. the catalog's home page text form posts only the area, the version, 
     /useConfigurationAction\(\s*setPracticeAreaPresentationAction,\s*\)/,
   );
   assert.match(form, /maxLength=\{120\}/);
-  const page = codeOf(read("app/staff/catalog/page.tsx"));
+  // DEV-001 release 4 (pass 15a): the form sits in the selected area's
+  // record panel (app/staff/marketplace.tsx), beside its subcategories.
+  const page = codeOf(read("app/staff/marketplace.tsx"));
+  assert.match(page, /<Block title="Home page text">/);
   assert.match(
     page,
-    /<Panel id="catalog-home-text-title" title="Home page text">/,
-  );
-  assert.match(
-    page,
-    /<PresentationForm[\s\S]*updatedAt=\{text\?\.updatedAt \?\? null\}/,
+    /<PresentationForm[\s\S]*updatedAt=\{presentation\?\.updatedAt \?\? null\}/,
   );
   assert.match(page, /Home page text could not be shown right now\./);
   for (const source of [forms, page]) {
-    assert.doesNotMatch(source, /\bstyle=|dangerouslySetInnerHTML/);
+    assert.doesNotMatch(
+      source.replace(/style="(?:datetime|day-time|date)"/g, ""),
+      /\bstyle=|dangerouslySetInnerHTML/,
+    );
   }
   const actions = codeOf(read("app/staff/actions.ts"));
   assert.match(

@@ -823,6 +823,9 @@ const MVP001_STAFF_APP = [
   // layout) and its navigation (a client module); their own contract is
   // SR-1 and SR-13 in staff-configuration-routes.test.mjs.
   "app/staff/layout.tsx",
+  // DEV-001 release 4 (pass 15a): the Marketplace's tables and record
+  // panels; their own contract is SR-1.
+  "app/staff/marketplace.tsx",
   "app/staff/navigation.tsx",
   // MVP-001 S11: the Legal Holds page, its forms and its server action module.
   "app/staff/legal-holds/actions.ts",

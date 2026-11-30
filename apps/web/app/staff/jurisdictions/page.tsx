@@ -11,91 +11,94 @@
 // DEV-001: the owner's UI/UX design (Staff.dc.html, Platform › Marketplace):
 // the design's list of jurisdictions, each row opening its record, then the
 // pager and the creation form.
+//
+// DEV-001 release 4 (pass 15a; the owner's design, Marketplace ›
+// Jurisdictions; HOSTED-UX-AUDIT 4.5 and S5): the jurisdictions as a table
+// (name, region type, status) with "Add a jurisdiction" opening its panel
+// beside the table (?add=jurisdiction): a state, DC or territory picked from
+// a list fills the name, region type and code (a typing aid; nothing exists
+// until staff save). A row opens the jurisdiction's record beside the
+// table (/staff/jurisdictions/[jurisdiction]).
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
 import { resolveJurisdictionList } from "../../../src/application/staff-configuration.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../../src/infrastructure/staff/staff-configuration-adapter.ts";
-import { Disclosure } from "../../../src/presentation/design-system.tsx";
-import { LIFECYCLE_LABELS } from "../../../src/presentation/staff-configuration-labels.ts";
-import {
-  Cell,
-  Empty,
-  ListBox,
-  ListRow,
-  Panel,
-  PillCell,
-} from "../../../src/presentation/staff-workspace.tsx";
+import { RecordSplit } from "../../../src/presentation/staff-record.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
-import { PagerLinks, refusalPage, StaffFrame } from "../frame.tsx";
-import { CreateJurisdictionForm } from "./forms.tsx";
+import { pageHref, PagerLinks, refusalPage, StaffFrame } from "../frame.tsx";
+import { AddJurisdictionPanel, JurisdictionTable } from "../marketplace.tsx";
 
 export const metadata: Metadata = {
   title: "Jurisdictions",
   robots: { index: false, follow: false },
 };
 
-const COLUMNS = ["Jurisdiction", "Region type", "Lifecycle"] as const;
-
 export default async function JurisdictionsPage({
   searchParams,
 }: {
-  readonly searchParams: Promise<{ readonly page?: string | string[] }>;
+  readonly searchParams: Promise<{
+    readonly page?: string | string[];
+    readonly add?: string | string[];
+  }>;
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
   await requireSteppedUp("staff", "/staff/jurisdictions");
-  const { page } = await searchParams;
+  const { page, add } = await searchParams;
   const view = await resolveJurisdictionList(STAFF_CONFIGURATION_SOURCES, page);
   if (view.status !== "ready") {
     return refusalPage(view, "/staff/jurisdictions", "Jurisdictions");
   }
+  const base = pageHref("/staff/jurisdictions", view.pager.page);
+  const adding = add === "jurisdiction";
   return (
     <StaffFrame
       title="Marketplace"
-      subtitle="Jurisdictions: their lifecycle and service areas."
+      subtitle="Practice areas and jurisdictions."
     >
-      <ListBox label="Jurisdictions, by code" columns={COLUMNS} sub>
-        {view.jurisdictions.length === 0 && view.pager.page === 1 ? (
-          <Empty title="There are no jurisdictions you can read yet." />
-        ) : null}
-        {view.jurisdictions.map((j) => (
-          <ListRow
-            key={j.id}
-            href={`/staff/jurisdictions/${j.id}`}
-            columns={3}
-            sub
+      <div className="st-ph">
+        <p className="st-emd">
+          {`${view.jurisdictions.length} ${view.jurisdictions.length === 1 ? "jurisdiction" : "jurisdictions"} on this page.`}
+        </p>
+        <span className="grow"></span>
+        {view.canCreate ? (
+          <a
+            className="btn btn-ink btn-sm"
+            href={`${base}${base.includes("?") ? "&" : "?"}add=jurisdiction`}
           >
-            <Cell label="Jurisdiction" strong>
-              {j.name}
-            </Cell>
-            <Cell label="">{j.code}</Cell>
-            <Cell label="Region type">{j.regionType}</Cell>
-            <PillCell label="Lifecycle" tone={LIFECYCLE_LABELS[j.state].tone}>
-              {LIFECYCLE_LABELS[j.state].label}
-            </PillCell>
-          </ListRow>
-        ))}
-      </ListBox>
+            Add a jurisdiction
+          </a>
+        ) : null}
+      </div>
+      <RecordSplit
+        list={
+          <JurisdictionTable
+            jurisdictions={view.jurisdictions}
+            selected={null}
+            hrefOf={(id) => `/staff/jurisdictions/${id}`}
+            firstPage={view.pager.page === 1}
+          />
+        }
+        record={
+          adding ? (
+            <AddJurisdictionPanel closeHref={base} canCreate={view.canCreate} />
+          ) : null
+        }
+      />
       <PagerLinks
         pager={view.pager}
         base="/staff/jurisdictions"
         noun="jurisdictions"
         shown={view.jurisdictions.length}
       />
-      <Panel id="jurisdiction-create-title" title="Create a jurisdiction">
-        {view.canCreate ? (
-          <Disclosure summary="Create a jurisdiction">
-            <CreateJurisdictionForm />
-          </Disclosure>
-        ) : (
-          <p className="st-emd">
-            Creating a jurisdiction needs the jurisdiction-configuration
-            capability for all jurisdictions.
-          </p>
-        )}
-      </Panel>
+      {view.canCreate ? null : (
+        <p className="st-emd">
+          Adding a jurisdiction needs the jurisdiction-configuration capability
+          for all jurisdictions.
+        </p>
+      )}
     </StaffFrame>
   );
 }

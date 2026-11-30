@@ -5,8 +5,25 @@
 // A new jurisdiction starts unsupported. A lifecycle change carries back the
 // record version the page showed; LIVE is decided by the database from the
 // launch gates and the human launch authorization, never by this form.
+//
+// DEV-001 release 4 (pass 15a; HOSTED-UX-AUDIT 4.5 and S5): "Add a
+// jurisdiction" picks a state, the District of Columbia or a territory from
+// a searchable list of factual names and USPS codes (a typing aid: it fills
+// the name, the region type and the code, and nothing exists until staff
+// save), the region type is a choice, and the code is made from the pick or
+// the name and shown only under Technical details (the same check as
+// before). A service area's code comes from its name, and its dates are
+// chosen in the viewer's own time and posted in UTC as before.
+
+import { useState } from "react";
 
 import type { LifecycleState } from "../../../src/application/staff-configuration.ts";
+import {
+  REGION_TYPES,
+  searchRegions,
+  type UsRegion,
+} from "../../../src/presentation/code-labels.ts";
+import { NameWithCode } from "../../../src/presentation/code-name-fields.tsx";
 import {
   Button,
   Cluster,
@@ -15,6 +32,7 @@ import {
   TextField,
 } from "../../../src/presentation/design-system.tsx";
 import { keepEntries } from "../../../src/presentation/form-entries.ts";
+import { LocalDateTimeField } from "../../../src/presentation/local-datetime-field.tsx";
 import { LIFECYCLE_LABELS } from "../../../src/presentation/staff-configuration-labels.ts";
 import {
   changeJurisdictionLifecycleAction,
@@ -23,46 +41,101 @@ import {
 } from "../actions.ts";
 import { errorsOf, Outcome, useConfigurationAction } from "../outcome.tsx";
 
+const JURISDICTION_CODE_HINT =
+  "2 to 32 capital letters, digits, or underscores, starting with a letter. Made from the pick or the name.";
+
 export function CreateJurisdictionForm() {
   const [state, formAction, pending] = useConfigurationAction(
     createJurisdictionAction,
   );
+  const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState<UsRegion | null>(null);
+  const [name, setName] = useState("");
+  const [regionType, setRegionType] = useState("");
+  const matches = searchRegions(query).slice(0, 8);
   return (
-    <form
-      action={formAction}
-      onReset={keepEntries(["code", "name", "region_type"])}
-    >
+    <form action={formAction}>
       <Stack>
         <Outcome state={state} />
-        <TextField
-          id="jurisdiction-code"
-          name="code"
-          label="Code"
-          hint="2 to 32 capital letters, digits, or underscores, starting with a letter."
-          maxLength={32}
-          required
-          errors={errorsOf(state, "code")}
+        <div className="st-pick">
+          <TextField
+            id="jurisdiction-search"
+            type="search"
+            label="Find a state or territory"
+            hint="Names and postal codes of the US states, the District of Columbia and the territories. Picking one only fills the form."
+            value={query}
+            onChange={(event) => setQuery(event.currentTarget.value)}
+          />
+          <ul className="st-picklist" aria-label="States and territories">
+            {matches.map((region) => (
+              <li key={region.code}>
+                <button
+                  type="button"
+                  className={
+                    picked?.code === region.code
+                      ? "st-pickopt on"
+                      : "st-pickopt"
+                  }
+                  aria-pressed={picked?.code === region.code}
+                  onClick={() => {
+                    setPicked(region);
+                    setName(region.name);
+                    setRegionType(region.type);
+                  }}
+                >
+                  <span>{region.name}</span>
+                  <span className="st-pickcode">{region.code}</span>
+                </button>
+              </li>
+            ))}
+            {matches.length === 0 ? (
+              <li className="st-emd">
+                No state or territory matches. Type the name below.
+              </li>
+            ) : null}
+          </ul>
+        </div>
+        <NameWithCode
+          key={picked?.code ?? "typed"}
+          idPrefix="jurisdiction"
+          codeHint={JURISDICTION_CODE_HINT}
+          codeCase="upper"
+          min={2}
+          max={32}
+          name={name}
+          onName={(typed) => {
+            setName(typed);
+            if (picked !== null && typed !== picked.name) {
+              setPicked(null);
+            }
+          }}
+          proposed={picked?.code}
+          nameErrors={errorsOf(state, "name")}
+          codeErrors={errorsOf(state, "code")}
         />
-        <TextField
-          id="jurisdiction-name"
-          name="name"
-          label="Name"
-          maxLength={120}
-          required
-          errors={errorsOf(state, "name")}
-        />
-        <TextField
+        <SelectField
           id="jurisdiction-region-type"
           name="region_type"
           label="Region type"
-          hint="For example, state or territory."
-          maxLength={40}
+          value={regionType}
+          onChange={(event) => setRegionType(event.currentTarget.value)}
           required
           errors={errorsOf(state, "region_type")}
-        />
+        >
+          <option value="">Choose a region type</option>
+          {REGION_TYPES.map((type) => (
+            <option key={type} value={type}>
+              {type}
+            </option>
+          ))}
+        </SelectField>
+        <p className="st-note">
+          A new jurisdiction starts as not supported. Nothing goes live until
+          its launch gates pass and a launch is authorized.
+        </p>
         <Cluster>
           <Button variant="primary" type="submit" disabled={pending}>
-            Create jurisdiction (unsupported)
+            Add jurisdiction
           </Button>
         </Cluster>
       </Stack>
@@ -128,45 +201,30 @@ export function ServiceAreaForm({
   );
   const prefix = `service-area-${jurisdiction}`;
   return (
-    <form
-      action={formAction}
-      onReset={keepEntries(["code", "name", "active_from", "active_until"])}
-    >
+    <form action={formAction}>
       <Stack>
         <Outcome state={state} />
         <input type="hidden" name="jurisdiction" value={jurisdiction} />
-        <TextField
-          id={`${prefix}-code`}
-          name="code"
-          label="Code"
-          hint="2 to 64 capital letters, digits, or underscores, starting with a letter."
-          maxLength={64}
-          required
-          errors={errorsOf(state, "code")}
+        <NameWithCode
+          idPrefix={prefix}
+          codeHint="2 to 64 capital letters, digits, or underscores, starting with a letter. Made from the name."
+          codeCase="upper"
+          min={2}
+          max={64}
+          nameErrors={errorsOf(state, "name")}
+          codeErrors={errorsOf(state, "code")}
         />
-        <TextField
-          id={`${prefix}-name`}
-          name="name"
-          label="Name"
-          maxLength={120}
-          required
-          errors={errorsOf(state, "name")}
-        />
-        <TextField
+        <LocalDateTimeField
           id={`${prefix}-from`}
           name="active_from"
-          type="datetime-local"
-          step={1}
-          label="Active from (UTC)"
+          label="Active from"
           required
           errors={errorsOf(state, "active_from")}
         />
-        <TextField
+        <LocalDateTimeField
           id={`${prefix}-until`}
           name="active_until"
-          type="datetime-local"
-          step={1}
-          label="Active until (UTC, optional)"
+          label="Active until (optional)"
           errors={errorsOf(state, "active_until")}
         />
         <Cluster>

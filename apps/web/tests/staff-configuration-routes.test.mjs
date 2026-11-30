@@ -102,6 +102,10 @@ const CONFIGURATION_FILES = [
   // DEV-001: the owner's UI/UX design's staff workspace frame (a server
   // layout) and its navigation (a client module the layout alone imports).
   "app/staff/layout.tsx",
+  // DEV-001 release 4 (pass 15a): the Marketplace's tables and record
+  // panels (a server module the catalog, jurisdiction and launch pages draw
+  // with what their own use cases answered).
+  "app/staff/marketplace.tsx",
   "app/staff/navigation.tsx",
   "app/staff/outcome.tsx",
   "app/staff/page.tsx",
@@ -182,11 +186,11 @@ const APPEARANCE_STAFF_FILES = [
 ];
 
 // Each list page: its use case. Each reads exactly one query value, page.
+// DEV-001 release 4 (pass 15a): the catalog and jurisdiction lists read one
+// more (TWO_VALUE_LIST_PAGES).
 const LIST_PAGES = {
   "app/staff/policies/page.tsx": "resolvePolicyWorkspace",
-  "app/staff/jurisdictions/page.tsx": "resolveJurisdictionList",
   "app/staff/launch/page.tsx": "resolveLaunchList",
-  "app/staff/catalog/page.tsx": "resolveCatalog",
   "app/staff/capabilities/page.tsx": "resolveCapabilityAdministration",
   "app/staff/intake-configuration/page.tsx": "resolveIntakeConfiguration",
 };
@@ -454,6 +458,60 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
     codeOf(read("app/staff/page.tsx")),
     /searchParams|params/,
   );
+  // DEV-001 release 4 (pass 15a): the catalog also reads which area's record
+  // is open (matched against the areas its own use case listed) and the
+  // jurisdiction list whether the "Add a jurisdiction" panel is open (one
+  // fixed value); each hands page unread to its use case.
+  for (const [file, resolver, second] of [
+    ["app/staff/catalog/page.tsx", "resolveCatalog", "area"],
+    ["app/staff/jurisdictions/page.tsx", "resolveJurisdictionList", "add"],
+  ]) {
+    const code = codeOf(read(file));
+    assert.equal(code.match(/\bsearchParams\b/g)?.length, 3, file);
+    assert.ok(
+      code.includes(
+        `readonly searchParams: Promise<{\n    readonly page?: string | string[];\n    readonly ${second}?: string | string[];\n  }>;`,
+      ),
+      file,
+    );
+    assert.ok(
+      code.includes(`const { page, ${second} } = await searchParams;`),
+      file,
+    );
+    assert.match(
+      code.replace(/\s+/g, " "),
+      new RegExp(
+        `const view = await ${resolver}\\( ?STAFF_CONFIGURATION_SOURCES, page,? ?\\);`,
+      ),
+      file,
+    );
+    assert.doesNotMatch(code, /\bparams\b/, file);
+  }
+  assert.ok(
+    codeOf(read("app/staff/jurisdictions/page.tsx")).includes(
+      'const adding = add === "jurisdiction";',
+    ),
+  );
+  assert.ok(
+    codeOf(read("app/staff/catalog/page.tsx")).includes(
+      ": (view.areas.find((candidate) => candidate.id === wanted) ?? wanted);",
+    ),
+  );
+  {
+    const marketplace = read("app/staff/marketplace.tsx");
+    assert.doesNotMatch(marketplace, /["']use (?:client|server)["']/);
+    assert.doesNotMatch(
+      codeOf(marketplace).replace(
+        /style="(?:datetime|day-time|date|month-time)"/g,
+        "",
+      ),
+      FORBIDDEN_IN_PAGES,
+    );
+    assert.doesNotMatch(
+      codeOf(marketplace),
+      /searchParams|\bparams\b|STAFF_CONFIGURATION_SOURCES|await /,
+    );
+  }
   for (const [file, resolver] of Object.entries(LIST_PAGES)) {
     const code = codeOf(read(file));
     assert.equal(code.match(/\bsearchParams\b/g)?.length, 3, file);
@@ -676,7 +734,13 @@ test("SR-3. no configuration value, jurisdiction, or payment term is written int
       file,
     );
     assert.doesNotMatch(code, /\bfee\b|stripe|payment|price/i, file);
-    assert.doesNotMatch(code, /\bstyle=/, file);
+    // DEV-001 release 4 (pass 15a): LocalTime's own style prop (a format
+    // name) is not an inline style.
+    assert.doesNotMatch(
+      code.replace(/style="(?:datetime|day-time|date|month-time)"/g, ""),
+      /\bstyle=/,
+      file,
+    );
   }
 });
 
@@ -1133,15 +1197,33 @@ test("SR-7. a policy version offers only the changes its state allows; a scoped 
     sources(w, admin),
     firstPage,
   );
-  assert.ok(adminCatalog.text.includes("Add a practice area"));
+  // DEV-001 release 4 (pass 15a): the catalog is a table; "New practice
+  // area" and each area open their panel beside it (?area=).
+  assert.ok(adminCatalog.text.includes("New practice area"));
+  assert.ok(adminCatalog.hrefs.includes(`/staff/catalog?area=${area}`));
+  assert.ok(adminCatalog.hrefs.includes("/staff/catalog?area=new"));
+  assert.equal(adminCatalog.text.includes("Synthetic sub off"), false);
+  const newArea = await render(
+    "app/staff/catalog/page.tsx",
+    sources(w, admin),
+    { searchParams: Promise.resolve({ area: "new" }) },
+  );
+  assert.ok(newArea.text.includes("Add practice area"));
   // DEV-001 pass 6: each listed area's subcategories, their changes and
-  // their creation form.
-  assert.ok(adminCatalog.text.includes("Synthetic area 1: 1 subcategory"));
-  assert.ok(adminCatalog.text.includes("Synthetic sub off"));
-  assert.ok(adminCatalog.text.includes("Switch on"));
-  assert.ok(adminCatalog.text.includes("Require approval"));
-  assert.ok(adminCatalog.text.includes("Add subcategory"));
-  assert.equal(adminCatalog.html.includes("style="), false);
+  // their creation form (in the area's record panel).
+  const areaRecord = await render(
+    "app/staff/catalog/page.tsx",
+    sources(w, admin),
+    { searchParams: Promise.resolve({ area }) },
+  );
+  assert.ok(areaRecord.text.includes("Focus items (subcategories)"));
+  assert.ok(areaRecord.text.includes("Synthetic sub off"));
+  assert.ok(areaRecord.text.includes("Switch on"));
+  assert.ok(areaRecord.text.includes("Require approval"));
+  assert.ok(areaRecord.text.includes("Add subcategory"));
+  for (const html of [adminCatalog.html, newArea.html, areaRecord.html]) {
+    assert.equal(html.includes("style="), false);
+  }
 });
 
 test("SR-8. launch offers gate changes and authorization only to their own capability holders, and nobody is offered a grant to themselves", async () => {
@@ -1158,7 +1240,19 @@ test("SR-8. launch offers gate changes and authorization only to their own capab
     props,
   );
   assert.ok(asLauncher.text.includes("Grant launch authorization"));
-  assert.equal(asLauncher.text.includes("Define a launch gate"), false);
+  // DEV-001 release 4 (pass 15a): a gate change is not offered to the
+  // launcher: it is shown only as not available, with the reason, and no
+  // gate field of any kind is rendered.
+  assert.equal(
+    asLauncher.html.includes("<summary>Define a launch gate</summary>"),
+    false,
+  );
+  assert.ok(
+    asLauncher.text.includes(
+      "Not available yet — you don't have permission to manage this jurisdiction's configuration.",
+    ),
+  );
+  assert.equal(asLauncher.html.includes('name="gate_code"'), false);
   assert.equal(asLauncher.html.includes('name="evaluation_status"'), false);
   assert.ok(asLauncher.text.includes("0 of 1"));
   const asAdmin = await render(
@@ -1166,7 +1260,7 @@ test("SR-8. launch offers gate changes and authorization only to their own capab
     sources(w, admin),
     props,
   );
-  assert.ok(asAdmin.text.includes("Define a launch gate"));
+  assert.ok(asAdmin.html.includes("<summary>Define a launch gate</summary>"));
   assert.ok(asAdmin.html.includes('name="evaluation_status"'));
   const self = await render(
     "app/staff/capabilities/[member]/page.tsx",
@@ -1404,12 +1498,18 @@ test("SR-12. MVP-001 S3 part 2: the jurisdiction assessment review lists the Int
   );
   assert.deepEqual(view.log, ["connection"]);
   assert.ok(view.metadata.robots.index === false);
-  assert.ok(view.text.includes(`Intake ${several.id}`));
+  // DEV-001 release 4 (pass 15a): each Intake as a legal matter by its short
+  // reference (the full id only under Technical details), its basis in
+  // words.
+  const ref = (id) =>
+    `${id.replace(/-/g, "").slice(0, 4)}-${id.replace(/-/g, "").slice(4, 8)}`.toUpperCase();
+  assert.ok(view.text.includes(`Legal matter · Ref. ${ref(several.id)}`));
+  assert.equal(view.text.includes(`Intake ${several.id}`), false);
   assert.ok(view.text.includes("Several jurisdictions named; none is chosen"));
   assert.ok(view.text.includes("Synthetic SYN_A (SYN_A)"));
   assert.ok(view.text.includes("Not reviewed"));
   assert.ok(view.text.includes("Not confirmed"));
-  assert.ok(view.text.includes("By you at"));
+  assert.ok(view.text.includes("By you ·"));
   assert.ok(view.text.includes("never decides which law applies"));
   // Exactly the two decision forms of the one unreviewed assessment.
   assert.equal(view.html.match(/<form/g).length, 2);
@@ -1438,7 +1538,7 @@ test("SR-12. MVP-001 S3 part 2: the jurisdiction assessment review lists the Int
     sources(w, admin),
     { searchParams: Promise.resolve({ group: "unnamed" }) },
   );
-  assert.ok(unnamed.text.includes(`Intake ${none.id}`));
+  assert.ok(unnamed.text.includes(`Legal matter · Ref. ${ref(none.id)}`));
   assert.ok(unnamed.text.includes("No jurisdiction named"));
   assert.ok(unnamed.text.includes("there is nothing to review"));
   assert.equal(unnamed.html.includes("<form"), false);
@@ -1548,12 +1648,14 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
   const full = await renderLayout(sources(w, admin), "/staff/launch");
   // DEV-001 pass 7: the layout asks the gate (without redirecting) first.
   assert.deepEqual(full.log, ["connection", "gate"]);
+  // DEV-001 release 4 (pass 15a): Marketplace opens its first view in the
+  // design's order, Practice areas.
   assert.deepEqual(nav(full.html), [
     "/staff",
     "/staff/policies",
     "/staff/attorneys",
     "/staff/verification",
-    "/staff/jurisdictions",
+    "/staff/catalog",
     "/staff/capabilities",
   ]);
   assert.deepEqual(full.hrefs, [
@@ -1577,13 +1679,13 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
   assert.equal(full.html.match(/aria-current="page"/g).length, 2);
   assert.ok(
     full.html.includes(
-      'class="w-ni on" href="/staff/jurisdictions" aria-current="page"',
+      'class="w-ni on" href="/staff/catalog" aria-current="page"',
     ),
   );
   assert.deepEqual(tabs(full.html), [
+    "/staff/catalog",
     "/staff/jurisdictions",
     "/staff/launch",
-    "/staff/catalog",
     "/staff/intake-configuration",
     "/staff/jurisdiction-review",
   ]);

@@ -2385,6 +2385,10 @@ export type JurisdictionView =
       readonly targets: readonly LifecycleState[];
       readonly serviceAreas: readonly ServiceAreaRow[];
       readonly serviceAreasComplete: boolean;
+      // DEV-001 release 4 (pass 15a): the names of the jurisdiction's
+      // Regulatory Modes as the database's own read answers the caller
+      // (manage_policy_configuration for it), or null when not readable.
+      readonly regulatoryModes: readonly string[] | null;
     };
 
 async function visibleJurisdictionOf(
@@ -2441,8 +2445,11 @@ export async function resolveJurisdiction(
     ) {
       return UNAVAILABLE;
     }
+    const modes = await regulatoryModesOf(reads, jurisdiction.id);
     return Object.freeze({
       status: "ready",
+      regulatoryModes:
+        modes === null ? null : Object.freeze(modes.map((mode) => mode.name)),
       jurisdiction: Object.freeze({
         ...jurisdictionRowOf(jurisdiction),
         updatedAt: jurisdiction.updatedAt,

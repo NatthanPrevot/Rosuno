@@ -12,37 +12,26 @@
 // record): the design's record panel with the required gates passed as its
 // key fact, the launch readiness, the gates and their evaluations, and the
 // launch authorizations, each with its unchanged forms.
+//
+// DEV-001 release 4 (pass 15a): the same table and jurisdiction record as
+// /staff/jurisdictions/[jurisdiction] (launch conditions, authorizations,
+// lifecycle and service areas together); a holder of the launch
+// authorization alone sees the launch parts and is told which others need
+// another permission.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
-import { resolveLaunch } from "../../../../src/application/staff-configuration.ts";
+import {
+  resolveJurisdiction,
+  resolveLaunch,
+  resolveLaunchList,
+} from "../../../../src/application/staff-configuration.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../../../src/infrastructure/staff/staff-configuration-adapter.ts";
-import {
-  Disclosure,
-  Status,
-  Table,
-  Text,
-} from "../../../../src/presentation/design-system.tsx";
-import {
-  LIFECYCLE_LABELS,
-  recordedStateLabel,
-  utcDateTime,
-} from "../../../../src/presentation/staff-configuration-labels.ts";
-import {
-  Block,
-  KeyFact,
-  KeyValues,
-  RecordPanel,
-} from "../../../../src/presentation/staff-workspace.tsx";
+import { RecordSplit } from "../../../../src/presentation/staff-record.tsx";
 import { requireSteppedUp } from "../../../account/gate.ts";
-import { BoundNotice, refusalPage } from "../../frame.tsx";
-import {
-  DefineGateForm,
-  EvaluationForm,
-  GrantLaunchForm,
-  RevokeLaunchForm,
-} from "../forms.tsx";
+import { refusalPage, StaffFrame } from "../../frame.tsx";
+import { JurisdictionRecord, JurisdictionTable } from "../../marketplace.tsx";
 
 export const metadata: Metadata = {
   title: "Launch gates and authorization",
@@ -59,6 +48,11 @@ export default async function JurisdictionLaunchPage({
   await requireSteppedUp("staff", "/staff/launch/[jurisdiction]", params);
   const { jurisdiction } = await params;
   const view = await resolveLaunch(STAFF_CONFIGURATION_SOURCES, jurisdiction);
+  const facts = await resolveJurisdiction(
+    STAFF_CONFIGURATION_SOURCES,
+    jurisdiction,
+  );
+  const list = await resolveLaunchList(STAFF_CONFIGURATION_SOURCES);
   if (view.status !== "ready") {
     return refusalPage(
       view,
@@ -67,130 +61,34 @@ export default async function JurisdictionLaunchPage({
       params,
     );
   }
-  const j = view.jurisdiction;
+  // The table beside the record: the jurisdictions the caller can read (or
+  // this one alone when that list cannot be read now).
+  const rows =
+    list.status === "ready" ? list.jurisdictions : [view.jurisdiction];
   return (
-    <RecordPanel
-      titleId="staff-configuration-title"
-      title={`${j.name} (${j.code})`}
-      sub="Launch gates and authorization · times in UTC"
-      pill={{
-        tone: LIFECYCLE_LABELS[j.state].tone,
-        label: LIFECYCLE_LABELS[j.state].label,
-      }}
-      back={{ href: "/staff/launch", label: "Back to jurisdictions" }}
+    <StaffFrame
+      title="Marketplace"
+      subtitle="Practice areas and jurisdictions."
     >
-      <KeyFact
-        label="Required gates passed (latest evaluation)"
-        value={`${view.requiredPassed} of ${view.requiredGates}`}
+      <RecordSplit
+        list={
+          <JurisdictionTable
+            jurisdictions={rows}
+            selected={view.jurisdiction.id}
+            hrefOf={(id) => `/staff/launch/${id}`}
+            firstPage
+          />
+        }
+        record={
+          <JurisdictionRecord
+            row={view.jurisdiction}
+            facts={facts.status === "ready" ? facts : null}
+            launch={view}
+            closeHref="/staff/launch"
+            closeLabel="Back to launch"
+          />
+        }
       />
-      <Block title="Launch readiness">
-        <KeyValues
-          items={[
-            ["Lifecycle", LIFECYCLE_LABELS[j.state].label],
-            [
-              "Active launch authorization",
-              view.hasActiveAuthorization ? "Yes" : "No",
-            ],
-          ]}
-        />
-      </Block>
-      <Block title="Launch gates">
-        <BoundNotice complete={view.gatesComplete} noun="launch gates" />
-        {view.gates.length === 0 ? (
-          <p className="st-emd">No launch gate is defined.</p>
-        ) : (
-          view.gates.map((gate) => {
-            const latest = gate.evaluations[0];
-            const state =
-              latest === undefined ? null : recordedStateLabel(latest.status);
-            return (
-              <Disclosure
-                key={gate.id}
-                summary={`${gate.code} (${gate.required ? "required" : "not required"}): ${state === null ? "not evaluated" : state.label}`}
-              >
-                {gate.description === null ? null : (
-                  <Text>{gate.description}</Text>
-                )}
-                {gate.evaluations.length === 0 ? (
-                  <Text tone="muted">No evaluation is recorded.</Text>
-                ) : (
-                  <Table
-                    id={`evaluations-${gate.id}`}
-                    caption="Recent evaluations, newest first"
-                  >
-                    <thead>
-                      <tr>
-                        <th scope="col">Evaluated</th>
-                        <th scope="col">Result</th>
-                        <th scope="col">By</th>
-                        <th scope="col">Reason</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {gate.evaluations.map((evaluation) => {
-                        const result = recordedStateLabel(evaluation.status);
-                        return (
-                          <tr key={evaluation.id}>
-                            <td>{utcDateTime(evaluation.evaluatedAt)}</td>
-                            <td>
-                              <Status tone={result.tone}>{result.label}</Status>
-                            </td>
-                            <td>{evaluation.by ?? "Not recorded"}</td>
-                            <td>{evaluation.reason ?? "Not recorded"}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </Table>
-                )}
-                {gate.evaluationsComplete ? null : (
-                  <Text tone="muted">
-                    Older evaluations are kept but not shown here.
-                  </Text>
-                )}
-                {view.canManageGates ? <EvaluationForm gate={gate.id} /> : null}
-              </Disclosure>
-            );
-          })
-        )}
-        {view.canManageGates ? (
-          <Disclosure summary="Define a launch gate">
-            <DefineGateForm jurisdiction={j.id} />
-          </Disclosure>
-        ) : null}
-      </Block>
-      <Block title="Launch authorizations">
-        <BoundNotice
-          complete={view.authorizationsComplete}
-          noun="launch authorizations"
-        />
-        {view.authorizations.length === 0 ? (
-          <p className="st-emd">No launch authorization is recorded.</p>
-        ) : (
-          view.authorizations.map((authorization) => (
-            <Disclosure
-              key={authorization.id}
-              summary={`${utcDateTime(authorization.authorizedAt)} by ${authorization.by}: ${authorization.revokedAt === null ? "active" : `revoked ${utcDateTime(authorization.revokedAt)}`}`}
-            >
-              <Text>{authorization.reason}</Text>
-              {view.canAuthorize && authorization.revokedAt === null ? (
-                <RevokeLaunchForm authorization={authorization.id} />
-              ) : null}
-            </Disclosure>
-          ))
-        )}
-        {view.canAuthorize && !view.hasActiveAuthorization ? (
-          <Disclosure summary="Grant launch authorization">
-            <GrantLaunchForm jurisdiction={j.id} />
-          </Disclosure>
-        ) : null}
-        {view.canAuthorize ? null : (
-          <p className="st-emd">
-            Granting or revoking launch authorization needs the
-            launch-authorization capability for this jurisdiction.
-          </p>
-        )}
-      </Block>
-    </RecordPanel>
+    </StaffFrame>
   );
 }
