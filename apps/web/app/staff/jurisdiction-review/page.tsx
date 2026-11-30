@@ -94,7 +94,7 @@ export default async function JurisdictionReviewPage({
   return (
     <StaffFrame
       title="Marketplace"
-      subtitle="Jurisdiction review: the jurisdictions submitted Intakes name, as suggestions."
+      subtitle="Jurisdiction review: the jurisdictions submitted legal matters name, as suggestions."
       lead={<p>{REVIEW_NOTE}</p>}
       local
     >
