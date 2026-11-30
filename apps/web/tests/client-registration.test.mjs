@@ -3497,6 +3497,16 @@ const ATTORNEY_PHOTO_RPCS = Object.freeze([
   "attorney_remove_profile_photo",
   "staff_decide_profile_photo",
 ]);
+// DEV-001 pass 11 (20261208030000, PASS3 A-APP-5): the attorney
+// professional adapter's one database read, the caller's own application
+// history, exactly once as a literal call through the request's own
+// unprivileged session; its writes stay with the shared request-client
+// module, and no other file names the function.
+const ATTORNEY_PROFESSIONAL_ADAPTER =
+  "src/infrastructure/professional/attorney-professional-adapter.ts";
+const ATTORNEY_PROFESSIONAL_RPCS = Object.freeze([
+  "attorney_application_history",
+]);
 const APPEARANCE_RPCS = Object.freeze([
   "public_site_appearance",
   "public_site_appearance_asset",
@@ -3621,6 +3631,8 @@ const RPC_OCCURRENCES = Object.freeze({
   [STAFF_DASHBOARD_ADAPTER]: STAFF_DASHBOARD_RPCS.length,
   // DEV-001 pass 5 (Feature 4): the attorney photo functions and reads.
   [ATTORNEY_PHOTO_ADAPTER]: ATTORNEY_PHOTO_RPCS.length,
+  // DEV-001 pass 11: the application history read.
+  [ATTORNEY_PROFESSIONAL_ADAPTER]: ATTORNEY_PROFESSIONAL_RPCS.length,
 });
 
 // codes: app/ and src/ source paths mapped to their comment-free code.
@@ -3998,6 +4010,34 @@ function assertQuotaRpcContract(codes) {
           /\badmin\b|createClient\b|adminKey|ADMIN_KEY|service_role|registration-provisioning/i,
         );
       }
+    }
+    // DEV-001 pass 11: the professional adapter's one read, exactly once
+    // and named nowhere else, made on the request-scoped client of its
+    // unprivileged reads port (the adapter's privileged provisioning port is
+    // the server-only module's, which makes no database function call).
+    for (const name of ATTORNEY_PROFESSIONAL_RPCS) {
+      assert.equal(
+        code.match(new RegExp(`client\\.rpc\\(\\s*"${name}"`, "g"))?.length ??
+          0,
+        file === ATTORNEY_PROFESSIONAL_ADAPTER ? 1 : 0,
+        `${file}: ${name}`,
+      );
+      if (file !== ATTORNEY_PROFESSIONAL_ADAPTER) {
+        assert.equal(
+          code.match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0,
+          0,
+          `${file}: ${name}`,
+        );
+      }
+    }
+    if (file === ATTORNEY_PROFESSIONAL_ADAPTER) {
+      assert.equal(code.match(/client\.rpc\("[a-z_]+"/g)?.length, 1);
+      assert.ok(
+        code.includes(
+          'applicationHistory: async () =>\n          rowsResultOf(await client.rpc("attorney_application_history")),',
+        ),
+      );
+      assert.doesNotMatch(code, /admin\.rpc|adminKey|ADMIN_KEY|service_role/);
     }
     if (file === APPEARANCE_ADAPTER) {
       assert.equal(

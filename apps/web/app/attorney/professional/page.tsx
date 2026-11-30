@@ -50,6 +50,12 @@
 // jurisdiction where the profile is listed) and the public photo read, so it
 // shows exactly what a visitor's directory card shows; its booking links are
 // left out.
+//
+// DEV-001 pass 11 (PASS3 A-APP-5; Apply.dc.html "Application history"): the
+// attorney's own application steps (submitted, more information requested,
+// each stage decision) with their times in the viewer's zone, from the
+// database's own read of the caller's application audit events
+// (attorney_application_history: never an actor, a note or a message).
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -61,7 +67,9 @@ import {
   type PhotoState,
 } from "../../../src/application/attorney-photo.ts";
 import {
+  resolveApplicationHistory,
   resolveProfessionalSetup,
+  type ApplicationEvent,
   type ClaimVerification,
   type EligibilityView,
 } from "../../../src/application/attorney-professional.ts";
@@ -98,6 +106,7 @@ import {
   Text,
   type Tone,
 } from "../../../src/presentation/design-system.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import { StickyDisclosure } from "../../../src/presentation/sticky-disclosure.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import {
@@ -180,6 +189,26 @@ function dateOf(timestamp: string): string {
   return timestamp.slice(0, 10);
 }
 
+// DEV-001 pass 11 (A-APP-5): one application step in plain words.
+function historyText(event: ApplicationEvent): string {
+  switch (event.kind) {
+    case "submitted":
+      return "Application submitted";
+    case "information_requested":
+      return "More information requested by Rosuno review staff";
+    default:
+      return event.stageAfter === "approved"
+        ? event.stageBefore === "suspended"
+          ? "Reinstated"
+          : "Approved"
+        : event.stageAfter === "suspended"
+          ? "Suspended"
+          : event.stageAfter === "removed"
+            ? "Removed"
+            : "Profile stage changed";
+  }
+}
+
 export default async function ProfessionalSetupPage() {
   // Setup belongs to each request on the server; never prerender or cache it.
   await connection();
@@ -244,10 +273,11 @@ export default async function ProfessionalSetupPage() {
     );
   }
   // DEV-001 pass 5: the practice areas (summary and application rule) and
-  // the profile photo.
-  const [areas, photo] = await Promise.all([
+  // the profile photo. DEV-001 pass 11: and the application history.
+  const [areas, photo, history] = await Promise.all([
     resolvePracticeAreaOverview(PRACTICE_AREA_SOURCES),
     resolveOwnPhoto(ATTORNEY_PHOTO_SOURCES, view.attorneyId),
+    resolveApplicationHistory(ATTORNEY_PROFESSIONAL_SOURCES),
   ]);
   const areasReady = applicationAreasFrom(areas);
   const applicationDrafts =
@@ -551,6 +581,31 @@ export default async function ProfessionalSetupPage() {
           </div>
         </Card>
       )}
+      <Card id="professional-history-title" title="Application history">
+        {history.status !== "ready" ? (
+          <Text tone="muted">
+            Your application history could not be shown right now.
+          </Text>
+        ) : history.events.length === 0 ? (
+          <Text tone="muted">Nothing has been submitted yet.</Text>
+        ) : (
+          <>
+            <ol className="aw-hist">
+              {history.events.map((event, index) => (
+                <li key={`${event.occurredAt}-${index}`}>
+                  <span className="xs subtle">
+                    <LocalTime at={event.occurredAt} />
+                  </span>
+                  <span className="sm">{historyText(event)}</span>
+                </li>
+              ))}
+            </ol>
+            {history.more ? (
+              <p className="xs subtle">Only the newest 50 steps are shown.</p>
+            ) : null}
+          </>
+        )}
+      </Card>
       <Card
         id="professional-standing-title"
         title="Where your application stands"

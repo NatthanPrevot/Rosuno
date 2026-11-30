@@ -107,6 +107,10 @@ export function createAttorneyProfessionalReads(
               .order("name")
               .limit(MAX_ROWS),
           ),
+        // DEV-001 pass 11 (20261208030000): the caller's own application
+        // history (the database derives the caller; no argument).
+        applicationHistory: async () =>
+          rowsResultOf(await client.rpc("attorney_application_history")),
       } satisfies AttorneyProfessionalReads,
       deadlineMs,
     );

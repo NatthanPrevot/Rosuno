@@ -1575,3 +1575,22 @@
 .aw .aw-yourday > summary::-webkit-details-marker {
   display: none;
 }
+
+/* DEV-001 pass 11 (A-APP-5): the application history (Apply.dc.html), a time column beside each step. */
+.aw .aw-hist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.aw .aw-hist > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: baseline;
+}
+.aw .aw-hist > li > .xs {
+  min-width: 200px;
+}

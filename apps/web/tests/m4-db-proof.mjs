@@ -1486,6 +1486,9 @@ function probes() {
           // DEV-001 (20261129010000): four participant and finance reads
           // (authenticated; stable), which write nothing.
           "attorney_activity_counts:s",
+          // DEV-001 pass 11 (20261208030000): the attorney's own application
+          // history (authenticated, aal2), stable, which writes nothing.
+          "attorney_application_history:s",
           "attorney_change_practice_area_request:v",
           // MVP-001 S11 pass 2B (20261127170000): the participants' own
           // workspace reads (authenticated; the attorney reads at aal2), which

@@ -20,6 +20,11 @@ import {
   createWorld,
   grant,
 } from "./configuration-fixtures.mjs";
+import {
+  addAttorney,
+  attorneySources,
+  createWorld as createProfessionalWorld,
+} from "./m4-fixtures.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -778,4 +783,104 @@ test("P11-8. the small items: Recent updates from the notification read the dash
       "href={`/staff/verification/${attorney.id}#staff-review-listing`}",
     ),
   );
+});
+
+test("P11-9. the attorney's application history: admitted as the professional setup admits (signed out, no application, suspended or removed refused before the read), then the database's own read with no argument, every row read strictly (an instant, a known kind, known stages), newest first, the newest 50 shown and the rest said; the card shows each step in plain words with its time in the viewer's zone; the adapter's one literal call", async () => {
+  const { resolveApplicationHistory } =
+    await import("../src/application/attorney-professional.ts");
+  const world = createProfessionalWorld();
+  const me = addAttorney(world, 10, "under_review");
+  const row = (at, kind, before, after) => ({
+    occurred_at: at,
+    event_kind: kind,
+    stage_before: before,
+    stage_after: after,
+  });
+  const answers = [
+    row(
+      "2026-11-21T10:00:00+00:00",
+      "stage_changed",
+      "under_review",
+      "approved",
+    ),
+    row("2026-11-20T10:00:00+00:00", "submitted", "applicant", "under_review"),
+  ];
+  const calls = [];
+  const sourcesWith = (answer, authId = me.authId) => {
+    const base = attorneySources(world, authId);
+    return {
+      ...base,
+      reads: async () => ({
+        ...(await base.reads()),
+        applicationHistory: async (...args) => {
+          calls.push(args);
+          return { kind: "rows", rows: answer };
+        },
+      }),
+    };
+  };
+  const view = await resolveApplicationHistory(sourcesWith(answers));
+  assert.equal(view.status, "ready");
+  assert.deepEqual(calls, [[]]);
+  assert.deepEqual(
+    view.events.map((e) => [e.kind, e.stageBefore, e.stageAfter]),
+    [
+      ["stage_changed", "under_review", "approved"],
+      ["submitted", "applicant", "under_review"],
+    ],
+  );
+  assert.equal(view.more, false);
+  for (const broken of [
+    [{ ...answers[0], actor_user_id: ID(9) }],
+    [{ ...answers[0], event_kind: "decided" }],
+    [{ ...answers[0], stage_after: "rejected" }],
+    [{ ...answers[0], occurred_at: "yesterday" }],
+    [answers[1], answers[0]],
+  ]) {
+    assert.equal(
+      (await resolveApplicationHistory(sourcesWith(broken))).status,
+      "unavailable",
+      JSON.stringify(broken),
+    );
+  }
+  const many = Array.from({ length: 51 }, (_, n) =>
+    row(
+      new Date(Date.parse("2026-11-21T10:00:00Z") - n * 60000).toISOString(),
+      "stage_changed",
+      "under_review",
+      "under_review",
+    ),
+  );
+  const capped = await resolveApplicationHistory(sourcesWith(many));
+  assert.equal(capped.events.length, 50);
+  assert.equal(capped.more, true);
+  assert.equal(
+    (await resolveApplicationHistory(sourcesWith([...many, many[50]]))).status,
+    "unavailable",
+  );
+  // Refused before the read.
+  calls.length = 0;
+  assert.equal(
+    (await resolveApplicationHistory(sourcesWith(answers, null))).status,
+    "sign-in-required",
+  );
+  const suspended = addAttorney(world, 12, "suspended");
+  assert.equal(
+    (await resolveApplicationHistory(sourcesWith(answers, suspended.authId)))
+      .status,
+    "denied",
+  );
+  assert.deepEqual(calls, []);
+  // The card.
+  const page = codeOf(read("app/attorney/professional/page.tsx"));
+  assert.ok(
+    page.includes(
+      '<Card id="professional-history-title" title="Application history">',
+    ),
+  );
+  assert.ok(page.includes("<LocalTime at={event.occurredAt} />"));
+  assert.ok(
+    page.includes("resolveApplicationHistory(ATTORNEY_PROFESSIONAL_SOURCES),"),
+  );
+  assert.doesNotMatch(page, /actor|staff note/i);
 });

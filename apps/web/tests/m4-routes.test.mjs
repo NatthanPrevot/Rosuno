@@ -258,6 +258,9 @@ write(
     // DEV-001 pass 11 (A-PROF-2): the card preview (here nothing is listed,
     // so it is not shown).
     "../../../src/presentation/attorney-card.tsx": target("attorney-card.mjs"),
+    // DEV-001 pass 11 (A-APP-5): the application history's times (here the
+    // history read answers nothing usable, so the card says so).
+    "../../../src/presentation/local-time.tsx": target("local-time.mjs"),
   }),
 );
 // DEV-001: the owner's UI/UX design's staff workspace presentation, linked
