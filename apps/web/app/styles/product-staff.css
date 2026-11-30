@@ -1276,6 +1276,170 @@
   }
 }
 
+/* ---------- DEV-001 release 4 (pass 15b): the intake question builder (Marketplace › Forms & intake) ---------- */
+.W.st .st-ib {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.W.st .st-ib-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.W.st .st-ib-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  min-width: 0;
+}
+.W.st .st-ib-h {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.W.st .st-ib-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.W.st .st-ib-q {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--paper);
+  min-width: 0;
+}
+.W.st .st-ib-qhead {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.W.st .st-ib-qhead .btn {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 12.5px;
+}
+.W.st .st-ib-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.W.st .st-ib-kind svg {
+  color: var(--muted);
+}
+.W.st .st-ib-add {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.W.st .st-ib-choices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.W.st .st-ib-choice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 440px;
+}
+.W.st .st-ib-choice > .inp {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.W.st .st-pe-field > .btn {
+  align-self: flex-start;
+}
+.W.st .st-ib-rate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.W.st .st-ib-rate > .inp {
+  width: 80px;
+}
+.W.st .st-ib-rate > .selx {
+  width: 110px;
+}
+.W.st .st-ib-preview {
+  min-width: 0;
+}
+.W.st .st-ib-sticky {
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.W.st .st-ib-frame {
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow:
+    inset 0 0 0 1px var(--line-2),
+    0 8px 24px -16px rgba(15, 16, 19, 0.25);
+  min-width: 0;
+}
+.W.st .st-ib-frame .fld,
+.W.st .st-ib-frame .rz-fieldset {
+  margin: 0;
+}
+.W.st .st-ib-legend {
+  float: left;
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 0;
+  font-family: var(--f-display, inherit);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.W.st .st-ib-legend + * {
+  clear: both;
+}
+@media (max-width: 1100px) {
+  .W.st .st-ib {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .W.st .st-ib-sticky {
+    position: static;
+  }
+}
+@media (max-width: 700px) {
+  .W.st .st-ib-block {
+    padding: 12px;
+  }
+  .W.st .st-ib-qhead .btn {
+    height: 36px;
+    min-height: 36px;
+  }
+}
+
 /* ---------- DEV-001: the website and appearance studio (/staff/appearance) ---------- */
 /* The studio keeps the owner's design whatever theme is published: its root sets every workspace token back to the
    owner's workspace value, and the three appearance hooks back to the guaranteed-invalid value (so every wrapped

@@ -3446,6 +3446,18 @@ export type IntakeConfigurationView =
       // category that routes an Intake (a practice-area question), so staff
       // can see that routing is possible; null when none is published.
       readonly currentAsksCategory: boolean | null;
+      // DEV-001 release 4 (pass 15b): the builder's starting point and what
+      // it must not reuse: the current definition as stored (null when none
+      // is published), the kind each question identifier of the listed
+      // versions was published with, the listed version keys, and the names
+      // its preview shows for the catalog questions (the active practice
+      // areas and the jurisdictions the caller's session reads; empty when
+      // unreadable).
+      readonly currentDefinition: Readonly<Record<string, unknown>> | null;
+      readonly publishedKinds: Readonly<Record<string, string>>;
+      readonly listedKeys: readonly string[];
+      readonly previewAreas: readonly string[];
+      readonly previewJurisdictions: readonly string[];
     };
 
 // Publishing intake configuration needs the global
@@ -3476,6 +3488,16 @@ export async function resolveIntakeConfiguration(
     if (list === null || current === null || current.length > 1) {
       return UNAVAILABLE;
     }
+    const publishedKinds: Record<string, string> = {};
+    for (const q of [...current, ...list.items]) {
+      for (const question of parseDefinition(q.definition)?.questions ?? []) {
+        publishedKinds[question.id] ??= question.kind;
+      }
+    }
+    const [areas, jurisdictions] = await Promise.all([
+      boundedOf((count) => reads.practiceAreas(0, count), readPracticeArea),
+      jurisdictionsBounded(reads),
+    ]);
     return Object.freeze({
       status: "ready",
       versions: Object.freeze(
@@ -3500,6 +3522,23 @@ export async function resolveIntakeConfiguration(
               (q) => q.kind === "practice_area",
             ) ?? false)
           : null,
+      currentDefinition:
+        current.length === 1
+          ? (current[0].definition as Readonly<Record<string, unknown>>)
+          : null,
+      publishedKinds: Object.freeze(publishedKinds),
+      listedKeys: Object.freeze([
+        ...new Set([
+          ...list.items.map((q) => q.versionKey),
+          ...current.map((q) => q.versionKey),
+        ]),
+      ]),
+      previewAreas: Object.freeze(
+        (areas?.items ?? []).filter((a) => a.active).map((a) => a.name),
+      ),
+      previewJurisdictions: Object.freeze(
+        (jurisdictions?.items ?? []).map((j) => j.name),
+      ),
     });
   } catch {
     return UNAVAILABLE;

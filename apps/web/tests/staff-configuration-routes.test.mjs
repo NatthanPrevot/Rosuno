@@ -41,6 +41,7 @@ import {
   addPolicyType,
   addPolicyVersion,
   addPracticeArea,
+  addQuestionSet,
   addReviewIntake,
   addStaff,
   addSubcategory,
@@ -2347,4 +2348,64 @@ test("SR-19. a development configuration whose settings the database's approval 
     }),
   );
   assert.equal(draftState.status, "recorded");
+});
+
+test("SR-20. Forms & intake: the builder lists the version in force, posts only the version key and the canonical definition to the existing publication, says the intake rules before publishing, and previews with the client's renderer outside the form", async () => {
+  const { w, admin } = world();
+  addQuestionSet(w, 1);
+  const latest = addQuestionSet(w, 2);
+  const view = await render(
+    "app/staff/intake-configuration/page.tsx",
+    sources(w, admin),
+    firstPage,
+  );
+  assert.ok(view.text.includes("Client intake"));
+  assert.ok(view.text.includes("Synthetic practice-area prompt"));
+  assert.ok(view.text.includes("Synthetic choice prompt"));
+  assert.ok(
+    view.text.includes(
+      "A new substantive question, or any question about other parties, needs the owner's authorization before it is published (intake rules).",
+    ),
+  );
+  assert.ok(view.text.includes("Publish new version…"));
+  // The one form posts exactly two named fields: the key made from the
+  // current one, and the definition, unchanged until edited.
+  const forms = [...view.html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/g)].map(
+    (m) => m[0],
+  );
+  assert.equal(forms.length, 1);
+  assert.deepEqual(
+    [...forms[0].matchAll(/name="([^"]+)"/g)].map((m) => m[1]),
+    ["version_key", "definition"],
+  );
+  assert.ok(forms[0].includes('name="version_key" value="synthetic-v3"'));
+  const posted = /name="definition" value="([^"]*)"/
+    .exec(forms[0])[1]
+    .replaceAll("&quot;", '"')
+    .replaceAll("&amp;", "&");
+  assert.deepEqual(JSON.parse(posted), latest.definition);
+  // The JSON is shown only under Technical details.
+  const technical = forms[0].indexOf("<summary>Technical details</summary>");
+  assert.ok(forms[0].indexOf("The definition as JSON") > technical);
+  // The preview is drawn with the client's question renderer, inert and
+  // outside the form (its fields are never posted).
+  const preview = view.html.slice(view.html.indexOf("What the client sees"));
+  assert.match(preview, /<fieldset class="st-ib-frame" disabled="">/);
+  assert.ok(preview.includes("Synthetic not sure"));
+  assert.ok(preview.includes("Synthetic two"));
+  assert.equal(view.html.includes("style="), false);
+  // Nothing published yet: an empty builder (no question, no wording).
+  const empty = createWorld();
+  addJurisdiction(empty, 1, "SYN_A");
+  const owner = addStaff(empty, 10);
+  grant(empty, owner.userId, "manage_intake_configuration");
+  const first = await render(
+    "app/staff/intake-configuration/page.tsx",
+    sources(empty, owner),
+    firstPage,
+  );
+  assert.ok(first.text.includes("No question yet."));
+  assert.ok(
+    first.html.includes('name="version_key" value="intake-questions-v1"'),
+  );
 });

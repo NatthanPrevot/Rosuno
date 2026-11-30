@@ -38,7 +38,6 @@ import {
   type IntakeChange,
   type QuestionView,
 } from "../../../../src/application/client-intake.ts";
-import { NOT_SURE } from "../../../../src/application/intake-question-set.ts";
 import {
   INITIAL_PLAYBACK_STATE,
   INITIAL_VOICE_MEMO_STATE,
@@ -46,10 +45,7 @@ import {
 import {
   Alert,
   Button,
-  Choice,
   Cluster,
-  FieldGroup,
-  SelectField,
   Stack,
   Text,
   TextAreaField,
@@ -60,6 +56,9 @@ import {
   suggestionMessage,
 } from "../../../../src/presentation/client-intake-labels.ts";
 import { keepEntries } from "../../../../src/presentation/form-entries.ts";
+// DEV-001 release 4 (pass 15b): one question as the client answers it, shared
+// with the staff intake builder's preview (the same renderer).
+import { IntakeQuestionField } from "../../../../src/presentation/intake-question-field.tsx";
 import {
   playbackMessage,
   voiceMemoMessage,
@@ -94,88 +93,6 @@ function Outcome({ state }: { readonly state: ClientIntakeActionState }) {
 
 function errorsOf(state: ClientIntakeActionState, field: string) {
   return state.status === "invalid" ? state.fieldErrors[field] : undefined;
-}
-
-function FieldErrors({ messages }: { readonly messages?: readonly string[] }) {
-  if (messages === undefined || messages.length === 0) {
-    return null;
-  }
-  return (
-    <Alert tone="error" role="alert">
-      {messages.join(" ")}
-    </Alert>
-  );
-}
-
-function QuestionField({
-  question,
-  state,
-}: {
-  readonly question: QuestionView;
-  readonly state: ClientIntakeActionState;
-}) {
-  const label = question.required
-    ? question.prompt
-    : `${question.prompt} (optional)`;
-  if (question.kind === "practice_area") {
-    return (
-      <SelectField
-        id={question.field}
-        name={question.field}
-        label={label}
-        hint={question.help ?? undefined}
-        errors={errorsOf(state, question.field)}
-        defaultValue={question.value}
-      >
-        <option value="">Choose an answer</option>
-        {question.options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-        <option value={NOT_SURE}>{question.notSureLabel}</option>
-      </SelectField>
-    );
-  }
-  if (question.kind === "jurisdictions") {
-    return (
-      <FieldGroup legend={label} hint={question.help ?? undefined}>
-        {question.options.map((option) => (
-          <Choice
-            key={option.value}
-            type="checkbox"
-            name={question.field}
-            value={option.value}
-            label={option.label}
-            defaultChecked={question.values.includes(option.value)}
-          />
-        ))}
-        <Choice
-          type="checkbox"
-          name={question.field}
-          value={NOT_SURE}
-          label={question.notSureLabel}
-          defaultChecked={question.values.includes(NOT_SURE)}
-        />
-        <FieldErrors messages={errorsOf(state, question.field)} />
-      </FieldGroup>
-    );
-  }
-  return (
-    <FieldGroup legend={label} hint={question.help ?? undefined}>
-      {question.choices.map((choice) => (
-        <Choice
-          key={choice.value}
-          type="radio"
-          name={question.field}
-          value={choice.value}
-          label={choice.label}
-          defaultChecked={question.value === choice.value}
-        />
-      ))}
-      <FieldErrors messages={errorsOf(state, question.field)} />
-    </FieldGroup>
-  );
 }
 
 type IntakeFormProps = {
@@ -221,7 +138,11 @@ export function IntakeForm({
         />
         <input type="hidden" name="version" value={version} />
         {questions.map((question) => (
-          <QuestionField key={question.id} question={question} state={state} />
+          <IntakeQuestionField
+            key={question.id}
+            question={question}
+            errors={errorsOf(state, question.field)}
+          />
         ))}
         <TextAreaField
           id="description"
