@@ -515,11 +515,17 @@ function TimeSelect({
       value={value}
       onChange={(event) => onChange(event.target.value)}
     >
-      {(ends ? TIME_STEPS.slice(1) : TIME_STEPS.slice(0, -1)).map((step) => (
-        <option key={step} value={step}>
-          {timeLabel(step)}
-        </option>
-      ))}
+      {[
+        ...(ends ? TIME_STEPS.slice(1) : TIME_STEPS.slice(0, -1)),
+        // An earlier rule's time between two steps stays choosable.
+        ...(TIME_STEPS.includes(value) ? [] : [value]),
+      ]
+        .sort()
+        .map((step) => (
+          <option key={step} value={step}>
+            {timeLabel(step)}
+          </option>
+        ))}
     </select>
   );
 }
