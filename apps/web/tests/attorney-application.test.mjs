@@ -2397,11 +2397,15 @@ test("23. the entry page is a server-rendered, parameter-free page with one expl
   const code = codeOf(source);
   assert.deepEqual(importsOf(source), [
     "next",
+    // DEV-001 release 4: the one fixed redirect of an application on record
+    // to the application itself (pinned below).
+    "next/navigation",
     "next/server",
-    "react",
     "../../../src/application/attorney-application.ts",
     "../../../src/infrastructure/identity/attorney-application-provisioning.ts",
     "../../../src/infrastructure/identity/server-session-source.ts",
+    // DEV-001 release 4: the design's application frame (presentation only).
+    "../../../src/presentation/applicant-frame.tsx",
     "../../../src/presentation/design-system.tsx",
     // DEV-001 pass 7 (PASS6-SPEC §4 row 31): the public site chrome, for the
     // visitor who is not signed in only (pinned in test 26).
@@ -2411,7 +2415,12 @@ test("23. the entry page is a server-rendered, parameter-free page with one expl
     "./actions.ts",
   ]);
   assert.match(code, /^import type \{ Metadata \} from "next";$/m);
-  assert.match(code, /^import type \{ ReactNode \} from "react";$/m);
+  assert.match(code, /^import \{ redirect \} from "next\/navigation";$/m);
+  assert.equal(code.match(/\bredirect\(/g).length, 1);
+  assert.match(
+    code,
+    /if \(entry\.status === "on-record"\) \{\n(?: {4}\/\/[^\n]*\n)* {4}redirect\("\/attorney\/professional"\);\n {2}\}/,
+  );
   assert.match(
     code,
     /^import \{ requireSteppedUp \} from "\.\.\/\.\.\/account\/gate\.ts";$/m,
@@ -2453,27 +2462,29 @@ test("23. the entry page is a server-rendered, parameter-free page with one expl
     /<input\n\s+type="hidden"\n\s+name=\{ATTORNEY_APPLICATION_INTENT\.field\}\n\s+value=\{ATTORNEY_APPLICATION_INTENT\.value\}\n\s+\/>/,
   );
   assert.doesNotMatch(
-    code,
-    /searchParams|\bparams\b|headers\(|cookies\(|redirect|notFound|next\/navigation|useActionState|useState|useEffect|dangerouslySetInnerHTML|process\.env|\bconsole\b|createSupabaseServerClient|\.from\(|getUser|getClaims|startAttorneyApplication|ATTORNEY_APPLICANT_PROVISIONING|localStorage|sessionStorage|window\.|document\.|\bfetch\s*\(/,
+    code.replace('redirect("/attorney/professional");', ""),
+    /searchParams|\bparams\b|headers\(|cookies\(|redirect\(|notFound|useActionState|useState|useEffect|dangerouslySetInnerHTML|process\.env|\bconsole\b|createSupabaseServerClient|\.from\(|getUser|getClaims|startAttorneyApplication|ATTORNEY_APPLICANT_PROVISIONING|localStorage|sessionStorage|window\.|document\.|\bfetch\s*\(/,
   );
-  // DEV-001: the owner's UI/UX design's breadcrumb adds exactly one fixed
-  // public destination, the For attorneys page, before the others. DEV-001
-  // registration and routing: an application on record continues to the
-  // professional details (the application itself) and its status page, and
-  // the signed-out state offers the attorney registration entry and a
-  // sign-in that returns here.
+  // DEV-001: the owner's UI/UX design's breadcrumb (now drawn by the
+  // application frame, its one fixed link to the For attorneys page). DEV-001
+  // registration and routing: the signed-out state offers the attorney
+  // registration entry and a sign-in that returns here. DEV-001 release 4:
+  // an application on record continues in the application itself (the
+  // redirect pinned above).
   assert.deepEqual(
     [...new Set([...code.matchAll(/href="([^"]*)"/g)].map((m) => m[1]))],
     [
-      "/for-attorneys",
       "/",
-      "/attorney/professional",
-      "/attorney/application",
       "/sign-up?path=attorney",
       "/sign-in?continuation=%2Fattorney%2Fapply",
     ],
   );
-  assert.equal(code.match(/href="\/for-attorneys"/g).length, 1);
+  assert.equal(
+    read("src/presentation/applicant-frame.tsx").match(
+      /href="\/for-attorneys"/g,
+    ).length,
+    1,
+  );
   assert.doesNotMatch(code, /href=\{/);
 });
 
@@ -2645,6 +2656,17 @@ async function buildHarness() {
       { "react/jsx-runtime": jsxRuntime },
     ),
   );
+  // DEV-001 release 4: the real application frame (presentation only).
+  write(
+    "applicant-frame.mjs",
+    relink(
+      transpile(
+        read("src/presentation/applicant-frame.tsx"),
+        "applicant-frame.tsx",
+      ),
+      { "react/jsx-runtime": jsxRuntime },
+    ),
+  );
   // DEV-001 pass 7: the real public site chrome (presentation only).
   write(
     "site-chrome.mjs",
@@ -2657,12 +2679,16 @@ async function buildHarness() {
     "page.mjs",
     relink(transpile(read("app/attorney/apply/page.tsx"), "page.tsx"), {
       "react/jsx-runtime": jsxRuntime,
+      "next/navigation": target("next-navigation.mjs"),
       "next/server": target("next-server.mjs"),
       "../../../src/application/attorney-application.ts": application,
       "../../../src/infrastructure/identity/attorney-application-provisioning.ts":
         target("wiring.mjs"),
       "../../../src/infrastructure/identity/server-session-source.ts":
         target("wiring.mjs"),
+      "../../../src/presentation/applicant-frame.tsx": target(
+        "applicant-frame.mjs",
+      ),
       "../../../src/presentation/design-system.tsx":
         target("design-system.mjs"),
       "../../../src/presentation/site-chrome.tsx": target("site-chrome.mjs"),
@@ -2718,12 +2744,28 @@ function wire({
   return { db, reads, writes };
 }
 
+// DEV-001 release 4: an application on record is redirected to the
+// application itself, so it renders nothing; the redirect is returned.
 async function renderPage(options, props) {
   const state = wire(options);
-  const element = await harness.page.default(props);
+  let element;
+  try {
+    element = await harness.page.default(props);
+  } catch (error) {
+    if (error instanceof harness.SyntheticRedirect) {
+      return {
+        ...state,
+        html: null,
+        redirected: error.message,
+        log: [...harness.wiring.log],
+      };
+    }
+    throw error;
+  }
   return {
     ...state,
     html: renderToStaticMarkup(element),
+    redirected: null,
     log: [...harness.wiring.log],
   };
 }
@@ -2765,10 +2807,26 @@ function assertNoPrivateData(html, name) {
   }
 }
 
+// DEV-001 release 4: the two fixed texts that say what the application asks
+// for and how review works; they name the licence, insurance, fees and hours
+// the application concerns, advertise nothing, and say that nothing is
+// verified, approved or made visible by starting or submitting.
+const WHAT_YOU_NEED =
+  "Your licence details The jurisdiction and bar or licence number of each admission you hold. Your insurance Your professional liability insurer and, if you have them to hand, the policy dates and limits. A few words about you A short headline and biography for your profile, and a photo if you like. Your phone With an authenticator app, to secure your account. We&#x27;ll show you how.";
+const HOW_REVIEW_WORKS =
+  "How review works You can stop at any point: what you add is kept, and nothing is sent to Rosuno until you submit. Rosuno then reviews your application and checks your licences and insurance against their sources. If anything more is needed, you&#x27;ll see the request here and by email. Starting or submitting an application doesn&#x27;t verify or approve you, and approval alone doesn&#x27;t make you visible to clients: after approval you set your fees and hours, and your profile is listed where your licence and eligibility allow. Review timing isn&#x27;t promised. [per review policy]";
+
 // The page advertises no marketplace, paid service, scheduling, or account
 // creation, and claims no verification, approval, or eligibility.
 function assertNoAdvertisedCapability(html, name) {
-  const text = textOf(html);
+  const text = textOf(html)
+    .replace(STEPS_TEXT, " ")
+    .replace(WHAT_YOU_NEED, " ")
+    .replace(HOW_REVIEW_WORKS, " ")
+    .replace(
+      "Next, you&#x27;ll secure your account with an authenticator app, then add your licences.",
+      " ",
+    );
   assert.doesNotMatch(
     text,
     /sign[ -]?up|create (?:an |your )?account|regist|onboard|complian|consultation|earning|payout|payment|\bfee|\bpaid\b|price|schedul|calendar|appointment|\bbook|licen[cs]e|insurance/i,
@@ -2787,13 +2845,11 @@ function assertNoAdvertisedCapability(html, name) {
 // hold an application.
 const BREADCRUMB =
   '<nav class="crumbs" aria-label="Breadcrumb"><a href="/for-attorneys">For attorneys</a><span aria-hidden="true">/</span><span class="l-cink" aria-current="page">Apply</span></nav>';
-// DEV-001 (hosted-test D8): an application on record is shown without the
-// start steps, which the entry page cannot keep current; its progress is on
-// the application pages it links.
-const STEPS_TEXT = {
-  "Start an attorney application":
-    "1 Start your application 2 Professional details 3 Review by Rosuno One application is kept per account. Step 1 of 3",
-};
+// DEV-001 release 4: the start is the application's first step, Welcome,
+// in the design's step list of the whole application; nothing else can be
+// opened from it.
+const STEPS_TEXT =
+  "1 Welcome 2 Secure your account 3 Licences 4 Practice areas 5 Insurance 6 About you 7 Review &amp; submit One application is kept per account. Step 1 of 7";
 
 // DEV-001 pass 7 (PASS6-SPEC §4 row 31): the visitor's page sits inside the
 // public site chrome (the visitor header first, the footer last, once each);
@@ -2817,7 +2873,7 @@ function withoutSiteChrome(html, name) {
   };
 }
 
-function assertFrame(html, title, name) {
+function assertFrame(html, title, name, stepped = false) {
   assert.ok(
     html.startsWith(
       `<div class="rz l-bgpaper-minh100vh rz-apply"><div class="wrap ap-wrap l-pt32-pb88-mw1200">${BREADCRUMB}<div class="row between ap-title l-mt12-aiflex-end"><h1 class="h2 ap-h1 l-fs38" id="attorney-application-title">${title}</h1></div>`,
@@ -2826,25 +2882,30 @@ function assertFrame(html, title, name) {
   );
   assert.equal(html.match(/<h1\b/g).length, 1, name);
   assert.equal(html.split(BREADCRUMB).length, 2, name);
-  const stepped = Object.hasOwn(STEPS_TEXT, title);
   assert.equal(html.includes('aria-label="Application steps"'), stepped, name);
   assert.ok(
     textOf(html).startsWith(
       stepped
-        ? `For attorneys / Apply ${title} ${STEPS_TEXT[title]} `
+        ? `For attorneys / Apply ${title} ${STEPS_TEXT} `
         : `For attorneys / Apply ${title} `,
     ),
     name,
   );
+  // No applicant navigation before an application exists.
+  assert.equal(html.includes("rz-apnav"), false, name);
   assertNoPrivateData(html, name);
   assertNoAdvertisedCapability(html, name);
 }
 
-const MEANING = "An application is not verification";
+// DEV-001 release 4: what starting does not do, in plain words.
+const MEANING =
+  "Starting or submitting an application doesn&#x27;t verify or approve you";
 
 test("25. a signed-in account that can start sees one accessible form posting only the fixed intent to the server action", async () => {
   const { html, log, db } = await renderPage();
-  assertFrame(html, "Start an attorney application", "can-start");
+  assertFrame(html, "Apply to join Rosuno", "can-start", true);
+  assert.ok(textOf(html).includes(WHAT_YOU_NEED));
+  assert.ok(textOf(html).includes(HOW_REVIEW_WORKS));
   // P3-003: only a would-be start consults whether the privileged boundary
   // is configured, without building it.
   assert.deepEqual(log, [
@@ -2873,7 +2934,7 @@ test("25. a signed-in account that can start sees one accessible form posting on
   assert.equal(html.match(/<button\b/g).length, 1);
   assert.ok(
     html.includes(
-      '<button class="btn btn-ink" data-variant="primary" type="submit">Start attorney application</button>',
+      '<button class="btn btn-ink" data-variant="primary" type="submit">Start my application</button>',
     ),
   );
   assert.ok(textOf(html).includes(MEANING));
@@ -2884,31 +2945,25 @@ test("25. a signed-in account that can start sees one accessible form posting on
 });
 
 test("26. on-record, anonymous, denied, and unavailable requests each render one fixed state, with no form, whatever the reason", async () => {
+  // DEV-001 release 4: an application on record continues in the
+  // application itself, which decides its own access and opens its next
+  // step; nothing is rendered here and nothing is written.
   for (const state of ON_RECORD_STATES) {
-    const { html, log } = await renderPage({
+    const { html, log, redirected, writes } = await renderPage({
       db: memoryDatabase({
         attorneys: [attorneyProfile({ profile_state: state })],
       }),
     });
-    assertFrame(html, "Attorney application on record", state);
-    assert.deepEqual(log, ["connection", "session", "account", "records"]);
-    // DEV-001 registration and routing: an application on record continues
-    // to the professional details (the application itself) and links its
-    // status page; each decides its own access.
-    assert.deepEqual(
-      hrefsOf(html),
-      [
-        "/for-attorneys",
-        "/attorney/professional",
-        "/attorney/application",
-        "/",
-      ],
-      state,
-    );
-    assert.match(html, /role="status"/);
-    // The stage itself is shown only by the workspace.
-    assert.doesNotMatch(textOf(html), /Under review|Approved|Applicant\b/);
-    assert.equal(html.includes("<form"), false);
+    assert.equal(html, null, state);
+    assert.equal(redirected, "/attorney/professional", state);
+    assert.deepEqual(log, [
+      "connection",
+      "session",
+      "account",
+      "records",
+      ["redirect", "/attorney/professional"],
+    ]);
+    assert.equal(writes.calls.length, 0, state);
   }
   // DEV-001 registration and routing: a visitor who is not signed in is
   // offered the attorney registration entry and a sign-in that returns here
@@ -2933,8 +2988,8 @@ test("26. on-record, anonymous, denied, and unavailable requests each render one
     "/for-attorneys",
     "/sign-up?path=attorney",
     "/sign-in?continuation=%2Fattorney%2Fapply",
-    "/",
   ]);
+  assert.ok(textOf(anonymous.html).includes(WHAT_YOU_NEED));
   assert.ok(textOf(anonymous.html).includes(MEANING));
   assert.equal(anonymous.html.includes("<form"), false);
   const denials = {
@@ -3029,7 +3084,11 @@ test("27. route parameters and a query naming an identity, role, stage, or desti
     const plain = await renderPage(options);
     const entered = await renderPage(options, hostile);
     assert.equal(entered.html, plain.html);
-    assert.equal(entered.html.includes("elsewhere"), false);
+    // DEV-001 release 4: an application on record goes to the one fixed
+    // destination, whatever the query names.
+    assert.equal(entered.redirected, plain.redirected);
+    assert.ok([null, "/attorney/professional"].includes(entered.redirected));
+    assert.equal((entered.html ?? "").includes("elsewhere"), false);
     assert.ok(entered.log.every((entry) => entry !== "provisioning"));
     assert.equal(entered.writes.calls.length, 0);
     assert.equal(

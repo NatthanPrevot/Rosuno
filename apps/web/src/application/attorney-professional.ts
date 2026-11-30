@@ -208,6 +208,10 @@ export type InsuranceView = {
   readonly coverageType: string;
   readonly perOccurrenceLimitMinor: string;
   readonly aggregateLimitMinor: string;
+  // DEV-001 release 4: the same limits as ordinary amounts in the policy's
+  // currency (for example "1000000" or "2500.50"), as the form shows them.
+  readonly perOccurrenceLimit: string;
+  readonly aggregateLimit: string;
   readonly currencyCode: string;
   readonly coverageFrom: string;
   readonly coverageUntil: string;
@@ -432,6 +436,92 @@ function labelOf(
 
 function shown(value: string | number | null): string {
   return value === null ? "" : String(value);
+}
+
+// ---------------------------------------------------------------------------
+// DEV-001 release 4: insurance limits as ordinary amounts
+// ---------------------------------------------------------------------------
+
+const CURRENCY_CODE = /^[A-Z]{3}$/;
+const MAX_LIMIT_MINOR = 9_000_000_000_000;
+
+// How many digits after the decimal point a currency's amounts have (two
+// for most, none for some, three or four for a few), from the runtime's own
+// currency data; two for a code it does not know.
+export function currencyDigitsOf(code: string): number {
+  try {
+    if (!CURRENCY_CODE.test(code)) {
+      return 2;
+    }
+    const digits: unknown = new Intl.NumberFormat("en", {
+      style: "currency",
+      currency: code,
+    }).resolvedOptions().maximumFractionDigits;
+    return typeof digits === "number" &&
+      Number.isInteger(digits) &&
+      digits >= 0 &&
+      digits <= 4
+      ? digits
+      : 2;
+  } catch {
+    return 2;
+  }
+}
+
+// An amount in minor units as the plain amount a person types: the whole
+// part, and the fraction only when it is not zero ("" for none).
+export function amountTextOf(
+  minor: number | null,
+  currency: string | null,
+): string {
+  if (minor === null || !Number.isSafeInteger(minor) || minor < 0) {
+    return "";
+  }
+  const digits = currencyDigitsOf(currency ?? "");
+  if (digits === 0) {
+    return String(minor);
+  }
+  const text = String(minor).padStart(digits + 1, "0");
+  const whole = text.slice(0, -digits);
+  const fraction = text.slice(-digits).replace(/0+$/, "");
+  return fraction === "" ? whole : `${whole}.${fraction}`;
+}
+
+// An ordinary amount as typed ("1000000", "1,000,000", "2 500.50") in the
+// currency's minor units: digits with optional thousands separators (commas
+// or spaces) and at most the currency's own decimal places. It is converted
+// exactly, with no rounding, and bounded as the minor-unit limit always
+// was. Empty is "not stated".
+function optionalAmount(
+  collected: Collected,
+  formData: FormData,
+  field: string,
+  label: string,
+  digits: number,
+): number | null | undefined {
+  const raw = single(formData, field);
+  if (raw === "") {
+    return null;
+  }
+  const text = (raw ?? "").trim().replace(/[ ,\u00a0\u202f]/g, "");
+  const match = /^(\d{1,13})(?:\.(\d+))?$/.exec(text);
+  const fraction = match?.[2] ?? "";
+  if (match === null || fraction.length > digits) {
+    fail(
+      collected,
+      field,
+      digits === 0
+        ? `${label} must be a whole amount, such as 1000000.`
+        : `${label} must be an amount, such as 1000000 or 1,000,000.00.`,
+    );
+    return undefined;
+  }
+  const minor = Number(match[1] + fraction.padEnd(digits, "0"));
+  if (!Number.isSafeInteger(minor) || minor > MAX_LIMIT_MINOR) {
+    fail(collected, field, `${label} is too large.`);
+    return undefined;
+  }
+  return minor;
 }
 
 const EVALUATION_COLUMNS_SHOWN = [
@@ -831,6 +921,14 @@ export async function resolveProfessionalSetup(
             coverageType: shown(record.coverageType),
             perOccurrenceLimitMinor: shown(record.perOccurrenceLimitMinor),
             aggregateLimitMinor: shown(record.aggregateLimitMinor),
+            perOccurrenceLimit: amountTextOf(
+              record.perOccurrenceLimitMinor,
+              record.currencyCode,
+            ),
+            aggregateLimit: amountTextOf(
+              record.aggregateLimitMinor,
+              record.currencyCode,
+            ),
             currencyCode: shown(record.currencyCode),
             coverageFrom: shown(record.coverageFrom),
             coverageUntil: shown(record.coverageUntil),
@@ -1353,20 +1451,6 @@ function insuranceClaimOf(
     "Coverage type",
     80,
   );
-  const perOccurrence = optionalCount(
-    collected,
-    formData,
-    "per_occurrence_limit_minor",
-    "Per-claim limit",
-    9_000_000_000_000,
-  );
-  const aggregate = optionalCount(
-    collected,
-    formData,
-    "aggregate_limit_minor",
-    "Aggregate limit",
-    9_000_000_000_000,
-  );
   const currencyRaw = single(formData, "currency_code");
   const currency =
     currencyRaw === ""
@@ -1374,14 +1458,31 @@ function insuranceClaimOf(
       : (currencyRaw?.trim().toUpperCase() ?? undefined);
   if (
     currency !== null &&
-    (currency === undefined || !/^[A-Z]{3}$/.test(currency))
+    (currency === undefined || !CURRENCY_CODE.test(currency))
   ) {
     fail(
       collected,
       "currency_code",
-      "Currency must be a three-letter code, such as one used on the policy.",
+      "Choose the currency the policy states its limits in.",
     );
   }
+  // DEV-001 release 4: the limits are typed as ordinary amounts in that
+  // currency and converted here to its minor units, exactly.
+  const digits = currencyDigitsOf(typeof currency === "string" ? currency : "");
+  const perOccurrence = optionalAmount(
+    collected,
+    formData,
+    "per_occurrence_limit",
+    "Per-claim limit",
+    digits,
+  );
+  const aggregate = optionalAmount(
+    collected,
+    formData,
+    "aggregate_limit",
+    "Total limit",
+    digits,
+  );
   if ((perOccurrence !== null || aggregate !== null) && currency === null) {
     fail(
       collected,

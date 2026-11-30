@@ -59,8 +59,13 @@
 // this week, this month, this year, each a whole UTC period of the
 // dashboard's own clock reading, the activity read's own bound of 366 days):
 // the one query value read, period, only chooses it, read strictly.
+//
+// DEV-001 release 4 (UX plan WP1 1.1): an attorney who is not approved is
+// sent to the applicant hub (the application status page, in the design's
+// application frame) instead of the Overview.
 
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
@@ -335,6 +340,9 @@ function todosOf(
   }
   return todos;
 }
+
+// DEV-001 release 4: the applicant hub, for an attorney not approved yet.
+const APPLICANT_HUB = "/attorney/application";
 
 function GateFrame({ children }: { readonly children: ReactNode }) {
   return (
@@ -615,10 +623,13 @@ export default async function AttorneyDashboardPage({
     ATTORNEY_WORKSPACE_SOURCES,
     period,
   );
-  // DEV-001 pass 3 (A-WS-3): before approval the banner says what starts
-  // after approval; the empty request and consultation cards are not shown.
-  const notApproved = activity.status === "not-approved";
-  if (activity.status !== "ready" && activity.status !== "not-approved") {
+  // DEV-001 release 4 (UX plan WP1 1.1): an attorney who is not approved
+  // has no workspace Overview yet: the applicant hub (the application
+  // status, in the application frame) is where the application continues.
+  if (activity.status === "not-approved") {
+    redirect(APPLICANT_HUB);
+  }
+  if (activity.status !== "ready") {
     await logRequestEvent("warn", "attorney_dashboard.unavailable", {
       route: "/attorney/dashboard",
       operation: "resolveAttorneyActivity",
@@ -669,67 +680,55 @@ export default async function AttorneyDashboardPage({
       waiting={waiting}
     >
       <LiveRefresh seconds={15} />
-      {activity.status === "not-approved" ? (
-        <p className="w-note info aw-blocker" role="note">
-          Your attorney profile is not approved yet, so requests, consultations
-          and Talk Now start after approval.{" "}
-          <a className="link" href="/attorney/professional">
-            See your application
-          </a>
-        </p>
-      ) : null}
       <p className="xs subtle aw-lead">{DASHBOARD_INTRO}</p>
       <div className="w-ov">
-        {notApproved ? null : (
-          <>
-            <Card
-              id="dashboard-requests"
-              title="Needs your attention"
-              count={waiting === null || waiting === 0 ? undefined : waiting}
-              link={{ href: "/attorney/requests", label: "All requests" }}
-              place="w-z7 w-att"
-            >
-              {requests === null ? (
-                <Unavailable />
-              ) : (
-                <div className="w-ql">
-                  {queue.length === 0 ? (
-                    <Calm
-                      title="You’re all caught up"
-                      note={pendingText(requests.instant, requests.scheduled)}
-                    />
-                  ) : (
-                    queue.map((entry) => (
-                      <QueueRow key={entry.id} entry={entry} now={now} />
-                    ))
-                  )}
-                </div>
-              )}
-            </Card>
-            <Card
-              id="dashboard-consultations"
-              title="Up next"
-              link={{ href: "/attorney/schedule/week", label: "Calendar" }}
-              place="w-z5 w-today"
-            >
-              {consultations === null ? (
-                <Unavailable />
-              ) : current === null ? (
+        <Card
+          id="dashboard-requests"
+          title="Needs your attention"
+          count={waiting === null || waiting === 0 ? undefined : waiting}
+          link={{ href: "/attorney/requests", label: "All requests" }}
+          place="w-z7 w-att"
+        >
+          {requests === null ? (
+            <Unavailable />
+          ) : (
+            <div className="w-ql">
+              {queue.length === 0 ? (
                 <Calm
-                  title="No consultations coming up"
-                  note="Accepted requests appear here."
+                  title="You’re all caught up"
+                  note={pendingText(requests.instant, requests.scheduled)}
                 />
               ) : (
-                <>
-                  <NextUp entry={current} />
-                  {consultations.active.length > 1 ? (
-                    <p className="xs muted">{`${consultations.active.length} consultations are in progress or ready to start.`}</p>
-                  ) : null}
-                </>
+                queue.map((entry) => (
+                  <QueueRow key={entry.id} entry={entry} now={now} />
+                ))
               )}
-            </Card>
-          </>
-        )}
+            </div>
+          )}
+        </Card>
+        <Card
+          id="dashboard-consultations"
+          title="Up next"
+          link={{ href: "/attorney/schedule/week", label: "Calendar" }}
+          place="w-z5 w-today"
+        >
+          {consultations === null ? (
+            <Unavailable />
+          ) : current === null ? (
+            <Calm
+              title="No consultations coming up"
+              note="Accepted requests appear here."
+            />
+          ) : (
+            <>
+              <NextUp entry={current} />
+              {consultations.active.length > 1 ? (
+                <p className="xs muted">{`${consultations.active.length} consultations are in progress or ready to start.`}</p>
+              ) : null}
+            </>
+          )}
+        </Card>
+
         <Card
           id="dashboard-performance"
           title="Performance"
@@ -764,7 +763,6 @@ export default async function AttorneyDashboardPage({
                 : activityLabelOf(choice, period.from).phrase
             }
             activity={activity.status === "ready" ? activity.activity : null}
-            afterApproval={activity.status === "not-approved"}
           />
           <p className="lbl aw-perf-ledger">Earnings in the ledger</p>
           {earnings === null ? (
@@ -788,39 +786,37 @@ export default async function AttorneyDashboardPage({
             <span className="xs subtle grow">{EARNINGS_NOTE}</span>
           </div>
         </Card>
-        {notApproved ? null : (
-          <Card
-            id="dashboard-coming"
-            title="Coming up"
-            count={consultations === null ? undefined : coming.length}
-            link={{
-              href: "/attorney/consultations",
-              label: "All consultations",
-            }}
-            place="w-z5 w-up"
-          >
-            {consultations === null ? (
-              <Unavailable />
-            ) : (
-              <div className="w-uplw">
-                <div
-                  className="w-upl"
-                  tabIndex={0}
-                  role="region"
-                  aria-labelledby="dashboard-coming"
-                >
-                  {coming.length === 0 ? (
-                    <p className="sm muted aw-none">Nothing else booked yet.</p>
-                  ) : (
-                    coming.map((entry) => (
-                      <ComingRow key={entry.id} entry={entry} />
-                    ))
-                  )}
-                </div>
+        <Card
+          id="dashboard-coming"
+          title="Coming up"
+          count={consultations === null ? undefined : coming.length}
+          link={{
+            href: "/attorney/consultations",
+            label: "All consultations",
+          }}
+          place="w-z5 w-up"
+        >
+          {consultations === null ? (
+            <Unavailable />
+          ) : (
+            <div className="w-uplw">
+              <div
+                className="w-upl"
+                tabIndex={0}
+                role="region"
+                aria-labelledby="dashboard-coming"
+              >
+                {coming.length === 0 ? (
+                  <p className="sm muted aw-none">Nothing else booked yet.</p>
+                ) : (
+                  coming.map((entry) => (
+                    <ComingRow key={entry.id} entry={entry} />
+                  ))
+                )}
               </div>
-            )}
-          </Card>
-        )}
+            </div>
+          )}
+        </Card>
         <Card id="dashboard-alerts" title="Recent updates" place="w-rec">
           {/* DEV-001 pass 11 (A-UP-2): the newest Notifications, then the
               alerts under their own label. */}

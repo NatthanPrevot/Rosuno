@@ -892,6 +892,29 @@ function withoutQueuePageQuery(code) {
   return rest;
 }
 
+// DEV-001 release 4: the professional page's one query value, step, which
+// only chooses which step of the guided application is shown (read
+// strictly against its fixed list by wizardStepOf, pinned in
+// tests/m4-routes.test.mjs); it is the page's one request input.
+const PROFESSIONAL_STEP_QUERY = Object.freeze([
+  "export default async function ProfessionalSetupPage({\n  searchParams,\n}: {\n  readonly searchParams: Promise<{ readonly step?: string | string[] }>;\n}) {",
+  "requested={(await searchParams).step}",
+]);
+
+function withoutProfessionalStepQuery(code) {
+  assert.equal(code.match(/\bsearchParams\b/g)?.length, 3);
+  let rest = code;
+  for (const exact of PROFESSIONAL_STEP_QUERY) {
+    assert.equal(rest.split(exact).length, 2, exact);
+    rest = rest.replace(exact, "");
+  }
+  assert.match(
+    code,
+    /function wizardStepOf\(value: unknown\): WizardStep \| null \{\n {2}return typeof value === "string" &&\n {4}\(WIZARD_STEPS as readonly string\[\]\)\.includes\(value\)\n {4}\? \(value as WizardStep\)\n {4}: null;\n\}/,
+  );
+  return rest;
+}
+
 test("M4-I5. the new routes are exactly these files, server-rendered per request, unindexed, and read no request input of their own", () => {
   assert.deepEqual(
     filesIn("app/attorney/professional/"),
@@ -905,7 +928,9 @@ test("M4-I5. the new routes are exactly these files, server-rendered per request
     const code =
       file === "app/staff/verification/page.tsx"
         ? withoutQueuePageQuery(codeOf(read(file)))
-        : codeOf(read(file));
+        : file === "app/attorney/professional/page.tsx"
+          ? withoutProfessionalStepQuery(codeOf(read(file)))
+          : codeOf(read(file));
     assert.doesNotMatch(read(file), /["']use (?:client|server)["']/, file);
     assert.match(code, /robots: \{ index: false, follow: false \},/, file);
     assert.ok(code.indexOf("await connection();") > 0, file);

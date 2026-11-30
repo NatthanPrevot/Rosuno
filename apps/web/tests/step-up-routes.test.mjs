@@ -1136,7 +1136,13 @@ test("S2-R11. a stopped attorney or staff page redirects before it reads anythin
       { params: Promise.resolve({ version: "x" }) },
     ],
     ["app/attorney/page.tsx", "attorney", undefined],
-    ["app/attorney/professional/page.tsx", "attorney", undefined],
+    // DEV-001 release 4: with its query values, as Next.js always passes
+    // them (the guided application's step).
+    [
+      "app/attorney/professional/page.tsx",
+      "attorney",
+      { searchParams: Promise.resolve({ step: "licences" }) },
+    ],
   ]) {
     const page = await gatedHarness.load(path);
     resetGated();

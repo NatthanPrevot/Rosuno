@@ -174,9 +174,12 @@ test("AL-4. the sign-in and sign-up pages keep their one form and fixed messages
     apply.indexOf('if (entry.status === "sign-in-required") {'),
     apply.indexOf('if (entry.status === "denied") {'),
   );
+  // DEV-001 release 4: the design's application frame, now the shared
+  // presentation (src/presentation/applicant-frame.tsx), with no applicant
+  // navigation before an application exists.
   assert.match(
     visitor,
-    /return \(\n\s+<SitePage session="anonymous">\n\s+<ApplicationFrame title="Apply to join Rosuno">/,
+    /return \(\n\s+<SitePage session="anonymous">\n\s+<ApplicantFrame\n\s+title="Apply to join Rosuno"\n\s+titleId=\{TITLE_ID\}\n\s+area=\{null\}\n\s+>/,
   );
   assert.equal(
     apply

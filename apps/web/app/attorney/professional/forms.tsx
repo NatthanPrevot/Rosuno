@@ -12,6 +12,14 @@
 // WebP image, checked here for its type and size before anything is sent,
 // then inspected again on the server; the configured acknowledgment, when
 // there is one, confirmed with its own checkbox) and its removal.
+//
+// DEV-001 release 4 (guided application): plain labels; years of experience
+// is chosen from a list (0 to 60, keeping a value already on record); the
+// optional licence and insurance details sit under "More details
+// (optional)"; and the insurance limits are typed as ordinary amounts with
+// the currency chosen by name, which the server converts to minor units
+// with the same bounds. The same fields are posted under the same rules
+// otherwise.
 
 import { useActionState, useState, type FormEvent } from "react";
 
@@ -30,6 +38,7 @@ import {
   Button,
   Choice,
   Cluster,
+  Disclosure,
   FieldGroup,
   SelectField,
   Stack,
@@ -59,7 +68,8 @@ function Outcome({ state }: { readonly state: ProfessionalActionState }) {
     case "saved":
       return (
         <Alert tone="success" title="Saved" role="status">
-          Your change is saved. It is a claim for review, not a verification.
+          Your change is saved. Rosuno checks it when it reviews your
+          application; saving it doesn&apos;t verify anything.
         </Alert>
       );
     case "invalid":
@@ -76,8 +86,8 @@ function Outcome({ state }: { readonly state: ProfessionalActionState }) {
           title="This can no longer be changed here"
           role="alert"
         >
-          Claims change only while your application is in the applicant stage
-          and before review staff record a source check for them.
+          Details can be changed only before you submit your application, and
+          only until Rosuno has checked them.
         </Alert>
       );
     case "not-saved":
@@ -143,8 +153,16 @@ type DetailsProps = {
   readonly yearsEditable: boolean;
 };
 
+// DEV-001 release 4: years of experience from a list, 0 to 60; a value
+// already on record outside that range stays chosen.
+const YEARS = Object.freeze(Array.from({ length: 61 }, (_, n) => String(n)));
+
 export function DetailsForm(props: DetailsProps) {
   const [state, formAction, pending] = useForm(saveDetails);
+  const years =
+    props.yearsExperience !== "" && !YEARS.includes(props.yearsExperience)
+      ? [...YEARS, props.yearsExperience]
+      : YEARS;
   return (
     <form action={formAction}>
       <Stack>
@@ -152,7 +170,8 @@ export function DetailsForm(props: DetailsProps) {
         <TextField
           id="details-display-name"
           name="display_name"
-          label="Display name"
+          label="Name shown to clients"
+          hint="Usually your full professional name."
           defaultValue={props.displayName}
           maxLength={120}
           autoComplete="name"
@@ -162,6 +181,7 @@ export function DetailsForm(props: DetailsProps) {
           id="details-headline"
           name="headline"
           label="Professional headline"
+          hint="One line that sums up how you help clients."
           defaultValue={props.headline}
           maxLength={160}
           errors={errorsOf(state, "headline")}
@@ -169,25 +189,32 @@ export function DetailsForm(props: DetailsProps) {
         <TextAreaField
           id="details-bio"
           name="bio"
-          label="Biography"
+          label="About you"
+          hint="A few sentences about your experience and how you work with clients."
           defaultValue={props.bio}
           maxLength={2000}
           rows={5}
           errors={errorsOf(state, "bio")}
         />
         {props.yearsEditable ? (
-          <TextField
+          <SelectField
             id="details-years"
             name="years_experience"
-            label="Years of experience"
-            inputMode="numeric"
+            label="Years in practice"
             defaultValue={props.yearsExperience}
             errors={errorsOf(state, "years_experience")}
-          />
+          >
+            <option value="">Choose</option>
+            {years.map((n) => (
+              <option key={n} value={n}>
+                {n === "1" ? "1 year" : `${n} years`}
+              </option>
+            ))}
+          </SelectField>
         ) : null}
         <Cluster>
           <Button variant="primary" type="submit" disabled={pending}>
-            Save profile details
+            Save
           </Button>
         </Cluster>
       </Stack>
@@ -221,6 +248,9 @@ export function LicenseForm({ jurisdictions, license }: LicenseFormProps) {
   const [state, formAction, pending] = useForm(saveLicense);
   const prefix =
     license === undefined ? "license-new" : `license-${license.id}`;
+  const optionalErrors = ["license_type", "effective_from", "effective_until"]
+    .map((field) => errorsOf(state, field))
+    .some((errors) => errors !== undefined && errors.length > 0);
   return (
     <form action={formAction}>
       <Stack>
@@ -229,7 +259,7 @@ export function LicenseForm({ jurisdictions, license }: LicenseFormProps) {
         <SelectField
           id={`${prefix}-jurisdiction`}
           name="jurisdiction_id"
-          label="Licensing jurisdiction"
+          label="Where you're licensed"
           defaultValue={license?.jurisdictionId ?? ""}
           required
           errors={errorsOf(state, "jurisdiction_id")}
@@ -239,39 +269,54 @@ export function LicenseForm({ jurisdictions, license }: LicenseFormProps) {
         <TextField
           id={`${prefix}-number`}
           name="license_number"
-          label="License or bar number"
+          label="Bar or licence number"
+          hint="As it appears on the licensing authority's records."
           defaultValue={license?.licenseNumber ?? ""}
           maxLength={64}
           required
           errors={errorsOf(state, "license_number")}
         />
-        <TextField
-          id={`${prefix}-type`}
-          name="license_type"
-          label="License type (optional)"
-          defaultValue={license?.licenseType ?? ""}
-          maxLength={80}
-          errors={errorsOf(state, "license_type")}
-        />
-        <TextField
-          id={`${prefix}-from`}
-          name="effective_from"
-          type="date"
-          label="Admission or effective date (optional)"
-          defaultValue={license?.effectiveFrom ?? ""}
-          errors={errorsOf(state, "effective_from")}
-        />
-        <TextField
-          id={`${prefix}-until`}
-          name="effective_until"
-          type="date"
-          label="Expiry date (optional)"
-          defaultValue={license?.effectiveUntil ?? ""}
-          errors={errorsOf(state, "effective_until")}
-        />
+        <Disclosure
+          summary="More details (optional)"
+          open={
+            optionalErrors ||
+            (license !== undefined &&
+              (license.licenseType !== "" ||
+                license.effectiveFrom !== "" ||
+                license.effectiveUntil !== ""))
+          }
+        >
+          <Stack>
+            <TextField
+              id={`${prefix}-type`}
+              name="license_type"
+              label="Licence type"
+              defaultValue={license?.licenseType ?? ""}
+              maxLength={80}
+              errors={errorsOf(state, "license_type")}
+            />
+            <TextField
+              id={`${prefix}-from`}
+              name="effective_from"
+              type="date"
+              label="Date admitted"
+              defaultValue={license?.effectiveFrom ?? ""}
+              errors={errorsOf(state, "effective_from")}
+            />
+            <TextField
+              id={`${prefix}-until`}
+              name="effective_until"
+              type="date"
+              label="Expiry date"
+              hint="Only if your licence has one."
+              defaultValue={license?.effectiveUntil ?? ""}
+              errors={errorsOf(state, "effective_until")}
+            />
+          </Stack>
+        </Disclosure>
         <Cluster>
           <Button variant="primary" type="submit" disabled={pending}>
-            {license === undefined ? "Add license claim" : "Save license claim"}
+            {license === undefined ? "Add this licence" : "Save changes"}
           </Button>
         </Cluster>
       </Stack>
@@ -281,13 +326,38 @@ export function LicenseForm({ jurisdictions, license }: LicenseFormProps) {
 
 type InsuranceFormProps = {
   readonly jurisdictions: readonly Option[];
+  // DEV-001 release 4: the currencies to choose from, each by its name.
+  readonly currencies: readonly Option[];
   readonly record?: InsuranceView;
 };
 
-export function InsuranceForm({ jurisdictions, record }: InsuranceFormProps) {
+const INSURANCE_OPTIONAL_FIELDS = Object.freeze([
+  "policy_reference",
+  "coverage_type",
+  "per_occurrence_limit",
+  "aggregate_limit",
+  "currency_code",
+  "coverage_from",
+  "coverage_until",
+]);
+
+export function InsuranceForm({
+  jurisdictions,
+  currencies,
+  record,
+}: InsuranceFormProps) {
   const [state, formAction, pending] = useForm(saveInsurance);
   const prefix =
     record === undefined ? "insurance-new" : `insurance-${record.id}`;
+  const optionalErrors = INSURANCE_OPTIONAL_FIELDS.map((field) =>
+    errorsOf(state, field),
+  ).some((errors) => errors !== undefined && errors.length > 0);
+  const recordCurrency = record?.currencyCode ?? "";
+  const currencyOptions =
+    recordCurrency !== "" &&
+    !currencies.some((option) => option.value === recordCurrency)
+      ? [...currencies, { value: recordCurrency, label: recordCurrency }]
+      : currencies;
   return (
     <form action={formAction}>
       <Stack>
@@ -296,7 +366,7 @@ export function InsuranceForm({ jurisdictions, record }: InsuranceFormProps) {
         <SelectField
           id={`${prefix}-jurisdiction`}
           name="jurisdiction_id"
-          label="Jurisdiction the coverage applies to"
+          label="Where the cover applies"
           defaultValue={record?.jurisdictionId ?? ""}
           required
           errors={errorsOf(state, "jurisdiction_id")}
@@ -307,79 +377,99 @@ export function InsuranceForm({ jurisdictions, record }: InsuranceFormProps) {
           id={`${prefix}-carrier`}
           name="carrier_name"
           label="Insurer"
+          hint="The company that provides your professional liability insurance."
           defaultValue={record?.carrierName ?? ""}
           maxLength={120}
           required
           errors={errorsOf(state, "carrier_name")}
         />
-        <TextField
-          id={`${prefix}-reference`}
-          name="policy_reference"
-          label="Policy reference (optional)"
-          defaultValue={record?.policyReference ?? ""}
-          maxLength={80}
-          errors={errorsOf(state, "policy_reference")}
-        />
-        <TextField
-          id={`${prefix}-type`}
-          name="coverage_type"
-          label="Coverage type (optional)"
-          defaultValue={record?.coverageType ?? ""}
-          maxLength={80}
-          errors={errorsOf(state, "coverage_type")}
-        />
-        <FieldGroup
-          id={`${prefix}-limits`}
-          legend="Limits (optional)"
-          hint="Enter amounts in the currency's smallest unit, such as cents, exactly as stated on the policy."
+        <Disclosure
+          summary="More details (optional)"
+          open={
+            optionalErrors ||
+            (record !== undefined &&
+              (record.policyReference !== "" ||
+                record.coverageType !== "" ||
+                record.perOccurrenceLimit !== "" ||
+                record.aggregateLimit !== "" ||
+                record.coverageFrom !== "" ||
+                record.coverageUntil !== ""))
+          }
         >
-          <TextField
-            id={`${prefix}-per-claim`}
-            name="per_occurrence_limit_minor"
-            label="Per-claim limit"
-            inputMode="numeric"
-            defaultValue={record?.perOccurrenceLimitMinor ?? ""}
-            errors={errorsOf(state, "per_occurrence_limit_minor")}
-          />
-          <TextField
-            id={`${prefix}-aggregate`}
-            name="aggregate_limit_minor"
-            label="Aggregate limit"
-            inputMode="numeric"
-            defaultValue={record?.aggregateLimitMinor ?? ""}
-            errors={errorsOf(state, "aggregate_limit_minor")}
-          />
-          <TextField
-            id={`${prefix}-currency`}
-            name="currency_code"
-            label="Currency code"
-            maxLength={3}
-            autoCapitalize="characters"
-            defaultValue={record?.currencyCode ?? ""}
-            errors={errorsOf(state, "currency_code")}
-          />
-        </FieldGroup>
-        <TextField
-          id={`${prefix}-from`}
-          name="coverage_from"
-          type="date"
-          label="Coverage start (optional)"
-          defaultValue={record?.coverageFrom ?? ""}
-          errors={errorsOf(state, "coverage_from")}
-        />
-        <TextField
-          id={`${prefix}-until`}
-          name="coverage_until"
-          type="date"
-          label="Coverage end (optional)"
-          defaultValue={record?.coverageUntil ?? ""}
-          errors={errorsOf(state, "coverage_until")}
-        />
+          <Stack>
+            <TextField
+              id={`${prefix}-reference`}
+              name="policy_reference"
+              label="Policy number"
+              defaultValue={record?.policyReference ?? ""}
+              maxLength={80}
+              errors={errorsOf(state, "policy_reference")}
+            />
+            <TextField
+              id={`${prefix}-type`}
+              name="coverage_type"
+              label="Type of cover"
+              defaultValue={record?.coverageType ?? ""}
+              maxLength={80}
+              errors={errorsOf(state, "coverage_type")}
+            />
+            <FieldGroup
+              id={`${prefix}-limits`}
+              legend="Limits"
+              hint="As stated on the policy, for example 1,000,000."
+            >
+              <SelectField
+                id={`${prefix}-currency`}
+                name="currency_code"
+                label="Currency"
+                defaultValue={recordCurrency}
+                errors={errorsOf(state, "currency_code")}
+              >
+                <option value="">Choose a currency</option>
+                {currencyOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </SelectField>
+              <TextField
+                id={`${prefix}-per-claim`}
+                name="per_occurrence_limit"
+                label="Per-claim limit"
+                inputMode="decimal"
+                defaultValue={record?.perOccurrenceLimit ?? ""}
+                errors={errorsOf(state, "per_occurrence_limit")}
+              />
+              <TextField
+                id={`${prefix}-aggregate`}
+                name="aggregate_limit"
+                label="Total limit for the policy period"
+                inputMode="decimal"
+                defaultValue={record?.aggregateLimit ?? ""}
+                errors={errorsOf(state, "aggregate_limit")}
+              />
+            </FieldGroup>
+            <TextField
+              id={`${prefix}-from`}
+              name="coverage_from"
+              type="date"
+              label="Cover starts"
+              defaultValue={record?.coverageFrom ?? ""}
+              errors={errorsOf(state, "coverage_from")}
+            />
+            <TextField
+              id={`${prefix}-until`}
+              name="coverage_until"
+              type="date"
+              label="Cover ends"
+              defaultValue={record?.coverageUntil ?? ""}
+              errors={errorsOf(state, "coverage_until")}
+            />
+          </Stack>
+        </Disclosure>
         <Cluster>
           <Button variant="primary" type="submit" disabled={pending}>
-            {record === undefined
-              ? "Add insurance claim"
-              : "Save insurance claim"}
+            {record === undefined ? "Add this policy" : "Save changes"}
           </Button>
         </Cluster>
       </Stack>

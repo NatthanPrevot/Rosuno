@@ -7,19 +7,39 @@
 // and, in the applicant stage, the staff requests for more information (the
 // existing P3-003 exact-key read), and the page shows the one fixed state
 // that results, in the owner's UI/UX design (UIUX-HANDOFF-P2 build_p8,
-// Apply.dc.html, application status) inside the attorney workspace frame:
-// the application in progress, more information needed (each request as
-// written for the applicant), under review, or approved; a suspended or
-// removed profile sees the frame's own panel without workspace navigation.
-// The page only reads: it changes nothing, reads no route parameter, query,
-// header or cookie of its own, and each linked page decides its own access.
-// Every stage is a record stage only: approval of the application is not
-// verification, eligibility or bookability, which are tracked separately.
+// Apply.dc.html, application status): the application in progress, more
+// information needed (each request as written for the applicant), under
+// review, or approved; a suspended or removed profile sees the frame's own
+// panel without workspace navigation. The page only reads: it changes
+// nothing, reads no route parameter, query, header or cookie of its own, and
+// each linked page decides its own access. Every stage is a record stage
+// only: approval of the application is not verification, eligibility or
+// bookability, which are tracked separately.
+//
+// DEV-001 release 4 (UX plan WP1 1.1 and 1.8): the applicant hub, in the
+// design's application frame with the applicant's own navigation (the
+// attorney workspace's Overview sends every attorney who is not approved
+// here): the design's progress line, then its status cards, each with its
+// pill and next action, from existing reads only: the application (the
+// standing above and the application history), verification (each licence
+// and insurance policy with its recorded check, from the professional
+// setup read), practice areas (each area and jurisdiction, from the
+// practice-area overview), setup (locked until approval; then the
+// attorney's own fees and weekly hours) and Talk Now (its state once
+// approved). A card whose read is unavailable says so; nothing is claimed.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
+import {
+  resolveApplicationHistory,
+  resolveProfessionalSetup,
+  type ClaimVerification,
+} from "../../../src/application/attorney-professional.ts";
+import { resolveAttorneySchedule } from "../../../src/application/attorney-schedule.ts";
+import { resolveAttorneyOffers } from "../../../src/application/consultation-offers.ts";
+import { resolvePracticeAreaOverview } from "../../../src/application/practice-areas.ts";
 import {
   ATTORNEY_STANDING_LABELS,
   resolveAccountStanding,
@@ -27,24 +47,25 @@ import {
   type AttorneyStanding,
 } from "../../../src/application/workspace-routing.ts";
 import { ACCOUNT_STANDING_WITH_REQUESTS } from "../../../src/infrastructure/identity/account-standing-source.ts";
+import { OFFER_SOURCES } from "../../../src/infrastructure/offers/consultation-offer-adapter.ts";
+import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
+import { PRACTICE_AREA_SOURCES } from "../../../src/infrastructure/professional/practice-area-adapter.ts";
+import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
 import {
-  ApplicationTimeline,
-  InformationRequests,
-  type TimelineStep,
-} from "../../../src/presentation/attorney-application.tsx";
-import {
-  AttorneyGate,
-  AttorneyWorkspace,
-  Card,
-  Pill,
-  whenText,
-} from "../../../src/presentation/attorney-workspace.tsx";
+  ApplicantFrame,
+  RecordRow,
+  StatusPill,
+} from "../../../src/presentation/applicant-frame.tsx";
+import { AttorneyGate } from "../../../src/presentation/attorney-workspace.tsx";
 import {
   Alert,
   ButtonLink,
   Cluster,
   Text,
+  type Tone,
 } from "../../../src/presentation/design-system.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
+import { MEMBERSHIP_LABELS } from "../../../src/presentation/practice-area-labels.ts";
 import { requireSteppedUp } from "../../account/gate.ts";
 
 export const metadata: Metadata = {
@@ -54,10 +75,19 @@ export const metadata: Metadata = {
 
 type Stage = "in-progress" | "more-information" | "under-review" | "approved";
 
-// The design's six steps for each stage the workspace admits: the
-// application, its review and outcome, then verification, setup and
-// readiness, which approval never completes on its own.
-function stepsOf(stage: Stage): readonly TimelineStep[] {
+type LifeState = "done" | "cur" | "warn" | "next";
+
+// The design's six steps for each stage the hub admits: the application,
+// its review and outcome, then verification, setup and readiness, which
+// approval never completes on its own.
+function stepsOf(
+  stage: Stage,
+  setupDone: boolean,
+): readonly {
+  readonly title: string;
+  readonly detail: string;
+  readonly state: LifeState;
+}[] {
   const prepared = stage === "under-review" || stage === "approved";
   return [
     {
@@ -72,8 +102,10 @@ function stepsOf(stage: Stage): readonly TimelineStep[] {
           state: "warn",
         }
       : {
-          title: "Professional details",
-          detail: prepared ? "Submitted for review" : "Add and submit",
+          title: prepared ? "Submitted" : "Add and submit",
+          detail: prepared
+            ? "Your details are with Rosuno"
+            : "Your licences, insurance and profile",
           state: prepared ? "done" : "cur",
         },
     {
@@ -92,24 +124,36 @@ function stepsOf(stage: Stage): readonly TimelineStep[] {
       state: stage === "approved" ? "done" : "next",
     },
     {
-      title: "Verification",
-      detail: "Identity, license, standing",
-      state: "next",
+      title: "Setup",
+      detail: "Fees and weekly hours",
+      state:
+        stage === "approved" ? (setupDone ? "done" : "cur") : ("next" as const),
     },
     {
-      title: "Setup and readiness",
+      title: "Readiness",
       detail: "Nothing goes live automatically",
       state: "next",
     },
   ];
 }
 
-const STAGE_TONES = {
-  "in-progress": "information",
-  "more-information": "warning",
-  "under-review": "information",
-  approved: "success",
-} as const;
+const MARKS: Readonly<Record<LifeState, string | null>> = Object.freeze({
+  done: "✓",
+  cur: null,
+  warn: "!",
+  next: null,
+});
+
+const SUBTITLES: Readonly<Record<Stage, string>> = Object.freeze({
+  "in-progress":
+    "Add your licences, insurance and profile, then submit. Nothing is sent to Rosuno until you do.",
+  "more-information":
+    "Rosuno's review team asked for more information. Your review continues once you update and resubmit your application.",
+  "under-review":
+    "Your application is with Rosuno's review team. We'll email you at each step.",
+  approved:
+    "Next: set your fees and weekly hours. You'll appear to clients only once you're verified, eligible and set up.",
+});
 
 const SEPARATE_TRACKS =
   "Application, verification, eligibility, setup and Talk Now readiness are tracked separately — approval of the application alone doesn’t make you visible to clients. Timelines aren’t promised.";
@@ -136,99 +180,526 @@ function ReturnHome() {
   );
 }
 
+// One of the design's status cards.
+function Track({
+  index,
+  name,
+  title,
+  pill,
+  wide = false,
+  note,
+  children,
+}: {
+  readonly index: number;
+  readonly name: string;
+  readonly title: string;
+  readonly pill: ReactNode;
+  readonly wide?: boolean;
+  readonly note: ReactNode;
+  readonly children: ReactNode;
+}) {
+  const id = `status-track-${index}`;
+  return (
+    <section
+      className={
+        wide ? "panel rz-ap-track rz-ap-track--wide" : "panel rz-ap-track"
+      }
+      aria-labelledby={id}
+    >
+      <div className="row between rz-ap-track__head">
+        <span className="rz-ap-track__name">
+          <span className="xs subtle">{`${index} · ${name}`}</span>
+          <h2 className="h4" id={id}>
+            {title}
+          </h2>
+        </span>
+        {pill}
+      </div>
+      <ul className="rz-ap-recs">{children}</ul>
+      <p className="xs subtle">{note}</p>
+    </section>
+  );
+}
+
+function Action({
+  href,
+  children,
+}: {
+  readonly href: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <a className="btn btn-line btn-sm" href={href}>
+      {children}
+    </a>
+  );
+}
+
+function checkPill(verification: ClaimVerification, submitted: boolean) {
+  switch (verification) {
+    case "source_checked":
+      return <StatusPill tone="success">Checked</StatusPill>;
+    case "needs_attention":
+      return <StatusPill tone="error">Needs attention</StatusPill>;
+    default:
+      return submitted ? (
+        <StatusPill tone="warning">Waiting for review</StatusPill>
+      ) : (
+        <StatusPill tone="neutral">Not checked yet</StatusPill>
+      );
+  }
+}
+
+type StatusReads = {
+  readonly setup: Awaited<ReturnType<typeof resolveProfessionalSetup>>;
+  readonly areas: Awaited<ReturnType<typeof resolvePracticeAreaOverview>>;
+  readonly history: Awaited<ReturnType<typeof resolveApplicationHistory>>;
+  readonly offers: Awaited<ReturnType<typeof resolveAttorneyOffers>> | null;
+  readonly schedule: Awaited<ReturnType<typeof resolveAttorneySchedule>> | null;
+};
+
+// The status cards' own reads, each deciding access again: the
+// professional setup, the practice areas and the application history, and
+// once approved the attorney's own offers and schedule.
+async function statusReadsOf(stage: Stage): Promise<StatusReads> {
+  const [setup, areas, history] = await Promise.all([
+    resolveProfessionalSetup(ATTORNEY_PROFESSIONAL_SOURCES),
+    resolvePracticeAreaOverview(PRACTICE_AREA_SOURCES),
+    resolveApplicationHistory(ATTORNEY_PROFESSIONAL_SOURCES),
+  ]);
+  const [offers, schedule] =
+    stage === "approved"
+      ? await Promise.all([
+          resolveAttorneyOffers(OFFER_SOURCES),
+          resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES),
+        ])
+      : [null, null];
+  return { setup, areas, history, offers, schedule };
+}
+
 function StatusPage({
   stage,
   requests,
+  reads,
 }: {
   readonly stage: Stage;
   readonly requests: readonly {
     readonly requestedAt: string;
     readonly message: string;
   }[];
+  readonly reads: StatusReads;
 }) {
+  const approved = stage === "approved";
+  const submitted = stage === "under-review" || approved;
+  const { setup, areas, history, offers, schedule } = reads;
+  const feesDone =
+    offers !== null && offers.status === "ready" && offers.current.length > 0;
+  const hoursDone =
+    schedule !== null &&
+    schedule.status === "ready" &&
+    schedule.rules.length > 0;
+  const submittedAt =
+    history.status === "ready"
+      ? (history.events.find((event) => event.kind === "submitted")
+          ?.occurredAt ?? null)
+      : null;
+  const ready = setup.status === "ready" ? setup : null;
+  const claims = ready === null ? [] : [...ready.licenses, ...ready.insurance];
+  const verificationTone: Tone =
+    claims.length === 0
+      ? "neutral"
+      : claims.some((c) => c.verification === "needs_attention")
+        ? "error"
+        : claims.every((c) => c.verification === "source_checked")
+          ? "success"
+          : submitted
+            ? "warning"
+            : "neutral";
+  const memberships = areas.status === "ready" ? areas.memberships : [];
+  const drafts =
+    areas.status === "ready"
+      ? areas.requests.filter(
+          (r) => r.origin === "application" && r.state === "draft",
+        )
+      : [];
   return (
-    <AttorneyWorkspace
-      section={null}
-      titleId="attorney-application-status-title"
+    <ApplicantFrame
       title={ATTORNEY_STANDING_LABELS[stage]}
-      description="Your attorney application with Rosuno"
-      width="medium"
+      titleId="attorney-application-status-title"
+      area={approved ? null : "status"}
+      lead={<p className="body muted">{SUBTITLES[stage]}</p>}
+      bare
     >
-      <ApplicationTimeline steps={stepsOf(stage)} />
+      <ol className="life rz-ap-life" aria-label="Application progress">
+        {stepsOf(stage, feesDone && hoursDone).map((step, index) => (
+          <li
+            key={step.title}
+            className={step.state === "next" ? undefined : step.state}
+            aria-current={step.state === "cur" ? "step" : undefined}
+          >
+            <span className="ln" aria-hidden="true"></span>
+            <span className="sn" aria-hidden="true">
+              {MARKS[step.state] ?? index + 1}
+            </span>
+            <span className="stack">
+              <span className="sm b">{step.title}</span>
+              <span className="xs subtle">{step.detail}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
       {stage === "more-information" ? (
-        <InformationRequests requests={requests} when={whenText}>
+        <section
+          className="panel rz-ap-info"
+          aria-labelledby="status-info-title"
+        >
+          <h2 className="sm b" id="status-info-title">
+            We need more information
+          </h2>
+          <p className="xs subtle">
+            Rosuno&apos;s review team asked for the following.{" "}
+            <span className="ph">[request wording — per review policy]</span>
+          </p>
+          <ul className="rz-ap-recs">
+            {requests.map((request) => (
+              <RecordRow
+                key={`${request.requestedAt}-${request.message}`}
+                title={request.message}
+                detail={<LocalTime at={request.requestedAt} />}
+              />
+            ))}
+          </ul>
           <Cluster>
             <ButtonLink variant="primary" href="/attorney/professional">
               Update your application
             </ButtonLink>
           </Cluster>
-        </InformationRequests>
+        </section>
       ) : null}
-      <Card id="attorney-application-status-card" title="Where things stand">
-        <Text tone="muted">
-          <Pill tone={STAGE_TONES[stage]}>
-            {ATTORNEY_STANDING_LABELS[stage]}
-          </Pill>
-        </Text>
-        {stage === "in-progress" ? (
-          <>
-            <Text tone="muted">
-              Add your professional details, licences and insurance, then submit
-              your application for review. Nothing is sent to Rosuno until you
-              submit it.
-            </Text>
-            <Cluster>
-              <ButtonLink variant="primary" href="/attorney/professional">
-                Continue your application
-              </ButtonLink>
-            </Cluster>
-          </>
-        ) : null}
-        {stage === "more-information" ? (
-          <Text tone="muted">
-            Your application is back with you. Update what review staff asked
-            for in your professional details, then submit it again.
-          </Text>
-        ) : null}
-        {stage === "under-review" ? (
-          <>
-            <Text tone="muted">
-              Your application has been submitted and Rosuno&apos;s review staff
-              are reviewing it. Your details can&apos;t be changed while it is
-              under review. If more information is needed, it will be shown here
-              and in your professional details.
-            </Text>
-            <Text tone="muted">
-              Review timing isn&apos;t promised.{" "}
-              <span className="ph">[per review policy]</span>
-            </Text>
-            <Cluster>
-              <ButtonLink variant="secondary" href="/attorney/professional">
-                View what you submitted
-              </ButtonLink>
-            </Cluster>
-          </>
-        ) : null}
-        {stage === "approved" ? (
-          <>
-            <Text tone="muted">
-              Your application is approved. Next, complete your professional
-              setup. You&apos;ll appear to clients only once you&apos;re
-              verified, eligible and set up.
-            </Text>
-            <Cluster>
-              <ButtonLink variant="primary" href="/attorney/dashboard">
-                Open attorney workspace
-              </ButtonLink>
-              <ButtonLink variant="secondary" href="/attorney/professional">
-                Professional setup
-              </ButtonLink>
-            </Cluster>
-          </>
-        ) : null}
+      <div className="rz-ap-tracks">
+        <Track
+          index={1}
+          name="Application"
+          title="Rosuno review"
+          pill={
+            <StatusPill
+              tone={
+                approved
+                  ? "success"
+                  : stage === "in-progress"
+                    ? "neutral"
+                    : "warning"
+              }
+            >
+              {approved
+                ? "Approved"
+                : stage === "in-progress"
+                  ? "Not submitted"
+                  : stage === "more-information"
+                    ? "Info needed"
+                    : "Under review"}
+            </StatusPill>
+          }
+          note={
+            <>
+              Rosuno reviews every application. Review timing isn&apos;t
+              promised. <span className="ph">[per review policy]</span>
+            </>
+          }
+        >
+          <RecordRow
+            title="Your application"
+            detail={
+              submittedAt === null ? undefined : (
+                <>
+                  Submitted <LocalTime at={submittedAt} style="date" />
+                </>
+              )
+            }
+            action={
+              stage === "in-progress" ? (
+                <Action href="/attorney/professional">Continue</Action>
+              ) : stage === "more-information" ? (
+                <Action href="/attorney/professional">Update</Action>
+              ) : (
+                <Action href="/attorney/professional?step=review">View</Action>
+              )
+            }
+            pill={
+              submitted ? (
+                <StatusPill tone="success">Sent</StatusPill>
+              ) : stage === "more-information" ? (
+                <StatusPill tone="warning">Waiting on you</StatusPill>
+              ) : (
+                <StatusPill tone="neutral">Not sent yet</StatusPill>
+              )
+            }
+          />
+          <RecordRow
+            title="Review"
+            pill={
+              approved ? (
+                <StatusPill tone="success">Complete</StatusPill>
+              ) : stage === "under-review" ? (
+                <StatusPill tone="warning">In progress</StatusPill>
+              ) : stage === "more-information" ? (
+                <StatusPill tone="warning">Paused</StatusPill>
+              ) : (
+                <StatusPill tone="neutral">After you submit</StatusPill>
+              )
+            }
+          />
+        </Track>
+        <Track
+          index={2}
+          name="Verification"
+          title="Licences and insurance"
+          pill={
+            <StatusPill tone={verificationTone}>
+              {claims.length === 0
+                ? "Not started"
+                : verificationTone === "success"
+                  ? "Checked"
+                  : verificationTone === "error"
+                    ? "Needs attention"
+                    : "In progress"}
+            </StatusPill>
+          }
+          note={
+            <>
+              Checked by Rosuno against official records and documents, never
+              self-reported.{" "}
+              <span className="ph">[per verification policy]</span>
+            </>
+          }
+        >
+          {ready === null ? (
+            <RecordRow title="Your licences and insurance can't be shown right now." />
+          ) : (
+            <>
+              {ready.licenses.map((license) => (
+                <RecordRow
+                  key={license.id}
+                  title={`Licence · ${license.jurisdiction}`}
+                  detail={license.licenseNumber}
+                  pill={checkPill(license.verification, submitted)}
+                />
+              ))}
+              {ready.insurance.map((record) => (
+                <RecordRow
+                  key={record.id}
+                  title={`Insurance · ${record.carrierName}`}
+                  detail={record.jurisdiction}
+                  pill={checkPill(record.verification, submitted)}
+                />
+              ))}
+              {ready.licenses.length === 0 ? (
+                <RecordRow
+                  title="No licence added yet"
+                  action={
+                    ready.editable ? (
+                      <Action href="/attorney/professional?step=licences">
+                        Add
+                      </Action>
+                    ) : undefined
+                  }
+                  pill={<StatusPill tone="neutral">To do</StatusPill>}
+                />
+              ) : null}
+              {ready.insurance.length === 0 ? (
+                <RecordRow
+                  title="No insurance added yet"
+                  action={
+                    ready.editable ? (
+                      <Action href="/attorney/professional?step=insurance">
+                        Add
+                      </Action>
+                    ) : undefined
+                  }
+                  pill={<StatusPill tone="neutral">To do</StatusPill>}
+                />
+              ) : null}
+            </>
+          )}
+        </Track>
+        <Track
+          index={3}
+          name="Practice areas"
+          title="What you may offer, and where"
+          pill={
+            <StatusPill
+              tone={
+                memberships.some((m) => m.status === "authorised")
+                  ? "success"
+                  : memberships.some((m) => m.status === "requested")
+                    ? "warning"
+                    : "neutral"
+              }
+            >
+              {memberships.some((m) => m.status === "authorised")
+                ? "Approved"
+                : memberships.some((m) => m.status === "requested")
+                  ? "Pending review"
+                  : drafts.length > 0
+                    ? "Draft"
+                    : "Not started"}
+            </StatusPill>
+          }
+          note="Rosuno approves each practice area in each jurisdiction. An approval isn’t a licence or a specialist certification."
+        >
+          {areas.status !== "ready" ? (
+            <RecordRow title="Your practice areas can't be shown right now." />
+          ) : memberships.length + drafts.length === 0 ? (
+            <RecordRow
+              title="No practice area chosen yet"
+              action={<Action href="/attorney/practice-areas">Choose</Action>}
+              pill={<StatusPill tone="neutral">To do</StatusPill>}
+            />
+          ) : (
+            <>
+              {memberships.map((membership) => (
+                <RecordRow
+                  key={membership.id}
+                  title={membership.practiceArea}
+                  detail={membership.jurisdiction}
+                  pill={
+                    <StatusPill
+                      tone={MEMBERSHIP_LABELS[membership.status].tone}
+                    >
+                      {MEMBERSHIP_LABELS[membership.status].label}
+                    </StatusPill>
+                  }
+                />
+              ))}
+              {drafts.map((request) => (
+                <RecordRow
+                  key={request.id}
+                  title={request.practiceArea}
+                  detail={request.jurisdiction}
+                  action={
+                    request.complete ? undefined : (
+                      <Action href="/attorney/practice-areas">Finish</Action>
+                    )
+                  }
+                  pill={
+                    <StatusPill tone={request.complete ? "neutral" : "warning"}>
+                      {request.complete
+                        ? "Sent with your application"
+                        : "To finish"}
+                    </StatusPill>
+                  }
+                />
+              ))}
+            </>
+          )}
+        </Track>
+        <Track
+          index={4}
+          name="Setup"
+          title="Fees and weekly hours"
+          pill={
+            !approved ? (
+              <StatusPill tone="neutral">Locked</StatusPill>
+            ) : feesDone && hoursDone ? (
+              <StatusPill tone="success">Complete</StatusPill>
+            ) : (
+              <StatusPill tone="warning">To do</StatusPill>
+            )
+          }
+          note={
+            approved
+              ? "Your profile is listed only once your fees and hours are set."
+              : "Unlocks once your application is approved."
+          }
+        >
+          <RecordRow
+            title="Lengths and fees"
+            action={
+              approved && !feesDone ? (
+                <Action href="/attorney/offers">Set fees</Action>
+              ) : undefined
+            }
+            pill={
+              !approved ? (
+                <StatusPill tone="neutral">After approval</StatusPill>
+              ) : offers === null || offers.status !== "ready" ? (
+                <StatusPill tone="neutral">Can&apos;t be checked</StatusPill>
+              ) : feesDone ? (
+                <StatusPill tone="success">Done</StatusPill>
+              ) : (
+                <StatusPill tone="warning">To do</StatusPill>
+              )
+            }
+          />
+          <RecordRow
+            title="Weekly hours"
+            action={
+              approved && !hoursDone ? (
+                <Action href="/attorney/schedule">Add hours</Action>
+              ) : undefined
+            }
+            pill={
+              !approved ? (
+                <StatusPill tone="neutral">After approval</StatusPill>
+              ) : schedule === null || schedule.status !== "ready" ? (
+                <StatusPill tone="neutral">Can&apos;t be checked</StatusPill>
+              ) : hoursDone ? (
+                <StatusPill tone="success">Done</StatusPill>
+              ) : (
+                <StatusPill tone="warning">To do</StatusPill>
+              )
+            }
+          />
+        </Track>
+        <Track
+          index={5}
+          name="Talk Now"
+          title="Taking requests right now"
+          wide
+          pill={
+            approved &&
+            schedule !== null &&
+            schedule.status === "ready" &&
+            schedule.instant?.on === true ? (
+              <StatusPill tone="success">On</StatusPill>
+            ) : (
+              <StatusPill tone="neutral">
+                {approved ? "Off" : "Not available yet"}
+              </StatusPill>
+            )
+          }
+          note="Talk Now is optional and turns off when you sign out."
+        >
+          <RecordRow
+            title={
+              approved
+                ? "Turn Talk Now on from your availability when you're ready to take requests."
+                : "Needs an approved application, verification, eligibility and setup."
+            }
+            action={
+              approved ? (
+                <Action href="/attorney/schedule">Open availability</Action>
+              ) : undefined
+            }
+            pill={
+              approved ? undefined : (
+                <StatusPill tone="neutral">Waiting</StatusPill>
+              )
+            }
+          />
+        </Track>
+      </div>
+      <div className="row between rz-ap-statusfoot">
         <p className="xs subtle">{SEPARATE_TRACKS}</p>
-      </Card>
-    </AttorneyWorkspace>
+        {approved ? (
+          <Cluster>
+            <ButtonLink variant="primary" href="/attorney/dashboard">
+              Open attorney workspace
+            </ButtonLink>
+          </Cluster>
+        ) : null}
+      </div>
+    </ApplicantFrame>
   );
 }
 
@@ -305,6 +776,7 @@ export default async function AttorneyApplicationStatusPage() {
       <StatusPage
         stage={standing.attorney}
         requests={standing.informationRequests}
+        reads={await statusReadsOf(standing.attorney)}
       />
     );
   }

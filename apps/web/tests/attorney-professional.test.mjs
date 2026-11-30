@@ -394,8 +394,10 @@ test("M4-A5. insurance claims and profile details: own fields only, validated, a
       carrier_name: "Synthetic carrier",
       policy_reference: "",
       coverage_type: "",
-      per_occurrence_limit_minor: "250000",
-      aggregate_limit_minor: "",
+      // DEV-001 release 4: the limits are typed as ordinary amounts in the
+      // chosen currency and converted to its minor units exactly.
+      per_occurrence_limit: "2,500.00",
+      aggregate_limit: "",
       currency_code: "xts",
       coverage_from: "2026-01-01",
       coverage_until: "2026-12-31",
@@ -408,8 +410,9 @@ test("M4-A5. insurance claims and profile details: own fields only, validated, a
       record.attorney_id,
       record.currency_code,
       record.per_occurrence_limit_minor,
+      record.aggregate_limit_minor,
     ],
-    [s.me.attorneyId, "XTS", 250000],
+    [s.me.attorneyId, "XTS", 250000, null],
   );
   const missingCurrency = await saveInsuranceClaim(
     sources,
@@ -417,11 +420,101 @@ test("M4-A5. insurance claims and profile details: own fields only, validated, a
       record: "",
       jurisdiction_id: s.a,
       carrier_name: "Synthetic",
-      per_occurrence_limit_minor: "1",
+      per_occurrence_limit: "1",
       currency_code: "",
     }),
   );
   assert.deepEqual(Object.keys(missingCurrency.fieldErrors), ["currency_code"]);
+  // DEV-001 release 4: the amount is converted with the currency's own
+  // decimal places, exactly, within the same bound as before; anything
+  // else is a field error and nothing is saved.
+  const before = s.world.insurance_records.length;
+  for (const [currency, typed, minor] of [
+    ["XTS", "2500.5", 250050],
+    ["XTS", "1 000 000", 100000000],
+    ["XTS", "0.01", 1],
+    ["JPY", "1,000", 1000],
+    ["BHD", "1.234", 1234],
+    ["XTS", "89999999999.99", 8999999999999],
+  ]) {
+    assert.deepEqual(
+      await saveInsuranceClaim(
+        sources,
+        form({
+          record: "",
+          jurisdiction_id: s.a,
+          carrier_name: `Synthetic ${typed}`,
+          aggregate_limit: typed,
+          currency_code: currency,
+        }),
+      ),
+      { status: "saved" },
+      typed,
+    );
+    assert.equal(
+      s.world.insurance_records.at(-1).aggregate_limit_minor,
+      minor,
+      typed,
+    );
+  }
+  const saves = s.world.insurance_records.length;
+  assert.equal(saves, before + 6);
+  for (const [currency, typed] of [
+    ["XTS", "2500.505"],
+    ["JPY", "1000.5"],
+    ["XTS", "-5"],
+    ["XTS", "1e6"],
+    ["XTS", "abc"],
+    ["XTS", "$100"],
+    ["XTS", "90000000000.01"],
+    ["XTS", "12345678901234"],
+  ]) {
+    const refused = await saveInsuranceClaim(
+      sources,
+      form({
+        record: "",
+        jurisdiction_id: s.a,
+        carrier_name: "Synthetic refused",
+        per_occurrence_limit: typed,
+        currency_code: currency,
+      }),
+    );
+    assert.equal(refused.status, "invalid", typed);
+    assert.deepEqual(
+      Object.keys(refused.fieldErrors),
+      ["per_occurrence_limit"],
+      typed,
+    );
+  }
+  // The old minor-unit field is no longer read.
+  await saveInsuranceClaim(
+    sources,
+    form({
+      record: "",
+      jurisdiction_id: s.a,
+      carrier_name: "Synthetic old field",
+      per_occurrence_limit_minor: "250000",
+      currency_code: "XTS",
+    }),
+  );
+  assert.equal(
+    s.world.insurance_records.at(-1).per_occurrence_limit_minor,
+    null,
+  );
+  assert.equal(s.world.insurance_records.length, saves + 1);
+  // The view shows each limit back as the ordinary amount.
+  const shown = await resolveProfessionalSetup(sources);
+  const first = shown.insurance.find(
+    (r) => r.carrierName === "Synthetic carrier",
+  );
+  assert.deepEqual(
+    [
+      first.perOccurrenceLimitMinor,
+      first.perOccurrenceLimit,
+      first.aggregateLimit,
+    ],
+    ["250000", "2500", ""],
+  );
   addEvidence(s.world, "insurance", record);
   assert.deepEqual(
     await saveInsuranceClaim(

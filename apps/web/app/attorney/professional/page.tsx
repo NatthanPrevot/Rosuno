@@ -56,6 +56,19 @@
 // each stage decision) with their times in the viewer's zone, from the
 // database's own read of the caller's application audit events
 // (attorney_application_history: never an actor, a note or a message).
+//
+// DEV-001 release 4 (guided application, UX plan WP1): before approval the
+// page is the application itself, step by step, in the design's
+// application frame (Apply.dc.html) instead of the workspace: the step list
+// (welcome, secure your account, licences, practice areas, insurance, about
+// you, review and submit) beside one step at a time, chosen by the one
+// query value read, step, read strictly against that fixed list (anything
+// else opens the first step still to do, or the review once submitted).
+// The same reads, forms, save actions and completion rules as before; the
+// practice areas step links to the practice areas page, where they are
+// chosen. Plain words, dates in the viewer's own calendar, and "How review
+// works". After approval the page is the workspace's Public profile, as
+// before.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -87,6 +100,15 @@ import { ATTORNEY_PHOTO_SOURCES } from "../../../src/infrastructure/professional
 import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
 import { PRACTICE_AREA_SOURCES } from "../../../src/infrastructure/professional/practice-area-adapter.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
+import {
+  APPLICATION_STEPS,
+  ApplicantFrame,
+  RecordRow,
+  StatusPill,
+  StepFooter,
+  type ApplicationStep,
+  type StepItem,
+} from "../../../src/presentation/applicant-frame.tsx";
 import { AttorneyCard } from "../../../src/presentation/attorney-card.tsx";
 import { AttorneyPortrait } from "../../../src/presentation/attorney-portrait.tsx";
 import {
@@ -107,6 +129,10 @@ import {
   type Tone,
 } from "../../../src/presentation/design-system.tsx";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
+import {
+  MEMBERSHIP_LABELS,
+  REQUEST_STATE_LABELS,
+} from "../../../src/presentation/practice-area-labels.ts";
 import { StickyDisclosure } from "../../../src/presentation/sticky-disclosure.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import {
@@ -185,8 +211,21 @@ function GateFrame({
   );
 }
 
-function dateOf(timestamp: string): string {
-  return timestamp.slice(0, 10);
+// DEV-001 release 4: a calendar date (a licence's or a policy's own date,
+// with no time of day) in words, the same in every time zone.
+function calendarDateText(value: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return value;
+  }
+  const at = new Date(`${value}T00:00:00Z`);
+  return Number.isNaN(at.getTime())
+    ? value
+    : new Intl.DateTimeFormat("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        timeZone: "UTC",
+      }).format(at);
 }
 
 // DEV-001 pass 11 (A-APP-5): one application step in plain words.
@@ -209,7 +248,654 @@ function historyText(event: ApplicationEvent): string {
   }
 }
 
-export default async function ProfessionalSetupPage() {
+// ---------------------------------------------------------------------------
+// DEV-001 release 4: the guided application (every stage before approval)
+// ---------------------------------------------------------------------------
+
+// The steps this page shows, each opened by its own fixed query value.
+const WIZARD_STEPS = Object.freeze([
+  "licences",
+  "practice-areas",
+  "insurance",
+  "about",
+  "review",
+] as const satisfies readonly ApplicationStep[]);
+type WizardStep = (typeof WIZARD_STEPS)[number];
+
+function wizardStepOf(value: unknown): WizardStep | null {
+  return typeof value === "string" &&
+    (WIZARD_STEPS as readonly string[]).includes(value)
+    ? (value as WizardStep)
+    : null;
+}
+
+const stepHref = (step: WizardStep) => `/attorney/professional?step=${step}`;
+
+const STEP_TITLES: Readonly<
+  Record<WizardStep, { readonly title: string; readonly lead: string }>
+> = Object.freeze({
+  licences: {
+    title: "Your licences",
+    lead: "Add each bar admission you hold. Rosuno checks every licence with the licensing authority before your profile can be listed.",
+  },
+  "practice-areas": {
+    title: "Practice areas",
+    lead: "The areas of law you'll offer consultations in, in each jurisdiction where you're licensed.",
+  },
+  insurance: {
+    title: "Professional liability insurance",
+    lead: "Add the policy that covers your practice. Only the insurer is needed now; add the rest if you have it to hand.",
+  },
+  about: {
+    title: "About you",
+    lead: "How clients will see you once you're approved and listed.",
+  },
+  review: {
+    title: "Review and submit",
+    lead: "Check what you've added, then send your application to Rosuno.",
+  },
+});
+
+// A claim's state in plain words: added (before submission), waiting for
+// review, checked, or needing attention.
+function claimPill(verification: ClaimVerification, submitted: boolean) {
+  switch (verification) {
+    case "source_checked":
+      return <StatusPill tone="success">Checked</StatusPill>;
+    case "needs_attention":
+      return <StatusPill tone="error">Needs attention</StatusPill>;
+    default:
+      return submitted ? (
+        <StatusPill tone="warning">Waiting for review</StatusPill>
+      ) : (
+        <StatusPill tone="neutral">Added</StatusPill>
+      );
+  }
+}
+
+// The currencies a policy's limits can be stated in, each by its name.
+function currencyOptions(): readonly { value: string; label: string }[] {
+  try {
+    const names = new Intl.DisplayNames(["en"], { type: "currency" });
+    return Intl.supportedValuesOf("currency")
+      .map((code) => ({
+        value: code,
+        label: `${names.of(code) ?? code} (${code})`,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, "en"));
+  } catch {
+    return [];
+  }
+}
+
+type ReadyView = Extract<
+  Awaited<ReturnType<typeof resolveProfessionalSetup>>,
+  { readonly status: "ready" }
+>;
+
+function HowReviewWorks() {
+  return (
+    <Disclosure summary="How review works">
+      <Text tone="muted">
+        Rosuno&apos;s review team checks your licences and insurance against
+        their sources and reviews your practice areas. If anything more is
+        needed, you&apos;ll see the request here and by email, and your
+        application comes back to you to update.
+      </Text>
+      <Text tone="muted">
+        Each of these is a separate step: approval of your application
+        isn&apos;t a verification, a checked licence isn&apos;t eligibility, and
+        nothing makes you visible to clients on its own. After approval you set
+        your fees and hours, and your profile is listed where your licence and
+        eligibility allow. Review timing isn&apos;t promised.{" "}
+        <span className="ph">[per review policy]</span>
+      </Text>
+    </Disclosure>
+  );
+}
+
+function ApplicationWizard({
+  view,
+  areas,
+  photo,
+  history,
+  requested,
+}: {
+  readonly view: ReadyView;
+  readonly areas: Awaited<ReturnType<typeof resolvePracticeAreaOverview>>;
+  readonly photo: Awaited<ReturnType<typeof resolveOwnPhoto>>;
+  readonly history: Awaited<ReturnType<typeof resolveApplicationHistory>>;
+  readonly requested: unknown;
+}) {
+  const submitted = view.stage !== "applicant";
+  const areasReady = applicationAreasFrom(areas);
+  const done: Readonly<Record<WizardStep, boolean>> = {
+    licences: view.licenses.length > 0,
+    "practice-areas":
+      areasReady.status === "ready" ||
+      view.authorisations.some((entry) => entry.status !== "withdrawn"),
+    insurance: view.insurance.length > 0,
+    about:
+      view.details.displayName.trim() !== "" &&
+      view.details.headline.trim() !== "" &&
+      view.details.bio.trim() !== "",
+    review: submitted,
+  };
+  const current: WizardStep =
+    wizardStepOf(requested) ??
+    (submitted
+      ? "review"
+      : (WIZARD_STEPS.find((step) => step !== "review" && !done[step]) ??
+        "review"));
+  const steps: readonly StepItem[] = APPLICATION_STEPS.map((step) => {
+    const wizard = wizardStepOf(step);
+    return {
+      step,
+      state:
+        wizard === current
+          ? "current"
+          : wizard === null || done[wizard]
+            ? "done"
+            : "todo",
+      href: wizard === null ? null : stepHref(wizard),
+    };
+  });
+  const position = WIZARD_STEPS.indexOf(current);
+  const previous = position > 0 ? WIZARD_STEPS[position - 1] : null;
+  const next =
+    position < WIZARD_STEPS.length - 1 ? WIZARD_STEPS[position + 1] : null;
+  const applicationDrafts =
+    areas.status === "ready"
+      ? areas.requests.filter((r) => r.origin === "application")
+      : [];
+  return (
+    <ApplicantFrame
+      title={submitted ? "Your submitted application" : "Your application"}
+      titleId="professional-setup-title"
+      area="application"
+      steps={steps}
+      stepNote={
+        submitted
+          ? "Submitted applications can't be changed while Rosuno reviews them."
+          : "What you add is kept. Nothing is sent to Rosuno until you submit."
+      }
+      kicker={`Step ${APPLICATION_STEPS.indexOf(current) + 1} of ${APPLICATION_STEPS.length}`}
+    >
+      <h2 className="h3">{STEP_TITLES[current].title}</h2>
+      <p className="sm muted">{STEP_TITLES[current].lead}</p>
+      {view.informationRequests.length > 0 ? (
+        <Alert
+          tone="warning"
+          title="Rosuno asked for more information"
+          role="status"
+        >
+          <Stack gap="tight">
+            {view.informationRequests.map((request) => (
+              <Text key={request.requestedAt}>
+                <LocalTime at={request.requestedAt} style="date" />
+                {`: ${request.message}`}
+              </Text>
+            ))}
+          </Stack>
+        </Alert>
+      ) : null}
+      {current === "licences" ? (
+        <>
+          {view.licenses.length === 0 ? null : (
+            <ul className="rz-ap-recs">
+              {view.licenses.map((license) => (
+                <RecordRow
+                  key={license.id}
+                  title={`${license.jurisdiction} · ${license.licenseNumber}`}
+                  detail={
+                    <>
+                      {license.effectiveFrom === ""
+                        ? "Date admitted not stated"
+                        : `Admitted ${calendarDateText(license.effectiveFrom)}`}
+                      {license.observedStatus === null
+                        ? null
+                        : ` · Licensing authority status: ${license.observedStatus}`}
+                      {license.waitlist ? (
+                        <>
+                          {" · "}
+                          <Status tone="neutral">Waitlist</Status>
+                        </>
+                      ) : null}
+                    </>
+                  }
+                  pill={claimPill(license.verification, submitted)}
+                />
+              ))}
+            </ul>
+          )}
+          {view.licenses.some((license) => license.waitlist) ? (
+            <Text size="small" tone="muted">
+              Waitlist: this jurisdiction isn&apos;t open on Rosuno yet. A
+              licence there doesn&apos;t make you visible or bring requests
+              until it opens.
+            </Text>
+          ) : null}
+          {view.licenses
+            .filter((license) => license.editable)
+            .map((license) => (
+              <Disclosure
+                key={license.id}
+                summary={`Edit ${license.jurisdiction} · ${license.licenseNumber}`}
+              >
+                <LicenseForm
+                  jurisdictions={view.jurisdictions}
+                  license={license}
+                />
+              </Disclosure>
+            ))}
+          {view.editable ? (
+            view.jurisdictions.length === 0 ? (
+              <Alert tone="warning" title="Licences can't be added yet">
+                Rosuno hasn&apos;t opened any jurisdictions for licences yet.
+                Please come back later.
+              </Alert>
+            ) : view.licenses.length === 0 ? (
+              <LicenseForm jurisdictions={view.jurisdictions} />
+            ) : (
+              <StickyDisclosure summary="Add another licence">
+                <LicenseForm jurisdictions={view.jurisdictions} />
+              </StickyDisclosure>
+            )
+          ) : null}
+        </>
+      ) : null}
+      {current === "practice-areas" ? (
+        <>
+          <Text tone="muted">
+            Rosuno approves each practice area separately in each jurisdiction.
+            An approval lets you offer that area on Rosuno; it isn&apos;t a
+            licence or a specialist certification.
+          </Text>
+          {areas.status !== "ready" ? (
+            <Text tone="muted">
+              Your practice areas can&apos;t be shown right now.
+            </Text>
+          ) : areas.memberships.length === 0 &&
+            applicationDrafts.length === 0 ? (
+            <Text tone="muted">
+              You haven&apos;t chosen any practice areas yet.
+            </Text>
+          ) : (
+            <ul className="rz-ap-recs">
+              {areas.memberships.map((membership) => (
+                <RecordRow
+                  key={membership.id}
+                  title={membership.practiceArea}
+                  detail={membership.jurisdiction}
+                  pill={
+                    <StatusPill
+                      tone={MEMBERSHIP_LABELS[membership.status].tone}
+                    >
+                      {MEMBERSHIP_LABELS[membership.status].label}
+                    </StatusPill>
+                  }
+                />
+              ))}
+              {applicationDrafts
+                .filter((request) => request.state === "draft")
+                .map((request) => (
+                  <RecordRow
+                    key={request.id}
+                    title={request.practiceArea}
+                    detail={
+                      request.complete
+                        ? `${request.jurisdiction} · ready to send with your application`
+                        : `${request.jurisdiction} · needs a few more details`
+                    }
+                    pill={
+                      <StatusPill
+                        tone={request.complete ? "neutral" : "warning"}
+                      >
+                        {request.complete
+                          ? REQUEST_STATE_LABELS.draft.label
+                          : "To finish"}
+                      </StatusPill>
+                    }
+                  />
+                ))}
+            </ul>
+          )}
+          {areasReady.status === "incomplete" ? (
+            <Alert tone="warning" title="Finish these practice areas">
+              {areasReady.drafts
+                .map((d) => `${d.practiceArea} (${d.jurisdiction})`)
+                .join(", ")}{" "}
+              still need a few details before you submit.
+            </Alert>
+          ) : null}
+          <Cluster>
+            <ButtonLink variant="primary" href="/attorney/practice-areas">
+              {view.editable
+                ? "Choose your practice areas"
+                : "See your practice areas"}
+            </ButtonLink>
+          </Cluster>
+        </>
+      ) : null}
+      {current === "insurance" ? (
+        <>
+          {view.insurance.length === 0 ? null : (
+            <ul className="rz-ap-recs">
+              {view.insurance.map((record) => (
+                <RecordRow
+                  key={record.id}
+                  title={record.carrierName}
+                  detail={
+                    record.coverageFrom || record.coverageUntil
+                      ? `${record.jurisdiction} · ${
+                          record.coverageFrom
+                            ? calendarDateText(record.coverageFrom)
+                            : "start not stated"
+                        } to ${
+                          record.coverageUntil
+                            ? calendarDateText(record.coverageUntil)
+                            : "end not stated"
+                        }`
+                      : `${record.jurisdiction} · dates not stated`
+                  }
+                  pill={claimPill(record.verification, submitted)}
+                />
+              ))}
+            </ul>
+          )}
+          {view.insurance
+            .filter((record) => record.editable)
+            .map((record) => (
+              <Disclosure
+                key={record.id}
+                summary={`Edit ${record.carrierName}`}
+              >
+                <InsuranceForm
+                  jurisdictions={view.jurisdictions}
+                  currencies={currencyOptions()}
+                  record={record}
+                />
+              </Disclosure>
+            ))}
+          {view.editable && view.jurisdictions.length > 0 ? (
+            view.insurance.length === 0 ? (
+              <InsuranceForm
+                jurisdictions={view.jurisdictions}
+                currencies={currencyOptions()}
+              />
+            ) : (
+              <StickyDisclosure summary="Add another policy">
+                <InsuranceForm
+                  jurisdictions={view.jurisdictions}
+                  currencies={currencyOptions()}
+                />
+              </StickyDisclosure>
+            )
+          ) : null}
+        </>
+      ) : null}
+      {current === "about" ? (
+        <>
+          {view.detailsEditable ? (
+            <DetailsForm
+              displayName={view.details.displayName}
+              headline={view.details.headline}
+              bio={view.details.bio}
+              yearsExperience={view.details.yearsExperience}
+              yearsEditable={view.yearsEditable}
+            />
+          ) : (
+            <ul className="rz-ap-recs">
+              <RecordRow
+                title="Name shown to clients"
+                detail={view.details.displayName || "Not added"}
+              />
+              <RecordRow
+                title="Professional headline"
+                detail={view.details.headline || "Not added"}
+              />
+              <RecordRow
+                title="Years in practice"
+                detail={view.details.yearsExperience || "Not added"}
+              />
+              <RecordRow
+                title="About you"
+                detail={view.details.bio || "Not added"}
+              />
+            </ul>
+          )}
+          <h3 className="h4">Profile photo</h3>
+          <PhotoPanel view={view} photo={photo} />
+        </>
+      ) : null}
+      {current === "review" ? (
+        <>
+          <ul className="rz-ap-summary">
+            {(
+              [
+                [
+                  "licences",
+                  "Licences",
+                  view.licenses.length === 0
+                    ? "None added yet"
+                    : view.licenses
+                        .map((l) => `${l.jurisdiction} · ${l.licenseNumber}`)
+                        .join("; "),
+                ],
+                [
+                  "practice-areas",
+                  "Practice areas",
+                  areas.status !== "ready"
+                    ? "Can't be shown right now"
+                    : areas.memberships.length + applicationDrafts.length === 0
+                      ? "None chosen yet"
+                      : [
+                          ...areas.memberships.map(
+                            (m) => `${m.practiceArea} (${m.jurisdiction})`,
+                          ),
+                          ...applicationDrafts
+                            .filter((r) => r.state === "draft")
+                            .map(
+                              (r) => `${r.practiceArea} (${r.jurisdiction})`,
+                            ),
+                        ].join("; "),
+                ],
+                [
+                  "insurance",
+                  "Insurance",
+                  view.insurance.length === 0
+                    ? "None added yet"
+                    : view.insurance
+                        .map((r) => `${r.carrierName} (${r.jurisdiction})`)
+                        .join("; "),
+                ],
+                [
+                  "about",
+                  "About you",
+                  [
+                    view.details.displayName || "Name not added",
+                    view.details.headline || "headline not added",
+                    view.details.yearsExperience === ""
+                      ? "years in practice not added"
+                      : `${view.details.yearsExperience} years in practice`,
+                  ].join(" · "),
+                ],
+              ] as const
+            ).map(([step, label, value]) => (
+              <li key={step}>
+                <span className="rz-ap-summary__t">
+                  <span className="sm b">{label}</span>
+                  <span className="sm muted">{value}</span>
+                </span>
+                <a className="link sm" href={stepHref(step)}>
+                  {view.editable ? "Edit" : "View"}
+                </a>
+              </li>
+            ))}
+          </ul>
+          <HowReviewWorks />
+          {submitted ? (
+            <Alert tone="information" title="Submitted" role="status">
+              Your application is with Rosuno&apos;s review team. Your details
+              can&apos;t be changed while it&apos;s under review; if anything
+              more is needed, you&apos;ll see it here and by email.
+            </Alert>
+          ) : null}
+          {view.editable && view.canSubmit ? (
+            <>
+              {view.hasLicenseClaim ? null : (
+                <Alert tone="warning" title="No licence added yet">
+                  Rosuno checks every licence with the licensing authority.
+                  Without one, your application will most likely come back to
+                  you for more information.
+                </Alert>
+              )}
+              {areasReady.status === "incomplete" ? (
+                <Alert tone="warning" title="Finish your practice areas first">
+                  Complete these before you submit:{" "}
+                  {areasReady.drafts
+                    .map((d) => `${d.practiceArea} (${d.jurisdiction})`)
+                    .join(", ")}
+                  .{" "}
+                  <a className="link" href="/attorney/practice-areas">
+                    Finish them
+                  </a>
+                </Alert>
+              ) : areasReady.status === "ready" ||
+                areasReady.status === "unavailable" ? (
+                // When the practice areas cannot be read here, submission
+                // stays possible: the database checks every draft again.
+                <SubmitApplicationForm
+                  returned={view.informationRequests.length > 0}
+                />
+              ) : (
+                <Alert tone="information" title="Choose a practice area first">
+                  Your application needs at least one practice area.{" "}
+                  <a className="link" href="/attorney/practice-areas">
+                    Choose your practice areas
+                  </a>
+                  .
+                </Alert>
+              )}
+            </>
+          ) : null}
+          {history.status === "ready" && history.events.length > 0 ? (
+            <Disclosure summary="Application history">
+              <ol className="rz-ap-hist">
+                {history.events.map((event, index) => (
+                  <li key={`${event.occurredAt}-${index}`}>
+                    <span className="xs subtle">
+                      <LocalTime at={event.occurredAt} />
+                    </span>
+                    <span className="sm">{historyText(event)}</span>
+                  </li>
+                ))}
+              </ol>
+            </Disclosure>
+          ) : null}
+        </>
+      ) : null}
+      <StepFooter
+        back={
+          previous === null
+            ? undefined
+            : { href: stepHref(previous), label: "Back" }
+        }
+        next={
+          next === null ? undefined : (
+            <ButtonLink
+              variant={current === "review" ? "secondary" : "primary"}
+              href={stepHref(next)}
+            >
+              {`Continue to ${STEP_TITLES[next].title.toLowerCase()}`}
+            </ButtonLink>
+          )
+        }
+      />
+    </ApplicantFrame>
+  );
+}
+
+// The profile photo: the attorney's own photo and its state, the upload
+// with the configured acknowledgment when uploads are offered, and removal.
+function PhotoPanel({
+  view,
+  photo,
+}: {
+  readonly view: ReadyView;
+  readonly photo: Awaited<ReturnType<typeof resolveOwnPhoto>>;
+}) {
+  if (photo.status !== "ready") {
+    return (
+      <Text tone="muted">
+        {photo.status === "unavailable"
+          ? "Your profile photo could not be read right now."
+          : "Profile photos are not available for this account."}
+      </Text>
+    );
+  }
+  return (
+    <>
+      <div className="row l-g14-mt12-fwrwrap">
+        <div className="rz-photo-preview">
+          <AttorneyPortrait
+            name={view.details.displayName}
+            photoUrl={photo.photo?.path ?? null}
+          />
+        </div>
+        <Stack gap="tight">
+          {photo.photo === null ? (
+            <Text tone="muted">No profile photo yet.</Text>
+          ) : (
+            <Status tone={PHOTO_STATES[photo.photo.state].tone}>
+              {PHOTO_STATES[photo.photo.state].label}
+            </Status>
+          )}
+          {photo.photo?.state === "published" ? (
+            <Text size="small" tone="muted">
+              Shown on your public profile and directory card wherever your
+              profile is listed.
+            </Text>
+          ) : photo.photo?.state === "pending_review" ? (
+            <Text size="small" tone="muted">
+              Only you and Rosuno review staff can see it until it is approved.
+            </Text>
+          ) : photo.photo?.state === "rejected" ? (
+            <Text size="small" tone="muted">
+              It is not shown to anyone else. You can upload another photo.
+            </Text>
+          ) : null}
+        </Stack>
+      </div>
+      {photo.configuration.outcome !== "selected" ? (
+        <Text tone="muted">
+          Profile photos are not available on Rosuno yet. Your profile shows
+          your initials.
+        </Text>
+      ) : (
+        <>
+          {photo.configuration.reviewRequired ? (
+            <Text size="small" tone="muted">
+              Rosuno review staff check each photo before it is shown to anyone
+              else.
+            </Text>
+          ) : null}
+          <PhotoUploadForm
+            acknowledgment={photo.configuration.acknowledgmentText}
+            replacing={photo.photo !== null}
+          />
+        </>
+      )}
+      {photo.photo === null ? null : <PhotoRemoveForm />}
+    </>
+  );
+}
+
+export default async function ProfessionalSetupPage({
+  searchParams,
+}: {
+  readonly searchParams: Promise<{ readonly step?: string | string[] }>;
+}) {
   // Setup belongs to each request on the server; never prerender or cache it.
   await connection();
   await requireSteppedUp("attorney", "/attorney/professional");
@@ -279,43 +965,24 @@ export default async function ProfessionalSetupPage() {
     resolveOwnPhoto(ATTORNEY_PHOTO_SOURCES, view.attorneyId),
     resolveApplicationHistory(ATTORNEY_PROFESSIONAL_SOURCES),
   ]);
-  const areasReady = applicationAreasFrom(areas);
+  // DEV-001 release 4: before approval, the guided application.
+  if (view.stage !== "approved") {
+    return (
+      <ApplicationWizard
+        view={view}
+        areas={areas}
+        photo={photo}
+        history={history}
+        requested={(await searchParams).step}
+      />
+    );
+  }
   const applicationDrafts =
     areas.status === "ready"
       ? areas.requests.filter(
           (r) => r.state === "draft" && r.origin === "application",
         )
       : [];
-  const applying = view.stage === "applicant";
-  const reviewing = view.stage === "under_review";
-  const approved = view.stage === "approved";
-  const steps = [
-    {
-      label: "Profile details",
-      href: "#professional-details-title",
-      done:
-        view.details.displayName.trim() !== "" &&
-        view.details.headline.trim() !== "" &&
-        view.details.bio.trim() !== "",
-    },
-    {
-      label: "Licences",
-      href: "#professional-licenses-title",
-      done: view.licenses.length > 0,
-    },
-    {
-      label: "Practice areas",
-      href: "/attorney/practice-areas",
-      done:
-        areasReady.status === "ready" ||
-        view.authorisations.some((entry) => entry.status !== "withdrawn"),
-    },
-    {
-      label: "Insurance",
-      href: "#professional-insurance-title",
-      done: view.insurance.length > 0,
-    },
-  ];
   // After approval: whether the public profile is listed in each licensed
   // jurisdiction (the public read a visitor's page makes), and what remains.
   const licensed = [
@@ -326,23 +993,21 @@ export default async function ProfessionalSetupPage() {
       ]),
     ),
   ];
-  const listings = approved
-    ? await Promise.all(
-        licensed.map(async ([jurisdictionId, jurisdiction]) => {
-          const profile = await resolveAttorneyProfile(
-            DISCOVERY_SOURCES,
-            view.attorneyId,
-            jurisdictionId,
-          );
-          return {
-            jurisdictionId,
-            jurisdiction,
-            listed: profile.status === "ready",
-            profile,
-          };
-        }),
-      )
-    : [];
+  const listings = await Promise.all(
+    licensed.map(async ([jurisdictionId, jurisdiction]) => {
+      const profile = await resolveAttorneyProfile(
+        DISCOVERY_SOURCES,
+        view.attorneyId,
+        jurisdictionId,
+      );
+      return {
+        jurisdictionId,
+        jurisdiction,
+        listed: profile.status === "ready",
+        profile,
+      };
+    }),
+  );
   // DEV-001 pass 11 (A-PROF-2): the card as the directory shows it, from
   // the first jurisdiction where the profile is listed.
   const shown = listings.find((listing) => listing.listed) ?? null;
@@ -360,43 +1025,30 @@ export default async function ProfessionalSetupPage() {
             ).get(view.attorneyId) ?? null,
         }
       : null;
-  const [offers, schedule] = approved
-    ? await Promise.all([
-        resolveAttorneyOffers(OFFER_SOURCES),
-        resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES),
-      ])
-    : [null, null];
-  const toFinish = approved
-    ? [
-        {
-          label: "Set your fees",
-          href: "/attorney/offers",
-          done:
-            offers !== null &&
-            offers.status === "ready" &&
-            offers.current.length > 0,
-          known: offers !== null && offers.status === "ready",
-        },
-        {
-          label: "Add weekly hours",
-          href: "/attorney/schedule",
-          done:
-            schedule !== null &&
-            schedule.status === "ready" &&
-            schedule.rules.length > 0,
-          known: schedule !== null && schedule.status === "ready",
-        },
-        {
-          label: "Turn on Talk Now (optional)",
-          href: "/attorney/schedule",
-          done:
-            schedule !== null &&
-            schedule.status === "ready" &&
-            schedule.instant?.on === true,
-          known: schedule !== null && schedule.status === "ready",
-        },
-      ]
-    : [];
+  const [offers, schedule] = await Promise.all([
+    resolveAttorneyOffers(OFFER_SOURCES),
+    resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES),
+  ]);
+  const toFinish = [
+    {
+      label: "Set your fees",
+      href: "/attorney/offers",
+      done: offers.status === "ready" && offers.current.length > 0,
+      known: offers.status === "ready",
+    },
+    {
+      label: "Add weekly hours",
+      href: "/attorney/schedule",
+      done: schedule.status === "ready" && schedule.rules.length > 0,
+      known: schedule.status === "ready",
+    },
+    {
+      label: "Turn on Talk Now (optional)",
+      href: "/attorney/schedule",
+      done: schedule.status === "ready" && schedule.instant?.on === true,
+      known: schedule.status === "ready",
+    },
+  ];
   const checked = [...view.licenses, ...view.insurance];
   const evidenceSummary =
     checked.length === 0
@@ -406,12 +1058,8 @@ export default async function ProfessionalSetupPage() {
     <AttorneyWorkspace
       section="profile"
       titleId="professional-setup-title"
-      title={applying ? "Your application" : "Public profile"}
-      description={
-        applying
-          ? "Your profile details and the claims Rosuno reviews, then submit"
-          : "Professional setup: your profile details and the claims Rosuno reviews"
-      }
+      title="Public profile"
+      description="Your profile details, licences and insurance as Rosuno reviewed them"
       width="medium"
       pages={{
         label: "Public profile pages",
@@ -419,138 +1067,69 @@ export default async function ProfessionalSetupPage() {
         current: "/attorney/professional",
       }}
     >
-      <p className="xs subtle aw-lead">
-        Add and review the professional claims in your application. Claims are
-        reviewed by Rosuno staff against their sources; nothing you enter is
-        treated as verified because it was entered.
-      </p>
-      {applying ? (
-        <Card id="professional-steps-title" title="Your application">
-          <ol className="w-steps aw-appsteps">
-            {steps.map((step) => (
-              <li key={step.label} className={step.done ? "done" : undefined}>
-                <a className="xs b link" href={step.href}>
-                  {step.label}
-                </a>
-                <span className="xs muted">
-                  {step.done ? "Added" : "To do"}
-                </span>
-              </li>
-            ))}
-            <li>
-              <a className="xs b link" href="#professional-submit-title">
-                Review &amp; submit
-              </a>
-              <span className="xs muted">
-                {steps.every((step) => step.done)
-                  ? "Ready to submit"
-                  : "Submit when the steps above are done"}
-              </span>
-            </li>
-          </ol>
-        </Card>
-      ) : null}
-      {reviewing ? (
-        <Card id="professional-status-title" title="Application submitted">
-          <p className="w-note ok" role="status">
-            Your application is submitted and with Rosuno review staff.
-          </p>
-          <ol className="w-steps aw-appsteps">
-            <li className="done">
-              <span className="xs b">Submitted</span>
-              <span className="xs muted">
-                Your claims are with review staff
-              </span>
-            </li>
-            <li className="wait">
-              <span className="xs b">Under review</span>
-              <span className="xs muted">
-                Review staff check your licences and claims against their
-                sources, and may ask for more information
-              </span>
-            </li>
-            <li>
-              <span className="xs b">Decision</span>
-              <span className="xs muted">
-                You are told the outcome here and by email
-              </span>
-            </li>
-          </ol>
-          <p className="xs subtle">
-            Approval alone doesn&apos;t make you visible to clients: after
-            approval you set your fees and hours, and your profile is listed
-            where your licence and eligibility allow.
-          </p>
-        </Card>
-      ) : null}
-      {approved ? (
-        <Card
-          id="professional-listing-title"
-          title="Listing and what to finish"
-        >
-          {listings.length === 0 ? (
-            <Text tone="muted">
-              No licence is recorded, so the profile is not listed anywhere.
-            </Text>
-          ) : (
-            <ul className="w-feed">
-              {listings.map((listing) => (
-                <li key={listing.jurisdictionId}>
-                  <span
-                    className={listing.listed ? "w-fd ok" : "w-fd hold"}
-                    aria-hidden="true"
-                  ></span>
-                  <span className="col grow l-g0-minw0">
-                    <span className="sm">
-                      {listing.listed
-                        ? `Listed in ${listing.jurisdiction}`
-                        : `Not listed yet in ${listing.jurisdiction}`}
-                    </span>
-                    {listing.listed ? null : (
-                      <span className="xs muted">
-                        Listing needs fees, weekly hours or Talk Now, and a
-                        current eligibility recorded by Rosuno.
-                      </span>
-                    )}
-                  </span>
-                  {listing.listed ? (
-                    <a
-                      className="link xs"
-                      href={`/attorneys/${view.attorneyId}?jurisdiction=${listing.jurisdictionId}`}
-                    >
-                      View your public profile
-                    </a>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="lbl aw-perf-ledger">To finish</p>
+      <Card id="professional-listing-title" title="Listing and what to finish">
+        {listings.length === 0 ? (
+          <Text tone="muted">
+            No licence is recorded, so the profile is not listed anywhere.
+          </Text>
+        ) : (
           <ul className="w-feed">
-            {toFinish.map((item) => (
-              <li key={item.label}>
+            {listings.map((listing) => (
+              <li key={listing.jurisdictionId}>
                 <span
-                  className={item.done ? "w-fd ok" : "w-fd hold"}
+                  className={listing.listed ? "w-fd ok" : "w-fd hold"}
                   aria-hidden="true"
                 ></span>
                 <span className="col grow l-g0-minw0">
-                  <span className="sm">{item.label}</span>
-                  <span className="xs muted">
-                    {!item.known
-                      ? "Could not be checked right now"
-                      : item.done
-                        ? "Done"
-                        : "Not done yet"}
+                  <span className="sm">
+                    {listing.listed
+                      ? `Listed in ${listing.jurisdiction}`
+                      : `Not listed yet in ${listing.jurisdiction}`}
                   </span>
+                  {listing.listed ? null : (
+                    <span className="xs muted">
+                      Listing needs fees, weekly hours or Talk Now, and a
+                      current eligibility recorded by Rosuno.
+                    </span>
+                  )}
                 </span>
-                <a className="link xs" href={item.href}>
-                  {item.done ? "Review" : "Open"}
-                </a>
+                {listing.listed ? (
+                  <a
+                    className="link xs"
+                    href={`/attorneys/${view.attorneyId}?jurisdiction=${listing.jurisdictionId}`}
+                  >
+                    View your public profile
+                  </a>
+                ) : null}
               </li>
             ))}
           </ul>
-        </Card>
-      ) : null}
+        )}
+        <p className="lbl aw-perf-ledger">To finish</p>
+        <ul className="w-feed">
+          {toFinish.map((item) => (
+            <li key={item.label}>
+              <span
+                className={item.done ? "w-fd ok" : "w-fd hold"}
+                aria-hidden="true"
+              ></span>
+              <span className="col grow l-g0-minw0">
+                <span className="sm">{item.label}</span>
+                <span className="xs muted">
+                  {!item.known
+                    ? "Could not be checked right now"
+                    : item.done
+                      ? "Done"
+                      : "Not done yet"}
+                </span>
+              </span>
+              <a className="link xs" href={item.href}>
+                {item.done ? "Review" : "Open"}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </Card>
       {preview === null ? null : (
         <Card id="professional-card-title" title="Your card as clients see it">
           <p className="xs subtle">
@@ -651,7 +1230,8 @@ export default async function ProfessionalSetupPage() {
                         key={`${entry.jurisdiction}-${entry.context}`}
                         tone={ELIGIBILITY[entry.result].tone}
                       >
-                        {`${entry.jurisdiction}, ${entry.context}: ${ELIGIBILITY[entry.result].label} on ${dateOf(entry.evaluatedAt)}`}
+                        {`${entry.jurisdiction}, ${entry.context}: ${ELIGIBILITY[entry.result].label} on `}
+                        <LocalTime at={entry.evaluatedAt} style="date" />
                       </Status>
                     ))}
                   </Stack>
@@ -661,24 +1241,20 @@ export default async function ProfessionalSetupPage() {
             <tr>
               <th scope="row">Marketplace and scheduling</th>
               <td>
-                {approved ? (
-                  <Status
-                    tone={
-                      listings.some((listing) => listing.listed)
-                        ? "success"
-                        : "warning"
-                    }
-                  >
-                    {listings.some((listing) => listing.listed)
-                      ? `Listed in ${listings
-                          .filter((listing) => listing.listed)
-                          .map((listing) => listing.jurisdiction)
-                          .join(", ")}`
-                      : "Not listed yet"}
-                  </Status>
-                ) : (
-                  <Status tone="neutral">Available after approval</Status>
-                )}
+                <Status
+                  tone={
+                    listings.some((listing) => listing.listed)
+                      ? "success"
+                      : "warning"
+                  }
+                >
+                  {listings.some((listing) => listing.listed)
+                    ? `Listed in ${listings
+                        .filter((listing) => listing.listed)
+                        .map((listing) => listing.jurisdiction)
+                        .join(", ")}`
+                    : "Not listed yet"}
+                </Status>
               </td>
             </tr>
           </tbody>
@@ -689,21 +1265,6 @@ export default async function ProfessionalSetupPage() {
           visible to clients. Recorded eligibility is a dated staff
           determination, not a live status.
         </Alert>
-        {view.informationRequests.length > 0 ? (
-          <Alert
-            tone="warning"
-            title="Review staff asked for more information"
-            role="status"
-          >
-            <Stack gap="tight">
-              {view.informationRequests.map((request) => (
-                <Text key={request.requestedAt}>
-                  {`${dateOf(request.requestedAt)}: ${request.message}`}
-                </Text>
-              ))}
-            </Stack>
-          </Alert>
-        ) : null}
         {view.editable ? null : (
           <Alert tone="information" title="Claims are with review staff">
             While your application is under review or after a decision, claims
@@ -754,69 +1315,7 @@ export default async function ProfessionalSetupPage() {
       </Card>
 
       <Card id="professional-photo-title" title="Profile photo">
-        {photo.status !== "ready" ? (
-          <Text tone="muted">
-            {photo.status === "unavailable"
-              ? "Your profile photo could not be read right now."
-              : "Profile photos are not available for this account."}
-          </Text>
-        ) : (
-          <>
-            <div className="row l-g14-mt12-fwrwrap">
-              <div className="rz-photo-preview">
-                <AttorneyPortrait
-                  name={view.details.displayName}
-                  photoUrl={photo.photo?.path ?? null}
-                />
-              </div>
-              <Stack gap="tight">
-                {photo.photo === null ? (
-                  <Text tone="muted">No profile photo yet.</Text>
-                ) : (
-                  <Status tone={PHOTO_STATES[photo.photo.state].tone}>
-                    {PHOTO_STATES[photo.photo.state].label}
-                  </Status>
-                )}
-                {photo.photo?.state === "published" ? (
-                  <Text size="small" tone="muted">
-                    Shown on your public profile and directory card wherever
-                    your profile is listed.
-                  </Text>
-                ) : photo.photo?.state === "pending_review" ? (
-                  <Text size="small" tone="muted">
-                    Only you and Rosuno review staff can see it until it is
-                    approved.
-                  </Text>
-                ) : photo.photo?.state === "rejected" ? (
-                  <Text size="small" tone="muted">
-                    It is not shown to anyone else. You can upload another
-                    photo.
-                  </Text>
-                ) : null}
-              </Stack>
-            </div>
-            {photo.configuration.outcome !== "selected" ? (
-              <Text tone="muted">
-                Profile photos are not available on Rosuno yet. Your profile
-                shows your initials.
-              </Text>
-            ) : (
-              <>
-                {photo.configuration.reviewRequired ? (
-                  <Text size="small" tone="muted">
-                    Rosuno review staff check each photo before it is shown to
-                    anyone else.
-                  </Text>
-                ) : null}
-                <PhotoUploadForm
-                  acknowledgment={photo.configuration.acknowledgmentText}
-                  replacing={photo.photo !== null}
-                />
-              </>
-            )}
-            {photo.photo === null ? null : <PhotoRemoveForm />}
-          </>
-        )}
+        <PhotoPanel view={view} photo={photo} />
       </Card>
 
       <Card id="professional-licenses-title" title="License claims">
@@ -913,7 +1412,7 @@ export default async function ProfessionalSetupPage() {
                   <td>{record.carrierName}</td>
                   <td>
                     {record.coverageFrom || record.coverageUntil
-                      ? `${record.coverageFrom || "?"} to ${record.coverageUntil || "?"}`
+                      ? `${record.coverageFrom ? calendarDateText(record.coverageFrom) : "?"} to ${record.coverageUntil ? calendarDateText(record.coverageUntil) : "?"}`
                       : "Dates not stated"}
                   </td>
                   <td>
@@ -935,13 +1434,17 @@ export default async function ProfessionalSetupPage() {
             >
               <InsuranceForm
                 jurisdictions={view.jurisdictions}
+                currencies={currencyOptions()}
                 record={record}
               />
             </Disclosure>
           ))}
         {view.editable && view.jurisdictions.length > 0 ? (
           <StickyDisclosure summary="Add an insurance claim">
-            <InsuranceForm jurisdictions={view.jurisdictions} />
+            <InsuranceForm
+              jurisdictions={view.jurisdictions}
+              currencies={currencyOptions()}
+            />
           </StickyDisclosure>
         ) : null}
       </Card>
@@ -989,56 +1492,6 @@ export default async function ProfessionalSetupPage() {
         </Cluster>
       </Card>
 
-      {view.editable ? (
-        <Card
-          id="professional-submit-title"
-          title={
-            view.informationRequests.length > 0
-              ? "More information requested"
-              : "Submit for review"
-          }
-        >
-          {view.canSubmit ? (
-            <>
-              <Text tone="muted">
-                Submitting moves your application to review. Claims cannot be
-                changed while it is under review. Submitting approves nothing.
-              </Text>
-              {view.hasLicenseClaim ? null : (
-                <Alert tone="warning" title="No license claim yet">
-                  Review staff verify licenses against their sources. Without a
-                  license claim they will likely return your application for
-                  more information.
-                </Alert>
-              )}
-              {areasReady.status === "incomplete" ? (
-                <Alert tone="warning" title="Practice areas to complete">
-                  Complete these practice-area requests before submitting:{" "}
-                  {areasReady.drafts
-                    .map((d) => `${d.practiceArea} (${d.jurisdiction})`)
-                    .join(", ")}
-                  .
-                </Alert>
-              ) : areasReady.status === "ready" ||
-                areasReady.status === "unavailable" ? (
-                // When the practice areas cannot be read here, submission
-                // stays possible: the database checks every draft again.
-                <SubmitApplicationForm
-                  returned={view.informationRequests.length > 0}
-                />
-              ) : (
-                <Alert tone="information" title="Request a practice area first">
-                  Your application needs at least one practice-area request.{" "}
-                  <a className="link" href="/attorney/practice-areas">
-                    Request a practice area
-                  </a>
-                  .
-                </Alert>
-              )}
-            </>
-          ) : null}
-        </Card>
-      ) : null}
       <Cluster>
         <ButtonLink variant="tertiary" href="/attorney/dashboard">
           Back to Overview

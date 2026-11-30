@@ -1199,6 +1199,11 @@ const statusTarget = (name) => pathToFileURL(join(statusDirectory, name)).href;
 const statusWrite = (name, text) =>
   writeFileSync(join(statusDirectory, name), text);
 const jsxRuntime = import.meta.resolve("react/jsx-runtime");
+// DEV-001 release 4: the status cards' own reads (the professional setup,
+// the practice areas, the application history and, once approved, the
+// offers and the schedule) answer nothing usable here, so each card says it
+// cannot be shown and nothing is claimed; tests/m4-routes.test.mjs renders
+// them with records.
 statusWrite(
   "wiring.mjs",
   `export const wiring = { sources: null, log: [] };
@@ -1207,6 +1212,21 @@ export const ACCOUNT_STANDING_WITH_REQUESTS = Object.freeze({
   reads: () => wiring.sources.reads(),
   informationRequests: () => wiring.sources.informationRequests(),
 });
+const UNUSABLE = Object.freeze({
+  session: { currentSubject: async () => { throw new Error("synthetic"); } },
+  account: { currentAccount: async () => ({ kind: "unreadable" }) },
+  attorney: { currentAttorney: async () => { throw new Error("synthetic"); } },
+  reads: async () => null,
+  provisioning: async () => null,
+  writes: async () => null,
+  directory: async () => null,
+  clock: () => 0,
+  environment: () => ({}),
+});
+export const ATTORNEY_PROFESSIONAL_SOURCES = UNUSABLE;
+export const PRACTICE_AREA_SOURCES = UNUSABLE;
+export const OFFER_SOURCES = UNUSABLE;
+export const ATTORNEY_SCHEDULE_SOURCES = UNUSABLE;
 `,
 );
 statusWrite(
@@ -1227,13 +1247,27 @@ export async function requireSteppedUp(kind) {
 for (const [name, path] of [
   ["design-system.mjs", "src/presentation/design-system.tsx"],
   ["attorney-workspace.mjs", "src/presentation/attorney-workspace.tsx"],
-  ["attorney-application.mjs", "src/presentation/attorney-application.tsx"],
+  ["applicant-frame.mjs", "src/presentation/applicant-frame.tsx"],
 ]) {
   statusWrite(
     name,
     relink(transpile(read(path), path), { "react/jsx-runtime": jsxRuntime }),
   );
 }
+statusWrite(
+  "local-time.mjs",
+  relink(
+    transpile(
+      read("src/presentation/local-time.tsx"),
+      "src/presentation/local-time.tsx",
+    ),
+    {
+      react: import.meta.resolve("react"),
+      "react/jsx-runtime": jsxRuntime,
+    },
+  ),
+);
+const real = (path) => new URL(path, appRoot).href;
 statusWrite(
   "page.mjs",
   relink(
@@ -1244,20 +1278,44 @@ statusWrite(
     {
       "react/jsx-runtime": jsxRuntime,
       "next/server": statusTarget("next-server.mjs"),
-      "../../../src/application/workspace-routing.ts": new URL(
+      "../../../src/application/attorney-professional.ts": real(
+        "src/application/attorney-professional.ts",
+      ),
+      "../../../src/application/attorney-schedule.ts": real(
+        "src/application/attorney-schedule.ts",
+      ),
+      "../../../src/application/consultation-offers.ts": real(
+        "src/application/consultation-offers.ts",
+      ),
+      "../../../src/application/practice-areas.ts": real(
+        "src/application/practice-areas.ts",
+      ),
+      "../../../src/application/workspace-routing.ts": real(
         "src/application/workspace-routing.ts",
-        appRoot,
-      ).href,
+      ),
       "../../../src/infrastructure/identity/account-standing-source.ts":
         statusTarget("wiring.mjs"),
-      "../../../src/presentation/attorney-application.tsx": statusTarget(
-        "attorney-application.mjs",
+      "../../../src/infrastructure/offers/consultation-offer-adapter.ts":
+        statusTarget("wiring.mjs"),
+      "../../../src/infrastructure/professional/attorney-professional-adapter.ts":
+        statusTarget("wiring.mjs"),
+      "../../../src/infrastructure/professional/practice-area-adapter.ts":
+        statusTarget("wiring.mjs"),
+      "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts":
+        statusTarget("wiring.mjs"),
+      "../../../src/presentation/applicant-frame.tsx": statusTarget(
+        "applicant-frame.mjs",
       ),
       "../../../src/presentation/attorney-workspace.tsx": statusTarget(
         "attorney-workspace.mjs",
       ),
       "../../../src/presentation/design-system.tsx":
         statusTarget("design-system.mjs"),
+      "../../../src/presentation/local-time.tsx":
+        statusTarget("local-time.mjs"),
+      "../../../src/presentation/practice-area-labels.ts": real(
+        "src/presentation/practice-area-labels.ts",
+      ),
       "../../account/gate.ts": statusTarget("gate.mjs"),
     },
   ),
@@ -1281,12 +1339,13 @@ async function renderStatus(options) {
   };
 }
 
+// DEV-001 release 4: the design's application frame (Apply.dc.html).
 const FRAME =
-  '<div class="rzw W aw" data-rz="attorney.workspace"><div class="w-app"><aside';
+  '<div class="rz l-bgpaper-minh100vh rz-apply"><div class="wrap ap-wrap l-pt32-pb88-mw1200"><nav class="crumbs" aria-label="Breadcrumb">';
 const GATE =
   '<div class="rzw W aw" data-rz="attorney.workspace"><div class="signedout">';
 
-test("DWR-13. the application status page: each stage is a coherent attorney page (the workspace frame for the stages it admits, the attorney panel otherwise), never a client interface, and it changes nothing", async () => {
+test("DWR-13. the application status page: each stage is a coherent attorney page (the application frame for the stages it admits, the attorney panel otherwise), never a client interface, and it changes nothing", async () => {
   const stages = {
     applicant: {
       title: "Application in progress",
@@ -1305,11 +1364,45 @@ test("DWR-13. the application status page: each stage is a coherent attorney pag
     assert.deepEqual(page.log, ["connection", "gate"], state);
     assert.ok(
       page.html.includes(
-        `<h1 class="w-h1" data-rz="attorney.title" id="attorney-application-status-title">${expected.title}</h1>`,
+        `<h1 class="h2 ap-h1 l-fs38" id="attorney-application-status-title">${expected.title}</h1>`,
       ),
       state,
     );
     assert.ok(page.html.includes('aria-label="Application progress"'), state);
+    // DEV-001 release 4: the applicant's own navigation before approval
+    // (never the workspace's), and the five status cards in order; here
+    // their own reads answer nothing usable, so they claim nothing.
+    assert.equal(
+      page.html.includes(
+        '<nav class="rz-apnav" aria-label="Your application">',
+      ),
+      state !== "approved",
+      state,
+    );
+    assert.equal(page.html.includes("w-app"), false, state);
+    let at = -1;
+    for (const card of [
+      "1 · Application",
+      "2 · Verification",
+      "3 · Practice areas",
+      "4 · Setup",
+      "5 · Talk Now",
+    ]) {
+      const next = page.text.indexOf(card);
+      assert.ok(next > at, `${state}: ${card}`);
+      at = next;
+    }
+    assert.ok(
+      page.text.includes(
+        "Your licences and insurance can&#x27;t be shown right now.",
+      ),
+      state,
+    );
+    assert.ok(
+      page.text.includes("Your practice areas can&#x27;t be shown right now."),
+      state,
+    );
+    assert.equal(page.text.includes("Locked"), state !== "approved", state);
     assert.ok(page.hrefs.includes(expected.primary), state);
     assert.ok(
       page.text.includes(
@@ -1395,10 +1488,13 @@ test("DWR-14. the signed-in site header names no one role's pages, and the appli
   // every attorney page, the application's included, keeps the gate, and
   // the start state says so before anything is started.
   assert.doesNotMatch(read("app/attorney/apply/actions.ts"), /stepUpRefusal/);
+  // DEV-001 release 4: the start is the application's Welcome step; the
+  // step list shows "Secure your account" next, and the start state says
+  // plainly what comes after starting.
   const apply = read("app/attorney/apply/page.tsx").replace(/\s+/g, " ");
   assert.ok(
     apply.includes(
-      "Starting needs no code. Once it is started, attorney pages ask for sign-in security: you&apos;ll set up an authenticator app and confirm a 6-digit code, then continue with your professional details.",
+      "Next, you&apos;ll secure your account with an authenticator app, then add your licences. Starting an application doesn&apos;t verify or approve you, or make you visible to clients.",
     ),
   );
   // DEV-001 pass 7: naming the page's own route.

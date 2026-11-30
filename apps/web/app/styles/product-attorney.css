@@ -583,6 +583,258 @@
   }
 }
 
+/* ---------- DEV-001 release 4: the guided application (public root, Apply.dc.html) ---------- */
+/* The applicant's own navigation under the breadcrumb: the design's quiet tabs. */
+.rz .rz-apnav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 14px;
+  padding: 4px;
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 12px;
+  background: var(--page);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.rz .rz-apnav a {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--muted);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.rz .rz-apnav a:hover {
+  color: var(--ink);
+  background: var(--paper);
+}
+.rz .rz-apnav a.on {
+  color: var(--ink);
+  font-weight: 600;
+  background: var(--paper-2);
+}
+.rz .rz-ap-lead {
+  max-width: 760px;
+  margin-top: 6px;
+}
+/* The step list's entries are links to their steps. */
+.rz.rz-apply .ap-aside .vsteps a.vstep:hover {
+  color: var(--ink);
+  background: var(--paper);
+}
+.rz.rz-apply .ap-aside .vsteps li {
+  list-style: none;
+}
+.rz .rz-ap-sec > .h3 {
+  margin-top: -2px;
+}
+.rz .rz-ap-sec > .h3 + .sm {
+  margin-top: -10px;
+}
+/* What the application asks for (Welcome). */
+.rz .rz-ap-needs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.rz .rz-ap-needs li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--paper);
+}
+.rz .rz-ap-needs__t {
+  font-size: 14px;
+  font-weight: 600;
+}
+/* A step's or a status card's records: the design's paper rows with a pill and an action. */
+.rz .rz-ap-recs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rz .rz-ap-rec {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+}
+.rz .rz-ap-rec__t {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rz .rz-ap-rec__s {
+  gap: 8px;
+  flex: none;
+  align-items: center;
+}
+.rz .rz-ap-rec .pill {
+  height: 22px;
+  font-size: 11.5px;
+}
+.rz .rz-ap-rec .btn-sm {
+  height: 28px;
+  font-size: 12.5px;
+}
+/* The review step's summary: the design's divided rows with Edit. */
+.rz .rz-ap-summary {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rz .rz-ap-summary li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.rz .rz-ap-summary li:first-child {
+  border-top: 0;
+  padding-top: 4px;
+}
+.rz .rz-ap-summary__t {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rz .rz-ap-hist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rz .rz-ap-hist li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.rz .rz-ap-hist li > .xs {
+  min-width: 200px;
+}
+/* The step card's footer: Back on the left, Continue on the right. */
+.rz .rz-ap-foot {
+  margin-top: 12px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  gap: 8px;
+}
+.rz .rz-ap-next {
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+/* The status page: the progress line, the request panel and the five cards. */
+.rz .rz-ap-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.rz.rz-apply .rz-ap-life {
+  list-style: none;
+  margin-top: 22px;
+}
+.rz .rz-ap-info {
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow:
+    0 0 0 1px #ebd9ae,
+    var(--e1);
+}
+.rz .rz-ap-tracks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.rz .rz-ap-track {
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.rz .rz-ap-track--wide {
+  grid-column: 1 / -1;
+}
+.rz .rz-ap-track__head {
+  gap: 12px;
+  align-items: flex-start;
+}
+.rz .rz-ap-track__name {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.rz .rz-ap-track__name .h4 {
+  font-size: 17px;
+}
+.rz .rz-ap-statusfoot {
+  gap: 24px;
+  align-items: center;
+  margin-top: 6px;
+}
+.rz .rz-ap-statusfoot > .xs {
+  max-width: 720px;
+}
+@media (max-width: 760px) {
+  .rz .rz-ap-needs,
+  .rz .rz-ap-tracks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rz.rz-apply .rz-ap-life {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .rz.rz-apply .rz-ap-life .ln {
+    display: none;
+  }
+  .rz.rz-apply .rz-ap-life .stack {
+    padding-top: 1px;
+    margin-left: 0;
+  }
+  .rz .rz-ap-rec {
+    flex-wrap: wrap;
+  }
+  .rz .rz-ap-foot,
+  .rz .rz-ap-statusfoot {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .rz .rz-ap-foot > .btn,
+  .rz .rz-ap-next > .btn {
+    width: 100%;
+  }
+  .rz .rz-apnav {
+    width: 100%;
+  }
+}
+
 /* ---------- DEV-001: the attorney application status (workspace root): the design's lifecycle line and request panel ---------- */
 .aw .aw-life {
   display: grid;

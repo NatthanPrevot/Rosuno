@@ -24,6 +24,11 @@ import type { ReactNode } from "react";
 import { resolveAccountSecurity } from "../../../src/application/totp-step-up.ts";
 import { AUTHENTICATOR_SOURCES } from "../../../src/infrastructure/identity/authenticator-provider.ts";
 import {
+  APPLICATION_STEPS,
+  ApplicantFrame,
+  type StepItem,
+} from "../../../src/presentation/applicant-frame.tsx";
+import {
   Alert,
   ButtonLink,
   Cluster,
@@ -63,6 +68,51 @@ function SecurityFrame({
   );
 }
 
+// DEV-001 release 4: the attorney application's pages, for which setting
+// up sign-in security is the application's "Secure your account" step.
+const APPLICATION_TARGETS: readonly string[] = Object.freeze([
+  "/attorney/apply",
+  "/attorney/professional",
+  "/attorney/application",
+]);
+
+const SECURE_STEPS: readonly StepItem[] = Object.freeze(
+  APPLICATION_STEPS.map((step) =>
+    Object.freeze({
+      step,
+      state:
+        step === "welcome"
+          ? ("done" as const)
+          : step === "security"
+            ? ("current" as const)
+            : ("todo" as const),
+      href: null,
+    }),
+  ),
+);
+
+// The setup's own words: what it is and why, and what an authenticator app
+// is, with examples as a hint only.
+function SetUpIntroduction() {
+  return (
+    <>
+      <Text tone="muted">
+        Attorney and staff accounts confirm each sign-in with a 6-digit code
+        from an authenticator app. It keeps your account safe even if someone
+        learns your password, and it takes about two minutes to set up.
+      </Text>
+      <div className="rz-mfa__what">
+        <p className="sm b">What&apos;s an authenticator app?</p>
+        <p className="sm muted">
+          A free app on your phone that shows a new 6-digit code every 30
+          seconds, for example Google Authenticator, Microsoft Authenticator or
+          1Password.
+        </p>
+      </div>
+    </>
+  );
+}
+
 export default async function AccountSecurityPage({
   searchParams,
 }: {
@@ -74,21 +124,27 @@ export default async function AccountSecurityPage({
   const { to } = await searchParams;
   const view = await resolveAccountSecurity(AUTHENTICATOR_SOURCES, to);
   if (view.status === "set-up") {
+    // DEV-001 release 4: on the way into the attorney application, the
+    // setup is shown as the application's second step; it returns to the
+    // application, which opens its next step.
+    if (view.kind === "attorney" && APPLICATION_TARGETS.includes(view.target)) {
+      return (
+        <ApplicantFrame
+          title="Secure your account"
+          titleId="account-security-title"
+          area={null}
+          steps={SECURE_STEPS}
+          stepNote="Your application is started. Next: your licences."
+          kicker="Step 2 of 7"
+        >
+          <SetUpIntroduction />
+          <EnrollmentForms kind={view.kind} to={view.target} />
+        </ApplicantFrame>
+      );
+    }
     return (
       <SecurityFrame title="Secure your account">
-        <Text tone="muted">
-          Attorney and staff accounts confirm each sign-in with a 6-digit code
-          from an authenticator app. It keeps your account safe even if someone
-          learns your password, and it takes about two minutes to set up.
-        </Text>
-        <div className="rz-mfa__what">
-          <p className="sm b">What&apos;s an authenticator app?</p>
-          <p className="sm muted">
-            A free app on your phone that shows a new 6-digit code every 30
-            seconds, for example Google Authenticator, Microsoft Authenticator
-            or 1Password.
-          </p>
-        </div>
+        <SetUpIntroduction />
         <EnrollmentForms kind={view.kind} to={view.target} />
       </SecurityFrame>
     );
