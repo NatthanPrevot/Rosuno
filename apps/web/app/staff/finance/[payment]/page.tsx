@@ -23,6 +23,12 @@
 // oldest first; a timeline that cannot be read says so without withholding
 // the payment. What the parties see of a dispute and its outcome wait for a
 // decision (A18) and are not offered.
+//
+// DEV-001 pass 8 (hosted E2E D12): the record names the client and the
+// attorney (the recorded display names, read through the finance read of the
+// parties under the same global capability at aal2), and the Request leads to
+// its consultation record when one exists (a Request has no staff record page
+// of its own); without a readable answer the names are not shown.
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -32,6 +38,7 @@ import {
   REFUND_COMPONENTS,
   resolveFinanceDisputeTimeline,
   resolveFinancePaymentConsultation,
+  resolveFinancePaymentParties,
   resolveFinancePayment,
   type DisputeEventType,
   type RefundComponent,
@@ -42,6 +49,7 @@ import { Table } from "../../../../src/presentation/design-system.tsx";
 import {
   ENTRY_TYPE_LABELS,
   moneyText,
+  NO_NAME_RECORDED,
   REFUND_NOTE,
   STAFF_PAYMENT_STATE_LABELS,
   utcText,
@@ -107,7 +115,13 @@ export default async function FinancePaymentPage({
     FINANCE_SOURCES,
     paymentId,
   );
+  // DEV-001 pass 8 (hosted E2E D12): the payment's client and attorney.
+  const parties =
+    (await resolveFinancePaymentParties(FINANCE_SOURCES, [paymentId])).get(
+      paymentId,
+    ) ?? null;
   const { payment, ledger, receipts, refundable } = view;
+  const requestText = `${payment.requestPath === "instant" ? "Talk Now" : "Scheduled"} request, ${payment.requestState.replaceAll("_", " ")} (${payment.requestId})`;
   const refundableNow =
     payment.state === "captured" || payment.state === "partially_refunded";
   const remaining = Object.fromEntries(
@@ -137,8 +151,24 @@ export default async function FinancePaymentPage({
             ["State", STAFF_PAYMENT_STATE_LABELS[payment.state]],
             [
               "Request",
-              `${payment.requestId} (${payment.requestPath}, ${payment.requestState.replaceAll("_", " ")})`,
+              consultationId === null ? (
+                requestText
+              ) : (
+                <a
+                  key="request"
+                  className="link"
+                  href={staffConsultationPathFor(consultationId)}
+                >
+                  {requestText}
+                </a>
+              ),
             ],
+            ...(parties === null || parties.requestId !== payment.requestId
+              ? []
+              : ([
+                  ["Client", parties.clientName ?? NO_NAME_RECORDED],
+                  ["Attorney", parties.attorneyName ?? NO_NAME_RECORDED],
+                ] as const)),
             ...(consultationId === null
               ? []
               : ([

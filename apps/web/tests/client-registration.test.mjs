@@ -3526,6 +3526,9 @@ const PAYMENT_RPCS = Object.freeze([
   // DEV-001 pass 3 (20261202020000, REC-4): one payment's Consultation id for
   // finance staff.
   "staff_payment_consultation",
+  // DEV-001 pass 8 (20261206030000, hosted E2E D12): the parties of payments
+  // for finance staff.
+  "staff_finance_payment_parties",
 ]);
 const CAPABILITY_PREDICATE_RPC =
   'const result = await client.rpc("has_staff_capability", {\n                p_capability: capability,\n                p_jurisdiction: jurisdictionId,\n                p_any_jurisdiction: anyJurisdiction,\n              });';

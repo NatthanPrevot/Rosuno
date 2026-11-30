@@ -32,8 +32,11 @@ import {
   resolveFinanceExceptions,
   resolveFinancePayment,
   resolveFinancePaymentConsultation,
+  resolveFinancePaymentParties,
   resolveFinancePayments,
 } from "../src/application/finance-workspace.ts";
+import { partiesText } from "../src/presentation/payment-labels.ts";
+import { createFinanceReads } from "../src/infrastructure/payments/payment-adapter.ts";
 import { JOB_DONE } from "../src/application/job-worker.ts";
 import {
   CHECKOUT_MAX_SECONDS,
@@ -1852,7 +1855,34 @@ test("S7-20. the S7 pages decide on the server for every request through the S7 
       'return refusalPage(view, "/staff/finance/[payment]", "Finance");',
     ) < payment.indexOf("await resolveFinancePaymentConsultation("),
   );
-  assert.equal(payment.match(/FINANCE_SOURCES\b/g).length, 4);
+  // DEV-001 pass 8 re-pin (hosted E2E D12): and the payment's parties,
+  // through the same use case module and production sources, for exactly the
+  // route's payment, asked only once the payment itself is ready; the list
+  // asks them for exactly its own page's payments.
+  assert.equal(payment.match(/FINANCE_SOURCES\b/g).length, 5);
+  assert.ok(
+    payment
+      .replace(/\s+/g, " ")
+      .includes(
+        "await resolveFinancePaymentParties(FINANCE_SOURCES, [paymentId])",
+      ),
+  );
+  assert.ok(
+    payment.indexOf(
+      'return refusalPage(view, "/staff/finance/[payment]", "Finance");',
+    ) < payment.indexOf("await resolveFinancePaymentParties("),
+  );
+  assert.equal(payment.match(/resolveFinancePaymentParties\(/g).length, 1);
+  const list = codeOf(read("app/staff/finance/page.tsx")).replace(/\s+/g, " ");
+  assert.ok(
+    list.includes(
+      "await resolveFinancePaymentParties( FINANCE_SOURCES, view.payments.map((payment) => payment.id), );",
+    ),
+  );
+  assert.ok(
+    list.indexOf('return refusalPage(view, "/staff/finance", "Finance");') <
+      list.indexOf("await resolveFinancePaymentParties("),
+  );
   assert.ok(
     payment.indexOf(
       'return refusalPage(view, "/staff/finance/[payment]", "Finance");',
@@ -1996,4 +2026,145 @@ test("DEV-001-P3-2. the payment's Consultation id is read for finance staff only
     await resolveFinancePaymentConsultation(financeWorld().sources, PAYMENT),
     null,
   );
+});
+
+// DEV-001 pass 8 (hosted E2E D12): the parties of payments for finance staff.
+test("DEV-001-P8-1. the parties of 1 to 26 distinct payments are read for finance staff only, strictly (exactly the four columns, only payments asked for, once each, a valid Request id, a recorded name or none), by payment id; anything else answers no parties, a malformed list is never sent, and the adapter calls the read by its literal name with exactly the ids", async () => {
+  const withParties = (answer, options = {}) => {
+    const w = financeWorld(options);
+    const reads = w.sources.reads;
+    w.sources.reads = async () => ({
+      ...(await reads()),
+      paymentParties: async (paymentIds) => {
+        w.calls.push(["paymentParties", paymentIds]);
+        return answer;
+      },
+    });
+    return w;
+  };
+  const row = (fields = {}) => ({
+    payment_transaction_id: PAYMENT,
+    consultation_request_id: REQUEST,
+    client_display_name: "Synthetic Client",
+    attorney_display_name: "Synthetic Attorney",
+    ...fields,
+  });
+  const ok = withParties(
+    rows([
+      row(),
+      row({
+        payment_transaction_id: OTHER_PAYMENT,
+        client_display_name: null,
+        attorney_display_name: null,
+      }),
+    ]),
+  );
+  const parties = await resolveFinancePaymentParties(ok.sources, [
+    PAYMENT,
+    OTHER_PAYMENT,
+  ]);
+  assert.deepEqual(
+    [...parties.entries()],
+    [
+      [
+        PAYMENT,
+        {
+          paymentId: PAYMENT,
+          requestId: REQUEST,
+          clientName: "Synthetic Client",
+          attorneyName: "Synthetic Attorney",
+        },
+      ],
+      [
+        OTHER_PAYMENT,
+        {
+          paymentId: OTHER_PAYMENT,
+          requestId: REQUEST,
+          clientName: null,
+          attorneyName: null,
+        },
+      ],
+    ],
+  );
+  assert.deepEqual(ok.calls, [["paymentParties", [PAYMENT, OTHER_PAYMENT]]]);
+  assert.equal(
+    partiesText(parties.get(PAYMENT)),
+    "Synthetic Client · Synthetic Attorney",
+  );
+  assert.equal(
+    partiesText(parties.get(OTHER_PAYMENT)),
+    "No name recorded · No name recorded",
+  );
+  assert.equal(partiesText(null), "Parties not shown");
+  for (const answer of [
+    rows([row(), row()]),
+    rows([row({ payment_transaction_id: id(4242) })]),
+    rows([row({ consultation_request_id: "x" })]),
+    rows([row({ client_display_name: "" })]),
+    rows([row({ attorney_display_name: "x".repeat(201) })]),
+    rows([row({ client_display_name: 7 })]),
+    rows([{ ...row(), extra: 1 }]),
+    { kind: "unreadable" },
+  ]) {
+    assert.equal(
+      (
+        await resolveFinancePaymentParties(withParties(answer).sources, [
+          PAYMENT,
+        ])
+      ).size,
+      0,
+      JSON.stringify(answer),
+    );
+  }
+  const refused = withParties(rows([row()]), { capability: false });
+  assert.equal(
+    (await resolveFinancePaymentParties(refused.sources, [PAYMENT])).size,
+    0,
+  );
+  assert.deepEqual(refused.calls, []);
+  for (const value of [
+    [],
+    [PAYMENT, PAYMENT],
+    ["x"],
+    Array.from({ length: 27 }, (_, n) => id(3000 + n)),
+    PAYMENT,
+    null,
+  ]) {
+    const w = withParties(rows([row()]));
+    assert.equal(
+      (await resolveFinancePaymentParties(w.sources, value)).size,
+      0,
+    );
+    assert.deepEqual(w.calls, []);
+  }
+  assert.equal(
+    (await resolveFinancePaymentParties(financeWorld().sources, [PAYMENT]))
+      .size,
+    0,
+  );
+  const log = [];
+  const client = {
+    rpc: async (name, args) => {
+      log.push([name, args]);
+      return { data: [], error: null };
+    },
+  };
+  const reads = await createFinanceReads(async () => client)();
+  await reads.paymentParties([PAYMENT, OTHER_PAYMENT]);
+  assert.deepEqual(log, [
+    [
+      "staff_finance_payment_parties",
+      { p_payment_ids: [PAYMENT, OTHER_PAYMENT] },
+    ],
+  ]);
+  log.length = 0;
+  for (const value of [
+    [],
+    [PAYMENT, PAYMENT],
+    ["x"],
+    Array.from({ length: 27 }, (_, n) => id(3000 + n)),
+  ]) {
+    assert.deepEqual(await reads.paymentParties(value), { kind: "unreadable" });
+  }
+  assert.deepEqual(log, []);
 });

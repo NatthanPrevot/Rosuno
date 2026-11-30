@@ -2000,6 +2000,10 @@ function probes() {
           "staff_finance_exceptions:s",
           "staff_finance_ledger:s",
           "staff_finance_payment:s",
+          // DEV-001 pass 8 (20261206030000): the parties of payments
+          // (authenticated, aal2, global manage_financial_operations),
+          // stable, which writes nothing.
+          "staff_finance_payment_parties:s",
           "staff_finance_payments:s",
           "staff_finance_receipts:s",
           // MVP-001 S11 pass 2 (20261127130000): the financial activity summary

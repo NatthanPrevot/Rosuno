@@ -13,6 +13,7 @@ import type {
   FinanceActionState,
   LedgerEntryType,
   PaymentGroup,
+  PaymentParties,
 } from "../application/finance-workspace.ts";
 import type { PaymentState } from "../application/payments.ts";
 import type { Tone } from "./design-system.tsx";
@@ -199,6 +200,15 @@ export const SEVERITY_TONES: Readonly<Record<string, Tone>> = Object.freeze({
   high: "warning",
   critical: "error",
 });
+
+// DEV-001 pass 8 (hosted E2E D12): a payment's parties as the finance read
+// answered them (the recorded display names), or that they were not read.
+export const NO_NAME_RECORDED = "No name recorded";
+export function partiesText(parties: PaymentParties | null): string {
+  return parties === null
+    ? "Parties not shown"
+    : `${parties.clientName ?? NO_NAME_RECORDED} · ${parties.attorneyName ?? NO_NAME_RECORDED}`;
+}
 
 export const FINANCE_INTRO =
   "Payments as Rosuno records them. Provider events are observations; a disagreement opens a reconciliation exception for review and is never corrected silently.";
