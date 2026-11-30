@@ -6,9 +6,14 @@
 // synthetic test data.
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { test } from "node:test";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { pathToFileURL } from "node:url";
+
+import ts from "typescript";
 
 import nextConfig from "../next.config.ts";
 import { MAX_ASSET_BYTES } from "../src/application/appearance-image.ts";
@@ -32,6 +37,44 @@ const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
 const codeOf = (source) =>
   source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 const requireHere = createRequire(import.meta.url);
+
+const directory = mkdtempSync(join(tmpdir(), "rosuno-dev-001-e2e-r116-"));
+after(() => rmSync(directory, { recursive: true, force: true }));
+
+// A client presentation module, transpiled with its imports relinked to
+// React and a stand-in design system.
+async function loadPresentation(file) {
+  const output = ts.transpileModule(read(file), {
+    fileName: file,
+    reportDiagnostics: true,
+    compilerOptions: {
+      jsx: ts.JsxEmit.ReactJSX,
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2022,
+      verbatimModuleSyntax: true,
+    },
+  });
+  assert.deepEqual(output.diagnostics, []);
+  writeFileSync(
+    join(directory, "design-system.mjs"),
+    "export function Alert() { return null; }\n",
+  );
+  const code = output.outputText.replace(
+    /(\bfrom\s+|\bimport\s+)"([^"]+)"/g,
+    (_m, keyword, specifier) => {
+      if (specifier === "react" || specifier === "react/jsx-runtime") {
+        return `${keyword}"${import.meta.resolve(specifier)}"`;
+      }
+      if (specifier === "./design-system.tsx") {
+        return `${keyword}"${pathToFileURL(join(directory, "design-system.mjs")).href}"`;
+      }
+      throw new Error(`unexpected import ${specifier}`);
+    },
+  );
+  const target = join(directory, `${file.replaceAll("/", "_")}.mjs`);
+  writeFileSync(target, code);
+  return import(pathToFileURL(target).href);
+}
 
 // ---------------------------------------------------------------------------
 // R2: a document over 1 MB gave HTTP 500 instead of the field message
@@ -331,4 +374,82 @@ test("R4. the staff requests for more information are shown only while the profi
       stage,
     );
   }
+});
+
+// ---------------------------------------------------------------------------
+// R10: no confirmation after submitting or resubmitting a practice-area
+// request
+// ---------------------------------------------------------------------------
+
+test("R10. an applied practice-area submission or resubmission is announced to the request page's notice when the answer arrives; a refused one is not", async () => {
+  const source = read("src/presentation/submitted-notice.tsx");
+  assert.match(source, /^"use client";\n/);
+  assert.doesNotMatch(
+    codeOf(source),
+    /\bstyle=|dangerouslySetInnerHTML|localStorage|sessionStorage|fetch\(/,
+  );
+  const events = [];
+  globalThis.window = {
+    dispatchEvent: (event) => {
+      events.push([event.type, event.detail]);
+      return true;
+    },
+  };
+  try {
+    const { announcingSubmission } = await loadPresentation(
+      "src/presentation/submitted-notice.tsx",
+    );
+    const applied = { status: "outcome", outcome: "applied" };
+    const refused = { status: "outcome", outcome: "incomplete" };
+    for (const submission of ["submitted", "resubmitted"]) {
+      const wrapped = announcingSubmission(
+        async (_previous, form) => (form === "ok" ? applied : refused),
+        (state) => state.status === "outcome" && state.outcome === "applied",
+        submission,
+      );
+      assert.equal(await wrapped({ status: "idle" }, "ok"), applied);
+      assert.equal(await wrapped({ status: "idle" }, "no"), refused);
+    }
+    assert.deepEqual(events, [
+      ["rosuno:practice-area-submitted", "submitted"],
+      ["rosuno:practice-area-submitted", "resubmitted"],
+    ]);
+  } finally {
+    delete globalThis.window;
+  }
+  // The notice names only the two fixed submissions.
+  assert.match(source, /title: "Submitted for review"/);
+  assert.match(source, /title: "Resubmitted"/);
+  assert.match(
+    codeOf(source),
+    /event instanceof CustomEvent && event\.detail === "resubmitted"\n\s*\? "resubmitted"\n\s*: "submitted"/,
+  );
+  // The attorney's submit form announces an applied submission, and the
+  // request page shows the notice above the status.
+  const forms = codeOf(read("app/attorney/practice-areas/forms.tsx"));
+  assert.match(
+    forms,
+    /const applied = \(state: PracticeAreaActionState\) =>\n\s*state\.status === "outcome" && state\.outcome === "applied";/,
+  );
+  assert.match(
+    forms,
+    /const announcedSubmit = announcingSubmission\(\n\s*submitRequest,\n\s*applied,\n\s*"submitted",\n\s*\);/,
+  );
+  assert.match(
+    forms,
+    /const announcedResubmit = announcingSubmission\(\n\s*submitRequest,\n\s*applied,\n\s*"resubmitted",\n\s*\);/,
+  );
+  assert.match(
+    forms,
+    /useForm\(\n\s*resubmit \? announcedResubmit : announcedSubmit,\n\s*\)/,
+  );
+  assert.doesNotMatch(forms, /useForm\(submitRequest\)/);
+  const page = codeOf(
+    read("app/attorney/practice-areas/requests/[request]/page.tsx"),
+  );
+  assert.ok(
+    page.indexOf("<SubmittedNotice />") > -1 &&
+      page.indexOf("<SubmittedNotice />") <
+        page.indexOf('<Card id="practice-area-request-status-title"'),
+  );
 });

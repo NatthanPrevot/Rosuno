@@ -30,6 +30,10 @@ import {
 } from "../../../src/presentation/design-system.tsx";
 import { OUTCOME_MESSAGES } from "../../../src/presentation/practice-area-labels.ts";
 import {
+  announcingSubmission,
+  SubmittedNotice,
+} from "../../../src/presentation/submitted-notice.tsx";
+import {
   detachDocument,
   openDocument,
   saveRequest,
@@ -48,6 +52,24 @@ type Action = (
 function useForm(action: Action) {
   return useActionState(action, INITIAL_PRACTICE_AREA_STATE);
 }
+
+// Hosted E2E r116 R10: a submitted or resubmitted request leaves the
+// refreshed page without its form, so an applied submission is announced to
+// the page's notice (SubmittedNotice, at the top of the request page).
+const applied = (state: PracticeAreaActionState) =>
+  state.status === "outcome" && state.outcome === "applied";
+const announcedSubmit = announcingSubmission(
+  submitRequest,
+  applied,
+  "submitted",
+);
+const announcedResubmit = announcingSubmission(
+  submitRequest,
+  applied,
+  "resubmitted",
+);
+
+export { SubmittedNotice };
 
 function errorsOf(state: PracticeAreaActionState, field: string) {
   return state.status === "invalid" ? state.errors[field] : undefined;
@@ -346,7 +368,9 @@ export function SubmitRequestForm({
   readonly request: string;
   readonly resubmit: boolean;
 }) {
-  const [state, formAction, pending] = useForm(submitRequest);
+  const [state, formAction, pending] = useForm(
+    resubmit ? announcedResubmit : announcedSubmit,
+  );
   return (
     <form action={formAction}>
       <Stack>

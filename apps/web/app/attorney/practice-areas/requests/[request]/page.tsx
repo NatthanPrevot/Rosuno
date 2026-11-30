@@ -45,6 +45,7 @@ import {
   DocumentUploadForm,
   RequestDetailsForm,
   SubmitRequestForm,
+  SubmittedNotice,
   WithdrawRequestForm,
 } from "../../forms.tsx";
 
@@ -160,6 +161,7 @@ export default async function PracticeAreaRequestPage({
       }}
     >
       <p className="xs subtle aw-lead">{APPROVAL_NOTE}</p>
+      <SubmittedNotice />
       <Card id="practice-area-request-status-title" title="Status">
         <Cluster>
           <Pill tone={state.tone}>{state.label}</Pill>
