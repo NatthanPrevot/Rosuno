@@ -1854,9 +1854,13 @@ test("S11C-18 (DEV-001) the owner's UI/UX design's workspace reads on the pages:
   // same instants in the viewer's zone, UTC before the browser names it).
   const accountSource = read("src/presentation/client-account.tsx");
   const account = codeOf(accountSource);
+  // DEV-001 pass 10 (PASS3 C-ONB-3): and the navigation's display-only
+  // pending chip, whose count only the client layout's open-requests read
+  // provides.
   assert.deepEqual(importsOf(accountSource), [
     "react",
     "../application/participant-workspaces.ts",
+    "./client-navigation-count.tsx",
     "./design-system.tsx",
     "./local-time.tsx",
     "./request-labels.ts",
@@ -2109,6 +2113,9 @@ test("S11C-19 (DEV-001) rendered: the client's open Requests read through the us
   await presentationModule("src/presentation/local-time.tsx", {
     react: import.meta.resolve("react"),
   });
+  await presentationModule("src/presentation/client-navigation-count.tsx", {
+    react: import.meta.resolve("react"),
+  });
   const account = await presentationModule(
     "src/presentation/client-account.tsx",
     {
@@ -2118,6 +2125,12 @@ test("S11C-19 (DEV-001) rendered: the client's open Requests read through the us
       ).href,
       "./local-time.tsx": pathToFileURL(
         join(renderDirectory, "src_presentation_local-time_tsx.mjs"),
+      ).href,
+      "./client-navigation-count.tsx": pathToFileURL(
+        join(
+          renderDirectory,
+          "src_presentation_client-navigation-count_tsx.mjs",
+        ),
       ).href,
     },
   );

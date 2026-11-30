@@ -23,6 +23,11 @@
 // client's own unread notifications, read through the notification center's
 // own use case (resolveClientUnreadCount, the verified client); with no
 // answer there is no bell.
+//
+// DEV-001 pass 10 (PASS3 C-ONB-3): the same open requests read, made once,
+// also gives the account navigation's "N pending" beside My consultations
+// (those still awaiting the attorney's answer), handed to the pages through
+// a display-only provider.
 
 import { connection } from "next/server";
 import type { ReactNode } from "react";
@@ -33,9 +38,11 @@ import { resolveClientUnreadCount } from "../../src/application/notification-cen
 import {
   resolveClientRequests,
   resolveClientTalkNowConsultation,
+  type ClientRequestsView,
 } from "../../src/application/participant-workspaces.ts";
 import { CLIENT_CENTER_SOURCES } from "../../src/infrastructure/communications/communication-adapter.ts";
 import { CLIENT_WORKSPACE_SOURCES } from "../../src/infrastructure/workspaces/workspace-adapter.ts";
+import { ClientPendingCount } from "../../src/presentation/client-navigation-count.tsx";
 import {
   ClientTalkNowBar,
   type TalkNowBarAccepted,
@@ -47,12 +54,9 @@ import { SignedInStrip } from "../account/strip.tsx";
 
 // The newest Talk Now request of the client's own still waiting for the
 // attorney's answer, or none (also when the requests cannot be read).
-async function waitingTalkNowRequest(): Promise<TalkNowBarRequest | null> {
-  const view = await resolveClientRequests(
-    CLIENT_WORKSPACE_SOURCES,
-    "open",
-    "1",
-  );
+function waitingTalkNowRequest(
+  view: ClientRequestsView,
+): TalkNowBarRequest | null {
   if (view.status !== "ready") {
     return null;
   }
@@ -69,6 +73,20 @@ async function waitingTalkNowRequest(): Promise<TalkNowBarRequest | null> {
         responseDeadline: waiting.responseDeadline,
         href: requestPathFor(waiting.id),
       });
+}
+
+// DEV-001 pass 10 (PASS3 C-ONB-3): how many of the same requests still
+// await the attorney's answer (not those the server reports past their
+// deadline), "+" when another page follows; none when there are none or
+// they cannot be read.
+function pendingCountOf(view: ClientRequestsView): string | null {
+  if (view.status !== "ready") {
+    return null;
+  }
+  const count = view.requests.filter(
+    (entry) => entry.displayState !== "expired",
+  ).length;
+  return count === 0 ? null : `${count}${view.pager.hasNext ? "+" : ""}`;
 }
 
 // The client's newest accepted Talk Now request whose Consultation has not
@@ -91,7 +109,12 @@ export default async function ClientLayout({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  const talkNow = await waitingTalkNowRequest();
+  const open = await resolveClientRequests(
+    CLIENT_WORKSPACE_SOURCES,
+    "open",
+    "1",
+  );
+  const talkNow = waitingTalkNowRequest(open);
   const accepted =
     talkNow === null ? await acceptedTalkNowConsultation() : null;
   const unread = await resolveClientUnreadCount(CLIENT_CENTER_SOURCES);
@@ -113,7 +136,9 @@ export default async function ClientLayout({
         accepted={accepted}
         serverNow={Date.now()}
       />
-      {children}
+      <ClientPendingCount pending={pendingCountOf(open)}>
+        {children}
+      </ClientPendingCount>
     </>
   );
 }

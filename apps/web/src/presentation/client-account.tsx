@@ -29,6 +29,7 @@ import type {
   ClientRequestEntry,
   ClientRequestsView,
 } from "../application/participant-workspaces.ts";
+import { PendingChip } from "./client-navigation-count.tsx";
 import type { Tone } from "./design-system.tsx";
 import { LocalTime } from "./local-time.tsx";
 import { REQUEST_STATE_LABELS } from "./request-labels.ts";
@@ -171,6 +172,9 @@ export function ClientAccount({ area, heading, children }: ClientAccountProps) {
             >
               <NavigationIcon area={link.area} />
               <span>{link.label}</span>
+              {/* DEV-001 pass 10 (PASS3 C-ONB-3): the client's own open
+                  Requests awaiting an answer, as the layout read them. */}
+              {link.area === "consultations" ? <PendingChip /> : null}
             </a>
           ))}
         </nav>

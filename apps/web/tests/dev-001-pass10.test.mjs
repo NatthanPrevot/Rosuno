@@ -390,3 +390,50 @@ test("P10-5. times on the client and attorney pages of PASS3 T0-3 are in the vie
     '<div class="w-clist"><section class="w-cgrp" aria-label="Now"><h2 class="w-gh">Now</h2><div class="w-box w-crs"><p>live</p></div></section><section class="w-cgrp" aria-label="Tue, Dec 1"><h2 class="w-gh">Tue, Dec 1</h2><div class="w-box w-crs"><p>late</p></div></section><section class="w-cgrp" aria-label="Wed, Dec 2"><h2 class="w-gh">Wed, Dec 2</h2><div class="w-box w-crs"><p>early</p><p>morning</p></div></section></div>',
   );
 });
+
+test("P10-6. 'N pending' beside My consultations: the client layout's one open-requests read gives the count of the client's own requests still awaiting the attorney (not those past their deadline; '+' when another page follows) to a display-only provider; each page's navigation shows it, and nothing without a count", async () => {
+  const { ClientPendingCount, PendingChip } = await loadModule(
+    "src/presentation/client-navigation-count.tsx",
+  );
+  const render = (pending) =>
+    renderToStaticMarkup(
+      createElement(
+        ClientPendingCount,
+        { pending },
+        createElement("nav", null, createElement(PendingChip)),
+      ),
+    );
+  assert.equal(render("2"), '<nav><span class="cx-ct">2 pending</span></nav>');
+  assert.equal(
+    render("25+"),
+    '<nav><span class="cx-ct">25+ pending</span></nav>',
+  );
+  assert.equal(render(null), "<nav></nav>");
+  assert.equal(
+    renderToStaticMarkup(createElement(PendingChip)),
+    "",
+    "outside the client layout there is no count",
+  );
+  const layout = codeOf(read("app/client/layout.tsx")).replace(/\s+/g, " ");
+  assert.equal(layout.match(/resolveClientRequests\(/g).length, 1);
+  for (const fragment of [
+    'const open = await resolveClientRequests( CLIENT_WORKSPACE_SOURCES, "open", "1", );',
+    "const talkNow = waitingTalkNowRequest(open);",
+    '(entry) => entry.displayState !== "expired",',
+    'return count === 0 ? null : `${count}${view.pager.hasNext ? "+" : ""}`;',
+    "<ClientPendingCount pending={pendingCountOf(open)}> {children} </ClientPendingCount>",
+  ]) {
+    assert.ok(layout.includes(fragment), fragment);
+  }
+  const account = codeOf(read("src/presentation/client-account.tsx"));
+  assert.ok(
+    account.includes(
+      '{link.area === "consultations" ? <PendingChip /> : null}',
+    ),
+  );
+  const chip = codeOf(read("src/presentation/client-navigation-count.tsx"));
+  assert.doesNotMatch(
+    chip,
+    /fetch\(|localStorage|sessionStorage|\bstyle=|dangerouslySetInnerHTML|import\s.*application/,
+  );
+});
