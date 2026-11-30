@@ -17,6 +17,7 @@
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
+import type { ReactNode } from "react";
 
 import {
   resolveOperationsDashboard,
@@ -28,7 +29,6 @@ import {
   FAMILY_LABELS,
   METRIC_TITLES,
   OPERATIONS_INTRO,
-  utcText,
 } from "../../../src/presentation/operations-labels.ts";
 import {
   Metric,
@@ -38,6 +38,7 @@ import {
 } from "../../../src/presentation/staff-workspace.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { refusalPage, StaffFrame } from "../frame.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Operations dashboard",
@@ -78,10 +79,15 @@ function countOf(
   return counts[metric]?.find((count) => count.dimension === dimension) ?? null;
 }
 
-function oldestNote(count: SummaryCount | null, none: string): string {
-  return count === null || count.oldestAt === null
-    ? none
-    : `Oldest ${utcText(count.oldestAt)}`;
+function oldestNote(count: SummaryCount | null, none: string): ReactNode {
+  return count === null || count.oldestAt === null ? (
+    none
+  ) : (
+    <>
+      {"Oldest "}
+      <LocalTime at={count.oldestAt} />
+    </>
+  );
 }
 
 // The design's count table in a panel: each state, its count and its oldest
@@ -105,7 +111,7 @@ function CountTable({
             Count
           </th>
           <th scope="col" className="r">
-            Oldest (UTC)
+            Oldest
           </th>
         </tr>
       </thead>
@@ -115,7 +121,11 @@ function CountTable({
             <th scope="row">{dimensionLabel(count.dimension)}</th>
             <td className="r num">{count.value}</td>
             <td className="d num">
-              {count.oldestAt === null ? "—" : utcText(count.oldestAt)}
+              {count.oldestAt === null ? (
+                "—"
+              ) : (
+                <LocalTime at={count.oldestAt} />
+              )}
             </td>
           </tr>
         ))}
@@ -142,7 +152,7 @@ export default async function OperationsDashboardPage() {
       title="Dashboard"
       subtitle="Operations: counts from the database at the moment this page was loaded."
       lead={<p>{OPERATIONS_INTRO}</p>}
-      utc
+      local
     >
       <Metrics label="At a glance" count={4}>
         <Metric

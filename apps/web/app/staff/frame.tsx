@@ -11,6 +11,12 @@
 // draws, the design's "not permitted" card for a refused request, and its
 // links and pager. The layout's navigation is presentation only; every page
 // keeps its own access decision.
+//
+// DEV-001 pass 11 (PASS3 N-S2, T0-3): a page whose times are shown in the
+// viewer's zone says so with the viewer's zone ("Times in UTC" on the server
+// and the browser's first render, as every LocalTime); a page whose exact UTC
+// record is the point (the audit trail, break-glass access) keeps "Times in
+// UTC".
 
 import type { ReactNode } from "react";
 
@@ -18,6 +24,7 @@ import type { Pager } from "../../src/application/staff-configuration.ts";
 import { protectedContinuationOf } from "../../src/application/sign-in-continuation.ts";
 import { logRequestEvent } from "../../src/infrastructure/observability/request-log.ts";
 import { Alert } from "../../src/presentation/design-system.tsx";
+import { LocalZoneLabel } from "../../src/presentation/local-time.tsx";
 import {
   DenyCard,
   Lead,
@@ -32,6 +39,7 @@ export function StaffFrame({
   subtitle,
   lead,
   utc = false,
+  local = false,
   children,
 }: {
   // The destination's name for the page (the design's page header) and its
@@ -42,6 +50,8 @@ export function StaffFrame({
   readonly lead?: ReactNode;
   // The page shows server instants, always in UTC.
   readonly utc?: boolean;
+  // DEV-001 pass 11: the page shows server instants in the viewer's zone.
+  readonly local?: boolean;
   readonly children: ReactNode;
 }) {
   return (
@@ -50,7 +60,7 @@ export function StaffFrame({
         titleId="staff-configuration-title"
         title={title}
         subtitle={subtitle}
-        aside={utc ? TIMES_IN_UTC : undefined}
+        aside={local ? <LocalZoneLabel /> : utc ? TIMES_IN_UTC : undefined}
       />
       {lead === undefined ? null : <Lead>{lead}</Lead>}
       <StaffBody>{children}</StaffBody>

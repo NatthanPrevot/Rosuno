@@ -28,7 +28,6 @@ import {
   REFERRAL_COUNT_LABELS,
   REFERRAL_INTRO,
   STATE_LABELS,
-  utcText,
 } from "../../../src/presentation/operations-labels.ts";
 import {
   Cell,
@@ -41,6 +40,7 @@ import {
 } from "../../../src/presentation/staff-workspace.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { refusalPage, StaffFrame } from "../frame.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Referral operations",
@@ -48,7 +48,7 @@ export const metadata: Metadata = {
 };
 
 const COLUMNS = [
-  "Created (UTC)",
+  "Created",
   "Allocation",
   "Outcome",
   "Request",
@@ -76,7 +76,7 @@ export default async function ReferralOperationsPage({
       title="Bookings & consultations"
       subtitle="Referrals, their outcomes and the requests they led to."
       lead={<p>{REFERRAL_INTRO}</p>}
-      utc
+      local
     >
       <Metrics label="Referrals in your scope" count={4}>
         {REFERRAL_COUNT_METRICS.map((metric) => (
@@ -100,7 +100,7 @@ export default async function ReferralOperationsPage({
           view.referrals.map((referral) => (
             <ListRow key={referral.id} columns={5} sub>
               <Cell label="Created" strong>
-                {utcText(referral.createdAt)}
+                <LocalTime at={referral.createdAt} />
               </Cell>
               <Cell label="">
                 {`${jurisdictionLabel(view.names, referral.jurisdictionId)} · attempt ${referral.attemptOrdinal}`}
@@ -111,9 +111,15 @@ export default async function ReferralOperationsPage({
               </Cell>
               <Cell label="Outcome">
                 {referral.outcomeCode === null ||
-                referral.outcomeRecordedAt === null
-                  ? "Not recorded"
-                  : `${referral.outcomeCode} (${utcText(referral.outcomeRecordedAt)})`}
+                referral.outcomeRecordedAt === null ? (
+                  "Not recorded"
+                ) : (
+                  <>
+                    {`${referral.outcomeCode} (`}
+                    <LocalTime at={referral.outcomeRecordedAt} />
+                    {")"}
+                  </>
+                )}
               </Cell>
               <Cell label="Request">
                 {referral.requestState === null

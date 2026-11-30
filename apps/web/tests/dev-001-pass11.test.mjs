@@ -454,3 +454,60 @@ test("P11-5. schedule: 'Times a client can pick' shows the open times the public
     ),
   );
 });
+
+test("P11-6. staff times in the viewer's zone (PASS3 N-S2): the lists and records whose tables or headers said '(UTC)' show each time as a LocalTime and say the viewer's zone; the audit trail, break-glass access, configuration inputs and the finance period keep their exact UTC", () => {
+  const frame = codeOf(read("app/staff/frame.tsx"));
+  assert.ok(
+    frame.includes(
+      "aside={local ? <LocalZoneLabel /> : utc ? TIMES_IN_UTC : undefined}",
+    ),
+  );
+
+  const converted = [
+    "app/staff/attorneys/page.tsx",
+    "app/staff/attorneys/[attorney]/page.tsx",
+    "app/staff/referrals/page.tsx",
+    "app/staff/consultations/page.tsx",
+    "app/staff/consultations/[consultation]/page.tsx",
+    "app/staff/compliance/page.tsx",
+    "app/staff/data-requests/page.tsx",
+    "app/staff/data-requests/[request]/page.tsx",
+    "app/staff/finance/page.tsx",
+    "app/staff/finance/exceptions/page.tsx",
+    "app/staff/finance/[payment]/page.tsx",
+    "app/staff/reviews/page.tsx",
+    "app/staff/legal-holds/page.tsx",
+    "app/staff/review-item-list.tsx",
+    "app/staff/operations/page.tsx",
+    "app/staff/complaints/page.tsx",
+    "app/staff/complaints/[case]/page.tsx",
+    "app/staff/clients/page.tsx",
+    "app/staff/clients/[client]/page.tsx",
+  ];
+  for (const file of converted) {
+    const code = codeOf(read(file));
+    assert.doesNotMatch(
+      code,
+      /\(UTC\)|times in UTC|\butcText\(|\bTIMES_IN_UTC\b|^\s+utc$/m,
+      file,
+    );
+    assert.ok(code.includes("<LocalTime at={"), file);
+  }
+  // The frames of the converted lists say the viewer's zone.
+  for (const file of converted.filter(
+    (f) => f.endsWith("/page.tsx") && !f.includes("["),
+  )) {
+    const code = codeOf(read(file));
+    assert.match(code, /^\s+local$/m, file);
+  }
+  // Kept in UTC on purpose.
+  for (const [file, pattern] of [
+    ["app/staff/audit/page.tsx", /"When \(UTC\)"/],
+    ["app/staff/audit/[event]/page.tsx", /times in UTC/],
+    ["app/staff/break-glass/[grant]/page.tsx", /times in UTC/],
+    ["app/staff/finance/summary/page.tsx", /From \(UTC day\)/],
+    ["app/staff/policies/forms.tsx", /Effective from \(UTC/],
+  ]) {
+    assert.match(codeOf(read(file)), pattern, file);
+  }
+});

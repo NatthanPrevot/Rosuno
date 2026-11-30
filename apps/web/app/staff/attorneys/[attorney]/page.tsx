@@ -28,7 +28,6 @@ import { Alert } from "../../../../src/presentation/design-system.tsx";
 import {
   PROFILE_STAGE_LABELS,
   REJOIN_REVIEW_NOTE,
-  utcText,
 } from "../../../../src/presentation/operations-labels.ts";
 import {
   Block,
@@ -40,6 +39,10 @@ import {
 import { requireSteppedUp } from "../../../account/gate.ts";
 import { BackLink, refusalPage, StaffFrame } from "../../frame.tsx";
 import { AttorneyLifecyclePanel } from "../forms.tsx";
+import {
+  LocalTime,
+  LocalZoneLabel,
+} from "../../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Attorney operations",
@@ -85,7 +88,11 @@ export default async function AttorneyOperationsPage({
     <RecordPanel
       titleId="staff-configuration-title"
       title={attorney.displayName ?? "No name recorded"}
-      sub="Attorney operations · times in UTC"
+      sub={
+        <>
+          Attorney operations · <LocalZoneLabel prefix="times in" />
+        </>
+      }
       pill={{ tone: stage.tone, label: stage.label }}
       back={BACK}
     >
@@ -95,7 +102,7 @@ export default async function AttorneyOperationsPage({
             ["Profile identifier", attorney.id],
             ["Name", attorney.displayName ?? "No name recorded"],
             ["Stage", stage.label],
-            ["Last changed (UTC)", utcText(attorney.updatedAt)],
+            ["Last changed", <LocalTime at={attorney.updatedAt} />],
           ]}
         />
         <Note>

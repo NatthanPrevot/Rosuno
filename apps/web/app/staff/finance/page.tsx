@@ -36,7 +36,6 @@ import {
   PAYMENT_GROUP_LINKS,
   partiesText,
   STAFF_PAYMENT_STATE_LABELS,
-  utcText,
 } from "../../../src/presentation/payment-labels.ts";
 import {
   Cell,
@@ -51,6 +50,7 @@ import {
 import { requireSteppedUp } from "../../account/gate.ts";
 import { refusalPage, StaffFrame } from "../frame.tsx";
 import { ReconcileForm } from "./forms.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Finance",
@@ -58,7 +58,7 @@ export const metadata: Metadata = {
 };
 
 const COLUMNS = [
-  "Created (UTC)",
+  "Created",
   "Attorney",
   "Total",
   "Captured",
@@ -96,7 +96,7 @@ export default async function FinancePaymentsPage({
       title="Finance"
       subtitle="Payments as Rosuno records them, with their ledger and reconciliation."
       lead={<p>{FINANCE_INTRO}</p>}
-      utc
+      local
     >
       <TabLinks
         label="Payments by group"
@@ -126,7 +126,7 @@ export default async function FinancePaymentsPage({
               columns={7}
             >
               <Cell label="Created" strong>
-                {utcText(payment.createdAt)}
+                <LocalTime at={payment.createdAt} />
               </Cell>
               <Cell label="Attorney">
                 {partiesText(parties?.get(payment.id) ?? null)}

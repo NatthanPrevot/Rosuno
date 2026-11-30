@@ -37,7 +37,6 @@ import { STAFF_DASHBOARD_SOURCES } from "../../../src/infrastructure/staff/staff
 import {
   FAMILY_TITLES,
   OPERATIONS_NOTE,
-  utcText,
   WINDOW_BASIS_LABELS,
 } from "../../../src/presentation/completion-labels.ts";
 import { PATH_LABELS } from "../../../src/presentation/consultation-labels.ts";
@@ -61,6 +60,7 @@ import {
   assignOperationsItemAction,
   resolveOperationsItemAction,
 } from "./actions.ts";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Consultation operations",
@@ -69,15 +69,10 @@ export const metadata: Metadata = {
 
 const yes = (value: boolean) => (value ? "yes" : "no");
 
-const COLUMNS = [
-  "Consultation (UTC)",
-  "Attendance",
-  "Payment",
-  "State",
-] as const;
+const COLUMNS = ["Consultation", "Attendance", "Payment", "State"] as const;
 
 const UPCOMING_COLUMNS = [
-  "Time (UTC)",
+  "Time",
   "Consultation",
   "Jurisdiction",
   "State",
@@ -99,7 +94,7 @@ async function UpcomingConsultations() {
       title="Bookings & consultations"
       subtitle="Upcoming and live consultations in the next 14 days."
       lead={<p>{OPERATIONS_NOTE}</p>}
-      utc
+      local
     >
       <TabLinks
         label="Consultation lists"
@@ -123,9 +118,19 @@ async function UpcomingConsultations() {
               columns={4}
             >
               <Cell label="Time" strong>
-                {item.startsAt === null
-                  ? PATH_LABELS[item.path]
-                  : `${utcText(item.startsAt)} to ${item.endsAt === null ? "" : utcText(item.endsAt)}`}
+                {item.startsAt === null ? (
+                  PATH_LABELS[item.path]
+                ) : (
+                  <>
+                    <LocalTime at={item.startsAt} />
+                    {item.endsAt === null ? null : (
+                      <>
+                        {" to "}
+                        <LocalTime at={item.endsAt} />
+                      </>
+                    )}
+                  </>
+                )}
               </Cell>
               <Cell label="Consultation">
                 {[
@@ -194,7 +199,7 @@ export default async function StaffConsultationsPage({
       title="Bookings & consultations"
       subtitle="Consultations waiting for an outcome, and the operations review items."
       lead={<p>{OPERATIONS_NOTE}</p>}
-      utc
+      local
     >
       <TabLinks
         label="Consultation lists"
@@ -227,12 +232,24 @@ export default async function StaffConsultationsPage({
               sub
             >
               <Cell label="Consultation" strong>
-                {entry.bookingStart === null
-                  ? PATH_LABELS[entry.path]
-                  : `${utcText(entry.bookingStart)} to ${entry.bookingEnd === null ? "" : utcText(entry.bookingEnd)}`}
+                {entry.bookingStart === null ? (
+                  PATH_LABELS[entry.path]
+                ) : (
+                  <>
+                    <LocalTime at={entry.bookingStart} />
+                    {entry.bookingEnd === null ? null : (
+                      <>
+                        {" to "}
+                        <LocalTime at={entry.bookingEnd} />
+                      </>
+                    )}
+                  </>
+                )}
               </Cell>
               <Cell label="">
-                {`Outcome may be recorded since ${utcText(entry.recordableSince)} (${WINDOW_BASIS_LABELS[entry.windowBasis]})`}
+                {"Outcome may be recorded since "}
+                <LocalTime at={entry.recordableSince} />
+                {` (${WINDOW_BASIS_LABELS[entry.windowBasis]})`}
               </Cell>
               <Cell label="Attendance">
                 {`Attorney ${yes(entry.attorneyJoined)} · client ${yes(entry.clientJoined)} · together ${yes(entry.bothPresent)}`}

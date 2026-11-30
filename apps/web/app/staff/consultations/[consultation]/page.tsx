@@ -31,7 +31,6 @@ import { OPERATIONS_SOURCES } from "../../../../src/infrastructure/consultations
 import { FINANCE_SOURCES } from "../../../../src/infrastructure/payments/payment-adapter.ts";
 import {
   outcomeLabelOf,
-  utcText,
   WINDOW_BASIS_LABELS,
 } from "../../../../src/presentation/completion-labels.ts";
 import {

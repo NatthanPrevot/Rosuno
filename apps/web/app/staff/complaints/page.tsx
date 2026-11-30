@@ -20,10 +20,7 @@ import {
   resolveComplaintQueue,
 } from "../../../src/application/complaints.ts";
 import { STAFF_COMPLAINT_SOURCES } from "../../../src/infrastructure/consultations/completion-adapter.ts";
-import {
-  COMPLAINT_STATE_LABELS,
-  utcText,
-} from "../../../src/presentation/completion-labels.ts";
+import { COMPLAINT_STATE_LABELS } from "../../../src/presentation/completion-labels.ts";
 import {
   Cell,
   Empty,
@@ -35,13 +32,14 @@ import {
 } from "../../../src/presentation/staff-workspace.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { refusalPage, StaffFrame } from "../frame.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Reported problems",
   robots: { index: false, follow: false },
 };
 
-const COLUMNS = ["Reported (UTC)", "Assignment", "Status"] as const;
+const COLUMNS = ["Reported", "Assignment", "Status"] as const;
 
 export default async function ComplaintQueuePage({
   searchParams,
@@ -74,7 +72,7 @@ export default async function ComplaintQueuePage({
           about the consultation or its payment.
         </p>
       }
-      utc
+      local
     >
       <TabLinks
         label="Reported problems by state"
@@ -102,7 +100,8 @@ export default async function ComplaintQueuePage({
               sub
             >
               <Cell label="Reported" strong>
-                {`Reported ${utcText(entry.openedAt)}`}
+                {"Reported "}
+                <LocalTime at={entry.openedAt} />
               </Cell>
               <Cell label="">
                 {entry.consultationId === null
