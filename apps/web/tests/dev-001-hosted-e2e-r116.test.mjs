@@ -749,3 +749,115 @@ test("D4 residual. with nothing waiting, the Overview's Availability (To finish)
     assert.ok(!row.every((cell) => cell === "todo"));
   }
 });
+
+// ---------------------------------------------------------------------------
+// R12: the signed-out continuation dropped the record id
+// ---------------------------------------------------------------------------
+
+test("R12. a signed-out record page's sign-in link returns to the record itself, rebuilt from its checked route value and the protected-continuation allow-list; anything else falls back, never to another origin", async () => {
+  const { routePathOf } =
+    await import("../src/application/session-assurance.ts");
+  const { protectedContinuationOf, signInPathTo } =
+    await import("../src/application/sign-in-continuation.ts");
+  const ID = "0202de09-47f7-420e-92a0-0e4d149c95ab";
+  // The staff frame's composition.
+  const staffContinuation = (route, values) =>
+    protectedContinuationOf(routePathOf(route, values)) ?? "/staff";
+  assert.equal(
+    staffContinuation("/staff/finance/[payment]", { payment: ID }),
+    `/staff/finance/${ID}`,
+  );
+  assert.equal(
+    staffContinuation("/staff/catalog", undefined),
+    "/staff/catalog",
+  );
+  assert.equal(
+    staffContinuation("/staff/finance/[payment]", undefined),
+    "/staff",
+  );
+  // The attorney request page's composition.
+  const requestLink = (request) =>
+    signInPathTo(
+      protectedContinuationOf(
+        routePathOf("/attorney/practice-areas/requests/[request]", {
+          request,
+        }),
+      ) ?? "/attorney/practice-areas",
+    );
+  assert.equal(
+    requestLink(ID),
+    `/sign-in?continuation=${encodeURIComponent(`/attorney/practice-areas/requests/${ID}`)}`,
+  );
+  for (const hostile of [
+    "../../staff",
+    "..",
+    "%2F%2Fevil.test",
+    "a/b",
+    "//evil.test",
+    "https://evil.test",
+    ID.toUpperCase(),
+    `${ID}?x=1`,
+    `${ID}#x`,
+    "x".repeat(81),
+    "",
+    undefined,
+    ["a"],
+  ]) {
+    assert.equal(
+      requestLink(hostile),
+      "/sign-in?continuation=%2Fattorney%2Fpractice-areas",
+      String(hostile),
+    );
+    assert.equal(
+      staffContinuation("/staff/finance/[payment]", { payment: hostile }),
+      "/staff",
+      String(hostile),
+    );
+  }
+  // The sources.
+  const frame = codeOf(read("app/staff/frame.tsx"));
+  assert.match(
+    frame,
+    /routeValues\?: Promise<Readonly<Record<string, string>>>,\n\): Promise<ReactNode> \{\n\s*if \(view\.status === "sign-in-required"\) \{\n\s*const continuation =\n\s*protectedContinuationOf\(routePathOf\(route, await routeValues\)\) \?\?\n\s*"\/staff";/,
+  );
+  assert.match(
+    frame,
+    /href=\{`\/sign-in\?continuation=\$\{encodeURIComponent\(continuation\)\}`\}/,
+  );
+  const dynamicStaff = [
+    "attorneys/[attorney]",
+    "audit/[event]",
+    "break-glass/[grant]",
+    "capabilities/[member]",
+    "clients/[client]",
+    "complaints/[case]",
+    "consultations/[consultation]",
+    "data-requests/[request]",
+    "finance/[payment]",
+    "jurisdictions/[jurisdiction]",
+    "launch/[jurisdiction]",
+    "policies/[version]",
+  ];
+  for (const route of dynamicStaff) {
+    const code = codeOf(read(`app/staff/${route}/page.tsx`)).replace(
+      /\s+/g,
+      " ",
+    );
+    const escaped = route.replace(/[[\]]/g, "\\$&");
+    assert.match(
+      code,
+      new RegExp(
+        `return refusalPage\\( ?view, "\\/staff\\/${escaped}", "[^"]+", params,? ?\\);`,
+      ),
+      route,
+    );
+  }
+  const page = codeOf(
+    read("app/attorney/practice-areas/requests/[request]/page.tsx"),
+  );
+  assert.doesNotMatch(page, /continuation=%2Fattorney%2Fpractice-areas"/);
+  assert.match(
+    page.replace(/\s+/g, " "),
+    /href=\{signInPathTo\( protectedContinuationOf\( routePathOf\("\/attorney\/practice-areas\/requests\/\[request\]", \{ request: requestId, \}\), \) \?\? "\/attorney\/practice-areas", \)\}/,
+  );
+});

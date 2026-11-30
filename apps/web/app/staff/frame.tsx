@@ -21,6 +21,7 @@
 import type { ReactNode } from "react";
 
 import type { Pager } from "../../src/application/staff-configuration.ts";
+import { routePathOf } from "../../src/application/session-assurance.ts";
 import { protectedContinuationOf } from "../../src/application/sign-in-continuation.ts";
 import { logRequestEvent } from "../../src/infrastructure/observability/request-log.ts";
 import { Alert } from "../../src/presentation/design-system.tsx";
@@ -167,13 +168,21 @@ type Refused = {
 // The fixed page for a refused request. An unavailable page writes one log
 // line naming the route and the outcome. DEV-001 (hosted E2E D2): the
 // sign-in link returns to the page's own route when it is a plain protected
-// path (a route with a record placeholder returns to the staff home).
+// path. DEV-001 hosted E2E r116 R12: a record page hands over its own route
+// values too, so the link returns to the record itself: the route rebuilt
+// from the checked values (routePathOf: one plain segment each), then the
+// protected-continuation allow-list; anything else returns to the staff
+// home.
 export async function refusalPage(
   view: Refused,
   route: string,
   surface: string,
+  routeValues?: Promise<Readonly<Record<string, string>>>,
 ): Promise<ReactNode> {
   if (view.status === "sign-in-required") {
+    const continuation =
+      protectedContinuationOf(routePathOf(route, await routeValues)) ??
+      "/staff";
     return (
       <StaffFrame title="Sign in to continue">
         <DenyCard
@@ -183,7 +192,7 @@ export async function refusalPage(
           links={
             <a
               className="btn btn-ink btn-sm"
-              href={`/sign-in?continuation=${encodeURIComponent(protectedContinuationOf(route) ?? "/staff")}`}
+              href={`/sign-in?continuation=${encodeURIComponent(continuation)}`}
             >
               Sign in
             </a>

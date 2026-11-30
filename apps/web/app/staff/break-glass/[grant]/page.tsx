@@ -94,7 +94,12 @@ export default async function BreakGlassViewPage({
     );
   }
   if (view.status !== "ready") {
-    return refusalPage(view, "/staff/break-glass/[grant]", "Break-glass view");
+    return refusalPage(
+      view,
+      "/staff/break-glass/[grant]",
+      "Break-glass view",
+      params,
+    );
   }
   const record = view.consultation;
   const rows: [string, string][] = [

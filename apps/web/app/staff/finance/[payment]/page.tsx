@@ -106,7 +106,7 @@ export default async function FinancePaymentPage({
     notFound();
   }
   if (view.status !== "ready") {
-    return refusalPage(view, "/staff/finance/[payment]", "Finance");
+    return refusalPage(view, "/staff/finance/[payment]", "Finance", params);
   }
   const disputes = await resolveFinanceDisputeTimeline(
     FINANCE_SOURCES,

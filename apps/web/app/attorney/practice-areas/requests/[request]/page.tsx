@@ -14,6 +14,11 @@ import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import { resolvePracticeAreaRequest } from "../../../../../src/application/practice-areas.ts";
+import { routePathOf } from "../../../../../src/application/session-assurance.ts";
+import {
+  protectedContinuationOf,
+  signInPathTo,
+} from "../../../../../src/application/sign-in-continuation.ts";
 import { PRACTICE_AREA_SOURCES } from "../../../../../src/infrastructure/professional/practice-area-adapter.ts";
 import {
   AttorneyGate,
@@ -109,9 +114,18 @@ export default async function PracticeAreaRequestPage({
     return (
       <GateFrame title="Sign in to continue">
         <Cluster>
+          {/* Hosted E2E r116 R12: back to this request after signing in:
+              its route rebuilt from the checked route value, then the
+              protected-continuation allow-list (else the practice areas). */}
           <ButtonLink
             variant="primary"
-            href="/sign-in?continuation=%2Fattorney%2Fpractice-areas"
+            href={signInPathTo(
+              protectedContinuationOf(
+                routePathOf("/attorney/practice-areas/requests/[request]", {
+                  request: requestId,
+                }),
+              ) ?? "/attorney/practice-areas",
+            )}
           >
             Sign in
           </ButtonLink>

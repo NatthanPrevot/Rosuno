@@ -57,6 +57,7 @@ export default async function JurisdictionPage({
       view,
       "/staff/jurisdictions/[jurisdiction]",
       "Jurisdiction",
+      params,
     );
   }
   const j = view.jurisdiction;

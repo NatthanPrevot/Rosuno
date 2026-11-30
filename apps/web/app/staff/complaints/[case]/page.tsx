@@ -92,7 +92,12 @@ export default async function ComplaintCasePage({
     notFound();
   }
   if (view.status !== "ready") {
-    return refusalPage(view, "/staff/complaints/[case]", "Reported problems");
+    return refusalPage(
+      view,
+      "/staff/complaints/[case]",
+      "Reported problems",
+      params,
+    );
   }
   const record = view.complaintCase;
   const caseRows: [string, ReactNode][] = [

@@ -64,6 +64,7 @@ export default async function JurisdictionLaunchPage({
       view,
       "/staff/launch/[jurisdiction]",
       "Launch gates and authorization",
+      params,
     );
   }
   const j = view.jurisdiction;

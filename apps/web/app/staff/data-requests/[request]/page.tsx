@@ -65,7 +65,12 @@ export default async function DataRequestPage({
     notFound();
   }
   if (view.status !== "ready") {
-    return refusalPage(view, "/staff/data-requests/[request]", "Data requests");
+    return refusalPage(
+      view,
+      "/staff/data-requests/[request]",
+      "Data requests",
+      params,
+    );
   }
   const request = view.request;
   const rows: [string, ReactNode][] = [

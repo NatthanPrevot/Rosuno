@@ -512,7 +512,16 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
     const code = codeOf(read(file));
     // DEV-001 pass 7: and once handed to the step-up gate with the page's
     // own route (the gate builds the path from it and checks it again).
-    assert.equal(code.match(/\bparams\b/g)?.length, 4, file);
+    // DEV-001 hosted E2E r116 R12: and once handed to the refusal page with
+    // the same route, so its sign-in link returns to this record (the frame
+    // builds the path with routePathOf and checks it against the
+    // protected-continuation allow-list).
+    assert.equal(code.match(/\bparams\b/g)?.length, 5, file);
+    assert.match(
+      code,
+      /return refusalPage\(\n\s*view,\n\s*"\/staff\/[a-z-]+\/\[[a-z]+\]",\n\s*"[^"]+",\n\s*params,\n\s*\);/,
+      file,
+    );
     assert.ok(code.includes(stepUpPrefixOf(file)), file);
     assert.ok(code.includes(`const { ${segment} } = await params;`), file);
     assert.match(

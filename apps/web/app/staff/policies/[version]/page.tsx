@@ -63,7 +63,12 @@ export default async function PolicyVersionPage({
   const { version } = await params;
   const view = await resolvePolicyVersion(STAFF_CONFIGURATION_SOURCES, version);
   if (view.status !== "ready") {
-    return refusalPage(view, "/staff/policies/[version]", "Policy version");
+    return refusalPage(
+      view,
+      "/staff/policies/[version]",
+      "Policy version",
+      params,
+    );
   }
   const v = view.version;
   const status = POLICY_STATUS_LABELS[v.status];

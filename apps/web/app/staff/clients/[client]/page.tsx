@@ -51,7 +51,12 @@ export default async function ClientAccountPage({
   const { client: clientId } = await params;
   const view = await resolveClient(ADMINISTRATION_SOURCES, clientId);
   if (view.status !== "ready") {
-    return refusalPage(view, "/staff/clients/[client]", "Client account");
+    return refusalPage(
+      view,
+      "/staff/clients/[client]",
+      "Client account",
+      params,
+    );
   }
   const { client } = view;
   if (client === null) {

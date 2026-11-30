@@ -81,6 +81,7 @@ export default async function StaffConsultationPage({
       view,
       "/staff/consultations/[consultation]",
       "Consultation operations",
+      params,
     );
   }
   const record = view.consultation;

@@ -69,6 +69,7 @@ export default async function AttorneyOperationsPage({
       view,
       "/staff/attorneys/[attorney]",
       "Attorney operations",
+      params,
     );
   }
   const { attorney } = view;

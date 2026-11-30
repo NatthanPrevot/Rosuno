@@ -116,6 +116,7 @@ export default async function MemberCapabilitiesPage({
       view,
       "/staff/capabilities/[member]",
       "Staff member capabilities",
+      params,
     );
   }
   const m = view.member;
