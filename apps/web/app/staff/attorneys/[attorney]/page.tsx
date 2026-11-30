@@ -15,6 +15,11 @@
 // DEV-001: the owner's UI/UX design (Staff.dc.html, the Attorneys record):
 // the design's record panel with the stage pill, the profile facts, the link
 // to the verification record and the one lifecycle panel.
+//
+// DEV-001 release 4 (pass 15a; HOSTED-UX-AUDIT S13): the profile's
+// reference instead of its identifier (the full id under Technical
+// details), the links to the application in the review queue, and the
+// lifecycle actions as one row that confirms each change in a dialog.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -29,6 +34,8 @@ import {
   PROFILE_STAGE_LABELS,
   REJOIN_REVIEW_NOTE,
 } from "../../../../src/presentation/operations-labels.ts";
+import { RecordReference } from "../../../../src/presentation/record-reference.tsx";
+import { TechnicalDetails } from "../../../../src/presentation/staff-record.tsx";
 import {
   Block,
   Empty,
@@ -95,12 +102,12 @@ export default async function AttorneyOperationsPage({
         </>
       }
       pill={{ tone: stage.tone, label: stage.label }}
+      reference={<RecordReference id={attorney.id} />}
       back={BACK}
     >
       <Block title="Attorney profile">
         <KeyValues
           items={[
-            ["Profile identifier", attorney.id],
             ["Name", attorney.displayName ?? "No name recorded"],
             ["Stage", stage.label],
             ["Last changed", <LocalTime at={attorney.updatedAt} />],
@@ -113,9 +120,9 @@ export default async function AttorneyOperationsPage({
         <div className="st-links">
           <a
             className="btn btn-line btn-sm"
-            href={`/staff/verification/${attorney.id}`}
+            href={`/staff/verification?stage=all&record=${attorney.id}`}
           >
-            Open the verification record
+            Open the application
           </a>
           {/* DEV-001 pass 11 (PASS3 S-ATT-1): straight to the verification
               record's "What remains before listing" block (that page reads
@@ -135,8 +142,11 @@ export default async function AttorneyOperationsPage({
           </Alert>
         </Block>
       ) : null}
-      <Block title="Lifecycle">
+      <Block title="Actions">
         <AttorneyLifecyclePanel attorney={attorney.id} intents={intents} />
+      </Block>
+      <Block>
+        <TechnicalDetails items={[["Attorney profile", attorney.id]]} />
       </Block>
     </RecordPanel>
   );
