@@ -872,7 +872,10 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
   for (const file of [
     "src/presentation/attorney-card.tsx",
     "src/presentation/attorney-profile.tsx",
-    "app/attorney/professional/page.tsx",
+    // DEV-001 release 5 (pass 16b): the attorney's own photo panel moved to
+    // the professional forms module, shared by the Public profile page and
+    // the applicant workspace's "Prepare your profile".
+    "app/attorney/professional/forms.tsx",
     // DEV-001 release 4 (pass 15a): the staff record is drawn by
     // record.tsx (the queue's record panel and the record's own page).
     "app/staff/verification/record.tsx",
@@ -903,9 +906,15 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
       "resolveOwnPhoto(ATTORNEY_PHOTO_SOURCES, view.attorneyId)",
     ),
   );
+  // DEV-001 release 5 (pass 16b): through the shared photo panel, on the
+  // Public profile page and in the applicant workspace.
   assert.ok(
-    professional.includes(
-      "acknowledgment={photo.configuration.acknowledgmentText}",
+    forms.includes("acknowledgment={photo.configuration.acknowledgmentText}"),
+  );
+  assert.ok(professional.includes("<PhotoPanel\n"));
+  assert.ok(
+    codeOf(read("app/attorney/application/page.tsx")).includes(
+      "<PhotoPanel name={ready.details.displayName} photo={photo} />",
     ),
   );
   const staff = codeOf(read("app/staff/verification/record.tsx"));

@@ -1557,9 +1557,11 @@ function assertFrame(html, title, name) {
 // button. It is exactly the frame module's own sidebar.
 // DEV-001 release 4 (pass 14b) re-pin: the Talk Now card's settings link
 // opens the Talk Now card of the Availability & pricing page.
-const SIDEBAR_HREFS = [
-  "/",
-  "/attorney/schedule#talk-now",
+// DEV-001 release 5 (pass 16b) re-pin: the phone navigation (a details
+// element shown only at 700 px and below, the desktop list hidden there)
+// repeats exactly the same sections in the same order, with no section
+// marked and nothing else.
+const SECTION_HREFS = [
   "/attorney/dashboard",
   "/attorney/requests",
   "/attorney/schedule/week",
@@ -1570,11 +1572,18 @@ const SIDEBAR_HREFS = [
   "/attorney/earnings",
   "/attorney/compliance",
   "/attorney/notifications",
+];
+const SIDEBAR_HREFS = [
+  "/",
+  "/attorney/schedule#talk-now",
+  ...SECTION_HREFS,
+  ...SECTION_HREFS,
   "/account/security",
   "/help",
 ];
-const SIDEBAR_TEXT =
-  "rosuno for attorneys Talk Now Talk Now settings Automatically turns off when you sign out. Work Overview Requests Calendar Consultations Messages Practice Availability &amp; pricing Public profile Earnings Account Compliance &amp; readiness Settings &amp; help Account security Help";
+const SECTIONS_TEXT =
+  "Work Overview Requests Calendar Consultations Messages Practice Availability &amp; pricing Public profile Earnings Account Compliance &amp; readiness Settings &amp; help";
+const SIDEBAR_TEXT = `rosuno for attorneys Talk Now Talk Now settings Automatically turns off when you sign out. ${SECTIONS_TEXT} Menu Sections ${SECTIONS_TEXT} Account security Help`;
 
 // DEV-001: website & appearance studio: the frame's elements carry their
 // data-rz ids (right after the class), which change nothing else.

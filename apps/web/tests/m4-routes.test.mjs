@@ -79,6 +79,10 @@ export const OFFER_SOURCES = Object.freeze({});
 export const ATTORNEY_SCHEDULE_SOURCES = Object.freeze({});
 export const PRACTICE_AREA_SOURCES = delegate;
 export const ATTORNEY_PHOTO_SOURCES = Object.freeze({});
+// DEV-001 release 5 (pass 16b): the practice-area review the staff record
+// decides in place (here it answers nothing usable, so each area says it
+// can't be shown here and links to its own review).
+export const STAFF_PRACTICE_AREA_SOURCES = Object.freeze({});
 // DEV-001 pass 15c: the guided application's account standing read (here
 // signed out, so no account name is offered).
 export const ACCOUNT_STANDING_SOURCES = Object.freeze({
@@ -175,7 +179,40 @@ write(
     // design's dialog.
     "../../../src/presentation/confirm-dialog.tsx":
       target("confirm-dialog.mjs"),
+    // DEV-001 release 5 (pass 16b): the shared photo panel's portrait, and
+    // the section's autosave (with the unsaved-changes reading it shares).
+    "../../../src/presentation/attorney-portrait.tsx": target(
+      "attorney-portrait.mjs",
+    ),
+    "../../../src/presentation/section-autosave.tsx": target(
+      "section-autosave.mjs",
+    ),
+    "../../../src/presentation/step-continue.tsx": target("step-continue.mjs"),
   }),
+);
+// DEV-001 release 5 (pass 16b): the section's autosave, linked as written.
+write(
+  "section-autosave.mjs",
+  relink(
+    transpile(
+      read("src/presentation/section-autosave.tsx"),
+      "section-autosave.tsx",
+    ),
+    {
+      react,
+      "react/jsx-runtime": jsxRuntime,
+      "./design-system.tsx": target("design-system.mjs"),
+      "./step-continue.tsx": target("step-continue.mjs"),
+    },
+  ),
+);
+// DEV-001 release 5 (pass 16b): the document tile, linked as written.
+write(
+  "document-tile.mjs",
+  relink(
+    transpile(read("src/presentation/document-tile.tsx"), "document-tile.tsx"),
+    { "react/jsx-runtime": jsxRuntime },
+  ),
 );
 write(
   "attorney-profile.mjs",
@@ -300,6 +337,12 @@ write(
       "../../../src/presentation/submitted-notice.tsx": target(
         "submitted-notice.mjs",
       ),
+      // DEV-001 release 5 (pass 16b): a draft's revision autosaves.
+      "../../../src/presentation/section-autosave.tsx": target(
+        "section-autosave.mjs",
+      ),
+      "../../../src/presentation/step-continue.tsx":
+        target("step-continue.mjs"),
       "./actions.ts": target("pa-actions.mjs"),
     },
   ),
@@ -332,18 +375,18 @@ write(
     "../../../src/application/attorney-professional.ts": real(
       "src/application/attorney-professional.ts",
     ),
+    // DEV-001 release 5 (pass 16b): the five sections' own rules.
+    "../../../src/application/application-sections.ts": real(
+      "src/application/application-sections.ts",
+    ),
     "../../../src/infrastructure/professional/attorney-professional-adapter.ts":
       target("wiring.mjs"),
     "../../../src/presentation/attorney-workspace.tsx": target(
       "attorney-workspace.mjs",
     ),
-    // DEV-001 release 4: the guided application's frame and the practice
-    // areas' fixed labels.
+    // DEV-001 release 4: the guided application's frame.
     "../../../src/presentation/applicant-frame.tsx": target(
       "applicant-frame.mjs",
-    ),
-    "../../../src/presentation/practice-area-labels.ts": real(
-      "src/presentation/practice-area-labels.ts",
     ),
     "../../../src/presentation/design-system.tsx": target("design-system.mjs"),
     "../../account/gate.ts": target("attorney-gate.mjs"),
@@ -383,11 +426,6 @@ write(
     ),
     "../../../src/infrastructure/professional/attorney-photo-adapter.ts":
       target("wiring.mjs"),
-    "../../../src/presentation/attorney-portrait.tsx": target(
-      "attorney-portrait.mjs",
-    ),
-    // DEV-001 release 4: the card preview moved into the profile editor
-    // (attorney-forms.mjs above).
     // DEV-001 pass 11 (A-APP-5): the application history's times (here the
     // history read answers nothing usable, so the card says so).
     "../../../src/presentation/local-time.tsx": target("local-time.mjs"),
@@ -399,20 +437,29 @@ write(
     "../../../src/presentation/listing-labels.ts": real(
       "src/presentation/listing-labels.ts",
     ),
-    // DEV-001 release 4 (UX plan WP2): the practice areas step's catalog
+    // DEV-001 release 4 (UX plan WP2): the practice areas section's catalog
     // picker and cards, linked as written (here the practice-area read
-    // answers nothing usable, so the step says so).
+    // answers nothing usable, so the section says so).
     "../practice-areas/cards.tsx": target("pa-cards.mjs"),
     "../practice-areas/forms.tsx": target("pa-forms.mjs"),
     // DEV-001 pass 15c: the account's own name and email address (the
-    // centralized account standing) and the guarded Continue, linked as
-    // written.
+    // centralized account standing), linked as written.
     "../../../src/application/workspace-routing.ts": real(
       "src/application/workspace-routing.ts",
     ),
     "../../../src/infrastructure/identity/account-standing-source.ts":
       target("wiring.mjs"),
-    "../../../src/presentation/step-continue.tsx": target("step-continue.mjs"),
+    // DEV-001 release 5 (pass 16b): the documents' tiles, the preview facts
+    // (moved out of the page) and the section's autosave; the photo panel
+    // is the forms module's, and the guarded Continue is gone (leaving a
+    // section saves it instead).
+    "../../../src/presentation/document-tile.tsx": target("document-tile.mjs"),
+    "../../../src/presentation/preview-facts.ts": real(
+      "src/presentation/preview-facts.ts",
+    ),
+    "../../../src/presentation/section-autosave.tsx": target(
+      "section-autosave.mjs",
+    ),
   }),
 );
 write(
@@ -556,7 +603,53 @@ write(
     ),
     "../../../src/infrastructure/discovery/discovery-adapter.ts":
       target("wiring.mjs"),
+    // DEV-001 release 5 (pass 16b): the practice areas decided in place
+    // (the practice-area review's read and its actions), the document
+    // tiles and the request states' words.
+    "../../../src/application/staff-practice-areas.ts": real(
+      "src/application/staff-practice-areas.ts",
+    ),
+    "../../../src/infrastructure/staff/staff-practice-area-adapter.ts":
+      target("wiring.mjs"),
+    "../../../src/presentation/document-tile.tsx": target("document-tile.mjs"),
+    "../../../src/presentation/practice-area-labels.ts": real(
+      "src/presentation/practice-area-labels.ts",
+    ),
+    "./practice-areas/forms.tsx": target("staff-pa-forms.mjs"),
   }),
+);
+write(
+  "staff-pa-actions.mjs",
+  `const action = async (state) => state;
+export const reviewAction = action, openDocumentAction = action;
+`,
+);
+write(
+  "staff-pa-forms.mjs",
+  relink(
+    transpile(
+      read("app/staff/verification/practice-areas/forms.tsx"),
+      "forms.tsx",
+    ),
+    {
+      react,
+      "react/jsx-runtime": jsxRuntime,
+      "../../../../src/application/staff-practice-areas.ts": real(
+        "src/application/staff-practice-areas.ts",
+      ),
+      "../../../../src/presentation/confirm-dialog.tsx":
+        target("confirm-dialog.mjs"),
+      "../../../../src/presentation/design-system.tsx":
+        target("design-system.mjs"),
+      "../../../../src/presentation/practice-area-labels.ts": real(
+        "src/presentation/practice-area-labels.ts",
+      ),
+      "../../../../src/presentation/recorded-notice.tsx": target(
+        "recorded-notice.mjs",
+      ),
+      "./actions.ts": target("staff-pa-actions.mjs"),
+    },
+  ),
 );
 write(
   "staff-queue.mjs",
@@ -632,7 +725,11 @@ function world() {
 // DEV-001 release 4: before approval the page is the guided application in
 // the design's application frame, one step at a time (?step=, read strictly
 // against its fixed list).
+// DEV-001 release 5 (pass 16b) re-pin: five sections (?section=, read
+// strictly against its fixed list; the earlier ?step= values still open the
+// section that holds them), the first section not done opened by default.
 const STEP = (step) => ({ searchParams: Promise.resolve({ step }) });
+const SECTION = (section) => ({ searchParams: Promise.resolve({ section }) });
 // The page receives its query values, as Next.js always passes them; none
 // is given here.
 const NO_STEP = { searchParams: Promise.resolve({}) };
@@ -653,19 +750,31 @@ test("M4-R1. the guided application opens the first step still to do, keeps the 
     html.includes('<nav class="rz-apnav" aria-label="Your application">'),
   );
   assert.equal(html.includes("w-app"), false);
-  // The first step still to do: the licences (Welcome and Secure your
-  // account are done to reach this page).
-  assert.ok(text.includes("Step 3 of 7 Your licences"));
+  // The first section still to do: Personal information (the name shown to
+  // clients isn't saved yet); the gate before the sections is done to reach
+  // this page.
+  assert.ok(text.includes("Section 1 of 5 Personal information"));
+  assert.ok(text.includes("Secure your account Authenticator set up"));
   assert.ok(html.includes('<span class="vstep cur" aria-current="step">'));
-  assert.ok(html.includes("<form"));
-  assert.ok(text.includes("Add this licence"));
-  // A query outside the fixed list opens the same step.
-  for (const step of ["elsewhere", "", ["review", "about"]]) {
+  assert.ok(html.includes('name="display_name"'));
+  assert.ok(html.includes('name="years_experience"'));
+  // The headline, biography and photo are not part of the application.
+  assert.equal(html.includes('name="headline"'), false);
+  assert.equal(html.includes('name="photo"'), false);
+  // A query outside the fixed lists opens the same section.
+  for (const query of [
+    STEP("elsewhere"),
+    STEP(""),
+    STEP(["review", "about"]),
+    STEP("about"),
+    SECTION("elsewhere"),
+    SECTION(""),
+    SECTION(["review", "credentials"]),
+  ]) {
     assert.equal(
-      (await render(attorneyPage, attorneySources(w, me.authId), STEP(step)))
-        .html,
+      (await render(attorneyPage, attorneySources(w, me.authId), query)).html,
       html,
-      String(step),
+      JSON.stringify(query),
     );
   }
   // The review: submission is offered without a licence, with an advisory
@@ -673,18 +782,24 @@ test("M4-R1. the guided application opens the first step still to do, keeps the 
   const review = await render(
     attorneyPage,
     attorneySources(w, me.authId),
-    STEP("review"),
+    SECTION("review"),
   );
-  assert.ok(review.text.includes("Step 7 of 7 Review and submit"));
+  assert.ok(review.text.includes("Section 5 of 5 Review &amp; submit"));
   assert.ok(review.text.includes("Submit application for review"));
   assert.ok(review.text.includes("No licence added yet"));
   assert.ok(review.text.includes("How review works"));
   assert.ok(review.text.includes(SEPARATE_FACTS));
+  // The earlier step value opens the section that holds it.
+  assert.equal(
+    (await render(attorneyPage, attorneySources(w, me.authId), STEP("review")))
+      .html,
+    review.html,
+  );
   addLicense(w, me.attorneyId, a);
   const withLicense = await render(
     attorneyPage,
     attorneySources(w, me.authId),
-    STEP("review"),
+    SECTION("review"),
   );
   assert.ok(withLicense.text.includes("Submit application for review"));
   assert.ok(!withLicense.text.includes("No licence added yet"));
@@ -692,17 +807,33 @@ test("M4-R1. the guided application opens the first step still to do, keeps the 
   const licences = await render(
     attorneyPage,
     attorneySources(w, me.authId),
-    STEP("licences"),
+    SECTION("credentials"),
+  );
+  assert.ok(
+    licences.text.includes("Section 2 of 5 Licences &amp; credentials"),
   );
   assert.ok(licences.text.includes("Added"));
   assert.ok(licences.text.includes("Add another licence"));
-  // With a licence, the first step still to do moves on.
+  assert.ok(licences.text.includes("Professional liability insurance"));
+  assert.equal(
+    (
+      await render(
+        attorneyPage,
+        attorneySources(w, me.authId),
+        STEP("insurance"),
+      )
+    ).html,
+    licences.html,
+  );
+  // With a name saved, the first section still to do moves on: the licence
+  // is there but no insurance yet.
+  w.attorney_profiles[0].display_name = "Synthetic Name";
   const next = await render(
     attorneyPage,
     attorneySources(w, me.authId),
     NO_STEP,
   );
-  assert.ok(next.text.includes("Step 4 of 7 Practice areas"));
+  assert.ok(next.text.includes("Section 2 of 5 Licences &amp; credentials"));
   assert.ok(metadataIsPrivate(attorneyPage.metadata));
 });
 
@@ -721,7 +852,7 @@ test("M4-R2. under review, the application is shown read-only with each claim's 
   // Submitted: the review opens, and nothing can be changed.
   assert.equal(html.includes("<form"), false);
   assert.ok(text.includes("Your submitted application"));
-  assert.ok(text.includes("Step 7 of 7 Review and submit"));
+  assert.ok(text.includes("Section 5 of 5 Review &amp; submit"));
   assert.ok(
     text.includes("Your application is with Rosuno&#x27;s review team"),
   );
@@ -729,40 +860,30 @@ test("M4-R2. under review, the application is shown read-only with each claim's 
   const licences = await render(
     attorneyPage,
     attorneySources(w, me.authId),
-    STEP("licences"),
+    SECTION("credentials"),
   );
   assert.equal(licences.html.includes("<form"), false);
   assert.ok(licences.text.includes("Checked"));
   assert.ok(
     licences.text.includes("Licensing authority status: synthetic-active"),
   );
-  for (const step of ["practice-areas", "insurance"]) {
+  for (const section of ["personal", "practice-areas", "verification"]) {
     const page = await render(
       attorneyPage,
       attorneySources(w, me.authId),
-      STEP(step),
+      SECTION(section),
     );
-    assert.equal(page.html.includes("<form"), false, step);
+    assert.equal(page.html.includes("<form"), false, section);
   }
-  // DEV-001 release 5 (owner decision register row 31): under review the
-  // About you step keeps one form, the editor, which posts the headline and
-  // biography only: the name is shown as submitted and never sent, and
-  // years of experience is not offered.
-  const about = await render(
+  // DEV-001 release 5 (pass 16b): the headline, biography and photo are
+  // prepared in the applicant workspace, not here.
+  const personal = await render(
     attorneyPage,
     attorneySources(w, me.authId),
-    STEP("about"),
+    SECTION("personal"),
   );
-  assert.equal(about.html.split("<form").length - 1, 1);
-  assert.ok(about.html.includes('name="headline"'));
-  assert.ok(about.html.includes('name="bio"'));
-  assert.equal(about.html.includes('name="display_name"'), false);
-  assert.equal(about.html.includes('name="years_experience"'), false);
-  assert.ok(
-    about.text.includes(
-      "Your name stays as submitted while Rosuno reviews your application.",
-    ),
-  );
+  assert.equal(personal.html.includes('name="headline"'), false);
+  assert.ok(personal.html.includes('href="/attorney/application#prepare"'));
   // An approved stage is labeled as a stage only.
   w.attorney_profiles[0].profile_state = "approved";
   const approved = await render(
@@ -786,17 +907,13 @@ test("M4-R2. under review, the application is shown read-only with each claim's 
   // schedule reads nothing usable, so nothing is claimed.
   assert.ok(approved.text.includes("Not listed yet in"));
   assert.ok(approved.text.includes("Could not be checked right now"));
-  // The approved page ignores the step query.
-  assert.equal(
-    (
-      await render(
-        attorneyPage,
-        attorneySources(w, me.authId),
-        STEP("licences"),
-      )
-    ).html,
-    approved.html,
-  );
+  // The approved page ignores the section query (and the earlier step).
+  for (const query of [STEP("licences"), SECTION("credentials")]) {
+    assert.equal(
+      (await render(attorneyPage, attorneySources(w, me.authId), query)).html,
+      approved.html,
+    );
+  }
 });
 
 test("M4-R3. sign-in, no application, denied, and unavailable states show fixed messages and no record or form", async () => {

@@ -237,7 +237,9 @@ test("R4-L3. each gap is worded plainly with its next action: the licence by its
       { kind: "license", reason: "license_expired", recordId: null },
       { ...context, approved: false },
     ).href,
-    "/attorney/professional?step=licences",
+    // DEV-001 release 5 (pass 16b) re-pin: the application's Licences &
+    // credentials section.
+    "/attorney/professional?section=credentials",
   );
   assert.equal(gapText({ kind: "name" }, context).action, "Edit name");
   assert.equal(gapText({ kind: "waitlist" }, context).href, null);

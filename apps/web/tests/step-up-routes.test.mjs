@@ -703,6 +703,9 @@ export const STAFF_DASHBOARD_SOURCES = delegate;
 // DEV-001 pass 15c: the account standing the guided application reads for
 // the account's own name (a stopped page reads none).
 export const ACCOUNT_STANDING_SOURCES = delegate;
+// DEV-001 release 5 (pass 16b): the practice-area reviews the staff record
+// decides in place (a stopped page reads none).
+export const STAFF_PRACTICE_AREA_SOURCES = delegate;
 `;
 const NEXT_SERVER = `import { wiring } from "./wiring.mjs";
 export async function connection() { wiring.log.push("connection"); }
@@ -807,6 +810,9 @@ const WIRED = {
   // DEV-001 pass 15c: the guided application's account standing read (a
   // stopped page reads none of it).
   "src/infrastructure/identity/account-standing-source.ts": "wiring.mjs",
+  // DEV-001 release 5 (pass 16b): the staff record's practice-area reviews
+  // (a stopped page reads none of them).
+  "src/infrastructure/staff/staff-practice-area-adapter.ts": "wiring.mjs",
 };
 
 // Account pages and the real gate and account actions, over synthetic
@@ -1182,11 +1188,11 @@ test("S2-R11. a stopped attorney or staff page redirects before it reads anythin
     ],
     ["app/attorney/page.tsx", "attorney", undefined],
     // DEV-001 release 4: with its query values, as Next.js always passes
-    // them (the guided application's step).
+    // them (the guided application's step). DEV-001 pass 16b: its section.
     [
       "app/attorney/professional/page.tsx",
       "attorney",
-      { searchParams: Promise.resolve({ step: "licences" }) },
+      { searchParams: Promise.resolve({ section: "credentials" }) },
     ],
   ]) {
     const page = await gatedHarness.load(path);

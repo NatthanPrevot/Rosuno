@@ -339,8 +339,9 @@ test("PA-APP-3. the overview reads only the verified attorney's own records; a s
   const view = await resolvePracticeAreaOverview(w.sources);
   assert.equal(view.status, "ready");
   assert.equal(view.memberships[0].listed, true);
+  // DEV-001 release 5 (pass 16b): and whether Rosuno is paused there.
   assert.deepEqual(view.jurisdictions, [
-    { id: J_A, name: "Synthetic A", waitlist: false },
+    { id: J_A, name: "Synthetic A", waitlist: false, paused: false },
   ]);
   assert.ok(
     w.calls.some(([name, arg]) => name === "requestsOf" && arg === PROFILE),

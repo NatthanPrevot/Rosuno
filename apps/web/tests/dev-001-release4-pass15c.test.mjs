@@ -391,12 +391,25 @@ test("15C-4. 'Name shown to clients' starts from the account's own name when non
       "const standing = await resolveAccountStanding(ACCOUNT_STANDING_SOURCES);",
     ),
   );
-  assert.ok(page.includes("suggestedName={account?.name ?? null}"));
-  assert.ok(page.includes('continueHref={stepHref("review")}'));
+  // DEV-001 release 5 (pass 16b) re-pin: the name starts from the
+  // account's own first and last name (else its recorded name) in Personal
+  // information, and leaving any section by Continue, Back, the rail or the
+  // review's links saves its changed forms first and warns about anything
+  // that would add a claim (section-autosave), instead of the guard.
+  assert.ok(
+    page.includes(
+      "? `${accountNames.firstName} ${accountNames.lastName}`\n      : (account?.name ?? null);",
+    ),
+  );
+  assert.ok(page.includes("suggestedName={suggestedName}"));
   assert.ok(page.includes("`${account.name} · ${account.email}`"));
-  // Every step's Continue is guarded against unsaved changes.
-  assert.ok(page.includes("<GuardedContinue"));
-  assert.equal(page.match(/<ButtonLink\n\s+variant=\{done\[current\]/g), null);
+  assert.ok(page.includes('<SectionAutosave scopeId="application-section" />'));
+  assert.equal(page.includes("GuardedContinue"), false);
+  assert.ok(
+    page.includes(
+      '<ButtonLink\n              variant="primary"\n              href={sectionHref(next)}\n              data-section-link=""\n            >',
+    ),
+  );
 });
 
 test("15C-5. the unsaved-changes guard: a form whose fields differ from what the page rendered, or that marks itself unsaved, keeps the visitor on the step; nothing else does", async () => {
@@ -654,7 +667,10 @@ test("15C-6. a draft in a waitlisted jurisdiction is flagged before submission (
   );
   // A licence comes first, said plainly, with the way to add one.
   const areas = codeOf(read("app/attorney/practice-areas/page.tsx"));
-  assert.ok(areas.includes('href="/attorney/professional?step=licences"'));
+  // DEV-001 release 5 (pass 16b) re-pin: the Licences & credentials section.
+  assert.ok(
+    areas.includes('href="/attorney/professional?section=credentials"'),
+  );
   // Before approval no specialization is marked as needing its own review.
   const forms = codeOf(read("app/attorney/practice-areas/forms.tsx"));
   assert.ok(forms.includes("{sub.approvalRequired && !applicant ? ("));
@@ -662,7 +678,21 @@ test("15C-6. a draft in a waitlisted jurisdiction is flagged before submission (
 
 test("15C-7. the status hub shows nothing as Locked to an applicant: weekly hours can be set now, fees open after approval with the plain reason", () => {
   const page = codeOf(read("app/attorney/application/page.tsx"));
-  assert.equal(page.includes(">Locked<"), false);
+  // DEV-001 release 5 (pass 16b) re-pin: "Locked" appears only where the
+  // server's own answer refuses (the professional setup's details not
+  // editable at the stage; the offer read answering no options for the
+  // stage), never for weekly hours and never by the page's own rule.
+  assert.equal(page.match(/>Locked</g)?.length, 2);
+  assert.ok(
+    page.includes(
+      ") : ready.detailsEditable ? (\n        <ProfileEditor\n          host\n          prepare",
+    ),
+  );
+  assert.ok(
+    page.includes(
+      ') : offers.options === null ? (\n              <StatusPill tone="neutral">Locked</StatusPill>',
+    ),
+  );
   // DEV-001 release 5 (owner decision register row 31): fees can be
   // prepared before approval and are shown to nobody until the profile is
   // listed; the card says exactly that and offers "Set fees" at every stage.
@@ -676,9 +706,17 @@ test("15C-7. the status hub shows nothing as Locked to an applicant: weekly hour
       "Available now: shown to clients only once you're approved and listed.",
     ),
   );
+  // DEV-001 release 5 (pass 16b): the setup card once approved; before
+  // that "Prepare your profile" offers fees at every stage the offer read
+  // answers.
   assert.ok(
     page.includes(
-      '!feesDone ? (\n                <Action href="/attorney/offers">Set fees</Action>',
+      '!feesDone ? (\n                  <Action href="/attorney/offers">Set fees</Action>',
+    ),
+  );
+  assert.ok(
+    page.includes(
+      '<Action href="/attorney/offers">\n                {feesDone ? "Review" : "Set fees"}\n              </Action>',
     ),
   );
   assert.ok(page.includes("resolveAttorneyOffers(OFFER_SOURCES),"));
@@ -687,7 +725,12 @@ test("15C-7. the status hub shows nothing as Locked to an applicant: weekly hour
   );
   assert.ok(
     page.includes(
-      '!hoursDone ? (\n                <Action href="/attorney/schedule">Add hours</Action>',
+      '!hoursDone ? (\n                  <Action href="/attorney/schedule">Add hours</Action>',
+    ),
+  );
+  assert.ok(
+    page.includes(
+      '<Action href="/attorney/schedule">\n              {hoursDone ? "Review" : "Add hours"}\n            </Action>',
     ),
   );
 });

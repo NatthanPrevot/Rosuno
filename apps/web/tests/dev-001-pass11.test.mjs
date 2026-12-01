@@ -780,7 +780,13 @@ test("P11-8. the small items: Recent updates from the notification read the dash
   const editor = codeOf(read("app/attorney/professional/forms.tsx"));
   assert.ok(editor.includes("talkNowHref={null}"));
   assert.ok(editor.includes("scheduleHref={null}"));
-  assert.ok(professional.includes("offers: listed.view.offers,"));
+  // DEV-001 release 5 (pass 16b): the preview's facts are built in the
+  // shared module both the Public profile and the applicant workspace use.
+  assert.ok(
+    codeOf(read("src/presentation/preview-facts.ts")).includes(
+      "offers: listed.view.offers,",
+    ),
+  );
   assert.ok(
     professional.includes(
       "facts={previewFactsOf(view, areas, photo, preview)}",

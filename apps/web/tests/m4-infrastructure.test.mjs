@@ -981,9 +981,12 @@ function withoutQueuePageQuery(code) {
 // only chooses which step of the guided application is shown (read
 // strictly against its fixed list by wizardStepOf, pinned in
 // tests/m4-routes.test.mjs); it is the page's one request input.
+// DEV-001 release 5 (pass 16b) re-pin: the one section query value (and the
+// earlier step value, which opens the section that holds it), read strictly
+// by the sections' own reader against their fixed lists.
 const PROFESSIONAL_STEP_QUERY = Object.freeze([
-  "export default async function ProfessionalSetupPage({\n  searchParams,\n}: {\n  readonly searchParams: Promise<{ readonly step?: string | string[] }>;\n}) {",
-  "requested={(await searchParams).step}",
+  "export default async function ProfessionalSetupPage({\n  searchParams,\n}: {\n  readonly searchParams: Promise<{\n    readonly section?: string | string[];\n    readonly step?: string | string[];\n  }>;\n}) {",
+  "const { section, step } = await searchParams;",
 ]);
 
 function withoutProfessionalStepQuery(code) {
@@ -993,9 +996,12 @@ function withoutProfessionalStepQuery(code) {
     assert.equal(rest.split(exact).length, 2, exact);
     rest = rest.replace(exact, "");
   }
-  assert.match(
-    code,
-    /function wizardStepOf\(value: unknown\): WizardStep \| null \{\n {2}return typeof value === "string" &&\n {4}\(WIZARD_STEPS as readonly string\[\]\)\.includes\(value\)\n {4}\? \(value as WizardStep\)\n {4}: null;\n\}/,
+  assert.equal(code.split("requested={sectionOf(section, step)}").length, 2);
+  const sections = codeOf(read("src/application/application-sections.ts"));
+  assert.ok(
+    sections.includes(
+      'if (\n    typeof section === "string" &&\n    (APPLICATION_SECTIONS as readonly string[]).includes(section)\n  ) {\n    return section as ApplicationSection;\n  }\n  if (section !== undefined) {\n    return null;\n  }\n  return typeof legacyStep === "string" &&\n    Object.hasOwn(LEGACY_STEPS, legacyStep)\n    ? LEGACY_STEPS[legacyStep]\n    : null;',
+    ),
   );
   return rest;
 }
