@@ -12,6 +12,7 @@
 
 import {
   DOCUMENT_COLUMNS,
+  DOCUMENT_RESOURCE_COLUMNS,
   EVENT_COLUMNS,
   MAX_REQUEST_DOCUMENTS,
   REQUEST_COLUMNS,
@@ -19,22 +20,27 @@ import {
 } from "../../application/practice-areas.ts";
 import {
   rowsResultOf,
+  UNREADABLE_ROWS,
   USER_COLUMNS,
   withinDeadline,
 } from "../../application/professional-identity.ts";
-import type {
-  ReviewInput,
-  StaffPracticeAreaReads,
-  StaffPracticeAreaSources,
-  StaffPracticeAreaTab,
-  StaffPracticeAreaWrites,
+import { isUuid } from "../../application/professional-records.ts";
+import {
+  DOCUMENT_PREVIEW_COLUMNS,
+  type ReviewInput,
+  type StaffPracticeAreaReads,
+  type StaffPracticeAreaSources,
+  type StaffPracticeAreaTab,
+  type StaffPracticeAreaWrites,
 } from "../../application/staff-practice-areas.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../identity/server-session-source.ts";
 import { textAnswerOf } from "../professional/practice-area-adapter.ts";
 import {
   createResourceCalls,
   createStorageSource,
+  sha256ContentDigest,
 } from "../resources/protected-resource-adapter.ts";
+import { createSignedContentSource } from "../resources/signed-content.ts";
 import {
   boundedPort,
   CALL_DEADLINE_MS,
@@ -132,6 +138,36 @@ export function createStaffPracticeAreaReads(
               .order("created_at")
               .limit(MAX_REQUEST_DOCUMENTS + 1),
           ),
+        // DEV-001 pass 16b: the listed documents' type, size and stored
+        // state (the resources' metadata policy for verification staff).
+        documentResourcesOf: async (resourceIds: readonly string[]) => {
+          const ids = [...new Set(resourceIds)];
+          return ids.length > 0 &&
+            ids.length <= MAX_REQUEST_DOCUMENTS * 10 &&
+            ids.every(isUuid)
+            ? rowsResultOf(
+                await client
+                  .from("resources")
+                  .select(DOCUMENT_RESOURCE_COLUMNS.join(", "))
+                  .in("id", ids)
+                  .eq("resource_kind", "practice_area_document")
+                  .limit(ids.length + 1),
+              )
+            : UNREADABLE_ROWS;
+        },
+        // DEV-001 pass 16c: one supporting document's metadata for its
+        // preview (the same metadata policy; at most the one row).
+        documentPreviewOf: async (resourceId: string) =>
+          isUuid(resourceId)
+            ? rowsResultOf(
+                await client
+                  .from("resources")
+                  .select(DOCUMENT_PREVIEW_COLUMNS.join(", "))
+                  .eq("id", resourceId)
+                  .eq("resource_kind", "practice_area_document")
+                  .limit(2),
+              )
+            : UNREADABLE_ROWS,
       } satisfies StaffPracticeAreaReads,
       deadlineMs,
     );
@@ -183,4 +219,7 @@ export const STAFF_PRACTICE_AREA_SOURCES: StaffPracticeAreaSources =
     // DEV-001 pass 6: opening a supporting document.
     resources: createResourceCalls(),
     storage: createStorageSource(),
+    // DEV-001 pass 16c: a supporting document previewed inline for staff.
+    content: createSignedContentSource(),
+    digest: sha256ContentDigest,
   });

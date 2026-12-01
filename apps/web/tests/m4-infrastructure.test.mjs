@@ -176,6 +176,9 @@ test("M4-I1. both P3-003 privileged ports are built only for a verified project 
     "evidenceFlagsOf",
     "evaluationsOf",
     "informationRequestsOf",
+    // DEV-001 release 5: the applicant's own declined application (its
+    // audit event, exact keys), a read like the requests above.
+    "declinesOf",
   ]);
   const staff = await createStaffVerificationProvisioning(
     ENVIRONMENT,
@@ -234,6 +237,11 @@ test("M4-I2. the attorney write port calls exactly one fixed write function per 
     "requestPracticeArea",
     "changePracticeAreaRequest",
     "submitApplication",
+    // DEV-001 release 5 (20261210020000): a flagged claim's withdrawal and
+    // replacement, each one fixed write function (asserted below).
+    "withdrawFlaggedClaim",
+    "replaceFlaggedLicense",
+    "replaceFlaggedInsurance",
   ]);
   const claim = {
     jurisdiction_id: ID(5),
@@ -274,6 +282,22 @@ test("M4-I2. the attorney write port calls exactly one fixed write function per 
     "2026-11-04T12:00:00.000000+00:00",
   );
   await writes.submitApplication();
+  // DEV-001 release 5: the corrections name the record and its version.
+  await writes.withdrawFlaggedClaim(
+    "license",
+    ID(7),
+    "2026-11-04T12:00:00.000000+00:00",
+  );
+  await writes.replaceFlaggedLicense(
+    ID(7),
+    "2026-11-04T12:00:00.000000+00:00",
+    claim,
+  );
+  await writes.replaceFlaggedInsurance(
+    ID(8),
+    "2026-11-04T12:00:00.000000+00:00",
+    insurance,
+  );
   assert.deepEqual(log, [
     [
       [
@@ -360,6 +384,51 @@ test("M4-I2. the attorney write port calls exactly one fixed write function per 
       ],
     ],
     [["rpc", "attorney_submit_application", {}]],
+    [
+      [
+        "rpc",
+        "attorney_withdraw_flagged_claim",
+        {
+          p_kind: "license",
+          p_record_id: ID(7),
+          p_expected_updated_at: "2026-11-04T12:00:00.000000+00:00",
+        },
+      ],
+    ],
+    [
+      [
+        "rpc",
+        "attorney_replace_flagged_license",
+        {
+          p_license_id: ID(7),
+          p_expected_updated_at: "2026-11-04T12:00:00.000000+00:00",
+          p_jurisdiction_id: ID(5),
+          p_license_number: "SYN-1",
+          p_license_type: null,
+          p_effective_from: null,
+          p_effective_until: null,
+        },
+      ],
+    ],
+    [
+      [
+        "rpc",
+        "attorney_replace_flagged_insurance",
+        {
+          p_record_id: ID(8),
+          p_expected_updated_at: "2026-11-04T12:00:00.000000+00:00",
+          p_jurisdiction_id: ID(5),
+          p_carrier_name: "Synthetic",
+          p_policy_reference: null,
+          p_coverage_type: null,
+          p_per_occurrence_limit_minor: 100,
+          p_aggregate_limit_minor: null,
+          p_currency_code: "XTS",
+          p_coverage_from: null,
+          p_coverage_until: null,
+        },
+      ],
+    ],
   ]);
   // No request client: no port. A slow or throwing client: unreadable.
   assert.equal(
@@ -880,6 +949,10 @@ const MVP001_STAFF_APP = [
   "app/staff/verification/practice-areas/actions.ts",
   "app/staff/verification/practice-areas/forms.tsx",
   "app/staff/verification/practice-areas/page.tsx",
+  // DEV-001 release 5, pass 16c: a supporting document previewed inline for
+  // staff (one route handler; its own contract is
+  // dev-001-release5-pass16c.test.mjs and security-headers.test.mjs).
+  "app/staff/verification/documents/[resource]/preview/route.ts",
 ];
 
 // MVP-001 D-4: the verification queue page reads exactly one query value,
@@ -912,9 +985,12 @@ function withoutQueuePageQuery(code) {
 // only chooses which step of the guided application is shown (read
 // strictly against its fixed list by wizardStepOf, pinned in
 // tests/m4-routes.test.mjs); it is the page's one request input.
+// DEV-001 release 5 (pass 16b) re-pin: the one section query value (and the
+// earlier step value, which opens the section that holds it), read strictly
+// by the sections' own reader against their fixed lists.
 const PROFESSIONAL_STEP_QUERY = Object.freeze([
-  "export default async function ProfessionalSetupPage({\n  searchParams,\n}: {\n  readonly searchParams: Promise<{ readonly step?: string | string[] }>;\n}) {",
-  "requested={(await searchParams).step}",
+  "export default async function ProfessionalSetupPage({\n  searchParams,\n}: {\n  readonly searchParams: Promise<{\n    readonly section?: string | string[];\n    readonly step?: string | string[];\n  }>;\n}) {",
+  "const { section, step } = await searchParams;",
 ]);
 
 function withoutProfessionalStepQuery(code) {
@@ -924,9 +1000,12 @@ function withoutProfessionalStepQuery(code) {
     assert.equal(rest.split(exact).length, 2, exact);
     rest = rest.replace(exact, "");
   }
-  assert.match(
-    code,
-    /function wizardStepOf\(value: unknown\): WizardStep \| null \{\n {2}return typeof value === "string" &&\n {4}\(WIZARD_STEPS as readonly string\[\]\)\.includes\(value\)\n {4}\? \(value as WizardStep\)\n {4}: null;\n\}/,
+  assert.equal(code.split("requested={sectionOf(section, step)}").length, 2);
+  const sections = codeOf(read("src/application/application-sections.ts"));
+  assert.ok(
+    sections.includes(
+      'if (\n    typeof section === "string" &&\n    (APPLICATION_SECTIONS as readonly string[]).includes(section)\n  ) {\n    return section as ApplicationSection;\n  }\n  if (section !== undefined) {\n    return null;\n  }\n  return typeof legacyStep === "string" &&\n    Object.hasOwn(LEGACY_STEPS, legacyStep)\n    ? LEGACY_STEPS[legacyStep]\n    : null;',
+    ),
   );
   return rest;
 }

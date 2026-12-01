@@ -24,6 +24,7 @@ import {
 } from "../../../src/application/operations-workspace.ts";
 import { OPERATIONS_WORKSPACE_SOURCES } from "../../../src/infrastructure/staff/operations-adapter.ts";
 import {
+  codeWordsOf,
   ALLOCATION_LABELS,
   REFERRAL_COUNT_LABELS,
   REFERRAL_INTRO,
@@ -115,7 +116,7 @@ export default async function ReferralOperationsPage({
                   "Not recorded"
                 ) : (
                   <>
-                    {`${referral.outcomeCode} (`}
+                    {`${codeWordsOf(referral.outcomeCode)} (`}
                     <LocalTime at={referral.outcomeRecordedAt} />
                     {")"}
                   </>
@@ -125,7 +126,7 @@ export default async function ReferralOperationsPage({
                 {referral.requestState === null
                   ? "None"
                   : (STATE_LABELS[referral.requestState] ??
-                    referral.requestState)}
+                    codeWordsOf(referral.requestState))}
               </Cell>
               <Cell label="Consultation">
                 {referral.consultationState === null

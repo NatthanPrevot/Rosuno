@@ -151,10 +151,18 @@ test("15C-1. routing per role and state: clients land on the home page, applican
   for (const [standing] of cases) {
     assert.notEqual(workspaceDestinationOf(standing), "/client");
   }
-  // The sign-in action still lets a checked continuation win (unchanged):
-  // the page posts the rebuilt continuation, the action rebuilds it again.
+  // The sign-in action still lets a checked continuation win: the page
+  // posts the rebuilt continuation, the action rebuilds it again. DEV-001
+  // release 5 (pass 16e; hosted E2E D4) re-pin, equally strict: the rebuilt
+  // destination goes through the booking continuation's use case (its own
+  // destination, or the review of the selection the database recorded).
   const action = codeOf(read("app/sign-in/actions.ts"));
-  assert.ok(action.includes("redirect(signInDestinationOf(formData));"));
+  assert.ok(
+    action.includes(
+      "const continued = await continuedSignInOf(\n      DISCOVERY_SOURCES,\n      signInDestinationOf(formData),\n    );",
+    ),
+  );
+  assert.ok(action.includes("redirect(continued.destination);"));
 });
 
 test("15C-2. a booking continuation is carried through creating an account: the sign-in page's sign-up link, the sign-up page's sign-in link and the 'Check your email' panel keep only the checked selection path, never anything else", async () => {
@@ -286,20 +294,28 @@ test("15C-3. the sign-in card is role-neutral; a staff member's step-up and setu
   assert.ok(stepUp.includes('"Confirm your staff sign-in"'));
   assert.ok(stepUp.includes("<StepUpForm to={view.target} />"));
   // The strip: staff takes precedence on the account pages (QA-02 holds a
-  // client profile too); elsewhere the account's workspaces are unchanged.
+  // client profile too). DEV-001 release 5 (pass 16e; hosted E2E D1 and O4,
+  // the owner's directive: administrators must not appear as clients)
+  // re-pin, equally strict: the staff frame and the attorney frame (and an
+  // attorney's step-up and setup pages) list no client workspace either; the
+  // client area still lists the account's other workspaces, and the account
+  // page lists every workspace (tests/dev-001-release5-pass16e.test.mjs).
   const qa02 = ready({ staff: true, client: true });
   const accountPages = accountSummaryOf(qa02, null);
   assert.equal(accountPages.role, "Staff account");
   assert.deepEqual(accountPages.workspaces, []);
+  assert.deepEqual(accountSummaryOf(qa02, "staff").workspaces, []);
   assert.deepEqual(
-    accountSummaryOf(qa02, "staff").workspaces.map((w) => w.label),
-    ["Client workspace"],
+    accountSummaryOf(ready({ attorney: "approved" }), null).workspaces,
+    [],
   );
   assert.deepEqual(
-    accountSummaryOf(ready({ attorney: "approved" }), null).workspaces.map(
-      (w) => w.label,
-    ),
-    ["Client workspace"],
+    accountSummaryOf(ready({ attorney: "approved" }), "attorney").workspaces,
+    [],
+  );
+  assert.deepEqual(
+    accountSummaryOf(qa02, "client").workspaces.map((w) => w.label),
+    ["Staff workspace"],
   );
   // The public header.
   assert.equal(siteSessionOf(qa02), "staff");
@@ -330,7 +346,8 @@ const ACTIONS_STUB = (() => {
   const file = join(directory, "professional-actions-stub.mjs");
   writeFileSync(
     file,
-    "const action = async (state) => state;\nexport const saveDetails = action, saveLicense = action, saveInsurance = action, submitForReview = action, uploadPhoto = action, removePhoto = action;\n",
+    // DEV-001 release 5: and the flagged-claim correction.
+    "const action = async (state) => state;\nexport const saveDetails = action, saveLicense = action, saveInsurance = action, submitForReview = action, uploadPhoto = action, removePhoto = action, correctClaim = action;\n",
   );
   return pathToFileURL(file).href;
 })();
@@ -390,12 +407,25 @@ test("15C-4. 'Name shown to clients' starts from the account's own name when non
       "const standing = await resolveAccountStanding(ACCOUNT_STANDING_SOURCES);",
     ),
   );
-  assert.ok(page.includes("suggestedName={account?.name ?? null}"));
-  assert.ok(page.includes('continueHref={stepHref("review")}'));
+  // DEV-001 release 5 (pass 16b) re-pin: the name starts from the
+  // account's own first and last name (else its recorded name) in Personal
+  // information, and leaving any section by Continue, Back, the rail or the
+  // review's links saves its changed forms first and warns about anything
+  // that would add a claim (section-autosave), instead of the guard.
+  assert.ok(
+    page.includes(
+      "? `${accountNames.firstName} ${accountNames.lastName}`\n      : (account?.name ?? null);",
+    ),
+  );
+  assert.ok(page.includes("suggestedName={suggestedName}"));
   assert.ok(page.includes("`${account.name} · ${account.email}`"));
-  // Every step's Continue is guarded against unsaved changes.
-  assert.ok(page.includes("<GuardedContinue"));
-  assert.equal(page.match(/<ButtonLink\n\s+variant=\{done\[current\]/g), null);
+  assert.ok(page.includes('<SectionAutosave scopeId="application-section" />'));
+  assert.equal(page.includes("GuardedContinue"), false);
+  assert.ok(
+    page.includes(
+      '<ButtonLink\n              variant="primary"\n              href={sectionHref(next)}\n              data-section-link=""\n            >',
+    ),
+  );
 });
 
 test("15C-5. the unsaved-changes guard: a form whose fields differ from what the page rendered, or that marks itself unsaved, keeps the visitor on the step; nothing else does", async () => {
@@ -653,7 +683,10 @@ test("15C-6. a draft in a waitlisted jurisdiction is flagged before submission (
   );
   // A licence comes first, said plainly, with the way to add one.
   const areas = codeOf(read("app/attorney/practice-areas/page.tsx"));
-  assert.ok(areas.includes('href="/attorney/professional?step=licences"'));
+  // DEV-001 release 5 (pass 16b) re-pin: the Licences & credentials section.
+  assert.ok(
+    areas.includes('href="/attorney/professional?section=credentials"'),
+  );
   // Before approval no specialization is marked as needing its own review.
   const forms = codeOf(read("app/attorney/practice-areas/forms.tsx"));
   assert.ok(forms.includes("{sub.approvalRequired && !applicant ? ("));
@@ -661,17 +694,59 @@ test("15C-6. a draft in a waitlisted jurisdiction is flagged before submission (
 
 test("15C-7. the status hub shows nothing as Locked to an applicant: weekly hours can be set now, fees open after approval with the plain reason", () => {
   const page = codeOf(read("app/attorney/application/page.tsx"));
-  assert.equal(page.includes(">Locked<"), false);
-  assert.ok(page.includes("Fees after approval"));
+  // DEV-001 release 5 (pass 16b) re-pin: "Locked" appears only where the
+  // server's own answer refuses (the professional setup's details not
+  // editable at the stage; the offer read answering no options for the
+  // stage), never for weekly hours and never by the page's own rule.
+  assert.equal(page.match(/>Locked</g)?.length, 2);
   assert.ok(
-    page.includes("Fees can be set once Rosuno approves your application."),
+    page.includes(
+      ") : ready.detailsEditable ? (\n        <ProfileEditor\n          host\n          prepare",
+    ),
   );
+  assert.ok(
+    page.includes(
+      ') : offers.options === null ? (\n              <StatusPill tone="neutral">Locked</StatusPill>',
+    ),
+  );
+  // DEV-001 release 5 (owner decision register row 31): fees can be
+  // prepared before approval and are shown to nobody until the profile is
+  // listed; the card says exactly that and offers "Set fees" at every stage.
+  assert.equal(page.includes("Fees after approval"), false);
+  assert.equal(
+    page.includes("Fees can be set once Rosuno approves your application."),
+    false,
+  );
+  assert.ok(
+    page.includes(
+      "Available now: shown to clients only once you're approved and listed.",
+    ),
+  );
+  // DEV-001 release 5 (pass 16b): the setup card once approved; before
+  // that "Prepare your profile" offers fees at every stage the offer read
+  // answers.
+  assert.ok(
+    page.includes(
+      '!feesDone ? (\n                  <Action href="/attorney/offers">Set fees</Action>',
+    ),
+  );
+  assert.ok(
+    page.includes(
+      '<Action href="/attorney/offers">\n                {feesDone ? "Review" : "Set fees"}\n              </Action>',
+    ),
+  );
+  assert.ok(page.includes("resolveAttorneyOffers(OFFER_SOURCES),"));
   assert.ok(
     page.includes("resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES),"),
   );
   assert.ok(
     page.includes(
-      '!hoursDone ? (\n                <Action href="/attorney/schedule">Add hours</Action>',
+      '!hoursDone ? (\n                  <Action href="/attorney/schedule">Add hours</Action>',
+    ),
+  );
+  assert.ok(
+    page.includes(
+      '<Action href="/attorney/schedule">\n              {hoursDone ? "Review" : "Add hours"}\n            </Action>',
     ),
   );
 });
@@ -684,7 +759,7 @@ test("15C-8. the information request offers only what the applicant can act on t
   ]);
   assert.deepEqual(asks, [
     "Check and correct your licence details · State A",
-    "Complete your profile: name, headline and about you",
+    "Check and correct your personal information: the name shown to clients and your years in practice", // DEV-001
   ]);
   for (const file of [
     "src/application/operations-workspace.ts",

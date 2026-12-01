@@ -483,6 +483,10 @@ test("6. the logger depends on nothing, and only server modules write log lines,
     "app/staff/legal-holds/actions.ts",
     "app/staff/reviews/actions.ts",
     "app/staff/verification/actions.ts",
+    // DEV-001 release 5, pass 16c: the staff document preview route (a
+    // preview unavailable, with the route and fixed outcome only; never an
+    // id, an address or bytes).
+    "app/staff/verification/documents/[resource]/preview/route.ts",
     // DEV-001: website & appearance studio: the appearance adapter.
     "src/infrastructure/appearance/appearance-adapter.ts",
     "src/infrastructure/client/client-intake-adapter.ts",
@@ -504,6 +508,10 @@ test("6. the logger depends on nothing, and only server modules write log lines,
     "src/infrastructure/requests/attorney-request-adapter.ts",
     "src/infrastructure/requests/consultation-request-adapter.ts",
     "src/infrastructure/resources/protected-resource-adapter.ts",
+    // DEV-001 release 5, pass 16c: the signed content reader (a refused
+    // address or a failed read, with the fixed outcome only; never an id, an
+    // address, a token or bytes).
+    "src/infrastructure/resources/signed-content.ts",
     // MVP-001 S4: the schedule adapter (a failed schedule call, with the
     // call name and how it failed only, and the sign-out step's fixed
     // outcome).

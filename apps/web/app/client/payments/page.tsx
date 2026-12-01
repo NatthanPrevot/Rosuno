@@ -29,7 +29,6 @@ import {
   ClientAccount,
   ClientGate,
   ClientPill,
-  whenText,
 } from "../../../src/presentation/client-account.tsx";
 import { Alert } from "../../../src/presentation/design-system.tsx";
 import {
@@ -45,6 +44,7 @@ import {
   TIMES_NOTE,
 } from "../../../src/presentation/workspace-labels.ts";
 import { signOut } from "../../sign-in/actions.ts";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Your payments",
@@ -178,7 +178,8 @@ export default async function ClientPaymentsPage({
                             : "Consultation request payment"}
                         </span>
                         <span className="xs subtle">
-                          {`Started ${whenText(payment.createdAt)}`}
+                          {"Started "}
+                          <LocalTime at={payment.createdAt} style="day-time" />
                           {refund === null ? null : ` · ${refund}`}
                         </span>
                       </span>

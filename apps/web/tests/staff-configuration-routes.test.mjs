@@ -842,6 +842,9 @@ export const ADMINISTRATION_SOURCES = delegate;
 // public-profile reads, answering nothing usable here.
 export const ATTORNEY_PHOTO_SOURCES = Object.freeze({});
 export const DISCOVERY_SOURCES = Object.freeze({ reads: async () => null });
+// DEV-001 release 5 (pass 16b): the practice-area reviews the record
+// decides in place, answering nothing usable here.
+export const STAFF_PRACTICE_AREA_SOURCES = Object.freeze({});
 // DEV-001 pass 6: the staff dashboard's reads, given by the test.
 export const STAFF_DASHBOARD_SOURCES = {
   get staff() { return delegate; },
@@ -910,6 +913,10 @@ const ACTION_NAMES = [
   ...codeOf(read("app/staff/verification/actions.ts")).matchAll(
     /^export async function (\w+)\(/gm,
   ),
+  // DEV-001 release 5 (pass 16b): the practice-area review's actions.
+  ...codeOf(read("app/staff/verification/practice-areas/actions.ts")).matchAll(
+    /^export async function (\w+)\(/gm,
+  ),
 ].map((m) => m[1]);
 write(
   "actions.mjs",
@@ -962,7 +969,9 @@ function targetOf(from, specifier) {
     // DEV-001 release 4 (pass 15a): the verification record's photo and
     // public-profile reads (the queue opens a record beside its list).
     path === "src/infrastructure/professional/attorney-photo-adapter.ts" ||
-    path === "src/infrastructure/discovery/discovery-adapter.ts"
+    path === "src/infrastructure/discovery/discovery-adapter.ts" ||
+    // DEV-001 release 5 (pass 16b): the record's practice-area reviews.
+    path === "src/infrastructure/staff/staff-practice-area-adapter.ts"
   ) {
     return target("wiring.mjs");
   }
@@ -971,7 +980,10 @@ function targetOf(from, specifier) {
   }
   if (
     path === "app/staff/actions.ts" ||
-    path === "app/staff/verification/actions.ts"
+    path === "app/staff/verification/actions.ts" ||
+    // DEV-001 release 5 (pass 16b): the practice-area review's actions,
+    // which the record's inline decisions post to.
+    path === "app/staff/verification/practice-areas/actions.ts"
   ) {
     return target("actions.mjs");
   }

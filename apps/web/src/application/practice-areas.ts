@@ -856,6 +856,10 @@ export type JurisdictionRestriction = {
   readonly id: string;
   readonly name: string;
   readonly waitlist: boolean;
+  // DEV-001 release 5, pass 16b: Rosuno is paused there (restricted or
+  // suspended), from the same lifecycle state; requests there are not
+  // offered after approval, and approved areas there are kept as they are.
+  readonly paused?: boolean;
 };
 
 export type PracticeAreaOverview =
@@ -975,6 +979,10 @@ export async function resolvePracticeAreaOverview(
               : {
                   ...record,
                   waitlist: f.get("lifecycle_state") === "waitlist",
+                  // DEV-001 pass 16b: restricted or suspended.
+                  paused:
+                    f.get("lifecycle_state") === "restricted" ||
+                    f.get("lifecycle_state") === "suspended",
                 };
           },
         ),
@@ -1030,7 +1038,12 @@ export async function resolvePracticeAreaOverview(
       .map((id) => nameOf.get(id))
       .filter((j) => j !== undefined)
       .map((j) =>
-        Object.freeze({ id: j.id, name: j.name, waitlist: j.waitlist }),
+        Object.freeze({
+          id: j.id,
+          name: j.name,
+          waitlist: j.waitlist,
+          paused: j.paused,
+        }),
       )
       .sort((a, b) => a.name.localeCompare(b.name));
     const summaries = requests

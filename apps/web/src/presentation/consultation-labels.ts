@@ -55,6 +55,14 @@ export const ATTORNEY_STATE_LABELS: Readonly<
   technical_failure: { label: "Ended by a technical problem", tone: "warning" },
 });
 
+// DEV-001 release 5, pass 16c: a consultation's recorded state in words
+// for staff (the attorney's own words), never the raw code.
+export function consultationStateText(state: string): string {
+  return Object.hasOwn(ATTORNEY_STATE_LABELS, state)
+    ? ATTORNEY_STATE_LABELS[state as DisplayState].label
+    : "State not recognised";
+}
+
 export const MEDIA_STATE_LABELS: Readonly<Record<MediaRoomState, string>> =
   Object.freeze({
     pending: "Being prepared",

@@ -15,11 +15,12 @@
 // bounds each call in time. Every call answers within its deadline; anything
 // that fails, throws, or is too slow is reported as unreadable.
 
-import type {
-  AttorneyProfessionalProvisioning,
-  AttorneyProfessionalReads,
-  AttorneyProfessionalSources,
-  AttorneyProfessionalWrites,
+import {
+  ACCOUNT_NAME_COLUMNS,
+  type AttorneyProfessionalProvisioning,
+  type AttorneyProfessionalReads,
+  type AttorneyProfessionalSources,
+  type AttorneyProfessionalWrites,
 } from "../../application/attorney-professional.ts";
 import {
   rowsResultOf,
@@ -27,6 +28,7 @@ import {
   withinDeadline,
 } from "../../application/professional-identity.ts";
 import {
+  CLAIM_WITHDRAWAL_COLUMNS,
   INSURANCE_COLUMNS,
   LICENSE_COLUMNS,
   PRACTICE_AREA_COLUMNS,
@@ -115,6 +117,27 @@ export function createAttorneyProfessionalReads(
         // readiness (the database derives the caller; no argument).
         listingReadiness: async () =>
           rowsResultOf(await client.rpc("attorney_listing_readiness")),
+        // DEV-001 release 5 (20261210020000): the caller's own claim
+        // withdrawals, under their own row policy.
+        claimWithdrawalsOf: async (attorneyId: string) =>
+          rowsResultOf(
+            await client
+              .from("attorney_claim_withdrawals")
+              .select(CLAIM_WITHDRAWAL_COLUMNS)
+              .eq("attorney_id", attorneyId)
+              .order("withdrawn_at")
+              .limit(MAX_ROWS),
+          ),
+        // DEV-001 release 5, pass 16b (20261210050000): the account's own
+        // first and last name, from its own User row (users_select_own).
+        accountNamesOf: async (userId: string) =>
+          rowsResultOf(
+            await client
+              .from("users")
+              .select(ACCOUNT_NAME_COLUMNS.join(", "))
+              .eq("id", userId)
+              .limit(2),
+          ),
       } satisfies AttorneyProfessionalReads,
       deadlineMs,
     );
@@ -195,6 +218,38 @@ export function createAttorneyProfessionalWrites(
           }),
         submitApplication: () =>
           callWrite(client, "attorney_submit_application", {}),
+        // DEV-001 release 5 (20261210020000): a flagged claim's withdrawal or
+        // replacement (the database derives the caller; no actor sent).
+        withdrawFlaggedClaim: (kind, recordId, expectedUpdatedAt) =>
+          callWrite(client, "attorney_withdraw_flagged_claim", {
+            p_kind: kind,
+            p_record_id: recordId,
+            p_expected_updated_at: expectedUpdatedAt,
+          }),
+        replaceFlaggedLicense: (licenseId, expectedUpdatedAt, claim) =>
+          callWrite(client, "attorney_replace_flagged_license", {
+            p_license_id: licenseId,
+            p_expected_updated_at: expectedUpdatedAt,
+            p_jurisdiction_id: claim.jurisdiction_id,
+            p_license_number: claim.license_number,
+            p_license_type: claim.license_type,
+            p_effective_from: claim.effective_from,
+            p_effective_until: claim.effective_until,
+          }),
+        replaceFlaggedInsurance: (recordId, expectedUpdatedAt, claim) =>
+          callWrite(client, "attorney_replace_flagged_insurance", {
+            p_record_id: recordId,
+            p_expected_updated_at: expectedUpdatedAt,
+            p_jurisdiction_id: claim.jurisdiction_id,
+            p_carrier_name: claim.carrier_name,
+            p_policy_reference: claim.policy_reference,
+            p_coverage_type: claim.coverage_type,
+            p_per_occurrence_limit_minor: claim.per_occurrence_limit_minor,
+            p_aggregate_limit_minor: claim.aggregate_limit_minor,
+            p_currency_code: claim.currency_code,
+            p_coverage_from: claim.coverage_from,
+            p_coverage_until: claim.coverage_until,
+          }),
       } satisfies AttorneyProfessionalWrites,
       deadlineMs,
     );

@@ -185,6 +185,17 @@ export const STAFF_PAYMENT_STATE_LABELS: Readonly<
   charged_back: "Charged back",
 });
 
+// DEV-001 release 5, pass 16c: a recorded payment state in words wherever
+// staff read one (never the raw code); "No payment" when there is none.
+export function paymentStateText(state: string | null): string {
+  if (state === null) {
+    return "No payment";
+  }
+  return Object.hasOwn(STAFF_PAYMENT_STATE_LABELS, state)
+    ? STAFF_PAYMENT_STATE_LABELS[state as PaymentState]
+    : "Payment state not recognised";
+}
+
 export const ENTRY_TYPE_LABELS: Readonly<Record<LedgerEntryType, string>> =
   Object.freeze({
     client_payment: "Client payment",

@@ -261,9 +261,11 @@ test("PE-3. client suggestion wording: places only ever 'may be relevant', a cat
     /Nothing changes in your answers unless you save them/,
   );
   assert.match(PREFILL_NOTE, /saved only when you save/);
+  // DEV-001 release 5 (pass 16e; hosted E2E O2) re-pin: the product's term,
+  // "legal matter", in client-facing text.
   assert.match(
     suggestionMessage({ status: "ai-unavailable" }).body,
-    /complete and submit your Intake on your own/,
+    /complete and submit your legal matter on your own/,
   );
   assert.match(
     routingText({ kind: "category", name: "Family" }),

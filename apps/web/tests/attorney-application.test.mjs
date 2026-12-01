@@ -2402,6 +2402,10 @@ test("23. the entry page is a server-rendered, parameter-free page with one expl
     "next/navigation",
     "next/server",
     "../../../src/application/attorney-application.ts",
+    // DEV-001 release 5 (pass 16b): an application on record continues where
+    // the centralized routing lands its standing (pinned below).
+    "../../../src/application/workspace-routing.ts",
+    "../../../src/infrastructure/identity/account-standing-source.ts",
     "../../../src/infrastructure/identity/attorney-application-provisioning.ts",
     "../../../src/infrastructure/identity/server-session-source.ts",
     // DEV-001 release 4: the design's application frame (presentation only).
@@ -2417,9 +2421,16 @@ test("23. the entry page is a server-rendered, parameter-free page with one expl
   assert.match(code, /^import type \{ Metadata \} from "next";$/m);
   assert.match(code, /^import \{ redirect \} from "next\/navigation";$/m);
   assert.equal(code.match(/\bredirect\(/g).length, 1);
+  // DEV-001 release 5 (pass 16b): an application on record continues where
+  // the centralized routing lands its standing (ATTORNEY_DESTINATIONS: the
+  // application while it is prepared, the applicant workspace once sent,
+  // the attorney workspace once approved), else the application itself.
+  const ON_RECORD =
+    'if (entry.status === "on-record") {\n    const standing = await resolveAccountStanding(ACCOUNT_STANDING_SOURCES);\n    redirect(\n      standing.status === "ready" && standing.attorney !== null\n        ? ATTORNEY_DESTINATIONS[standing.attorney]\n        : "/attorney/professional",\n    );\n  }';
+  assert.equal(code.split(ON_RECORD).length, 2);
   assert.match(
     code,
-    /if \(entry\.status === "on-record"\) \{\n(?: {4}\/\/[^\n]*\n)* {4}redirect\("\/attorney\/professional"\);\n {2}\}/,
+    /^import \{ ACCOUNT_STANDING_SOURCES \} from "\.\.\/\.\.\/\.\.\/src\/infrastructure\/identity\/account-standing-source\.ts";$/m,
   );
   assert.match(
     code,
@@ -2462,7 +2473,7 @@ test("23. the entry page is a server-rendered, parameter-free page with one expl
     /<input\n\s+type="hidden"\n\s+name=\{ATTORNEY_APPLICATION_INTENT\.field\}\n\s+value=\{ATTORNEY_APPLICATION_INTENT\.value\}\n\s+\/>/,
   );
   assert.doesNotMatch(
-    code.replace('redirect("/attorney/professional");', ""),
+    code.replace(ON_RECORD, ""),
     /searchParams|\bparams\b|headers\(|cookies\(|redirect\(|notFound|useActionState|useState|useEffect|dangerouslySetInnerHTML|process\.env|\bconsole\b|createSupabaseServerClient|\.from\(|getUser|getClaims|startAttorneyApplication|ATTORNEY_APPLICANT_PROVISIONING|localStorage|sessionStorage|window\.|document\.|\bfetch\s*\(/,
   );
   // DEV-001: the owner's UI/UX design's breadcrumb (now drawn by the
@@ -2556,6 +2567,18 @@ export const ATTORNEY_APPLICANT_START_CONFIGURED = async () => {
   wiring.log.push("configured");
   return wiring.configured();
 };
+// DEV-001 release 5 (pass 16b): the centralized account standing, read for
+// an application on record (the real use case over these stand-ins; no
+// reads given means it can't be read).
+export const ACCOUNT_STANDING_SOURCES = Object.freeze({
+  session: {
+    currentSubject: async () => {
+      wiring.log.push("standing");
+      return wiring.session.currentSubject();
+    },
+  },
+  reads: async () => (wiring.standingReads ? wiring.standingReads() : null),
+});
 `;
 
 const NEXT_SERVER_STUB = `import { wiring } from "./wiring.mjs";
@@ -2682,6 +2705,14 @@ async function buildHarness() {
       "next/navigation": target("next-navigation.mjs"),
       "next/server": target("next-server.mjs"),
       "../../../src/application/attorney-application.ts": application,
+      // DEV-001 release 5 (pass 16b): the real centralized routing over the
+      // stand-in standing sources.
+      "../../../src/application/workspace-routing.ts": new URL(
+        "../src/application/workspace-routing.ts",
+        import.meta.url,
+      ).href,
+      "../../../src/infrastructure/identity/account-standing-source.ts":
+        target("wiring.mjs"),
       "../../../src/infrastructure/identity/attorney-application-provisioning.ts":
         target("wiring.mjs"),
       "../../../src/infrastructure/identity/server-session-source.ts":
@@ -2726,6 +2757,7 @@ function wire({
   records,
   provisioning,
   configured,
+  standing,
 } = {}) {
   const account = accountOf(user);
   const reads = memoryProvisioning(db, overrides);
@@ -2740,6 +2772,8 @@ function wire({
     });
   harness.wiring.provisioning = provisioning ?? (async () => writes.port);
   harness.wiring.configured = configured ?? (async () => true);
+  // DEV-001 release 5 (pass 16b): the standing's own reads, when given.
+  harness.wiring.standingReads = standing ?? null;
   harness.wiring.log.length = 0;
   return { db, reads, writes };
 }
@@ -2811,8 +2845,10 @@ function assertNoPrivateData(html, name) {
 // for and how review works; they name the licence, insurance, fees and hours
 // the application concerns, advertise nothing, and say that nothing is
 // verified, approved or made visible by starting or submitting.
+// DEV-001 release 5 (pass 16b) re-pin: what the application asks for,
+// section by section, and the authenticator gate.
 const WHAT_YOU_NEED =
-  "Your licence details The jurisdiction and bar or licence number of each admission you hold. Your insurance Your professional liability insurer and, if you have them to hand, the policy dates and limits. A few words about you A short headline and biography for your profile, and a photo if you like. Your phone With an authenticator app, to secure your account. We&#x27;ll show you how.";
+  "1 · Personal information Your name as clients will see it, from your account, and your years in practice. 2 · Licences &amp; credentials Each bar admission you hold, and your professional liability insurance, added once for every state it covers. 3 · Practice areas &amp; specializations The areas of law you&#x27;ll offer, in each state where you&#x27;re licensed. 4 · Verification &amp; documents Only what Rosuno asks for the practice areas you choose, if anything. 5 · Review &amp; submit Check everything in one place, then send it to Rosuno. Your phone With an authenticator app, to secure your account before the first section. We&#x27;ll show you how.";
 const HOW_REVIEW_WORKS =
   "How review works You can stop at any point: what you add is kept, and nothing is sent to Rosuno until you submit. Rosuno then reviews your application and checks your licences and insurance against their sources. If anything more is needed, you&#x27;ll see the request here and by email. Starting or submitting an application doesn&#x27;t verify or approve you, and approval alone doesn&#x27;t make you visible to clients: after approval you set your fees and hours, and your profile is listed where your licence and eligibility allow. Review timing isn&#x27;t promised. [per review policy]";
 
@@ -2824,7 +2860,7 @@ function assertNoAdvertisedCapability(html, name) {
     .replace(WHAT_YOU_NEED, " ")
     .replace(HOW_REVIEW_WORKS, " ")
     .replace(
-      "Next, you&#x27;ll secure your account with an authenticator app, then add your licences.",
+      "Next, you&#x27;ll secure your account with an authenticator app, then start with your personal information.",
       " ",
     );
   assert.doesNotMatch(
@@ -2848,8 +2884,13 @@ const BREADCRUMB =
 // DEV-001 release 4: the start is the application's first step, Welcome,
 // in the design's step list of the whole application; nothing else can be
 // opened from it.
-const STEPS_TEXT =
-  "1 Welcome 2 Secure your account 3 Licences 4 Practice areas 5 Insurance 6 About you 7 Review &amp; submit One application is kept per account. Step 1 of 7";
+// DEV-001 release 5 (pass 16b) re-pin: the progress rail of the five
+// sections, the authenticator gate first (right after starting), none of
+// them a link yet nor a state said; on a phone the same rail folds into one
+// line.
+const RAIL_TEXT =
+  "Secure your account Right after you start 1 Personal information 2 Licences &amp; credentials 3 Practice areas &amp; specializations 4 Verification &amp; documents 5 Review &amp; submit";
+const STEPS_TEXT = `${RAIL_TEXT} One application is kept per account. Before you start Secure your account All sections ${RAIL_TEXT} Before you start`;
 
 // DEV-001 pass 7 (PASS6-SPEC §4 row 31): the visitor's page sits inside the
 // public site chrome (the visitor header first, the footer last, once each);
@@ -2882,7 +2923,11 @@ function assertFrame(html, title, name, stepped = false) {
   );
   assert.equal(html.match(/<h1\b/g).length, 1, name);
   assert.equal(html.split(BREADCRUMB).length, 2, name);
-  assert.equal(html.includes('aria-label="Application steps"'), stepped, name);
+  assert.equal(
+    html.includes('aria-label="Application sections"'),
+    stepped,
+    name,
+  );
   assert.ok(
     textOf(html).startsWith(
       stepped
@@ -2948,22 +2993,73 @@ test("26. on-record, anonymous, denied, and unavailable requests each render one
   // DEV-001 release 4: an application on record continues in the
   // application itself, which decides its own access and opens its next
   // step; nothing is rendered here and nothing is written.
+  // DEV-001 release 5 (pass 16b): it continues where the centralized
+  // routing lands its standing (the application while it is prepared, the
+  // applicant workspace once sent, the attorney workspace once approved),
+  // and in the application itself when the standing can't be read.
+  const STANDING_DESTINATIONS = Object.freeze({
+    applicant: "/attorney/professional",
+    under_review: "/attorney/application",
+    approved: "/attorney/dashboard",
+  });
+  const rowsOfList = (list) => ({ kind: "rows", rows: list });
   for (const state of ON_RECORD_STATES) {
-    const { html, log, redirected, writes } = await renderPage({
+    const unread = await renderPage({
       db: memoryDatabase({
         attorneys: [attorneyProfile({ profile_state: state })],
       }),
     });
-    assert.equal(html, null, state);
-    assert.equal(redirected, "/attorney/professional", state);
-    assert.deepEqual(log, [
+    assert.equal(unread.html, null, state);
+    assert.equal(unread.redirected, "/attorney/professional", state);
+    assert.deepEqual(unread.log, [
       "connection",
       "session",
       "account",
       "records",
+      "standing",
       ["redirect", "/attorney/professional"],
     ]);
-    assert.equal(writes.calls.length, 0, state);
+    assert.equal(unread.writes.calls.length, 0, state);
+    const read = await renderPage({
+      db: memoryDatabase({
+        attorneys: [attorneyProfile({ profile_state: state })],
+      }),
+      standing: async () => ({
+        currentAccount: async () => ({
+          kind: "user",
+          id: SUBJECT,
+          email: "synthetic@example.invalid",
+          emailConfirmedAt: CONFIRMED_AT,
+          registrationPath: "attorney",
+        }),
+        usersOf: async () =>
+          rowsOfList([
+            {
+              id: "00000000-0000-4000-8000-0000000000c1",
+              auth_user_id: SUBJECT,
+              display_name: null,
+              account_state: "active",
+            },
+          ]),
+        staffProfilesOf: async () => rowsOfList([]),
+        attorneyProfilesOf: async () =>
+          rowsOfList([
+            {
+              id: "00000000-0000-4000-8000-0000000000d1",
+              user_id: "00000000-0000-4000-8000-0000000000c1",
+              profile_state: state,
+            },
+          ]),
+        clientProfilesOf: async () => rowsOfList([]),
+      }),
+    });
+    assert.equal(read.html, null, state);
+    assert.equal(read.redirected, STANDING_DESTINATIONS[state], state);
+    assert.deepEqual(read.log.at(-1), [
+      "redirect",
+      STANDING_DESTINATIONS[state],
+    ]);
+    assert.equal(read.writes.calls.length, 0, state);
   }
   // DEV-001 registration and routing: a visitor who is not signed in is
   // offered the attorney registration entry and a sign-in that returns here

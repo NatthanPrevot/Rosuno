@@ -2552,6 +2552,10 @@ test("32. recovery adds exactly two routes, no route handler, and leaves signup 
   // DEV-001 pass 5 (Feature 4): and the attorney profile photo route,
   // admitted by its exact path; it too knows nothing of recovery and imports
   // only the request logger, the photo adapter and the photo delivery module.
+  // DEV-001 release 5, pass 16c: and the staff document preview route,
+  // admitted by its exact path; it too knows nothing of recovery and imports
+  // only the request logger, the staff practice-area adapter, the preview
+  // delivery module and the step-up gate (pinned below).
   assert.deepEqual(
     filesIn("app/").filter((path) => /(?:^|\/)route\.[jt]sx?$/.test(path)),
     [
@@ -2566,6 +2570,7 @@ test("32. recovery adds exactly two routes, no route handler, and leaves signup 
       "app/attorneys/[attorney]/photo/[asset]/route.ts",
       "app/auth/confirm/route.ts",
       "app/build-info/route.ts",
+      "app/staff/verification/documents/[resource]/preview/route.ts", // DEV-001
     ],
   );
   for (const route of [
@@ -2578,6 +2583,7 @@ test("32. recovery adds exactly two routes, no route handler, and leaves signup 
     "app/appearance/editor/route.ts",
     "app/appearance/theme.css/route.ts",
     "app/attorneys/[attorney]/photo/[asset]/route.ts",
+    "app/staff/verification/documents/[resource]/preview/route.ts", // DEV-001
   ]) {
     assert.doesNotMatch(
       codeOf(read(route)),
@@ -2612,6 +2618,18 @@ test("32. recovery adds exactly two routes, no route handler, and leaves signup 
       "../../../../../src/infrastructure/observability/request-log.ts",
       "../../../../../src/infrastructure/professional/attorney-photo-adapter.ts",
       "../../../../../src/presentation/attorney-photo-delivery.ts",
+    ],
+  );
+  // DEV-001 release 5, pass 16c.
+  assert.deepEqual(
+    importsOf(
+      read("app/staff/verification/documents/[resource]/preview/route.ts"),
+    ),
+    [
+      "../../../../../../src/infrastructure/observability/request-log.ts",
+      "../../../../../../src/infrastructure/staff/staff-practice-area-adapter.ts",
+      "../../../../../../src/presentation/staff-document-preview.ts",
+      "../../../../../account/gate.ts",
     ],
   );
   for (const route of [

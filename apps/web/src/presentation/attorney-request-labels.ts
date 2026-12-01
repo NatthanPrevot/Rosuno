@@ -99,8 +99,10 @@ export const NO_REQUESTS = "No request is waiting for your decision.";
 export const DETAIL_NOTE =
   "Nothing about the client is shown before you accept. The price was fixed when the request was made and does not change.";
 
+// DEV-001 release 5, pass 16c: the request pages show every time in the
+// viewer's own zone.
 export const DECIDE_BY_NOTE =
-  "Times are in UTC. Rosuno's server decides when a request expires; this page only shows it.";
+  "Times are in your own time zone. Rosuno's server decides when a request expires; this page only shows it.";
 
 export const EXPIRED_REQUEST_NOTE =
   "This request has expired and can no longer be decided.";

@@ -41,10 +41,10 @@ import {
   PATH_LABELS,
   REQUEST_REVIEW_LINK,
   selectionMessage,
-  utcText,
 } from "../../../src/presentation/discovery-labels.ts";
 import { INTAKE_STATE_LABELS } from "../../../src/presentation/client-intake-labels.ts";
 import { selectAttorneyAction } from "./actions.ts";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 // DEV-001 pass 10 (PASS3 C-PROF-1): the Review page for exactly the
 // Referral the database created, with the profile booking panel's checked
@@ -141,7 +141,7 @@ export function SelectionForm({
             />
           )}
           <Stack>
-            <FieldGroup legend="Which Intake is this for?">
+            <FieldGroup legend="Which legal matter is this for?">
               {intakes.map((intake) => (
                 <Choice
                   key={intake.id}
@@ -151,13 +151,22 @@ export function SelectionForm({
                   required
                   defaultChecked={intakes.length === 1}
                   label={
-                    intake.practiceArea ??
-                    `Legal matter started ${utcText(intake.createdAt)}`
+                    intake.practiceArea ?? (
+                      <>
+                        {"Legal matter started "}
+                        <LocalTime at={intake.createdAt} style="day-time" />
+                      </>
+                    )
                   }
                   hint={
-                    intake.practiceArea === null
-                      ? INTAKE_STATE_LABELS[intake.state].label
-                      : `${INTAKE_STATE_LABELS[intake.state].label} · Started ${utcText(intake.createdAt)}`
+                    intake.practiceArea === null ? (
+                      INTAKE_STATE_LABELS[intake.state].label
+                    ) : (
+                      <>
+                        {`${INTAKE_STATE_LABELS[intake.state].label} · Started `}
+                        <LocalTime at={intake.createdAt} style="day-time" />
+                      </>
+                    )
                   }
                 />
               ))}

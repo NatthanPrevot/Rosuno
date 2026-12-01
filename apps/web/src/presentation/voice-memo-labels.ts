@@ -32,7 +32,7 @@ export function voiceMemoMessage(
       return message(
         "success",
         "Voice memo saved",
-        "Your voice memo was added to this Intake.",
+        "Your voice memo was added to this legal matter.",
       );
     case "not-configured":
       return message("warning", "Not available", VOICE_MEMO_NOT_CONFIGURED);
@@ -64,25 +64,25 @@ export function voiceMemoMessage(
       return message(
         "warning",
         "Not possible now",
-        "A voice memo can be added only while the Intake is a draft. Nothing was changed.",
+        "A voice memo can be added only while the legal matter is a draft. Nothing was changed.",
       );
     case "already-recorded":
       return message(
         "warning",
         "Voice memo already added",
-        "This Intake already has a voice memo. Nothing was changed.",
+        "This legal matter already has a voice memo. Nothing was changed.",
       );
     case "rate-limited":
       return message(
         "warning",
         "Too many attempts",
-        "Nothing was saved. Too many voice memo attempts were made for this Intake.",
+        "Nothing was saved. Too many voice memo attempts were made for this legal matter.",
       );
     case "not-found":
       return message(
         "error",
-        "Intake not found",
-        "We could not find that Intake in your workspace.",
+        "Legal matter not found",
+        "We could not find that legal matter in your workspace.",
       );
     case "outcome-unknown":
       return message(
@@ -106,7 +106,7 @@ export function voiceMemoMessage(
       return message(
         "error",
         "Something went wrong",
-        "Your voice memo could not be saved right now. Your Intake is unchanged. Please try again later.",
+        "Your voice memo could not be saved right now. Your legal matter is unchanged. Please try again later.",
       );
   }
 }

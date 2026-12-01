@@ -13,7 +13,9 @@
 // stepped up gets one fixed refusal, and nothing is handed to the use case.
 // DEV-001 pass 5 (Feature 4): and the profile photo's upload and removal,
 // through the photo use cases (the database decides again for the session's
-// own profile).
+// own profile). DEV-001 release 5: and the correction of a flagged claim
+// (withdraw it, or replace it with a corrected claim), which the database
+// decides again for the session's own applicant-stage profile.
 
 import { revalidatePath } from "next/cache";
 
@@ -24,6 +26,7 @@ import {
 } from "../../../src/application/attorney-photo.ts";
 
 import {
+  correctFlaggedClaim,
   saveInsuranceClaim,
   saveLicenseClaim,
   saveProfileDetails,
@@ -47,6 +50,8 @@ async function gated<
   if (state.status === "saved") {
     revalidatePath("/attorney/professional");
     revalidatePath("/attorney");
+    // DEV-001 release 5: an approved attorney adds claims from Compliance.
+    revalidatePath("/attorney/compliance");
   }
   return state;
 }
@@ -73,6 +78,15 @@ export async function saveInsurance(
 ): Promise<ProfessionalActionState> {
   return gated(() =>
     saveInsuranceClaim(ATTORNEY_PROFESSIONAL_SOURCES, formData),
+  );
+}
+
+export async function correctClaim(
+  _previous: ProfessionalActionState,
+  formData: FormData,
+): Promise<ProfessionalActionState> {
+  return gated(() =>
+    correctFlaggedClaim(ATTORNEY_PROFESSIONAL_SOURCES, formData),
   );
 }
 

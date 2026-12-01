@@ -39,6 +39,16 @@
 // (/attorney/professional), which opens its next step; the account's
 // sign-in security comes first through the attorney step-up gate, which
 // shows it as the "Secure your account" step.
+//
+// DEV-001 release 5, pass 16b (the owner's directive of 2026-11-30): the
+// start is the opening of the five-section application (Personal
+// information, Licences & credentials, Practice areas & specializations,
+// Verification & documents, Review & submit), with authenticator setup as
+// the gate right after starting; one explicit start form (a POST: nothing is
+// started by opening a page). An application on record continues where its
+// standing lands (the centralized routing's own destinations: the
+// application while it is prepared, the applicant workspace once it is
+// sent, the attorney workspace once approved).
 
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
@@ -49,15 +59,20 @@ import {
   resolveAttorneyApplicationEntry,
 } from "../../../src/application/attorney-application.ts";
 import {
+  ATTORNEY_DESTINATIONS,
+  resolveAccountStanding,
+} from "../../../src/application/workspace-routing.ts";
+import { ACCOUNT_STANDING_SOURCES } from "../../../src/infrastructure/identity/account-standing-source.ts";
+import {
   ATTORNEY_APPLICANT_START_CONFIGURED,
   ATTORNEY_APPLICATION_ACCOUNT,
   ATTORNEY_APPLICATION_RECORDS,
 } from "../../../src/infrastructure/identity/attorney-application-provisioning.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../src/infrastructure/identity/server-session-source.ts";
 import {
-  APPLICATION_STEPS,
+  APPLICATION_SECTION_LABELS,
   ApplicantFrame,
-  type StepItem,
+  railBefore,
 } from "../../../src/presentation/applicant-frame.tsx";
 import {
   Alert,
@@ -78,47 +93,52 @@ export const metadata: Metadata = {
 
 const TITLE_ID = "attorney-application-title";
 
-// The design's step list with Welcome current; nothing else can be opened
-// before an application exists.
-const WELCOME_STEPS: readonly StepItem[] = Object.freeze(
-  APPLICATION_STEPS.map((step) =>
-    Object.freeze({
-      step,
-      state: step === "welcome" ? ("current" as const) : ("todo" as const),
-      href: null,
-    }),
-  ),
-);
+// DEV-001 pass 16b: the rail before anything is started: the gate comes
+// right after starting, and no section can be opened yet.
+const START_RAIL = railBefore("todo");
 
-// What the application asks for, in plain words.
+// What the application asks for, section by section, in plain words.
 function WhatYouNeed() {
   return (
     <ul className="rz-ap-needs">
       <li>
-        <span className="rz-ap-needs__t">Your licence details</span>
+        <span className="rz-ap-needs__t">{`1 · ${APPLICATION_SECTION_LABELS.personal}`}</span>
         <span className="sm muted">
-          The jurisdiction and bar or licence number of each admission you hold.
+          Your name as clients will see it, from your account, and your years in
+          practice.
         </span>
       </li>
       <li>
-        <span className="rz-ap-needs__t">Your insurance</span>
+        <span className="rz-ap-needs__t">{`2 · ${APPLICATION_SECTION_LABELS.credentials}`}</span>
         <span className="sm muted">
-          Your professional liability insurer and, if you have them to hand, the
-          policy dates and limits.
+          Each bar admission you hold, and your professional liability
+          insurance, added once for every state it covers.
         </span>
       </li>
       <li>
-        <span className="rz-ap-needs__t">A few words about you</span>
+        <span className="rz-ap-needs__t">{`3 · ${APPLICATION_SECTION_LABELS["practice-areas"]}`}</span>
         <span className="sm muted">
-          A short headline and biography for your profile, and a photo if you
-          like.
+          The areas of law you&apos;ll offer, in each state where you&apos;re
+          licensed.
+        </span>
+      </li>
+      <li>
+        <span className="rz-ap-needs__t">{`4 · ${APPLICATION_SECTION_LABELS.verification}`}</span>
+        <span className="sm muted">
+          Only what Rosuno asks for the practice areas you choose, if anything.
+        </span>
+      </li>
+      <li>
+        <span className="rz-ap-needs__t">{`5 · ${APPLICATION_SECTION_LABELS.review}`}</span>
+        <span className="sm muted">
+          Check everything in one place, then send it to Rosuno.
         </span>
       </li>
       <li>
         <span className="rz-ap-needs__t">Your phone</span>
         <span className="sm muted">
-          With an authenticator app, to secure your account. We&apos;ll show you
-          how.
+          With an authenticator app, to secure your account before the first
+          section. We&apos;ll show you how.
         </span>
       </li>
     </ul>
@@ -171,14 +191,15 @@ export default async function AttorneyApplicationPage() {
         title="Apply to join Rosuno"
         titleId={TITLE_ID}
         area={null}
-        steps={WELCOME_STEPS}
+        rail={START_RAIL}
         stepNote="One application is kept per account."
-        kicker="Step 1 of 7"
+        kicker="Before you start"
       >
-        <h2 className="h3">Welcome. Here&apos;s what you&apos;ll need</h2>
+        <h2 className="h3">Welcome. Here&apos;s how your application works</h2>
         <Text tone="muted">
-          The application takes about 15 minutes, and nothing is sent to Rosuno
-          until you submit it. Have these to hand:
+          Five short sections, and nothing is sent to Rosuno until you submit.
+          Your changes are saved as you move between sections, so you can stop
+          and come back at any time.
         </Text>
         <WhatYouNeed />
         <HowReviewWorks />
@@ -197,15 +218,22 @@ export default async function AttorneyApplicationPage() {
         </form>
         <p className="xs subtle">
           Next, you&apos;ll secure your account with an authenticator app, then
-          add your licences. Starting an application doesn&apos;t verify or
-          approve you, or make you visible to clients.
+          start with your personal information. Starting an application
+          doesn&apos;t verify or approve you, or make you visible to clients.
         </p>
       </ApplicantFrame>
     );
   }
   if (entry.status === "on-record") {
-    // The application itself opens its next step.
-    redirect("/attorney/professional");
+    // DEV-001 pass 16b: where the application's standing lands (the
+    // application opens its first unfinished section); the application
+    // itself when the standing can't be read.
+    const standing = await resolveAccountStanding(ACCOUNT_STANDING_SOURCES);
+    redirect(
+      standing.status === "ready" && standing.attorney !== null
+        ? ATTORNEY_DESTINATIONS[standing.attorney]
+        : "/attorney/professional",
+    );
   }
   if (entry.status === "sign-in-required") {
     return (

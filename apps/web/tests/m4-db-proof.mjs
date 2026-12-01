@@ -1545,6 +1545,15 @@ function probes() {
           "attorney_remove_blackout:v",
           // DEV-001 pass 5 (see attorney_profile_photo_content above).
           "attorney_remove_profile_photo:v",
+          // DEV-001 release 5 (20261210020000): the applicant's corrections
+          // of a flagged claim (authenticated, aal2, the caller's own
+          // applicant-stage profile), which write only a new licence or
+          // insurance claim (as the claim writes do), the withdrawal row and
+          // audit events; the flagged claim and its evidence are never changed
+          // (DEV-001 release 5, pass 16d, 20261211010000: but for the flagged
+          // licence's withdrawal marker, withdrawn_at, set once).
+          "attorney_replace_flagged_insurance:v",
+          "attorney_replace_flagged_license:v",
           // MVP-001 S8 (20261124020000): the attorney's own request reads
           // (authenticated, aal2), which write nothing.
           "attorney_request:s",
@@ -1581,6 +1590,10 @@ function probes() {
           // withdrawal (authenticated, aal2), which writes only the offer's
           // withdrawal and an audit event; no M4 relation.
           "attorney_withdraw_consultation_offer:v",
+          // DEV-001 release 5 (see attorney_replace_flagged_insurance above):
+          // the withdrawal alone, which writes only the withdrawal row and
+          // its audit event.
+          "attorney_withdraw_flagged_claim:v",
           // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
           "attorney_withdraw_practice_area_request:v",
           // MVP-001 S2 re-pin (20261118040000, PS-A4): the authentication-
@@ -1779,6 +1792,14 @@ function probes() {
           "job_claim_for_matter:v",
           "job_complete:v",
           "job_fail:v",
+          // DEV-001 release 5, pass 16d (20261211010000): the licence triggers
+          // that read every claim whoever writes (executable by no API role):
+          // the exclusivity check (a jurisdiction and number belong to one
+          // attorney, withdrawn claims included) and the deferred check that a
+          // licence's withdrawal marker and its withdrawal row agree; both
+          // only read, and write nothing.
+          "license_number_exclusivity:v",
+          "license_withdrawal_recorded:v",
           // MVP-001 S9 (20261125030000): the media worker and webhook recording
           // functions (service_role only), which write only Media Rooms, Media
           // Sessions, participation records, receipts, jobs, Reconciliation
@@ -1939,6 +1960,10 @@ function probes() {
           // write only payment attempts, reconciliation exceptions,
           // operational jobs and audit events; no M4 relation.
           "staff_assign_reconciliation_exception:v",
+          // DEV-001 release 5 (20261210050000): the application's account for
+          // review staff (authenticated, aal2, global
+          // manage_attorney_verification), stable, which writes nothing.
+          "staff_attorney_account_identity:s",
           // MVP-001 S2 re-pin (20261118010000): the staff job functions,
           // which write no M4 relation.
           // MVP-001 S11 pass 2 (20261127110000, 20261127090000): one Attorney Profile
@@ -2233,11 +2258,27 @@ function probes() {
       // under_review. They never write an M4 relation (they read the licences
       // and profiles and open rejoin_review Reconciliation Exceptions), pinned
       // below to their function and timing.
+      // DEV-001 release 5, pass 16d (20261211010000) admits exactly three
+      // more, on licenses: the withdrawal guard (a claim is recorded
+      // unwithdrawn, a withdrawn claim never changes, the withdrawal changes
+      // withdrawn_at only; it only refuses, or keeps updated_at), the
+      // exclusivity check (a jurisdiction and number belong to one attorney,
+      // withdrawn claims included; it only reads and refuses) and the
+      // deferred check that a withdrawal marker has its withdrawal row (it
+      // only reads and refuses). None writes an M4 relation; each is pinned
+      // below to its function, security mode, deferral and timing (and
+      // exactly by the DEV-001 release 5 proof, MIG-4).
       assert.equal(
         sql(
           `select coalesce(string_agg(c.relname || ':' || t.tgname, ',' order by c.relname, t.tgname), '') from pg_trigger t join pg_class c on c.oid = t.tgrelid where c.relname in (${m4}, 'audit_events') and not t.tgisinternal and t.tgname not like '%set_updated_at' and t.tgname <> 'audit_events_immutable';`,
         ),
-        "attorney_profiles:attorney_profiles_decision_review,attorney_profiles:attorney_profiles_rejoin_detection,discipline_records:discipline_records_decision_review,eligibility_evaluations:eligibility_evaluations_append_only,eligibility_evaluations:eligibility_evaluations_no_truncate,insurance_records:insurance_records_decision_review,licenses:licenses_decision_review,licenses:licenses_rejoin_detection,practice_area_authorisations:practice_area_authorisations_decision_review,verification_evidence:verification_evidence_artifact_guard,verification_evidence:verification_evidence_decision_review,verification_evidence_subjects:verification_evidence_subjects_decision_review",
+        "attorney_profiles:attorney_profiles_decision_review,attorney_profiles:attorney_profiles_rejoin_detection,discipline_records:discipline_records_decision_review,eligibility_evaluations:eligibility_evaluations_append_only,eligibility_evaluations:eligibility_evaluations_no_truncate,insurance_records:insurance_records_decision_review,licenses:licenses_decision_review,licenses:licenses_number_exclusivity,licenses:licenses_rejoin_detection,licenses:licenses_withdrawal_guard,licenses:licenses_withdrawal_recorded,practice_area_authorisations:practice_area_authorisations_decision_review,verification_evidence:verification_evidence_artifact_guard,verification_evidence:verification_evidence_decision_review,verification_evidence_subjects:verification_evidence_subjects_decision_review",
+      );
+      assert.equal(
+        sql(
+          "select string_agg(t.tgname || '|' || p.proname || '|' || p.prosecdef::text || '|' || t.tgdeferrable::text || '|' || t.tginitdeferred::text || '|' || t.tgtype::text, ',' order by t.tgname) from pg_trigger t join pg_proc p on p.oid = t.tgfoid where t.tgrelid = 'public.licenses'::regclass and t.tgname in ('licenses_number_exclusivity', 'licenses_withdrawal_guard', 'licenses_withdrawal_recorded');",
+        ),
+        "licenses_number_exclusivity|license_number_exclusivity|true|false|false|23,licenses_withdrawal_guard|license_withdrawal_guard|false|false|false|23,licenses_withdrawal_recorded|license_withdrawal_recorded|true|true|true|17",
       );
       assert.equal(
         sql(

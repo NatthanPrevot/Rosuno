@@ -45,13 +45,37 @@
 // "Something else" and a message, and posts to requestInformation, which
 // composes the one message the existing request for more information
 // carries. Every choice starts empty: nothing is chosen for the reviewer.
+//
+// DEV-001 release 5 (the owner's directive: "Approve application. Request
+// changes. Decline application."): "Decline application" confirms in the
+// same dialog, with a required message to the applicant (what they will
+// read) and an optional staff note, and posts the existing stage change
+// with the decline intent; the server decides again (under review only,
+// never the reviewer's own profile, at aal2). A declined application is
+// removed, which is final.
+//
+// DEV-001 release 5, pass 16b (the owner's directive: staff identify the
+// specific issue and request a correction): "Flag / ask for a correction"
+// on a licence, insurance or practice-area item of the record names that
+// item and lets the reviewer say what needs correcting; the line is added
+// to "Prepare an information request" as one more item, ticked (the
+// composer's own "Please:" list, so the one existing request carries it),
+// where the reviewer can untick it before sending. Nothing is sent or
+// stored by flagging; the line lives in the page until the request is sent.
 
-import { useActionState, useEffect, useMemo, useState } from "react";
+import {
+  useActionState,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 
 import {
   EVIDENCE_RESULTS,
   EVIDENCE_SOURCE_KINDS,
   EVIDENCE_SOURCE_VALUES,
+  INFORMATION_ASK_LIMIT,
   INITIAL_ARTIFACT_ACCESS,
   INITIAL_STAFF_STATE,
   type ArtifactAccessState,
@@ -70,6 +94,7 @@ import {
   Choice,
   Cluster,
   FieldGroup,
+  Icon,
   SelectField,
   Stack,
   TextAreaField,
@@ -83,6 +108,9 @@ import {
 import {
   EVIDENCE_RESULT_LABELS,
   EVIDENCE_SOURCE_LABELS,
+  FLAG_EVENT,
+  FLAG_LINE_MAX,
+  flagLineOf,
 } from "../../../src/presentation/staff-review-labels.ts";
 import {
   changeStage,
@@ -186,6 +214,60 @@ function useForm(action: Action) {
 }
 
 export { RecordedNotice };
+
+// DEV-001 release 5, pass 16c (the owner's directive: the record is too
+// long to work with): a long form of the record kept behind a disclosure,
+// closed until the reviewer opens it, and opened by itself whenever its
+// change comes back with anything but success (a field to correct, a
+// refusal), so the message is never hidden. Nothing is sent by opening it.
+type FormDisclosure = {
+  readonly summary: string;
+  readonly hint?: string;
+};
+
+function useDisclosureFor(state: StaffActionState) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (state.status !== "idle" && state.status !== "recorded") {
+      setOpen(true);
+    }
+  }, [state]);
+  return [open, setOpen] as const;
+}
+
+function Disclosed({
+  disclosure,
+  open,
+  onToggle,
+  children,
+}: {
+  readonly disclosure: FormDisclosure | undefined;
+  readonly open: boolean;
+  readonly onToggle: (open: boolean) => void;
+  readonly children: ReactNode;
+}) {
+  if (disclosure === undefined) {
+    return <>{children}</>;
+  }
+  return (
+    <details
+      className="rz-disclosure st-formdisc"
+      open={open}
+      onToggle={(event) => onToggle(event.currentTarget.open)}
+    >
+      <summary className="rz-disclosure__summary">
+        <span className="st-formdisc__t">
+          <span>{disclosure.summary}</span>
+          {disclosure.hint === undefined ? null : (
+            <span className="st-formdisc__h">{disclosure.hint}</span>
+          )}
+        </span>
+        <Icon name="chevron" />
+      </summary>
+      <div className="rz-disclosure__content">{children}</div>
+    </details>
+  );
+}
 
 const UNLISTED_WARNING =
   "Without a qualifying status, the attorney stays unlisted in this jurisdiction.";
@@ -329,10 +411,18 @@ export type EvidenceClaim = {
 // DEV-001 release 4 (pass 15a): the design's one evidence form.
 export function EvidenceForm({
   claims,
+  disclosure,
+  children,
 }: {
   readonly claims: readonly EvidenceClaim[];
+  // DEV-001 pass 16c: kept behind a disclosure (closed until opened, and
+  // opened by itself after anything but success), with what follows the
+  // form inside it.
+  readonly disclosure?: FormDisclosure;
+  readonly children?: ReactNode;
 }) {
   const [state, formAction, pending] = useForm(recordEvidence);
+  const [open, setOpen] = useDisclosureFor(state);
   const [claimValue, setClaimValue] = useState("");
   const [source, setSource] = useState<EvidenceSourceKind | "">("");
   const [result, setResult] = useState<EvidenceResult | "">("");
@@ -341,174 +431,177 @@ export function EvidenceForm({
   const unavailable = result === "unavailable";
   const upload = source === "uploaded_document" && !unavailable;
   return (
-    <form action={formAction} className="st-evform" id="evidence-form">
-      <Stack>
-        <Outcome state={state} />
-        <SelectField
-          id="evidence-claim"
-          name="claim"
-          label="Record"
-          value={claimValue}
-          onChange={(event) => setClaimValue(event.currentTarget.value)}
-          required
-          errors={errorsOf(state, "claim")}
-        >
-          <option value="">Choose a record</option>
-          {claims.map((c) => (
-            <option key={c.id} value={`${c.kind}:${c.id}`}>
-              {c.label}
-            </option>
-          ))}
-        </SelectField>
-        <SelectField
-          id="evidence-source"
-          name="source_kind"
-          label="Source type"
-          value={source}
-          onChange={(event) =>
-            setSource(event.currentTarget.value as EvidenceSourceKind | "")
-          }
-          required
-          errors={errorsOf(state, "source_kind", "source_type")}
-        >
-          <option value="">Choose a source type</option>
-          {EVIDENCE_SOURCE_KINDS.map((kind) => (
-            <option key={kind} value={kind}>
-              {EVIDENCE_SOURCE_LABELS[kind]}
-            </option>
-          ))}
-        </SelectField>
-        <SelectField
-          id="evidence-result"
-          name="result"
-          label="Result"
-          value={result}
-          onChange={(event) =>
-            setResult(event.currentTarget.value as EvidenceResult | "")
-          }
-          required
-          errors={errorsOf(state, "result", "outcome")}
-        >
-          <option value="">Choose what the source showed</option>
-          {EVIDENCE_RESULTS.map((value) => (
-            <option key={value} value={value}>
-              {EVIDENCE_RESULT_LABELS[value]}
-            </option>
-          ))}
-        </SelectField>
-        {unavailable ? (
-          <p className="st-note">
-            Kept in the audit history only. It is not evidence and verifies
-            nothing.
-          </p>
-        ) : upload ? (
-          <TextField
-            id="evidence-artifact"
-            name="artifact"
-            type="file"
-            accept="application/pdf,image/png,image/jpeg"
-            label="Source document"
-            hint="A PDF, PNG, or JPEG of at most 1 MB. The document is the source."
-            errors={errorsOf(state, "artifact")}
-          />
-        ) : (
-          <TextField
-            id="evidence-reference"
-            name="source_reference"
-            label="Source reference"
-            placeholder="Where it was checked — for example, the register entry"
-            maxLength={200}
-            errors={errorsOf(state, "source_reference")}
-          />
-        )}
-        {unavailable ? null : (
-          <LocalDateTimeField
-            id="evidence-checked"
-            name="checked_at"
-            label="Checked"
-            initial="now"
+    <Disclosed disclosure={disclosure} open={open} onToggle={setOpen}>
+      <form action={formAction} className="st-evform" id="evidence-form">
+        <Stack>
+          <Outcome state={state} />
+          <SelectField
+            id="evidence-claim"
+            name="claim"
+            label="Record"
+            value={claimValue}
+            onChange={(event) => setClaimValue(event.currentTarget.value)}
             required
-            errors={errorsOf(state, "retrieved_at")}
-          />
-        )}
-        {unavailable || claim === undefined ? null : claim.kind ===
-          "license" ? (
-          <LicenceStatusField
-            key={claim.id}
-            prefix="evidence"
-            state={state}
-            statuses={claim.licenceStatuses}
-          />
-        ) : claim.kind === "discipline" ? (
-          <>
-            <DisciplineStatusField
+            errors={errorsOf(state, "claim")}
+          >
+            <option value="">Choose a record</option>
+            {claims.map((c) => (
+              <option key={c.id} value={`${c.kind}:${c.id}`}>
+                {c.label}
+              </option>
+            ))}
+          </SelectField>
+          <SelectField
+            id="evidence-source"
+            name="source_kind"
+            label="Source type"
+            value={source}
+            onChange={(event) =>
+              setSource(event.currentTarget.value as EvidenceSourceKind | "")
+            }
+            required
+            errors={errorsOf(state, "source_kind", "source_type")}
+          >
+            <option value="">Choose a source type</option>
+            {EVIDENCE_SOURCE_KINDS.map((kind) => (
+              <option key={kind} value={kind}>
+                {EVIDENCE_SOURCE_LABELS[kind]}
+              </option>
+            ))}
+          </SelectField>
+          <SelectField
+            id="evidence-result"
+            name="result"
+            label="Result"
+            value={result}
+            onChange={(event) =>
+              setResult(event.currentTarget.value as EvidenceResult | "")
+            }
+            required
+            errors={errorsOf(state, "result", "outcome")}
+          >
+            <option value="">Choose what the source showed</option>
+            {EVIDENCE_RESULTS.map((value) => (
+              <option key={value} value={value}>
+                {EVIDENCE_RESULT_LABELS[value]}
+              </option>
+            ))}
+          </SelectField>
+          {unavailable ? (
+            <p className="st-note">
+              Kept in the audit history only. It is not evidence and verifies
+              nothing.
+            </p>
+          ) : upload ? (
+            <TextField
+              id="evidence-artifact"
+              name="artifact"
+              type="file"
+              accept="application/pdf,image/png,image/jpeg"
+              label="Source document"
+              hint="A PDF, PNG, or JPEG of at most 1 MB. The document is the source."
+              errors={errorsOf(state, "artifact")}
+            />
+          ) : (
+            <TextField
+              id="evidence-reference"
+              name="source_reference"
+              label="Source reference"
+              placeholder="Where it was checked — for example, the register entry"
+              maxLength={200}
+              errors={errorsOf(state, "source_reference")}
+            />
+          )}
+          {unavailable ? null : (
+            <LocalDateTimeField
+              id="evidence-checked"
+              name="checked_at"
+              label="Checked"
+              initial="now"
+              required
+              errors={errorsOf(state, "retrieved_at")}
+            />
+          )}
+          {unavailable || claim === undefined ? null : claim.kind ===
+            "license" ? (
+            <LicenceStatusField
               key={claim.id}
               prefix="evidence"
               state={state}
-              statuses={claim.disciplineStatuses}
+              statuses={claim.licenceStatuses}
             />
-            <TextField
-              id="evidence-resolved"
-              name="resolved_at"
-              type="date"
-              label="Resolved date (optional)"
-              errors={errorsOf(state, "resolved_at")}
-            />
-          </>
-        ) : (
-          <p className="st-emd">
-            This record has no status of its own; the evidence is recorded with
-            it.
-          </p>
-        )}
-        <TextAreaField
-          id="evidence-summary"
-          name="summary"
-          label={
-            unavailable ? "What couldn’t be consulted" : "Summary (optional)"
-          }
-          hint={
-            unavailable
-              ? undefined
-              : "Empty means the result in words, for example “Matches what the applicant provided.”"
-          }
-          maxLength={unavailable ? 500 : 2000}
-          rows={3}
-          required={unavailable}
-          errors={errorsOf(state, "evidence_summary", "note")}
-        />
-        {unavailable ? null : (
-          <details className="st-tech">
-            <summary>Technical details</summary>
-            <div className="st-tech-body">
-              <TextField
-                id="evidence-uri"
-                name="source_uri"
-                type="url"
-                label="Source address (optional, https)"
-                maxLength={500}
-                errors={errorsOf(state, "source_uri")}
+          ) : claim.kind === "discipline" ? (
+            <>
+              <DisciplineStatusField
+                key={claim.id}
+                prefix="evidence"
+                state={state}
+                statuses={claim.disciplineStatuses}
               />
               <TextField
-                id="evidence-digest"
-                name="evidence_digest"
-                label="Document digest (optional)"
-                maxLength={128}
-                errors={errorsOf(state, "evidence_digest")}
+                id="evidence-resolved"
+                name="resolved_at"
+                type="date"
+                label="Resolved date (optional)"
+                errors={errorsOf(state, "resolved_at")}
               />
-              {source === "" || source === "uploaded_document" ? null : (
-                <p className="st-emd">{`Recorded as source type “${EVIDENCE_SOURCE_VALUES[source].sourceType}” and method “${EVIDENCE_SOURCE_VALUES[source].method}”.`}</p>
-              )}
-            </div>
-          </details>
-        )}
-        <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
-            {unavailable ? "Record source unavailable" : "Record evidence"}
-          </Button>
-        </Cluster>
-      </Stack>
-    </form>
+            </>
+          ) : (
+            <p className="st-emd">
+              This record has no status of its own; the evidence is recorded
+              with it.
+            </p>
+          )}
+          <TextAreaField
+            id="evidence-summary"
+            name="summary"
+            label={
+              unavailable ? "What couldn’t be consulted" : "Summary (optional)"
+            }
+            hint={
+              unavailable
+                ? undefined
+                : "Empty means the result in words, for example “Matches what the applicant provided.”"
+            }
+            maxLength={unavailable ? 500 : 2000}
+            rows={3}
+            required={unavailable}
+            errors={errorsOf(state, "evidence_summary", "note")}
+          />
+          {unavailable ? null : (
+            <details className="st-tech">
+              <summary>Technical details</summary>
+              <div className="st-tech-body">
+                <TextField
+                  id="evidence-uri"
+                  name="source_uri"
+                  type="url"
+                  label="Source address (optional, https)"
+                  maxLength={500}
+                  errors={errorsOf(state, "source_uri")}
+                />
+                <TextField
+                  id="evidence-digest"
+                  name="evidence_digest"
+                  label="Document digest (optional)"
+                  maxLength={128}
+                  errors={errorsOf(state, "evidence_digest")}
+                />
+                {source === "" || source === "uploaded_document" ? null : (
+                  <p className="st-emd">{`Recorded as source type “${EVIDENCE_SOURCE_VALUES[source].sourceType}” and method “${EVIDENCE_SOURCE_VALUES[source].method}”.`}</p>
+                )}
+              </div>
+            </details>
+          )}
+          <Cluster>
+            <Button variant="primary" type="submit" disabled={pending}>
+              {unavailable ? "Record source unavailable" : "Record evidence"}
+            </Button>
+          </Cluster>
+        </Stack>
+      </form>
+      {children}
+    </Disclosed>
   );
 }
 
@@ -516,6 +609,8 @@ type DisciplineFormProps = {
   readonly attorney: string;
   readonly jurisdictions: readonly Option[];
   readonly statuses: DisciplineStatusChoices | null;
+  // DEV-001 pass 16c: kept behind a disclosure, as the evidence form.
+  readonly disclosure?: FormDisclosure;
 };
 
 const DISCIPLINE_SOURCES = EVIDENCE_SOURCE_KINDS.filter(
@@ -528,159 +623,163 @@ export function DisciplineForm({
   attorney,
   jurisdictions,
   statuses,
+  disclosure,
 }: DisciplineFormProps) {
   const [state, formAction, pending] = useForm(recordDiscipline);
+  const [open, setOpen] = useDisclosureFor(state);
   const [source, setSource] = useState<EvidenceSourceKind | "">("");
   const prefix = `discipline-${attorney}`;
   const values = source === "" ? null : EVIDENCE_SOURCE_VALUES[source];
   return (
-    <form action={formAction}>
-      <Stack>
-        <Outcome state={state} />
-        <input type="hidden" name="attorney" value={attorney} />
-        <SelectField
-          id={`${prefix}-jurisdiction`}
-          name="jurisdiction_id"
-          label="Jurisdiction of the record"
-          defaultValue=""
-          required
-          errors={errorsOf(state, "jurisdiction_id")}
-        >
-          <option value="">Choose a jurisdiction</option>
-          {jurisdictions.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
+    <Disclosed disclosure={disclosure} open={open} onToggle={setOpen}>
+      <form action={formAction}>
+        <Stack>
+          <Outcome state={state} />
+          <input type="hidden" name="attorney" value={attorney} />
+          <SelectField
+            id={`${prefix}-jurisdiction`}
+            name="jurisdiction_id"
+            label="Jurisdiction of the record"
+            defaultValue=""
+            required
+            errors={errorsOf(state, "jurisdiction_id")}
+          >
+            <option value="">Choose a jurisdiction</option>
+            {jurisdictions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </SelectField>
+          <DisciplineStatusField
+            prefix={prefix}
+            state={state}
+            statuses={statuses}
+            label="Status reported by the source"
+          />
+          <TextField
+            id={`${prefix}-type`}
+            name="finding_type"
+            label="Finding type (optional)"
+            maxLength={80}
+            errors={errorsOf(state, "finding_type")}
+          />
+          <TextField
+            id={`${prefix}-opened`}
+            name="opened_at"
+            type="date"
+            label="Opened date (optional)"
+            errors={errorsOf(state, "opened_at")}
+          />
+          <TextField
+            id={`${prefix}-resolved`}
+            name="resolved_at"
+            type="date"
+            label="Resolved date (optional)"
+            errors={errorsOf(state, "resolved_at")}
+          />
+          <SelectField
+            id={`${prefix}-source`}
+            label="Source type"
+            value={source}
+            onChange={(event) =>
+              setSource(event.currentTarget.value as EvidenceSourceKind | "")
+            }
+            required
+            errors={errorsOf(state, "source_type", "verification_method")}
+          >
+            <option value="">Choose a source type</option>
+            {DISCIPLINE_SOURCES.map((kind) => (
+              <option key={kind} value={kind}>
+                {EVIDENCE_SOURCE_LABELS[kind]}
+              </option>
+            ))}
+          </SelectField>
+          <input
+            type="hidden"
+            name="source_type"
+            value={values?.sourceType ?? ""}
+          />
+          <input
+            type="hidden"
+            name="verification_method"
+            value={values?.method ?? ""}
+          />
+          <TextField
+            id={`${prefix}-reference`}
+            name="source_reference"
+            label="Source reference"
+            placeholder="Where it was found — for example, the regulator's entry"
+            maxLength={200}
+            required
+            errors={errorsOf(state, "source_reference")}
+          />
+          <TextField
+            id={`${prefix}-external`}
+            name="external_reference"
+            label="Regulator reference (optional)"
+            maxLength={120}
+            errors={errorsOf(state, "external_reference")}
+          />
+          <LocalDateTimeField
+            id={`${prefix}-checked`}
+            name="retrieved_at"
+            label="Checked"
+            initial="now"
+            required
+            errors={errorsOf(state, "retrieved_at")}
+          />
+          <SelectField
+            id={`${prefix}-outcome`}
+            name="outcome"
+            label="Result"
+            defaultValue=""
+            required
+            errors={errorsOf(state, "outcome")}
+          >
+            <option value="">Choose what the source showed</option>
+            <option value="consistent">{EVIDENCE_RESULT_LABELS.matches}</option>
+            <option value="discrepancy">
+              {EVIDENCE_RESULT_LABELS.discrepancy}
             </option>
-          ))}
-        </SelectField>
-        <DisciplineStatusField
-          prefix={prefix}
-          state={state}
-          statuses={statuses}
-          label="Status reported by the source"
-        />
-        <TextField
-          id={`${prefix}-type`}
-          name="finding_type"
-          label="Finding type (optional)"
-          maxLength={80}
-          errors={errorsOf(state, "finding_type")}
-        />
-        <TextField
-          id={`${prefix}-opened`}
-          name="opened_at"
-          type="date"
-          label="Opened date (optional)"
-          errors={errorsOf(state, "opened_at")}
-        />
-        <TextField
-          id={`${prefix}-resolved`}
-          name="resolved_at"
-          type="date"
-          label="Resolved date (optional)"
-          errors={errorsOf(state, "resolved_at")}
-        />
-        <SelectField
-          id={`${prefix}-source`}
-          label="Source type"
-          value={source}
-          onChange={(event) =>
-            setSource(event.currentTarget.value as EvidenceSourceKind | "")
-          }
-          required
-          errors={errorsOf(state, "source_type", "verification_method")}
-        >
-          <option value="">Choose a source type</option>
-          {DISCIPLINE_SOURCES.map((kind) => (
-            <option key={kind} value={kind}>
-              {EVIDENCE_SOURCE_LABELS[kind]}
-            </option>
-          ))}
-        </SelectField>
-        <input
-          type="hidden"
-          name="source_type"
-          value={values?.sourceType ?? ""}
-        />
-        <input
-          type="hidden"
-          name="verification_method"
-          value={values?.method ?? ""}
-        />
-        <TextField
-          id={`${prefix}-reference`}
-          name="source_reference"
-          label="Source reference"
-          placeholder="Where it was found — for example, the regulator's entry"
-          maxLength={200}
-          required
-          errors={errorsOf(state, "source_reference")}
-        />
-        <TextField
-          id={`${prefix}-external`}
-          name="external_reference"
-          label="Regulator reference (optional)"
-          maxLength={120}
-          errors={errorsOf(state, "external_reference")}
-        />
-        <LocalDateTimeField
-          id={`${prefix}-checked`}
-          name="retrieved_at"
-          label="Checked"
-          initial="now"
-          required
-          errors={errorsOf(state, "retrieved_at")}
-        />
-        <SelectField
-          id={`${prefix}-outcome`}
-          name="outcome"
-          label="Result"
-          defaultValue=""
-          required
-          errors={errorsOf(state, "outcome")}
-        >
-          <option value="">Choose what the source showed</option>
-          <option value="consistent">{EVIDENCE_RESULT_LABELS.matches}</option>
-          <option value="discrepancy">
-            {EVIDENCE_RESULT_LABELS.discrepancy}
-          </option>
-        </SelectField>
-        <TextAreaField
-          id={`${prefix}-summary`}
-          name="evidence_summary"
-          label="What the source showed"
-          maxLength={2000}
-          rows={3}
-          required
-          errors={errorsOf(state, "evidence_summary")}
-        />
-        <details className="st-tech">
-          <summary>Technical details</summary>
-          <div className="st-tech-body">
-            <TextField
-              id={`${prefix}-uri`}
-              name="source_uri"
-              type="url"
-              label="Source address (optional, https)"
-              maxLength={500}
-              errors={errorsOf(state, "source_uri")}
-            />
-            <TextField
-              id={`${prefix}-digest`}
-              name="evidence_digest"
-              label="Document digest (optional)"
-              maxLength={128}
-              errors={errorsOf(state, "evidence_digest")}
-            />
-          </div>
-        </details>
-        <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
-            Record discipline finding
-          </Button>
-        </Cluster>
-      </Stack>
-    </form>
+          </SelectField>
+          <TextAreaField
+            id={`${prefix}-summary`}
+            name="evidence_summary"
+            label="What the source showed"
+            maxLength={2000}
+            rows={3}
+            required
+            errors={errorsOf(state, "evidence_summary")}
+          />
+          <details className="st-tech">
+            <summary>Technical details</summary>
+            <div className="st-tech-body">
+              <TextField
+                id={`${prefix}-uri`}
+                name="source_uri"
+                type="url"
+                label="Source address (optional, https)"
+                maxLength={500}
+                errors={errorsOf(state, "source_uri")}
+              />
+              <TextField
+                id={`${prefix}-digest`}
+                name="evidence_digest"
+                label="Document digest (optional)"
+                maxLength={128}
+                errors={errorsOf(state, "evidence_digest")}
+              />
+            </div>
+          </details>
+          <Cluster>
+            <Button variant="secondary" type="submit" disabled={pending}>
+              Record discipline finding
+            </Button>
+          </Cluster>
+        </Stack>
+      </form>
+    </Disclosed>
   );
 }
 
@@ -688,6 +787,7 @@ const INTENT_LABELS: Readonly<Record<ReviewIntent, string>> = {
   approve: "Approve application",
   request_information: "Return to the applicant for more information",
   suspend: "Suspend the profile",
+  decline: "Decline application",
 };
 
 const INTENT_BODIES: Readonly<Record<ReviewIntent, string>> = {
@@ -697,6 +797,8 @@ const INTENT_BODIES: Readonly<Record<ReviewIntent, string>> = {
     "The application goes back to the applicant with your message.",
   suspend:
     "While it is suspended the attorney can't use the attorney workspace or take requests.",
+  decline:
+    "The application is declined and the attorney profile is removed. This is final: it can't be reopened here.",
 };
 
 // DEV-001 pass 11 (PASS3 S-APP-4): once a stage decision is recorded, what
@@ -709,6 +811,8 @@ const ATTORNEY_NOW_SEES: Readonly<Record<ReviewIntent, string>> = {
     "More information requested, with your message: “Your application is back with you. Update what review staff asked for in your professional details, then submit it again.”",
   suspend:
     "Suspended: “While it is suspended you can’t use the attorney workspace or take requests.”",
+  decline:
+    "Declined, with your message: “Your application wasn’t approved.” They’re pointed to Rosuno support for questions about the decision.",
 };
 
 // DEV-001 release 4 (pass 15a): a decision of the record's decision bar
@@ -720,7 +824,7 @@ export function StageDecision({
   intent,
 }: {
   readonly attorney: string;
-  readonly intent: Exclude<ReviewIntent, "request_information">;
+  readonly intent: Exclude<ReviewIntent, "request_information" | "decline">;
 }) {
   const [state, formAction, pending] = useForm(changeStage);
   const [open, setOpen] = useState(false);
@@ -772,6 +876,72 @@ export function StageDecision({
   );
 }
 
+// DEV-001 release 5: "Decline application": the bar's button opens the
+// confirmation dialog, which needs the message the applicant will read (at
+// most 1000 characters, as a request for more information) and takes an
+// optional staff note; its confirming button submits the existing stage
+// change with the decline intent, and the server decides again.
+export function DeclineDecision({ attorney }: { readonly attorney: string }) {
+  const [state, formAction, pending] = useForm(changeStage);
+  const [open, setOpen] = useState(false);
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    if (state.status !== "idle" && state.status !== "invalid") {
+      setOpen(false);
+    }
+  }, [state]);
+  return (
+    <form action={formAction} className="st-decform">
+      <input type="hidden" name="attorney" value={attorney} />
+      <input type="hidden" name="intent" value="decline" />
+      <button
+        className="btn btn-line btn-sm"
+        type="button"
+        disabled={pending}
+        onClick={() => setOpen(true)}
+      >
+        Decline application
+      </button>
+      {open ? (
+        <ConfirmDialog
+          id="stage-decline-title"
+          title={INTENT_LABELS.decline}
+          keepLabel="Keep reviewing"
+          confirmLabel={INTENT_LABELS.decline}
+          onKeep={() => setOpen(false)}
+          pending={pending}
+          destructive
+        >
+          <Stack>
+            <p>{INTENT_BODIES.decline}</p>
+            <TextAreaField
+              id="stage-decline-message"
+              name="message"
+              label="Message to the applicant (required)"
+              hint={`The applicant reads this on their application page · ${message.length} / 1000`}
+              value={message}
+              onChange={(event) => setMessage(event.currentTarget.value)}
+              maxLength={1000}
+              rows={4}
+              required
+              errors={errorsOf(state, "message")}
+            />
+            <TextAreaField
+              id="stage-decline-note"
+              name="note"
+              label="Staff note (optional, staff only)"
+              maxLength={500}
+              rows={3}
+              errors={errorsOf(state, "note")}
+            />
+          </Stack>
+        </ConfirmDialog>
+      ) : null}
+      <StageOutcome state={state} intent="decline" />
+    </form>
+  );
+}
+
 function StageOutcome({
   state,
   intent,
@@ -794,6 +964,8 @@ function StageOutcome({
 // DEV-001 release 4 (pass 15a): the design's "Prepare an information
 // request": the standard items (from the application's claims), "Something
 // else" and a message, sent as the existing request for more information.
+// DEV-001 pass 16b: and the lines the reviewer flagged on the record's
+// items, each a ticked item of the same list.
 export function InformationRequestForm({
   attorney,
   asks,
@@ -802,11 +974,53 @@ export function InformationRequestForm({
   readonly asks: readonly string[];
 }) {
   const [state, formAction, pending] = useForm(requestInformation);
+  const [flagged, setFlagged] = useState<readonly string[]>([]);
+  useEffect(() => {
+    const onFlag = (event: Event) => {
+      const line =
+        event instanceof CustomEvent && typeof event.detail === "string"
+          ? event.detail
+          : null;
+      if (line === null) {
+        return;
+      }
+      setFlagged((list) =>
+        list.includes(line) || list.length >= INFORMATION_ASK_LIMIT
+          ? list
+          : [...list, line],
+      );
+    };
+    window.addEventListener(FLAG_EVENT, onFlag);
+    return () => window.removeEventListener(FLAG_EVENT, onFlag);
+  }, []);
+  useEffect(() => {
+    if (state.status === "recorded") {
+      setFlagged([]);
+    }
+  }, [state]);
   return (
     <form action={formAction}>
       <Stack>
         <StageOutcome state={state} intent="request_information" />
         <input type="hidden" name="attorney" value={attorney} />
+        {flagged.length === 0 ? null : (
+          <FieldGroup
+            id="info-flagged"
+            legend="Flagged on the record"
+            hint="Each line goes to the applicant as one item. Untick a line to leave it out."
+          >
+            {flagged.map((line) => (
+              <Choice
+                key={line}
+                type="checkbox"
+                name="ask"
+                value={line}
+                label={line}
+                defaultChecked
+              />
+            ))}
+          </FieldGroup>
+        )}
         {asks.length === 0 ? null : (
           <FieldGroup id="info-asks" legend="What to ask for">
             {asks.map((ask) => (
@@ -850,6 +1064,95 @@ export function InformationRequestForm({
         </p>
       </Stack>
     </form>
+  );
+}
+
+// DEV-001 pass 16b: "Flag / ask for a correction" on one item of the
+// record: what needs correcting, starting from the item's standard ask,
+// added as a line to the information request (nothing is sent here).
+export function FlagForCorrection({
+  id,
+  subject,
+  suggestion,
+  hint,
+}: {
+  readonly id: string;
+  // The item, as the applicant knows it ("Licence · State A · SYN-1").
+  readonly subject: string;
+  // What the reviewer starts from (the item's standard ask).
+  readonly suggestion: string;
+  // A further note for the reviewer, when the line alone isn't enough.
+  readonly hint?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [issue, setIssue] = useState(suggestion);
+  const [added, setAdded] = useState(false);
+  const room = Math.max(20, FLAG_LINE_MAX - subject.length - 3);
+  if (!open) {
+    return (
+      <span className="st-flag">
+        <button
+          type="button"
+          className="btn btn-quiet btn-sm st-flagbtn"
+          onClick={() => {
+            setAdded(false);
+            setOpen(true);
+          }}
+        >
+          Flag / ask for a correction
+        </button>
+        {added ? (
+          <span className="st-flagok" role="status">
+            Added to the information request
+          </span>
+        ) : null}
+      </span>
+    );
+  }
+  return (
+    <div className="st-flagbox">
+      <TextAreaField
+        id={`${id}-issue`}
+        label={`What needs correcting · ${subject}`}
+        hint={
+          hint ??
+          "Say exactly what to correct; the applicant reads this line as written."
+        }
+        rows={2}
+        maxLength={room}
+        value={issue}
+        autoFocus
+        onChange={(event) => setIssue(event.currentTarget.value)}
+      />
+      <Cluster>
+        <button
+          type="button"
+          className="btn btn-line btn-sm"
+          disabled={issue.trim() === ""}
+          onClick={() => {
+            window.dispatchEvent(
+              new CustomEvent(FLAG_EVENT, {
+                detail: flagLineOf(subject, issue),
+              }),
+            );
+            setOpen(false);
+            setAdded(true);
+            document
+              .getElementById("staff-review-information")
+              ?.scrollIntoView({ block: "start" });
+          }}
+        >
+          Add to the information request
+        </button>
+        <button
+          type="button"
+          className="btn btn-quiet btn-sm"
+          onClick={() => setOpen(false)}
+        >
+          Cancel
+        </button>
+      </Cluster>
+    </div>
   );
 }
 

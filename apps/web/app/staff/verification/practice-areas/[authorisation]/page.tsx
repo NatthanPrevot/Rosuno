@@ -23,12 +23,15 @@ import { connection } from "next/server";
 import type { PracticeAreaRequest } from "../../../../../src/application/practice-areas.ts";
 import {
   resolveStaffPracticeAreaReview,
+  reviewActionsOf,
   type RequestDocument,
 } from "../../../../../src/application/staff-practice-areas.ts";
 import { STAFF_PRACTICE_AREA_SOURCES } from "../../../../../src/infrastructure/staff/staff-practice-area-adapter.ts";
 import { Disclosure } from "../../../../../src/presentation/design-system.tsx";
+import { DocumentTile } from "../../../../../src/presentation/document-tile.tsx";
 import { LocalTime } from "../../../../../src/presentation/local-time.tsx";
 import { RecordReference } from "../../../../../src/presentation/record-reference.tsx";
+import { previewSrcOf } from "../../../../../src/presentation/staff-document-preview.ts";
 import { TechnicalDetails } from "../../../../../src/presentation/staff-record.tsx";
 import {
   APPROVAL_NOTE,
@@ -80,6 +83,7 @@ const SELECTION_WORDS: Readonly<Record<string, string>> = Object.freeze({
 });
 
 // DEV-001 pass 6: a request's supporting documents, each with its download.
+// DEV-001 release 4 note kept; DEV-001 pass 16b: as document tiles.
 function Documents({
   documents,
 }: {
@@ -95,13 +99,25 @@ function Documents({
   if (documents === undefined || documents.length === 0) {
     return <p className="sm">No supporting documents.</p>;
   }
+  // DEV-001 pass 16b: each document as a tile with its type and size (a
+  // PDF is never framed: it opens through its own download).
   return (
-    <ul className="sm">
+    <ul className="rz-docs">
       {documents.map((document, index) => (
         <li key={document.resourceId}>
-          Document {index + 1}, added{" "}
-          <LocalTime at={document.createdAt} style="datetime" />
-          <StaffDocumentOpenForm resource={document.resourceId} />
+          <DocumentTile
+            name={`Supporting document ${index + 1}`}
+            mimeType={document.mimeType ?? null}
+            byteSize={document.byteSize ?? null}
+            detail={
+              <>
+                {"Added "}
+                <LocalTime at={document.createdAt} style="datetime" />
+              </>
+            }
+            sameOriginSrc={previewSrcOf(document)}
+            action={<StaffDocumentOpenForm resource={document.resourceId} />}
+          />
         </li>
       ))}
     </ul>
@@ -218,72 +234,22 @@ export default async function StaffPracticeAreaReviewPage({
     openRequest === null &&
     header.status === "requested" &&
     header.decidedAt === null;
-  const membershipActions =
-    header.status === "authorised" || header.status === "suspended";
   // DEV-001 release 4 (pass 15a): the actions the record's state offers, as
-  // before, in one row.
-  const actions = [
-    ...(openRequest !== null && openRequest.state === "submitted"
-      ? [
-          <ReviewForm
-            key="start_review"
-            membership={header.authorisationId}
-            request={openRequest.id}
-            action="start_review"
-          />,
-        ]
-      : []),
-    ...(openRequest !== null || bare
-      ? [
-          <ReviewForm
-            key="approve"
-            membership={header.authorisationId}
-            request={openRequest?.id ?? null}
-            action="approve"
-            subcategories={approvable}
-          />,
-        ]
-      : []),
-    ...((openRequest !== null &&
-      (openRequest.state === "submitted" ||
-        openRequest.state === "under_review")) ||
-    bare
-      ? [
-          <ReviewForm
-            key="request_information"
-            membership={header.authorisationId}
-            request={openRequest?.id ?? null}
-            action="request_information"
-          />,
-        ]
-      : []),
-    ...(openRequest !== null || bare
-      ? [
-          <ReviewForm
-            key="deny"
-            membership={header.authorisationId}
-            request={openRequest?.id ?? null}
-            action="deny"
-          />,
-        ]
-      : []),
-    ...(membershipActions
-      ? [
-          <ReviewForm
-            key={header.status === "authorised" ? "suspend" : "reinstate"}
-            membership={header.authorisationId}
-            request={null}
-            action={header.status === "authorised" ? "suspend" : "reinstate"}
-          />,
-          <ReviewForm
-            key="revoke"
-            membership={header.authorisationId}
-            request={null}
-            action="revoke"
-          />,
-        ]
-      : []),
-  ];
+  // before, in one row. DEV-001 pass 16b: one rule (reviewActionsOf), shared
+  // with the application record panel.
+  const actions = reviewActionsOf(header, openRequest).map((action) => (
+    <ReviewForm
+      key={action}
+      membership={header.authorisationId}
+      request={
+        action === "suspend" || action === "reinstate" || action === "revoke"
+          ? null
+          : (openRequest?.id ?? null)
+      }
+      action={action}
+      subcategories={action === "approve" ? approvable : undefined}
+    />
+  ));
   return (
     <>
       <StaffHeader

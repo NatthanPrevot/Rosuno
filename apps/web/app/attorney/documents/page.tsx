@@ -48,9 +48,9 @@ import {
   sharingLabel,
   TIMES_NOTE,
   uploaderLabel,
-  utcText,
 } from "../../../src/presentation/workspace-labels.ts";
 import { requireSteppedUp } from "../../account/gate.ts";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Documents",
@@ -151,7 +151,9 @@ export default async function AttorneyDocumentsPage() {
                     {`${DOCUMENT_TYPE_LABELS[document.mimeType]}, ${byteSizeText(document.byteSize)}, ${document.versionLabel}`}
                   </span>
                   <span className="xs muted ell">
-                    {`Added ${utcText(document.createdAt)} · ${uploaderLabel(document.uploadedBy, document.mine)}`}
+                    {"Added "}
+                    <LocalTime at={document.createdAt} />
+                    {` · ${uploaderLabel(document.uploadedBy, document.mine)}`}
                   </span>
                 </span>
                 <Pill

@@ -399,7 +399,14 @@ test("1. a valid registration creates one unconfirmed account, its pending pair,
     ["createAccount", { email: EMAIL, password: PHRASE }, "client"],
     ["readAccount", accountId],
     ["usersOf", accountId],
-    ["insertPendingUser", accountId, DISPLAY_NAME],
+    // DEV-001 release 5 (20261210050000): with the first and last names
+    // kept apart beside the joined display name.
+    [
+      "insertPendingUser",
+      accountId,
+      DISPLAY_NAME,
+      { firstName: FIRST_NAME, lastName: LAST_NAME },
+    ],
     ["usersOf", accountId],
     ["insertClientProfile", user.id],
     ["clientProfilesOf", user.id],
@@ -3921,8 +3928,10 @@ const RPC_OCCURRENCES = Object.freeze({
     // deployment identity call.
     1,
   // MVP-001 S1: the staff adapter's second RPC is exactly the PS-A2
-  // environment accessor, pinned by name below.
-  [STAFF_ADAPTER]: 2,
+  // environment accessor, pinned by name below. DEV-001 release 5
+  // (20261210050000): its third is exactly the application's account read,
+  // staff_attorney_account_identity, pinned by name below.
+  [STAFF_ADAPTER]: 3,
   [REQUEST_WRITE_MODULE]: 2,
   [APPLICANT_ADAPTER]: 2,
   [CLIENT_INTAKE_ADAPTER]: CLIENT_INTAKE_RPCS.length,
@@ -4436,6 +4445,13 @@ function assertQuotaRpcContract(codes) {
     );
     assert.equal(
       code.match(/has_manage_attorney_verification_scope/g)?.length ?? 0,
+      file === STAFF_ADAPTER ? 1 : 0,
+      file,
+    );
+    // DEV-001 release 5: the staff adapter's account read, by name, once.
+    assert.equal(
+      code.match(/client\.rpc\("staff_attorney_account_identity", \{/g)
+        ?.length ?? 0,
       file === STAFF_ADAPTER ? 1 : 0,
       file,
     );

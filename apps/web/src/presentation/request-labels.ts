@@ -109,7 +109,7 @@ export const INVALID_CHOICE =
   "The choice is not one of the options offered. Choose again from the list.";
 
 export const NOT_REQUESTABLE =
-  "A request cannot be made from this selection. The selection may already have an outcome, or its Intake may no longer be open.";
+  "A request cannot be made from this selection. The selection may already have an outcome, or its legal matter may no longer be open.";
 
 export const ALREADY_REQUESTED =
   "A request was already made from this selection.";
@@ -144,7 +144,7 @@ export const NO_MESSAGE = "A message cannot be added to this request.";
 export const YOUR_MESSAGE = "Your message";
 
 export const EXPIRED_NOTE =
-  "This request has expired. Its price cannot be used again. To try again, select an attorney again from your Intake.";
+  "This request has expired. Its price cannot be used again. To try again, select an attorney again from your legal matter.";
 
 // MVP-001 S8: the attorney's decision as the client sees it. No attorney
 // contact detail is shown; after a decline Rosuno names no other attorney.
@@ -160,12 +160,12 @@ export const DECISION_CONSULTATION_PENDING =
   "The attorney accepted this request. Your consultation is set up once the payment step is complete.";
 
 export const DECISION_DECLINED =
-  "The attorney did not accept this request. Your Intake is kept, and you can select an attorney again from it.";
+  "The attorney did not accept this request. Your legal matter is kept, and you can select an attorney again from it.";
 
 export const DECISION_COULD_NOT_PROCEED =
-  "This request could not go ahead. Your Intake is kept, and you can select an attorney again from it.";
+  "This request could not go ahead. Your legal matter is kept, and you can select an attorney again from it.";
 
-export const SELECT_AGAIN_LABEL = "Back to your Intake";
+export const SELECT_AGAIN_LABEL = "Back to your legal matter";
 
 export const CONSULTATION_STATE_TEXT: Readonly<
   Record<ConsultationState, string>
@@ -231,8 +231,8 @@ export function requestMessage(state: RequestActionState): {
     case "intake-not-ready":
       return {
         tone: "warning",
-        title: "This Intake cannot be used",
-        body: "Only a submitted Intake that is still open can be used to request a consultation.",
+        title: "This legal matter cannot be used",
+        body: "Only a submitted legal matter that is still open can be used to request a consultation.",
       };
     case "already-requested":
       return {
@@ -292,7 +292,7 @@ export function requestMessage(state: RequestActionState): {
       return {
         tone: "warning",
         title: "We could not confirm your request",
-        body: "Your request may or may not have been made. Check your Intake before trying again.",
+        body: "Your request may or may not have been made. Check your legal matter before trying again.",
       };
     case "sign-in-required":
       return {

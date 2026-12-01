@@ -40,6 +40,7 @@ import {
   COMPLAINT_STATE_LABELS,
   outcomeLabelOf,
 } from "../../../../src/presentation/completion-labels.ts";
+import { paymentStateText } from "../../../../src/presentation/payment-labels.ts";
 import {
   Block,
   KeyValues,
@@ -137,12 +138,7 @@ export default async function ComplaintCasePage({
     ["Client joined", yes(record.clientJoined)],
     ["Both present together", yes(record.bothPresent)],
     ["Either participant left", yes(record.eitherLeft)],
-    [
-      "Latest payment state",
-      record.paymentState === null
-        ? "No payment"
-        : record.paymentState.replaceAll("_", " "),
-    ],
+    ["Latest payment state", paymentStateText(record.paymentState)],
   ];
   const holds = await legalHoldsHeld(LEGAL_HOLD_SOURCES);
   return (

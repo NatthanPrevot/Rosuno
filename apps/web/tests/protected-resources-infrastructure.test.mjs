@@ -528,9 +528,41 @@ test("S3-I7. module boundaries: the new application modules are provider-neutral
     /\badmin\b|adminKey|ADMIN_KEY|service_role|createClient\b|\.storage\b|process\.env\.ROSUNO_SUPABASE/,
   );
   assert.equal(adapter.match(/process\.env/g).length, 1);
+  // DEV-001 release 5, pass 16c: and the signed content reader, which reads
+  // only an address the storage port signed after the database authorized
+  // the exact resource: it reaches no privileged module, names no storage
+  // API, client or credential, reads exactly one environment value (the
+  // public project URL the build already inlines, to check the address's
+  // origin), follows no redirect and stores nothing.
   assert.deepEqual(filesIn("src/infrastructure/resources/"), [
     "src/infrastructure/resources/protected-resource-adapter.ts",
+    "src/infrastructure/resources/signed-content.ts", // DEV-001
   ]);
+  {
+    const reader = codeOf(
+      read("src/infrastructure/resources/signed-content.ts"),
+    );
+    assert.deepEqual(
+      importsOf(read("src/infrastructure/resources/signed-content.ts")),
+      [
+        "../../application/professional-identity.ts",
+        "../../application/protected-resources.ts",
+        "../../application/staff-practice-areas.ts",
+        "../observability/request-log.ts",
+      ],
+    );
+    assert.doesNotMatch(
+      reader,
+      /\badmin\b|adminKey|ADMIN_KEY|service_role|createClient\b|\.storage\b|registration-provisioning|\.upload\(|\.remove\(|\.list\(/,
+    );
+    assert.deepEqual(reader.match(/process\.env\.\w+/g), [
+      "process.env.NEXT_PUBLIC_SUPABASE_URL",
+    ]);
+    assert.equal(reader.match(/\bfetch\(/g).length, 1);
+    assert.ok(reader.includes('redirect: "error",'));
+    assert.ok(reader.includes('cache: "no-store",'));
+    assert.ok(reader.includes('credentials: "omit",'));
+  }
   for (const file of [...filesIn("app/"), ...filesIn("src/")].filter((f) =>
     /\.tsx?$/.test(f),
   )) {

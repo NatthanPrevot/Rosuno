@@ -166,10 +166,21 @@ test("VI-2 only the illustration surfaces and the studio's own library render im
       // DEV-001 pass 5 (Feature 4): the attorney's own consented profile
       // photo, only from the same-origin photo route (pinned below).
       "src/presentation/attorney-portrait.tsx",
+      // DEV-001 release 5 (pass 16b): a document's inline preview, only a
+      // PNG, JPEG or WebP image with a same-origin address (pinned below);
+      // everything else is a tile, and nothing is ever framed.
+      "src/presentation/document-tile.tsx",
       "src/presentation/illustrations.tsx",
       "src/presentation/public-site.tsx",
     ],
   );
+  {
+    const tile = codeOf(read("src/presentation/document-tile.tsx"));
+    assert.equal(tile.match(/<img\b/g).length, 1);
+    assert.ok(tile.includes('{preview === "image" ? ('));
+    assert.ok(tile.includes("src={sameOriginSrc as string}"));
+    assert.doesNotMatch(tile, /<iframe|<object|<embed|srcDoc|style=\{/);
+  }
   // DEV-001 pass 5 (Feature 4): the portrait's one image takes its source
   // only from an address of the photo route itself.
   {

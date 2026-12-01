@@ -22,9 +22,17 @@
 // option and an optional date, the query values option and day) is checked
 // with the selection (a malformed one is not found), kept through sign-in,
 // and carried to Review; it is never recorded with the selection.
+//
+// DEV-001 release 5 (pass 16e; hosted E2E D4): a signed-out visitor goes
+// straight to the sign-in page for this selection ("Sign in to send your
+// request"), whose address the discovery use case built from the checked
+// selection and choice (signInHref), instead of a panel asking them to sign
+// in first. After sign-in, a client whose legal matter is unambiguous goes
+// on to the request review (src/application/booking-continuation.ts); any
+// other client comes back here and chooses as before.
 
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 
 import {
@@ -97,25 +105,7 @@ export default async function SelectAttorneyPage({
     notFound();
   }
   if (view.status === "sign-in-required") {
-    return (
-      <PublicFrame
-        session={shell.session}
-        signOut={signOut}
-        title="Sign in to continue"
-        titleId="select-title"
-      >
-        <Text>
-          Sign in to your client account to select this attorney. You will come
-          back to this selection afterwards.
-        </Text>
-        <Cluster>
-          <ButtonLink variant="primary" href={view.signInHref}>
-            Sign in
-          </ButtonLink>
-        </Cluster>
-        {BACK}
-      </PublicFrame>
-    );
+    redirect(view.signInHref);
   }
   if (view.status === "denied") {
     return (

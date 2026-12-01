@@ -34,7 +34,6 @@ import {
   ClientGate,
   ClientPill,
   NotAvailableYet,
-  whenText,
 } from "../../../src/presentation/client-account.tsx";
 import {
   COMPLAINT_NOTE,
@@ -49,6 +48,7 @@ import { Alert } from "../../../src/presentation/design-system.tsx";
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../sign-in/actions.ts";
 import { ReportForm } from "./forms.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Help & support",
@@ -179,7 +179,8 @@ export default async function ClientComplaintsPage({
               </span>
             </div>
             <p className="xs subtle l-mt4-mw640">
-              The problems you reported, with their state. Times in UTC.
+              The problems you reported, with their state. Times are in your
+              time zone.
             </p>
             {count === 0 ? (
               <p className="sm muted rz-cx-none">
@@ -199,10 +200,17 @@ export default async function ClientComplaintsPage({
                           <span className="tag l-ml8">Concern</span>
                         </span>
                         <span className="xs subtle">
-                          {`Sent ${whenText(entry.openedAt)}`}
-                          {entry.resolvedAt === null
-                            ? null
-                            : ` · Resolved ${whenText(entry.resolvedAt)}`}
+                          {"Sent "}
+                          <LocalTime at={entry.openedAt} style="day-time" />
+                          {entry.resolvedAt === null ? null : (
+                            <>
+                              {" · Resolved "}
+                              <LocalTime
+                                at={entry.resolvedAt}
+                                style="day-time"
+                              />
+                            </>
+                          )}
                         </span>
                       </span>
                       <ClientPill

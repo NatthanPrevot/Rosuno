@@ -54,7 +54,11 @@ import {
   outcomeLabelOf,
   WINDOW_BASIS_LABELS,
 } from "../../../src/presentation/completion-labels.ts";
-import { PATH_LABELS } from "../../../src/presentation/consultation-labels.ts";
+import {
+  consultationStateText,
+  PATH_LABELS,
+} from "../../../src/presentation/consultation-labels.ts";
+import { paymentStateText } from "../../../src/presentation/payment-labels.ts";
 import {
   durationText,
   modalityText,
@@ -174,13 +178,11 @@ async function ClosedConsultations({ page }: { readonly page: unknown }) {
                 {`Attorney ${yes(entry.attorneyJoined)} · client ${yes(entry.clientJoined)} · together ${yes(entry.bothPresent)}`}
               </Cell>
               <Cell label="Payment">
-                {entry.paymentState === null
-                  ? "No payment"
-                  : `payment ${entry.paymentState.replaceAll("_", " ")}`}
+                {paymentStateText(entry.paymentState)}
               </Cell>
               <PillCell label="Outcome" tone="neutral">
                 {outcomeLabelOf(entry.outcomeCode) ??
-                  entry.state.replaceAll("_", " ")}
+                  consultationStateText(entry.state)}
               </PillCell>
             </ListRow>
           ))
@@ -467,12 +469,10 @@ export default async function StaffConsultationsPage({
                 {`Attorney ${yes(entry.attorneyJoined)} · client ${yes(entry.clientJoined)} · together ${yes(entry.bothPresent)}`}
               </Cell>
               <Cell label="Payment">
-                {entry.paymentState === null
-                  ? "No payment"
-                  : `payment ${entry.paymentState.replaceAll("_", " ")}`}
+                {paymentStateText(entry.paymentState)}
               </Cell>
               <PillCell label="State" tone="neutral">
-                {entry.state}
+                {consultationStateText(entry.state)}
               </PillCell>
             </ListRow>
           ))

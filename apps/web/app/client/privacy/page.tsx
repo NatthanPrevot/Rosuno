@@ -36,7 +36,6 @@ import {
   ClientGate,
   ClientPill,
   ClientSettings,
-  whenText,
 } from "../../../src/presentation/client-account.tsx";
 import { Alert, Text } from "../../../src/presentation/design-system.tsx";
 import {
@@ -54,6 +53,7 @@ import {
 } from "../../../src/presentation/workspace-labels.ts";
 import { signOut } from "../../sign-in/actions.ts";
 import { DataRequestForm, WithdrawRequestForm } from "./forms.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Privacy and data",
@@ -171,14 +171,16 @@ export default async function ClientDataPage() {
                   <div>
                     <p className="cx-st">{REQUEST_TYPE_LABELS[request.type]}</p>
                     <p className="cx-sd">
-                      {`Submitted ${whenText(request.submittedAt)}`}
+                      {"Submitted "}
+                      <LocalTime at={request.submittedAt} style="day-time" />
                     </p>
                     {request.details === null ? null : (
                       <p className="cx-sd">{`Your details: ${request.details}`}</p>
                     )}
                     {request.decidedAt === null ? null : (
                       <p className="cx-sd">
-                        {`Decided ${whenText(request.decidedAt)}`}
+                        {"Decided "}
+                        <LocalTime at={request.decidedAt} style="day-time" />
                       </p>
                     )}
                     {request.outcome === null ? null : (

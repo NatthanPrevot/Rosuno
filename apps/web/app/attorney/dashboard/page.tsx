@@ -70,6 +70,19 @@
 // a recorded determination, which listing does not use), each in plain words
 // with its next action; and, once listed, a line when no approved practice
 // area shows, which matters for the practice-area filters only.
+//
+// DEV-001 release 5 (pass 16e; hosted E2E D2, D5 and D6): the Overview says
+// first whether the attorney is listed: "Your listing" names each
+// jurisdiction where the profile is listed now, or says it isn't listed yet
+// with what's left per jurisdiction (the waitlist and a paused jurisdiction
+// in their own words, each fact with its next action), from the same
+// listings and readiness read as the Public profile's "Listing and what to
+// finish" card (read once, as before). "To finish" lists only what blocks
+// booking: no fee for any length (an optional length without a fee is not a
+// to-do) and no weekly hours (a date's extra hours are not weekly hours);
+// the area-filter line stays. Talk Now is called Talk Now, the next opening
+// is in the viewer's zone (the shared LocalTime) and counts are worded in
+// the singular or plural.
 
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
@@ -78,7 +91,7 @@ import type { ReactNode } from "react";
 
 import {
   isListed,
-  notListedGapsOf,
+  listingSummaryOf,
   resolveOwnListings,
   type OwnListingsView,
 } from "../../../src/application/attorney-listing.ts";
@@ -89,6 +102,7 @@ import {
   type QueueEntry,
 } from "../../../src/application/attorney-requests.ts";
 import {
+  hasWeeklyHours,
   resolveAttorneySchedule,
   type ScheduleView,
 } from "../../../src/application/attorney-schedule.ts";
@@ -141,9 +155,7 @@ import {
   AttorneyWorkspace,
   Calm,
   Card,
-  clockText,
   CountdownRing,
-  dayText,
   Pill,
   ringStepOf,
 } from "../../../src/presentation/attorney-workspace.tsx";
@@ -162,11 +174,12 @@ import {
 import {
   AREA_FILTER_NOTE,
   gapText,
+  listedInText,
 } from "../../../src/presentation/listing-labels.ts";
-import { formatInZone } from "../../../src/presentation/schedule-labels.ts";
 import {
   availabilityText,
   COMPLIANCE_ALERT_NOTE,
+  countText,
   DASHBOARD_INTRO,
   EARNINGS_NOTE,
   evidenceAgedText,
@@ -249,9 +262,12 @@ type Todo = {
   readonly action: string;
 };
 
-// What is left to finish after approval: each permitted length without a
-// current fee, no weekly hours, and each licensed jurisdiction where the
-// public profile is not listed. A read that could not be made says so.
+// What is left to finish after approval (DEV-001 release 5, pass 16e: only
+// what blocks booking): no current fee for any length (each length is
+// optional, so one without a fee is not a to-do), no weekly hours, and, once
+// listed, no approved practice area shown for the practice-area filters.
+// Whether the profile is listed, and what keeps it unlisted, is the listing
+// card's (ListingStatus). A read that could not be made says so.
 function todosOf(
   offers: OffersView | null,
   schedule: ScheduleView | null,
@@ -266,22 +282,18 @@ function todosOf(
       href: "/attorney/offers",
       action: "Open",
     });
-  } else if (offers.options !== null && offers.options.configured) {
-    for (const minutes of offers.options.durations) {
-      if (
-        !offers.current.some(
-          (offer) => offer.permitted && offer.durationMinutes === minutes,
-        )
-      ) {
-        todos.push({
-          key: `fee-${minutes}`,
-          title: `No fee set for ${durationText(minutes)}`,
-          detail: "Clients can’t request this length yet",
-          href: "/attorney/offers",
-          action: "Set fee",
-        });
-      }
-    }
+  } else if (
+    offers.options !== null &&
+    offers.options.configured &&
+    !offers.current.some((offer) => offer.permitted)
+  ) {
+    todos.push({
+      key: "fees",
+      title: "Set your fees",
+      detail: "Clients can’t request a consultation until a length has a fee",
+      href: "/attorney/offers",
+      action: "Set fees",
+    });
   }
   if (schedule === null || schedule.status !== "ready") {
     todos.push({
@@ -291,61 +303,19 @@ function todosOf(
       href: "/attorney/schedule",
       action: "Open",
     });
-  } else if (schedule.rules.length === 0) {
+  } else if (!hasWeeklyHours(schedule.rules)) {
     todos.push({
       key: "hours",
       title: "Add weekly hours",
-      detail: "No availability is set, so clients can’t schedule with you",
+      detail:
+        schedule.rules.length === 0
+          ? "No availability is set, so clients can’t schedule with you"
+          : "Without weekly hours, clients can schedule only on the dates you added hours for",
       href: "/attorney/schedule",
       action: "Add hours",
     });
   }
-  if (listings === null || listings.status !== "ready") {
-    todos.push({
-      key: "listing",
-      title: "Your listing could not be checked right now",
-      detail: "Open your public profile to see it.",
-      href: "/attorney/professional",
-      action: "Open",
-    });
-  } else {
-    // DEV-001 release 4: each fact that keeps the profile from being listed
-    // in a jurisdiction, from the listing readiness read, in plain words
-    // with its next action.
-    const licenseNumber = (id: string) =>
-      listings.licenses.find((license) => license.id === id)?.licenseNumber ??
-      null;
-    for (const listing of listings.listings) {
-      if (isListed(listing)) {
-        continue;
-      }
-      const gaps = notListedGapsOf(listing);
-      if (gaps === null) {
-        todos.push({
-          key: `listing-${listing.jurisdictionId}`,
-          title: `Not listed yet in ${listing.jurisdiction}`,
-          detail: "What’s missing could not be checked right now",
-          href: "/attorney/professional#professional-listing-title",
-          action: "Review",
-        });
-        continue;
-      }
-      gaps.forEach((gap, index) => {
-        const text = gapText(gap, {
-          jurisdiction: listing.jurisdiction,
-          approved: true,
-          licenseNumber,
-        });
-        todos.push({
-          key: `listing-${listing.jurisdictionId}-${index}`,
-          title: text.title,
-          detail: `Not listed in ${listing.jurisdiction} until this is done. ${text.detail}`,
-          href:
-            text.href ?? "/attorney/professional#professional-listing-title",
-          action: text.action ?? "Details",
-        });
-      });
-    }
+  if (listings !== null && listings.status === "ready") {
     // Needed for the practice-area filters only (never for being listed):
     // listed somewhere, but no approved practice area shows there.
     const listedRows = listings.listings.filter(
@@ -369,6 +339,125 @@ function todosOf(
     }
   }
   return todos;
+}
+
+// DEV-001 release 5 (pass 16e; hosted E2E D2): "Your listing": listed in
+// each jurisdiction where the profile is listed now, or not listed yet, with
+// each fact that keeps a jurisdiction unlisted in plain words and its next
+// action (the waitlist and a paused jurisdiction say there is nothing to do
+// now). From the listings the "To finish" reads already made; nothing is
+// read here.
+function ListingStatus({
+  listings,
+}: {
+  readonly listings: OwnListingsView | null;
+}) {
+  const summary = listingSummaryOf(listings);
+  const ready =
+    listings !== null && listings.status === "ready" ? listings : null;
+  const licenseNumber = (id: string) =>
+    ready?.licenses.find((license) => license.id === id)?.licenseNumber ?? null;
+  const first = summary?.listed[0] ?? null;
+  const listed = summary !== null && first !== null;
+  return (
+    <Card
+      id="dashboard-listing"
+      title="Your listing"
+      link={{
+        href: "/attorney/professional#professional-listing-title",
+        label: "Public profile",
+      }}
+      place="aw-listing"
+    >
+      {summary === null ? (
+        <p className="sm muted">
+          Whether you&apos;re listed could not be checked right now. Your public
+          profile shows it.
+        </p>
+      ) : (
+        <>
+          <div className="aw-listing__head">
+            <Pill tone={listed ? "success" : "warning"}>
+              {listed ? "Shown to clients" : "Not shown to clients yet"}
+            </Pill>
+            <span className="sm b">
+              {listed
+                ? listedInText(
+                    summary.listed.map((listing) => listing.jurisdiction),
+                  )
+                : summary.notListed.length === 0
+                  ? "No licence is recorded, so you aren’t listed anywhere yet"
+                  : "Not listed yet: what’s left"}
+            </span>
+            {first === null || ready === null ? null : (
+              <a
+                className="link sm"
+                href={`/attorneys/${ready.attorneyId}?jurisdiction=${first.jurisdictionId}`}
+              >
+                View your public profile
+              </a>
+            )}
+          </div>
+          {listed ? (
+            <p className="xs muted">
+              Clients can find you in the directory there.
+            </p>
+          ) : summary.notListed.length === 0 ? (
+            <p className="xs muted">
+              Add the licence you practise under; Rosuno verifies it.{" "}
+              <a className="link" href="/attorney/professional#add-claims">
+                Add a licence
+              </a>
+            </p>
+          ) : null}
+          {summary.notListed.length === 0 ? null : (
+            <ul className="w-feed aw-listing__rows">
+              {summary.notListed.map(({ listing, gaps }) => (
+                <li key={listing.jurisdictionId}>
+                  <span className="w-fd hold" aria-hidden="true"></span>
+                  <span className="col grow l-g0-minw0">
+                    <span className="sm">{`Not listed yet in ${listing.jurisdiction}`}</span>
+                    {gaps === null ? (
+                      <span className="xs muted">
+                        What’s missing could not be checked right now.
+                      </span>
+                    ) : (
+                      <ul className="aw-gaps">
+                        {gaps.map((gap, index) => {
+                          const text = gapText(gap, {
+                            jurisdiction: listing.jurisdiction,
+                            approved: true,
+                            licenseNumber,
+                          });
+                          return (
+                            <li key={index}>
+                              <span className="xs">{text.title}</span>
+                              <span className="xs muted">
+                                {` ${text.detail}`}
+                                {text.href === null ||
+                                text.action === null ? null : (
+                                  <>
+                                    {" "}
+                                    <a className="link" href={text.href}>
+                                      {text.action}
+                                    </a>
+                                  </>
+                                )}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </Card>
+  );
 }
 
 // DEV-001 release 4: the applicant hub, for an attorney not approved yet.
@@ -500,19 +589,26 @@ function NextUp({ entry }: { readonly entry: ConsultationEntry }) {
     <div className="w-next">
       <div className="row between l-g8">
         <span className="lbl">
-          {active
-            ? "Now"
-            : entry.bookingStart === null
-              ? "Next up"
-              : `Next up · ${dayText(entry.bookingStart)}`}
+          {active ? (
+            "Now"
+          ) : entry.bookingStart === null ? (
+            "Next up"
+          ) : (
+            <>
+              {"Next up · "}
+              <LocalTime at={entry.bookingStart} style="day" />
+            </>
+          )}
         </span>
         <Pill tone={state.tone}>{state.label}</Pill>
       </div>
       <div className="row aw-next-time">
         <span className="w-ntime num">
-          {entry.bookingStart === null
-            ? PATH_LABELS[entry.path]
-            : clockText(entry.bookingStart)}
+          {entry.bookingStart === null ? (
+            PATH_LABELS[entry.path]
+          ) : (
+            <LocalTime at={entry.bookingStart} style="time" />
+          )}
         </span>
       </div>
       <p className="xs muted">{consultationText(entry)}</p>
@@ -711,6 +807,9 @@ export default async function AttorneyDashboardPage({
     >
       <LiveRefresh seconds={15} />
       <p className="xs subtle aw-lead">{DASHBOARD_INTRO}</p>
+      {/* DEV-001 release 5 (pass 16e; hosted E2E D2): whether the attorney
+          is listed, first. */}
+      <ListingStatus listings={listings} />
       <div className="w-ov">
         <Card
           id="dashboard-requests"
@@ -1022,11 +1121,15 @@ export default async function AttorneyDashboardPage({
                   </span>
                   {availability.nextWindow === null ? null : (
                     <span className="xs muted">
-                      {`Next availability: ${formatInZone(availability.nextWindow.startsAt, availability.nextWindow.timezone ?? "UTC")}`}
+                      {"Next availability: "}
+                      <LocalTime
+                        at={availability.nextWindow.startsAt}
+                        style="day-time"
+                      />
                     </span>
                   )}
                   {availability.blackouts === 0 ? null : (
-                    <span className="xs muted">{`${availability.blackouts} blackout(s) in the same period.`}</span>
+                    <span className="xs muted">{`${countText(availability.blackouts, "blackout", "blackouts")} in the same period.`}</span>
                   )}
                 </span>
                 <a className="link sm" href="/attorney/schedule/week">

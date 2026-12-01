@@ -106,7 +106,6 @@ import {
   NO_ATTEMPTS,
   NO_OUTCOME,
   OUTCOME_RECORDED,
-  utcText,
 } from "../../../../src/presentation/discovery-labels.ts";
 import { REQUEST_STATE_LABELS } from "../../../../src/presentation/request-labels.ts";
 import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
@@ -122,9 +121,10 @@ import {
   VoiceMemoPlayer,
   VoiceMemoRecorder,
 } from "./forms.tsx";
+import { LocalTime } from "../../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
-  title: "Your Intake",
+  title: "Your legal matter",
   robots: { index: false, follow: false },
 };
 
@@ -160,10 +160,6 @@ const ALL_MATTERS = (
   </a>
 );
 
-function dateTime(timestamp: string): string {
-  return `${new Date(timestamp).toISOString().slice(0, 16).replace("T", " ")} UTC`;
-}
-
 // The saved answer to one question, in ordinary words.
 function answerText(question: QuestionView): string {
   if (question.kind === "jurisdictions") {
@@ -196,8 +192,8 @@ function VoiceMemoSection({ view }: { readonly view: VoiceMemoView }) {
         <>
           <Text>
             {memo.durationSeconds === null
-              ? "Your voice memo is saved with this Intake."
-              : `Your voice memo of ${memo.durationSeconds} seconds is saved with this Intake.`}
+              ? "Your voice memo is saved with this legal matter."
+              : `Your voice memo of ${memo.durationSeconds} seconds is saved with this legal matter.`}
           </Text>
           <VoiceMemoPlayer resourceId={memo.resourceId} />
         </>
@@ -212,7 +208,7 @@ function VoiceMemoSection({ view }: { readonly view: VoiceMemoView }) {
         <Text tone="muted">{VOICE_MEMO_NOT_CONFIGURED}</Text>
       ) : null}
       {recording.kind === "not-editable" && memo === null ? (
-        <Text tone="muted">No voice memo was added to this Intake.</Text>
+        <Text tone="muted">No voice memo was added to this legal matter.</Text>
       ) : null}
     </Stack>
   );
@@ -271,7 +267,9 @@ function ReferralSection({
                     ? "Not shown"
                     : ATTEMPT_PATH_LABELS[attempt.path]}
                 </td>
-                <td>{utcText(attempt.createdAt)}</td>
+                <td>
+                  <LocalTime at={attempt.createdAt} style="day-time" />
+                </td>
                 <td>
                   {attempt.outcomeRecorded ? OUTCOME_RECORDED : NO_OUTCOME}
                 </td>
@@ -468,9 +466,14 @@ export default async function ClientIntakePage({
         <Cluster>
           <ClientPill tone={state.tone}>{state.label}</ClientPill>
           <Text tone="muted">
-            {view.lastSavedAt === null
-              ? "Nothing saved yet."
-              : `Version ${view.latestRevision} saved ${dateTime(view.lastSavedAt)}.`}
+            {view.lastSavedAt === null ? (
+              "Nothing saved yet."
+            ) : (
+              <>
+                {`Version ${view.latestRevision} saved `}
+                <LocalTime at={view.lastSavedAt} style="day-time" />.
+              </>
+            )}
           </Text>
         </Cluster>
         {view.editable ? (
@@ -636,7 +639,7 @@ export default async function ClientIntakePage({
     return (
       <SitePage session={shell.session} signOut={signOut}>
         <ClientGate heading="Sign in to continue">
-          <p className="sm muted">Sign in to see your Intake.</p>
+          <p className="sm muted">Sign in to see your legal matter.</p>
           <a
             className="btn btn-ink"
             href={`/sign-in?continuation=%2Fclient%2Fintakes%2F${encodeURIComponent(intake)}`}

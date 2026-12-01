@@ -108,11 +108,11 @@ export const CHANGE_LABELS: Readonly<Record<IntakeChange, string>> =
   Object.freeze({
     revise: "Change my submitted answers",
     replace: "This is a different legal need",
-    resume: "Continue this Intake",
+    resume: "Continue this legal matter",
   });
 
 export const CHANGE_NOTE =
-  "Changing an Intake after it is submitted, starting a replacement for it, or continuing an expired Intake is not available yet. Your saved answers are kept either way.";
+  "Changing a legal matter after it is submitted, starting a replacement for it, or continuing an expired legal matter is not available yet. Your saved answers are kept either way.";
 
 export type OutcomeMessage = {
   readonly tone: Tone;
@@ -152,18 +152,18 @@ export function outcomeMessage(
       return {
         tone: "warning",
         title: "This page is out of date",
-        body: "Your Intake changed since this page was loaded. Reload the page to see the latest saved version, then try again.",
+        body: "Your legal matter changed since this page was loaded. Reload the page to see the latest saved version, then try again.",
       };
     case "version-not-allowed":
       return {
         tone: "warning",
         title: "The questions changed",
-        body: "Reload the page to see which questions apply to your Intake.",
+        body: "Reload the page to see which questions apply to your legal matter.",
       };
     case "not-editable":
       return {
         tone: "warning",
-        title: "This Intake can no longer be changed",
+        title: "This legal matter can no longer be changed",
         body: "It has been submitted, closed, or has expired. Your saved answers are kept.",
       };
     case "rate-limited":
@@ -176,13 +176,13 @@ export function outcomeMessage(
       return {
         tone: "success",
         title: "Submitted",
-        body: "Your Intake is submitted and kept exactly as you saved it.",
+        body: "Your legal matter is submitted and kept exactly as you saved it.",
       };
     case "already-submitted":
       return {
         tone: "information",
         title: "Already submitted",
-        body: "This Intake was already submitted.",
+        body: "This legal matter was already submitted.",
       };
     case "incomplete":
       return {
@@ -200,19 +200,19 @@ export function outcomeMessage(
       return {
         tone: "success",
         title: "Closed",
-        body: "Your Intake is closed. Its saved answers are kept.",
+        body: "Your legal matter is closed. Its saved answers are kept.",
       };
     case "already-closed":
       return {
         tone: "information",
         title: "Already closed",
-        body: "This Intake was already closed.",
+        body: "This legal matter was already closed.",
       };
     case "not-found":
       return {
         tone: "warning",
-        title: "Intake not found",
-        body: "We could not find that Intake in your workspace.",
+        title: "Legal matter not found",
+        body: "We could not find that legal matter in your workspace.",
       };
     case "outcome-unknown":
       return {
@@ -224,7 +224,7 @@ export function outcomeMessage(
       return {
         tone: "warning",
         title: "Sign in required",
-        body: "Sign in to continue with your Intake.",
+        body: "Sign in to continue with your legal matter.",
       };
     case "denied":
       return {
@@ -266,12 +266,12 @@ export function outcomeMessage(
       return {
         tone: "information",
         title: "Nothing to change",
-        body: "That change does not apply to this Intake as it is now.",
+        body: "That change does not apply to this legal matter as it is now.",
       };
     case "expired":
       return {
         tone: "warning",
-        title: "This Intake has expired",
+        title: "This legal matter has expired",
         body: "It is no longer offered for new attorney searches. Its saved answers are kept.",
       };
   }
@@ -300,7 +300,7 @@ export function suggestionMessage(
       return {
         tone: "information",
         title: "Suggestions are not available",
-        body: "Automatic suggestions are not available. You can complete and submit your Intake on your own; nothing is missing.",
+        body: "Automatic suggestions are not available. You can complete and submit your legal matter on your own; nothing is missing.",
       };
     case "conflict":
       return {
@@ -311,20 +311,20 @@ export function suggestionMessage(
     case "not-editable":
       return {
         tone: "warning",
-        title: "This Intake can no longer be changed",
+        title: "This legal matter can no longer be changed",
         body: "It has been submitted, closed, or has expired. Your saved answers are kept.",
       };
     case "not-found":
       return {
         tone: "warning",
-        title: "Intake not found",
-        body: "We could not find that Intake in your workspace.",
+        title: "Legal matter not found",
+        body: "We could not find that legal matter in your workspace.",
       };
     case "rate-limited":
       return {
         tone: "warning",
-        title: "No more suggestions for this Intake",
-        body: "This Intake has had as many suggestions as it can hold. You can continue on your own.",
+        title: "No more suggestions for this legal matter",
+        body: "This legal matter has had as many suggestions as it can hold. You can continue on your own.",
       };
     case "outcome-unknown":
       return {
@@ -336,7 +336,7 @@ export function suggestionMessage(
       return {
         tone: "warning",
         title: "Sign in required",
-        body: "Sign in to continue with your Intake.",
+        body: "Sign in to continue with your legal matter.",
       };
     case "denied":
       return {

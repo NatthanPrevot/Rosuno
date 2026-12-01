@@ -50,9 +50,9 @@ import {
   sharingLabel,
   TIMES_NOTE,
   uploaderLabel,
-  utcText,
 } from "../../../src/presentation/workspace-labels.ts";
 import { signOut } from "../../sign-in/actions.ts";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Your documents",
@@ -147,7 +147,8 @@ export default async function ClientDocumentsPage() {
                       {`${DOCUMENT_TYPE_LABELS[document.mimeType]}, ${byteSizeText(document.byteSize)}, ${document.versionLabel}`}
                     </th>
                     <td>
-                      {`${utcText(document.createdAt)} · ${uploaderLabel(document.uploadedBy, document.mine)}`}
+                      <LocalTime at={document.createdAt} style="day-time" />
+                      {` · ${uploaderLabel(document.uploadedBy, document.mine)}`}
                     </td>
                     <td>
                       <Status

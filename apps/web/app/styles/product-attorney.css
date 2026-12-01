@@ -80,6 +80,14 @@
   align-self: stretch;
   text-align: left;
 }
+/* DEV-001 release 5: a declined application's message from review staff, as written (its line breaks kept). */
+.aw .aw-gate__body .rz-ap-decline {
+  margin: 8px 0;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 /* The countdown ring in thirteen steps: twelfths of the response window still to run. */
 .aw .w-ring[data-step="0"] {
@@ -657,6 +665,12 @@
 .rz .rz-ap-needs__t {
   font-size: 14px;
   font-weight: 600;
+}
+/* DEV-001 release 5: an information request from review staff, as written (its line breaks kept). */
+.rz .rz-ap-ask {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 /* A step's or a status card's records: the design's paper rows with a pill and an action. */
 .rz .rz-ap-recs {
@@ -2684,7 +2698,8 @@
   outline-offset: 2px;
 }
 .aw .aw-others,
-.aw .aw-history {
+.aw .aw-history,
+.aw .aw-offer-prep {
   width: 100%;
   max-width: 960px;
   margin: 0 auto;
@@ -2845,4 +2860,505 @@
   .aw .aw-chooser .dur {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* ---------- DEV-001 release 5, pass 16b: the five-section application, the applicant workspace and the phone navigation ---------- */
+/* The section card's kicker row: the section's number and the quiet autosave indicator. */
+.rz .rz-ap-kickrow {
+  gap: 6px 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: -6px;
+}
+.rz .rz-as {
+  display: inline-flex;
+  align-items: center;
+  min-height: 18px;
+  font-size: 12.5px;
+  color: var(--subtle);
+}
+.rz .rz-as-i {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rz .rz-as-i::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.rz .rz-as-i[data-state="saving"] {
+  color: var(--muted);
+}
+.rz .rz-as-i[data-state="saved"] {
+  color: var(--live-ink);
+}
+.rz .rz-as-i[data-state="dirty"] {
+  color: #8a5a07;
+}
+.rz .rz-as-i[data-state="failed"] {
+  color: #9b2c21;
+}
+.rz .rz-as-retry {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.rz .rz-as-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 8px;
+}
+/* The progress rail: the gate first, then each section with its state in words. */
+.rz.rz-apply .rz-rail .vstep {
+  align-items: flex-start;
+}
+.rz.rz-apply .rz-rail .vstep .sn {
+  margin-top: 1px;
+}
+.rz .rz-rail__t {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.rz .rz-rail__s {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--subtle);
+}
+.rz .rz-rail__s[data-state="attention"] {
+  color: #8a5a07;
+}
+.rz .vstep.warn .sn {
+  background: #fbf1dc;
+  color: #8a5a07;
+  box-shadow: inset 0 0 0 1.5px #e2bc6a;
+}
+/* A finished section that is open now keeps its tick visible. */
+.rz .vstep.done.cur .sn {
+  background: var(--ink);
+  color: var(--rz-on-ink, #fff);
+  box-shadow: none;
+}
+.rz .rz-rail__gate {
+  margin-bottom: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.rz .rz-rail-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.rz .rz-rail-phone {
+  display: none;
+}
+@media (max-width: 760px) {
+  .rz.rz-apply .rz-rail-side {
+    display: none;
+  }
+  .rz .rz-rail-phone {
+    display: block;
+    border-radius: 14px;
+    background: var(--page);
+    box-shadow: inset 0 0 0 1px var(--line-2);
+  }
+  .rz .rz-rail-phone > summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "k o"
+      "t o";
+    align-items: center;
+    gap: 1px 12px;
+    min-height: 56px;
+    padding: 10px 14px;
+    list-style: none;
+    cursor: pointer;
+  }
+  .rz .rz-rail-phone > summary::-webkit-details-marker {
+    display: none;
+  }
+  .rz .rz-rail-phone__k {
+    grid-area: k;
+  }
+  .rz .rz-rail-phone__t {
+    grid-area: t;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .rz .rz-rail-phone__o {
+    grid-area: o;
+    font-weight: 500;
+    color: var(--accent);
+  }
+  .rz .rz-rail-phone[open] > summary {
+    border-bottom: 1px solid var(--line);
+  }
+  .rz .rz-rail-phone > .rz-rail {
+    margin: 0;
+    padding: 8px;
+    list-style: none;
+  }
+  .rz .rz-rail-phone .rz-rail li {
+    list-style: none;
+  }
+}
+/* Personal information: the account's own details, then the application's form. */
+.rz .rz-ap-acct {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.rz .rz-ap-acct > .lbl {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.rz .rz-ap-kv {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+}
+.rz .rz-ap-kv > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.rz .rz-ap-kv dt {
+  font-size: 12px;
+  color: var(--subtle);
+}
+.rz .rz-ap-kv dd {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .rz .rz-ap-kv {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rz .rz-ap-kv > div:last-child {
+    grid-column: 1 / -1;
+  }
+}
+.rz .rz-ap-prepnote {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.rz .rz-ap-subh {
+  margin-top: 8px;
+}
+/* Verification & documents: one card per practice area that asks for anything. */
+.rz .rz-vf-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rz .rz-vf-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+}
+.rz .rz-vf-head {
+  align-items: flex-start;
+  gap: 12px;
+}
+.rz .rz-vf-name {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.rz .rz-vf-docs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+/* A document as a tile (or an image previewed inline, from this site only). */
+.rz-docs {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rz-doc {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "icon text action"
+    "icon state action";
+  align-items: center;
+  gap: 2px 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--page);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.rz-doc__icon {
+  grid-area: icon;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 46px;
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--muted);
+}
+.rz-doc__img {
+  grid-area: icon;
+  width: 64px;
+  height: 64px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: var(--paper);
+}
+.rz-doc__t {
+  grid-area: text;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.rz-doc__n {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.rz-doc__f,
+.rz-doc__d {
+  font-size: 12px;
+  color: var(--muted);
+}
+.rz-doc__s {
+  grid-area: state;
+}
+.rz-doc__a {
+  grid-area: action;
+}
+@media (max-width: 560px) {
+  .rz-doc {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "icon text"
+      "icon state"
+      "action action";
+  }
+}
+/* DEV-001 pass 16c: an image's thumbnail opens a larger preview in place (a disclosure; no script). Open, the image
+   takes its own row at the tile's full width under the text. */
+.rz-doc__pv {
+  grid-area: icon;
+  min-width: 0;
+}
+.rz-doc__pvs {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  list-style: none;
+  cursor: zoom-in;
+  border-radius: 8px;
+}
+.rz-doc__pvs::-webkit-details-marker {
+  display: none;
+}
+.rz-doc__pvs:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rz-doc__pvl {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--accent);
+}
+.rz-doc__pv:not([open]) .rz-doc__pvl[data-when="open"],
+.rz-doc__pv[open] .rz-doc__pvl[data-when="closed"] {
+  display: none;
+}
+.rz-doc__full {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.rz-doc:has(> .rz-doc__pv[open]) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "text action"
+    "state action"
+    "icon icon";
+}
+.rz-doc__pv[open] {
+  margin-top: 8px;
+}
+.rz-doc__pv[open] > .rz-doc__pvs {
+  align-items: flex-start;
+  cursor: zoom-out;
+}
+.rz-doc__pv[open] .rz-doc__img {
+  width: 100%;
+  height: auto;
+  max-height: 70vh;
+  object-fit: contain;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+@media (max-width: 560px) {
+  .rz-doc:has(> .rz-doc__pv[open]) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "text"
+      "state"
+      "action"
+      "icon";
+  }
+}
+/* The applicant workspace's "Prepare your profile". */
+.rz .rz-prep {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 18px;
+  padding: 22px 24px;
+}
+.rz .rz-prep__h {
+  margin-top: 6px;
+}
+@media (max-width: 760px) {
+  .rz .rz-prep {
+    padding: 18px 16px;
+  }
+}
+.aw .rz-pe-app {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+}
+/* Practice areas not offered after approval, each with why. */
+.rz .rz-pa-closed,
+.aw .rz-pa-closed {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+  list-style: none;
+}
+/* The workspace navigation on a phone: one "Menu" line opening the whole list (above 700 px it is hidden). */
+.aw .aw-phonenav {
+  display: none;
+}
+@media (max-width: 700px) {
+  .aw .w-side > .w-nav {
+    display: none;
+  }
+  .aw .aw-phonenav {
+    display: block;
+    order: 4;
+    flex: 1 1 100%;
+    border-radius: 10px;
+    background: var(--page);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .aw .aw-phonenav > summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 14px;
+    list-style: none;
+    cursor: pointer;
+  }
+  .aw .aw-phonenav > summary::-webkit-details-marker {
+    display: none;
+  }
+  .aw .aw-phonenav > summary::after {
+    content: "";
+    width: 7px;
+    height: 7px;
+    margin-left: auto;
+    margin-top: -4px;
+    border-right: 1.5px solid var(--muted);
+    border-bottom: 1.5px solid var(--muted);
+    transform: rotate(45deg);
+  }
+  .aw .aw-phonenav[open] > summary::after {
+    margin-top: 4px;
+    transform: rotate(-135deg);
+  }
+  .aw .aw-phonenav__k {
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .aw .aw-phonenav__c {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+  }
+  .aw .aw-phonenav__list {
+    display: flex;
+    flex-direction: column;
+    padding: 4px 6px 8px;
+    border-top: 1px solid var(--line);
+  }
+  .aw .aw-phonenav__list .w-ni {
+    min-height: 44px;
+  }
+  .aw .aw-phonenav__group .w-ng {
+    padding: 8px 8px 2px;
+  }
+}
+
+/* DEV-001 release 5 (pass 16e; hosted E2E D2): the Overview's listing status, first, above the Overview grid (the
+   page's own column gap spaces it): the status pill, the line naming where the profile is listed (or that it isn't
+   yet) and the public profile link wrap as one row; each jurisdiction not listed lists what's left under it. */
+.aw .aw-listing__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+}
+.aw .aw-listing__head > .sm {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.aw .aw-listing__rows {
+  margin: 0;
 }

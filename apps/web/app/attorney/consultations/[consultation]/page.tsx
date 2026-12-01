@@ -108,7 +108,6 @@ import {
   Facts,
   ModalityTile,
   Pill,
-  whenText,
 } from "../../../../src/presentation/attorney-workspace.tsx";
 import {
   Alert,
@@ -488,10 +487,28 @@ export default async function AttorneyConsultationPage({
             items={[
               ...(record.startedAt === null
                 ? []
-                : ([["Started", whenText(record.startedAt)]] as const)),
+                : ([
+                    [
+                      "Started",
+                      <LocalTime
+                        key="started"
+                        at={record.startedAt}
+                        style="day-time"
+                      />,
+                    ],
+                  ] as const)),
               ...(record.endedAt === null
                 ? []
-                : ([["Ended", whenText(record.endedAt)]] as const)),
+                : ([
+                    [
+                      "Ended",
+                      <LocalTime
+                        key="ended"
+                        at={record.endedAt}
+                        style="day-time"
+                      />,
+                    ],
+                  ] as const)),
               ...(record.durationMinutes === null
                 ? []
                 : ([

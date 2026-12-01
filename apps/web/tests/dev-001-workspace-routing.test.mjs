@@ -552,6 +552,11 @@ test("DWR-6. an account with several roles lands on the highest one and sees lin
     ],
   );
   assert.equal(workspaceDestinationOf(all), workspacesOf(all)[0].href);
+  // DEV-001 release 5 (pass 16e; hosted E2E D1 and O4, the owner's
+  // directive: administrators must not appear as clients) re-pin, equally
+  // strict: the staff and attorney frames list no client workspace (the
+  // account page lists it, from workspacesOf above); the client area still
+  // lists the other workspaces.
   assert.deepEqual(accountSummaryOf(all, "staff"), {
     email: EMAIL,
     displayName: NAME,
@@ -560,7 +565,6 @@ test("DWR-6. an account with several roles lands on the highest one and sees lin
     standingHref: null,
     workspaces: [
       { href: "/attorney/application", label: "Attorney application" },
-      { href: "/client", label: "Client workspace" },
     ],
   });
   assert.deepEqual(accountSummaryOf(all, "attorney"), {
@@ -569,9 +573,17 @@ test("DWR-6. an account with several roles lands on the highest one and sees lin
     role: "Attorney account",
     standing: "Application under review",
     standingHref: "/attorney/application",
+    workspaces: [{ href: "/staff", label: "Staff workspace" }],
+  });
+  assert.deepEqual(accountSummaryOf(all, "client"), {
+    email: EMAIL,
+    displayName: NAME,
+    role: "Client account",
+    standing: null,
+    standingHref: null,
     workspaces: [
       { href: "/staff", label: "Staff workspace" },
-      { href: "/client", label: "Client workspace" },
+      { href: "/attorney/application", label: "Attorney application" },
     ],
   });
   // A client-only account in the attorney area is named a client account,
@@ -776,7 +788,14 @@ test("DWR-8. the attorney entry's registration records the hint 'attorney' on ac
     ["createAccount", { email: EMAIL, password: PHRASE }, "attorney"],
     ["readAccount", SUBJECT],
     ["usersOf", SUBJECT],
-    ["insertPendingUser", SUBJECT, "Synthetic Member"],
+    // DEV-001 release 5 (20261210050000): with the first and last names
+    // kept apart beside the joined display name.
+    [
+      "insertPendingUser",
+      SUBJECT,
+      "Synthetic Member",
+      { firstName: "Synthetic", lastName: "Member" },
+    ],
   ]);
   // The same User and Client profile are provisioned on either entry: the
   // account is canonical, and only the hint differs.
@@ -853,9 +872,15 @@ test("DWR-8. the attorney entry's registration records the hint 'attorney' on ac
 
 test("DWR-9. the design's names and acknowledgment are required and checked on the server before the abuse control or any provider is asked; no date of birth or age is asked", async () => {
   const valid = validateRegistrationDetails(form(BASE));
+  // DEV-001 release 5: and the two names as typed, kept apart.
   assert.deepEqual(valid, {
     ok: true,
-    value: { displayName: "Synthetic Member", registrationPath: "client" },
+    value: {
+      displayName: "Synthetic Member",
+      registrationPath: "client",
+      firstName: "Synthetic",
+      lastName: "Member",
+    },
   });
   assert.equal(
     validateRegistrationDetails(
@@ -1235,6 +1260,18 @@ export const ATTORNEY_PROFESSIONAL_SOURCES = UNUSABLE;
 export const PRACTICE_AREA_SOURCES = UNUSABLE;
 export const OFFER_SOURCES = UNUSABLE;
 export const ATTORNEY_SCHEDULE_SOURCES = UNUSABLE;
+// DEV-001 release 5 (pass 16b): the photo, read for "Prepare your profile"
+// only once the professional setup answered (never here).
+export const ATTORNEY_PHOTO_SOURCES = UNUSABLE;
+`,
+);
+// DEV-001 release 5 (pass 16b): the profile editor and photo panel of
+// "Prepare your profile" are drawn only once the professional setup answers,
+// which it never does here; the stand-ins say so if they ever are.
+statusWrite(
+  "professional-forms.mjs",
+  `export function ProfileEditor() { throw new Error("not reached"); }
+export function PhotoPanel() { throw new Error("not reached"); }
 `,
 );
 statusWrite(
@@ -1286,6 +1323,9 @@ statusWrite(
     {
       "react/jsx-runtime": jsxRuntime,
       "next/server": statusTarget("next-server.mjs"),
+      "../../../src/application/attorney-photo.ts": real(
+        "src/application/attorney-photo.ts",
+      ),
       "../../../src/application/attorney-professional.ts": real(
         "src/application/attorney-professional.ts",
       ),
@@ -1304,6 +1344,8 @@ statusWrite(
       "../../../src/infrastructure/identity/account-standing-source.ts":
         statusTarget("wiring.mjs"),
       "../../../src/infrastructure/offers/consultation-offer-adapter.ts":
+        statusTarget("wiring.mjs"),
+      "../../../src/infrastructure/professional/attorney-photo-adapter.ts":
         statusTarget("wiring.mjs"),
       "../../../src/infrastructure/professional/attorney-professional-adapter.ts":
         statusTarget("wiring.mjs"),
@@ -1324,7 +1366,11 @@ statusWrite(
       "../../../src/presentation/practice-area-labels.ts": real(
         "src/presentation/practice-area-labels.ts",
       ),
+      "../../../src/presentation/preview-facts.ts": real(
+        "src/presentation/preview-facts.ts",
+      ),
       "../../account/gate.ts": statusTarget("gate.mjs"),
+      "../professional/forms.tsx": statusTarget("professional-forms.mjs"),
     },
   ),
 );
@@ -1388,14 +1434,25 @@ test("DWR-13. the application status page: each stage is a coherent attorney pag
       state,
     );
     assert.equal(page.html.includes("w-app"), false, state);
+    // DEV-001 release 5 (pass 16b) re-pin: before approval the setup card
+    // is "Prepare your profile" (after the cards), and Talk Now is the
+    // fourth card; once approved, as before.
     let at = -1;
-    for (const card of [
-      "1 · Application",
-      "2 · Verification",
-      "3 · Practice areas",
-      "4 · Setup",
-      "5 · Talk Now",
-    ]) {
+    for (const card of state === "approved"
+      ? [
+          "1 · Application",
+          "2 · Verification",
+          "3 · Practice areas",
+          "4 · Setup",
+          "5 · Talk Now",
+        ]
+      : [
+          "1 · Application",
+          "2 · Verification",
+          "3 · Practice areas",
+          "4 · Talk Now",
+          "Prepare your profile What clients will see once you&#x27;re listed",
+        ]) {
       const next = page.text.indexOf(card);
       assert.ok(next > at, `${state}: ${card}`);
       at = next;
@@ -1414,11 +1471,18 @@ test("DWR-13. the application status page: each stage is a coherent attorney pag
     // as "Locked" to an applicant: weekly hours can be set now, and fees say
     // plainly that they open after approval.
     assert.equal(page.text.includes("Locked"), false, state);
+    // DEV-001 release 5 (owner decision register row 31): fees can be
+    // prepared before approval (shown to nobody until listed): the setup
+    // card says so before approval, and offers "Set fees" at every stage.
+    // DEV-001 pass 16b re-pin: before approval in "Prepare your profile",
+    // which says it isn't shown to clients yet.
+    assert.equal(page.text.includes("Fees after approval"), false, state);
     assert.equal(
-      page.text.includes("Fees after approval"),
+      page.text.includes("Not shown to clients yet"),
       state !== "approved",
       state,
     );
+    assert.ok(page.hrefs.includes("/attorney/offers"), state);
     assert.ok(page.hrefs.includes(expected.primary), state);
     assert.ok(
       page.text.includes(
@@ -1522,7 +1586,8 @@ test("DWR-14. the signed-in site header names no one role's pages, and the appli
   const apply = read("app/attorney/apply/page.tsx").replace(/\s+/g, " ");
   assert.ok(
     apply.includes(
-      "Next, you&apos;ll secure your account with an authenticator app, then add your licences. Starting an application doesn&apos;t verify or approve you, or make you visible to clients.",
+      // DEV-001 release 5 (pass 16b) re-pin: the first of the five sections.
+      "Next, you&apos;ll secure your account with an authenticator app, then start with your personal information. Starting an application doesn&apos;t verify or approve you, or make you visible to clients.",
     ),
   );
   // DEV-001 pass 7: naming the page's own route.
@@ -1547,14 +1612,17 @@ test("DWR-15. DEV-001 release 4: before approval a workspace-framed page shows t
     );
   const applicant = render("/attorney/practice-areas");
   const hrefs = [...applicant.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
-  assert.deepEqual(hrefs, [
-    "/",
+  // DEV-001 release 5 (pass 16b) re-pin: the applicant workspace's Overview
+  // first, and the phone navigation repeating the same links (only it is
+  // shown at 700 px and below).
+  const APPLICANT_HREFS = [
+    "/attorney/application",
     "/attorney/professional",
     "/attorney/practice-areas",
-    "/attorney/application",
     "/account/security?to=attorney",
     "/help",
-  ]);
+  ];
+  assert.deepEqual(hrefs, ["/", ...APPLICANT_HREFS, ...APPLICANT_HREFS]);
   assert.ok(
     applicant.includes(
       '<a class="w-ni on" href="/attorney/practice-areas" aria-current="page">',
@@ -1581,5 +1649,7 @@ test("DWR-15. DEV-001 release 4: before approval a workspace-framed page shows t
   assert.ok(
     page.includes('applicant={applying ? "/attorney/practice-areas" : null}'),
   );
-  assert.ok(page.includes('href="/attorney/professional?step=practice-areas"'));
+  assert.ok(
+    page.includes('href="/attorney/professional?section=practice-areas"'),
+  );
 });

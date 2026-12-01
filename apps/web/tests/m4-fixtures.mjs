@@ -923,6 +923,8 @@ const TRANSITIONS = {
   approve: ["under_review", "approved"],
   request_information: ["under_review", "applicant"],
   suspend: ["approved", "suspended"],
+  // DEV-001 release 5 (20261210010000): a declined application is removed.
+  decline: ["under_review", "removed"],
 };
 const RESOURCE_OF = {
   license: "license",
@@ -955,22 +957,49 @@ export function attorneyWritesFor(world, authId) {
     world.verification_evidence_subjects.some((s) => s[column] === id);
   const audit = (user, fields) => auditRow(world, user.id, "attorney", fields);
   const claimWrite = (table, column, snapshotKeys, id, expected, claim) => {
-    const ctx = own(["applicant"]);
+    // DEV-001 release 5 (20261210030000): an approved profile may add a new
+    // claim, and revise one under the applicant stage's own rule below.
+    const ctx = own(["applicant", "approved"]);
     if (ctx.refusal) {
       return ctx.refusal;
     }
     const now = stamp(world.tick());
+    // DEV-001 release 5, pass 16d (20261211010000): the licence key holds
+    // over the claims not withdrawn, and a jurisdiction and number belong to
+    // one attorney, withdrawn claims included.
+    const withdrawnLicence = (row) =>
+      (world.attorney_claim_withdrawals ?? []).some(
+        (w) => w.license_id === row.id,
+      );
     const duplicate = (row) =>
       table === "licenses" &&
       row.id !== id &&
       row.jurisdiction_id === claim.jurisdiction_id &&
-      row.license_number === claim.license_number;
+      row.license_number === claim.license_number &&
+      (row.attorney_id !== ctx.profile.id || !withdrawnLicence(row));
     const snapshot = (row) =>
       Object.fromEntries(snapshotKeys.map((k) => [k, row[k]]));
     if ((id === null) !== (expected === null)) {
       return outcome("invalid");
     }
     if (expected === null) {
+      // DEV-001 release 5 (20261210030000): the fixed abuse bounds on a new
+      // claim: 60 current of its kind (a withdrawn claim is not current) and
+      // 20 of its kind created in any 24 hours.
+      const mine = world[table].filter((r) => r.attorney_id === ctx.profile.id);
+      const withdrawn = new Set(
+        (world.attorney_claim_withdrawals ?? []).map((w) =>
+          table === "licenses" ? w.license_id : w.insurance_record_id,
+        ),
+      );
+      const createdMs = (r) =>
+        Date.parse(String(r.created_at).replace(/(\.\d{3})\d{3}/, "$1"));
+      if (
+        mine.filter((r) => !withdrawn.has(r.id)).length >= 60 ||
+        mine.filter((r) => createdMs(r) > world.now - 86_400_000).length >= 20
+      ) {
+        return outcome("rate_limited");
+      }
       if (world[table].some((r) => duplicate(r))) {
         return outcome("conflict");
       }
@@ -1027,7 +1056,9 @@ export function attorneyWritesFor(world, authId) {
   };
   return {
     saveProfileDetails: async (expectedStage, details) => {
-      const ctx = own(["applicant", "approved"]);
+      // DEV-001 release 5 (20261210030000): and under review, where the
+      // display name and years of experience must be as recorded.
+      const ctx = own(["applicant", "under_review", "approved"]);
       if (ctx.refusal) {
         return ctx.refusal;
       }
@@ -1035,8 +1066,14 @@ export function attorneyWritesFor(world, authId) {
         return outcome("locked");
       }
       if (
-        expectedStage === "approved" &&
+        (expectedStage === "approved" || expectedStage === "under_review") &&
         details.years_experience !== ctx.profile.years_experience
+      ) {
+        return outcome("invalid");
+      }
+      if (
+        expectedStage === "under_review" &&
+        details.display_name !== ctx.profile.display_name
       ) {
         return outcome("invalid");
       }
@@ -1054,7 +1091,10 @@ export function attorneyWritesFor(world, authId) {
           resourceId: ctx.profile.id,
           before,
           after: { ...details },
-          reasonCode: expectedStage === "approved" ? "presentation_only" : null,
+          reasonCode:
+            expectedStage === "approved" || expectedStage === "under_review"
+              ? "presentation_only"
+              : null,
         }),
       );
     },
@@ -1425,7 +1465,14 @@ export function staffWritesFor(world, authId) {
           after:
             intent === "request_information"
               ? { profile_state: to, message_to_applicant: message }
-              : { profile_state: to, staff_note: note },
+              : intent === "decline"
+                ? // DEV-001 release 5: the message and the staff note.
+                  {
+                    profile_state: to,
+                    message_to_applicant: message,
+                    staff_note: note,
+                  }
+                : { profile_state: to, staff_note: note },
           reasonCode: `staff_review_${intent}`,
         }),
       );

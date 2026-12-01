@@ -18,14 +18,21 @@
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
+import type { ReactNode } from "react";
 
 import { resolveBreakGlassAccess } from "../../../../src/application/break-glass.ts";
 import { BREAK_GLASS_SOURCES } from "../../../../src/infrastructure/privacy/privacy-adapter.ts";
-import {
-  outcomeLabelOf,
-  utcText,
-} from "../../../../src/presentation/completion-labels.ts";
+import { outcomeLabelOf } from "../../../../src/presentation/completion-labels.ts";
+import { consultationStateText } from "../../../../src/presentation/consultation-labels.ts";
 import { Alert } from "../../../../src/presentation/design-system.tsx";
+import {
+  documentSizeText,
+  documentTypeLabel,
+} from "../../../../src/presentation/document-tile.tsx";
+import {
+  LocalTime,
+  LocalZoneLabel,
+} from "../../../../src/presentation/local-time.tsx";
 import {
   BREAK_GLASS_ACCESS_NOTE,
   BREAK_GLASS_NOT_ACTIVE,
@@ -33,6 +40,8 @@ import {
   PARTICIPANT_ROLE_LABELS,
   SHARING_LABELS,
 } from "../../../../src/presentation/privacy-labels.ts";
+import { modalityText } from "../../../../src/presentation/request-labels.ts";
+import { TechnicalDetails } from "../../../../src/presentation/staff-record.tsx";
 import {
   Block,
   DenyCard,
@@ -49,8 +58,9 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-const timeOrNone = (value: string | null) =>
-  value === null ? "None" : utcText(value);
+// DEV-001 pass 16c: every time in the viewer's own zone.
+const timeOrNone = (value: string | null): ReactNode =>
+  value === null ? "None" : <LocalTime at={value} />;
 
 const BACK = { href: "/staff/break-glass", label: "Break-glass access" };
 
@@ -102,11 +112,17 @@ export default async function BreakGlassViewPage({
     );
   }
   const record = view.consultation;
-  const rows: [string, string][] = [
-    ["Consultation", record.consultationId],
-    ["State", record.state.replaceAll("_", " ")],
-    ["Kind", record.requestPath.replaceAll("_", " ")],
-    ["Modality", record.modality.replaceAll("_", " ")],
+  const rows: [string, ReactNode][] = [
+    ["State", consultationStateText(record.state)],
+    [
+      "Kind",
+      record.requestPath === "instant"
+        ? "Talk Now"
+        : record.requestPath === "scheduled"
+          ? "Scheduled"
+          : "Not recognised",
+    ],
+    ["Modality", modalityText(record.modality)],
     [
       "Duration",
       record.durationMinutes === null
@@ -119,29 +135,45 @@ export default async function BreakGlassViewPage({
     ["Ended", timeOrNone(record.endedAt)],
     [
       "Outcome",
-      outcomeLabelOf(record.outcomeCode) ?? record.outcomeCode ?? "None",
+      record.outcomeCode === null
+        ? "None"
+        : (outcomeLabelOf(record.outcomeCode) ?? "Outcome not recognised"),
     ],
   ];
   return (
     <RecordPanel
       titleId="staff-configuration-title"
       title="Break-glass view"
-      sub="Read-only · times in UTC"
+      sub={
+        <>
+          {"Read-only · "}
+          <LocalZoneLabel prefix="times in" />
+        </>
+      }
       pill={{ tone: "warning", label: "Break-glass access" }}
       back={BACK}
     >
       <KeyFact
         label="This access ends"
-        value={utcText(record.expiresAt)}
+        value={<LocalTime at={record.expiresAt} />}
         attention
       />
       <Block>
         <Alert tone="warning" title="Break-glass access" role="status">
-          {`${BREAK_GLASS_ACCESS_NOTE} This access ends ${utcText(record.expiresAt)}.`}
+          {`${BREAK_GLASS_ACCESS_NOTE} This access ends `}
+          <LocalTime at={record.expiresAt} />.
         </Alert>
       </Block>
       <Block title="Consultation record">
         <KeyValues items={rows} />
+        <TechnicalDetails
+          items={[
+            ["Consultation", record.consultationId],
+            ["State", record.state],
+            ["Kind", record.requestPath],
+            ["Modality", record.modality],
+          ]}
+        />
       </Block>
       <Block title="Messages">
         {record.olderMessagesNotShown ? (
@@ -150,7 +182,12 @@ export default async function BreakGlassViewPage({
         <Timeline
           items={record.messages.map((message) => ({
             key: message.id,
-            at: `${PARTICIPANT_ROLE_LABELS[message.senderRole]}, ${utcText(message.sentAt)}`,
+            at: (
+              <>
+                {`${PARTICIPANT_ROLE_LABELS[message.senderRole]}, `}
+                <LocalTime at={message.sentAt} />
+              </>
+            ),
             text: message.body,
           }))}
           none="There are no messages."
@@ -169,14 +206,15 @@ export default async function BreakGlassViewPage({
                 items={[
                   ["Uploaded by", PARTICIPANT_ROLE_LABELS[document.uploadedBy]],
                   ["Version", document.versionLabel ?? "None"],
-                  ["Type", document.mimeType ?? "Unknown"],
+                  ["Type", documentTypeLabel(document.mimeType ?? null)],
                   [
-                    "Size (bytes)",
-                    document.byteSize === null
-                      ? "Unknown"
-                      : String(document.byteSize),
+                    "Size",
+                    documentSizeText(document.byteSize ?? null) ?? "Unknown",
                   ],
-                  ["Uploaded", utcText(document.createdAt)],
+                  [
+                    "Uploaded",
+                    <LocalTime key="uploaded" at={document.createdAt} />,
+                  ],
                   ["Sharing", SHARING_LABELS[document.sharing]],
                 ]}
               />

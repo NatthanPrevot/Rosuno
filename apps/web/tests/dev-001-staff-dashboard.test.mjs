@@ -328,11 +328,14 @@ test("DASH-3. the headline figures: the first four the caller holds, in the desi
   assert.deepEqual(
     tiles.map((tile) => [tile.id, tile.value, tile.href]),
     [
-      ["awaiting", 3, "/staff/referrals"],
+      // DEV-001 release 5, pass 16c: each figure links to the filtered list
+      // it counts (the requests awaiting an attorney on the bookings page,
+      // which this caller holds; the approved attorneys).
+      ["awaiting", 3, "/staff/consultations?view=awaiting"], // DEV-001
       // Starting from now: the live one has started.
       ["upcoming", 2, "/staff/consultations?view=upcoming"],
       ["live", 1, "/staff/consultations?view=upcoming"],
-      ["talk-now", 2, "/staff/attorneys"],
+      ["talk-now", 2, "/staff/attorneys?section=approved"], // DEV-001
     ],
   );
   assert.equal(tiles[3].of, 5);

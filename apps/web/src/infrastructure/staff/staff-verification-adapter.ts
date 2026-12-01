@@ -26,6 +26,7 @@ import {
   withinDeadline,
 } from "../../application/professional-identity.ts";
 import {
+  CLAIM_WITHDRAWAL_COLUMNS,
   DISCIPLINE_COLUMNS,
   EVALUATION_COLUMNS,
   EVIDENCE_COLUMNS,
@@ -412,6 +413,25 @@ export function createStaffReads(
               .select(PROFILE_COLUMNS)
               .eq("id", attorneyId)
               .limit(2),
+          ),
+        // DEV-001 release 5 (20261210050000): the application's account, for
+        // a global verifier at aal2 (the database decides; no actor sent).
+        accountIdentityOf: async (attorneyId: string) =>
+          rowsResultOf(
+            await client.rpc("staff_attorney_account_identity", {
+              p_attorney_id: attorneyId,
+            }),
+          ),
+        // DEV-001 release 5 (20261210020000): the claims the applicant
+        // withdrew after a flag, under the withdrawals' own row policy.
+        claimWithdrawalsOf: async (attorneyId: string) =>
+          rowsResultOf(
+            await client
+              .from("attorney_claim_withdrawals")
+              .select(CLAIM_WITHDRAWAL_COLUMNS)
+              .eq("attorney_id", attorneyId)
+              .order("withdrawn_at")
+              .limit(MAX_ROWS),
           ),
         licensesOf: (attorneyId: string) => ofAttorney("license", attorneyId),
         insuranceOf: (attorneyId: string) =>

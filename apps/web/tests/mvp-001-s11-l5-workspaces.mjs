@@ -731,7 +731,8 @@ insert into public.discipline_records (attorney_id, jurisdiction_id, opened_at, 
         allShown: !dashboard.includes("This section could not be shown right now."),
         next: dashboard.includes("Next consultation"),
         pending: dashboard.includes("No requests are awaiting your decision."),
-        availability: dashboard.includes("availability window(s) in the next 14 days"),
+        // DEV-001 release 5 (pass 16e; hosted E2E D6): the count in the singular or plural.
+        availability: /\d+ availability windows? in the next 14 days/.test(dashboard),
         complianceDate: dashboard.includes("Next recorded end or evidence date:"),
       },
       history: {

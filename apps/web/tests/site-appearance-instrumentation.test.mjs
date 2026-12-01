@@ -521,6 +521,9 @@ test("SI-6 no stylesheet selects a data-rz attribute; the three hook tokens are 
     // DEV-001 pass 10 (PASS3 N-C12): the slot calendar's chosen date and
     // time, the canonical radio forms of the owner's .cal .d.sel and .slot.on
     // below, read the same hook with the same literal fallback.
+    // DEV-001 release 5 (pass 16b): a finished application section that is
+    // open keeps its tick visible on the ink circle.
+    "app/styles/product-attorney.css | .rz .vstep.done.cur .sn | color: var(--rz-on-ink, #fff)",
     "app/styles/product-client.css | .rz .rz-slotcal .cal .d.av:has(input:checked) | color: var(--rz-on-ink, #fff)",
     "app/styles/product-client.css | .rz .rz-slotcal .slot:has(input:checked) | color: var(--rz-on-ink, #fff)",
     "app/styles/product-staff.css | .W.st button.btn-ink | color: var(--rz-on-ink, #fff)",

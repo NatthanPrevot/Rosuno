@@ -354,6 +354,65 @@ export function readInsurance(row: unknown): InsuranceRecord | null {
   );
 }
 
+// DEV-001 release 5 (20261210020000): one licence or insurance claim the
+// applicant withdrew after review staff flagged it, with the corrected claim
+// that replaced it when one was given. The claim itself is never changed.
+export const CLAIM_WITHDRAWAL_COLUMNS =
+  "id, attorney_id, license_id, insurance_record_id, replacement_license_id, replacement_insurance_record_id, withdrawn_at";
+
+export type ClaimWithdrawalRecord = {
+  readonly id: string;
+  readonly attorneyId: string;
+  readonly kind: "license" | "insurance";
+  readonly recordId: string;
+  readonly replacementId: string | null;
+  readonly withdrawnAt: string;
+};
+
+export function readClaimWithdrawal(
+  row: unknown,
+): ClaimWithdrawalRecord | null {
+  const read = readRow(
+    row,
+    CLAIM_WITHDRAWAL_COLUMNS,
+    {
+      id: isUuid,
+      attorney_id: isUuid,
+      license_id: nullable(isUuid),
+      insurance_record_id: nullable(isUuid),
+      replacement_license_id: nullable(isUuid),
+      replacement_insurance_record_id: nullable(isUuid),
+      withdrawn_at: isTimestamp,
+    },
+    (f) => f,
+  );
+  if (read === null) {
+    return null;
+  }
+  const license = read.get("license_id") as string | null;
+  const insurance = read.get("insurance_record_id") as string | null;
+  const licenseReplacement = read.get("replacement_license_id") as
+    string | null;
+  const insuranceReplacement = read.get("replacement_insurance_record_id") as
+    string | null;
+  // Exactly one claim, and a replacement only of the same kind.
+  if (
+    (license === null) === (insurance === null) ||
+    (license === null && licenseReplacement !== null) ||
+    (insurance === null && insuranceReplacement !== null)
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    id: read.get("id") as string,
+    attorneyId: read.get("attorney_id") as string,
+    kind: license !== null ? "license" : "insurance",
+    recordId: (license ?? insurance) as string,
+    replacementId: license !== null ? licenseReplacement : insuranceReplacement,
+    withdrawnAt: read.get("withdrawn_at") as string,
+  });
+}
+
 export type DisciplineRecord = {
   readonly id: string;
   readonly attorneyId: string;

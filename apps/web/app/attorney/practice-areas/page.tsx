@@ -18,6 +18,10 @@
 // attorney's practice areas are one card per area and jurisdiction with its
 // pill and next action (the details a draft needs filled in on the card),
 // instead of tables split by state, in plain words.
+// DEV-001 release 5, pass 16b: after approval the picker offers only the
+// licensed jurisdictions Rosuno is open in (a waitlisted or paused one is
+// named with why), as the Public profile's Practice areas card does, and
+// each page links to the other.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -126,7 +130,10 @@ export default async function PracticeAreasPage() {
     >
       {applying ? (
         <p className="sm">
-          <a className="link" href="/attorney/professional?step=practice-areas">
+          <a
+            className="link"
+            href="/attorney/professional?section=practice-areas"
+          >
             Back to your application
           </a>
         </p>
@@ -145,7 +152,10 @@ export default async function PracticeAreasPage() {
             You choose practice areas in each jurisdiction where you hold a
             licence, so add your licence first.{" "}
             {applying ? (
-              <a className="link" href="/attorney/professional?step=licences">
+              <a
+                className="link"
+                href="/attorney/professional?section=credentials"
+              >
                 Add a licence
               </a>
             ) : (
@@ -159,7 +169,7 @@ export default async function PracticeAreasPage() {
             Rosuno hasn&apos;t configured practice areas yet. Please come back
             later.
           </Alert>
-        ) : (
+        ) : applying ? (
           <CatalogPicker
             jurisdictions={view.jurisdictions.map((j) => ({
               value: j.id,
@@ -172,6 +182,29 @@ export default async function PracticeAreasPage() {
             waitlisted={view.jurisdictions
               .filter((j) => j.waitlist)
               .map((j) => j.id)}
+          />
+        ) : view.jurisdictions.every((j) => j.waitlist || j.paused === true) ? (
+          <Text tone="muted">
+            Rosuno isn&apos;t taking new practice-area requests in the states
+            where you&apos;re licensed right now; see below for each state.
+          </Text>
+        ) : (
+          <CatalogPicker
+            jurisdictions={view.jurisdictions
+              .filter((j) => !j.waitlist && j.paused !== true)
+              .map((j) => ({ value: j.id, label: j.name }))}
+            practiceAreas={view.practiceAreas}
+            subcategories={view.subcategories}
+            blocked={view.startBlocked}
+            applicant={false}
+            closed={view.jurisdictions
+              .filter((j) => j.waitlist || j.paused === true)
+              .map((j) => ({
+                name: j.name,
+                reason: j.waitlist
+                  ? ("waitlist" as const)
+                  : ("paused" as const),
+              }))}
           />
         )}
       </Card>
@@ -194,7 +227,9 @@ export default async function PracticeAreasPage() {
                 {j.name}: licence on file
                 {j.waitlist
                   ? "; Rosuno isn’t open to clients there yet, so approved areas show once it opens"
-                  : ""}
+                  : j.paused === true
+                    ? "; Rosuno has paused requests there for now, and approved areas there are kept as they are"
+                    : ""}
               </li>
             ))}
           </ul>

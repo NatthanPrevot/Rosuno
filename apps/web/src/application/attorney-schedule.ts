@@ -249,6 +249,13 @@ export function displayZoneOf(rules: readonly RuleView[]): string {
   return rules[0]?.timezone ?? "UTC";
 }
 
+// DEV-001 release 5 (pass 16e; hosted E2E D5): whether weekly hours are set:
+// an active weekly (recurring) rule, as the schedule page's weekly switches
+// show them. A date's extra hours (a one-time rule) are not weekly hours.
+export function hasWeeklyHours(rules: readonly RuleView[]): boolean {
+  return rules.some((rule) => rule.kind === "recurring");
+}
+
 const LOCAL_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 export function isLocalTime(value: unknown): value is string {
@@ -934,7 +941,7 @@ export async function switchInstantMode(
 ): Promise<ScheduleActionState> {
   const intent = readFormFields(formData).get("instant");
   if (intent !== "on" && intent !== "off") {
-    return invalid({ submit: ["Choose to turn Instant mode on or off."] });
+    return invalid({ submit: ["Choose to turn Talk Now on or off."] });
   }
   return withWrites(sources, async (writes) =>
     settle(await attempt(() => writes.setInstant(intent === "on")), {

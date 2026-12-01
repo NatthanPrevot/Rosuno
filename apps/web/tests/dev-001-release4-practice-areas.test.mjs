@@ -405,11 +405,21 @@ test("R4-PA5. the page and the wizard step: the catalog picker (tabs per jurisdi
   );
   assert.ok(forms.includes("useForm(startRequests)"));
   const cards = codeOf(read("app/attorney/practice-areas/cards.tsx"));
+  // DEV-001 release 5 (pass 16b) re-pin: in the application's practice
+  // areas section a draft's card holds its specializations and note only
+  // (what configuration requires is under Verification & documents);
+  // elsewhere the whole draft form, as before; nothing while read only.
   assert.ok(
     cards.includes(
-      '{!readOnly && request !== null && request.state === "draft" ? (',
+      '{!readOnly &&\n            request !== null &&\n            request.state === "draft" &&\n            verificationHref !== null ? (',
     ),
   );
+  assert.ok(
+    cards.includes(
+      ') : !readOnly && request !== null && request.state === "draft" ? (',
+    ),
+  );
+  assert.ok(cards.includes('fields="specializations"'));
   assert.ok(cards.includes("idPrefix={`pa-${request.id}`}"));
   const actions = codeOf(read("app/attorney/practice-areas/actions.ts"));
   assert.ok(

@@ -30,6 +30,13 @@
 // history (the professional setup's own history read and the listing
 // readiness read, after the compliance read, each deciding access again).
 // Dates are calendar dates in words, instants in the viewer's own zone.
+//
+// DEV-001 release 5 (the owner's directive of 2026-11-30: attorneys declare
+// further licensed jurisdictions after approval): the licences and
+// insurance cards link an approved attorney to "Add a licence" and "Add
+// insurance" on the Public profile page, where claims are entered (this
+// page still changes nothing); a claim withdrawn after a flag is listed as
+// withdrawn.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -104,6 +111,21 @@ function dateWords(value: string | null | undefined): string | null {
 }
 
 // A claim's review in plain words (the applicant status page's pills).
+// DEV-001 release 5: a claim withdrawn after a flag says so first.
+function claimPillOf(claim: {
+  readonly verification: ClaimVerification;
+  readonly withdrawal?: { readonly replacementId: string | null } | null;
+}) {
+  if (claim.withdrawal !== undefined && claim.withdrawal !== null) {
+    return (
+      <StatusPill tone="neutral">
+        {claim.withdrawal.replacementId === null ? "Withdrawn" : "Replaced"}
+      </StatusPill>
+    );
+  }
+  return checkPill(claim.verification);
+}
+
 function checkPill(verification: ClaimVerification) {
   switch (verification) {
     case "source_checked":
@@ -172,6 +194,7 @@ function StatusCard({
   pill,
   wide = false,
   note,
+  more,
   children,
 }: {
   readonly id: string;
@@ -180,6 +203,8 @@ function StatusCard({
   readonly pill?: ReactNode;
   readonly wide?: boolean;
   readonly note?: ReactNode;
+  // DEV-001 release 5: a link below the list (where to add more).
+  readonly more?: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
@@ -200,6 +225,7 @@ function StatusCard({
         {pill}
       </div>
       <ul className="rz-ap-recs">{children}</ul>
+      {more === undefined ? null : more}
       {note === undefined ? null : <p className="xs subtle">{note}</p>}
     </section>
   );
@@ -348,7 +374,10 @@ export default async function AttorneyCompliancePage() {
                 ) : listed.length === 0 ? (
                   <>
                     {"Clients can’t find you in the directory yet. "}
-                    <a className="link" href="/attorney/dashboard">
+                    <a
+                      className="link"
+                      href="/attorney/dashboard#dashboard-listing"
+                    >
                       See what’s missing
                     </a>
                   </>
@@ -396,6 +425,20 @@ export default async function AttorneyCompliancePage() {
                 ? WAITLIST_NOTE
                 : "Rosuno checks each licence with the licensing authority."
             }
+            more={
+              // DEV-001 release 5: an approved attorney adds a licence on
+              // the Public profile page.
+              setup.stage === "approved" && setup.canAddClaims === true ? (
+                <p className="sm">
+                  <a className="link" href="/attorney/professional#add-claims">
+                    Add a licence
+                  </a>
+                  {
+                    " for another jurisdiction. Where you're listed now doesn't change."
+                  }
+                </p>
+              ) : undefined
+            }
           >
             {setup.licenses.length === 0 ? (
               <RecordRow title="No licence is on record." />
@@ -417,7 +460,7 @@ export default async function AttorneyCompliancePage() {
                     ]
                       .filter((part) => part !== null)
                       .join(" · ")}
-                    pill={checkPill(license.verification)}
+                    pill={claimPillOf(license)}
                   />
                 );
               })
@@ -428,6 +471,16 @@ export default async function AttorneyCompliancePage() {
             name="Verification"
             title="Insurance"
             note="Rosuno checks each policy against its documents."
+            more={
+              setup.stage === "approved" && setup.canAddClaims === true ? (
+                <p className="sm">
+                  <a className="link" href="/attorney/professional#add-claims">
+                    Add insurance
+                  </a>
+                  {" for a newly licensed jurisdiction."}
+                </p>
+              ) : undefined
+            }
           >
             {setup.insurance.length === 0 ? (
               <RecordRow title="No insurance is on record." />
@@ -450,7 +503,7 @@ export default async function AttorneyCompliancePage() {
                             ? `Covered from ${from}`
                             : `Covered ${from} – ${until}`
                     }
-                    pill={checkPill(record.verification)}
+                    pill={claimPillOf(record)}
                   />
                 );
               })

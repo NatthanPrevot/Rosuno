@@ -78,9 +78,11 @@ const ATTORNEY = "00000000-0000-4000-8000-000000000010";
 
 test("R4-PE1. the editor holds the form's own values and posts the same fields to the existing save action; the preview is the real directory card (the module the directory renders) and the profile page, updated from those values, with no booking link", () => {
   const forms = codeOf(read("app/attorney/professional/forms.tsx"));
+  // DEV-001 release 5 (pass 16b) re-pin: the card's details type moved with
+  // the preview facts (src/presentation/preview-facts.ts).
   assert.ok(
     forms.includes(
-      'import {\n  AttorneyCard,\n  type AttorneyCardDetails,\n} from "../../../src/presentation/attorney-card.tsx";',
+      'import { AttorneyCard } from "../../../src/presentation/attorney-card.tsx";',
     ),
   );
   for (const directoryPage of [
@@ -135,27 +137,42 @@ test("R4-PE1. the editor holds the form's own values and posts the same fields t
 });
 
 test("R4-PE2. the preview's other facts come only from the page's public reads: the public profile read where the profile is listed (else approved practice areas only, no availability and no offers) and the published photo only (never one waiting for review); both the application's About you step and the Public profile use the editor", () => {
-  const page = codeOf(read("app/attorney/professional/page.tsx"));
+  // DEV-001 release 5 (pass 16b) re-pin: the facts are built in the shared
+  // module (src/presentation/preview-facts.ts); the Public profile hands it
+  // the listed preview, and the applicant workspace's "Prepare your
+  // profile" (which replaced the application's About you step) none.
+  const facts = codeOf(read("src/presentation/preview-facts.ts"));
   assert.ok(
-    page.includes(
+    facts.includes(
       'photo.status === "ready" && photo.photo?.state === "published"',
     ),
   );
-  assert.ok(page.includes('.filter((m) => m.status === "authorised")'));
+  assert.ok(facts.includes('.filter((m) => m.status === "authorised")'));
   assert.ok(
-    page.includes("availableNow: listed?.view.profile.availableNow ?? false,"),
+    facts.includes("availableNow: listed?.view.profile.availableNow ?? false,"),
   );
   assert.ok(
-    page.includes("listed !== null && listed.view.profile.windows.length > 0,"),
+    facts.includes(
+      "listed !== null && listed.view.profile.windows.length > 0,",
+    ),
   );
-  assert.ok(page.includes("photoUrl: listed?.photoUrl ?? published,"));
-  assert.ok(page.includes("facts={previewFactsOf(view, areas, photo, null)}"));
+  assert.ok(facts.includes("photoUrl: listed?.photoUrl ?? published,"));
+  const page = codeOf(read("app/attorney/professional/page.tsx"));
+  const workspace = codeOf(read("app/attorney/application/page.tsx"));
+  assert.ok(
+    workspace.includes(
+      'facts={previewFactsOf(\n            ready,\n            areas,\n            photo ?? { status: "unavailable" },\n            null,\n          )}',
+    ),
+  );
   assert.ok(
     page.includes("facts={previewFactsOf(view, areas, photo, preview)}"),
   );
-  assert.equal(page.match(/<ProfileEditor\b/g).length, 2);
-  assert.doesNotMatch(page, /<DetailsForm\b/);
-  assert.doesNotMatch(page, /style=\{|dangerouslySetInnerHTML/);
+  assert.equal(page.match(/<ProfileEditor\b/g).length, 1);
+  assert.equal(workspace.match(/<ProfileEditor\b/g).length, 1);
+  for (const source of [page, workspace]) {
+    assert.doesNotMatch(source, /<DetailsForm\b/);
+    assert.doesNotMatch(source, /style=\{|dangerouslySetInnerHTML/);
+  }
 });
 
 test("R4-PE3. the profile page preview shows exactly the values it is given (name, headline, biography, years, jurisdiction, approved areas, availability, public offers), the photo only through the photo route, initials otherwise, and a booking box that is never a control", async () => {

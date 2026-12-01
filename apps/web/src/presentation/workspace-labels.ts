@@ -88,7 +88,10 @@ export const ATTORNEY_NAVIGATION_LABEL = "Attorney workspace";
 // Shared
 // ---------------------------------------------------------------------------
 
-export const TIMES_NOTE = "Times are shown in UTC and come from the server.";
+// DEV-001 release 5, pass 16c: the pages that say it show every time in
+// the viewer's own zone.
+export const TIMES_NOTE =
+  "Times are shown in your own time zone and come from the server.";
 
 export const MESSAGING_STATUS_LABELS: Readonly<Record<MessagingStatus, Label>> =
   Object.freeze({
@@ -160,7 +163,7 @@ export const DATA_INTRO =
   "The kinds of records your account holds, as counts. Nothing here shows their content; each is shown on its own page of your workspace.";
 export const DATA_CATEGORY_LABELS: Readonly<Record<DataCategory, string>> =
   Object.freeze({
-    intakes: "Intakes",
+    intakes: "Legal matters",
     requests: "Consultation requests",
     consultations: "Consultations",
     documents: "Documents you uploaded",
@@ -188,23 +191,35 @@ export function pendingText(instant: number, scheduled: number): string {
   return `${total} awaiting your decision (${instant} as soon as possible, ${scheduled} at a scheduled time).`;
 }
 
+// DEV-001 release 5 (pass 16e; hosted E2E D6): the product's name for
+// Instant mode, Talk Now, as everywhere else in the workspace.
 export function instantText(
   on: boolean | null,
   configured: boolean | null,
 ): string {
   if (on === null) {
-    return "Instant mode status could not be read.";
+    return "Talk Now status could not be read.";
   }
   if (configured === false && !on) {
-    return "Instant mode has not been configured for the platform yet.";
+    return "Talk Now hasn’t been set up on Rosuno yet.";
   }
-  return on ? "Instant mode is on." : "Instant mode is off.";
+  return on ? "Talk Now is on." : "Talk Now is off.";
+}
+
+// DEV-001 release 5 (pass 16e; hosted E2E D6): a count with its noun in the
+// singular or the plural, never "(s)".
+export function countText(
+  count: number,
+  singular: string,
+  plural: string,
+): string {
+  return `${count} ${count === 1 ? singular : plural}`;
 }
 
 export function availabilityText(windows: number, days: number): string {
   return windows === 0
     ? `No availability in the next ${days} days.`
-    : `${windows} availability window(s) in the next ${days} days.`;
+    : `${countText(windows, "availability window", "availability windows")} in the next ${days} days.`;
 }
 
 export const EARNINGS_NOTE =
@@ -214,34 +229,54 @@ export const NO_EARNINGS = "No earnings are recorded yet.";
 export function unacknowledgedText(count: number): string {
   return count === 0
     ? "No notification is waiting for your acknowledgement."
-    : `${count} notification(s) waiting for your acknowledgement.`;
+    : `${countText(count, "notification", "notifications")} waiting for your acknowledgement.`;
 }
 
 export function openComplaintsText(count: number): string {
   return count === 0
     ? "No reported problem is open."
-    : `${count} reported problem(s) not yet resolved.`;
+    : `${countText(count, "reported problem", "reported problems")} not yet resolved.`;
 }
 
 export const COMPLIANCE_ALERT_NOTE =
   "Dates come from your own records. No reminder period is applied: a date is shown as passed or as the next date ahead.";
 
 export function lapsedText(count: number): string {
-  return `${count} licence or insurance record(s) past their recorded end date.`;
+  return count === 1
+    ? "1 licence or insurance record past its recorded end date."
+    : `${count} licence or insurance records past their recorded end date.`;
 }
 
 export function evidenceAgedText(count: number): string {
-  return `${count} record(s) whose latest verification evidence has reached the age the current eligibility policy states.`;
+  return `${countText(count, "record", "records")} whose latest verification evidence has reached the age the current eligibility policy states.`;
 }
 
 export function openFindingsText(count: number): string {
-  return `${count} discipline finding(s) recorded without a resolved date.`;
+  return `${countText(count, "discipline finding", "discipline findings")} recorded without a resolved date.`;
+}
+
+// DEV-001 release 5 (pass 16e; hosted E2E D6): a calendar date (a record's
+// own date, with no time of day) in words, the same in every time zone, as
+// Compliance & readiness writes it ("Dec 29, 2026"); anything else as given.
+export function calendarDateWords(value: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return value;
+  }
+  const at = new Date(`${value}T00:00:00Z`);
+  return Number.isNaN(at.getTime())
+    ? value
+    : new Intl.DateTimeFormat("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        timeZone: "UTC",
+      }).format(at);
 }
 
 export function nextDateText(date: string | null): string {
   return date === null
     ? "No end or evidence date ahead is recorded."
-    : `Next recorded end or evidence date: ${date}.`;
+    : `Next recorded end or evidence date: ${calendarDateWords(date)}.`;
 }
 
 export const HISTORY_INTRO =

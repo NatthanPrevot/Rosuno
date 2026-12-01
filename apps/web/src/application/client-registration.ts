@@ -39,6 +39,16 @@ export type RegistrationCredentials = {
 export type RegistrationDetails = {
   readonly displayName: string;
   readonly registrationPath: RegistrationPath;
+  // DEV-001 release 5 (20261210050000): the first and last names as typed
+  // (outer white space removed), stored apart beside the joined name.
+  readonly firstName?: string;
+  readonly lastName?: string;
+};
+
+// DEV-001 release 5: the names the pending User records apart.
+export type RegistrationNames = {
+  readonly firstName: string;
+  readonly lastName: string;
 };
 
 // What a trusted abuse-control layer decides for one registration attempt.
@@ -98,6 +108,8 @@ export type RegistrationProvisioning = {
   readonly insertPendingUser: (
     accountId: string,
     displayName: string,
+    // DEV-001 release 5: and the first and last names, stored apart.
+    names?: RegistrationNames,
   ) => Promise<RowsResult>;
   readonly clientProfilesOf: (userId: string) => Promise<RowsResult>;
   readonly insertClientProfile: (userId: string) => Promise<RowsResult>;
@@ -358,6 +370,8 @@ export function validateRegistrationDetails(
       registrationPath: registrationPathOf(
         path.length === 1 ? path[0] : undefined,
       ),
+      firstName: first,
+      lastName: last,
     }),
   };
 }
@@ -576,7 +590,14 @@ async function provisionPendingRegistration(
   // An insert that fails or answers anything unexpected cannot be proven to
   // be this request's own, so the attempt stops there.
   const inserted = await exactUser(
-    () => provisioning.insertPendingUser(account.id, details.displayName),
+    () =>
+      details.firstName === undefined || details.lastName === undefined
+        ? provisioning.insertPendingUser(account.id, details.displayName)
+        : // DEV-001 release 5: with the first and last names kept apart.
+          provisioning.insertPendingUser(account.id, details.displayName, {
+            firstName: details.firstName,
+            lastName: details.lastName,
+          }),
     account.id,
     PENDING,
   );

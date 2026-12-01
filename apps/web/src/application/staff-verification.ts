@@ -70,6 +70,7 @@ import {
   readEvaluation,
   readEvidence,
   readEvidenceSubject,
+  readClaimWithdrawal,
   readExact,
   readInsurance,
   readJurisdiction,
@@ -174,6 +175,13 @@ export type StaffReads = {
     name: string | null,
   ) => Promise<RowsResult>;
   readonly attorneyProfileById: (attorneyId: string) => Promise<RowsResult>;
+  // DEV-001 release 5 (20261210050000): the attorney's account (the User's
+  // display, first and last name and the Auth email), for a global verifier
+  // at aal2 only: staff_attorney_account_identity(p_attorney_id).
+  readonly accountIdentityOf?: (attorneyId: string) => Promise<RowsResult>;
+  // DEV-001 release 5 (20261210020000): the claims the applicant withdrew
+  // after a flag, under the withdrawals' own row policy.
+  readonly claimWithdrawalsOf?: (attorneyId: string) => Promise<RowsResult>;
   readonly licensesOf: (attorneyId: string) => Promise<RowsResult>;
   readonly insuranceOf: (attorneyId: string) => Promise<RowsResult>;
   readonly disciplineOf: (attorneyId: string) => Promise<RowsResult>;
@@ -228,7 +236,8 @@ export type AuthorisationDecision = {
 
 export type ReviewTransition = {
   readonly from: "under_review" | "approved";
-  readonly to: "approved" | "applicant" | "suspended";
+  // DEV-001 release 5: and removed (a declined application, final).
+  readonly to: "approved" | "applicant" | "suspended" | "removed";
 };
 
 // The database generates the evidence id (PS section 2.2; MVP-001 S1 SCH-1).
@@ -1045,7 +1054,35 @@ export type RecordView = {
   readonly evidence: readonly EvidenceView[];
   readonly canRecordFinding: boolean;
   readonly canDecide: boolean;
+  // DEV-001 release 5: a licence or insurance claim the applicant withdrew
+  // after a flag (and the claim that replaced it, if any), or the claim a
+  // correction replaced; null otherwise. A withdrawn claim takes no evidence.
+  readonly withdrawal?: {
+    readonly withdrawnAt: string;
+    readonly replacementId: string | null;
+  } | null;
+  readonly replacesId?: string | null;
+  // DEV-001 release 5, pass 16d: a corrected licence that keeps the
+  // jurisdiction and number of the withdrawn licence it replaces (both read
+  // in the caller's scope); false otherwise.
+  readonly replacesSameNumber?: boolean;
+  // DEV-001 release 5, pass 16e: a licence added as a plain new claim (not a
+  // correction) with the jurisdiction and number of one of the attorney's
+  // own withdrawn licences (both in the caller's scope): that withdrawn
+  // licence's id (the most recently withdrawn when there are several); null
+  // otherwise.
+  readonly sameNumberAsId?: string | null;
 };
+
+// DEV-001 release 5: the account an application belongs to (the name it was
+// registered with and its email address), for a global verifier only.
+export type AccountIdentityView =
+  | {
+      readonly status: "ready";
+      readonly name: string | null;
+      readonly email: string;
+    }
+  | { readonly status: "unavailable" };
 
 // DEV-001 release 4: the reported licence statuses the eligibility policy in
 // force names (the qualifying list first, then every other status its lists
@@ -1108,6 +1145,8 @@ export type StaffReviewView =
         readonly stage: ProfileState;
         readonly transitions: readonly ReviewIntent[];
       } | null;
+      // DEV-001 release 5: with the global scope only (else null).
+      readonly account?: AccountIdentityView | null;
       readonly records: readonly RecordView[];
       readonly assessments: readonly AssessmentView[];
       readonly evaluations: readonly EvaluationView[];
@@ -1147,6 +1186,8 @@ export const REVIEW_INTENTS = Object.freeze([
   "approve",
   "request_information",
   "suspend",
+  // DEV-001 release 5: decline an application under review (removed, final).
+  "decline",
 ] as const);
 export type ReviewIntent = (typeof REVIEW_INTENTS)[number];
 
@@ -1160,6 +1201,7 @@ const TRANSITIONS: Readonly<Record<ReviewIntent, ReviewTransition>> =
       to: "applicant",
     }),
     suspend: Object.freeze({ from: "approved", to: "suspended" }),
+    decline: Object.freeze({ from: "under_review", to: "removed" }),
   });
 
 function intentsFrom(stage: ProfileState): readonly ReviewIntent[] {
@@ -1546,6 +1588,12 @@ function historyOf(rows: readonly unknown[]): readonly HistoryView[] | null {
     const after = f.get("after_snapshot");
     const state = snapshotText(after, "profile_state");
     const message = snapshotText(after, "message_to_applicant");
+    // DEV-001 release 5: a stage change to removed carrying a message to the
+    // applicant is a declined application (staff_change_profile_stage).
+    const declined =
+      action === AUDIT_ACTIONS.profileStateChanged &&
+      state === "removed" &&
+      typeof message === "string";
     const detail = [
       typeof state === "string"
         ? `Stage: ${STAGE_WORDS[state] ?? "Recorded"}`
@@ -1556,7 +1604,9 @@ function historyOf(rows: readonly unknown[]): readonly HistoryView[] | null {
       at: Date.parse(at),
       view: Object.freeze({
         occurredAt: at,
-        action: HISTORY_LABELS[action] ?? "Recorded change",
+        action: declined
+          ? "Application declined by review staff"
+          : (HISTORY_LABELS[action] ?? "Recorded change"),
         detail: detail.filter((part) => part !== "").join(". "),
       }),
     });
@@ -1595,6 +1645,58 @@ function evaluationViewOf(
     result: evaluation.result,
     evaluatedAt: evaluation.evaluatedAt,
     factors: Object.freeze(factors),
+  });
+}
+
+// DEV-001 release 5: the one row of staff_attorney_account_identity, read
+// strictly: the name the account registered with (its first and last name,
+// else its display name) and its email address.
+export const ACCOUNT_IDENTITY_COLUMNS = Object.freeze([
+  "attorney_id",
+  "user_id",
+  "display_name",
+  "first_name",
+  "last_name",
+  "email",
+]);
+
+const ACCOUNT_UNAVAILABLE: AccountIdentityView = Object.freeze({
+  status: "unavailable",
+});
+
+export function accountIdentityOf(
+  result: unknown,
+  attorneyId: string,
+): AccountIdentityView {
+  const rows = rowsOf(result);
+  if (rows === null || rows.length !== 1) {
+    return ACCOUNT_UNAVAILABLE;
+  }
+  const f = readExact(rows[0], ACCOUNT_IDENTITY_COLUMNS);
+  const text = (value: unknown) =>
+    typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+  const email = f?.get("email");
+  if (
+    f === null ||
+    f.get("attorney_id") !== attorneyId ||
+    !isUuid(f.get("user_id")) ||
+    typeof email !== "string" ||
+    email.trim() === "" ||
+    ![f.get("display_name"), f.get("first_name"), f.get("last_name")].every(
+      (value) => value === null || typeof value === "string",
+    )
+  ) {
+    return ACCOUNT_UNAVAILABLE;
+  }
+  const first = text(f.get("first_name"));
+  const last = text(f.get("last_name"));
+  return Object.freeze({
+    status: "ready",
+    name:
+      first !== null && last !== null
+        ? `${first} ${last}`
+        : text(f.get("display_name")),
+    email: email.trim(),
   });
 }
 
@@ -1751,8 +1853,76 @@ export async function resolveStaffReview(
     }
     const findingsOpen = FINDING_STAGES.includes(gating.state);
     const decisionsOpen = DECISION_STAGES.includes(gating.state);
+    // DEV-001 release 5: the claims the applicant withdrew after a flag,
+    // under the withdrawals' own row policy (the claim's jurisdiction).
+    const withdrawals =
+      reads.claimWithdrawalsOf === undefined
+        ? []
+        : listOf(
+            await attempt(() => reads.claimWithdrawalsOf!(attorneyId)),
+            readClaimWithdrawal,
+          );
+    if (withdrawals === null) {
+      return UNAVAILABLE;
+    }
+    const withdrawalOf = (recordId: string) =>
+      withdrawals.find(
+        (entry) =>
+          entry.attorneyId === attorneyId && entry.recordId === recordId,
+      ) ?? null;
+    const replacedBy = (recordId: string) =>
+      withdrawals.find(
+        (entry) =>
+          entry.attorneyId === attorneyId && entry.replacementId === recordId,
+      )?.recordId ?? null;
+    // DEV-001 release 5, pass 16d: whether a corrected licence keeps the
+    // jurisdiction and number of the withdrawn licence it replaces (both in
+    // the caller's scope).
+    const keepsNumberOf = (record: AnyRecord, replacedId: string | null) => {
+      const replaced =
+        replacedId === null
+          ? undefined
+          : visible.find(
+              (v) => v.kind === "license" && v.record.id === replacedId,
+            );
+      return (
+        replaced !== undefined &&
+        replaced.record.jurisdictionId === record.jurisdictionId &&
+        (replaced.record as LicenseRecord).licenseNumber ===
+          (record as LicenseRecord).licenseNumber
+      );
+    };
+    // DEV-001 release 5, pass 16e: the attorney's own withdrawn licence with
+    // the same jurisdiction and number as a licence added as a plain new
+    // claim (not a correction, and not itself withdrawn), both in the
+    // caller's scope; the most recently withdrawn when there are several.
+    const sameNumberAsOf = (record: AnyRecord): string | null => {
+      if (withdrawalOf(record.id) !== null || replacedBy(record.id) !== null) {
+        return null;
+      }
+      const number = (record as LicenseRecord).licenseNumber;
+      const matches = visible
+        .filter(
+          (v) =>
+            v.kind === "license" &&
+            v.record.id !== record.id &&
+            v.record.jurisdictionId === record.jurisdictionId &&
+            (v.record as LicenseRecord).licenseNumber === number &&
+            withdrawalOf(v.record.id) !== null,
+        )
+        .map((v) => ({
+          id: v.record.id,
+          at: Date.parse(withdrawalOf(v.record.id)?.withdrawnAt ?? ""),
+        }))
+        .sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
+      return matches[0]?.id ?? null;
+    };
     const records: RecordView[] = visible.map(({ kind, record }) => {
       const { title, details } = recordDetails(kind, record, areaNames);
+      const withdrawal =
+        kind === "license" || kind === "insurance"
+          ? withdrawalOf(record.id)
+          : null;
       const evidence = [...(evidenceByRecord.get(record.id) ?? [])].sort(
         (a, b) => Date.parse(b.retrievedAt) - Date.parse(a.retrievedAt),
       );
@@ -1793,11 +1963,25 @@ export async function resolveStaffReview(
             } satisfies EvidenceView),
           ),
         ),
-        canRecordFinding: findingsOpen,
+        canRecordFinding: findingsOpen && withdrawal === null,
         canDecide:
           kind === "practice_area_authorisation" &&
           decisionsOpen &&
           (record as PracticeAuthorisationRecord).status === "requested",
+        withdrawal:
+          withdrawal === null
+            ? null
+            : Object.freeze({
+                withdrawnAt: withdrawal.withdrawnAt,
+                replacementId: withdrawal.replacementId,
+              }),
+        replacesId:
+          kind === "license" || kind === "insurance"
+            ? replacedBy(record.id)
+            : null,
+        replacesSameNumber:
+          kind === "license" && keepsNumberOf(record, replacedBy(record.id)),
+        sameNumberAsId: kind === "license" ? sameNumberAsOf(record) : null,
       } satisfies RecordView);
     });
     const assessedJurisdictions = [
@@ -1835,6 +2019,15 @@ export async function resolveStaffReview(
     }
     let history: readonly HistoryView[] = Object.freeze([]);
     let submission: Submission | null = null;
+    // DEV-001 release 5: the account the application belongs to, with the
+    // global scope only; a read that fails says so on its own line.
+    let account: AccountIdentityView | null = null;
+    if (scope.global && reads.accountIdentityOf !== undefined) {
+      account = accountIdentityOf(
+        await attempt(() => reads.accountIdentityOf!(attorneyId)),
+        attorneyId,
+      );
+    }
     if (scope.global) {
       const rows = rowsOf(
         await attempt(() => provisioning.profileHistoryOf(attorneyId)),
@@ -1860,6 +2053,7 @@ export async function resolveStaffReview(
               stage: profile.state,
               transitions: intentsFrom(profile.state),
             }),
+      account,
       records: Object.freeze(records),
       assessments: Object.freeze(assessments),
       evaluations: Object.freeze(
@@ -3092,9 +3286,10 @@ export async function changeProfileStage(
     }
     const collected: Collected = { errors: {} };
     // A request for information carries only its message to the applicant;
-    // approval and suspension carry an optional staff-only note.
+    // approval and suspension carry an optional staff-only note. DEV-001
+    // release 5: a decline carries both, the message required.
     const message =
-      intent === "request_information"
+      intent === "request_information" || intent === "decline"
         ? requiredText(
             collected,
             formData,

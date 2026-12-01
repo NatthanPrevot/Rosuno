@@ -132,6 +132,16 @@ export function claimStateOf(record: RecordView): Label {
         return { label: "Recorded", tone: "neutral" };
     }
   }
+  // DEV-001 release 5: a claim the applicant withdrew after a flag.
+  if (record.withdrawal !== undefined && record.withdrawal !== null) {
+    return {
+      label:
+        record.withdrawal.replacementId === null
+          ? "Withdrawn by the applicant"
+          : "Replaced by the applicant",
+      tone: "neutral",
+    };
+  }
   const latest = record.evidence[0];
   if (latest === undefined) {
     return { label: "Claimed · no evidence yet", tone: "neutral" };
@@ -150,7 +160,17 @@ export function claimStateOf(record: RecordView): Label {
 // design's document asks (a certificate of good standing, the insurance
 // declarations page, more detail about a discipline record) are not offered:
 // the applicant has no way to upload or reply to them yet. "Something else"
-// and the message stay for anything else.
+// and the message stay for anything else. DEV-001 release 5: a claim whose
+// latest evidence records a discrepancy can now be corrected or withdrawn by
+// the applicant, so it is offered too (never one already withdrawn).
+// DEV-001 release 5, pass 16c (the owner's directive: the asks match the
+// five-section application): the profile ask names the application's own
+// Personal information (the name shown to clients and years in practice);
+// the headline and the about text are prepared in the applicant's
+// workspace, not reviewed, so they are no longer asked for here.
+export const PERSONAL_INFORMATION_ASK =
+  "Check and correct your personal information: the name shown to clients and your years in practice";
+
 export function informationAsksOf(records: readonly RecordView[]): string[] {
   const asks: string[] = [];
   const add = (ask: string) => {
@@ -158,9 +178,15 @@ export function informationAsksOf(records: readonly RecordView[]): string[] {
       asks.push(ask);
     }
   };
+  const flagged = (record: RecordView) =>
+    record.evidence[0]?.discrepancy === true &&
+    (record.withdrawal === undefined || record.withdrawal === null);
   for (const record of records) {
     if (record.kind === "license" && record.evidence.length === 0) {
       add(`Check and correct your licence details · ${record.jurisdiction}`);
+    }
+    if (record.kind === "license" && flagged(record)) {
+      add(`Correct or withdraw your licence · ${record.jurisdiction}`);
     }
   }
   const insurance = records.filter((record) => record.kind === "insurance");
@@ -171,9 +197,102 @@ export function informationAsksOf(records: readonly RecordView[]): string[] {
     if (record.evidence.length === 0) {
       add(`Check and correct your insurance details · ${record.jurisdiction}`);
     }
+    if (flagged(record)) {
+      add(`Correct or withdraw your insurance · ${record.jurisdiction}`);
+    }
   }
-  add("Complete your profile: name, headline and about you");
+  add(PERSONAL_INFORMATION_ASK);
   return asks;
+}
+
+// DEV-001 release 5, pass 16c (the owner's directive: the record is too long
+// to work with): what is waiting on staff in one line (the records still on
+// file that can take evidence and have none, the practice areas with a
+// request open for a decision, and the application's own decision while it
+// is under review), what the line says when nothing is, and the record's
+// sections for its index (Application and Information request only with the
+// profile in scope, as the record shows them).
+export function waitingOnStaffOf({
+  toVerify,
+  toDecide,
+  applicationDecision,
+}: {
+  readonly toVerify: number;
+  readonly toDecide: number;
+  readonly applicationDecision: boolean;
+}): string[] {
+  const items: string[] = [];
+  if (toVerify > 0) {
+    items.push(
+      `${toVerify} ${toVerify === 1 ? "record" : "records"} to verify`,
+    );
+  }
+  if (toDecide > 0) {
+    items.push(
+      `${toDecide} practice ${toDecide === 1 ? "area" : "areas"} to decide`,
+    );
+  }
+  if (applicationDecision) {
+    items.push("the application decision");
+  }
+  return items;
+}
+
+export function nothingWaitingOf(stage: ProfileState | null): string {
+  return stage === "applicant"
+    ? "nothing right now; the application is with the applicant."
+    : "nothing right now.";
+}
+
+export const RECORD_SECTIONS = Object.freeze([
+  { href: "#staff-review-status", label: "Status", profile: false },
+  { href: "#staff-review-application", label: "Application", profile: true },
+  { href: "#staff-review-records", label: "Verification", profile: false },
+  { href: "#staff-review-areas", label: "Practice areas", profile: false },
+  { href: "#staff-review-documents", label: "Documents", profile: false },
+  { href: "#staff-review-assessment", label: "Eligibility", profile: false },
+  {
+    href: "#staff-review-information",
+    label: "Information request",
+    profile: true,
+  },
+] as const);
+
+export function recordSectionsOf(
+  profileInScope: boolean,
+): readonly { readonly href: string; readonly label: string }[] {
+  return RECORD_SECTIONS.filter(
+    (section) => profileInScope || !section.profile,
+  ).map(({ href, label }) => ({ href, label }));
+}
+
+// DEV-001 release 5, pass 16b: a targeted flag's line in the information
+// request ("<item>: <what needs correcting>"), on one line and within the
+// composer's own bound for an item (200 characters); the page-local event
+// that carries it from the record's item to the composer.
+export const FLAG_EVENT = "rosuno:information-flag";
+export const FLAG_LINE_MAX = 200;
+
+export function flagLineOf(subject: string, issue: string): string {
+  const clean = (value: string) => value.replace(/\s+/g, " ").trim();
+  return `${clean(subject)}: ${clean(issue)}`.slice(0, FLAG_LINE_MAX);
+}
+
+// The standard ask a targeted flag starts from, for one item of the
+// record: what the applicant can do about it in the application today.
+export function flagSuggestionOf(record: RecordView): string {
+  if (record.kind === "practice_area_authorisation") {
+    return "Tell us more about your practice in this area";
+  }
+  const flagged = record.evidence[0]?.discrepancy === true;
+  if (record.kind === "license") {
+    return flagged
+      ? "Correct or withdraw this licence"
+      : "Check and correct the licence details";
+  }
+  return flagged
+    ? "Correct or withdraw this policy"
+    : "Check and correct the policy details";
 }
 
 // The evidence form's choices (the keys are the application's own).
@@ -197,8 +316,10 @@ export const EVIDENCE_RESULT_LABELS: Readonly<Record<EvidenceResult, string>> =
 // The record's decisions, in the design's order, each available or not
 // with the reason. The intents offered are the use case's own (from the
 // profile stage); nothing here widens them.
+// DEV-001 release 5: "Decline application" (the owner's directive) takes the
+// place of the disabled "Not approved".
 export type DecisionKey =
-  "approve" | "request_information" | "not_approved" | "suspend" | "determine";
+  "approve" | "request_information" | "decline" | "suspend" | "determine";
 
 export type Decision = {
   readonly key: DecisionKey;
@@ -211,7 +332,7 @@ export const DECISION_LABELS: Readonly<Record<DecisionKey, string>> =
   Object.freeze({
     approve: "Approve application",
     request_information: "Request more information",
-    not_approved: "Not approved",
+    decline: "Decline application",
     suspend: "Suspend",
     determine: "Determine eligibility",
   });
@@ -268,13 +389,7 @@ export function decisionsOf({
   const decisions: Decision[] = [
     intent("approve"),
     intent("request_information"),
-    {
-      key: "not_approved",
-      label: DECISION_LABELS.not_approved,
-      available: false,
-      reason:
-        "The records have no “not approved” decision yet; return the application for more information instead.",
-    },
+    intent("decline"),
   ];
   if (stage === "approved") {
     decisions.push(intent("suspend"));

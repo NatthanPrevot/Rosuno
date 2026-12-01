@@ -634,13 +634,18 @@ test("M4-AZ4. an attorney's own submission, suspension, or newly linked evidence
   assert.equal(request.status, "refused");
 });
 
-test("M4-AU6. the outcome reader is strict: only the five fixed outcomes or a database refusal count, and anything thrown or malformed is unknown", async () => {
+// DEV-001 release 5 (pass 16a corrections, L5): a sixth fixed outcome,
+// rate_limited (the claim writes' abuse bounds); every other answer is read
+// exactly as strictly as before.
+test("M4-AU6. the outcome reader is strict: only the six fixed outcomes or a database refusal count, and anything thrown or malformed is unknown", async () => {
   const answers = [
     [{ kind: "outcome", outcome: "applied" }, "applied"],
     [{ kind: "outcome", outcome: "denied" }, "denied"],
     [{ kind: "outcome", outcome: "locked" }, "locked"],
     [{ kind: "outcome", outcome: "conflict" }, "conflict"],
     [{ kind: "outcome", outcome: "invalid" }, "invalid"],
+    [{ kind: "outcome", outcome: "rate_limited" }, "rate_limited"],
+    [{ kind: "outcome", outcome: "rate-limited" }, "unknown"],
     [{ kind: "rejected" }, "rejected"],
     [{ kind: "unreadable" }, "unknown"],
     [{ kind: "outcome", outcome: "saved" }, "unknown"],

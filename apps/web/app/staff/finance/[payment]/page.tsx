@@ -47,6 +47,10 @@ import {
 import { staffConsultationPathFor } from "../../../../src/application/consultation-outcomes.ts";
 import { FINANCE_SOURCES } from "../../../../src/infrastructure/payments/payment-adapter.ts";
 import { Table } from "../../../../src/presentation/design-system.tsx";
+import { severityLabelOf } from "../../../../src/presentation/exception-labels.ts";
+import { codeWordsOf } from "../../../../src/presentation/operations-labels.ts";
+import { REQUEST_STATE_LABELS } from "../../../../src/presentation/request-labels.ts";
+import { TechnicalDetails } from "../../../../src/presentation/staff-record.tsx";
 import {
   ENTRY_TYPE_LABELS,
   moneyText,
@@ -125,7 +129,15 @@ export default async function FinancePaymentPage({
       paymentId,
     ) ?? null;
   const { payment, ledger, receipts, refundable } = view;
-  const requestText = `${payment.requestPath === "instant" ? "Talk Now" : "Scheduled"} request, ${payment.requestState.replaceAll("_", " ")} (${payment.requestId})`;
+  // DEV-001 pass 16c: the request in words (its identifier under Technical
+  // details).
+  const requestText = `${payment.requestPath === "instant" ? "Talk Now" : "Scheduled"} request · ${
+    Object.hasOwn(REQUEST_STATE_LABELS, payment.requestState)
+      ? REQUEST_STATE_LABELS[
+          payment.requestState as keyof typeof REQUEST_STATE_LABELS
+        ].label
+      : "state not recognised"
+  }`;
   const refundableNow =
     payment.state === "captured" || payment.state === "partially_refunded";
   const remaining = Object.fromEntries(
@@ -257,9 +269,16 @@ export default async function FinancePaymentPage({
           ]}
         />
       </Block>
+      {/* DEV-001 pass 16c: the identifiers the payment was made under,
+          under Technical details (they are identifiers, not words). */}
       <Block title="Provenance">
-        <KeyValues
+        <p className="st-emd">
+          The jurisdiction, regulatory mode and policy versions this payment was
+          made under are kept with it.
+        </p>
+        <TechnicalDetails
           items={[
+            ["Request", payment.requestId],
             ["Jurisdiction", payment.jurisdictionId],
             ["Regulatory Mode", payment.regulatoryModeId],
             ...POLICY_TYPES.map(
@@ -309,7 +328,7 @@ export default async function FinancePaymentPage({
           items={receipts.map((receipt) => ({
             key: receipt.eventReference,
             at: <LocalTime at={receipt.receivedAt} />,
-            text: `${receipt.eventType}: ${receipt.processing.replaceAll("_", " ")}`,
+            text: `${codeWordsOf(receipt.eventType)} · ${codeWordsOf(receipt.processing).toLowerCase()}`,
           }))}
           none="No provider event is recorded for this payment."
         />
@@ -326,7 +345,7 @@ export default async function FinancePaymentPage({
               at: <LocalTime at={event.detectedAt} />,
               text: (
                 <>
-                  {`${DISPUTE_EVENT_LABELS[event.eventType]} · ${event.severity} · `}
+                  {`${DISPUTE_EVENT_LABELS[event.eventType]} · ${severityLabelOf(event.severity).toLowerCase()} · `}
                   {event.status === "resolved" ? (
                     <>
                       {"resolved "}

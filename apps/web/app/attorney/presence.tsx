@@ -235,10 +235,9 @@ function TalkSwitch({
           {refused === null && listed === false && !on && approved === true ? (
             <>
               {" "}
-              <a
-                className="link"
-                href="/attorney/dashboard#dashboard-availability"
-              >
+              {/* DEV-001 release 5 (pass 16e): what keeps the profile
+                  unlisted is the Overview's listing card. */}
+              <a className="link" href="/attorney/dashboard#dashboard-listing">
                 See what’s missing
               </a>
             </>
