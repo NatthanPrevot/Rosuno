@@ -424,13 +424,16 @@ export function ApplicationRecord({
     record.withdrawal !== undefined && record.withdrawal !== null;
   // DEV-001 release 5, pass 16d: a claim named by another claim's row links
   // to its own row in this list (when it is in the caller's scope).
-  const claimLink = (recordId: string | null | undefined): ReactNode => {
+  const claimLink = (
+    recordId: string | null | undefined,
+    unseen: string,
+  ): ReactNode => {
     const record =
       recordId === null || recordId === undefined
         ? undefined
         : view.records.find((entry) => entry.id === recordId);
     return record === undefined ? (
-      "another claim"
+      unseen
     ) : (
       <a className="st-link" href={`#finding-${record.id}`}>
         {claimTitleOf(record)}
@@ -954,7 +957,10 @@ export function ApplicationRecord({
                       ) : (
                         <>
                           {". Replaced by "}
-                          {claimLink(record.withdrawal.replacementId)}
+                          {claimLink(
+                            record.withdrawal.replacementId,
+                            "another claim",
+                          )}
                           {"; kept on the record with its evidence."}
                         </>
                       )}
@@ -967,10 +973,10 @@ export function ApplicationRecord({
                   {record.replacesId === undefined ||
                   record.replacesId === null ? null : (
                     <p className="st-itemd">
-                      {record.kind === "license"
-                        ? "Corrects the withdrawn licence "
-                        : "Corrects the withdrawn policy "}
-                      {claimLink(record.replacesId)}
+                      {/* The link names the claim ("License SYN-1 · State",
+                          "Insurance with Carrier"), as "Replaced by" does. */}
+                      {"Corrects the withdrawn "}
+                      {claimLink(record.replacesId, "claim")}
                       {record.replacesSameNumber === true
                         ? " (same number). Check it again like any new claim."
                         : ". Check it like any new claim."}

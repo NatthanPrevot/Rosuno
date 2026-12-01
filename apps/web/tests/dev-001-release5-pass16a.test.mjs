@@ -1168,17 +1168,17 @@ test("R5-15. a corrected licence may keep the same number (pass 16d): the correc
   );
   assert.ok(
     record.includes(
-      'return record === undefined ? ( "another claim" ) : ( <a className="st-link" href={`#finding-${record.id}`}> {claimTitleOf(record)} </a> );',
+      'return record === undefined ? ( unseen ) : ( <a className="st-link" href={`#finding-${record.id}`}> {claimTitleOf(record)} </a> );',
     ),
   );
   assert.ok(
     record.includes(
-      '{record.kind === "license" ? "Corrects the withdrawn licence " : "Corrects the withdrawn policy "} {claimLink(record.replacesId)} {record.replacesSameNumber === true ? " (same number). Check it again like any new claim." : ". Check it like any new claim."}',
+      '{"Corrects the withdrawn "} {claimLink(record.replacesId, "claim")} {record.replacesSameNumber === true ? " (same number). Check it again like any new claim." : ". Check it like any new claim."}',
     ),
   );
   assert.ok(
     record.includes(
-      '{". Replaced by "} {claimLink(record.withdrawal.replacementId)} {"; kept on the record with its evidence."}',
+      '{". Replaced by "} {claimLink( record.withdrawal.replacementId, "another claim", )} {"; kept on the record with its evidence."}',
     ),
   );
   assert.ok(record.includes("id={`finding-${record.id}`}"));
