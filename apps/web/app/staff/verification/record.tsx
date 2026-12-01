@@ -50,6 +50,19 @@
 // applicant withdrew or replaced after a flag stays on the record with
 // that fact (and the claim that replaced it), takes no further evidence,
 // and is never offered in the evidence form.
+//
+// DEV-001 release 5, pass 16b (the owner's directive: ONE complete review
+// package): the applicant's practice-area requests are decided right in the
+// record: each area shows its dossier (specializations, statement, answers,
+// acknowledgments), its supporting documents as tiles and the decisions its
+// state offers (the practice-area review's own actions, reviewActionsOf,
+// through the same server action, step-up and permissions; the full review
+// page stays, linked both ways); a "Documents" block gathers every
+// supporting document and staff source document, each a tile with its type
+// and size and its own Open (no document is framed or embedded: the policy
+// allows images from this site only, and these are served from storage);
+// and each licence, insurance and practice-area item offers "Flag / ask for
+// a correction", which adds a line to "Prepare an information request".
 
 import type { ReactNode } from "react";
 
@@ -59,9 +72,14 @@ import {
 } from "../../../src/application/attorney-photo.ts";
 import { resolveAttorneyProfile } from "../../../src/application/discovery.ts";
 import type { ProfileState } from "../../../src/application/professional-records.ts";
+import {
+  resolveStaffPracticeAreaReview,
+  reviewActionsOf,
+} from "../../../src/application/staff-practice-areas.ts";
 import type { StaffReviewView } from "../../../src/application/staff-verification.ts";
 import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discovery-adapter.ts";
 import { ATTORNEY_PHOTO_SOURCES } from "../../../src/infrastructure/professional/attorney-photo-adapter.ts";
+import { STAFF_PRACTICE_AREA_SOURCES } from "../../../src/infrastructure/staff/staff-practice-area-adapter.ts";
 import { AttorneyPortrait } from "../../../src/presentation/attorney-portrait.tsx";
 import {
   Alert,
@@ -69,7 +87,9 @@ import {
   Status,
   Text,
 } from "../../../src/presentation/design-system.tsx";
+import { DocumentTile } from "../../../src/presentation/document-tile.tsx";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
+import { REQUEST_STATE_LABELS } from "../../../src/presentation/practice-area-labels.ts";
 import {
   FACTOR_LABELS,
   OUTCOME_LABELS,
@@ -91,6 +111,7 @@ import {
   claimTitleOf,
   datesInWords,
   decisionsOf,
+  flagSuggestionOf,
   informationAsksOf,
   queueStatusOf,
   REVIEWER_WORDS,
@@ -110,11 +131,13 @@ import {
   DeterminationForm,
   DisciplineForm,
   EvidenceForm,
+  FlagForCorrection,
   InformationRequestForm,
   PhotoReviewForm,
   RecordedNotice,
   StageDecision,
 } from "./forms.tsx";
+import { ReviewForm, StaffDocumentOpenForm } from "./practice-areas/forms.tsx";
 
 type ReadyReview = Extract<StaffReviewView, { readonly status: "ready" }>;
 
@@ -193,7 +216,20 @@ const STAGE_WORDS: Readonly<Record<ProfileState, string>> = {
 export type ApplicationRecordData = {
   readonly photo: Awaited<ReturnType<typeof resolveStaffPhoto>> | null;
   readonly listedNow: ReadonlyMap<string, string>;
+  // DEV-001 pass 16b: each practice-area membership's own review (the
+  // practice-area review's read, which decides its scope again), or null
+  // when it could not be read here.
+  readonly areaReviews?: ReadonlyMap<string, AreaReview | null>;
 };
+
+type AreaReview = Extract<
+  Awaited<ReturnType<typeof resolveStaffPracticeAreaReview>>,
+  { readonly status: "ready" }
+>;
+
+// DEV-001 pass 16b: the most practice areas one record reads in place (the
+// rest open on their own review page).
+const AREAS_IN_PLACE = 12;
 
 export async function applicationRecordData(
   view: ReadyReview,
@@ -219,7 +255,120 @@ export async function applicationRecordData(
       ),
     ),
   );
-  return { photo, listedNow };
+  // DEV-001 pass 16b: the practice-area reviews, decided in place.
+  const areaReviews = new Map(
+    await Promise.all(
+      view.records
+        .filter((record) => record.kind === "practice_area_authorisation")
+        .slice(0, AREAS_IN_PLACE)
+        .map(async (record) => {
+          const review = await resolveStaffPracticeAreaReview(
+            STAFF_PRACTICE_AREA_SOURCES,
+            record.id,
+          );
+          return [
+            record.id,
+            review.status === "ready" ? review : null,
+          ] as const;
+        }),
+    ),
+  );
+  return { photo, listedNow, areaReviews };
+}
+
+// DEV-001 pass 16b: one practice area's request as submitted, compactly.
+function AreaDossier({ review }: { readonly review: AreaReview }) {
+  const request =
+    review.openRequest ??
+    review.requests.find((r) => r.state !== "draft") ??
+    null;
+  if (request === null) {
+    return (
+      <p className="st-itemd">
+        Requested without supporting information (before requests carried a
+        dossier).
+      </p>
+    );
+  }
+  const names = new Map(review.subcategories.map((sub) => [sub.id, sub.name]));
+  const questions = request.requirements?.questions ?? [];
+  const acks = request.requirements?.acknowledgments ?? [];
+  return (
+    <dl className="st-kv st-areakv">
+      <div>
+        <dt>Request</dt>
+        <dd>{REQUEST_STATE_LABELS[request.state].label}</dd>
+      </div>
+      <div>
+        <dt>Specializations</dt>
+        <dd>
+          {request.subcategoryIds.length === 0
+            ? "None chosen"
+            : request.subcategoryIds
+                .map((id) => names.get(id) ?? "Unknown")
+                .join(", ")}
+        </dd>
+      </div>
+      <div>
+        <dt>Statement</dt>
+        <dd>{request.statement ?? "None given"}</dd>
+      </div>
+      {questions.map((question) => (
+        <div key={question.key}>
+          <dt>{question.label}</dt>
+          <dd>{request.answers[question.key] ?? "No answer"}</dd>
+        </div>
+      ))}
+      {acks.length === 0 ? null : (
+        <div>
+          <dt>Acknowledgments</dt>
+          <dd>{`${acks.filter((a) => request.acknowledgedKeys.includes(a.key)).length} of ${acks.length} acknowledged`}</dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
+// DEV-001 pass 16b: one practice area's supporting documents, as tiles.
+function AreaDocuments({ review }: { readonly review: AreaReview }) {
+  const request =
+    review.openRequest ??
+    review.requests.find((r) => r.state !== "draft") ??
+    null;
+  const documents =
+    request === null || review.documents === null
+      ? null
+      : (review.documents[request.id] ?? []);
+  if (documents === null) {
+    return request === null ? null : (
+      <p className="st-itemd">
+        The supporting documents couldn&apos;t be shown here.
+      </p>
+    );
+  }
+  if (documents.length === 0) {
+    return <p className="st-itemd">No supporting documents.</p>;
+  }
+  return (
+    <ul className="rz-docs">
+      {documents.map((document, index) => (
+        <li key={document.resourceId}>
+          <DocumentTile
+            name={`Supporting document ${index + 1}`}
+            mimeType={document.mimeType ?? null}
+            byteSize={document.byteSize ?? null}
+            detail={
+              <>
+                {"Added "}
+                <LocalTime at={document.createdAt} style="day-time" />
+              </>
+            }
+            action={<StaffDocumentOpenForm resource={document.resourceId} />}
+          />
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 export function ApplicationRecord({
@@ -238,6 +387,12 @@ export function ApplicationRecord({
 }) {
   const profile = view.profile;
   const { photo, listedNow } = data;
+  // DEV-001 pass 16b: the practice-area reviews read in place, and whether
+  // an item can be flagged into an information request (only while the
+  // application can be returned for more information).
+  const areaReviews = data.areaReviews ?? new Map<string, AreaReview | null>();
+  const flaggable =
+    profile !== null && profile.transitions.includes("request_information");
   // DEV-001 release 5: a withdrawn claim says so wherever it is named.
   const titleOf = (recordId: string) => {
     const record = view.records.find((entry) => entry.id === recordId);
@@ -290,6 +445,30 @@ export function ApplicationRecord({
     (record) => record.evidence[0]?.discrepancy === true,
   );
   const authorised = areas.filter((record) => record.status === "authorised");
+  // DEV-001 pass 16b: the documents gathered in the Documents block.
+  const documentCount =
+    areas.reduce((count, record) => {
+      const review = areaReviews.get(record.id) ?? null;
+      const request =
+        review === null
+          ? null
+          : (review.openRequest ??
+            review.requests.find((r) => r.state !== "draft") ??
+            null);
+      return (
+        count +
+        (review === null || request === null || review.documents === null
+          ? 0
+          : (review.documents[request.id] ?? []).length)
+      );
+    }, 0) +
+    claims.reduce(
+      (count, record) =>
+        count +
+        record.evidence.filter((evidence) => evidence.artifactId !== null)
+          .length,
+      0,
+    );
   const submittedAt = view.submission?.submittedAt ?? null;
   const waiting =
     profile?.stage === "under_review" && submittedAt !== null
@@ -765,6 +944,19 @@ export function ApplicationRecord({
                       ))}
                     </ol>
                   )}
+                  {/* DEV-001 pass 16b: a targeted flag on a claim still on
+                      file. */}
+                  {flaggable &&
+                  !withdrawn(record) &&
+                  (record.kind === "license" || record.kind === "insurance") ? (
+                    <div className="st-itemacts">
+                      <FlagForCorrection
+                        id={`flag-${record.id}`}
+                        subject={claimTitleOf(record)}
+                        suggestion={flagSuggestionOf(record)}
+                      />
+                    </div>
+                  ) : null}
                 </ItemRow>
               );
             })}
@@ -815,29 +1007,171 @@ export function ApplicationRecord({
           </Disclosure>
         ) : null}
       </Block>
-      <Block title="Practice-area authorisations" id="staff-review-areas">
+      {/* DEV-001 pass 16b: each practice area decided in place, with its
+          dossier, documents and the decisions its state offers. */}
+      <Block title="Practice areas" id="staff-review-areas">
         {areas.length === 0 ? (
           <p className="st-emd">No practice area requested in your scope.</p>
         ) : (
-          <ItemList label="Practice-area authorisations">
-            {areas.map((record) => (
-              <ItemRow
-                key={record.id}
-                id={`finding-${record.id}`}
-                title={claimTitleOf(record)}
-                status={claimStateOf(record)}
-              >
-                {/* DEV-001 pass 5: practice areas are decided on their own
-                    review, with the attorney's dossier and history. */}
-                <a
-                  className="st-link"
-                  href={`/staff/verification/practice-areas/${record.id}`}
+          <ItemList label="Practice areas">
+            {areas.map((record) => {
+              const review = areaReviews.get(record.id) ?? null;
+              const approvable =
+                review === null
+                  ? []
+                  : (review.openRequest?.subcategoryIds ?? [])
+                      .map((id) =>
+                        review.subcategories.find((sub) => sub.id === id),
+                      )
+                      .filter(
+                        (sub) => sub !== undefined && sub.approvalRequired,
+                      )
+                      .map((sub) => ({ id: sub!.id, name: sub!.name }));
+              const decisions =
+                review === null
+                  ? []
+                  : reviewActionsOf(review.header, review.openRequest);
+              return (
+                <ItemRow
+                  key={record.id}
+                  id={`finding-${record.id}`}
+                  title={claimTitleOf(record)}
+                  status={claimStateOf(record)}
                 >
-                  Open the practice-area request
-                </a>
-              </ItemRow>
-            ))}
+                  {review === null ? (
+                    <p className="st-itemd">
+                      This practice area&apos;s request can&apos;t be shown here
+                      right now.
+                    </p>
+                  ) : (
+                    <>
+                      <AreaDossier review={review} />
+                      <AreaDocuments review={review} />
+                      {decisions.length === 0 ? (
+                        <p className="st-itemd">
+                          No decision is open on this practice area right now.
+                        </p>
+                      ) : (
+                        <div
+                          className="st-decbtns st-actrow st-areaacts"
+                          role="group"
+                          aria-label={`Decisions on ${areaNameOf(record.title)} · ${record.jurisdiction}`}
+                        >
+                          {decisions.map((action) => (
+                            <ReviewForm
+                              key={action}
+                              membership={review.header.authorisationId}
+                              request={
+                                action === "suspend" ||
+                                action === "reinstate" ||
+                                action === "revoke"
+                                  ? null
+                                  : (review.openRequest?.id ?? null)
+                              }
+                              action={action}
+                              subcategories={
+                                action === "approve" ? approvable : undefined
+                              }
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                  <div className="st-itemacts">
+                    {flaggable ? (
+                      <FlagForCorrection
+                        id={`flag-${record.id}`}
+                        subject={`Practice area · ${areaNameOf(record.title)} · ${record.jurisdiction}`}
+                        suggestion={flagSuggestionOf(record)}
+                        hint="The applicant reads this line with the request. To let them update this practice area's own details, also use its Request more information."
+                      />
+                    ) : null}
+                    <a
+                      className="st-link"
+                      href={`/staff/verification/practice-areas/${record.id}`}
+                    >
+                      Open the full practice-area review
+                    </a>
+                  </div>
+                </ItemRow>
+              );
+            })}
           </ItemList>
+        )}
+        {areas.length > AREAS_IN_PLACE ? (
+          <p className="st-emd">
+            {`The first ${AREAS_IN_PLACE} practice areas are decided here; open the others on their own review.`}
+          </p>
+        ) : null}
+      </Block>
+      {/* DEV-001 pass 16b: every document of the application in one place:
+          the practice areas' supporting documents and the staff source
+          documents recorded as evidence. */}
+      <Block title="Documents" id="staff-review-documents">
+        {documentCount === 0 ? (
+          <p className="st-emd">
+            No documents on this application. Licences and insurance carry no
+            applicant uploads; practice areas take supporting documents only
+            where configuration asks for them.
+          </p>
+        ) : (
+          <ul className="rz-docs">
+            {areas.flatMap((record) => {
+              const review = areaReviews.get(record.id) ?? null;
+              const request =
+                review === null
+                  ? null
+                  : (review.openRequest ??
+                    review.requests.find((r) => r.state !== "draft") ??
+                    null);
+              const documents =
+                review === null || request === null || review.documents === null
+                  ? []
+                  : (review.documents[request.id] ?? []);
+              return documents.map((document, index) => (
+                <li key={document.resourceId}>
+                  <DocumentTile
+                    name={`${areaNameOf(record.title)} · ${record.jurisdiction} · document ${index + 1}`}
+                    mimeType={document.mimeType ?? null}
+                    byteSize={document.byteSize ?? null}
+                    detail="Supporting document, from the applicant"
+                    action={
+                      <StaffDocumentOpenForm resource={document.resourceId} />
+                    }
+                  />
+                </li>
+              ));
+            })}
+            {claims.flatMap((record) =>
+              record.evidence
+                .filter((evidence) => evidence.artifactId !== null)
+                .map((evidence) => (
+                  <li key={evidence.id}>
+                    <DocumentTile
+                      name={`${claimTitleOf(record)} · source document`}
+                      mimeType={null}
+                      byteSize={null}
+                      detail={
+                        <>
+                          {"Recorded by review staff "}
+                          <LocalTime
+                            at={evidence.retrievedAt}
+                            style="day-time"
+                          />
+                        </>
+                      }
+                      action={
+                        // Its one download form stays on its record's row.
+                        <a className="st-link" href={`#finding-${record.id}`}>
+                          Open with its record
+                        </a>
+                      }
+                    />
+                  </li>
+                )),
+            )}
+          </ul>
         )}
       </Block>
       <Block title="Eligibility" id="staff-review-assessment">

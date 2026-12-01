@@ -12,6 +12,7 @@
 
 import {
   DOCUMENT_COLUMNS,
+  DOCUMENT_RESOURCE_COLUMNS,
   EVENT_COLUMNS,
   MAX_REQUEST_DOCUMENTS,
   REQUEST_COLUMNS,
@@ -19,9 +20,11 @@ import {
 } from "../../application/practice-areas.ts";
 import {
   rowsResultOf,
+  UNREADABLE_ROWS,
   USER_COLUMNS,
   withinDeadline,
 } from "../../application/professional-identity.ts";
+import { isUuid } from "../../application/professional-records.ts";
 import type {
   ReviewInput,
   StaffPracticeAreaReads,
@@ -132,6 +135,23 @@ export function createStaffPracticeAreaReads(
               .order("created_at")
               .limit(MAX_REQUEST_DOCUMENTS + 1),
           ),
+        // DEV-001 pass 16b: the listed documents' type, size and stored
+        // state (the resources' metadata policy for verification staff).
+        documentResourcesOf: async (resourceIds: readonly string[]) => {
+          const ids = [...new Set(resourceIds)];
+          return ids.length > 0 &&
+            ids.length <= MAX_REQUEST_DOCUMENTS * 10 &&
+            ids.every(isUuid)
+            ? rowsResultOf(
+                await client
+                  .from("resources")
+                  .select(DOCUMENT_RESOURCE_COLUMNS.join(", "))
+                  .in("id", ids)
+                  .eq("resource_kind", "practice_area_document")
+                  .limit(ids.length + 1),
+              )
+            : UNREADABLE_ROWS;
+        },
       } satisfies StaffPracticeAreaReads,
       deadlineMs,
     );

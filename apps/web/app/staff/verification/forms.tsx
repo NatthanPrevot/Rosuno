@@ -53,6 +53,15 @@
 // with the decline intent; the server decides again (under review only,
 // never the reviewer's own profile, at aal2). A declined application is
 // removed, which is final.
+//
+// DEV-001 release 5, pass 16b (the owner's directive: staff identify the
+// specific issue and request a correction): "Flag / ask for a correction"
+// on a licence, insurance or practice-area item of the record names that
+// item and lets the reviewer say what needs correcting; the line is added
+// to "Prepare an information request" as one more item, ticked (the
+// composer's own "Please:" list, so the one existing request carries it),
+// where the reviewer can untick it before sending. Nothing is sent or
+// stored by flagging; the line lives in the page until the request is sent.
 
 import { useActionState, useEffect, useMemo, useState } from "react";
 
@@ -60,6 +69,7 @@ import {
   EVIDENCE_RESULTS,
   EVIDENCE_SOURCE_KINDS,
   EVIDENCE_SOURCE_VALUES,
+  INFORMATION_ASK_LIMIT,
   INITIAL_ARTIFACT_ACCESS,
   INITIAL_STAFF_STATE,
   type ArtifactAccessState,
@@ -91,6 +101,9 @@ import {
 import {
   EVIDENCE_RESULT_LABELS,
   EVIDENCE_SOURCE_LABELS,
+  FLAG_EVENT,
+  FLAG_LINE_MAX,
+  flagLineOf,
 } from "../../../src/presentation/staff-review-labels.ts";
 import {
   changeStage,
@@ -873,6 +886,8 @@ function StageOutcome({
 // DEV-001 release 4 (pass 15a): the design's "Prepare an information
 // request": the standard items (from the application's claims), "Something
 // else" and a message, sent as the existing request for more information.
+// DEV-001 pass 16b: and the lines the reviewer flagged on the record's
+// items, each a ticked item of the same list.
 export function InformationRequestForm({
   attorney,
   asks,
@@ -881,11 +896,53 @@ export function InformationRequestForm({
   readonly asks: readonly string[];
 }) {
   const [state, formAction, pending] = useForm(requestInformation);
+  const [flagged, setFlagged] = useState<readonly string[]>([]);
+  useEffect(() => {
+    const onFlag = (event: Event) => {
+      const line =
+        event instanceof CustomEvent && typeof event.detail === "string"
+          ? event.detail
+          : null;
+      if (line === null) {
+        return;
+      }
+      setFlagged((list) =>
+        list.includes(line) || list.length >= INFORMATION_ASK_LIMIT
+          ? list
+          : [...list, line],
+      );
+    };
+    window.addEventListener(FLAG_EVENT, onFlag);
+    return () => window.removeEventListener(FLAG_EVENT, onFlag);
+  }, []);
+  useEffect(() => {
+    if (state.status === "recorded") {
+      setFlagged([]);
+    }
+  }, [state]);
   return (
     <form action={formAction}>
       <Stack>
         <StageOutcome state={state} intent="request_information" />
         <input type="hidden" name="attorney" value={attorney} />
+        {flagged.length === 0 ? null : (
+          <FieldGroup
+            id="info-flagged"
+            legend="Flagged on the record"
+            hint="Each line goes to the applicant as one item. Untick a line to leave it out."
+          >
+            {flagged.map((line) => (
+              <Choice
+                key={line}
+                type="checkbox"
+                name="ask"
+                value={line}
+                label={line}
+                defaultChecked
+              />
+            ))}
+          </FieldGroup>
+        )}
         {asks.length === 0 ? null : (
           <FieldGroup id="info-asks" legend="What to ask for">
             {asks.map((ask) => (
@@ -929,6 +986,95 @@ export function InformationRequestForm({
         </p>
       </Stack>
     </form>
+  );
+}
+
+// DEV-001 pass 16b: "Flag / ask for a correction" on one item of the
+// record: what needs correcting, starting from the item's standard ask,
+// added as a line to the information request (nothing is sent here).
+export function FlagForCorrection({
+  id,
+  subject,
+  suggestion,
+  hint,
+}: {
+  readonly id: string;
+  // The item, as the applicant knows it ("Licence · State A · SYN-1").
+  readonly subject: string;
+  // What the reviewer starts from (the item's standard ask).
+  readonly suggestion: string;
+  // A further note for the reviewer, when the line alone isn't enough.
+  readonly hint?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [issue, setIssue] = useState(suggestion);
+  const [added, setAdded] = useState(false);
+  const room = Math.max(20, FLAG_LINE_MAX - subject.length - 3);
+  if (!open) {
+    return (
+      <span className="st-flag">
+        <button
+          type="button"
+          className="btn btn-quiet btn-sm st-flagbtn"
+          onClick={() => {
+            setAdded(false);
+            setOpen(true);
+          }}
+        >
+          Flag / ask for a correction
+        </button>
+        {added ? (
+          <span className="st-flagok" role="status">
+            Added to the information request
+          </span>
+        ) : null}
+      </span>
+    );
+  }
+  return (
+    <div className="st-flagbox">
+      <TextAreaField
+        id={`${id}-issue`}
+        label={`What needs correcting · ${subject}`}
+        hint={
+          hint ??
+          "Say exactly what to correct; the applicant reads this line as written."
+        }
+        rows={2}
+        maxLength={room}
+        value={issue}
+        autoFocus
+        onChange={(event) => setIssue(event.currentTarget.value)}
+      />
+      <Cluster>
+        <button
+          type="button"
+          className="btn btn-line btn-sm"
+          disabled={issue.trim() === ""}
+          onClick={() => {
+            window.dispatchEvent(
+              new CustomEvent(FLAG_EVENT, {
+                detail: flagLineOf(subject, issue),
+              }),
+            );
+            setOpen(false);
+            setAdded(true);
+            document
+              .getElementById("staff-review-information")
+              ?.scrollIntoView({ block: "start" });
+          }}
+        >
+          Add to the information request
+        </button>
+        <button
+          type="button"
+          className="btn btn-quiet btn-sm"
+          onClick={() => setOpen(false)}
+        >
+          Cancel
+        </button>
+      </Cluster>
+    </div>
   );
 }
 

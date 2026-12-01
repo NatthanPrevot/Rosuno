@@ -1510,6 +1510,48 @@
   }
 }
 
+/* ---------- DEV-001 release 5, pass 16b: one review package (practice areas decided in place, documents, targeted flags) ---------- */
+.W.st .st-itemacts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 8px;
+}
+.W.st .st-flag {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.W.st .st-itemacts .st-flagbtn {
+  padding-left: 0;
+  padding-right: 0;
+}
+.W.st .st-flagok {
+  font-size: 12px;
+  color: var(--live-ink);
+}
+.W.st .st-flagbox {
+  flex: 1 1 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.W.st .st-areakv {
+  margin: 8px 0;
+}
+.W.st .st-areaacts {
+  margin-top: 10px;
+}
+.W.st .st-item .rz-docs {
+  margin-top: 8px;
+}
+
 /* ---------- DEV-001: the website and appearance studio (/staff/appearance) ---------- */
 /* The studio keeps the owner's design whatever theme is published: its root sets every workspace token back to the
    owner's workspace value, and the three appearance hooks back to the guaranteed-invalid value (so every wrapped

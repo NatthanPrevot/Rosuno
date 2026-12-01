@@ -14,9 +14,18 @@
 // staff_review_practice_area for the session's own identity; this module
 // only decides what the reviewer is told first. Rosuno approval is not a
 // licence and not a specialist certification.
+//
+// DEV-001 release 5, pass 16b (the owner's directive: one complete review
+// package): each listed supporting document also carries its type and size
+// (the resource's own metadata, under the database's metadata policy for
+// verification staff in the request's jurisdiction once it is no longer a
+// draft), and the actions a membership and its open request offer are one
+// rule (reviewActionsOf), shared by the practice-area review page and the
+// application record panel, which decide inline through the same action.
 
 import {
   DOCUMENT_COLUMNS,
+  DOCUMENT_RESOURCE_COLUMNS,
   MAX_REQUEST_DOCUMENTS,
   type PracticeAreaAnswer,
   readEvent,
@@ -106,6 +115,11 @@ export type StaffPracticeAreaReads = {
   // DEV-001 pass 6: one request's supporting documents (resource id and
   // when it was added), under the request's row policy.
   readonly documentsOf?: (requestId: string) => Promise<RowsResult>;
+  // DEV-001 pass 16b: those documents' type, size and stored state (the
+  // resources' metadata policy).
+  readonly documentResourcesOf?: (
+    resourceIds: readonly string[],
+  ) => Promise<RowsResult>;
 };
 
 export type StaffPracticeAreaWrites = {
@@ -412,7 +426,40 @@ export type StaffPracticeAreaReview =
 export type RequestDocument = {
   readonly resourceId: string;
   readonly createdAt: string;
+  // DEV-001 pass 16b: its type and size, when the metadata was read.
+  readonly mimeType?: string | null;
+  readonly byteSize?: number | null;
+  readonly available?: boolean | null;
 };
+
+// DEV-001 pass 16b: one document's metadata, read strictly (null for
+// anything else).
+function readDocumentMetadata(row: unknown): {
+  readonly id: string;
+  readonly mimeType: string | null;
+  readonly byteSize: number | null;
+  readonly available: boolean;
+} | null {
+  const f = readExact(row, DOCUMENT_RESOURCE_COLUMNS);
+  const mime = f?.get("mime_type");
+  const size = f?.get("byte_size");
+  const state = f?.get("visibility_state");
+  if (
+    f === null ||
+    !isUuid(f.get("id")) ||
+    !(mime === null || typeof mime === "string") ||
+    !(size === null || Number.isSafeInteger(size)) ||
+    typeof state !== "string"
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    id: f.get("id") as string,
+    mimeType: mime as string | null,
+    byteSize: size as number | null,
+    available: state === "available",
+  });
+}
 
 const NOT_FOUND = Object.freeze({ status: "not-found" } as const);
 
@@ -453,12 +500,33 @@ async function requestDocuments(
   if (lists.some((list) => list === null)) {
     return null;
   }
+  // DEV-001 pass 16b: each document's type and size, when readable (the
+  // documents are listed without them otherwise).
+  const ids = (lists as RequestDocument[][]).flat().map((d) => d.resourceId);
+  const metadata =
+    reads.documentResourcesOf === undefined || ids.length === 0
+      ? null
+      : rowsOf(await attempt(() => reads.documentResourcesOf!(ids)));
+  const described =
+    metadata === null || metadata.length > ids.length
+      ? null
+      : readRows(metadata, readDocumentMetadata);
   const out: Record<string, readonly RequestDocument[]> = {};
   listed.forEach((request, index) => {
     out[request.id] = Object.freeze(
-      [...(lists[index] as RequestDocument[])].sort((a, b) =>
-        a.createdAt.localeCompare(b.createdAt),
-      ),
+      [...(lists[index] as RequestDocument[])]
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        .map((document) => {
+          const found = described?.find((d) => d.id === document.resourceId);
+          return found === undefined
+            ? document
+            : Object.freeze({
+                ...document,
+                mimeType: found.mimeType,
+                byteSize: found.byteSize,
+                available: found.available,
+              });
+        }),
     );
   });
   return Object.freeze(out);
@@ -543,6 +611,46 @@ export async function resolveStaffPracticeAreaReview(
   } catch {
     return UNAVAILABLE;
   }
+}
+
+// DEV-001 pass 16b: the actions a membership and its open request offer
+// (the practice-area review page's own rule since pass 15a, now shared with
+// the application record panel): start review for a submitted request;
+// approve, request more information (while submitted or under review) and
+// deny for an open request, or for a bare request made before requests
+// carried a dossier; suspend or reinstate and revoke for an approved or
+// suspended membership. The database decides each again.
+export function reviewActionsOf(
+  header: Pick<ReviewHeader, "status" | "decidedAt">,
+  openRequest: Pick<PracticeAreaRequest, "state"> | null,
+): readonly ReviewAction[] {
+  const bare =
+    openRequest === null &&
+    header.status === "requested" &&
+    header.decidedAt === null;
+  const actions: ReviewAction[] = [];
+  if (openRequest !== null && openRequest.state === "submitted") {
+    actions.push("start_review");
+  }
+  if (openRequest !== null || bare) {
+    actions.push("approve");
+  }
+  if (
+    (openRequest !== null &&
+      (openRequest.state === "submitted" ||
+        openRequest.state === "under_review")) ||
+    bare
+  ) {
+    actions.push("request_information");
+  }
+  if (openRequest !== null || bare) {
+    actions.push("deny");
+  }
+  if (header.status === "authorised" || header.status === "suspended") {
+    actions.push(header.status === "authorised" ? "suspend" : "reinstate");
+    actions.push("revoke");
+  }
+  return Object.freeze(actions);
 }
 
 // ---------------------------------------------------------------------------

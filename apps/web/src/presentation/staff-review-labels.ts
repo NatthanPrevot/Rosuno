@@ -197,6 +197,35 @@ export function informationAsksOf(records: readonly RecordView[]): string[] {
   return asks;
 }
 
+// DEV-001 release 5, pass 16b: a targeted flag's line in the information
+// request ("<item>: <what needs correcting>"), on one line and within the
+// composer's own bound for an item (200 characters); the page-local event
+// that carries it from the record's item to the composer.
+export const FLAG_EVENT = "rosuno:information-flag";
+export const FLAG_LINE_MAX = 200;
+
+export function flagLineOf(subject: string, issue: string): string {
+  const clean = (value: string) => value.replace(/\s+/g, " ").trim();
+  return `${clean(subject)}: ${clean(issue)}`.slice(0, FLAG_LINE_MAX);
+}
+
+// The standard ask a targeted flag starts from, for one item of the
+// record: what the applicant can do about it in the application today.
+export function flagSuggestionOf(record: RecordView): string {
+  if (record.kind === "practice_area_authorisation") {
+    return "Tell us more about your practice in this area";
+  }
+  const flagged = record.evidence[0]?.discrepancy === true;
+  if (record.kind === "license") {
+    return flagged
+      ? "Correct or withdraw this licence"
+      : "Check and correct the licence details";
+  }
+  return flagged
+    ? "Correct or withdraw this policy"
+    : "Check and correct the policy details";
+}
+
 // The evidence form's choices (the keys are the application's own).
 export const EVIDENCE_SOURCE_LABELS: Readonly<
   Record<EvidenceSourceKind, string>

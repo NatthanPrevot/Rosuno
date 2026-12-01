@@ -8,6 +8,8 @@
 // for the session's own identity. Next.js accepts it only as a POST request
 // with its Server Action origin checks. The action first asks the step-up
 // gate. The previous state comes back from the browser and is never read.
+// DEV-001 pass 16b: a decision taken in the application record panel (the
+// same action) refreshes the review queue's record too.
 
 import { revalidatePath } from "next/cache";
 
@@ -29,6 +31,8 @@ async function gated(
   const state = await operation();
   if (state.status === "outcome") {
     revalidatePath("/staff/verification/practice-areas");
+    // DEV-001 pass 16b: the application record panel decides inline too.
+    revalidatePath("/staff/verification");
   }
   return state;
 }
