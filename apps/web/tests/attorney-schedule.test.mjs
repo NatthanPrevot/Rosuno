@@ -648,28 +648,56 @@ test("S4-A9. the heartbeat only asks the server to observe the session and then 
   // available in a background tab while presence stays reliable): it keeps
   // asking while the tab is hidden, and asks at once when the page becomes
   // visible, comes back online, is shown again or resumes.
+  // DEV-001 release 6 (pass 17a) re-pin: the beat is asked within the
+  // workspace presence's one call per tick (presenceTick, through the same
+  // gate and the same use case), with the same cadence (INTERVAL_MS, due
+  // after 30 seconds) and the same wake-ups; the heartbeat module keeps the
+  // cadence and the status line's words, and the presence never stops while
+  // the tab is hidden.
   const heartbeat = read("app/attorney/schedule/heartbeat.tsx");
   assert.match(heartbeat, /^"use client";\n/);
-  assert.match(heartbeat, /const INTERVAL_MS = 30000;/);
-  assert.doesNotMatch(heartbeat, /document\.visibilityState !== "visible"/);
-  assert.match(
+  assert.match(heartbeat, /export const INTERVAL_MS = 30000;/);
+  assert.doesNotMatch(
     heartbeat,
-    /document\.addEventListener\("visibilitychange", now\);/,
+    /localStorage|sessionStorage|fetch\(|Date\.now|setTimeout|observeSession/,
   );
-  assert.match(heartbeat, /document\.addEventListener\("resume", now\);/);
-  assert.match(heartbeat, /window\.addEventListener\("online", now\);/);
-  assert.match(heartbeat, /window\.addEventListener\("pageshow", now\);/);
-  for (const listener of ["visibilitychange", "resume", "online", "pageshow"]) {
+  const presence = read("app/attorney/presence.tsx")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "");
+  assert.match(
+    presence,
+    /import \{ describeHeartbeat, INTERVAL_MS \} from "\.\/schedule\/heartbeat\.tsx";/,
+  );
+  assert.doesNotMatch(presence, /document\.visibilityState !== "visible"/);
+  assert.match(
+    presence,
+    /due\.current\.heartbeat \|\| Date\.now\(\) - lastBeat\.current >= INTERVAL_MS;/,
+  );
+  for (const [target, listener] of [
+    ["document", "visibilitychange"],
+    ["document", "resume"],
+    ["window", "online"],
+    ["window", "pageshow"],
+  ]) {
     assert.match(
-      heartbeat,
-      new RegExp(`removeEventListener\\("${listener}", now\\);`),
+      presence,
+      new RegExp(`${target}\\.addEventListener\\("${listener}", wake\\);`),
+      listener,
+    );
+    assert.match(
+      presence,
+      new RegExp(`${target}\\.removeEventListener\\("${listener}", wake\\);`),
       listener,
     );
   }
-  assert.equal(heartbeat.match(/observeSession\(\)/g).length, 1);
+  assert.match(
+    presence,
+    /const wake = \(\) => \{\n\s+due\.current = \{ \.\.\.due\.current, heartbeat: true \};\n\s+tick\.current\(false\);\n\s+\};/,
+  );
+  assert.equal(presence.match(/presenceTick\(/g).length, 1);
   assert.doesNotMatch(
-    heartbeat,
-    /localStorage|sessionStorage|fetch\(|Date\.now|setTimeout/,
+    presence,
+    /localStorage|sessionStorage|fetch\(|observeSession|pollIncomingAction|listingStatus\(/,
   );
 });
 

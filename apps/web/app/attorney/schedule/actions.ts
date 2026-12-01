@@ -11,8 +11,7 @@
 // requests and applies its Server Action origin checks. The previous state
 // comes back from the browser and is never read. Nothing the caller sends
 // chooses an identity, profile, deadline or availability: a submitted id only
-// names which of the attorney's own rules or Blackouts a change concerns, and
-// the heartbeat sends nothing at all.
+// names which of the attorney's own rules or Blackouts a change concerns.
 
 import { revalidatePath } from "next/cache";
 
@@ -24,19 +23,12 @@ import {
   createTimeOff,
   deactivateAvailabilityRule,
   moveScheduleZone,
-  observeScheduleSession,
   removeBlackout,
   replaceWeeklyHours,
   setDateHours,
   switchInstantMode,
-  type HeartbeatState,
   type ScheduleActionState,
 } from "../../../src/application/attorney-schedule.ts";
-import {
-  resolveListingStatus,
-  type ListingStatusState,
-} from "../../../src/application/attorney-listing.ts";
-import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
 import { stepUpRefusal } from "../../account/gate.ts";
 
@@ -143,16 +135,8 @@ export async function moveToZone(
   return gated(() => moveScheduleZone(ATTORNEY_SCHEDULE_SOURCES, formData));
 }
 
-// The heartbeat: asks the server to observe this session. It reads nothing
-// from the browser and changes no page.
-export async function observeSession(): Promise<HeartbeatState> {
-  return gated(() => observeScheduleSession(ATTORNEY_SCHEDULE_SOURCES));
-}
-
-// DEV-001 release 4: whether the attorney's profile is listed in at least one
-// jurisdiction now (the attorney's own listing readiness read), for the
-// workspace's Talk Now switch. It reads nothing from the browser and changes
-// nothing; turning Talk Now on stays the database's own decision.
-export async function listingStatus(): Promise<ListingStatusState> {
-  return gated(() => resolveListingStatus(ATTORNEY_PROFESSIONAL_SOURCES));
-}
+// DEV-001 release 6 (pass 17a): the heartbeat (the server observes this
+// session) and the listing status (whether the profile is listed in at least
+// one jurisdiction, for the Talk Now switch) are asked by the workspace
+// presence's one call per tick (presenceTick, ../requests/actions.ts),
+// through the same gate and the same use cases.

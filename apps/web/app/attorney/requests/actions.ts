@@ -22,9 +22,24 @@
 // every attorney page); it may name one of the attorney's own Requests to
 // follow after deciding it in the alert, and the database checks that
 // ownership itself.
+//
+// DEV-001 release 6 (pass 17a; the owner's directive: a pressed button never
+// waits behind the presence): the presence asks for everything it needs in
+// one call per tick (presenceTick), through one step-up gate: the incoming
+// poll on every tick, the Talk Now heartbeat when its 30-second cadence is
+// due or the page wakes, and the listing status when a page opened or after
+// a change. The three reads run side by side, each through its own use case
+// exactly as its own action did (this one action replaces the poll's, the
+// heartbeat's and the listing status's own actions). The browser only names
+// which reads are due and the one Request to follow; nothing else it sends
+// is read.
 
 import { revalidatePath } from "next/cache";
 
+import {
+  resolveListingStatus,
+  type ListingStatusState,
+} from "../../../src/application/attorney-listing.ts";
 import {
   acceptAttorneyRequest,
   declineAttorneyRequest,
@@ -32,7 +47,13 @@ import {
   type DecisionActionState,
   type IncomingView,
 } from "../../../src/application/attorney-requests.ts";
+import {
+  observeScheduleSession,
+  type HeartbeatState,
+} from "../../../src/application/attorney-schedule.ts";
+import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
 import { ATTORNEY_REQUEST_SOURCES } from "../../../src/infrastructure/requests/attorney-request-adapter.ts";
+import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
 import { stepUpRefusal } from "../../account/gate.ts";
 
 type Refusal = NonNullable<Awaited<ReturnType<typeof stepUpRefusal>>>;
@@ -96,11 +117,43 @@ export async function declineRequestAction(
 
 // DEV-001: the workspace presence's poll: the admitted stage, the Requests
 // awaiting the attorney and, when named, one of the attorney's own Requests
-// the alert follows. It changes nothing.
-export async function pollIncomingAction(
-  watching: string | null,
-): Promise<IncomingView> {
-  return gated(() =>
+// the alert follows. It changes nothing. DEV-001 release 6 (pass 17a): with
+// the heartbeat and the listing status when they are due, in one call.
+export type PresenceAnswer = {
+  readonly status: "ready";
+  readonly incoming: IncomingView;
+  // Asked only when due (null otherwise).
+  readonly heartbeat: HeartbeatState | null;
+  readonly listing: ListingStatusState | null;
+};
+
+// Only these three values of what the browser sends are read, strictly.
+async function presenceAnswerOf(ask: unknown): Promise<PresenceAnswer> {
+  const fields =
+    ask !== null && typeof ask === "object"
+      ? (ask as Readonly<Record<string, unknown>>)
+      : {};
+  const watching = typeof fields.watching === "string" ? fields.watching : null;
+  const [incoming, heartbeat, listing] = await Promise.all([
     resolveIncomingRequests(ATTORNEY_REQUEST_SOURCES, watching),
-  );
+    fields.heartbeat === true
+      ? observeScheduleSession(ATTORNEY_SCHEDULE_SOURCES)
+      : null,
+    fields.listing === true
+      ? resolveListingStatus(ATTORNEY_PROFESSIONAL_SOURCES)
+      : null,
+  ]);
+  const state: PresenceAnswer = Object.freeze({
+    status: "ready",
+    incoming,
+    heartbeat,
+    listing,
+  });
+  return state;
+}
+
+export async function presenceTick(
+  ask: unknown,
+): Promise<PresenceAnswer | Refusal> {
+  return gated(() => presenceAnswerOf(ask));
 }

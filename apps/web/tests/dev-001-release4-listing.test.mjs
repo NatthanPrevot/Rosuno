@@ -342,17 +342,29 @@ test("R4-L5. the attorney side uses the readiness read: the dashboard's to-dos w
     /Listing needs fees, weekly hours or Talk Now/,
   );
   assert.ok(professional.includes("<ListingGaps"));
-  const actions = codeOf(read("app/attorney/schedule/actions.ts"));
+  // DEV-001 release 6 (pass 17a) re-pin: the listing status is asked
+  // within the presence's one call per tick, through the same gate and the
+  // same use case (resolveListingStatus), when the presence starts, with
+  // the next tick after a page opens, and after the switch changes.
+  const actions = codeOf(read("app/attorney/requests/actions.ts"));
   assert.ok(
     actions.includes(
-      "export async function listingStatus(): Promise<ListingStatusState> {\n  return gated(() => resolveListingStatus(ATTORNEY_PROFESSIONAL_SOURCES));\n}",
+      "    fields.listing === true\n      ? resolveListingStatus(ATTORNEY_PROFESSIONAL_SOURCES)\n      : null,",
     ),
+  );
+  assert.doesNotMatch(
+    codeOf(read("app/attorney/schedule/actions.ts")),
+    /listingStatus|resolveListingStatus/,
   );
   const presence = codeOf(read("app/attorney/presence.tsx"));
   assert.ok(
     presence.includes(
-      'import { listingStatus, setInstantMode } from "./schedule/actions.ts";',
+      'import { setInstantMode } from "./schedule/actions.ts";',
     ),
+  );
+  assert.ok(presence.includes("ask({ heartbeat: true, listing: true });"));
+  assert.ok(
+    presence.includes("due.current = { ...due.current, listing: true };"),
   );
   assert.ok(
     presence.includes(
@@ -360,7 +372,7 @@ test("R4-L5. the attorney side uses the readiness read: the dashboard's to-dos w
     ),
   );
   assert.ok(presence.includes('"Available once your profile is listed"'));
-  assert.equal(presence.match(/listingStatus\(\)/g).length, 1);
+  assert.equal(presence.match(/presenceTick\(/g).length, 1);
   // The server function attorney_set_instant_intent is not touched here:
   // the switch still posts the existing Instant mode action.
   assert.ok(

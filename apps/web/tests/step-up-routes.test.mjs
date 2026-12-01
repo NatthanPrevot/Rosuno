@@ -490,7 +490,10 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       // the availability tool's six composed changes (a weekly chip, a
       // weekday off, Copy to Mon–Fri, Set hours on a date, Add time off, the
       // time zone move), each a sequence of the existing writes.
-      "app/attorney/schedule/actions.ts": 13,
+      // DEV-001 release 6 (pass 17a): the heartbeat and the listing status
+      // moved into the presence's one gated call per tick (two fewer here;
+      // presenceTick in app/attorney/requests/actions.ts).
+      "app/attorney/schedule/actions.ts": 11,
       // DEV-001 release 4 (pass 14b): the offers' two changes and "Publish
       // changes" (one plan of the same two writes).
       "app/attorney/offers/actions.ts": 3,
@@ -508,6 +511,8 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
           ? 2
           : requests
             ? // DEV-001: and the workspace presence's incoming poll.
+              // DEV-001 release 6 (pass 17a): now its one call per tick
+              // (presenceTick), the same count.
               3
             : consultations
               ? 10
