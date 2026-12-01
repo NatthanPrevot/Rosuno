@@ -20,7 +20,10 @@ import {
   saveProfileDetails,
 } from "../src/application/attorney-professional.ts";
 import { validateRegistrationDetails } from "../src/application/client-registration.ts";
-import { listingGapsOf } from "../src/application/listing-readiness.ts";
+import {
+  listingGapsOf,
+  READINESS_COLUMNS,
+} from "../src/application/listing-readiness.ts";
 import { readClaimWithdrawal } from "../src/application/professional-records.ts";
 import {
   accountIdentityOf,
@@ -919,4 +922,126 @@ test("R5-12. the five migrations follow the house rules: a DEV-001 program heade
   ]) {
     assert.doesNotMatch(read(page), /style=\{|dangerouslySetInnerHTML/, page);
   }
+});
+
+// ---------------------------------------------------------------------------
+// DEV-001 (pass 16a corrections): claim bounds, typo fixes after approval
+// ---------------------------------------------------------------------------
+
+test("R5-13. a new claim beyond the database's fixed bounds is refused as rate limited and says so in the offers' words; nothing is saved, and a policy for several jurisdictions stops at the bound saying how many were saved", async () => {
+  const w = createWorld();
+  const a = addJurisdiction(w, 1, "SYN_A");
+  const b = addJurisdiction(w, 2, "SYN_B");
+  const me = addAttorney(w, 10, "approved");
+  for (let n = 0; n < 20; n += 1) {
+    addLicense(w, me.attorneyId, a);
+  }
+  const sources = attorneySources(w, me.authId);
+  assert.deepEqual(
+    await saveLicenseClaim(
+      sources,
+      form({
+        record: "",
+        jurisdiction_id: b,
+        license_number: "SYN-B-21",
+        license_type: "",
+        effective_from: "",
+        effective_until: "",
+      }),
+    ),
+    { status: "rate-limited" },
+  );
+  assert.equal(w.licenses.length, 20);
+  assert.equal(auditsOf(w, "attorney_claim_recorded").length, 0);
+  for (let n = 0; n < 19; n += 1) {
+    addInsurance(w, me.attorneyId, a);
+  }
+  const several = await saveInsuranceClaim(
+    sources,
+    form({
+      record: "",
+      jurisdiction_id: [a, b],
+      carrier_name: "Synthetic Carrier",
+      policy_reference: "",
+      coverage_type: "",
+      per_occurrence_limit: "",
+      aggregate_limit: "",
+      currency_code: "",
+      coverage_from: "2026-01-01",
+      coverage_until: "2026-12-31",
+    }),
+  );
+  assert.equal(several.status, "invalid");
+  assert.match(
+    several.fieldErrors.submit[0],
+    /^Saved for 1 of 2 jurisdictions\./,
+  );
+  assert.equal(w.insurance_records.length, 20);
+  const forms = codeOf(read("app/attorney/professional/forms.tsx")).replace(
+    /\s+/g,
+    " ",
+  );
+  assert.ok(
+    forms.includes(
+      'case "rate-limited": return ( <Alert tone="warning" title="Too many changes" role="alert"> You have reached the number of licences or insurance policies that can be added for now. Nothing was saved. Try again later. </Alert>',
+    ),
+  );
+});
+
+test("R5-14. after approval a licence or policy staff haven't checked is marked correctable and the Public profile offers its Edit form beside Add a licence; a checked one, one with a recorded status, and anything under review is not; the listing gap's paused fact is the readiness read's own column", async () => {
+  const w = createWorld();
+  const a = addJurisdiction(w, 1, "SYN_A");
+  const me = addAttorney(w, 10, "approved");
+  const unchecked = addLicense(w, me.attorneyId, a);
+  const checked = addLicense(w, me.attorneyId, a);
+  addEvidence(w, "license", checked);
+  const observed = addLicense(w, me.attorneyId, a, {
+    reported_status: "synthetic-active",
+  });
+  const policy = addInsurance(w, me.attorneyId, a);
+  const view = await resolveProfessionalSetup(attorneySources(w, me.authId));
+  assert.equal(view.status, "ready");
+  assert.equal(view.editable, false);
+  const editableOf = (rows) =>
+    Object.fromEntries(rows.map((row) => [row.id, row.editable]));
+  assert.deepEqual(editableOf(view.licenses), {
+    [unchecked.id]: true,
+    [checked.id]: false,
+    [observed.id]: false,
+  });
+  assert.deepEqual(editableOf(view.insurance), { [policy.id]: true });
+  w.attorney_profiles[0].profile_state = "under_review";
+  const review = await resolveProfessionalSetup(attorneySources(w, me.authId));
+  assert.ok(review.licenses.every((license) => license.editable === false));
+  assert.ok(review.insurance.every((record) => record.editable === false));
+  const page = codeOf(read("app/attorney/professional/page.tsx")).replace(
+    /\s+/g,
+    " ",
+  );
+  const block = page.slice(
+    page.indexOf('<div id="add-claims">'),
+    page.indexOf('<StickyDisclosure summary="Add a licence">'),
+  );
+  assert.ok(
+    block.includes(
+      "Until Rosuno has checked a licence or policy, you can correct it here.",
+    ),
+  );
+  assert.ok(
+    block.includes(
+      "{view.licenses .filter((license) => license.editable) .map((license) => ( <Disclosure key={license.id} summary={`Edit ${license.jurisdiction} · ${license.licenseNumber}`} > <LicenseForm jurisdictions={view.jurisdictions} license={license} />",
+    ),
+  );
+  assert.ok(
+    block.includes(
+      "{view.insurance .filter((record) => record.editable) .map((record) => ( <Disclosure key={record.id} summary={`Edit ${record.carrierName} · ${record.jurisdiction}`} > <InsuranceForm jurisdictions={view.jurisdictions} currencies={currencyOptions()} record={record} />",
+    ),
+  );
+  assert.ok(page.includes("{listingGapsOf(readiness).map((gap, index) => {"));
+  assert.doesNotMatch(page, /paused=\{/);
+  assert.deepEqual(READINESS_COLUMNS.slice(0, 3), [
+    "jurisdiction_id",
+    "waitlist",
+    "paused",
+  ]);
 });

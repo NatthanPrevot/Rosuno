@@ -49,7 +49,7 @@
 // failure.
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -2112,6 +2112,892 @@ async function identityChecks() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// P16: the pass 16a corrections (an independent review's findings M2, L1 to
+// L5 and M1). Synthetic data only.
+// ---------------------------------------------------------------------------
+
+// One psql request run in the background (for the lock proofs): resolves to
+// its status and output once it ends.
+function spawnPsql(script) {
+  return new Promise((resolve) => {
+    const child = spawn(path.join(BIN, "psql"), psqlArgs(DB), {
+      env: childEnvironment(),
+      cwd: state.tmp,
+      ...state.identity.spawn,
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (data) => {
+      stdout += data;
+    });
+    child.stderr.on("data", (data) => {
+      stderr += data;
+    });
+    child.on("close", (status) => resolve({ status, stdout, stderr }));
+    child.stdin.end(script);
+  });
+}
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Waits until the background request named by its application_name is in its
+// pg_sleep, so everything before the sleep (and its locks) is in place.
+async function sleeping(name) {
+  for (let attempt = 0; attempt < 400; attempt += 1) {
+    if (
+      sql(
+        `select count(*)::text from pg_stat_activity where application_name = ${lit(name)} and wait_event = 'PgSleep';`,
+      ) === "1"
+    ) {
+      return;
+    }
+    await pause(50);
+  }
+  throw new Error(`${name} never reached its sleep`);
+}
+
+// The background script of one request that sleeps before it commits.
+const heldRequest = (name, role, sub, statements, seconds, options = {}) =>
+  [
+    `set application_name = ${lit(name)};`,
+    "begin;",
+    ...(role === null ? [] : sessionLines(role, sub, options)),
+    ...statements,
+    `select pg_sleep(${seconds});`,
+    "commit;",
+    "",
+  ].join("\n");
+
+const outputLines = (result) =>
+  result.stdout
+    .trim()
+    .split("\n")
+    .filter((line) => line !== "" && line !== "t");
+
+// A membership (owner fixture) and, unless bare, an open request on it.
+function requestedMembership(who, jurisdiction, area) {
+  const id = uid();
+  sql(
+    `insert into public.practice_area_authorisations (id, attorney_id, jurisdiction_id, practice_area_id, status, requested_at) values ('${id}', '${who.profile}', '${jurisdiction}', '${area}', 'requested', now() - interval '1 hour');`,
+  );
+  return id;
+}
+function openRequest(who, jurisdiction, area, membership, origin, state) {
+  const id = uid();
+  if (state === "information_requested") {
+    sql(
+      `insert into public.practice_area_requests (id, attorney_id, jurisdiction_id, practice_area_id, authorisation_id, origin, request_kind, state, submitted_at) values ('${id}', '${who.profile}', '${jurisdiction}', '${area}', '${membership}', '${origin}', 'area', 'information_requested', now() - interval '50 minutes');`,
+    );
+  } else {
+    sql(
+      `insert into public.practice_area_requests (id, attorney_id, jurisdiction_id, practice_area_id, origin, request_kind, state) values ('${id}', '${who.profile}', '${jurisdiction}', '${area}', '${origin}', 'area', 'draft');
+       update public.practice_area_requests set state = 'submitted', authorisation_id = '${membership}', submitted_at = now() - interval '40 minutes' where id = '${id}';`,
+    );
+  }
+  return id;
+}
+function draftRequest(who, jurisdiction, area) {
+  const id = uid();
+  sql(
+    `insert into public.practice_area_requests (id, attorney_id, jurisdiction_id, practice_area_id, origin, request_kind, state) values ('${id}', '${who.profile}', '${jurisdiction}', '${area}', 'application', 'area', 'draft');`,
+  );
+  return id;
+}
+
+const queueOf = (tab) =>
+  asUser(
+    world.verifier,
+    `select coalesce((select string_agg(q.attorney_id::text || ':' || coalesce(q.request_id::text, '-'), ',' order by q.attorney_id, q.request_id) from public.staff_practice_area_queue('${tab}', 0) as q), 'none');`,
+  )
+    .split(",")
+    .filter((entry) => entry !== "none");
+const areaCounts = () =>
+  Object.fromEntries(
+    asUser(
+      world.verifier,
+      "select coalesce((select string_agg(c.queue || '=' || c.value, ',' order by c.queue) from public.staff_queue_counts() as c where c.queue like 'practice_areas.%'), '');",
+    )
+      .split(",")
+      .filter(Boolean)
+      .map((entry) => entry.split("=")),
+  );
+const mentions = (rows, who) =>
+  rows.filter((row) => row.startsWith(`${who.profile}:`));
+
+// The applicant's claims flagged by the real finding and the application
+// returned, so the applicant may correct them.
+function flagAndReturn(who, licenceIds = [], insuranceIds = []) {
+  for (const id of licenceIds) {
+    assert.equal(
+      asUser(
+        world.verifier,
+        FINDING("license", id, versionOf("licenses", id), true),
+      ),
+      "applied",
+    );
+  }
+  for (const id of insuranceIds) {
+    assert.equal(
+      asUser(
+        world.verifier,
+        FINDING("insurance", id, versionOf("insurance_records", id), true),
+      ),
+      "applied",
+    );
+  }
+  assert.equal(
+    asUser(
+      world.verifier,
+      `select public.staff_change_profile_stage('${who.profile}', 'request_information', 'Synthetic: please correct the flagged items.', null);`,
+    ),
+    "applied",
+  );
+}
+
+const SAVE_LICENCE = (jurisdiction, number, id = null, version = null) =>
+  `select public.attorney_save_license_claim(${lit(id)}::uuid, ${lit(version)}::timestamptz, '${jurisdiction}', ${lit(number)}, null, null, null);`;
+const SAVE_INSURANCE = (jurisdiction, carrier, id = null, version = null) =>
+  `select public.attorney_save_insurance_claim(${lit(id)}::uuid, ${lit(version)}::timestamptz, '${jurisdiction}', ${lit(carrier)}, null, null, null, null, null, current_date - 1, current_date + 365);`;
+
+async function correctionFollowUpChecks() {
+  world.q1 = practiceArea("syn_r5_q1", "Synthetic Queue One");
+  world.q2 = practiceArea("syn_r5_q2", "Synthetic Queue Two");
+  world.q3 = practiceArea("syn_r5_q3", "Synthetic Queue Three");
+
+  await check(
+    "P16-M2 a removed profile's open practice-area items leave the staff queue: an application's submitted request, its information-requested request and a bare requested membership are listed and counted while it is under review and leave the waiting and information-requested tabs and their counts (by exactly what the tabs list) once the application is declined; the same holds for an approved profile's supplemental request after the existing removal, whose authorised membership stays on the memberships tab as history; staff_review_practice_area answers locked for both, and no request or membership changes state",
+    () => {
+      const { A, q1, q2, q3 } = world;
+      const hal = attorney({
+        name: "Hal Synthetic",
+        profileState: "under_review",
+        licences: [[A]],
+        ready: false,
+      });
+      const m1 = requestedMembership(hal, A, q1);
+      const r1 = openRequest(
+        hal,
+        A,
+        q1,
+        m1,
+        "application",
+        "information_requested",
+      );
+      const m2 = requestedMembership(hal, A, q2);
+      const r2 = openRequest(hal, A, q2, m2, "application", "submitted");
+      const m3 = requestedMembership(hal, A, q3);
+      const ivy = attorney({
+        name: "Ivy Synthetic",
+        licences: [[A]],
+        ready: false,
+      });
+      authorise(ivy, A, world.area);
+      const m4 = requestedMembership(ivy, A, q1);
+      const r4 = openRequest(ivy, A, q1, m4, "supplemental", "submitted");
+      const before = areaCounts();
+      assert.deepEqual(
+        mentions(queueOf("waiting"), hal).sort(),
+        [`${hal.profile}:-`, `${hal.profile}:${r2}`].sort(),
+      );
+      assert.deepEqual(mentions(queueOf("information_requested"), hal), [
+        `${hal.profile}:${r1}`,
+      ]);
+      assert.deepEqual(mentions(queueOf("waiting"), ivy), [
+        `${ivy.profile}:${r4}`,
+      ]);
+      // Each count is what its tab lists (one page holds every row here).
+      assert.equal(
+        Number(before["practice_areas.waiting"]),
+        queueOf("waiting").length,
+      );
+      assert.equal(
+        Number(before["practice_areas.information_requested"]),
+        queueOf("information_requested").length,
+      );
+      const states = () =>
+        sql(
+          `select string_agg(state, ',' order by id) from public.practice_area_requests where id in ('${r1}', '${r2}', '${r4}');`,
+        ) +
+        "|" +
+        sql(
+          `select string_agg(status, ',' order by id) from public.practice_area_authorisations where id in ('${m1}', '${m2}', '${m3}', '${m4}');`,
+        );
+      const recorded = states();
+      // The decline.
+      assert.equal(
+        asUser(world.verifier, DECLINE(hal, "Synthetic: not approved.")),
+        "applied",
+      );
+      assert.deepEqual(mentions(queueOf("waiting"), hal), []);
+      assert.deepEqual(mentions(queueOf("information_requested"), hal), []);
+      const declined = areaCounts();
+      assert.equal(
+        Number(declined["practice_areas.waiting"]),
+        Number(before["practice_areas.waiting"]) - 2,
+      );
+      assert.equal(
+        Number(declined["practice_areas.information_requested"]),
+        Number(before["practice_areas.information_requested"]) - 1,
+      );
+      assert.equal(
+        asUser(
+          world.verifier,
+          `select public.staff_review_practice_area('${m2}', '${r2}', ${lit(versionOf("practice_area_requests", r2))}::timestamptz, 'start_review', null, null, null, null, null);`,
+        ),
+        "locked",
+      );
+      // The existing removal of an approved profile.
+      assert.equal(
+        asUser(
+          world.verifier,
+          `select public.staff_change_attorney_lifecycle('${ivy.profile}', 'remove', 'Synthetic note.');`,
+        ),
+        "applied",
+      );
+      assert.deepEqual(mentions(queueOf("waiting"), ivy), []);
+      assert.equal(
+        Number(areaCounts()["practice_areas.waiting"]),
+        Number(declined["practice_areas.waiting"]) - 1,
+      );
+      assert.equal(
+        Number(areaCounts()["practice_areas.waiting"]),
+        queueOf("waiting").length,
+      );
+      assert.deepEqual(mentions(queueOf("memberships"), ivy), [
+        `${ivy.profile}:-`,
+      ]);
+      assert.equal(
+        asUser(
+          world.verifier,
+          `select public.staff_review_practice_area('${m4}', '${r4}', ${lit(versionOf("practice_area_requests", r4))}::timestamptz, 'start_review', null, null, null, null, null);`,
+        ),
+        "locked",
+      );
+      assert.equal(states(), recorded);
+    },
+  );
+
+  await check(
+    "P16-L1 the flagged-claim lock takes only the caller's own row: another applicant naming someone else's flagged licence and policy is denied, and while that request's transaction is still open the licence is free (an owner FOR NO KEY UPDATE NOWAIT succeeds) and the claim's own applicant withdraws the policy at once; nothing of the other attorney's records changes",
+    async () => {
+      const { A } = world;
+      const hana = attorney({
+        name: "Hana Synthetic",
+        profileState: "under_review",
+        licences: [[A, { evidence: false, status: null }]],
+        ready: false,
+      });
+      const [licenceId] = hana.licences;
+      const policyId = uid();
+      sql(
+        `insert into public.insurance_records (id, attorney_id, jurisdiction_id, carrier_name, coverage_from, coverage_until) values ('${policyId}', '${hana.profile}', '${A}', 'Synthetic Carrier', current_date - 30, current_date + 300);`,
+      );
+      flagAndReturn(hana, [licenceId], [policyId]);
+      const ike = attorney({
+        name: "Ike Synthetic",
+        profileState: "applicant",
+        licences: [[A]],
+        ready: false,
+      });
+      const licenceRow = rowOf("licenses", licenceId);
+      const holder = spawnPsql(
+        heldRequest(
+          "r5-l1-holder",
+          "authenticated",
+          ike.auth,
+          [
+            WITHDRAW("license", licenceId, versionOf("licenses", licenceId)),
+            WITHDRAW(
+              "insurance",
+              policyId,
+              versionOf("insurance_records", policyId),
+            ),
+          ],
+          4,
+        ),
+      );
+      await sleeping("r5-l1-holder");
+      const probe = psql(
+        `begin; select id::text from public.licenses where id = '${licenceId}' for no key update nowait; rollback;`,
+      );
+      assert.equal(probe.status, 0, probe.stderr);
+      const started = Date.now();
+      assert.equal(
+        asUser(
+          hana,
+          WITHDRAW(
+            "insurance",
+            policyId,
+            versionOf("insurance_records", policyId),
+          ),
+        ),
+        "applied",
+      );
+      assert.ok(Date.now() - started < 2500, "the owner's write was not held");
+      const held = await holder;
+      assert.equal(held.status, 0, held.stderr);
+      assert.deepEqual(outputLines(held), ["denied", "denied"]);
+      assert.equal(rowOf("licenses", licenceId), licenceRow);
+      assert.equal(
+        count(
+          "attorney_claim_withdrawals",
+          `attorney_id = '${ike.profile}' or license_id = '${licenceId}'`,
+        ),
+        0,
+      );
+    },
+  );
+
+  await check(
+    "P16-L2 a withdrawn licence no longer counts outside the engine: before the withdrawal the attorney may offer that jurisdiction's currency, its practice-area draft passes the submission check and the standing and readiness show the licence on file; after it the currency is not allowed (currency_not_allowed), the draft fails the check (invalid) so the application is not submitted, the standing says no licence on file and the readiness leaves the jurisdiction out, while the jurisdiction with a live licence is unchanged; and a declined applicant's withdrawn number raises no rejoin review against a later applicant, whose variant of the declined profile's remaining number still does",
+    () => {
+      const { A, q1, q2, q3 } = world;
+      const D = newJurisdiction("SYN_R5_D");
+      policy("eligibility", D, ELIGIBILITY);
+      policy("fee", D, { ...FEE, currency_code: "XXX" });
+      const jo = attorney({
+        name: "Jo Synthetic",
+        profileState: "under_review",
+        licences: [[A], [D, { evidence: false, status: null }]],
+        ready: false,
+      });
+      const [, dLicence] = jo.licences;
+      requestedMembership(jo, D, q3);
+      requestedMembership(jo, A, q3);
+      flagAndReturn(jo, [dLicence]);
+      const dDraft = draftRequest(jo, D, q1);
+      const aDraft = draftRequest(jo, A, q2);
+      const currencies = () =>
+        sql(
+          `select array_to_string(public.attorney_offer_allowed_currencies('${jo.profile}', clock_timestamp()), ',');`,
+        );
+      const submitCheck = (request) =>
+        sql(
+          `select public.practice_area_request_submit_check(r) from public.practice_area_requests r where r.id = '${request}';`,
+        );
+      const onFile = () =>
+        rowsAs(
+          "authenticated",
+          jo.auth,
+          "select jurisdiction_id::text || '|' || license_on_file::text from public.attorney_practice_area_standing();",
+        ).sort();
+      const readinessIds = () =>
+        rowsAs(
+          "authenticated",
+          jo.auth,
+          "select jurisdiction_id::text from public.attorney_listing_readiness();",
+        ).sort();
+      assert.equal(currencies(), "XTS,XXX");
+      assert.equal(submitCheck(dDraft), "ok");
+      assert.equal(submitCheck(aDraft), "ok");
+      assert.deepEqual(onFile(), [`${A}|true`, `${D}|true`].sort());
+      assert.deepEqual(readinessIds(), [A, D].sort());
+      assert.equal(
+        asUser(
+          jo,
+          WITHDRAW("license", dLicence, versionOf("licenses", dLicence)),
+        ),
+        "applied",
+      );
+      assert.equal(currencies(), "XTS");
+      assert.equal(
+        asUser(
+          jo,
+          "select outcome from public.attorney_set_consultation_offer('synthetic_video', 30, 5000, 'XXX');",
+        ),
+        "currency_not_allowed",
+      );
+      assert.equal(submitCheck(dDraft), "invalid");
+      assert.equal(submitCheck(aDraft), "ok");
+      assert.equal(
+        asUser(jo, "select public.attorney_submit_application();"),
+        "invalid",
+      );
+      assert.equal(stageOf(jo), "applicant");
+      assert.deepEqual(onFile(), [`${A}|true`, `${D}|false`].sort());
+      assert.deepEqual(readinessIds(), [A]);
+      // Rejoin detection: a declined applicant's withdrawn number.
+      const kim = attorney({
+        name: "Kim Synthetic",
+        profileState: "under_review",
+        licences: [[A, { evidence: false, status: null }], [A]],
+        ready: false,
+      });
+      const [wrong, kept] = kim.licences;
+      flagAndReturn(kim, [wrong]);
+      assert.equal(
+        asUser(kim, WITHDRAW("license", wrong, versionOf("licenses", wrong))),
+        "applied",
+      );
+      assert.equal(
+        asUser(kim, "select public.attorney_submit_application();"),
+        "applied",
+      );
+      assert.equal(
+        asUser(world.verifier, DECLINE(kim, "Synthetic: not approved.")),
+        "applied",
+      );
+      const variant = (id) =>
+        sql(`select license_number from public.licenses where id = '${id}';`)
+          .toLowerCase()
+          .replaceAll("-", " ");
+      const lou = attorney({
+        name: "Lou Synthetic",
+        profileState: "applicant",
+        ready: false,
+      });
+      const reviews = () =>
+        count(
+          "reconciliation_exceptions",
+          `exception_type = 'rejoin_review' and source_id = '${lou.profile}'`,
+        );
+      assert.equal(asUser(lou, SAVE_LICENCE(A, variant(wrong))), "applied");
+      assert.equal(reviews(), 0);
+      assert.equal(
+        sql(
+          `select coalesce(public.attorney_rejoin_detect('${lou.profile}')::text, 'none');`,
+        ),
+        "none",
+      );
+      assert.equal(reviews(), 0);
+      assert.equal(asUser(lou, SAVE_LICENCE(A, variant(kept))), "applied");
+      assert.equal(reviews(), 1);
+      assert.equal(
+        sql(
+          `select evidence_reference ->> 'removed_license_id' from public.reconciliation_exceptions where exception_type = 'rejoin_review' and source_id = '${lou.profile}';`,
+        ),
+        kept,
+      );
+    },
+  );
+
+  await check(
+    "P16-L3 the client's option, price and slot reads and the attorney's practice-area standing and listing readiness follow jurisdiction_marketplace_closed: in an unsupported, staged, ready or live jurisdiction the options, slots and priced quote are offered and the attorney is listed (standing listed, readiness listed and not paused); restricted or suspended offer nothing (no option, no slot, quote not_available), the standing is not listed and the readiness says paused (not the waitlist); the waitlist likewise, with the readiness saying waitlist and not paused",
+    () => {
+      const E = newJurisdiction("SYN_R5_E");
+      configure(E);
+      const max = attorney({ name: "Max Synthetic", licences: [[E]] });
+      authorise(max, E, world.area);
+      const client = newClient();
+      const referral = ownerReferral({
+        client,
+        lawyer: max,
+        jurisdiction: E,
+        requestPath: "scheduled",
+      });
+      const slot = nextSlot();
+      const reads = () => ({
+        options: Number(
+          asClient(
+            client,
+            `select count(*)::text from public.request_options('${referral}');`,
+          ),
+        ),
+        slots: Number(
+          asClient(
+            client,
+            `select count(*)::text from public.request_slot_starts('${referral}', 'synthetic_video', 30);`,
+          ),
+        ),
+        quote: asClient(
+          client,
+          `select outcome from public.request_quote_preview('${referral}', 'scheduled', 'synthetic_video', 30, ${lit(slot)}::timestamptz);`,
+        ),
+        standing: asUser(
+          max,
+          `select listed::text || '|' || jurisdiction_waitlist::text from public.attorney_practice_area_standing() where jurisdiction_id = '${E}';`,
+        ),
+        readiness: asUser(
+          max,
+          `select waitlist::text || '|' || paused::text || '|' || listed::text from public.attorney_listing_readiness() where jurisdiction_id = '${E}';`,
+        ),
+      });
+      sql(
+        `insert into public.launch_authorizations (jurisdiction_id, authorized_at, authorized_by_user_id, reason) values ('${E}', now() - interval '1 hour', '${world.grantor.user}', 'synthetic launch authorization');`,
+      );
+      for (const lifecycle of ["unsupported", "staged", "ready", "live"]) {
+        setLifecycle(E, lifecycle);
+        const r = reads();
+        assert.ok(r.options > 0, lifecycle);
+        assert.ok(r.slots > 0, lifecycle);
+        assert.equal(r.quote, "priced", lifecycle);
+        assert.equal(r.standing, "true|false", lifecycle);
+        assert.equal(r.readiness, "false|false|true", lifecycle);
+      }
+      for (const [lifecycle, readiness, standing] of [
+        ["restricted", "false|true|false", "false|false"],
+        ["suspended", "false|true|false", "false|false"],
+        ["waitlist", "true|false|false", "false|true"],
+      ]) {
+        setLifecycle(E, lifecycle);
+        assert.deepEqual(
+          reads(),
+          { options: 0, slots: 0, quote: "not_available", standing, readiness },
+          lifecycle,
+        );
+      }
+      setLifecycle(E, "unsupported");
+      world.E = E;
+      world.max = max;
+    },
+  );
+
+  await check(
+    "P16-L4 request_create reads the jurisdiction under a share lock: a lifecycle change still uncommitted when the client asks makes request_create wait and then refuse with jurisdiction_closed (it never creates a Request in a jurisdiction that has just closed); and while a Request is being created the jurisdiction's lifecycle cannot change (lock timeout), after which the change routes the committed Request to jurisdiction review",
+    async () => {
+      const { E, max } = world;
+      const first = newClient();
+      const firstReferral = ownerReferral({
+        client: first,
+        lawyer: max,
+        jurisdiction: E,
+        requestPath: "instant",
+      });
+      const CREATE = (referral) =>
+        `select outcome || '|' || coalesce(request_id::text, '') || '|' || coalesce(problem, '') from public.request_create(${lit(referral)}, 'instant', 'synthetic_video', 30, null, null::text);`;
+      const closing = spawnPsql(
+        heldRequest(
+          "r5-l4-closing",
+          null,
+          null,
+          [
+            `update public.jurisdictions set lifecycle_state = 'suspended' where id = '${E}';`,
+          ],
+          2,
+        ),
+      );
+      await sleeping("r5-l4-closing");
+      assert.equal(
+        asClient(first, CREATE(firstReferral)),
+        "not_available||jurisdiction_closed",
+      );
+      const closed = await closing;
+      assert.equal(closed.status, 0, closed.stderr);
+      assert.equal(
+        count("consultation_requests", `referral_id = '${firstReferral}'`),
+        0,
+      );
+      setLifecycle(E, "unsupported");
+      // A Request being created holds the jurisdiction until it commits.
+      const second = newClient();
+      const secondReferral = ownerReferral({
+        client: second,
+        lawyer: max,
+        jurisdiction: E,
+        requestPath: "instant",
+      });
+      const creating = spawnPsql(
+        heldRequest(
+          "r5-l4-creating",
+          "authenticated",
+          second.auth,
+          [CREATE(secondReferral)],
+          2,
+          AAL1,
+        ),
+      );
+      await sleeping("r5-l4-creating");
+      const blocked = psql(
+        `begin; set local lock_timeout = '200ms'; update public.jurisdictions set lifecycle_state = 'restricted' where id = '${E}'; commit;`,
+      );
+      assert.notEqual(blocked.status, 0);
+      assert.equal(sqlstateOf(blocked.stderr), "55P03");
+      const created = await creating;
+      assert.equal(created.status, 0, created.stderr);
+      const [outcome, requestId] = outputLines(created)[0].split("|");
+      assert.equal(outcome, "created");
+      setLifecycle(E, "restricted");
+      assert.equal(
+        count(
+          "reconciliation_exceptions",
+          `exception_type = 'jurisdiction_change_review' and source_id = '${requestId}'`,
+        ),
+        1,
+      );
+      setLifecycle(E, "unsupported");
+    },
+  );
+
+  await check(
+    "P16-L5 new claims are bounded (fixed technical bounds, rate_limited, nothing written): an approved attorney adds 20 licences and 20 policies in a day and the 21st of each is refused while a revision of an unchecked claim is still saved; with 60 current licences or policies (created earlier) the next is refused, a withdrawn licence is not current so one more is then accepted; an applicant is bounded the same way",
+    () => {
+      const { A } = world;
+      const ned = attorney({ name: "Ned Synthetic", ready: false });
+      for (let n = 1; n <= 20; n += 1) {
+        const tag = String(n).padStart(2, "0");
+        assert.equal(
+          asUser(ned, SAVE_LICENCE(A, `SYN-R5-NED-${tag}`)),
+          "applied",
+          `licence ${n}`,
+        );
+        assert.equal(
+          asUser(ned, SAVE_INSURANCE(A, `Synthetic Carrier ${tag}`)),
+          "applied",
+          `policy ${n}`,
+        );
+      }
+      const writes = count("audit_events");
+      assert.equal(
+        asUser(ned, SAVE_LICENCE(A, "SYN-R5-NED-21")),
+        "rate_limited",
+      );
+      assert.equal(
+        asUser(ned, SAVE_INSURANCE(A, "Synthetic Carrier 21")),
+        "rate_limited",
+      );
+      assert.equal(count("licenses", `attorney_id = '${ned.profile}'`), 20);
+      assert.equal(
+        count("insurance_records", `attorney_id = '${ned.profile}'`),
+        20,
+      );
+      assert.equal(count("audit_events"), writes);
+      const first = sql(
+        `select id from public.licenses where attorney_id = '${ned.profile}' and license_number = 'SYN-R5-NED-01';`,
+      );
+      assert.equal(
+        asUser(
+          ned,
+          SAVE_LICENCE(
+            A,
+            "SYN-R5-NED-01X",
+            first,
+            versionOf("licenses", first),
+          ),
+        ),
+        "applied",
+      );
+      // 60 current claims of each kind, created two days ago.
+      const oda = attorney({ name: "Oda Synthetic", ready: false });
+      sql(
+        `insert into public.licenses (attorney_id, jurisdiction_id, license_number, created_at)
+           select '${oda.profile}', '${A}', 'SYN-R5-ODA-' || n, now() - interval '2 days' from generate_series(1, 60) as n;
+         insert into public.insurance_records (attorney_id, jurisdiction_id, carrier_name, created_at)
+           select '${oda.profile}', '${A}', 'Synthetic Carrier ' || n, now() - interval '2 days' from generate_series(1, 60) as n;`,
+      );
+      assert.equal(
+        asUser(oda, SAVE_LICENCE(A, "SYN-R5-ODA-61")),
+        "rate_limited",
+      );
+      assert.equal(
+        asUser(oda, SAVE_INSURANCE(A, "Synthetic Carrier 61")),
+        "rate_limited",
+      );
+      sql(
+        `insert into public.attorney_claim_withdrawals (attorney_id, license_id, withdrawn_at) select '${oda.profile}', id, now() from public.licenses where attorney_id = '${oda.profile}' and license_number = 'SYN-R5-ODA-1';`,
+      );
+      assert.equal(asUser(oda, SAVE_LICENCE(A, "SYN-R5-ODA-61")), "applied");
+      assert.equal(
+        asUser(oda, SAVE_LICENCE(A, "SYN-R5-ODA-62")),
+        "rate_limited",
+      );
+      // An applicant: 20 licences created today.
+      const una = attorney({
+        name: "Una Synthetic",
+        profileState: "applicant",
+        ready: false,
+      });
+      sql(
+        `insert into public.licenses (attorney_id, jurisdiction_id, license_number) select '${una.profile}', '${A}', 'SYN-R5-UNA-' || n from generate_series(1, 20) as n;`,
+      );
+      assert.equal(
+        asUser(una, SAVE_LICENCE(A, "SYN-R5-UNA-21")),
+        "rate_limited",
+      );
+    },
+  );
+
+  await check(
+    "P16-M1 an approved attorney fixes a typo in a claim added after approval under the applicant stage's own rule: the licence and the policy are revised at the version read (attorney_claim_revised with the before and after), while a stale version or a duplicate number is a conflict, another attorney's claim is denied, and a claim with staff evidence (checked or flagged) or a recorded licensing status is locked; the flagged one is not corrected after approval either (the corrections stay with the applicant stage), and an attorney under review still revises nothing",
+    () => {
+      const { A, C } = world;
+      const pat = attorney({
+        name: "Pat Synthetic",
+        licences: [[A]],
+        ready: false,
+      });
+      const quin = attorney({
+        name: "Quin Synthetic",
+        licences: [[A]],
+        ready: false,
+      });
+      assert.equal(asUser(pat, SAVE_LICENCE(C, "SYN-R5-PAT-TYPO")), "applied");
+      const added = sql(
+        `select id from public.licenses where attorney_id = '${pat.profile}' and license_number = 'SYN-R5-PAT-TYPO';`,
+      );
+      assert.equal(
+        asUser(
+          pat,
+          SAVE_LICENCE(C, "SYN-R5-PAT-FIXED", added, "2000-01-01T00:00:00Z"),
+        ),
+        "conflict",
+      );
+      assert.equal(
+        asUser(
+          quin,
+          SAVE_LICENCE(C, "SYN-R5-QUIN", added, versionOf("licenses", added)),
+        ),
+        "denied",
+      );
+      assert.equal(
+        asUser(
+          pat,
+          SAVE_LICENCE(C, "SYN-R5-BOB-C2", added, versionOf("licenses", added)),
+        ),
+        "conflict",
+      );
+      assert.equal(
+        asUser(
+          pat,
+          SAVE_LICENCE(
+            C,
+            "SYN-R5-PAT-FIXED",
+            added,
+            versionOf("licenses", added),
+          ),
+        ),
+        "applied",
+      );
+      const revised = JSON.parse(
+        sql(
+          `select row_to_json(a)::text from public.audit_events a where action_code = 'attorney_claim_revised' and resource_id = '${added}';`,
+        ),
+      );
+      assert.equal(revised.actor_user_id, pat.user);
+      assert.equal(revised.before_snapshot.license_number, "SYN-R5-PAT-TYPO");
+      assert.equal(revised.after_snapshot.license_number, "SYN-R5-PAT-FIXED");
+      // Verified (staff evidence and a status): locked.
+      const [verified] = pat.licences;
+      assert.equal(
+        asUser(
+          pat,
+          SAVE_LICENCE(
+            A,
+            "SYN-R5-PAT-A",
+            verified,
+            versionOf("licenses", verified),
+          ),
+        ),
+        "locked",
+      );
+      // A recorded licensing status without evidence: locked.
+      const observed = licence(pat.profile, C, { evidence: false });
+      assert.equal(
+        asUser(
+          pat,
+          SAVE_LICENCE(
+            C,
+            "SYN-R5-PAT-OBS",
+            observed,
+            versionOf("licenses", observed),
+          ),
+        ),
+        "locked",
+      );
+      // The policy: revised once, then checked by staff and locked.
+      assert.equal(
+        asUser(pat, SAVE_INSURANCE(C, "Synthetic Carier")),
+        "applied",
+      );
+      const policyId = sql(
+        `select id from public.insurance_records where attorney_id = '${pat.profile}' and carrier_name = 'Synthetic Carier';`,
+      );
+      assert.equal(
+        asUser(
+          pat,
+          SAVE_INSURANCE(
+            C,
+            "Synthetic Carrier",
+            policyId,
+            versionOf("insurance_records", policyId),
+          ),
+        ),
+        "applied",
+      );
+      assert.equal(
+        sql(
+          `select carrier_name from public.insurance_records where id = '${policyId}';`,
+        ),
+        "Synthetic Carrier",
+      );
+      assert.equal(
+        asUser(
+          world.verifier,
+          FINDING(
+            "insurance",
+            policyId,
+            versionOf("insurance_records", policyId),
+            false,
+          ),
+        ),
+        "applied",
+      );
+      assert.equal(
+        asUser(
+          pat,
+          SAVE_INSURANCE(
+            C,
+            "Synthetic Carrier 2",
+            policyId,
+            versionOf("insurance_records", policyId),
+          ),
+        ),
+        "locked",
+      );
+      // Flagged by staff: locked, and no correction after approval.
+      assert.equal(
+        asUser(
+          world.verifier,
+          FINDING("license", added, versionOf("licenses", added), true),
+        ),
+        "applied",
+      );
+      assert.equal(
+        asUser(
+          pat,
+          SAVE_LICENCE(
+            C,
+            "SYN-R5-PAT-AGAIN",
+            added,
+            versionOf("licenses", added),
+          ),
+        ),
+        "locked",
+      );
+      assert.equal(
+        asUser(pat, WITHDRAW("license", added, versionOf("licenses", added))),
+        "locked",
+      );
+      assert.equal(
+        sql(
+          `select license_number from public.licenses where id = '${added}';`,
+        ),
+        "SYN-R5-PAT-FIXED",
+      );
+      // Under review nothing is revised.
+      const val = attorney({
+        name: "Val Synthetic",
+        profileState: "under_review",
+        licences: [[A, { evidence: false, status: null }]],
+        ready: false,
+      });
+      const [pending] = val.licences;
+      assert.equal(
+        asUser(
+          val,
+          SAVE_LICENCE(
+            A,
+            "SYN-R5-VAL",
+            pending,
+            versionOf("licenses", pending),
+          ),
+        ),
+        "locked",
+      );
+    },
+  );
+}
+
 async function main() {
   try {
     startCluster();
@@ -2127,6 +3013,8 @@ async function main() {
     await correctionChecks();
     await prepareChecks();
     await identityChecks();
+    // DEV-001 (pass 16a corrections).
+    await correctionFollowUpChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;
