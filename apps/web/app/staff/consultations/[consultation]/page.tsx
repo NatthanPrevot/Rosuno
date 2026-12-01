@@ -37,6 +37,7 @@ import {
   durationText,
   PATH_LABELS,
 } from "../../../../src/presentation/consultation-labels.ts";
+import { paymentStateText } from "../../../../src/presentation/payment-labels.ts";
 import {
   Block,
   KeyFact,
@@ -180,12 +181,7 @@ export default async function StaffConsultationPage({
       <Block title="Payment and review">
         <KeyValues
           items={[
-            [
-              "Latest payment state",
-              record.paymentState === null
-                ? "No payment"
-                : record.paymentState.replaceAll("_", " "),
-            ],
+            ["Latest payment state", paymentStateText(record.paymentState)],
             ["Open review items", String(record.openExceptions)],
             ...(paymentId === null
               ? []

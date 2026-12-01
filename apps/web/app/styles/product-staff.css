@@ -1557,6 +1557,30 @@
   margin-top: 8px;
 }
 
+/* ---------- DEV-001 release 5, pass 16c: an exception in plain words (what happened, the next step) ---------- */
+.W.st .st-excsay {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 2px 0 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.W.st .st-excsay p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.W.st .st-excsay b {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
 /* ---------- DEV-001 release 5, pass 16c: the record's section index, what waits on staff, and its long forms ---------- */
 /* One line saying what waits on staff, under the record's title. */
 .W.st .st-waiton {

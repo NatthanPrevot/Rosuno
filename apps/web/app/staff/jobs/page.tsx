@@ -21,6 +21,7 @@
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
+import type { ReactNode } from "react";
 
 import {
   JOB_GROUPS,
@@ -39,6 +40,12 @@ import {
   Pill,
   TabLinks,
 } from "../../../src/presentation/staff-workspace.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
+import {
+  auditResourceTypeLabelOf,
+  codeWordsOf,
+} from "../../../src/presentation/operations-labels.ts";
+import { TechnicalDetails } from "../../../src/presentation/staff-record.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { PagerLinks, refusalPage, StaffFrame } from "../frame.tsx";
 import { CancelJobForm, RetryJobForm } from "./forms.tsx";
@@ -55,20 +62,56 @@ const EMPTY_GROUP = Object.freeze({
 });
 
 // When the job is due, holds its lease, finished, or was escalated.
-function timing(job: JobRow): string {
+// DEV-001 pass 16c: each time in the viewer's own zone; the job's type and
+// subject in words, their codes and identifiers under Technical details.
+function at(timestamp: string): ReactNode {
+  return <LocalTime at={timestamp} />;
+}
+
+function timing(job: JobRow): ReactNode {
   switch (job.state) {
     case "pending":
-      return job.waiting
-        ? `Due since ${utcDateTime(job.availableAt)}; waiting for a worker run`
-        : `Due at ${utcDateTime(job.availableAt)}`;
+      return job.waiting ? (
+        <>
+          {"Due since "}
+          {at(job.availableAt)}
+          {"; waiting for a worker run"}
+        </>
+      ) : (
+        <>
+          {"Due at "}
+          {at(job.availableAt)}
+        </>
+      );
     case "running":
-      return job.waiting
-        ? `Lease expired at ${utcDateTime(job.availableAt)}; waiting for a worker run`
-        : `Running since ${utcDateTime(job.lockedAt ?? job.createdAt)}; lease until ${utcDateTime(job.availableAt)}`;
+      return job.waiting ? (
+        <>
+          {"Lease expired at "}
+          {at(job.availableAt)}
+          {"; waiting for a worker run"}
+        </>
+      ) : (
+        <>
+          {"Running since "}
+          {at(job.lockedAt ?? job.createdAt)}
+          {"; lease until "}
+          {at(job.availableAt)}
+        </>
+      );
     case "completed":
-      return `Completed at ${utcDateTime(job.completedAt ?? job.createdAt)}`;
+      return (
+        <>
+          {"Completed at "}
+          {at(job.completedAt ?? job.createdAt)}
+        </>
+      );
     case "escalated":
-      return `Escalated at ${utcDateTime(job.failedAt ?? job.createdAt)}`;
+      return (
+        <>
+          {"Escalated at "}
+          {at(job.failedAt ?? job.createdAt)}
+        </>
+      );
     case "cancelled":
       return "Cancelled";
   }
@@ -107,7 +150,7 @@ export default async function OperationalJobsPage({
           waits until the next worker run picks it up.
         </p>
       }
-      utc
+      local
     >
       <TabLinks
         label="Jobs by group"
@@ -137,7 +180,7 @@ export default async function OperationalJobsPage({
           >
             <div className="st-ptop">
               <h3 className="st-h2" id={`job-${job.id}`}>
-                {job.jobType}
+                {codeWordsOf(job.jobType)}
               </h3>
               <span className="grow"></span>
               <Pill tone={JOB_STATE_LABELS[job.state].tone}>
@@ -150,12 +193,31 @@ export default async function OperationalJobsPage({
                   "Subject",
                   job.subjectType === null
                     ? "None"
-                    : `${job.subjectType} ${job.subjectId ?? ""}`,
+                    : auditResourceTypeLabelOf(job.subjectType),
                 ],
                 ["Attempts", `${job.attempts} of ${job.maxAttempts}`],
-                ["Last error", job.lastErrorCode ?? "None"],
+                [
+                  "Last error",
+                  job.lastErrorCode === null
+                    ? "None"
+                    : codeWordsOf(job.lastErrorCode),
+                ],
                 ["Times", timing(job)],
-                ["Created", `Created at ${utcDateTime(job.createdAt)}`],
+                ["Created", at(job.createdAt)],
+              ]}
+            />
+            <TechnicalDetails
+              items={[
+                ["Job", job.id],
+                ["Type", job.jobType],
+                [
+                  "Subject",
+                  job.subjectType === null
+                    ? "None"
+                    : `${job.subjectType} ${job.subjectId ?? ""}`,
+                ],
+                ["Last error code", job.lastErrorCode ?? "None"],
+                ["Created, exact UTC", utcDateTime(job.createdAt)],
               ]}
             />
             {job.canRetry || job.canCancel ? (

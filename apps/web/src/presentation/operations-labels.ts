@@ -148,6 +148,74 @@ export const SECURITY_GROUP_NOTE =
 export const AUDIT_FILTERS_INVALID =
   "One of the filters is not in the expected form, so nothing was read. Check the dates, codes and identifiers.";
 
+// DEV-001 release 5, pass 16c (the owner's directive: the activity log's
+// filters are choices, not free text): the kinds of record an event
+// concerns (the audit record's resource types, as the database records
+// them), offered as the "Event type" choice, and who performed it (the
+// recorded actor kinds). The exact action code and identifiers stay
+// available under the form's technical filters. A recorded code with no
+// words here reads in words made from the code itself, never as the bare
+// code.
+export const AUDIT_RESOURCE_TYPE_LABELS: Readonly<Record<string, string>> =
+  Object.freeze({
+    attorney_profile: "Attorney profiles and applications",
+    license: "Licences",
+    insurance_record: "Insurance",
+    discipline_record: "Discipline records",
+    verification_evidence: "Verification evidence",
+    eligibility_evaluation: "Eligibility determinations",
+    practice_area_authorisation: "Practice-area authorisations",
+    practice_area_request: "Practice-area requests",
+    resource: "Documents and recordings",
+    intake: "Clients' legal matters",
+    consultation_request: "Consultation requests",
+    consultation: "Consultations",
+    media_room: "Consultation rooms",
+    payment_transaction: "Payments",
+    reconciliation_exception: "Payment and review exceptions",
+    complaint_case: "Reported problems",
+    review: "Client reviews",
+    data_request: "Data requests",
+    legal_hold: "Legal holds",
+    break_glass_grant: "Break-glass access",
+    capability_grant: "Staff capabilities",
+    staff_profile: "Staff profiles",
+    user: "Accounts",
+    policy_version: "Policy versions",
+    jurisdiction: "Jurisdictions",
+    notification: "Notifications",
+    site_appearance_version: "Website appearance",
+    audit_event: "Activity log views",
+  });
+
+export const AUDIT_ACTOR_LABELS: Readonly<Record<string, string>> =
+  Object.freeze({
+    staff: "Staff",
+    attorney: "Attorneys",
+    client: "Clients",
+    system: "Rosuno (automatic)",
+  });
+
+// One recorded code in words ("payment.authorized" → "Payment authorized").
+export function codeWordsOf(code: string): string {
+  const words = code.replace(/[._]+/g, " ").trim();
+  return words === ""
+    ? "Recorded"
+    : words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+export function auditResourceTypeLabelOf(code: string): string {
+  return Object.hasOwn(AUDIT_RESOURCE_TYPE_LABELS, code)
+    ? AUDIT_RESOURCE_TYPE_LABELS[code]
+    : codeWordsOf(code);
+}
+
+export function auditActorLabelOf(code: string): string {
+  return Object.hasOwn(AUDIT_ACTOR_LABELS, code)
+    ? AUDIT_ACTOR_LABELS[code]
+    : codeWordsOf(code);
+}
+
 // ---------------------------------------------------------------------------
 // Referral operations
 // ---------------------------------------------------------------------------

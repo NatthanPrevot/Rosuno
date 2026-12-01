@@ -174,7 +174,9 @@ export async function jurisdictionNamesOf(
     : new Map(names.map((entry) => [entry.id, entry.label]));
 }
 
-// The label of a jurisdiction id: its name, or the id itself when unnamed.
+// The label of a jurisdiction id: its name. DEV-001 release 5, pass 16c:
+// an unnamed one (its name not read) says so instead of showing the bare
+// identifier.
 export function jurisdictionLabel(
   names: JurisdictionNames,
   id: string | null,
@@ -182,7 +184,7 @@ export function jurisdictionLabel(
   if (id === null) {
     return "No jurisdiction";
   }
-  return names.get(id) ?? id;
+  return names.get(id) ?? "A jurisdiction whose name couldn't be read";
 }
 
 function single(value: unknown): string | null {

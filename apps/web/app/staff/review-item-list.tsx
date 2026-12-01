@@ -14,18 +14,25 @@ import type {
   FamilyExceptionsView,
   ReviewItemActionState,
 } from "../../src/application/consultation-outcomes.ts";
+import {
+  exceptionNextStepOf,
+  exceptionStateOf,
+  reviewItemWordsOf,
+  severityLabelOf,
+  sourceLabelOf,
+} from "../../src/presentation/exception-labels.ts";
+import { LocalTime } from "../../src/presentation/local-time.tsx";
 import { SEVERITY_TONES } from "../../src/presentation/payment-labels.ts";
+import { TechnicalDetails } from "../../src/presentation/staff-record.tsx";
 import {
   Block,
   Empty,
   KeyValues,
   PagerRow,
   Pill,
-  QuietNote,
   TabLinks,
 } from "../../src/presentation/staff-workspace.tsx";
 import { ReviewItemControls } from "./review-items.tsx";
-import { LocalTime } from "../../src/presentation/local-time.tsx";
 
 type ItemAction = (
   previous: ReviewItemActionState,
@@ -78,25 +85,30 @@ export function ReviewItemList({
           >
             <div className="st-ptop">
               <h3 className="st-h2" id={`item-${item.id}`}>
-                {item.exceptionType.replaceAll("_", " ")}
+                {reviewItemWordsOf(item.exceptionType).title}
               </h3>
               <span className="grow"></span>
               <Pill tone={SEVERITY_TONES[item.severity] ?? "neutral"}>
-                {item.severity}
+                {severityLabelOf(item.severity)}
               </Pill>
+            </div>
+            {/* DEV-001 pass 16c: in plain words; the codes and the kept
+                evidence under Technical details. */}
+            <div className="st-excsay">
+              <p>
+                <b>What happened</b>
+                {reviewItemWordsOf(item.exceptionType).happened}
+              </p>
+              <p>
+                <b>Next step</b>
+                {exceptionNextStepOf(item, "review")}
+              </p>
             </div>
             <KeyValues
               items={[
-                ["Detected", <LocalTime at={item.detectedAt} />],
-                ["From", item.sourceType.replaceAll("_", " ")],
-                [
-                  "Assignment",
-                  item.assignedToMe
-                    ? "Assigned to you"
-                    : item.assigned
-                      ? "Assigned to another staff member"
-                      : "Unassigned",
-                ],
+                ["State", exceptionStateOf(item)],
+                ["Detected", <LocalTime key="detected" at={item.detectedAt} />],
+                ["Found by", sourceLabelOf(item.sourceType)],
               ]}
             />
             {item.sourceType === "consultation" && item.sourceId !== null ? (
@@ -109,7 +121,6 @@ export function ReviewItemList({
                 </a>
               </div>
             ) : null}
-            <QuietNote>{item.evidence}</QuietNote>
             {item.status === "resolved" ? (
               <Block title="Resolution">
                 <p className="st-note">
@@ -128,6 +139,21 @@ export function ReviewItemList({
                 resolveAction={resolveAction}
               />
             )}
+            <TechnicalDetails
+              items={[
+                ["Item", item.id],
+                ["Type", item.exceptionType],
+                ["Severity", item.severity],
+                [
+                  "Source",
+                  item.sourceId === null
+                    ? item.sourceType
+                    : `${item.sourceType} ${item.sourceId}`,
+                ],
+                ["Detected, exact instant", item.detectedAt],
+                ["Evidence kept", item.evidence],
+              ]}
+            />
           </section>
         ))
       )}
