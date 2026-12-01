@@ -19,6 +19,10 @@ import type {
 import type { StaffSurface } from "../application/staff-configuration.ts";
 
 export const UPCOMING_HREF = "/staff/consultations?view=upcoming";
+// DEV-001 pass 16c: the bookings page's list of requests awaiting an
+// attorney's response, and the approved attorneys.
+export const AWAITING_HREF = "/staff/consultations?view=awaiting";
+export const APPROVED_HREF = "/staff/attorneys?section=approved";
 
 export type TileNote =
   | { readonly kind: "text"; readonly text: string }
@@ -75,6 +79,10 @@ export function upcomingConsultations(
 
 // The headline figures: the first four the caller holds, in the design's
 // order, then the fallbacks in theirs.
+// DEV-001 release 5, pass 16c (the owner's directive): each figure links to
+// the filtered list it counts (the requests awaiting an attorney's response
+// on the bookings page when the caller holds it, the approved attorneys for
+// the Talk Now figure), and a figure of zero says what zero means.
 export function dashboardTiles(
   dashboard: StaffDashboard,
   surfaces: readonly StaffSurface[],
@@ -101,8 +109,11 @@ export function dashboardTiles(
       label: "Awaiting attorney response",
       value: awaiting.value,
       of: null,
-      note: { kind: "deadline", at: awaiting.markerAt },
-      href: "/staff/referrals",
+      note:
+        awaiting.value === 0
+          ? { kind: "text", text: "No request is waiting for an attorney" }
+          : { kind: "deadline", at: awaiting.markerAt },
+      href: holds("consultations") ? AWAITING_HREF : "/staff/referrals",
     });
   }
   if (schedule !== null && schedule.complete && holds("consultations")) {
@@ -114,7 +125,13 @@ export function dashboardTiles(
       label: "Upcoming consultations",
       value: starts.length,
       of: null,
-      note: { kind: "upcoming", starts },
+      note:
+        starts.length === 0
+          ? {
+              kind: "text",
+              text: "No confirmed consultation in the next 14 days",
+            }
+          : { kind: "upcoming", starts },
       href: UPCOMING_HREF,
     });
   }
@@ -141,9 +158,14 @@ export function dashboardTiles(
       of: listed,
       note: {
         kind: "text",
-        text: `${scheduled} take scheduled requests`,
+        text:
+          listed === 0
+            ? "No attorney is listed yet"
+            : availableNow === 0
+              ? `No listed attorney is available right now · ${scheduled} take scheduled requests`
+              : `${scheduled} take scheduled requests`,
       },
-      href: holds("verification") ? "/staff/attorneys" : "/staff/operations",
+      href: holds("verification") ? APPROVED_HREF : "/staff/operations",
     });
   }
   const fallbacks: readonly [
@@ -151,6 +173,7 @@ export function dashboardTiles(
     string,
     readonly QueueName[],
     StaffSurface,
+    string,
     string,
     string,
   ][] = [
@@ -161,6 +184,7 @@ export function dashboardTiles(
       "verification",
       "/staff/verification",
       "Attorney profiles under review",
+      "No application is waiting for review",
     ],
     [
       "complaints",
@@ -169,6 +193,7 @@ export function dashboardTiles(
       "complaints",
       "/staff/complaints",
       "Opened, in review or escalated",
+      "No complaint is open",
     ],
     [
       "payment-exceptions",
@@ -177,6 +202,7 @@ export function dashboardTiles(
       "finance",
       "/staff/finance/exceptions",
       "Open financial exceptions",
+      "No payment exception is open",
     ],
     [
       "data-requests",
@@ -185,9 +211,10 @@ export function dashboardTiles(
       "data-requests",
       "/staff/data-requests",
       "Submitted or in review",
+      "No data request is waiting",
     ],
   ];
-  for (const [id, label, names, surface, href, note] of fallbacks) {
+  for (const [id, label, names, surface, href, note, zero] of fallbacks) {
     const value = total(counts, names);
     if (value !== null && holds(surface)) {
       tiles.push({
@@ -195,7 +222,7 @@ export function dashboardTiles(
         label,
         value,
         of: null,
-        note: { kind: "text", text: note },
+        note: { kind: "text", text: value === 0 ? zero : note },
         href,
       });
     }

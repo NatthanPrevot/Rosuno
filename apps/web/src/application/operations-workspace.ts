@@ -236,9 +236,25 @@ const EMPTY_FILTERS: AuditFilterValues = Object.freeze({
   security: false,
 });
 
+// DEV-001 release 5, pass 16c: the period may also be given as exact UTC
+// minutes ("YYYY-MM-DDTHH:MM", what the page's local date fields post: the
+// start of the viewer's first day and the start of the day after their last
+// one), read as exact instants with the end excluded. A minute that does
+// not exist is malformed, as a day that does not exist is.
+const UTC_MINUTE = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):([0-5]\d)$/;
+
+function utcMinuteOf(value: string): string | null {
+  const match = UTC_MINUTE.exec(value);
+  if (match === null || !isDate(match[1])) {
+    return null;
+  }
+  return new Date(`${value}:00.000Z`).toISOString();
+}
+
 // The submitted filter values as typed (for the form), the query they make,
 // or null when one of them is malformed. Dates are whole UTC days; the end
-// day is included.
+// day is included. DEV-001 pass 16c: or exact UTC minutes, the end
+// excluded.
 export function auditQueryOf(search: unknown): {
   readonly values: AuditFilterValues;
   readonly query: AuditQuery | null;
@@ -269,8 +285,8 @@ export function auditQueryOf(search: unknown): {
   }
   const v = raw as Record<keyof typeof raw, string>;
   const values: AuditFilterValues = Object.freeze({
-    from: v.from.slice(0, 10),
-    until: v.until.slice(0, 10),
+    from: v.from.slice(0, 16),
+    until: v.until.slice(0, 16),
     action: v.action.slice(0, 100),
     resourceType: v.resourceType.slice(0, 64),
     resource: v.resource.slice(0, 36).toLowerCase(),
@@ -278,13 +294,19 @@ export function auditQueryOf(search: unknown): {
     performer: v.performer.slice(0, 36).toLowerCase(),
     security: v.security === "yes",
   });
-  const fromOk = v.from === "" || isDate(v.from);
-  const untilOk = v.until === "" || isDate(v.until);
-  const from = fromOk && v.from !== "" ? `${v.from}T00:00:00.000Z` : null;
+  const fromMinute = utcMinuteOf(v.from);
+  const untilMinute = utcMinuteOf(v.until);
+  const fromOk = v.from === "" || isDate(v.from) || fromMinute !== null;
+  const untilOk = v.until === "" || isDate(v.until) || untilMinute !== null;
+  const from =
+    !fromOk || v.from === "" ? null : (fromMinute ?? `${v.from}T00:00:00.000Z`);
   const until =
-    untilOk && v.until !== ""
-      ? new Date(Date.parse(`${v.until}T00:00:00.000Z`) + DAY_MS).toISOString()
-      : null;
+    !untilOk || v.until === ""
+      ? null
+      : (untilMinute ??
+        new Date(
+          Date.parse(`${v.until}T00:00:00.000Z`) + DAY_MS,
+        ).toISOString());
   if (
     !fromOk ||
     !untilOk ||

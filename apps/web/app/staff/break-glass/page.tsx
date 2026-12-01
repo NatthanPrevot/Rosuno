@@ -19,6 +19,7 @@
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
+import type { ReactNode } from "react";
 
 import {
   breakGlassPathFor,
@@ -27,7 +28,7 @@ import {
   type OwnGrant,
 } from "../../../src/application/break-glass.ts";
 import { BREAK_GLASS_SOURCES } from "../../../src/infrastructure/privacy/privacy-adapter.ts";
-import { utcText } from "../../../src/presentation/completion-labels.ts";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import {
   BREAK_GLASS_NOTE,
   BREAK_GLASS_STAFF_REQUIRED,
@@ -56,17 +57,31 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-function timesOf(grant: OwnGrant): string {
-  return [
-    `Requested ${utcText(grant.requestedAt)}`,
-    grant.approvedAt === null ? null : `approved ${utcText(grant.approvedAt)}`,
-    grant.expiresAt === null
-      ? null
-      : `${grant.state === "expired" ? "expired" : "expires"} ${utcText(grant.expiresAt)}`,
-    grant.revokedAt === null ? null : `revoked ${utcText(grant.revokedAt)}`,
-  ]
-    .filter((part) => part !== null)
-    .join("; ");
+// DEV-001 pass 16c: each time in the viewer's own zone.
+function timesOf(grant: OwnGrant): ReactNode {
+  const parts: [string, string][] = [["Requested", grant.requestedAt]];
+  if (grant.approvedAt !== null) {
+    parts.push(["approved", grant.approvedAt]);
+  }
+  if (grant.expiresAt !== null) {
+    parts.push([
+      grant.state === "expired" ? "expired" : "expires",
+      grant.expiresAt,
+    ]);
+  }
+  if (grant.revokedAt !== null) {
+    parts.push(["revoked", grant.revokedAt]);
+  }
+  return (
+    <>
+      {parts.map(([word, at], index) => (
+        <span key={word}>
+          {`${index === 0 ? "" : "; "}${word} `}
+          <LocalTime at={at} />
+        </span>
+      ))}
+    </>
+  );
 }
 
 export default async function BreakGlassPage({
@@ -116,7 +131,7 @@ export default async function BreakGlassPage({
       title="Staff"
       subtitle="Break-glass access: time-limited, audited read access to one consultation."
       lead={<p>{BREAK_GLASS_NOTE}</p>}
-      utc
+      local
     >
       <Panel id="request-title" title="Request access">
         <RequestAccessForm />

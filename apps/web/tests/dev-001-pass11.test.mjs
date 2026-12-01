@@ -537,14 +537,58 @@ test("P11-6. staff times in the viewer's zone (PASS3 N-S2): the lists and record
     const code = codeOf(read(file));
     assert.match(code, /^\s+local$/m, file);
   }
-  // Kept in UTC on purpose.
+  // Kept in UTC on purpose: the finance period (whole UTC days, as the
+  // server reads it).
   for (const [file, pattern] of [
-    ["app/staff/audit/page.tsx", /"When \(UTC\)"/],
-    ["app/staff/audit/[event]/page.tsx", /times in UTC/],
-    ["app/staff/break-glass/[grant]/page.tsx", /times in UTC/],
     ["app/staff/finance/summary/page.tsx", /From \(UTC day\)/],
   ]) {
     assert.match(codeOf(read(file)), pattern, file);
+  }
+  // DEV-001 release 5, pass 16c (the owner's directive: local time wherever
+  // a person reads a time): the activity log, its events, break-glass access
+  // and the jobs show each time as a LocalTime in frames that say the
+  // viewer's zone; the exact UTC instant stays only under an event's or a
+  // job's Technical details, and the log's period is chosen in the viewer's
+  // own days (each posting the exact UTC minute the server reads).
+  for (const file of [
+    "app/staff/audit/page.tsx",
+    "app/staff/break-glass/page.tsx",
+    "app/staff/break-glass/[grant]/page.tsx",
+    "app/staff/jobs/page.tsx",
+  ]) {
+    const code = codeOf(read(file));
+    assert.doesNotMatch(
+      code,
+      /\(UTC\)|times in UTC|\butcText\(|\bTIMES_IN_UTC\b|^\s+utc$/m,
+      file,
+    );
+    assert.ok(code.includes("<LocalTime at={"), file);
+  }
+  for (const file of [
+    "app/staff/audit/page.tsx",
+    "app/staff/break-glass/page.tsx",
+    "app/staff/jobs/page.tsx",
+  ]) {
+    assert.match(codeOf(read(file)), /^\s+local$/m, file);
+  }
+  {
+    const event = codeOf(read("app/staff/audit/[event]/page.tsx"));
+    assert.doesNotMatch(event, /times in UTC|\(UTC\)/);
+    assert.ok(
+      event.includes("reference={<LocalTime at={event.occurredAt} />}"),
+    );
+    assert.ok(
+      event.includes(
+        '["When", <LocalTime key="when" at={event.occurredAt} />],',
+      ),
+    );
+    // utcText only inside the event's Technical details.
+    const technical = event.slice(event.indexOf("<TechnicalDetails"));
+    assert.equal(event.match(/\butcText\(/g).length, 2);
+    assert.equal(technical.match(/\butcText\(/g).length, 2);
+    const audit = codeOf(read("app/staff/audit/page.tsx"));
+    assert.equal(audit.match(/<LocalDayField\b/g).length, 2);
+    assert.doesNotMatch(audit, /type="date"|UTC day/);
   }
   // DEV-001 release 4 (pass 15b; the owner's direction that administrators
   // choose times in their own zone): the policy forms' times are local

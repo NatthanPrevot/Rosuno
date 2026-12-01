@@ -16,6 +16,14 @@
 // DEV-001: the owner's UI/UX design (Staff.dc.html, Administration › Staff,
 // the activity log): the unchanged filter form in the design's panel, then the
 // design's list of events, each row opening the event, and the pager.
+//
+// DEV-001 release 5, pass 16c (the owner's directive): the filters are
+// choices: the period in the reviewer's own days (each day field posts the
+// exact UTC minute of its edge, which the server reads as before), the event
+// type (the kind of record an event concerns) and who performed it; the exact
+// action code and the identifiers stay under "Technical filters". The list
+// shows each event's time in the viewer's zone and its action, performer and
+// record in words; the identifiers and codes are on the event's own page.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -32,14 +40,21 @@ import {
   ButtonLink,
   Choice,
   Cluster,
+  SelectField,
   Stack,
   TextField,
 } from "../../../src/presentation/design-system.tsx";
+import { LocalDayField } from "../../../src/presentation/local-day-field.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import {
+  AUDIT_ACTOR_LABELS,
   AUDIT_FILTERS_INVALID,
   AUDIT_INTRO,
+  AUDIT_RESOURCE_TYPE_LABELS,
+  auditActorLabelOf,
+  auditResourceTypeLabelOf,
+  codeWordsOf,
   SECURITY_GROUP_NOTE,
-  utcText,
 } from "../../../src/presentation/operations-labels.ts";
 import {
   Cell,
@@ -60,10 +75,10 @@ export const metadata: Metadata = {
 type Query = Readonly<Record<string, string | string[] | undefined>>;
 
 const COLUMNS = [
-  "When (UTC)",
+  "When",
   "Action",
   "Performed by",
-  "Resource",
+  "Record",
   "Jurisdiction",
 ] as const;
 
@@ -113,71 +128,74 @@ export default async function AuditEventsPage({
       title="Staff"
       subtitle="Activity log: the audit record and the security events, read-only."
       lead={<p>{AUDIT_INTRO}</p>}
-      utc
+      local
     >
       <Panel id="audit-filters-title" title="Filters">
         <form method="get" action="/staff/audit">
           <Stack gap="tight">
             <Cluster>
-              <TextField
+              <LocalDayField
                 id="audit-from"
                 name="from"
-                type="date"
-                label="From (UTC day)"
-                defaultValue={values.from}
+                label="From"
+                edge="start"
+                initial={values.from}
               />
-              <TextField
+              <LocalDayField
                 id="audit-until"
                 name="until"
-                type="date"
-                label="Until (UTC day, included)"
-                defaultValue={values.until}
+                label="Until (included)"
+                edge="end"
+                initial={values.until}
               />
             </Cluster>
             <Cluster>
-              <TextField
-                id="audit-action"
-                name="action"
-                label="Action code"
-                defaultValue={values.action}
-                maxLength={100}
-                autoComplete="off"
-              />
-              <TextField
+              <SelectField
                 id="audit-resource-type"
                 name="resource_type"
-                label="Resource type"
+                label="Event type"
                 defaultValue={values.resourceType}
-                maxLength={64}
-                autoComplete="off"
-              />
-              <TextField
-                id="audit-resource"
-                name="resource"
-                label="Resource identifier"
-                defaultValue={values.resource}
-                maxLength={36}
-                autoComplete="off"
-              />
-            </Cluster>
-            <Cluster>
-              <TextField
+              >
+                <option value="">Any event</option>
+                {Object.entries(AUDIT_RESOURCE_TYPE_LABELS).map(
+                  ([code, label]) => (
+                    <option key={code} value={code}>
+                      {label}
+                    </option>
+                  ),
+                )}
+                {values.resourceType === "" ||
+                Object.hasOwn(
+                  AUDIT_RESOURCE_TYPE_LABELS,
+                  values.resourceType,
+                ) ? null : (
+                  <option value={values.resourceType}>
+                    {auditResourceTypeLabelOf(values.resourceType)}
+                  </option>
+                )}
+              </SelectField>
+              <SelectField
                 id="audit-performer-type"
                 name="performer_type"
-                label="Performed by (type)"
-                hint="For example staff, system, client or attorney."
+                label="Performed by"
                 defaultValue={values.performerType}
-                maxLength={64}
-                autoComplete="off"
-              />
-              <TextField
-                id="audit-performer"
-                name="performer"
-                label="Performed by (user identifier)"
-                defaultValue={values.performer}
-                maxLength={36}
-                autoComplete="off"
-              />
+              >
+                <option value="">Anyone</option>
+                {Object.entries(AUDIT_ACTOR_LABELS).map(([code, label]) => (
+                  <option key={code} value={code}>
+                    {label}
+                  </option>
+                ))}
+                {values.performerType === "" ||
+                Object.hasOwn(
+                  AUDIT_ACTOR_LABELS,
+                  values.performerType,
+                ) ? null : (
+                  <option value={values.performerType}>
+                    {auditActorLabelOf(values.performerType)}
+                  </option>
+                )}
+              </SelectField>
             </Cluster>
             <Choice
               type="checkbox"
@@ -187,6 +205,45 @@ export default async function AuditEventsPage({
               label="Security events only"
               hint={SECURITY_GROUP_NOTE}
             />
+            <details
+              className="st-tech"
+              open={
+                values.action !== "" ||
+                values.resource !== "" ||
+                values.performer !== ""
+              }
+            >
+              <summary>Technical filters</summary>
+              <div className="st-tech-body">
+                <Cluster>
+                  <TextField
+                    id="audit-action"
+                    name="action"
+                    label="Action code"
+                    hint="The exact recorded code, for example payment.authorized."
+                    defaultValue={values.action}
+                    maxLength={100}
+                    autoComplete="off"
+                  />
+                  <TextField
+                    id="audit-resource"
+                    name="resource"
+                    label="Record identifier"
+                    defaultValue={values.resource}
+                    maxLength={36}
+                    autoComplete="off"
+                  />
+                  <TextField
+                    id="audit-performer"
+                    name="performer"
+                    label="Performed by (user identifier)"
+                    defaultValue={values.performer}
+                    maxLength={36}
+                    autoComplete="off"
+                  />
+                </Cluster>
+              </div>
+            </details>
             <Cluster>
               <Button variant="primary" type="submit">
                 Show events
@@ -221,18 +278,14 @@ export default async function AuditEventsPage({
               columns={5}
             >
               <Cell label="When" strong>
-                {utcText(event.occurredAt)}
+                <LocalTime at={event.occurredAt} />
               </Cell>
-              <Cell label="Action">{event.actionCode}</Cell>
+              <Cell label="Action">{codeWordsOf(event.actionCode)}</Cell>
               <Cell label="Performed by">
-                {event.actorUserId === null
-                  ? event.actorType
-                  : `${event.actorType} ${event.actorUserId}`}
+                {auditActorLabelOf(event.actorType)}
               </Cell>
-              <Cell label="Resource">
-                {event.resourceId === null
-                  ? event.resourceType
-                  : `${event.resourceType} ${event.resourceId}`}
+              <Cell label="Record">
+                {auditResourceTypeLabelOf(event.resourceType)}
               </Cell>
               <Cell label="Jurisdiction">
                 {jurisdictionLabel(view.names, event.jurisdictionId)}

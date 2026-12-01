@@ -13,6 +13,10 @@
 // DEV-001: the owner's UI/UX design (Staff.dc.html, the activity log record):
 // the design's record panel with the recorded event and its snapshots, shown
 // as the database answers them.
+//
+// DEV-001 release 5, pass 16c: the event's time in the viewer's zone and its
+// action, performer and record in words; the identifiers, the recorded codes
+// and the exact UTC instants under "Technical details".
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -22,7 +26,14 @@ import {
   resolveAuditEvent,
 } from "../../../../src/application/operations-workspace.ts";
 import { OPERATIONS_WORKSPACE_SOURCES } from "../../../../src/infrastructure/staff/operations-adapter.ts";
-import { utcText } from "../../../../src/presentation/operations-labels.ts";
+import { LocalTime } from "../../../../src/presentation/local-time.tsx";
+import {
+  auditActorLabelOf,
+  auditResourceTypeLabelOf,
+  codeWordsOf,
+  utcText,
+} from "../../../../src/presentation/operations-labels.ts";
+import { TechnicalDetails } from "../../../../src/presentation/staff-record.tsx";
 import {
   Block,
   Empty,
@@ -85,17 +96,42 @@ export default async function AuditEventPage({
     <RecordPanel
       titleId="staff-configuration-title"
       title="Audit event"
-      sub={`${event.actionCode} · times in UTC`}
-      reference={utcText(event.occurredAt)}
+      sub={codeWordsOf(event.actionCode)}
+      reference={<LocalTime at={event.occurredAt} />}
       back={BACK}
     >
       <Block title="Recorded event">
         <KeyValues
           items={[
+            ["When", <LocalTime key="when" at={event.occurredAt} />],
+            ["Action", codeWordsOf(event.actionCode)],
+            [
+              "Performed by",
+              event.actorUserId === null
+                ? auditActorLabelOf(event.actorType)
+                : `${auditActorLabelOf(event.actorType)} · a recorded account`,
+            ],
+            ["Record", auditResourceTypeLabelOf(event.resourceType)],
+            [
+              "Jurisdiction",
+              jurisdictionLabel(view.names, event.jurisdictionId),
+            ],
+            [
+              "Reason",
+              event.reasonCode === null
+                ? "None recorded"
+                : /^[a-z][a-z0-9_.]*$/.test(event.reasonCode)
+                  ? codeWordsOf(event.reasonCode)
+                  : event.reasonCode,
+            ],
+          ]}
+        />
+        <TechnicalDetails
+          items={[
             ["Identifier", event.id],
-            ["When (UTC)", utcText(event.occurredAt)],
-            ["Recorded (UTC)", utcText(event.createdAt)],
-            ["Action", event.actionCode],
+            ["When, exact UTC", utcText(event.occurredAt)],
+            ["Recorded, exact UTC", utcText(event.createdAt)],
+            ["Action code", event.actionCode],
             [
               "Performed by",
               event.actorUserId === null
@@ -108,11 +144,7 @@ export default async function AuditEventPage({
                 ? event.resourceType
                 : `${event.resourceType} ${event.resourceId}`,
             ],
-            [
-              "Jurisdiction",
-              jurisdictionLabel(view.names, event.jurisdictionId),
-            ],
-            ["Reason", event.reasonCode ?? "None recorded"],
+            ["Reason code", event.reasonCode ?? "None recorded"],
           ]}
         />
       </Block>
