@@ -173,7 +173,9 @@ test("3. every form that keeps entries names only plain fields, and no secret fi
   // and the acknowledgment (plain, non-secret fields) with the email address.
   // DEV-001 release 4: and the chosen selection card (the registration path
   // hint); its one submit handler only remembers the typed email address.
-  const signUp = codeOf(read("app/sign-up/page.tsx"));
+  // DEV-001 release 6 (pass 17c1) re-pin: the form is the page's client
+  // form (form.tsx).
+  const signUp = codeOf(read("app/sign-up/form.tsx"));
   assert.ok(
     signUp.includes(
       '<form\n              action={formAction}\n              onSubmit={rememberEmail}\n              onReset={keepEntries([\n                REGISTRATION_PATH_FIELD,\n                "first_name",\n                "last_name",\n                "email",\n                AGREEMENT_FIELD,\n              ])}\n            >',
@@ -195,7 +197,7 @@ test("3. every form that keeps entries names only plain fields, and no secret fi
   // No page that keeps entries names a password, token, or code field.
   for (const file of [
     "app/sign-in/page.tsx",
-    "app/sign-up/page.tsx",
+    "app/sign-up/form.tsx",
     "app/forgot-password/page.tsx",
     "app/client/intakes/[intake]/forms.tsx",
   ]) {

@@ -879,24 +879,29 @@ test("DWR-8. the attorney entry's registration records the hint 'attorney' on ac
     1,
   );
   assert.doesNotMatch(provisioning, /app_metadata/);
-  // DEV-001 release 4: the sign-up page posts it from its two selection
-  // cards, one radio of the field for each path; the attorney card starts
-  // checked for the attorney entry (path=attorney) and either can be chosen.
-  const page = read("app/sign-up/page.tsx");
-  assert.equal(page.match(/name=\{REGISTRATION_PATH_FIELD\}/g).length, 2);
+  // DEV-001 release 4: the sign-up page posts it; the attorney entry
+  // (path=attorney) starts on the attorney path and either path can be
+  // chosen. DEV-001 release 6 (pass 17c1) re-pin: one hidden field of the
+  // form's own path (client or attorney), switched by the account type's one
+  // button; the server page reads the query once (path and the booking
+  // continuation), and path alone chooses where the form starts.
+  const page = read("app/sign-up/form.tsx");
+  assert.equal(page.match(/name=\{REGISTRATION_PATH_FIELD\}/g).length, 1);
   assert.match(
     page,
-    /type="radio"\n\s+name=\{REGISTRATION_PATH_FIELD\}\n\s+value="client"\n\s+checked=\{!attorneyPath\}/,
+    /<input\n\s+type="hidden"\n\s+name=\{REGISTRATION_PATH_FIELD\}\n\s+value=\{path\}\n\s+\/>/,
   );
   assert.match(
     page,
-    /type="radio"\n\s+name=\{REGISTRATION_PATH_FIELD\}\n\s+value="attorney"\n\s+checked=\{attorneyPath\}/,
+    /const \[path, setPath\] = useState\(initialPath\);/,
   );
   assert.match(
     page,
-    // DEV-001 pass 15c: the query is read once (path and the booking
-    // continuation), and path alone chooses the card.
-    /const query = use\(searchParams\);\n\s+const queryPath = query\.path === "attorney" \? "attorney" : "client";/,
+    /onClick=\{\(\) => setPath\(attorneyPath \? "client" : "attorney"\)\}/,
+  );
+  assert.match(
+    read("app/sign-up/page.tsx"),
+    /const query = await searchParams;\n\s+const queryPath = query\.path === "attorney" \? "attorney" : "client";/,
   );
   assert.match(page, /const attorneyPath = path === "attorney";/);
 });
@@ -1010,6 +1015,8 @@ test("DWR-9. the design's names and acknowledgment are required and checked on t
   // counsel decision).
   for (const file of [
     "app/sign-up/page.tsx",
+    // DEV-001 release 6 (pass 17c1): and the page's client form.
+    "app/sign-up/form.tsx",
     "src/application/client-registration.ts",
   ]) {
     assert.doesNotMatch(read(file), /birth|\bdob\b|\bage\b/i, file);

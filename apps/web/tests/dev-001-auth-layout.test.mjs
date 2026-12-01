@@ -195,11 +195,14 @@ test("AL-4. the sign-in and sign-up pages keep their one form and fixed messages
     signIn,
     /<Text tone="muted">\n\s+\{entry\.switchQuestion\}\{" "\}\n\s+<TextLink href=\{entry\.switchHref\}>\{entry\.switchLabel\}<\/TextLink>\n\s+<\/Text>/,
   );
-  const signUp = codeOf(read("app/sign-up/page.tsx"));
-  assert.doesNotMatch(
-    signUp,
-    /ButtonLink|Cluster|Sign in instead|Return to the home page/,
-  );
+  // DEV-001 release 6 (pass 17c1): the page and its client form.
+  for (const file of ["app/sign-up/page.tsx", "app/sign-up/form.tsx"]) {
+    assert.doesNotMatch(
+      codeOf(read(file)),
+      /ButtonLink|Cluster|Sign in instead|Return to the home page/,
+      file,
+    );
+  }
   const apply = codeOf(read("app/attorney/apply/page.tsx"));
   assert.equal(apply.match(/<SitePage session="anonymous">/g).length, 1);
   const visitor = apply.slice(
@@ -219,6 +222,7 @@ test("AL-4. the sign-in and sign-up pages keep their one form and fixed messages
       .includes("sign-in-required"),
     true,
   );
+  const signUp = codeOf(read("app/sign-up/form.tsx"));
   for (const source of [signIn, signUp, apply]) {
     assert.doesNotMatch(source, /\bstyle=|dangerouslySetInnerHTML/);
   }

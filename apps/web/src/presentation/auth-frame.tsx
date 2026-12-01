@@ -124,14 +124,26 @@ export function asideOf(audience: SignInAudience): AuthAside {
 type AuthFrameProps = {
   // The page's account card (a design-system Surface).
   readonly children: ReactNode;
-  // The statement beside the card; the client entry's by default.
-  readonly aside?: AuthAside;
+  // The statement beside the card; the client entry's by default. DEV-001
+  // release 6 (pass 17c1): null draws the card alone (registration).
+  readonly aside?: AuthAside | null;
 };
 
 export function AuthFrame({
   children,
   aside = CLIENT_AUTH_ASIDE,
 }: AuthFrameProps) {
+  if (aside === null) {
+    return (
+      <SitePage session="anonymous">
+        <main className="rz-auth l-bgpaper-minh820" data-rz="auth.frame">
+          <div className="wrap l-pt56-pb80">
+            <div className="rz-auth__solo">{children}</div>
+          </div>
+        </main>
+      </SitePage>
+    );
+  }
   return (
     <SitePage session="anonymous">
       <main className="rz-auth l-bgpaper-minh820" data-rz="auth.frame">

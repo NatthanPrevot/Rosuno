@@ -349,3 +349,37 @@
   font-size: 18px;
   letter-spacing: 0.18em;
 }
+
+/* DEV-001 release 6 (pass 17c1): the compact registration card: the account type said once (its pill and the switch
+   beside it), the card alone in the frame without the statements, and the environment note that marks placeholder
+   wording on Staging. */
+.rz .rz-acct-type {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: -4px 0 0;
+}
+.rz .rz-auth__solo {
+  max-width: 480px;
+  margin: 0 auto;
+}
+.rz .rz-envnote {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--line-2);
+  color: var(--ink-3, var(--ink-2));
+  background: var(--paper);
+}
+.rz .rz-envnote__tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: var(--line-2);
+  color: var(--ink);
+}

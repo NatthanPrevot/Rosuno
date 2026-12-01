@@ -2909,7 +2909,34 @@ test("35a. DEV-001 release 4: a request for another confirmation email reads onl
 });
 
 test("36. the sign-up page is an accessible design-system form with show and hide controls and fixed messages only", () => {
-  const source = read("app/sign-up/page.tsx");
+  // DEV-001 release 6 (pass 17c1) re-pin: the page is a server page that
+  // reads only the two query values the form always read (the starting path
+  // and the checked booking continuation) and whether the deployment is
+  // Staging or development, and hands them to the client form (form.tsx),
+  // which holds every pin below; it reads no other request input, writes
+  // nothing and never redirects.
+  const page = read("app/sign-up/page.tsx");
+  const pageCode = codeOf(page);
+  assert.doesNotMatch(page, /["']use (?:client|server)["']/);
+  assert.deepEqual(importsOf(page), [
+    "../../src/application/sign-in-continuation.ts",
+    "../../src/infrastructure/environment/environment-configuration.ts",
+    "./form.tsx",
+  ]);
+  assert.ok(
+    pageCode
+      .replace(/\s+/g, " ")
+      .includes(
+        'const query = await searchParams; const queryPath = query.path === "attorney" ? "attorney" : "client"; return ( <SignUpForm key={queryPath} initialPath={queryPath} continuation={selectionContinuationOf(query.continuation)} environmentNote={isPreProductionEnvironment()} /> );',
+      ),
+  );
+  assert.equal(pageCode.match(/searchParams/g).length, 3);
+  assert.equal(pageCode.match(/\bquery\.continuation\b/g).length, 1);
+  assert.doesNotMatch(
+    pageCode,
+    /headers\(|cookies\(|process\.env|redirect\(|useState|<form\b/,
+  );
+  const source = read("app/sign-up/form.tsx");
   const code = codeOf(source);
   assert.match(source, /^"use client";\n/);
   // DEV-001 release 4: react-dom only for the synchronous update that brings
@@ -2929,9 +2956,12 @@ test("36. the sign-up page is an accessible design-system form with show and hid
     "../../src/presentation/registration-feedback.tsx",
     "./actions.ts",
   ]);
+  // DEV-001 release 6 (pass 17c1) re-pin: the continuation is rebuilt by
+  // the page (selectionContinuationOf, pinned above); the form links back
+  // with it.
   assert.match(
     code,
-    /^import \{\n {2}selectionContinuationOf,\n {2}signInPathWith,\n\} from "\.\.\/\.\.\/src\/application\/sign-in-continuation\.ts";$/m,
+    /^import \{ signInPathWith \} from "\.\.\/\.\.\/src\/application\/sign-in-continuation\.ts";$/m,
   );
   assert.match(code, /^import \{ flushSync \} from "react-dom";$/m);
   assert.match(
@@ -3013,57 +3043,48 @@ test("36. the sign-up page is an accessible design-system form with show and hid
       '  const editAddress = () => {\n    flushSync(() => setEditing(true));\n    const email = document.getElementById("sign-up-email");\n    if (email instanceof HTMLInputElement) {\n      email.focus();\n      email.select();\n    }\n  };\n',
     ),
   );
-  // DEV-001 release 4: the only values written are the fixed ones: the two
-  // selection cards' registration path hints and the acknowledgment's
-  // checked value.
+  // DEV-001 release 4: the only values written are the fixed ones: the
+  // registration path hint and the acknowledgment's checked value. DEV-001
+  // release 6 (pass 17c1) re-pin (the owner's directive of 2026-12-01: the
+  // account type said clearly once, without the selection cards): the path
+  // hint is one hidden field holding the form's own path ("client" or
+  // "attorney", nothing else), named once by a pill with the switch to the
+  // other path beside it; the switch chooses only fixed copy and the sign-in
+  // link's continuation, and confers nothing.
   assert.deepEqual(
     [...code.matchAll(/\bvalue=(\{[^}]*\}|"[^"]*")/g)].map((m) => m[1]),
-    ['"client"', '"attorney"', "{AGREEMENT_VALUE}"],
+    ["{path}", "{AGREEMENT_VALUE}"],
   );
-  // DEV-001 release 4: the two selection cards: native radios of the one
-  // registration path field, drawn as the design's radio cards, choosing only
-  // the entry (fixed copy, aside and sign-in continuation).
-  for (const [value, checked, title, detail, on] of [
-    [
-      "client",
-      "!attorneyPath",
-      "I need legal help",
-      "Find an attorney and talk it through",
-      'attorneyPath ? "radio-card" : "radio-card on"',
-    ],
-    [
-      "attorney",
-      "attorneyPath",
-      "I&apos;m an attorney",
-      "Apply to offer consultations",
-      'attorneyPath ? "radio-card on" : "radio-card"',
-    ],
-  ]) {
-    const card = `<label className={${on}} > <input className="rz-path__input" type="radio" name={REGISTRATION_PATH_FIELD} value="${value}" checked={${checked}} onChange={() => setPath("${value}")} /> <span className="rd" aria-hidden="true"></span> <span className="stack rz-path__text"> <span className="sm l-fw600">${title}</span> <span className="xs muted"> ${detail} </span> </span> </label>`;
-    assert.equal(flat.split(card).length, 2, value);
-  }
   assert.ok(
     flat.includes(
-      '<fieldset className="rz-path"> <legend className="fl">How will you use Rosuno?</legend> <div className="rz-path__cards">',
+      '<input type="hidden" name={REGISTRATION_PATH_FIELD} value={path} />',
     ),
   );
-  assert.equal(code.match(/\bsetPath\(/g).length, 2);
-  assert.equal(code.match(/type="radio"/g).length, 2);
+  assert.ok(
+    flat.includes(
+      '<p className="rz-acct-type sm"> <span className={attorneyPath ? "pill info" : "pill muted"}> <i aria-hidden="true"></i> {attorneyPath ? "Attorney account" : "Client account"} </span> <Button variant="tertiary" onClick={() => setPath(attorneyPath ? "client" : "attorney")} > {attorneyPath ? "I need legal help instead" : "I\'m an attorney"} </Button> </p>',
+    ),
+  );
+  assert.equal(code.match(/\bsetPath\(/g).length, 1);
+  assert.equal(code.match(/type="radio"/g), null);
+  assert.doesNotMatch(code, /rz-path|How will you use Rosuno/);
   // Labelled controls with the email, password, and confirm_password names,
   // matching autocomplete tokens, and the fixed policy hint.
   assert.match(
     code,
     /<TextField\n\s+id="sign-up-email"\n\s+name="email"\n\s+label="Email address"\n\s+type="email"\n\s+autoComplete="email"\n\s+autoCapitalize="none"\n\s+spellCheck=\{false\}\n\s+required\n\s+errors=\{fieldErrors\.email\}\n\s+\/>/,
   );
-  // DEV-001 pass 7 (PASS6-SPEC §4 row 29): each password's show and hide
-  // control sits beside its label (pinned below).
+  // DEV-001 pass 7 (PASS6-SPEC §4 row 29): the show and hide control sits
+  // beside the password's label (pinned below). DEV-001 release 6 (pass
+  // 17c1) re-pin: one control shows or hides both passwords, and the policy
+  // hint is shorter (the server's rule is unchanged).
   assert.match(
     code,
-    /<TextField\n\s+id="sign-up-password"\n\s+name="password"\n\s+label="Password"\n\s+labelAside=\{\n[\s\S]*?\n\s+\}\n\s+type=\{passwordShown \? "text" : "password"\}\n\s+autoComplete="new-password"\n\s+autoCapitalize="none"\n\s+spellCheck=\{false\}\n\s+required\n\s+hint="Use at least 15 characters\. Emojis aren't allowed\."\n\s+errors=\{fieldErrors\.password\}\n\s+\/>/,
+    /<TextField\n\s+id="sign-up-password"\n\s+name="password"\n\s+label="Password"\n\s+labelAside=\{\n[\s\S]*?\n\s+\}\n\s+type=\{passwordShown \? "text" : "password"\}\n\s+autoComplete="new-password"\n\s+autoCapitalize="none"\n\s+spellCheck=\{false\}\n\s+required\n\s+hint="At least 15 characters, no emoji\."\n\s+errors=\{fieldErrors\.password\}\n\s+\/>/,
   );
   assert.match(
     code,
-    /<TextField\n\s+id="sign-up-confirm-password"\n\s+name="confirm_password"\n\s+label="Confirm password"\n\s+labelAside=\{\n[\s\S]*?\n\s+\}\n\s+type=\{confirmationShown \? "text" : "password"\}\n\s+autoComplete="new-password"\n\s+autoCapitalize="none"\n\s+spellCheck=\{false\}\n\s+required\n\s+errors=\{fieldErrors\.confirm_password\}\n\s+\/>/,
+    /<TextField\n\s+id="sign-up-confirm-password"\n\s+name="confirm_password"\n\s+label="Confirm password"\n\s+type=\{passwordShown \? "text" : "password"\}\n\s+autoComplete="new-password"\n\s+autoCapitalize="none"\n\s+spellCheck=\{false\}\n\s+required\n\s+errors=\{fieldErrors\.confirm_password\}\n\s+\/>/,
   );
   // DEV-001: the design's first and last names, side by side, each labelled
   // with its own autocomplete token and its own server message.
@@ -3073,13 +3094,25 @@ test("36. the sign-up page is an accessible design-system form with show and hid
     ),
   );
   // DEV-001: the design's required acknowledgment: one checkbox with its one
-  // fixed value, the design's placeholder for counsel's final text, links to
-  // the Terms and the Privacy notice, and its server message tied to it.
+  // fixed value, links to the Terms and the Privacy notice, and its server
+  // message tied to it. DEV-001 release 6 (pass 17c1) re-pin (the owner's
+  // directive: an unresolved counsel placeholder is not presented as
+  // meaningful consent): the acknowledgment the server requires is kept as
+  // it is checked, without the placeholder tag in its label; on Staging or
+  // in development a marked environment note says the wording is a
+  // placeholder pending counsel, and in any other environment nothing is
+  // added.
   assert.ok(
     flat.includes(
-      '<Choice type="checkbox" id="sign-up-agreement" name={AGREEMENT_FIELD} value={AGREEMENT_VALUE} required aria-invalid={agreementErrors.length > 0 ? true : undefined} aria-describedby={ agreementErrors.length > 0 ? "sign-up-agreement-errors" : undefined } label={ <> I agree to the{" "} <AppLink className="link sm" href="/terms"> Terms </AppLink>{" "} and{" "} <AppLink className="link sm" href="/privacy"> Privacy notice </AppLink>{" "} <span className="ph">[final text pending counsel]</span> </> } />',
+      '<Choice type="checkbox" id="sign-up-agreement" name={AGREEMENT_FIELD} value={AGREEMENT_VALUE} required aria-invalid={agreementErrors.length > 0 ? true : undefined} aria-describedby={ agreementErrors.length > 0 ? "sign-up-agreement-errors" : undefined } label={ <> I agree to the{" "} <AppLink className="link sm" href="/terms"> Terms </AppLink>{" "} and{" "} <AppLink className="link sm" href="/privacy"> Privacy notice </AppLink> </> } />',
     ),
   );
+  assert.ok(
+    flat.includes(
+      '{environmentNote ? ( <p className="rz-envnote xs"> <span className="rz-envnote__tag">Staging</span> The final Terms and Privacy notice wording is pending counsel; this environment shows placeholder text. </p> ) : null}',
+    ),
+  );
+  assert.doesNotMatch(code, /final text pending counsel|className="ph"/);
   // DEV-001 release 6 (pass 17a) re-pin above: the two links are the
   // interface's first-party link (the same fixed pages).
   assert.ok(
@@ -3097,17 +3130,18 @@ test("36. the sign-up page is an accessible design-system form with show and hid
   // Auth.dc.html): it sits beside its field's label as the label's aside, a
   // toggle with a fixed accessible name whose pressed state says whether the
   // password is shown; its visible text is the design's Show or Hide.
+  // DEV-001 release 6 (pass 17c1) re-pin: the one toggle points at both
+  // fields.
   assert.match(
     code,
-    /labelAside=\{\n\s+<Button\n\s+variant="tertiary"\n\s+aria-controls="sign-up-password"\n\s+aria-label="Show password"\n\s+aria-pressed=\{passwordShown\}\n\s+onClick=\{\(\) => setPasswordShown\(!passwordShown\)\}\n\s+>\n\s+\{passwordShown \? "Hide" : "Show"\}\n\s+<\/Button>\n\s+\}/,
+    /labelAside=\{\n\s+<Button\n\s+variant="tertiary"\n\s+aria-controls="sign-up-password sign-up-confirm-password"\n\s+aria-label="Show passwords"\n\s+aria-pressed=\{passwordShown\}\n\s+onClick=\{\(\) => setPasswordShown\(!passwordShown\)\}\n\s+>\n\s+\{passwordShown \? "Hide" : "Show"\}\n\s+<\/Button>\n\s+\}/,
   );
-  assert.match(
-    code,
-    /labelAside=\{\n\s+<Button\n\s+variant="tertiary"\n\s+aria-controls="sign-up-confirm-password"\n\s+aria-label="Show confirm password"\n\s+aria-pressed=\{confirmationShown\}\n\s+onClick=\{\(\) => setConfirmationShown\(!confirmationShown\)\}\n\s+>\n\s+\{confirmationShown \? "Hide" : "Show"\}\n\s+<\/Button>\n\s+\}/,
-  );
+  assert.equal(code.match(/\blabelAside=/g).length, 1);
+  assert.doesNotMatch(code, /confirmationShown/);
   assert.equal(code.match(/\btype="button"/g), null);
-  // DEV-001 release 6 (pass 17a) re-pin: the two show and hide toggles stay
-  // Buttons; the submit is the shared submit button.
+  // DEV-001 release 6 (pass 17a) re-pin: the show and hide toggle stays a
+  // Button; the submit is the shared submit button. DEV-001 release 6 (pass
+  // 17c1) re-pin: the one toggle and the account type's switch.
   assert.equal(code.match(/<Button\b/g).length, 2);
   assert.equal(code.match(/<SubmitButton\b/g).length, 1);
   // DEV-001 pass 7 (row 29): the design's full-width account button.
@@ -3137,43 +3171,41 @@ test("36. the sign-up page is an accessible design-system form with show and hid
   // rebuilds from its checked parts (selectionContinuationOf), used on the
   // client path only; it is never posted (the values written stay the fixed
   // ones pinned above) and never stored.
-  assert.ok(
-    flat.includes(
-      'const query = use(searchParams); const queryPath = query.path === "attorney" ? "attorney" : "client"; return ( <SignUpForm key={queryPath} initialPath={queryPath} continuation={selectionContinuationOf(query.continuation)} /> );',
-    ),
-  );
+  // DEV-001 release 6 (pass 17c1) re-pin: read by the server page (pinned
+  // above); the form reads no query value.
   assert.match(
     code,
     /\n {2}const \[path, setPath\] = useState\(initialPath\);\n {2}const attorneyPath = path === "attorney";\n {2}const selection = attorneyPath \? null : continuation;\n/,
   );
-  assert.equal(code.match(/\bquery\.continuation\b/g).length, 1);
+  assert.equal(code.match(/\bquery\.continuation\b/g), null);
   assert.equal(code.match(/\bselection\b/g).length, 5);
-  assert.equal(code.match(/searchParams/g).length, 3);
+  assert.equal(code.match(/searchParams/g), null);
   assert.doesNotMatch(code, /account_type|setAttorneyPath|FieldGroup/);
   assert.equal(code.match(/<Choice\b/g).length, 1);
   assert.equal(code.match(/<AuthFrame\b/g)?.length, 1);
-  assert.ok(
-    flat.includes(
-      "<AuthFrame aside={attorneyPath ? ATTORNEY_AUTH_ASIDE : undefined}>",
-    ),
-  );
+  // DEV-001 release 6 (pass 17c1) re-pin: the card alone, without the
+  // statements beside it.
+  assert.ok(flat.includes("<AuthFrame aside={null}>"));
+  // DEV-001 release 6 (pass 17c1) re-pin (the owner's directive: no
+  // unnecessary introductory paragraphs): no eyebrow and no introduction;
+  // the heading names the account (or the request); a booking continuation
+  // says in one line that its choices are kept; one plain sign-in question.
   const attorneyCopy = [
-    '<Eyebrow>{attorneyPath ? "Apply to join" : "Sign up"}</Eyebrow>',
     // DEV-001 pass 15c: with a booking continuation, the request's heading
     // and the statement that its choices are kept.
     '{attorneyPath ? "Create your attorney account" : selection !== null ? "Create an account to send your request" : "Create your account"}',
-    '{selection !== null ? ( <Text tone="muted"> Your attorney and consultation choices are kept. We will ask you to confirm your email address first; then you can continue your request. </Text>',
-    ') : attorneyPath ? ( <Text tone="muted"> Start with your Rosuno account. Once you confirm your email address, you&apos;ll continue to the attorney application. Creating an account doesn&apos;t verify you or make you visible to clients: your application is reviewed separately. </Text> ) : (',
+    '{selection !== null ? ( <Text tone="muted"> Your attorney and consultation choices are kept. </Text> ) : null}',
     // DEV-001 pass 7 (row 29): the design's plain question with a text link
     // to sign in (the attorney entry continuing to its application).
     // DEV-001 pass 15c: the client's sign-in link keeps the checked booking
     // continuation (the plain sign-in page without one).
-    '<Text tone="muted"> {attorneyPath ? "Already have a Rosuno account? You\'ll continue to the attorney application." : "Already have an account?"}{" "} <TextLink href={ attorneyPath ? "/sign-in?continuation=%2Fattorney%2Fapply" : signInPathWith(selection) } > Sign in </TextLink> </Text>',
+    '<Text tone="muted"> Already have an account?{" "} <TextLink href={ attorneyPath ? "/sign-in?continuation=%2Fattorney%2Fapply" : signInPathWith(selection) } > Sign in </TextLink> </Text>',
   ];
   for (const piece of attorneyCopy) {
     assert.equal(flat.split(piece).length, 2, piece);
   }
-  assert.equal(code.match(/\battorneyPath\b/g).length, 13);
+  assert.doesNotMatch(code, /<Eyebrow\b|Start with your Rosuno account/);
+  assert.equal(code.match(/\battorneyPath\b/g).length, 9);
   assert.doesNotMatch(
     flat,
     /\b(?:created|sent|success|welcome|verified|signed in)\b/i,
@@ -3200,32 +3232,31 @@ test("36. the sign-up page is an accessible design-system form with show and hid
   // component still comes from the design system, and the frame wraps
   // the page exactly once. DEV-001 release 4: and the page's own form
   // component and the registration feedback panel.
+  // DEV-001 release 6 (pass 17c1) re-pin: the form itself is now this
+  // module's export, used by the page (pinned above), not by itself.
   assert.deepEqual(
     used,
-    [...imported, "AuthFrame", "RegistrationSent", "SignUpForm"].sort(),
+    [...imported, "AuthFrame", "RegistrationSent"].sort(),
   );
   // DEV-001 release 6 (pass 17a) re-pin: the acknowledgment's two links are
   // the design system's first-party link (AppLink, counted above among the
   // design-system components), so no native anchor is left.
+  // DEV-001 release 6 (pass 17c1) re-pin: the account type's line and pill
+  // (p, span, i), the hidden path field and the environment note (p, span)
+  // in place of the selection cards and the placeholder tag.
   assert.deepEqual(
     [...new Set([...markup.matchAll(/<([a-z]\w*)/g)].map((match) => match[1]))],
-    ["div", "form", "fieldset", "legend", "label", "input", "span", "ul", "li"],
+    ["div", "p", "span", "i", "form", "input", "ul", "li"],
   );
   assert.deepEqual(
     [...new Set([...code.matchAll(/className="([^"]+)"/g)].map((m) => m[1]))],
     [
-      "rz-path",
-      "fl",
-      "rz-path__cards",
-      "rz-path__input",
-      "rd",
-      "stack rz-path__text",
-      "sm l-fw600",
-      "xs muted",
+      "rz-acct-type sm",
       "link sm",
-      "ph",
       "rz-errors",
       "err",
+      "rz-envnote xs",
+      "rz-envnote__tag",
     ],
   );
   assert.doesNotMatch(
@@ -3280,8 +3311,11 @@ test("36. the sign-up page is an accessible design-system form with show and hid
         /value="attorney"|setPath\("attorney"\)|attorney=\{attorneyPath\}/g,
         "",
       )
-      .replace("I&apos;m an attorney", "")
-      .replace("Find an attorney and talk it through", "")
+      // DEV-001 release 6 (pass 17c1) re-pin: the account type's pill and
+      // switch (pinned above) in place of the selection cards.
+      .replace('"Attorney account"', "")
+      .replace('"client" : "attorney"', "")
+      .replace("\"I'm an attorney\"", "")
       .replace(/\battorneyPath\b/g, ""),
     /attorney|lawyer|\bstaff\b|capabilit|eligib|jurisdiction|booking|payment|subject|\.signUp\b/i,
   );
@@ -5612,9 +5646,11 @@ test("38. registration navigation is fixed first-party links on the sign-in and 
   // Links only on the home page; the chrome's one form is the sign-out action.
   assert.doesNotMatch(home, /<form\b/);
   assert.equal(chrome.match(/<form\b/g).length, 1);
-  // The sign-up route is a page and its action, and nothing else.
+  // The sign-up route is a page and its action, and nothing else. DEV-001
+  // release 6 (pass 17c1) re-pin: and the page's client form (form.tsx).
   assert.deepEqual(filesIn("app/sign-up/"), [
     "app/sign-up/actions.ts",
+    "app/sign-up/form.tsx",
     "app/sign-up/page.tsx",
   ]);
   assert.deepEqual(filesIn("app/auth/"), ["app/auth/confirm/route.ts"]);

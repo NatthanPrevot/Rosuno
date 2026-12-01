@@ -221,14 +221,21 @@ test("15C-2. a booking continuation is carried through creating an account: the 
   }
   // The sign-up page reads it only through the checks, on the client path,
   // never posts it and never stores it.
-  const signUp = codeOf(read("app/sign-up/page.tsx"));
+  // DEV-001 release 6 (pass 17c1) re-pin: the server page reads it through
+  // the checks and hands it to the client form (form.tsx).
+  const signUpPage = codeOf(read("app/sign-up/page.tsx"));
+  const signUp = codeOf(read("app/sign-up/form.tsx"));
   assert.ok(
-    signUp.includes(
+    signUpPage.includes(
       "continuation={selectionContinuationOf(query.continuation)}",
     ),
   );
   assert.ok(
     signUp.includes("const selection = attorneyPath ? null : continuation;"),
+  );
+  assert.doesNotMatch(
+    signUpPage,
+    /name=\{CONTINUATION_FIELD\}|name="continuation"|localStorage|sessionStorage|document\.cookie/,
   );
   assert.doesNotMatch(
     signUp,
