@@ -50,6 +50,8 @@ const PASSING = Object.freeze([
 const row = (overrides = {}) => ({
   jurisdiction_id: ID(1),
   waitlist: false,
+  // DEV-001 release 5 (20261210040000): the paused column.
+  paused: false,
   listed: false,
   name_presentable: true,
   assessment: "eligible",
@@ -71,7 +73,9 @@ const withFactor = (name, replacement) =>
     factors: PASSING.map((f) => (f.factor === name ? replacement : f)),
   });
 
-test("R4-L1. a readiness row is read strictly: exactly its nine columns, each factor and record with known codes, each factor once, the read's own bounds; anything else is unreadable", () => {
+// DEV-001 release 5: ten columns (the paused column, a boolean like the
+// others).
+test("R4-L1. a readiness row is read strictly: exactly its ten columns, each factor and record with known codes, each factor once, the read's own bounds; anything else is unreadable", () => {
   const read = readReadinessRow(row());
   assert.equal(read.jurisdictionId, ID(1));
   assert.equal(read.namePresentable, true);
@@ -90,6 +94,9 @@ test("R4-L1. a readiness row is read strictly: exactly its nine columns, each fa
     ["offers bound", row({ public_offers: 101 })],
     ["negative offers", row({ public_offers: -1 })],
     ["listed not boolean", row({ listed: "yes" })],
+    // DEV-001 release 5.
+    ["paused not boolean", row({ paused: null })],
+    ["paused missing", (({ paused, ...rest }) => rest)(row())],
     [
       "duplicate factor",
       row({

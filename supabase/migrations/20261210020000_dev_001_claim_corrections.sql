@@ -38,11 +38,23 @@
 -- lines added): a licence or insurance claim that was withdrawn answers locked, once the record is locked. Every
 -- other outcome, lock and audit event is unchanged.
 --
+-- Withdrawn claims no longer count outside the eligibility engine either. Replaced forward (signature, language,
+-- volatility, security mode, search_path, owner and privileges kept; each body copied byte-for-byte from its latest
+-- definition with only the marked DEV-001 release 5 lines added; the comments of the last two restated below):
+-- - practice_area_request_submit_check (20261203020000; attorney_submit_practice_area_request and
+--   attorney_submit_application): a licence in the jurisdiction means one that was not withdrawn;
+-- - attorney_offer_allowed_currencies (20261122040000; the offer commands and the offer options): the jurisdictions of
+--   the attorney's licences that were not withdrawn;
+-- - attorney_rejoin_detect (20261127110000): neither the applying profile's licence nor the removed profile's licence
+--   of a match may be a withdrawn claim, so a declined applicant's withdrawn wrong number never raises a rejoin review
+--   against anyone (a review already opened stays as it is).
+--
 -- No existing relation, column, constraint, index, trigger, policy, type, policy type, capability code, seed or
 -- default is changed, and no other function is replaced, dropped or altered; the eligibility engine is unchanged.
 --
 -- Rollback is forward-only: a separately authorized corrective migration may drop the three commands, restore the
--- finding's earlier body and keep the relation as history; no claim, evidence item or audit event is ever removed.
+-- earlier bodies of the finding and the three functions above and keep the relation as history; no claim, evidence
+-- item or audit event is ever removed.
 
 -- ---------------------------------------------------------------------------
 -- The relation.
@@ -159,7 +171,8 @@ using (
 -- Locks one of the attorney's own licence or insurance claims FOR NO KEY UPDATE and answers whether it may be
 -- withdrawn now: ok, denied (not the attorney's own, or unknown), locked (already withdrawn, or not flagged: the
 -- latest evidence on it, in the engine's evidence order, does not record a discrepancy) or conflict (another
--- version than the one the caller saw).
+-- version than the one the caller saw). Only a row of the attorney's own is ever locked: the ownership is part of the
+-- locking read, as in the claim writes, so another attorney's record id locks nothing and answers denied.
 create function public.attorney_flagged_claim_lock(
   p_attorney uuid,
   p_kind text,
@@ -181,12 +194,12 @@ begin
   if p_kind = 'license' then
     select l.attorney_id, l.jurisdiction_id, l.updated_at into v_owner, v_jurisdiction, v_updated
     from public.licenses as l
-    where l.id = p_record_id
+    where l.id = p_record_id and l.attorney_id = p_attorney
     for no key update;
   elsif p_kind = 'insurance' then
     select i.attorney_id, i.jurisdiction_id, i.updated_at into v_owner, v_jurisdiction, v_updated
     from public.insurance_records as i
-    where i.id = p_record_id
+    where i.id = p_record_id and i.attorney_id = p_attorney
     for no key update;
   end if;
   if v_owner is null or v_owner is distinct from p_attorney then
@@ -658,6 +671,199 @@ end;
 $function$;
 
 -- ---------------------------------------------------------------------------
+-- Withdrawn claims outside the engine (20261203020000, 20261122040000, 20261127110000), replaced forward.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.practice_area_request_submit_check(p_request public.practice_area_requests)
+returns text
+language plpgsql
+stable
+security invoker
+set search_path = pg_catalog, pg_temp
+as $function$
+declare
+  v_membership public.practice_area_authorisations;
+  v_selected record;
+  v_reqs jsonb;
+  v_item jsonb;
+  v_documents integer;
+begin
+  if not exists (
+    select 1 from public.licenses as l
+    where l.attorney_id = p_request.attorney_id and l.jurisdiction_id = p_request.jurisdiction_id
+      -- DEV-001 release 5: a licence claim the attorney withdrew is no longer on file.
+      and not exists (select 1 from public.attorney_claim_withdrawals as w where w.license_id = l.id)
+  ) then
+    return 'invalid';
+  end if;
+  if exists (
+    select 1 from public.jurisdictions as j
+    where j.id = p_request.jurisdiction_id and j.lifecycle_state = 'waitlist'
+  ) then
+    return 'locked';
+  end if;
+  if not exists (
+    select 1 from public.practice_areas as a where a.id = p_request.practice_area_id and a.active
+  ) then
+    return 'invalid';
+  end if;
+  select z.* into v_membership
+  from public.practice_area_authorisations as z
+  where z.attorney_id = p_request.attorney_id
+    and z.jurisdiction_id = p_request.jurisdiction_id
+    and z.practice_area_id = p_request.practice_area_id;
+  if p_request.request_kind = 'area' then
+    if v_membership.status in ('authorised', 'suspended') then
+      return 'conflict';
+    end if;
+  elsif v_membership.status is distinct from 'authorised' then
+    return 'locked';
+  end if;
+  if exists (
+    select 1 from unnest(p_request.subcategory_ids) as x(id)
+    where not exists (
+      select 1 from public.practice_area_subcategories as c
+      where c.id = x.id
+        and c.practice_area_id = p_request.practice_area_id
+        and c.active
+        and (p_request.request_kind = 'area' or c.approval_required)
+    )
+  ) then
+    return 'invalid';
+  end if;
+  if p_request.request_kind = 'subcategories' and exists (
+    select 1 from public.attorney_practice_subcategories as s
+    where s.authorisation_id = v_membership.id
+      and s.subcategory_id = any (p_request.subcategory_ids)
+      and s.state = 'approved'
+  ) then
+    return 'invalid';
+  end if;
+  select r.* into v_selected
+  from public.practice_area_request_requirements(
+    p_request.jurisdiction_id, p_request.practice_area_id, p_request.request_kind
+  ) as r;
+  if v_selected.outcome is distinct from 'selected' and v_selected.outcome is distinct from 'none' then
+    return 'configuration_unavailable';
+  end if;
+  if v_selected.policy_version_id is distinct from p_request.requirements_policy_version_id
+     or v_selected.requirements is distinct from p_request.requirements then
+    return 'requirements_changed';
+  end if;
+  v_reqs := v_selected.requirements;
+  select count(*) into v_documents
+  from public.practice_area_request_documents as d
+  join public.resources as r on r.id = d.resource_id
+  where d.request_id = p_request.id
+    and r.visibility_state = 'available';
+  if v_reqs is null then
+    return case when v_documents = 0 then 'ok' else 'incomplete' end;
+  end if;
+  if (v_reqs ->> 'statement_required')::boolean and p_request.statement is null then
+    return 'incomplete';
+  end if;
+  for v_item in select q.value from jsonb_array_elements(v_reqs -> 'questions') as q loop
+    if (v_item ->> 'required')::boolean
+       and coalesce(btrim(p_request.answers ->> (v_item ->> 'key')), '') = '' then
+      return 'incomplete';
+    end if;
+  end loop;
+  if exists (
+    select 1 from jsonb_array_elements(v_reqs -> 'acknowledgments') as a
+    where not ((a.value ->> 'key') = any (p_request.acknowledged_keys))
+  ) then
+    return 'incomplete';
+  end if;
+  if ((v_reqs #>> '{documents,required}')::boolean and v_documents < 1)
+     or v_documents > (v_reqs #>> '{documents,max_count}')::integer then
+    return 'incomplete';
+  end if;
+  return 'ok';
+end;
+$function$;
+
+create or replace function public.attorney_offer_allowed_currencies(p_attorney uuid, p_as_of timestamptz)
+returns text[]
+language sql
+stable
+security invoker
+set search_path = pg_catalog, pg_temp
+as $function$
+  select coalesce(
+    array_agg(distinct f.parameters ->> 'currency_code' order by f.parameters ->> 'currency_code'),
+    array[]::text[])
+  from (
+    select distinct l.jurisdiction_id
+    from public.licenses as l
+    where l.attorney_id = p_attorney
+      -- DEV-001 release 5: a licence claim the attorney withdrew is not counted.
+      and not exists (select 1 from public.attorney_claim_withdrawals as w where w.license_id = l.id)
+    order by l.jurisdiction_id
+    limit 100
+  ) as j
+  cross join lateral public.pricing_fee_policy(j.jurisdiction_id, p_as_of) as f
+  where p_attorney is not null
+    and p_as_of is not null
+    and f.outcome = 'selected';
+$function$;
+
+create or replace function public.attorney_rejoin_detect(p_attorney uuid)
+returns uuid
+language plpgsql
+volatile
+security invoker
+set search_path = pg_catalog, pg_temp
+as $function$
+declare
+  v_state text;
+  v_match record;
+begin
+  select p.profile_state into v_state
+  from public.attorney_profiles as p
+  where p.id = p_attorney
+  for share;
+  if not found or v_state = 'removed' then
+    return null;
+  end if;
+  select l.id as license_id, l.jurisdiction_id, r.id as removed_license_id, r.attorney_id as removed_attorney_id
+  into v_match
+  from public.licenses as l
+  join public.licenses as r
+    on r.jurisdiction_id = l.jurisdiction_id
+   and r.attorney_id <> l.attorney_id
+   and public.license_number_normalized(r.license_number) = public.license_number_normalized(l.license_number)
+  join public.attorney_profiles as q on q.id = r.attorney_id and q.profile_state = 'removed'
+  where l.attorney_id = p_attorney
+    and public.license_number_normalized(l.license_number) is not null
+    -- DEV-001 release 5: a licence claim withdrawn after review staff flagged it (the applicant's own, or the removed
+    -- profile's) matches nothing: it is no longer on file.
+    and not exists (select 1 from public.attorney_claim_withdrawals as w where w.license_id = l.id)
+    and not exists (select 1 from public.attorney_claim_withdrawals as w where w.license_id = r.id)
+    and not exists (
+      select 1 from public.reconciliation_exceptions as e
+      where e.exception_type = 'rejoin_review'
+        and e.source_type = 'attorney_profile'
+        and e.source_id = p_attorney
+        and e.evidence_reference ->> 'removed_license_id' = r.id::text
+    )
+  order by l.created_at, l.id, r.created_at, r.id
+  limit 1;
+  if v_match.license_id is null then
+    return null;
+  end if;
+  return public.decision_open_review(
+    'rejoin_review', 'attorney_profile', p_attorney, 'high', v_match.jurisdiction_id,
+    jsonb_build_object(
+      'attorney_profile_id', p_attorney,
+      'license_id', v_match.license_id,
+      'removed_attorney_profile_id', v_match.removed_attorney_id,
+      'removed_license_id', v_match.removed_license_id
+    )
+  );
+end;
+$function$;
+
+-- ---------------------------------------------------------------------------
 -- Function privileges and comments.
 -- ---------------------------------------------------------------------------
 
@@ -698,3 +904,7 @@ comment on function public.attorney_replace_flagged_insurance(
   uuid, timestamptz, uuid, text, text, text, bigint, bigint, text, date, date
 ) is
   'DEV-001 release 5: the caller''s own applicant-stage Attorney Profile at aal2 replaces one of its own flagged insurance claims with a corrected claim (a new insurance record under the claim write''s rules, then the withdrawal of the flagged one), atomically and audited; the flagged claim and its evidence stay unchanged. Outcomes: applied, invalid, denied, locked, conflict.';
+comment on function public.attorney_offer_allowed_currencies(uuid, timestamptz) is
+  'MVP-001 S6 (PS-A3 section 4; internal): the currencies of the selected, complete jurisdiction-scope Fee Policies of the jurisdictions where the attorney holds a licence row (DEV-001 release 5: a licence claim the attorney withdrew is not counted).';
+comment on function public.attorney_rejoin_detect(uuid) is
+  'MVP-001 S11 (internal; MB section 19): opens at most one high rejoin_review compliance item for a profile that is not removed when one of its licences matches (jurisdiction and normalized number) a licence of another, removed profile and that match has no item yet (DEV-001 release 5: neither licence a withdrawn claim); evidence holds the two profile and two licence identifiers only. Locks the profile FOR SHARE first. Executable by no API role.';

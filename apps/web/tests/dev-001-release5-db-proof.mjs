@@ -73,22 +73,24 @@ const MIGRATIONS = path.join(REPOSITORY_ROOT, "supabase/migrations");
 const PREVIOUS_MIGRATION =
   "20261209010000_dev_001_attorney_listing_readiness.sql";
 // The five release 5 migrations, in order, with their pinned bytes.
+// DEV-001 (pass 16a corrections): the first four corrected in place (never
+// applied anywhere), re-pinned to their new bytes.
 const OWN_MIGRATIONS = Object.freeze([
   [
     "20261210010000_dev_001_application_decline.sql",
-    "1f7cad3b727edd0b78c8ab838bb766315dc5480aa9ae4889c16612e8ca3bcaf6",
+    "7c941684a6cd784135a236570a882a0ccd49f7754a20354be5a7fbbd85405a7b",
   ],
   [
     "20261210020000_dev_001_claim_corrections.sql",
-    "ad142c9c52ff669f2e32520adfae9711ab81e4889956007daaecd9d028695113",
+    "77d9c49cab0ee597f6b6f8ca7f5c0001206f1b992c8d4459945a6528b46b6ddb",
   ],
   [
     "20261210030000_dev_001_prepare_and_add_licence.sql",
-    "681948b1dbbc21b66ec8ef4265cf8a247ce5daa8171692bb8061500b0d761740",
+    "5a4b03b1feea415b7c593062770ab21b09315a951709a0d3807467648c2e9fe6",
   ],
   [
     "20261210040000_dev_001_jurisdiction_marketplace_states.sql",
-    "76bf7e49ccd7a630d40c995e85b2b1d74b0ef545d958cdab0f7fcdc2e6ff0240",
+    "979821448fd18719793e1a455d515a24b066cd5c2f04915e11540e33f3a52180",
   ],
   [
     "20261210050000_dev_001_account_names_and_staff_identity.sql",
@@ -113,10 +115,18 @@ const ADDED_FUNCTIONS = Object.freeze([
   "staff_attorney_account_identity(uuid)",
 ]);
 // The existing functions replaced forward (their definitions change; their
-// signatures, owners and privileges do not).
+// signatures, owners and privileges do not). DEV-001 (pass 16a corrections):
+// and the two staff queue reads, the three withdrawn-claim helpers, the three
+// client request reads, the practice-area standing and the listing readiness
+// (dropped and created again with one more result column; its identity and
+// privileges are unchanged).
 const REPLACED_FUNCTIONS = Object.freeze([
   "attorney_consultation_offer_options()",
   "attorney_consultation_offers()",
+  "attorney_listing_readiness()",
+  "attorney_offer_allowed_currencies(uuid,timestamp with time zone)",
+  "attorney_practice_area_standing()",
+  "attorney_rejoin_detect(uuid)",
   "attorney_save_insurance_claim(uuid,timestamp with time zone,uuid,text,text,text,bigint,bigint,text,date,date)",
   "attorney_save_license_claim(uuid,timestamp with time zone,uuid,text,text,date,date)",
   "attorney_save_profile_details(text,text,text,text,integer)",
@@ -125,9 +135,15 @@ const REPLACED_FUNCTIONS = Object.freeze([
   "discovery_attorney_listed(uuid,uuid)",
   "discovery_jurisdiction_listed(uuid)",
   "discovery_presented_set_filtered(uuid,uuid,text,uuid,text,integer,bigint)",
+  "practice_area_request_submit_check(practice_area_requests)",
   "public_attorney_profile(uuid,uuid)",
   "request_create(uuid,text,text,integer,timestamp with time zone,text)",
+  "request_options(uuid)",
+  "request_quote_preview(uuid,text,text,integer,timestamp with time zone)",
+  "request_slot_starts(uuid,text,integer)",
   "staff_change_profile_stage(uuid,text,text,text)",
+  "staff_practice_area_queue(text,integer)",
+  "staff_queue_counts()",
   "staff_record_verification_finding(uuid,text,uuid,timestamp with time zone,text,text,text,timestamp with time zone,text,text,text,boolean,text,text,date)",
 ]);
 // The API functions: executable by authenticated only.
@@ -608,7 +624,7 @@ async function migrationChecks() {
   );
 
   await check(
-    "MIG-2 the catalog they leave is the catalog before them plus exactly: the relation attorney_claim_withdrawals (its columns, primary key, four unique keys, two checks, five foreign keys, attorney index, guard and no-truncate triggers, select policy and select grant to authenticated), the users columns first_name and last_name with their three checks, the eight functions, and the fourteen existing functions replaced forward; nothing removed, no other function changed, no type, policy type, capability code or default privilege beyond those",
+    "MIG-2 the catalog they leave is the catalog before them plus exactly: the relation attorney_claim_withdrawals (its columns, primary key, four unique keys, two checks, five foreign keys, attorney index, guard and no-truncate triggers, select policy and select grant to authenticated), the users columns first_name and last_name with their three checks, the eight functions, and the twenty-four existing functions replaced forward (privileges unchanged); nothing removed, no other function changed, no type, policy type, capability code or default privilege beyond those",
     () => {
       const relations = delta("relations");
       assert.deepEqual(relations.removed, []);
@@ -1240,7 +1256,10 @@ async function jurisdictionChecks() {
   );
 
   await check(
-    "MJ-5 an approved attorney adds a licence in C after approval (a new claim only; a revision stays locked, and an under-review attorney still can't add one): their listing in A is unchanged, they are not listed in C until review staff verify it (the real finding, accepted for an approved profile) and a practice area is approved there; insurance can be added after approval the same way",
+    // DEV-001 (pass 16a corrections, M1): the approved attorney's revision of
+    // the claim before staff check it is now applied (the applicant stage's
+    // own rule); once checked it is locked (proven in P16-M1).
+    "MJ-5 an approved attorney adds a licence in C after approval (corrected once before review staff check it, and an under-review attorney still can't add one): their listing in A is unchanged, they are not listed in C until review staff verify it (the real finding, accepted for an approved profile) and a practice area is approved there; insurance can be added after approval the same way",
     () => {
       const { A, C } = world;
       const bob = attorney({ name: "Bob Synthetic", licences: [[A]] });
@@ -1255,10 +1274,20 @@ async function jurisdictionChecks() {
         ),
       );
       assert.equal(added.reported_status, null);
+      // DEV-001: a typo fixed before the claim is checked.
       assert.equal(
         asUser(bob, SAVE("SYN-R5-BOB-C2", added.id, added.updated_at)),
-        "locked",
+        "applied",
       );
+      Object.assign(
+        added,
+        JSON.parse(
+          sql(
+            `select row_to_json(l)::text from public.licenses l where id = '${added.id}';`,
+          ),
+        ),
+      );
+      assert.equal(added.license_number, "SYN-R5-BOB-C2");
       assert.equal(listed(bob, A), true);
       assert.equal(listed(bob, C), false);
       assert.deepEqual(

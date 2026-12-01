@@ -2769,7 +2769,7 @@
       "applied_environment": "none",
       "non_production_validation": true,
       "drift_check": "clean",
-      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the 20261205010000 body of staff_change_profile_stage; a profile already declined stays removed, and no relation, column, policy or row is changed by the rollback. This migration, every earlier migration and the migration history stay byte-identical.",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the 20261205010000 body of staff_change_profile_stage and the earlier bodies of staff_practice_area_queue (20261203020000) and staff_queue_counts (20261204020000); a profile already declined stays removed, and no relation, column, policy or row is changed by the rollback. This migration, every earlier migration and the migration history stay byte-identical.",
       "depends_on": ["20261209010000_dev_001_attorney_listing_readiness"]
     },
     {
@@ -2797,7 +2797,7 @@
       "applied_environment": "none",
       "non_production_validation": true,
       "drift_check": "clean",
-      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may drop attorney_withdraw_flagged_claim, attorney_replace_flagged_license and attorney_replace_flagged_insurance and restore the 20261117020000 body of staff_record_verification_finding, keeping public.attorney_claim_withdrawals as history; no claim, evidence item, withdrawal or audit event is removed. This migration, every earlier migration and the migration history stay byte-identical.",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may drop attorney_withdraw_flagged_claim, attorney_replace_flagged_license and attorney_replace_flagged_insurance and restore the 20261117020000 body of staff_record_verification_finding and the earlier bodies and comments of practice_area_request_submit_check, attorney_offer_allowed_currencies and attorney_rejoin_detect, keeping public.attorney_claim_withdrawals as history; no claim, evidence item, withdrawal or audit event is removed. This migration, every earlier migration and the migration history stay byte-identical.",
       "depends_on": ["20261210010000_dev_001_application_decline"]
     },
     {
@@ -2853,7 +2853,7 @@
       "applied_environment": "none",
       "non_production_validation": true,
       "drift_check": "clean",
-      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the earlier bodies of discovery_attorney_listed, discovery_presented_set_filtered, discovery_jurisdiction_listed, public_attorney_profile and request_create and the comment of discovery_attorney_listed, and drop jurisdiction_marketplace_closed; it writes nothing. This migration, every earlier migration and the migration history stay byte-identical.",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the earlier bodies of discovery_attorney_listed, discovery_presented_set_filtered, discovery_jurisdiction_listed, public_attorney_profile, request_create, request_options, request_slot_starts, request_quote_preview and attorney_practice_area_standing and the comment of discovery_attorney_listed, drop attorney_listing_readiness and create it again with its 20261209010000 result, body, privileges and comment, and drop jurisdiction_marketplace_closed; it writes nothing. This migration, every earlier migration and the migration history stay byte-identical.",
       "depends_on": ["20261210030000_dev_001_prepare_and_add_licence"]
     },
     {

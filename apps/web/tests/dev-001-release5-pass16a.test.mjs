@@ -669,7 +669,10 @@ test("R5-7. under review the headline and biography are saved with the recorded 
   );
 });
 
-test("R5-8. an approved attorney adds a licence or a policy (never revises one); a new policy names several of the attorney's jurisdictions, one claim each through the same write, each chosen once and every one allowed", async () => {
+// DEV-001 (pass 16a corrections, M1): an approved attorney now revises a
+// claim review staff haven't checked yet (a typo in a claim added after
+// approval), under the applicant stage's own rule; a checked one stays locked.
+test("R5-8. an approved attorney adds a licence or a policy, and revises one only while staff haven't checked it; a new policy names several of the attorney's jurisdictions, one claim each through the same write, each chosen once and every one allowed", async () => {
   const w = createWorld();
   const a = addJurisdiction(w, 1, "SYN_A");
   const b = addJurisdiction(w, 2, "SYN_B");
@@ -725,6 +728,38 @@ test("R5-8. an approved attorney adds a licence or a policy (never revises one);
     { status: "saved" },
   );
   const added = w.licenses.at(-1);
+  // DEV-001: unchecked, so revised (one attorney_claim_revised each).
+  assert.deepEqual(
+    await saveInsuranceClaim(
+      sources,
+      POLICY(a, {
+        record: w.insurance_records[0].id,
+        policy_reference: "SYN-POL-FIXED",
+      }),
+    ),
+    { status: "saved" },
+  );
+  assert.equal(w.insurance_records[0].policy_reference, "SYN-POL-FIXED");
+  const REVISE = (number) =>
+    form({
+      record: added.id,
+      jurisdiction_id: b,
+      license_number: number,
+      license_type: "",
+      effective_from: "",
+      effective_until: "",
+    });
+  assert.deepEqual(await saveLicenseClaim(sources, REVISE("SYN-B-2")), {
+    status: "saved",
+  });
+  assert.equal(added.license_number, "SYN-B-2");
+  assert.equal(auditsOf(w, "attorney_claim_revised").length, 2);
+  // DEV-001: once staff have recorded evidence, both stay as recorded.
+  addEvidence(w, "license", added);
+  addEvidence(w, "insurance", w.insurance_records[0]);
+  assert.deepEqual(await saveLicenseClaim(sources, REVISE("SYN-B-3")), {
+    status: "locked",
+  });
   assert.deepEqual(
     await saveInsuranceClaim(
       sources,
@@ -732,20 +767,8 @@ test("R5-8. an approved attorney adds a licence or a policy (never revises one);
     ),
     { status: "locked" },
   );
-  assert.deepEqual(
-    await saveLicenseClaim(
-      sources,
-      form({
-        record: added.id,
-        jurisdiction_id: b,
-        license_number: "SYN-B-2",
-        license_type: "",
-        effective_from: "",
-        effective_until: "",
-      }),
-    ),
-    { status: "locked" },
-  );
+  assert.equal(added.license_number, "SYN-B-2");
+  assert.equal(w.insurance_records[0].policy_reference, "SYN-POL-FIXED");
   const page = codeOf(read("app/attorney/professional/page.tsx"));
   assert.ok(page.includes('<div id="add-claims">'));
   assert.ok(page.includes('<StickyDisclosure summary="Add a licence">'));
@@ -801,10 +824,15 @@ test("R5-10. registration keeps the first and last names as typed (outer white s
   );
 });
 
+// DEV-001 (pass 16a corrections, L3): the paused fact is the readiness
+// read's own column now (attorney_listing_readiness, 20261210040000), so
+// every page that words the gaps says it, not only the one that read the
+// lifecycle state.
 test("R5-11. a jurisdiction where Rosuno is paused (restricted or suspended) is its own listing gap, never the waitlist's words", () => {
   const row = {
     jurisdictionId: ID,
     waitlist: false,
+    paused: false,
     listed: false,
     namePresentable: true,
     assessment: "eligible",
@@ -813,9 +841,12 @@ test("R5-11. a jurisdiction where Rosuno is paused (restricted or suspended) is 
     publicOffers: 0,
     offeredWindow: false,
   };
-  assert.deepEqual(listingGapsOf(row, true), [{ kind: "paused" }]);
+  assert.deepEqual(listingGapsOf({ ...row, paused: true }), [
+    { kind: "paused" },
+  ]);
   assert.deepEqual(listingGapsOf(row), [{ kind: "pending" }]);
-  assert.deepEqual(listingGapsOf({ ...row, waitlist: true }, true), [
+  assert.deepEqual(listingGapsOf({ ...row, paused: true, listed: true }), []);
+  assert.deepEqual(listingGapsOf({ ...row, waitlist: true }), [
     { kind: "waitlist" },
   ]);
   const text = gapText(

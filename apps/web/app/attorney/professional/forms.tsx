@@ -139,6 +139,15 @@ function Outcome({ state }: { readonly state: ProfessionalActionState }) {
           file, or the record changed meanwhile. Refresh the page and try again.
         </Alert>
       );
+    // DEV-001 release 5: the database's fixed bounds on new claims, worded
+    // as the offers' own rate limit.
+    case "rate-limited":
+      return (
+        <Alert tone="warning" title="Too many changes" role="alert">
+          You have reached the number of licences or insurance policies that can
+          be added for now. Nothing was saved. Try again later.
+        </Alert>
+      );
     case "unconfirmed":
       return (
         <Alert

@@ -23,7 +23,10 @@
 // DEV-001 release 5 (the owner's directive of 2026-11-30): an under-review
 // profile may change its headline and biography (its display name and years
 // of experience stay as submitted); an approved profile may add a licence
-// or insurance claim (never revise one), which review staff then verify; an
+// or insurance claim, which review staff then verify, and revise one only
+// while staff have not checked it (the applicant stage's own rule for an
+// unreviewed claim; never a claim with staff evidence); a new claim may be
+// refused as rate limited (the database's fixed abuse bounds); an
 // applicant whose claim review staff flagged (its latest evidence records a
 // discrepancy) may withdraw it or replace it with a corrected claim, and the
 // flagged claim, its evidence and its withdrawal stay on the record; and one
@@ -1035,6 +1038,9 @@ export async function resolveProfessionalSetup(
       return UNAVAILABLE;
     }
     const editable = profile.state === "applicant";
+    // DEV-001 release 5: an approved attorney revises a claim staff have not
+    // checked yet, exactly as an applicant does.
+    const claimsEditable = editable || profile.state === "approved";
     return Object.freeze({
       status: "ready",
       attorneyId: profile.id,
@@ -1075,9 +1081,10 @@ export async function resolveProfessionalSetup(
             observedStatus: license.reportedStatus,
             verification,
             editable:
-              editable &&
+              claimsEditable &&
               verification === "awaiting_review" &&
-              license.reportedStatus === null,
+              license.reportedStatus === null &&
+              withdrawal === null,
             waitlist: waitlisted.has(license.jurisdictionId),
             paused: paused.has(license.jurisdictionId),
             withdrawal,
@@ -1115,7 +1122,10 @@ export async function resolveProfessionalSetup(
             coverageFrom: shown(record.coverageFrom),
             coverageUntil: shown(record.coverageUntil),
             verification,
-            editable: editable && verification === "awaiting_review",
+            editable:
+              claimsEditable &&
+              verification === "awaiting_review" &&
+              withdrawalOf(record.id) === null,
             // DEV-001 release 5 (see the licences above).
             withdrawal: withdrawalOf(record.id),
             replacesId: replacedBy(record.id),
@@ -1170,13 +1180,16 @@ export type FieldErrors = Readonly<Record<string, readonly string[]>>;
 // the record's review status no longer allows it. "not-saved": nothing was
 // changed. "unconfirmed": a write was attempted and could not be shown
 // complete, so nothing is claimed. "step-up-required" (MVP-001 S2): the
-// session is not stepped up, so nothing was sent.
+// session is not stepped up, so nothing was sent. "rate-limited" (DEV-001
+// release 5): a new claim would pass the database's fixed abuse bounds, so
+// nothing was saved.
 export type ProfessionalActionState =
   | { readonly status: "idle" }
   | { readonly status: "saved" }
   | { readonly status: "invalid"; readonly fieldErrors: FieldErrors }
   | { readonly status: "locked" }
   | { readonly status: "not-saved" }
+  | { readonly status: "rate-limited" }
   | { readonly status: "unconfirmed" }
   | typeof SIGN_IN_REQUIRED
   | typeof DENIED
@@ -1190,6 +1203,7 @@ const SAVED = Object.freeze({ status: "saved" } as const);
 const LOCKED = Object.freeze({ status: "locked" } as const);
 const NOT_SAVED = Object.freeze({ status: "not-saved" } as const);
 const UNCONFIRMED = Object.freeze({ status: "unconfirmed" } as const);
+const RATE_LIMITED = Object.freeze({ status: "rate-limited" } as const);
 
 function invalid(
   fieldErrors: Record<string, string[]>,
@@ -1386,6 +1400,9 @@ function stateOf(result: WriteResult): ProfessionalActionState {
     case "invalid":
     case "rejected":
       return NOT_SAVED;
+    // DEV-001 release 5: the claim writes' fixed abuse bounds.
+    case "rate_limited":
+      return RATE_LIMITED;
     default:
       return UNCONFIRMED;
   }
@@ -1570,7 +1587,8 @@ function stillUnreviewed(
 
 // Adds a license claim (record omitted) or revises one of the attorney's own
 // unreviewed license claims (record names it). The source-observed status is
-// never set here.
+// never set here. DEV-001 release 5: an approved attorney may do both (a
+// revision only of a claim staff have not checked yet).
 export async function saveLicenseClaim(
   sources: AttorneyProfessionalSources,
   formData: unknown,
@@ -1584,12 +1602,9 @@ export async function saveLicenseClaim(
     if (recordField !== "" && recordId === null) {
       return UNAVAILABLE;
     }
-    // DEV-001 release 5: an approved attorney may add a licence (never
-    // revise one); a revision stays with the applicant stage.
-    const writable = await writableOf(
-      sources,
-      recordId === null ? ["applicant", "approved"] : ["applicant"],
-    );
+    // DEV-001 release 5: an approved attorney may add a licence, and revise
+    // one staff have not checked yet (checked below, then by the database).
+    const writable = await writableOf(sources, ["applicant", "approved"]);
     if (!("context" in writable)) {
       return writable;
     }
@@ -1785,7 +1800,7 @@ function insuranceJurisdictionsOf(
 // attorney's jurisdictions; each becomes its own claim through the same
 // write, in the order chosen, stopping at the first that is not saved (the
 // claims already saved are kept and say so); an approved attorney may add a
-// policy, never revise one.
+// policy, and revise one staff have not checked yet.
 export async function saveInsuranceClaim(
   sources: AttorneyProfessionalSources,
   formData: unknown,
@@ -1799,10 +1814,7 @@ export async function saveInsuranceClaim(
     if (recordField !== "" && recordId === null) {
       return UNAVAILABLE;
     }
-    const writable = await writableOf(
-      sources,
-      recordId === null ? ["applicant", "approved"] : ["applicant"],
-    );
+    const writable = await writableOf(sources, ["applicant", "approved"]);
     if (!("context" in writable)) {
       return writable;
     }

@@ -11,13 +11,23 @@
 --   its display name and years of experience must be submitted unchanged (otherwise invalid), and the audit event's
 --   reason is presentation_only, as for an approved profile. The applicant and approved rules are unchanged.
 -- - attorney_save_license_claim and attorney_save_insurance_claim (20261117020000): an approved profile may add a new
---   claim (a null record and a null version); revising a claim stays with the applicant stage, and an under-review,
+--   claim (a null record and a null version), and may revise one of its own claims that review staff have not checked
+--   yet, under exactly the applicant stage's rule for an unreviewed claim (no linked verification evidence and, for a
+--   licence, no source-observed status, otherwise locked; the version the caller saw, otherwise conflict; the same
+--   field rules, the P1 unique key answering conflict, and the attorney_claim_revised audit event), so a typo in a
+--   claim added after approval can be fixed before it is verified. A claim with staff evidence is never revised (a
+--   flagged one is corrected only through the applicant-stage corrections of 20261210020000); an under-review,
 --   suspended or removed profile is refused as before. A licence added after approval is a claim for review staff to
 --   verify (the existing findings, which accept an approved profile's records): it changes no existing claim,
 --   membership or listing, and the attorney is listed in its jurisdiction only once the directory's own rule holds
 --   there (the jurisdiction open, the licence verified, the eligibility engine eligible; an approved practice area for
 --   the practice-area filters). Insurance may be needed for eligibility there, so an approved profile may add an
---   insurance claim in the same way.
+--   insurance claim in the same way. A new claim, in any stage, answers rate_limited under fixed technical abuse
+--   bounds (not policy values; as the offers' 200 current and 200 per 24 hours): at most 60 current claims of its kind
+--   per profile (a withdrawn claim is not current) and at most 20 claims of its kind created for the profile in any 24
+--   hours (a corrected claim that replaced a flagged one included). Like the practice-area requests' bound
+--   (20261203020000), the count is read under the profile's share lock, so saves made at the same instant by the same
+--   attorney may each pass it once; nothing else is counted or refused.
 -- - attorney_set_consultation_offer, attorney_withdraw_consultation_offer and attorney_consultation_offers
 --   (20261122040000) and attorney_consultation_offer_options (20261127140000, with its D7 whole-number reading): the
 --   caller's own applicant, under-review or approved profile (before: approved only; the S4 schedule functions
@@ -160,13 +170,21 @@ begin
      or v_profile.profile_state in ('suspended', 'removed') then
     return 'denied';
   end if;
-  -- DEV-001 release 5: an approved attorney may add a claim (a new one only; revisions stay with the applicant
-  -- stage).
-  if v_profile.profile_state <> 'applicant'
-     and not (v_profile.profile_state = 'approved' and p_expected_updated_at is null) then
+  -- DEV-001 release 5: an approved attorney may add a claim, and revise an unreviewed one under the applicant
+  -- stage's own rule below.
+  if v_profile.profile_state not in ('applicant', 'approved') then
     return 'locked';
   end if;
   if p_expected_updated_at is null then
+    -- DEV-001 release 5: fixed technical abuse bounds (not policy values): at most 60 current licence claims per
+    -- profile (a withdrawn claim is not current) and at most 20 created for the profile in any 24 hours.
+    if (select count(*) from public.licenses as l
+        where l.attorney_id = v_profile.id
+          and not exists (select 1 from public.attorney_claim_withdrawals as w where w.license_id = l.id)) >= 60
+       or (select count(*) from public.licenses as l
+           where l.attorney_id = v_profile.id and l.created_at > clock_timestamp() - interval '24 hours') >= 20 then
+      return 'rate_limited';
+    end if;
     p_license_id := gen_random_uuid();
     begin
       insert into public.licenses (
@@ -296,13 +314,21 @@ begin
      or v_profile.profile_state in ('suspended', 'removed') then
     return 'denied';
   end if;
-  -- DEV-001 release 5: an approved attorney may add a claim (a new one only; revisions stay with the applicant
-  -- stage).
-  if v_profile.profile_state <> 'applicant'
-     and not (v_profile.profile_state = 'approved' and p_expected_updated_at is null) then
+  -- DEV-001 release 5: an approved attorney may add a claim, and revise an unreviewed one under the applicant
+  -- stage's own rule below.
+  if v_profile.profile_state not in ('applicant', 'approved') then
     return 'locked';
   end if;
   if p_expected_updated_at is null then
+    -- DEV-001 release 5: fixed technical abuse bounds (not policy values): at most 60 current insurance claims per
+    -- profile (a withdrawn claim is not current) and at most 20 created for the profile in any 24 hours.
+    if (select count(*) from public.insurance_records as i
+        where i.attorney_id = v_profile.id
+          and not exists (select 1 from public.attorney_claim_withdrawals as w where w.insurance_record_id = i.id)) >= 60
+       or (select count(*) from public.insurance_records as i
+           where i.attorney_id = v_profile.id and i.created_at > clock_timestamp() - interval '24 hours') >= 20 then
+      return 'rate_limited';
+    end if;
     p_record_id := gen_random_uuid();
     begin
       insert into public.insurance_records (
@@ -694,9 +720,9 @@ $function$;
 -- ---------------------------------------------------------------------------
 
 comment on function public.attorney_save_license_claim(uuid, timestamptz, uuid, text, text, date, date) is
-  'Caller''s own license claim insert or guarded revision with atomic audit; a revision in the applicant stage only, a new claim in the applicant or approved stage (DEV-001 release 5).';
+  'Caller''s own license claim insert or guarded revision with atomic audit; in the applicant or approved stage, a revision only of a claim review staff have not checked yet (DEV-001 release 5), a new claim within the fixed bounds of 60 current and 20 per 24 hours (rate_limited).';
 comment on function public.attorney_save_insurance_claim(uuid, timestamptz, uuid, text, text, text, bigint, bigint, text, date, date) is
-  'Caller''s own insurance claim insert or guarded revision with atomic audit; a revision in the applicant stage only, a new claim in the applicant or approved stage (DEV-001 release 5).';
+  'Caller''s own insurance claim insert or guarded revision with atomic audit; in the applicant or approved stage, a revision only of a claim review staff have not checked yet (DEV-001 release 5), a new claim within the fixed bounds of 60 current and 20 per 24 hours (rate_limited).';
 comment on function public.attorney_set_consultation_offer(text, integer, bigint, text) is
   'MVP-001 S6 (PS-A3 section 4; DEV-001 release 5): the caller''s own applicant, under-review or approved Attorney Profile at aal2 sets the price of a permitted modality and duration in an allowed currency: creates the offer, or withdraws the current one for the same pair and currency and creates the new one atomically; audited once; shown to nobody until the profile is listed. Outcomes: created, replaced, unchanged, invalid, denied, options_unavailable, not_permitted, currency_not_allowed, rate_limited, conflict.';
 comment on function public.attorney_withdraw_consultation_offer(uuid) is

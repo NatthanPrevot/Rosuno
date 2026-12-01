@@ -958,8 +958,8 @@ export function attorneyWritesFor(world, authId) {
   const audit = (user, fields) => auditRow(world, user.id, "attorney", fields);
   const claimWrite = (table, column, snapshotKeys, id, expected, claim) => {
     // DEV-001 release 5 (20261210030000): an approved profile may add a new
-    // claim; a revision stays with the applicant stage.
-    const ctx = own(expected === null ? ["applicant", "approved"] : ["applicant"]);
+    // claim, and revise one under the applicant stage's own rule below.
+    const ctx = own(["applicant", "approved"]);
     if (ctx.refusal) {
       return ctx.refusal;
     }
@@ -975,6 +975,23 @@ export function attorneyWritesFor(world, authId) {
       return outcome("invalid");
     }
     if (expected === null) {
+      // DEV-001 release 5 (20261210030000): the fixed abuse bounds on a new
+      // claim: 60 current of its kind (a withdrawn claim is not current) and
+      // 20 of its kind created in any 24 hours.
+      const mine = world[table].filter((r) => r.attorney_id === ctx.profile.id);
+      const withdrawn = new Set(
+        (world.attorney_claim_withdrawals ?? []).map((w) =>
+          table === "licenses" ? w.license_id : w.insurance_record_id,
+        ),
+      );
+      const createdMs = (r) =>
+        Date.parse(String(r.created_at).replace(/(\.\d{3})\d{3}/, "$1"));
+      if (
+        mine.filter((r) => !withdrawn.has(r.id)).length >= 60 ||
+        mine.filter((r) => createdMs(r) > world.now - 86_400_000).length >= 20
+      ) {
+        return outcome("rate_limited");
+      }
       if (world[table].some((r) => duplicate(r))) {
         return outcome("conflict");
       }

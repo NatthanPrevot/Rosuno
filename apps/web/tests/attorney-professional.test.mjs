@@ -864,8 +864,9 @@ test("M4-A9. an approved attorney may revise presentation fields only; years of 
     { status: "saved" },
   );
   // DEV-001 release 5 (the owner's directive: approved attorneys declare
-  // further licensed jurisdictions): a new licence is a claim for review;
-  // a claim on file still can't be revised once approved.
+  // further licensed jurisdictions): a new licence is a claim for review.
+  // DEV-001 (pass 16a corrections, M1): it can be revised while review
+  // staff haven't checked it, and stays as recorded once they have.
   assert.deepEqual(await saveLicenseClaim(sources, LICENSE(s.a)), {
     status: "saved",
   });
@@ -875,9 +876,18 @@ test("M4-A9. an approved attorney may revise presentation fields only; years of 
       sources,
       LICENSE(s.a, { record: added.id, license_number: "SYN-REVISED" }),
     ),
+    { status: "saved" },
+  );
+  assert.equal(added.license_number, "SYN-REVISED");
+  addEvidence(s.world, "license", added);
+  assert.deepEqual(
+    await saveLicenseClaim(
+      sources,
+      LICENSE(s.a, { record: added.id, license_number: "SYN-REVISED-2" }),
+    ),
     { status: "locked" },
   );
-  assert.notEqual(added.license_number, "SYN-REVISED");
+  assert.equal(added.license_number, "SYN-REVISED");
   // DEV-001 release 5: under review a changed name is refused and nothing
   // changes; suspended profiles change nothing.
   profile.profile_state = "under_review";

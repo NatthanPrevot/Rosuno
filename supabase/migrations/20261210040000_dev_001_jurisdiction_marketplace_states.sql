@@ -18,15 +18,39 @@
 -- restricted or suspended (an unknown jurisdiction answers false, as the waitlist condition did).
 --
 -- Replaced forward (signature, language, volatility, security mode, search_path, lock timeout, owner, privileges and
--- comment kept, except the comment of discovery_attorney_listed, restated below; each body copied byte-for-byte from
--- its latest definition with only the marked DEV-001 release 5 lines changed or added):
+-- comment kept, except the comment of discovery_attorney_listed and the result and comment of
+-- attorney_listing_readiness, restated below; each body copied byte-for-byte from its latest definition with only the
+-- marked DEV-001 release 5 lines changed or added):
 -- - discovery_attorney_listed and discovery_presented_set_filtered (20261204010000): the waitlist condition becomes
 --   the closed condition (the directory, the filters, the card details, the attorney's listing readiness and the
 --   presented set referral_create and referral_create_filtered check, so no Referral is created there);
 -- - discovery_jurisdiction_listed and public_attorney_profile (20261127110000): likewise (the jurisdiction filter,
 --   the public profile, its practice areas and its offers);
--- - request_create (20261123020000): a Referral whose jurisdiction is closed answers not_available with the problem
---   jurisdiction_closed before anything is locked or written (a Referral created before the jurisdiction closed).
+-- - request_create (20261123020000): a Referral whose jurisdiction is closed (a Referral created before the
+--   jurisdiction closed) answers not_available with the problem jurisdiction_closed. The check runs after the client,
+--   the Intake (and intake_expire_if_due) and the Referral are locked, as before, and after the jurisdiction row is
+--   read FOR SHARE, and before the attorney's scheduling lock and before any Request, Hold or fee row is written. The
+--   share lock closes the race with staff_change_jurisdiction_lifecycle, which takes the jurisdiction FOR NO KEY
+--   UPDATE: a Request committed first is routed to review by the S8 jurisdiction_change_review trigger when the
+--   lifecycle change commits (it then sees the committed Request), and a lifecycle change committed first is seen by
+--   the check. Lock order: no function that locks a jurisdiction row (the lifecycle change, the launch gate and
+--   authorization commands, the development Regulatory Mode activation) then waits for a client, Intake, Referral or
+--   scheduling lock, and the S8 triggers lock nothing, so the order client, Intake, Referral, jurisdiction, attorney
+--   adds no cycle.
+-- - request_options and request_quote_preview (20261122020000) and request_slot_starts (20261127220000): the
+--   client's option, price and slot reads for a Referral answer nothing (request_quote_preview: not_available, an
+--   existing outcome) when its jurisdiction is closed, as request_create refuses it there;
+-- - attorney_practice_area_standing (20261203020000): a membership is listed only where the jurisdiction is not
+--   closed (it read the waitlist only), and license_on_file leaves out a licence claim the attorney withdrew
+--   (20261210020000); the jurisdiction_waitlist column stays the waitlist fact it names;
+-- - attorney_listing_readiness (20261209010000; dropped and created again because its result gains a column, with its
+--   privileges restated exactly: authenticated only): a paused column after waitlist (the jurisdiction is closed but
+--   not on the waitlist, that is restricted or suspended), so the attorney's listing gap says Rosuno is paused there;
+--   and its licensed jurisdictions leave out a licence claim the attorney withdrew. Its comment is restated below.
+-- Left unchanged on purpose: the staff reads that count or list the waitlist itself (staff_operations_summary,
+-- staff_compliance_summary and staff_compliance_records: the MB section 22 waitlist membership), the lifecycle command
+-- and its launch rules, and practice_area_request_submit_check's waitlist refusal (a write rule for practice-area
+-- requests, not marketplace visibility).
 -- Open Requests and Consultations in a jurisdiction whose state changes are routed to review by the existing S8
 -- jurisdiction_change_review trigger, unchanged: what happens to them is counsel-gated (Payment Matrix rows 42-44), so
 -- acceptance and consultation start are not changed here.
@@ -34,8 +58,8 @@
 -- No relation, column, constraint, index, trigger, policy, type, policy type, capability code, seed or default is
 -- added or changed, and no other function is replaced, dropped or altered.
 --
--- Rollback is forward-only: a separately authorized corrective migration may restore the earlier bodies and drop the
--- helper; it writes nothing.
+-- Rollback is forward-only: a separately authorized corrective migration may restore the earlier bodies (and the
+-- readiness read's earlier result) and drop the helper; it writes nothing.
 
 -- ---------------------------------------------------------------------------
 -- The closed states (internal).
@@ -477,7 +501,13 @@ begin
     return query select 'not_available'::text, null::uuid, 'referral_ended'::text;
     return;
   end if;
-  -- DEV-001 release 5: no Request (scheduled or Talk Now) in a jurisdiction on the waitlist, restricted or suspended.
+  -- DEV-001 release 5: no Request (scheduled or Talk Now) in a jurisdiction on the waitlist, restricted or suspended,
+  -- read under a share lock on the jurisdiction so that a concurrent lifecycle change either waits for this Request or
+  -- is seen here.
+  perform 1
+  from public.jurisdictions as j
+  where j.id = v_referral.jurisdiction_id
+  for share;
   if public.jurisdiction_marketplace_closed(v_referral.jurisdiction_id) then
     return query select 'not_available'::text, null::uuid, 'jurisdiction_closed'::text;
     return;
@@ -723,6 +753,466 @@ end;
 $function$;
 
 -- ---------------------------------------------------------------------------
+-- The client's option, price and slot reads (20261122020000, 20261127220000).
+-- ---------------------------------------------------------------------------
+
+create or replace function public.request_options(p_referral_id uuid)
+returns table (modality text, duration_minutes integer)
+language sql
+stable
+security definer
+set search_path = pg_catalog, pg_temp
+as $function$
+  select distinct o.modality, o.duration_minutes
+  from public.request_client_referral(p_referral_id) as f
+  cross join lateral (
+    select x.modality, x.duration_minutes
+    from public.pricing_attorney_offers(f.attorney_id) as x
+    limit 200
+  ) as o
+  where f.requestable
+    -- DEV-001 release 5: nothing in a jurisdiction on the waitlist, restricted or suspended (request_create refuses it).
+    and not public.jurisdiction_marketplace_closed(f.jurisdiction_id)
+    and o.modality ~ '^[a-z][a-z0-9_]{1,31}$'
+    and o.duration_minutes between 1 and 1440
+    and (
+      select q.outcome
+      from public.pricing_quote(f.attorney_id, f.jurisdiction_id, o.modality, o.duration_minutes, clock_timestamp())
+        as q
+    ) = 'priced'
+  order by o.modality, o.duration_minutes
+  limit 50;
+$function$;
+
+create or replace function public.request_slot_starts(
+  p_referral_id uuid,
+  p_modality text,
+  p_duration_minutes integer
+)
+returns table (slot_start timestamptz, slot_end timestamptz)
+language plpgsql
+stable
+security definer
+set search_path = pg_catalog, pg_temp
+set jit = off
+as $function$
+#variable_conflict use_column
+declare
+  v_referral record;
+  v_length interval;
+  v_now timestamptz;
+  v_to timestamptz;
+begin
+  if p_referral_id is null
+     or p_modality is null
+     or p_modality !~ '^[a-z][a-z0-9_]{1,31}$'
+     or p_duration_minutes is null
+     or p_duration_minutes not between 1 and 1440 then
+    return;
+  end if;
+  select f.* into v_referral from public.request_client_referral(p_referral_id) as f;
+  if not found or not v_referral.requestable or v_referral.request_path is distinct from 'scheduled'
+     -- DEV-001 release 5: nor in a jurisdiction on the waitlist, restricted or suspended (request_create refuses it).
+     or public.jurisdiction_marketplace_closed(v_referral.jurisdiction_id) then
+    return;
+  end if;
+  if (
+    select q.outcome
+    from public.pricing_quote(
+      v_referral.attorney_id, v_referral.jurisdiction_id, p_modality, p_duration_minutes, clock_timestamp()
+    ) as q
+  ) is distinct from 'priced' then
+    return;
+  end if;
+  v_length := make_interval(mins => p_duration_minutes);
+  v_now := clock_timestamp();
+  v_to := v_now + interval '14 days';
+  return query
+  with rule_windows as materialized (
+    select w.window_start, w.window_end
+    from public.scheduling_expand_availability(
+      v_referral.attorney_id,
+      (v_now at time zone 'UTC')::date - 1,
+      (v_to at time zone 'UTC')::date + 1
+    ) as w
+  )
+  select s.start_at, s.start_at + v_length
+  from (
+    select g as start_at
+    from public.scheduling_offered_windows(v_referral.attorney_id, v_referral.jurisdiction_id, 20) as w
+    cross join lateral generate_series(
+      to_timestamp((ceil(extract(epoch from w.window_start) / 1800) * 1800)::double precision),
+      w.window_end - v_length,
+      interval '30 minutes'
+    ) as g
+  ) as s
+  where exists (
+    select 1
+    from rule_windows as r
+    where r.window_start <= s.start_at
+      and r.window_end >= s.start_at + v_length
+  )
+  order by s.start_at
+  limit 20;
+end;
+$function$;
+
+create or replace function public.request_quote_preview(
+  p_referral_id uuid,
+  p_path text,
+  p_modality text,
+  p_duration_minutes integer,
+  p_slot_start timestamptz
+)
+returns table (
+  outcome text,
+  attorney_listed_price_minor bigint,
+  client_fee_minor bigint,
+  tax_or_other_required_fee_minor bigint,
+  total_client_amount_minor bigint,
+  currency_code text,
+  quote_validity_seconds integer
+)
+language plpgsql
+stable
+security definer
+set search_path = pg_catalog, pg_temp
+as $function$
+#variable_conflict use_column
+declare
+  v_referral record;
+  v_quote record;
+begin
+  if p_referral_id is null
+     or p_path is null
+     or p_path not in ('instant', 'scheduled')
+     or p_modality is null
+     or p_modality !~ '^[a-z][a-z0-9_]{1,31}$'
+     or p_duration_minutes is null
+     or p_duration_minutes not between 1 and 1440
+     or (p_path = 'scheduled' and p_slot_start is null)
+     or (p_path = 'instant' and p_slot_start is not null) then
+    return query select 'invalid'::text, null::bigint, null::bigint, null::bigint, null::bigint, null::text,
+      null::integer;
+    return;
+  end if;
+  select f.* into v_referral from public.request_client_referral(p_referral_id) as f;
+  if not found then
+    return query select 'not_found'::text, null::bigint, null::bigint, null::bigint, null::bigint, null::text,
+      null::integer;
+    return;
+  end if;
+  if v_referral.request_id is not null then
+    return query select 'already_requested'::text, null::bigint, null::bigint, null::bigint, null::bigint,
+      null::text, null::integer;
+    return;
+  end if;
+  if v_referral.request_path is distinct from p_path then
+    return query select 'invalid'::text, null::bigint, null::bigint, null::bigint, null::bigint, null::text,
+      null::integer;
+    return;
+  end if;
+  if not v_referral.requestable
+     -- DEV-001 release 5: nor in a jurisdiction on the waitlist, restricted or suspended (request_create refuses it).
+     or public.jurisdiction_marketplace_closed(v_referral.jurisdiction_id) then
+    return query select 'not_available'::text, null::bigint, null::bigint, null::bigint, null::bigint,
+      null::text, null::integer;
+    return;
+  end if;
+  select q.* into v_quote
+  from public.pricing_quote(
+    v_referral.attorney_id, v_referral.jurisdiction_id, p_modality, p_duration_minutes, clock_timestamp()
+  ) as q;
+  if v_quote.outcome is distinct from 'priced' then
+    return query select v_quote.outcome, null::bigint, null::bigint, null::bigint, null::bigint, null::text,
+      null::integer;
+    return;
+  end if;
+  return query select
+    'priced'::text,
+    v_quote.attorney_listed_price_minor,
+    v_quote.client_fee_minor,
+    v_quote.tax_or_other_required_fee_minor,
+    v_quote.total_client_amount_minor,
+    v_quote.currency_code,
+    v_quote.quote_validity_seconds;
+end;
+$function$;
+
+-- ---------------------------------------------------------------------------
+-- The attorney's own practice-area standing (20261203020000) and listing readiness (20261209010000).
+-- ---------------------------------------------------------------------------
+
+create or replace function public.attorney_practice_area_standing()
+returns table (
+  authorisation_id uuid,
+  jurisdiction_id uuid,
+  jurisdiction_code text,
+  jurisdiction_name text,
+  jurisdiction_waitlist boolean,
+  license_on_file boolean,
+  practice_area_id uuid,
+  practice_area_name text,
+  status text,
+  effective_from timestamptz,
+  effective_until timestamptz,
+  updated_at timestamptz,
+  held_subcategories text[],
+  open_request_id uuid,
+  open_request_state text,
+  area_result text,
+  area_reasons text[],
+  listed boolean
+)
+language plpgsql
+stable
+security definer
+set search_path = pg_catalog, pg_temp
+as $function$
+#variable_conflict use_column
+declare
+  v_profile public.attorney_profiles;
+  v_now timestamptz := clock_timestamp();
+begin
+  if public.current_session_aal2() is not true then
+    return;
+  end if;
+  select p.* into v_profile
+  from public.attorney_profiles as p
+  join public.users as u on u.id = p.user_id
+  where u.auth_user_id = auth.uid()
+    and u.account_state = 'active';
+  if not found then
+    return;
+  end if;
+  return query
+  select
+    z.id,
+    z.jurisdiction_id,
+    j.code,
+    j.name,
+    j.lifecycle_state = 'waitlist',
+    exists (
+      select 1 from public.licenses as l
+      where l.attorney_id = v_profile.id and l.jurisdiction_id = z.jurisdiction_id
+        -- DEV-001 release 5: a licence claim the attorney withdrew is no longer on file.
+        and not exists (select 1 from public.attorney_claim_withdrawals as w where w.license_id = l.id)
+    ),
+    z.practice_area_id,
+    a.name,
+    z.status,
+    z.effective_from,
+    z.effective_until,
+    z.updated_at,
+    public.practice_subcategories_held(z.id),
+    o.id,
+    o.state,
+    e.assessment ->> 'result',
+    coalesce(
+      array(
+        select f ->> 'reason'
+        from jsonb_array_elements(e.assessment -> 'factor_results') as f
+        where (f ->> 'outcome') not in ('pass', 'not_required', 'not_applicable')
+        order by f ->> 'factor'
+      ),
+      array[]::text[]
+    ),
+    (
+      v_profile.profile_state = 'approved'
+      and public.practice_area_membership_current(v_profile.id, z.jurisdiction_id, z.practice_area_id, v_now)
+      and (e.assessment ->> 'result') = 'eligible'
+      -- DEV-001 release 5: the jurisdiction not on the waitlist, restricted or suspended (the directory's own rule).
+      and not public.jurisdiction_marketplace_closed(z.jurisdiction_id)
+      and public.discovery_presentable_text(v_profile.display_name) is not null
+    )
+  from public.practice_area_authorisations as z
+  join public.jurisdictions as j on j.id = z.jurisdiction_id
+  join public.practice_areas as a on a.id = z.practice_area_id
+  cross join lateral (
+    select public.eligibility_assessment(v_profile.id, z.jurisdiction_id, z.practice_area_id, v_now) as assessment
+  ) as e
+  left join lateral (
+    select r.id, r.state
+    from public.practice_area_requests as r
+    where r.authorisation_id = z.id
+      and r.state in ('submitted', 'under_review', 'information_requested')
+    order by (r.request_kind = 'area') desc, r.created_at desc, r.id
+    limit 1
+  ) as o on true
+  where z.attorney_id = v_profile.id
+  order by j.name collate "C", a.name collate "C", z.id;
+end;
+$function$;
+
+drop function public.attorney_listing_readiness();
+
+create function public.attorney_listing_readiness()
+returns table (
+  jurisdiction_id uuid,
+  waitlist boolean,
+  -- DEV-001 release 5: Rosuno is paused there (restricted or suspended: closed to the marketplace, not the waitlist).
+  paused boolean,
+  listed boolean,
+  name_presentable boolean,
+  assessment text,
+  factors jsonb,
+  practice_areas jsonb,
+  public_offers integer,
+  offered_window boolean
+)
+language sql
+stable
+security definer
+set search_path = pg_catalog, pg_temp
+as $function$
+  with me as (
+    select p.id, p.display_name
+    from public.attorney_profiles as p
+    join public.users as u on u.id = p.user_id
+    where u.auth_user_id = auth.uid()
+      and u.account_state = 'active'
+      and p.profile_state in ('applicant', 'under_review', 'approved')
+      and public.current_session_aal2() is true
+  ),
+  licensed as (
+    select
+      me.id as attorney_id,
+      me.display_name,
+      j.id as jurisdiction_id,
+      j.name as jurisdiction_name,
+      j.lifecycle_state
+    from me
+    join public.jurisdictions as j
+      on j.id in (
+        select l.jurisdiction_id from public.licenses as l where l.attorney_id = me.id
+          -- DEV-001 release 5: a licence claim the attorney withdrew is no longer on file.
+          and not exists (select 1 from public.attorney_claim_withdrawals as w where w.license_id = l.id)
+      )
+    order by j.name collate "C", j.id
+    limit 20
+  ),
+  assessed as materialized (
+    select
+      x.attorney_id,
+      x.display_name,
+      x.jurisdiction_id,
+      x.jurisdiction_name,
+      x.lifecycle_state,
+      public.eligibility_assessment(x.attorney_id, x.jurisdiction_id, null, clock_timestamp()) as result,
+      public.discovery_attorney_listed(x.attorney_id, x.jurisdiction_id) as listed
+    from licensed as x
+  )
+  select
+    s.jurisdiction_id,
+    s.lifecycle_state = 'waitlist',
+    -- DEV-001 release 5: closed to the marketplace (jurisdiction_marketplace_closed), other than by the waitlist.
+    public.jurisdiction_marketplace_closed(s.jurisdiction_id) and s.lifecycle_state <> 'waitlist',
+    s.listed,
+    public.discovery_presentable_text(s.display_name) is not null,
+    case
+      when (s.result ->> 'verifiable') = 'true' then s.result ->> 'result'
+      else 'unverifiable'
+    end,
+    coalesce(
+      (
+        select jsonb_agg(
+          jsonb_build_object(
+            'factor', f.value ->> 'factor',
+            'outcome', f.value ->> 'outcome',
+            'reason', f.value ->> 'reason',
+            'records', coalesce(
+              (
+                select jsonb_agg(
+                  jsonb_build_object(
+                    'id', r.value ->> 'id',
+                    'outcome', r.value ->> 'outcome',
+                    'reason', r.value ->> 'reason'
+                  )
+                  order by r.ordinality
+                )
+                from jsonb_array_elements(
+                  case
+                    when jsonb_typeof(f.value -> 'records') = 'array' then f.value -> 'records'
+                    else '[]'::jsonb
+                  end
+                ) with ordinality as r
+              ),
+              '[]'::jsonb
+            )
+          )
+          order by f.ordinality
+        )
+        from jsonb_array_elements(
+          case
+            when jsonb_typeof(s.result -> 'factor_results') = 'array' then s.result -> 'factor_results'
+            else '[]'::jsonb
+          end
+        ) with ordinality as f
+      ),
+      '[]'::jsonb
+    ),
+    coalesce(
+      (
+        select jsonb_agg(
+          jsonb_build_object(
+            'practice_area_id', z.practice_area_id,
+            'status', z.status,
+            'shown_in_area_filter',
+            case
+              when s.listed
+                and public.practice_area_membership_current(
+                  s.attorney_id, s.jurisdiction_id, z.practice_area_id, clock_timestamp()
+                )
+              then (
+                public.eligibility_assessment(
+                  s.attorney_id, s.jurisdiction_id, z.practice_area_id, clock_timestamp()
+                ) ->> 'result'
+              ) = 'eligible'
+              else false
+            end
+          )
+          order by z.practice_area_id
+        )
+        from (
+          select a.practice_area_id, a.status
+          from public.practice_area_authorisations as a
+          where a.attorney_id = s.attorney_id
+            and a.jurisdiction_id = s.jurisdiction_id
+          order by a.practice_area_id
+          limit 50
+        ) as z
+      ),
+      '[]'::jsonb
+    ),
+    (
+      select count(*)::integer
+      from (
+        select 1
+        from public.pricing_platform_policy(clock_timestamp()) as pp
+        cross join public.pricing_fee_policy(s.jurisdiction_id, clock_timestamp()) as fp
+        cross join public.pricing_attorney_offers(s.attorney_id) as o
+        cross join lateral public.pricing_quote(
+          s.attorney_id, s.jurisdiction_id, o.modality, o.duration_minutes, clock_timestamp()
+        ) as q
+        where pp.outcome = 'selected'
+          and fp.outcome = 'selected'
+          and o.currency_code = (fp.parameters ->> 'currency_code')
+          and (pp.parameters -> 'permitted_modalities') ? o.modality
+          and (pp.parameters -> 'permitted_durations_minutes') @> to_jsonb(o.duration_minutes)
+          and q.outcome = 'priced'
+          and q.currency_code = o.currency_code
+          and q.attorney_listed_price_minor = o.listed_price_minor
+        limit 100
+      ) as c
+    ),
+    exists (
+      select 1 from public.scheduling_offered_windows(s.attorney_id, s.jurisdiction_id, 1)
+    )
+  from assessed as s
+  order by s.jurisdiction_name collate "C", s.jurisdiction_id;
+$function$;
+
+-- ---------------------------------------------------------------------------
 -- Privileges and comments.
 -- ---------------------------------------------------------------------------
 
@@ -733,3 +1223,7 @@ comment on function public.jurisdiction_marketplace_closed(uuid) is
   'DEV-001 release 5 (internal): whether the jurisdiction''s lifecycle_state is waitlist, restricted or suspended (closed to the marketplace: nobody listed or presented, no Referral, no Request); an unknown jurisdiction answers false. Executable by no API role.';
 comment on function public.discovery_attorney_listed(uuid, uuid) is
   'DEV-001 (internal): whether the attorney is listed in the jurisdiction now (the jurisdiction not on the waitlist, restricted or suspended (release 5); among the first 500 candidates by profile id; presentable display name; eligible now).';
+revoke all on function public.attorney_listing_readiness() from public, anon, authenticated, service_role;
+grant execute on function public.attorney_listing_readiness() to authenticated;
+comment on function public.attorney_listing_readiness() is
+  'DEV-001 attorney listing readiness (release 4; release 5: the paused state, and withdrawn licence claims left out): for the caller''s own Attorney Profile, per licensed jurisdiction (at most 20), whether it is listed now (discovery_attorney_listed), the waitlist state, whether Rosuno is paused there (restricted or suspended), whether the display name is presentable, the live eligibility result with each factor''s and record''s outcome and reason code (never a policy value, version or evidence id), each membership''s status and whether the practice-area filter shows it, the number of visible current offers and whether a window is offered; an active User''s own applicant, under_review or approved Attorney Profile at aal2; authenticated only.';

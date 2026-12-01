@@ -39,13 +39,16 @@ export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
 // authority does not allow it. locked: the lifecycle stage or record state
 // does not allow it now. conflict: the record changed since it was read, or
 // the change would duplicate one already on file. invalid: the database
-// refused the submitted values.
+// refused the submitted values. rate_limited (DEV-001 release 5; the claim
+// writes only): a new licence or insurance claim would pass the fixed
+// technical abuse bounds, so nothing was written.
 export const WRITE_OUTCOMES = Object.freeze([
   "applied",
   "denied",
   "locked",
   "conflict",
   "invalid",
+  "rate_limited",
 ] as const);
 
 export type WriteOutcome = (typeof WRITE_OUTCOMES)[number];

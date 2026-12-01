@@ -1,9 +1,11 @@
 // The attorney's own listing readiness (DEV-001 release 4: approved
 // attorneys who could switch Talk Now on but were not listed).
 //
-// The database's own read, attorney_listing_readiness (20261209010000),
-// answers per licensed jurisdiction whether the profile is listed now
-// (discovery_attorney_listed, the directory's own rule), the waitlist state,
+// The database's own read, attorney_listing_readiness (20261209010000;
+// DEV-001 release 5, 20261210040000: and whether Rosuno is paused there, and
+// withdrawn licence claims left out), answers per licensed jurisdiction
+// whether the profile is listed now (discovery_attorney_listed, the
+// directory's own rule), the waitlist state,
 // whether the display name is presentable, the live eligibility result with
 // each factor's and record's outcome and reason code, each membership's
 // status and whether the practice-area filter shows it, how many current
@@ -17,6 +19,9 @@ import { isOneOf, isUuid, readExact } from "./professional-records.ts";
 export const READINESS_COLUMNS = Object.freeze([
   "jurisdiction_id",
   "waitlist",
+  // DEV-001 release 5: restricted or suspended (closed to the marketplace,
+  // not the waitlist).
+  "paused",
   "listed",
   "name_presentable",
   "assessment",
@@ -81,6 +86,8 @@ export type ReadinessArea = {
 export type JurisdictionReadiness = {
   readonly jurisdictionId: string;
   readonly waitlist: boolean;
+  // DEV-001 release 5: Rosuno is paused there (restricted or suspended).
+  readonly paused: boolean;
   readonly listed: boolean;
   readonly namePresentable: boolean;
   readonly assessment: ReadinessResult;
@@ -166,7 +173,7 @@ function readArea(value: unknown): ReadinessArea | null {
   });
 }
 
-// One row of the read, strictly (exactly its nine columns, each checked), or
+// One row of the read, strictly (exactly its ten columns, each checked), or
 // null.
 export function readReadinessRow(row: unknown): JurisdictionReadiness | null {
   const f = readExact(row, READINESS_COLUMNS);
@@ -175,6 +182,7 @@ export function readReadinessRow(row: unknown): JurisdictionReadiness | null {
   }
   const jurisdictionId = f.get("jurisdiction_id");
   const waitlist = f.get("waitlist");
+  const paused = f.get("paused");
   const listed = f.get("listed");
   const namePresentable = f.get("name_presentable");
   const assessment = f.get("assessment");
@@ -185,6 +193,7 @@ export function readReadinessRow(row: unknown): JurisdictionReadiness | null {
   if (
     !isUuid(jurisdictionId) ||
     typeof waitlist !== "boolean" ||
+    typeof paused !== "boolean" ||
     typeof listed !== "boolean" ||
     typeof namePresentable !== "boolean" ||
     !isOneOf(READINESS_RESULTS, assessment) ||
@@ -218,6 +227,7 @@ export function readReadinessRow(row: unknown): JurisdictionReadiness | null {
   return Object.freeze({
     jurisdictionId,
     waitlist,
+    paused,
     listed,
     namePresentable,
     assessment,
@@ -258,9 +268,6 @@ const BLOCKING: readonly FactorOutcome[] = Object.freeze([
 
 export function listingGapsOf(
   row: JurisdictionReadiness,
-  // DEV-001 release 5: whether the jurisdiction is restricted or suspended
-  // (from its lifecycle state, which the caller read).
-  paused = false,
 ): readonly ListingGap[] {
   if (row.listed) {
     return Object.freeze([]);
@@ -269,7 +276,9 @@ export function listingGapsOf(
   if (row.waitlist) {
     gaps.push({ kind: "waitlist" });
   }
-  if (paused && !row.waitlist) {
+  // DEV-001 release 5: the read's own paused fact (restricted or suspended),
+  // never the waitlist's words.
+  if (row.paused === true && !row.waitlist) {
     gaps.push({ kind: "paused" });
   }
   if (row.assessment === "unverifiable") {

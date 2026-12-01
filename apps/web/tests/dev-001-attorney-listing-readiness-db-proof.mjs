@@ -81,10 +81,14 @@ const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
 const LOG_PREFIX = "dev-001-listing-readiness-proof";
 const TMP_PREFIX = "rosuno-dev-001-listing-readiness-db-proof-";
 
-// The one read, its identity arguments and result columns.
+// The one read, its identity arguments and result columns. DEV-001 release 5
+// (20261210040000, pass 16a corrections): the read as every migration leaves
+// it has one more column, paused (restricted or suspended), after waitlist;
+// this migration's own statements (MIG-1) and catalog delta (MIG-2) are
+// checked unchanged.
 const FUNCTION = "attorney_listing_readiness()";
 const RESULT =
-  "TABLE(jurisdiction_id uuid, waitlist boolean, listed boolean, name_presentable boolean, assessment text, factors jsonb, practice_areas jsonb, public_offers integer, offered_window boolean)";
+  "TABLE(jurisdiction_id uuid, waitlist boolean, paused boolean, listed boolean, name_presentable boolean, assessment text, factors jsonb, practice_areas jsonb, public_offers integer, offered_window boolean)";
 const KEYS = Object.freeze([
   "assessment",
   "factors",
@@ -92,6 +96,7 @@ const KEYS = Object.freeze([
   "listed",
   "name_presentable",
   "offered_window",
+  "paused",
   "practice_areas",
   "public_offers",
   "waitlist",
@@ -844,7 +849,7 @@ async function migrationChecks() {
   );
 
   await check(
-    "MIG-3 the read is language sql, stable, security definer with search_path exactly pg_catalog, pg_temp, takes no argument (no actor), has exactly its nine result columns, is executable by authenticated only (not anon, service_role or public), carries a DEV-001 comment, names every relation and every Rosuno function by schema, takes the listing from discovery_attorney_listed and never names the policy's references, version, label or evidence",
+    "MIG-3 the read is language sql, stable, security definer with search_path exactly pg_catalog, pg_temp, takes no argument (no actor), has exactly its ten result columns (DEV-001 release 5: paused), is executable by authenticated only (not anon, service_role or public), carries a DEV-001 comment, names every relation and every Rosuno function by schema, takes the listing from discovery_attorney_listed and never names the policy's references, version, label or evidence",
     () => {
       const [definer, config, volatility, language, args, result, comment] =
         sql(

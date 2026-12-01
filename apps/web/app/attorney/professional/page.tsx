@@ -106,7 +106,10 @@
 // staying on the application as withdrawn; insurance is added once for
 // several licensed jurisdictions (one claim each) and the policies on file
 // are shown grouped; a jurisdiction where Rosuno is paused (restricted or
-// suspended) says so like the waitlist does.
+// suspended) says so like the waitlist does (the listing gap from the
+// readiness read's own paused fact). After approval a licence or policy
+// Rosuno hasn't checked yet (one added after approval) can be corrected next
+// to "Add a licence".
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -1259,17 +1262,16 @@ function WaitlistWarning({
 // DEV-001 release 4: what keeps the profile unlisted in one jurisdiction,
 // from the listing readiness read, each fact in plain words with its next
 // action; nothing is guessed when the read could not answer.
+// DEV-001 release 5: a paused jurisdiction (restricted or suspended) is the
+// read's own paused fact.
 function ListingGaps({
   readiness,
   jurisdiction,
   licenseNumber,
-  paused = false,
 }: {
   readonly readiness: JurisdictionReadiness | null;
   readonly jurisdiction: string;
   readonly licenseNumber: (id: string) => string | null;
-  // DEV-001 release 5: Rosuno is paused in the jurisdiction.
-  readonly paused?: boolean;
 }) {
   if (readiness === null) {
     return (
@@ -1280,7 +1282,7 @@ function ListingGaps({
   }
   return (
     <ul className="aw-gaps">
-      {listingGapsOf(readiness, paused).map((gap, index) => {
+      {listingGapsOf(readiness).map((gap, index) => {
         const text = gapText(gap, {
           jurisdiction,
           approved: true,
@@ -1635,11 +1637,6 @@ export default async function ProfessionalSetupPage({
                       readiness={readinessOf(listing.jurisdictionId)}
                       jurisdiction={listing.jurisdiction}
                       licenseNumber={licenseNumber}
-                      paused={view.licenses.some(
-                        (license) =>
-                          license.jurisdictionId === listing.jurisdictionId &&
-                          license.paused === true,
-                      )}
                     />
                   )}
                 </span>
@@ -1710,6 +1707,43 @@ export default async function ProfessionalSetupPage({
                 approved there and Rosuno is open there.{" "}
                 <span className="ph">[per verification policy]</span>
               </Text>
+              {/* DEV-001 release 5: a licence or policy Rosuno hasn't
+                  checked yet can still be corrected (a typo in a claim added
+                  after approval); once checked it stays as recorded. */}
+              {view.licenses.some((license) => license.editable) ||
+              view.insurance.some((record) => record.editable) ? (
+                <Text size="small" tone="muted">
+                  Until Rosuno has checked a licence or policy, you can correct
+                  it here.
+                </Text>
+              ) : null}
+              {view.licenses
+                .filter((license) => license.editable)
+                .map((license) => (
+                  <Disclosure
+                    key={license.id}
+                    summary={`Edit ${license.jurisdiction} · ${license.licenseNumber}`}
+                  >
+                    <LicenseForm
+                      jurisdictions={view.jurisdictions}
+                      license={license}
+                    />
+                  </Disclosure>
+                ))}
+              {view.insurance
+                .filter((record) => record.editable)
+                .map((record) => (
+                  <Disclosure
+                    key={record.id}
+                    summary={`Edit ${record.carrierName} · ${record.jurisdiction}`}
+                  >
+                    <InsuranceForm
+                      jurisdictions={view.jurisdictions}
+                      currencies={currencyOptions()}
+                      record={record}
+                    />
+                  </Disclosure>
+                ))}
               <StickyDisclosure summary="Add a licence">
                 <LicenseForm jurisdictions={view.jurisdictions} />
               </StickyDisclosure>
