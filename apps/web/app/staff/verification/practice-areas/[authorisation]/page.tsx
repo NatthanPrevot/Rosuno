@@ -31,6 +31,7 @@ import { Disclosure } from "../../../../../src/presentation/design-system.tsx";
 import { DocumentTile } from "../../../../../src/presentation/document-tile.tsx";
 import { LocalTime } from "../../../../../src/presentation/local-time.tsx";
 import { RecordReference } from "../../../../../src/presentation/record-reference.tsx";
+import { previewSrcOf } from "../../../../../src/presentation/staff-document-preview.ts";
 import { TechnicalDetails } from "../../../../../src/presentation/staff-record.tsx";
 import {
   APPROVAL_NOTE,
@@ -114,6 +115,7 @@ function Documents({
                 <LocalTime at={document.createdAt} style="datetime" />
               </>
             }
+            sameOriginSrc={previewSrcOf(document)}
             action={<StaffDocumentOpenForm resource={document.resourceId} />}
           />
         </li>

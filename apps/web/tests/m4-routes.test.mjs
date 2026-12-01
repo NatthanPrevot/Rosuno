@@ -616,6 +616,11 @@ write(
       "src/presentation/practice-area-labels.ts",
     ),
     "./practice-areas/forms.tsx": target("staff-pa-forms.mjs"),
+    // DEV-001 release 5, pass 16c: a supporting document's same-origin
+    // preview address for its tile.
+    "../../../src/presentation/staff-document-preview.ts": real(
+      "src/presentation/staff-document-preview.ts",
+    ),
   }),
 );
 write(

@@ -35,6 +35,13 @@
 // under photo/) gets the same fixed image set from its own rule, the last
 // one, so it keeps that set even at a preview address; every nearby path
 // keeps the full page set.
+//
+// DEV-001 release 5, pass 16c: a supporting document's staff preview
+// (/staff/verification/documents/<resource>/preview, exactly one segment
+// between documents/ and preview) gets the same fixed image set from its own
+// rule, after the photo's, so it too keeps that set even at a preview
+// address; every nearby path, the staff pages around it included, keeps the
+// full page set.
 
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -145,10 +152,15 @@ const PHOTO_RULE = {
   source: "/attorneys/:attorney/photo/:asset",
   headers: ASSET_HEADERS,
 };
+// DEV-001 release 5, pass 16c: the staff document preview route's rule.
+const DOCUMENT_PREVIEW_RULE = {
+  source: "/staff/verification/documents/:resource/preview",
+  headers: ASSET_HEADERS,
+};
 const EXPECTED_RULES = [
   {
     source:
-      "/((?!auth/confirm$|appearance/assets/[^/]+$|attorneys/[^/]+/photo/[^/]+$).*)",
+      "/((?!auth/confirm$|appearance/assets/[^/]+$|attorneys/[^/]+/photo/[^/]+$|staff/verification/documents/[^/]+/preview$).*)",
     headers: [
       { key: "Content-Security-Policy", value: EXPECTED_POLICY },
       { key: "X-Frame-Options", value: "DENY" },
@@ -162,6 +174,7 @@ const EXPECTED_RULES = [
   studioRuleFor(EXPECTED_POLICY),
   previewRuleFor(EXPECTED_POLICY),
   PHOTO_RULE,
+  DOCUMENT_PREVIEW_RULE, // DEV-001
 ];
 
 function directives(policy) {
@@ -317,6 +330,19 @@ test("3. every route gets the full set, and the confirmation handler gets only t
     `/attorneys/photo/${"a".repeat(64)}.png`,
     `/x/attorneys/00000000-0000-4000-8000-000000000001/photo/${"a".repeat(64)}.png`,
     "/attorneys/a/photox/b",
+    // DEV-001 release 5, pass 16c: the staff pages are pages, and no path
+    // near the document preview route is left without a set.
+    "/staff/verification",
+    "/staff/verification/00000000-0000-4000-8000-000000000001",
+    "/staff/verification/documents",
+    "/staff/verification/documents/00000000-0000-4000-8000-000000000001",
+    "/staff/verification/documents/00000000-0000-4000-8000-000000000001/",
+    "/staff/verification/documents/00000000-0000-4000-8000-000000000001/preview/extra",
+    "/staff/verification/documents/00000000-0000-4000-8000-000000000001/previews",
+    "/staff/verification/documents/preview",
+    "/staff/verification/documents/a/b/preview",
+    "/x/staff/verification/documents/00000000-0000-4000-8000-000000000001/preview",
+    "/staff/verification/practice-areas/00000000-0000-4000-8000-000000000001",
   ]) {
     assert.deepEqual(await headersFor(path), full, path);
   }
@@ -407,6 +433,8 @@ test("5. MVP-001 S3: media-src admits exactly the configured Supabase origin (a 
         previewRuleFor(policyWithMedia(origin)),
         // DEV-001 pass 5 (Feature 4): the photo rule is fixed.
         PHOTO_RULE,
+        // DEV-001 release 5, pass 16c: so is the document preview rule.
+        DOCUMENT_PREVIEW_RULE,
       ],
       url,
     );
@@ -474,6 +502,8 @@ test("6. MVP-001 S9: frame-src admits exactly https://<label>.daily.co for a con
         previewRuleFor(policyWithMedia("'none'", origin)),
         // DEV-001 pass 5 (Feature 4): the photo rule is fixed.
         PHOTO_RULE,
+        // DEV-001 release 5, pass 16c: so is the document preview rule.
+        DOCUMENT_PREVIEW_RULE,
       ],
       label,
     );
@@ -518,6 +548,12 @@ test("7. DEV-001: website & appearance studio: an appearance image gets exactly 
     `/attorneys/x/photo/${"f".repeat(64)}.webp`,
     "/attorneys/x/photo/unknown",
     `/attorneys/00000000-0000-4000-8000-000000000001/photo/${"a".repeat(64)}.png?rz-preview=1`,
+    // DEV-001 release 5, pass 16c: a supporting document's staff preview,
+    // any one segment between documents/ and preview (the route answers 404
+    // to anything but an image it may serve), even at a preview address.
+    "/staff/verification/documents/00000000-0000-4000-8000-000000000001/preview",
+    "/staff/verification/documents/unknown/preview",
+    "/staff/verification/documents/00000000-0000-4000-8000-000000000001/preview?rz-preview=1",
   ]) {
     const sent = await headersFor(path);
     assert.deepEqual(sent, expected, path);
@@ -532,8 +568,10 @@ test("7. DEV-001: website & appearance studio: an appearance image gets exactly 
     "acme",
   );
   assert.deepEqual((await configured.headers())[2], EXPECTED_RULES[2]);
-  // DEV-001 pass 5 (Feature 4): and the photo rule, the last one.
+  // DEV-001 pass 5 (Feature 4): and the photo rule, then (DEV-001 release
+  // 5, pass 16c) the document preview rule, the last one.
   assert.deepEqual((await configured.headers())[5], PHOTO_RULE);
+  assert.deepEqual((await configured.headers())[6], DOCUMENT_PREVIEW_RULE);
 });
 
 test("8. DEV-001: website & appearance studio (G3; D3 pending owner decision): a page response to exactly rz-preview=1 may be framed by this origin only, and the studio page may frame this origin only; nothing else changes, and nothing under /appearance/ or the confirmation handler is ever frameable", async () => {

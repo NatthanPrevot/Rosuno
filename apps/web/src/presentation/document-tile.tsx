@@ -12,6 +12,12 @@
 //   name, type and size and the caller's own Open action.
 // No document is ever framed or embedded (no iframe, object or embed), and
 // nothing is fetched here.
+//
+// DEV-001 release 5, pass 16c: an image previewed inline is a thumbnail that
+// opens a larger preview of the same image in place, without script (a
+// disclosure: its summary is the thumbnail, and the open tile shows the
+// image at full width under the tile's text), and a link to the image on
+// its own. The image is still loaded once, from the same address.
 
 import type { ReactNode } from "react";
 
@@ -116,13 +122,31 @@ export function DocumentTile({
   return (
     <div className="rz-doc" data-preview={preview}>
       {preview === "image" ? (
-        <img
-          className="rz-doc__img"
-          src={sameOriginSrc as string}
-          alt={name}
-          loading="lazy"
-          decoding="async"
-        />
+        <details className="rz-doc__pv">
+          <summary className="rz-doc__pvs">
+            <img
+              className="rz-doc__img"
+              src={sameOriginSrc as string}
+              alt={name}
+              loading="lazy"
+              decoding="async"
+            />
+            <span className="rz-doc__pvl" data-when="closed">
+              Enlarge
+            </span>
+            <span className="rz-doc__pvl" data-when="open">
+              Close the preview
+            </span>
+          </summary>
+          <a
+            className="rz-doc__full"
+            href={sameOriginSrc as string}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open the image on its own
+          </a>
+        </details>
       ) : (
         <span className="rz-doc__icon">
           <FileGlyph pdf={mimeType === "application/pdf"} />

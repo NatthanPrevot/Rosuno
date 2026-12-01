@@ -100,6 +100,38 @@ export function artifactTypeOf(bytes: Uint8Array): ArtifactType | null {
   return null;
 }
 
+// DEV-001 release 5, pass 16c: the image types a staff preview may serve,
+// and the type of an image recognized from its leading bytes only (the PNG
+// and JPEG signatures above, and a WebP image: a RIFF container naming
+// WEBP with a VP8, VP8L or VP8X first chunk). Anything else is null; a PDF
+// is never an image.
+export const PREVIEW_IMAGE_TYPES = Object.freeze([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+] as const);
+
+export type PreviewImageType = (typeof PREVIEW_IMAGE_TYPES)[number];
+
+export function previewImageTypeOf(bytes: Uint8Array): PreviewImageType | null {
+  if (!(bytes instanceof Uint8Array)) {
+    return null;
+  }
+  const artifact = artifactTypeOf(bytes);
+  if (artifact === "image/png" || artifact === "image/jpeg") {
+    return artifact;
+  }
+  if (
+    startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) &&
+    bytes.length >= 16 &&
+    startsWith(bytes.subarray(8), [0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38]) &&
+    (bytes[15] === 0x20 || bytes[15] === 0x4c || bytes[15] === 0x58)
+  ) {
+    return "image/webp";
+  }
+  return null;
+}
+
 // One file field of a submitted form: none chosen, exactly one file, or
 // anything else.
 //

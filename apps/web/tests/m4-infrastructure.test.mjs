@@ -949,6 +949,10 @@ const MVP001_STAFF_APP = [
   "app/staff/verification/practice-areas/actions.ts",
   "app/staff/verification/practice-areas/forms.tsx",
   "app/staff/verification/practice-areas/page.tsx",
+  // DEV-001 release 5, pass 16c: a supporting document previewed inline for
+  // staff (one route handler; its own contract is
+  // dev-001-release5-pass16c.test.mjs and security-headers.test.mjs).
+  "app/staff/verification/documents/[resource]/preview/route.ts",
 ];
 
 // MVP-001 D-4: the verification queue page reads exactly one query value,

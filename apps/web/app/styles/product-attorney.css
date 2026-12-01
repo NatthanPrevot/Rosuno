@@ -3173,6 +3173,77 @@
       "action action";
   }
 }
+/* DEV-001 pass 16c: an image's thumbnail opens a larger preview in place (a disclosure; no script). Open, the image
+   takes its own row at the tile's full width under the text. */
+.rz-doc__pv {
+  grid-area: icon;
+  min-width: 0;
+}
+.rz-doc__pvs {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  list-style: none;
+  cursor: zoom-in;
+  border-radius: 8px;
+}
+.rz-doc__pvs::-webkit-details-marker {
+  display: none;
+}
+.rz-doc__pvs:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rz-doc__pvl {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--accent);
+}
+.rz-doc__pv:not([open]) .rz-doc__pvl[data-when="open"],
+.rz-doc__pv[open] .rz-doc__pvl[data-when="closed"] {
+  display: none;
+}
+.rz-doc__full {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.rz-doc:has(> .rz-doc__pv[open]) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "text action"
+    "state action"
+    "icon icon";
+}
+.rz-doc__pv[open] {
+  margin-top: 8px;
+}
+.rz-doc__pv[open] > .rz-doc__pvs {
+  align-items: flex-start;
+  cursor: zoom-out;
+}
+.rz-doc__pv[open] .rz-doc__img {
+  width: 100%;
+  height: auto;
+  max-height: 70vh;
+  object-fit: contain;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+@media (max-width: 560px) {
+  .rz-doc:has(> .rz-doc__pv[open]) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "text"
+      "state"
+      "action"
+      "icon";
+  }
+}
 /* The applicant workspace's "Prepare your profile". */
 .rz .rz-prep {
   display: flex;

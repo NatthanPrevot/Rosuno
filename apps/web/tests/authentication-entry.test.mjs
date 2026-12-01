@@ -1248,6 +1248,7 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
       "app/attorneys/[attorney]/photo/[asset]/route.ts",
       "app/auth/confirm/route.ts",
       "app/build-info/route.ts",
+      "app/staff/verification/documents/[resource]/preview/route.ts", // DEV-001
     ],
   );
   // DEV-001: website & appearance studio: the two preview routes have no
@@ -1335,6 +1336,36 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
       ["dynamic", "GET"],
       route,
     );
+  }
+  // DEV-001 release 5, pass 16c: the staff document preview route has no
+  // sign-out or session capability either: it imports only the request
+  // logger, the staff practice-area adapter, the preview delivery module and
+  // the step-up gate's read-only check, names no cookie, session or
+  // authentication call itself, never ends a session, and answers GET only.
+  {
+    const route = "app/staff/verification/documents/[resource]/preview/route.ts";
+    const previewSource = read(route);
+    assert.deepEqual(importsOf(previewSource), [
+      "../../../../../../src/infrastructure/observability/request-log.ts",
+      "../../../../../../src/infrastructure/staff/staff-practice-area-adapter.ts",
+      "../../../../../../src/presentation/staff-document-preview.ts",
+      "../../../../../account/gate.ts",
+    ]);
+    assert.doesNotMatch(
+      codeOf(previewSource),
+      /sign-in\/actions|signOut|sign-?out|\.auth\.|cookies|getSession|getClaims|getUser|supabase-server|server-session-source|next\/headers|\bimport\s*\(/i,
+      route,
+    );
+    assert.deepEqual(
+      [
+        ...codeOf(previewSource).matchAll(
+          /^export (?:async function|function|const) (\w+)/gm,
+        ),
+      ].map((match) => match[1]),
+      ["dynamic", "GET"],
+      route,
+    );
+    assert.ok(codeOf(previewSource).includes('() => steppedUp("staff"),'));
   }
   // MVP-001 S10: the Resend webhook route has no sign-out or session
   // capability either, exactly as the Daily and Stripe webhook routes: it

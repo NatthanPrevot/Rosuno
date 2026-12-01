@@ -37,7 +37,13 @@ import {
   type Subcategory,
 } from "./practice-areas.ts";
 import {
+  digestOf,
+  PREVIEW_IMAGE_TYPES,
+  previewImageTypeOf,
+  RESOURCE_BYTE_CEILING,
   signedAccess,
+  type ContentDigest,
+  type PreviewImageType,
   type ProtectedStorage,
   type ResourceCalls,
 } from "./protected-resources.ts";
@@ -120,6 +126,9 @@ export type StaffPracticeAreaReads = {
   readonly documentResourcesOf?: (
     resourceIds: readonly string[],
   ) => Promise<RowsResult>;
+  // DEV-001 pass 16c: one supporting document's metadata for its preview
+  // (type, size, digest and stored state; the same metadata policy).
+  readonly documentPreviewOf?: (resourceId: string) => Promise<RowsResult>;
 };
 
 export type StaffPracticeAreaWrites = {
@@ -136,6 +145,21 @@ export type StaffPracticeAreaSources = {
   // storage port, to open a supporting document.
   readonly resources?: () => Promise<ResourceCalls | null>;
   readonly storage?: () => Promise<ProtectedStorage | null>;
+  // DEV-001 pass 16c: the bytes behind a signed address the storage port
+  // issued (for a staff preview), and the content digest to check them.
+  readonly content?: () => Promise<SignedContentReader | null>;
+  readonly digest?: ContentDigest;
+};
+
+// DEV-001 pass 16c: reads the bytes at one signed address issued for the
+// given resource, at most maxBytes of them; null for anything else (another
+// address, a refusal, a slow or failed read, more bytes than allowed).
+export type SignedContentReader = {
+  readonly read: (
+    url: string,
+    resourceId: string,
+    maxBytes: number,
+  ) => Promise<Uint8Array | null>;
 };
 
 // ---------------------------------------------------------------------------
@@ -878,5 +902,144 @@ export async function openStaffPracticeAreaDocument(
     }
   } catch {
     return UNAVAILABLE;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// DEV-001 release 5, pass 16c: a supporting document previewed for staff
+// ---------------------------------------------------------------------------
+
+// The resource columns a preview reads (the resources' own metadata policy:
+// verification staff in the request's jurisdiction once it is no longer a
+// draft, never on their own profile).
+export const DOCUMENT_PREVIEW_COLUMNS = Object.freeze([
+  "id",
+  "resource_kind",
+  "mime_type",
+  "byte_size",
+  "content_digest",
+  "visibility_state",
+  "retention_state",
+]);
+
+const CONTENT_DIGEST = /^sha256:[0-9a-f]{64}$/;
+
+export type StaffDocumentPreview =
+  | {
+      readonly status: "ready";
+      readonly mediaType: PreviewImageType;
+      readonly bytes: Uint8Array;
+    }
+  | { readonly status: "not-found" }
+  | { readonly status: "unavailable" };
+
+const PREVIEW_NOT_FOUND: StaffDocumentPreview = Object.freeze({
+  status: "not-found",
+});
+const PREVIEW_UNAVAILABLE: StaffDocumentPreview = Object.freeze({
+  status: "unavailable",
+});
+
+// The bytes of one supporting document, for its inline preview to staff:
+// the verified staff member first (as every staff read here), then the
+// document's own metadata under the database's metadata policy (exactly one
+// available, active practice-area document of a PNG, JPEG or WebP type
+// within the document limit, with its digest), then the database's own
+// authorization of the exact resource for the caller (the download's own
+// path: scope, aal2, never the caller's own profile, availability,
+// retention and Legal Hold, audited) and the address signed for its own path
+// only then, and last the bytes read from that address, which must be
+// exactly the recorded size and digest and begin with the recorded type's
+// own signature. Anything else is not found (the same answer as an unknown
+// id, so nothing tells whether a document exists); a failed read on the way
+// is unavailable. It never throws.
+export async function previewStaffPracticeAreaDocument(
+  sources: StaffPracticeAreaSources,
+  resourceId: unknown,
+): Promise<StaffDocumentPreview> {
+  try {
+    if (!isUuid(resourceId)) {
+      return PREVIEW_NOT_FOUND;
+    }
+    const reads = await staffReadsOf(sources);
+    if ("status" in reads) {
+      return reads.status === "unavailable"
+        ? PREVIEW_UNAVAILABLE
+        : PREVIEW_NOT_FOUND;
+    }
+    const read = reads.documentPreviewOf;
+    if (
+      read === undefined ||
+      sources.resources === undefined ||
+      sources.storage === undefined ||
+      sources.content === undefined ||
+      sources.digest === undefined
+    ) {
+      return PREVIEW_UNAVAILABLE;
+    }
+    const rows = rowsOf(await attempt(() => read(resourceId)));
+    if (rows === null) {
+      return PREVIEW_UNAVAILABLE;
+    }
+    if (rows.length !== 1) {
+      return PREVIEW_NOT_FOUND;
+    }
+    const row = readExact(rows[0], DOCUMENT_PREVIEW_COLUMNS);
+    const mediaType = row?.get("mime_type");
+    const byteSize = row?.get("byte_size");
+    const recordedDigest = row?.get("content_digest");
+    if (
+      row === null ||
+      row.get("id") !== resourceId ||
+      row.get("resource_kind") !== "practice_area_document" ||
+      !isOneOf(PREVIEW_IMAGE_TYPES, mediaType) ||
+      typeof byteSize !== "number" ||
+      !Number.isSafeInteger(byteSize) ||
+      byteSize < 1 ||
+      byteSize > RESOURCE_BYTE_CEILING ||
+      typeof recordedDigest !== "string" ||
+      !CONTENT_DIGEST.test(recordedDigest) ||
+      row.get("visibility_state") !== "available" ||
+      row.get("retention_state") !== "active"
+    ) {
+      return PREVIEW_NOT_FOUND;
+    }
+    const calls = await portFrom(sources.resources);
+    if (calls === null) {
+      return PREVIEW_UNAVAILABLE;
+    }
+    const access = await signedAccess(
+      calls,
+      sources.storage,
+      resourceId,
+      "practice_area_document",
+      "inline",
+    );
+    if (access.kind === "unavailable") {
+      return PREVIEW_UNAVAILABLE;
+    }
+    if (access.kind !== "url") {
+      return PREVIEW_NOT_FOUND;
+    }
+    const reader = await portFrom(sources.content);
+    if (reader === null) {
+      return PREVIEW_UNAVAILABLE;
+    }
+    const bytes = await attempt(() =>
+      reader.read(access.url, resourceId, byteSize),
+    );
+    if (!(bytes instanceof Uint8Array)) {
+      return PREVIEW_UNAVAILABLE;
+    }
+    if (
+      bytes.byteLength !== byteSize ||
+      previewImageTypeOf(bytes) !== mediaType ||
+      (await digestOf(sources.digest, bytes)) !== recordedDigest
+    ) {
+      return PREVIEW_NOT_FOUND;
+    }
+    return Object.freeze({ status: "ready", mediaType, bytes });
+  } catch {
+    return PREVIEW_UNAVAILABLE;
   }
 }

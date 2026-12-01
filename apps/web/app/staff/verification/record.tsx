@@ -63,6 +63,12 @@
 // allows images from this site only, and these are served from storage);
 // and each licence, insurance and practice-area item offers "Flag / ask for
 // a correction", which adds a line to "Prepare an information request".
+//
+// DEV-001 release 5, pass 16c: an image among the supporting documents is
+// previewed in its tile from this site (the staff preview route, which
+// decides access again in the database and serves only a PNG, JPEG or WebP
+// image whose bytes are what was recorded); a PDF stays a tile with its own
+// Open.
 
 import type { ReactNode } from "react";
 
@@ -97,6 +103,7 @@ import {
   reasonLabel,
 } from "../../../src/presentation/professional-labels.ts";
 import { RecordReference } from "../../../src/presentation/record-reference.tsx";
+import { previewSrcOf } from "../../../src/presentation/staff-document-preview.ts";
 import {
   DecisionBar,
   ItemList,
@@ -363,6 +370,7 @@ function AreaDocuments({ review }: { readonly review: AreaReview }) {
                 <LocalTime at={document.createdAt} style="day-time" />
               </>
             }
+            sameOriginSrc={previewSrcOf(document)}
             action={<StaffDocumentOpenForm resource={document.resourceId} />}
           />
         </li>
@@ -1136,6 +1144,7 @@ export function ApplicationRecord({
                     mimeType={document.mimeType ?? null}
                     byteSize={document.byteSize ?? null}
                     detail="Supporting document, from the applicant"
+                    sameOriginSrc={previewSrcOf(document)}
                     action={
                       <StaffDocumentOpenForm resource={document.resourceId} />
                     }

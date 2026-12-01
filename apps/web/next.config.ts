@@ -85,7 +85,9 @@ const SECURITY_HEADERS = [
 // keeps the full page set. DEV-001 pass 5 (Feature 4): an attorney's profile
 // photo (/attorneys/<attorney>/photo/<sha256>.<png|jpg|webp>, exactly one
 // segment under photo/) is served with the same set, for exactly the paths
-// its route answers.
+// its route answers. DEV-001 release 5, pass 16c: a supporting document's
+// staff preview (/staff/verification/documents/<resource>/preview, exactly
+// one segment between documents/ and preview) likewise.
 const ASSET_HEADERS = [
   {
     key: "Content-Security-Policy",
@@ -185,7 +187,7 @@ const nextConfig: NextConfig = {
     return [
       {
         source:
-          "/((?!auth/confirm$|appearance/assets/[^/]+$|attorneys/[^/]+/photo/[^/]+$).*)",
+          "/((?!auth/confirm$|appearance/assets/[^/]+$|attorneys/[^/]+/photo/[^/]+$|staff/verification/documents/[^/]+/preview$).*)",
         headers: SECURITY_HEADERS,
       },
       { source: "/auth/confirm", headers: [TRANSPORT_SECURITY] },
@@ -195,6 +197,12 @@ const nextConfig: NextConfig = {
       // photo keeps exactly the image set even at a preview address.
       {
         source: "/attorneys/:attorney/photo/:asset",
+        headers: ASSET_HEADERS,
+      },
+      // DEV-001 pass 16c: a supporting document's staff preview, last too,
+      // so it keeps exactly the image set even at a preview address.
+      {
+        source: "/staff/verification/documents/:resource/preview",
         headers: ASSET_HEADERS,
       },
       // DEV-001 pass 7: non-production only (see NOT_INDEXED_RULES).
