@@ -2186,6 +2186,32 @@
         "Migration SHA-256 6971040c3b19565b5a26ebfaa0cc5c4e655a62fa1fda3fae7fa707bfe6d2c1ea; proof apps/web/tests/p2-924-db-proof.mjs SHA-256 d12ce8acd85b3f603e502b92e9c6b4ecae61ef40f8202ddef5ff42fd441586d4, which pins the migration bytes."
       ],
       "expiry": null
+    },
+    {
+      "decision_id": "DEC-20261201-MFA-ACTIVATION",
+      "title": "Attorney two-step authentication is a marketplace-activation and privileged-access requirement (adopted amendment of MBS section 5; clarifies MVP-001 S2)",
+      "status": "accepted",
+      "scope": "Attorney session assurance in the DEV-001 program: which attorney actions may run at single-factor assurance before activation, what requires a verified second factor, and how enrolment stays non-bypassable. Staff session assurance is unchanged. The original locked MBS section 5 is preserved; this entry records the owner's adopted amendment, whose text the owner holds with the locked authority.",
+      "decision": "Two-step authentication for attorneys is a marketplace-activation and privileged-access requirement, not an application-entry requirement. Single-factor sessions are permitted only for an attorney account that has never enrolled a factor, and only for its own pre-activation application, applicant-workspace, document, information-request and account-preparation records. Activation and privileged functionality, including confidential client documents, require a verified factor in the session. Once enrolled, a factor remains required and cannot be bypassed by factor removal or account recovery. Staff are unchanged. Listing and scheduled availability depend on the account's verified enrolment, not on a continuous attorney session.",
+      "rationale": "Owner decision #34 (2026-12-01): maximize attorney registration and application completion without compromising account security. Enrolment becomes an account-preparation task after submission; stronger authentication is required where substantively necessary (activation, client data, payments and other privileged actions).",
+      "authority_refs": [
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "owner": "NatthanPrevot",
+      "reviewer": {
+        "identity": "Rosuno",
+        "status": "pending"
+      },
+      "created_at": "2026-12-01T19:23:15Z",
+      "updated_at": "2026-12-01T19:23:15Z",
+      "supersedes": [],
+      "impact": "Release 6: applicant-stage attorney writes accept single-factor assurance only while the account has no verified factor and has never enrolled one (write-once enrolment marker); every privileged attorney function and every staff function still requires aal2; listing, bookability and Talk Now require a verified factor; removing a factor requires aal2; account recovery never touches factors. Proven in the release-6 disposable-database proof.",
+      "evidence": [
+        "Owner adoption message 2026-12-01: 'I formally adopt the amendment text and Decision Log entry contained in AUTHORITY-AMENDMENT-MFA-FOR-ADOPTION.md, dated December 1, 2026. Record the adoption under DEC-2026-12-01-MFA-ACTIVATION.' Adopted document sha256 cf5020afe7f184d7de6f9bc452d377260abac2985a8751d2fbf33ed08b27b316 (held by the owner; not committed, being authority text)."
+      ],
+      "expiry": null
     }
   ]
 }

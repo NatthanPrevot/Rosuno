@@ -72,6 +72,13 @@ import {
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
 
+// DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
+// 20261213010000): every synthetic account here has enrolled a second
+// factor, recorded once in users.mfa_enrolled_at (where the database already
+// has that column), so its attorneys are listed and requested as before.
+const ENROLLED = (user) =>
+  `do $enrolled$ begin if exists (select 1 from pg_attribute where attrelid = 'public.users'::regclass and attname = 'mfa_enrolled_at' and not attisdropped) then update public.users set mfa_enrolled_at = statement_timestamp() where id = '${user}'; end if; end $enrolled$;`;
+
 const BIN = "/usr/lib/postgresql/16/bin";
 const PORT = 54432;
 const DB = "rosuno_dev001_release5_proof";
@@ -1067,7 +1074,8 @@ function newAccount(accountState = "active") {
   const email = `synthetic-r5-${String(accountNumber).padStart(3, "0")}@synthetic.invalid`;
   sql(
     `insert into auth.users (id, email) values ('${auth}', '${email}');
-     insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', '${accountState}');`,
+     insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', '${accountState}');
+     ${ENROLLED(user)}`,
   );
   return { auth, user, email };
 }

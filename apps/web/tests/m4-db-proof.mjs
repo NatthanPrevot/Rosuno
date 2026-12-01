@@ -172,6 +172,13 @@ import {
   readProfile,
 } from "../src/application/professional-records.ts";
 
+// DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
+// 20261213010000): every synthetic account here has enrolled a second
+// factor, recorded once in users.mfa_enrolled_at (where the database already
+// has that column), so its attorneys are listed and requested as before.
+const ENROLLED = (user) =>
+  `do $enrolled$ begin if exists (select 1 from pg_attribute where attrelid = 'public.users'::regclass and attname = 'mfa_enrolled_at' and not attisdropped) then update public.users set mfa_enrolled_at = statement_timestamp() where id = '${user}'; end if; end $enrolled$;`;
+
 const BIN = "/usr/lib/postgresql/16/bin";
 const PORT = 54333;
 const DB = "rosuno_m4_proof";
@@ -413,7 +420,8 @@ function seedSql() {
   for (const [key, authId] of Object.entries(AUTH)) {
     lines.push(`insert into auth.users (id) values ('${authId}');`);
     lines.push(
-      `insert into public.users (id, auth_user_id, account_state) values ('${USER[key]}', '${authId}', 'active');`,
+      `insert into public.users (id, auth_user_id, account_state) values ('${USER[key]}', '${authId}', 'active');
+     ${ENROLLED(USER[key])}`,
     );
   }
   lines.push(
@@ -1472,6 +1480,11 @@ function probes() {
       assert.equal(
         definers,
         [
+          // DEV-001 release 6, pass 17c1 re-pin (DEC-20261201-MFA-ACTIVATION):
+          // 20261213010000: the caller's own enrolment marker (authenticated,
+          // aal2), which writes only users.mfa_enrolled_at and one audit
+          // event; no M4 relation.
+          "account_record_mfa_enrolment:v",
           // MVP-001 S3 part 2 re-pin (20261119050000): the AI suggestion
           // recording function (service_role only), which writes only
           // ai_suggestions and audit events; no M4 relation.
@@ -1737,6 +1750,9 @@ function probes() {
           "consultation_start:v",
           // MVP-001 S11 pass 2B (see attorney_compliance_records above).
           "consultation_threads:s",
+          // DEV-001 release 6, pass 17c1 re-pin (DEC-20261201-MFA-ACTIVATION):
+          // 20261213020000: the active credential options of one list (authenticated); no M4 relation.
+          "credential_type_options:s",
           // MVP-001 S8 (20261124020000): the capture trigger (no API role),
           // which writes only Consultations, Engagements, payment associations
           // and audit events; no M4 relation.
@@ -2001,6 +2017,9 @@ function probes() {
           // users.account_state, Reconciliation Exceptions and audit events.
           "staff_change_attorney_lifecycle:v",
           "staff_change_client_account:v",
+          // DEV-001 release 6, pass 17c1 re-pin (DEC-20261201-MFA-ACTIVATION):
+          // 20261213020000: a staff credential option command; no M4 relation.
+          "staff_change_credential_type_option:v",
           "staff_change_jurisdiction_lifecycle:v",
           // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
           "staff_change_practice_area_subcategory:v",
@@ -2031,12 +2050,18 @@ function probes() {
           // group for operations staff (authenticated, aal2,
           // manage_consultation_operations), stable, which writes nothing.
           "staff_consultations:s",
+          // DEV-001 release 6, pass 17c1 re-pin (DEC-20261201-MFA-ACTIVATION):
+          // 20261213020000: a staff credential option command; no M4 relation.
+          "staff_create_credential_type_option:v",
           "staff_create_jurisdiction:v",
           "staff_create_policy_version:v",
           "staff_create_practice_area:v",
           // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
           "staff_create_practice_area_subcategory:v",
           "staff_create_service_area:v",
+          // DEV-001 release 6, pass 17c1 re-pin (DEC-20261201-MFA-ACTIVATION):
+          // 20261213020000: the staff credential option read; no M4 relation.
+          "staff_credential_type_options:s",
           // DEV-001 pass 6 (20261204020000): the staff dashboard reads (authenticated,
           // aal2), stable, which write nothing.
           "staff_dashboard_schedule:s",
@@ -2093,6 +2118,9 @@ function probes() {
           // moderate_reviews), which writes only reviews and audit events; no M4
           // relation.
           "staff_moderate_review:v",
+          // DEV-001 release 6, pass 17c1 re-pin (DEC-20261201-MFA-ACTIVATION):
+          // 20261213020000: a staff credential option command; no M4 relation.
+          "staff_move_credential_type_option:v",
           // MVP-001 S11 (20261127050000): placing a Legal Hold (authenticated,
           // aal2, manage_legal_holds), which writes only legal_holds and audit
           // events; no M4 relation.
@@ -2401,6 +2429,7 @@ function probes() {
       const profile = U(403);
       sql(`insert into auth.users (id) values ('${auth}');
         insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', 'active');
+     ${ENROLLED(user)}
         insert into public.attorney_profiles (id, user_id, profile_state) values ('${profile}', '${user}', 'applicant');`);
       const callerId = U(611);
       const claim = (id, number) => ({

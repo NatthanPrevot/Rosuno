@@ -2939,6 +2939,65 @@
       "drift_check": "clean",
       "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the 20261121020000 body and comment of scheduling_offered_windows and the 20261210040000 body (with the 20261204010000 comment) of discovery_presented_set_filtered, drop public_directory_card_details and create it again with its 20261204010000 result, body, privileges and comment, and drop booking_slot_starts, booking_first_start, public_attorney_booking_starts, public_directory_card_ratings and client_referral_booking; it writes nothing (the functions persist nothing). This migration, every earlier migration and the migration history stay byte-identical.",
       "depends_on": ["20261211010000_dev_001_same_number_licence_correction"]
+    },
+    {
+      "migration_id": "20261213010000_dev_001_attorney_mfa_activation",
+      "migration_kind": "product",
+      "sequence": 109,
+      "artifact_path": "supabase/migrations/20261213010000_dev_001_attorney_mfa_activation.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "FINANCIAL-PROVENANCE-PHYSICAL-CORRECTION-FP-1-LOCKED",
+        "PAYMENT-ENGAGEMENT-MATRIX-V0.2-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": [
+        "DEC-20261125-DEV-001-ENGINEERING-PROGRAM",
+        "DEC-20261201-MFA-ACTIVATION"
+      ],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the latest earlier body and comment of each of the 38 replaced functions (every attorney function at aal2 again, listing and request creation without the enrolment marker) and drop account_record_mfa_enrolment, attorney_assurance_met, lock_current_attorney_profile_preactivation, account_has_verified_factor and the users_mfa_enrolment_guard trigger and function; users.mfa_enrolled_at and the values recorded (by the backfill and by account_record_mfa_enrolment, with their audit events) stay as recorded. This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261212010000_dev_001_public_booking_starts"]
+    },
+    {
+      "migration_id": "20261213020000_dev_001_credential_type_options",
+      "migration_kind": "product",
+      "sequence": 110,
+      "artifact_path": "supabase/migrations/20261213020000_dev_001_credential_type_options.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "FINANCIAL-PROVENANCE-PHYSICAL-CORRECTION-FP-1-LOCKED",
+        "PAYMENT-ENGAGEMENT-MATRIX-V0.2-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may drop credential_type_options(text), staff_credential_type_options, staff_create_credential_type_option, staff_change_credential_type_option, staff_move_credential_type_option, the guard triggers and function and the relation credential_type_options (with its configuration audit events kept); no claim refers to an option (a claim stores its own text), so no claim changes. This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261213010000_dev_001_attorney_mfa_activation"]
     }
   ]
 }

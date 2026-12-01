@@ -92,6 +92,13 @@ import {
 import { resolveClientNotifications } from "../src/application/notification-center.ts";
 import { notificationJobContextOf } from "../src/application/notifications.ts";
 
+// DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
+// 20261213010000): every synthetic account here has enrolled a second
+// factor, recorded once in users.mfa_enrolled_at (where the database already
+// has that column), so its attorneys are listed and requested as before.
+const ENROLLED = (user) =>
+  `do $enrolled$ begin if exists (select 1 from pg_attribute where attrelid = 'public.users'::regclass and attname = 'mfa_enrolled_at' and not attisdropped) then update public.users set mfa_enrolled_at = statement_timestamp() where id = '${user}'; end if; end $enrolled$;`;
+
 const BIN = "/usr/lib/postgresql/16/bin";
 const PORT = 54348;
 const DB = "rosuno_s11_operations_proof";
@@ -832,7 +839,8 @@ function newAccount(accountState = "active", db = DB) {
   const user = uid();
   sql(
     `insert into auth.users (id) values ('${auth}');
-     insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', '${accountState}');`,
+     insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', '${accountState}');
+     ${ENROLLED(user)}`,
     db,
   );
   return { auth, user };
@@ -3124,6 +3132,26 @@ const RELEASE5_16D_TRIGGERS = Object.freeze([
   "licenses.licenses_withdrawal_guard",
   "licenses.licenses_withdrawal_recorded",
 ]);
+// DEV-001 release 6, pass 17c1 re-pin: and, admitted the same way, the
+// objects of the later registered migrations 20261213010000 (the nullable
+// column users.mfa_enrolled_at and its guard trigger, DEC-20261201-MFA-
+// ACTIVATION) and 20261213020000 (the relation credential_type_options with
+// its row type, primary key, label and list indexes, position key, checks
+// and guard and no-truncate triggers, no policy and no grant); each checked
+// exactly by the DEV-001 release 6 enrolment proof, MIG-3.
+const RELEASE6_RELATIONS = Object.freeze(["credential_type_options"]);
+const RELEASE6_INDEXES = Object.freeze([
+  "credential_type_options_pkey",
+  "credential_type_options_label_idx",
+  "credential_type_options_list_idx",
+  "credential_type_options_position_key",
+]);
+const RELEASE6_USER_COLUMNS = Object.freeze(["mfa_enrolled_at"]);
+const RELEASE6_TRIGGERS = Object.freeze([
+  "credential_type_options.credential_type_options_guard",
+  "credential_type_options.credential_type_options_no_truncate",
+  "users.users_mfa_enrolment_guard",
+]);
 const LATER_POLICY_TYPES = Object.freeze([
   "complaint",
   "practice_area_request",
@@ -3136,14 +3164,14 @@ const psA6List = (names) => names.map((n) => `'${n}'`).join(", ");
 // re-pin: and without exactly the practice-area objects (see above).
 const CATALOG_QUERIES_BEFORE_PS_A6 = Object.freeze({
   ...CATALOG_QUERIES,
-  relations: `select coalesce(string_agg(relkind::text || ':' || relname, ',' order by relname), '') from pg_class where relnamespace = 'public'::regnamespace and relname not in (${psA6List([...PS_A6_RELATIONS, ...PS_A6_INDEXES, ...APPEARANCE_RELATIONS, ...APPEARANCE_INDEXES, ...PRACTICE_AREA_RELATIONS, ...PRACTICE_AREA_INDEXES, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...PHOTO_INDEXES, ...READ_MARKER_INDEXES, ...RELEASE5_RELATIONS, ...RELEASE5_INDEXES, ...RELEASE5_16D_INDEXES, RELEASE5_16D_P1_KEY])});`,
-  columns: `select coalesce(string_agg(table_name || '.' || column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, ''), ',' order by table_name, ordinal_position), '') from information_schema.columns where table_schema = 'public' and table_name not in (${psA6List([...PS_A6_RELATIONS, ...APPEARANCE_RELATIONS, ...PRACTICE_AREA_RELATIONS, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...RELEASE5_RELATIONS])}) and not (table_name = 'complaint_cases' and column_name = 'statement') and not (table_name = 'users' and column_name in (${psA6List([...RELEASE5_USER_COLUMNS])})) and not (table_name = 'licenses' and column_name = 'withdrawn_at');`,
-  constraints: `select coalesce(string_agg(conrelid::regclass::text || '.' || conname || ':' || pg_get_constraintdef(oid), ',' order by conrelid::regclass::text, conname), '') from pg_constraint where connamespace = 'public'::regnamespace and conrelid::regclass::text not in (${psA6List([...PS_A6_RELATIONS, ...APPEARANCE_RELATIONS, ...PRACTICE_AREA_RELATIONS, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...RELEASE5_RELATIONS])}) and conname <> 'complaint_cases_statement_v1_check' and conname not in ('resources_kind_v2_check', 'resources_kind_context_v2_check', 'notifications_type_v2_check', 'resources_kind_v3_check', 'resources_kind_context_v3_check', 'notifications_type_v3_check', 'notifications_type_v4_check', ${psA6List([...RELEASE5_USER_CONSTRAINTS, ...RELEASE5_16D_CONSTRAINTS, RELEASE5_16D_P1_KEY])});`,
-  indexes: `select coalesce(string_agg(indexdef, ',' order by indexname), '') from pg_indexes where schemaname = 'public' and indexname not in (${psA6List([...PS_A6_INDEXES, ...APPEARANCE_INDEXES, ...PRACTICE_AREA_INDEXES, ...PHOTO_INDEXES, ...READ_MARKER_INDEXES, ...RELEASE5_INDEXES, ...RELEASE5_16D_INDEXES, RELEASE5_16D_P1_KEY])});`,
-  policies: `select coalesce(string_agg(tablename || '.' || policyname || ':' || cmd || ':' || coalesce(qual, '') || ':' || coalesce(with_check, ''), ',' order by tablename, policyname), '') from pg_policies where schemaname = 'public' and tablename not in (${psA6List([...PRACTICE_AREA_RELATIONS, ...RELEASE5_RELATIONS])});`,
-  types: `select coalesce(string_agg(typname, ',' order by typname), '') from pg_type where typnamespace = 'public'::regnamespace and typname not in (${psA6List([...PS_A6_RELATIONS, ...PS_A6_RELATIONS.map((n) => `_${n}`), ...APPEARANCE_RELATIONS, ...APPEARANCE_RELATIONS.map((n) => `_${n}`), ...PRACTICE_AREA_RELATIONS, ...PRACTICE_AREA_RELATIONS.map((n) => `_${n}`), ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...PHOTO_RELATIONS.map((n) => `_${n}`), ...READ_MARKER_RELATIONS, ...READ_MARKER_RELATIONS.map((n) => `_${n}`), ...RELEASE5_RELATIONS, ...RELEASE5_RELATIONS.map((n) => `_${n}`)])});`,
+  relations: `select coalesce(string_agg(relkind::text || ':' || relname, ',' order by relname), '') from pg_class where relnamespace = 'public'::regnamespace and relname not in (${psA6List([...PS_A6_RELATIONS, ...PS_A6_INDEXES, ...APPEARANCE_RELATIONS, ...APPEARANCE_INDEXES, ...PRACTICE_AREA_RELATIONS, ...PRACTICE_AREA_INDEXES, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...PHOTO_INDEXES, ...READ_MARKER_INDEXES, ...RELEASE5_RELATIONS, ...RELEASE5_INDEXES, ...RELEASE5_16D_INDEXES, RELEASE5_16D_P1_KEY, ...RELEASE6_RELATIONS, ...RELEASE6_INDEXES])});`,
+  columns: `select coalesce(string_agg(table_name || '.' || column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, ''), ',' order by table_name, ordinal_position), '') from information_schema.columns where table_schema = 'public' and table_name not in (${psA6List([...PS_A6_RELATIONS, ...APPEARANCE_RELATIONS, ...PRACTICE_AREA_RELATIONS, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...RELEASE5_RELATIONS, ...RELEASE6_RELATIONS])}) and not (table_name = 'complaint_cases' and column_name = 'statement') and not (table_name = 'users' and column_name in (${psA6List([...RELEASE5_USER_COLUMNS, ...RELEASE6_USER_COLUMNS])})) and not (table_name = 'licenses' and column_name = 'withdrawn_at');`,
+  constraints: `select coalesce(string_agg(conrelid::regclass::text || '.' || conname || ':' || pg_get_constraintdef(oid), ',' order by conrelid::regclass::text, conname), '') from pg_constraint where connamespace = 'public'::regnamespace and conrelid::regclass::text not in (${psA6List([...PS_A6_RELATIONS, ...APPEARANCE_RELATIONS, ...PRACTICE_AREA_RELATIONS, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...RELEASE5_RELATIONS, ...RELEASE6_RELATIONS])}) and conname <> 'complaint_cases_statement_v1_check' and conname not in ('resources_kind_v2_check', 'resources_kind_context_v2_check', 'notifications_type_v2_check', 'resources_kind_v3_check', 'resources_kind_context_v3_check', 'notifications_type_v3_check', 'notifications_type_v4_check', ${psA6List([...RELEASE5_USER_CONSTRAINTS, ...RELEASE5_16D_CONSTRAINTS, RELEASE5_16D_P1_KEY])});`,
+  indexes: `select coalesce(string_agg(indexdef, ',' order by indexname), '') from pg_indexes where schemaname = 'public' and indexname not in (${psA6List([...PS_A6_INDEXES, ...APPEARANCE_INDEXES, ...PRACTICE_AREA_INDEXES, ...PHOTO_INDEXES, ...READ_MARKER_INDEXES, ...RELEASE5_INDEXES, ...RELEASE5_16D_INDEXES, RELEASE5_16D_P1_KEY, ...RELEASE6_INDEXES])});`,
+  policies: `select coalesce(string_agg(tablename || '.' || policyname || ':' || cmd || ':' || coalesce(qual, '') || ':' || coalesce(with_check, ''), ',' order by tablename, policyname), '') from pg_policies where schemaname = 'public' and tablename not in (${psA6List([...PRACTICE_AREA_RELATIONS, ...RELEASE5_RELATIONS, ...RELEASE6_RELATIONS])});`,
+  types: `select coalesce(string_agg(typname, ',' order by typname), '') from pg_type where typnamespace = 'public'::regnamespace and typname not in (${psA6List([...PS_A6_RELATIONS, ...PS_A6_RELATIONS.map((n) => `_${n}`), ...APPEARANCE_RELATIONS, ...APPEARANCE_RELATIONS.map((n) => `_${n}`), ...PRACTICE_AREA_RELATIONS, ...PRACTICE_AREA_RELATIONS.map((n) => `_${n}`), ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...PHOTO_RELATIONS.map((n) => `_${n}`), ...READ_MARKER_RELATIONS, ...READ_MARKER_RELATIONS.map((n) => `_${n}`), ...RELEASE5_RELATIONS, ...RELEASE5_RELATIONS.map((n) => `_${n}`), ...RELEASE6_RELATIONS, ...RELEASE6_RELATIONS.map((n) => `_${n}`)])});`,
   policy_types: `select coalesce(string_agg(code, ',' order by code), '') from public.policy_types where code not in (${psA6List([...LATER_POLICY_TYPES])});`,
-  table_grants: `select coalesce(string_agg(table_name || ':' || grantee || ':' || privilege_type, ',' order by table_name, grantee, privilege_type), '') from information_schema.role_table_grants where table_schema = 'public' and grantee in ('anon', 'authenticated', 'service_role') and table_name not in (${psA6List([...PRACTICE_AREA_RELATIONS, ...RELEASE5_RELATIONS])});`,
+  table_grants: `select coalesce(string_agg(table_name || ':' || grantee || ':' || privilege_type, ',' order by table_name, grantee, privilege_type), '') from information_schema.role_table_grants where table_schema = 'public' and grantee in ('anon', 'authenticated', 'service_role') and table_name not in (${psA6List([...PRACTICE_AREA_RELATIONS, ...RELEASE5_RELATIONS, ...RELEASE6_RELATIONS])});`,
 });
 
 const triggersOf = (db) =>
@@ -3194,7 +3222,9 @@ async function opsMigrationChecks() {
           // DEV-001 release 5 re-pin (asserted exactly below).
           !RELEASE5_TRIGGERS.includes(t) &&
           // DEV-001 release 5, pass 16d re-pin (asserted exactly below).
-          !RELEASE5_16D_TRIGGERS.includes(t),
+          !RELEASE5_16D_TRIGGERS.includes(t) &&
+          // DEV-001 release 6, pass 17c1 re-pin (asserted exactly below).
+          !RELEASE6_TRIGGERS.includes(t),
       );
       assert.deepEqual(added, [
         "attorney_profiles.attorney_profiles_rejoin_detection",
@@ -3232,6 +3262,12 @@ async function opsMigrationChecks() {
         triggersOf(DB).filter((t) => RELEASE5_16D_TRIGGERS.includes(t)),
         [...RELEASE5_16D_TRIGGERS],
       );
+      // DEV-001 release 6, pass 17c1 re-pin: and exactly the enrolment
+      // marker's and the credential options' guard triggers.
+      assert.deepEqual(
+        triggersOf(DB).filter((t) => RELEASE6_TRIGGERS.includes(t)),
+        [...RELEASE6_TRIGGERS],
+      );
       assert.equal(
         triggersOf(DB).length,
         before.size +
@@ -3242,7 +3278,8 @@ async function opsMigrationChecks() {
           PHOTO_TRIGGERS.length +
           READ_MARKER_TRIGGERS.length +
           RELEASE5_TRIGGERS.length +
-          RELEASE5_16D_TRIGGERS.length,
+          RELEASE5_16D_TRIGGERS.length +
+          RELEASE6_TRIGGERS.length,
       );
       const admittedCatalog =
         "insert into public.capability_definitions (capability_code)";
