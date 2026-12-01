@@ -325,6 +325,11 @@
   font-size: 13px;
 }
 
+/* DEV-001 pass 16c: a long line's link wraps inside the narrow panel instead of running past its card. */
+.W.st .st-checks .st-link {
+  white-space: normal;
+}
+
 /* DEV-001 release 4: what keeps the attorney unlisted, each line's own reason under it, and each record's own reason in a factor table. */
 .W.st .st-checks .st-checknote {
   display: block;
@@ -1550,6 +1555,125 @@
 }
 .W.st .st-item .rz-docs {
   margin-top: 8px;
+}
+
+/* ---------- DEV-001 release 5, pass 16c: the record's section index, what waits on staff, and its long forms ---------- */
+/* One line saying what waits on staff, under the record's title. */
+.W.st .st-waiton {
+  margin: 10px 0 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.W.st .st-waiton[data-waiting="yes"] {
+  background: #fff7e6;
+  box-shadow: inset 0 0 0 1px #f1d8a6;
+}
+.W.st .st-waiton b {
+  font-weight: 600;
+  color: var(--ink);
+}
+/* The index: links to the record's sections; kept in view while the panel (or the page) scrolls on a wide screen. */
+.W.st .st-rindex {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  margin: 10px -22px 0;
+  padding: 8px 22px;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+}
+.W.st .st-rindex ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.W.st .st-rindex a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-2);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.W.st .st-rindex a:hover {
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line-3);
+}
+.W.st .st-rindex a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* Stuck at the very top of what scrolls: the record's own page scrolls in the page body (28 px of padding above it),
+   the panel beside a list scrolls itself (20 px of padding). */
+.W.st .st-det-page .st-rindex {
+  top: -28px;
+}
+.W.st .st-det-side .st-rindex {
+  top: -20px;
+}
+/* A section reached from the index starts below the index, not under it. */
+.W.st .st-det .st-blk[id] {
+  scroll-margin-top: 64px;
+}
+/* On a phone: one row of chips that scrolls sideways, in the flow. */
+@media (max-width: 700px) {
+  .W.st .st-rindex {
+    position: static;
+    margin: 10px -16px 0;
+    padding: 8px 16px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .W.st .st-rindex ul {
+    flex-wrap: nowrap;
+  }
+  .W.st .st-rindex a {
+    min-height: 36px;
+  }
+  .W.st .st-det .st-blk[id] {
+    scroll-margin-top: 8px;
+  }
+}
+/* A long form behind a disclosure: its title like a section heading, with a quiet line under it. */
+.W.st .st-formdisc {
+  background: #fff;
+}
+.W.st .st-formdisc + .st-formdisc,
+.W.st .st-formdisc + .st-acts {
+  margin-top: 10px;
+}
+.W.st .st-formdisc__t {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.W.st .st-formdisc__t > span:first-child {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.W.st .st-formdisc__h {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.W.st .st-formdisc > .rz-disclosure__content {
+  padding-top: 4px;
 }
 
 /* ---------- DEV-001: the website and appearance studio (/staff/appearance) ---------- */

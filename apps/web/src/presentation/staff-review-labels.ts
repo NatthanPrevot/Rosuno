@@ -197,6 +197,67 @@ export function informationAsksOf(records: readonly RecordView[]): string[] {
   return asks;
 }
 
+// DEV-001 release 5, pass 16c (the owner's directive: the record is too long
+// to work with): what is waiting on staff in one line (the records still on
+// file that can take evidence and have none, the practice areas with a
+// request open for a decision, and the application's own decision while it
+// is under review), what the line says when nothing is, and the record's
+// sections for its index (Application and Information request only with the
+// profile in scope, as the record shows them).
+export function waitingOnStaffOf({
+  toVerify,
+  toDecide,
+  applicationDecision,
+}: {
+  readonly toVerify: number;
+  readonly toDecide: number;
+  readonly applicationDecision: boolean;
+}): string[] {
+  const items: string[] = [];
+  if (toVerify > 0) {
+    items.push(
+      `${toVerify} ${toVerify === 1 ? "record" : "records"} to verify`,
+    );
+  }
+  if (toDecide > 0) {
+    items.push(
+      `${toDecide} practice ${toDecide === 1 ? "area" : "areas"} to decide`,
+    );
+  }
+  if (applicationDecision) {
+    items.push("the application decision");
+  }
+  return items;
+}
+
+export function nothingWaitingOf(stage: ProfileState | null): string {
+  return stage === "applicant"
+    ? "nothing right now; the application is with the applicant."
+    : "nothing right now.";
+}
+
+export const RECORD_SECTIONS = Object.freeze([
+  { href: "#staff-review-status", label: "Status", profile: false },
+  { href: "#staff-review-application", label: "Application", profile: true },
+  { href: "#staff-review-records", label: "Verification", profile: false },
+  { href: "#staff-review-areas", label: "Practice areas", profile: false },
+  { href: "#staff-review-documents", label: "Documents", profile: false },
+  { href: "#staff-review-assessment", label: "Eligibility", profile: false },
+  {
+    href: "#staff-review-information",
+    label: "Information request",
+    profile: true,
+  },
+] as const);
+
+export function recordSectionsOf(
+  profileInScope: boolean,
+): readonly { readonly href: string; readonly label: string }[] {
+  return RECORD_SECTIONS.filter(
+    (section) => profileInScope || !section.profile,
+  ).map(({ href, label }) => ({ href, label }));
+}
+
 // DEV-001 release 5, pass 16b: a targeted flag's line in the information
 // request ("<item>: <what needs correcting>"), on one line and within the
 // composer's own bound for an item (200 characters); the page-local event

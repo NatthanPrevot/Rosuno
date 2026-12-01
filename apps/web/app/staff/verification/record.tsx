@@ -68,7 +68,11 @@
 // previewed in its tile from this site (the staff preview route, which
 // decides access again in the database and serves only a PNG, JPEG or WebP
 // image whose bytes are what was recorded); a PDF stays a tile with its own
-// Open.
+// Open. And (the owner's directive: the record is too long to work with) the
+// record opens with one line of what waits on staff and an index of its
+// sections, kept in view while it scrolls on a wide screen; "Record
+// verification evidence" and "Add a discipline record" are each behind a
+// disclosure, closed until opened. Nothing is removed from the record.
 
 import type { ReactNode } from "react";
 
@@ -108,8 +112,10 @@ import {
   DecisionBar,
   ItemList,
   ItemRow,
+  RecordIndex,
   RecordSide,
   TechnicalDetails,
+  WaitingOnStaff,
   type DecisionAction,
 } from "../../../src/presentation/staff-record.tsx";
 import {
@@ -120,8 +126,11 @@ import {
   decisionsOf,
   flagSuggestionOf,
   informationAsksOf,
+  nothingWaitingOf,
   queueStatusOf,
+  recordSectionsOf,
   REVIEWER_WORDS,
+  waitingOnStaffOf,
   waitingText,
 } from "../../../src/presentation/staff-review-labels.ts";
 import {
@@ -453,6 +462,34 @@ export function ApplicationRecord({
     (record) => record.evidence[0]?.discrepancy === true,
   );
   const authorised = areas.filter((record) => record.status === "authorised");
+  // DEV-001 pass 16c: what is waiting on staff, in one line: the records
+  // still on file that can take evidence and have none yet, the practice
+  // areas with a request open for a decision (submitted or under review, the
+  // states in which the review's own rule still offers to ask for more
+  // information; one whose information was requested waits on the
+  // attorney), and the application's own decision while it is under review.
+  const toVerify = verifiable.filter(
+    (record) => record.canRecordFinding && record.evidence.length === 0,
+  );
+  const toDecide = areas.filter((record) => {
+    const review = areaReviews.get(record.id) ?? null;
+    return review === null
+      ? record.status === "requested"
+      : reviewActionsOf(review.header, review.openRequest).includes(
+          "request_information",
+        );
+  });
+  const waitingOnStaff = waitingOnStaffOf({
+    toVerify: toVerify.length,
+    toDecide: toDecide.length,
+    applicationDecision:
+      profile !== null &&
+      profile.stage === "under_review" &&
+      profile.transitions.includes("approve"),
+  });
+  const nothingWaiting = nothingWaitingOf(profile?.stage ?? null);
+  // DEV-001 pass 16c: the record's sections, for its index.
+  const sectionIndex = recordSectionsOf(profile !== null);
   // DEV-001 pass 16b: the documents gathered in the Documents block.
   const documentCount =
     areas.reduce((count, record) => {
@@ -512,6 +549,8 @@ export function ApplicationRecord({
 
   const blocks: ReactNode = (
     <>
+      <WaitingOnStaff items={waitingOnStaff} none={nothingWaiting} />
+      <RecordIndex label="Sections of this record" entries={sectionIndex} />
       <RecordedNotice />
       <Block title="Status" id="staff-review-status">
         <KeyValues
@@ -971,11 +1010,28 @@ export function ApplicationRecord({
           </ItemList>
         )}
       </Block>
-      <Block title="Record verification evidence" id="staff-review-evidence">
+      {/* DEV-001 pass 16c: the evidence form and the discipline form each
+          behind a disclosure, closed until the reviewer opens it (and
+          opened by itself after anything but success). */}
+      <Block
+        title={
+          claims.length > 0 && findingsOpen
+            ? undefined
+            : "Record verification evidence"
+        }
+        id="staff-review-evidence"
+      >
         {claims.length === 0 ? (
           <p className="st-emd">There is no record in your scope to verify.</p>
         ) : findingsOpen ? (
           <EvidenceForm
+            disclosure={{
+              summary: "Record verification evidence",
+              hint:
+                toVerify.length === 0
+                  ? "Every record on file has evidence"
+                  : `${toVerify.length} ${toVerify.length === 1 ? "record" : "records"} without evidence yet`,
+            }}
             claims={verifiable.map((record) => ({
               kind: record.kind,
               id: record.id,
@@ -991,28 +1047,37 @@ export function ApplicationRecord({
                     null)
                   : null,
             }))}
-          />
+          >
+            <NotAvailableYet
+              what={["Run an automated check", "Use AI assistance"]}
+              reason="automated and AI-assisted checks aren't connected; evidence is recorded by hand."
+            />
+          </EvidenceForm>
         ) : (
           <p className="st-emd">
             Evidence can be recorded once the application is under review.
           </p>
         )}
-        <NotAvailableYet
-          what={["Run an automated check", "Use AI assistance"]}
-          reason="automated and AI-assisted checks aren't connected; evidence is recorded by hand."
-        />
+        {claims.length > 0 && findingsOpen ? null : (
+          <NotAvailableYet
+            what={["Run an automated check", "Use AI assistance"]}
+            reason="automated and AI-assisted checks aren't connected; evidence is recorded by hand."
+          />
+        )}
         {view.disciplineJurisdictions.length > 0 && findingsOpen ? (
-          <Disclosure summary="Add a discipline record found at a source">
-            <DisciplineForm
-              attorney={view.attorneyId}
-              jurisdictions={view.disciplineJurisdictions}
-              statuses={
-                view.assessments.find(
-                  (entry) => entry.disciplineStatuses !== null,
-                )?.disciplineStatuses ?? null
-              }
-            />
-          </Disclosure>
+          <DisciplineForm
+            disclosure={{
+              summary: "Add a discipline record found at a source",
+              hint: "A record the application doesn't claim, with its evidence",
+            }}
+            attorney={view.attorneyId}
+            jurisdictions={view.disciplineJurisdictions}
+            statuses={
+              view.assessments.find(
+                (entry) => entry.disciplineStatuses !== null,
+              )?.disciplineStatuses ?? null
+            }
+          />
         ) : null}
       </Block>
       {/* DEV-001 pass 16b: each practice area decided in place, with its

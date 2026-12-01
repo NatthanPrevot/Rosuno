@@ -130,6 +130,50 @@ export function RecordSide({
   );
 }
 
+// DEV-001 release 5, pass 16c (the owner's directive: the record is too long
+// to work with): a compact index of the record's sections, each a link to
+// its anchor, kept in view while the record scrolls on a wide screen (CSS
+// position: sticky) and a row of chips that scrolls sideways on a phone; and
+// one line saying what is waiting on staff. Presentation only: links to the
+// record's own anchors and words the page supplies.
+export function RecordIndex({
+  label,
+  entries,
+}: {
+  readonly label: string;
+  readonly entries: readonly {
+    readonly href: string;
+    readonly label: string;
+  }[];
+}) {
+  return (
+    <nav className="st-rindex" aria-label={label}>
+      <ul>
+        {entries.map((entry) => (
+          <li key={entry.href}>
+            <a href={entry.href}>{entry.label}</a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+export function WaitingOnStaff({
+  items,
+  none,
+}: {
+  readonly items: readonly string[];
+  // What the line says when nothing is waiting on staff.
+  readonly none: string;
+}) {
+  return (
+    <p className="st-waiton" data-waiting={items.length > 0 ? "yes" : "no"}>
+      <b>Waiting on staff:</b> {items.length === 0 ? none : items.join(" · ")}
+    </p>
+  );
+}
+
 // The design's collapsed "Technical details": the exact values a record
 // keeps (ids, digests, raw source values, exact UTC instants) for the rare
 // case staff need them, never in the record's own words.
