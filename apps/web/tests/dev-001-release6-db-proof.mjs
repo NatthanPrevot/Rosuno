@@ -10,6 +10,18 @@
 // replaced forward; hosted E2E r119 D4), the starts beyond the Review's old
 // bound of 20 that request creation accepts (hosted E2E r119 D1), and the
 // directory card's published-review rating (public_directory_card_ratings).
+//
+// DEV-001 release 6, pass 17b2 (decision register row 39: if availability
+// changes, notify and require a new selection; the migration corrected in
+// place before it was published or applied anywhere): the bookable starts
+// apply every refusal of request creation that does not depend on the client
+// (checked here start by start against request_create itself, each call in a
+// transaction rolled back): the Hold rule where the pre-slot interval exceeds
+// the minimum notice (too_late), the pending Hold cap (cap_reached) and the
+// jurisdiction's referral policy and scheduled response window
+// (policy_unavailable); the directory's scheduled availability is a bookable
+// start (discovery_presented_set_filtered replaced forward); and the card's
+// facts carry the approved practice areas with the specializations held.
 // Explicitly invoked only:
 //
 //   node apps/web/tests/dev-001-release6-db-proof.mjs
@@ -67,7 +79,7 @@ const PREVIOUS_MIGRATION =
   "20261211010000_dev_001_same_number_licence_correction.sql";
 const OWN_MIGRATION = "20261212010000_dev_001_public_booking_starts.sql";
 const OWN_SHA256 =
-  "84bb5e91ec71748cf7790cc3c92b3d68c0d83d84d8d09a406c2e992fa889547e";
+  "8515dc1a5b3b204ff281c59d302c3a1ac4c9deb423624a11b8448661709135aa";
 const OWN_SEQUENCE = 108;
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
 const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
@@ -508,6 +520,24 @@ const SCHEDULING = Object.freeze({
   scheduled_request_response_window_seconds: 3600,
 });
 
+// DEV-001 release 6 (pass 17b2): H's Hold pre-slot interval (3 hours)
+// exceeds its minimum notice (1 hour), so the Hold of a start inside the
+// first 3 hours would expire at once (too_late); K's pending Hold cap is 1;
+// P has no scheduled response window (policy_unavailable).
+const PRE_SLOT_SECONDS = 10800;
+const SCHEDULING_H = Object.freeze({
+  ...SCHEDULING,
+  hold_pre_slot_interval_seconds: PRE_SLOT_SECONDS,
+});
+const SCHEDULING_K = Object.freeze({ ...SCHEDULING, pending_hold_cap: 1 });
+const SCHEDULING_P = Object.freeze(
+  Object.fromEntries(
+    Object.entries(SCHEDULING).filter(
+      ([key]) => key !== "scheduled_request_response_window_seconds",
+    ),
+  ),
+);
+
 const COMPONENT = (basis, fixed = 0, minimum = null, maximum = null) => ({
   basis_points: basis,
   fixed_minor: fixed,
@@ -684,6 +714,75 @@ function seed() {
     `update public.jurisdictions set lifecycle_state = 'restricted' where id = '${world.C}';`,
   );
   world.client = newClient();
+  // DEV-001 release 6 (pass 17b2): H (the Hold rule), K (the Hold cap), P
+  // (no scheduled response window) and Q (no referral policy), each with
+  // one listed attorney available all day with a video 30 offer.
+  world.H = newJurisdiction("SYN_R6_H");
+  world.K = newJurisdiction("SYN_R6_K");
+  world.P = newJurisdiction("SYN_R6_P");
+  world.Q = newJurisdiction("SYN_R6_Q");
+  for (const [id, scheduling, referral] of [
+    [world.H, SCHEDULING_H, true],
+    [world.K, SCHEDULING_K, true],
+    [world.P, SCHEDULING_P, true],
+    [world.Q, SCHEDULING, false],
+  ]) {
+    policy("eligibility", id, ELIGIBILITY);
+    policy("scheduling", id, scheduling);
+    if (referral) {
+      world.referralPolicy[id] = policy("referral", id, {
+        outcome_codes: ["synthetic_closed"],
+      });
+    }
+    policy("fee", id, FEE);
+  }
+  const allDay = (name, jurisdiction) =>
+    attorney({
+      name,
+      jurisdictions: [jurisdiction],
+      rules: [["00:00", "24:00"]],
+      offers: [{ modality: VIDEO, duration: 30, price: 5000 }],
+    });
+  world.hal = allDay("Hal Synthetic", world.H);
+  world.kai = allDay("Kai Synthetic", world.K);
+  world.pia = allDay("Pia Synthetic", world.P);
+  world.quin = allDay("Quin Synthetic", world.Q);
+  // The card's focus: Ada holds two practice areas in A, one current
+  // (Housing: an approved and a selected-without-approval specialization
+  // held; one selected that needs approval, one denied and one inactive not
+  // held) and one whose membership has ended (Debt); Gil holds none.
+  world.housing = uid();
+  world.debt = uid();
+  sql(
+    `insert into public.practice_areas (id, code, name, active) values ('${world.housing}', 'syn_r6_housing', 'Synthetic Housing', true), ('${world.debt}', 'syn_r6_debt', 'Synthetic Debt', true);
+     insert into public.practice_area_authorisations (id, attorney_id, jurisdiction_id, practice_area_id, status, requested_at, decided_at, effective_from)
+       values (gen_random_uuid(), '${world.ada.profile}', '${world.A}', '${world.housing}', 'authorised', now() - interval '2 days', now() - interval '1 day', now() - interval '1 day');
+     insert into public.practice_area_authorisations (attorney_id, jurisdiction_id, practice_area_id, status, requested_at, decided_at, effective_from, effective_until)
+       values ('${world.ada.profile}', '${world.A}', '${world.debt}', 'authorised', now() - interval '9 days', now() - interval '8 days', now() - interval '8 days', now() - interval '1 day');`,
+  );
+  const membership = sql(
+    `select id from public.practice_area_authorisations where attorney_id = '${world.ada.profile}' and practice_area_id = '${world.housing}';`,
+  );
+  const debtMembership = sql(
+    `select id from public.practice_area_authorisations where attorney_id = '${world.ada.profile}' and practice_area_id = '${world.debt}';`,
+  );
+  const subcategory = (area, code, name, active, approval) => {
+    const id = uid();
+    plant(
+      `insert into public.practice_area_subcategories (id, practice_area_id, code, name, active, approval_required) values ('${id}', '${area}', '${code}', ${lit(name)}, ${active}, ${approval});`,
+    );
+    return id;
+  };
+  const held = (authorisation, sub, state) =>
+    plant(
+      `insert into public.attorney_practice_subcategories (authorisation_id, subcategory_id, state) values ('${authorisation}', '${sub}', '${state}');`,
+    );
+  held(membership, subcategory(world.housing, "syn_repairs", "Synthetic repairs", true, false), "selected");
+  held(membership, subcategory(world.housing, "syn_deposits", "Synthetic deposits", true, true), "approved");
+  held(membership, subcategory(world.housing, "syn_evictions", "Synthetic evictions", true, true), "selected");
+  held(membership, subcategory(world.housing, "syn_leases", "Synthetic leases", true, false), "denied");
+  held(membership, subcategory(world.housing, "syn_retired", "Synthetic retired", false, false), "approved");
+  held(debtMembership, subcategory(world.debt, "syn_collections", "Synthetic collections", true, false), "approved");
 }
 
 // ---------------------------------------------------------------------------
@@ -830,7 +929,11 @@ const STATEMENTS = Object.freeze([
   "create function public.public_attorney_booking_starts( p_attorney_id uuid, p_jurisdiction_id uuid, p_modality text, p_duration_minutes integer, p_from timestamptz, p_to timestamptz ) … as <body>",
   "create function public.public_directory_card_ratings(p_jurisdiction_id uuid, p_attorney_ids uuid[]) … as <body>",
   "create function public.client_referral_booking(p_referral_id uuid) … as <body>",
-  "create or replace function public.public_directory_card_details(p_jurisdiction_id uuid, p_attorney_ids uuid[]) … as <body>",
+  // DEV-001 release 6 (pass 17b2): the card facts gain a result column (focus).
+  "drop function public.public_directory_card_details(uuid, uuid[])",
+  "create function public.public_directory_card_details(p_jurisdiction_id uuid, p_attorney_ids uuid[]) … as <body>",
+  // DEV-001 release 6 (pass 17b2): scheduled availability is a bookable start.
+  "create or replace function public.discovery_presented_set_filtered( p_jurisdiction uuid, p_practice_area uuid, p_availability text, p_referral uuid, p_modality text, p_duration_minutes integer, p_max_listed_price_minor bigint ) … as <body>",
   "revoke all on function public.booking_slot_starts(uuid, uuid, integer, timestamptz, timestamptz, integer) from public, anon, authenticated, service_role",
   "revoke all on function public.booking_first_start(uuid, uuid, jsonb, text, timestamptz) from public, anon, authenticated, service_role",
   "revoke all on function public.public_attorney_booking_starts(uuid, uuid, text, integer, timestamptz, timestamptz) from public, anon, authenticated, service_role",
@@ -839,6 +942,8 @@ const STATEMENTS = Object.freeze([
   "grant execute on function public.public_directory_card_ratings(uuid, uuid[]) to anon, authenticated",
   "revoke all on function public.client_referral_booking(uuid) from public, anon, authenticated, service_role",
   "grant execute on function public.client_referral_booking(uuid) to authenticated",
+  "revoke all on function public.public_directory_card_details(uuid, uuid[]) from public, anon, authenticated, service_role",
+  "grant execute on function public.public_directory_card_details(uuid, uuid[]) to anon, authenticated",
   "comment on function public.scheduling_offered_windows(uuid, uuid, integer) is <text>",
   "comment on function public.booking_slot_starts(uuid, uuid, integer, timestamptz, timestamptz, integer) is <text>",
   "comment on function public.booking_first_start(uuid, uuid, jsonb, text, timestamptz) is <text>",
@@ -846,6 +951,7 @@ const STATEMENTS = Object.freeze([
   "comment on function public.public_directory_card_ratings(uuid, uuid[]) is <text>",
   "comment on function public.client_referral_booking(uuid) is <text>",
   "comment on function public.public_directory_card_details(uuid, uuid[]) is <text>",
+  "comment on function public.discovery_presented_set_filtered(uuid, uuid, text, uuid, text, integer, bigint) is <text>",
 ]);
 
 const NEW_FUNCTIONS = Object.freeze(
@@ -859,10 +965,16 @@ const NEW_FUNCTIONS = Object.freeze(
 );
 const REPLACED_FUNCTIONS = Object.freeze(
   [
+    "discovery_presented_set_filtered(uuid,uuid,text,uuid,text,integer,bigint)",
     "public_directory_card_details(uuid,uuid[])",
     "scheduling_offered_windows(uuid,uuid,integer)",
   ].sort(),
 );
+// DEV-001 release 6 (pass 17b2): dropped and created again with one more
+// result column, so its attributes (the result among them) change too.
+const RESHAPED_FUNCTIONS = Object.freeze([
+  "public_directory_card_details(uuid,uuid[])",
+]);
 const PROPERTIES = (fn) =>
   sql(
     `select provolatile::text || ':' || prosecdef::text || ':' || array_to_string(proconfig, ';') || ':' || proowner::regrole::text || ':' || coalesce(array_to_string(proacl, ';'), '') from pg_proc where oid = 'public.${fn}'::regprocedure;`,
@@ -871,7 +983,7 @@ const PROPERTIES = (fn) =>
 
 async function migrationChecks() {
   await check(
-    "MIG-1 the public booking starts migration follows the same-number licence correction, its bytes are the pinned bytes, it is registered as sequence 108 (the Program work item and decision, a valid lifecycle) with every later migration registered, it applies without notices, and outside comments it holds exactly the two forward replacements, the five function creations, their revokes and grants, and their comments",
+    "MIG-1 the public booking starts migration follows the same-number licence correction, its bytes are the pinned bytes, it is registered as sequence 108 (the Program work item and decision, a valid lifecycle) with every later migration registered, it applies without notices, and outside comments it holds exactly the two forward replacements (scheduling_offered_windows, discovery_presented_set_filtered), the five function creations, the card facts' drop and creation, their revokes and grants, and their comments",
     () => {
       assert.equal(report.migrations.sha256, OWN_SHA256);
       assert.deepEqual(report.migrations.notices, []);
@@ -881,7 +993,7 @@ async function migrationChecks() {
         .filter((l) => !/^\s*--/.test(l))
         .join("\n");
       const body = /as \$function\$[\s\S]*?\$function\$;/g;
-      assert.equal(text.match(body)?.length, 7);
+      assert.equal(text.match(body)?.length, 8);
       const outside = text
         .replace(body, "as <body>;")
         .replace(/'(?:[^']|'')*'/g, "<text>")
@@ -894,7 +1006,7 @@ async function migrationChecks() {
     },
   );
   await check(
-    "MIG-2 the catalog the migration leaves differs from the catalog before it only by the five new functions (the two internal helpers executable by no API role, security invoker; the two public reads stable definers executable by anon and authenticated only; the client's Referral read a stable definer executable by authenticated only) and the two replaced bodies and comments (scheduling_offered_windows, public_directory_card_details), whose signatures, results, volatility, security mode, search_path, owner and privileges are unchanged; no relation, column, constraint, index, trigger, policy, type, view, capability, policy type or table grant changes",
+    "MIG-2 the catalog the migration leaves differs from the catalog before it only by the five new functions (the two internal helpers executable by no API role, security invoker; the two public reads stable definers executable by anon and authenticated only; the client's Referral read a stable definer executable by authenticated only), the three replaced bodies and comments (scheduling_offered_windows, discovery_presented_set_filtered, public_directory_card_details), whose signatures, volatility, security mode, search_path, owner and privileges are unchanged, and whose results are unchanged but for the card facts' one added column (focus jsonb); no relation, column, constraint, index, trigger, policy, type, view, capability, policy type or table grant changes",
     () => {
       for (const name of Object.keys(CATALOG_QUERIES)) {
         const delta = listingDelta(name);
@@ -906,8 +1018,25 @@ async function migrationChecks() {
           );
           assert.deepEqual(namesOf(delta.removed), REPLACED_FUNCTIONS, name);
         } else if (name === "function_attributes") {
-          assert.deepEqual(namesOf(delta.added), NEW_FUNCTIONS, name);
-          assert.deepEqual(delta.removed, [], name);
+          assert.deepEqual(
+            namesOf(delta.added),
+            [...NEW_FUNCTIONS, ...RESHAPED_FUNCTIONS].sort(),
+            name,
+          );
+          assert.deepEqual(namesOf(delta.removed), RESHAPED_FUNCTIONS, name);
+          // The one result change: the added column.
+          const result = (entries) =>
+            entries
+              .find((entry) => entry.startsWith(RESHAPED_FUNCTIONS[0]))
+              .split(":")[1];
+          assert.equal(
+            result(delta.removed),
+            "TABLE(attorney_id uuid, next_window_start timestamp with time zone, offers jsonb)",
+          );
+          assert.equal(
+            result(delta.added),
+            "TABLE(attorney_id uuid, next_window_start timestamp with time zone, offers jsonb, focus jsonb)",
+          );
         } else {
           assert.deepEqual(delta, { added: [], removed: [] }, name);
         }
@@ -947,7 +1076,17 @@ async function migrationChecks() {
         PROPERTIES("scheduling_offered_windows(uuid,uuid,integer)"),
         `s:false:${config}:postgres:postgres=X/postgres`,
       );
-      return { added: NEW_FUNCTIONS, replaced: REPLACED_FUNCTIONS };
+      assert.equal(
+        PROPERTIES(
+          "discovery_presented_set_filtered(uuid,uuid,text,uuid,text,integer,bigint)",
+        ),
+        `s:false:${config}:postgres:postgres=X/postgres`,
+      );
+      return {
+        added: NEW_FUNCTIONS,
+        replaced: REPLACED_FUNCTIONS,
+        reshaped: RESHAPED_FUNCTIONS,
+      };
     },
   );
 }
@@ -1303,6 +1442,272 @@ async function startChecks() {
 }
 
 // ---------------------------------------------------------------------------
+// RC: request creation's own refusals (DEV-001 release 6, pass 17b2)
+// ---------------------------------------------------------------------------
+
+// A fresh client's scheduled Referral of the attorney in the jurisdiction.
+function freshReferral(lawyer, jurisdiction) {
+  const client = newClient();
+  const line = as(
+    "authenticated",
+    client.auth,
+    `select outcome || '|' || coalesce(referral_id::text, '') from public.referral_create_filtered(${lit(client.intake)}, ${lit(lawyer.profile)}, ${lit(jurisdiction)}, null, 'scheduled', 'any', 1, null, null, null);`,
+  );
+  const [outcome, referral] = line.split("|");
+  assert.equal(outcome, "created", line);
+  return { client, referral };
+}
+
+const ISO = (column) =>
+  `to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
+
+// request_slot_starts of the client's own Referral (its first 20 starts).
+function requestStarts(client, referral, modality, duration) {
+  return JSON.parse(
+    as(
+      "authenticated",
+      client.auth,
+      `select coalesce(json_agg(${ISO("r.slot_start")} order by r.slot_start), '[]')::text from public.request_slot_starts(${lit(referral)}, ${lit(modality)}, ${duration}) r;`,
+    ),
+  );
+}
+
+// Request creation's own verdict on each start, as the client: each
+// request_create in its own transaction, rolled back (nothing persists).
+// Answers [{ s, outcome, problem, at }] with the server's clock at the call.
+function verdicts(client, referral, modality, duration, starts) {
+  const script = [];
+  for (const start of starts) {
+    script.push(
+      "begin;",
+      ...sessionLines("authenticated", client.auth),
+      `select 'V|' || ${lit(start)} || '|' || c.outcome || '|' || coalesce(c.problem, '') || '|' || (extract(epoch from clock_timestamp()) * 1000)::bigint from public.request_create(${lit(referral)}, 'scheduled', ${lit(modality)}, ${duration}, ${lit(start)}, null) c;`,
+      "rollback;",
+    );
+  }
+  const result = psql(`${script.join("\n")}\n`);
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout
+    .split("\n")
+    .filter((line) => line.startsWith("V|"))
+    .map((line) => {
+      const [, start, outcome, problem, at] = line.split("|");
+      return { s: start, outcome, problem, at: Number(at) };
+    });
+}
+
+function offeredWindowCount(lawyer, jurisdiction) {
+  return Number(
+    sql(
+      `select count(*) from public.scheduling_offered_windows('${lawyer.profile}', '${jurisdiction}', 1000);`,
+    ),
+  );
+}
+
+function directoryIds(jurisdiction, availability, wrapper = false) {
+  const call = wrapper
+    ? `public.public_attorney_directory(${lit(jurisdiction)}, null, ${lit(availability)}, 1)`
+    : `public.public_attorney_directory_filtered(${lit(jurisdiction)}, null, ${lit(availability)}, 1, null, null, null)`;
+  return JSON.parse(
+    as(
+      "anon",
+      null,
+      `select coalesce(json_agg(json_build_object('id', d.attorney_id, 'scheduled', d.has_scheduled_availability) order by d.display_position), '[]')::text from ${call} d;`,
+    ),
+  );
+}
+
+async function refusalChecks() {
+  await check(
+    "RC-1 equality with request creation where the Hold pre-slot interval (3 hours) exceeds the minimum notice (1 hour): of request_slot_starts' 20 starts (which apply only the notice) request_create (each call rolled back) refuses exactly those whose start minus the pre-slot interval is not after now with too_late and accepts every other (created); the public read over the same range answers exactly the accepted starts (a start within a minute of the boundary is left out of the comparison), so its first start lies more than 3 hours ahead; the directory card's next opening is that first start; a start the public read offers is then actually held by request_create (slot_held)",
+    () => {
+      const { client, referral } = freshReferral(world.hal, world.H);
+      const offered = requestStarts(client, referral, VIDEO, 30);
+      assert.equal(offered.length, 20);
+      const before = evidenceCounts();
+      const verdict = verdicts(client, referral, VIDEO, 30, offered);
+      assert.deepEqual(evidenceCounts(), before);
+      assert.equal(verdict.length, 20);
+      const near = (v) =>
+        Math.abs(Date.parse(v.s) - PRE_SLOT_SECONDS * 1000 - v.at) < 60000;
+      for (const v of verdict) {
+        if (near(v)) {
+          continue;
+        }
+        const late = Date.parse(v.s) - PRE_SLOT_SECONDS * 1000 <= v.at;
+        assert.equal(v.outcome, late ? "too_late" : "created", JSON.stringify(v));
+      }
+      const refused = verdict.filter((v) => v.outcome === "too_late");
+      const accepted = verdict.filter((v) => v.outcome === "created");
+      assert.ok(refused.length >= 3, String(refused.length));
+      assert.ok(accepted.length >= 10, String(accepted.length));
+      assert.equal(refused.length + accepted.length, 20);
+      const range = publicStarts(world.hal, VIDEO, 30, {
+        jurisdiction: world.H,
+        from: `${lit(offered[0])}::timestamptz`,
+        to: `${lit(offered[19])}::timestamptz + interval '1 second'`,
+      }).map((x) => x.s);
+      const settled = (list) =>
+        list.filter((start) => !verdict.some((v) => v.s === start && near(v)));
+      assert.deepEqual(settled(range), settled(accepted.map((v) => v.s)));
+      for (const v of refused) {
+        assert.ok(!range.includes(v.s), v.s);
+      }
+      const now = nowMs();
+      const all = publicStarts(world.hal, VIDEO, 30, { jurisdiction: world.H });
+      assert.ok(Date.parse(all[0].s) - PRE_SLOT_SECONDS * 1000 > now - 60000);
+      assert.ok(Date.parse(all[0].s) > Date.parse(offered[0]));
+      const [card] = cardDetails(world.H, [world.hal.profile]);
+      assert.equal(Date.parse(card.next_window_start), Date.parse(all[0].s));
+      // A listed start (the second, half an hour clear of the boundary) is
+      // held for real.
+      const line = as(
+        "authenticated",
+        client.auth,
+        `select outcome || '|' || coalesce(problem, '') from public.request_create(${lit(referral)}, 'scheduled', ${lit(VIDEO)}, 30, ${lit(all[1].s)}, null);`,
+      );
+      assert.equal(line, "created|", line);
+      return {
+        refused: refused.map((v) => v.s),
+        first_public: all[0].s,
+        accepted: accepted.length,
+      };
+    },
+  );
+  await check(
+    "RC-2 equality with request creation in the ordinary jurisdiction (pre-slot interval 5 minutes, notice 1 hour): request_create (rolled back) accepts every one of request_slot_starts' 20 starts of Gil, and they are exactly the public read's starts over the same range",
+    () => {
+      const { client, referral } = freshReferral(world.gil, world.A);
+      const offered = requestStarts(client, referral, VIDEO, 60);
+      assert.ok(offered.length >= 12, String(offered.length));
+      const verdict = verdicts(client, referral, VIDEO, 60, offered);
+      assert.deepEqual(
+        verdict.map((v) => v.outcome),
+        offered.map(() => "created"),
+      );
+      const range = publicStarts(world.gil, VIDEO, 60, {
+        from: `${lit(offered[0])}::timestamptz`,
+        to: `${lit(offered.at(-1))}::timestamptz + interval '1 second'`,
+      }).map((x) => x.s);
+      assert.deepEqual(range, offered);
+      return offered.length;
+    },
+  );
+  await check(
+    "RC-3 the pending Hold cap (1 in K): while Kai holds no Hold the public read, the card and the directory's scheduled filter offer his starts and request_create (rolled back) accepts them; once one Request holds a start, the public read answers no start, the card no next opening and the scheduled filter leaves him out (the any filter keeps him, not scheduled), while request_slot_starts still lists starts that request_create refuses with cap_reached; when that Request is withdrawn (its Hold released) the same starts are offered again",
+    () => {
+      const first = freshReferral(world.kai, world.K);
+      const second = freshReferral(world.kai, world.K);
+      const open = publicStarts(world.kai, VIDEO, 30, { jurisdiction: world.K });
+      assert.ok(open.length > 100);
+      assert.notEqual(cardDetails(world.K, [world.kai.profile])[0].next_window_start, null);
+      assert.deepEqual(directoryIds(world.K, "scheduled"), [
+        { id: world.kai.profile, scheduled: true },
+      ]);
+      const offered = requestStarts(second.client, second.referral, VIDEO, 30);
+      assert.deepEqual(
+        verdicts(second.client, second.referral, VIDEO, 30, offered.slice(0, 3)).map((v) => v.outcome),
+        ["created", "created", "created"],
+      );
+      const made = as(
+        "authenticated",
+        first.client.auth,
+        `select outcome || '|' || coalesce(request_id::text, '') from public.request_create(${lit(first.referral)}, 'scheduled', ${lit(VIDEO)}, 30, ${lit(open[2].s)}, null);`,
+      );
+      const [outcome, request] = made.split("|");
+      assert.equal(outcome, "created", made);
+      assert.deepEqual(publicStarts(world.kai, VIDEO, 30, { jurisdiction: world.K }), []);
+      assert.equal(cardDetails(world.K, [world.kai.profile])[0].next_window_start, null);
+      assert.deepEqual(directoryIds(world.K, "scheduled"), []);
+      assert.deepEqual(directoryIds(world.K, "any"), [
+        { id: world.kai.profile, scheduled: false },
+      ]);
+      const still = requestStarts(second.client, second.referral, VIDEO, 30);
+      assert.ok(still.length > 0);
+      assert.deepEqual(
+        verdicts(second.client, second.referral, VIDEO, 30, still.slice(5, 7)).map((v) => v.outcome),
+        ["cap_reached", "cap_reached"],
+      );
+      assert.equal(
+        as(
+          "authenticated",
+          first.client.auth,
+          `select outcome from public.request_withdraw(${lit(request)});`,
+        ),
+        "withdrawn",
+      );
+      const again = publicStarts(world.kai, VIDEO, 30, { jurisdiction: world.K });
+      assert.ok(again.length > 100);
+      assert.ok(again.some((x) => x.s === open[2].s));
+      assert.deepEqual(directoryIds(world.K, "scheduled"), [
+        { id: world.kai.profile, scheduled: true },
+      ]);
+      return { open: open.length, again: again.length };
+    },
+  );
+  await check(
+    "RC-4 the jurisdiction's request policies: in P (no scheduled response window) and Q (no referral policy) the listed attorney has offered windows and a priced offer, yet the public read answers no start, the card no next opening and the directory no scheduled availability (both filters agree); in P request_create (rolled back) refuses request_slot_starts' starts with policy_unavailable",
+    () => {
+      for (const [lawyer, jurisdiction] of [
+        [world.pia, world.P],
+        [world.quin, world.Q],
+      ]) {
+        assert.ok(offeredWindowCount(lawyer, jurisdiction) > 0);
+        assert.deepEqual(publicStarts(lawyer, VIDEO, 30, { jurisdiction }), []);
+        const [card] = cardDetails(jurisdiction, [lawyer.profile]);
+        assert.equal(card.next_window_start, null);
+        assert.equal(card.offers.length, 1);
+        assert.deepEqual(directoryIds(jurisdiction, "any"), [
+          { id: lawyer.profile, scheduled: false },
+        ]);
+        assert.deepEqual(directoryIds(jurisdiction, "scheduled"), []);
+      }
+      const { client, referral } = freshReferral(world.pia, world.P);
+      const offered = requestStarts(client, referral, VIDEO, 30);
+      assert.ok(offered.length > 0);
+      assert.deepEqual(
+        verdicts(client, referral, VIDEO, 30, offered.slice(0, 2)).map((v) => v.outcome),
+        ["policy_unavailable", "policy_unavailable"],
+      );
+    },
+  );
+  await check(
+    "RC-5 the directory's scheduled availability is a bookable start (item 2): for every attorney listed in A, has_scheduled_availability equals whether the card has a next opening and whether the public read answers a start for the shortest offer; the scheduled filter lists exactly those (Ada and Gil), leaving out Fay (available all day, offered windows, no offer) and Bo (an offer, no availability); public_attorney_directory (the wrapper) answers the same",
+    () => {
+      const any = directoryIds(world.A, "any");
+      const listed = [world.ada, world.gil, world.bo, world.fay];
+      assert.deepEqual(
+        any.map((row) => row.id).sort(),
+        listed.map((lawyer) => lawyer.profile).sort(),
+      );
+      const cards = new Map(
+        cardDetails(world.A, listed.map((lawyer) => lawyer.profile)).map((c) => [c.attorney_id, c]),
+      );
+      for (const row of any) {
+        const card = cards.get(row.id);
+        const shortest = [...card.offers].sort((x, y) => x.duration_minutes - y.duration_minutes)[0];
+        const starts =
+          shortest === undefined
+            ? []
+            : publicStarts(row.id, shortest.modality, shortest.duration_minutes);
+        assert.equal(row.scheduled, card.next_window_start !== null, row.id);
+        assert.equal(row.scheduled, starts.length > 0, row.id);
+      }
+      assert.ok(offeredWindowCount(world.fay, world.A) > 0);
+      const scheduled = directoryIds(world.A, "scheduled");
+      assert.deepEqual(
+        scheduled.map((row) => row.id).sort(),
+        [world.ada.profile, world.gil.profile].sort(),
+      );
+      assert.ok(scheduled.every((row) => row.scheduled));
+      assert.deepEqual(directoryIds(world.A, "scheduled", true), scheduled);
+      assert.deepEqual(directoryIds(world.A, "any", true), any);
+      return { any: any.length, scheduled: scheduled.length };
+    },
+  );
+}
+
+// ---------------------------------------------------------------------------
 // CRB: the client's own Referral's attorney and jurisdiction
 // ---------------------------------------------------------------------------
 
@@ -1474,6 +1879,38 @@ async function cardChecks() {
       return answer;
     },
   );
+  await check(
+    "CARD-3 the card's focus (DEV-001 release 6, pass 17b2): Ada's card answers exactly her current approved practice area in A with the specializations held (an approved one and a selected one needing no approval, by name; not one selected that needs approval, a denied one or an inactive one), not the area whose membership ended, exactly as public_attorney_practice_areas answers them; Gil's focus is empty; anon and authenticated read the same; nothing is written",
+    () => {
+      const before = evidenceCounts();
+      const [ada, gil] = cardDetails(world.A, [world.ada.profile, world.gil.profile]);
+      assert.deepEqual(ada.focus, [
+        {
+          practice_area: "Synthetic Housing",
+          specializations: ["Synthetic deposits", "Synthetic repairs"],
+        },
+      ]);
+      assert.deepEqual(gil.focus, []);
+      const profileAreas = JSON.parse(
+        as(
+          "anon",
+          null,
+          `select coalesce(json_agg(json_build_object('practice_area', p.practice_area_name, 'specializations', p.subcategory_names)), '[]')::text from public.public_attorney_practice_areas('${world.ada.profile}', '${world.A}') p;`,
+        ),
+      );
+      assert.deepEqual(ada.focus, profileAreas);
+      const signed = JSON.parse(
+        as(
+          "authenticated",
+          world.client.auth,
+          `select coalesce(json_agg(c.focus), '[]')::text from public.public_directory_card_details('${world.A}', array['${world.ada.profile}']::uuid[]) c;`,
+        ),
+      );
+      assert.deepEqual(signed, [ada.focus]);
+      assert.deepEqual(evidenceCounts(), before);
+      return ada.focus;
+    },
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1490,6 +1927,7 @@ async function main() {
     await startChecks();
     await referralChecks();
     await cardChecks();
+    await refusalChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;

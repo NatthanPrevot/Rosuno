@@ -735,6 +735,49 @@ const SCHEDULING = Object.freeze({
   hold_pre_slot_interval_seconds: 300,
   pending_hold_cap: 50,
   minimum_notice_seconds: 3600,
+  // DEV-001 release 6 (pass 17b2) re-pin: the directory's scheduled
+  // availability is now a bookable start (20261212010000: a start request
+  // creation would accept for a priced offer the card shows), which needs
+  // the jurisdiction's scheduled response window, the platform and fee
+  // policies and an offer. The fixture gains them (synthetic test values,
+  // below and in attorney()), so every attorney with availability in A keeps
+  // exactly the scheduled availability the checks expect; the checks are
+  // unchanged.
+  instant_request_response_window_seconds: 900,
+  scheduled_request_response_window_seconds: 3600,
+});
+
+// DEV-001 release 6 (pass 17b2) re-pin (see SCHEDULING): the platform and A's
+// fee policy, and one offer per attorney (synthetic test values).
+const S5_VIDEO = "synthetic_video";
+const S5_PLATFORM = Object.freeze({
+  permitted_durations_minutes: [30, 60],
+  permitted_modalities: [S5_VIDEO],
+});
+const S5_FEE = Object.freeze({
+  currency_code: "XTS",
+  quote_validity_seconds: 900,
+  listed_price_minimum_minor: 1000,
+  listed_price_maximum_minor: 100000,
+  rounding: "half_up",
+  platform_fee: {
+    basis_points: 1000,
+    fixed_minor: 0,
+    minimum_minor: null,
+    maximum_minor: null,
+  },
+  client_fee: {
+    basis_points: 250,
+    fixed_minor: 50,
+    minimum_minor: 100,
+    maximum_minor: 2000,
+  },
+  other_required_fee: {
+    basis_points: 100,
+    fixed_minor: 0,
+    minimum_minor: null,
+    maximum_minor: null,
+  },
 });
 
 let licenceNumber = 0;
@@ -786,6 +829,10 @@ function attorney({
       );
     }
   }
+  // DEV-001 release 6 (pass 17b2) re-pin (see SCHEDULING): one offer.
+  sql(
+    `insert into public.attorney_consultation_offers (attorney_id, modality, duration_minutes, listed_price_minor, currency_code) values ('${profile}', '${S5_VIDEO}', 30, 5000, 'XTS');`,
+  );
   return { ...account, profile, name, licences };
 }
 
@@ -945,6 +992,9 @@ function seed() {
     schedulingA: policy("scheduling", world.J.A, SCHEDULING),
     schedulingD: policy("scheduling", world.J.D, SCHEDULING),
     bookability: policy("bookability", null, { presence_window_seconds: 600 }),
+    // DEV-001 release 6 (pass 17b2) re-pin (see SCHEDULING).
+    platform: policy("fee", null, S5_PLATFORM),
+    feeA: policy("fee", world.J.A, S5_FEE),
     // The referral outcome taxonomy is regulatory-gated configuration:
     // synthetic test codes only, in A; B has no referral policy; M has a
     // malformed one.
