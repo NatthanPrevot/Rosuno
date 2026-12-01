@@ -88,7 +88,10 @@ export const ATTORNEY_NAVIGATION_LABEL = "Attorney workspace";
 // Shared
 // ---------------------------------------------------------------------------
 
-export const TIMES_NOTE = "Times are shown in UTC and come from the server.";
+// DEV-001 release 5, pass 16c: the pages that say it show every time in
+// the viewer's own zone.
+export const TIMES_NOTE =
+  "Times are shown in your own time zone and come from the server.";
 
 export const MESSAGING_STATUS_LABELS: Readonly<Record<MessagingStatus, Label>> =
   Object.freeze({

@@ -49,6 +49,7 @@ import {
 } from "../../../src/presentation/design-system.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { ReportForm } from "./forms.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Report a problem",
@@ -177,10 +178,14 @@ export default async function AttorneyComplaintsPage({
               <li className="set-row" key={entry.id}>
                 <div>
                   <p className="b" id={`report-${entry.id}`}>
-                    {`Reported ${utcText(entry.openedAt)}`}
+                    {"Reported "}
+                    <LocalTime at={entry.openedAt} />
                   </p>
                   {entry.resolvedAt === null ? null : (
-                    <p className="xs subtle">{`Resolved ${utcText(entry.resolvedAt)}`}</p>
+                    <p className="xs subtle">
+                      {"Resolved "}
+                      <LocalTime at={entry.resolvedAt} />
+                    </p>
                   )}
                   {entry.statement === null ? null : (
                     <p className="xs subtle aw-wraps">{`What you described: ${entry.statement}`}</p>

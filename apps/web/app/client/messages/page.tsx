@@ -37,14 +37,13 @@ import {
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
 import {
   INBOX_INTRO,
-  lastMessageText,
   MESSAGING_STATUS_LABELS,
   messageCountText,
   NO_THREADS,
   TIMES_NOTE,
-  utcText,
 } from "../../../src/presentation/workspace-labels.ts";
 import { signOut } from "../../sign-in/actions.ts";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Your messages",
@@ -150,7 +149,19 @@ export default async function ClientMessagesPage() {
                         <Status tone={messaging.tone}>{messaging.label}</Status>
                       </td>
                       <td>
-                        {`${messageCountText(thread.messageCount)}. ${lastMessageText(thread.lastMessageAt, thread.lastMessageMine, utcText)}`}
+                        {`${messageCountText(thread.messageCount)}. `}
+                        {thread.lastMessageAt === null ? (
+                          "No messages yet."
+                        ) : (
+                          <>
+                            {"Last message "}
+                            <LocalTime
+                              at={thread.lastMessageAt}
+                              style="day-time"
+                            />
+                            {`, ${thread.lastMessageMine ? "from you" : "to you"}.`}
+                          </>
+                        )}
                       </td>
                       <td>
                         <ButtonLink

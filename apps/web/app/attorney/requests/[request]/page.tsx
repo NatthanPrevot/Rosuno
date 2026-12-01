@@ -325,16 +325,45 @@ export default async function AttorneyRequestPage({
                 : ([
                     [
                       "Time",
-                      `${utcText(record.slotStart)} to ${utcText(record.slotEnd)}`,
+                      <span key="time">
+                        <LocalTime at={record.slotStart} style="day-time" />
+                        {" to "}
+                        <LocalTime at={record.slotEnd} style="time" />
+                      </span>,
                     ],
                   ] as const)),
-              ["Requested", utcText(record.createdAt)],
+              [
+                "Requested",
+                <LocalTime
+                  key="requested"
+                  at={record.createdAt}
+                  style="day-time"
+                />,
+              ],
               ...(record.decideBy === null
                 ? []
-                : ([["Decide by", utcText(record.decideBy)]] as const)),
+                : ([
+                    [
+                      "Decide by",
+                      <LocalTime
+                        key="decide-by"
+                        at={record.decideBy}
+                        style="day-time"
+                      />,
+                    ],
+                  ] as const)),
               ...(record.decidedAt === null
                 ? []
-                : ([["Decided", utcText(record.decidedAt)]] as const)),
+                : ([
+                    [
+                      "Decided",
+                      <LocalTime
+                        key="decided"
+                        at={record.decidedAt}
+                        style="day-time"
+                      />,
+                    ],
+                  ] as const)),
             ]}
           />
           {day === null ? null : (
@@ -393,7 +422,14 @@ export default async function AttorneyRequestPage({
                       : ([
                           [
                             "Time",
-                            `${utcText(record.bookingStart)} to ${utcText(record.bookingEnd)}`,
+                            <span key="time">
+                              <LocalTime
+                                at={record.bookingStart}
+                                style="day-time"
+                              />
+                              {" to "}
+                              <LocalTime at={record.bookingEnd} style="time" />
+                            </span>,
                           ],
                         ] as const)),
                   ]}

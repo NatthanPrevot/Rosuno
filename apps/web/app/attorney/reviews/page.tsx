@@ -27,10 +27,7 @@ import {
   Card,
   PROFILE_PAGES,
 } from "../../../src/presentation/attorney-workspace.tsx";
-import {
-  RATING_LABELS,
-  utcText,
-} from "../../../src/presentation/completion-labels.ts";
+import { RATING_LABELS } from "../../../src/presentation/completion-labels.ts";
 import {
   Alert,
   ButtonLink,
@@ -38,6 +35,7 @@ import {
   Text,
 } from "../../../src/presentation/design-system.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Your reviews",
@@ -144,7 +142,8 @@ export default async function AttorneyReviewsPage() {
                     <p className="sm aw-review-text">{review.text}</p>
                   )}
                   <span className="xs subtle">
-                    {`Published ${utcText(review.publishedAt)}`}
+                    {"Published "}
+                    <LocalTime at={review.publishedAt} />
                   </span>
                 </span>
               </li>

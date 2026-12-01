@@ -62,7 +62,6 @@ import {
   ClientPill,
   ConsultationTile,
   ModalityIcon,
-  whenText,
 } from "../../../../src/presentation/client-account.tsx";
 import {
   CLIENT_CLOSED_LIVE_NOTE,
@@ -853,10 +852,14 @@ export default async function ClientConsultationPage({
             </Fact>
           )}
           {record.startedAt === null ? null : (
-            <Fact term="Started">{whenText(record.startedAt)}</Fact>
+            <Fact term="Started">
+              <LocalTime at={record.startedAt} style="day-time" />
+            </Fact>
           )}
           {record.endedAt === null ? null : (
-            <Fact term="Ended">{whenText(record.endedAt)}</Fact>
+            <Fact term="Ended">
+              <LocalTime at={record.endedAt} style="day-time" />
+            </Fact>
           )}
           {record.outcomeCode === null ? null : (
             <Fact term="How it ended">
@@ -874,14 +877,18 @@ export default async function ClientConsultationPage({
         <h3 className="cx-dl l-mt16">Attendance recorded</h3>
         <dl className="cux-more l-mt10">
           <Fact term="You joined">
-            {record.clientJoinedAt === null
-              ? "Not yet"
-              : whenText(record.clientJoinedAt)}
+            {record.clientJoinedAt === null ? (
+              "Not yet"
+            ) : (
+              <LocalTime at={record.clientJoinedAt} style="day-time" />
+            )}
           </Fact>
           <Fact term="The attorney joined">
-            {record.attorneyJoinedAt === null
-              ? "Not yet"
-              : whenText(record.attorneyJoinedAt)}
+            {record.attorneyJoinedAt === null ? (
+              "Not yet"
+            ) : (
+              <LocalTime at={record.attorneyJoinedAt} style="day-time" />
+            )}
           </Fact>
           <Fact term="Reconnections">{String(record.reconnections)}</Fact>
         </dl>

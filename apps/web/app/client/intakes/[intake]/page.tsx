@@ -106,7 +106,6 @@ import {
   NO_ATTEMPTS,
   NO_OUTCOME,
   OUTCOME_RECORDED,
-  utcText,
 } from "../../../../src/presentation/discovery-labels.ts";
 import { REQUEST_STATE_LABELS } from "../../../../src/presentation/request-labels.ts";
 import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
@@ -122,6 +121,7 @@ import {
   VoiceMemoPlayer,
   VoiceMemoRecorder,
 } from "./forms.tsx";
+import { LocalTime } from "../../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Your Intake",
@@ -159,10 +159,6 @@ const ALL_MATTERS = (
     ← All legal matters
   </a>
 );
-
-function dateTime(timestamp: string): string {
-  return `${new Date(timestamp).toISOString().slice(0, 16).replace("T", " ")} UTC`;
-}
 
 // The saved answer to one question, in ordinary words.
 function answerText(question: QuestionView): string {
@@ -271,7 +267,9 @@ function ReferralSection({
                     ? "Not shown"
                     : ATTEMPT_PATH_LABELS[attempt.path]}
                 </td>
-                <td>{utcText(attempt.createdAt)}</td>
+                <td>
+                  <LocalTime at={attempt.createdAt} style="day-time" />
+                </td>
                 <td>
                   {attempt.outcomeRecorded ? OUTCOME_RECORDED : NO_OUTCOME}
                 </td>
@@ -468,9 +466,14 @@ export default async function ClientIntakePage({
         <Cluster>
           <ClientPill tone={state.tone}>{state.label}</ClientPill>
           <Text tone="muted">
-            {view.lastSavedAt === null
-              ? "Nothing saved yet."
-              : `Version ${view.latestRevision} saved ${dateTime(view.lastSavedAt)}.`}
+            {view.lastSavedAt === null ? (
+              "Nothing saved yet."
+            ) : (
+              <>
+                {`Version ${view.latestRevision} saved `}
+                <LocalTime at={view.lastSavedAt} style="day-time" />.
+              </>
+            )}
           </Text>
         </Cluster>
         {view.editable ? (

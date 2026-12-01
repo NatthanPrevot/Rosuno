@@ -141,9 +141,7 @@ import {
   AttorneyWorkspace,
   Calm,
   Card,
-  clockText,
   CountdownRing,
-  dayText,
   Pill,
   ringStepOf,
 } from "../../../src/presentation/attorney-workspace.tsx";
@@ -500,19 +498,26 @@ function NextUp({ entry }: { readonly entry: ConsultationEntry }) {
     <div className="w-next">
       <div className="row between l-g8">
         <span className="lbl">
-          {active
-            ? "Now"
-            : entry.bookingStart === null
-              ? "Next up"
-              : `Next up · ${dayText(entry.bookingStart)}`}
+          {active ? (
+            "Now"
+          ) : entry.bookingStart === null ? (
+            "Next up"
+          ) : (
+            <>
+              {"Next up · "}
+              <LocalTime at={entry.bookingStart} style="day" />
+            </>
+          )}
         </span>
         <Pill tone={state.tone}>{state.label}</Pill>
       </div>
       <div className="row aw-next-time">
         <span className="w-ntime num">
-          {entry.bookingStart === null
-            ? PATH_LABELS[entry.path]
-            : clockText(entry.bookingStart)}
+          {entry.bookingStart === null ? (
+            PATH_LABELS[entry.path]
+          ) : (
+            <LocalTime at={entry.bookingStart} style="time" />
+          )}
         </span>
       </div>
       <p className="xs muted">{consultationText(entry)}</p>

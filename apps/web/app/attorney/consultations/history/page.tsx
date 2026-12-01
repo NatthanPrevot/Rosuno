@@ -48,9 +48,9 @@ import {
   HISTORY_INTRO,
   NO_HISTORY,
   TIMES_NOTE,
-  utcText,
 } from "../../../../src/presentation/workspace-labels.ts";
 import { requireSteppedUp } from "../../../account/gate.ts";
+import { LocalTime } from "../../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Past consultations",
@@ -183,12 +183,17 @@ export default async function AttorneyHistoryPage() {
                               {modalityText(entry.modality)}
                             </span>
                             <span className="xs muted ell">
-                              {entry.bookingStart !== null
-                                ? utcText(entry.bookingStart)
-                                : PATH_LABELS[entry.path]}
+                              {entry.bookingStart !== null ? (
+                                <LocalTime at={entry.bookingStart} />
+                              ) : (
+                                PATH_LABELS[entry.path]
+                              )}
                             </span>
                             {entry.endedAt === null ? null : (
-                              <span className="xs muted ell">{`Ended ${utcText(entry.endedAt)}`}</span>
+                              <span className="xs muted ell">
+                                {"Ended "}
+                                <LocalTime at={entry.endedAt} />
+                              </span>
                             )}
                             {outcome === null ? null : (
                               <span className="xs ell">{outcome}</span>

@@ -38,10 +38,10 @@ import {
 import {
   EARNINGS_INTRO,
   moneyText,
-  utcText,
 } from "../../../src/presentation/payment-labels.ts";
 import { attorneyRequestPathFor } from "../../../src/application/attorney-requests.ts";
 import { requireSteppedUp } from "../../account/gate.ts";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Earnings",
@@ -192,9 +192,11 @@ export default async function AttorneyEarningsPage() {
                       className="link"
                       href={attorneyRequestPathFor(line.requestId)}
                     >
-                      {line.capturedAt === null
-                        ? "Not shown"
-                        : utcText(line.capturedAt)}
+                      {line.capturedAt === null ? (
+                        "Not shown"
+                      ) : (
+                        <LocalTime at={line.capturedAt} />
+                      )}
                     </a>
                   </span>
                   <span className="sm num">

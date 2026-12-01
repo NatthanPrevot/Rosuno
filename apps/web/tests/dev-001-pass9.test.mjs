@@ -435,7 +435,9 @@ test("P9-5. the client's documents page reads only its own use case with the cli
     "const view = await resolveClientDocuments(CLIENT_WORKSPACE_SOURCES);",
     '<ClientAccount area="consultations" heading="Your documents">',
     "{`${DOCUMENT_TYPE_LABELS[document.mimeType]}, ${byteSizeText(document.byteSize)}, ${document.versionLabel}`}",
-    "{`${utcText(document.createdAt)} · ${uploaderLabel(document.uploadedBy, document.mine)}`}",
+    // DEV-001 release 5, pass 16c: when it was added, in the viewer's own
+    // zone.
+    '<LocalTime at={document.createdAt} style="day-time" /> {` · ${uploaderLabel(document.uploadedBy, document.mine)}`}',
     "{sharingLabel(document.sharing, document.mine)}",
     "href={`${clientConsultationPathFor(document.consultationId)}#client-documents-title`}",
     'href="/sign-in?continuation=%2Fclient%2Fdocuments"',

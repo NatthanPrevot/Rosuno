@@ -909,9 +909,10 @@ test("P10-CI1. each listed Intake carries its latest version's practice area nam
     ),
   );
   const select = read("app/find-an-attorney/select/forms.tsx");
+  // DEV-001 release 5, pass 16c: the start time in the viewer's own zone.
   assert.ok(
     select.includes(
-      "intake.practiceArea ??\n                    `Legal matter started ${utcText(intake.createdAt)}`",
+      'intake.practiceArea ?? (\n                      <>\n                        {"Legal matter started "}\n                        <LocalTime at={intake.createdAt} style="day-time" />\n                      </>\n                    )',
     ),
   );
 });

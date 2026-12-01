@@ -68,7 +68,6 @@ import {
   NO_NOTIFICATIONS,
   NOTIFICATION_LABELS,
   OPEN_NOTIFICATION_LABEL,
-  utcText,
 } from "../../../src/presentation/communication-labels.ts";
 import {
   Alert,
@@ -79,6 +78,7 @@ import {
 import { gapText } from "../../../src/presentation/listing-labels.ts";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { AcknowledgeForm, MarkShownRead } from "./forms.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
   title: "Notifications",
@@ -138,7 +138,9 @@ function CenterRows({
               {NOTIFICATION_LABELS[entry.type]}
             </p>
             <p className="xs subtle">
-              {`Received ${utcText(entry.createdAt)} · ${
+              {"Received "}
+              <LocalTime at={entry.createdAt} />
+              {` · ${
                 entry.emailState === null
                   ? "No email"
                   : EMAIL_STATE_LABELS[entry.emailState]
