@@ -1,0 +1,866 @@
+// DEV-001 release 5, pass 16a (the owner's directive of 2026-11-30):
+// "Decline application", corrections after "Request changes", a licence
+// added after approval, preparing the profile and fees before approval, the
+// applicant's account for review staff, first and last names kept apart,
+// the jurisdiction's lifecycle state in listing, booking and Talk Now, and
+// insurance entered once for several states. The database side is proven
+// by apps/web/tests/dev-001-release5-db-proof.mjs; these are the
+// application's own rules, read strictly, and the pages' structure.
+// Synthetic data only.
+
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import {
+  correctFlaggedClaim,
+  resolveProfessionalSetup,
+  saveInsuranceClaim,
+  saveLicenseClaim,
+  saveProfileDetails,
+} from "../src/application/attorney-professional.ts";
+import { validateRegistrationDetails } from "../src/application/client-registration.ts";
+import { listingGapsOf } from "../src/application/listing-readiness.ts";
+import { readClaimWithdrawal } from "../src/application/professional-records.ts";
+import {
+  accountIdentityOf,
+  changeProfileStage,
+  resolveStaffReview,
+} from "../src/application/staff-verification.ts";
+import {
+  declineOf,
+  resolveAccountStanding,
+} from "../src/application/workspace-routing.ts";
+import { gapText } from "../src/presentation/listing-labels.ts";
+import {
+  claimStateOf,
+  decisionsOf,
+  DECISION_LABELS,
+  informationAsksOf,
+} from "../src/presentation/staff-review-labels.ts";
+import {
+  addAttorney,
+  addEvidence,
+  addGrant,
+  addInsurance,
+  addJurisdiction,
+  addLicense,
+  addStaff,
+  attorneyReadsFor,
+  attorneySources,
+  attorneyWritesFor,
+  auditsOf,
+  createWorld,
+  form,
+  staffReadsFor,
+  staffSources,
+} from "./m4-fixtures.mjs";
+
+const appRoot = new URL("../", import.meta.url);
+const repoRoot = new URL("../../../", import.meta.url);
+const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
+const codeOf = (source) =>
+  source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+const ID = "00000000-0000-4000-8000-0000000000a1";
+
+// ---------------------------------------------------------------------------
+// Decline application
+// ---------------------------------------------------------------------------
+
+test("R5-1. the decision bar offers Decline application exactly when the use case offers the decline (under review), with the owner's wording; the staff use case needs the applicant's message and records the decline through the existing stage change", async () => {
+  assert.equal(DECISION_LABELS.decline, "Decline application");
+  assert.equal("not_approved" in DECISION_LABELS, false);
+  const review = decisionsOf({
+    stage: "under_review",
+    transitions: ["approve", "request_information", "decline"],
+    assessments: 0,
+    recordable: true,
+  });
+  assert.deepEqual(
+    review.map((d) => [d.key, d.available]),
+    [
+      ["approve", true],
+      ["request_information", true],
+      ["decline", true],
+      ["determine", false],
+    ],
+  );
+  const approved = decisionsOf({
+    stage: "approved",
+    transitions: ["suspend"],
+    assessments: 0,
+    recordable: true,
+  });
+  const decline = approved.find((d) => d.key === "decline");
+  assert.equal(decline.available, false);
+  assert.match(decline.reason, /already approved/);
+  // Through the use case and the database's own stage rule (the fixture).
+  const w = createWorld();
+  addJurisdiction(w, 1, "SYN_A");
+  const applicant = addAttorney(w, 10, "under_review");
+  const reviewer = addStaff(w, 30);
+  addGrant(w, reviewer.userId);
+  const sources = staffSources(w, reviewer.authId);
+  const missing = await changeProfileStage(
+    sources,
+    form({ attorney: applicant.attorneyId, intent: "decline", message: "" }),
+  );
+  assert.equal(missing.status, "invalid");
+  assert.deepEqual(Object.keys(missing.fieldErrors), ["message"]);
+  const tooLong = await changeProfileStage(
+    sources,
+    form({
+      attorney: applicant.attorneyId,
+      intent: "decline",
+      message: "x".repeat(1001),
+    }),
+  );
+  assert.equal(tooLong.status, "invalid");
+  assert.equal(w.audit_events.length, 0);
+  const recorded = await changeProfileStage(
+    sources,
+    form({
+      attorney: applicant.attorneyId,
+      intent: "decline",
+      message: "Synthetic: the licence could not be matched.",
+      note: "Synthetic staff note.",
+    }),
+  );
+  assert.deepEqual(recorded, { status: "recorded" });
+  assert.equal(w.attorney_profiles[0].profile_state, "removed");
+  const [audit] = auditsOf(w, "attorney_profile_state_changed");
+  assert.equal(audit.reason_code, "staff_review_decline");
+  assert.deepEqual(audit.after_snapshot, {
+    profile_state: "removed",
+    message_to_applicant: "Synthetic: the licence could not be matched.",
+    staff_note: "Synthetic staff note.",
+  });
+  // A decision of another stage is locked before anything is sent.
+  const again = await changeProfileStage(
+    sources,
+    form({
+      attorney: applicant.attorneyId,
+      intent: "decline",
+      message: "Again.",
+    }),
+  );
+  assert.deepEqual(again, { status: "locked" });
+});
+
+test("R5-2. the record's decision bar draws Decline application as its own confirmed form (a required message the applicant reads, an optional staff note, the decline intent posted to the existing stage change) and the history names the decline", () => {
+  const record = codeOf(read("app/staff/verification/record.tsx"));
+  assert.ok(
+    record.includes(
+      ') : decision.key === "decline" ? (\n      <DeclineDecision attorney={view.attorneyId} />',
+    ),
+  );
+  const forms = codeOf(read("app/staff/verification/forms.tsx"));
+  const decline = forms.slice(
+    forms.indexOf("export function DeclineDecision"),
+    forms.indexOf("function StageOutcome"),
+  );
+  assert.ok(
+    decline.includes('<input type="hidden" name="intent" value="decline" />'),
+  );
+  assert.ok(decline.includes("useForm(changeStage)"));
+  assert.ok(decline.includes('name="message"'));
+  assert.ok(decline.includes('label="Message to the applicant (required)"'));
+  assert.ok(decline.includes("maxLength={1000}"));
+  assert.ok(decline.includes("required"));
+  assert.ok(decline.includes('name="note"'));
+  assert.ok(decline.includes("maxLength={500}"));
+  assert.ok(decline.includes("destructive"));
+  assert.match(
+    forms,
+    /decline:\n\s+"The application is declined and the attorney profile is removed\. This is final/,
+  );
+  const use = codeOf(read("src/application/staff-verification.ts"));
+  assert.ok(
+    use.includes(
+      'decline: Object.freeze({ from: "under_review", to: "removed" }),',
+    ),
+  );
+  assert.ok(use.includes('"Application declined by review staff"'));
+});
+
+test("R5-3. a declined application: the standing reads the decline's audit event only for a removed profile on the pages that show it (strictly: one kind, its reason and the message), and the status page says it wasn't approved, when, the staff message, and that applying again goes through support", async () => {
+  const row = (at, message, extra = {}) => ({
+    id: ID,
+    occurred_at: at,
+    action_code: "attorney_profile_state_changed",
+    reason_code: "staff_review_decline",
+    after_snapshot: { profile_state: "removed", message_to_applicant: message },
+    ...extra,
+  });
+  const rows = (list) => ({ kind: "rows", rows: list });
+  assert.deepEqual(declineOf(rows([])), { decline: null });
+  assert.deepEqual(
+    declineOf(
+      rows([
+        row("2026-11-20T10:00:00Z", "Older."),
+        row("2026-11-30T10:00:00Z", "Newest."),
+      ]),
+    ),
+    { decline: { decidedAt: "2026-11-30T10:00:00Z", message: "Newest." } },
+  );
+  for (const broken of [
+    row("2026-11-30T10:00:00Z", "x", { reason_code: "staff_review_remove" }),
+    row("2026-11-30T10:00:00Z", "x", {
+      action_code: "attorney_information_requested",
+    }),
+    row("2026-11-30T10:00:00Z", ""),
+    row("not a time", "x"),
+    { ...row("2026-11-30T10:00:00Z", "x"), extra: true },
+  ]) {
+    assert.equal(declineOf(rows([broken])), null, JSON.stringify(broken));
+  }
+  assert.equal(declineOf({ kind: "unreadable" }), null);
+  const page = codeOf(read("app/attorney/application/page.tsx"));
+  assert.ok(page.includes('<Gate title="Application not approved">'));
+  assert.ok(page.includes('title="Your application wasn\'t approved"'));
+  assert.ok(page.includes("{standing.decline.message}"));
+  assert.ok(
+    page.includes('<LocalTime at={standing.decline.decidedAt} style="date" />'),
+  );
+  assert.ok(page.includes("[reapplication — per review policy]"));
+  assert.ok(page.includes('href="/contact"'));
+  const css = read("app/styles/product-attorney.css");
+  assert.match(
+    css,
+    /\.aw \.aw-gate__body \.rz-ap-decline \{[^}]*white-space: pre-wrap;/,
+  );
+  const provisioning = read(
+    "src/infrastructure/identity/registration-provisioning.ts",
+  );
+  assert.ok(
+    provisioning.includes('.eq("reason_code", "staff_review_decline")'),
+  );
+});
+
+// ---------------------------------------------------------------------------
+// The account for review staff
+// ---------------------------------------------------------------------------
+
+test("R5-4. the application's account is read strictly (its own profile, a User id, an email, the names): the registered first and last name, else the display name; anything else is unavailable, and only a global verifier's review asks for it", async () => {
+  const good = {
+    attorney_id: ID,
+    user_id: "00000000-0000-4000-8000-0000000000b2",
+    display_name: "Ana Synthetic",
+    first_name: "Ana",
+    last_name: "Synthetic-Ng",
+    email: "ana@synthetic.invalid",
+  };
+  const rows = (list) => ({ kind: "rows", rows: list });
+  assert.deepEqual(accountIdentityOf(rows([good]), ID), {
+    status: "ready",
+    name: "Ana Synthetic-Ng",
+    email: "ana@synthetic.invalid",
+  });
+  assert.deepEqual(
+    accountIdentityOf(
+      rows([{ ...good, first_name: null, last_name: null }]),
+      ID,
+    ),
+    { status: "ready", name: "Ana Synthetic", email: "ana@synthetic.invalid" },
+  );
+  for (const broken of [
+    [],
+    [good, good],
+    [{ ...good, attorney_id: "00000000-0000-4000-8000-0000000000c3" }],
+    [{ ...good, email: "" }],
+    [{ ...good, extra: 1 }],
+    [{ ...good, first_name: 7 }],
+  ]) {
+    assert.deepEqual(accountIdentityOf(rows(broken), ID), {
+      status: "unavailable",
+    });
+  }
+  // Through the review: a global verifier gets the account line's data; a
+  // jurisdiction-scoped one never asks.
+  const w = createWorld();
+  const a = addJurisdiction(w, 1, "SYN_A");
+  const applicant = addAttorney(w, 10, "under_review");
+  addLicense(w, applicant.attorneyId, a);
+  const reviewer = addStaff(w, 30);
+  addGrant(w, reviewer.userId);
+  const asked = [];
+  const withAccount = (authId) =>
+    staffSources(w, authId, {
+      reads: async () => ({
+        ...staffReadsFor(w, authId),
+        accountIdentityOf: async (attorneyId) => {
+          asked.push(attorneyId);
+          return rows([{ ...good, attorney_id: attorneyId }]);
+        },
+      }),
+    });
+  const review = await resolveStaffReview(
+    withAccount(reviewer.authId),
+    applicant.attorneyId,
+  );
+  assert.equal(review.status, "ready");
+  assert.deepEqual(review.account, {
+    status: "ready",
+    name: "Ana Synthetic-Ng",
+    email: "ana@synthetic.invalid",
+  });
+  const scoped = addStaff(w, 31);
+  addGrant(w, scoped.userId, { jurisdiction_id: a });
+  asked.length = 0;
+  const limited = await resolveStaffReview(
+    withAccount(scoped.authId),
+    applicant.attorneyId,
+  );
+  assert.equal(limited.status, "ready");
+  assert.equal(limited.account, null);
+  assert.deepEqual(asked, []);
+  const record = codeOf(read("app/staff/verification/record.tsx"));
+  assert.ok(record.includes('"Account",'));
+  assert.ok(record.includes("`${account.name} · ${account.email}`"));
+  const adapter = read(
+    "src/infrastructure/staff/staff-verification-adapter.ts",
+  );
+  assert.ok(
+    adapter.includes(
+      'await client.rpc("staff_attorney_account_identity", {\n              p_attorney_id: attorneyId,\n            }),',
+    ),
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Corrections after Request changes
+// ---------------------------------------------------------------------------
+
+function correctionWorld(state = "applicant") {
+  const w = createWorld();
+  const a = addJurisdiction(w, 1, "SYN_A");
+  const b = addJurisdiction(w, 2, "SYN_B");
+  const me = addAttorney(w, 10, state);
+  const flagged = addLicense(w, me.attorneyId, a, { license_number: "SYN-F" });
+  addEvidence(w, "license", flagged, { discrepancy_flag: true });
+  const matching = addLicense(w, me.attorneyId, a, { license_number: "SYN-M" });
+  addEvidence(w, "license", matching);
+  const policy = addInsurance(w, me.attorneyId, a);
+  addEvidence(w, "insurance", policy, { discrepancy_flag: true });
+  w.attorney_claim_withdrawals = [];
+  const calls = [];
+  const sources = attorneySources(w, me.authId, {
+    reads: async () => ({
+      ...attorneyReadsFor(w, me.authId),
+      claimWithdrawalsOf: async (attorneyId) => ({
+        kind: "rows",
+        rows: w.attorney_claim_withdrawals.filter(
+          (row) => row.attorney_id === attorneyId,
+        ),
+      }),
+    }),
+    writes: async () => ({
+      ...attorneyWritesFor(w, me.authId),
+      withdrawFlaggedClaim: async (...args) => {
+        calls.push(["withdraw", ...args]);
+        return { kind: "outcome", outcome: "applied" };
+      },
+      replaceFlaggedLicense: async (...args) => {
+        calls.push(["replaceLicense", ...args]);
+        return { kind: "outcome", outcome: "applied" };
+      },
+      replaceFlaggedInsurance: async (...args) => {
+        calls.push(["replaceInsurance", ...args]);
+        return { kind: "outcome", outcome: "applied" };
+      },
+    }),
+  });
+  return { w, a, b, me, flagged, matching, policy, calls, sources };
+}
+
+test("R5-5. a flagged claim (its latest evidence records a discrepancy) is corrected or withdrawn by the applicant through one fixed write naming the claim and the version read; a claim that matches, is already withdrawn, belongs to someone else, or a profile under review sends nothing", async () => {
+  const s = correctionWorld();
+  assert.deepEqual(
+    await correctFlaggedClaim(
+      s.sources,
+      form({ kind: "license", record: s.flagged.id, intent: "withdraw" }),
+    ),
+    { status: "saved" },
+  );
+  assert.deepEqual(s.calls.at(-1), [
+    "withdraw",
+    "license",
+    s.flagged.id,
+    s.flagged.updated_at,
+  ]);
+  assert.deepEqual(
+    await correctFlaggedClaim(
+      s.sources,
+      form({
+        kind: "license",
+        record: s.flagged.id,
+        intent: "replace",
+        jurisdiction_id: s.b,
+        license_number: "SYN-CORRECTED",
+        license_type: "",
+        effective_from: "2019-05-01",
+        effective_until: "",
+      }),
+    ),
+    { status: "saved" },
+  );
+  assert.deepEqual(s.calls.at(-1), [
+    "replaceLicense",
+    s.flagged.id,
+    s.flagged.updated_at,
+    {
+      jurisdiction_id: s.b,
+      license_number: "SYN-CORRECTED",
+      license_type: null,
+      effective_from: "2019-05-01",
+      effective_until: null,
+    },
+  ]);
+  assert.deepEqual(
+    await correctFlaggedClaim(
+      s.sources,
+      form({
+        kind: "insurance",
+        record: s.policy.id,
+        intent: "replace",
+        jurisdiction_id: s.a,
+        carrier_name: "Synthetic Corrected",
+        policy_reference: "",
+        coverage_type: "",
+        per_occurrence_limit: "",
+        aggregate_limit: "",
+        currency_code: "",
+        coverage_from: "",
+        coverage_until: "",
+      }),
+    ),
+    { status: "saved" },
+  );
+  assert.equal(s.calls.at(-1)[0], "replaceInsurance");
+  const sent = s.calls.length;
+  // Not flagged; already withdrawn; malformed; someone else's.
+  assert.deepEqual(
+    await correctFlaggedClaim(
+      s.sources,
+      form({ kind: "license", record: s.matching.id, intent: "withdraw" }),
+    ),
+    { status: "locked" },
+  );
+  s.w.attorney_claim_withdrawals.push({
+    id: "00000000-0000-4000-8000-0000000000d4",
+    attorney_id: s.me.attorneyId,
+    license_id: s.flagged.id,
+    insurance_record_id: null,
+    replacement_license_id: null,
+    replacement_insurance_record_id: null,
+    withdrawn_at: "2026-11-30T10:00:00Z",
+  });
+  assert.deepEqual(
+    await correctFlaggedClaim(
+      s.sources,
+      form({ kind: "license", record: s.flagged.id, intent: "withdraw" }),
+    ),
+    { status: "locked" },
+  );
+  for (const bad of [
+    { kind: "discipline", record: s.flagged.id, intent: "withdraw" },
+    { kind: "license", record: "not-an-id", intent: "withdraw" },
+    { kind: "license", record: s.flagged.id, intent: "delete" },
+  ]) {
+    assert.deepEqual(await correctFlaggedClaim(s.sources, form(bad)), {
+      status: "unavailable",
+    });
+  }
+  const other = addAttorney(s.w, 11, "applicant");
+  const theirs = addLicense(s.w, other.attorneyId, s.a);
+  addEvidence(s.w, "license", theirs, { discrepancy_flag: true });
+  assert.deepEqual(
+    await correctFlaggedClaim(
+      s.sources,
+      form({ kind: "license", record: theirs.id, intent: "withdraw" }),
+    ),
+    { status: "denied" },
+  );
+  const review = correctionWorld("under_review");
+  assert.deepEqual(
+    await correctFlaggedClaim(
+      review.sources,
+      form({ kind: "license", record: review.flagged.id, intent: "withdraw" }),
+    ),
+    { status: "locked" },
+  );
+  assert.equal(s.calls.length, sent);
+  assert.equal(review.calls.length, 0);
+});
+
+test("R5-6. the professional setup marks what the applicant may correct, keeps a withdrawn claim listed as withdrawn (no longer counted as on file), shows the replacement as corrected, and the steps render the correction with only what is safe to say", async () => {
+  const s = correctionWorld();
+  const replacement = addLicense(s.w, s.me.attorneyId, s.b, {
+    license_number: "SYN-NEW",
+  });
+  s.w.attorney_claim_withdrawals.push({
+    id: "00000000-0000-4000-8000-0000000000d5",
+    attorney_id: s.me.attorneyId,
+    license_id: s.matching.id,
+    insurance_record_id: null,
+    replacement_license_id: replacement.id,
+    replacement_insurance_record_id: null,
+    withdrawn_at: "2026-11-30T10:00:00Z",
+  });
+  const view = await resolveProfessionalSetup(s.sources);
+  assert.equal(view.status, "ready");
+  const byNumber = (n) => view.licenses.find((l) => l.licenseNumber === n);
+  assert.equal(byNumber("SYN-F").correctable, true);
+  assert.equal(byNumber("SYN-F").updatedAt, s.flagged.updated_at);
+  assert.equal(byNumber("SYN-M").correctable, false);
+  assert.deepEqual(byNumber("SYN-M").withdrawal, {
+    withdrawnAt: "2026-11-30T10:00:00Z",
+    replacementId: replacement.id,
+  });
+  assert.equal(byNumber("SYN-NEW").replacesId, s.matching.id);
+  assert.equal(view.insurance[0].correctable, true);
+  assert.equal(view.nameEditable, true);
+  assert.equal(view.canAddClaims, true);
+  const page = codeOf(read("app/attorney/professional/page.tsx"));
+  assert.ok(
+    page.includes(".filter((license) => license.correctable === true)"),
+  );
+  assert.ok(page.includes(".filter((record) => record.correctable === true)"));
+  assert.ok(page.includes("[correction wording — per review policy]"));
+  assert.ok(page.includes("doesn't match the licensing authority's record."));
+  // Never the staff's own evidence summary or reviewer.
+  assert.doesNotMatch(page, /evidence_summary|evidenceSummary|retrieved_by/);
+  const forms = codeOf(read("app/attorney/professional/forms.tsx"));
+  assert.ok(
+    forms.includes('<input type="hidden" name="intent" value="withdraw" />'),
+  );
+  assert.ok(
+    forms.includes('<input type="hidden" name="intent" value="replace" />'),
+  );
+  assert.ok(
+    forms.includes("replacing === undefined ? saveLicense : correctClaim"),
+  );
+  assert.ok(
+    forms.includes("replacing === undefined ? saveInsurance : correctClaim"),
+  );
+  // The strict withdrawal reader.
+  const ok = {
+    id: ID,
+    attorney_id: ID,
+    license_id: ID,
+    insurance_record_id: null,
+    replacement_license_id: null,
+    replacement_insurance_record_id: null,
+    withdrawn_at: "2026-11-30T10:00:00Z",
+  };
+  assert.equal(readClaimWithdrawal(ok).kind, "license");
+  for (const broken of [
+    { ...ok, insurance_record_id: ID },
+    { ...ok, license_id: null },
+    { ...ok, replacement_insurance_record_id: ID },
+    { ...ok, extra: true },
+  ]) {
+    assert.equal(readClaimWithdrawal(broken), null, JSON.stringify(broken));
+  }
+  // The staff side: withdrawn claims say so, take no evidence, and the
+  // request for more information offers the correction.
+  assert.equal(
+    claimStateOf({
+      kind: "license",
+      evidence: [{ discrepancy: true }],
+      withdrawal: { withdrawnAt: "x", replacementId: null },
+    }).label,
+    "Withdrawn by the applicant",
+  );
+  assert.equal(
+    claimStateOf({
+      kind: "insurance",
+      evidence: [],
+      withdrawal: { withdrawnAt: "x", replacementId: ID },
+    }).label,
+    "Replaced by the applicant",
+  );
+  assert.ok(
+    informationAsksOf([
+      {
+        kind: "insurance",
+        jurisdiction: "State A",
+        evidence: [{ discrepancy: true }],
+      },
+    ]).includes("Correct or withdraw your insurance · State A"),
+  );
+  const record = codeOf(read("app/staff/verification/record.tsx"));
+  assert.ok(record.includes("claims={verifiable.map((record) => ({"));
+});
+
+// ---------------------------------------------------------------------------
+// Preparing before approval; a licence after approval; insurance once
+// ---------------------------------------------------------------------------
+
+test("R5-7. under review the headline and biography are saved with the recorded name (a changed name is refused before any write); the editor shows the name and sends only the headline and biography", async () => {
+  const w = createWorld();
+  addJurisdiction(w, 1, "SYN_A");
+  const me = addAttorney(w, 10, "under_review");
+  const profile = w.attorney_profiles[0];
+  profile.display_name = "Synthetic Submitted";
+  profile.years_experience = 7;
+  const sources = attorneySources(w, me.authId);
+  const view = await resolveProfessionalSetup(sources);
+  assert.deepEqual(
+    [
+      view.detailsEditable,
+      view.nameEditable,
+      view.yearsEditable,
+      view.canAddClaims,
+    ],
+    [true, false, false, false],
+  );
+  assert.deepEqual(
+    await saveProfileDetails(
+      sources,
+      form({ headline: "Synthetic headline", bio: "Synthetic biography." }),
+    ),
+    { status: "saved" },
+  );
+  assert.deepEqual(
+    [
+      profile.display_name,
+      profile.headline,
+      profile.bio,
+      profile.years_experience,
+    ],
+    ["Synthetic Submitted", "Synthetic headline", "Synthetic biography.", 7],
+  );
+  assert.equal(
+    auditsOf(w, "attorney_profile_details_revised")[0].reason_code,
+    "presentation_only",
+  );
+  const forms = codeOf(read("app/attorney/professional/forms.tsx"));
+  assert.ok(forms.includes("props.nameEditable === false ? ("));
+  assert.ok(
+    forms.includes(
+      "Your name stays as submitted while Rosuno reviews your application.",
+    ),
+  );
+});
+
+test("R5-8. an approved attorney adds a licence or a policy (never revises one); a new policy names several of the attorney's jurisdictions, one claim each through the same write, each chosen once and every one allowed", async () => {
+  const w = createWorld();
+  const a = addJurisdiction(w, 1, "SYN_A");
+  const b = addJurisdiction(w, 2, "SYN_B");
+  const me = addAttorney(w, 10, "approved");
+  const sources = attorneySources(w, me.authId);
+  const POLICY = (jurisdictions, extra = {}) =>
+    form({
+      record: "",
+      jurisdiction_id: jurisdictions,
+      carrier_name: "Synthetic Carrier",
+      policy_reference: "SYN-POL",
+      coverage_type: "",
+      per_occurrence_limit: "",
+      aggregate_limit: "",
+      currency_code: "",
+      coverage_from: "2026-01-01",
+      coverage_until: "2026-12-31",
+      ...extra,
+    });
+  assert.deepEqual(await saveInsuranceClaim(sources, POLICY([a, b])), {
+    status: "saved",
+  });
+  assert.deepEqual(
+    w.insurance_records.map((r) => [
+      r.jurisdiction_id,
+      r.carrier_name,
+      r.policy_reference,
+    ]),
+    [
+      [a, "Synthetic Carrier", "SYN-POL"],
+      [b, "Synthetic Carrier", "SYN-POL"],
+    ],
+  );
+  assert.equal(auditsOf(w, "attorney_claim_recorded").length, 2);
+  for (const bad of [[], [a, a], [a, "00000000-0000-4000-8000-0000000000e9"]]) {
+    const refused = await saveInsuranceClaim(sources, POLICY(bad));
+    assert.equal(refused.status, "invalid", JSON.stringify(bad));
+    assert.deepEqual(Object.keys(refused.fieldErrors), ["jurisdiction_id"]);
+  }
+  assert.equal(w.insurance_records.length, 2);
+  assert.deepEqual(
+    await saveLicenseClaim(
+      sources,
+      form({
+        record: "",
+        jurisdiction_id: b,
+        license_number: "SYN-B-1",
+        license_type: "",
+        effective_from: "",
+        effective_until: "",
+      }),
+    ),
+    { status: "saved" },
+  );
+  const added = w.licenses.at(-1);
+  assert.deepEqual(
+    await saveInsuranceClaim(
+      sources,
+      POLICY(a, { record: w.insurance_records[0].id }),
+    ),
+    { status: "locked" },
+  );
+  assert.deepEqual(
+    await saveLicenseClaim(
+      sources,
+      form({
+        record: added.id,
+        jurisdiction_id: b,
+        license_number: "SYN-B-2",
+        license_type: "",
+        effective_from: "",
+        effective_until: "",
+      }),
+    ),
+    { status: "locked" },
+  );
+  const page = codeOf(read("app/attorney/professional/page.tsx"));
+  assert.ok(page.includes('<div id="add-claims" className="stack">'));
+  assert.ok(page.includes('<StickyDisclosure summary="Add a licence">'));
+  assert.ok(page.includes('<StickyDisclosure summary="Add insurance">'));
+  const compliance = codeOf(read("app/attorney/compliance/page.tsx"));
+  assert.ok(compliance.includes('href="/attorney/professional#add-claims"'));
+  const forms = codeOf(read("app/attorney/professional/forms.tsx"));
+  assert.ok(
+    forms.includes(
+      'name="jurisdiction_id"\n                value={option.value}',
+    ),
+  );
+});
+
+test("R5-9. fees before approval: the offers page and the status hub say they are prepared now and shown to nobody until the profile is approved and listed; Talk Now still waits for approval", () => {
+  const offers = codeOf(read("app/attorney/offers/page.tsx"));
+  assert.ok(offers.includes('{view.stage === "approved" ? null : ('));
+  assert.ok(
+    offers.includes('<Alert tone="information" title="Prepare your fees now">'),
+  );
+  const status = codeOf(read("app/attorney/application/page.tsx"));
+  assert.ok(status.includes('{approved ? "Off" : "Not available yet"}'));
+  assert.ok(
+    status.includes(
+      "Needs an approved application, verification, eligibility and setup.",
+    ),
+  );
+  assert.ok(status.includes('{approved ? "To do" : "Can be prepared now"}'));
+});
+
+// ---------------------------------------------------------------------------
+// Names; jurisdiction states; the migrations' house rules
+// ---------------------------------------------------------------------------
+
+test("R5-10. registration keeps the first and last names as typed (outer white space removed) beside the joined display name, and writes them with the pending User only when given", () => {
+  const data = new FormData();
+  data.set("first_name", "  Ana María ");
+  data.set("last_name", "\tO’Neil-Ng ");
+  data.set("agreement", "accepted");
+  const valid = validateRegistrationDetails(data);
+  assert.equal(valid.ok, true);
+  assert.deepEqual(
+    [valid.value.displayName, valid.value.firstName, valid.value.lastName],
+    ["Ana María O’Neil-Ng", "Ana María", "O’Neil-Ng"],
+  );
+  const provisioning = read(
+    "src/infrastructure/identity/registration-provisioning.ts",
+  );
+  assert.ok(
+    provisioning.includes(
+      "...(names === undefined\n              ? {}\n              : { first_name: names.firstName, last_name: names.lastName }),",
+    ),
+  );
+});
+
+test("R5-11. a jurisdiction where Rosuno is paused (restricted or suspended) is its own listing gap, never the waitlist's words", () => {
+  const row = {
+    jurisdictionId: ID,
+    waitlist: false,
+    listed: false,
+    namePresentable: true,
+    assessment: "eligible",
+    factors: [],
+    practiceAreas: [],
+    publicOffers: 0,
+    offeredWindow: false,
+  };
+  assert.deepEqual(listingGapsOf(row, true), [{ kind: "paused" }]);
+  assert.deepEqual(listingGapsOf(row), [{ kind: "pending" }]);
+  assert.deepEqual(listingGapsOf({ ...row, waitlist: true }, true), [
+    { kind: "waitlist" },
+  ]);
+  const text = gapText(
+    { kind: "paused" },
+    { jurisdiction: "State B", approved: true, licenseNumber: () => null },
+  );
+  assert.equal(text.title, "Rosuno isn’t taking requests in State B right now");
+  assert.equal(text.href, null);
+});
+
+test("R5-12. the five migrations follow the house rules: a DEV-001 program header, every security definer pinned to pg_catalog, pg_temp, every new function revoked from public, anon, authenticated and service_role before any grant, no actor argument, aal2 through the existing helpers, and no style or inline HTML in the changed pages", () => {
+  const dir = new URL("supabase/migrations/", repoRoot);
+  const files = readdirSync(dir).filter((f) => f.startsWith("20261210"));
+  assert.deepEqual(files.sort(), [
+    "20261210010000_dev_001_application_decline.sql",
+    "20261210020000_dev_001_claim_corrections.sql",
+    "20261210030000_dev_001_prepare_and_add_licence.sql",
+    "20261210040000_dev_001_jurisdiction_marketplace_states.sql",
+    "20261210050000_dev_001_account_names_and_staff_identity.sql",
+  ]);
+  for (const file of files) {
+    const text = readFileSync(new URL(file, dir), "utf8");
+    assert.match(
+      text,
+      /^-- DEV-001 engineering program \(WI-P2-DEV-001-ENGINEERING-PROGRAM, DEC-20261125-DEV-001-ENGINEERING-PROGRAM\)/,
+      file,
+    );
+    for (const definer of text.matchAll(/security definer\n(set [^\n]+)/g)) {
+      assert.equal(definer[1], "set search_path = pg_catalog, pg_temp", file);
+    }
+    for (const created of text.matchAll(
+      /^create function public\.([a-z_]+)\(/gm,
+    )) {
+      assert.match(
+        text,
+        new RegExp(
+          `revoke all on function public\\.${created[1]}\\([^;]*\\)\\s*from public, anon, authenticated, service_role;`,
+        ),
+        `${file}: ${created[1]}`,
+      );
+    }
+    assert.doesNotMatch(text, /p_actor|p_user_id|p_staff_id|p_reviewer/, file);
+  }
+  const corrections = readFileSync(
+    new URL("20261210020000_dev_001_claim_corrections.sql", dir),
+    "utf8",
+  );
+  assert.ok(
+    corrections.includes(
+      "v_profile := public.lock_current_attorney_profile(false);",
+    ),
+  );
+  const identity = readFileSync(
+    new URL("20261210050000_dev_001_account_names_and_staff_identity.sql", dir),
+    "utf8",
+  );
+  assert.ok(
+    identity.includes(
+      "and public.has_manage_attorney_verification_scope(null, false)",
+    ),
+  );
+  for (const page of [
+    "app/staff/verification/record.tsx",
+    "app/staff/verification/forms.tsx",
+    "app/attorney/professional/page.tsx",
+    "app/attorney/professional/forms.tsx",
+    "app/attorney/application/page.tsx",
+    "app/attorney/compliance/page.tsx",
+    "app/attorney/offers/page.tsx",
+  ]) {
+    assert.doesNotMatch(read(page), /style=\{|dangerouslySetInnerHTML/, page);
+  }
+});
