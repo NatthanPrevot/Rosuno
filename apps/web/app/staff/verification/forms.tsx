@@ -45,6 +45,14 @@
 // "Something else" and a message, and posts to requestInformation, which
 // composes the one message the existing request for more information
 // carries. Every choice starts empty: nothing is chosen for the reviewer.
+//
+// DEV-001 release 5 (the owner's directive: "Approve application. Request
+// changes. Decline application."): "Decline application" confirms in the
+// same dialog, with a required message to the applicant (what they will
+// read) and an optional staff note, and posts the existing stage change
+// with the decline intent; the server decides again (under review only,
+// never the reviewer's own profile, at aal2). A declined application is
+// removed, which is final.
 
 import { useActionState, useEffect, useMemo, useState } from "react";
 
@@ -688,6 +696,7 @@ const INTENT_LABELS: Readonly<Record<ReviewIntent, string>> = {
   approve: "Approve application",
   request_information: "Return to the applicant for more information",
   suspend: "Suspend the profile",
+  decline: "Decline application",
 };
 
 const INTENT_BODIES: Readonly<Record<ReviewIntent, string>> = {
@@ -697,6 +706,8 @@ const INTENT_BODIES: Readonly<Record<ReviewIntent, string>> = {
     "The application goes back to the applicant with your message.",
   suspend:
     "While it is suspended the attorney can't use the attorney workspace or take requests.",
+  decline:
+    "The application is declined and the attorney profile is removed. This is final: it can't be reopened here, and the applicant can only apply again through Rosuno support.",
 };
 
 // DEV-001 pass 11 (PASS3 S-APP-4): once a stage decision is recorded, what
@@ -709,6 +720,8 @@ const ATTORNEY_NOW_SEES: Readonly<Record<ReviewIntent, string>> = {
     "More information requested, with your message: “Your application is back with you. Update what review staff asked for in your professional details, then submit it again.”",
   suspend:
     "Suspended: “While it is suspended you can’t use the attorney workspace or take requests.”",
+  decline:
+    "Declined, with your message: “Your application wasn’t approved.” They’re told that applying again goes through Rosuno support.",
 };
 
 // DEV-001 release 4 (pass 15a): a decision of the record's decision bar
@@ -720,7 +733,7 @@ export function StageDecision({
   intent,
 }: {
   readonly attorney: string;
-  readonly intent: Exclude<ReviewIntent, "request_information">;
+  readonly intent: Exclude<ReviewIntent, "request_information" | "decline">;
 }) {
   const [state, formAction, pending] = useForm(changeStage);
   const [open, setOpen] = useState(false);
@@ -768,6 +781,72 @@ export function StageDecision({
         </ConfirmDialog>
       ) : null}
       <StageOutcome state={state} intent={intent} />
+    </form>
+  );
+}
+
+// DEV-001 release 5: "Decline application": the bar's button opens the
+// confirmation dialog, which needs the message the applicant will read (at
+// most 1000 characters, as a request for more information) and takes an
+// optional staff note; its confirming button submits the existing stage
+// change with the decline intent, and the server decides again.
+export function DeclineDecision({ attorney }: { readonly attorney: string }) {
+  const [state, formAction, pending] = useForm(changeStage);
+  const [open, setOpen] = useState(false);
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    if (state.status !== "idle" && state.status !== "invalid") {
+      setOpen(false);
+    }
+  }, [state]);
+  return (
+    <form action={formAction} className="st-decform">
+      <input type="hidden" name="attorney" value={attorney} />
+      <input type="hidden" name="intent" value="decline" />
+      <button
+        className="btn btn-line btn-sm"
+        type="button"
+        disabled={pending}
+        onClick={() => setOpen(true)}
+      >
+        Decline application
+      </button>
+      {open ? (
+        <ConfirmDialog
+          id="stage-decline-title"
+          title={INTENT_LABELS.decline}
+          keepLabel="Keep reviewing"
+          confirmLabel={INTENT_LABELS.decline}
+          onKeep={() => setOpen(false)}
+          pending={pending}
+          destructive
+        >
+          <Stack>
+            <p>{INTENT_BODIES.decline}</p>
+            <TextAreaField
+              id="stage-decline-message"
+              name="message"
+              label="Message to the applicant (required)"
+              hint={`The applicant reads this on their application page · ${message.length} / 1000`}
+              value={message}
+              onChange={(event) => setMessage(event.currentTarget.value)}
+              maxLength={1000}
+              rows={4}
+              required
+              errors={errorsOf(state, "message")}
+            />
+            <TextAreaField
+              id="stage-decline-note"
+              name="note"
+              label="Staff note (optional, staff only)"
+              maxLength={500}
+              rows={3}
+              errors={errorsOf(state, "note")}
+            />
+          </Stack>
+        </ConfirmDialog>
+      ) : null}
+      <StageOutcome state={state} intent="decline" />
     </form>
   );
 }

@@ -41,6 +41,15 @@
 // at the panel's foot (Approve, Request more information, Not approved,
 // Determine eligibility, Suspend once approved), each not available with
 // its reason when the existing rules do not allow it.
+//
+// DEV-001 release 5 (the owner's directive of 2026-11-30): "Decline
+// application" replaces the disabled "Not approved" and confirms with a
+// required message to the applicant; the application record names the
+// account the application belongs to ("Account: name · email", from the
+// global verifier's own read); and a licence or insurance claim the
+// applicant withdrew or replaced after a flag stays on the record with
+// that fact (and the claim that replaced it), takes no further evidence,
+// and is never offered in the evidence form.
 
 import type { ReactNode } from "react";
 
@@ -97,6 +106,7 @@ import {
 } from "../../../src/presentation/staff-workspace.tsx";
 import {
   ArtifactDownload,
+  DeclineDecision,
   DeterminationForm,
   DisciplineForm,
   EvidenceForm,
@@ -228,8 +238,26 @@ export function ApplicationRecord({
 }) {
   const profile = view.profile;
   const { photo, listedNow } = data;
-  const titleOf = (recordId: string) =>
-    view.records.find((record) => record.id === recordId)?.title ?? "A record";
+  // DEV-001 release 5: a withdrawn claim says so wherever it is named.
+  const titleOf = (recordId: string) => {
+    const record = view.records.find((entry) => entry.id === recordId);
+    if (record === undefined) {
+      return "A record";
+    }
+    return record.withdrawal === undefined || record.withdrawal === null
+      ? record.title
+      : `${record.title} (withdrawn)`;
+  };
+  const withdrawn = (record: (typeof view.records)[number]) =>
+    record.withdrawal !== undefined && record.withdrawal !== null;
+  const claimNamed = (recordId: string | null | undefined) => {
+    const record =
+      recordId === null || recordId === undefined
+        ? undefined
+        : view.records.find((entry) => entry.id === recordId);
+    return record === undefined ? "another claim" : claimTitleOf(record);
+  };
+  const account = view.account ?? null;
   const assessmentOf = (jurisdictionId: string | null) =>
     view.assessments.find((entry) => entry.jurisdictionId === jurisdictionId);
   const claims = view.records.filter(
@@ -239,6 +267,11 @@ export function ApplicationRecord({
     (record) => record.kind === "practice_area_authorisation",
   );
   const findingsOpen = view.records.some((record) => record.canRecordFinding);
+  // DEV-001 release 5: a withdrawn claim is never offered in the evidence
+  // form (the database refuses evidence on it).
+  const verifiable = claims.filter(
+    (record) => record.withdrawal === undefined || record.withdrawal === null,
+  );
   const status =
     profile === null
       ? null
@@ -272,6 +305,8 @@ export function ApplicationRecord({
       <StageDecision attorney={view.attorneyId} intent="approve" />
     ) : decision.key === "suspend" ? (
       <StageDecision attorney={view.attorneyId} intent="suspend" />
+    ) : decision.key === "decline" ? (
+      <DeclineDecision attorney={view.attorneyId} />
     ) : decision.key === "request_information" ? (
       <a className="btn btn-line btn-sm" href="#staff-review-information">
         Request more information
@@ -486,10 +521,11 @@ export function ApplicationRecord({
         <p className="st-emd">
           Listing follows the current assessment, never a recorded
           determination: the attorney is listed in a jurisdiction once its
-          assessment is eligible, the jurisdiction isn&apos;t on the waitlist
-          and their public name can be shown. Recording a determination keeps a
-          dated record only. Offers and hours are set by the attorney; they
-          decide what clients can book, not whether the profile is listed.
+          assessment is eligible, the jurisdiction isn&apos;t on the waitlist,
+          restricted or suspended, and their public name can be shown. Recording
+          a determination keeps a dated record only. Offers and hours are set by
+          the attorney; they decide what clients can book, not whether the
+          profile is listed.
         </p>
       </Block>
       {profile === null ? (
@@ -503,6 +539,15 @@ export function ApplicationRecord({
         <Block title="Application record" id="staff-review-application">
           <KeyValues
             items={[
+              // DEV-001 release 5: the account the application belongs to.
+              [
+                "Account",
+                account === null || account.status !== "ready"
+                  ? "The account couldn't be read right now"
+                  : account.name === null
+                    ? account.email
+                    : `${account.name} · ${account.email}`,
+              ],
               [
                 "Submitted",
                 submittedAt === null ? (
@@ -557,7 +602,11 @@ export function ApplicationRecord({
             {claims.map((record) => (
               <ItemRow
                 key={record.id}
-                title={claimTitleOf(record)}
+                title={
+                  withdrawn(record)
+                    ? `${claimTitleOf(record)} (withdrawn)`
+                    : claimTitleOf(record)
+                }
                 detail={
                   datesInWords(
                     record.details
@@ -647,6 +696,27 @@ export function ApplicationRecord({
                   title={claimTitleOf(record)}
                   status={state}
                 >
+                  {/* DEV-001 release 5: a withdrawn or replaced claim, and
+                      the corrected claim that replaced one. */}
+                  {record.withdrawal === undefined ||
+                  record.withdrawal === null ? null : (
+                    <p className="st-itemd">
+                      {"Withdrawn by the applicant "}
+                      <LocalTime
+                        at={record.withdrawal.withdrawnAt}
+                        style="day-time"
+                      />
+                      {record.withdrawal.replacementId === null
+                        ? ". Kept on the record with its evidence; it takes no further evidence."
+                        : `. Replaced by ${claimNamed(record.withdrawal.replacementId)}; kept on the record with its evidence.`}
+                    </p>
+                  )}
+                  {record.replacesId === undefined ||
+                  record.replacesId === null ? null : (
+                    <p className="st-itemd">
+                      {`Corrected claim, replacing ${claimNamed(record.replacesId)}.`}
+                    </p>
+                  )}
                   {record.evidence.length === 0 ? (
                     <p className="st-itemd">
                       No verification evidence recorded
@@ -697,7 +767,7 @@ export function ApplicationRecord({
           <p className="st-emd">There is no record in your scope to verify.</p>
         ) : findingsOpen ? (
           <EvidenceForm
-            claims={claims.map((record) => ({
+            claims={verifiable.map((record) => ({
               kind: record.kind,
               id: record.id,
               label: claimTitleOf(record),

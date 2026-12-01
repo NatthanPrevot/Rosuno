@@ -132,6 +132,16 @@ export function claimStateOf(record: RecordView): Label {
         return { label: "Recorded", tone: "neutral" };
     }
   }
+  // DEV-001 release 5: a claim the applicant withdrew after a flag.
+  if (record.withdrawal !== undefined && record.withdrawal !== null) {
+    return {
+      label:
+        record.withdrawal.replacementId === null
+          ? "Withdrawn by the applicant"
+          : "Replaced by the applicant",
+      tone: "neutral",
+    };
+  }
   const latest = record.evidence[0];
   if (latest === undefined) {
     return { label: "Claimed · no evidence yet", tone: "neutral" };
@@ -150,7 +160,9 @@ export function claimStateOf(record: RecordView): Label {
 // design's document asks (a certificate of good standing, the insurance
 // declarations page, more detail about a discipline record) are not offered:
 // the applicant has no way to upload or reply to them yet. "Something else"
-// and the message stay for anything else.
+// and the message stay for anything else. DEV-001 release 5: a claim whose
+// latest evidence records a discrepancy can now be corrected or withdrawn by
+// the applicant, so it is offered too (never one already withdrawn).
 export function informationAsksOf(records: readonly RecordView[]): string[] {
   const asks: string[] = [];
   const add = (ask: string) => {
@@ -158,9 +170,15 @@ export function informationAsksOf(records: readonly RecordView[]): string[] {
       asks.push(ask);
     }
   };
+  const flagged = (record: RecordView) =>
+    record.evidence[0]?.discrepancy === true &&
+    (record.withdrawal === undefined || record.withdrawal === null);
   for (const record of records) {
     if (record.kind === "license" && record.evidence.length === 0) {
       add(`Check and correct your licence details · ${record.jurisdiction}`);
+    }
+    if (record.kind === "license" && flagged(record)) {
+      add(`Correct or withdraw your licence · ${record.jurisdiction}`);
     }
   }
   const insurance = records.filter((record) => record.kind === "insurance");
@@ -170,6 +188,9 @@ export function informationAsksOf(records: readonly RecordView[]): string[] {
   for (const record of insurance) {
     if (record.evidence.length === 0) {
       add(`Check and correct your insurance details · ${record.jurisdiction}`);
+    }
+    if (flagged(record)) {
+      add(`Correct or withdraw your insurance · ${record.jurisdiction}`);
     }
   }
   add("Complete your profile: name, headline and about you");
@@ -197,8 +218,10 @@ export const EVIDENCE_RESULT_LABELS: Readonly<Record<EvidenceResult, string>> =
 // The record's decisions, in the design's order, each available or not
 // with the reason. The intents offered are the use case's own (from the
 // profile stage); nothing here widens them.
+// DEV-001 release 5: "Decline application" (the owner's directive) takes the
+// place of the disabled "Not approved".
 export type DecisionKey =
-  "approve" | "request_information" | "not_approved" | "suspend" | "determine";
+  "approve" | "request_information" | "decline" | "suspend" | "determine";
 
 export type Decision = {
   readonly key: DecisionKey;
@@ -211,7 +234,7 @@ export const DECISION_LABELS: Readonly<Record<DecisionKey, string>> =
   Object.freeze({
     approve: "Approve application",
     request_information: "Request more information",
-    not_approved: "Not approved",
+    decline: "Decline application",
     suspend: "Suspend",
     determine: "Determine eligibility",
   });
@@ -268,13 +291,7 @@ export function decisionsOf({
   const decisions: Decision[] = [
     intent("approve"),
     intent("request_information"),
-    {
-      key: "not_approved",
-      label: DECISION_LABELS.not_approved,
-      available: false,
-      reason:
-        "The records have no “not approved” decision yet; return the application for more information instead.",
-    },
+    intent("decline"),
   ];
   if (stage === "approved") {
     decisions.push(intent("suspend"));

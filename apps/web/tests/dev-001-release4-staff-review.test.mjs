@@ -544,7 +544,9 @@ test("R15A-10. the information request's standard items come from the claims, an
   ]);
   // A claim with evidence recorded can't be changed by the applicant, so it
   // is not offered; without insurance, adding it is; a discipline record
-  // offers nothing the applicant can do.
+  // offers nothing the applicant can do. DEV-001 release 5
+  // (20261210020000): a claim whose latest evidence records a discrepancy
+  // can now be corrected or withdrawn by the applicant, so that is offered.
   assert.deepEqual(
     informationAsksOf([
       {
@@ -561,9 +563,30 @@ test("R15A-10. the information request's standard items come from the claims, an
       },
     ]),
     [
+      "Correct or withdraw your licence · State A",
       "Add your professional liability insurance",
       "Complete your profile: name, headline and about you",
     ],
+  );
+  // DEV-001 release 5: evidence that matches offers nothing, and a claim
+  // already withdrawn is never offered again.
+  assert.deepEqual(
+    informationAsksOf([
+      {
+        kind: "license",
+        jurisdiction: "State A",
+        title: "License 1",
+        evidence: [{ discrepancy: false }],
+      },
+      {
+        kind: "insurance",
+        jurisdiction: "State B",
+        title: "Insurance",
+        evidence: [{ discrepancy: true }],
+        withdrawal: { withdrawnAt: "2026-11-30T10:00:00Z", replacementId: null },
+      },
+    ]),
+    ["Complete your profile: name, headline and about you"],
   );
   for (const ask of informationAsksOf(records)) {
     assert.doesNotMatch(ask, /certificate|declarations|discipline|upload/i);
@@ -621,10 +644,14 @@ test("R15A-10. the information request's standard items come from the claims, an
 test("R15A-11. the decision bar offers only the use case's own stage changes; every other decision is not available with its reason", () => {
   const byKey = (decisions) =>
     Object.fromEntries(decisions.map((d) => [d.key, d]));
+  // DEV-001 release 5 (20261210010000; the owner's directive "Approve
+  // application. Request changes. Decline application."): "Decline
+  // application" replaces the disabled "Not approved"; it is available
+  // exactly when the use case offers the decline from the stage.
   const review = byKey(
     decisionsOf({
       stage: "under_review",
-      transitions: ["approve", "request_information"],
+      transitions: ["approve", "request_information", "decline"],
       assessments: 1,
       recordable: true,
     }),
@@ -632,14 +659,25 @@ test("R15A-11. the decision bar offers only the use case's own stage changes; ev
   assert.deepEqual(Object.keys(review), [
     "approve",
     "request_information",
-    "not_approved",
+    "decline",
     "determine",
   ]);
   assert.equal(review.approve.available, true);
   assert.equal(review.request_information.available, true);
   assert.equal(review.determine.available, true);
-  assert.equal(review.not_approved.available, false);
-  assert.match(review.not_approved.reason, /no “not approved” decision/);
+  assert.equal(review.decline.available, true);
+  assert.equal(review.decline.label, "Decline application");
+  assert.equal(review.decline.reason, null);
+  const notOffered = byKey(
+    decisionsOf({
+      stage: "under_review",
+      transitions: ["approve", "request_information"],
+      assessments: 1,
+      recordable: true,
+    }),
+  );
+  assert.equal(notOffered.decline.available, false);
+  assert.equal(typeof notOffered.decline.reason, "string");
   const returned = byKey(
     decisionsOf({
       stage: "applicant",
@@ -650,6 +688,10 @@ test("R15A-11. the decision bar offers only the use case's own stage changes; ev
   );
   assert.equal(returned.approve.available, false);
   assert.match(returned.approve.reason, /with the applicant/);
+  // DEV-001 release 5: a returned application can't be declined until it is
+  // submitted again.
+  assert.equal(returned.decline.available, false);
+  assert.match(returned.decline.reason, /with the applicant/);
   assert.match(returned.determine.reason, /No jurisdiction in your scope/);
   const approved = byKey(
     decisionsOf({

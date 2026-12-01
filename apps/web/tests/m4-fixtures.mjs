@@ -923,6 +923,8 @@ const TRANSITIONS = {
   approve: ["under_review", "approved"],
   request_information: ["under_review", "applicant"],
   suspend: ["approved", "suspended"],
+  // DEV-001 release 5 (20261210010000): a declined application is removed.
+  decline: ["under_review", "removed"],
 };
 const RESOURCE_OF = {
   license: "license",
@@ -1425,7 +1427,14 @@ export function staffWritesFor(world, authId) {
           after:
             intent === "request_information"
               ? { profile_state: to, message_to_applicant: message }
-              : { profile_state: to, staff_note: note },
+              : intent === "decline"
+                ? // DEV-001 release 5: the message and the staff note.
+                  {
+                    profile_state: to,
+                    message_to_applicant: message,
+                    staff_note: note,
+                  }
+                : { profile_state: to, staff_note: note },
           reasonCode: `staff_review_${intent}`,
         }),
       );
