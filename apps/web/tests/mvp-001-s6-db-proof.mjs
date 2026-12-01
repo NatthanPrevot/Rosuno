@@ -1649,6 +1649,10 @@ async function inventoryChecks() {
         // DEV-001 pass 5 re-pin: and exactly the two public photo reads of the
         // attorney profile photo migration (20261203050000).
         "attorney_profile_photo_content(uuid,text)",
+        // DEV-001 release 6 (pass 17b) re-pin: and exactly the two public
+        // reads of the later registered public booking starts migration
+        // (20261212010000; inventoried by the DEV-001 release 6 proof).
+        "public_attorney_booking_starts(uuid,uuid,text,integer,timestamp with time zone,timestamp with time zone)",
         "public_attorney_directory(uuid,uuid,text,integer)",
         // DEV-001 pass 6 re-pin: and exactly the three public reads of the
         // discovery refinements migration (20261204010000).
@@ -1661,6 +1665,8 @@ async function inventoryChecks() {
         "public_attorney_profile(uuid,uuid)",
         "public_attorney_reviews(uuid)",
         "public_directory_card_details(uuid,uuid[])",
+        // DEV-001 release 6 (pass 17b) re-pin (see above).
+        "public_directory_card_ratings(uuid,uuid[])",
         "public_discovery_filters()",
         "public_discovery_offer_options(uuid)",
         // DEV-001 pass 7 re-pin: and exactly the public read of the

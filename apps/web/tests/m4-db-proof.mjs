@@ -1652,6 +1652,11 @@ function probes() {
           "client_payment_receipt:s",
           // MVP-001 S11 pass 2B (see attorney_compliance_records above).
           "client_payments:s",
+          // DEV-001 release 6, pass 17b (20261212010000): the client's own
+          // Referral's attorney and jurisdiction (authenticated;
+          // client_request_review's authorization; stable), which writes
+          // nothing.
+          "client_referral_booking:s",
           // DEV-001 (20261202020000): the client's own Referral's practice
           // area (authenticated; client_request_review's authorization;
           // stable), which writes nothing.
@@ -1855,6 +1860,10 @@ function probes() {
           "production_financial_gate:s",
           // MVP-001 S5 re-pin (20261121020000): the three public discovery
           // reads (anon and authenticated), stable, which write nothing.
+          // DEV-001 release 6, pass 17b (20261212010000): the public
+          // booking start times and the directory card's rating (anon and
+          // authenticated), stable, which write nothing.
+          "public_attorney_booking_starts:s",
           "public_attorney_directory:s",
           // DEV-001 pass 6 (20261204010000): the directory with the client's
           // offer refinements and the two public reads of the menus' choices
@@ -1873,6 +1882,8 @@ function probes() {
           // published reviews (anon and authenticated), which writes nothing.
           "public_attorney_reviews:s",
           "public_directory_card_details:s",
+          // DEV-001 release 6, pass 17b (see public_attorney_booking_starts).
+          "public_directory_card_ratings:s",
           "public_discovery_filters:s",
           "public_discovery_offer_options:s",
           // DEV-001 pass 7 (20261205020000): the public read of the practice

@@ -1463,7 +1463,7 @@ async function visibilityChecks() {
 
 async function cardChecks() {
   await check(
-    "DF-6 card details: for listed attorneys in the order given, the offers equal public_attorney_offers and the next window equals the profile's first upcoming window; unlisted (suspended), waitlisted and unknown ids are omitted alike; 21 ids, a null id, a duplicate or an empty list answer nothing",
+    "DF-6 card details: for listed attorneys in the order given, the offers equal public_attorney_offers and the next window is the first bookable start at or after the profile's first upcoming window (DEV-001 release 6: the half-hour grid); unlisted (suspended), waitlisted and unknown ids are omitted alike; 21 ids, a null id, a duplicate or an empty list answer nothing",
     () => {
       const ids = [
         world.named.lena.profile,
@@ -1493,10 +1493,19 @@ async function cardChecks() {
         const first = profile.upcoming_windows[0]?.starts_at ?? null;
         // The first window starts at the minimum notice from now, so the
         // two reads (a moment apart) agree within a few seconds.
+        // DEV-001 release 6 (pass 17b) re-pin: the later registered public
+        // booking starts migration (20261212010000) makes the card's next
+        // window the first bookable start: the first half-hour grid instant
+        // at or after the profile's first upcoming window start (these
+        // attorneys are available all day, so it is that window's start
+        // rounded up to the grid, read a moment apart).
+        const grid = (t) => Math.ceil(t / 1800000) * 1800000;
         assert.equal(row.next_window_start === null, first === null);
         if (first !== null) {
+          const next = ms(row.next_window_start);
+          assert.equal(next % 1800000, 0, row.attorney_id);
           assert.ok(
-            Math.abs(ms(row.next_window_start) - ms(first)) < 5000,
+            next === grid(ms(first) - 5000) || next === grid(ms(first) + 5000),
             row.attorney_id,
           );
         }
