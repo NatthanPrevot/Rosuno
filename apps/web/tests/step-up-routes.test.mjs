@@ -34,6 +34,7 @@ import {
 } from "./step-up-fixtures.mjs";
 // DEV-001 pass 7: each page names its own route to the step-up gate.
 import { stepUpPrefixOf } from "./step-up-gate-pins.mjs";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -747,6 +748,9 @@ function harness(prefix, stubbed) {
   after(() => rmSync(directory, { recursive: true, force: true }));
   const target = (name) => pathToFileURL(join(directory, name)).href;
   const write = (name, text) => writeFileSync(join(directory, name), text);
+  // DEV-001 release 6 (pass 17a): the first-party link, linked to the
+  // stand-ins of next/link and next/navigation (./app-link-fixture.mjs).
+  const appLink = writeAppLink(directory);
   write("wiring.mjs", WIRING);
   write("next-server.mjs", NEXT_SERVER);
   write("next-navigation.mjs", NEXT_NAVIGATION);
@@ -767,6 +771,7 @@ function harness(prefix, stubbed) {
     if (Object.hasOwn(stubs, specifier)) return target(stubs[specifier]);
     assert.ok(specifier.startsWith("."), `${from}: ${specifier}`);
     const path = posix.normalize(posix.join(posix.dirname(from), specifier));
+    if (path === "src/presentation/app-link.tsx") return appLink;
     if (Object.hasOwn(stubs, path)) return target(stubs[path]);
     assert.ok(!path.startsWith("src/infrastructure/"), `${from}: ${path}`);
     return path.startsWith("src/application/") ? real(path) : build(path);

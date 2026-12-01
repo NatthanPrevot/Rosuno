@@ -8,6 +8,7 @@
 
 import type { ReactNode } from "react";
 
+import { AppLink } from "./app-link.tsx";
 import { SitePage, type SiteSession } from "./site-chrome.tsx";
 
 // The public pages, in navigation order (MBS section 18.1).
@@ -34,14 +35,14 @@ export function PublicNavigation({ current }: { readonly current?: string }) {
     >
       <span className="lbl-sm l-p0-10-8">Rosuno</span>
       {PUBLIC_NAVIGATION.map((entry) => (
-        <a
+        <AppLink
           className={entry.href === current ? "nav-i on" : "nav-i"}
           key={entry.href}
           href={entry.href}
           aria-current={entry.href === current ? "page" : undefined}
         >
           <span>{entry.label}</span>
-        </a>
+        </AppLink>
       ))}
     </nav>
   );
@@ -215,24 +216,24 @@ export function PublicContentPage({
             <p className="lead l-mt16">{statement}</p>
             {actions.length === 0 ? (
               <p className="l-mt32">
-                <a className="btn btn-line" href="/">
+                <AppLink className="btn btn-line" href="/">
                   Return to the home page
-                </a>
+                </AppLink>
               </p>
             ) : (
               <div className="rz-content-actions">
                 {actions.map((action, index) => (
-                  <a
+                  <AppLink
                     key={action.href}
                     className={index === 0 ? "btn btn-ink" : "btn btn-line"}
                     href={action.href}
                   >
                     {action.label}
-                  </a>
+                  </AppLink>
                 ))}
-                <a className="btn btn-quiet" href="/">
+                <AppLink className="btn btn-quiet" href="/">
                   Return to the home page
-                </a>
+                </AppLink>
               </div>
             )}
             {Illustration === null ? null : <Illustration />}

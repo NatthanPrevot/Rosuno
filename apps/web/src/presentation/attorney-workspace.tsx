@@ -33,6 +33,7 @@ import type {
   ConsultationOutcome,
   RequestOutcome,
 } from "../application/participant-workspaces.ts";
+import { AppLink } from "./app-link.tsx";
 import type { Tone } from "./design-system.tsx";
 
 export type AttorneySection =
@@ -272,14 +273,14 @@ function ApplicantSidebar({ current }: { readonly current: string | null }) {
   return (
     <aside className="w-side" data-rz="attorney.sidebar" aria-label="Workspace">
       <div className="w-brand">
-        <a
+        <AppLink
           className="brand"
           data-rz="attorney.sidebar.brand"
           href="/"
           aria-label="Rosuno home — open the public site"
         >
           <span className="mark" aria-hidden="true"></span>rosuno
-        </a>
+        </AppLink>
         <span className="xs subtle">for attorneys</span>
       </div>
       <nav
@@ -290,14 +291,14 @@ function ApplicantSidebar({ current }: { readonly current: string | null }) {
         <div className="aw-ngroup">
           <p className="w-ng">Your application</p>
           {APPLICANT_LINKS.map((link) => (
-            <a
+            <AppLink
               key={link.href}
               className={link.href === current ? "w-ni on" : "w-ni"}
               href={link.href}
               aria-current={link.href === current ? "page" : undefined}
             >
               <span className="grow">{link.label}</span>
-            </a>
+            </AppLink>
           ))}
         </div>
       </nav>
@@ -307,13 +308,13 @@ function ApplicantSidebar({ current }: { readonly current: string | null }) {
         }
       >
         {APPLICANT_LINKS.map((link) => (
-          <a
+          <AppLink
             key={link.href}
             className={link.href === current ? "w-ni on" : "w-ni"}
             href={link.href}
           >
             {link.label}
-          </a>
+          </AppLink>
         ))}
       </PhoneNav>
     </aside>
@@ -332,14 +333,14 @@ function Sidebar({
   return (
     <aside className="w-side" data-rz="attorney.sidebar" aria-label="Workspace">
       <div className="w-brand">
-        <a
+        <AppLink
           className="brand"
           data-rz="attorney.sidebar.brand"
           href="/"
           aria-label="Rosuno home — open the public site"
         >
           <span className="mark" aria-hidden="true"></span>rosuno
-        </a>
+        </AppLink>
         <span className="xs subtle">for attorneys</span>
       </div>
       <section
@@ -363,9 +364,9 @@ function Sidebar({
             draws Talk Now's status into (local times, or the plain reason it
             is off); empty in the server render. */}
         <span className="aw-talk-status" id="aw-talk-status"></span>
-        <a className="link xs w-tfix" href="/attorney/schedule#talk-now">
+        <AppLink className="link xs w-tfix" href="/attorney/schedule#talk-now">
           Talk Now settings
-        </a>
+        </AppLink>
         <p className="xs subtle w-toff">
           Automatically turns off when you sign out.
         </p>
@@ -380,7 +381,7 @@ function Sidebar({
             <p className="w-ng">{group}</p>
             {ATTORNEY_SECTIONS.filter((link) => link.group === group).map(
               (link) => (
-                <a
+                <AppLink
                   key={link.href}
                   className={link.section === section ? "w-ni on" : "w-ni"}
                   href={link.href}
@@ -403,7 +404,7 @@ function Sidebar({
                   {link.section === "requests" && waiting === null ? (
                     <span className="aw-ct-slot" id="aw-requests-count"></span>
                   ) : null}
-                </a>
+                </AppLink>
               ),
             )}
           </div>
@@ -420,14 +421,14 @@ function Sidebar({
             <p className="w-ng">{group}</p>
             {ATTORNEY_SECTIONS.filter((link) => link.group === group).map(
               (link) => (
-                <a
+                <AppLink
                   key={link.href}
                   className={link.section === section ? "w-ni on" : "w-ni"}
                   href={link.href}
                 >
                   <SectionIcon section={link.section} />
                   <span className="grow">{link.label}</span>
-                </a>
+                </AppLink>
               ),
             )}
           </div>
@@ -435,12 +436,12 @@ function Sidebar({
       </PhoneNav>
       <span className="grow"></span>
       <div className="w-me">
-        <a className="w-out" href="/account/security">
+        <AppLink className="w-out" href="/account/security">
           Account security
-        </a>
-        <a className="w-out" href="/help">
+        </AppLink>
+        <AppLink className="w-out" href="/help">
           Help
-        </a>
+        </AppLink>
       </div>
     </aside>
   );
@@ -543,7 +544,8 @@ export function AttorneyWorkspace({
   );
 }
 
-// The design's switch between the pages of one section, as links.
+// The design's switch between the pages of one section, as links. DEV-001
+// release 6 (pass 17a): a switch keeps the scroll position, as a tab does.
 export function PageSwitch({
   label,
   links,
@@ -556,14 +558,15 @@ export function PageSwitch({
   return (
     <nav className="seg w-segsm aw-switch" aria-label={label}>
       {links.map((link) => (
-        <a
+        <AppLink
           key={link.href}
           className={link.href === current ? "on" : undefined}
           href={link.href}
           aria-current={link.href === current ? "page" : undefined}
+          scroll={false}
         >
           {link.label}
-        </a>
+        </AppLink>
       ))}
     </nav>
   );
@@ -584,14 +587,15 @@ export function SettingsPanel({
     <div className="w-set">
       <nav className="w-setnav" aria-label="Settings categories">
         {SETTINGS_PAGES.map((link) => (
-          <a
+          <AppLink
             key={link.href}
             className={link.href === current ? "w-sc on" : "w-sc"}
             href={link.href}
             aria-current={link.href === current ? "page" : undefined}
+            scroll={false}
           >
             {link.label}
-          </a>
+          </AppLink>
         ))}
       </nav>
       <section className="w-setbody aw-setbody" aria-labelledby={labelledBy}>
@@ -664,9 +668,9 @@ export function Card({
         {count === undefined ? null : <span className="w-count">{count}</span>}
         <span className="grow"></span>
         {link === undefined ? null : (
-          <a className="link sm" href={link.href}>
+          <AppLink className="link sm" href={link.href}>
             {link.label}
-          </a>
+          </AppLink>
         )}
       </div>
       {children}

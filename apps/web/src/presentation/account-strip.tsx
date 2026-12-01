@@ -15,6 +15,8 @@
 // area with a notification center: the client and attorney areas), drawn
 // first among the links.
 
+import { AppLink } from "./app-link.tsx";
+
 export type AccountStripView = {
   readonly email: string;
   readonly displayName: string | null;
@@ -55,25 +57,25 @@ export function AccountStrip({
           {view.standing === null ? null : view.standingHref === null ? (
             <span className="rz-acct__standing">{view.standing}</span>
           ) : (
-            <a className="rz-acct__standing" href={view.standingHref}>
+            <AppLink className="rz-acct__standing" href={view.standingHref}>
               {view.standing}
-            </a>
+            </AppLink>
           )}
         </p>
         <nav className="rz-acct__links" aria-label="Your account">
           {notifications}
           {view.workspaces.map((workspace) => (
-            <a
+            <AppLink
               className="rz-acct__link"
               key={workspace.href}
               href={workspace.href}
             >
               {workspace.label}
-            </a>
+            </AppLink>
           ))}
-          <a className="rz-acct__link" href="/account">
+          <AppLink className="rz-acct__link" href="/account">
             Account
-          </a>
+          </AppLink>
           <form className="rz-acct__out" action={signOut}>
             <button className="rz-acct__btn" type="submit">
               Sign out

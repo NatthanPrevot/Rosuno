@@ -84,6 +84,7 @@ import * as privacyLabels from "../src/presentation/privacy-labels.ts";
 import * as labels from "../src/presentation/workspace-labels.ts";
 // DEV-001 pass 7: each page names its own route to the step-up gate.
 import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -1931,9 +1932,11 @@ test("S11C-18 (DEV-001) the owner's UI/UX design's workspace reads on the pages:
   // DEV-001 pass 10 (PASS3 C-ONB-3): and the navigation's display-only
   // pending chip, whose count only the client layout's open-requests read
   // provides.
+  // DEV-001 release 6 (pass 17a): and the interface's one first-party link.
   assert.deepEqual(importsOf(accountSource), [
     "react",
     "../application/participant-workspaces.ts",
+    "./app-link.tsx",
     "./client-navigation-count.tsx",
     "./design-system.tsx",
     "./local-time.tsx",
@@ -2207,11 +2210,15 @@ test("S11C-19 (DEV-001) rendered: the client's open Requests read through the us
           "src_presentation_client-navigation-count_tsx.mjs",
         ),
       ).href,
+      // DEV-001 release 6 (pass 17a): the first-party link, linked as
+      // written (./app-link-fixture.mjs).
+      "./app-link.tsx": writeAppLink(renderDirectory),
     },
   );
   const shell = await presentationModule(
     "src/presentation/attorney-workspace.tsx",
-    {},
+    // DEV-001 release 6 (pass 17a): and the first-party link.
+    { "./app-link.tsx": writeAppLink(renderDirectory) },
   );
   assert.deepEqual(Object.keys(requestRow()), [...CLIENT_REQUEST_COLUMNS]);
 

@@ -1213,7 +1213,15 @@ test("12. presentation reaches application state only through application module
     const source = read(file);
     assert.doesNotMatch(source, /["']use (?:client|server)["']/, file);
     if (file === designSystem) {
-      assert.deepEqual(importsOf(source), ["react"], file);
+      // DEV-001 release 6 (pass 17a): and the interface's one first-party
+      // link, which imports only next/link, next/navigation and React types
+      // (no application or infrastructure module).
+      assert.deepEqual(importsOf(source), ["react", "./app-link.tsx"], file);
+      assert.deepEqual(importsOf(read("src/presentation/app-link.tsx")), [
+        "next/link",
+        "next/navigation",
+        "react",
+      ]);
       continue;
     }
     for (const specifier of importsOf(source)) {
@@ -1431,7 +1439,8 @@ test("15. the P2-owned tests and modules need only their established imports", (
       : file === "next.config.ts"
         ? /^next$/
         : file === designSystem
-          ? /^react$/
+          ? // DEV-001 release 6 (pass 17a): and the first-party link.
+            /^(?:react|\.\/app-link\.tsx)$/
           : /^\.\/[a-z-]+\.ts$/;
     for (const specifier of importsOf(source)) {
       assert.match(specifier, allowed, `${file} imports ${specifier}`);
@@ -1443,10 +1452,15 @@ test("15. the P2-owned tests and modules need only their established imports", (
     read("next.config.ts"),
     /^import type \{ NextConfig \} from "next";$/m,
   );
-  // The design system's only import statement is a type import from React.
-  assert.equal(read(designSystem).match(/^import /gm)?.length, 1);
+  // The design system's only import statements are a type import from React
+  // and (DEV-001 release 6, pass 17a) the first-party link.
+  assert.equal(read(designSystem).match(/^import /gm)?.length, 2);
   assert.match(
     read(designSystem),
     /^import type \{ [A-Za-z, ]+ \} from "react";$/m,
+  );
+  assert.match(
+    read(designSystem),
+    /^import \{ AppLink \} from "\.\/app-link\.tsx";$/m,
   );
 });

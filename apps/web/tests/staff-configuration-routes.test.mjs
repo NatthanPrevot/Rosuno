@@ -63,6 +63,7 @@ import {
 } from "./m4-fixtures.mjs";
 // DEV-001 pass 7: each page names its own route to the step-up gate.
 import { stepUpPrefixOf } from "./step-up-gate-pins.mjs";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -828,6 +829,9 @@ const directory = mkdtempSync(join(tmpdir(), "rosuno-s1-staff-"));
 after(() => rmSync(directory, { recursive: true, force: true }));
 const target = (name) => pathToFileURL(join(directory, name)).href;
 const write = (name, text) => writeFileSync(join(directory, name), text);
+// DEV-001 release 6 (pass 17a): the first-party link, linked to the
+// stand-ins of next/link and next/navigation (./app-link-fixture.mjs).
+const appLink = writeAppLink(directory);
 const jsxRuntime = import.meta.resolve("react/jsx-runtime");
 const react = import.meta.resolve("react");
 
@@ -959,6 +963,9 @@ function targetOf(from, specifier) {
   }
   assert.ok(specifier.startsWith("."), `${from}: ${specifier}`);
   const path = posix.normalize(posix.join(posix.dirname(from), specifier));
+  if (path === "src/presentation/app-link.tsx") {
+    return appLink;
+  }
   if (
     path === "src/infrastructure/staff/staff-configuration-adapter.ts" ||
     path === "src/infrastructure/staff/staff-verification-adapter.ts" ||

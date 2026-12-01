@@ -28,6 +28,7 @@ import {
   SUGGESTION_STATUS_LABELS,
   suggestionText,
 } from "../src/presentation/client-intake-labels.ts";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -73,6 +74,8 @@ function transpile(source, fileName) {
 
 const jsxRuntime = import.meta.resolve("react/jsx-runtime");
 const react = import.meta.resolve("react");
+// DEV-001 release 6 (pass 17a): the first-party link, linked as written.
+const appLink = writeAppLink(directory);
 const relink = (code) =>
   code.replace(/(\bfrom\s+|\bimport\s+)"([^"]+)"/g, (_m, keyword, s) => {
     if (s === "react/jsx-runtime") {
@@ -80,6 +83,9 @@ const relink = (code) =>
     }
     if (s === "react") {
       return `${keyword}"${react}"`;
+    }
+    if (s === "./app-link.tsx") {
+      return `${keyword}"${appLink}"`;
     }
     if (s.endsWith("design-system.tsx")) {
       return `${keyword}"${pathToFileURL(join(directory, "design-system.mjs")).href}"`;

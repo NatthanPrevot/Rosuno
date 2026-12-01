@@ -18,6 +18,7 @@ import ts from "typescript";
 
 import { SELECTION_PATH } from "../src/application/sign-in-continuation.ts";
 import { signInEntryOf } from "../src/presentation/sign-in-entry.ts";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -26,6 +27,9 @@ const codeOf = (source) =>
 
 const directory = mkdtempSync(join(tmpdir(), "rosuno-dev-001-auth-layout-"));
 after(() => rmSync(directory, { recursive: true, force: true }));
+// DEV-001 release 6 (pass 17a): the link primitives render the first-party
+// link.
+const appLink = writeAppLink(directory);
 async function loadTsx(path) {
   const output = ts.transpileModule(read(path), {
     fileName: path,
@@ -43,6 +47,13 @@ async function loadTsx(path) {
     (_m, keyword, specifier) => {
       if (specifier === "react/jsx-runtime" || specifier === "react") {
         return `${keyword}"${import.meta.resolve(specifier)}"`;
+      }
+      // DEV-001 release 6 (pass 17a): only the design system's own import.
+      if (
+        specifier === "./app-link.tsx" &&
+        path === "src/presentation/design-system.tsx"
+      ) {
+        return `${keyword}"${appLink}"`;
       }
       throw new Error(`unexpected import ${specifier}`);
     },

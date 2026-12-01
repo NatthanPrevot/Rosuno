@@ -12,6 +12,7 @@
 // timer and no inline style.
 
 import { usePathname } from "next/navigation";
+import { AppLink } from "./app-link.tsx";
 
 export const NOTIFICATION_CENTERS = Object.freeze([
   "/client/notifications",
@@ -33,7 +34,7 @@ export function NotificationBell({
   const pathname = usePathname();
   const badge = pathname === href ? null : badgeText(unread);
   return (
-    <a
+    <AppLink
       className="cx-bell rz-acct__bell"
       href={href}
       aria-label={
@@ -59,6 +60,6 @@ export function NotificationBell({
           {badge}
         </span>
       )}
-    </a>
+    </AppLink>
   );
 }

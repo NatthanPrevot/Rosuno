@@ -29,6 +29,7 @@ import type {
   ClientRequestEntry,
   ClientRequestsView,
 } from "../application/participant-workspaces.ts";
+import { AppLink } from "./app-link.tsx";
 import { PendingChip } from "./client-navigation-count.tsx";
 import type { Tone } from "./design-system.tsx";
 import { LocalTime } from "./local-time.tsx";
@@ -164,7 +165,7 @@ export function ClientAccount({ area, heading, children }: ClientAccountProps) {
           aria-label={CLIENT_ACCOUNT_NAVIGATION_LABEL}
         >
           {CLIENT_ACCOUNT_NAVIGATION.map((link) => (
-            <a
+            <AppLink
               key={link.href}
               className={link.area === area ? "cx-ni on" : "cx-ni"}
               href={link.href}
@@ -175,7 +176,7 @@ export function ClientAccount({ area, heading, children }: ClientAccountProps) {
               {/* DEV-001 pass 10 (PASS3 C-ONB-3): the client's own open
                   Requests awaiting an answer, as the layout read them. */}
               {link.area === "consultations" ? <PendingChip /> : null}
-            </a>
+            </AppLink>
           ))}
         </nav>
         <div className="cx-main">
@@ -206,14 +207,15 @@ export function ClientSettings({
     <div className="cx-set">
       <nav className="cx-snav" aria-label="Settings categories">
         {CLIENT_SETTINGS_NAVIGATION.map((entry) => (
-          <a
+          <AppLink
             key={entry.href}
             className={entry.category === category ? "cx-sc on" : "cx-sc"}
             href={entry.href}
             aria-current={entry.category === category ? "page" : undefined}
+            scroll={false}
           >
             <span>{entry.label}</span>
-          </a>
+          </AppLink>
         ))}
       </nav>
       <section className="cx-card cx-pad" aria-labelledby={labelledBy}>
@@ -523,7 +525,7 @@ export function RequestItem({
           </span>
         )}
       </span>
-      <a
+      <AppLink
         className={primary ? "btn btn-sm btn-ink" : "btn btn-sm btn-line"}
         href={requestHref(entry)}
         aria-label={
@@ -533,7 +535,7 @@ export function RequestItem({
         }
       >
         View request
-      </a>
+      </AppLink>
     </div>
   );
 }
@@ -559,9 +561,12 @@ export function AwaitingRequests({
           Awaiting attorney response
         </h2>
         {view.status === "ready" && view.pager.hasNext ? (
-          <a className="cx-link" href="/client/consultations?show=pending">
+          <AppLink
+            className="cx-link"
+            href="/client/consultations?show=pending"
+          >
             All requests
-          </a>
+          </AppLink>
         ) : null}
       </div>
       {view.status !== "ready" ? (
@@ -585,7 +590,7 @@ export function AwaitingRequests({
 export function RequestRow({ entry }: { readonly entry: ClientRequestEntry }) {
   return (
     <div className="cx-rec">
-      <a className="cx-rbtn2 rz-cx-row" href={requestHref(entry)}>
+      <AppLink className="cx-rbtn2 rz-cx-row" href={requestHref(entry)}>
         <ConsultationTile modality={entry.modality} />
         <span className="l-minw0">
           <span className="cx-rn l-dblock">
@@ -609,7 +614,7 @@ export function RequestRow({ entry }: { readonly entry: ClientRequestEntry }) {
           <RequestPill entry={entry} />
         </span>
         <RowChevron />
-      </a>
+      </AppLink>
     </div>
   );
 }

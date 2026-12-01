@@ -31,6 +31,7 @@ import {
   createWorld,
   staffSources,
 } from "./m4-fixtures.mjs";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -122,10 +123,14 @@ write("next-server.mjs", NEXT_SERVER);
 write("actions.mjs", ACTIONS);
 write("attorney-gate.mjs", gateFor("attorney"));
 write("staff-gate.mjs", gateFor("staff"));
+// DEV-001 release 6 (pass 17a): the interface's first-party link, linked as
+// written (./app-link-fixture.mjs).
+const appLink = writeAppLink(directory);
 write(
   "design-system.mjs",
   relink(transpile(read("src/presentation/design-system.tsx"), "design.tsx"), {
     "react/jsx-runtime": jsxRuntime,
+    "./app-link.tsx": appLink,
   }),
 );
 write(
@@ -283,7 +288,7 @@ write(
       read("src/presentation/applicant-frame.tsx"),
       "applicant-frame.tsx",
     ),
-    { "react/jsx-runtime": jsxRuntime },
+    { "react/jsx-runtime": jsxRuntime, "./app-link.tsx": appLink },
   ),
 );
 // DEV-001: the owner's UI/UX design's workspace frame, linked as written.
@@ -294,7 +299,7 @@ write(
       read("src/presentation/attorney-workspace.tsx"),
       "attorney-workspace.tsx",
     ),
-    { "react/jsx-runtime": jsxRuntime },
+    { "react/jsx-runtime": jsxRuntime, "./app-link.tsx": appLink },
   ),
 );
 // DEV-001 release 4 (UX plan WP2): the practice areas forms and cards, with
@@ -482,7 +487,7 @@ write(
       read("src/presentation/staff-workspace.tsx"),
       "staff-workspace.tsx",
     ),
-    { "react/jsx-runtime": jsxRuntime },
+    { "react/jsx-runtime": jsxRuntime, "./app-link.tsx": appLink },
   ),
 );
 // DEV-001 release 4 (pass 15a): the shared presentation the staff record
@@ -532,6 +537,7 @@ write(
     transpile(read("src/presentation/staff-record.tsx"), "staff-record.tsx"),
     {
       "react/jsx-runtime": jsxRuntime,
+      "./app-link.tsx": appLink,
       "./staff-workspace.tsx": target("staff-workspace.mjs"),
     },
   ),

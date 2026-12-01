@@ -38,6 +38,7 @@ import {
   APPEARANCE_REGISTRY,
   validateWithRegistry,
 } from "../src/presentation/appearance/registry.ts";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -82,6 +83,8 @@ const directory = mkdtempSync(join(tmpdir(), "rosuno-dev-001-visual-"));
 after(() => rmSync(directory, { recursive: true, force: true }));
 const jsxRuntime = import.meta.resolve("react/jsx-runtime");
 const react = import.meta.resolve("react");
+// DEV-001 release 6 (pass 17a): the first-party link, linked as written.
+const appLink = writeAppLink(directory);
 
 function transpiled(path) {
   const output = ts.transpileModule(read(path), {
@@ -106,6 +109,9 @@ function transpiled(path) {
       }
       if (specifier === "./site-chrome.tsx") {
         return `${keyword}"${pathToFileURL(join(directory, "site-chrome.mjs")).href}"`;
+      }
+      if (specifier === "./app-link.tsx") {
+        return `${keyword}"${appLink}"`;
       }
       throw new Error(`unexpected import ${specifier}`);
     },

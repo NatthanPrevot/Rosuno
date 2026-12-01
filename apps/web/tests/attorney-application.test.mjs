@@ -52,6 +52,7 @@ import {
 import { createSupabaseServerSessionSource } from "../src/infrastructure/identity/server-session-source.ts";
 // DEV-001 pass 7: each page names its own route to the step-up gate.
 import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 
@@ -2672,11 +2673,13 @@ async function buildHarness() {
   write("next-navigation.mjs", NEXT_NAVIGATION_STUB);
   write("actions-stub.mjs", ACTIONS_STUB);
   write("gate.mjs", GATE_STUB);
+  // DEV-001 release 6 (pass 17a): the first-party link, linked as written.
+  const appLink = writeAppLink(directory);
   write(
     "design-system.mjs",
     relink(
       transpile(read("src/presentation/design-system.tsx"), "design.tsx"),
-      { "react/jsx-runtime": jsxRuntime },
+      { "react/jsx-runtime": jsxRuntime, "./app-link.tsx": appLink },
     ),
   );
   // DEV-001 release 4: the real application frame (presentation only).
@@ -2687,7 +2690,7 @@ async function buildHarness() {
         read("src/presentation/applicant-frame.tsx"),
         "applicant-frame.tsx",
       ),
-      { "react/jsx-runtime": jsxRuntime },
+      { "react/jsx-runtime": jsxRuntime, "./app-link.tsx": appLink },
     ),
   );
   // DEV-001 pass 7: the real public site chrome (presentation only).
@@ -2695,7 +2698,7 @@ async function buildHarness() {
     "site-chrome.mjs",
     relink(
       transpile(read("src/presentation/site-chrome.tsx"), "site-chrome.tsx"),
-      { "react/jsx-runtime": jsxRuntime },
+      { "react/jsx-runtime": jsxRuntime, "./app-link.tsx": appLink },
     ),
   );
   write(

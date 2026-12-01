@@ -19,6 +19,7 @@
 import type { ReactNode } from "react";
 
 import type { StaffSurface } from "../application/staff-configuration.ts";
+import { AppLink } from "./app-link.tsx";
 import type { Tone } from "./design-system.tsx";
 
 // ---------------------------------------------------------------------------
@@ -435,7 +436,7 @@ export function StaffSidebarNavigation({
             {group.label}
           </p>
           {destinations.map(({ destination, href }) => (
-            <a
+            <AppLink
               key={destination.id}
               className={destination === current ? "w-ni on" : "w-ni"}
               href={href}
@@ -443,7 +444,7 @@ export function StaffSidebarNavigation({
             >
               <Glyph path={destination.icon} />
               <span>{destination.label}</span>
-            </a>
+            </AppLink>
           ))}
         </div>
       ))}
@@ -475,14 +476,15 @@ export function DestinationViews({
       aria-label={`${destination.label} views`}
     >
       {views.map((view) => (
-        <a
+        <AppLink
           key={view.href}
           className={view === current ? "w-tb on" : "w-tb"}
           href={view.href}
           aria-current={view === current ? "page" : undefined}
+          scroll={false}
         >
           {view.label}
-        </a>
+        </AppLink>
       ))}
     </nav>
   );
@@ -509,14 +511,14 @@ export function StaffShell({
           aria-label="Staff workspace"
         >
           <div className="w-brand st-brand">
-            <a
+            <AppLink
               className="brand"
               data-rz="staff.sidebar.brand"
               href="/"
               aria-label="Rosuno home — open the public site"
             >
               <span className="mark" aria-hidden="true"></span>rosuno
-            </a>
+            </AppLink>
             <span className="st-adm">Admin</span>
           </div>
           {navigation}
@@ -524,7 +526,7 @@ export function StaffShell({
             <>
               <span className="grow st-sgrow"></span>
               <div className="st-whow">
-                <a className="st-who" href="/account/security">
+                <AppLink className="st-who" href="/account/security">
                   <span className="st-av" aria-hidden="true">
                     <svg
                       width="15"
@@ -543,7 +545,7 @@ export function StaffShell({
                     <b>Account security</b>
                     <span>Sign-in and two-step verification</span>
                   </span>
-                </a>
+                </AppLink>
               </div>
             </>
           )}
@@ -644,9 +646,9 @@ export function Panel({
         {link === undefined ? null : (
           <>
             <span className="grow"></span>
-            <a className="st-link" href={link.href}>
+            <AppLink className="st-link" href={link.href}>
               {link.label}
-            </a>
+            </AppLink>
           </>
         )}
       </div>
@@ -700,9 +702,9 @@ export function Metric({
   return href === undefined ? (
     <div className="st-metric">{content}</div>
   ) : (
-    <a className="st-metric" href={href}>
+    <AppLink className="st-metric" href={href}>
       {content}
-    </a>
+    </AppLink>
   );
 }
 
@@ -725,13 +727,13 @@ export function Task({
 }) {
   return (
     <li>
-      <a className="st-tki" href={href}>
+      <AppLink className="st-tki" href={href}>
         <span className="st-tkl">{title}</span>
         {description === undefined ? null : (
           <span className="st-tkd">{description}</span>
         )}
         {count === undefined ? null : <b className="st-tkn num">{count}</b>}
-      </a>
+      </AppLink>
     </li>
   );
 }
@@ -757,17 +759,18 @@ export function TabLinks({
     <div className="st-ph">
       <nav className="w-tabs st-tabs" aria-label={label}>
         {links.map((link) => (
-          <a
+          <AppLink
             key={link.href}
             className={link.href === current ? "w-tb on" : "w-tb"}
             href={link.href}
             aria-current={link.href === current ? "page" : undefined}
+            scroll={false}
           >
             {link.label}
             {link.count === undefined ? null : (
               <span className="num">{link.count}</span>
             )}
-          </a>
+          </AppLink>
         ))}
       </nav>
     </div>
@@ -833,14 +836,14 @@ export function ListRow({
       {children}
     </div>
   ) : (
-    <a
+    <AppLink
       className={className}
       href={href}
       data-cols={columns}
       aria-current={selected ? "true" : undefined}
     >
       {children}
-    </a>
+    </AppLink>
   );
 }
 
@@ -936,14 +939,14 @@ export function PagerRow({
       {previous === null && next === null ? null : (
         <div className="st-links">
           {previous === null ? null : (
-            <a className="btn btn-line btn-sm" href={previous}>
+            <AppLink className="btn btn-line btn-sm" href={previous} scroll>
               Previous page
-            </a>
+            </AppLink>
           )}
           {next === null ? null : (
-            <a className="btn btn-line btn-sm" href={next}>
+            <AppLink className="btn btn-line btn-sm" href={next} scroll>
               Next page
-            </a>
+            </AppLink>
           )}
         </div>
       )}
@@ -1019,7 +1022,7 @@ export function RecordPanel({
 }) {
   return (
     <div className="st-recpage">
-      <a className="st-link st-back" href={back.href}>
+      <AppLink className="st-link st-back" href={back.href}>
         <svg
           width="14"
           height="14"
@@ -1034,7 +1037,7 @@ export function RecordPanel({
           <path d="m15 6-6 6 6 6" />
         </svg>
         {back.label}
-      </a>
+      </AppLink>
       <section className="st-det st-det-page" aria-labelledby={titleId}>
         {pill === undefined && reference === undefined ? null : (
           <div className="st-dh">

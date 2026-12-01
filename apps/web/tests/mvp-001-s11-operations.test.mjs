@@ -96,6 +96,7 @@ import {
 } from "./configuration-fixtures.mjs";
 // DEV-001 pass 7: each page names its own route to the step-up gate.
 import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -1754,6 +1755,9 @@ const renderDirectory = mkdtempSync(join(tmpdir(), "rosuno-s11-forms-"));
 after(() => rmSync(renderDirectory, { recursive: true, force: true }));
 const renderTarget = (name) => pathToFileURL(join(renderDirectory, name)).href;
 const renderBuilt = new Map();
+// DEV-001 release 6 (pass 17a): the first-party link, linked to the
+// stand-ins of next/link and next/navigation (./app-link-fixture.mjs).
+renderBuilt.set("src/presentation/app-link.tsx", writeAppLink(renderDirectory));
 
 function buildForRender(path) {
   if (renderBuilt.has(path)) {

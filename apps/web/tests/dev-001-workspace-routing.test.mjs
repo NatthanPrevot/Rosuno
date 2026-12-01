@@ -48,6 +48,7 @@ import {
 import { createAccountStandingReads } from "../src/infrastructure/identity/account-standing-source.ts";
 // DEV-001 pass 7: each page names its own route to the step-up gate.
 import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 
@@ -674,7 +675,12 @@ test("DWR-7. the account strip is drawn by each signed-in area's layout from the
     2,
   );
   const presentation = read("src/presentation/account-strip.tsx");
-  assert.doesNotMatch(presentation, /^import /m);
+  // DEV-001 release 6 (pass 17a): its one import is the interface's
+  // first-party link (fixed links still, now opened by the App Router).
+  assert.deepEqual(
+    [...presentation.matchAll(/^import .*$/gm)].map((m) => m[0]),
+    ['import { AppLink } from "./app-link.tsx";'],
+  );
   assert.deepEqual(
     [...presentation.matchAll(/href="([^"]+)"/g)].map((m) => m[1]),
     ["/account"],
@@ -1289,6 +1295,8 @@ export async function requireSteppedUp(kind) {
 }
 `,
 );
+// DEV-001 release 6 (pass 17a): and the first-party link they render.
+const statusAppLink = writeAppLink(statusDirectory);
 for (const [name, path] of [
   ["design-system.mjs", "src/presentation/design-system.tsx"],
   ["attorney-workspace.mjs", "src/presentation/attorney-workspace.tsx"],
@@ -1296,7 +1304,10 @@ for (const [name, path] of [
 ]) {
   statusWrite(
     name,
-    relink(transpile(read(path), path), { "react/jsx-runtime": jsxRuntime }),
+    relink(transpile(read(path), path), {
+      "react/jsx-runtime": jsxRuntime,
+      "./app-link.tsx": statusAppLink,
+    }),
   );
 }
 statusWrite(
@@ -1567,11 +1578,13 @@ test("DWR-14. the signed-in site header names no one role's pages, and the appli
     [...authenticated.matchAll(/href="([^"]+)"/g)].map((m) => m[1]),
     ["/staff", "/workspace", "/account"],
   );
+  // DEV-001 release 6 (pass 17a) re-pin: the same fixed links, now the
+  // interface's first-party link.
   assert.ok(
     authenticated
       .replace(/\s+/g, " ")
       .includes(
-        '{session === "staff" ? ( <a className="btn btn-quiet btn-sm" href="/staff"> Admin </a> ) : ( <a className="btn btn-quiet btn-sm" href="/workspace"> Your workspace </a> )}',
+        '{session === "staff" ? ( <AppLink className="btn btn-quiet btn-sm" href="/staff"> Admin </AppLink> ) : ( <AppLink className="btn btn-quiet btn-sm" href="/workspace"> Your workspace </AppLink> )}',
       ),
   );
   assert.match(authenticated, /<form action=\{signOut\}>/);

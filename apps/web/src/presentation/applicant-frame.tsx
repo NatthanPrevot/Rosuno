@@ -17,6 +17,7 @@ import type {
   ApplicationSection,
   SectionState,
 } from "../application/application-sections.ts";
+import { AppLink } from "./app-link.tsx";
 import type { Tone } from "./design-system.tsx";
 
 export type ApplicantArea =
@@ -204,9 +205,13 @@ function Rail({ rail }: { readonly rail: ApplicationRail }) {
                 {content}
               </span>
             ) : (
-              <a className={className} href={item.href} data-section-link="">
+              <AppLink
+                className={className}
+                href={item.href}
+                data-section-link=""
+              >
                 {content}
-              </a>
+              </AppLink>
             )}
           </li>
         );
@@ -298,7 +303,7 @@ export function ApplicantFrame({
     <div className="rz l-bgpaper-minh100vh rz-apply">
       <div className="wrap ap-wrap l-pt32-pb88-mw1200">
         <nav className="crumbs" aria-label="Breadcrumb">
-          <a href="/for-attorneys">For attorneys</a>
+          <AppLink href="/for-attorneys">For attorneys</AppLink>
           <span aria-hidden="true">/</span>
           <span className="l-cink" aria-current="page">
             {area === "status" ? "Overview" : "Apply"}
@@ -307,7 +312,7 @@ export function ApplicantFrame({
         {area === null ? null : (
           <nav className="rz-apnav" aria-label="Your application">
             {APPLICANT_NAV.map((link) => (
-              <a
+              <AppLink
                 key={link.area}
                 className={link.area === area ? "on" : undefined}
                 href={link.href}
@@ -315,7 +320,7 @@ export function ApplicantFrame({
                 data-section-link=""
               >
                 {link.label}
-              </a>
+              </AppLink>
             ))}
           </nav>
         )}
@@ -362,9 +367,9 @@ export function StepFooter({
       {back === undefined ? (
         <span></span>
       ) : (
-        <a className="btn btn-line" href={back.href} data-section-link="">
+        <AppLink className="btn btn-line" href={back.href} data-section-link="">
           {back.label}
-        </a>
+        </AppLink>
       )}
       {next === undefined ? null : (
         <span className="row rz-ap-next">{next}</span>

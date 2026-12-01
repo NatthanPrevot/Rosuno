@@ -15,6 +15,7 @@
 
 import type { ReactNode } from "react";
 
+import { AppLink } from "./app-link.tsx";
 import type { Tone } from "./design-system.tsx";
 import { Pill } from "./staff-workspace.tsx";
 
@@ -69,14 +70,14 @@ export function RecordSide({
 }) {
   return (
     <>
-      <a
+      <AppLink
         className="st-scrim"
         href={closeHref}
         aria-hidden="true"
         tabIndex={-1}
-      ></a>
+      ></AppLink>
       <section className="st-det st-det-side" aria-labelledby={titleId}>
-        <a className="st-link st-back st-dback" href={closeHref}>
+        <AppLink className="st-link st-back st-dback" href={closeHref}>
           <svg
             width="14"
             height="14"
@@ -91,7 +92,7 @@ export function RecordSide({
             <path d="m15 6-6 6 6 6" />
           </svg>
           {closeLabel}
-        </a>
+        </AppLink>
         <div className="st-dh">
           <span className="st-dpills">
             {pills.map((pill, index) => (
@@ -104,7 +105,7 @@ export function RecordSide({
           {reference === undefined ? null : (
             <span className="st-dref">{reference}</span>
           )}
-          <a className="st-x" href={closeHref} aria-label={closeLabel}>
+          <AppLink className="st-x" href={closeHref} aria-label={closeLabel}>
             <svg
               width="16"
               height="16"
@@ -117,7 +118,7 @@ export function RecordSide({
             >
               <path d="M6 6l12 12M18 6L6 18" />
             </svg>
-          </a>
+          </AppLink>
         </div>
         <h2 className="st-dt" id={titleId}>
           {title}
@@ -151,7 +152,7 @@ export function RecordIndex({
       <ul>
         {entries.map((entry) => (
           <li key={entry.href}>
-            <a href={entry.href}>{entry.label}</a>
+            <AppLink href={entry.href}>{entry.label}</AppLink>
           </li>
         ))}
       </ul>

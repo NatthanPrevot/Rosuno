@@ -41,6 +41,7 @@ import {
   attorneySources,
   createWorld,
 } from "./m4-fixtures.mjs";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -53,7 +54,10 @@ after(() => rmSync(directory, { recursive: true, force: true }));
 
 // A presentation module, transpiled with its imports relinked: React to the
 // installed package, another .tsx module to its own transpiled copy, any
-// other module to its source file.
+// other module to its source file. DEV-001 release 6 (pass 17a): the
+// first-party link to its copy linked to the stand-ins of next/link and
+// next/navigation (./app-link-fixture.mjs).
+const appLink = writeAppLink(directory);
 const loaded = new Map();
 async function loadPresentation(path) {
   if (loaded.has(path)) {
@@ -78,6 +82,11 @@ async function loadPresentation(path) {
         return `${keyword}"${import.meta.resolve(specifier)}"`;
       }
       const target = new URL(specifier, new URL(path, appRoot));
+      if (
+        target.href === new URL("src/presentation/app-link.tsx", appRoot).href
+      ) {
+        return `${keyword}"${appLink}"`;
+      }
       if (specifier.endsWith(".tsx")) {
         const relative = target.pathname.slice(appRoot.pathname.length);
         imports.push(relative);

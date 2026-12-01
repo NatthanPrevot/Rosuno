@@ -52,6 +52,7 @@ import {
   type IncomingView,
 } from "../../src/application/attorney-requests.ts";
 import { INITIAL_SCHEDULE_STATE } from "../../src/application/attorney-schedule.ts";
+import { AppLink } from "../../src/presentation/app-link.tsx";
 import { decisionMessage } from "../../src/presentation/attorney-request-labels.ts";
 import { remainingText, useNow } from "../../src/presentation/countdown.tsx";
 import { LocalTime } from "../../src/presentation/local-time.tsx";
@@ -237,9 +238,12 @@ function TalkSwitch({
               {" "}
               {/* DEV-001 release 5 (pass 16e): what keeps the profile
                   unlisted is the Overview's listing card. */}
-              <a className="link" href="/attorney/dashboard#dashboard-listing">
+              <AppLink
+                className="link"
+                href="/attorney/dashboard#dashboard-listing"
+              >
                 See what’s missing
-              </a>
+              </AppLink>
             </>
           ) : null}
         </span>
@@ -403,9 +407,9 @@ function TalkAlert({
             <span className="xs w-cs">No booking was created.</span>
           ) : null}
           {others > 0 && !closed ? (
-            <a className="xs w-cs" href="/attorney/requests">
+            <AppLink className="xs w-cs" href="/attorney/requests">
               {`${others} more waiting`}
-            </a>
+            </AppLink>
           ) : null}
         </div>
         {closed ? null : (
@@ -446,12 +450,12 @@ function TalkAlert({
           >
             Decline
           </button>
-          <a
+          <AppLink
             className="btn btn-line btn-sm"
             href={`/attorney/requests/${entry.id}`}
           >
             View details
-          </a>
+          </AppLink>
           <span className="grow"></span>
           <button
             type="button"
@@ -495,20 +499,20 @@ function TalkAlert({
       ) : null}
       {phase.kind === "accepted" ? (
         <div className="w-cacts">
-          <a
+          <AppLink
             className="btn btn-line btn-sm"
             href={`/attorney/requests/${entry.id}`}
           >
             Details
-          </a>
+          </AppLink>
           <span className="grow"></span>
           {watched?.consultationId ? (
-            <a
+            <AppLink
               className="btn btn-ok btn-sm"
               href={`/attorney/consultations/${watched.consultationId}`}
             >
               Join
-            </a>
+            </AppLink>
           ) : (
             <span
               className="btn btn-line btn-sm"
@@ -708,12 +712,12 @@ export function AttorneyPresence() {
             <p className="xs muted aw-talk-line" role="status">
               {check.text}{" "}
               {check.signIn ? (
-                <a
+                <AppLink
                   className="link"
                   href="/sign-in?continuation=%2Fattorney%2Fschedule"
                 >
                   Sign in again
-                </a>
+                </AppLink>
               ) : null}
             </p>,
             checkSlot,

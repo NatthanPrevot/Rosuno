@@ -1301,8 +1301,11 @@ test("S5-13. the public navigation is the fixed list of public pages, linked as 
     ],
   );
   // DEV-001: the public frames render the site chrome of the owner's design.
+  // DEV-001 release 6 (pass 17a): their links are the interface's one
+  // first-party link.
   assert.deepEqual(importsOf(read("src/presentation/public-site.tsx")), [
     "react",
+    "./app-link.tsx",
     "./site-chrome.tsx",
   ]);
   // DEV-001: the home page renders the site chrome of the owner's design,
