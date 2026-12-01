@@ -36,7 +36,7 @@ import {
   WORKSPACE_DESTINATIONS,
 } from "../src/application/workspace-routing.ts";
 import { signInEntryOf } from "../src/presentation/sign-in-entry.ts";
-import { writeAppLink } from "./app-link-fixture.mjs";
+import { appLinkNavigation, writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -82,6 +82,11 @@ async function load(path, stubs = {}) {
       }
       if (Object.hasOwn(stubs, specifier)) {
         return `${keyword}"${stubs[specifier]}"`;
+      }
+      // DEV-001 release 6 (pass 17a): the router's stand-in (the autosave
+      // and the profile editor follow their links with the App Router).
+      if (specifier === "next/navigation") {
+        return `${keyword}"${appLinkNavigation(directory)}"`;
       }
       const target = new URL(specifier, new URL(path, appRoot));
       if (

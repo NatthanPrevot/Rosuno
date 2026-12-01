@@ -519,18 +519,22 @@ function applyMigrations() {
   // migrations.
   const s6 = files.indexOf(S6_LAST);
   assert.ok(s6 >= 0, "the S6 PS-A3 migration is present");
-  assertTailThenRegistered(files.slice(s6 + 1), [
-    ...S7_MIGRATIONS,
-    ...S8_MIGRATIONS,
-    ...S9_MIGRATIONS,
-    ...S10_MIGRATIONS,
-    ...S11_MIGRATIONS,
-    ...S11_OPERATIONS_MIGRATIONS,
-    ...S11_SURFACES_MIGRATIONS,
-    ...S11_CORRECTIONS_MIGRATIONS,
-    ...S11_PS_A6_MIGRATIONS,
-    ...S11_OFFERED_START_MIGRATIONS,
-  ], S7_MIGRATIONS.at(-1));
+  assertTailThenRegistered(
+    files.slice(s6 + 1),
+    [
+      ...S7_MIGRATIONS,
+      ...S8_MIGRATIONS,
+      ...S9_MIGRATIONS,
+      ...S10_MIGRATIONS,
+      ...S11_MIGRATIONS,
+      ...S11_OPERATIONS_MIGRATIONS,
+      ...S11_SURFACES_MIGRATIONS,
+      ...S11_CORRECTIONS_MIGRATIONS,
+      ...S11_PS_A6_MIGRATIONS,
+      ...S11_OFFERED_START_MIGRATIONS,
+    ],
+    S7_MIGRATIONS.at(-1),
+  );
   const workItems = JSON.parse(
     fs.readFileSync(
       path.join(REPOSITORY_ROOT, "governance/work-items/index.json"),

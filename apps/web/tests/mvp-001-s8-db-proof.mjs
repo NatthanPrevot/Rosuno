@@ -511,17 +511,21 @@ function applyMigrations() {
   // and checked by the S10 proof).
   const s7 = files.indexOf(S7_LAST);
   assert.ok(s7 >= 0, "the S7 payment engine migration is present");
-  assertTailThenRegistered(files.slice(s7 + 1), [
-    ...S8_MIGRATIONS,
-    ...S9_MIGRATIONS,
-    ...S10_MIGRATIONS,
-    ...S11_MIGRATIONS,
-    ...S11_OPERATIONS_MIGRATIONS,
-    ...S11_SURFACES_MIGRATIONS,
-    ...S11_CORRECTIONS_MIGRATIONS,
-    ...S11_PS_A6_MIGRATIONS,
-    ...S11_OFFERED_START_MIGRATIONS,
-  ], S8_MIGRATIONS.at(-1));
+  assertTailThenRegistered(
+    files.slice(s7 + 1),
+    [
+      ...S8_MIGRATIONS,
+      ...S9_MIGRATIONS,
+      ...S10_MIGRATIONS,
+      ...S11_MIGRATIONS,
+      ...S11_OPERATIONS_MIGRATIONS,
+      ...S11_SURFACES_MIGRATIONS,
+      ...S11_CORRECTIONS_MIGRATIONS,
+      ...S11_PS_A6_MIGRATIONS,
+      ...S11_OFFERED_START_MIGRATIONS,
+    ],
+    S8_MIGRATIONS.at(-1),
+  );
   const workItems = JSON.parse(
     fs.readFileSync(
       path.join(REPOSITORY_ROOT, "governance/work-items/index.json"),

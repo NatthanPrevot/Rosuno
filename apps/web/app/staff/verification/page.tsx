@@ -54,7 +54,11 @@ import {
   type QueueStageTab,
 } from "../../../src/application/staff-verification.ts";
 import { STAFF_VERIFICATION_SOURCES } from "../../../src/infrastructure/staff/staff-verification-adapter.ts";
-import { Alert, AppLink } from "../../../src/presentation/design-system.tsx";
+import {
+  Alert,
+  AppForm,
+  AppLink,
+} from "../../../src/presentation/design-system.tsx";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import {
   RecordSide,
@@ -288,7 +292,7 @@ export default async function StaffVerificationQueuePage({
               ))}
             </nav>
             <span className="grow"></span>
-            <form action="/staff/verification" method="get" role="search">
+            <AppForm action="/staff/verification" role="search">
               {view.tab === DEFAULT_QUEUE_TAB ? null : (
                 <input type="hidden" name="stage" value={view.tab} />
               )}
@@ -315,7 +319,7 @@ export default async function StaffVerificationQueuePage({
                   maxLength={80}
                 />
               </label>
-            </form>
+            </AppForm>
           </div>
         ) : null}
         <RecordSplit

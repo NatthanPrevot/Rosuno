@@ -30,6 +30,12 @@
 // server actions the caller hands in; nothing is stored. Every save is
 // decided again on the server (the step-up gate, the stage, the record).
 //
+// DEV-001 release 6 (pass 17a): the links are the App Router's (AppLink), so
+// the section's own way is taken first: the click is looked at in the
+// capture phase, before the link acts, and is held back only when there is
+// something to save or to say; the link is then followed with the App
+// Router (router.push) instead of a document load.
+//
 // DEV-001 release 5 (pass 16e; hosted E2E O3): a form may hold a value the
 // page filled in for the visitor (the account's own name as the name shown
 // to clients, until one is saved). It is saved with the section when the
@@ -37,6 +43,7 @@
 // the indicator says "Unsaved changes" only for what the visitor changed
 // (useSectionSaver's changed), so nothing warns on arrival.
 
+import { useRouter } from "next/navigation";
 import {
   useEffect,
   useRef,
@@ -222,7 +229,11 @@ function setNotice(next: Notice | null) {
 }
 
 // Follows a link the section's own way: save, then leave.
-async function leave(href: string, scope: ParentNode) {
+async function leave(
+  href: string,
+  scope: ParentNode,
+  navigate: (href: string) => void,
+) {
   const saved = await saveSection();
   if (saved === "invalid") {
     setNotice({ kind: "invalid", href });
@@ -237,13 +248,14 @@ async function leave(href: string, scope: ParentNode) {
     setNotice({ kind: "pending", href, what });
     return;
   }
-  window.location.assign(href);
+  navigate(href);
 }
 
 // Mounted once in the section: follows every data-section-link the
 // section's way, and shows what happened where the caller puts it.
 export function SectionAutosave({ scopeId }: { readonly scopeId: string }) {
   const { notice: shown } = useRegistry();
+  const router = useRouter();
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
       if (
@@ -276,11 +288,12 @@ export function SectionAutosave({ scopeId }: { readonly scopeId: string }) {
         return;
       }
       event.preventDefault();
-      void leave(href, scope);
+      void leave(href, scope, (next) => router.push(next));
     };
-    document.addEventListener("click", onClick);
-    return () => document.removeEventListener("click", onClick);
-  }, [scopeId]);
+    // Capture: before the link's own click handler navigates.
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [scopeId, router]);
   if (shown === null) {
     return null;
   }
@@ -315,7 +328,7 @@ export function SectionAutosave({ scopeId }: { readonly scopeId: string }) {
                     }
                   });
                 } else {
-                  void leave(shown.href, scope);
+                  void leave(shown.href, scope, (next) => router.push(next));
                 }
               }}
             >

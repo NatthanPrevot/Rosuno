@@ -69,7 +69,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
-const out = { journey: "MVP-001 S11 L5", steps: [], consoleErrors: [], csp: [] };
+const out = {
+  journey: "MVP-001 S11 L5",
+  steps: [],
+  consoleErrors: [],
+  csp: [],
+};
 let failed = false;
 
 function finish(code) {
@@ -152,7 +157,9 @@ if (environmentClass !== "development") {
 let chromium;
 try {
   const require = createRequire(import.meta.url);
-  ({ chromium } = require(process.env.ROSUNO_L5_PLAYWRIGHT_MODULE ?? "playwright"));
+  ({ chromium } = require(
+    process.env.ROSUNO_L5_PLAYWRIGHT_MODULE ?? "playwright",
+  ));
 } catch {
   rmSync(work, { recursive: true, force: true });
   refuse("Playwright is not available to Node.js");
@@ -196,7 +203,10 @@ async function authUser(role) {
     ),
   });
   const body = await response.json();
-  if (!response.ok) throw new Error(`creating the ${role} account failed: HTTP ${response.status}`);
+  if (!response.ok)
+    throw new Error(
+      `creating the ${role} account failed: HTTP ${response.status}`,
+    );
   const userId = sql(
     `insert into public.users (auth_user_id, display_name, account_state) values ('${body.id}', 'Synthetic ${role} ${tag}', 'active') returning id;`,
   );
@@ -216,7 +226,12 @@ sql(`insert into public.jurisdictions (id, code, name, region_type) values ('${J
 insert into public.practice_areas (id, code, name, active) values ('${AREA}', 'SYN_S11L5_AREA_${TAG}', 'Synthetic area ${tag}', true);
 insert into public.regulatory_modes (id, code, name, status) values ('${MODE}', 'SYN_S11L5_MODE_${TAG}', 'Synthetic mode ${tag}', 'synthetic');
 insert into public.jurisdiction_regulatory_modes (jurisdiction_id, regulatory_mode_id, active_from, approval_status) values ('${J}', '${MODE}', now() - interval '1 day', 'synthetic');`);
-const component = (basis_points, fixed_minor = 0, minimum_minor = null, maximum_minor = null) => ({
+const component = (
+  basis_points,
+  fixed_minor = 0,
+  minimum_minor = null,
+  maximum_minor = null,
+) => ({
   basis_points,
   fixed_minor,
   minimum_minor,
@@ -227,9 +242,21 @@ const policy = (type, jurisdiction, parameters, mode = null) =>
        values ('${type}', ${lit(jurisdiction)}, ${lit(mode)}, 'synthetic-${type}-${tag}', ${lit(JSON.stringify(parameters))}::jsonb, 'draft', now() - interval '1 hour', true) returning id;`);
 policy("eligibility", J, {
   schema: "rosuno.attorney_eligibility.v1",
-  license: { qualifying_reported_statuses: ["synthetic-active"], evidence_max_age_days: 30 },
-  insurance: { required: false, evidence_max_age_days: null, minimum_per_occurrence_minor: null, minimum_aggregate_minor: null, currency_code: null },
-  discipline: { disqualifying_statuses: ["synthetic-revoked"], cleared_statuses: ["synthetic-cleared"] },
+  license: {
+    qualifying_reported_statuses: ["synthetic-active"],
+    evidence_max_age_days: 30,
+  },
+  insurance: {
+    required: false,
+    evidence_max_age_days: null,
+    minimum_per_occurrence_minor: null,
+    minimum_aggregate_minor: null,
+    currency_code: null,
+  },
+  discipline: {
+    disqualifying_statuses: ["synthetic-revoked"],
+    cleared_statuses: ["synthetic-cleared"],
+  },
   practice_area: { authorisation_required: true },
 });
 // A synthetic 24-hour join window, so a near consultation can start at once,
@@ -244,7 +271,10 @@ policy("scheduling", J, {
   consultation_join_window_seconds: 86400,
   consultation_overrun_seconds: 300,
 });
-policy("referral", J, { outcome_codes: ["synthetic_closed"], request_message_maximum_characters: 200 });
+policy("referral", J, {
+  outcome_codes: ["synthetic_closed"],
+  request_message_maximum_characters: 200,
+});
 policy("fee", J, {
   currency_code: "XTS",
   quote_validity_seconds: 900,
@@ -255,21 +285,48 @@ policy("fee", J, {
   client_fee: component(250, 50, 100, 2000),
   other_required_fee: component(100),
 });
-if (sql("select count(*) from public.policy_versions where policy_type_code = 'fee' and jurisdiction_id is null;") === "0") {
-  policy("fee", null, { permitted_durations_minutes: [30, 60], permitted_modalities: ["synthetic_video"] });
+if (
+  sql(
+    "select count(*) from public.policy_versions where policy_type_code = 'fee' and jurisdiction_id is null;",
+  ) === "0"
+) {
+  policy("fee", null, {
+    permitted_durations_minutes: [30, 60],
+    permitted_modalities: ["synthetic_video"],
+  });
 }
-if (sql("select count(*) from public.policy_versions where policy_type_code = 'bookability' and jurisdiction_id is null;") === "0") {
+if (
+  sql(
+    "select count(*) from public.policy_versions where policy_type_code = 'bookability' and jurisdiction_id is null;",
+  ) === "0"
+) {
   policy("bookability", null, { presence_window_seconds: 600 });
 }
-policy("payment_flow", J, {
-  instant: { authorization: "at_attorney_acceptance", capture: "at_consultation_completion" },
-  scheduled: { authorization: "at_attorney_acceptance", capture: "at_consultation_completion" },
-}, MODE);
-policy("engagement", J, {
-  consultation_creation: "attorney_acceptance",
-  engagement_effective: "at_consultation_start",
-  post_consultation_message_window_seconds: 60,
-}, MODE);
+policy(
+  "payment_flow",
+  J,
+  {
+    instant: {
+      authorization: "at_attorney_acceptance",
+      capture: "at_consultation_completion",
+    },
+    scheduled: {
+      authorization: "at_attorney_acceptance",
+      capture: "at_consultation_completion",
+    },
+  },
+  MODE,
+);
+policy(
+  "engagement",
+  J,
+  {
+    consultation_creation: "attorney_acceptance",
+    engagement_effective: "at_consultation_start",
+    post_consultation_message_window_seconds: 60,
+  },
+  MODE,
+);
 for (const type of ["payment", "cancellation", "refund"]) {
   policy(type, J, {}, MODE);
 }
@@ -286,8 +343,11 @@ const profile = sql(
   `insert into public.attorney_profiles (user_id, profile_state, display_name, headline, bio, years_experience) values ('${attorney.userId}', 'approved', ${lit(ATTORNEY_NAME)}, 'Synthetic headline', 'Synthetic biography.', 6) returning id;`,
 );
 {
-  const licence = sql(`insert into public.licenses (attorney_id, jurisdiction_id, license_number, reported_status) values ('${profile}', '${J}', 'SYN-S11L5-${tag}', 'synthetic-active') returning id;`);
-  const evidence = sql(`insert into public.verification_evidence (jurisdiction_id, source_type, source_reference, retrieved_at, retrieved_by_user_id, evidence_summary, verification_method, discrepancy_flag)
+  const licence = sql(
+    `insert into public.licenses (attorney_id, jurisdiction_id, license_number, reported_status) values ('${profile}', '${J}', 'SYN-S11L5-${tag}', 'synthetic-active') returning id;`,
+  );
+  const evidence =
+    sql(`insert into public.verification_evidence (jurisdiction_id, source_type, source_reference, retrieved_at, retrieved_by_user_id, evidence_summary, verification_method, discrepancy_flag)
     values ('${J}', 'synthetic register', 'synthetic entry', now() - interval '1 hour', '${grantor.userId}', 'synthetic', 'synthetic lookup', false) returning id;`);
   sql(`insert into public.verification_evidence_subjects (verification_evidence_id, license_id) values ('${evidence}', '${licence}');
 insert into public.practice_area_authorisations (attorney_id, jurisdiction_id, practice_area_id, status, requested_at, decided_at, effective_from)
@@ -301,8 +361,12 @@ insert into public.attorney_consultation_offers (attorney_id, modality, duration
 
 async function newClient(role = "client") {
   const account = await authUser(role);
-  const client = sql(`insert into public.client_profiles (user_id) values ('${account.userId}') returning id;`);
-  const intake = sql(`insert into public.intakes (client_id, state) values ('${client}', 'submitted') returning id;`);
+  const client = sql(
+    `insert into public.client_profiles (user_id) values ('${account.userId}') returning id;`,
+  );
+  const intake = sql(
+    `insert into public.intakes (client_id, state) values ('${client}', 'submitted') returning id;`,
+  );
   return { ...account, client, intake, ordinal: 0 };
 }
 
@@ -348,11 +412,27 @@ function simulateAuthorization(client, request) {
     client.authUserId,
     `select outcome || '|' || coalesce(payment_transaction_id::text, '') from public.client_authorize_payment('${request}');`,
   ).split("|");
-  const job = sql(`select id from public.operational_jobs where job_type = 'payment.checkout' and subject_id = '${payment}' and state = 'pending';`);
-  sql(`update public.operational_jobs set state = 'running', locked_at = now(), locked_by = 's11l5', attempt_count = attempt_count + 1, available_at = now() + interval '60 seconds' where id = '${job}';`);
-  asRole("service_role", null, `select public.payment_record_operation('${job}', '{"kind": "checkout_open", "checkout_reference": "cs_test_s11l5${tag}"}'::jsonb);`);
-  asRole("service_role", null, `select public.job_complete('${job}', 's11l5');`);
-  const total = Number(sql(`select total_client_amount_minor from public.fee_calculations where consultation_request_id = '${request}';`));
+  const job = sql(
+    `select id from public.operational_jobs where job_type = 'payment.checkout' and subject_id = '${payment}' and state = 'pending';`,
+  );
+  sql(
+    `update public.operational_jobs set state = 'running', locked_at = now(), locked_by = 's11l5', attempt_count = attempt_count + 1, available_at = now() + interval '60 seconds' where id = '${job}';`,
+  );
+  asRole(
+    "service_role",
+    null,
+    `select public.payment_record_operation('${job}', '{"kind": "checkout_open", "checkout_reference": "cs_test_s11l5${tag}"}'::jsonb);`,
+  );
+  asRole(
+    "service_role",
+    null,
+    `select public.job_complete('${job}', 's11l5');`,
+  );
+  const total = Number(
+    sql(
+      `select total_client_amount_minor from public.fee_calculations where consultation_request_id = '${request}';`,
+    ),
+  );
   const id = `evt_s11l5_${tag}`;
   const digest = `sha256:${createHash("sha256").update(id).digest("hex")}`;
   asRole(
@@ -360,7 +440,12 @@ function simulateAuthorization(client, request) {
     null,
     `select public.payment_record_provider_event('stripe', ${lit(id)}, 'payment_intent.amount_capturable_updated', now(), ${lit(digest)}, ${lit(JSON.stringify({ kind: "authorization_confirmed", payment_transaction_id: payment, payment_reference: `pi_s11l5${tag}`, amount_minor: total, currency_code: "XTS" }))}::jsonb);`,
   );
-  return { outcome, state: sql(`select state from public.payment_transactions where id = '${payment}';`) };
+  return {
+    outcome,
+    state: sql(
+      `select state from public.payment_transactions where id = '${payment}';`,
+    ),
+  };
 }
 
 // RFC 6238 TOTP (SHA-1, 30 s, 6 digits) for the synthetic accounts' step-up;
@@ -368,9 +453,11 @@ function simulateAuthorization(client, request) {
 function base32(secret) {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   let bits = "";
-  for (const c of secret.replace(/=+$/, "")) bits += alphabet.indexOf(c).toString(2).padStart(5, "0");
+  for (const c of secret.replace(/=+$/, ""))
+    bits += alphabet.indexOf(c).toString(2).padStart(5, "0");
   const bytes = [];
-  for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2));
+  for (let i = 0; i + 8 <= bits.length; i += 8)
+    bytes.push(parseInt(bits.slice(i, i + 8), 2));
   return Buffer.from(bytes);
 }
 function totp(secret, at = Date.now()) {
@@ -402,8 +489,10 @@ async function session(label) {
   const page = await context.newPage();
   page.on("console", (message) => {
     const text = message.text();
-    if (/Content Security Policy|Refused to/i.test(text)) out.csp.push({ who: label, text: text.slice(0, 160) });
-    else if (message.type() === "error") out.consoleErrors.push({ who: label, text: text.slice(0, 160) });
+    if (/Content Security Policy|Refused to/i.test(text))
+      out.csp.push({ who: label, text: text.slice(0, 160) });
+    else if (message.type() === "error")
+      out.consoleErrors.push({ who: label, text: text.slice(0, 160) });
   });
   return { context, page };
 }
@@ -414,7 +503,10 @@ async function go(page, url) {
 }
 async function click(page, name, scope = page) {
   await Promise.all([
-    page.waitForResponse((r) => r.request().method() === "POST" && r.url().startsWith(BASE), { timeout: 30000 }),
+    page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().startsWith(BASE),
+      { timeout: 30000 },
+    ),
     scope.getByRole("button", { name, exact: true }).first().click(),
   ]);
   await page.waitForLoadState("networkidle").catch(() => null);
@@ -425,13 +517,20 @@ async function reveal(page, name, scope = page) {
   await scope.getByRole("button", { name, exact: true }).first().click();
   await page.waitForTimeout(300);
 }
-const alerts = async (page) => page.$$eval(".rs-alert__title", (els) => els.map((e) => e.textContent.trim()));
-const textOf = async (page) => (await page.innerText("main")).replace(/\s+/g, " ").trim();
+const alerts = async (page) =>
+  page.$$eval(".rs-alert__title", (els) =>
+    els.map((e) => e.textContent.trim()),
+  );
+const textOf = async (page) =>
+  (await page.innerText("main")).replace(/\s+/g, " ").trim();
 async function signIn(page, who) {
   await page.goto(`${BASE}/sign-in`);
   await page.fill("#sign-in-email", who.email);
   await page.fill("#sign-in-password", who.passphrase);
-  await Promise.all([page.waitForURL(`${BASE}/`), page.click("button[type=submit]")]);
+  await Promise.all([
+    page.waitForURL(`${BASE}/`),
+    page.click("button[type=submit]"),
+  ]);
 }
 // Steps an aal1 session up (authenticator enrollment on the account page the
 // gate sends it to), then returns to the target.
@@ -452,9 +551,15 @@ async function stepUp(page, target) {
       await page.click("text=Can't scan? Enter a setup key instead");
     }
     await page.waitForSelector("#authenticator-setup-key");
-    const secret = (await page.inputValue("#authenticator-setup-key")).replace(/\s+/g, "");
+    const secret = (await page.inputValue("#authenticator-setup-key")).replace(
+      /\s+/g,
+      "",
+    );
     await page.fill("#authenticator-setup-code", await freshCode(secret));
-    await Promise.all([page.waitForLoadState("networkidle"), page.click("text=Confirm code")]);
+    await Promise.all([
+      page.waitForLoadState("networkidle"),
+      page.click("text=Confirm code"),
+    ]);
     await page.waitForTimeout(1500);
     await go(page, target);
   }
@@ -469,14 +574,23 @@ function step(name, detail, holds) {
   }
 }
 
-const slotIn = (seconds) => new Date(Math.ceil((Date.now() + seconds * 1000) / 1000) * 1000).toISOString();
+const slotIn = (seconds) =>
+  new Date(
+    Math.ceil((Date.now() + seconds * 1000) / 1000) * 1000,
+  ).toISOString();
 const DAY = 86400;
 const bookingOf = (consultation) =>
-  sql(`select string_agg(status, ',') from public.bookings where consultation_id = '${consultation}';`);
+  sql(
+    `select string_agg(status, ',') from public.bookings where consultation_id = '${consultation}';`,
+  );
 const consultationOf = (consultation) =>
-  sql(`select state || ':' || coalesce(outcome_code, '-') from public.consultations where id = '${consultation}';`);
+  sql(
+    `select state || ':' || coalesce(outcome_code, '-') from public.consultations where id = '${consultation}';`,
+  );
 const notificationTypes = (user, source) =>
-  sql(`select coalesce(string_agg(notification_type || ':' || channel, ',' order by notification_type, channel), '') from public.notifications where recipient_user_id = '${user}' and source_event_id = '${source}';`);
+  sql(
+    `select coalesce(string_agg(notification_type || ':' || channel, ',' order by notification_type, channel), '') from public.notifications where recipient_user_id = '${user}' and source_event_id = '${source}';`,
+  );
 
 const REVIEW_TEXT = `Synthetic review text ${tag}`;
 let client;
@@ -506,7 +620,10 @@ try {
       authorization,
     },
     [requestA, requestB, requestC].every((r) => r.outcome === "created") &&
-      [A, B, C].every((c) => consultationOf(c) === "scheduled:-" && bookingOf(c) === "confirmed") &&
+      [A, B, C].every(
+        (c) =>
+          consultationOf(c) === "scheduled:-" && bookingOf(c) === "confirmed",
+      ) &&
       authorization.state === "authorized",
   );
 
@@ -514,16 +631,24 @@ try {
   me = await session("client");
   await signIn(me.page, client);
   await go(me.page, `${BASE}/client`);
-  const clientLinks = await me.page.$$eval("a.rs-button", (els) => els.map((e) => e.getAttribute("href")));
+  const clientLinks = await me.page.$$eval("a.rs-button", (els) =>
+    els.map((e) => e.getAttribute("href")),
+  );
   await go(me.page, `${BASE}/client/consultations`);
   const listed = await textOf(me.page);
   const occupied = scheduledRequest(other, slotA).outcome;
   await go(me.page, `${BASE}/client/consultations/${A}`);
   await reveal(me.page, "Cancel the consultation");
   const confirmStep = {
-    prompt: (await textOf(me.page)).includes("Please confirm that you want to cancel this consultation."),
-    confirm: await me.page.getByRole("button", { name: "Confirm the cancellation", exact: true }).count(),
-    keep: await me.page.getByRole("button", { name: "Keep the consultation", exact: true }).count(),
+    prompt: (await textOf(me.page)).includes(
+      "Please confirm that you want to cancel this consultation.",
+    ),
+    confirm: await me.page
+      .getByRole("button", { name: "Confirm the cancellation", exact: true })
+      .count(),
+    keep: await me.page
+      .getByRole("button", { name: "Keep the consultation", exact: true })
+      .count(),
     unchanged: consultationOf(A),
   };
   await click(me.page, "Confirm the cancellation");
@@ -532,8 +657,13 @@ try {
   step(
     "the client cancels a scheduled consultation from its page (linked from the client home and the consultation list), confirming in a second step (the first sends nothing): cancelled by the client, its Booking cancelled, the attorney told; another client's Request for that slot, refused before, is created after",
     {
-      homeLinks: ["/client/consultations", "/client/reviews", "/client/complaints"].map((href) => clientLinks.includes(href)),
-      listedUpcoming: listed.includes("Upcoming") && listed.includes("Scheduled"),
+      homeLinks: [
+        "/client/consultations",
+        "/client/reviews",
+        "/client/complaints",
+      ].map((href) => clientLinks.includes(href)),
+      listedUpcoming:
+        listed.includes("Upcoming") && listed.includes("Scheduled"),
       confirmStep,
       cancelAlerts,
       consultation: consultationOf(A),
@@ -551,7 +681,9 @@ try {
       bookingOf(A) === "cancelled" &&
       occupied !== "created" &&
       freed === "created" &&
-      notificationTypes(attorney.userId, A).includes("consultation_cancelled:in_app"),
+      notificationTypes(attorney.userId, A).includes(
+        "consultation_cancelled:in_app",
+      ),
   );
 
   // 2. The attorney starts and ends B; the client reviews it; staff publish
@@ -559,22 +691,30 @@ try {
   lawyer = await session("attorney");
   await signIn(lawyer.page, attorney);
   await stepUp(lawyer.page, `${BASE}/attorney`);
-  const attorneyLinks = await lawyer.page.$$eval("a.rs-button", (els) => els.map((e) => e.getAttribute("href")));
+  const attorneyLinks = await lawyer.page.$$eval("a.rs-button", (els) =>
+    els.map((e) => e.getAttribute("href")),
+  );
   await go(lawyer.page, `${BASE}/attorney/consultations/${B}`);
   const offered = {
-    cancel: await lawyer.page.getByRole("button", { name: "Cancel the consultation", exact: true }).count(),
+    cancel: await lawyer.page
+      .getByRole("button", { name: "Cancel the consultation", exact: true })
+      .count(),
   };
   await click(lawyer.page, "Start the consultation");
   const startState = consultationOf(B);
   await go(lawyer.page, `${BASE}/attorney/consultations/${B}`);
-  offered.endEarly = await lawyer.page.getByRole("button", { name: "End early by agreement", exact: true }).count();
+  offered.endEarly = await lawyer.page
+    .getByRole("button", { name: "End early by agreement", exact: true })
+    .count();
   await click(lawyer.page, "End the consultation");
   await go(lawyer.page, `${BASE}/attorney/consultations/${B}`);
   const attorneyPage = await textOf(lawyer.page);
   step(
     "the attorney (aal2) starts and ends the consultation from its page: Cancel is offered before the start, End early by agreement while it is live before its nominal end; it completes normally, its Booking is completed, the page shows how it ended, and the client is told a review is available",
     {
-      homeLinks: ["/attorney/reviews", "/attorney/complaints"].map((href) => attorneyLinks.includes(href)),
+      homeLinks: ["/attorney/reviews", "/attorney/complaints"].map((href) =>
+        attorneyLinks.includes(href),
+      ),
       offered,
       startState,
       consultation: consultationOf(B),
@@ -592,7 +732,9 @@ try {
   );
 
   await go(me.page, `${BASE}/client/consultations/${B}`);
-  const reviewLink = await me.page.getByRole("link", { name: "Leave a review", exact: true }).count();
+  const reviewLink = await me.page
+    .getByRole("link", { name: "Leave a review", exact: true })
+    .count();
   await go(me.page, `${BASE}/client/reviews`);
   await me.page.selectOption(`#rating-${B}`, "5");
   await me.page.fill(`#text-${B}`, REVIEW_TEXT);
@@ -600,11 +742,21 @@ try {
   const reviewAlerts = await alerts(me.page);
   await go(me.page, `${BASE}/client/reviews`);
   const clientReviews = await textOf(me.page);
-  const review = sql(`select id || ':' || state || ':' || rating from public.reviews where consultation_id = '${B}';`);
+  const review = sql(
+    `select id || ':' || state || ':' || rating from public.reviews where consultation_id = '${B}';`,
+  );
   step(
     "the client leaves a review of the completed consultation (offered from its page; the form never names the attorney): submitted, waiting for review, nothing public yet",
-    { reviewLink, reviewAlerts, review: review.split(":").slice(1).join(":"), waiting: clientReviews.includes("Submitted, waiting for review") },
-    reviewLink === 1 && reviewAlerts.includes("Review submitted") && review.endsWith(":submitted:5") && clientReviews.includes("Submitted, waiting for review"),
+    {
+      reviewLink,
+      reviewAlerts,
+      review: review.split(":").slice(1).join(":"),
+      waiting: clientReviews.includes("Submitted, waiting for review"),
+    },
+    reviewLink === 1 &&
+      reviewAlerts.includes("Review submitted") &&
+      review.endsWith(":submitted:5") &&
+      clientReviews.includes("Submitted, waiting for review"),
   );
 
   const anonymous = await session("public");
@@ -613,27 +765,42 @@ try {
   ops = await session("staff");
   await signIn(ops.page, staff);
   await stepUp(ops.page, `${BASE}/staff`);
-  const staffLinks = await ops.page.$$eval("a.rs-button", (els) => els.map((e) => e.getAttribute("href")));
+  const staffLinks = await ops.page.$$eval("a.rs-button", (els) =>
+    els.map((e) => e.getAttribute("href")),
+  );
   await go(ops.page, `${BASE}/staff/reviews`);
   const queue = await textOf(ops.page);
   // The queue may hold other synthetic reviews: publish this one, by its own
   // entry.
   const reviewId = review.split(":")[0];
-  await click(ops.page, "Publish", ops.page.locator(`[aria-labelledby="queued-${reviewId}"]`));
+  await click(
+    ops.page,
+    "Publish",
+    ops.page.locator(`[aria-labelledby="queued-${reviewId}"]`),
+  );
   const publishAlerts = await alerts(ops.page);
   await go(anonymous.page, `${BASE}/attorneys/${profile}`);
   const afterPublish = await textOf(anonymous.page);
   step(
     "staff (aal2, moderate_reviews; linked from the staff home) publish the review from the moderation queue; the attorney's public profile then shows it with the count and the average computed at read time, and no client identity",
     {
-      staffLinks: ["/staff/consultations", "/staff/reviews", "/staff/complaints", "/staff/legal-holds"].map((href) => staffLinks.includes(href)),
+      staffLinks: [
+        "/staff/consultations",
+        "/staff/reviews",
+        "/staff/complaints",
+        "/staff/legal-holds",
+      ].map((href) => staffLinks.includes(href)),
       queued: queue.includes(REVIEW_TEXT),
       publishAlerts,
-      state: sql(`select state from public.reviews where consultation_id = '${B}';`),
+      state: sql(
+        `select state from public.reviews where consultation_id = '${B}';`,
+      ),
       publicBefore: beforePublish.includes("Client reviews"),
       publicAfter: {
         heading: afterPublish.includes("Client reviews"),
-        summary: afterPublish.includes("1 published review, average rating 5.0 of 5"),
+        summary: afterPublish.includes(
+          "1 published review, average rating 5.0 of 5",
+        ),
         text: afterPublish.includes(REVIEW_TEXT),
         clientName: afterPublish.includes(`Synthetic client ${tag}`),
       },
@@ -650,14 +817,20 @@ try {
   // 3. The client reports a problem about B; staff assign the case and place
   // a Legal Hold on it.
   await go(me.page, `${BASE}/client/consultations/${B}`);
-  await me.page.getByRole("link", { name: "Report a problem", exact: true }).click();
+  await me.page
+    .getByRole("link", { name: "Report a problem", exact: true })
+    .click();
   await me.page.waitForLoadState("networkidle").catch(() => null);
   const preselected = await me.page.inputValue("#report-consultation");
   await click(me.page, "Report the problem");
   const reportAlerts = await alerts(me.page);
-  const caseId = sql(`select id from public.complaint_cases where consultation_id = '${B}';`);
+  const caseId = sql(
+    `select id from public.complaint_cases where consultation_id = '${B}';`,
+  );
   const matterOf = () =>
-    sql(`select concat_ws('|', (select state || ':' || outcome_code from public.consultations where id = '${B}'), (select state from public.payment_transactions where consultation_request_id = '${requestB.request}' order by created_at desc limit 1), (select string_agg(status, ',') from public.bookings where consultation_id = '${B}'));`);
+    sql(
+      `select concat_ws('|', (select state || ':' || outcome_code from public.consultations where id = '${B}'), (select state from public.payment_transactions where consultation_request_id = '${requestB.request}' order by created_at desc limit 1), (select string_agg(status, ',') from public.bookings where consultation_id = '${B}'));`,
+    );
   const matterBefore = matterOf();
   await go(ops.page, `${BASE}/staff/complaints`);
   await ops.page.locator(`a[href="/staff/complaints/${caseId}"]`).click();
@@ -676,9 +849,13 @@ try {
       reportAlerts,
       complainantNotified: notificationTypes(client.userId, caseId),
       assignAlerts,
-      caseState: sql(`select state || ':' || (assigned_to_user_id = '${staff.userId}')::text from public.complaint_cases where id = '${caseId}';`),
+      caseState: sql(
+        `select state || ':' || (assigned_to_user_id = '${staff.userId}')::text from public.complaint_cases where id = '${caseId}';`,
+      ),
       holdAlerts,
-      hold: sql(`select scope_type || ':' || status from public.legal_holds where scope_id = '${caseId}';`),
+      hold: sql(
+        `select scope_type || ':' || status from public.legal_holds where scope_id = '${caseId}';`,
+      ),
       holdListed: holdsPage.includes(caseId),
       matterUnchanged: matterBefore === matterOf(),
     },
@@ -687,8 +864,12 @@ try {
       reportAlerts.includes("Problem reported") &&
       assignAlerts.includes("Saved") &&
       holdAlerts.includes("Legal Hold placed") &&
-      sql(`select state from public.complaint_cases where id = '${caseId}';`) === "in_review" &&
-      sql(`select scope_type || ':' || status from public.legal_holds where scope_id = '${caseId}';`) === "complaint_case:active" &&
+      sql(
+        `select state from public.complaint_cases where id = '${caseId}';`,
+      ) === "in_review" &&
+      sql(
+        `select scope_type || ':' || status from public.legal_holds where scope_id = '${caseId}';`,
+      ) === "complaint_case:active" &&
       holdsPage.includes(caseId),
   );
 
@@ -699,15 +880,22 @@ try {
   // version here; closed again right after): the case page offers exactly
   // its codes and the database records them.
   const resolution = {};
-  resolution.unconfiguredBefore = sql(`select outcome from public.complaint_vocabulary('${J}', now());`);
+  resolution.unconfiguredBefore = sql(
+    `select outcome from public.complaint_vocabulary('${J}', now());`,
+  );
   const vocabularyVersion = policy("complaint", J, {
     category_codes: ["synthetic_category", "synthetic_other_category"],
     resolution_codes: ["synthetic_resolution"],
   });
   try {
-    resolution.selected = sql(`select outcome || '|' || (policy_version_id = '${vocabularyVersion}')::text from public.complaint_vocabulary('${J}', now());`);
+    resolution.selected = sql(
+      `select outcome || '|' || (policy_version_id = '${vocabularyVersion}')::text from public.complaint_vocabulary('${J}', now());`,
+    );
     await go(ops.page, `${BASE}/staff/complaints/${caseId}`);
-    resolution.offered = await ops.page.$$eval(`#classify-${caseId} option`, (els) => els.map((el) => el.value).filter((v) => v !== ""));
+    resolution.offered = await ops.page.$$eval(
+      `#classify-${caseId} option`,
+      (els) => els.map((el) => el.value).filter((v) => v !== ""),
+    );
     await ops.page.selectOption(`#classify-${caseId}`, "synthetic_category");
     await click(ops.page, "Classify");
     resolution.classifyAlerts = await alerts(ops.page);
@@ -715,13 +903,24 @@ try {
     await click(ops.page, "Resolve");
     resolution.resolveAlerts = await alerts(ops.page);
     resolution.page = await textOf(ops.page);
-    resolution.fields = await ops.page.$$eval("main form [name=code]", (els) => els.length);
-    resolution.state = sql(`select concat_ws('|', state, category_code, resolution_code, resolved_at is not null) from public.complaint_cases where id = '${caseId}';`);
-    resolution.audited = sql(`select string_agg(action_code || ':' || (after_snapshot ->> 'vocabulary_policy_version_id' = '${vocabularyVersion}')::text, ',' order by occurred_at) from public.audit_events where resource_id = '${caseId}' and action_code in ('complaint_case.classified', 'complaint_case.resolved');`);
+    resolution.fields = await ops.page.$$eval(
+      "main form [name=code]",
+      (els) => els.length,
+    );
+    resolution.state = sql(
+      `select concat_ws('|', state, category_code, resolution_code, resolved_at is not null) from public.complaint_cases where id = '${caseId}';`,
+    );
+    resolution.audited = sql(
+      `select string_agg(action_code || ':' || (after_snapshot ->> 'vocabulary_policy_version_id' = '${vocabularyVersion}')::text, ',' order by occurred_at) from public.audit_events where resource_id = '${caseId}' and action_code in ('complaint_case.classified', 'complaint_case.resolved');`,
+    );
   } finally {
-    sql(`update public.policy_versions set effective_until = now() where id = '${vocabularyVersion}';`);
+    sql(
+      `update public.policy_versions set effective_until = now() where id = '${vocabularyVersion}';`,
+    );
   }
-  resolution.unconfigured = sql(`select outcome from public.complaint_vocabulary('${J}', now());`);
+  resolution.unconfigured = sql(
+    `select outcome from public.complaint_vocabulary('${J}', now());`,
+  );
   step(
     "staff (aal2, manage_complaints) classify and resolve the case from its page with the configured codes of a complaint policy version for its jurisdiction (PS-A6 section 4; development configuration, closed afterwards): the page offers exactly those codes, the case is resolved with them and the selected version is audited, and the resolution form stays in its slot, so its fixed message stays in view with the resolved text and no field; the matter is unchanged",
     {
@@ -730,7 +929,8 @@ try {
       offered: resolution.offered,
       classifyAlerts: resolution.classifyAlerts,
       resolveAlerts: resolution.resolveAlerts,
-      resolvedShown: resolution.page?.includes("This case is resolved.") ?? false,
+      resolvedShown:
+        resolution.page?.includes("This case is resolved.") ?? false,
       fields: resolution.fields,
       state: resolution.state,
       audited: resolution.audited,
@@ -739,13 +939,16 @@ try {
     },
     resolution.unconfiguredBefore === "configuration_unavailable" &&
       resolution.selected === "selected|true" &&
-      JSON.stringify(resolution.offered) === JSON.stringify(["synthetic_category", "synthetic_other_category"]) &&
+      JSON.stringify(resolution.offered) ===
+        JSON.stringify(["synthetic_category", "synthetic_other_category"]) &&
       resolution.classifyAlerts?.includes("Saved") === true &&
       resolution.resolveAlerts?.includes("Saved") === true &&
       resolution.page.includes("This case is resolved.") &&
       resolution.fields === 0 &&
-      resolution.state === "resolved|synthetic_category|synthetic_resolution|t" &&
-      resolution.audited === "complaint_case.classified:true,complaint_case.resolved:true" &&
+      resolution.state ===
+        "resolved|synthetic_category|synthetic_resolution|t" &&
+      resolution.audited ===
+        "complaint_case.classified:true,complaint_case.resolved:true" &&
       resolution.unconfigured === "configuration_unavailable" &&
       matterBefore === matterOf(),
   );
@@ -775,9 +978,13 @@ commit;`);
       !lateNotified.includes("consultation_cancelled:in_app"),
   );
   await go(ops.page, `${BASE}/staff/consultations`);
-  const staleListed = (await ops.page.locator(`a[href="/staff/consultations/${C}"]`).count()) === 1;
+  const staleListed =
+    (await ops.page.locator(`a[href="/staff/consultations/${C}"]`).count()) ===
+    1;
   await go(ops.page, `${BASE}/staff/consultations/${C}`);
-  await ops.page.getByLabel("Neither participant attended", { exact: true }).check();
+  await ops.page
+    .getByLabel("Neither participant attended", { exact: true })
+    .check();
   await click(ops.page, "Record the outcome");
   const recordAlerts = await alerts(ops.page);
   await go(me.page, `${BASE}/client/consultations/${C}`);
@@ -789,14 +996,21 @@ commit;`);
       recordAlerts,
       consultation: consultationOf(C),
       booking: bookingOf(C),
-      notified: [notificationTypes(client.userId, C), notificationTypes(attorney.userId, C)],
-      clientSees: clientOutcome.includes("Recorded by Rosuno staff: neither participant attended"),
+      notified: [
+        notificationTypes(client.userId, C),
+        notificationTypes(attorney.userId, C),
+      ],
+      clientSees: clientOutcome.includes(
+        "Recorded by Rosuno staff: neither participant attended",
+      ),
     },
     staleListed &&
       recordAlerts.includes("Outcome recorded") &&
       consultationOf(C) === "no_show:both_no_show" &&
       bookingOf(C) === "completed" &&
-      clientOutcome.includes("Recorded by Rosuno staff: neither participant attended"),
+      clientOutcome.includes(
+        "Recorded by Rosuno staff: neither participant attended",
+      ),
   );
 } catch (error) {
   failed = true;
@@ -815,10 +1029,18 @@ if (serverLogPath !== undefined) {
       passphraseInLog: passphrases.some((entry) => log.includes(entry)),
       reviewTextInLog: log.includes(REVIEW_TEXT),
       bearerInLog: /Bearer /.test(log),
-      viewUnavailable: log.split("\n").filter((line) => line.includes("view_unavailable")).length,
-      actionNotCompleted: log.split("\n").filter((line) => line.includes("action_not_completed")).length,
+      viewUnavailable: log
+        .split("\n")
+        .filter((line) => line.includes("view_unavailable")).length,
+      actionNotCompleted: log
+        .split("\n")
+        .filter((line) => line.includes("action_not_completed")).length,
     };
-    if (out.serverLog.passphraseInLog || out.serverLog.reviewTextInLog || out.serverLog.bearerInLog) {
+    if (
+      out.serverLog.passphraseInLog ||
+      out.serverLog.reviewTextInLog ||
+      out.serverLog.bearerInLog
+    ) {
       failed = true;
     }
   } catch {

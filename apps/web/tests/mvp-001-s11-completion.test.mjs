@@ -223,7 +223,12 @@ test("S11-1. the outcome vocabulary is exactly the database's: completed normal 
     "manual_resolution",
     "mid_consultation_failure",
   ]);
-  for (const state of ["completed", "cancelled", "no_show", "technical_failure"]) {
+  for (const state of [
+    "completed",
+    "cancelled",
+    "no_show",
+    "technical_failure",
+  ]) {
     assert.deepEqual(recordableCodesOf(state), [], state);
   }
   for (const code of OUTCOME_CODES) {
@@ -584,7 +589,12 @@ test("S11-6. one Consultation for staff is read strictly (the evidence summary, 
   assert.equal(later.reviewItems, true);
   for (const bad of [
     staffRow({ window_basis: "unavailable" }),
-    staffRow({ recordable: true, state: "completed", ended_at: LATER, outcome_code: "normal" }),
+    staffRow({
+      recordable: true,
+      state: "completed",
+      ended_at: LATER,
+      outcome_code: "normal",
+    }),
     staffRow({ both_present: "yes" }),
     staffRow({ extra: true }),
   ]) {
@@ -636,10 +646,18 @@ test("S11-7. review item families: the operations items need the global manage_c
     "2",
   );
   assert.equal(view.status, "ready");
-  assert.deepEqual(operations.calls, [["exceptions", "operations", "resolved", 25]]);
+  assert.deepEqual(operations.calls, [
+    ["exceptions", "operations", "resolved", 25],
+  ]);
   assert.equal(
-    (await resolveFamilyExceptions(operations.sources, "compliance", "open", "1"))
-      .status,
+    (
+      await resolveFamilyExceptions(
+        operations.sources,
+        "compliance",
+        "open",
+        "1",
+      )
+    ).status,
     "denied",
   );
   const compliance = operationsWorld({
@@ -809,8 +827,11 @@ test("S11-9. the client's reviewable Consultations are read strictly: a complete
     { ...reviewed, extra: 1 },
   ]) {
     assert.equal(
-      (await resolveClientReviews(reviewWorld({ clientReviews: rows([bad]) }).client))
-        .status,
+      (
+        await resolveClientReviews(
+          reviewWorld({ clientReviews: rows([bad]) }).client,
+        )
+      ).status,
       "unavailable",
     );
   }
@@ -820,20 +841,36 @@ test("S11-10. moderation needs moderate_reviews in some scope and names only the
   const world = createWorld();
   const staff = addStaff(world, 7);
   const w = reviewWorld();
-  const moderation = { ...w.client, staff: configurationSources(world, staff.authId) };
+  const moderation = {
+    ...w.client,
+    staff: configurationSources(world, staff.authId),
+  };
   assert.equal(
-    (await moderateReview(moderation, form({ review: REVIEW, decision: "publish" })))
-      .status,
+    (
+      await moderateReview(
+        moderation,
+        form({ review: REVIEW, decision: "publish" }),
+      )
+    ).status,
     "denied",
   );
-  grant(world, staff.userId, "moderate_reviews", { jurisdiction_id: JURISDICTION });
+  grant(world, staff.userId, "moderate_reviews", {
+    jurisdiction_id: JURISDICTION,
+  });
   assert.deepEqual(
-    await moderateReview(moderation, form({ review: REVIEW, decision: "reject" })),
+    await moderateReview(
+      moderation,
+      form({ review: REVIEW, decision: "reject" }),
+    ),
     { status: "outcome", outcome: "applied" },
   );
   assert.equal(
-    (await moderateReview(moderation, form({ review: REVIEW, decision: "take_down" })))
-      .status,
+    (
+      await moderateReview(
+        moderation,
+        form({ review: REVIEW, decision: "take_down" }),
+      )
+    ).status,
     "invalid",
   );
   const publicRow = (overrides = {}) => ({
@@ -845,7 +882,10 @@ test("S11-10. moderation needs moderate_reviews in some scope and names only the
     ...overrides,
   });
   const ok = reviewWorld({
-    publicRows: rows([publicRow(), publicRow({ rating: 5, review_text: null })]),
+    publicRows: rows([
+      publicRow(),
+      publicRow({ rating: 5, review_text: null }),
+    ]),
   });
   const reviews = await resolvePublicReviews(ok.publicSources, CONSULTATION);
   assert.equal(reviews.count, 2);
@@ -857,10 +897,11 @@ test("S11-10. moderation needs moderate_reviews in some scope and names only the
       [5, null],
     ],
   );
-  assert.deepEqual(
-    await resolvePublicReviews(ok.publicSources, "not-an-id"),
-    { reviews: [], count: 0, average: null },
-  );
+  assert.deepEqual(await resolvePublicReviews(ok.publicSources, "not-an-id"), {
+    reviews: [],
+    count: 0,
+    average: null,
+  });
   for (const bad of [
     [publicRow(), publicRow({ review_count: 3 })],
     [publicRow({ review_count: 0 })],
@@ -868,7 +909,10 @@ test("S11-10. moderation needs moderate_reviews in some scope and names only the
     [publicRow({ client: "x" })],
   ]) {
     assert.equal(
-      await resolvePublicReviews(reviewWorld({ publicRows: rows(bad) }).publicSources, CONSULTATION),
+      await resolvePublicReviews(
+        reviewWorld({ publicRows: rows(bad) }).publicSources,
+        CONSULTATION,
+      ),
       null,
     );
   }
@@ -939,10 +983,13 @@ function complaintWorld(options = {}) {
 
 test("S11-11. a client reports a problem about none or one of their own Consultations (the complainant is always the caller and no Referral is sent from this form); outcomes are fixed; the complainant's list is read strictly", async () => {
   const w = complaintWorld();
-  assert.deepEqual(await openClientComplaint(w.client, form({ consultation: "" })), {
-    status: "outcome",
-    outcome: "complaint_opened",
-  });
+  assert.deepEqual(
+    await openClientComplaint(w.client, form({ consultation: "" })),
+    {
+      status: "outcome",
+      outcome: "complaint_opened",
+    },
+  );
   assert.deepEqual(
     await openClientComplaint(w.client, form({ consultation: CONSULTATION })),
     { status: "outcome", outcome: "complaint_opened" },
@@ -1000,8 +1047,11 @@ test("S11-11. a client reports a problem about none or one of their own Consulta
     statement: null,
   };
   assert.equal(
-    (await resolveClientComplaints(complaintWorld({ mine: rows([own]) }).client))
-      .status,
+    (
+      await resolveClientComplaints(
+        complaintWorld({ mine: rows([own]) }).client,
+      )
+    ).status,
     "ready",
   );
   assert.equal(
@@ -1041,8 +1091,11 @@ test("S11-11. a client reports a problem about none or one of their own Consulta
     (({ statement, ...rest }) => rest)(own),
   ]) {
     assert.equal(
-      (await resolveClientComplaints(complaintWorld({ mine: rows([row]) }).client))
-        .status,
+      (
+        await resolveClientComplaints(
+          complaintWorld({ mine: rows([row]) }).client,
+        )
+      ).status,
       "unavailable",
     );
   }
@@ -1057,12 +1110,19 @@ test("S11-12. complaint staff steps need manage_complaints; the step is one of a
   );
   w.grantStaff("manage_complaints", { jurisdiction_id: JURISDICTION });
   assert.deepEqual(
-    await updateComplaintCase(w.staff, form({ case: CASE, action: "escalate" })),
+    await updateComplaintCase(
+      w.staff,
+      form({ case: CASE, action: "escalate" }),
+    ),
     { status: "outcome", outcome: "applied" },
   );
   assert.equal(
-    (await updateComplaintCase(w.staff, form({ case: CASE, action: "resolve" })))
-      .status,
+    (
+      await updateComplaintCase(
+        w.staff,
+        form({ case: CASE, action: "resolve" }),
+      )
+    ).status,
     "invalid",
   );
   assert.deepEqual(
@@ -1070,8 +1130,12 @@ test("S11-12. complaint staff steps need manage_complaints; the step is one of a
     { status: "outcome", outcome: "configuration_unavailable" },
   );
   assert.equal(
-    (await classifyComplaintCase(w.staff, form({ case: CASE, code: "Not A Code" })))
-      .status,
+    (
+      await classifyComplaintCase(
+        w.staff,
+        form({ case: CASE, code: "Not A Code" }),
+      )
+    ).status,
     "invalid",
   );
   assert.deepEqual(w.calls, [
@@ -1118,14 +1182,19 @@ test("S11-13. Legal Holds need the global manage_legal_holds grant (a jurisdicti
       expectedProjectRef: null,
     }),
   };
-  grant(world, staff.userId, "manage_legal_holds", { jurisdiction_id: JURISDICTION });
+  grant(world, staff.userId, "manage_legal_holds", {
+    jurisdiction_id: JURISDICTION,
+  });
   assert.equal(
     (await resolveLegalHolds(sources, "active", "1")).status,
     "denied",
   );
   assert.deepEqual(calls, []);
   grant(world, staff.userId, "manage_legal_holds");
-  assert.equal((await resolveLegalHolds(sources, "active", "1")).status, "ready");
+  assert.equal(
+    (await resolveLegalHolds(sources, "active", "1")).status,
+    "ready",
+  );
   assert.deepEqual(
     await placeLegalHold(
       sources,
@@ -1133,10 +1202,10 @@ test("S11-13. Legal Holds need the global manage_legal_holds grant (a jurisdicti
     ),
     { status: "outcome", outcome: "hold_placed" },
   );
-  assert.deepEqual(
-    await releaseLegalHold(sources, form({ hold: HOLD })),
-    { status: "outcome", outcome: "already_released" },
-  );
+  assert.deepEqual(await releaseLegalHold(sources, form({ hold: HOLD })), {
+    status: "outcome",
+    outcome: "already_released",
+  });
   for (const bad of [
     { scope: "payment", scope_id: CASE, reason: "x" },
     { scope: "user", scope_id: "x", reason: "x" },
@@ -1163,21 +1232,51 @@ test("S11-13. Legal Holds need the global manage_legal_holds grant (a jurisdicti
 // ---------------------------------------------------------------------------
 
 test("S11-14. the adapter reads each command's answer strictly: exactly its row's keys, a known outcome, the success's identifier or instant exactly with the success, plain values only; a database rejection is rejected, anything else unreadable; malformed identifiers are refused before anything is sent", async () => {
-  const ok = { data: [{ outcome: "cancelled", problem: null, cancelled_at: T }], error: null };
+  const ok = {
+    data: [{ outcome: "cancelled", problem: null, cancelled_at: T }],
+    error: null,
+  };
   assert.deepEqual(
-    rowAnswerOf(ok, ["problem", "cancelled_at"], ["cancelled", "ended"], "cancelled", "cancelled_at"),
+    rowAnswerOf(
+      ok,
+      ["problem", "cancelled_at"],
+      ["cancelled", "ended"],
+      "cancelled",
+      "cancelled_at",
+    ),
     { kind: "answer", outcome: "cancelled" },
   );
   for (const result of [
-    { data: [{ outcome: "cancelled", problem: null, cancelled_at: null }], error: null },
-    { data: [{ outcome: "ended", problem: "live", cancelled_at: T }], error: null },
-    { data: [{ outcome: "unknown", problem: null, cancelled_at: null }], error: null },
-    { data: [{ outcome: "ended", problem: "Has Spaces", cancelled_at: null }], error: null },
-    { data: [{ outcome: "ended", problem: null, cancelled_at: null, extra: 1 }], error: null },
+    {
+      data: [{ outcome: "cancelled", problem: null, cancelled_at: null }],
+      error: null,
+    },
+    {
+      data: [{ outcome: "ended", problem: "live", cancelled_at: T }],
+      error: null,
+    },
+    {
+      data: [{ outcome: "unknown", problem: null, cancelled_at: null }],
+      error: null,
+    },
+    {
+      data: [{ outcome: "ended", problem: "Has Spaces", cancelled_at: null }],
+      error: null,
+    },
+    {
+      data: [{ outcome: "ended", problem: null, cancelled_at: null, extra: 1 }],
+      error: null,
+    },
     { data: [], error: null },
   ]) {
     assert.equal(
-      rowAnswerOf(result, ["problem", "cancelled_at"], ["cancelled", "ended"], "cancelled", "cancelled_at").kind,
+      rowAnswerOf(
+        result,
+        ["problem", "cancelled_at"],
+        ["cancelled", "ended"],
+        "cancelled",
+        "cancelled_at",
+      ).kind,
       "unreadable",
       JSON.stringify(result),
     );
@@ -1192,11 +1291,17 @@ test("S11-14. the adapter reads each command's answer strictly: exactly its row'
     ),
     { kind: "rejected" },
   );
-  assert.deepEqual(textAnswerOf({ data: "applied", error: null }, ["applied"]), {
-    kind: "answer",
-    outcome: "applied",
-  });
-  assert.equal(textAnswerOf({ data: "other", error: null }, ["applied"]).kind, "unreadable");
+  assert.deepEqual(
+    textAnswerOf({ data: "applied", error: null }, ["applied"]),
+    {
+      kind: "answer",
+      outcome: "applied",
+    },
+  );
+  assert.equal(
+    textAnswerOf({ data: "other", error: null }, ["applied"]).kind,
+    "unreadable",
+  );
   let sent = 0;
   const client = {
     rpc: async () => {
@@ -1204,7 +1309,10 @@ test("S11-14. the adapter reads each command's answer strictly: exactly its row'
       return { data: null, error: null };
     },
   };
-  const writes = await createParticipantOutcomeWrites(async () => client, 1000)();
+  const writes = await createParticipantOutcomeWrites(
+    async () => client,
+    1000,
+  )();
   assert.equal((await writes.cancel("not-an-id")).kind, "rejected");
   const holds = await createLegalHoldWrites(async () => client, 1000)();
   assert.equal((await holds.place("payment", CASE, "x")).kind, "rejected");
@@ -1259,7 +1367,7 @@ test("S11-15. every action outcome has a fixed message; nothing promises a refun
     const source = read(file);
     assert.ok(
       source.includes(
-        "hint={`${COMPLAINT_STATEMENT_HINT} At most ${MAX_STATEMENT.toLocaleString(\"en-US\")} characters.`}",
+        'hint={`${COMPLAINT_STATEMENT_HINT} At most ${MAX_STATEMENT.toLocaleString("en-US")} characters.`}',
       ),
       file,
     );
@@ -1268,19 +1376,30 @@ test("S11-15. every action outcome has a fixed message; nothing promises a refun
   for (const table of tables) {
     for (const message of Object.values(table)) {
       assert.ok(message.title.length > 0 && message.body.length > 0);
-      assert.ok(["success", "warning", "error", "information", "neutral"].includes(message.tone));
+      assert.ok(
+        ["success", "warning", "error", "information", "neutral"].includes(
+          message.tone,
+        ),
+      );
     }
   }
-  assert.equal(labels.messageOf({ status: "idle" }, labels.CANCEL_MESSAGES), null);
   assert.equal(
-    labels.messageOf({ status: "step-up-required" }, labels.CANCEL_MESSAGES).title,
+    labels.messageOf({ status: "idle" }, labels.CANCEL_MESSAGES),
+    null,
+  );
+  assert.equal(
+    labels.messageOf({ status: "step-up-required" }, labels.CANCEL_MESSAGES)
+      .title,
     "Confirm your sign-in",
   );
   // MVP-001 S11 correction pass (R2 and A7): the refusal after the scheduled
   // time has its own fixed message, and the confirmation step's wording is
   // fixed and neutral.
   assert.deepEqual(
-    labels.messageOf({ status: "outcome", outcome: "time_passed" }, labels.CANCEL_MESSAGES),
+    labels.messageOf(
+      { status: "outcome", outcome: "time_passed" },
+      labels.CANCEL_MESSAGES,
+    ),
     {
       tone: "warning",
       title: "The scheduled time has passed",
@@ -1288,7 +1407,12 @@ test("S11-15. every action outcome has a fixed message; nothing promises a refun
     },
   );
   assert.deepEqual(
-    [labels.CANCEL_LABEL, labels.CANCEL_CONFIRM_PROMPT, labels.CANCEL_CONFIRM_LABEL, labels.CANCEL_KEEP_LABEL],
+    [
+      labels.CANCEL_LABEL,
+      labels.CANCEL_CONFIRM_PROMPT,
+      labels.CANCEL_CONFIRM_LABEL,
+      labels.CANCEL_KEEP_LABEL,
+    ],
     [
       "Cancel the consultation",
       "Please confirm that you want to cancel this consultation.",
@@ -1312,7 +1436,11 @@ test("S11-16. the new participant pages are server pages rendered per request an
     assert.doesNotMatch(source, /["']use (?:client|server)["']/, file);
     assert.match(code, /robots: \{ index: false, follow: false \},/, file);
     assert.ok(code.indexOf("await connection();") > 0, file);
-    assert.doesNotMatch(code, /headers\(|cookies\(|process\.env|\.rpc\(|dangerouslySetInnerHTML/, file);
+    assert.doesNotMatch(
+      code,
+      /headers\(|cookies\(|process\.env|\.rpc\(|dangerouslySetInnerHTML/,
+      file,
+    );
   }
   for (const file of [
     "app/client/reviews/forms.tsx",
@@ -1333,8 +1461,14 @@ test("S11-16. the new participant pages are server pages rendered per request an
   // The client's and the attorney's consultation pages offer the new
   // controls; the public profile reads the published reviews through the
   // public sources only.
-  assert.match(read("app/client/consultations/[consultation]/page.tsx"), /<CancelPanel\s+consultationId=\{record\.id\}\s+cancellable=\{cancellable\(record\.state\)\}\s+\/>/);
-  assert.match(read("app/attorney/consultations/[consultation]/page.tsx"), /<CompletionPanel/);
+  assert.match(
+    read("app/client/consultations/[consultation]/page.tsx"),
+    /<CancelPanel\s+consultationId=\{record\.id\}\s+cancellable=\{cancellable\(record\.state\)\}\s+\/>/,
+  );
+  assert.match(
+    read("app/attorney/consultations/[consultation]/page.tsx"),
+    /<CompletionPanel/,
+  );
   assert.match(
     read("app/attorneys/[attorney]/page.tsx"),
     /resolvePublicReviews\(PUBLIC_REVIEW_SOURCES, attorney\)/,

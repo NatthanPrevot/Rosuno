@@ -94,15 +94,47 @@ function harness(overrides = {}) {
   const state = {
     contexts: ["client"],
     intakes: [
-      { id: INTAKE, client_id: CLIENT, state: "draft", created_at: T(1), closed_at: null },
-      { id: SUBMITTED, client_id: CLIENT, state: "submitted", created_at: T(2), closed_at: null },
-      { id: EXPIRED, client_id: CLIENT, state: "expired", created_at: T(3), closed_at: null },
+      {
+        id: INTAKE,
+        client_id: CLIENT,
+        state: "draft",
+        created_at: T(1),
+        closed_at: null,
+      },
+      {
+        id: SUBMITTED,
+        client_id: CLIENT,
+        state: "submitted",
+        created_at: T(2),
+        closed_at: null,
+      },
+      {
+        id: EXPIRED,
+        client_id: CLIENT,
+        state: "expired",
+        created_at: T(3),
+        closed_at: null,
+      },
     ],
-    revisions: [revision(INTAKE, 1), revision(SUBMITTED, 1), revision(EXPIRED, 1)],
+    revisions: [
+      revision(INTAKE, 1),
+      revision(SUBMITTED, 1),
+      revision(EXPIRED, 1),
+    ],
     areas: [
       { id: AREA, code: "SYN_FAMILY", name: "Synthetic Family", active: true },
-      { id: AREA_OTHER, code: "SYN_HOUSING", name: "Synthetic Housing", active: true },
-      { id: AREA_OFF, code: "SYN_RETIRED", name: "Synthetic Retired", active: false },
+      {
+        id: AREA_OTHER,
+        code: "SYN_HOUSING",
+        name: "Synthetic Housing",
+        active: true,
+      },
+      {
+        id: AREA_OFF,
+        code: "SYN_RETIRED",
+        name: "Synthetic Retired",
+        active: false,
+      },
     ],
     jurisdictions: [
       { id: J_A, code: "SYN_A", name: "Synthetic State A" },
@@ -113,7 +145,10 @@ function harness(overrides = {}) {
     provider: { suggest: async () => PROVIDER_UNAVAILABLE },
     providerAvailable: true,
     recorderAvailable: true,
-    record: (input) => ({ kind: "recorded", suggestionId: id(900 + calls.length) }),
+    record: (input) => ({
+      kind: "recorded",
+      suggestionId: id(900 + calls.length),
+    }),
     answers: {
       save: answer("saved", 2),
       submit: answer("submitted"),
@@ -134,8 +169,13 @@ function harness(overrides = {}) {
     },
     reads: async () => ({
       usersOf: async (a) =>
-        rows(a === ACCOUNT ? [{ id: USER, auth_user_id: ACCOUNT, account_state: "active" }] : []),
-      clientProfilesOf: async (u) => rows(u === USER ? [{ id: CLIENT, user_id: USER }] : []),
+        rows(
+          a === ACCOUNT
+            ? [{ id: USER, auth_user_id: ACCOUNT, account_state: "active" }]
+            : [],
+        ),
+      clientProfilesOf: async (u) =>
+        rows(u === USER ? [{ id: CLIENT, user_id: USER }] : []),
       intakesOf: async () => rows(state.intakes),
       intakeOf: async (c, intake) =>
         rows(state.intakes.filter((i) => i.client_id === c && i.id === intake)),
@@ -148,7 +188,14 @@ function harness(overrides = {}) {
             .slice(0, 1),
         ),
       questionSets: async () =>
-        rows([{ id: V1_ID, version_key: "intake-questions-v1", definition: V1, published_at: T(0) }]),
+        rows([
+          {
+            id: V1_ID,
+            version_key: "intake-questions-v1",
+            definition: V1,
+            published_at: T(0),
+          },
+        ]),
       assessmentsOf: async () => rows(state.assessments),
       practiceAreas: async () => rows(state.areas),
       jurisdictions: async () => rows(state.jurisdictions),
@@ -222,10 +269,9 @@ function suggesting(items, modelReference = "synthetic-model:1") {
 test("AI-1. with the production provider unavailable, a request presents nothing and records nothing, and the intake workflow stays fully usable", async () => {
   const h = harness({ provider: INTAKE_SUGGESTION_PROVIDER });
   assert.deepEqual(INITIAL_SUGGESTION_STATE, { status: "idle" });
-  assert.deepEqual(
-    await requestIntakeSuggestions(h.sources, form(ASK)),
-    { status: "ai-unavailable" },
-  );
+  assert.deepEqual(await requestIntakeSuggestions(h.sources, form(ASK)), {
+    status: "ai-unavailable",
+  });
   assert.deepEqual(
     h.calls.filter(([name]) => name !== "provider"),
     [],
@@ -234,17 +280,41 @@ test("AI-1. with the production provider unavailable, a request presents nothing
   // malformed content: the same, and the recorder is never built.
   for (const state of [
     { providerAvailable: false },
-    { provider: { suggest: async () => { throw new Error("synthetic"); } } },
-    { provider: { suggest: async () => ({ kind: "suggestions", modelReference: "bad ref", items: [] }) } },
-    { provider: { suggest: async () => ({ kind: "suggestions", modelReference: "m:1", items: "x" }) } },
+    {
+      provider: {
+        suggest: async () => {
+          throw new Error("synthetic");
+        },
+      },
+    },
+    {
+      provider: {
+        suggest: async () => ({
+          kind: "suggestions",
+          modelReference: "bad ref",
+          items: [],
+        }),
+      },
+    },
+    {
+      provider: {
+        suggest: async () => ({
+          kind: "suggestions",
+          modelReference: "m:1",
+          items: "x",
+        }),
+      },
+    },
     { provider: { suggest: async () => null } },
   ]) {
     const other = harness(state);
-    assert.deepEqual(
-      await requestIntakeSuggestions(other.sources, form(ASK)),
-      { status: "ai-unavailable" },
+    assert.deepEqual(await requestIntakeSuggestions(other.sources, form(ASK)), {
+      status: "ai-unavailable",
+    });
+    assert.equal(
+      other.calls.some(([name]) => name === "recorder" || name === "record"),
+      false,
     );
-    assert.equal(other.calls.some(([name]) => name === "recorder" || name === "record"), false);
   }
   // The client saves and submits exactly as without AI.
   const save = await saveIntakeRevision(
@@ -261,16 +331,27 @@ test("AI-1. with the production provider unavailable, a request presents nothing
   );
   assert.deepEqual(save, { status: "saved", revision: 2 });
   assert.deepEqual(
-    await submitIntake(h.sources, form({ intake: INTAKE, expected_revision: "1" })),
+    await submitIntake(
+      h.sources,
+      form({ intake: INTAKE, expected_revision: "1" }),
+    ),
     { status: "submitted" },
   );
   // The production provider reads no configuration and makes no call.
   const source = readFileSync(
-    new URL("../src/infrastructure/ai/intake-suggestion-provider.ts", import.meta.url),
+    new URL(
+      "../src/infrastructure/ai/intake-suggestion-provider.ts",
+      import.meta.url,
+    ),
     "utf8",
   ).replace(/^\s*\/\/.*$/gm, "");
-  assert.doesNotMatch(source, /\bfetch\b|process\.env|https?:|createHash|require\(|import\(|key|token/i);
-  assert.deepEqual(await INTAKE_SUGGESTION_PROVIDER.suggest({}), { kind: "unavailable" });
+  assert.doesNotMatch(
+    source,
+    /\bfetch\b|process\.env|https?:|createHash|require\(|import\(|key|token/i,
+  );
+  assert.deepEqual(await INTAKE_SUGGESTION_PROVIDER.suggest({}), {
+    kind: "unavailable",
+  });
 });
 
 test("AI-2. presented-only persistence: only permitted, catalog-valid items reach the recording port, each once, with the server's time and the model reference; everything else is discarded and never stored", async () => {
@@ -286,7 +367,9 @@ test("AI-2. presented-only persistence: only permitted, catalog-valid items reac
   const h = harness({ provider });
   const state = await requestIntakeSuggestions(h.sources, form(ASK));
   assert.deepEqual(state, { status: "suggested", count: 2 });
-  const records = h.calls.filter(([name]) => name === "record").map(([, input]) => input);
+  const records = h.calls
+    .filter(([name]) => name === "record")
+    .map(([, input]) => input);
   assert.deepEqual(records, [
     {
       userId: USER,
@@ -341,17 +424,29 @@ test("AI-2. presented-only persistence: only permitted, catalog-valid items reac
     [{ type: "practice_category", practiceAreaId: AREA_OFF }],
     [{ type: "practice_category", practiceAreaId: id(9) }],
     [{ type: "potentially_relevant_jurisdictions", jurisdictionIds: [id(9)] }],
-    [{ type: "potentially_relevant_jurisdictions", jurisdictionIds: [J_A, J_A] }],
+    [
+      {
+        type: "potentially_relevant_jurisdictions",
+        jurisdictionIds: [J_A, J_A],
+      },
+    ],
     [{ type: "potentially_relevant_jurisdictions", jurisdictionIds: [] }],
-    [{ type: "potentially_relevant_jurisdictions", jurisdictionIds: Array.from({ length: 11 }, (_, n) => id(1000 + n)) }],
+    [
+      {
+        type: "potentially_relevant_jurisdictions",
+        jurisdictionIds: Array.from({ length: 11 }, (_, n) => id(1000 + n)),
+      },
+    ],
     [],
   ]) {
     const other = harness({ provider: suggesting(items).provider });
-    assert.deepEqual(
-      await requestIntakeSuggestions(other.sources, form(ASK)),
-      { status: "no-suggestion" },
+    assert.deepEqual(await requestIntakeSuggestions(other.sources, form(ASK)), {
+      status: "no-suggestion",
+    });
+    assert.equal(
+      other.calls.some(([name]) => name === "record"),
+      false,
     );
-    assert.equal(other.calls.some(([name]) => name === "record"), false);
   }
 });
 
@@ -359,39 +454,80 @@ test("AI-3. nothing is presented that the database did not record: no recording 
   const items = [{ type: "practice_category", practiceAreaId: AREA }];
   const cases = [
     [{ recorderAvailable: false }, { status: "ai-unavailable" }],
-    [{ record: () => ({ kind: "refused", outcome: "stale" }) }, { status: "conflict" }],
-    [{ record: () => ({ kind: "refused", outcome: "not_editable" }) }, { status: "not-editable" }],
-    [{ record: () => ({ kind: "refused", outcome: "rate_limited" }) }, { status: "rate-limited" }],
-    [{ record: () => ({ kind: "refused", outcome: "not_found" }) }, { status: "not-found" }],
-    [{ record: () => ({ kind: "refused", outcome: "invalid" }) }, { status: "no-suggestion" }],
+    [
+      { record: () => ({ kind: "refused", outcome: "stale" }) },
+      { status: "conflict" },
+    ],
+    [
+      { record: () => ({ kind: "refused", outcome: "not_editable" }) },
+      { status: "not-editable" },
+    ],
+    [
+      { record: () => ({ kind: "refused", outcome: "rate_limited" }) },
+      { status: "rate-limited" },
+    ],
+    [
+      { record: () => ({ kind: "refused", outcome: "not_found" }) },
+      { status: "not-found" },
+    ],
+    [
+      { record: () => ({ kind: "refused", outcome: "invalid" }) },
+      { status: "no-suggestion" },
+    ],
     [{ record: () => ({ kind: "unknown" }) }, { status: "outcome-unknown" }],
-    [{ record: () => ({ kind: "recorded", suggestionId: "not-an-id" }) }, { status: "outcome-unknown" }],
-    [{ record: () => { throw new Error("synthetic"); } }, { status: "outcome-unknown" }],
+    [
+      { record: () => ({ kind: "recorded", suggestionId: "not-an-id" }) },
+      { status: "outcome-unknown" },
+    ],
+    [
+      {
+        record: () => {
+          throw new Error("synthetic");
+        },
+      },
+      { status: "outcome-unknown" },
+    ],
   ];
   for (const [overrides, expected] of cases) {
     const h = harness({ provider: suggesting(items).provider, ...overrides });
-    assert.deepEqual(await requestIntakeSuggestions(h.sources, form(ASK)), expected);
+    assert.deepEqual(
+      await requestIntakeSuggestions(h.sources, form(ASK)),
+      expected,
+    );
   }
   // The strict reader of the recording function's one row.
-  assert.deepEqual(recordAnswerOf([{ outcome: "recorded", suggestion_id: S1 }]), {
-    kind: "recorded",
-    suggestionId: S1,
-  });
-  assert.deepEqual(recordAnswerOf([{ outcome: "stale", suggestion_id: null }]), {
-    kind: "refused",
-    outcome: "stale",
-  });
+  assert.deepEqual(
+    recordAnswerOf([{ outcome: "recorded", suggestion_id: S1 }]),
+    {
+      kind: "recorded",
+      suggestionId: S1,
+    },
+  );
+  assert.deepEqual(
+    recordAnswerOf([{ outcome: "stale", suggestion_id: null }]),
+    {
+      kind: "refused",
+      outcome: "stale",
+    },
+  );
   for (const data of [
     [],
     [{ outcome: "recorded", suggestion_id: null }],
     [{ outcome: "stale", suggestion_id: S1 }],
     [{ outcome: "presented", suggestion_id: null }],
     [{ outcome: "recorded", suggestion_id: S1, extra: 1 }],
-    [{ outcome: "recorded", suggestion_id: S1 }, { outcome: "recorded", suggestion_id: S2 }],
+    [
+      { outcome: "recorded", suggestion_id: S1 },
+      { outcome: "recorded", suggestion_id: S2 },
+    ],
     null,
     "recorded",
   ]) {
-    assert.deepEqual(recordAnswerOf(data), { kind: "unknown" }, JSON.stringify(data));
+    assert.deepEqual(
+      recordAnswerOf(data),
+      { kind: "unknown" },
+      JSON.stringify(data),
+    );
   }
   // The privileged call's arguments are checked against the database's own
   // bounds before anything can be sent.
@@ -411,26 +547,49 @@ test("AI-3. nothing is presented that the database did not record: no recording 
     { type: "best_match" },
     { value: { practice_area_id: AREA, rank: 1 } },
     { value: { jurisdiction_ids: [J_A] } },
-    { type: "potentially_relevant_jurisdictions", value: { jurisdiction_ids: [J_A, J_A] } },
+    {
+      type: "potentially_relevant_jurisdictions",
+      value: { jurisdiction_ids: [J_A, J_A] },
+    },
     { modelReference: "a b" },
     { generatedAt: "yesterday" },
     { extra: true },
   ]) {
-    assert.equal(isRecordInput({ ...valid, ...change }), false, JSON.stringify(change));
+    assert.equal(
+      isRecordInput({ ...valid, ...change }),
+      false,
+      JSON.stringify(change),
+    );
   }
 });
 
 test("AI-4. a request is refused before any provider call when the Intake is not the client's own draft at the revision the page showed, or the caller is not a signed-in client", async () => {
   const items = [{ type: "practice_category", practiceAreaId: AREA }];
   const cases = [
-    [{ intake: SUBMITTED, expected_revision: "1" }, {}, { status: "not-editable" }],
-    [{ intake: EXPIRED, expected_revision: "1" }, {}, { status: "not-editable" }],
+    [
+      { intake: SUBMITTED, expected_revision: "1" },
+      {},
+      { status: "not-editable" },
+    ],
+    [
+      { intake: EXPIRED, expected_revision: "1" },
+      {},
+      { status: "not-editable" },
+    ],
     [{ intake: id(499), expected_revision: "1" }, {}, { status: "not-found" }],
     [{ intake: "nope", expected_revision: "1" }, {}, { status: "not-found" }],
     [{ intake: INTAKE, expected_revision: "2" }, {}, { status: "conflict" }],
     [{ intake: INTAKE, expected_revision: "" }, {}, { status: "conflict" }],
-    [{ intake: INTAKE, expected_revision: "1" }, { revisions: [] }, { status: "conflict" }],
-    [{ intake: INTAKE, expected_revision: "1" }, { contexts: [] }, { status: "denied" }],
+    [
+      { intake: INTAKE, expected_revision: "1" },
+      { revisions: [] },
+      { status: "conflict" },
+    ],
+    [
+      { intake: INTAKE, expected_revision: "1" },
+      { contexts: [] },
+      { status: "denied" },
+    ],
   ];
   for (const [fields, overrides, expected] of cases) {
     const h = harness({ provider: suggesting(items).provider, ...overrides });
@@ -439,7 +598,10 @@ test("AI-4. a request is refused before any provider call when the Intake is not
       expected,
       JSON.stringify(fields),
     );
-    assert.equal(h.calls.some(([name]) => name === "provider" || name === "record"), false);
+    assert.equal(
+      h.calls.some(([name]) => name === "provider" || name === "record"),
+      false,
+    );
   }
   assert.deepEqual(await requestIntakeSuggestions(harness().sources, "x"), {
     status: "unavailable",
@@ -449,7 +611,14 @@ test("AI-4. a request is refused before any provider call when the Intake is not
 test("AI-5. the provider and the recording port are bounded in time: a late or failing provider is unavailable and a late recording is unknown", async () => {
   const slow = boundedProvider({ suggest: () => new Promise(() => {}) }, 20);
   assert.deepEqual(await slow.suggest({}), { kind: "unavailable" });
-  const failing = boundedProvider({ suggest: async () => { throw new Error("synthetic"); } }, 20);
+  const failing = boundedProvider(
+    {
+      suggest: async () => {
+        throw new Error("synthetic");
+      },
+    },
+    20,
+  );
   assert.deepEqual(await failing.suggest({}), { kind: "unavailable" });
   const late = boundedRecorder({ record: () => new Promise(() => {}) }, 20);
   assert.deepEqual(await late.record({}), { kind: "unknown" });
@@ -457,29 +626,59 @@ test("AI-5. the provider and the recording port are bounded in time: a late or f
     { record: async () => ({ kind: "recorded", suggestionId: S1 }) },
     20,
   );
-  assert.deepEqual(await fine.record({}), { kind: "recorded", suggestionId: S1 });
+  assert.deepEqual(await fine.record({}), {
+    kind: "recorded",
+    suggestionId: S1,
+  });
 });
 
 test("AI-6. the Intake view shows each presented suggestion as a suggestion with its decision, and fills in the form only from a confirmed suggestion of the saved revision; the saved content and the submitted view never change", async () => {
   const h = harness({
     suggestions: [
-      suggestion(S1, "practice_category", { practice_area_id: AREA, revision_number: 1 }, {
-        confirmed_at: T(21),
-      }),
-      suggestion(S2, "potentially_relevant_jurisdictions", {
-        jurisdiction_ids: [J_A, J_B],
+      suggestion(
+        S1,
+        "practice_category",
+        { practice_area_id: AREA, revision_number: 1 },
+        {
+          confirmed_at: T(21),
+        },
+      ),
+      suggestion(
+        S2,
+        "potentially_relevant_jurisdictions",
+        {
+          jurisdiction_ids: [J_A, J_B],
+          revision_number: 1,
+        },
+        { confirmed_at: T(22) },
+      ),
+      suggestion(S3, "practice_category", {
+        practice_area_id: AREA_OTHER,
         revision_number: 1,
-      }, { confirmed_at: T(22) }),
-      suggestion(S3, "practice_category", { practice_area_id: AREA_OTHER, revision_number: 1 }),
+      }),
     ],
   });
   const view = await resolveIntake(h.sources, INTAKE, false);
   assert.equal(view.status, "ready");
   assert.deepEqual(
-    view.suggestions.map((s) => [s.id, s.type, s.names, s.status, s.current, s.decidable]),
+    view.suggestions.map((s) => [
+      s.id,
+      s.type,
+      s.names,
+      s.status,
+      s.current,
+      s.decidable,
+    ]),
     [
       [S1, "practice_category", ["Synthetic Family"], "confirmed", true, false],
-      [S2, "potentially_relevant_jurisdictions", ["Synthetic State A", "Synthetic State B"], "confirmed", true, false],
+      [
+        S2,
+        "potentially_relevant_jurisdictions",
+        ["Synthetic State A", "Synthetic State B"],
+        "confirmed",
+        true,
+        false,
+      ],
       [S3, "practice_category", ["Synthetic Housing"], "pending", true, true],
     ],
   );
@@ -497,24 +696,75 @@ test("AI-6. the Intake view shows each presented suggestion as a suggestion with
   // A suggestion made from an earlier revision, a rejected or pending one,
   // or a category no longer offered fills in nothing.
   for (const suggestions of [
-    [suggestion(S1, "practice_category", { practice_area_id: AREA, revision_number: 2 }, { confirmed_at: T(21) })],
-    [suggestion(S1, "practice_category", { practice_area_id: AREA, revision_number: 1 }, { rejected_at: T(21) })],
-    [suggestion(S1, "practice_category", { practice_area_id: AREA, revision_number: 1 })],
-    [suggestion(S1, "practice_category", { practice_area_id: AREA_OFF, revision_number: 1 }, { confirmed_at: T(21) })],
+    [
+      suggestion(
+        S1,
+        "practice_category",
+        { practice_area_id: AREA, revision_number: 2 },
+        { confirmed_at: T(21) },
+      ),
+    ],
+    [
+      suggestion(
+        S1,
+        "practice_category",
+        { practice_area_id: AREA, revision_number: 1 },
+        { rejected_at: T(21) },
+      ),
+    ],
+    [
+      suggestion(S1, "practice_category", {
+        practice_area_id: AREA,
+        revision_number: 1,
+      }),
+    ],
+    [
+      suggestion(
+        S1,
+        "practice_category",
+        { practice_area_id: AREA_OFF, revision_number: 1 },
+        { confirmed_at: T(21) },
+      ),
+    ],
   ]) {
-    const other = await resolveIntake(harness({ suggestions }).sources, INTAKE, false);
+    const other = await resolveIntake(
+      harness({ suggestions }).sources,
+      INTAKE,
+      false,
+    );
     assert.deepEqual(other.prefilled, []);
-    assert.equal(other.questions.find((q) => q.kind === "practice_area").value, "not_sure");
+    assert.equal(
+      other.questions.find((q) => q.kind === "practice_area").value,
+      "not_sure",
+    );
   }
   // A malformed suggestion row makes the view unavailable rather than shown.
   for (const bad of [
-    suggestion(S1, "best_attorney", { practice_area_id: AREA, revision_number: 1 }),
+    suggestion(S1, "best_attorney", {
+      practice_area_id: AREA,
+      revision_number: 1,
+    }),
     suggestion(S1, "practice_category", { practice_area_id: AREA }),
-    suggestion(S1, "practice_category", { practice_area_id: AREA, revision_number: 1 }, { confirmed_at: T(21), rejected_at: T(22) }),
-    { ...suggestion(S1, "practice_category", { practice_area_id: AREA, revision_number: 1 }), extra: 1 },
+    suggestion(
+      S1,
+      "practice_category",
+      { practice_area_id: AREA, revision_number: 1 },
+      { confirmed_at: T(21), rejected_at: T(22) },
+    ),
+    {
+      ...suggestion(S1, "practice_category", {
+        practice_area_id: AREA,
+        revision_number: 1,
+      }),
+      extra: 1,
+    },
   ]) {
     assert.deepEqual(
-      await resolveIntake(harness({ suggestions: [bad] }).sources, INTAKE, false),
+      await resolveIntake(
+        harness({ suggestions: [bad] }).sources,
+        INTAKE,
+        false,
+      ),
       { status: "unavailable" },
     );
   }
@@ -522,11 +772,31 @@ test("AI-6. the Intake view shows each presented suggestion as a suggestion with
   // changes are offered; recorded assessments of either source are shown
   // once each.
   const submitted = harness({
-    suggestions: [suggestion(S3, "practice_category", { practice_area_id: AREA, revision_number: 1 })],
+    suggestions: [
+      suggestion(S3, "practice_category", {
+        practice_area_id: AREA,
+        revision_number: 1,
+      }),
+    ],
     assessments: [
-      { jurisdiction_id: J_A, source_type: "client_statement", review_status: "unreviewed", created_at: T(25) },
-      { jurisdiction_id: J_A, source_type: "ai_suggestion", review_status: "unreviewed", created_at: T(25) },
-      { jurisdiction_id: J_B, source_type: "ai_suggestion", review_status: "confirmed", created_at: T(25) },
+      {
+        jurisdiction_id: J_A,
+        source_type: "client_statement",
+        review_status: "unreviewed",
+        created_at: T(25),
+      },
+      {
+        jurisdiction_id: J_A,
+        source_type: "ai_suggestion",
+        review_status: "unreviewed",
+        created_at: T(25),
+      },
+      {
+        jurisdiction_id: J_B,
+        source_type: "ai_suggestion",
+        review_status: "confirmed",
+        created_at: T(25),
+      },
     ],
   });
   const done = await resolveIntake(submitted.sources, SUBMITTED, false);
@@ -535,14 +805,27 @@ test("AI-6. the Intake view shows each presented suggestion as a suggestion with
   assert.equal(done.suggestions[0].decidable, false);
   assert.equal(done.canRequestSuggestions, false);
   assert.deepEqual(done.changes, ["revise", "replace"]);
-  assert.deepEqual(done.suggestedJurisdictions, ["Synthetic State A", "Synthetic State B"]);
+  assert.deepEqual(done.suggestedJurisdictions, [
+    "Synthetic State A",
+    "Synthetic State B",
+  ]);
   const expired = await resolveIntake(harness().sources, EXPIRED, false);
   assert.deepEqual(expired.changes, ["resume"]);
 });
 
 test("AI-7. the routing category is the client's saved practice area, shown as theirs; not sure and unanswered stay unresolved and nothing is chosen", async () => {
   const cases = [
-    [{ practice_area_id: AREA, structured_answers: { jurisdictions: [J_A], court_case: "no", assistance_type: "understand_options" } }, { kind: "category", name: "Synthetic Family" }],
+    [
+      {
+        practice_area_id: AREA,
+        structured_answers: {
+          jurisdictions: [J_A],
+          court_case: "no",
+          assistance_type: "understand_options",
+        },
+      },
+      { kind: "category", name: "Synthetic Family" },
+    ],
     [{}, { kind: "not_sure" }],
     [{ structured_answers: { court_case: "no" } }, { kind: "unanswered" }],
   ];
@@ -558,12 +841,24 @@ test("AI-7. the routing category is the client's saved practice area, shown as t
 });
 
 test("AI-8. a decision confirms or rejects only a suggestion the page's own draft shows, once, through one call; it never saves Intake content", async () => {
-  const shown = [suggestion(S1, "practice_category", { practice_area_id: AREA, revision_number: 1 })];
+  const shown = [
+    suggestion(S1, "practice_category", {
+      practice_area_id: AREA,
+      revision_number: 1,
+    }),
+  ];
   const decide = (fields, overrides = {}) => {
     const h = harness({ suggestions: shown, ...overrides });
-    return decideSuggestion(h.sources, form(fields)).then((state) => ({ state, calls: h.calls }));
+    return decideSuggestion(h.sources, form(fields)).then((state) => ({
+      state,
+      calls: h.calls,
+    }));
   };
-  const confirmed = await decide({ intake: INTAKE, suggestion: S1, decision: "confirm" });
+  const confirmed = await decide({
+    intake: INTAKE,
+    suggestion: S1,
+    decision: "confirm",
+  });
   assert.deepEqual(confirmed.state, { status: "suggestion-confirmed" });
   assert.deepEqual(confirmed.calls, [["decide", S1, "confirm"]]);
   const rejected = await decide(
@@ -601,11 +896,17 @@ test("AI-8. a decision confirms or rejects only a suggestion the page's own draf
   // submitted Intake, another Intake, a malformed decision or id.
   for (const [fields, status] of [
     [{ intake: INTAKE, suggestion: S2, decision: "confirm" }, "not-found"],
-    [{ intake: SUBMITTED, suggestion: S1, decision: "confirm" }, "not-editable"],
+    [
+      { intake: SUBMITTED, suggestion: S1, decision: "confirm" },
+      "not-editable",
+    ],
     [{ intake: id(499), suggestion: S1, decision: "confirm" }, "not-found"],
     [{ intake: INTAKE, suggestion: S1, decision: "apply" }, "not-found"],
     [{ intake: INTAKE, suggestion: "x", decision: "confirm" }, "not-found"],
-    [{ intake: INTAKE, suggestion: [S1, S1], decision: "confirm" }, "not-found"],
+    [
+      { intake: INTAKE, suggestion: [S1, S1], decision: "confirm" },
+      "not-found",
+    ],
   ]) {
     const { state, calls } = await decide(fields);
     assert.deepEqual(state, { status }, JSON.stringify(fields));
@@ -616,7 +917,10 @@ test("AI-8. a decision confirms or rejects only a suggestion the page's own draf
 test("AI-9. post-submission changes go to the database's change seam, which answers that they are not yet available while gate D-3 is open; nothing else is sent", async () => {
   const ask = async (fields, overrides = {}) => {
     const h = harness(overrides);
-    return { state: await requestIntakeChange(h.sources, form(fields)), calls: h.calls };
+    return {
+      state: await requestIntakeChange(h.sources, form(fields)),
+      calls: h.calls,
+    };
   };
   for (const change of ["revise", "replace", "resume"]) {
     const { state, calls } = await ask({ intake: SUBMITTED, change });

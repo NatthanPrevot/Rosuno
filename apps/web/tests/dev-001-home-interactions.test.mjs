@@ -92,7 +92,9 @@ test("HI-1. the filter is one GET form back to the home page's list, with exactl
   );
   const forms = attributesOf(html, "form");
   assert.equal(forms.length, 1);
-  assert.equal(attribute(forms[0], "method"), "get");
+  // DEV-001 release 6 (pass 17a) re-pin: the shared GET form (next/form)
+  // sends no method attribute (GET, the HTML default).
+  assert.equal(attribute(forms[0], "method"), null);
   assert.equal(attribute(forms[0], "action"), "/#available");
   assert.deepEqual(
     [...new Set([...html.matchAll(/\sname="([^"]+)"/g)].map((m) => m[1]))],
@@ -279,10 +281,7 @@ test("HI-5. the home page reads the area into the directory query, shows the des
   );
   assert.match(page, /"No one is available to talk right now"/);
   // DEV-001 hosted E2E r116 O-b: the area's own name, never lower-cased.
-  assert.match(
-    page,
-    /`No \$\{area\.name\} attorneys are available right now`/,
-  );
+  assert.match(page, /`No \$\{area\.name\} attorneys are available right now`/);
   assert.doesNotMatch(page, /area\.name\.toLowerCase\(\)/);
   assert.match(page, /ready === null \|\| ready\.prompt === "invalid"/);
   assert.match(page, /"availability=scheduled"/);

@@ -444,14 +444,22 @@ test("S11B-2 the new staff pages read only their own sources (the operations ada
     1,
   );
   // The audit and finance filter forms submit by GET to their own page.
+  // DEV-001 release 6 (pass 17a) re-pin: through the shared GET form
+  // (AppForm, next/form), which never takes a method.
   assert.match(
     read("app/staff/audit/page.tsx"),
-    /<form method="get" action="\/staff\/audit">/,
+    /<AppForm action="\/staff\/audit">/,
   );
   assert.match(
     read("app/staff/finance/summary/page.tsx"),
-    /<form method="get" action="\/staff\/finance\/summary">/,
+    /<AppForm action="\/staff\/finance\/summary">/,
   );
+  for (const page of [
+    "app/staff/audit/page.tsx",
+    "app/staff/finance/summary/page.tsx",
+  ]) {
+    assert.doesNotMatch(read(page), /<form\b|method=/, page);
+  }
   // System health says hosted checks are not part of it.
   assert.match(read("app/staff/system-health/page.tsx"), /HOSTED_CHECKS_NOTE/);
 });

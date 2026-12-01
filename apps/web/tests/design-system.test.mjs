@@ -664,18 +664,20 @@ test("14. tables, dialogs, disclosures and media keep their structure", () => {
 test("15. the primitives module is presentation only", () => {
   assert.doesNotMatch(moduleSource, /["']use (?:client|server)["']/);
   // DEV-001 release 6 (pass 17a): and the interface's one first-party link
-  // (a client module importing only next/link, next/navigation and React
-  // types), which the link primitives render and the module re-exports; the
-  // rest of the module is checked without that one import statement.
+  // and its GET form (a client module importing only next/form, next/link,
+  // next/navigation and React types), which the link primitives render and
+  // the module re-exports; the rest of the module is checked without that
+  // one import statement.
   assert.deepEqual(importsOf(moduleSource), ["react", "./app-link.tsx"]);
   assert.match(
     moduleSource,
     /^import type \{ ComponentPropsWithoutRef, ReactNode \} from "react";$/m,
   );
-  const LINK_IMPORT = 'import { AppLink } from "./app-link.tsx";';
+  const LINK_IMPORT = 'import { AppForm, AppLink } from "./app-link.tsx";';
   assert.equal(moduleSource.split(LINK_IMPORT).length, 2);
-  assert.match(moduleSource, /^export \{ AppLink \};$/m);
+  assert.match(moduleSource, /^export \{ AppForm, AppLink \};$/m);
   assert.deepEqual(importsOf(read("src/presentation/app-link.tsx")), [
+    "next/form",
     "next/link",
     "next/navigation",
     "react",

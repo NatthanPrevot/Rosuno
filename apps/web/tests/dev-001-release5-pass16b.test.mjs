@@ -62,7 +62,7 @@ import {
   createWorld,
   form,
 } from "./m4-fixtures.mjs";
-import { writeAppLink } from "./app-link-fixture.mjs";
+import { appLinkNavigation, writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -110,6 +110,11 @@ async function load(path, stubs = {}) {
       }
       if (Object.hasOwn(stubs, specifier)) {
         return `${keyword}"${stubs[specifier]}"`;
+      }
+      // DEV-001 release 6 (pass 17a): the router's stand-in (the autosave
+      // and the profile editor follow their links with the App Router).
+      if (specifier === "next/navigation") {
+        return `${keyword}"${appLinkNavigation(directory)}"`;
       }
       const target = new URL(specifier, new URL(path, appRoot));
       if (
@@ -465,7 +470,18 @@ test("P16B-4. autosave saves through the existing writes when a section is left,
     code.includes('closest<HTMLAnchorElement>("a[data-section-link]")'),
   );
   assert.ok(code.includes('!href.startsWith("/")'));
-  assert.ok(code.includes("window.location.assign(href);"));
+  // DEV-001 release 6 (pass 17a) re-pin: once saved, the link is followed
+  // with the App Router (no document load), and the click is looked at in
+  // the capture phase, before the link itself acts.
+  assert.ok(code.includes("  navigate(href);\n}"));
+  assert.equal(code.match(/\(next\) => router\.push\(next\)/g).length, 2);
+  assert.ok(
+    code.includes('document.addEventListener("click", onClick, true);'),
+  );
+  assert.ok(
+    code.includes('document.removeEventListener("click", onClick, true);'),
+  );
+  assert.doesNotMatch(code, /window\.location/);
   const { leaveStepOf } = await load("src/presentation/section-autosave.tsx");
   assert.equal(leaveStepOf({ dirty: 0, invalid: 0, pending: 0 }), "follow");
   assert.equal(leaveStepOf({ dirty: 2, invalid: 0, pending: 0 }), "save");

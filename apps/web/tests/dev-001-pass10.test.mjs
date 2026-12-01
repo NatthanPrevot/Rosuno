@@ -230,7 +230,9 @@ test("P10-2. the profile booking panel is a plain GET of the selection page with
   assert.match(scheduled, /^<form class="rz-book"[^>]*>/);
   const formTag = /^<form\b[^>]*>/.exec(scheduled)[0];
   assert.ok(formTag.includes(' action="/find-an-attorney/select"'));
-  assert.ok(formTag.includes(' method="get"'));
+  // DEV-001 release 6 (pass 17a) re-pin: the shared GET form (next/form)
+  // sends no method attribute (GET, the HTML default).
+  assert.ok(!formTag.includes(" method="));
   assert.equal(scheduled.match(/<form\b/g).length, 1);
   assert.deepEqual(
     [

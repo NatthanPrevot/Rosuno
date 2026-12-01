@@ -39,6 +39,14 @@ export function useLinkStatus() {
 }
 `;
 
+// next/form renders its form with the caller's attributes; it never sends a
+// method (a GET form by the HTML default).
+const NEXT_FORM = `import { jsx, jsxs } from "${jsxRuntime}";
+export default function Form({ prefetch, scroll, replace, ...rest }) {
+  return Array.isArray(rest.children) ? jsxs("form", rest) : jsx("form", rest);
+}
+`;
+
 const NEXT_NAVIGATION = `import { prefetched } from "${import.meta.url}";
 const router = Object.freeze({
   prefetch: (href) => prefetched.push(href),
@@ -77,11 +85,13 @@ function transpile(source, fileName) {
 export function writeAppLink(directory) {
   const local = (name) => pathToFileURL(join(directory, name)).href;
   writeFileSync(join(directory, "app-link-next-link.mjs"), NEXT_LINK);
+  writeFileSync(join(directory, "app-link-next-form.mjs"), NEXT_FORM);
   writeFileSync(
     join(directory, "app-link-next-navigation.mjs"),
     NEXT_NAVIGATION,
   );
   const targets = {
+    "next/form": local("app-link-next-form.mjs"),
     "next/link": local("app-link-next-link.mjs"),
     "next/navigation": local("app-link-next-navigation.mjs"),
     react,
@@ -104,4 +114,10 @@ export function writeAppLink(directory) {
   );
   writeFileSync(join(directory, "app-link.mjs"), code);
   return local("app-link.mjs");
+}
+
+// The stand-in next/navigation the link module uses, for a module under test
+// that also asks the router (written by writeAppLink).
+export function appLinkNavigation(directory) {
+  return pathToFileURL(join(directory, "app-link-next-navigation.mjs")).href;
 }

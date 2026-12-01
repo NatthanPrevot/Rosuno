@@ -1213,11 +1213,11 @@ test("S6-11. the request routes are exactly the review page, the request page, t
   assert.equal(review.match(/<form\b/g), null);
   const choiceForm = read("src/presentation/choice-form.tsx");
   assert.match(choiceForm, /^"use client";\n/);
-  assert.ok(
-    choiceForm.includes(
-      '<form action={action} method="get" onChange={choose}>',
-    ),
-  );
+  // DEV-001 release 6 (pass 17a) re-pin: the GET form is the shared AppForm
+  // (next/form: a GET of the page through the App Router, a plain GET
+  // without script; it never takes a method).
+  assert.ok(choiceForm.includes("<AppForm action={action} onChange={choose}>"));
+  assert.equal(choiceForm.match(/<form\b/g), null);
   // DEV-001 pass 10 (PASS3 N-C12; the owner's UI/UX design's month calendar
   // and day column): the start time radios moved into the slot calendar
   // the second choice form renders; the page itself names the same four

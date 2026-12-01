@@ -14,14 +14,15 @@
 // render the interface's one first-party link (./app-link.tsx), which opens
 // the application's own pages with the App Router instead of a document
 // load and stays a plain anchor for everything else; it is offered here too
-// (AppLink) for a page's own styled links. The design system still reads no
+// (AppLink) for a page's own styled links, with its GET form counterpart
+// (AppForm) for searches and filters. The design system still reads no
 // application or server state.
 
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
-import { AppLink } from "./app-link.tsx";
+import { AppForm, AppLink } from "./app-link.tsx";
 
-export { AppLink };
+export { AppForm, AppLink };
 
 // The four approved density contexts. They select spacing and scale only.
 export type Density = "public" | "client" | "attorney" | "admin";

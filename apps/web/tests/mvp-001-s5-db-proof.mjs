@@ -401,60 +401,64 @@ function applyMigrations() {
   assert.deepEqual(files.slice(s4 + 1, s4 + 1 + S5_MIGRATIONS.length), [
     ...S5_MIGRATIONS,
   ]);
-  assertTailThenRegistered(files.slice(s4 + 1 + S5_MIGRATIONS.length), [
-    "20261122010000_mvp_001_s6_request_integrity.sql",
-    "20261122020000_mvp_001_s6_pricing.sql",
-    "20261122030000_mvp_001_s6_requests.sql",
-    "20261122040000_mvp_001_s6_consultation_offers.sql",
-    "20261123010000_mvp_001_s7_payment_integrity.sql",
-    "20261123020000_mvp_001_s7_payment_engine.sql",
-    "20261124010000_mvp_001_s8_decision_integrity.sql",
-    "20261124020000_mvp_001_s8_attorney_decision.sql",
-    "20261124030000_mvp_001_s8_change_review.sql",
-    "20261125010000_mvp_001_s9_media_integrity.sql",
-    "20261125020000_mvp_001_s9_consultation_media.sql",
-    "20261125030000_mvp_001_s9_media_evidence.sql",
-    "20261126010000_mvp_001_s10_communication_integrity.sql",
-    "20261126020000_mvp_001_s10_notifications.sql",
-    "20261126030000_mvp_001_s10_messages.sql",
-    "20261126040000_mvp_001_s10_documents.sql",
-    // MVP-001 S10 (PS-A5): the document version lineage.
-    "20261126050000_mvp_001_s10_document_versioning.sql",
-    // MVP-001 S11: the seven S11 migrations (registered and checked by the
-    // S11 proof).
-    "20261127010000_mvp_001_s11_completion_integrity.sql",
-    "20261127020000_mvp_001_s11_completion.sql",
-    "20261127030000_mvp_001_s11_exception_families.sql",
-    "20261127040000_mvp_001_s11_reviews.sql",
-    "20261127050000_mvp_001_s11_legal_holds.sql",
-    "20261127060000_mvp_001_s11_complaints.sql",
-    "20261127070000_mvp_001_s11_notification_events.sql",
-    // MVP-001 S11 pass 2: the nine operations and administration
-    // migrations (registered and checked by the S11 operations proof).
-    "20261127080000_mvp_001_s11_operations_integrity.sql",
-    "20261127090000_mvp_001_s11_audit_workspace.sql",
-    "20261127100000_mvp_001_s11_operations_dashboard.sql",
-    "20261127110000_mvp_001_s11_attorney_operations.sql",
-    "20261127120000_mvp_001_s11_client_administration.sql",
-    "20261127130000_mvp_001_s11_referral_finance_reads.sql",
-    "20261127140000_mvp_001_s11_policy_corrections.sql",
-    "20261127150000_mvp_001_s11_capture_gate.sql",
-    "20261127160000_mvp_001_s11_definer_search_path.sql",
-    // MVP-001 S11 pass 2B: the participants' workspace reads (registered
-    // and checked by the S11 operations proof).
-    "20261127170000_mvp_001_s11_workspace_reads.sql",
-    // MVP-001 S11 review corrections (registered and checked by the S11
-    // operations proof).
-    "20261127180000_mvp_001_s11_review_corrections.sql",
-    // MVP-001 S11 PS-A6: break-glass, data requests and the complaint
-    // configuration (registered and checked by the S11 PS-A6 proof).
-    "20261127190000_mvp_001_s11_break_glass.sql",
-    "20261127200000_mvp_001_s11_data_requests.sql",
-    "20261127210000_mvp_001_s11_complaint_configuration.sql",
-    // MVP-001 S11: the offered-start correction (registered and checked by
-    // the S6 proof).
-    "20261127220000_mvp_001_s11_offered_start_containment.sql",
-  ], S5_MIGRATIONS.at(-1));
+  assertTailThenRegistered(
+    files.slice(s4 + 1 + S5_MIGRATIONS.length),
+    [
+      "20261122010000_mvp_001_s6_request_integrity.sql",
+      "20261122020000_mvp_001_s6_pricing.sql",
+      "20261122030000_mvp_001_s6_requests.sql",
+      "20261122040000_mvp_001_s6_consultation_offers.sql",
+      "20261123010000_mvp_001_s7_payment_integrity.sql",
+      "20261123020000_mvp_001_s7_payment_engine.sql",
+      "20261124010000_mvp_001_s8_decision_integrity.sql",
+      "20261124020000_mvp_001_s8_attorney_decision.sql",
+      "20261124030000_mvp_001_s8_change_review.sql",
+      "20261125010000_mvp_001_s9_media_integrity.sql",
+      "20261125020000_mvp_001_s9_consultation_media.sql",
+      "20261125030000_mvp_001_s9_media_evidence.sql",
+      "20261126010000_mvp_001_s10_communication_integrity.sql",
+      "20261126020000_mvp_001_s10_notifications.sql",
+      "20261126030000_mvp_001_s10_messages.sql",
+      "20261126040000_mvp_001_s10_documents.sql",
+      // MVP-001 S10 (PS-A5): the document version lineage.
+      "20261126050000_mvp_001_s10_document_versioning.sql",
+      // MVP-001 S11: the seven S11 migrations (registered and checked by the
+      // S11 proof).
+      "20261127010000_mvp_001_s11_completion_integrity.sql",
+      "20261127020000_mvp_001_s11_completion.sql",
+      "20261127030000_mvp_001_s11_exception_families.sql",
+      "20261127040000_mvp_001_s11_reviews.sql",
+      "20261127050000_mvp_001_s11_legal_holds.sql",
+      "20261127060000_mvp_001_s11_complaints.sql",
+      "20261127070000_mvp_001_s11_notification_events.sql",
+      // MVP-001 S11 pass 2: the nine operations and administration
+      // migrations (registered and checked by the S11 operations proof).
+      "20261127080000_mvp_001_s11_operations_integrity.sql",
+      "20261127090000_mvp_001_s11_audit_workspace.sql",
+      "20261127100000_mvp_001_s11_operations_dashboard.sql",
+      "20261127110000_mvp_001_s11_attorney_operations.sql",
+      "20261127120000_mvp_001_s11_client_administration.sql",
+      "20261127130000_mvp_001_s11_referral_finance_reads.sql",
+      "20261127140000_mvp_001_s11_policy_corrections.sql",
+      "20261127150000_mvp_001_s11_capture_gate.sql",
+      "20261127160000_mvp_001_s11_definer_search_path.sql",
+      // MVP-001 S11 pass 2B: the participants' workspace reads (registered
+      // and checked by the S11 operations proof).
+      "20261127170000_mvp_001_s11_workspace_reads.sql",
+      // MVP-001 S11 review corrections (registered and checked by the S11
+      // operations proof).
+      "20261127180000_mvp_001_s11_review_corrections.sql",
+      // MVP-001 S11 PS-A6: break-glass, data requests and the complaint
+      // configuration (registered and checked by the S11 PS-A6 proof).
+      "20261127190000_mvp_001_s11_break_glass.sql",
+      "20261127200000_mvp_001_s11_data_requests.sql",
+      "20261127210000_mvp_001_s11_complaint_configuration.sql",
+      // MVP-001 S11: the offered-start correction (registered and checked by
+      // the S6 proof).
+      "20261127220000_mvp_001_s11_offered_start_containment.sql",
+    ],
+    S5_MIGRATIONS.at(-1),
+  );
   const workItems = JSON.parse(
     fs.readFileSync(
       path.join(REPOSITORY_ROOT, "governance/work-items/index.json"),

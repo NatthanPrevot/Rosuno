@@ -31,7 +31,7 @@ import {
   createWorld,
   staffSources,
 } from "./m4-fixtures.mjs";
-import { writeAppLink } from "./app-link-fixture.mjs";
+import { appLinkNavigation, writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -167,6 +167,9 @@ write(
   relink(transpile(read("app/attorney/professional/forms.tsx"), "forms.tsx"), {
     react,
     "react/jsx-runtime": jsxRuntime,
+    // DEV-001 release 6 (pass 17a): "Save and continue" follows the App
+    // Router (the stand-in router).
+    "next/navigation": appLinkNavigation(directory),
     "../../../src/application/attorney-professional.ts": real(
       "src/application/attorney-professional.ts",
     ),
@@ -205,6 +208,7 @@ write(
     ),
     {
       react,
+      "next/navigation": appLinkNavigation(directory),
       "react/jsx-runtime": jsxRuntime,
       "./app-link.tsx": appLink,
       "./design-system.tsx": target("design-system.mjs"),

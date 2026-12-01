@@ -1238,7 +1238,9 @@ test("SR-6. development configuration is offered and marked only where the datab
   assert.equal(searches.length, 1);
   assert.match(
     searches[0],
-    /^<form class="st-pol-filters" role="search" aria-label="Filter policy versions" action="\/staff\/policies" method="get">/,
+    // DEV-001 release 6 (pass 17a) re-pin: the shared GET form (next/form)
+    // sends no method attribute (GET, the HTML default).
+    /^<form class="st-pol-filters" role="search" aria-label="Filter policy versions" action="\/staff\/policies">/,
   );
   assert.deepEqual(
     [...searches[0].matchAll(/name="([^"]+)"/g)].map((m) => m[1]),

@@ -507,20 +507,24 @@ function applyMigrations() {
   // migrations (registered and checked by the S10 proof).
   const s5 = files.indexOf(S5_LAST);
   assert.ok(s5 >= 0, "the last S5 migration is present");
-  assertTailThenRegistered(files.slice(s5 + 1), [
-    ...S6_MIGRATIONS,
+  assertTailThenRegistered(
+    files.slice(s5 + 1),
+    [
+      ...S6_MIGRATIONS,
+      PS_A3_MIGRATION,
+      ...S7_MIGRATIONS,
+      ...S8_MIGRATIONS,
+      ...S9_MIGRATIONS,
+      ...S10_MIGRATIONS,
+      ...S11_MIGRATIONS,
+      ...S11_OPERATIONS_MIGRATIONS,
+      ...S11_SURFACES_MIGRATIONS,
+      ...S11_CORRECTIONS_MIGRATIONS,
+      ...S11_PS_A6_MIGRATIONS,
+      ...S11_OFFERED_START_MIGRATIONS,
+    ],
     PS_A3_MIGRATION,
-    ...S7_MIGRATIONS,
-    ...S8_MIGRATIONS,
-    ...S9_MIGRATIONS,
-    ...S10_MIGRATIONS,
-    ...S11_MIGRATIONS,
-    ...S11_OPERATIONS_MIGRATIONS,
-    ...S11_SURFACES_MIGRATIONS,
-    ...S11_CORRECTIONS_MIGRATIONS,
-    ...S11_PS_A6_MIGRATIONS,
-    ...S11_OFFERED_START_MIGRATIONS,
-  ], PS_A3_MIGRATION);
+  );
   const workItems = JSON.parse(
     fs.readFileSync(
       path.join(REPOSITORY_ROOT, "governance/work-items/index.json"),

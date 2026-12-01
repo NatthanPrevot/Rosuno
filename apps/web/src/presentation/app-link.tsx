@@ -23,13 +23,19 @@
 // browsing context. Those are never prefetched (a route handler prefetched
 // as a page answered nothing and hung in the test copy).
 //
+// Its counterpart for a search or filter form (AppForm, next/form): a GET
+// form whose submission opens the page with the form's fields as its query
+// through the App Router (the scroll position kept unless the caller says
+// otherwise, never prefetched), and still a plain GET form without script.
+//
 // Presentation only: it decides nothing about access. Every page it opens
 // checks the request again on the server (its own step-up gate and use
 // case), exactly as a full load does.
 
+import Form from "next/form";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import type { ComponentPropsWithoutRef } from "react";
+import type { ComponentProps, ComponentPropsWithoutRef } from "react";
 
 // Paths answered by a route handler or a static file, never by a page.
 const NOT_A_PAGE: readonly RegExp[] = Object.freeze([
@@ -141,5 +147,65 @@ export function AppLink(props: AppLinkProps) {
       {children}
       <PendingMark />
     </Link>
+  );
+}
+
+// An inline style is never taken; the method is always GET (the HTML
+// default: next/form sends no method attribute).
+export type AppFormProps = Omit<
+  ComponentProps<"form">,
+  "action" | "method" | "style" | "encType" | "target"
+> & {
+  // The page the form opens (a fixed first-party path).
+  readonly action: string;
+  // Unset, the scroll position is kept: a filter or search updates the page
+  // it sits on.
+  readonly scroll?: boolean;
+  readonly replace?: boolean;
+};
+
+export function AppForm(props: AppFormProps) {
+  const { scroll = false, replace, onSubmit, ...form } = props;
+  const router = useRouter();
+  return (
+    <Form
+      {...form}
+      scroll={scroll}
+      replace={replace}
+      prefetch={false}
+      onSubmit={(event) => {
+        onSubmit?.(event);
+        if (event.defaultPrevented) {
+          return;
+        }
+        // next/form leaves a named submit button's own value out of the
+        // address; a form choosing by its buttons (a filter row) is opened
+        // here with that value, exactly as the browser would send it.
+        const submitter = event.nativeEvent.submitter;
+        if (
+          !(submitter instanceof HTMLButtonElement) ||
+          submitter.name === "" ||
+          submitter.hasAttribute("formaction")
+        ) {
+          return;
+        }
+        event.preventDefault();
+        const address = new URL(form.action, window.location.href);
+        const fields = new URLSearchParams();
+        for (const [name, value] of new FormData(event.currentTarget)) {
+          if (typeof value === "string") {
+            fields.append(name, value);
+          }
+        }
+        fields.append(submitter.name, submitter.value);
+        address.search = fields.toString();
+        const href = `${address.pathname}${address.search}${address.hash}`;
+        if (replace === true) {
+          router.replace(href, { scroll });
+        } else {
+          router.push(href, { scroll });
+        }
+      }}
+    />
   );
 }

@@ -60,7 +60,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
-const out = { journey: "MVP-001 S11 pass 2B L5", steps: [], consoleErrors: [], csp: [] };
+const out = {
+  journey: "MVP-001 S11 pass 2B L5",
+  steps: [],
+  consoleErrors: [],
+  csp: [],
+};
 let failed = false;
 
 function finish(code) {
@@ -143,7 +148,9 @@ if (environmentClass !== "development") {
 let chromium;
 try {
   const require = createRequire(import.meta.url);
-  ({ chromium } = require(process.env.ROSUNO_L5_PLAYWRIGHT_MODULE ?? "playwright"));
+  ({ chromium } = require(
+    process.env.ROSUNO_L5_PLAYWRIGHT_MODULE ?? "playwright",
+  ));
 } catch {
   rmSync(work, { recursive: true, force: true });
   refuse("Playwright is not available to Node.js");
@@ -187,7 +194,10 @@ async function authUser(role) {
     ),
   });
   const body = await response.json();
-  if (!response.ok) throw new Error(`creating the ${role} account failed: HTTP ${response.status}`);
+  if (!response.ok)
+    throw new Error(
+      `creating the ${role} account failed: HTTP ${response.status}`,
+    );
   const userId = sql(
     `insert into public.users (auth_user_id, display_name, account_state) values ('${body.id}', 'Synthetic ${role} ${tag}', 'active') returning id;`,
   );
@@ -207,7 +217,12 @@ sql(`insert into public.jurisdictions (id, code, name, region_type) values ('${J
 insert into public.practice_areas (id, code, name, active) values ('${AREA}', 'SYN_S11CL5_AREA_${TAG}', 'Synthetic area ${tag}', true);
 insert into public.regulatory_modes (id, code, name, status) values ('${MODE}', 'SYN_S11CL5_MODE_${TAG}', 'Synthetic mode ${tag}', 'synthetic');
 insert into public.jurisdiction_regulatory_modes (jurisdiction_id, regulatory_mode_id, active_from, approval_status) values ('${J}', '${MODE}', now() - interval '1 day', 'synthetic');`);
-const component = (basis_points, fixed_minor = 0, minimum_minor = null, maximum_minor = null) => ({
+const component = (
+  basis_points,
+  fixed_minor = 0,
+  minimum_minor = null,
+  maximum_minor = null,
+) => ({
   basis_points,
   fixed_minor,
   minimum_minor,
@@ -218,9 +233,21 @@ const policy = (type, jurisdiction, parameters, mode = null) =>
        values ('${type}', ${lit(jurisdiction)}, ${lit(mode)}, 'synthetic-${type}-${tag}', ${lit(JSON.stringify(parameters))}::jsonb, 'draft', now() - interval '1 hour', true) returning id;`);
 policy("eligibility", J, {
   schema: "rosuno.attorney_eligibility.v1",
-  license: { qualifying_reported_statuses: ["synthetic-active"], evidence_max_age_days: 30 },
-  insurance: { required: false, evidence_max_age_days: null, minimum_per_occurrence_minor: null, minimum_aggregate_minor: null, currency_code: null },
-  discipline: { disqualifying_statuses: ["synthetic-revoked"], cleared_statuses: ["synthetic-cleared"] },
+  license: {
+    qualifying_reported_statuses: ["synthetic-active"],
+    evidence_max_age_days: 30,
+  },
+  insurance: {
+    required: false,
+    evidence_max_age_days: null,
+    minimum_per_occurrence_minor: null,
+    minimum_aggregate_minor: null,
+    currency_code: null,
+  },
+  discipline: {
+    disqualifying_statuses: ["synthetic-revoked"],
+    cleared_statuses: ["synthetic-cleared"],
+  },
   practice_area: { authorisation_required: true },
 });
 // A synthetic 24-hour join window, so a near consultation can start at once,
@@ -235,7 +262,10 @@ policy("scheduling", J, {
   consultation_join_window_seconds: 86400,
   consultation_overrun_seconds: 300,
 });
-policy("referral", J, { outcome_codes: ["synthetic_closed"], request_message_maximum_characters: 200 });
+policy("referral", J, {
+  outcome_codes: ["synthetic_closed"],
+  request_message_maximum_characters: 200,
+});
 policy("fee", J, {
   currency_code: "XTS",
   quote_validity_seconds: 900,
@@ -246,21 +276,48 @@ policy("fee", J, {
   client_fee: component(250, 50, 100, 2000),
   other_required_fee: component(100),
 });
-if (sql("select count(*) from public.policy_versions where policy_type_code = 'fee' and jurisdiction_id is null;") === "0") {
-  policy("fee", null, { permitted_durations_minutes: [30, 60], permitted_modalities: ["synthetic_video"] });
+if (
+  sql(
+    "select count(*) from public.policy_versions where policy_type_code = 'fee' and jurisdiction_id is null;",
+  ) === "0"
+) {
+  policy("fee", null, {
+    permitted_durations_minutes: [30, 60],
+    permitted_modalities: ["synthetic_video"],
+  });
 }
-if (sql("select count(*) from public.policy_versions where policy_type_code = 'bookability' and jurisdiction_id is null;") === "0") {
+if (
+  sql(
+    "select count(*) from public.policy_versions where policy_type_code = 'bookability' and jurisdiction_id is null;",
+  ) === "0"
+) {
   policy("bookability", null, { presence_window_seconds: 600 });
 }
-policy("payment_flow", J, {
-  instant: { authorization: "at_attorney_acceptance", capture: "at_consultation_completion" },
-  scheduled: { authorization: "at_attorney_acceptance", capture: "at_consultation_completion" },
-}, MODE);
-policy("engagement", J, {
-  consultation_creation: "attorney_acceptance",
-  engagement_effective: "at_consultation_start",
-  post_consultation_message_window_seconds: 60,
-}, MODE);
+policy(
+  "payment_flow",
+  J,
+  {
+    instant: {
+      authorization: "at_attorney_acceptance",
+      capture: "at_consultation_completion",
+    },
+    scheduled: {
+      authorization: "at_attorney_acceptance",
+      capture: "at_consultation_completion",
+    },
+  },
+  MODE,
+);
+policy(
+  "engagement",
+  J,
+  {
+    consultation_creation: "attorney_acceptance",
+    engagement_effective: "at_consultation_start",
+    post_consultation_message_window_seconds: 60,
+  },
+  MODE,
+);
 for (const type of ["payment", "cancellation", "refund"]) {
   policy(type, J, {}, MODE);
 }
@@ -277,8 +334,11 @@ const profile = sql(
   `insert into public.attorney_profiles (user_id, profile_state, display_name, headline, bio, years_experience) values ('${attorney.userId}', 'approved', ${lit(ATTORNEY_NAME)}, 'Synthetic headline', 'Synthetic biography.', 6) returning id;`,
 );
 {
-  const licence = sql(`insert into public.licenses (attorney_id, jurisdiction_id, license_number, reported_status) values ('${profile}', '${J}', 'SYN-S11CL5-${tag}', 'synthetic-active') returning id;`);
-  const evidence = sql(`insert into public.verification_evidence (jurisdiction_id, source_type, source_reference, retrieved_at, retrieved_by_user_id, evidence_summary, verification_method, discrepancy_flag)
+  const licence = sql(
+    `insert into public.licenses (attorney_id, jurisdiction_id, license_number, reported_status) values ('${profile}', '${J}', 'SYN-S11CL5-${tag}', 'synthetic-active') returning id;`,
+  );
+  const evidence =
+    sql(`insert into public.verification_evidence (jurisdiction_id, source_type, source_reference, retrieved_at, retrieved_by_user_id, evidence_summary, verification_method, discrepancy_flag)
     values ('${J}', 'synthetic register', 'synthetic entry', now() - interval '1 hour', '${grantor.userId}', 'synthetic', 'synthetic lookup', false) returning id;`);
   sql(`insert into public.verification_evidence_subjects (verification_evidence_id, license_id) values ('${evidence}', '${licence}');
 insert into public.practice_area_authorisations (attorney_id, jurisdiction_id, practice_area_id, status, requested_at, decided_at, effective_from)
@@ -292,8 +352,12 @@ insert into public.attorney_consultation_offers (attorney_id, modality, duration
 
 async function newClient(role = "client") {
   const account = await authUser(role);
-  const client = sql(`insert into public.client_profiles (user_id) values ('${account.userId}') returning id;`);
-  const intake = sql(`insert into public.intakes (client_id, state) values ('${client}', 'submitted') returning id;`);
+  const client = sql(
+    `insert into public.client_profiles (user_id) values ('${account.userId}') returning id;`,
+  );
+  const intake = sql(
+    `insert into public.intakes (client_id, state) values ('${client}', 'submitted') returning id;`,
+  );
   return { ...account, client, intake, ordinal: 0 };
 }
 
@@ -339,11 +403,27 @@ function simulateAuthorization(client, request) {
     client.authUserId,
     `select outcome || '|' || coalesce(payment_transaction_id::text, '') from public.client_authorize_payment('${request}');`,
   ).split("|");
-  const job = sql(`select id from public.operational_jobs where job_type = 'payment.checkout' and subject_id = '${payment}' and state = 'pending';`);
-  sql(`update public.operational_jobs set state = 'running', locked_at = now(), locked_by = 's11cl5', attempt_count = attempt_count + 1, available_at = now() + interval '60 seconds' where id = '${job}';`);
-  asRole("service_role", null, `select public.payment_record_operation('${job}', '{"kind": "checkout_open", "checkout_reference": "cs_test_s11cl5${tag}"}'::jsonb);`);
-  asRole("service_role", null, `select public.job_complete('${job}', 's11cl5');`);
-  const total = Number(sql(`select total_client_amount_minor from public.fee_calculations where consultation_request_id = '${request}';`));
+  const job = sql(
+    `select id from public.operational_jobs where job_type = 'payment.checkout' and subject_id = '${payment}' and state = 'pending';`,
+  );
+  sql(
+    `update public.operational_jobs set state = 'running', locked_at = now(), locked_by = 's11cl5', attempt_count = attempt_count + 1, available_at = now() + interval '60 seconds' where id = '${job}';`,
+  );
+  asRole(
+    "service_role",
+    null,
+    `select public.payment_record_operation('${job}', '{"kind": "checkout_open", "checkout_reference": "cs_test_s11cl5${tag}"}'::jsonb);`,
+  );
+  asRole(
+    "service_role",
+    null,
+    `select public.job_complete('${job}', 's11cl5');`,
+  );
+  const total = Number(
+    sql(
+      `select total_client_amount_minor from public.fee_calculations where consultation_request_id = '${request}';`,
+    ),
+  );
   const id = `evt_s11cl5_${tag}`;
   const digest = `sha256:${createHash("sha256").update(id).digest("hex")}`;
   asRole(
@@ -351,7 +431,12 @@ function simulateAuthorization(client, request) {
     null,
     `select public.payment_record_provider_event('stripe', ${lit(id)}, 'payment_intent.amount_capturable_updated', now(), ${lit(digest)}, ${lit(JSON.stringify({ kind: "authorization_confirmed", payment_transaction_id: payment, payment_reference: `pi_s11cl5${tag}`, amount_minor: total, currency_code: "XTS" }))}::jsonb);`,
   );
-  return { outcome, state: sql(`select state from public.payment_transactions where id = '${payment}';`) };
+  return {
+    outcome,
+    state: sql(
+      `select state from public.payment_transactions where id = '${payment}';`,
+    ),
+  };
 }
 
 // RFC 6238 TOTP (SHA-1, 30 s, 6 digits) for the synthetic accounts' step-up;
@@ -359,9 +444,11 @@ function simulateAuthorization(client, request) {
 function base32(secret) {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   let bits = "";
-  for (const c of secret.replace(/=+$/, "")) bits += alphabet.indexOf(c).toString(2).padStart(5, "0");
+  for (const c of secret.replace(/=+$/, ""))
+    bits += alphabet.indexOf(c).toString(2).padStart(5, "0");
   const bytes = [];
-  for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2));
+  for (let i = 0; i + 8 <= bits.length; i += 8)
+    bytes.push(parseInt(bits.slice(i, i + 8), 2));
   return Buffer.from(bytes);
 }
 function totp(secret, at = Date.now()) {
@@ -393,8 +480,10 @@ async function session(label) {
   const page = await context.newPage();
   page.on("console", (message) => {
     const text = message.text();
-    if (/Content Security Policy|Refused to/i.test(text)) out.csp.push({ who: label, text: text.slice(0, 160) });
-    else if (message.type() === "error") out.consoleErrors.push({ who: label, text: text.slice(0, 160) });
+    if (/Content Security Policy|Refused to/i.test(text))
+      out.csp.push({ who: label, text: text.slice(0, 160) });
+    else if (message.type() === "error")
+      out.consoleErrors.push({ who: label, text: text.slice(0, 160) });
   });
   return { context, page };
 }
@@ -405,19 +494,29 @@ async function go(page, url) {
 }
 async function click(page, name, scope = page) {
   await Promise.all([
-    page.waitForResponse((r) => r.request().method() === "POST" && r.url().startsWith(BASE), { timeout: 30000 }),
+    page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().startsWith(BASE),
+      { timeout: 30000 },
+    ),
     scope.getByRole("button", { name, exact: true }).first().click(),
   ]);
   await page.waitForLoadState("networkidle").catch(() => null);
   await page.waitForTimeout(700);
 }
-const alerts = async (page) => page.$$eval(".rs-alert__title", (els) => els.map((e) => e.textContent.trim()));
-const textOf = async (page) => (await page.innerText("main")).replace(/\s+/g, " ").trim();
+const alerts = async (page) =>
+  page.$$eval(".rs-alert__title", (els) =>
+    els.map((e) => e.textContent.trim()),
+  );
+const textOf = async (page) =>
+  (await page.innerText("main")).replace(/\s+/g, " ").trim();
 async function signIn(page, who) {
   await page.goto(`${BASE}/sign-in`);
   await page.fill("#sign-in-email", who.email);
   await page.fill("#sign-in-password", who.passphrase);
-  await Promise.all([page.waitForURL(`${BASE}/`), page.click("button[type=submit]")]);
+  await Promise.all([
+    page.waitForURL(`${BASE}/`),
+    page.click("button[type=submit]"),
+  ]);
 }
 // Steps an aal1 session up (authenticator enrollment on the account page the
 // gate sends it to), then returns to the target.
@@ -438,9 +537,15 @@ async function stepUp(page, target) {
       await page.click("text=Can't scan? Enter a setup key instead");
     }
     await page.waitForSelector("#authenticator-setup-key");
-    const secret = (await page.inputValue("#authenticator-setup-key")).replace(/\s+/g, "");
+    const secret = (await page.inputValue("#authenticator-setup-key")).replace(
+      /\s+/g,
+      "",
+    );
     await page.fill("#authenticator-setup-code", await freshCode(secret));
-    await Promise.all([page.waitForLoadState("networkidle"), page.click("text=Confirm code")]);
+    await Promise.all([
+      page.waitForLoadState("networkidle"),
+      page.click("text=Confirm code"),
+    ]);
     await page.waitForTimeout(1500);
     await go(page, target);
   }
@@ -455,14 +560,23 @@ function step(name, detail, holds) {
   }
 }
 
-const slotIn = (seconds) => new Date(Math.ceil((Date.now() + seconds * 1000) / 1000) * 1000).toISOString();
+const slotIn = (seconds) =>
+  new Date(
+    Math.ceil((Date.now() + seconds * 1000) / 1000) * 1000,
+  ).toISOString();
 const DAY = 86400;
 const bookingOf = (consultation) =>
-  sql(`select string_agg(status, ',') from public.bookings where consultation_id = '${consultation}';`);
+  sql(
+    `select string_agg(status, ',') from public.bookings where consultation_id = '${consultation}';`,
+  );
 const consultationOf = (consultation) =>
-  sql(`select state || ':' || coalesce(outcome_code, '-') from public.consultations where id = '${consultation}';`);
+  sql(
+    `select state || ':' || coalesce(outcome_code, '-') from public.consultations where id = '${consultation}';`,
+  );
 const notificationTypes = (user, source) =>
-  sql(`select coalesce(string_agg(notification_type || ':' || channel, ',' order by notification_type, channel), '') from public.notifications where recipient_user_id = '${user}' and source_event_id = '${source}';`);
+  sql(
+    `select coalesce(string_agg(notification_type || ':' || channel, ',' order by notification_type, channel), '') from public.notifications where recipient_user_id = '${user}' and source_event_id = '${source}';`,
+  );
 
 // ---------------------------------------------------------------------------
 // MVP-001 S11 pass 2B journey steps
@@ -472,14 +586,23 @@ const MESSAGE_TEXT = `Synthetic message ${tag}`;
 const PDF = Buffer.from(
   `%PDF-1.4\n% synthetic document ${tag}\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n`,
 );
-const titleOf = async (page) => (await page.$$eval("main h1", (els) => els.map((e) => e.textContent.trim())))[0] ?? "";
-const linksOf = async (page) => page.$$eval("main a", (els) => els.map((e) => e.getAttribute("href")));
-const headingsOf = async (page) => page.$$eval("main h2", (els) => els.map((e) => e.textContent.trim()));
+const titleOf = async (page) =>
+  (
+    await page.$$eval("main h1", (els) => els.map((e) => e.textContent.trim()))
+  )[0] ?? "";
+const linksOf = async (page) =>
+  page.$$eval("main a", (els) => els.map((e) => e.getAttribute("href")));
+const headingsOf = async (page) =>
+  page.$$eval("main h2", (els) => els.map((e) => e.textContent.trim()));
 const navOf = async (page, label) =>
   page.$$eval(`nav[aria-label="${label}"] a`, (els) =>
     els.map((e) => [e.getAttribute("href"), e.getAttribute("aria-current")]),
   );
-const formsOf = async (page) => page.$$eval("main form, main input, main textarea, main select", (els) => els.length);
+const formsOf = async (page) =>
+  page.$$eval(
+    "main form, main input, main textarea, main select",
+    (els) => els.length,
+  );
 // The navigation marks exactly its own page.
 const navMarks = (nav, own) =>
   nav.some(([href, current]) => href === own && current === "page") &&
@@ -493,7 +616,12 @@ const asJson = (role, sub, statement, aal) => {
   }
 };
 
-const CLIENT_PAGES = ["/client/payments", "/client/messages", "/client/settings", "/client/privacy"];
+const CLIENT_PAGES = [
+  "/client/payments",
+  "/client/messages",
+  "/client/settings",
+  "/client/privacy",
+];
 const ATTORNEY_PAGES = [
   "/attorney/dashboard",
   "/attorney/consultations/history",
@@ -518,8 +646,14 @@ try {
   // attorney around the UTC week starting 14 days from today. New York
   // (UTC-5 or -4) at 20:30 local falls on the next UTC day; Tokyo (UTC+9) at
   // 08:00 local falls on the previous UTC day.
-  const weekStart = new Date(Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`) + 14 * DAY * 1000);
-  const dayOf = (offset) => new Date(weekStart.getTime() + offset * DAY * 1000).toISOString().slice(0, 10);
+  const weekStart = new Date(
+    Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`) +
+      14 * DAY * 1000,
+  );
+  const dayOf = (offset) =>
+    new Date(weekStart.getTime() + offset * DAY * 1000)
+      .toISOString()
+      .slice(0, 10);
   const weekWindows = [
     // Inside: the first UTC day (local day before) and the last UTC day
     // (local day after).
@@ -541,7 +675,11 @@ try {
   const requestB = scheduledRequest(client, slotIn(600));
   const requestD = scheduledRequest(client, slotIn(3 * DAY));
   if (![requestA, requestB, requestD].every((r) => r.outcome === "created")) {
-    step("setup: the three scheduled Requests are created", { requests: [requestA, requestB, requestD].map((r) => r.outcome) }, false);
+    step(
+      "setup: the three scheduled Requests are created",
+      { requests: [requestA, requestB, requestD].map((r) => r.outcome) },
+      false,
+    );
   }
   const A = acceptAsAttorney(requestA.request).consultation;
   const B = acceptAsAttorney(requestB.request).consultation;
@@ -552,9 +690,23 @@ try {
     client.authUserId,
     `select outcome from public.message_send(${lit(D)}, ${lit(MESSAGE_TEXT)});`,
   );
-  const cancelled = asJson("authenticated", client.authUserId, `select row_to_json(x)::text from public.consultation_cancel(${lit(A)}) x;`);
-  const started = asJson("authenticated", attorney.authUserId, `select row_to_json(x)::text from public.consultation_start(${lit(B)}) x;`, "aal2");
-  const ended = asJson("authenticated", attorney.authUserId, `select row_to_json(x)::text from public.consultation_end(${lit(B)}) x;`, "aal2");
+  const cancelled = asJson(
+    "authenticated",
+    client.authUserId,
+    `select row_to_json(x)::text from public.consultation_cancel(${lit(A)}) x;`,
+  );
+  const started = asJson(
+    "authenticated",
+    attorney.authUserId,
+    `select row_to_json(x)::text from public.consultation_start(${lit(B)}) x;`,
+    "aal2",
+  );
+  const ended = asJson(
+    "authenticated",
+    attorney.authUserId,
+    `select row_to_json(x)::text from public.consultation_end(${lit(B)}) x;`,
+    "aal2",
+  );
   // Owner fixtures, once every eligibility decision of the journey is made:
   // the attorney's insurance claim and one resolved discipline finding
   // (synthetic values; the status is a code the synthetic eligibility policy
@@ -586,7 +738,11 @@ insert into public.discipline_records (attorney_id, jurisdiction_id, opened_at, 
   me = await session("client");
   await signIn(me.page, client);
   await go(me.page, `${BASE}/client/consultations/${D}`);
-  await me.page.setInputFiles("#client-document-file", { name: "synthetic.pdf", mimeType: "application/pdf", buffer: PDF });
+  await me.page.setInputFiles("#client-document-file", {
+    name: "synthetic.pdf",
+    mimeType: "application/pdf",
+    buffer: PDF,
+  });
   await click(me.page, "Share document");
   const uploadAlerts = await alerts(me.page);
   await go(me.page, `${BASE}/client`);
@@ -595,33 +751,53 @@ insert into public.discipline_records (attorney_id, jurisdiction_id, opened_at, 
   const clientNav = {};
   await go(me.page, `${BASE}/client/payments`);
   const payments = await textOf(me.page);
-  const receiptLinks = (await linksOf(me.page)).filter((href) => /^\/client\/payments\/[0-9a-f-]{36}$/.test(href));
-  clientNav["/client/payments"] = navMarks(await navOf(me.page, "Client workspace"), "/client/payments");
+  const receiptLinks = (await linksOf(me.page)).filter((href) =>
+    /^\/client\/payments\/[0-9a-f-]{36}$/.test(href),
+  );
+  clientNav["/client/payments"] = navMarks(
+    await navOf(me.page, "Client workspace"),
+    "/client/payments",
+  );
   await go(me.page, `${BASE}${receiptLinks[0] ?? "/client/payments/none"}`);
   const receiptTitle = await titleOf(me.page);
   await go(me.page, `${BASE}/client/messages`);
   const messages = await textOf(me.page);
   const threadLinks = await linksOf(me.page);
-  clientNav["/client/messages"] = navMarks(await navOf(me.page, "Client workspace"), "/client/messages");
+  clientNav["/client/messages"] = navMarks(
+    await navOf(me.page, "Client workspace"),
+    "/client/messages",
+  );
   await go(me.page, `${BASE}/client/settings`);
   const settings = await textOf(me.page);
   const settingsForms = await formsOf(me.page);
-  clientNav["/client/settings"] = navMarks(await navOf(me.page, "Client workspace"), "/client/settings");
+  clientNav["/client/settings"] = navMarks(
+    await navOf(me.page, "Client workspace"),
+    "/client/settings",
+  );
   await go(me.page, `${BASE}/client/privacy`);
   const privacy = await textOf(me.page);
   const counts = Object.fromEntries(
     await me.page.$$eval("#client-data tbody tr", (rows) =>
-      rows.map((row) => [row.querySelector("th").textContent.trim(), Number(row.querySelector("td").textContent.trim())]),
+      rows.map((row) => [
+        row.querySelector("th").textContent.trim(),
+        Number(row.querySelector("td").textContent.trim()),
+      ]),
     ),
   );
   const privacyForms = await formsOf(me.page);
   // MVP-001 S11 PS-A6: the one data request form and its own two fields.
-  const privacyFormElements = await me.page.$$eval("main form", (els) => els.length);
+  const privacyFormElements = await me.page.$$eval(
+    "main form",
+    (els) => els.length,
+  );
   const privacyRequestFields = await me.page.$$eval(
     "main form select[name=type], main form textarea[name=details]",
     (els) => els.length,
   );
-  clientNav["/client/privacy"] = navMarks(await navOf(me.page, "Client workspace"), "/client/privacy");
+  clientNav["/client/privacy"] = navMarks(
+    await navOf(me.page, "Client workspace"),
+    "/client/privacy",
+  );
   step(
     "the client (aal1) opens the home (the next upcoming consultation, Find an attorney, a link to every client area), the payment history (one attempt, linking its existing receipt), the message inbox (each consultation thread with its messaging state and count, no message body), profile and settings (display name and account state, no form) and privacy and data (the counts of the account's records and, PS-A6, exactly the one data request form, the client having made no request yet); each new page shows the client navigation with its own page marked",
     {
@@ -629,21 +805,46 @@ insert into public.discipline_records (attorney_id, jurisdiction_id, opened_at, 
       home: {
         heading: home.includes("Your consultations now"),
         next: home.includes("Scheduled"),
-        links: ["/find-an-attorney", "/client/consultations", "/client/messages", "/client/payments", "/client/settings", "/client/privacy", "/client/complaints", "/client/notifications", "/client/reviews", "/help"].map((href) => homeLinks.includes(href)),
+        links: [
+          "/find-an-attorney",
+          "/client/consultations",
+          "/client/messages",
+          "/client/payments",
+          "/client/settings",
+          "/client/privacy",
+          "/client/complaints",
+          "/client/notifications",
+          "/client/reviews",
+          "/help",
+        ].map((href) => homeLinks.includes(href)),
       },
-      payments: { receipts: receiptLinks.length, receiptTitle, listed: payments.includes("Your payments") },
+      payments: {
+        receipts: receiptLinks.length,
+        receiptTitle,
+        listed: payments.includes("Your payments"),
+      },
       messages: {
         open: messages.includes("Messaging open"),
         readOnly: messages.includes("Read-only"),
         oneMessage: messages.includes("1 message"),
         body: messages.includes(MESSAGE_TEXT),
-        threads: [A, B, D].map((c) => threadLinks.includes(`/client/consultations/${c}`)),
+        threads: [A, B, D].map((c) =>
+          threadLinks.includes(`/client/consultations/${c}`),
+        ),
       },
-      settings: { name: settings.includes(`Synthetic client ${tag}`), active: settings.includes("Active"), forms: settingsForms },
+      settings: {
+        name: settings.includes(`Synthetic client ${tag}`),
+        active: settings.includes("Active"),
+        forms: settingsForms,
+      },
       privacy: {
         counts,
-        notYet: privacy.includes("Requests about your data cannot be made here yet."),
-        requests: privacy.includes("You have not made a request about your data."),
+        notYet: privacy.includes(
+          "Requests about your data cannot be made here yet.",
+        ),
+        requests: privacy.includes(
+          "You have not made a request about your data.",
+        ),
         forms: privacyForms,
         formElements: privacyFormElements,
         requestFields: privacyRequestFields,
@@ -651,14 +852,22 @@ insert into public.discipline_records (attorney_id, jurisdiction_id, opened_at, 
       navigation: clientNav,
     },
     home.includes("Your consultations now") &&
-      ["/find-an-attorney", "/client/messages", "/client/payments", "/client/settings", "/client/privacy"].every((href) => homeLinks.includes(href)) &&
+      [
+        "/find-an-attorney",
+        "/client/messages",
+        "/client/payments",
+        "/client/settings",
+        "/client/privacy",
+      ].every((href) => homeLinks.includes(href)) &&
       receiptLinks.length === 1 &&
       receiptTitle === "Payment receipt" &&
       messages.includes("Messaging open") &&
       messages.includes("Read-only") &&
       messages.includes("1 message") &&
       !messages.includes(MESSAGE_TEXT) &&
-      [A, B, D].every((c) => threadLinks.includes(`/client/consultations/${c}`)) &&
+      [A, B, D].every((c) =>
+        threadLinks.includes(`/client/consultations/${c}`),
+      ) &&
       settings.includes(`Synthetic client ${tag}`) &&
       settings.includes("Active") &&
       settingsForms === 0 &&
@@ -701,26 +910,44 @@ insert into public.discipline_records (attorney_id, jurisdiction_id, opened_at, 
   await go(lawyer.page, `${BASE}/attorney/dashboard`);
   const dashboard = await textOf(lawyer.page);
   const dashboardHeadings = await headingsOf(lawyer.page);
-  attorneyNav["/attorney/dashboard"] = navMarks(await navOf(lawyer.page, "Attorney workspace"), "/attorney/dashboard");
+  attorneyNav["/attorney/dashboard"] = navMarks(
+    await navOf(lawyer.page, "Attorney workspace"),
+    "/attorney/dashboard",
+  );
   await go(lawyer.page, `${BASE}/attorney/consultations/history`);
   const history = await textOf(lawyer.page);
   const historyLinks = await linksOf(lawyer.page);
-  attorneyNav["/attorney/consultations/history"] = navMarks(await navOf(lawyer.page, "Attorney workspace"), "/attorney/consultations/history");
+  attorneyNav["/attorney/consultations/history"] = navMarks(
+    await navOf(lawyer.page, "Attorney workspace"),
+    "/attorney/consultations/history",
+  );
   await go(lawyer.page, `${BASE}/attorney/schedule/week`);
   const week = await textOf(lawyer.page);
-  attorneyNav["/attorney/schedule/week"] = navMarks(await navOf(lawyer.page, "Attorney workspace"), "/attorney/schedule/week");
+  attorneyNav["/attorney/schedule/week"] = navMarks(
+    await navOf(lawyer.page, "Attorney workspace"),
+    "/attorney/schedule/week",
+  );
   await go(lawyer.page, `${BASE}/attorney/messages`);
   const attorneyMessages = await textOf(lawyer.page);
   const attorneyThreads = await linksOf(lawyer.page);
-  attorneyNav["/attorney/messages"] = navMarks(await navOf(lawyer.page, "Attorney workspace"), "/attorney/messages");
+  attorneyNav["/attorney/messages"] = navMarks(
+    await navOf(lawyer.page, "Attorney workspace"),
+    "/attorney/messages",
+  );
   await go(lawyer.page, `${BASE}/attorney/documents`);
   const documents = await textOf(lawyer.page);
   const documentLinks = await linksOf(lawyer.page);
-  attorneyNav["/attorney/documents"] = navMarks(await navOf(lawyer.page, "Attorney workspace"), "/attorney/documents");
+  attorneyNav["/attorney/documents"] = navMarks(
+    await navOf(lawyer.page, "Attorney workspace"),
+    "/attorney/documents",
+  );
   await go(lawyer.page, `${BASE}/attorney/compliance`);
   const compliance = await textOf(lawyer.page);
   const complianceHeadings = await headingsOf(lawyer.page);
-  attorneyNav["/attorney/compliance"] = navMarks(await navOf(lawyer.page, "Attorney workspace"), "/attorney/compliance");
+  attorneyNav["/attorney/compliance"] = navMarks(
+    await navOf(lawyer.page, "Attorney workspace"),
+    "/attorney/compliance",
+  );
   const forms = await lawyer.page.$$eval("main form", (els) => els.length);
   step(
     "the attorney (aal2; the dashboard linked from the attorney home) opens the dashboard (consultations, requests, availability, earnings and alerts all shown, the next consultation named), past consultations (the cancelled and the completed one), the week view (the upcoming booking and availability), the message inbox (no message body), the documents (the client's shared document, linking its consultation) and the compliance page (stage, licence, insurance, the discipline finding, the practice-area authorisation and recorded eligibility, nothing to edit); each new page shows the attorney navigation with its own page marked",
@@ -728,22 +955,35 @@ insert into public.discipline_records (attorney_id, jurisdiction_id, opened_at, 
       homeLinksDashboard: attorneyHome.includes("/attorney/dashboard"),
       dashboard: {
         headings: dashboardHeadings,
-        allShown: !dashboard.includes("This section could not be shown right now."),
+        allShown: !dashboard.includes(
+          "This section could not be shown right now.",
+        ),
         next: dashboard.includes("Next consultation"),
         pending: dashboard.includes("No requests are awaiting your decision."),
         // DEV-001 release 5 (pass 16e; hosted E2E D6): the count in the singular or plural.
-        availability: /\d+ availability windows? in the next 14 days/.test(dashboard),
-        complianceDate: dashboard.includes("Next recorded end or evidence date:"),
+        availability: /\d+ availability windows? in the next 14 days/.test(
+          dashboard,
+        ),
+        complianceDate: dashboard.includes(
+          "Next recorded end or evidence date:",
+        ),
       },
       history: {
         cancelled: history.includes("Cancelled"),
         completed: history.includes("Completed"),
-        links: [A, B].map((c) => historyLinks.includes(`/attorney/consultations/${c}`)),
+        links: [A, B].map((c) =>
+          historyLinks.includes(`/attorney/consultations/${c}`),
+        ),
         upcomingListed: historyLinks.includes(`/attorney/consultations/${D}`),
       },
-      week: { booked: week.includes("Booked"), available: week.includes("Available") },
+      week: {
+        booked: week.includes("Booked"),
+        available: week.includes("Available"),
+      },
       messages: {
-        threads: [A, B, D].map((c) => attorneyThreads.includes(`/attorney/consultations/${c}`)),
+        threads: [A, B, D].map((c) =>
+          attorneyThreads.includes(`/attorney/consultations/${c}`),
+        ),
         oneMessage: attorneyMessages.includes("1 message"),
         body: attorneyMessages.includes(MESSAGE_TEXT),
       },
@@ -765,22 +1005,34 @@ insert into public.discipline_records (attorney_id, jurisdiction_id, opened_at, 
       navigation: attorneyNav,
     },
     attorneyHome.includes("/attorney/dashboard") &&
-      ["Consultations", "Requests", "Availability", "Earnings", "Alerts"].every((h) => dashboardHeadings.includes(h)) &&
+      ["Consultations", "Requests", "Availability", "Earnings", "Alerts"].every(
+        (h) => dashboardHeadings.includes(h),
+      ) &&
       !dashboard.includes("This section could not be shown right now.") &&
       dashboard.includes("Next consultation") &&
       dashboard.includes("No requests are awaiting your decision.") &&
       dashboard.includes("Next recorded end or evidence date:") &&
-      [A, B].every((c) => historyLinks.includes(`/attorney/consultations/${c}`)) &&
+      [A, B].every((c) =>
+        historyLinks.includes(`/attorney/consultations/${c}`),
+      ) &&
       !historyLinks.includes(`/attorney/consultations/${D}`) &&
       week.includes("Booked") &&
       week.includes("Available") &&
-      [A, B, D].every((c) => attorneyThreads.includes(`/attorney/consultations/${c}`)) &&
+      [A, B, D].every((c) =>
+        attorneyThreads.includes(`/attorney/consultations/${c}`),
+      ) &&
       attorneyMessages.includes("1 message") &&
       !attorneyMessages.includes(MESSAGE_TEXT) &&
       documents.includes("PDF document") &&
       documents.includes("The client") &&
       documentLinks.includes(`/attorney/consultations/${D}`) &&
-      ["Licences", "Insurance", "Discipline findings", "Practice-area authorisations", "Recorded eligibility"].every((h) => complianceHeadings.includes(h)) &&
+      [
+        "Licences",
+        "Insurance",
+        "Discipline findings",
+        "Practice-area authorisations",
+        "Recorded eligibility",
+      ].every((h) => complianceHeadings.includes(h)) &&
       compliance.includes("Approved (profile stage only)") &&
       compliance.includes("synthetic_cleared") &&
       !compliance.includes(`Synthetic Carrier ${tag}`) &&
@@ -795,19 +1047,24 @@ insert into public.discipline_records (attorney_id, jurisdiction_id, opened_at, 
     return (await alerts(page)).includes("Not available");
   };
   const clientOnAttorney = {};
-  for (const path of ATTORNEY_PAGES) clientOnAttorney[path] = await refusalOf(me.page, path);
+  for (const path of ATTORNEY_PAGES)
+    clientOnAttorney[path] = await refusalOf(me.page, path);
   const attorneyOnClient = {};
-  for (const path of CLIENT_PAGES) attorneyOnClient[path] = await refusalOf(lawyer.page, path);
+  for (const path of CLIENT_PAGES)
+    attorneyOnClient[path] = await refusalOf(lawyer.page, path);
   const ops = await session("staff");
   await signIn(ops.page, staff);
   await stepUp(ops.page, `${BASE}/staff`);
   const staffRefusals = {};
-  for (const path of [...CLIENT_PAGES, ...ATTORNEY_PAGES]) staffRefusals[path] = await refusalOf(ops.page, path);
+  for (const path of [...CLIENT_PAGES, ...ATTORNEY_PAGES])
+    staffRefusals[path] = await refusalOf(ops.page, path);
   const anonymous = await session("anonymous");
   const signInPrompts = {};
   for (const path of [...CLIENT_PAGES, ...ATTORNEY_PAGES]) {
     await go(anonymous.page, `${BASE}${path}`);
-    signInPrompts[path] = (await linksOf(anonymous.page)).includes("/sign-in") && !(await textOf(anonymous.page)).includes(tag);
+    signInPrompts[path] =
+      (await linksOf(anonymous.page)).includes("/sign-in") &&
+      !(await textOf(anonymous.page)).includes(tag);
   }
   const otherSession = await session("other");
   await signIn(otherSession.page, other);
@@ -817,15 +1074,22 @@ insert into public.discipline_records (attorney_id, jurisdiction_id, opened_at, 
   const otherMessages = await linksOf(otherSession.page);
   const otherAttorneySession = await session("otherattorney");
   await signIn(otherAttorneySession.page, otherAttorney);
-  await stepUp(otherAttorneySession.page, `${BASE}/attorney/consultations/history`);
+  await stepUp(
+    otherAttorneySession.page,
+    `${BASE}/attorney/consultations/history`,
+  );
   const otherHistory = await textOf(otherAttorneySession.page);
   await go(otherAttorneySession.page, `${BASE}/attorney/documents`);
   const otherDocuments = await textOf(otherAttorneySession.page);
   await go(otherAttorneySession.page, `${BASE}/attorney/compliance`);
   const otherCompliance = await textOf(otherAttorneySession.page);
-  await go(otherAttorneySession.page, `${BASE}/attorney/schedule/week?week=${dayOf(0)}`);
-  const weekRows = await otherAttorneySession.page.$$eval("main table tbody tr", (els) =>
-    els.map((e) => e.innerText.replace(/\s+/g, " ").trim()),
+  await go(
+    otherAttorneySession.page,
+    `${BASE}/attorney/schedule/week?week=${dayOf(0)}`,
+  );
+  const weekRows = await otherAttorneySession.page.$$eval(
+    "main table tbody tr",
+    (els) => els.map((e) => e.innerText.replace(/\s+/g, " ").trim()),
   );
   step(
     "every new page by direct URL refuses the wrong user (the client on the attorney pages; the attorney and a staff member on the client pages; a staff member on the attorney pages) with the fixed refusal and asks a signed-out visitor to sign in, showing nothing of the records; another client sees no payment or thread of the first client and another attorney no past consultation, document, licence or finding of the first attorney",
@@ -836,13 +1100,19 @@ insert into public.discipline_records (attorney_id, jurisdiction_id, opened_at, 
       signInPrompts,
       otherClient: {
         noPayments: otherPayments.includes("You have no payments yet."),
-        noThreads: ![A, B, D].some((c) => otherMessages.includes(`/client/consultations/${c}`)),
+        noThreads: ![A, B, D].some((c) =>
+          otherMessages.includes(`/client/consultations/${c}`),
+        ),
       },
       otherAttorney: {
-        noHistory: otherHistory.includes("You have no ended consultations yet."),
+        noHistory: otherHistory.includes(
+          "You have no ended consultations yet.",
+        ),
         noDocuments: otherDocuments.includes("No documents yet."),
         noLicence: otherCompliance.includes("No licence claim is recorded."),
-        noFinding: otherCompliance.includes("No discipline finding is recorded."),
+        noFinding: otherCompliance.includes(
+          "No discipline finding is recorded.",
+        ),
       },
     },
     Object.values(clientOnAttorney).every(Boolean) &&
@@ -850,14 +1120,17 @@ insert into public.discipline_records (attorney_id, jurisdiction_id, opened_at, 
       Object.values(staffRefusals).every(Boolean) &&
       Object.values(signInPrompts).every(Boolean) &&
       otherPayments.includes("You have no payments yet.") &&
-      ![A, B, D].some((c) => otherMessages.includes(`/client/consultations/${c}`)) &&
+      ![A, B, D].some((c) =>
+        otherMessages.includes(`/client/consultations/${c}`),
+      ) &&
       otherHistory.includes("You have no ended consultations yet.") &&
       otherDocuments.includes("No documents yet.") &&
       otherCompliance.includes("No licence claim is recorded.") &&
       otherCompliance.includes("No discipline finding is recorded."),
   );
   // Each window shows its zone after its start and after its end.
-  const zoneCount = (zone) => (weekRows.join(" ").split(`(${zone})`).length - 1) / 2;
+  const zoneCount = (zone) =>
+    (weekRows.join(" ").split(`(${zone})`).length - 1) / 2;
   step(
     "the week view (the second attorney, aal2) shows the New York window of the local day before the week on its first UTC day and the Tokyo window of the local day after the week on its last UTC day, each once with its own zone; the windows that fall on the UTC days outside the week are not shown",
     {
@@ -893,10 +1166,19 @@ if (serverLogPath !== undefined) {
       passphraseInLog: passphrases.some((entry) => log.includes(entry)),
       messageInLog: log.includes(MESSAGE_TEXT),
       bearerInLog: /Bearer /.test(log),
-      viewUnavailable: log.split("\n").filter((line) => line.includes(".unavailable")).length,
-      callFailed: log.split("\n").filter((line) => line.includes("workspaces.call_failed")).length,
+      viewUnavailable: log
+        .split("\n")
+        .filter((line) => line.includes(".unavailable")).length,
+      callFailed: log
+        .split("\n")
+        .filter((line) => line.includes("workspaces.call_failed")).length,
     };
-    if (out.serverLog.passphraseInLog || out.serverLog.messageInLog || out.serverLog.bearerInLog || out.serverLog.callFailed > 0) {
+    if (
+      out.serverLog.passphraseInLog ||
+      out.serverLog.messageInLog ||
+      out.serverLog.bearerInLog ||
+      out.serverLog.callFailed > 0
+    ) {
       failed = true;
     }
   } catch {

@@ -59,7 +59,7 @@ import {
   staffReadsFor,
   staffSources,
 } from "./m4-fixtures.mjs";
-import { writeAppLink } from "./app-link-fixture.mjs";
+import { appLinkNavigation, writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -104,6 +104,11 @@ async function load(path) {
       }
       if (specifier === "react") {
         return `${keyword}"${react}"`;
+      }
+      // DEV-001 release 6 (pass 17a): the router's stand-in (the autosave
+      // and the profile editor follow their links with the App Router).
+      if (specifier === "next/navigation") {
+        return `${keyword}"${appLinkNavigation(directory)}"`;
       }
       const target = new URL(specifier, new URL(path, appRoot));
       if (

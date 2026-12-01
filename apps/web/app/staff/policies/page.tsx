@@ -37,6 +37,7 @@ import {
 import { STAFF_CONFIGURATION_SOURCES } from "../../../src/infrastructure/staff/staff-configuration-adapter.ts";
 import {
   Alert,
+  AppForm,
   AppLink,
   Disclosure,
 } from "../../../src/presentation/design-system.tsx";
@@ -118,9 +119,8 @@ export default async function PolicyConfigurationPage({
           can be created or changed until that is resolved.
         </Alert>
       )}
-      <form
+      <AppForm
         className="st-pol-filters"
-        method="get"
         action="/staff/policies"
         role="search"
         aria-label="Filter policy versions"
@@ -179,7 +179,7 @@ export default async function PolicyConfigurationPage({
             </AppLink>
           ) : null}
         </span>
-      </form>
+      </AppForm>
       <div className="st-pol-list">
         <ListBox
           label={

@@ -711,11 +711,16 @@ export const STAFF_PRACTICE_AREA_SOURCES = delegate;
 const NEXT_SERVER = `import { wiring } from "./wiring.mjs";
 export async function connection() { wiring.log.push("connection"); }
 `;
+// DEV-001 release 6 (pass 17a): and the client router the profile editor
+// follows "Save and continue" with (never called while rendering).
 const NEXT_NAVIGATION = `import { wiring } from "./wiring.mjs";
 export class SyntheticRedirect extends Error {}
 export function redirect(path) {
   wiring.log.push(["redirect", path]);
   throw new SyntheticRedirect(path);
+}
+export function useRouter() {
+  return { push: () => {}, replace: () => {}, refresh: () => {}, prefetch: () => {} };
 }
 `;
 const NEXT_CACHE = `import { wiring } from "./wiring.mjs";

@@ -55,6 +55,7 @@ import {
   startLabelOf,
   TIME_STEPS,
 } from "../src/presentation/schedule-labels.ts";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -1103,6 +1104,9 @@ test("R4-AV-12. the Client preview is the public profile's own booking panel (Sc
   // Rendered: no action, no hidden field, no submit button.
   const directory = mkdtempSync(join(tmpdir(), "rosuno-r4-av-"));
   after(() => rmSync(directory, { recursive: true, force: true }));
+  // DEV-001 release 6 (pass 17a): the client's panel is the shared GET form
+  // (AppForm), linked as written.
+  const appLink = writeAppLink(directory);
   const transpile = (path, name) => {
     const output = ts.transpileModule(read(path), {
       fileName: `${name}.tsx`,
@@ -1122,6 +1126,9 @@ test("R4-AV-12. the Client preview is the public profile's own booking panel (Sc
       }
       if (s === "./local-time.tsx") {
         return `${k}"${pathToFileURL(join(directory, "local.mjs")).href}"`;
+      }
+      if (s === "./app-link.tsx") {
+        return `${k}"${appLink}"`;
       }
       throw new Error(`unexpected import ${s}`);
     });

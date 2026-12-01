@@ -490,14 +490,18 @@ function applyMigrations() {
   // in a consistent lifecycle state.
   const s10 = files.indexOf(S10_LAST);
   assert.ok(s10 >= 0, "the last S10 migration is present");
-  assertTailThenRegistered(files.slice(s10 + 1), [
-    ...S11_MIGRATIONS,
-    ...S11_OPERATIONS_MIGRATIONS,
-    ...S11_SURFACES_MIGRATIONS,
-    ...S11_CORRECTIONS_MIGRATIONS,
-    ...S11_PS_A6_MIGRATIONS,
-    ...S11_OFFERED_START_MIGRATIONS,
-  ], S11_MIGRATIONS.at(-1));
+  assertTailThenRegistered(
+    files.slice(s10 + 1),
+    [
+      ...S11_MIGRATIONS,
+      ...S11_OPERATIONS_MIGRATIONS,
+      ...S11_SURFACES_MIGRATIONS,
+      ...S11_CORRECTIONS_MIGRATIONS,
+      ...S11_PS_A6_MIGRATIONS,
+      ...S11_OFFERED_START_MIGRATIONS,
+    ],
+    S11_MIGRATIONS.at(-1),
+  );
   const workItems = JSON.parse(
     fs.readFileSync(
       path.join(REPOSITORY_ROOT, "governance/work-items/index.json"),
@@ -3223,7 +3227,8 @@ async function bookingStatusChecks() {
   await check(
     "BOOK-1 (DM section 2.7: Booking completion is a fact separate from Consultation completion; confirmed -> superseded | cancelled | completed) in the same transaction as each terminal transition the confirmed Booking ends: the cancellation cancels it; the attorney's normal end, the early end by agreement, the staff manual resolution, mid-consultation failure, no-show and neither-connected outcomes complete it (no timestamp; never deleted, never superseded); an ended Booking no longer blocks its slot: another client's Request for the slot, refused while it was confirmed, is created with a new Hold after the normal end and after the early end; the decided Consultation keeps its slot in the S9 facts; an ended Booking is immutable for the owner (S4 guard); an instant Consultation has no Booking to end",
     () => {
-      const bookingCount = () => Number(sql("select count(*) from public.bookings;"));
+      const bookingCount = () =>
+        Number(sql("select count(*) from public.bookings;"));
       const before = bookingCount();
       const statusOf = (s) =>
         bookingsOf(s.consultation).map((b) => [
@@ -7559,7 +7564,10 @@ async function correctionChecks() {
         if (before.length === 1) {
           assert.deepEqual(after[0].evidence, before[0].evidence, name);
         } else {
-          assert.equal(after[0].evidence.event, "authorization_confirmed_after_end");
+          assert.equal(
+            after[0].evidence.event,
+            "authorization_confirmed_after_end",
+          );
         }
         assert.equal(after[0].canonical_id, payment, name);
       }
@@ -7651,8 +7659,10 @@ async function correctionChecks() {
       const before = {
         state: consultationRow(s.consultation).state,
         booking: bookingsOf(s.consultation)[0].status,
-        items: consultationExceptions(s.consultation, "cancellation_payment_review")
-          .length,
+        items: consultationExceptions(
+          s.consultation,
+          "cancellation_payment_review",
+        ).length,
         audits: audits(),
         notifications: count(
           "notifications",
@@ -7666,8 +7676,10 @@ async function correctionChecks() {
       const after = {
         state: consultationRow(s.consultation).state,
         booking: bookingsOf(s.consultation)[0].status,
-        items: consultationExceptions(s.consultation, "cancellation_payment_review")
-          .length,
+        items: consultationExceptions(
+          s.consultation,
+          "cancellation_payment_review",
+        ).length,
         audits: audits(),
         notifications: count(
           "notifications",
@@ -7682,8 +7694,11 @@ async function correctionChecks() {
         audits: 0,
         notifications: 0,
       });
-      answers.staff = recordOutcome(world.ops, s.consultation, "client_no_show")
-        .outcome;
+      answers.staff = recordOutcome(
+        world.ops,
+        s.consultation,
+        "client_no_show",
+      ).outcome;
       answers.recorded = consultationRow(s.consultation).outcome_code;
       const instant = staleReady("S");
       answers.instant = clientCancel(instant).outcome;
@@ -7875,7 +7890,8 @@ async function correctionChecks() {
             gateAfter,
           ],
         };
-        const answer = code === "manual_resolution" ? "recorded|" : "completed|";
+        const answer =
+          code === "manual_resolution" ? "recorded|" : "completed|";
         assert.deepEqual(out[code].flow_only, ["open", "open"], code);
         assert.equal(openBefore, "live:-:true|open|authorized|0|0|0", code);
         assert.equal(openAnswer, answer, code);
@@ -7911,7 +7927,11 @@ async function correctionChecks() {
     "CORR-R6 (MVP-001 S11 review correction R6) assigning a complaint case already assigned to the caller is a no-op: the first assignment moves the opened case to in_review assigned to the caller and is audited once; a repeated assignment answers applied and changes no column (updated_at included) and writes no audit event, in review and once escalated alike; an assignment by another holder still reassigns the case and is audited",
     () => {
       const s = scheduledConsultation("S");
-      const opened = openComplaint(s.client, { consultation: s.consultation }, AAL1);
+      const opened = openComplaint(
+        s.client,
+        { consultation: s.consultation },
+        AAL1,
+      );
       assert.equal(opened.outcome, "opened");
       const audits = () =>
         count(

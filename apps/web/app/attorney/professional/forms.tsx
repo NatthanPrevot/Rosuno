@@ -59,6 +59,7 @@
 // application's, shown, never sent); and the profile photo panel, shared by
 // the workspace and the Public profile.
 
+import { useRouter } from "next/navigation";
 import {
   useActionState,
   useEffect,
@@ -279,6 +280,8 @@ export function ProfileEditor({
     suggested ?? props.displayName,
   );
   // "Save and continue" asked for the next step once this save answers.
+  // DEV-001 release 6 (pass 17a): the next step opens with the App Router.
+  const router = useRouter();
   const continuing = useRef(false);
   useEffect(() => {
     if (!continuing.current || pending) {
@@ -286,9 +289,9 @@ export function ProfileEditor({
     }
     continuing.current = false;
     if (state.status === "saved" && continueHref !== null) {
-      window.location.assign(continueHref);
+      router.push(continueHref);
     }
-  }, [state, pending, continueHref]);
+  }, [state, pending, continueHref, router]);
   const [headline, setHeadline] = useState(props.headline);
   const [bio, setBio] = useState(props.bio);
   const [years, setYears] = useState(props.yearsExperience);
@@ -419,7 +422,7 @@ export function ProfileEditor({
                       if (changed) {
                         continuing.current = true;
                       } else {
-                        window.location.assign(continueHref);
+                        router.push(continueHref);
                       }
                     }}
                   >

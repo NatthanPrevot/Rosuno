@@ -1365,7 +1365,8 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
   // the step-up gate's read-only check, names no cookie, session or
   // authentication call itself, never ends a session, and answers GET only.
   {
-    const route = "app/staff/verification/documents/[resource]/preview/route.ts";
+    const route =
+      "app/staff/verification/documents/[resource]/preview/route.ts";
     const previewSource = read(route);
     assert.deepEqual(importsOf(previewSource), [
       "../../../../../../src/infrastructure/observability/request-log.ts",

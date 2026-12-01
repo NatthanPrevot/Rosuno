@@ -1162,8 +1162,16 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
     [...filters.matchAll(/<form\b[\s\S]*?>/g)].map((m) =>
       m[0].replace(/\s+/g, " "),
     ),
+    // DEV-001 release 6 (pass 17a) re-pin: the shared GET form (AppForm,
+    // next/form; a GET without a method attribute).
+    [],
+  );
+  assert.deepEqual(
+    [...filters.matchAll(/<AppForm\b[\s\S]*?>/g)].map((m) =>
+      m[0].replace(/\s+/g, " "),
+    ),
     [
-      '<form ref={form} action="/find-an-attorney" method="get" onSubmit={onSubmit} onChange={onChange} >',
+      '<AppForm ref={form} action="/find-an-attorney" onSubmit={onSubmit} onChange={onChange} >',
     ],
   );
   assert.deepEqual(

@@ -534,7 +534,10 @@ test("DFL-7. the filter bar is one GET form of radios: availability segments, th
     createElement(module.DirectoryFilters, props),
   );
   assert.equal(html.match(/<form\b/g).length, 1);
-  assert.match(html, /<form action="\/find-an-attorney" method="get">/);
+  // DEV-001 release 6 (pass 17a) re-pin: the shared GET form (next/form)
+  // sends no method attribute (GET, the HTML default), and no other.
+  assert.match(html, /<form action="\/find-an-attorney">/);
+  assert.doesNotMatch(html, /\smethod=/);
   assert.deepEqual(
     [...new Set([...html.matchAll(/\sname="([^"]+)"/g)].map((m) => m[1]))],
     [

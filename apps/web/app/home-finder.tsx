@@ -12,7 +12,7 @@
 // attorneys…" while the directory loads (no timer: the navigation itself).
 
 import { useEffect, useId, useMemo, useState } from "react";
-import { AppLink } from "../src/presentation/app-link.tsx";
+import { AppForm, AppLink } from "../src/presentation/app-link.tsx";
 
 // The finder button's wording for the visitor's progress.
 export function finderLabel(
@@ -209,12 +209,12 @@ export function HomeFinder({ practiceAreas, jurisdictions }: HomeFinderProps) {
   }
 
   return (
-    <form
+    <AppForm
       className="finder l-mt40"
       role="search"
       aria-label="Find an attorney"
       action="/find-an-attorney"
-      method="get"
+      scroll
       onSubmit={(event) => {
         if (ready) {
           setSubmitting(true);
@@ -497,6 +497,6 @@ export function HomeFinder({ practiceAreas, jurisdictions }: HomeFinderProps) {
           <ArrowIcon />
         </AppLink>
       </div>
-    </form>
+    </AppForm>
   );
 }

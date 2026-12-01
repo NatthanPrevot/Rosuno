@@ -20,6 +20,7 @@
 
 import { useState, type ChangeEvent } from "react";
 
+import { AppForm } from "./app-link.tsx";
 import { calendarDayTitle, WindowCalendar } from "./slot-calendar.tsx";
 
 export type BookingOption = {
@@ -101,15 +102,11 @@ export function ProfileBookingForm({
       : day === null
         ? "Date and time chosen when you review"
         : `${calendarDayTitle(day) ?? day} · time chosen when you review`;
-  return (
-    <form
-      className="rz-book"
-      action={preview ? undefined : action}
-      method="get"
-      onChange={follow}
-      onSubmit={preview ? (event) => event.preventDefault() : undefined}
-      aria-label={`Request a consultation with ${name}`}
-    >
+  // DEV-001 release 6 (pass 17a): Continue opens the selection page with the
+  // App Router (AppForm), still a plain GET without script; the preview has
+  // nothing to submit.
+  const panel = (
+    <>
       {fields.map(([name, value]) => (
         <input key={name} type="hidden" name={name} value={value} />
       ))}
@@ -210,6 +207,27 @@ export function ProfileBookingForm({
           )}
         </div>
       </div>
+    </>
+  );
+  return preview ? (
+    <form
+      className="rz-book"
+      method="get"
+      onChange={follow}
+      onSubmit={(event) => event.preventDefault()}
+      aria-label={`Request a consultation with ${name}`}
+    >
+      {panel}
     </form>
+  ) : (
+    <AppForm
+      className="rz-book"
+      action={action}
+      onChange={follow}
+      aria-label={`Request a consultation with ${name}`}
+      scroll
+    >
+      {panel}
+    </AppForm>
   );
 }
