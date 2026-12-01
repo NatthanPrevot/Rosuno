@@ -183,7 +183,7 @@ test("R5-2. the record's decision bar draws Decline application as its own confi
   assert.ok(use.includes('"Application declined by review staff"'));
 });
 
-test("R5-3. a declined application: the standing reads the decline's audit event only for a removed profile on the pages that show it (strictly: one kind, its reason and the message), and the status page says it wasn't approved, when, the staff message, and that applying again goes through support", async () => {
+test("R5-3. a declined application: the standing reads the decline's audit event only for a removed profile on the pages that show it (strictly: one kind, its reason and the message), and the status page says it wasn't approved, when, the staff message, and points to support for questions beside the reapplication placeholder", async () => {
   const row = (at, message, extra = {}) => ({
     id: ID,
     occurred_at: at,
@@ -438,6 +438,31 @@ test("R5-5. a flagged claim (its latest evidence records a discrepancy) is corre
   );
   assert.equal(s.calls.at(-1)[0], "replaceInsurance");
   const sent = s.calls.length;
+  // The same jurisdiction and number would break the licence key: refused
+  // with the reason before any write.
+  assert.deepEqual(
+    await correctFlaggedClaim(
+      s.sources,
+      form({
+        kind: "license",
+        record: s.flagged.id,
+        intent: "replace",
+        jurisdiction_id: s.flagged.jurisdiction_id,
+        license_number: s.flagged.license_number,
+        license_type: "Synthetic corrected type",
+        effective_from: "",
+        effective_until: "",
+      }),
+    ),
+    {
+      status: "invalid",
+      fieldErrors: {
+        license_number: [
+          "This licence number is already on your application for this jurisdiction. Enter the corrected number, or contact Rosuno support if the number itself is right.",
+        ],
+      },
+    },
+  );
   // Not flagged; already withdrawn; malformed; someone else's.
   assert.deepEqual(
     await correctFlaggedClaim(
@@ -722,7 +747,7 @@ test("R5-8. an approved attorney adds a licence or a policy (never revises one);
     { status: "locked" },
   );
   const page = codeOf(read("app/attorney/professional/page.tsx"));
-  assert.ok(page.includes('<div id="add-claims" className="stack">'));
+  assert.ok(page.includes('<div id="add-claims">'));
   assert.ok(page.includes('<StickyDisclosure summary="Add a licence">'));
   assert.ok(page.includes('<StickyDisclosure summary="Add insurance">'));
   const compliance = codeOf(read("app/attorney/compliance/page.tsx"));

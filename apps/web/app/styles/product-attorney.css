@@ -666,6 +666,12 @@
   font-size: 14px;
   font-weight: 600;
 }
+/* DEV-001 release 5: an information request from review staff, as written (its line breaks kept). */
+.rz .rz-ap-ask {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 /* A step's or a status card's records: the design's paper rows with a pill and an action. */
 .rz .rz-ap-recs {
   list-style: none;
@@ -2692,7 +2698,8 @@
   outline-offset: 2px;
 }
 .aw .aw-others,
-.aw .aw-history {
+.aw .aw-history,
+.aw .aw-offer-prep {
   width: 100%;
   max-width: 960px;
   margin: 0 auto;

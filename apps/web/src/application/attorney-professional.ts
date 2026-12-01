@@ -1898,6 +1898,9 @@ export async function saveInsuranceClaim(
 // DEV-001 release 5: correcting a flagged claim
 // ---------------------------------------------------------------------------
 
+const SAME_LICENSE_NUMBER =
+  "This licence number is already on your application for this jurisdiction. Enter the corrected number, or contact Rosuno support if the number itself is right.";
+
 export const CLAIM_CORRECTION_INTENTS = Object.freeze([
   "withdraw",
   "replace",
@@ -1986,6 +1989,15 @@ export async function correctFlaggedClaim(
       const claim = licenseClaimOf(formData, jurisdictions);
       if ("status" in claim) {
         return claim;
+      }
+      // A licence's jurisdiction and number are unique: a correction that
+      // keeps both would be refused by the database, so say why first.
+      if (
+        "licenseNumber" in before &&
+        claim.jurisdiction_id === before.jurisdictionId &&
+        claim.license_number === before.licenseNumber
+      ) {
+        return invalid({ license_number: [SAME_LICENSE_NUMBER] });
       }
       const replace = writes.replaceFlaggedLicense;
       return replace === undefined

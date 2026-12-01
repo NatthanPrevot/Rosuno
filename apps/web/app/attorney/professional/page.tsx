@@ -471,23 +471,25 @@ function FlaggedClaim({
 }) {
   return (
     <Alert tone="warning" title={`Needs your attention: ${title}`}>
-      <p>
-        {kind === "license"
-          ? "Rosuno's review found that this licence doesn't match the licensing authority's record."
-          : "Rosuno's review found that this policy doesn't match its documents."}{" "}
-        Correct it (the corrected one replaces it) or withdraw it, then send
-        your application again. It stays on your application as withdrawn, with
-        Rosuno&apos;s check.{" "}
-        <span className="ph">[correction wording — per review policy]</span>
-      </p>
-      <Disclosure
-        summary={
-          kind === "license" ? "Correct this licence" : "Correct this policy"
-        }
-      >
-        {children}
-      </Disclosure>
-      {withdraw}
+      <Stack gap="tight">
+        <p>
+          {kind === "license"
+            ? "Rosuno's review found that this licence doesn't match the licensing authority's record."
+            : "Rosuno's review found that this policy doesn't match its documents."}{" "}
+          Correct it (the corrected one replaces it) or withdraw it, then send
+          your application again. It stays on your application as withdrawn,
+          with Rosuno&apos;s check.{" "}
+          <span className="ph">[correction wording — per review policy]</span>
+        </p>
+        <Disclosure
+          summary={
+            kind === "license" ? "Correct this licence" : "Correct this policy"
+          }
+        >
+          {children}
+        </Disclosure>
+        {withdraw}
+      </Stack>
     </Alert>
   );
 }
@@ -710,12 +712,14 @@ function ApplicationWizard({
           title="Rosuno asked for more information"
           role="status"
         >
+          {/* DEV-001 release 5: the message as review staff wrote it (its
+              line breaks kept, e.g. one requested correction per line). */}
           <Stack gap="tight">
             {view.informationRequests.map((request) => (
-              <Text key={request.requestedAt}>
+              <p key={request.requestedAt} className="rz-ap-ask">
                 <LocalTime at={request.requestedAt} style="date" />
                 {`: ${request.message}`}
-              </Text>
+              </p>
             ))}
           </Stack>
         </Alert>
@@ -1697,36 +1701,38 @@ export default async function ProfessionalSetupPage({
             it; each is a claim for Rosuno to verify and changes no existing
             listing. */}
         {view.canAddClaims === true ? (
-          <div id="add-claims" className="stack">
-            <Text size="small" tone="muted">
-              A new licence goes to Rosuno for verification. Where you&apos;re
-              listed now doesn&apos;t change; you appear in the new jurisdiction
-              once the licence is verified, a practice area is approved there
-              and Rosuno is open there.{" "}
-              <span className="ph">[per verification policy]</span>
-            </Text>
-            <StickyDisclosure summary="Add a licence">
-              <LicenseForm jurisdictions={view.jurisdictions} />
-            </StickyDisclosure>
-            <StickyDisclosure summary="Add insurance">
-              <InsuranceForm
-                jurisdictions={view.jurisdictions}
-                currencies={currencyOptions()}
-                several={[
-                  ...new Map(
-                    view.licenses
-                      .filter((license) => !isWithdrawn(license))
-                      .map((license) => [
-                        license.jurisdictionId,
-                        {
-                          value: license.jurisdictionId,
-                          label: license.jurisdiction,
-                        },
-                      ]),
-                  ).values(),
-                ]}
-              />
-            </StickyDisclosure>
+          <div id="add-claims">
+            <Stack gap="tight">
+              <Text size="small" tone="muted">
+                A new licence goes to Rosuno for verification. Where you&apos;re
+                listed now doesn&apos;t change; you appear in the new
+                jurisdiction once the licence is verified, a practice area is
+                approved there and Rosuno is open there.{" "}
+                <span className="ph">[per verification policy]</span>
+              </Text>
+              <StickyDisclosure summary="Add a licence">
+                <LicenseForm jurisdictions={view.jurisdictions} />
+              </StickyDisclosure>
+              <StickyDisclosure summary="Add insurance">
+                <InsuranceForm
+                  jurisdictions={view.jurisdictions}
+                  currencies={currencyOptions()}
+                  several={[
+                    ...new Map(
+                      view.licenses
+                        .filter((license) => !isWithdrawn(license))
+                        .map((license) => [
+                          license.jurisdictionId,
+                          {
+                            value: license.jurisdictionId,
+                            label: license.jurisdiction,
+                          },
+                        ]),
+                    ).values(),
+                  ]}
+                />
+              </StickyDisclosure>
+            </Stack>
           </div>
         ) : null}
       </Card>

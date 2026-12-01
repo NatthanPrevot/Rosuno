@@ -939,8 +939,8 @@ export default async function AttorneyApplicationStatusPage() {
           <p className="rz-ap-decline">{standing.decline.message}</p>
           <p>
             The attorney workspace is no longer available to this account. Any
-            other access the account has is unchanged. To apply again, contact
-            Rosuno support.{" "}
+            other access the account has is unchanged. For questions about this
+            decision, contact Rosuno support.{" "}
             <span className="ph">[reapplication — per review policy]</span>
           </p>
         </Alert>

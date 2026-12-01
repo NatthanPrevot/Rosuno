@@ -280,8 +280,13 @@ export function ApplicationRecord({
           view.submission?.returned === true,
           view.submission?.submittedAt ?? null,
         );
-  const withEvidence = claims.filter((record) => record.evidence.length > 0);
-  const discrepancies = claims.filter(
+  // DEV-001 release 5: the counts are of the claims still on file; the
+  // withdrawn ones are counted apart.
+  const withEvidence = verifiable.filter(
+    (record) => record.evidence.length > 0,
+  );
+  const withdrawnCount = claims.length - verifiable.length;
+  const discrepancies = verifiable.filter(
     (record) => record.evidence[0]?.discrepancy === true,
   );
   const authorised = areas.filter((record) => record.status === "authorised");
@@ -334,12 +339,16 @@ export function ApplicationRecord({
               "Verification",
               claims.length === 0
                 ? "No records to verify in your scope"
-                : `Evidence recorded for ${withEvidence.length} of ${claims.length} ${
-                    claims.length === 1 ? "record" : "records"
+                : `Evidence recorded for ${withEvidence.length} of ${verifiable.length} ${
+                    verifiable.length === 1 ? "record" : "records"
                   }${
                     discrepancies.length === 0
                       ? ""
                       : ` · ${discrepancies.length} with a discrepancy`
+                  }${
+                    withdrawnCount === 0
+                      ? ""
+                      : ` · ${withdrawnCount} withdrawn by the applicant`
                   }`,
             ],
             [

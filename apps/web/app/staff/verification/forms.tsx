@@ -707,7 +707,7 @@ const INTENT_BODIES: Readonly<Record<ReviewIntent, string>> = {
   suspend:
     "While it is suspended the attorney can't use the attorney workspace or take requests.",
   decline:
-    "The application is declined and the attorney profile is removed. This is final: it can't be reopened here, and the applicant can only apply again through Rosuno support.",
+    "The application is declined and the attorney profile is removed. This is final: it can't be reopened here.",
 };
 
 // DEV-001 pass 11 (PASS3 S-APP-4): once a stage decision is recorded, what
@@ -721,7 +721,7 @@ const ATTORNEY_NOW_SEES: Readonly<Record<ReviewIntent, string>> = {
   suspend:
     "Suspended: “While it is suspended you can’t use the attorney workspace or take requests.”",
   decline:
-    "Declined, with your message: “Your application wasn’t approved.” They’re told that applying again goes through Rosuno support.",
+    "Declined, with your message: “Your application wasn’t approved.” They’re pointed to Rosuno support for questions about the decision.",
 };
 
 // DEV-001 release 4 (pass 15a): a decision of the record's decision bar

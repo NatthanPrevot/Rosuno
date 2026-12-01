@@ -651,7 +651,7 @@ export function LicenseForm({
         <Cluster>
           <Button variant="primary" type="submit" disabled={pending}>
             {replacing !== undefined
-              ? "Replace with this corrected licence"
+              ? "Save corrected licence"
               : license === undefined
                 ? "Add this licence"
                 : "Save changes"}
@@ -861,7 +861,7 @@ export function InsuranceForm({
         <Cluster>
           <Button variant="primary" type="submit" disabled={pending}>
             {replacing !== undefined
-              ? "Replace with this corrected policy"
+              ? "Save corrected policy"
               : record === undefined
                 ? "Add this policy"
                 : "Save changes"}

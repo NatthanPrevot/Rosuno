@@ -305,11 +305,13 @@ export default async function AttorneyOffersPage() {
       }}
     >
       {view.stage === "approved" ? null : (
-        <Alert tone="information" title="Prepare your fees now">
-          Clients see your fees only once Rosuno approves your application and
-          your profile is listed. Until then they&apos;re saved for you and
-          shown to no one.
-        </Alert>
+        <div className="aw-offer-prep">
+          <Alert tone="information" title="Prepare your fees now">
+            Clients see your fees only once Rosuno approves your application and
+            your profile is listed. Until then they&apos;re saved for you and
+            shown to no one.
+          </Alert>
+        </div>
       )}
       {settable === null || currency === null ? (
         <div className="w-offer aw-offer2">
