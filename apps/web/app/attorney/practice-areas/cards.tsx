@@ -9,6 +9,12 @@
 // specializations of an approved area managed in place. Every state shown is
 // the database's, every change goes through the existing actions, and each
 // area stays its own request: approving one never approves another.
+//
+// DEV-001 release 5, pass 16b (the five-section application): in the
+// application's practice areas section a draft's card holds only its
+// specializations and optional note (what configuration requires is filled
+// in under Verification & documents, which the card links to), saved when
+// the applicant leaves the section.
 
 import type {
   Membership,
@@ -271,11 +277,16 @@ export function PracticeAreaCards({
   view,
   applicant,
   readOnly = false,
+  verificationHref = null,
 }: {
   readonly view: Ready;
   readonly applicant: boolean;
   // While the application is under review nothing can be changed here.
   readonly readOnly?: boolean;
+  // DEV-001 pass 16b: the application's Verification & documents section:
+  // a draft's card then holds its specializations and note only, and links
+  // there for what configuration requires.
+  readonly verificationHref?: string | null;
 }) {
   const pairs = pairsOf(view);
   if (pairs.length === 0) {
@@ -314,7 +325,22 @@ export function PracticeAreaCards({
               </span>
               <StatusPill tone={state.tone}>{state.pill}</StatusPill>
             </div>
-            {state.note === "" ? null : (
+            {state.note === "" ? null : verificationHref !== null &&
+              request !== null &&
+              request.state === "draft" &&
+              !request.complete &&
+              !request.waitlist ? (
+              <p className="xs muted">
+                Rosuno asks for a few details for this area.{" "}
+                <a
+                  className="link"
+                  href={verificationHref}
+                  data-section-link=""
+                >
+                  Add them in Verification &amp; documents
+                </a>
+              </p>
+            ) : (
               <p className="xs muted">{state.note}</p>
             )}
             {specializations.length === 0 ? null : (
@@ -340,7 +366,40 @@ export function PracticeAreaCards({
                   .join(", ")}`}
               </p>
             )}
-            {!readOnly && request !== null && request.state === "draft" ? (
+            {!readOnly &&
+            request !== null &&
+            request.state === "draft" &&
+            verificationHref !== null ? (
+              own.length === 0 &&
+              (request.requirements?.statementRequired ?? false) ? null : (
+                <StickyDisclosure
+                  summary={
+                    own.length === 0
+                      ? "Add a note for the review team"
+                      : "Specializations and a note for the review team"
+                  }
+                >
+                  <RequestDetailsForm
+                    idPrefix={`pa-${request.id}`}
+                    request={request.id}
+                    statement={request.statement ?? ""}
+                    answers={request.answers}
+                    questions={request.requirements?.questions ?? []}
+                    acknowledgments={
+                      request.requirements?.acknowledgments ?? []
+                    }
+                    acknowledged={request.acknowledgedKeys}
+                    subcategories={own}
+                    chosen={request.subcategoryIds}
+                    statementRequired={
+                      request.requirements?.statementRequired ?? false
+                    }
+                    fields="specializations"
+                    autosave
+                  />
+                </StickyDisclosure>
+              )
+            ) : !readOnly && request !== null && request.state === "draft" ? (
               <StickyDisclosure
                 summary={
                   request.complete

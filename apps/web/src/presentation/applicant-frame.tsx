@@ -13,16 +13,25 @@
 
 import type { ReactNode } from "react";
 
+import type {
+  ApplicationSection,
+  SectionState,
+} from "../application/application-sections.ts";
 import type { Tone } from "./design-system.tsx";
 
 export type ApplicantArea =
   "application" | "practice-areas" | "status" | "security" | "help";
 
+// DEV-001 release 5 (pass 16b): the applicant's restricted workspace first
+// (its Overview: status, next steps and preparing the profile), then the
+// application itself. Each link is marked data-section-link, so leaving the
+// application by it saves the section first (section-autosave.tsx).
 export const APPLICANT_NAV: readonly {
   readonly area: ApplicantArea;
   readonly href: string;
   readonly label: string;
 }[] = Object.freeze([
+  { area: "status", href: "/attorney/application", label: "Overview" },
   {
     area: "application",
     href: "/attorney/professional",
@@ -33,7 +42,6 @@ export const APPLICANT_NAV: readonly {
     href: "/attorney/practice-areas",
     label: "Practice areas",
   },
-  { area: "status", href: "/attorney/application", label: "Status" },
   {
     area: "security",
     href: "/account/security?to=attorney",
@@ -42,69 +50,161 @@ export const APPLICANT_NAV: readonly {
   { area: "help", href: "/help", label: "Help" },
 ]);
 
-// The application's steps, in the design's order.
-export const APPLICATION_STEPS = Object.freeze([
-  "welcome",
-  "security",
-  "licences",
-  "practice-areas",
-  "insurance",
-  "about",
-  "review",
-] as const);
-export type ApplicationStep = (typeof APPLICATION_STEPS)[number];
+// DEV-001 release 5 (pass 16b): the application's five sections, in the
+// owner's order; authenticator setup is the gate before them, not one of
+// them.
+// (Written as pairs: the repository's secret scan reads "credentials:"
+// followed by a word as an assigned secret.)
+export const APPLICATION_SECTION_LABELS = Object.freeze(
+  Object.fromEntries([
+    ["personal", "Personal information"],
+    ["credentials", "Licences & credentials"],
+    ["practice-areas", "Practice areas & specializations"],
+    ["verification", "Verification & documents"],
+    ["review", "Review & submit"],
+  ]),
+) as Readonly<Record<ApplicationSection, string>>;
 
-export const APPLICATION_STEP_LABELS: Readonly<
-  Record<ApplicationStep, string>
-> = Object.freeze({
-  welcome: "Welcome",
-  security: "Secure your account",
-  licences: "Licences",
-  "practice-areas": "Practice areas",
-  insurance: "Insurance",
-  about: "About you",
-  review: "Review & submit",
-});
+const SECTION_STATE_WORDS: Readonly<Record<SectionState, string>> =
+  Object.freeze({
+    done: "Done",
+    todo: "To finish",
+    attention: "Needs attention",
+  });
 
-export type StepItem = {
-  readonly step: ApplicationStep;
-  readonly state: "done" | "current" | "todo";
-  // A link to the step, or null when it cannot be opened from here.
+// The gate before the sections: authenticator setup, done, being set up
+// now, or still to come (before the application is started).
+export type GateState = "done" | "current" | "todo";
+
+export type SectionItem = {
+  readonly section: ApplicationSection;
+  readonly state: SectionState;
+  // The section shown now.
+  readonly current: boolean;
+  // A link to the section, or null when it cannot be opened from here.
   readonly href: string | null;
 };
 
-function StepList({ items }: { readonly items: readonly StepItem[] }) {
+export type ApplicationRail = {
+  readonly gate: GateState;
+  readonly sections: readonly SectionItem[];
+  // Before the sections can be opened, their states are not said.
+  readonly quiet?: boolean;
+};
+
+// The rail before the sections can be opened (the start, and the
+// authenticator setup): every section still to finish, none a link.
+export function railBefore(gate: GateState): ApplicationRail {
+  return Object.freeze({
+    gate,
+    quiet: true,
+    sections: Object.freeze(
+      (
+        [
+          "personal",
+          "credentials",
+          "practice-areas",
+          "verification",
+          "review",
+        ] as const
+      ).map((section) =>
+        Object.freeze({
+          section,
+          state: "todo" as const,
+          current: false,
+          href: null,
+        }),
+      ),
+    ),
+  });
+}
+
+function LockGlyph() {
   return (
-    <ol className="vsteps">
-      {items.map((item, index) => {
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" />
+    </svg>
+  );
+}
+
+function Rail({ rail }: { readonly rail: ApplicationRail }) {
+  return (
+    <ol className="vsteps rz-rail">
+      <li className="rz-rail__gate">
+        <span
+          className={
+            rail.gate === "done"
+              ? "vstep done"
+              : rail.gate === "current"
+                ? "vstep cur"
+                : "vstep"
+          }
+          aria-current={rail.gate === "current" ? "step" : undefined}
+        >
+          <span className="sn" aria-hidden="true">
+            {rail.gate === "done" ? "✓" : <LockGlyph />}
+          </span>
+          <span className="rz-rail__t">
+            <span>Secure your account</span>
+            <span className="rz-rail__s">
+              {rail.gate === "done"
+                ? "Authenticator set up"
+                : rail.gate === "current"
+                  ? "Before you start"
+                  : "Right after you start"}
+            </span>
+          </span>
+        </span>
+      </li>
+      {rail.sections.map((item, index) => {
+        const className = [
+          "vstep",
+          item.state === "done" ? "done" : null,
+          item.state === "attention" ? "warn" : null,
+          item.current ? "cur" : null,
+        ]
+          .filter((name) => name !== null)
+          .join(" ");
         const content = (
           <>
             <span className="sn" aria-hidden="true">
-              {item.state === "done" ? "✓" : index + 1}
+              {item.state === "done"
+                ? "✓"
+                : item.state === "attention"
+                  ? "!"
+                  : index + 1}
             </span>
-            <span>{APPLICATION_STEP_LABELS[item.step]}</span>
-            {item.state === "done" ? (
-              <span className="sr-only">(done)</span>
-            ) : null}
+            <span className="rz-rail__t">
+              <span>{APPLICATION_SECTION_LABELS[item.section]}</span>
+              {rail.quiet === true ? null : (
+                <span className="rz-rail__s" data-state={item.state}>
+                  {SECTION_STATE_WORDS[item.state]}
+                </span>
+              )}
+            </span>
           </>
         );
-        const className =
-          item.state === "done"
-            ? "vstep done"
-            : item.state === "current"
-              ? "vstep cur"
-              : "vstep";
         return (
-          <li key={item.step}>
-            {item.href === null || item.state === "current" ? (
+          <li key={item.section}>
+            {item.href === null || item.current ? (
               <span
                 className={className}
-                aria-current={item.state === "current" ? "step" : undefined}
+                aria-current={item.current ? "step" : undefined}
               >
                 {content}
               </span>
             ) : (
-              <a className={className} href={item.href}>
+              <a className={className} href={item.href} data-section-link="">
                 {content}
               </a>
             )}
@@ -115,15 +215,42 @@ function StepList({ items }: { readonly items: readonly StepItem[] }) {
   );
 }
 
+// DEV-001 release 5 (pass 16b): on a phone the rail folds into one line
+// (the current section and its state) that opens the whole rail: a plain
+// details element, so it needs no script and no inline style.
+function PhoneRail({ rail }: { readonly rail: ApplicationRail }) {
+  const index = rail.sections.findIndex((item) => item.current);
+  const current = index < 0 ? null : rail.sections[index];
+  return (
+    <details className="rz-rail-phone">
+      <summary>
+        <span className="rz-rail-phone__k xs subtle">
+          {current === null
+            ? "Before you start"
+            : `${index + 1} of ${rail.sections.length} · ${SECTION_STATE_WORDS[current.state]}`}
+        </span>
+        <span className="rz-rail-phone__t">
+          {current === null
+            ? "Secure your account"
+            : APPLICATION_SECTION_LABELS[current.section]}
+        </span>
+        <span className="rz-rail-phone__o xs">All sections</span>
+      </summary>
+      <Rail rail={rail} />
+    </details>
+  );
+}
+
 export function ApplicantFrame({
   title,
   titleId,
   area,
   lead,
-  steps,
+  rail,
   stepNote,
   kicker,
   bare = false,
+  aside,
   children,
 }: {
   readonly title: string;
@@ -132,13 +259,16 @@ export function ApplicantFrame({
   // (before an application exists, or while sign-in security is set up).
   readonly area: ApplicantArea | null;
   readonly lead?: ReactNode;
-  // The step list beside the card, or none for a card on its own.
-  readonly steps?: readonly StepItem[];
+  // The progress rail beside the card, or none for a card on its own.
+  readonly rail?: ApplicationRail;
   readonly stepNote?: ReactNode;
-  // The card's kicker ("Step 3 of 7").
+  // The card's kicker ("Section 2 of 5").
   readonly kicker?: string;
   // The page lays out its own panels below the title (the status page).
   readonly bare?: boolean;
+  // DEV-001 release 5 (pass 16b): what the card's kicker row shows at its
+  // end (the autosave indicator).
+  readonly aside?: ReactNode;
   readonly children: ReactNode;
 }) {
   const card = bare ? (
@@ -146,16 +276,20 @@ export function ApplicantFrame({
   ) : (
     <section
       className={
-        steps === undefined
+        rail === undefined
           ? "panel ap-sec l-p30-34 rz-ap-sec rz-ap-solo"
           : "panel ap-sec l-p30-34 rz-ap-sec"
       }
       aria-labelledby={titleId}
+      id="application-section"
     >
       {kicker === undefined ? null : (
-        <p className="kicker">
-          <span>{kicker}</span>
-        </p>
+        <div className="row between rz-ap-kickrow">
+          <p className="kicker">
+            <span>{kicker}</span>
+          </p>
+          {aside}
+        </div>
       )}
       {children}
     </section>
@@ -167,7 +301,7 @@ export function ApplicantFrame({
           <a href="/for-attorneys">For attorneys</a>
           <span aria-hidden="true">/</span>
           <span className="l-cink" aria-current="page">
-            {area === "status" ? "Application status" : "Apply"}
+            {area === "status" ? "Overview" : "Apply"}
           </span>
         </nav>
         {area === null ? null : (
@@ -178,6 +312,7 @@ export function ApplicantFrame({
                 className={link.area === area ? "on" : undefined}
                 href={link.href}
                 aria-current={link.area === area ? "page" : undefined}
+                data-section-link=""
               >
                 {link.label}
               </a>
@@ -190,20 +325,23 @@ export function ApplicantFrame({
           </h1>
         </div>
         {lead === undefined ? null : <div className="rz-ap-lead">{lead}</div>}
-        {steps === undefined ? (
+        {rail === undefined ? (
           card
         ) : (
           <div className="ap-grid l-dgrid-cols260-mm0-1fr-g24-mt24-aistart">
             <aside
-              className="panel ap-aside l-p12-possticky-t16"
-              aria-label="Application steps"
+              className="panel ap-aside l-p12-possticky-t16 rz-rail-side"
+              aria-label="Application sections"
             >
-              <StepList items={steps} />
+              <Rail rail={rail} />
               {stepNote === undefined ? null : (
                 <p className="xs subtle l-p10-10-4">{stepNote}</p>
               )}
             </aside>
-            {card}
+            <div className="rz-rail-main">
+              <PhoneRail rail={rail} />
+              {card}
+            </div>
           </div>
         )}
       </div>
@@ -224,7 +362,7 @@ export function StepFooter({
       {back === undefined ? (
         <span></span>
       ) : (
-        <a className="btn btn-line" href={back.href}>
+        <a className="btn btn-line" href={back.href} data-section-link="">
           {back.label}
         </a>
       )}

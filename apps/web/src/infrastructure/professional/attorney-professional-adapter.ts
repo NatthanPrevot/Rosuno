@@ -15,11 +15,12 @@
 // bounds each call in time. Every call answers within its deadline; anything
 // that fails, throws, or is too slow is reported as unreadable.
 
-import type {
-  AttorneyProfessionalProvisioning,
-  AttorneyProfessionalReads,
-  AttorneyProfessionalSources,
-  AttorneyProfessionalWrites,
+import {
+  ACCOUNT_NAME_COLUMNS,
+  type AttorneyProfessionalProvisioning,
+  type AttorneyProfessionalReads,
+  type AttorneyProfessionalSources,
+  type AttorneyProfessionalWrites,
 } from "../../application/attorney-professional.ts";
 import {
   rowsResultOf,
@@ -126,6 +127,16 @@ export function createAttorneyProfessionalReads(
               .eq("attorney_id", attorneyId)
               .order("withdrawn_at")
               .limit(MAX_ROWS),
+          ),
+        // DEV-001 release 5, pass 16b (20261210050000): the account's own
+        // first and last name, from its own User row (users_select_own).
+        accountNamesOf: async (userId: string) =>
+          rowsResultOf(
+            await client
+              .from("users")
+              .select(ACCOUNT_NAME_COLUMNS.join(", "))
+              .eq("id", userId)
+              .limit(2),
           ),
       } satisfies AttorneyProfessionalReads,
       deadlineMs,

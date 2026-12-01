@@ -38,9 +38,10 @@ function pages(approved: boolean) {
         details: "/attorney/professional#professional-details-title",
       }
     : {
-        licences: "/attorney/professional?step=licences",
-        insurance: "/attorney/professional?step=insurance",
-        details: "/attorney/professional?step=about",
+        // DEV-001 pass 16b: the application's sections.
+        licences: "/attorney/professional?section=credentials",
+        insurance: "/attorney/professional?section=credentials",
+        details: "/attorney/professional?section=personal",
       };
 }
 

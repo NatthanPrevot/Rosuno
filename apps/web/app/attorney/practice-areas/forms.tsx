@@ -16,8 +16,20 @@
 // need review marked) and an optional statement; it posts every chosen area
 // at once and shows each one's own result. Each area remains its own request
 // and the server decides each one.
+//
+// DEV-001 release 5, pass 16b (the five-section application): a draft's
+// details form can show only its specializations and optional note (the
+// application's practice areas section) or only what configuration
+// requires (the verification section: a required statement, the questions
+// and acknowledgments), carrying the other saved values unchanged as hidden
+// fields so the one save keeps them; it registers with the section's
+// autosave (an existing draft's revision, saved when the applicant leaves
+// the section). The catalog picker never autosaves (it would create
+// requests) and names what it holds, as the document upload does; after
+// approval it offers only the licensed jurisdictions open on Rosuno and
+// says why the others are not offered.
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 
 import {
   INITIAL_PRACTICE_AREA_STATE,
@@ -44,6 +56,11 @@ import {
   batchResultText,
   OUTCOME_MESSAGES,
 } from "../../../src/presentation/practice-area-labels.ts";
+import {
+  markSaved,
+  useSectionSaver,
+} from "../../../src/presentation/section-autosave.tsx";
+import { formHasUnsavedChanges } from "../../../src/presentation/step-continue.tsx";
 import {
   announcingSubmission,
   SubmittedNotice,
@@ -340,6 +357,7 @@ export function CatalogPicker({
   blocked,
   applicant,
   waitlisted = [],
+  closed = [],
 }: {
   readonly jurisdictions: readonly Option[];
   readonly practiceAreas: readonly Option[];
@@ -350,6 +368,12 @@ export function CatalogPicker({
   // DEV-001 pass 15c: the jurisdictions Rosuno has not opened yet (their
   // requests can't be sent until it does), said before anything is added.
   readonly waitlisted?: readonly string[];
+  // DEV-001 pass 16b: licensed jurisdictions not offered here, each with
+  // why (not open on Rosuno yet, or paused), said below the picker.
+  readonly closed?: readonly {
+    readonly name: string;
+    readonly reason: "waitlist" | "paused";
+  }[];
 }) {
   const [state, formAction, pending] = useForm(startRequests);
   const [jurisdiction, setJurisdiction] = useState(
@@ -391,6 +415,11 @@ export function CatalogPicker({
       action={formAction}
       className="rz rz-pa"
       data-unsaved={chosen.length > 0 ? "true" : undefined}
+      data-pending={
+        applicant
+          ? "practice areas you chose but haven't added"
+          : "practice areas you chose but haven't requested"
+      }
     >
       <Outcome state={state} />
       {state.status === "batch" ? (
@@ -539,10 +568,22 @@ export function CatalogPicker({
           />
         );
       })}
+      {closed.length === 0 ? null : (
+        <ul className="rz-pa-closed" aria-label="Not offered here">
+          {closed.map((entry) => (
+            <li key={entry.name} className="xs">
+              <b>{entry.name}</b>
+              {entry.reason === "waitlist"
+                ? ": Rosuno isn’t open there yet. You can request practice areas there once it opens."
+                : ": Rosuno has paused new requests there for now. Your approved areas there are kept as they are."}
+            </li>
+          ))}
+        </ul>
+      )}
       <p className="xs subtle">
         {applicant
           ? "The areas you add are sent with your application. Rosuno reviews each one on its own."
-          : "Each area is sent to Rosuno’s review on its own: approving one doesn’t approve another."}
+          : "Each area is sent to Rosuno’s review on its own: approving one doesn’t approve another, and the areas you already have stay as they are."}
       </p>
       <Cluster>
         <Button
@@ -626,6 +667,8 @@ export function RequestDetailsForm({
   chosen,
   statementRequired,
   idPrefix = "pa",
+  fields = "all",
+  autosave = false,
 }: {
   // DEV-001 release 4: several of these forms can share a page (one per
   // practice area), each with its own field ids.
@@ -642,47 +685,136 @@ export function RequestDetailsForm({
   readonly subcategories: readonly Subcategory[];
   readonly chosen: readonly string[];
   readonly statementRequired: boolean;
+  // DEV-001 pass 16b: the part of the draft this form shows: everything,
+  // the specializations (and the statement when it is optional), or what
+  // configuration requires (a required statement, the questions and the
+  // acknowledgments). The other saved values go with the save unchanged.
+  readonly fields?: "all" | "specializations" | "requirements";
+  // DEV-001 pass 16b: saved when the applicant leaves the section.
+  readonly autosave?: boolean;
 }) {
   const [state, formAction, pending] = useForm(saveRequest);
-  return (
-    <form action={formAction}>
-      <Stack>
-        <Outcome state={state} />
-        <input type="hidden" name="request" value={request} />
+  const form = useRef<HTMLFormElement>(null);
+  const [dirty, setDirty] = useState(false);
+  const [direct, setDirect] = useState<PracticeAreaActionState | null>(null);
+  useEffect(() => {
+    if (state.status === "outcome" && state.outcome === "applied") {
+      setDirty(false);
+      markSaved();
+    }
+  }, [state]);
+  useSectionSaver({
+    dirty: autosave && dirty,
+    valid: () => form.current?.checkValidity() ?? false,
+    save: async () => {
+      if (form.current === null) {
+        return false;
+      }
+      const result = await saveRequest(
+        INITIAL_PRACTICE_AREA_STATE,
+        new FormData(form.current),
+      );
+      setDirect(result);
+      return result.status === "outcome" && result.outcome === "applied";
+    },
+  });
+  const showStatement =
+    fields === "all" ||
+    (fields === "specializations" && !statementRequired) ||
+    (fields === "requirements" && statementRequired);
+  const showRequirements = fields !== "specializations";
+  const showSpecializations = fields !== "requirements";
+  const shown = direct ?? state;
+  // DEV-001 pass 16b: in the specializations-only form the note comes after
+  // the specializations.
+  const statementField = (
+    <>
+      {showStatement ? (
         <TextAreaField
           id={`${idPrefix}-statement`}
           name="statement"
           label={
-            statementRequired ? "Your statement" : "Your statement (optional)"
+            statementRequired
+              ? "Your statement"
+              : fields === "specializations"
+                ? "A note for the review team (optional)"
+                : "Your statement (optional)"
           }
           hint="Describe your practice in this area for Rosuno's review."
-          rows={6}
+          rows={fields === "all" ? 6 : 3}
           maxLength={8000}
           defaultValue={statement}
-          errors={errorsOf(state, "statement")}
+          required={statementRequired && fields === "requirements"}
+          errors={errorsOf(shown, "statement")}
         />
-        {questions.map((question) => (
-          <TextAreaField
-            key={question.key}
-            id={`${idPrefix}-answer-${question.key}`}
-            name={`answer.${question.key}`}
-            label={
-              question.required
-                ? question.label
-                : `${question.label} (optional)`
-            }
-            hint={question.help ?? undefined}
-            rows={3}
-            maxLength={question.maxLength}
-            defaultValue={answers[question.key] ?? ""}
-            errors={errorsOf(state, `answer.${question.key}`)}
-          />
-        ))}
-        {subcategories.length === 0 ? null : (
+      ) : (
+        <input type="hidden" name="statement" value={statement} />
+      )}
+    </>
+  );
+  return (
+    <form
+      action={formAction}
+      ref={form}
+      data-autosave={autosave ? "on" : undefined}
+      onSubmit={() => setDirect(null)}
+      onInput={() => {
+        setDirect(null);
+        if (form.current !== null) {
+          setDirty(formHasUnsavedChanges(form.current));
+        }
+      }}
+      onChange={() => {
+        if (form.current !== null) {
+          setDirty(formHasUnsavedChanges(form.current));
+        }
+      }}
+    >
+      <Stack>
+        <Outcome state={shown} />
+        <input type="hidden" name="request" value={request} />
+        {fields === "specializations" ? null : statementField}
+        {showRequirements
+          ? questions.map((question) => (
+              <TextAreaField
+                key={question.key}
+                id={`${idPrefix}-answer-${question.key}`}
+                name={`answer.${question.key}`}
+                label={
+                  question.required
+                    ? question.label
+                    : `${question.label} (optional)`
+                }
+                hint={question.help ?? undefined}
+                rows={3}
+                maxLength={question.maxLength}
+                defaultValue={answers[question.key] ?? ""}
+                errors={errorsOf(shown, `answer.${question.key}`)}
+              />
+            ))
+          : questions
+              .filter((question) => (answers[question.key] ?? "") !== "")
+              .map((question) => (
+                <input
+                  key={question.key}
+                  type="hidden"
+                  name={`answer.${question.key}`}
+                  value={answers[question.key]}
+                />
+              ))}
+        {!showSpecializations ? (
+          chosen.map((id) => (
+            <input key={id} type="hidden" name="subcategory" value={id} />
+          ))
+        ) : subcategories.length === 0 ? null : (
           <FieldGroup
             id={`${idPrefix}-subcategories`}
             legend="Specializations"
-            hint="Those marked “Needs review” are shown only after Rosuno approves them."
+            hint={
+              fields === "specializations"
+                ? "Optional · choose any that apply. Rosuno reviews them with this practice area."
+                : "Those marked “Needs review” are shown only after Rosuno approves them."
+            }
           >
             {subcategories.map((sub) => (
               <Choice
@@ -692,13 +824,16 @@ export function RequestDetailsForm({
                 value={sub.id}
                 defaultChecked={chosen.includes(sub.id)}
                 label={
-                  sub.approvalRequired ? `${sub.name} (Needs review)` : sub.name
+                  sub.approvalRequired && fields !== "specializations"
+                    ? `${sub.name} (Needs review)`
+                    : sub.name
                 }
               />
             ))}
           </FieldGroup>
         )}
-        {acknowledgments.length === 0 ? null : (
+        {fields === "specializations" ? statementField : null}
+        {acknowledgments.length === 0 ? null : showRequirements ? (
           <FieldGroup
             id={`${idPrefix}-acknowledgments`}
             legend="Acknowledgments"
@@ -714,9 +849,24 @@ export function RequestDetailsForm({
               />
             ))}
           </FieldGroup>
+        ) : (
+          acknowledgments
+            .filter((a) => acknowledged.includes(a.key))
+            .map((a) => (
+              <input
+                key={a.key}
+                type="hidden"
+                name={`ack.${a.key}`}
+                value="yes"
+              />
+            ))
         )}
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <Button
+            variant={fields === "all" ? "primary" : "secondary"}
+            type="submit"
+            disabled={pending}
+          >
             Save
           </Button>
         </Cluster>
@@ -773,7 +923,7 @@ export function WithdrawRequestForm({ request }: { readonly request: string }) {
 export function DocumentUploadForm({ request }: { readonly request: string }) {
   const [state, formAction, pending] = useForm(uploadDocument);
   return (
-    <form action={formAction}>
+    <form action={formAction} data-pending="a document you haven't uploaded">
       <Stack>
         <Outcome state={state} />
         <input type="hidden" name="request" value={request} />

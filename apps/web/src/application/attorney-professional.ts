@@ -33,6 +33,15 @@
 // insurance policy may be added for several licensed jurisdictions at once,
 // one claim per jurisdiction through the same write.
 //
+// DEV-001 release 5, pass 16b (the five-section application): the setup
+// also reads the account's own first and last name (its own User row, under
+// its own row policy), so the application's Personal information starts
+// from them; and a profile-details form that doesn't carry a field (the
+// application's Personal information carries the name and years, the
+// workspace's "Prepare your profile" the headline and biography) keeps that
+// field as recorded instead of clearing it. A field the form carries,
+// empty included, is saved as before.
+//
 // Every change is one call of one attorney write function through the
 // request's own authenticated session (P3-904). The checks below decide what
 // the page tells the attorney before anything is sent; the database function
@@ -106,7 +115,59 @@ export type AttorneyProfessionalReads = {
   // DEV-001 release 5 (20261210020000): the caller's own claim withdrawals,
   // under their own row policy.
   readonly claimWithdrawalsOf?: (attorneyId: string) => Promise<RowsResult>;
+  // DEV-001 release 5, pass 16b (20261210050000): the account's own first
+  // and last name, from its own User row (users_select_own).
+  readonly accountNamesOf?: (userId: string) => Promise<RowsResult>;
 };
+
+export const ACCOUNT_NAME_COLUMNS = Object.freeze([
+  "id",
+  "first_name",
+  "last_name",
+]);
+
+// The account's first and last name as registered (both, or neither for an
+// account registered before they were kept apart).
+export type AccountNamesView = {
+  readonly firstName: string | null;
+  readonly lastName: string | null;
+};
+
+const NAME_PART_MAX = 60;
+
+// The one row of the account's own names, read strictly: its own User id,
+// each part null or 1 to 60 characters, both or neither; null when the read
+// failed or answered anything else (the names are then not shown).
+export function accountNamesOf(
+  result: unknown,
+  userId: string,
+): AccountNamesView | null {
+  const rows = rowsOf(result);
+  if (rows === null || rows.length !== 1) {
+    return null;
+  }
+  const f = readExact(rows[0], ACCOUNT_NAME_COLUMNS);
+  const first = f?.get("first_name");
+  const last = f?.get("last_name");
+  const part = (value: unknown) =>
+    value === null ||
+    (typeof value === "string" &&
+      value.trim() !== "" &&
+      value.length <= NAME_PART_MAX);
+  if (
+    f === null ||
+    f.get("id") !== userId ||
+    !part(first) ||
+    !part(last) ||
+    (first === null) !== (last === null)
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    firstName: first as string | null,
+    lastName: last as string | null,
+  });
+}
 
 export type ProfileDetails = {
   readonly display_name: string | null;
@@ -354,6 +415,9 @@ export type ProfessionalSetupView =
       readonly informationRequests: readonly InformationRequestView[];
       readonly jurisdictions: readonly Option[];
       readonly practiceAreas: readonly Option[];
+      // DEV-001 pass 16b: the account's own first and last name, or null
+      // when they were not read.
+      readonly accountNames?: AccountNamesView | null;
     };
 
 const NO_APPLICATION = Object.freeze({ status: "no-application" } as const);
@@ -1037,6 +1101,14 @@ export async function resolveProfessionalSetup(
     if (eligibility === null || informationRequests === null) {
       return UNAVAILABLE;
     }
+    // DEV-001 pass 16b: the account's own names (shown, never required).
+    const accountNames =
+      reads.accountNamesOf === undefined
+        ? null
+        : accountNamesOf(
+            await attempt(() => reads.accountNamesOf!(context.userId)),
+            context.userId,
+          );
     const editable = profile.state === "applicant";
     // DEV-001 release 5: an approved attorney revises a claim staff have not
     // checked yet, exactly as an applicant does.
@@ -1164,6 +1236,7 @@ export async function resolveProfessionalSetup(
           .filter((area) => area.active)
           .map((area) => Object.freeze({ value: area.id, label: area.name })),
       ),
+      accountNames,
     });
   } catch {
     return UNAVAILABLE;
@@ -1483,14 +1556,21 @@ export async function saveProfileDetails(
         ],
       });
     }
+    // DEV-001 pass 16b: a field the form doesn't carry keeps its recorded
+    // value (a form carrying it, empty included, saves it as before).
+    const carried = (field: string) => formData.getAll(field).length > 0;
     const details: ProfileDetails = Object.freeze({
       // DEV-001 release 5: under review the recorded name, unchanged.
-      display_name: underReview ? context.profile.displayName : displayName,
-      headline,
-      bio,
-      years_experience: presentationOnly
-        ? context.profile.yearsExperience
-        : years,
+      display_name:
+        underReview || !carried("display_name")
+          ? context.profile.displayName
+          : displayName,
+      headline: carried("headline") ? headline : context.profile.headline,
+      bio: carried("bio") ? bio : context.profile.bio,
+      years_experience:
+        presentationOnly || !yearsSubmitted
+          ? context.profile.yearsExperience
+          : years,
     });
     return stateOf(
       await writeOnce(() =>

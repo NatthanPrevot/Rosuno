@@ -45,6 +45,19 @@
 // at once (one checkbox each; one claim per jurisdiction); and a claim
 // review staff flagged can be corrected (a corrected claim replaces it) or
 // withdrawn, each confirmed, while the flagged claim stays on record.
+//
+// DEV-001 release 5, pass 16b (the five-section application): the
+// application's Personal information form (the name shown to clients, from
+// the account's first and last name until saved, and years in practice);
+// the revision of an existing, unchecked licence or policy and the personal
+// details register with the section's autosave (section-autosave.tsx),
+// saved through their own actions when the applicant leaves the section; a
+// form that would add a claim (a new licence or policy, a correction) never
+// autosaves and names what it holds (data-pending) so leaving warns
+// instead; the profile editor's "prepare" mode for the applicant's
+// workspace (headline and biography; the name and years are the
+// application's, shown, never sent); and the profile photo panel, shared by
+// the workspace and the Public profile.
 
 import {
   useActionState,
@@ -54,7 +67,11 @@ import {
   type FormEvent,
 } from "react";
 
-import type { AttorneyPhotoActionState } from "../../../src/application/attorney-photo.ts";
+import type {
+  AttorneyPhotoActionState,
+  OwnPhotoView,
+  PhotoState,
+} from "../../../src/application/attorney-photo.ts";
 
 import {
   INITIAL_PROFESSIONAL_STATE,
@@ -74,18 +91,22 @@ import {
   FieldGroup,
   SelectField,
   Stack,
+  Status,
+  Text,
   TextAreaField,
   TextField,
+  type Tone,
 } from "../../../src/presentation/design-system.tsx";
-import {
-  AttorneyCard,
-  type AttorneyCardDetails,
-} from "../../../src/presentation/attorney-card.tsx";
-import {
-  AttorneyProfile,
-  type AttorneyProfileContent,
-} from "../../../src/presentation/attorney-profile.tsx";
+import { AttorneyCard } from "../../../src/presentation/attorney-card.tsx";
+import { AttorneyPortrait } from "../../../src/presentation/attorney-portrait.tsx";
+import { AttorneyProfile } from "../../../src/presentation/attorney-profile.tsx";
 import { ConfirmDialog } from "../../../src/presentation/confirm-dialog.tsx";
+import type { PreviewFacts } from "../../../src/presentation/preview-facts.ts";
+import {
+  markSaved,
+  useSectionSaver,
+} from "../../../src/presentation/section-autosave.tsx";
+import { formHasUnsavedChanges } from "../../../src/presentation/step-continue.tsx";
 import {
   correctClaim,
   removePhoto,
@@ -211,28 +232,9 @@ type DetailsProps = {
 // already on record outside that range stays chosen.
 const YEARS = Object.freeze(Array.from({ length: 61 }, (_, n) => String(n)));
 
-// DEV-001 release 4: what the preview shows besides the form's own values,
-// each from the page's public reads (or nothing): the jurisdiction the card
-// names, the approved practice areas, availability, the public offers and
-// the next opening, the published photo, and whether the profile is listed.
-export type PreviewFacts = {
-  readonly attorneyId: string;
-  readonly jurisdiction: string;
-  readonly profileHref: string | null;
-  readonly practiceAreas: readonly string[];
-  readonly availableNow: boolean;
-  readonly scheduledAvailability: boolean;
-  readonly details: AttorneyCardDetails | null;
-  readonly photoUrl: string | null;
-  readonly listed: boolean;
-  // Facts Rosuno manages (changed only through verification).
-  readonly managed: readonly (readonly [string, string])[];
-  // DEV-001 pass 15c: for the full profile (the public page's own
-  // component): where the profile is listed (else the licences on file) and
-  // each practice area's specializations, when read.
-  readonly licensedIn?: readonly string[];
-  readonly areaDetails?: AttorneyProfileContent["areaDetails"];
-};
+// DEV-001 release 4: what the preview shows besides the form's own values
+// (DEV-001 pass 16b: built in src/presentation/preview-facts.ts).
+export type { PreviewFacts };
 
 const PREVIEW_MODES = Object.freeze([
   ["card", "Directory card"],
@@ -247,6 +249,7 @@ export function ProfileEditor({
   host = false,
   suggestedName = null,
   continueHref = null,
+  prepare = false,
   ...props
 }: DetailsProps & {
   readonly facts: PreviewFacts;
@@ -259,6 +262,11 @@ export function ProfileEditor({
   // DEV-001 pass 15c: the guided application's next step, for "Save and
   // continue" (a fixed first-party path), or null.
   readonly continueHref?: string | null;
+  // DEV-001 pass 16b: the applicant workspace's "Prepare your profile": the
+  // headline and biography only; the name and years in practice belong to
+  // the application and are shown, never sent (the server keeps a field the
+  // form doesn't carry as recorded).
+  readonly prepare?: boolean;
 }) {
   const [state, formAction, pending] = useForm(saveDetails);
   const suggested =
@@ -299,32 +307,49 @@ export function ProfileEditor({
   const href = facts.profileHref ?? "#profile-editor-preview";
   // DEV-001 release 5: under review the name is kept as submitted; it is
   // shown here and not sent.
-  const nameField =
-    props.nameEditable === false ? (
-      <div className="fld">
-        <span className="fl">Name shown to clients</span>
-        <p className="sm">{props.displayName || "Not added"}</p>
-        <p className="hint">
-          Your name stays as submitted while Rosuno reviews your application.
-        </p>
-      </div>
-    ) : (
-      <TextField
-        id="details-display-name"
-        name="display_name"
-        label="Name shown to clients"
-        hint={
-          suggested !== null && displayName === suggested
-            ? "From your account. Change it if clients know you by another name."
-            : "Usually your full professional name."
-        }
-        value={displayName}
-        onChange={(event) => setDisplayName(event.currentTarget.value)}
-        maxLength={120}
-        autoComplete="name"
-        errors={errorsOf(state, "display_name")}
-      />
-    );
+  const nameField = prepare ? (
+    <div className="fld rz-pe-app">
+      <span className="fl">From your application</span>
+      <p className="sm">
+        {props.yearsEditable
+          ? `${props.displayName || "Name not added yet"} · ${
+              props.yearsExperience === ""
+                ? "years in practice not added"
+                : `${props.yearsExperience} ${props.yearsExperience === "1" ? "year" : "years"} in practice`
+            }`
+          : props.displayName || "Name not added yet"}
+      </p>
+      <p className="hint">
+        {props.nameEditable === false
+          ? "Your name and years in practice stay as submitted while Rosuno reviews your application."
+          : "Your name and years in practice are part of your application (Personal information)."}
+      </p>
+    </div>
+  ) : props.nameEditable === false ? (
+    <div className="fld">
+      <span className="fl">Name shown to clients</span>
+      <p className="sm">{props.displayName || "Not added"}</p>
+      <p className="hint">
+        Your name stays as submitted while Rosuno reviews your application.
+      </p>
+    </div>
+  ) : (
+    <TextField
+      id="details-display-name"
+      name="display_name"
+      label="Name shown to clients"
+      hint={
+        suggested !== null && displayName === suggested
+          ? "From your account. Change it if clients know you by another name."
+          : "Usually your full professional name."
+      }
+      value={displayName}
+      onChange={(event) => setDisplayName(event.currentTarget.value)}
+      maxLength={120}
+      autoComplete="name"
+      errors={errorsOf(state, "display_name")}
+    />
+  );
   const editor = (
     <div className="rz-pe">
       <div className="rz-pe-grid">
@@ -367,7 +392,7 @@ export function ProfileEditor({
                 rows={7}
                 errors={errorsOf(state, "bio")}
               />
-              {props.yearsEditable ? (
+              {props.yearsEditable && !prepare ? (
                 <SelectField
                   id="details-years"
                   name="years_experience"
@@ -544,6 +569,146 @@ export function ProfileEditor({
   return host ? <div className="rzw W aw rz-pe-host">{editor}</div> : editor;
 }
 
+// DEV-001 pass 16b: the application's Personal information: the name shown
+// to clients (from the account's first and last name until one is saved,
+// still the applicant's to change) and years in practice (a reviewed claim,
+// fixed once the application is sent). It saves with its own button, and
+// when the applicant leaves the section (the section's autosave): the
+// headline and biography are not on this form, and the server keeps them
+// as recorded.
+export function PersonalDetailsForm({
+  displayName,
+  yearsExperience,
+  suggestedName,
+}: {
+  readonly displayName: string;
+  readonly yearsExperience: string;
+  readonly suggestedName: string | null;
+}) {
+  const [state, formAction, pending] = useForm(saveDetails);
+  const [direct, setDirect] = useState<ProfessionalActionState | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const suggested =
+    displayName.trim() === "" &&
+    suggestedName !== null &&
+    suggestedName.trim() !== ""
+      ? suggestedName.trim().slice(0, 120)
+      : null;
+  const [name, setName] = useState(suggested ?? displayName);
+  const [years, setYears] = useState(yearsExperience);
+  const choices =
+    yearsExperience !== "" && !YEARS.includes(yearsExperience)
+      ? [...YEARS, yearsExperience]
+      : YEARS;
+  const dirty = name !== displayName || years !== yearsExperience;
+  useEffect(() => {
+    if (state.status === "saved") {
+      markSaved();
+    }
+  }, [state]);
+  useSectionSaver({
+    dirty,
+    valid: () => form.current?.checkValidity() ?? false,
+    save: async () => {
+      if (form.current === null) {
+        return false;
+      }
+      const result = await saveDetails(
+        INITIAL_PROFESSIONAL_STATE,
+        new FormData(form.current),
+      );
+      setDirect(result);
+      return result.status === "saved";
+    },
+  });
+  const shown = direct ?? state;
+  return (
+    <form
+      action={formAction}
+      ref={form}
+      data-autosave="on"
+      onSubmit={() => setDirect(null)}
+    >
+      <Stack>
+        <Outcome state={shown} />
+        <TextField
+          id="personal-display-name"
+          name="display_name"
+          label="Name shown to clients"
+          hint={
+            suggested !== null && name === suggested
+              ? "From your account. Change it if clients know you by another name."
+              : "Usually your full professional name."
+          }
+          value={name}
+          onChange={(event) => setName(event.currentTarget.value)}
+          maxLength={120}
+          autoComplete="name"
+          required
+          errors={errorsOf(shown, "display_name")}
+        />
+        <SelectField
+          id="personal-years"
+          name="years_experience"
+          label="Years in practice"
+          hint="Shown on your profile. It can't be changed once you send your application."
+          value={years}
+          onChange={(event) => setYears(event.currentTarget.value)}
+          errors={errorsOf(shown, "years_experience")}
+        >
+          <option value="">Choose</option>
+          {choices.map((n) => (
+            <option key={n} value={n}>
+              {n === "1" ? "1 year" : `${n} years`}
+            </option>
+          ))}
+        </SelectField>
+        <Cluster>
+          <Button variant="secondary" type="submit" disabled={pending}>
+            Save
+          </Button>
+        </Cluster>
+      </Stack>
+    </form>
+  );
+}
+
+// DEV-001 pass 16b: an existing claim's revision registers with the
+// section's autosave: changes it holds are saved through its own action
+// when the applicant leaves the section, if its fields are valid.
+function useClaimAutosave(
+  form: { readonly current: HTMLFormElement | null },
+  enabled: boolean,
+  action: Action,
+) {
+  const [dirty, setDirty] = useState(false);
+  const [direct, setDirect] = useState<ProfessionalActionState | null>(null);
+  useSectionSaver({
+    dirty: enabled && dirty,
+    valid: () => form.current?.checkValidity() ?? false,
+    save: async () => {
+      if (form.current === null) {
+        return false;
+      }
+      const result = await action(
+        INITIAL_PROFESSIONAL_STATE,
+        new FormData(form.current),
+      );
+      setDirect(result);
+      return result.status === "saved";
+    },
+  });
+  return {
+    direct,
+    onInput: () => {
+      setDirect(null);
+      if (enabled && form.current !== null) {
+        setDirty(formHasUnsavedChanges(form.current));
+      }
+    },
+  };
+}
+
 function JurisdictionOptions({
   options,
 }: {
@@ -588,10 +753,33 @@ export function LicenseForm({
   const optionalErrors = ["license_type", "effective_from", "effective_until"]
     .map((field) => errorsOf(state, field))
     .some((errors) => errors !== undefined && errors.length > 0);
+  // DEV-001 pass 16b: a revision autosaves; a new or corrected licence
+  // never does (it would add a claim), and says what it holds.
+  const form = useRef<HTMLFormElement>(null);
+  const revision = replacing === undefined && revised !== undefined;
+  const autosave = useClaimAutosave(form, revision, saveLicense);
+  useEffect(() => {
+    if (state.status === "saved") {
+      markSaved();
+    }
+  }, [state]);
   return (
-    <form action={formAction}>
+    <form
+      action={formAction}
+      ref={form}
+      onInput={autosave.onInput}
+      onChange={autosave.onInput}
+      data-autosave={revision ? "on" : undefined}
+      data-pending={
+        revision
+          ? undefined
+          : replacing === undefined
+            ? "a licence you haven't added yet"
+            : "a corrected licence you haven't saved yet"
+      }
+    >
       <Stack>
-        <Outcome state={state} />
+        <Outcome state={autosave.direct ?? state} />
         <input type="hidden" name="record" value={license?.id ?? ""} />
         {replacing === undefined ? null : (
           <>
@@ -724,10 +912,33 @@ export function InsuranceForm({
     !currencies.some((option) => option.value === recordCurrency)
       ? [...currencies, { value: recordCurrency, label: recordCurrency }]
       : currencies;
+  // DEV-001 pass 16b: a revision autosaves; a new or corrected policy never
+  // does (it would add claims), and says what it holds.
+  const form = useRef<HTMLFormElement>(null);
+  const revision = replacing === undefined && revised !== undefined;
+  const autosave = useClaimAutosave(form, revision, saveInsurance);
+  useEffect(() => {
+    if (state.status === "saved") {
+      markSaved();
+    }
+  }, [state]);
   return (
-    <form action={formAction}>
+    <form
+      action={formAction}
+      ref={form}
+      onInput={autosave.onInput}
+      onChange={autosave.onInput}
+      data-autosave={revision ? "on" : undefined}
+      data-pending={
+        revision
+          ? undefined
+          : replacing === undefined
+            ? "a policy you haven't added yet"
+            : "a corrected policy you haven't saved yet"
+      }
+    >
       <Stack>
-        <Outcome state={state} />
+        <Outcome state={autosave.direct ?? state} />
         <input type="hidden" name="record" value={record?.id ?? ""} />
         {replacing === undefined ? null : (
           <>
@@ -1143,5 +1354,97 @@ export function PhotoRemoveForm() {
         </Cluster>
       </Stack>
     </form>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// DEV-001 pass 16b: the profile photo panel (moved from the Public profile
+// page so the applicant workspace's "Prepare your profile" shows the same):
+// the attorney's own photo and its state, the upload with the configured
+// acknowledgment when uploads are offered, and removal.
+// ---------------------------------------------------------------------------
+
+const PHOTO_STATES: Readonly<
+  Record<PhotoState, { readonly tone: Tone; readonly label: string }>
+> = {
+  pending_review: { tone: "neutral", label: "Waiting for Rosuno review" },
+  published: { tone: "success", label: "Published" },
+  rejected: { tone: "warning", label: "Not approved" },
+};
+
+export function PhotoPanel({
+  name,
+  photo,
+  listed = false,
+}: {
+  readonly name: string;
+  readonly photo: OwnPhotoView;
+  // Whether the profile is listed anywhere (after approval); before that a
+  // published photo is said to show only once the profile is listed.
+  readonly listed?: boolean;
+}) {
+  if (photo.status !== "ready") {
+    return (
+      <Text tone="muted">
+        {photo.status === "unavailable"
+          ? "Your profile photo could not be read right now."
+          : "Profile photos are not available for this account."}
+      </Text>
+    );
+  }
+  return (
+    <>
+      <div className="row l-g14-mt12-fwrwrap">
+        <div className="rz-photo-preview">
+          <AttorneyPortrait name={name} photoUrl={photo.photo?.path ?? null} />
+        </div>
+        <Stack gap="tight">
+          {photo.photo === null ? (
+            <Text tone="muted">No profile photo yet.</Text>
+          ) : (
+            <Cluster>
+              <Status tone={PHOTO_STATES[photo.photo.state].tone}>
+                {PHOTO_STATES[photo.photo.state].label}
+              </Status>
+            </Cluster>
+          )}
+          {photo.photo?.state === "published" ? (
+            <Text size="small" tone="muted">
+              {listed
+                ? "Shown on your public profile and directory card wherever your profile is listed."
+                : "Shown on your public profile and directory card once your profile is listed."}
+            </Text>
+          ) : photo.photo?.state === "pending_review" ? (
+            <Text size="small" tone="muted">
+              Only you and Rosuno review staff can see it until it is approved.
+            </Text>
+          ) : photo.photo?.state === "rejected" ? (
+            <Text size="small" tone="muted">
+              It is not shown to anyone else. You can upload another photo.
+            </Text>
+          ) : null}
+        </Stack>
+      </div>
+      {photo.configuration.outcome !== "selected" ? (
+        <Text tone="muted">
+          Profile photos are not available on Rosuno yet. Your profile shows
+          your initials.
+        </Text>
+      ) : (
+        <>
+          {photo.configuration.reviewRequired ? (
+            <Text size="small" tone="muted">
+              Rosuno review staff check each photo before it is shown to anyone
+              else.
+            </Text>
+          ) : null}
+          <PhotoUploadForm
+            acknowledgment={photo.configuration.acknowledgmentText}
+            replacing={photo.photo !== null}
+          />
+        </>
+      )}
+      {photo.photo === null ? null : <PhotoRemoveForm />}
+    </>
   );
 }

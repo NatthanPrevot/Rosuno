@@ -26,9 +26,8 @@ import type { ReactNode } from "react";
 import { resolveAccountSecurity } from "../../../src/application/totp-step-up.ts";
 import { AUTHENTICATOR_SOURCES } from "../../../src/infrastructure/identity/authenticator-provider.ts";
 import {
-  APPLICATION_STEPS,
   ApplicantFrame,
-  type StepItem,
+  railBefore,
 } from "../../../src/presentation/applicant-frame.tsx";
 import {
   Alert,
@@ -90,26 +89,18 @@ function SecurityFrame({
 
 // DEV-001 release 4: the attorney application's pages, for which setting
 // up sign-in security is the application's "Secure your account" step.
+// DEV-001 release 5 (pass 16b): it is the required gate before the five
+// sections, not one of them.
 const APPLICATION_TARGETS: readonly string[] = Object.freeze([
   "/attorney/apply",
   "/attorney/professional",
   "/attorney/application",
 ]);
 
-const SECURE_STEPS: readonly StepItem[] = Object.freeze(
-  APPLICATION_STEPS.map((step) =>
-    Object.freeze({
-      step,
-      state:
-        step === "welcome"
-          ? ("done" as const)
-          : step === "security"
-            ? ("current" as const)
-            : ("todo" as const),
-      href: null,
-    }),
-  ),
-);
+// DEV-001 release 5 (pass 16b): the gate before the application's five
+// sections, shown as the rail's first entry, with the sections still to
+// come.
+const SECURE_RAIL = railBefore("current");
 
 // The setup's own words: what it is and why, and what an authenticator app
 // is, with examples as a hint only.
@@ -153,9 +144,9 @@ export default async function AccountSecurityPage({
           title="Secure your account"
           titleId="account-security-title"
           area={null}
-          steps={SECURE_STEPS}
-          stepNote="Your application is started. Next: your licences."
-          kicker="Step 2 of 7"
+          rail={SECURE_RAIL}
+          stepNote="Your application is started. Next: your personal information."
+          kicker="Before you start"
         >
           <SetUpIntroduction />
           <EnrollmentForms kind={view.kind} to={view.target} />
