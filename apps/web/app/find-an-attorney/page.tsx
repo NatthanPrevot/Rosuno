@@ -35,7 +35,6 @@ import {
   PRICE_CEILINGS,
   profilePathFor,
   resolveDirectory,
-  selectionPath,
   type DirectoryContext,
 } from "../../src/application/discovery.ts";
 import { getShellView } from "../../src/application/shell.ts";
@@ -178,7 +177,7 @@ function Heading() {
         </h1>
         <p className="sm muted">{DIRECTORY_NOTE}</p>
       </div>
-      <AppLink className="link sm" href="/client/intakes">
+      <AppLink className="link sm" href="/find-an-attorney/help">
         <CompassIcon />
         Help me find an attorney
       </AppLink>
@@ -270,7 +269,7 @@ export default async function FindAnAttorneyPage({
           <div className="panel stack l-mt18-p48-aicenter-tacenter">
             <p className="h3 l-fs22-mt16">{NO_JURISDICTIONS}</p>
             <div className="row l-g8-mt20">
-              <AppLink className="btn btn-line" href="/client/intakes">
+              <AppLink className="btn btn-line" href="/find-an-attorney/help">
                 Help me find an attorney
               </AppLink>
             </div>
@@ -386,7 +385,10 @@ export default async function FindAnAttorneyPage({
                   >
                     Show open times
                   </AppLink>
-                  <AppLink className="btn btn-line" href="/client/intakes">
+                  <AppLink
+                    className="btn btn-line"
+                    href="/find-an-attorney/help"
+                  >
                     Help me find an attorney
                   </AppLink>
                 </div>
@@ -424,7 +426,10 @@ export default async function FindAnAttorneyPage({
                   >
                     Clear filters
                   </AppLink>
-                  <AppLink className="btn btn-line" href="/client/intakes">
+                  <AppLink
+                    className="btn btn-line"
+                    href="/find-an-attorney/help"
+                  >
                     Help me find an attorney
                   </AppLink>
                 </div>
@@ -450,16 +455,8 @@ export default async function FindAnAttorneyPage({
                       details={view.details.get(entry.attorneyId) ?? null}
                       filteredArea={area?.name ?? null}
                       profileHref={profilePathFor(entry.attorneyId, seen)}
-                      talkNowHref={
-                        entry.availableNow
-                          ? selectionPath({ ...seen, requestPath: "instant" })
-                          : null
-                      }
-                      scheduleHref={
-                        entry.scheduledAvailability
-                          ? selectionPath({ ...seen, requestPath: "scheduled" })
-                          : null
-                      }
+                      lengths={view.options?.durations ?? null}
+                      rating={view.ratings.get(entry.attorneyId) ?? null}
                     />
                   );
                 })}

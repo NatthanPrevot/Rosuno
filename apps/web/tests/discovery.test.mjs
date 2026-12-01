@@ -1125,17 +1125,40 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
     // DEV-001 (hosted E2E D8): no loading boundary (it would stream the
     // selection page, whose not-found then answered 200;
     // application-shell test 3).
+    // DEV-001 release 6 (pass 17b) re-pin: "Help me find an attorney", the
+    // directory's unsaved pre-filter (pinned below).
+    "app/find-an-attorney/help/page.tsx",
     "app/find-an-attorney/page.tsx",
     "app/find-an-attorney/select/actions.ts",
     "app/find-an-attorney/select/forms.tsx",
     "app/find-an-attorney/select/page.tsx",
   ]);
   assert.deepEqual(filesIn("app/attorneys/"), [
+    // DEV-001 release 6 (pass 17b) re-pin: the booking continuation's server
+    // action, the page of a direct link, the profile screen it shares with
+    // the dialog (app/@modal) and the booking panel's start-times route.
+    "app/attorneys/[attorney]/actions.ts",
     "app/attorneys/[attorney]/page.tsx",
     // DEV-001 pass 5 (Feature 4): the attorney profile photo route (its own
     // contract is in attorney-photo.test.mjs).
     "app/attorneys/[attorney]/photo/[asset]/route.ts",
+    "app/attorneys/[attorney]/profile-screen.tsx",
+    "app/attorneys/[attorney]/starts/route.ts",
   ]);
+  assert.deepEqual(filesIn("app/@modal/"), [
+    "app/@modal/(.)attorneys/[attorney]/page.tsx",
+    "app/@modal/[...rest]/page.tsx",
+    "app/@modal/default.tsx",
+    "app/@modal/page.tsx",
+  ]);
+  const help = codeOf(read("app/find-an-attorney/help/page.tsx"));
+  assert.match(help, /await connection\(\);/);
+  assert.ok(
+    help.includes(
+      "resolveDirectory(DISCOVERY_SOURCES, discoveryQueryOf({})),",
+    ),
+  );
+  assert.ok(help.includes("resolveAreaPresentations(DISCOVERY_SOURCES),"));
   const directory = codeOf(read("app/find-an-attorney/page.tsx"));
   assert.match(directory, /await connection\(\);/);
   // DEV-001 pass 10 (PASS3 C-DISC-2): the query is the request's own, and
@@ -1189,11 +1212,30 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
   );
   assert.equal(filters.match(/\bname=\{name\}/g)?.length, 1);
   assert.doesNotMatch(directory + filters, /\bsort\b|\bstyle=/);
-  const profile = codeOf(read("app/attorneys/[attorney]/page.tsx"));
-  assert.match(profile, /await connection\(\);/);
+  // DEV-001 release 6 (pass 17b) re-pin: the page and the dialog each ask
+  // for a fresh request and draw the shared profile screen, which reads the
+  // profile through the discovery use case.
+  for (const route of [
+    "app/attorneys/[attorney]/page.tsx",
+    "app/@modal/(.)attorneys/[attorney]/page.tsx",
+  ]) {
+    assert.match(codeOf(read(route)), /await connection\(\);/, route);
+  }
+  const profile = codeOf(read("app/attorneys/[attorney]/profile-screen.tsx"));
   assert.match(
     profile,
     /const view = await resolveAttorneyProfile\(\n {4}DISCOVERY_SOURCES,\n {4}attorney,\n {4}jurisdiction,\n {2}\);\n {2}if \(view\.status === "not-found"\) \{\n {4}notFound\(\);\n {2}\}/,
+  );
+  const continueAction = read("app/attorneys/[attorney]/actions.ts");
+  assert.match(continueAction, /^"use server";\n/);
+  assert.equal(
+    codeOf(continueAction).match(/export async function \w+\(/g).length,
+    1,
+  );
+  assert.ok(
+    codeOf(continueAction).includes(
+      "const answer = await continueBooking(DISCOVERY_SOURCES, formData);",
+    ),
   );
   const select = codeOf(read("app/find-an-attorney/select/page.tsx"));
   assert.match(select, /await connection\(\);/);
@@ -1236,10 +1278,17 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
   );
   for (const file of [
     "app/find-an-attorney/page.tsx",
+    "app/find-an-attorney/help/page.tsx",
     "app/find-an-attorney/select/page.tsx",
     "app/find-an-attorney/select/forms.tsx",
     "app/find-an-attorney/select/actions.ts",
     "app/attorneys/[attorney]/page.tsx",
+    "app/attorneys/[attorney]/profile-screen.tsx",
+    "app/attorneys/[attorney]/actions.ts",
+    "app/attorneys/[attorney]/starts/route.ts",
+    "app/@modal/(.)attorneys/[attorney]/page.tsx",
+    "src/application/booking-continuation.ts",
+    "src/application/booking-review.ts",
     "src/application/discovery.ts",
     "src/application/sign-in-continuation.ts",
     "src/application/public-content.ts",
@@ -1442,19 +1491,25 @@ test("S5-14. PS-A3: a profile carries the listed attorney's public offers exactl
       text,
     );
   }
-  const page = codeOf(read("app/attorneys/[attorney]/page.tsx"));
+  // DEV-001 release 6 (pass 17b) re-pin: the profile screen (the page's and
+  // the dialog's) hands the offers, in the database's order, to the shared
+  // profile and to the booking panel; the list price reads "$90" (the
+  // currency's narrow symbol, whole units without decimals; Builder
+  // decision), the exact amounts with their currency staying on the Review.
+  const page = codeOf(read("app/attorneys/[attorney]/profile-screen.tsx"));
   assert.ok(page.includes("const { profile, jurisdictionId, offers } = view;"));
   // DEV-001 release 4 (pass 15c; Profile.dc.html): the page hands the offers,
   // in the database's order, to the shared profile, which shows each one as
   // the design's two columns (its length, with its type when several types
-  // are offered, and its listed price with the currency's own decimals) and
-  // the consultation types below; nothing sorts or ranks them.
-  assert.ok(page.includes("            offers,\n"));
+  // are offered, and its listed price) and the consultation types below;
+  // nothing sorts or ranks them.
+  assert.ok(page.includes("        offers,\n"));
+  assert.ok(page.includes("        offers={offers}\n"));
   const shared = codeOf(read("src/presentation/attorney-profile.tsx"));
   assert.ok(shared.includes("const fees = feeRowsOf(content.offers);"));
   assert.ok(
     shared.includes(
-      "price: moneyText(offer.listedPriceMinor, offer.currency),",
+      "price: listPriceText(offer.listedPriceMinor, offer.currency),",
     ),
   );
   for (const source of [page, shared]) {
@@ -1543,13 +1598,17 @@ test("P10-D1. the profile booking panel's choice (an option and a calendar date)
     bookingChoiceFrom({ option: "", day: "" }),
     NO_BOOKING_CHOICE,
   );
+  // DEV-001 release 6 (pass 17b) re-pin: the choice also names the exact
+  // start and the price shown, each null when not given.
   assert.deepEqual(
     bookingChoiceFrom({ option: "synthetic_video-30", day: "2026-12-03" }),
-    { option: "synthetic_video-30", day: "2026-12-03" },
+    { option: "synthetic_video-30", day: "2026-12-03", slot: null, price: null },
   );
   assert.deepEqual(bookingChoiceFrom({ option: "synthetic_video-30" }), {
     option: "synthetic_video-30",
     day: null,
+    slot: null,
+    price: null,
   });
   for (const option of [
     "Synthetic_video-30",
@@ -1599,6 +1658,14 @@ test("P10-D1. the profile booking panel's choice (an option and a calendar date)
     `${CANONICAL}&option=Synthetic-30`,
     `${CANONICAL}&day=2026-02-30`,
     `${CANONICAL}&slot=2026-12-03`,
+    // DEV-001 release 6 (pass 17b): a start or a price only with an option,
+    // each a real UTC minute or a price with its currency.
+    `${CANONICAL}&slot=202612031630`,
+    `${CANONICAL}&option=synthetic_video-30&slot=202612031690`,
+    `${CANONICAL}&option=synthetic_video-30&slot=2026-12-03T16:30:00Z`,
+    `${CANONICAL}&price=9000-usd`,
+    `${CANONICAL}&option=synthetic_video-30&price=9000`,
+    `${CANONICAL}&option=synthetic_video-30&price=0-usd`,
     `${CANONICAL}&book=scheduled`,
   ]) {
     assert.equal(continuationOf(bad), null, bad);

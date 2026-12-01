@@ -822,23 +822,38 @@ const PROFILE_CONTENT = Object.freeze({
   reviews: null,
 });
 
-test("15C-9. the public profile page and the profile editor's preview draw the same shared component; the page shows the design's next-opening pill, consultation types, Licensing, two-column fees, the next opening in the Schedule choice and a sticky phone bar, with stars only from published ratings, and no open-times list, languages or save", async () => {
+// DEV-001 release 6 (pass 17b) re-pin (the owner's directive: restore the
+// reference's profile: the dialog over the list, independent scrolling and
+// the reference's booking panel): the page and the dialog draw the shared
+// profile through the shared profile screen; the panel is the caller's
+// BookingPanel in the panel column; the phone's sticky bar is gone (the
+// panel's footer is the sheet's sticky footer, as in the reference); list
+// prices read "$90".
+test("15C-9. the public profile (page and dialog) and the profile editor's preview draw the same shared component; it shows the design's next-opening pill, consultation types, Licensing, two-column fees, the next opening in the Schedule choice and the caller's booking panel, with stars only from published ratings, and no open-times list, languages, save or phone bar", async () => {
   // One component for both.
-  const page = codeOf(read("app/attorneys/[attorney]/page.tsx"));
+  const screen = codeOf(read("app/attorneys/[attorney]/profile-screen.tsx"));
   const editor = codeOf(read("app/attorney/professional/forms.tsx"));
-  for (const source of [page, editor]) {
+  for (const source of [screen, editor]) {
     assert.match(
       source,
       /from "\.\.\/\.\.\/\.\.\/src\/presentation\/attorney-profile\.tsx";/,
     );
     assert.equal(source.match(/<AttorneyProfile\b/g).length, 1);
   }
+  for (const route of [
+    "app/attorneys/[attorney]/page.tsx",
+    "app/@modal/(.)attorneys/[attorney]/page.tsx",
+  ]) {
+    const code = codeOf(read(route));
+    assert.equal(code.match(/<ProfileScreen\b/g).length, 1, route);
+    assert.doesNotMatch(code, /<AttorneyProfile\b/, route);
+  }
   assert.ok(editor.includes("booking={null}"));
   assert.doesNotMatch(editor, /ProfilePagePreview|profile-preview/);
-  // The page names the attorney by the display name, never its first word.
-  assert.doesNotMatch(page, /firstNameOf|split\(\/\\s\+\/\)/);
-  assert.ok(page.includes("const name = profile.displayName;"));
-  assert.doesNotMatch(page, /Open times|NO_WINDOWS|WINDOWS_NOTE/);
+  // The profile names the attorney by the display name, never its first word.
+  assert.doesNotMatch(screen, /firstNameOf|split\(\/\\s\+\/\)/);
+  assert.ok(screen.includes("const name = profile.displayName;"));
+  assert.doesNotMatch(screen, /Open times|NO_WINDOWS|WINDOWS_NOTE/);
   const { AttorneyProfile, consultationTypesText, feeRowsOf } = await load(
     "src/presentation/attorney-profile.tsx",
   );
@@ -846,26 +861,24 @@ test("15C-9. the public profile page and the profile editor's preview draw the s
   assert.deepEqual(
     feeRowsOf(PROFILE_CONTENT.offers).map((row) => [row.label, row.price]),
     [
-      ["30 min · Video", moneyText(9000, "USD")],
-      ["60 min · Audio", moneyText(16000, "USD")],
+      ["30 min · Video", "$90"],
+      ["60 min · Audio", "$160"],
     ],
   );
-  const render = (content, booking) =>
+  const render = (content, booking, frame) =>
     renderToStaticMarkup(
       createElement(AttorneyProfile, {
         titleId: "profile-title",
         title: createElement("h1", { id: "profile-title" }, content.name),
         content,
         booking,
+        ...(frame === undefined ? {} : { frame }),
       }),
     );
   const live = render(PROFILE_CONTENT, {
     jurisdictionKnown: true,
-    talkNowHref: null,
-    scheduleHref: "/attorneys/x?jurisdiction=y&book=scheduled#booking",
-    current: null,
-    form: null,
     directoryHref: "/find-an-attorney?jurisdiction=y",
+    panel: null,
   });
   const text = live.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
   for (const piece of [
@@ -891,20 +904,19 @@ test("15C-9. the public profile page and the profile editor's preview draw the s
   // Two columns: the length, then its price.
   assert.ok(
     live.includes(
-      `<span class="sm">30 min · Video</span><span class="sm num l-fw600">${moneyText(9000, "USD")}</span>`,
+      '<span class="sm">30 min · Video</span><span class="sm num l-fw600">$90</span>',
     ),
   );
-  // The sticky bar on a phone, to the Schedule tab (only while no tab is open).
-  assert.match(
-    live,
-    /<div class="rz-pf-bar">[\s\S]*href="\/attorneys\/x\?jurisdiction=y&amp;book=scheduled#booking"/,
-  );
+  // The page frame: the reference's .pm2, labelled by its title.
+  assert.match(live, /<div class="pm2 rz-pfv rz-pfv-page" aria-labelledby="profile-title">/);
+  assert.equal(live.includes("rz-pf-bar"), false);
   // No reviews: no stars or rating anywhere.
   assert.doesNotMatch(live, /rz-pf-star|Average rating/);
   // Published reviews with real ratings: the average and one star row each.
   const reviewed = render(
     {
       ...PROFILE_CONTENT,
+      nextOpening: null,
       reviews: {
         count: 2,
         average: 4.5,
@@ -920,11 +932,8 @@ test("15C-9. the public profile page and the profile editor's preview draw the s
     },
     {
       jurisdictionKnown: true,
-      talkNowHref: null,
-      scheduleHref: null,
-      current: null,
-      form: null,
       directoryHref: "/find-an-attorney",
+      panel: null,
     },
   );
   assert.ok(
@@ -932,24 +941,28 @@ test("15C-9. the public profile page and the profile editor's preview draw the s
   );
   assert.ok(reviewed.includes('aria-label="Rating: 5 of 5"'));
   assert.equal(reviewed.match(/rz-pf-star on/g).length, 5 + 5 + 4);
-  // Nothing offered now: the design's well, and the bar goes to the directory.
+  // Nothing bookable now: the design's well (listing is not booking).
   assert.ok(reviewed.includes("Not taking requests right now"));
-  assert.match(
-    reviewed,
-    /<div class="rz-pf-bar">[\s\S]*href="\/find-an-attorney"/,
+  // The caller's booking panel replaces the static panel, in the dialog
+  // frame: the reference's dialog attributes on .pm2 and its close control.
+  const dialog = render(
+    PROFILE_CONTENT,
+    {
+      jurisdictionKnown: true,
+      directoryHref: "/find-an-attorney",
+      panel: createElement("div", { className: "synthetic-panel" }),
+      close: createElement("button", { id: "pm-close" }),
+    },
+    "modal",
   );
-  // An open tab: its form replaces the choices and the bar steps aside.
-  const tab = render(PROFILE_CONTENT, {
-    jurisdictionKnown: true,
-    talkNowHref: null,
-    scheduleHref: "/attorneys/x?jurisdiction=y&book=scheduled#booking",
-    current: "scheduled",
-    form: createElement("form", { className: "synthetic-form" }),
-    directoryHref: "/find-an-attorney",
-  });
-  assert.ok(tab.includes('class="synthetic-form"'));
-  assert.ok(tab.includes('aria-current="page"'));
-  assert.equal(tab.includes("rz-pf-bar"), false);
+  assert.ok(dialog.includes('class="synthetic-panel"'));
+  assert.ok(dialog.includes('id="pm-close"'));
+  assert.match(
+    dialog,
+    /<div class="pm2 rz-pfv rz-pfv-modal" id="pm-dialog" role="dialog" aria-modal="true" aria-label="Synthetic Attorney QA-01 — attorney profile and booking">/,
+  );
+  assert.ok(dialog.includes('<div class="pm2-l" id="pm-left">'));
+  assert.equal(dialog.includes("Lengths and fees · set by"), false);
   // The preview: the same profile, nothing a link or a control.
   const preview = render(PROFILE_CONTENT, null);
   assert.doesNotMatch(preview, /<a\b|<form\b|rz-pf-bar/);

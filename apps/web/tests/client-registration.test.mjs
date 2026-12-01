@@ -3555,6 +3555,10 @@ const DISCOVERY_RPCS = Object.freeze([
   "public_directory_card_details",
   // DEV-001 pass 7: the practice areas' home page copy (PASS6-SPEC §1.3).
   "public_practice_area_presentations",
+  // DEV-001 release 6 (pass 17b) re-pin: the cards' ratings and the booking
+  // panel's start times (also the Review's, through this adapter's port).
+  "public_directory_card_ratings",
+  "public_attorney_booking_starts",
 ]);
 // MVP-001 S6: the consultation request adapter calls the database's own six
 // request reads (review, options, slot starts, quote preview, the client's
@@ -3568,7 +3572,10 @@ const REQUEST_ADAPTER =
 const REQUEST_RPCS = Object.freeze([
   "client_request_review",
   "request_options",
-  "request_slot_starts",
+  // DEV-001 release 6 (pass 17b) re-pin: the Review no longer reads
+  // request_slot_starts (hosted E2E r119 D1); it reads the caller's own
+  // Referral's attorney and jurisdiction.
+  "client_referral_booking",
   "request_quote_preview",
   "client_request",
   "client_intake_requests",

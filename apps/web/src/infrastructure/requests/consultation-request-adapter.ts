@@ -2,8 +2,8 @@
 //
 // Builds the request ports for one request. Every call goes through the
 // request-scoped, unprivileged server client (the publishable key and the
-// request's own cookie session): the client's request review, options, slot
-// starts and quote preview reads, the client's own Request and Intake
+// request's own cookie session): the client's request review, options and
+// quote preview reads, the client's own Request and Intake
 // requests reads, the PS-A2 environment accessor, and the two request
 // functions (creation and withdrawal); MVP-001 S8: also the client's own
 // decision read (the attorney's outcome, the Consultation's state and the
@@ -17,11 +17,19 @@
 // (the error code and HTTP status only, MVP-001 D-8), and nothing the call
 // carried or answered.
 //
+// DEV-001 release 6 (pass 17b; hosted E2E r119 D1): the review no longer
+// reads request_slot_starts (its first 20 starts); it reads the caller's own
+// Referral's attorney and jurisdiction (client_referral_booking, called the
+// same way) and the public start times of exactly the option chosen, through
+// the discovery adapter's own public read (the same request client).
+//
 // MVP-001 S6 PS-A3: request_create also receives the client's optional
 // message (null for none), checked here only for its form (plain text, not
 // blank, at most the 20,000-character ceiling); the maximum is the database's
 // to decide.
 
+import type { BookingStartsInput } from "../../application/discovery.ts";
+import { createDiscoveryReads } from "../discovery/discovery-adapter.ts";
 import {
   CREATE_OUTCOMES,
   MESSAGE_CEILING,
@@ -279,6 +287,9 @@ export function createRequestReads(
   deadlineMs: number = CALL_DEADLINE_MS,
 ): () => Promise<RequestReads | null> {
   checkDeadline(deadlineMs);
+  // DEV-001 release 6 (pass 17b): the discovery adapter's public reads, over
+  // the same request client.
+  const discovery = createDiscoveryReads(clientSource, deadlineMs);
   return async () => {
     const client: RequestClient | null = await withinDeadline(
       clientSource,
@@ -304,22 +315,20 @@ export function createRequestReads(
                 client.rpc("request_options", { p_referral_id: referralId }),
               )
             : UNREADABLE_ROWS,
-        slotStarts: async (
-          referralId: string,
-          modality: string,
-          durationMinutes: number,
-        ) =>
-          isId(referralId) &&
-          isModality(modality) &&
-          isDuration(durationMinutes)
-            ? observedRead("request_slot_starts", deadlineMs, () =>
-                client.rpc("request_slot_starts", {
+        booking: async (referralId: string) =>
+          isId(referralId)
+            ? observedRead("client_referral_booking", deadlineMs, () =>
+                client.rpc("client_referral_booking", {
                   p_referral_id: referralId,
-                  p_modality: modality,
-                  p_duration_minutes: durationMinutes,
                 }),
               )
             : UNREADABLE_ROWS,
+        bookingStarts: async (input: BookingStartsInput) => {
+          const reads = await discovery();
+          return reads?.bookingStarts === undefined
+            ? UNREADABLE_ROWS
+            : reads.bookingStarts(input);
+        },
         preview: async (input: QuoteInput) =>
           isQuoteInput(input)
             ? observedRead("request_quote_preview", deadlineMs, () =>

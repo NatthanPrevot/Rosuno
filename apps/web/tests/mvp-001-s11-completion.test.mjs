@@ -1469,8 +1469,10 @@ test("S11-16. the new participant pages are server pages rendered per request an
     read("app/attorney/consultations/[consultation]/page.tsx"),
     /<CompletionPanel/,
   );
+  // DEV-001 release 6 (pass 17b) re-pin: through the profile screen the
+  // page and the dialog share.
   assert.match(
-    read("app/attorneys/[attorney]/page.tsx"),
+    read("app/attorneys/[attorney]/profile-screen.tsx"),
     /resolvePublicReviews\(PUBLIC_REVIEW_SOURCES, attorney\)/,
   );
 });

@@ -520,10 +520,9 @@ export function ProfileEditor({
                   }}
                   jurisdictionName={facts.jurisdiction}
                   profileHref={href}
-                  talkNowHref={null}
-                  scheduleHref={null}
                   photoUrl={facts.photoUrl}
                   details={facts.details}
+                  interactive={false}
                 />
               </div>
             ) : (

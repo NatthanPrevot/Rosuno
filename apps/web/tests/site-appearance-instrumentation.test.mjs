@@ -524,8 +524,9 @@ test("SI-6 no stylesheet selects a data-rz attribute; the three hook tokens are 
     // DEV-001 release 5 (pass 16b): a finished application section that is
     // open keeps its tick visible on the ink circle.
     "app/styles/product-attorney.css | .rz .vstep.done.cur .sn | color: var(--rz-on-ink, #fff)",
-    "app/styles/product-client.css | .rz .rz-slotcal .cal .d.av:has(input:checked) | color: var(--rz-on-ink, #fff)",
-    "app/styles/product-client.css | .rz .rz-slotcal .slot:has(input:checked) | color: var(--rz-on-ink, #fff)",
+    // DEV-001 release 6 (pass 17b) re-pin: the slot calendar's two label
+    // copies of the reference's .sel / .on states are gone (the booking
+    // panel draws the reference's own state classes, theme.css).
     "app/styles/product-staff.css | .W.st button.btn-ink | color: var(--rz-on-ink, #fff)",
     "app/styles/site.css | .rz .rz-ink | color: var(--rz-on-ink, #fff)",
     "app/styles/staff.css | .W.st .st-nav .w-ni.on | color: var(--rz-on-ink, #fff)",

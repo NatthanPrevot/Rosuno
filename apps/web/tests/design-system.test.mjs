@@ -37,6 +37,10 @@ const partials = Object.freeze([
   "product-attorney.css",
   "product-staff.css",
   "product-auth.css",
+  // DEV-001 release 6 (pass 17b) re-pin: the booking additions (the
+  // profile's page frame and dialog layer, the tablet rules, the panel's and
+  // the Review's static values), last in the entry chain.
+  "booking.css",
 ]);
 const stylePaths = Object.freeze([
   globalPath,

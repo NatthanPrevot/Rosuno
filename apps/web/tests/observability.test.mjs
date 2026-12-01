@@ -434,11 +434,18 @@ test("6. the logger depends on nothing, and only server modules write log lines,
     "app/attorney/requests/page.tsx",
     "app/attorney/reviews/page.tsx",
     "app/attorney/schedule/week/page.tsx",
-    "app/attorneys/[attorney]/page.tsx",
+    // DEV-001 release 6 (pass 17b) re-pin: the booking continuation's server
+    // action (a choice that leads nowhere, with the operation and outcome
+    // only); the profile screen the page and the dialog share (a profile
+    // unavailable, as the page wrote before); and the start-times route (an
+    // unreadable answer, with the route and outcome only).
+    "app/attorneys/[attorney]/actions.ts",
     // DEV-001 pass 5 (Feature 4): the attorney profile photo route (a photo
     // unavailable, with the route and fixed outcome only; never an id, a
     // digest or bytes).
     "app/attorneys/[attorney]/photo/[asset]/route.ts",
+    "app/attorneys/[attorney]/profile-screen.tsx",
+    "app/attorneys/[attorney]/starts/route.ts",
     "app/client/actions.ts",
     "app/client/complaints/actions.ts",
     "app/client/complaints/page.tsx",

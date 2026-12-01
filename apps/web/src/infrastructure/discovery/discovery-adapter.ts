@@ -13,10 +13,14 @@
 // outcomes; a malformed referral input is refused before anything is sent. Each such failure writes one log line naming the call and how it
 // failed (the error code and HTTP status only, MVP-001 D-8), and nothing the
 // call carried or answered. MVP-001 S6 PS-A3: and the public offer read
-// (public_attorney_offers), called the same way.
+// (public_attorney_offers), called the same way. DEV-001 release 6 (pass
+// 17b): and the public booking start times (public_attorney_booking_starts)
+// and the cards' ratings (public_directory_card_ratings), called the same
+// way.
 
 import {
   REFERRAL_OUTCOMES,
+  type BookingStartsInput,
   type CallAnswer,
   type DirectoryQueryInput,
   type DiscoveryReads,
@@ -207,6 +211,25 @@ const isId = (value: unknown): value is string =>
   typeof value === "string" && UUID.test(value);
 const isOptionalId = (value: unknown): value is string | null =>
   value === null || isId(value);
+// DEV-001 release 6 (pass 17b): an instant in ISO 8601 UTC form.
+const isInstant = (value: unknown): value is string =>
+  typeof value === "string" &&
+  /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{3})?Z$/.test(
+    value,
+  ) &&
+  !Number.isNaN(Date.parse(value));
+const isStartsInput = (input: BookingStartsInput): boolean =>
+  isId(input.attorneyId) &&
+  isId(input.jurisdictionId) &&
+  typeof input.modality === "string" &&
+  /^[a-z][a-z0-9_]{1,31}$/.test(input.modality) &&
+  Number.isSafeInteger(input.durationMinutes) &&
+  input.durationMinutes >= 1 &&
+  input.durationMinutes <= 1440 &&
+  isInstant(input.from) &&
+  isInstant(input.to) &&
+  Date.parse(input.from) < Date.parse(input.to) &&
+  Date.parse(input.to) - Date.parse(input.from) <= 32 * 86_400_000;
 const isPage = (value: unknown): value is number =>
   Number.isSafeInteger(value) &&
   (value as number) >= 1 &&
@@ -293,6 +316,37 @@ export function createDiscoveryReads(
                 client.rpc("public_directory_card_details", {
                   p_jurisdiction_id: jurisdictionId,
                   p_attorney_ids: [...attorneyIds],
+                }),
+              )
+            : UNREADABLE_ROWS,
+        // DEV-001 release 6 (pass 17b): the cards' ratings and one offer's
+        // bookable start times (anon).
+        cardRatings: async (
+          jurisdictionId: string,
+          attorneyIds: readonly string[],
+        ) =>
+          isId(jurisdictionId) &&
+          attorneyIds.length >= 1 &&
+          attorneyIds.length <= 20 &&
+          attorneyIds.every(isId) &&
+          new Set(attorneyIds).size === attorneyIds.length
+            ? observedRead("public_directory_card_ratings", deadlineMs, () =>
+                client.rpc("public_directory_card_ratings", {
+                  p_jurisdiction_id: jurisdictionId,
+                  p_attorney_ids: [...attorneyIds],
+                }),
+              )
+            : UNREADABLE_ROWS,
+        bookingStarts: async (input: BookingStartsInput) =>
+          isStartsInput(input)
+            ? observedRead("public_attorney_booking_starts", deadlineMs, () =>
+                client.rpc("public_attorney_booking_starts", {
+                  p_attorney_id: input.attorneyId,
+                  p_jurisdiction_id: input.jurisdictionId,
+                  p_modality: input.modality,
+                  p_duration_minutes: input.durationMinutes,
+                  p_from: input.from,
+                  p_to: input.to,
                 }),
               )
             : UNREADABLE_ROWS,

@@ -355,8 +355,9 @@ test("DFL-5. the select form and the start form post the refinements; the page's
     "src/presentation/directory-filters.tsx",
     "src/presentation/attorney-card.tsx",
   ]) {
+    // DEV-001 release 6 (pass 17b) re-pin: and LocalTime's "slot" style.
     assert.doesNotMatch(
-      codeOf(read(file)).replace(/style="day-time"/g, ""),
+      codeOf(read(file)).replace(/style="(?:day-time|slot)"/g, ""),
       /\bstyle=|dangerouslySetInnerHTML|localStorage|sessionStorage|\bfetch\(|setTimeout|setInterval/,
       file,
     );
@@ -428,7 +429,13 @@ async function load(path) {
   return module;
 }
 
-test("DFL-6. the card shows each offered type, each offer's length and listed price as facts (not controls), and the next opening", async () => {
+// DEV-001 release 6 (pass 17b) re-pin (the owner's directive: the reference
+// card, AttorneyCard.dc.html; owner decision: one chip per length, the type
+// chosen separately): the lengths are the reference's radio group (one chip
+// per length of the jurisdiction, "$90", "from $X" across types, "Not
+// offered"), and the actions open the profile's booking panel, never the
+// selection page; booking readiness decides the state.
+test("DFL-6. the card shows each offered type, one length chip per length as the reference's radio group with its listed price, the next opening, and actions that open the profile's booking panel", async () => {
   const card = await load("src/presentation/attorney-card.tsx");
   const details = {
     nextWindowStart: "2026-12-01T15:00:00.000Z",
@@ -445,23 +452,33 @@ test("DFL-6. the card shows each offered type, each offer's length and listed pr
         listedPriceMinor: 5000,
         currency: "USD",
       },
+      {
+        modality: VIDEO,
+        durationMinutes: 60,
+        listedPriceMinor: 11000,
+        currency: "USD",
+      },
     ],
   };
   assert.deepEqual(card.offeredModalities(details), [AUDIO, VIDEO]);
-  const plainSpaces = (chips) =>
-    chips.map((chip) => ({ ...chip, price: chip.price.replace(/\s/g, " ") }));
-  assert.deepEqual(plainSpaces(card.lengthChips(details)), [
-    {
-      key: `${AUDIO}|60`,
-      label: "60 min · Synthetic audio",
-      price: "USD 120.00",
-    },
-    {
-      key: `${VIDEO}|30`,
-      label: "30 min · Synthetic video",
-      price: "USD 50.00",
-    },
+  assert.deepEqual(card.cardLengthsOf(details, [30, 60, 90]), [
+    { minutes: 30, value: "$50", off: false },
+    { minutes: 60, value: "from $110", off: false },
+    { minutes: 90, value: "Not offered", off: true },
   ]);
+  assert.equal(card.cardStatusOf({ availableNow: false }, details), "schedule");
+  assert.equal(card.cardStatusOf({ availableNow: true }, details), "now");
+  assert.equal(
+    card.cardStatusOf({ availableNow: true }, { ...details, offers: [] }),
+    "off",
+  );
+  assert.equal(
+    card.cardStatusOf(
+      { availableNow: false },
+      { ...details, nextWindowStart: null },
+    ),
+    "off",
+  );
   const html = renderToStaticMarkup(
     createElement(card.AttorneyCard, {
       entry: {
@@ -474,21 +491,29 @@ test("DFL-6. the card shows each offered type, each offer's length and listed pr
         scheduledAvailability: true,
       },
       jurisdictionName: "Synthetic",
-      profileHref: `/attorneys/${ATTORNEY}`,
-      talkNowHref: null,
-      scheduleHref: `/find-an-attorney/select?attorney=${ATTORNEY}`,
+      profileHref: `/attorneys/${ATTORNEY}?jurisdiction=${J}`,
       details,
+      lengths: [30, 60, 90],
     }),
   );
   assert.match(html, /Next opening<span class="t">/);
   assert.match(
     html,
-    /<ul class="dur rz-dur" aria-label="Offered lengths and listed prices">/,
+    /<div class="dur" role="radiogroup" aria-label="Consultation length for Synthetic Attorney">/,
   );
-  assert.equal(html.match(/<li class="dopt rz-dopt">/g).length, 2);
-  assert.doesNotMatch(html, /role="radio"|<button/);
+  assert.equal(html.match(/role="radio"/g).length, 3);
+  assert.equal(html.match(/class="dopt off"/g).length, 1);
   assert.match(html, /Synthetic audio/);
-  // Without facts: no chips and the plain scheduled status.
+  assert.match(html, /Licensed in Synthetic/);
+  assert.match(
+    html,
+    new RegExp(
+      `href="/attorneys/${ATTORNEY}\\?jurisdiction=${J}&amp;book=scheduled"`,
+    ),
+  );
+  assert.doesNotMatch(html, /find-an-attorney\/select|book=instant/);
+  assert.match(html, /<div class="acts">/);
+  // Without facts: no chips, nothing bookable, View profile alone.
   const plain = renderToStaticMarkup(
     createElement(card.AttorneyCard, {
       entry: {
@@ -502,12 +527,11 @@ test("DFL-6. the card shows each offered type, each offer's length and listed pr
       },
       jurisdictionName: "Synthetic",
       profileHref: `/attorneys/${ATTORNEY}`,
-      talkNowHref: null,
-      scheduleHref: null,
     }),
   );
-  assert.doesNotMatch(plain, /rz-dur|Next opening/);
-  assert.match(plain, /Scheduled availability/);
+  assert.doesNotMatch(plain, /class="dur"|Next opening|book=/);
+  assert.match(plain, /Not taking bookings right now/);
+  assert.match(plain, /<div class="acts one">/);
 });
 
 test("DFL-7. the filter bar is one GET form of radios: availability segments, the practice area, the jurisdiction (no Any) and only the configured refinement menus", async () => {

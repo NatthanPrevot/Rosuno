@@ -6,68 +6,104 @@
 // scheduled Request, the chosen start time), which the consultation request
 // use case checks on the server; a malformed or unknown Referral, and another
 // client's, is not found. The verified client sees the attorney and the path
-// they chose, the options the database prices now (none while no attorney
-// price source is adopted: the page then says that pricing is not yet
-// available), for a scheduled Request the open start times the database
-// derives, and the database's own quote for a complete choice. Choosing is a
-// plain first-party GET of this page; confirming posts to the request action,
-// and the database decides everything again. MVP-001 S6 PS-A3: the options
-// are the attorney's current offers the database prices now, and the
-// confirmation offers the optional message with the maximum the database
-// reports (or says that no message can be added). Times are shown in the
-// viewer's zone (UTC before the browser names it); the server decides every
-// expiry. Nothing here ranks or recommends an attorney,
-// and nothing shows a price the database did not derive.
+// they chose, and the database's own quote for a complete choice. Confirming
+// posts to the request action, and the database decides everything again.
+// MVP-001 S6 PS-A3: the options are the attorney's current offers the
+// database prices now, and the confirmation offers the optional message with
+// the maximum the database reports (or says that no message can be added).
+// Times are shown in the viewer's zone (UTC before the browser names it,
+// with the zone's name once it does); the server decides every expiry.
+// Nothing here ranks or recommends an attorney, and nothing shows a price
+// the database did not derive.
 //
-// DEV-001: the owner's UI/UX design, Review and send: the progress steps,
-// the attorney and consultation panel with the choice forms beside the price
-// panel, which holds the confirmation form. The choice forms, the
-// confirmation and every read are unchanged.
+// DEV-001 release 6 (pass 17b; Request.dc.html 20-96; the owner's directive
+// and decision register row 39: "ensure the exact selected date, time,
+// duration, consultation type and applicable pricing remain consistent
+// throughout the entire booking journey. Never silently substitute another
+// appointment. If availability changes, clearly notify the client and
+// require a new selection"): the Review is the reference's summary of
+// exactly the choice made on the profile's booking panel (the attorney with
+// the portrait and "Licensed in", the request, length, type and time, each
+// as chosen, "Edit" back to the panel with the same choice), "Your legal
+// matter", the message, and the price with Send. Nothing is chosen here any
+// more: on load the server checks exactly that start (still bookable for
+// that attorney by request creation's own rules; hosted E2E r119 D1: the
+// old list of the first 20 start times is gone) and that the listed price
+// shown is still the price; a change is said plainly ("This time is no
+// longer available", "The price for this consultation changed from $X to
+// $Y") with the panel to choose again, and nothing is ever replaced. The
+// Send action checks both again before the database decides.
 //
-// DEV-001 pass 10 (PASS3 N-C12, C-PROF-1): the start times in the design's
-// month calendar and day column, and the date the profile chose (the "day"
-// value, a view of the start times only).
+// Two forms of the page: the Review of one of the client's own Referrals
+// (referral=..., the selection recorded with its legal matter), and the
+// Review of a choice whose legal matter is not yet chosen (the selection's
+// own values, from the booking continuation), where "Your legal matter" lets
+// the client choose one of their open matters (recording the selection) or
+// start one.
 
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
+import { resolvePublicPhotoPaths } from "../../../../src/application/attorney-photo.ts";
+import {
+  panelPathOf,
+  resolveBookingReview,
+} from "../../../../src/application/booking-review.ts";
 import {
   optionValueOf,
-  requestReviewPathFor,
   resolveReviewMatter,
   requestReviewQueryOf,
   resolveRequestReview,
-  reviewDayOf,
+  type ReviewNotice,
 } from "../../../../src/application/consultation-request.ts";
+import {
+  bookingChoiceOf,
+  resolveAttorneyProfile,
+  selectionOf,
+  type ProfileView,
+  type PublicOffer,
+} from "../../../../src/application/discovery.ts";
 import {
   getShellView,
   type ShellView,
 } from "../../../../src/application/shell.ts";
+import {
+  intakeContinuationQuery,
+  priceKeyOf,
+  slotKeyOf,
+  type PriceSnapshot,
+} from "../../../../src/application/sign-in-continuation.ts";
+import { DISCOVERY_SOURCES } from "../../../../src/infrastructure/discovery/discovery-adapter.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../../src/infrastructure/identity/server-session-source.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
+import { ATTORNEY_PHOTO_SOURCES } from "../../../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import { REQUEST_SOURCES } from "../../../../src/infrastructure/requests/consultation-request-adapter.ts";
+import { AttorneyPortrait } from "../../../../src/presentation/attorney-portrait.tsx";
+import {
+  BookingPanel,
+  panelLengthsOf,
+  panelTypesOf,
+  type PanelTab,
+} from "../../../../src/presentation/booking-panel.tsx";
 import { ModalityIcon } from "../../../../src/presentation/client-account.tsx";
+import { firstNameOf } from "../../../../src/presentation/consultation-labels.ts";
 import {
   Alert,
   AppLink,
-  Button,
-  Choice,
-  Cluster,
-  FieldGroup,
-  Stack,
   Text,
 } from "../../../../src/presentation/design-system.tsx";
 import {
+  LocalTime,
+  LocalZoneLabel,
+} from "../../../../src/presentation/local-time.tsx";
+import {
   ALREADY_REQUESTED,
-  CHOOSE_OPTION,
-  CHOOSE_TIME,
   durationText,
-  INVALID_CHOICE,
   modalityText,
   moneyText,
-  NO_TIMES,
+  noticeText,
   NOT_REQUESTABLE,
   PRICING_NOT_AVAILABLE,
   QUOTE_NOTE,
@@ -75,19 +111,16 @@ import {
   REQUEST_PATH_LABELS,
   REVIEW_NOTE,
   SERVER_TIME_DECIDES_NOTE,
-  utcText,
   validityText,
 } from "../../../../src/presentation/request-labels.ts";
-import { ChoiceForm } from "../../../../src/presentation/choice-form.tsx";
-import { firstNameOf } from "../../../../src/presentation/consultation-labels.ts";
-import {
-  LocalTime,
-  LocalZoneLabel,
-} from "../../../../src/presentation/local-time.tsx";
 import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
-import { SlotCalendar } from "../../../../src/presentation/slot-calendar.tsx";
+import { SelectionForm } from "../../../find-an-attorney/select/forms.tsx";
 import { signOut } from "../../../sign-in/actions.ts";
-import { ConfirmRequestForm } from "./forms.tsx";
+import {
+  ConfirmRequestForm,
+  RequestDraft,
+  RequestMessageField,
+} from "./forms.tsx";
 
 export const metadata: Metadata = {
   title: "Request a consultation",
@@ -95,6 +128,28 @@ export const metadata: Metadata = {
 };
 
 type QueryValue = string | string[] | undefined;
+
+type ReviewQuery = {
+  readonly referral?: QueryValue;
+  readonly option?: QueryValue;
+  readonly slot?: QueryValue;
+  readonly price?: QueryValue;
+  // The profile's date (DEV-001 pass 10), kept with the choice.
+  readonly day?: QueryValue;
+  // DEV-001 release 6 (pass 17b): the Review's own chooser opened again.
+  readonly edit?: QueryValue;
+  // The selection's own values (the Review of a choice whose legal matter
+  // is not yet chosen).
+  readonly attorney?: QueryValue;
+  readonly jurisdiction?: QueryValue;
+  readonly practice_area?: QueryValue;
+  readonly availability?: QueryValue;
+  readonly page?: QueryValue;
+  readonly path?: QueryValue;
+  readonly modality?: QueryValue;
+  readonly duration?: QueryValue;
+  readonly max_price?: QueryValue;
+};
 
 // The page outside the review itself (sign-in, refusal, a request already
 // made, one that cannot be made): the heading and one panel.
@@ -119,7 +174,7 @@ function RequestFrame({
   );
 }
 
-const BACK = (
+const BACK_TO_ACCOUNT = (
   <AppLink className="link sm" href="/client">
     ← Back to your account
   </AppLink>
@@ -169,58 +224,255 @@ function Fact({
 // One price row of the design's price panel.
 function PriceRow({
   label,
+  muted = false,
   children,
 }: {
   readonly label: string;
+  readonly muted?: boolean;
   readonly children: ReactNode;
 }) {
   return (
     <div className="row between l-g10">
-      <span className="sm muted">{label}</span>
+      <span className={muted ? "sm muted" : "sm"}>{label}</span>
       <span className="sm num l-fw600">{children}</span>
     </div>
   );
 }
 
-// DEV-001 pass 3: the attorney's first name for the design's sentences.
-function firstOf(name: string | null): string {
-  return firstNameOf(name) ?? "The attorney";
+function BackIcon() {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M19 12H5M11 6l-6 6 6 6" />
+    </svg>
+  );
 }
 
-// DEV-001 (journey fixes): the review page's own address for one option,
-// rebuilt from checked values.
-function reviewPathWith(referralId: string, option: string): string {
-  return `${requestReviewPathFor(referralId)}&option=${encodeURIComponent(option)}`;
+function AlertIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 8v5M12 16h.01" />
+    </svg>
+  );
+}
+
+function PayStepIcon() {
+  return (
+    <svg
+      className="rz-rq-payicon"
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="6" width="18" height="13" rx="2.5" />
+      <path d="M3 10h18" />
+    </svg>
+  );
+}
+
+type ReadyProfile = Extract<ProfileView, { readonly status: "ready" }>;
+
+// The attorney line of the summary: the portrait, the name, the practice
+// area and where licensed (the reference's Request.dc.html 35-38).
+function AttorneyLine({
+  name,
+  profile,
+  photoUrl,
+}: {
+  readonly name: string;
+  readonly profile: ReadyProfile | null;
+  readonly photoUrl: string | null;
+}) {
+  const area = profile?.profile.practiceAreas[0] ?? null;
+  const licensed = profile?.profile.jurisdictions.map((j) => j.name) ?? [];
+  return (
+    <div className="row l-g16-mt16">
+      <span className="rz-rq-portrait rz-portrait">
+        <AttorneyPortrait name={name} photoUrl={photoUrl} />
+      </span>
+      <div className="stack l-g2">
+        <span className="h4 l-fs18">{name}</span>
+        {area === null && licensed.length === 0 ? null : (
+          <span className="sm muted">
+            {[
+              area,
+              licensed.length === 0
+                ? null
+                : `Licensed in ${licensed.join(", ")}`,
+            ]
+              .filter((part) => part !== null)
+              .join(" · ")}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// The four facts of the choice, each exactly as chosen.
+function ChoiceFacts({
+  path,
+  durationMinutes,
+  modality,
+  slotStart,
+}: {
+  readonly path: PanelTab;
+  readonly durationMinutes: number | null;
+  readonly modality: string | null;
+  readonly slotStart: string | null;
+}) {
+  return (
+    <div className="m4-g4 l-dgrid-colsrp4-mm0-1fr-g16-mt20-pt1-94ceda">
+      <Fact label="Request">
+        {path === "instant" ? "Talk now" : "Scheduled"}
+      </Fact>
+      <Fact label="Length">
+        {durationMinutes === null ? "Not chosen yet" : `${durationMinutes} min`}
+      </Fact>
+      <Fact label="Type">
+        {modality === null ? (
+          "Not chosen yet"
+        ) : (
+          <span className="cux-ty l-dflex">
+            <ModalityIcon modality={modality} />
+            <span>{modalityText(modality)}</span>
+          </span>
+        )}
+      </Fact>
+      <Fact label="When">
+        {path === "instant" ? (
+          "As soon as the attorney accepts"
+        ) : slotStart === null ? (
+          "Not chosen yet"
+        ) : (
+          <LocalTime at={slotStart} style="slot" />
+        )}
+      </Fact>
+    </div>
+  );
+}
+
+// The notice bar (the reference's `.pm-note[role=alert]`).
+function NoticeBar({
+  notice,
+  actions,
+}: {
+  readonly notice: ReviewNotice;
+  readonly actions: ReactNode;
+}) {
+  return (
+    <div className="pm-note rz-rq-notice" role="alert">
+      <AlertIcon />
+      <span className="l-f1">{noticeText(notice)}</span>
+      {actions}
+    </div>
+  );
+}
+
+// The Review's own chooser for one of the client's Referrals: the profile's
+// booking panel on the Referral's path, opened with the choice kept.
+function ReviewChooser({
+  referralId,
+  path,
+  profile,
+  attorneyId,
+  jurisdictionId,
+  initial,
+}: {
+  readonly referralId: string;
+  readonly path: PanelTab;
+  readonly profile: ReadyProfile;
+  readonly attorneyId: string;
+  readonly jurisdictionId: string;
+  readonly initial: {
+    readonly length: number | null;
+    readonly type: string | null;
+    readonly slot: string | null;
+  };
+}) {
+  const offers = profile.offers;
+  const talkNow =
+    path === "instant" && profile.profile.availableNow && offers.length > 0;
+  const schedule =
+    path === "scheduled" && profile.nextStart !== null && offers.length > 0;
+  return (
+    <div className="pm2-r rz-rq-chooser" id="review-chooser">
+      <BookingPanel
+        name={profile.profile.displayName}
+        attorneyId={attorneyId}
+        jurisdictionId={jurisdictionId}
+        offers={offers}
+        lengths={panelLengthsOf(profile.options?.durations ?? null, offers)}
+        types={panelTypesOf(profile.options?.modalities ?? null, offers)}
+        talkNow={talkNow}
+        schedule={schedule}
+        nextOpening={profile.nextStart}
+        initial={{
+          tab: path,
+          length: initial.length,
+          type: initial.type,
+          date: null,
+          slot: initial.slot,
+        }}
+        continuation={{ kind: "review", referralId, path }}
+        syncAddress={false}
+      />
+    </div>
+  );
 }
 
 export default async function RequestReviewPage({
   searchParams,
 }: {
-  readonly searchParams: Promise<{
-    readonly referral?: QueryValue;
-    readonly option?: QueryValue;
-    readonly slot?: QueryValue;
-    // DEV-001 pass 10: the date the profile chose.
-    readonly day?: QueryValue;
-  }>;
+  readonly searchParams: Promise<ReviewQuery>;
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
   const shell = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);
-  // DEV-001 (journey fixes, D1/L5): opened without a selection (the old
-  // "Help me find an attorney" address), the guided start is the Legal
-  // matters page.
-  const query = requestReviewQueryOf(await searchParams);
+  const values = await searchParams;
+  const query = requestReviewQueryOf(values);
   if (query.referralId === null) {
-    redirect("/client/intakes");
+    if (values.referral !== undefined) {
+      notFound();
+    }
+    // DEV-001 (journey fixes, D1/L5): opened without a selection (the old
+    // "Help me find an attorney" address), the guided start is the Legal
+    // matters page.
+    if (values.attorney === undefined) {
+      redirect("/client/intakes");
+    }
+    return <ChoiceReview session={shell.session} values={values} />;
   }
   const view = await resolveRequestReview(REQUEST_SOURCES, query);
   if (view.status === "not-found") {
     notFound();
   }
-  // DEV-001 pass 10 (C-PROF-1): the date the profile chose, if any, which
-  // only opens the slot calendar on that date.
-  const day = reviewDayOf(await searchParams);
   if (view.status === "sign-in-required") {
     return (
       <RequestFrame session={shell.session} title="Sign in to continue">
@@ -250,7 +502,7 @@ export default async function RequestReviewPage({
         <AppLink className="btn btn-ink rz-rq-start" href={view.requestHref}>
           View your request
         </AppLink>
-        {BACK}
+        {BACK_TO_ACCOUNT}
       </RequestFrame>
     );
   }
@@ -258,7 +510,7 @@ export default async function RequestReviewPage({
     return (
       <RequestFrame session={shell.session} title="Request unavailable">
         <Text>{NOT_REQUESTABLE}</Text>
-        {BACK}
+        {BACK_TO_ACCOUNT}
       </RequestFrame>
     );
   }
@@ -272,74 +524,436 @@ export default async function RequestReviewPage({
         <Alert tone="error" title="Something went wrong" role="alert">
           This request could not be shown right now. Please try again later.
         </Alert>
-        {BACK}
+        {BACK_TO_ACCOUNT}
       </RequestFrame>
     );
   }
   // DEV-001 pass 3 (C-REQ-3): the client's own legal matter for this
-  // Referral (the review is shown without it when it cannot be read).
-  const matter = await resolveReviewMatter(REQUEST_SOURCES, view.referralId);
-  const quote = view.choice === "complete" ? view.quote : null;
+  // Referral (the review is shown without it when it cannot be read); DEV-001
+  // release 6: the attorney's public profile and photo for the summary and
+  // the chooser.
+  const [matter, profileView, photos] = await Promise.all([
+    resolveReviewMatter(REQUEST_SOURCES, view.referralId),
+    view.booking === null
+      ? Promise.resolve(null)
+      : resolveAttorneyProfile(
+          DISCOVERY_SOURCES,
+          view.booking.attorneyId,
+          view.booking.jurisdictionId,
+        ),
+    view.booking === null
+      ? Promise.resolve(new Map<string, string>())
+      : resolvePublicPhotoPaths(ATTORNEY_PHOTO_SOURCES, [
+          view.booking.attorneyId,
+        ]),
+  ]);
+  const profile = profileView?.status === "ready" ? profileView : null;
+  const name =
+    view.attorneyName ?? profile?.profile.displayName ?? "The attorney";
+  const first = firstNameOf(view.attorneyName) ?? "the attorney";
   const option = view.option;
-  // DEV-001 (journey fixes, C-REQ-2): with a single option it is chosen
-  // already.
-  if (
-    option === null &&
-    view.choice !== "invalid" &&
-    view.options.length === 1
-  ) {
-    redirect(reviewPathWith(view.referralId, optionValueOf(view.options[0])));
-  }
+  const quote = view.notice === null ? view.quote : null;
+  const editing = values.edit === "1";
+  const chooserOpen = view.notice !== null || editing;
+  const referralBase = `/client/requests/new?referral=${view.referralId}`;
+  const keptChoice = [
+    referralBase,
+    ...(option === null ? [] : [`option=${optionValueOf(option)}`]),
+    ...(view.slotStart === null || slotKeyOf(view.slotStart) === null
+      ? []
+      : [`slot=${slotKeyOf(view.slotStart)}`]),
+    ...(view.price === null
+      ? []
+      : [`price=${priceKeyOf(view.price.minor, view.price.currency)}`]),
+  ].join("&");
+  const profileHref =
+    view.booking === null
+      ? null
+      : `/attorneys/${view.booking.attorneyId}?jurisdiction=${view.booking.jurisdictionId}`;
+  const askedOption =
+    query.option !== null && query.option !== "invalid" ? query.option : null;
   return (
     <SitePage session={shell.session} signOut={signOut}>
-      <div className="wrap m4-rq l-pt32-pb88-mw1200">
-        {BACK}
-        <div className="row between l-mt14-aiflex-end">
-          <h1 className="h2 l-fs38">Review and send</h1>
-          {STEPS}
+      <div className="rz-rq-page">
+        <div className="wrap m4-rq l-pt32-pb88-mw1200">
+          {profileHref === null ? (
+            BACK_TO_ACCOUNT
+          ) : (
+            <AppLink className="link sm row l-g6" href={profileHref}>
+              <BackIcon />
+              <span>{`Back to ${name}’s profile`}</span>
+            </AppLink>
+          )}
+          <div className="row between l-mt14-aiflex-end rz-rq-head">
+            <h1 className="h2 l-fs38">Review and send</h1>
+            {STEPS}
+          </div>
+          {view.notice === null ? null : (
+            <NoticeBar
+              notice={view.notice}
+              actions={
+                profile !== null && view.booking !== null ? (
+                  <AppLink
+                    className="btn btn-line btn-sm"
+                    href="#review-chooser"
+                  >
+                    Choose again
+                  </AppLink>
+                ) : null
+              }
+            />
+          )}
+          <RequestDraft>
+            <div className="m4-g2 l-dgrid-colsmm0-1fr-360-g28-mt24-aistart rz-rq-grid">
+              <div className="stack l-g16 rz-rq-main">
+                <section
+                  className="panel l-p24-26"
+                  aria-labelledby="request-review-who"
+                >
+                  <div className="row between">
+                    <p className="h4 l-fs16" id="request-review-who">
+                      Attorney and consultation
+                    </p>
+                    {chooserOpen || profile === null ? null : (
+                      <AppLink
+                        className="link sm"
+                        href={`${keptChoice}&edit=1`}
+                        scroll={false}
+                      >
+                        Edit
+                      </AppLink>
+                    )}
+                  </div>
+                  <AttorneyLine
+                    name={name}
+                    profile={profile}
+                    photoUrl={
+                      view.booking === null
+                        ? null
+                        : (photos.get(view.booking.attorneyId) ?? null)
+                    }
+                  />
+                  <ChoiceFacts
+                    path={view.path}
+                    durationMinutes={
+                      option?.durationMinutes ??
+                      askedOption?.durationMinutes ??
+                      null
+                    }
+                    modality={option?.modality ?? askedOption?.modality ?? null}
+                    slotStart={view.slotStart}
+                  />
+                  <p className="xs subtle l-mt14">
+                    {view.path === "scheduled" ? (
+                      <>
+                        <LocalZoneLabel named />. {REVIEW_NOTE}
+                      </>
+                    ) : (
+                      REVIEW_NOTE
+                    )}
+                  </p>
+                  {chooserOpen && profile !== null && view.booking !== null ? (
+                    <ReviewChooser
+                      referralId={view.referralId}
+                      path={view.path}
+                      profile={profile}
+                      attorneyId={view.booking.attorneyId}
+                      jurisdictionId={view.booking.jurisdictionId}
+                      initial={{
+                        length:
+                          option?.durationMinutes ??
+                          askedOption?.durationMinutes ??
+                          null,
+                        type: option?.modality ?? askedOption?.modality ?? null,
+                        slot:
+                          view.notice?.kind === "slot-unavailable"
+                            ? null
+                            : view.slotStart,
+                      }}
+                    />
+                  ) : null}
+                </section>
+                <section
+                  className="panel l-p24-26"
+                  aria-labelledby="request-review-matter"
+                >
+                  <p className="h4 l-fs16" id="request-review-matter">
+                    Your legal matter
+                  </p>
+                  {matter === null ? (
+                    <p className="sm muted l-mt10">
+                      Your legal matter can’t be shown right now.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="m4-g2b rz-rq-matter">
+                        <div className="stack l-g2">
+                          <span className="xs subtle">Practice area</span>
+                          <span className="sm l-fw600">
+                            {matter.practiceArea ?? "Practice area not chosen"}
+                          </span>
+                        </div>
+                      </div>
+                      <p className="l-mt10">
+                        <AppLink
+                          className="link sm"
+                          href={`/client/intakes/${matter.intakeId}`}
+                        >
+                          See what you told us
+                        </AppLink>
+                      </p>
+                    </>
+                  )}
+                </section>
+                {quote === null || quote.status !== "priced" ? null : (
+                  <section className="panel l-p24-26" aria-label="Your message">
+                    <RequestMessageField messageMaximum={view.messageMaximum} />
+                    <div className="rz-rq-memo">
+                      <div className="row between">
+                        <span className="sm l-fw600">
+                          Voice memo{" "}
+                          <span className="opt-t">
+                            Optional · with your legal matter
+                          </span>
+                        </span>
+                      </div>
+                      <p className="xs subtle l-mt6">
+                        A voice memo is kept with your legal matter, where you
+                        can record one.{" "}
+                        {matter === null ? null : (
+                          <AppLink
+                            className="link xs"
+                            href={`/client/intakes/${matter.intakeId}`}
+                          >
+                            Open your legal matter
+                          </AppLink>
+                        )}
+                      </p>
+                    </div>
+                  </section>
+                )}
+              </div>
+              <aside
+                className="panel l-p24-possticky-t20 rz-rq-aside"
+                aria-labelledby="request-review-price"
+              >
+                <p className="h4 l-fs16" id="request-review-price">
+                  Price
+                </p>
+                {quote !== null &&
+                option !== null &&
+                quote.status === "priced" ? (
+                  <>
+                    <div className="stack l-g10-mt14">
+                      <PriceRow
+                        label={`Attorney fee · ${durationText(option.durationMinutes)}`}
+                      >
+                        {moneyText(quote.listedPriceMinor, quote.currency)}
+                      </PriceRow>
+                      <PriceRow label="Rosuno client fee" muted>
+                        {moneyText(quote.clientFeeMinor, quote.currency)}
+                      </PriceRow>
+                      <PriceRow label="Other required fees" muted>
+                        {moneyText(quote.otherFeeMinor, quote.currency)}
+                      </PriceRow>
+                      <div className="row between l-pt12-bt1-solid-line">
+                        <span className="sm l-fw600">Total</span>
+                        <span className="h4 num l-fs20">
+                          {moneyText(quote.totalMinor, quote.currency)}
+                        </span>
+                      </div>
+                      <span className="xs subtle">
+                        {QUOTE_NOTE} The price is held for{" "}
+                        {validityText(quote.validitySeconds)} after you confirm.
+                      </span>
+                      <span className="xs subtle">
+                        <LocalZoneLabel named />. {SERVER_TIME_DECIDES_NOTE}
+                      </span>
+                    </div>
+                    <div className="stack l-g10-mt18-p14-r12-bgpaper">
+                      <div className="row rz-rq-pay">
+                        <PayStepIcon />
+                        <span className="xs subtle">
+                          {view.path === "instant"
+                            ? `When you send, you go straight to payment. ${first === "the attorney" ? "The attorney" : first} sees your request once your payment is checked, and then has a few minutes to respond.`
+                            : `When you send, you go straight to payment. The time you chose is held while ${first} reviews your request. It’s confirmed only if they accept.`}{" "}
+                          {view.path === "instant" ? null : (
+                            <span className="ph">
+                              [Hold period — per policy]
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                    <p className="xs subtle l-mt16">
+                      {`Legal services are provided by ${name}, an independent attorney. Rosuno is a technology platform and doesn’t provide legal services. By sending, you agree to the `}
+                      <span className="ph">
+                        [consultation terms — pending counsel]
+                      </span>
+                      .
+                    </p>
+                    <div className="l-mt18">
+                      <ConfirmRequestForm
+                        referralId={view.referralId}
+                        path={view.path}
+                        modality={option.modality}
+                        durationMinutes={option.durationMinutes}
+                        slotStart={view.slotStart}
+                        messageMaximum={view.messageMaximum}
+                        price={
+                          priceKeyOf(quote.listedPriceMinor, quote.currency) ??
+                          ""
+                        }
+                        total={
+                          priceKeyOf(quote.totalMinor, quote.currency) ?? ""
+                        }
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <p className="sm muted l-mt14">
+                    {view.options.length === 0
+                      ? PRICING_NOT_AVAILABLE
+                      : view.notice !== null
+                        ? "The price is shown once your choice is complete and current."
+                        : quote !== null && quote.status !== "priced"
+                          ? quoteStatusText(quote.status)
+                          : PRICING_NOT_AVAILABLE}
+                  </p>
+                )}
+              </aside>
+            </div>
+          </RequestDraft>
         </div>
-        <div className="m4-g2 l-dgrid-colsmm0-1fr-360-g28-mt24-aistart">
-          <div className="stack l-g16">
-            <section
-              className="panel l-p24-26"
-              aria-labelledby="request-review-who"
-            >
-              <p className="h4 l-fs16" id="request-review-who">
-                Attorney and consultation
-              </p>
-              <div className="stack l-g2 l-mt16">
-                <span className="h4 l-fs18">
-                  {view.attorneyName ?? "Not shown"}
-                </span>
-              </div>
-              <div className="m4-g4 l-dgrid-colsrp4-mm0-1fr-g16-mt20-pt1-94ceda">
-                <Fact label="Request">{REQUEST_PATH_LABELS[view.path]}</Fact>
-                <Fact label="Length">
-                  {option === null
-                    ? "Not chosen yet"
-                    : durationText(option.durationMinutes)}
-                </Fact>
-                <Fact label="Type">
-                  {option === null ? (
-                    "Not chosen yet"
+      </div>
+    </SitePage>
+  );
+}
+
+// DEV-001 release 6 (pass 17b): the Review of a choice whose legal matter is
+// not yet chosen (the booking continuation's own values).
+async function ChoiceReview({
+  session,
+  values,
+}: {
+  readonly session: ShellView["session"];
+  readonly values: ReviewQuery;
+}) {
+  const selection = selectionOf(values);
+  const choice = bookingChoiceOf(values);
+  const view = await resolveBookingReview(DISCOVERY_SOURCES, selection, choice);
+  if (view.status === "invalid") {
+    notFound();
+  }
+  if (view.status === "sign-in-required") {
+    redirect(view.signInHref);
+  }
+  if (view.status === "denied") {
+    return (
+      <RequestFrame session={session} title="Request unavailable">
+        <Alert tone="error" title="Not available for this account" role="alert">
+          Requesting a consultation is available to signed-in client accounts.
+        </Alert>
+      </RequestFrame>
+    );
+  }
+  if (view.status === "not-available") {
+    return (
+      <RequestFrame session={session} title="Attorney not available">
+        <Alert tone="warning" title="This attorney can’t be booked right now">
+          This attorney is not currently listed for this search. Nothing has
+          been sent. Return to the directory and choose again.
+        </Alert>
+        <AppLink className="btn btn-line rz-rq-start" href="/find-an-attorney">
+          Back to the directory
+        </AppLink>
+      </RequestFrame>
+    );
+  }
+  if (view.status !== "ready") {
+    await logRequestEvent("warn", "consultation_request.view_unavailable", {
+      route: "/client/requests/new",
+      outcome: view.status,
+    });
+    return (
+      <RequestFrame session={session} title="Request unavailable">
+        <Alert tone="error" title="Something went wrong" role="alert">
+          This request could not be shown right now. Please try again later.
+        </Alert>
+        {BACK_TO_ACCOUNT}
+      </RequestFrame>
+    );
+  }
+  const photos = await resolvePublicPhotoPaths(ATTORNEY_PHOTO_SOURCES, [
+    view.selection.attorneyId,
+  ]);
+  const name = view.profile.profile.displayName;
+  const path = view.selection.requestPath ?? "scheduled";
+  const offer: PublicOffer | null = view.offer;
+  const price: PriceSnapshot | null = view.price;
+  const editHref = panelPathOf(view.selection, view.choice);
+  const chooseAgainHref = panelPathOf(
+    view.selection,
+    view.choice,
+    view.notice?.kind !== "slot-unavailable",
+  );
+  return (
+    <SitePage session={session} signOut={signOut}>
+      <div className="rz-rq-page">
+        <div className="wrap m4-rq l-pt32-pb88-mw1200">
+          <AppLink className="link sm row l-g6" href={editHref}>
+            <BackIcon />
+            <span>{`Back to ${name}’s profile`}</span>
+          </AppLink>
+          <div className="row between l-mt14-aiflex-end rz-rq-head">
+            <h1 className="h2 l-fs38">Review and send</h1>
+            {STEPS}
+          </div>
+          {view.notice === null ? null : (
+            <NoticeBar
+              notice={view.notice}
+              actions={
+                <AppLink className="btn btn-line btn-sm" href={chooseAgainHref}>
+                  Choose again
+                </AppLink>
+              }
+            />
+          )}
+          <div className="m4-g2 l-dgrid-colsmm0-1fr-360-g28-mt24-aistart rz-rq-grid">
+            <div className="stack l-g16 rz-rq-main">
+              <section
+                className="panel l-p24-26"
+                aria-labelledby="request-review-who"
+              >
+                <div className="row between">
+                  <p className="h4 l-fs16" id="request-review-who">
+                    Attorney and consultation
+                  </p>
+                  <AppLink className="link sm" href={editHref}>
+                    Edit
+                  </AppLink>
+                </div>
+                <AttorneyLine
+                  name={name}
+                  profile={view.profile}
+                  photoUrl={photos.get(view.selection.attorneyId) ?? null}
+                />
+                <ChoiceFacts
+                  path={path}
+                  durationMinutes={offer?.durationMinutes ?? null}
+                  modality={offer?.modality ?? null}
+                  slotStart={view.slotStart}
+                />
+                <p className="xs subtle l-mt14">
+                  {path === "scheduled" ? (
+                    <>
+                      <LocalZoneLabel named />. {REVIEW_NOTE}
+                    </>
                   ) : (
-                    <span className="cux-ty l-dflex">
-                      <ModalityIcon modality={option.modality} />
-                      <span>{modalityText(option.modality)}</span>
-                    </span>
+                    REVIEW_NOTE
                   )}
-                </Fact>
-                <Fact label="When">
-                  {view.slotStart === null ? (
-                    REQUEST_PATH_LABELS[view.path]
-                  ) : (
-                    <LocalTime at={view.slotStart} style="day-time" />
-                  )}
-                </Fact>
-              </div>
-              <p className="xs subtle l-mt14">{REVIEW_NOTE}</p>
-            </section>
-            {matter === null ? null : (
+                </p>
+              </section>
               <section
                 className="panel l-p24-26"
                 aria-labelledby="request-review-matter"
@@ -347,181 +961,69 @@ export default async function RequestReviewPage({
                 <p className="h4 l-fs16" id="request-review-matter">
                   Your legal matter
                 </p>
-                <p className="sm l-mt10">
-                  {matter.practiceArea ?? "Practice area not chosen"}
-                </p>
-                <p className="l-mt10">
-                  <AppLink
-                    className="link sm"
-                    href={`/client/intakes/${matter.intakeId}`}
-                  >
-                    See what you told us
-                  </AppLink>
-                </p>
-              </section>
-            )}
-            <section
-              className="panel l-p24-26 rz-rq-panel"
-              aria-label="Choose the consultation"
-            >
-              {view.options.length === 0 ? (
-                <Text>{PRICING_NOT_AVAILABLE}</Text>
-              ) : (
-                <>
-                  {view.choice === "invalid" ? (
-                    <Alert tone="warning" title="Choose again">
-                      {INVALID_CHOICE}
-                    </Alert>
-                  ) : null}
-                  <ChoiceForm action="/client/requests/new">
-                    <input
-                      type="hidden"
-                      name="referral"
-                      value={view.referralId}
+                {view.notice !== null ? (
+                  <p className="sm muted l-mt10">
+                    Choose your consultation again first; your legal matter is
+                    chosen next.
+                  </p>
+                ) : view.intakes.length === 0 ? (
+                  <>
+                    <p className="sm l-mt10">
+                      You don’t have an open legal matter yet. Tell us a little
+                      about it first; you come back to this attorney as soon as
+                      it is submitted.
+                    </p>
+                    <AppLink
+                      className="btn btn-ink l-mt14"
+                      href={`/client/intakes?${intakeContinuationQuery(view.selection)}`}
+                    >
+                      Start a legal matter
+                    </AppLink>
+                  </>
+                ) : (
+                  <div className="l-mt14">
+                    {view.moreIntakes ? (
+                      <p className="xs subtle">
+                        Your newest legal matters are shown.
+                      </p>
+                    ) : null}
+                    <SelectionForm
+                      selection={view.selection}
+                      choice={view.choice}
+                      intakes={view.intakes}
+                      submitLabel="Continue with this legal matter"
                     />
-                    <Stack>
-                      <FieldGroup
-                        legend="Consultation option"
-                        hint={CHOOSE_OPTION}
-                      >
-                        {view.options.map((choice) => (
-                          <Choice
-                            key={optionValueOf(choice)}
-                            type="radio"
-                            name="option"
-                            value={optionValueOf(choice)}
-                            required
-                            defaultChecked={
-                              option !== null &&
-                              optionValueOf(option) === optionValueOf(choice)
-                            }
-                            label={`${modalityText(choice.modality)}, ${durationText(choice.durationMinutes)}`}
-                          />
-                        ))}
-                      </FieldGroup>
-                      <Cluster>
-                        <Button variant="secondary" type="submit">
-                          Choose this option
-                        </Button>
-                      </Cluster>
-                    </Stack>
-                  </ChoiceForm>
-                  {view.path === "scheduled" && option !== null ? (
-                    view.slotStarts.length === 0 ? (
-                      <Text>{NO_TIMES}</Text>
-                    ) : (
-                      <ChoiceForm action="/client/requests/new">
-                        <input
-                          type="hidden"
-                          name="referral"
-                          value={view.referralId}
-                        />
-                        <input
-                          type="hidden"
-                          name="option"
-                          value={optionValueOf(option)}
-                        />
-                        <Stack>
-                          {/* DEV-001 pass 10 (PASS3 N-C12, C-PROF-2;
-                              Profile.dc.html 135-175): the same start times
-                              as the design's month calendar and day column,
-                              grouped by the viewer's day; the field is still
-                              "slot", one radio per start. */}
-                          <FieldGroup legend="Start time" hint={CHOOSE_TIME}>
-                            <SlotCalendar
-                              heading="Date and time"
-                              slots={view.slotStarts}
-                              selected={view.slotStart}
-                              initialDay={day}
-                              dayForm="request-review-days"
-                            />
-                          </FieldGroup>
-                          <Cluster>
-                            <Button variant="secondary" type="submit">
-                              Choose this time
-                            </Button>
-                          </Cluster>
-                        </Stack>
-                      </ChoiceForm>
-                    )
-                  ) : null}
-                </>
-              )}
-            </section>
-          </div>
-          <aside
-            className="panel l-p24-possticky-t20"
-            aria-labelledby="request-review-price"
-          >
-            <p className="h4 l-fs16" id="request-review-price">
-              Price
-            </p>
-            {quote !== null && option !== null && quote.status === "priced" ? (
-              <>
+                  </div>
+                )}
+              </section>
+            </div>
+            <aside
+              className="panel l-p24-possticky-t20 rz-rq-aside"
+              aria-labelledby="request-review-price"
+            >
+              <p className="h4 l-fs16" id="request-review-price">
+                Price
+              </p>
+              {offer === null || price === null ? (
+                <p className="sm muted l-mt14">
+                  The price is shown once your choice is complete and current.
+                </p>
+              ) : (
                 <div className="stack l-g10-mt14">
                   <PriceRow
-                    label={`Attorney's price · ${durationText(option.durationMinutes)}`}
+                    label={`Attorney fee · ${durationText(offer.durationMinutes)}`}
                   >
-                    {moneyText(quote.listedPriceMinor, quote.currency)}
+                    {moneyText(price.minor, price.currency)}
                   </PriceRow>
-                  <PriceRow label="Client fee">
-                    {moneyText(quote.clientFeeMinor, quote.currency)}
-                  </PriceRow>
-                  <PriceRow label="Other required fees">
-                    {moneyText(quote.otherFeeMinor, quote.currency)}
-                  </PriceRow>
-                  <div className="row between l-pt12-bt1-solid-line">
-                    <span className="sm l-fw600">Total</span>
-                    <span className="h4 num l-fs20">
-                      {moneyText(quote.totalMinor, quote.currency)}
-                    </span>
-                  </div>
                   <span className="xs subtle">
-                    {QUOTE_NOTE} The price is held for{" "}
-                    {validityText(quote.validitySeconds)} after you confirm.
-                  </span>
-                  <span className="xs subtle">
-                    <LocalZoneLabel />. {SERVER_TIME_DECIDES_NOTE}
+                    The Rosuno client fee, any other required fees and the total
+                    are calculated once you choose your legal matter, before
+                    anything is sent.
                   </span>
                 </div>
-                <div className="stack l-g10-mt18-p14-r12-bgpaper">
-                  {/* DEV-001 pass 3 (N-C2, section 1.1): what happens when
-                      the client sends, without a fixed time (the deadline
-                      shown after sending is the stored one). */}
-                  <span className="xs subtle">
-                    {view.path === "instant"
-                      ? `When you send, you go straight to payment. ${firstOf(view.attorneyName)} sees your request once your payment is checked, and then has a few minutes to respond.`
-                      : `When you send, you go straight to payment. The time you choose is held while ${firstNameOf(view.attorneyName) ?? "the attorney"} reviews your request. It’s confirmed only if they accept.`}{" "}
-                    {view.path === "instant" ? null : (
-                      <span className="ph">[Hold period — per policy]</span>
-                    )}
-                  </span>
-                </div>
-                <div className="l-mt16">
-                  <ConfirmRequestForm
-                    referralId={view.referralId}
-                    path={view.path}
-                    modality={option.modality}
-                    durationMinutes={option.durationMinutes}
-                    slotStart={view.slotStart}
-                    messageMaximum={view.messageMaximum}
-                  />
-                </div>
-              </>
-            ) : (
-              <p className="sm muted l-mt14">
-                {view.options.length === 0
-                  ? PRICING_NOT_AVAILABLE
-                  : option === null
-                    ? CHOOSE_OPTION
-                    : quote === null
-                      ? CHOOSE_TIME
-                      : quote.status === "priced"
-                        ? null
-                        : quoteStatusText(quote.status)}
-              </p>
-            )}
-          </aside>
+              )}
+            </aside>
+          </div>
         </div>
       </div>
     </SitePage>

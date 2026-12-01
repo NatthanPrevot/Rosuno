@@ -219,14 +219,16 @@ test("E2E-D11. the staff verification record: one prefix per heading, UTC times,
 
 test("E2E-D3-D5-D13. the layout corrections: wrapping card facts, the calm Overview with Availability, long account values, one Account and Sign out, the request title on phones and the Talk Now title", () => {
   const product = read("app/styles/product.css");
-  // D3: a long card fact wraps inside its column.
+  // D3: a long card fact wraps inside its column (DEV-001 release 6, pass
+  // 17b re-pin: on a phone, where the card is narrow; above it the
+  // reference's own nowrap and the short "Licensed in" line).
   assert.match(
     product,
-    /\.acard \.info \.i \{\n {2}align-items: flex-start;\n {2}white-space: normal;\n\}/,
+    /@media \(max-width: 700px\) \{\n {2}\.acard \.info \.i \{\n {4}align-items: flex-start;\n {4}white-space: normal;\n {2}\}/,
   );
   assert.match(
     product,
-    /\.acard \.info \.i > span \{\n {2}min-width: 0;\n {2}overflow-wrap: anywhere;\n\}/,
+    /\n {2}\.acard \.info \.i > span \{\n {4}min-width: 0;\n {4}overflow-wrap: anywhere;\n {2}\}\n\}/,
   );
   // D5: a long account value wraps.
   assert.match(

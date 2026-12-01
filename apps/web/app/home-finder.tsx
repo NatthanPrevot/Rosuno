@@ -340,7 +340,7 @@ export function HomeFinder({ practiceAreas, jurisdictions }: HomeFinderProps) {
               <span className="xs subtle">
                 Based on your words only — you decide what fits.
               </span>
-              <AppLink className="link xs l-fs13" href="/client/intakes">
+              <AppLink className="link xs l-fs13" href="/find-an-attorney/help">
                 <CompassIcon />
                 Help me find an attorney
               </AppLink>
@@ -386,7 +386,7 @@ export function HomeFinder({ practiceAreas, jurisdictions }: HomeFinderProps) {
             )}
             <div className="ft">
               <span className="xs subtle">Not sure which one fits?</span>
-              <AppLink className="link xs l-fs13" href="/client/intakes">
+              <AppLink className="link xs l-fs13" href="/find-an-attorney/help">
                 <CompassIcon />
                 Help me find an attorney
               </AppLink>
@@ -487,7 +487,7 @@ export function HomeFinder({ practiceAreas, jurisdictions }: HomeFinderProps) {
           </span>
         )}
         <span className="fsep" aria-hidden="true" />
-        <AppLink className="fopt" href="/client/intakes">
+        <AppLink className="fopt" href="/find-an-attorney/help">
           <CompassIcon />
           Help me find an attorney
         </AppLink>

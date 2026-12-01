@@ -288,8 +288,16 @@ test("P17A-2. the shared link is next/link: no prefetch while visible, a prefetc
     workspace,
     /export function PageSwitch\([\s\S]*?scroll=\{false\}/,
   );
+  // DEV-001 release 6 (pass 17b) re-pin: the profile's Talk now and
+  // Schedule tabs are the booking panel's own client state (buttons of the
+  // reference's tablist), kept in the address with the history's
+  // replaceState: no navigation and no scroll jump at all.
   const profile = codeOf(read("src/presentation/attorney-profile.tsx"));
-  assert.equal(profile.match(/scroll=\{false\}\s*replace/g).length, 2);
+  assert.doesNotMatch(profile, /rz-book-tabs|book=|scroll=\{false\}/);
+  const panel = codeOf(read("src/presentation/booking-panel.tsx"));
+  assert.equal(panel.match(/\brole="tab"/g).length, 2);
+  assert.equal(panel.match(/window\.history\.replaceState\(/g).length, 1);
+  assert.doesNotMatch(panel, /router\.replace\(|<AppLink\b/);
 });
 
 // ---------------------------------------------------------------------------
@@ -342,10 +350,6 @@ test("P17A-3. every GET form is the shared AppForm (next/form, never prefetched,
       "src/presentation/home-available.tsx",
       '<AppForm action="/#available" className="rz-seg-scroll">',
     ],
-    [
-      "src/presentation/profile-booking.tsx",
-      '<AppForm className="rz-book" action={action} onChange={follow}',
-    ],
   ]) {
     assert.ok(flat(read(file)).includes(open), file);
   }
@@ -356,9 +360,7 @@ test("P17A-3. every GET form is the shared AppForm (next/form, never prefetched,
     "app/staff/policies/page.tsx": 1,
     "app/staff/finance/summary/page.tsx": 1,
     "app/staff/audit/page.tsx": 1,
-    "app/client/requests/new/page.tsx": 2,
     "src/presentation/directory-filters.tsx": 1,
-    "src/presentation/profile-booking.tsx": 1,
     "src/presentation/home-available.tsx": 1,
     // The shared submit button itself.
     "src/presentation/app-link.tsx": 1,
@@ -378,12 +380,17 @@ test("P17A-3. every GET form is the shared AppForm (next/form, never prefetched,
     ).length;
   }
   // 134 server-action submits, and the design system's SubmitButton drawing
-  // FormSubmit.
-  assert.equal(shared, 135);
-  // The GET forms' submits sit inside AppForm or the choice form.
-  assert.match(
+  // FormSubmit (DEV-001 release 6, pass 17b re-pin: and the booking panel's
+  // Continue, a server-action submit; the Review's two GET choice forms are
+  // gone: the Review chooses nothing, it shows exactly the choice made).
+  assert.equal(shared, 136);
+  assert.doesNotMatch(
     flat(read("app/client/requests/new/page.tsx")),
-    /<ChoiceForm action="\/client\/requests\/new">/,
+    /<ChoiceForm\b|type="submit"/,
+  );
+  assert.match(
+    flat(read("src/presentation/booking-panel.tsx")),
+    /<form action=\{formAction\} className="rz-bp-continue">[\s\S]*?<FormSubmit\b/,
   );
   // A first-party page is never opened by assigning the window's location
   // (the signed download and the appearance preview bridge remain).

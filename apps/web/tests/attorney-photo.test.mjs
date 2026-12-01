@@ -850,6 +850,11 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
   for (const file of [
     "src/presentation/attorney-card.tsx",
     "app/attorneys/[attorney]/page.tsx",
+    // DEV-001 release 6 (pass 17b) re-pin: the profile screen the page and
+    // the dialog draw, the dialog itself and the Review's attorney line.
+    "app/attorneys/[attorney]/profile-screen.tsx",
+    "app/@modal/(.)attorneys/[attorney]/page.tsx",
+    "app/client/requests/new/page.tsx",
     // DEV-001 pass 15c: the shared public profile the page and the editor's
     // preview draw.
     "src/presentation/attorney-profile.tsx",
@@ -864,10 +869,16 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
     assert.doesNotMatch(code, /<img\b|style=\{|dangerouslySetInnerHTML/, file);
   }
   // DEV-001 pass 15c: the public profile page draws the photo through the
-  // shared profile, which draws it only through the portrait.
+  // shared profile, which draws it only through the portrait (DEV-001
+  // release 6, pass 17b re-pin: through the profile screen the page and the
+  // dialog share; the Review's attorney line through the portrait).
   assert.match(
-    codeOf(read("app/attorneys/[attorney]/page.tsx")),
+    codeOf(read("app/attorneys/[attorney]/profile-screen.tsx")),
     /<AttorneyProfile\b[\s\S]*photoUrl: photos\.get\(attorney\) \?\? null,/,
+  );
+  assert.match(
+    codeOf(read("app/client/requests/new/page.tsx")),
+    /<AttorneyPortrait name=\{name\} photoUrl=\{photoUrl\} \/>/,
   );
   for (const file of [
     "src/presentation/attorney-card.tsx",
@@ -882,9 +893,18 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
   ]) {
     assert.match(codeOf(read(file)), /<AttorneyPortrait\b/, file);
   }
-  // One public photo read per page of results.
+  // One public photo read per page of results (DEV-001 release 6, pass 17b
+  // re-pin: the profile's read is the profile screen's, which the page and
+  // the dialog share; the Review reads the one attorney's photo once in each
+  // of its two forms).
+  assert.equal(
+    codeOf(read("app/client/requests/new/page.tsx")).match(
+      /resolvePublicPhotoPaths\(/g,
+    ).length,
+    2,
+  );
   for (const file of [
-    "app/attorneys/[attorney]/page.tsx",
+    "app/attorneys/[attorney]/profile-screen.tsx",
     "app/find-an-attorney/page.tsx",
   ]) {
     assert.equal(

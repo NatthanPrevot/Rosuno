@@ -56,7 +56,6 @@ import {
   profilePathFor,
   resolveAreaPresentations,
   resolveDirectory,
-  selectionPath,
   type AreaPresentation,
   type DirectoryView,
   type FilterOption,
@@ -331,21 +330,18 @@ function AvailableNow({
                   aria-label={`${index + 1} of ${entries.length}`}
                   key={entry.attorneyId}
                 >
+                  {/* DEV-001 release 6 (pass 17b): the canonical card with
+                      the page's card facts (lengths, prices, types, the
+                      first bookable start and the rating), as Browse. */}
                   <AttorneyCard
                     entry={entry}
                     jurisdictionName={jurisdiction.name}
                     photoUrl={photos.get(entry.attorneyId) ?? null}
                     filteredArea={area?.name ?? null}
                     profileHref={profilePathFor(entry.attorneyId, seen)}
-                    talkNowHref={selectionPath({
-                      ...seen,
-                      requestPath: "instant",
-                    })}
-                    scheduleHref={
-                      entry.scheduledAvailability
-                        ? selectionPath({ ...seen, requestPath: "scheduled" })
-                        : null
-                    }
+                    details={ready?.details.get(entry.attorneyId) ?? null}
+                    lengths={ready?.options?.durations ?? null}
+                    rating={ready?.ratings.get(entry.attorneyId) ?? null}
                   />
                 </div>
               );
@@ -651,7 +647,7 @@ function BrowseByIssue({
           <>
             <div className="panel stack l-p32-32-28 l-mt44 rz-issues-empty">
               <p className="h3">No legal issues are listed yet.</p>
-              <AppLink className="link sm" href="/client/intakes">
+              <AppLink className="link sm" href="/find-an-attorney/help">
                 <CompassIcon />
                 Help me find an attorney
               </AppLink>

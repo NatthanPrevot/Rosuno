@@ -64,6 +64,11 @@ const INTAKE = id(401);
 const REFERRAL = id(801);
 const OTHER_REFERRAL = id(802);
 const REQUEST = id(901);
+// DEV-001 release 6 (pass 17b): the Referral's attorney and jurisdiction.
+const ATTORNEY = id(501);
+const JURISDICTION = id(601);
+// An instant as the Review checks it (ISO 8601, UTC).
+const ISO = (timestamp) => new Date(timestamp).toISOString();
 const T = (hour, minute = 0) =>
   `2026-11-20T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00+00:00`;
 
@@ -92,10 +97,24 @@ const OPTIONS = [
   { modality: "synthetic_video", duration_minutes: 60 },
 ];
 
+// DEV-001 release 6 (pass 17b) re-pin: the attorney's public start times
+// (public_attorney_booking_starts), which the fake answers for the range
+// asked; the Review checks exactly the chosen start against them.
 const STARTS = [
   { slot_start: T(10), slot_end: T(10, 30) },
   { slot_start: T(10, 30), slot_end: T(11) },
 ];
+
+function bookingRow(overrides = {}) {
+  return {
+    referral_id: REFERRAL,
+    attorney_id: ATTORNEY,
+    jurisdiction_id: JURISDICTION,
+    request_path: "scheduled",
+    requestable: true,
+    ...overrides,
+  };
+}
 
 function previewRow(overrides = {}) {
   return {
@@ -164,6 +183,7 @@ function harness(overrides = {}) {
     ],
     review: [reviewRow()],
     options: OPTIONS,
+    booking: [bookingRow()],
     starts: STARTS,
     preview: [previewRow()],
     request: [requestRow()],
@@ -219,9 +239,24 @@ function harness(overrides = {}) {
         calls.push(["options", referral]);
         return rows(state.options);
       },
-      slotStarts: async (referral, modality, duration) => {
-        calls.push(["slotStarts", referral, modality, duration]);
-        return rows(state.starts);
+      // DEV-001 release 6 (pass 17b) re-pin: no request_slot_starts; the
+      // Referral's attorney and jurisdiction, and the public start times of
+      // the range asked (the end the start plus 30 minutes, as STARTS).
+      booking: async (referral) => {
+        calls.push(["booking", referral]);
+        return state.booking === null ? UNREADABLE : rows(state.booking);
+      },
+      bookingStarts: async (input) => {
+        calls.push(["bookingStarts", input]);
+        return state.starts === null
+          ? UNREADABLE
+          : rows(
+              state.starts.filter(
+                (start) =>
+                  Date.parse(start.slot_start) >= Date.parse(input.from) &&
+                  Date.parse(start.slot_start) < Date.parse(input.to),
+              ),
+            );
       },
       preview: async (input) => {
         calls.push(["preview", input]);
@@ -274,11 +309,14 @@ const query = (values) => requestReviewQueryOf(values);
 // The review page
 // ---------------------------------------------------------------------------
 
-test("S6-1. the review query reads only its three values: the Referral is required, and a present but malformed option or start time is reported as invalid, never broadened", () => {
+// DEV-001 release 6 (pass 17b) re-pin: and the listed price shown with the
+// choice; the start may also be the panel's UTC minute ("YYYYMMDDHHMM").
+test("S6-1. the review query reads only its four values: the Referral is required, and a present but malformed option, start time or price is reported as invalid, never broadened", () => {
   assert.deepEqual(query({ referral: REFERRAL }), {
     referralId: REFERRAL,
     option: null,
     slotStart: null,
+    price: null,
   });
   assert.deepEqual(
     query({ referral: REFERRAL, option: "synthetic_video-30", slot: T(10) }),
@@ -286,8 +324,45 @@ test("S6-1. the review query reads only its three values: the Referral is requir
       referralId: REFERRAL,
       option: { modality: "synthetic_video", durationMinutes: 30 },
       slotStart: T(10),
+      price: null,
     },
   );
+  assert.deepEqual(
+    query({
+      referral: REFERRAL,
+      option: "synthetic_video-30",
+      slot: "202611201030",
+      price: "5000-xts",
+    }),
+    {
+      referralId: REFERRAL,
+      option: { modality: "synthetic_video", durationMinutes: 30 },
+      slotStart: "2026-11-20T10:30:00.000Z",
+      price: { minor: 5000, currency: "XTS" },
+    },
+  );
+  for (const price of [
+    "5000",
+    "5000-XTS",
+    "0-xts",
+    "05000-xts",
+    "5000-xt",
+    "1000000000001-xts",
+    ["5000-xts", "5000-xts"],
+  ]) {
+    assert.equal(
+      query({ referral: REFERRAL, price }).price,
+      "invalid",
+      String(price),
+    );
+  }
+  for (const slot of ["202611201060", "202611311000", "20261120103"]) {
+    assert.equal(
+      query({ referral: REFERRAL, slot }).slotStart,
+      "invalid",
+      slot,
+    );
+  }
   for (const referral of [
     undefined,
     "x",
@@ -417,11 +492,18 @@ test("S6-3. with no priced option (the shipped price-source seam) the review is 
   );
   assert.equal(view.status, "ready");
   assert.deepEqual(view.options, []);
-  assert.equal(view.choice, "none");
+  // DEV-001 release 6 (pass 17b) re-pin: nothing chosen is said, never
+  // chosen for the client; the Referral's attorney and jurisdiction are read.
+  assert.deepEqual(view.notice, { kind: "incomplete" });
   assert.equal(view.quote, null);
+  assert.deepEqual(view.booking, {
+    attorneyId: ATTORNEY,
+    jurisdictionId: JURISDICTION,
+  });
   assert.deepEqual(calls, [
     ["review", REFERRAL],
     ["options", REFERRAL],
+    ["booking", REFERRAL],
   ]);
   for (const options of [
     [{ modality: "Synthetic", duration_minutes: 30 }],
@@ -440,25 +522,26 @@ test("S6-3. with no priced option (the shipped price-source seam) the review is 
   }
 });
 
-test("S6-4. a choice must be one of the options offered (and, scheduled, one of the start times offered); only a complete choice asks for the database's quote, with exactly the checked values; the quote's refusals become fixed views and a malformed quote is unavailable", async () => {
-  // Scheduled: option, then time, then the quote.
+// DEV-001 release 6 (pass 17b) re-pin (decision register row 39; hosted E2E
+// r119 D1): the Review lists no start times; it checks exactly the start
+// chosen (the public start times of the Referral's attorney for that option
+// over the minute that starts there) and the price shown with the choice,
+// and says what changed instead of choosing for the client.
+test("S6-4. a choice must be one of the options offered and, scheduled, exactly a start still bookable; only a complete, current choice asks for the database's quote, with exactly the checked values; a changed time or price is a notice, never a substitute; the quote's refusals become fixed views and a malformed quote is unavailable", async () => {
+  // Scheduled without its start: nothing more is read.
   const offered = harness();
   const optionOnly = await resolveRequestReview(
     offered.sources,
     query({ referral: REFERRAL, option: "synthetic_video-30" }),
   );
-  assert.equal(optionOnly.choice, "option");
-  assert.deepEqual(optionOnly.slotStarts, [
-    { start: T(10), end: T(10, 30) },
-    { start: T(10, 30), end: T(11) },
-  ]);
+  assert.deepEqual(optionOnly.notice, { kind: "incomplete" });
+  assert.deepEqual(optionOnly.option, {
+    modality: "synthetic_video",
+    durationMinutes: 30,
+  });
   assert.equal(optionOnly.quote, null);
-  assert.deepEqual(offered.calls.at(-1), [
-    "slotStarts",
-    REFERRAL,
-    "synthetic_video",
-    30,
-  ]);
+  assert.equal("slotStarts" in optionOnly, false);
+  assert.deepEqual(offered.calls.at(-1), ["booking", REFERRAL]);
   const complete = harness();
   const view = await resolveRequestReview(
     complete.sources,
@@ -468,8 +551,9 @@ test("S6-4. a choice must be one of the options offered (and, scheduled, one of 
       slot: T(10, 30),
     }),
   );
-  assert.equal(view.choice, "complete");
-  assert.equal(view.slotStart, T(10, 30));
+  assert.equal(view.notice, null);
+  assert.equal(view.slotStart, ISO(T(10, 30)));
+  assert.deepEqual(view.price, { minor: 5000, currency: "XTS" });
   assert.deepEqual(view.quote, {
     status: "priced",
     validitySeconds: 900,
@@ -479,36 +563,102 @@ test("S6-4. a choice must be one of the options offered (and, scheduled, one of 
     totalMinor: 5175,
     currency: "XTS",
   });
-  assert.deepEqual(complete.calls.at(-1), [
-    "preview",
-    {
-      referralId: REFERRAL,
-      path: "scheduled",
-      modality: "synthetic_video",
-      durationMinutes: 30,
-      slotStart: T(10, 30),
-    },
+  assert.deepEqual(complete.calls.slice(-2), [
+    [
+      "bookingStarts",
+      {
+        attorneyId: ATTORNEY,
+        jurisdictionId: JURISDICTION,
+        modality: "synthetic_video",
+        durationMinutes: 30,
+        from: ISO(T(10, 30)),
+        to: ISO(T(10, 31)),
+      },
+    ],
+    [
+      "preview",
+      {
+        referralId: REFERRAL,
+        path: "scheduled",
+        modality: "synthetic_video",
+        durationMinutes: 30,
+        slotStart: ISO(T(10, 30)),
+      },
+    ],
   ]);
-  // Not offered: the option, or the start time; no quote is asked for.
-  for (const values of [
-    { option: "synthetic_video-90" },
-    { option: "synthetic_text-30" },
-    { option: "bad option" },
-    { option: "synthetic_video-30", slot: T(12) },
-    { option: "synthetic_video-30", slot: "noon" },
-    { slot: T(10) },
+  // The price shown with the choice: the same price is no notice; another
+  // is said (from the price shown to the price now), with nothing chosen
+  // for the client.
+  const same = await resolveRequestReview(
+    harness().sources,
+    query({
+      referral: REFERRAL,
+      option: "synthetic_video-30",
+      slot: "202611201030",
+      price: "5000-xts",
+    }),
+  );
+  assert.equal(same.notice, null);
+  const changed = await resolveRequestReview(
+    harness().sources,
+    query({
+      referral: REFERRAL,
+      option: "synthetic_video-30",
+      slot: T(10, 30),
+      price: "4500-xts",
+    }),
+  );
+  assert.deepEqual(changed.notice, {
+    kind: "price-changed",
+    from: { minor: 4500, currency: "XTS" },
+    to: { minor: 5000, currency: "XTS" },
+  });
+  assert.deepEqual(changed.price, { minor: 4500, currency: "XTS" });
+  assert.equal(changed.slotStart, ISO(T(10, 30)));
+  // Not offered: the option, or exactly that start; no quote is asked for
+  // and nothing else is chosen.
+  for (const [values, kind] of [
+    [{ option: "synthetic_video-90" }, "option-unavailable"],
+    [{ option: "synthetic_text-30" }, "option-unavailable"],
+    [{ option: "bad option" }, "invalid"],
+    [{ option: "synthetic_video-30", slot: T(12) }, "slot-unavailable"],
+    [{ option: "synthetic_video-30", slot: T(10, 15) }, "slot-unavailable"],
+    [{ option: "synthetic_video-30", slot: "noon" }, "invalid"],
+    [{ option: "synthetic_video-30", price: "50" }, "invalid"],
+    [{ slot: T(10) }, "incomplete"],
   ]) {
     const refused = harness();
     const answer = await resolveRequestReview(
       refused.sources,
       query({ referral: REFERRAL, ...values }),
     );
-    assert.equal(answer.choice, "invalid", JSON.stringify(values));
+    assert.deepEqual(answer.notice, { kind }, JSON.stringify(values));
     assert.equal(answer.quote, null);
     assert.equal(
       refused.calls.some((c) => c[0] === "preview"),
       false,
     );
+    if (kind === "slot-unavailable") {
+      assert.equal(answer.slotStart, ISO(values.slot));
+    }
+  }
+  // A start that cannot be checked now (the starts or the Referral's
+  // attorney unreadable) is said, never assumed.
+  for (const overrides of [{ starts: null }, { booking: null }]) {
+    const unverified = await resolveRequestReview(
+      harness(overrides).sources,
+      query({
+        referral: REFERRAL,
+        option: "synthetic_video-30",
+        slot: T(10),
+      }),
+    );
+    assert.deepEqual(
+      unverified.notice,
+      { kind: "unverified" },
+      JSON.stringify(overrides),
+    );
+    assert.equal(unverified.quote, null);
   }
   // Instant: no start time is read; a start time is invalid.
   const instantHarness = harness({
@@ -518,13 +668,13 @@ test("S6-4. a choice must be one of the options offered (and, scheduled, one of 
     instantHarness.sources,
     query({ referral: REFERRAL, option: "synthetic_audio-30" }),
   );
-  assert.equal(instantView.choice, "complete");
+  assert.equal(instantView.notice, null);
   assert.equal(
-    instantHarness.calls.some((c) => c[0] === "slotStarts"),
+    instantHarness.calls.some((c) => c[0] === "bookingStarts"),
     false,
   );
   assert.equal(instantHarness.calls.at(-1)[1].slotStart, null);
-  assert.equal(
+  assert.deepEqual(
     (
       await resolveRequestReview(
         harness({ review: [reviewRow({ request_path: "instant" })] }).sources,
@@ -534,8 +684,8 @@ test("S6-4. a choice must be one of the options offered (and, scheduled, one of 
           slot: T(10),
         }),
       )
-    ).choice,
-    "invalid",
+    ).notice,
+    { kind: "invalid" },
   );
   // Refusals and malformed quotes.
   for (const [outcome, status] of [
@@ -596,13 +746,19 @@ test("S6-4. a choice must be one of the options offered (and, scheduled, one of 
 // Creation
 // ---------------------------------------------------------------------------
 
-test("S6-5. confirming a request checks every field once, the verified client and the environment binding, sends exactly the checked values, and reports only the database's fixed outcome", async () => {
+// DEV-001 release 6 (pass 17b) re-pin (decision register row 39): the form
+// also sends the listed price and the total the Review showed; before the
+// write, exactly the start chosen must still be bookable and the database's
+// quote must still be that price and total, or nothing is sent.
+test("S6-5. confirming a request checks every field once, the verified client, exactly the start chosen, the price and total shown and the environment binding, sends exactly the checked values, and reports only the database's fixed outcome", async () => {
   const valid = {
     referral: REFERRAL,
     path: "scheduled",
     modality: "synthetic_video",
     duration: "30",
     slot: T(10),
+    price: "5000-xts",
+    total: "5175-xts",
   };
   const { sources, calls } = harness();
   assert.deepEqual(await createConsultationRequest(sources, form(valid)), {
@@ -621,6 +777,75 @@ test("S6-5. confirming a request checks every field once, the verified client an
       message: null,
     },
   ]);
+  // The checks before the write: exactly the start, then the quote.
+  assert.deepEqual(
+    calls.filter((c) => c[0] === "bookingStarts" || c[0] === "preview"),
+    [
+      [
+        "bookingStarts",
+        {
+          attorneyId: ATTORNEY,
+          jurisdictionId: JURISDICTION,
+          modality: "synthetic_video",
+          durationMinutes: 30,
+          from: ISO(T(10)),
+          to: ISO(T(10, 1)),
+        },
+      ],
+      [
+        "preview",
+        {
+          referralId: REFERRAL,
+          path: "scheduled",
+          modality: "synthetic_video",
+          durationMinutes: 30,
+          slotStart: T(10),
+        },
+      ],
+    ],
+  );
+  // A start no longer bookable, or a price or total no longer the quote's:
+  // nothing is sent, and the client is told.
+  for (const [overrides, fields, status] of [
+    [{ starts: [STARTS[1]] }, valid, "slot-unavailable"],
+    [{}, { ...valid, slot: T(12) }, "slot-unavailable"],
+    [{ starts: null }, valid, "unavailable"],
+    [{ booking: null }, valid, "unavailable"],
+    [{}, { ...valid, price: "4500-xts" }, "price-changed"],
+    [{}, { ...valid, total: "5100-xts" }, "price-changed"],
+    [
+      { preview: [previewRow({ attorney_listed_price_minor: 5100 })] },
+      valid,
+      "price-changed",
+    ],
+    [
+      { preview: [previewRow({ currency_code: "XXX" })] },
+      { ...valid, price: "5000-xts", total: "5175-xts" },
+      "price-changed",
+    ],
+    [
+      { preview: [REFUSED_PREVIEW("price_unavailable")] },
+      valid,
+      "pricing-unavailable",
+    ],
+    [
+      { preview: [REFUSED_PREVIEW("duration_not_permitted")] },
+      valid,
+      "option-unavailable",
+    ],
+    [{ preview: [] }, valid, "unavailable"],
+  ]) {
+    const stopped = harness(overrides);
+    assert.deepEqual(
+      await createConsultationRequest(stopped.sources, form(fields)),
+      { status },
+      JSON.stringify([overrides, fields]),
+    );
+    assert.equal(
+      stopped.calls.some((c) => c[0] === "createRequest"),
+      false,
+    );
+  }
   const answer = (outcome, problem = null) => ({
     kind: "answer",
     outcome,
@@ -674,6 +899,14 @@ test("S6-5. confirming a request checks every field once, the verified client an
     (({ slot: _s, ...rest }) => rest)(valid),
     { ...valid, path: "instant" },
     (({ modality: _m, ...rest }) => rest)(valid),
+    // DEV-001 release 6 (pass 17b): the price and total shown, each once,
+    // each a price with its currency, in one currency.
+    (({ price: _p, ...rest }) => rest)(valid),
+    (({ total: _t, ...rest }) => rest)(valid),
+    { ...valid, price: "5000" },
+    { ...valid, total: "5175-XTS" },
+    { ...valid, price: ["5000-xts", "5000-xts"] },
+    { ...valid, total: "5175-usd" },
   ]) {
     const fresh = harness();
     assert.deepEqual(
@@ -1086,6 +1319,8 @@ test("S6-10. wording: no S6 label, message or page text recommends, ranks or mat
     "intake-not-ready",
     "already-requested",
     "slot-unavailable",
+    // DEV-001 release 6 (pass 17b) re-pin: the price shown changed.
+    "price-changed",
     "not-available",
     "option-unavailable",
     "pricing-unavailable",
@@ -1126,6 +1361,48 @@ test("S6-10. wording: no S6 label, message or page text recommends, ranks or mat
   ]) {
     texts.push(labels.quoteStatusText(status));
   }
+  // DEV-001 release 6 (pass 17b) re-pin: the Review's notices, in the
+  // reference's words ("This time is no longer available", "The price for
+  // this consultation changed from $X to $Y"), never a substitute.
+  for (const notice of [
+    { kind: "incomplete" },
+    { kind: "invalid" },
+    { kind: "option-unavailable" },
+    { kind: "slot-unavailable" },
+    { kind: "unverified" },
+    {
+      kind: "price-changed",
+      from: { minor: 9000, currency: "USD" },
+      to: { minor: 9500, currency: "USD" },
+    },
+  ]) {
+    const text = labels.noticeText(notice);
+    assert.match(text, /Nothing (?:has been|was) sent|not one of the options/);
+    texts.push(text);
+  }
+  assert.ok(
+    labels
+      .noticeText({ kind: "slot-unavailable" })
+      .startsWith("This time is no longer available."),
+  );
+  assert.ok(
+    labels
+      .noticeText({
+        kind: "price-changed",
+        from: { minor: 9000, currency: "USD" },
+        to: { minor: 9500, currency: "USD" },
+      })
+      .startsWith("The price for this consultation changed from $90 to $95."),
+  );
+  assert.equal(labels.listPriceText(9000, "USD"), "$90");
+  assert.equal(labels.listPriceText(9250, "USD"), "$92.50");
+  assert.equal(
+    labels.lengthPriceText([
+      { minor: 9000, currency: "USD" },
+      { minor: 7500, currency: "USD" },
+    ]),
+    "from $75",
+  );
   assert.equal(labels.requestMessage({ status: "idle" }), null);
   assert.equal(labels.withdrawMessage({ status: "idle" }), null);
   const pageFiles = [
@@ -1189,59 +1466,54 @@ test("S6-11. the request routes are exactly the review page, the request page, t
   ]);
   const review = codeOf(read("app/client/requests/new/page.tsx"));
   assert.match(review, /await connection\(\);/);
-  // DEV-001 (journey fixes): without a Referral the page sends the client
-  // to the guided start (Legal matters); with a single option it loads that
-  // option (both addresses fixed or rebuilt from checked values).
-  assert.match(
-    review,
-    /const query = requestReviewQueryOf\(await searchParams\);\n {2}if \(query\.referralId === null\) \{\n {4}redirect\("\/client\/intakes"\);\n {2}\}\n {2}const view = await resolveRequestReview\(REQUEST_SOURCES, query\);\n {2}if \(view\.status === "not-found"\) \{\n {4}notFound\(\);\n {2}\}/,
-  );
-  assert.equal(review.match(/\bredirect\(/g).length, 2);
+  // DEV-001 (journey fixes): without a Referral or a selection the page
+  // sends the client to the guided start (Legal matters). DEV-001 release 6
+  // (pass 17b) re-pin: with the selection's own values (the booking
+  // continuation's), the Review of that choice before its legal matter is
+  // chosen; a malformed Referral is not found (every address fixed or
+  // rebuilt from checked values).
   assert.ok(
     review.includes(
-      "redirect(reviewPathWith(view.referralId, optionValueOf(view.options[0])));",
+      'const query = requestReviewQueryOf(values);\n  if (query.referralId === null) {\n    if (values.referral !== undefined) {\n      notFound();\n    }',
     ),
   );
-  // The choice forms are plain first-party GETs of this page, carrying only
-  // the Referral, the option and the start time. DEV-001: each is the
-  // choice form that applies a choice as soon as it is made (a GET of the
-  // same page; its button stays for a browser without script).
-  assert.deepEqual(review.match(/<ChoiceForm\b[^>]*>/g), [
-    '<ChoiceForm action="/client/requests/new">',
-    '<ChoiceForm action="/client/requests/new">',
-  ]);
-  assert.equal(review.match(/<form\b/g), null);
-  const choiceForm = read("src/presentation/choice-form.tsx");
-  assert.match(choiceForm, /^"use client";\n/);
-  // DEV-001 release 6 (pass 17a) re-pin: the GET form is the shared AppForm
-  // (next/form: a GET of the page through the App Router, a plain GET
-  // without script; it never takes a method).
-  assert.ok(choiceForm.includes("<AppForm action={action} onChange={choose}>"));
-  assert.equal(choiceForm.match(/<form\b/g), null);
-  // DEV-001 pass 10 (PASS3 N-C12; the owner's UI/UX design's month calendar
-  // and day column): the start time radios moved into the slot calendar
-  // the second choice form renders; the page itself names the same four
-  // fields, the calendar exactly the one start time field ("slot"), and its
-  // dates belong to no form (an id that names no form element), so the
-  // second form still submits exactly the Referral, the option and the start.
-  assert.deepEqual(
-    [...review.matchAll(/\bname="([^"]+)"/g)].map((m) => m[1]),
-    ["referral", "option", "referral", "option"],
+  assert.ok(
+    review.includes(
+      '    if (values.attorney === undefined) {\n      redirect("/client/intakes");\n    }\n    return <ChoiceReview session={shell.session} values={values} />;\n  }\n  const view = await resolveRequestReview(REQUEST_SOURCES, query);\n  if (view.status === "not-found") {\n    notFound();\n  }',
+    ),
   );
-  assert.equal(review.match(/<SlotCalendar\b/g)?.length, 1);
-  assert.ok(review.includes('dayForm="request-review-days"'));
-  assert.doesNotMatch(review, /id="request-review-days"/);
-  const calendar = codeOf(read("src/presentation/slot-calendar.tsx"));
-  assert.match(read("src/presentation/slot-calendar.tsx"), /^"use client";\n/);
-  assert.deepEqual(
-    [...calendar.matchAll(/\bname="([^"]+)"/g)].map((m) => m[1]),
-    ["slot"],
+  assert.ok(
+    review.includes(
+      "const view = await resolveBookingReview(DISCOVERY_SOURCES, selection, choice);",
+    ),
   );
-  assert.ok(calendar.includes('dayName="slot-day"'));
-  assert.ok(calendar.includes("form={dayForm ?? undefined}"));
-  assert.ok(calendar.includes("event.stopPropagation();"));
-  assert.doesNotMatch(calendar, /<form\b|\bstyle=|dangerouslySetInnerHTML/);
-  assert.ok(review.includes("{PRICING_NOT_AVAILABLE}"));
+  assert.deepEqual(
+    [...review.matchAll(/\bredirect\(([^)]*)\)/g)].map((m) => m[1]),
+    ['"/client/intakes"', "view.signInHref"],
+  );
+  // DEV-001 release 6 (pass 17b) re-pin (decision register row 39): the
+  // Review chooses nothing (no choice form, no calendar, no start list); it
+  // shows exactly the choice made, and its chooser after a notice or "Edit"
+  // is the profile's own booking panel, whose Continue opens this page for
+  // the same Referral with the new choice. The only form fields are the
+  // message (the confirmation form's, by its form attribute) and the
+  // confirmation's own.
+  assert.doesNotMatch(
+    review,
+    /<ChoiceForm\b|<SlotCalendar\b|slotStarts|<form\b|\bname="/,
+  );
+  assert.equal(review.match(/<BookingPanel\b/g)?.length, 1);
+  assert.ok(
+    review.includes(
+      'continuation={{ kind: "review", referralId, path }}',
+    ),
+  );
+  assert.ok(review.includes("syncAddress={false}"));
+  assert.match(
+    review,
+    /\{view\.options\.length === 0\n\s+\? PRICING_NOT_AVAILABLE/,
+  );
+  assert.ok(review.includes("{noticeText(notice)}"));
   const detail = codeOf(read("app/client/requests/[request]/page.tsx"));
   assert.match(detail, /await connection\(\);/);
   assert.match(
@@ -1286,11 +1558,15 @@ test("S6-11. the request routes are exactly the review page, the request page, t
   );
   const confirm = read("app/client/requests/new/forms.tsx");
   assert.match(confirm, /^"use client";\n/);
-  // MVP-001 S6 PS-A3: and the optional message.
+  // MVP-001 S6 PS-A3: and the optional message (DEV-001 release 6, pass
+  // 17b re-pin: in the page's left column, the same form's field by its form
+  // attribute; and the listed price and the total shown).
   assert.deepEqual(
     [...codeOf(confirm).matchAll(/\bname="([^"]+)"/g)].map((m) => m[1]),
-    ["referral", "path", "modality", "duration", "slot", "message"],
+    ["message", "referral", "path", "modality", "duration", "slot", "price", "total"],
   );
+  assert.ok(codeOf(confirm).includes("form={FORM_ID}"));
+  assert.ok(codeOf(confirm).includes("<form action={action} id={FORM_ID}>"));
   const withdraw = read("app/client/requests/[request]/forms.tsx");
   assert.match(withdraw, /^"use client";\n/);
   // MVP-001 S7: the payment authorization form posts exactly the Request id
@@ -1308,8 +1584,9 @@ test("S6-11. the request routes are exactly the review page, the request page, t
     "src/application/consultation-request.ts",
     "src/presentation/request-labels.ts",
     "src/infrastructure/requests/consultation-request-adapter.ts",
-    // DEV-001 pass 10: the review page's slot calendar too.
-    "src/presentation/slot-calendar.tsx",
+    // DEV-001 release 6 (pass 17b) re-pin: the Review of a choice before its
+    // legal matter (the slot calendar is gone).
+    "src/application/booking-review.ts",
   ]) {
     const code = codeOf(read(file));
     assert.doesNotMatch(
@@ -1339,11 +1616,14 @@ test("S6-11. the request routes are exactly the review page, the request page, t
 // ---------------------------------------------------------------------------
 
 test("S6-12. PS-A3: an optional message is read as the client typed it (CRLF as LF, blank as none), counted in code points, checked by the server action against the maximum the database reports before anything is written (none: not permitted; over: too long; over the 20,000 ceiling: too long before anything is read), sent as given, and the database's own message refusals are reported", async () => {
+  // DEV-001 release 6 (pass 17b) re-pin: with the price and total shown.
   const valid = {
     referral: REFERRAL,
     path: "instant",
     modality: "synthetic_video",
     duration: "30",
+    price: "5000-xts",
+    total: "5175-xts",
   };
   // A blank entry is no message: no review read, nothing sent as a message.
   const blank = harness();
@@ -1361,8 +1641,9 @@ test("S6-12. PS-A3: an optional message is read as the client typed it (CRLF as 
     false,
   );
   assert.equal(blank.calls.at(-1)[1].message, null);
-  // Within the maximum: the review is read first, then the binding, then the
-  // write with the message as typed.
+  // Within the maximum: the review is read first, then (DEV-001 release 6,
+  // pass 17b re-pin) the quote checked against the price shown, then the
+  // binding, then the write with the message as typed.
   const fits = harness({
     review: [reviewRow({ message_maximum_characters: 12 })],
   });
@@ -1375,7 +1656,7 @@ test("S6-12. PS-A3: an optional message is read as the client typed it (CRLF as 
   );
   assert.deepEqual(
     fits.calls.map((c) => c[0]),
-    ["review", "environmentIdentity", "createRequest"],
+    ["review", "preview", "environmentIdentity", "createRequest"],
   );
   assert.equal(fits.calls.at(-1)[1].message, "Hello\nthere");
   // Code points, as the database counts characters.
@@ -1508,13 +1789,18 @@ test("S6-13. PS-A3: the review carries the database's message maximum, a Request
     assert.equal(shown.tone, "warning");
     assert.match(shown.body, /Nothing was requested/);
   }
+  // DEV-001 release 6 (pass 17b) re-pin: the reference's message field
+  // ("Anything the attorney should know?", its count "n / max") shares the
+  // draft with the Send button, which cannot send over the maximum.
   const confirm = codeOf(read("app/client/requests/new/forms.tsx"));
   for (const fragment of [
     "const used = messageLength(draft);",
+    'const used = messageLength(shared?.draft ?? "");',
     "disabled={pending || over > 0}",
-    '{messageMaximum === null ? (\n            <Text tone="muted">{NO_MESSAGE}</Text>',
-    "{messageCount(used, messageMaximum)}",
-    "errors={over > 0 ? messageOverBy(over) : undefined}",
+    'if (messageMaximum === null) {\n    return <p className="sm muted">{NO_MESSAGE}</p>;\n  }',
+    "{`${used} / ${messageMaximum}`}",
+    "? messageOverBy(over)",
+    "aria-invalid={over > 0 ? true : undefined}",
   ]) {
     assert.ok(confirm.includes(fragment), fragment);
   }

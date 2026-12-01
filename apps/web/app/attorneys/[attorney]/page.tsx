@@ -34,171 +34,69 @@
 // the panel (the Schedule tab's calendar shows them). The attorney is named
 // by the display name as recorded, never its first word. The reads, the
 // selection, its checks and every address are unchanged.
+//
+// DEV-001 release 6 (pass 17b; the owner's directive: the expanded profile
+// layout with independent profile and booking-panel scrolling, the calendar,
+// date and available-time selection; decision register row 39): opened from
+// Browse or Home the profile is the reference's dialog over the list (the
+// intercepting route app/@modal/(.)attorneys/[attorney]); a direct link
+// opens this page, whose profile frame keeps a fixed height so the profile
+// and its booking panel still scroll on their own. Both draw the shared
+// ProfileScreen: the panel is client state with the database's own bookable
+// start times, and its Continue carries exactly the choice to the booking
+// continuation (sign-in when needed, then the Review).
 
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
 import { connection } from "next/server";
 
-import { resolvePublicPhotoPaths } from "../../../src/application/attorney-photo.ts";
-import { optionValueOf } from "../../../src/application/consultation-request.ts";
-import {
-  directoryPathOf,
-  profileContextOf,
-  profilePathFor,
-  profileSelectionOf,
-  resolveAttorneyProfile,
-  selectionFields,
-} from "../../../src/application/discovery.ts";
-import { SELECTION_PATH } from "../../../src/application/sign-in-continuation.ts";
-import { resolvePublicReviews } from "../../../src/application/reviews.ts";
 import { getShellView } from "../../../src/application/shell.ts";
-import { PUBLIC_REVIEW_SOURCES } from "../../../src/infrastructure/consultations/completion-adapter.ts";
-import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discovery-adapter.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../src/infrastructure/identity/server-session-source.ts";
-import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
-import { ATTORNEY_PHOTO_SOURCES } from "../../../src/infrastructure/professional/attorney-photo-adapter.ts";
-import { AttorneyProfile } from "../../../src/presentation/attorney-profile.tsx";
-import { Alert, AppLink } from "../../../src/presentation/design-system.tsx";
-import { ProfileBookingForm } from "../../../src/presentation/profile-booking.tsx";
-import {
-  modalityText,
-  moneyText,
-} from "../../../src/presentation/request-labels.ts";
+import { AppLink } from "../../../src/presentation/design-system.tsx";
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../sign-in/actions.ts";
 import { siteSessionFor } from "../../site-session.ts";
+import {
+  ProfileScreen,
+  ProfileUnavailable,
+  type ProfileQuery,
+} from "./profile-screen.tsx";
 
 export const metadata: Metadata = {
   title: "Attorney profile",
 };
-
-// DEV-001 pass 10 (PASS3 C-PROF-1): the booking panel's tab, the profile's
-// own "book" query value: exactly "instant" or "scheduled", else none (the
-// panel then asks how to talk, as before).
-function bookOf(value: string | string[] | undefined) {
-  return value === "instant" || value === "scheduled" ? value : null;
-}
 
 export default async function AttorneyProfilePage({
   params,
   searchParams,
 }: {
   readonly params: Promise<{ readonly attorney: string }>;
-  readonly searchParams: Promise<{
-    readonly jurisdiction?: string | string[];
-    readonly practice_area?: string | string[];
-    readonly availability?: string | string[];
-    readonly page?: string | string[];
-    readonly modality?: string | string[];
-    readonly duration?: string | string[];
-    readonly max_price?: string | string[];
-    // DEV-001 pass 10: the booking panel's tab.
-    readonly book?: string | string[];
-  }>;
+  readonly searchParams: Promise<ProfileQuery>;
 }) {
   await connection();
   const { attorney } = await params;
-  const { jurisdiction, book: bookValue, ...seen } = await searchParams;
-  const view = await resolveAttorneyProfile(
-    DISCOVERY_SOURCES,
-    attorney,
-    jurisdiction,
-  );
-  if (view.status === "not-found") {
-    notFound();
-  }
+  const query = await searchParams;
   const shell = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);
   // DEV-001 pass 15c: a staff member's header offers the staff workspace.
   const session = await siteSessionFor(shell);
-  if (view.status !== "ready") {
-    await logRequestEvent("warn", "discovery.view_unavailable", {
-      route: "/attorneys/[attorney]",
-      outcome: view.status,
-    });
-    return (
-      <SitePage session={session} signOut={signOut}>
-        <section className="wrap pg l-pt28 rz-section-end">
-          <h1 className="h2 l-fs40" data-rz="profile.title" id="profile-title">
-            Attorney profile
-          </h1>
-          <div className="l-mt24">
-            <Alert tone="error" title="Something went wrong" role="alert">
-              This profile could not be shown right now. Please try again later.
-            </Alert>
-          </div>
-        </section>
-      </SitePage>
-    );
-  }
-  const { profile, jurisdictionId, offers } = view;
-  const [reviews, photos] = await Promise.all([
-    resolvePublicReviews(PUBLIC_REVIEW_SOURCES, attorney),
-    resolvePublicPhotoPaths(ATTORNEY_PHOTO_SOURCES, [attorney]),
-  ]);
-  // DEV-001 pass 15c: the attorney's display name as recorded, never its
-  // first word.
-  const name = profile.displayName;
-  const context = profileContextOf(seen, jurisdictionId);
-  const directory =
-    context !== null
-      ? directoryPathOf(context)
-      : jurisdictionId === null
-        ? "/find-an-attorney"
-        : `/find-an-attorney?jurisdiction=${jurisdictionId}`;
-  const talkNow =
-    jurisdictionId !== null && profile.availableNow
-      ? profileSelectionOf(attorney, jurisdictionId, context, "instant")
-      : null;
-  const schedule =
-    jurisdictionId !== null && profile.windows.length > 0
-      ? profileSelectionOf(attorney, jurisdictionId, context, "scheduled")
-      : null;
-  // DEV-001 pass 10 (PASS3 C-PROF-1): the booking panel's tab, only for a
-  // path the attorney offers now, and each tab's address (this profile, its
-  // context and the tab).
-  const asked = bookOf(bookValue);
-  const book =
-    (asked === "instant" && talkNow !== null) ||
-    (asked === "scheduled" && schedule !== null)
-      ? asked
-      : null;
-  const tabHref = (path: "instant" | "scheduled") =>
-    `${
-      context !== null
-        ? profilePathFor(attorney, context)
-        : `/attorneys/${attorney}?jurisdiction=${jurisdictionId}`
-    }&book=${path}#booking`;
-  const booking =
-    book === "instant" ? talkNow : book === null ? null : schedule;
-  // The attorney's public offers as the panel's lengths: the Review page's
-  // own option value, the length, the type and the listed price.
-  const bookingOptions = offers.map((offer) =>
-    Object.freeze({
-      value: optionValueOf(offer),
-      length: `${offer.durationMinutes} min`,
-      type: modalityText(offer.modality),
-      price: moneyText(offer.listedPriceMinor, offer.currency),
-    }),
-  );
   return (
     <SitePage session={session} signOut={signOut}>
       <section className="wrap pg l-pt28 rz-section-end rz-profile">
-        <nav className="crumbs" aria-label="Breadcrumb">
-          <AppLink href="/">Home</AppLink>
-          <span aria-hidden="true">/</span>
-          <AppLink href={directory}>Find an attorney</AppLink>
-          <span aria-hidden="true">/</span>
-          <span className="l-cink" aria-current="page">
-            {name}
-          </span>
-        </nav>
-        {/* DEV-001 pass 15c: the shared public profile (the profile editor's
-            preview is the same component), from the public reads' own
-            answers; the panel's tabs, choices and form are this profile's
-            own addresses and the selection page's plain GET form. */}
-        <AttorneyProfile
-          titleId="profile-title"
-          title={
+        <ProfileScreen
+          attorney={attorney}
+          query={query}
+          frame="page"
+          before={(name, directoryHref) => (
+            <nav className="crumbs" aria-label="Breadcrumb">
+              <AppLink href="/">Home</AppLink>
+              <span aria-hidden="true">/</span>
+              <AppLink href={directoryHref}>Find an attorney</AppLink>
+              <span aria-hidden="true">/</span>
+              <span className="l-cink" aria-current="page">
+                {name}
+              </span>
+            </nav>
+          )}
+          title={(name) => (
             <h1
               className="h2 l-fs32-mt12"
               data-rz="profile.title"
@@ -206,46 +104,21 @@ export default async function AttorneyProfilePage({
             >
               {name}
             </h1>
+          )}
+          unavailable={
+            <>
+              <h1
+                className="h2 l-fs40"
+                data-rz="profile.title"
+                id="profile-title"
+              >
+                Attorney profile
+              </h1>
+              <div className="l-mt24">
+                <ProfileUnavailable />
+              </div>
+            </>
           }
-          content={{
-            name,
-            headline: profile.headline,
-            bio: profile.bio,
-            yearsExperience: profile.yearsExperience,
-            practiceAreas: profile.practiceAreas,
-            areaDetails: view.areaDetails,
-            licensedIn: profile.jurisdictions.map((j) => j.name),
-            availableNow: profile.availableNow,
-            nextOpening: profile.windows[0]?.startsAt ?? null,
-            offers,
-            photoUrl: photos.get(attorney) ?? null,
-            reviews,
-          }}
-          booking={{
-            jurisdictionKnown: jurisdictionId !== null,
-            talkNowHref: talkNow === null ? null : tabHref("instant"),
-            scheduleHref: schedule === null ? null : tabHref("scheduled"),
-            current: booking === null ? null : book,
-            directoryHref: directory,
-            form:
-              booking !== null && book !== null ? (
-                <ProfileBookingForm
-                  action={SELECTION_PATH}
-                  fields={selectionFields(booking)}
-                  path={book}
-                  name={name}
-                  options={bookingOptions}
-                  windows={
-                    book === "scheduled"
-                      ? profile.windows.map((window) => ({
-                          start: window.startsAt,
-                          end: window.endsAt,
-                        }))
-                      : []
-                  }
-                />
-              ) : null,
-          }}
         />
       </section>
     </SitePage>

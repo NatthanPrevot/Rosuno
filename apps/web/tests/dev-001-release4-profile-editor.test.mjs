@@ -140,8 +140,10 @@ test("R4-PE1. the editor holds the form's own values and posts the same fields t
   assert.ok(forms.includes("displayName: name,"));
   assert.ok(forms.includes("headline: trimmed(headline),"));
   assert.ok(forms.includes("yearsExperience: yearsShown,"));
-  assert.ok(forms.includes("talkNowHref={null}"));
-  assert.ok(forms.includes("scheduleHref={null}"));
+  // DEV-001 release 6 (pass 17b) re-pin: no booking link: the shared card
+  // is inert in the preview.
+  assert.ok(forms.includes("interactive={false}"));
+  assert.doesNotMatch(forms, /talkNowHref|scheduleHref|selectionPath/);
   assert.doesNotMatch(forms, /style=\{|dangerouslySetInnerHTML/);
 });
 

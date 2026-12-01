@@ -55,7 +55,8 @@ const NOT_A_PAGE: readonly RegExp[] = Object.freeze([
   /^\/appearance(?:[/?#]|$)/,
   /^\/auth(?:[/?#]|$)/,
   /^\/build-info(?:[/?#]|$)/,
-  /^\/attorneys\/[^/?#]+\/photo(?:[/?#]|$)/,
+  // DEV-001 release 6 (pass 17b): and the booking panel's start times.
+  /^\/attorneys\/[^/?#]+\/(?:photo|starts)(?:[/?#]|$)/,
   /^\/staff\/verification\/documents(?:[/?#]|$)/,
   /^\/_next(?:[/?#]|$)/,
   /^\/(?:fonts|images)(?:[/?#]|$)/,

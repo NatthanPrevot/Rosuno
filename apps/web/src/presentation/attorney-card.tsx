@@ -2,28 +2,46 @@
 // first, details below), bound to one public directory entry.
 //
 // Presentation only. Every value is the caller's: the database's own public
-// directory answer and the fixed first-party links built from it. No figure
-// the directory does not answer (rating, review count, price) is shown. The
-// portrait area shows the attorney's initials, or (DEV-001 pass 5, Feature 4)
-// the attorney's own published profile photo when the page has its address
-// from the public photo read. The availability wording is the directory's
-// own (discovery labels). DEV-001 pass 6: with the page's card facts (the
-// public offers and the first offered window, one batched public read), the
-// card shows each offered type, each offered length with its listed price
-// (the design's length chips; not a control: the length is chosen at
-// Review) and the next opening; nothing compares or ranks a price.
+// directory answer and the fixed first-party links built from it. The
+// portrait area shows the attorney's initials, or (DEV-001 pass 5, Feature
+// 4) the attorney's own published profile photo when the page has its
+// address from the public photo read. The availability wording is the
+// directory's own (discovery labels).
+//
+// DEV-001 release 6 (pass 17b; the owner's directive: "Restore the exact
+// established visual presentation from AttorneyCard.dc.html ... The
+// directory card, homepage card and profile preview should use shared
+// canonical components"): the reference card, shared unchanged by Home,
+// Browse and the attorney's own preview. Its information hierarchy is the
+// reference's: the name, the practice area, the headline (the reference's
+// focus line; the directory has no specializations), then the published
+// reviews' rating (only where published reviews exist: the database's own
+// count and average), the years in practice, "Licensed in" the jurisdiction
+// (the reference's scales icon) and each offered type; then one chip per
+// length (the jurisdiction's lengths: the listed price as "$90", "from $X"
+// when its types are priced differently, "Not offered" otherwise) as the
+// reference's radio group, and the reference's actions (AttorneyCardChoice:
+// Talk now or Schedule with View profile, each opening the profile's booking
+// panel with the chosen length; View profile alone when nothing can be
+// booked). Booking readiness, not listing, decides the state: "Available
+// now" only for an attorney available now with an offer, "Next opening"
+// only with a bookable start (the database's first bookable start), and
+// otherwise "Not taking bookings right now" with no bookable action.
+// Unavailable information is omitted, never invented. Nothing writes an
+// inline style.
 
-import { AppLink } from "./app-link.tsx";
-import { AttorneyPortrait } from "./attorney-portrait.tsx";
 import {
-  AVAILABLE_NOW,
-  NO_AVAILABILITY_SHOWN,
-  SCHEDULED_AVAILABILITY,
-} from "./discovery-labels.ts";
+  AttorneyCardChoice,
+  type CardStatus,
+} from "./attorney-card-choice.tsx";
+import { AttorneyPortrait } from "./attorney-portrait.tsx";
+import { AppLink } from "./app-link.tsx";
+import { AVAILABLE_NOW } from "./discovery-labels.ts";
 import { LocalTime } from "./local-time.tsx";
-import { modalityText, moneyText } from "./request-labels.ts";
+import { lengthPriceText, modalityText } from "./request-labels.ts";
 
-// DEV-001 pass 6: one listed attorney's public offers and next opening.
+// DEV-001 pass 6: one listed attorney's public offers and next opening
+// (DEV-001 release 6: the first bookable start).
 export type AttorneyCardDetails = {
   readonly nextWindowStart: string | null;
   readonly offers: readonly {
@@ -34,8 +52,11 @@ export type AttorneyCardDetails = {
   }[];
 };
 
-// The most length chips a card shows (the design's three columns).
-const MAX_LENGTH_CHIPS = 3;
+// DEV-001 release 6 (pass 17b): the published reviews' count and average.
+export type AttorneyCardRating = {
+  readonly count: number;
+  readonly average: number;
+};
 
 export type AttorneyCardEntry = {
   readonly attorneyId: string;
@@ -52,9 +73,6 @@ type AttorneyCardProps = {
   // The jurisdiction the visitor chose; its name is the licensing line.
   readonly jurisdictionName: string;
   readonly profileHref: string;
-  // The selection page for each request path the attorney offers now.
-  readonly talkNowHref: string | null;
-  readonly scheduleHref: string | null;
   // DEV-001 pass 5: the photo route's address of the attorney's published
   // profile photo, when there is one.
   readonly photoUrl?: string | null;
@@ -63,6 +81,13 @@ type AttorneyCardProps = {
   // DEV-001 hosted E2E r116 O-d: the legal issue the list is filtered to;
   // the card names it when the attorney practises it (else their first).
   readonly filteredArea?: string | null;
+  // DEV-001 release 6 (pass 17b): the jurisdiction's lengths (minutes), the
+  // chips' columns; without them, the attorney's offered lengths.
+  readonly lengths?: readonly number[] | null;
+  // DEV-001 release 6 (pass 17b): the published reviews' rating, if any.
+  readonly rating?: AttorneyCardRating | null;
+  // false in the attorney's own preview: nothing is a link or a control.
+  readonly interactive?: boolean;
 };
 
 // The practice area a card names: the list's filtered legal issue when the
@@ -76,9 +101,67 @@ export function cardAreaOf(
     : (practiceAreas[0] ?? null);
 }
 
+// The offered types in the database's own order, each once.
+export function offeredModalities(
+  details: AttorneyCardDetails | null,
+): readonly string[] {
+  return [...new Set((details?.offers ?? []).map((offer) => offer.modality))];
+}
+
+// DEV-001 release 6 (pass 17b; owner decision: one chip per length, the type
+// chosen separately): each length (the jurisdiction's, with every offered
+// one, ascending) with its listed price ("from" the lowest when its types
+// differ) or "Not offered".
+export function cardLengthsOf(
+  details: AttorneyCardDetails | null,
+  lengths: readonly number[] | null,
+): readonly {
+  readonly minutes: number;
+  readonly value: string;
+  readonly off: boolean;
+}[] {
+  const offers = details?.offers ?? [];
+  const all = [
+    ...new Set([
+      ...(lengths ?? []),
+      ...offers.map((offer) => offer.durationMinutes),
+    ]),
+  ].sort((a, b) => a - b);
+  return all.map((minutes) => {
+    const value = lengthPriceText(
+      offers
+        .filter((offer) => offer.durationMinutes === minutes)
+        .map((offer) => ({
+          minor: offer.listedPriceMinor,
+          currency: offer.currency,
+        })),
+    );
+    return Object.freeze({
+      minutes,
+      value: value ?? "Not offered",
+      off: value === null,
+    });
+  });
+}
+
+// DEV-001 release 6 (pass 17b): booking readiness, not listing.
+export function cardStatusOf(
+  entry: Pick<AttorneyCardEntry, "availableNow">,
+  details: AttorneyCardDetails | null,
+): CardStatus {
+  const offered = (details?.offers.length ?? 0) > 0;
+  if (entry.availableNow && offered) {
+    return "now";
+  }
+  return offered && (details?.nextWindowStart ?? null) !== null
+    ? "schedule"
+    : "off";
+}
+
 function CameraIcon() {
   return (
     <svg
+      className="cux-ico"
       width="15"
       height="15"
       viewBox="0 0 24 24"
@@ -98,6 +181,7 @@ function CameraIcon() {
 function PhoneIcon() {
   return (
     <svg
+      className="cux-ico"
       width="15"
       height="15"
       viewBox="0 0 24 24"
@@ -111,32 +195,6 @@ function PhoneIcon() {
       <path d="M5.6 3.5h2.9l1.6 4.1-2.1 1.3a11.2 11.2 0 0 0 7.1 7.1l1.3-2.1 4.1 1.6v2.9a2 2 0 0 1-2.2 2A16.6 16.6 0 0 1 3.6 5.7a2 2 0 0 1 2-2.2z" />
     </svg>
   );
-}
-
-// The offered types in the database's own order, each once.
-export function offeredModalities(
-  details: AttorneyCardDetails | null,
-): readonly string[] {
-  return [...new Set((details?.offers ?? []).map((offer) => offer.modality))];
-}
-
-// The length chips: each offer in the database's order (type, then length),
-// labelled with its length, and with its type when the attorney offers more
-// than one; at most three.
-export function lengthChips(details: AttorneyCardDetails | null): readonly {
-  readonly key: string;
-  readonly label: string;
-  readonly price: string;
-}[] {
-  const offers = details?.offers ?? [];
-  const several = offeredModalities(details).length > 1;
-  return offers.slice(0, MAX_LENGTH_CHIPS).map((offer) => ({
-    key: `${offer.modality}|${offer.durationMinutes}`,
-    label: several
-      ? `${offer.durationMinutes} min · ${modalityText(offer.modality)}`
-      : `${offer.durationMinutes} min`,
-    price: moneyText(offer.listedPriceMinor, offer.currency),
-  }));
 }
 
 function CalendarIcon() {
@@ -162,69 +220,76 @@ export function AttorneyCard({
   entry,
   jurisdictionName,
   profileHref,
-  talkNowHref,
-  scheduleHref,
   photoUrl = null,
   details = null,
   filteredArea = null,
+  lengths = null,
+  rating = null,
+  interactive = true,
 }: AttorneyCardProps) {
   const area = cardAreaOf(entry.practiceAreas, filteredArea);
-  const chips = lengthChips(details);
+  const status = cardStatusOf(entry, details);
   const next = details?.nextWindowStart ?? null;
+  const portrait = (
+    <>
+      <AttorneyPortrait name={entry.displayName} photoUrl={photoUrl} />
+      {status === "now" ? (
+        <span className="status now">
+          <span className="dot" />
+          {AVAILABLE_NOW}
+        </span>
+      ) : status === "schedule" && next !== null ? (
+        <span className="status">
+          <CalendarIcon />
+          Next opening
+          <span className="t">
+            <LocalTime at={next} style="slot" />
+          </span>
+        </span>
+      ) : (
+        <span className="status l-cmuted">
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="8" />
+            <path d="M8 12h8" />
+          </svg>
+          Not taking bookings right now
+        </span>
+      )}
+    </>
+  );
   return (
     <article
       className="rz acard"
       data-rz="directory.card"
       aria-label={entry.displayName}
     >
-      <AppLink
-        className="portrait rz-portrait"
-        href={profileHref}
-        tabIndex={-1}
-      >
-        <AttorneyPortrait name={entry.displayName} photoUrl={photoUrl} />
-        {entry.availableNow ? (
-          <span className="status now">
-            <span className="dot" />
-            {AVAILABLE_NOW}
-          </span>
-        ) : entry.scheduledAvailability ? (
-          next === null ? (
-            <span className="status">
-              <CalendarIcon />
-              {SCHEDULED_AVAILABILITY}
-            </span>
-          ) : (
-            <span className="status">
-              <CalendarIcon />
-              Next opening
-              <span className="t">
-                <LocalTime at={next} style="day-time" />
-              </span>
-            </span>
-          )
-        ) : (
-          <span className="status l-cmuted">
-            <svg
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="8" />
-              <path d="M8 12h8" />
-            </svg>
-            {NO_AVAILABILITY_SHOWN}
-          </span>
-        )}
-      </AppLink>
+      {interactive ? (
+        <AppLink
+          className="portrait rz-portrait"
+          href={profileHref}
+          tabIndex={-1}
+        >
+          {portrait}
+        </AppLink>
+      ) : (
+        <div className="portrait rz-portrait">{portrait}</div>
+      )}
       <div className="bd">
         <h3 className="name">
-          <AppLink href={profileHref}>{entry.displayName}</AppLink>
+          {interactive ? (
+            <AppLink href={profileHref}>{entry.displayName}</AppLink>
+          ) : (
+            entry.displayName
+          )}
         </h3>
         {area === null ? null : <p className="area">{area}</p>}
         {entry.headline === null ? null : (
@@ -233,6 +298,24 @@ export function AttorneyCard({
           </p>
         )}
         <div className="info">
+          {rating === null || rating.count < 1 ? null : (
+            <span className="i">
+              <svg
+                className="star"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="m12 2.8 2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z" />
+              </svg>
+              <span>
+                <b>{rating.average.toFixed(1)}</b>
+                {` · ${rating.count} ${rating.count === 1 ? "review" : "reviews"}`}
+              </span>
+            </span>
+          )}
           {entry.yearsExperience === null ? null : (
             <span className="i">
               <svg
@@ -268,53 +351,24 @@ export function AttorneyCard({
               strokeLinejoin="round"
               aria-hidden="true"
             >
-              <path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z" />
-              <circle cx="12" cy="9.5" r="2.5" />
+              <path d="M12 3v18M8 21h8M5 7h14M5 7l-2.5 6a3 3 0 0 0 5 0zM19 7l-2.5 6a3 3 0 0 0 5 0z" />
             </svg>
-            <span>Listed in {jurisdictionName}</span>
+            <span>Licensed in {jurisdictionName}</span>
           </span>
           {offeredModalities(details).map((modality) => (
-            <span className="i" key={modality}>
+            <span className="i cux-tyi" key={modality}>
               {/audio|phone/.test(modality) ? <PhoneIcon /> : <CameraIcon />}
               <span>{modalityText(modality)}</span>
             </span>
           ))}
         </div>
-        {chips.length === 0 ? null : (
-          <ul
-            className="dur rz-dur"
-            aria-label="Offered lengths and listed prices"
-          >
-            {chips.map((chip) => (
-              <li className="dopt rz-dopt" key={chip.key}>
-                <span className="tx">
-                  <span className="dl">{chip.label}</span>
-                  <span className="dv">{chip.price}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="acts">
-          {talkNowHref === null ? null : (
-            <AppLink className="btn btn-ink" href={talkNowHref}>
-              <span className="dot l-bg3ddc84" />
-              Talk now
-            </AppLink>
-          )}
-          {scheduleHref === null ? null : (
-            <AppLink
-              className={talkNowHref === null ? "btn btn-ink" : "btn btn-line"}
-              href={scheduleHref}
-            >
-              <CalendarIcon />
-              Schedule
-            </AppLink>
-          )}
-          <AppLink className="btn btn-line" href={profileHref}>
-            View profile
-          </AppLink>
-        </div>
+        <AttorneyCardChoice
+          name={entry.displayName}
+          lengths={cardLengthsOf(details, lengths)}
+          status={status}
+          profileHref={profileHref}
+          interactive={interactive}
+        />
       </div>
     </article>
   );

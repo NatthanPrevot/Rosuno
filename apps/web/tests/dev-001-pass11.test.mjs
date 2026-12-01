@@ -831,8 +831,11 @@ test("P11-8. the small items: Recent updates from the notification read the dash
   // has no booking links.
   const professional = codeOf(read("app/attorney/professional/page.tsx"));
   const editor = codeOf(read("app/attorney/professional/forms.tsx"));
-  assert.ok(editor.includes("talkNowHref={null}"));
-  assert.ok(editor.includes("scheduleHref={null}"));
+  // DEV-001 release 6 (pass 17b) re-pin: the shared card's actions are its
+  // own (links to the profile's booking panel); in the preview it is inert
+  // (interactive={false}: nothing is a link or a control).
+  assert.ok(editor.includes("interactive={false}"));
+  assert.doesNotMatch(editor, /talkNowHref|scheduleHref|selectionPath/);
   // DEV-001 release 5 (pass 16b): the preview's facts are built in the
   // shared module both the Public profile and the applicant workspace use.
   assert.ok(

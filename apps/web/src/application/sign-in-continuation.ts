@@ -20,6 +20,15 @@
 // ever chooses one of the options the database prices there, a date only
 // opens its calendar). Each is checked and rebuilt like the rest.
 //
+// DEV-001 release 6 (pass 17b; decision register row 39: the exact selected
+// date, time, duration, consultation type and applicable pricing stay
+// consistent throughout the booking journey): the panel's choice also
+// carries the exact start chosen (a UTC instant written as "YYYYMMDDHHMM")
+// and the listed price shown with it ("<minor units>-<currency>"), so the
+// Review page can show exactly that choice and say so when either changed;
+// both are checked and rebuilt like the rest, and the Review page decides
+// everything again on the server.
+//
 // DEV-001: without a continuation, sign-in goes to the fixed workspace route,
 // which decides on the server, from existing reads only, which workspace the
 // signed-in user lands on (src/application/workspace-routing.ts). The other
@@ -165,8 +174,9 @@ const SELECTION_KEYS = Object.freeze([
   "max_price",
 ]);
 
-// DEV-001 pass 10: the booking panel's choice keys a continuation may carry.
-const CHOICE_KEYS = Object.freeze(["option", "day"]);
+// DEV-001 pass 10: the booking panel's choice keys a continuation may carry
+// (DEV-001 release 6, pass 17b: and the exact start and the price shown).
+const CHOICE_KEYS = Object.freeze(["option", "day", "slot", "price"]);
 
 // A page number written plainly: 1 to 25, no sign, no leading zero.
 export function directoryPageOf(value: unknown): number | null {
@@ -253,15 +263,95 @@ export type BookingChoice = {
   // A calendar date ("YYYY-MM-DD") the Review page's calendar opens on, or
   // null.
   readonly day: string | null;
+  // DEV-001 release 6 (pass 17b): the exact start chosen, a UTC instant
+  // written "YYYYMMDDHHMM" (slotKeyOf), or null.
+  readonly slot: string | null;
+  // DEV-001 release 6 (pass 17b): the listed price shown with the choice,
+  // "<minor units>-<currency, lower case>" (priceKeyOf), or null.
+  readonly price: string | null;
 };
 
 export const NO_BOOKING_CHOICE: BookingChoice = Object.freeze({
   option: null,
   day: null,
+  slot: null,
+  price: null,
 });
 
 const BOOKING_OPTION = /^[a-z][a-z0-9_]{1,31}-[1-9][0-9]{0,3}$/;
 const CALENDAR_DAY = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
+// DEV-001 release 6 (pass 17b): a UTC minute, digits only (the
+// continuation's characters), and a listed price with its currency.
+const SLOT_KEY = /^([0-9]{4})([0-9]{2})([0-9]{2})([0-9]{2})([0-9]{2})$/;
+const PRICE_KEY = /^([1-9][0-9]{0,12})-([a-z]{3})$/;
+const MAX_PRICE_MINOR = 1_000_000_000_000;
+
+// The instant a slot key names (an ISO 8601 UTC string), or null when the
+// value is not a real UTC minute written "YYYYMMDDHHMM".
+export function slotInstantOf(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const match = SLOT_KEY.exec(value);
+  if (match === null) {
+    return null;
+  }
+  const [year, month, date, hour, minute] = match.slice(1).map(Number);
+  const at = new Date(Date.UTC(year, month - 1, date, hour, minute));
+  return at.getUTCFullYear() === year &&
+    at.getUTCMonth() === month - 1 &&
+    at.getUTCDate() === date &&
+    at.getUTCHours() === hour &&
+    at.getUTCMinutes() === minute
+    ? at.toISOString()
+    : null;
+}
+
+// An instant's slot key ("YYYYMMDDHHMM" in UTC), or null when it is not an
+// instant on a whole minute.
+export function slotKeyOf(instant: string): string | null {
+  const at = new Date(instant);
+  const time = at.getTime();
+  if (Number.isNaN(time) || time % 60000 !== 0) {
+    return null;
+  }
+  const iso = at.toISOString();
+  const key = `${iso.slice(0, 4)}${iso.slice(5, 7)}${iso.slice(8, 10)}${iso.slice(11, 13)}${iso.slice(14, 16)}`;
+  return slotInstantOf(key) === iso ? key : null;
+}
+
+export type PriceSnapshot = {
+  readonly minor: number;
+  readonly currency: string;
+};
+
+// The listed price a price key names, or null.
+export function priceOf(value: unknown): PriceSnapshot | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const match = PRICE_KEY.exec(value);
+  if (match === null) {
+    return null;
+  }
+  const minor = Number(match[1]);
+  return minor <= MAX_PRICE_MINOR
+    ? Object.freeze({ minor, currency: match[2].toUpperCase() })
+    : null;
+}
+
+// A listed price's key, or null when it is not one.
+export function priceKeyOf(minor: number, currency: string): string | null {
+  if (
+    !Number.isSafeInteger(minor) ||
+    minor < 1 ||
+    minor > MAX_PRICE_MINOR ||
+    !/^[A-Z]{3}$/.test(currency)
+  ) {
+    return null;
+  }
+  return `${minor}-${currency.toLowerCase()}`;
+}
 
 // Whether a value is a real calendar date written as "YYYY-MM-DD".
 export function isCalendarDay(value: unknown): value is string {
@@ -290,6 +380,8 @@ export function isCalendarDay(value: unknown): value is string {
 export function bookingChoiceFrom(values: {
   readonly option?: unknown;
   readonly day?: unknown;
+  readonly slot?: unknown;
+  readonly price?: unknown;
 }): BookingChoice | null {
   const absent = (value: unknown) => value === undefined || value === "";
   const option = absent(values.option)
@@ -302,19 +394,42 @@ export function bookingChoiceFrom(values: {
     : isCalendarDay(values.day)
       ? values.day
       : undefined;
-  if (option === undefined || day === undefined) {
+  // DEV-001 release 6 (pass 17b): the exact start and the price shown, each
+  // only with an option (a start or a price of no option is malformed).
+  const slot = absent(values.slot)
+    ? null
+    : slotInstantOf(values.slot) !== null && option !== null
+      ? (values.slot as string)
+      : undefined;
+  const price = absent(values.price)
+    ? null
+    : priceOf(values.price) !== null && option !== null
+      ? (values.price as string)
+      : undefined;
+  if (
+    option === undefined ||
+    day === undefined ||
+    slot === undefined ||
+    price === undefined
+  ) {
     return null;
   }
   return option === null && day === null
     ? NO_BOOKING_CHOICE
-    : Object.freeze({ option, day });
+    : Object.freeze({ option, day, slot, price });
 }
 
 // The choice as query parts (only those given), in a fixed order.
 export function bookingChoiceQuery(choice: BookingChoice): readonly string[] {
+  // DEV-001 release 6 (pass 17b): a choice of an earlier shape (no start or
+  // price) carries neither.
+  const slot = choice.slot ?? null;
+  const price = choice.price ?? null;
   return [
     ...(choice.option === null ? [] : [`option=${choice.option}`]),
     ...(choice.day === null ? [] : [`day=${choice.day}`]),
+    ...(slot === null ? [] : [`slot=${slot}`]),
+    ...(price === null ? [] : [`price=${price}`]),
   ];
 }
 
@@ -498,7 +613,8 @@ export function signInPathTo(path: string): string {
 export function continuationOf(value: unknown): string | null {
   // DEV-001 pass 6: the longest canonical selection (with a path and every
   // refinement) is under 300 characters; 400 keeps a margin (DEV-001 pass
-  // 10: with the booking choice, under 360).
+  // 10: with the booking choice, under 360; DEV-001 release 6, pass 17b:
+  // with the exact start and the price shown as well, at most 399).
   if (typeof value !== "string" || value.length > 400) {
     return null;
   }
@@ -526,8 +642,14 @@ export function continuationOf(value: unknown): string | null {
     values[key] = entry;
   }
   const selection = selectionFrom(values);
-  // DEV-001 pass 10: and the booking panel's choice, checked the same way.
-  const choice = bookingChoiceFrom({ option: values.option, day: values.day });
+  // DEV-001 pass 10: and the booking panel's choice, checked the same way
+  // (DEV-001 release 6, pass 17b: with the exact start and the price shown).
+  const choice = bookingChoiceFrom({
+    option: values.option,
+    day: values.day,
+    slot: values.slot,
+    price: values.price,
+  });
   return selection === null || choice === null
     ? null
     : selectionPathWith(selection, choice);

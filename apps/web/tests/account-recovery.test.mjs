@@ -2570,6 +2570,11 @@ test("32. recovery adds exactly two routes, no route handler, and leaves signup 
       "app/appearance/editor/route.ts",
       "app/appearance/theme.css/route.ts",
       "app/attorneys/[attorney]/photo/[asset]/route.ts",
+      // DEV-001 release 6 (pass 17b) re-pin: the booking panel's start times,
+      // admitted by its exact path; it knows nothing of recovery and imports
+      // only the discovery use case and adapter and the request logger
+      // (pinned below).
+      "app/attorneys/[attorney]/starts/route.ts",
       "app/auth/confirm/route.ts",
       "app/build-info/route.ts",
       "app/staff/verification/documents/[resource]/preview/route.ts", // DEV-001
@@ -2585,6 +2590,7 @@ test("32. recovery adds exactly two routes, no route handler, and leaves signup 
     "app/appearance/editor/route.ts",
     "app/appearance/theme.css/route.ts",
     "app/attorneys/[attorney]/photo/[asset]/route.ts",
+    "app/attorneys/[attorney]/starts/route.ts", // DEV-001 release 6
     "app/staff/verification/documents/[resource]/preview/route.ts", // DEV-001
   ]) {
     assert.doesNotMatch(
@@ -2622,6 +2628,12 @@ test("32. recovery adds exactly two routes, no route handler, and leaves signup 
       "../../../../../src/presentation/attorney-photo-delivery.ts",
     ],
   );
+  // DEV-001 release 6 (pass 17b) re-pin.
+  assert.deepEqual(importsOf(read("app/attorneys/[attorney]/starts/route.ts")), [
+    "../../../../src/application/discovery.ts",
+    "../../../../src/infrastructure/discovery/discovery-adapter.ts",
+    "../../../../src/infrastructure/observability/request-log.ts",
+  ]);
   // DEV-001 release 5, pass 16c.
   assert.deepEqual(
     importsOf(

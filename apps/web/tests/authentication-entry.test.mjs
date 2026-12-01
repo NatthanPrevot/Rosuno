@@ -1268,11 +1268,42 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
       // DEV-001 pass 5 (Feature 4): the attorney profile photo route, admitted
       // by its exact path; pinned below with the appearance routes.
       "app/attorneys/[attorney]/photo/[asset]/route.ts",
+      // DEV-001 release 6 (pass 17b) re-pin: the booking panel's start times,
+      // admitted by its exact path; pinned below with the photo route.
+      "app/attorneys/[attorney]/starts/route.ts",
       "app/auth/confirm/route.ts",
       "app/build-info/route.ts",
       "app/staff/verification/documents/[resource]/preview/route.ts", // DEV-001
     ],
   );
+  // DEV-001 release 6 (pass 17b) re-pin: the start-times route has no
+  // sign-out or session capability: it imports only the discovery use case,
+  // the discovery adapter and the request logger, names no cookie, session
+  // or authentication call itself, never ends a session, and answers GET
+  // only.
+  {
+    const route = "app/attorneys/[attorney]/starts/route.ts";
+    const startsSource = read(route);
+    assert.deepEqual(importsOf(startsSource), [
+      "../../../../src/application/discovery.ts",
+      "../../../../src/infrastructure/discovery/discovery-adapter.ts",
+      "../../../../src/infrastructure/observability/request-log.ts",
+    ]);
+    assert.doesNotMatch(
+      codeOf(startsSource),
+      /sign-in\/actions|signOut|sign-?out|\.auth\.|cookies|getSession|getClaims|getUser|supabase-server|server-session-source|next\/headers|\bimport\s*\(/i,
+      route,
+    );
+    assert.deepEqual(
+      [
+        ...codeOf(startsSource).matchAll(
+          /^export (?:async function|function|const) (\w+)/gm,
+        ),
+      ].map((match) => match[1]),
+      ["dynamic", "GET"],
+      route,
+    );
+  }
   // DEV-001: website & appearance studio: the two preview routes have no
   // sign-out or session capability either: each imports only the appearance
   // adapter and the appearance delivery module, names no cookie, session or

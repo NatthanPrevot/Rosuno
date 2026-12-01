@@ -15,8 +15,26 @@
 // sent; the server action and the database check the message again on their
 // own. Without a maximum no message field is offered and a fixed sentence
 // says so.
+//
+// DEV-001 release 6 (pass 17b; Request.dc.html 57-92; decision register row
+// 39): the message is the reference's "Anything the attorney should know?"
+// in the page's left column (the same form's field, by its form attribute,
+// sharing the draft with the Send button), and the form also posts the
+// listed price and the total the Review shows, which the action compares
+// with the database's quote before anything is sent. When the time is no
+// longer bookable or the price changed, nothing is sent: the page is drawn
+// again with its notice and the client chooses again (never another time or
+// price in their place).
 
-import { useActionState, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  createContext,
+  useActionState,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
 
 import {
   INITIAL_REQUEST_STATE,
@@ -26,16 +44,9 @@ import {
 import {
   ActionDestination,
   Alert,
-  Cluster,
-  Stack,
-  SubmitButton,
-  Text,
-  TextAreaField,
+  FormSubmit,
 } from "../../../../src/presentation/design-system.tsx";
 import {
-  MESSAGE_LABEL,
-  messageCount,
-  messageHint,
   messageOverBy,
   NO_MESSAGE,
   requestMessage,
@@ -45,6 +56,70 @@ import {
   type CreateRequestActionState,
 } from "../actions.ts";
 
+const FORM_ID = "request-confirm";
+
+const Draft = createContext<{
+  readonly draft: string;
+  readonly setDraft: (value: string) => void;
+} | null>(null);
+
+// The message draft shared by the message field and the Send button.
+export function RequestDraft({ children }: { readonly children: ReactNode }) {
+  const [draft, setDraft] = useState("");
+  return (
+    <Draft.Provider value={{ draft, setDraft }}>{children}</Draft.Provider>
+  );
+}
+
+// The reference's "Anything the attorney should know?" with its count.
+export function RequestMessageField({
+  messageMaximum,
+}: {
+  readonly messageMaximum: number | null;
+}) {
+  const shared = useContext(Draft);
+  const draft = shared?.draft ?? "";
+  if (messageMaximum === null) {
+    return <p className="sm muted">{NO_MESSAGE}</p>;
+  }
+  const used = messageLength(draft);
+  const over = Math.max(0, used - messageMaximum);
+  return (
+    <div className="fld">
+      <label htmlFor="request-message">
+        Anything the attorney should know?{" "}
+        <span className="opt-t">Optional</span>
+      </label>
+      <textarea
+        id="request-message"
+        className="ta"
+        name="message"
+        form={FORM_ID}
+        rows={5}
+        placeholder="A sentence or two about what’s going on and what you’d like to ask."
+        value={draft}
+        aria-describedby="request-message-count"
+        aria-invalid={over > 0 ? true : undefined}
+        onChange={(event) => shared?.setDraft(event.target.value)}
+      />
+      <div className="row between">
+        <span className="hint">
+          {over > 0
+            ? messageOverBy(over)
+            : "Plain text. It’s kept with your request as you write it."}
+        </span>
+        <span
+          className="hint num"
+          id="request-message-count"
+          aria-live="polite"
+        >
+          {`${used} / ${messageMaximum}`}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export function ConfirmRequestForm({
   referralId,
   path,
@@ -52,6 +127,8 @@ export function ConfirmRequestForm({
   durationMinutes,
   slotStart,
   messageMaximum,
+  price,
+  total,
 }: {
   readonly referralId: string;
   readonly path: RequestPath;
@@ -59,17 +136,31 @@ export function ConfirmRequestForm({
   readonly durationMinutes: number;
   readonly slotStart: string | null;
   readonly messageMaximum: number | null;
+  // DEV-001 release 6 (pass 17b): the listed price and the total shown
+  // ("<minor>-<currency>").
+  readonly price: string;
+  readonly total: string;
 }) {
+  const router = useRouter();
   const [state, action, pending] = useActionState<
     CreateRequestActionState,
     FormData
   >(createRequestAction, INITIAL_REQUEST_STATE);
-  const [draft, setDraft] = useState("");
-  const used = messageLength(draft);
+  const shared = useContext(Draft);
+  const used = messageLength(shared?.draft ?? "");
   const over = messageMaximum === null ? 0 : Math.max(0, used - messageMaximum);
   const message = requestMessage(state);
+  // The time or the price changed: the page again, with its notice.
+  useEffect(() => {
+    if (
+      state.status === "slot-unavailable" ||
+      state.status === "price-changed"
+    ) {
+      router.refresh();
+    }
+  }, [state, router]);
   return (
-    <Stack>
+    <div className="stack l-g10">
       {/* DEV-001 release 6 (pass 17a): the created Request's page, as the
           server answered it. */}
       <ActionDestination to={state.destination ?? null} />
@@ -82,56 +173,31 @@ export function ConfirmRequestForm({
           {message.body}
         </Alert>
       )}
-      <form action={action}>
-        <Stack>
-          <input type="hidden" name="referral" value={referralId} />
-          <input type="hidden" name="path" value={path} />
-          <input type="hidden" name="modality" value={modality} />
-          <input
-            type="hidden"
-            name="duration"
-            value={String(durationMinutes)}
-          />
-          {slotStart === null ? null : (
-            <input type="hidden" name="slot" value={slotStart} />
-          )}
-          {messageMaximum === null ? (
-            <Text tone="muted">{NO_MESSAGE}</Text>
-          ) : (
+      <form action={action} id={FORM_ID}>
+        <input type="hidden" name="referral" value={referralId} />
+        <input type="hidden" name="path" value={path} />
+        <input type="hidden" name="modality" value={modality} />
+        <input type="hidden" name="duration" value={String(durationMinutes)} />
+        {slotStart === null ? null : (
+          <input type="hidden" name="slot" value={slotStart} />
+        )}
+        <input type="hidden" name="price" value={price} />
+        <input type="hidden" name="total" value={total} />
+        {/* DEV-001 pass 3 (N-C1): one click sends the request and opens the
+            payment step. */}
+        <FormSubmit
+          className="btn btn-ink rz-rq-send"
+          disabled={pending || over > 0}
+          pendingLabel={
             <>
-              <TextAreaField
-                id="request-message"
-                name="message"
-                label={MESSAGE_LABEL}
-                hint={messageHint(messageMaximum)}
-                rows={5}
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                errors={over > 0 ? messageOverBy(over) : undefined}
-              />
-              <Text tone="muted">
-                <span id="request-message-count" aria-live="polite">
-                  {messageCount(used, messageMaximum)}
-                </span>
-              </Text>
+              <span className="spin" aria-hidden="true" />
+              <span>Checking availability…</span>
             </>
-          )}
-          <Cluster>
-            {/* DEV-001 pass 3 (N-C1): one click sends the request and opens
-                the payment step. */}
-            <SubmitButton variant="primary" disabled={pending || over > 0}>
-              {pending ? (
-                <>
-                  <span className="spin" aria-hidden="true" />
-                  Checking availability…
-                </>
-              ) : (
-                "Send request"
-              )}
-            </SubmitButton>
-          </Cluster>
-        </Stack>
+          }
+        >
+          <span>Send request</span>
+        </FormSubmit>
       </form>
-    </Stack>
+    </div>
   );
 }

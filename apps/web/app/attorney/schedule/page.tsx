@@ -50,7 +50,6 @@ import {
   type InstantView,
   type RuleView,
 } from "../../../src/application/attorney-schedule.ts";
-import { optionValueOf } from "../../../src/application/consultation-request.ts";
 import { isDate } from "../../../src/application/professional-records.ts";
 import {
   zonedDateOf,
@@ -88,11 +87,11 @@ import {
   Text,
 } from "../../../src/presentation/design-system.tsx";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
-import { ProfileBookingForm } from "../../../src/presentation/profile-booking.tsx";
 import {
-  modalityText,
-  moneyText,
-} from "../../../src/presentation/request-labels.ts";
+  BookingPanel,
+  panelLengthsOf,
+  panelTypesOf,
+} from "../../../src/presentation/booking-panel.tsx";
 import {
   clockLabelOf,
   minutesOf,
@@ -305,41 +304,40 @@ function ClientChooser({ listings }: { readonly listings: OwnListingsView }) {
   }
   const { listing, view } = shown;
   // DEV-001 pass 15c: the attorney's display name as recorded, never its
-  // first word.
+  // first word. DEV-001 release 6 (pass 17b): the public booking panel
+  // itself (BookingPanel), inert, with the real open times clients see.
   const name = view.profile.displayName;
-  const options = view.offers.map((offer) =>
-    Object.freeze({
-      value: optionValueOf(offer),
-      length: `${offer.durationMinutes} min`,
-      type: modalityText(offer.modality),
-      price: moneyText(offer.listedPriceMinor, offer.currency),
-    }),
-  );
+  const offers = view.offers;
   return (
     <div className="rz w-box aw-chooser">
       <aside
         className="pm2-r aw-chooser-panel"
         aria-label="Your booking panel, as clients see it"
       >
-        <div className="pm2-rh">
-          <div className="stack l-g2-pr48">
-            <p className="h4 l-fs17">Request a consultation</p>
-            <p className="xs subtle">
+        <BookingPanel
+          name={name}
+          attorneyId={view.profile.attorneyId}
+          jurisdictionId={listing.jurisdictionId}
+          offers={offers}
+          lengths={panelLengthsOf(view.options?.durations ?? null, offers)}
+          types={panelTypesOf(view.options?.modalities ?? null, offers)}
+          talkNow={false}
+          schedule={view.nextStart !== null && offers.length > 0}
+          nextOpening={view.nextStart}
+          initial={{
+            tab: "scheduled",
+            length: null,
+            type: null,
+            date: null,
+            slot: null,
+          }}
+          continuation={{ kind: "preview" }}
+          syncAddress={false}
+          footerNote={
+            <p className="xs subtle rz-bp-preview">
               {`As clients in ${listing.jurisdiction} see it · preview only`}
             </p>
-          </div>
-        </div>
-        <ProfileBookingForm
-          action="/attorney/schedule"
-          fields={[]}
-          path="scheduled"
-          name={name}
-          options={options}
-          windows={view.profile.windows.map((window) => ({
-            start: window.startsAt,
-            end: window.endsAt,
-          }))}
-          preview
+          }
         />
       </aside>
       {listed.length > 1 ? (

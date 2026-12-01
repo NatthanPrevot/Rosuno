@@ -16,6 +16,10 @@
 // to Review for exactly the Referral it created (the link stays for a page
 // without script). DEV-001 pass 10: with the profile booking panel's choice,
 // and each legal matter titled by its practice area (C-INT-2).
+//
+// DEV-001 release 6 (pass 17b): the Review's "Your legal matter" (the
+// selection page draws no form any more): the same form and action, the
+// choice carried exactly (option, start and the price shown).
 
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect } from "react";
@@ -60,10 +64,13 @@ export function SelectionForm({
   selection,
   choice,
   intakes,
+  submitLabel = "Continue to review",
 }: {
   readonly selection: Selection;
   readonly choice: BookingChoice;
   readonly intakes: readonly SelectableIntake[];
+  // DEV-001 release 6 (pass 17b): the Review's own words.
+  readonly submitLabel?: string;
 }) {
   const [state, action, pending] = useActionState(
     selectAttorneyAction,
@@ -193,7 +200,7 @@ export function SelectionForm({
             )}
             <Cluster>
               <SubmitButton variant="primary" disabled={pending}>
-                Continue to review
+                {submitLabel}
               </SubmitButton>
             </Cluster>
           </Stack>

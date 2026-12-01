@@ -164,21 +164,31 @@ test("SR-2. a selection from a profile records the context's filter and page wit
   );
 });
 
-test("SR-3. directory and home cards send the page's own filter and page, with the request path separately; Talk now and Schedule follow the attorney's own availability", () => {
+// DEV-001 release 6 (pass 17b) re-pin: the cards' Talk now and Schedule
+// open the profile's booking panel (the profile address with the page's own
+// filter and page, the tab and the chosen length), whose Continue sends the
+// selection with the request path separately; the card follows booking
+// readiness (cardStatusOf), and the panel's paths the profile's own.
+test("SR-3. directory and home cards send the page's own filter and page to the profile, with the request path separately in the panel; Talk now and Schedule follow the attorney's own booking readiness", () => {
   const directory = codeOf(read("app/find-an-attorney/page.tsx"));
   assert.match(
     directory,
     /const seen = \{\n\s+attorneyId: entry\.attorneyId,\n\s+jurisdictionId: jurisdiction\.id,\n\s+practiceAreaId: query\.practiceAreaId,\n\s+availability: query\.availability,\n\s+page: results\.page,\n\s+refinements: query\.refinements,/,
   );
+  assert.doesNotMatch(directory, /selectionPath\(|talkNowHref|scheduleHref/);
+  assert.match(directory, /profileHref=\{profilePathFor\(entry\.attorneyId, seen\)\}/);
+  const home = codeOf(read("app/page.tsx"));
+  assert.doesNotMatch(home, /selectionPath\(|talkNowHref|scheduleHref/);
+  assert.match(home, /profileHref=\{profilePathFor\(entry\.attorneyId, seen\)\}/);
+  const choice = codeOf(read("src/presentation/attorney-card-choice.tsx"));
   assert.match(
-    directory,
-    /entry\.availableNow\n\s+\? selectionPath\(\{ \.\.\.seen, requestPath: "instant" \}\)/,
+    choice,
+    /href: cardActionHref\(profileHref, "instant", chosen\)/,
   );
   assert.match(
-    directory,
-    /entry\.scheduledAvailability\n\s+\? selectionPath\(\{ \.\.\.seen, requestPath: "scheduled" \}\)/,
+    choice,
+    /href: cardActionHref\(profileHref, "scheduled", chosen\)/,
   );
-  assert.match(directory, /profileHref=\{profilePathFor\(/);
   // The card's path is never sent as the availability filter (the only
   // literal filter is the no-one-live state's "Show open times" directory
   // link, never a selection).
@@ -194,18 +204,18 @@ test("SR-3. directory and home cards send the page's own filter and page, with t
     directory,
     /href=\{directoryPathOf\(\{\n\s+\.\.\.context,\n\s+availability: "scheduled",\n\s+page: 1,\n\s+\}\)\}/,
   );
-  const profile = codeOf(read("app/attorneys/[attorney]/page.tsx"));
+  const profile = codeOf(read("app/attorneys/[attorney]/profile-screen.tsx"));
   assert.match(
     profile,
-    /const context = profileContextOf\(seen, jurisdictionId\);/,
+    /const context = profileContextOf\(\n\s+\{\n\s+practice_area: seen\.practice_area,\n\s+availability: seen\.availability,\n\s+page: seen\.page,\n\s+modality: seen\.modality,\n\s+duration: seen\.duration,\n\s+max_price: seen\.max_price,\n\s+\},\n\s+jurisdictionId,\n\s+\);/,
   );
   assert.match(
     profile,
-    /profileSelectionOf\(attorney, jurisdictionId, context, "instant"\)/,
+    /profileSelectionOf\(\n\s+attorney,\n\s+jurisdictionId,\n\s+context,\n\s+"instant",\n\s+\)/,
   );
   assert.match(
     profile,
-    /profileSelectionOf\(attorney, jurisdictionId, context, "scheduled"\)/,
+    /profileSelectionOf\(\n\s+attorney,\n\s+jurisdictionId,\n\s+context,\n\s+"scheduled",\n\s+\)/,
   );
   assert.doesNotMatch(profile, /availability: "(?:instant|scheduled)"/);
 });

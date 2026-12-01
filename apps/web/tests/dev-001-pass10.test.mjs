@@ -59,18 +59,6 @@ async function loadModule(path) {
   });
   assert.deepEqual(output.diagnostics, []);
   const local = new Map();
-  for (const [, specifier] of output.outputText.matchAll(
-    /(?:\bfrom\s+|\bimport\s+)"([^"]+)"/g,
-  )) {
-    if (specifier === "./slot-calendar.tsx") {
-      await loadModule("src/presentation/slot-calendar.tsx");
-      local.set(
-        specifier,
-        pathToFileURL(join(directory, "src_presentation_slot_calendar_tsx.mjs"))
-          .href,
-      );
-    }
-  }
   const code = output.outputText.replace(
     /(\bfrom\s+|\bimport\s+)"([^"]+)"/g,
     (_m, keyword, specifier) => {
@@ -98,193 +86,75 @@ async function loadModule(path) {
   return module;
 }
 
-const SLOTS = Object.freeze([
-  { start: "2026-11-30T23:30:00.000Z", end: "2026-12-01T00:00:00.000Z" },
-  { start: "2026-12-01T10:00:00.000Z", end: "2026-12-01T10:30:00.000Z" },
-  { start: "2026-12-01T10:30:00.000Z", end: "2026-12-01T11:00:00.000Z" },
-  { start: "2026-12-02T09:00:00.000Z", end: "2026-12-02T09:30:00.000Z" },
-]);
+// DEV-001 release 6 (pass 17b) re-pin (the owner's directive: restore the
+// reference's scheduling workflow; decision register row 39): the slot
+// calendar of the Review and the profile's GET form are gone. The profile's
+// booking panel (src/presentation/booking-panel.tsx) is the reference's
+// client state machine with the database's own bookable start times, and
+// the Review summarises exactly the choice made there. The four checks below
+// pin the successors as strictly; tests/dev-001-release6-pass17b.test.mjs
+// renders and exercises them.
 
-const inputsOf = (html, name) =>
-  [...html.matchAll(/<input\b[^>]*>/g)]
-    .map((m) => m[0])
-    .filter((tag) => tag.includes(` name="${name}"`));
-const valueOf = (tag) => /value="([^"]*)"/.exec(tag)?.[1] ?? null;
-
-test("P10-1. the slot calendar groups the answered start times by day (UTC, labelled, on the server and the first render), one radio per start in the field 'slot', the chosen start checked; its dates are radios that belong to no form; the chosen start's date, else the asked date with starts, else the first date is shown", async () => {
-  const { SlotCalendar } = await loadModule(
-    "src/presentation/slot-calendar.tsx",
+test("P10-1. the booking panel groups the answered start times by the viewer's day (UTC on the server and the first render), one time button per start of the chosen date with the chosen one marked, the dates as the reference's day buttons; no radio input or form field carries a date or a time", () => {
+  const panel = read("src/presentation/booking-panel.tsx");
+  const code = codeOf(panel);
+  assert.match(panel, /^"use client";\n/);
+  // UTC until the browser names its zone, then the viewer's own.
+  assert.ok(
+    code.includes(
+      '}>({ zone: "UTC", label: "Times in UTC", ready: false });',
+    ),
   );
-  const render = (props) =>
-    renderToStaticMarkup(
-      createElement(SlotCalendar, {
-        heading: "Date and time",
-        slots: SLOTS,
-        selected: null,
-        initialDay: null,
-        dayForm: "request-review-days",
-        ...props,
-      }),
-    );
-  const html = render({ selected: SLOTS[2].start });
-  assert.doesNotMatch(html, /\bstyle=|<script|<form\b/);
-  assert.match(html, /Times in UTC/);
-  // Every start, once, in the read's order, in the field "slot", required.
-  const slots = inputsOf(html, "slot");
-  assert.deepEqual(
-    slots.map(valueOf),
-    SLOTS.map((slot) => slot.start),
+  assert.ok(code.includes('label: zoneLabelText("Times in", true),'));
+  // Grouped by the viewer's day, inside the shown month.
+  assert.ok(
+    code.includes("const key = dayKeyOf(Date.parse(item.start), zone);"),
   );
-  assert.ok(slots.every((tag) => / required=""/.test(tag)));
-  assert.deepEqual(
-    slots.map((tag) => / checked=""/.test(tag)),
-    [false, false, true, false],
+  // One radio button per start, the chosen one .on.
+  assert.ok(
+    code.includes('className={start === slot ? "slot on" : "slot"}'),
   );
-  // The dates holding starts, each a radio of no form (an id that names no
-  // form element), the chosen start's date checked.
-  const days = inputsOf(html, "slot-day");
-  assert.deepEqual(days.map(valueOf), [
-    "2026-11-30",
-    "2026-12-01",
-    "2026-12-02",
-  ]);
-  assert.ok(days.every((tag) => tag.includes(' form="request-review-days"')));
-  assert.deepEqual(
-    days.map((tag) => / checked=""/.test(tag)),
-    [false, true, false],
-  );
-  assert.ok(days[1].includes('aria-label="Open times, Tuesday, Dec 1"'));
-  assert.doesNotMatch(html, /id="request-review-days"/);
-  // Both months, a date without starts is plain text, the leading blanks of
-  // a month are empty cells (December 2026 starts on a Tuesday).
-  assert.match(html, /November 2026/);
-  assert.match(html, /December 2026/);
-  assert.match(html, /<span class="d" aria-hidden="true">29<\/span>/);
+  assert.ok(code.includes('role="radio"'));
+  assert.ok(code.includes("aria-checked={start === slot}"));
+  // The dates are the reference's day buttons.
   assert.match(
-    html,
-    /<div class="cal cmp">(?:<span class="wd" aria-hidden="true">[SMTWF]<\/span>){7}<span aria-hidden="true"><\/span><span aria-hidden="true"><\/span><label class="d av">/,
+    code,
+    /"d",\n\s+cell\.available \? "av" : "",\n\s+cell\.today \? "today" : "",\n\s+cell\.selected \? "sel" : "",/,
   );
-  // The clock times in the day columns (UTC here).
-  for (const text of ["11:30 PM", "10:00 AM", "10:30 AM", "9:00 AM"]) {
-    assert.ok(html.includes(`>${text}</time>`), text);
-  }
-  // Every date's column is rendered without script (CSS shows the chosen).
-  assert.equal(html.match(/class="rz-slotday"/g).length, 3);
-  // The asked date with starts opens; a date without starts does not.
-  const asked = render({ initialDay: "2026-12-02" });
-  assert.deepEqual(
-    inputsOf(asked, "slot-day").map((tag) => / checked=""/.test(tag)),
-    [false, false, true],
-  );
-  const missing = render({ initialDay: "2026-12-05" });
-  assert.deepEqual(
-    inputsOf(missing, "slot-day").map((tag) => / checked=""/.test(tag)),
-    [true, false, false],
-  );
-  assert.deepEqual(
-    inputsOf(missing, "slot").map((tag) => / checked=""/.test(tag)),
-    [false, false, false, false],
+  assert.doesNotMatch(code, /type="radio"|name="day"|name="slot-day"/);
+  assert.doesNotMatch(
+    code,
+    /\bstyle=\{|dangerouslySetInnerHTML|localStorage|sessionStorage/,
   );
 });
 
-test("P10-2. the profile booking panel is a plain GET of the selection page with the selection's own fields, one length per public offer as the Review page's option value, the tab's path, and for Schedule an optional date from the open windows (submitted as 'day', nothing chosen first) with the design's hold placeholder; nothing is booked or priced", async () => {
-  const { ProfileBookingForm } = await loadModule(
-    "src/presentation/profile-booking.tsx",
-  );
-  const fields = [
-    ["attorney", ID(1)],
-    ["jurisdiction", ID(2)],
-    ["availability", "scheduled"],
-    ["page", "1"],
-    ["path", "scheduled"],
-  ];
-  const options = [
-    {
-      value: "synthetic_video-30",
-      length: "30 min",
-      type: "Synthetic video",
-      price: "XTS 50.00",
-    },
-    {
-      value: "synthetic_video-60",
-      length: "60 min",
-      type: "Synthetic video",
-      price: "XTS 90.00",
-    },
-  ];
-  const windows = [
-    { start: "2026-12-03T15:00:00.000Z", end: "2026-12-03T18:00:00.000Z" },
-  ];
-  const scheduled = renderToStaticMarkup(
-    createElement(ProfileBookingForm, {
-      action: "/find-an-attorney/select",
-      fields,
-      path: "scheduled",
-      // DEV-001 pass 15c: the attorney's display name as recorded.
-      name: "Maya",
-      options,
-      windows,
-    }),
-  );
-  assert.doesNotMatch(scheduled, /\bstyle=|<script/);
-  assert.match(scheduled, /^<form class="rz-book"[^>]*>/);
-  const formTag = /^<form\b[^>]*>/.exec(scheduled)[0];
-  assert.ok(formTag.includes(' action="/find-an-attorney/select"'));
-  // DEV-001 release 6 (pass 17a) re-pin: the shared GET form (next/form)
-  // sends no method attribute (GET, the HTML default).
-  assert.ok(!formTag.includes(" method="));
-  assert.equal(scheduled.match(/<form\b/g).length, 1);
+test("P10-2. the booking panel's Continue posts exactly the selection's own fields for the tab's path, the option value, the listed price shown and, for Schedule, the exact start (a UTC minute) to the booking continuation's server action; nothing is booked or priced", () => {
+  const code = codeOf(read("src/presentation/booking-panel.tsx"));
   assert.deepEqual(
-    [
-      ...scheduled.matchAll(
-        /<input type="hidden" name="([^"]+)" value="([^"]*)"\/>/g,
-      ),
-    ].map((m) => [m[1], m[2]]),
-    fields,
+    [...code.matchAll(/\bname="([^"]+)"/g)].map((m) => m[1]),
+    ["option", "price", "slot"],
   );
-  const lengths = inputsOf(scheduled, "option");
-  assert.deepEqual(lengths.map(valueOf), [
-    "synthetic_video-30",
-    "synthetic_video-60",
-  ]);
-  assert.ok(lengths.every((tag) => / required=""/.test(tag)));
-  assert.ok(lengths.every((tag) => !/ checked=""/.test(tag)));
-  const days = inputsOf(scheduled, "day");
-  assert.deepEqual(days.map(valueOf), ["2026-12-03"]);
-  assert.ok(days.every((tag) => !/ form=| checked=""| required=""/.test(tag)));
-  assert.match(scheduled, /\[Hold period — per policy\]/);
-  assert.match(scheduled, /Choose a length and type/);
-  assert.match(scheduled, /Date and time chosen when you review/);
-  assert.match(scheduled, />Continue to review<\/button>/);
-  assert.match(scheduled, /3:00 PM to 6:00 PM/);
-  // The only names: the selection's own fields, the option and the day.
-  assert.deepEqual(
-    [...new Set([...scheduled.matchAll(/ name="([^"]+)"/g)].map((m) => m[1]))],
-    [...fields.map(([name]) => name), "option", "day"],
+  assert.ok(
+    code.includes(
+      '<input key={field} type="hidden" name={field} value={value} />',
+    ),
   );
-  // Talk now: no date, the design's availability well (no fixed window).
-  const instant = renderToStaticMarkup(
-    createElement(ProfileBookingForm, {
-      action: "/find-an-attorney/select",
-      fields: fields.map(([name, value]) =>
-        name === "path" || name === "availability"
-          ? [name, "instant"]
-          : [name, value],
-      ),
-      path: "instant",
-      // DEV-001 pass 15c: the attorney's display name as recorded.
-      name: "Maya",
-      options,
-      windows: [],
-    }),
+  assert.ok(
+    code.includes(
+      'continuation.kind === "action" && tab !== ""\n      ? continuation.fields[tab]\n      : null;',
+    ),
   );
-  assert.equal(inputsOf(instant, "day").length, 0);
-  assert.match(instant, /Maya is available now/);
-  assert.match(instant, /Talk now · starts once Maya accepts/);
-  assert.doesNotMatch(instant, /\b5 minutes\b|\b[0-9]+ minutes to respond/);
+  assert.ok(
+    code.includes(
+      '{isSched && slot !== null ? (\n              <input type="hidden" name="slot" value={slotKeyOf(slot)} />',
+    ),
+  );
+  assert.doesNotMatch(code, /SELECTION_PATH|request_create|referral_create/);
+  // The hold's own placeholder stays.
+  assert.ok(code.includes("[Hold period — per policy]"));
 });
 
-test("P10-3. the Review page's date is a real calendar date or nothing; it only opens the calendar on that date", () => {
+test("P10-3. the Review page's date is a real calendar date or nothing; the Review draws no calendar and offers no start time: it shows exactly the start chosen", () => {
   assert.equal(reviewDayOf({ day: "2026-12-03" }), "2026-12-03");
   assert.equal(reviewDayOf({ day: "2028-02-29" }), "2028-02-29");
   for (const day of [
@@ -299,8 +169,8 @@ test("P10-3. the Review page's date is a real calendar date or nothing; it only 
     assert.equal(reviewDayOf({ day }), null, String(day));
   }
   const review = codeOf(read("app/client/requests/new/page.tsx"));
-  assert.ok(review.includes("const day = reviewDayOf(await searchParams);"));
-  assert.ok(review.includes("initialDay={day}"));
+  assert.doesNotMatch(review, /SlotCalendar|slotStarts|initialDay/);
+  assert.ok(review.includes('<LocalTime at={slotStart} style="slot" />'));
   // The confirmation never carries the date.
   assert.doesNotMatch(
     codeOf(read("app/client/requests/new/forms.tsx")),
@@ -308,38 +178,41 @@ test("P10-3. the Review page's date is a real calendar date or nothing; it only 
   );
 });
 
-test("P10-4. the profile's tabs are its own addresses for a path the attorney offers now; each tab's form is built from that path's own profile selection and the attorney's public offers; no start time is read on the profile", () => {
-  const page = codeOf(read("app/attorneys/[attorney]/page.tsx"));
+test("P10-4. the profile's tabs are client state for a path the attorney can book now; each path's Continue fields are that path's own profile selection; no start time is read on the profile page itself", () => {
+  const screen = codeOf(read("app/attorneys/[attorney]/profile-screen.tsx"));
   assert.ok(
-    page.includes(
-      "const { jurisdiction, book: bookValue, ...seen } = await searchParams;",
+    screen.includes(
+      "const talkNow =\n    jurisdictionId !== null && profile.availableNow && offers.length > 0;",
+    ),
+  );
+  assert.ok(
+    screen.includes(
+      "const schedule =\n    jurisdictionId !== null && view.nextStart !== null && offers.length > 0;",
     ),
   );
   assert.match(
-    page,
-    /const book =\n\s+\(asked === "instant" && talkNow !== null\) \|\|\n\s+\(asked === "scheduled" && schedule !== null\)\n\s+\? asked\n\s+: null;/,
+    screen,
+    /instant: talkNow\n\s+\? selectionFields\(\n\s+profileSelectionOf\(\n\s+attorney,\n\s+jurisdictionId,\n\s+context,\n\s+"instant",/,
   );
-  assert.ok(page.includes("action={SELECTION_PATH}"));
-  assert.ok(page.includes("fields={selectionFields(booking)}"));
-  assert.ok(page.includes("value: optionValueOf(offer),"));
-  assert.doesNotMatch(page, /slotStarts|request_slot_starts|selectionPath\(/);
-  // (LocalTime's own "style" prop names a text format, never an inline
-  // style.)
-  assert.doesNotMatch(page, /\bstyle=\{|dangerouslySetInnerHTML/);
-  const booking = codeOf(read("src/presentation/profile-booking.tsx"));
   assert.match(
-    read("src/presentation/profile-booking.tsx"),
-    /^"use client";\n/,
+    screen,
+    /scheduled: schedule\n\s+\? selectionFields\(\n\s+profileSelectionOf\(\n\s+attorney,\n\s+jurisdictionId,\n\s+context,\n\s+"scheduled",/,
   );
-  assert.deepEqual(
-    [...booking.matchAll(/\bname="([^"]+)"/g)].map((m) => m[1]),
-    ["option"],
-  );
-  assert.ok(booking.includes("name={name}"));
   assert.doesNotMatch(
-    booking,
-    /fetch\(|localStorage|sessionStorage|document\.cookie|\bstyle=|dangerouslySetInnerHTML/,
+    screen,
+    /slotStarts|request_slot_starts|bookingStarts|resolveBookingStarts|selectionPath\(/,
   );
+  assert.doesNotMatch(screen, /\bstyle=\{|dangerouslySetInnerHTML/);
+  const panel = codeOf(read("src/presentation/booking-panel.tsx"));
+  assert.match(
+    panel,
+    /role="tab"\n\s+id="pm-tab-instant"/,
+  );
+  assert.match(
+    panel,
+    /role="tab"\n\s+id="pm-tab-scheduled"/,
+  );
+  assert.ok(panel.includes("window.history.replaceState("));
 });
 
 test("P10-5. times on the client and attorney pages of PASS3 T0-3 are in the viewer's zone: no fixed 'Times in UTC' or '(UTC)' label remains on them, each says the viewer's zone (UTC before the browser names it), and the attorney's consultations are grouped by the viewer's day", async () => {

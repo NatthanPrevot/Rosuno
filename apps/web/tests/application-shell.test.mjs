@@ -342,9 +342,11 @@ test("2. root layout is shared by every route and renders its children", () => {
   // other attribute. G3: and the preview loader, a client component with no
   // attribute that renders nothing (it acts only in the studio's preview
   // mode, for an editor the server confirms).
+  // DEV-001 release 6 (pass 17b) re-pin: and, after the page, the dialog
+  // slot (app/@modal), the layout's second prop, drawn as given.
   assert.match(
     source,
-    /<html lang="en">\s*<body>\s*<link\s+rel="stylesheet"\s+href="\/appearance\/theme\.css"\s+precedence="rosuno-appearance"\s*\/>\s*<AppearancePreviewLoader \/>\s*<main>\{children\}<\/main>\s*<\/body>\s*<\/html>/,
+    /<html lang="en">\s*<body>\s*<link\s+rel="stylesheet"\s+href="\/appearance\/theme\.css"\s+precedence="rosuno-appearance"\s*\/>\s*<AppearancePreviewLoader \/>\s*<main>\{children\}<\/main>\s*\{modal\}\s*<\/body>\s*<\/html>/,
   );
   assert.match(
     source,
@@ -356,7 +358,7 @@ test("2. root layout is shared by every route and renders its children", () => {
   // before its JSX tree.
   assert.match(
     source,
-    /\nexport default function RootLayout\(\{\n {2}children,\n\}: \{\n {2}readonly children: ReactNode;\n\}\) \{\n {2}return \(\n {4}<html lang="en">\n/,
+    /\nexport default function RootLayout\(\{\n {2}children,\n {2}modal,\n\}: \{\n {2}readonly children: ReactNode;\n {2}readonly modal: ReactNode;\n\}\) \{\n {2}return \(\n {4}<html lang="en">\n/,
   );
   assert.deepEqual(componentShape(source), {
     functions: 1,
@@ -364,8 +366,9 @@ test("2. root layout is shared by every route and renders its children", () => {
     arrows: 0,
     tags: ["html", "body", "link", "AppearancePreviewLoader", "main"],
     attributes: ["lang", "rel", "href", "precedence"],
-    expressions: ["children"],
-    text: ["{}"],
+    // DEV-001 release 6 (pass 17b) re-pin: and the dialog slot.
+    expressions: ["children", "modal"],
+    text: ["{}", "{}"],
   });
 });
 

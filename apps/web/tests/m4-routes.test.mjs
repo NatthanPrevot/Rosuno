@@ -273,6 +273,18 @@ write(
     "react/jsx-runtime": jsxRuntime,
   }),
 );
+// DEV-001 release 6 (pass 17b) re-pin: the card's length choice and actions
+// (the reference's radio group and its two actions), linked as written.
+write(
+  "attorney-card-choice.mjs",
+  relink(
+    transpile(
+      read("src/presentation/attorney-card-choice.tsx"),
+      "attorney-card-choice.tsx",
+    ),
+    { react, "react/jsx-runtime": jsxRuntime, "./app-link.tsx": appLink },
+  ),
+);
 write(
   "attorney-card.mjs",
   relink(
@@ -280,6 +292,7 @@ write(
     {
       "react/jsx-runtime": jsxRuntime,
       "./app-link.tsx": appLink,
+      "./attorney-card-choice.tsx": target("attorney-card-choice.mjs"),
       "./attorney-portrait.tsx": target("attorney-portrait.mjs"),
       "./discovery-labels.ts": real("src/presentation/discovery-labels.ts"),
       "./local-time.tsx": target("local-time.mjs"),
