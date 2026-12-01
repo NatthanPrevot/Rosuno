@@ -162,6 +162,23 @@ write(
     },
   ),
 );
+// DEV-001 release 6 (pass 17c1): the application's compact credential
+// fields (the jurisdiction picker, the type selectors, the money fields).
+write(
+  "credential-fields.mjs",
+  relink(
+    transpile(
+      read("app/attorney/professional/credential-fields.tsx"),
+      "credential-fields.tsx",
+    ),
+    {
+      react,
+      "react/jsx-runtime": jsxRuntime,
+      "../../../src/presentation/design-system.tsx":
+        target("design-system.mjs"),
+    },
+  ),
+);
 write(
   "attorney-forms.mjs",
   relink(transpile(read("app/attorney/professional/forms.tsx"), "forms.tsx"), {
@@ -196,6 +213,7 @@ write(
       "section-autosave.mjs",
     ),
     "../../../src/presentation/step-continue.tsx": target("step-continue.mjs"),
+    "./credential-fields.tsx": target("credential-fields.mjs"),
   }),
 );
 // DEV-001 release 5 (pass 16b): the section's autosave, linked as written.

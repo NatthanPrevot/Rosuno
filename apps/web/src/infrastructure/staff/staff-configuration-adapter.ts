@@ -39,7 +39,9 @@ import {
   CATALOG_PRESENTATION_COLUMNS,
   CATALOG_SUBCATEGORY_COLUMNS,
   CHANGE_SUBCATEGORY_OUTCOMES,
+  CHANGE_CREDENTIAL_OPTION_OUTCOMES,
   CONFIGURATION_JURISDICTION_COLUMNS,
+  CREATE_CREDENTIAL_OPTION_OUTCOMES,
   CONFIGURATION_POLICY_COLUMNS,
   CREATE_JURISDICTION_OUTCOMES,
   CREATE_POLICY_OUTCOMES,
@@ -704,6 +706,13 @@ export function createConfigurationReads(
               )
             : UNREADABLE_ROWS;
         },
+        // DEV-001 release 6 (pass 17c1): every credential option of both
+        // lists (staff_credential_type_options; the database answers holders
+        // of the jurisdiction-configuration capability only, at aal2).
+        credentialOptions: async () =>
+          observedRead("credentialOptions", deadlineMs, () =>
+            client.rpc("staff_credential_type_options"),
+          ),
         // DEV-001: the email address and display name of staff members
         // (staff_member_identities; the database answers staff members only,
         // to a global manage_staff_capabilities grant at aal2).
@@ -918,6 +927,44 @@ export function createConfigurationWrites(
               p_decision: decision,
             }),
           (result) => textAnswerOf(result, DECIDE_REFERENCE_OUTCOMES),
+        ),
+      // DEV-001 release 6 (pass 17c1): the credential option commands.
+      createCredentialOption: (kind, label) =>
+        observedWrite(
+          "staff_create_credential_type_option",
+          deadlineMs,
+          () =>
+            client.rpc("staff_create_credential_type_option", {
+              p_kind: kind,
+              p_label: label,
+            }),
+          (result) =>
+            rowAnswerOf(result, CREATE_CREDENTIAL_OPTION_OUTCOMES, "option_id"),
+        ),
+      changeCredentialOption: (optionId, expectedUpdatedAt, label, retired) =>
+        observedWrite(
+          "staff_change_credential_type_option",
+          deadlineMs,
+          () =>
+            client.rpc("staff_change_credential_type_option", {
+              p_option_id: optionId,
+              p_expected_updated_at: expectedUpdatedAt,
+              p_label: label,
+              p_retired: retired,
+            }),
+          (result) => textAnswerOf(result, CHANGE_CREDENTIAL_OPTION_OUTCOMES),
+        ),
+      moveCredentialOption: (optionId, expectedUpdatedAt, direction) =>
+        observedWrite(
+          "staff_move_credential_type_option",
+          deadlineMs,
+          () =>
+            client.rpc("staff_move_credential_type_option", {
+              p_option_id: optionId,
+              p_expected_updated_at: expectedUpdatedAt,
+              p_direction: direction,
+            }),
+          (result) => textAnswerOf(result, CHANGE_CREDENTIAL_OPTION_OUTCOMES),
         ),
       createJurisdiction: (code, name, regionType) =>
         observedWrite(

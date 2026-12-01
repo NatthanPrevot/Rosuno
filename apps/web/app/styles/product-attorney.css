@@ -3418,3 +3418,101 @@
 .W .w-talk:has(.aw-tword-live):has(.switch.on) .w-tword > i {
   background: var(--live);
 }
+
+/* DEV-001 release 6 (pass 17c1; Apply.dc.html "Admission N"): the application's credential cards and compact
+   field rows (three or two fields in a row, one column at 980 px and below), the searchable jurisdiction picker
+   (a combobox over every jurisdiction, its list drawn below the field) and the states a policy covers as one row of
+   choices. */
+.rz .rz-creds {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.rz .rz-cred {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  background: var(--page);
+}
+.rz .rz-cred--new {
+  background: var(--paper);
+}
+.rz .rz-cred__head {
+  gap: 12px;
+  align-items: flex-start;
+}
+.rz .rz-cred__t {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.rz .rz-cred__d {
+  margin: 0;
+}
+.rz .rz-cred-g3,
+.rz .rz-cred-g2 {
+  display: grid;
+  gap: 12px 14px;
+  align-items: start;
+}
+.rz .rz-cred-g3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.rz .rz-cred-g2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.rz .rz-cred-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.rz .rz-jpick__box {
+  position: relative;
+}
+.rz .rz-jpick__list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  max-height: 240px;
+  overflow-y: auto;
+  border-radius: 10px;
+  background: var(--page);
+  box-shadow:
+    0 0 0 1px var(--line-2),
+    var(--e2, 0 8px 24px rgba(15, 16, 19, 0.12));
+}
+.rz .rz-jpick__list li {
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.rz .rz-jpick__list li.is-active,
+.rz .rz-jpick__list li:hover {
+  background: var(--paper);
+}
+.rz .rz-jpick__list li[aria-selected="true"] {
+  font-weight: 600;
+}
+.rz .rz-jpick__none {
+  cursor: default;
+}
+.rz .rz-jpick__note {
+  margin-top: 4px;
+}
+@media (max-width: 980px) {
+  .rz .rz-cred-g3,
+  .rz .rz-cred-g2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

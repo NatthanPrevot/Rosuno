@@ -20,9 +20,12 @@ import { revalidatePath } from "next/cache";
 
 import {
   addAuthorityReference,
+  addMissingJurisdictions,
   cancelOperationalJob,
+  changeCredentialOption,
   changeJurisdictionLifecycle,
   changePracticeAreaSubcategory,
+  createCredentialOption,
   createDevelopmentTestConfiguration,
   createJurisdiction,
   createPolicyVersion,
@@ -34,6 +37,7 @@ import {
   endPolicyVersion,
   grantCapability,
   grantLaunchAuthorization,
+  moveCredentialOption,
   publishQuestionSet,
   recordLaunchGateEvaluation,
   retryOperationalJob,
@@ -48,6 +52,7 @@ import {
   type ConfigurationSources,
   type DevelopmentTestState,
 } from "../../src/application/staff-configuration.ts";
+import { US_STATES_AND_DC } from "../../src/presentation/code-labels.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../src/infrastructure/staff/staff-configuration-adapter.ts";
 import { logRequestEvent } from "../../src/infrastructure/observability/request-log.ts";
 import { stepUpRefusal } from "../account/gate.ts";
@@ -196,6 +201,66 @@ export async function createJurisdictionAction(
   return run(
     "createJurisdiction",
     createJurisdiction,
+    "jurisdictions",
+    formData,
+  );
+}
+
+// DEV-001 release 6 (pass 17c1): every missing state and the District of
+// Columbia, each through the one staff jurisdiction write (the factual list
+// is the presentation's; the use case checks it and the database decides
+// each creation).
+const addAllUsStates = (sources: ConfigurationSources, formData: unknown) =>
+  addMissingJurisdictions(
+    sources,
+    formData,
+    US_STATES_AND_DC.map((region) => ({
+      code: region.code,
+      name: region.name,
+      regionType: region.type,
+    })),
+  );
+
+export async function addAllUsStatesAction(
+  _previous: ConfigurationActionState,
+  formData: FormData,
+): Promise<ConfigurationActionState> {
+  return run("addAllUsStates", addAllUsStates, "jurisdictions", formData);
+}
+
+// DEV-001 release 6 (pass 17c1): the credential option lists (licence types
+// and types of cover), on the jurisdictions page.
+export async function createCredentialOptionAction(
+  _previous: ConfigurationActionState,
+  formData: FormData,
+): Promise<ConfigurationActionState> {
+  return run(
+    "createCredentialOption",
+    createCredentialOption,
+    "jurisdictions",
+    formData,
+  );
+}
+
+export async function changeCredentialOptionAction(
+  _previous: ConfigurationActionState,
+  formData: FormData,
+): Promise<ConfigurationActionState> {
+  return run(
+    "changeCredentialOption",
+    changeCredentialOption,
+    "jurisdictions",
+    formData,
+  );
+}
+
+export async function moveCredentialOptionAction(
+  _previous: ConfigurationActionState,
+  formData: FormData,
+): Promise<ConfigurationActionState> {
+  return run(
+    "moveCredentialOption",
+    moveCredentialOption,
     "jurisdictions",
     formData,
   );

@@ -17,7 +17,6 @@
 
 import { useState } from "react";
 
-import type { LifecycleState } from "../../../src/application/staff-configuration.ts";
 import {
   REGION_TYPES,
   searchRegions,
@@ -35,6 +34,11 @@ import { keepEntries } from "../../../src/presentation/form-entries.ts";
 import { LocalDateTimeField } from "../../../src/presentation/local-datetime-field.tsx";
 import { LIFECYCLE_LABELS } from "../../../src/presentation/staff-configuration-labels.ts";
 import {
+  ADD_MISSING_JURISDICTIONS_INTENT,
+  type LifecycleState,
+} from "../../../src/application/staff-configuration.ts";
+import {
+  addAllUsStatesAction,
   changeJurisdictionLifecycleAction,
   createJurisdictionAction,
   createServiceAreaAction,
@@ -43,6 +47,38 @@ import { errorsOf, Outcome, useConfigurationAction } from "../outcome.tsx";
 
 const JURISDICTION_CODE_HINT =
   "2 to 32 capital letters, digits, or underscores, starting with a letter. Made from the pick or the name.";
+
+// DEV-001 release 6 (pass 17c1; the owner's directive of 2026-12-01:
+// licences from all 50 states): one action that adds every state and the
+// District of Columbia not here yet, each as not supported through the same
+// staff jurisdiction write (audited by the database); repeating it adds
+// nothing more. Nothing launches: attorneys can record licences there.
+export function AddAllUsStatesForm() {
+  const [state, formAction, pending] =
+    useConfigurationAction(addAllUsStatesAction);
+  return (
+    <form action={formAction}>
+      <Stack>
+        <Outcome state={state} />
+        <input
+          type="hidden"
+          name={ADD_MISSING_JURISDICTIONS_INTENT.field}
+          value={ADD_MISSING_JURISDICTIONS_INTENT.value}
+        />
+        <p className="sm muted">
+          Adds each of the 50 states and the District of Columbia that
+          isn&apos;t listed yet, as not supported. Attorneys can then record
+          licences there; nothing is launched.
+        </p>
+        <Cluster>
+          <SubmitButton variant="secondary" disabled={pending}>
+            Add all US states
+          </SubmitButton>
+        </Cluster>
+      </Stack>
+    </form>
+  );
+}
 
 export function CreateJurisdictionForm() {
   const [state, formAction, pending] = useConfigurationAction(

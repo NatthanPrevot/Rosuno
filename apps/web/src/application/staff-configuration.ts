@@ -376,6 +376,22 @@ export const CREATE_JURISDICTION_OUTCOMES = Object.freeze([
   "denied",
   "conflict",
 ]);
+// DEV-001 release 6 (pass 17c1): the credential option commands' outcomes.
+export const CREATE_CREDENTIAL_OPTION_OUTCOMES = Object.freeze([
+  "created",
+  "invalid",
+  "denied",
+  "conflict",
+  "rate_limited",
+]);
+export const CHANGE_CREDENTIAL_OPTION_OUTCOMES = Object.freeze([
+  "applied",
+  "unchanged",
+  "invalid",
+  "denied",
+  "not_found",
+  "conflict",
+]);
 export const LIFECYCLE_OUTCOMES = Object.freeze([
   "applied",
   "unchanged",
@@ -588,6 +604,10 @@ export type ConfigurationReads = {
     count: number,
   ) => Promise<RowsResult>;
   readonly jurisdictionById: (jurisdictionId: string) => Promise<RowsResult>;
+  // DEV-001 release 6 (pass 17c1): every credential option of both lists
+  // (staff_credential_type_options; the database answers holders of the
+  // jurisdiction-configuration capability only).
+  readonly credentialOptions: () => Promise<RowsResult>;
   readonly serviceAreasOf: (
     jurisdictionId: string,
     count: number,
@@ -709,6 +729,22 @@ export type ServiceAreaInput = {
 // grant, or scope; the database derives and locks them itself. A target User
 // is named only where the operation is about that User (a capability grant).
 export type ConfigurationWrites = {
+  // DEV-001 release 6 (pass 17c1): the credential option commands.
+  readonly createCredentialOption: (
+    kind: CredentialOptionKind,
+    label: string,
+  ) => Promise<CallAnswer>;
+  readonly changeCredentialOption: (
+    optionId: string,
+    expectedUpdatedAt: string,
+    label: string,
+    retired: boolean,
+  ) => Promise<CallAnswer>;
+  readonly moveCredentialOption: (
+    optionId: string,
+    expectedUpdatedAt: string,
+    direction: "up" | "down",
+  ) => Promise<CallAnswer>;
   readonly createPolicyVersion: (
     input: PolicyVersionInput,
   ) => Promise<CallAnswer>;
@@ -4898,6 +4934,344 @@ export async function createJurisdiction(
     return sent(
       () => context.writes.createJurisdiction(code, name, regionType),
       CREATE_JURISDICTION_OUTCOMES,
+    );
+  });
+}
+
+// DEV-001 release 6 (pass 17c1; the owner's directive of 2026-12-01:
+// licences from all 50 states, independently of marketplace activation):
+// staff add, in one action, every region of a given factual list (the fifty
+// states and the District of Columbia) that the caller's jurisdictions don't
+// hold yet, by code, or by name ignoring case. Each is created through the
+// one staff jurisdiction write (staff_create_jurisdiction: not supported,
+// never live, audited, the database deciding each), in the list's order; no
+// seed and nothing else is changed. A region already present, or one another
+// session creates meanwhile (conflict), is left as it is, so the action can be
+// repeated. Recorded when at least one was created, unchanged when none was
+// missing; a write that fails stops the run with its own state, the earlier
+// ones staying created.
+export const ADD_MISSING_JURISDICTIONS_INTENT = Object.freeze({
+  field: "intent",
+  value: "add-missing-jurisdictions",
+} as const);
+
+export type JurisdictionEntry = {
+  readonly code: string;
+  readonly name: string;
+  readonly regionType: string;
+};
+
+// At most this many existing jurisdictions are read to decide what is
+// missing; with more, nothing is sent.
+const MISSING_JURISDICTIONS_READ = 200;
+
+export async function addMissingJurisdictions(
+  sources: ConfigurationSources,
+  formData: unknown,
+  entries: readonly JurisdictionEntry[],
+): Promise<ConfigurationActionState> {
+  return guarded(formData, async (form) => {
+    if (
+      form.getAll(ADD_MISSING_JURISDICTIONS_INTENT.field).length !== 1 ||
+      form.get(ADD_MISSING_JURISDICTIONS_INTENT.field) !==
+        ADD_MISSING_JURISDICTIONS_INTENT.value ||
+      !Array.isArray(entries) ||
+      entries.length === 0 ||
+      entries.length > 60 ||
+      !entries.every(
+        (entry) =>
+          /^[A-Z][A-Z0-9_]{1,31}$/.test(entry.code) &&
+          typeof entry.name === "string" &&
+          entry.name.trim() === entry.name &&
+          entry.name.length >= 1 &&
+          entry.name.length <= 120 &&
+          typeof entry.regionType === "string" &&
+          entry.regionType.length >= 1 &&
+          entry.regionType.length <= 40,
+      )
+    ) {
+      return UNAVAILABLE;
+    }
+    const context = await contextOf(sources);
+    if (!("userId" in context)) {
+      return context;
+    }
+    const refusal = await required(
+      context.reads,
+      "manage_jurisdiction_configuration",
+      null,
+    );
+    if (refusal !== null) {
+      return refusal;
+    }
+    const existing = listOf(
+      await attempt(() =>
+        context.reads.jurisdictions(0, MISSING_JURISDICTIONS_READ + 1),
+      ),
+      readJurisdiction,
+    );
+    if (existing === null || existing.length > MISSING_JURISDICTIONS_READ) {
+      return UNAVAILABLE;
+    }
+    const codes = new Set(existing.map((row) => row.code));
+    const names = new Set(existing.map((row) => row.name.toLowerCase()));
+    let created = 0;
+    for (const entry of entries) {
+      if (codes.has(entry.code) || names.has(entry.name.toLowerCase())) {
+        continue;
+      }
+      const state = await sent(
+        () =>
+          context.writes.createJurisdiction(
+            entry.code,
+            entry.name,
+            entry.regionType,
+          ),
+        CREATE_JURISDICTION_OUTCOMES,
+      );
+      if (state.status === "recorded") {
+        created += 1;
+        codes.add(entry.code);
+        names.add(entry.name.toLowerCase());
+        continue;
+      }
+      if (state.status === "refused" && state.reason === "conflict") {
+        continue;
+      }
+      return state;
+    }
+    return created > 0 ? RECORDED : UNCHANGED;
+  });
+}
+
+// --- Credential option lists (DEV-001 release 6, pass 17c1) ---------------
+//
+// The owner's directive of 2026-12-01 ("Configurable license types, insurance
+// types"): staff keep the options a licence claim's licence type and an
+// insurance claim's type of cover are chosen from (migration
+// 20261213020000): add one at the end of its list, rename it, retire or
+// restore it, and move it one place up or down. Nothing is seeded (the page
+// offers general suggestions staff can add, which creates nothing by
+// itself); an option is never deleted; a claim keeps the text it was saved
+// with. The jurisdiction-configuration capability (global) is checked here
+// and again by the database at aal2 for every call.
+
+export const CREDENTIAL_OPTION_KINDS = Object.freeze([
+  "license_type",
+  "coverage_type",
+] as const);
+export type CredentialOptionKind = (typeof CREDENTIAL_OPTION_KINDS)[number];
+
+export const STAFF_CREDENTIAL_OPTION_COLUMNS =
+  "option_id, option_kind, label, sort_position, retired_at, updated_at";
+
+export type CredentialOptionRow = {
+  readonly id: string;
+  readonly kind: CredentialOptionKind;
+  readonly label: string;
+  readonly position: number;
+  readonly retired: boolean;
+  readonly version: string;
+};
+
+const readCredentialOption = reader<CredentialOptionRow>(
+  STAFF_CREDENTIAL_OPTION_COLUMNS,
+  {
+    option_id: uuid,
+    option_kind: (value) => isOneOf(CREDENTIAL_OPTION_KINDS, value),
+    label: text,
+    sort_position: (value) =>
+      Number.isSafeInteger(value) && (value as number) >= 1,
+    retired_at: (value) => value === null || timestamp(value),
+    updated_at: timestamp,
+  },
+  (get) => ({
+    id: str(get("option_id")),
+    kind: get("option_kind") as CredentialOptionKind,
+    label: str(get("label")),
+    position: get("sort_position") as number,
+    retired: get("retired_at") !== null,
+    version: str(get("updated_at")),
+  }),
+);
+
+export type CredentialOptionsView =
+  | Refusal
+  | {
+      readonly status: "ready";
+      readonly canManage: boolean;
+      readonly licenseTypes: readonly CredentialOptionRow[];
+      readonly coverageTypes: readonly CredentialOptionRow[];
+    };
+
+export async function resolveCredentialOptions(
+  sources: ConfigurationSources,
+): Promise<CredentialOptionsView> {
+  try {
+    const context = await contextOf(sources);
+    if (!("userId" in context)) {
+      return context;
+    }
+    const canManage = await holds(
+      context.reads,
+      "manage_jurisdiction_configuration",
+      null,
+      false,
+    );
+    if (canManage === null) {
+      return UNAVAILABLE;
+    }
+    if (!canManage) {
+      return Object.freeze({
+        status: "ready",
+        canManage,
+        licenseTypes: Object.freeze([]),
+        coverageTypes: Object.freeze([]),
+      });
+    }
+    const rows = listOf(
+      await attempt(() => context.reads.credentialOptions()),
+      readCredentialOption,
+    );
+    if (rows === null || rows.length > 100) {
+      return UNAVAILABLE;
+    }
+    return Object.freeze({
+      status: "ready",
+      canManage,
+      licenseTypes: Object.freeze(
+        rows.filter((row) => row.kind === "license_type"),
+      ),
+      coverageTypes: Object.freeze(
+        rows.filter((row) => row.kind === "coverage_type"),
+      ),
+    });
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+async function credentialOptionContext(
+  sources: ConfigurationSources,
+): Promise<Context | ConfigurationActionState> {
+  const context = await contextOf(sources);
+  if (!("userId" in context)) {
+    return context;
+  }
+  const refusal = await required(
+    context.reads,
+    "manage_jurisdiction_configuration",
+    null,
+  );
+  return refusal ?? context;
+}
+
+// A list that already holds its 50 options says so as "not possible in this
+// state".
+function credentialAnswerState(
+  answer: unknown,
+  outcomes: readonly string[],
+): ConfigurationActionState {
+  const fields = readExact(answer, ["kind", "outcome", "value"]);
+  return fields?.get("kind") === "answer" &&
+    fields.get("outcome") === "rate_limited" &&
+    fields.get("value") === null
+    ? refused("locked")
+    : stateOfAnswer(answer, outcomes);
+}
+
+export async function createCredentialOption(
+  sources: ConfigurationSources,
+  formData: unknown,
+): Promise<ConfigurationActionState> {
+  return guarded(formData, async (form) => {
+    const kind = single(form, "kind");
+    if (!isOneOf(CREDENTIAL_OPTION_KINDS, kind)) {
+      return UNAVAILABLE;
+    }
+    const collected = newCollected();
+    const label = requiredText(collected, form, "label", "Option", 80);
+    if (hasErrors(collected) || label === null) {
+      return invalid(collected.errors);
+    }
+    const context = await credentialOptionContext(sources);
+    if (!("writes" in context)) {
+      return context;
+    }
+    return credentialAnswerState(
+      await attempt(() => context.writes.createCredentialOption(kind, label)),
+      CREATE_CREDENTIAL_OPTION_OUTCOMES,
+    );
+  });
+}
+
+// Rename (intent rename, with the new label), retire or restore (the label
+// sent back unchanged), at the version the page showed.
+export async function changeCredentialOption(
+  sources: ConfigurationSources,
+  formData: unknown,
+): Promise<ConfigurationActionState> {
+  return guarded(formData, async (form) => {
+    const optionId = idField(form, "option");
+    const expected = versionToken(form);
+    const intent = single(form, "intent");
+    if (
+      optionId === null ||
+      expected === null ||
+      (intent !== "rename" && intent !== "retire" && intent !== "restore")
+    ) {
+      return UNAVAILABLE;
+    }
+    const collected = newCollected();
+    const label = requiredText(collected, form, "label", "Option", 80);
+    if (hasErrors(collected) || label === null) {
+      return invalid(collected.errors);
+    }
+    const retired =
+      intent === "retire"
+        ? true
+        : intent === "restore"
+          ? false
+          : single(form, "retired") === "true";
+    const context = await credentialOptionContext(sources);
+    if (!("writes" in context)) {
+      return context;
+    }
+    return sent(
+      () =>
+        context.writes.changeCredentialOption(
+          optionId,
+          expected,
+          label,
+          retired,
+        ),
+      CHANGE_CREDENTIAL_OPTION_OUTCOMES,
+    );
+  });
+}
+
+export async function moveCredentialOption(
+  sources: ConfigurationSources,
+  formData: unknown,
+): Promise<ConfigurationActionState> {
+  return guarded(formData, async (form) => {
+    const optionId = idField(form, "option");
+    const expected = versionToken(form);
+    const direction = single(form, "direction");
+    if (
+      optionId === null ||
+      expected === null ||
+      (direction !== "up" && direction !== "down")
+    ) {
+      return UNAVAILABLE;
+    }
+    const context = await credentialOptionContext(sources);
+    if (!("writes" in context)) {
+      return context;
+    }
+    return sent(
+      () => context.writes.moveCredentialOption(optionId, expected, direction),
+      CHANGE_CREDENTIAL_OPTION_OUTCOMES,
     );
   });
 }

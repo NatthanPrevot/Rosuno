@@ -147,8 +147,10 @@ import {
 } from "../../../src/application/attorney-photo.ts";
 import {
   resolveApplicationHistory,
+  resolveCredentialChoices,
   resolveListingReadiness,
   resolveProfessionalSetup,
+  type CredentialChoices,
   type ApplicationEvent,
   type ClaimVerification,
 } from "../../../src/application/attorney-professional.ts";
@@ -755,6 +757,7 @@ function ApplicationWizard({
   requested,
   account,
   requests,
+  choices,
 }: {
   readonly view: ReadyView;
   readonly areas: Overview;
@@ -765,6 +768,8 @@ function ApplicationWizard({
   readonly account: AccountView;
   // DEV-001 pass 16b: each draft's own request read, for its documents.
   readonly requests: ReadonlyMap<string, RequestView | null>;
+  // DEV-001 release 6 (pass 17c1): the configured credential options.
+  readonly choices: CredentialChoices;
 }) {
   const submitted = view.stage !== "applicant";
   const areasReady = applicationAreasFrom(areas);
@@ -961,39 +966,84 @@ function ApplicationWizard({
       {current === "credentials" ? (
         <>
           <h3 className="h4 rz-ap-subh">Licences</h3>
+          {/* DEV-001 release 6 (pass 17c1; Apply.dc.html "Admission N"): one
+              card per licence, its edit form in the same card; a flagged
+              licence keeps its correction and withdrawal; the next licence
+              is added in its own card. */}
           {view.licenses.length === 0 ? null : (
-            <ul className="rz-ap-recs">
-              {view.licenses.map((license) => (
-                <RecordRow
-                  key={license.id}
-                  title={`${license.jurisdiction} · ${license.licenseNumber}`}
-                  detail={
-                    <>
-                      {license.effectiveFrom === ""
+            <ol className="rz-creds">
+              {view.licenses.map((license, index) => (
+                <li className="rz-cred" key={license.id}>
+                  <div className="row between rz-cred__head">
+                    <span className="rz-cred__t">
+                      <span className="xs subtle">{`Admission ${index + 1}`}</span>
+                      <span className="sm l-fw600">
+                        {`${license.jurisdiction} · ${license.licenseNumber}`}
+                      </span>
+                    </span>
+                    {claimPillOf(license, submitted)}
+                  </div>
+                  <p className="xs muted rz-cred__d">
+                    {[
+                      license.licenseType === "" ? null : license.licenseType,
+                      license.effectiveFrom === ""
                         ? "Date admitted not stated"
-                        : `Admitted ${calendarDateText(license.effectiveFrom)}`}
-                      {license.observedStatus === null
+                        : `Admitted ${calendarDateText(license.effectiveFrom)}`,
+                      license.effectiveUntil === ""
                         ? null
-                        : ` · Licensing authority status: ${license.observedStatus}`}
-                      {license.waitlist ? (
-                        <>
-                          {" · "}
-                          <Status tone="neutral">Waitlist</Status>
-                        </>
-                      ) : null}
-                      {license.paused === true ? (
-                        <>
-                          {" · "}
-                          <Status tone="neutral">Paused</Status>
-                        </>
-                      ) : null}
-                      {claimHistoryText(license)}
-                    </>
-                  }
-                  pill={claimPillOf(license, submitted)}
-                />
+                        : `Expires ${calendarDateText(license.effectiveUntil)}`,
+                      license.observedStatus === null
+                        ? null
+                        : `Licensing authority status: ${license.observedStatus}`,
+                    ]
+                      .filter((part) => part !== null)
+                      .join(" · ")}
+                    {license.waitlist ? (
+                      <>
+                        {" · "}
+                        <Status tone="neutral">Waitlist</Status>
+                      </>
+                    ) : null}
+                    {license.paused === true ? (
+                      <>
+                        {" · "}
+                        <Status tone="neutral">Paused</Status>
+                      </>
+                    ) : null}
+                    {claimHistoryText(license)}
+                  </p>
+                  {license.correctable === true ? (
+                    <FlaggedClaim
+                      kind="license"
+                      title={`${license.jurisdiction} · ${license.licenseNumber}`}
+                      withdraw={
+                        <WithdrawClaimForm
+                          kind="license"
+                          record={license.id}
+                          title={`${license.jurisdiction} · ${license.licenseNumber}`}
+                        />
+                      }
+                    >
+                      <LicenseForm
+                        jurisdictions={view.jurisdictions}
+                        replacing={license}
+                        licenseTypes={choices.licenseTypes}
+                        notes={view.jurisdictionNotes}
+                      />
+                    </FlaggedClaim>
+                  ) : license.editable ? (
+                    <Disclosure summary="Edit">
+                      <LicenseForm
+                        jurisdictions={view.jurisdictions}
+                        license={license}
+                        licenseTypes={choices.licenseTypes}
+                        notes={view.jurisdictionNotes}
+                      />
+                    </Disclosure>
+                  ) : null}
+                </li>
               ))}
-            </ul>
+            </ol>
           )}
           {view.licenses.some((license) => license.waitlist) ? (
             <Text size="small" tone="muted">
@@ -1009,58 +1059,37 @@ function ApplicationWizard({
               requests while it&apos;s paused.
             </Text>
           ) : null}
-          {view.licenses
-            .filter((license) => license.correctable === true)
-            .map((license) => (
-              <FlaggedClaim
-                key={license.id}
-                kind="license"
-                title={`${license.jurisdiction} · ${license.licenseNumber}`}
-                withdraw={
-                  <WithdrawClaimForm
-                    kind="license"
-                    record={license.id}
-                    title={`${license.jurisdiction} · ${license.licenseNumber}`}
-                  />
-                }
-              >
-                <LicenseForm
-                  jurisdictions={view.jurisdictions}
-                  replacing={license}
-                />
-              </FlaggedClaim>
-            ))}
-          {view.licenses
-            .filter((license) => license.editable)
-            .map((license) => (
-              <Disclosure
-                key={license.id}
-                summary={`Edit ${license.jurisdiction} · ${license.licenseNumber}`}
-              >
-                <LicenseForm
-                  jurisdictions={view.jurisdictions}
-                  license={license}
-                />
-              </Disclosure>
-            ))}
           {view.editable ? (
             view.jurisdictions.length === 0 ? (
               <Alert tone="warning" title="Licences can't be added yet">
-                Rosuno hasn&apos;t opened any jurisdictions for licences yet.
+                Rosuno hasn&apos;t set up any jurisdictions for licences yet.
                 Please come back later.
               </Alert>
             ) : activeLicences.length === 0 ? (
-              <LicenseForm jurisdictions={view.jurisdictions} />
+              <div className="rz-cred rz-cred--new">
+                <p className="xs subtle">Admission 1</p>
+                <LicenseForm
+                  jurisdictions={view.jurisdictions}
+                  licenseTypes={choices.licenseTypes}
+                  notes={view.jurisdictionNotes}
+                />
+              </div>
             ) : (
-              <StickyDisclosure summary="Add another licence">
-                <LicenseForm jurisdictions={view.jurisdictions} />
+              <StickyDisclosure summary="+ Add another licence">
+                <div className="rz-cred rz-cred--new">
+                  <p className="xs subtle">{`Admission ${view.licenses.length + 1}`}</p>
+                  <LicenseForm
+                    jurisdictions={view.jurisdictions}
+                    licenseTypes={choices.licenseTypes}
+                    notes={view.jurisdictionNotes}
+                  />
+                </div>
               </StickyDisclosure>
             )
           ) : null}
           <h3 className="h4 rz-ap-subh">Professional liability insurance</h3>
           <p className="sm muted">
-            Add each policy once and choose every state it covers. Only the
-            insurer is needed now; add the rest if you have it to hand.
+            Add each policy once, for every state it covers.
           </p>
           {/* DEV-001 release 5: each policy once, with the jurisdictions it
               covers (one claim each); withdrawn claims on their own lines. */}
@@ -1130,6 +1159,7 @@ function ApplicationWizard({
                   jurisdictions={view.jurisdictions}
                   currencies={currencyOptions()}
                   replacing={record}
+                  coverageTypes={choices.coverageTypes}
                 />
               </FlaggedClaim>
             ))}
@@ -1144,6 +1174,7 @@ function ApplicationWizard({
                   jurisdictions={view.jurisdictions}
                   currencies={currencyOptions()}
                   record={record}
+                  coverageTypes={choices.coverageTypes}
                 />
               </Disclosure>
             ))}
@@ -1158,13 +1189,15 @@ function ApplicationWizard({
                 jurisdictions={view.jurisdictions}
                 currencies={currencyOptions()}
                 several={licensedOptions}
+                coverageTypes={choices.coverageTypes}
               />
             ) : (
-              <StickyDisclosure summary="Add another policy">
+              <StickyDisclosure summary="+ Add another policy">
                 <InsuranceForm
                   jurisdictions={view.jurisdictions}
                   currencies={currencyOptions()}
                   several={licensedOptions}
+                  coverageTypes={choices.coverageTypes}
                 />
               </StickyDisclosure>
             )
@@ -1689,7 +1722,12 @@ export default async function ProfessionalSetupPage({
   // draft's own request read where its configuration takes documents.
   if (view.stage !== "approved") {
     const { section, step } = await searchParams;
-    const standing = await resolveAccountStanding(ACCOUNT_STANDING_SOURCES);
+    const [standing, choices] = await Promise.all([
+      resolveAccountStanding(ACCOUNT_STANDING_SOURCES),
+      // DEV-001 release 6 (pass 17c1): the licence types and types of cover
+      // staff configured.
+      resolveCredentialChoices(ATTORNEY_PROFESSIONAL_SOURCES),
+    ]);
     const withDocuments =
       areas.status === "ready"
         ? areas.requests
@@ -1724,6 +1762,7 @@ export default async function ProfessionalSetupPage({
             : null
         }
         requests={requests}
+        choices={choices}
       />
     );
   }

@@ -2431,3 +2431,72 @@
     min-height: 44px;
   } /* the record panel's link buttons: the panel rule (min-height 30px) outranked the phone-width 44 px rule */
 }
+
+/* DEV-001 release 6 (pass 17c1): the licence and insurance option lists on the jurisdictions page (two lists side by
+   side, each row the option's name with its rename, move and retire actions, then the add form and suggestions). */
+.W.st .rz-credopts {
+  margin-top: 24px;
+  padding: 20px 22px;
+  display: grid;
+  gap: 10px;
+}
+.W.st .rz-credopts__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.W.st .rz-credopts__list {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+.W.st .rz-credopts__rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.W.st .rz-credopt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  align-items: end;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+}
+.W.st .rz-credopt.is-retired {
+  opacity: 0.72;
+}
+.W.st .rz-credopt__name,
+.W.st .rz-credopt__add {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+.W.st .rz-credopt__name > :first-child,
+.W.st .rz-credopt__add > :nth-child(2) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.W.st .rz-credopt__acts {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.W.st .rz-credopt__out {
+  grid-column: 1 / -1;
+}
+.W.st .rz-credopt__out:empty {
+  display: none;
+}
+@media (max-width: 980px) {
+  .W.st .rz-credopts__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .W.st .rz-credopt {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -423,9 +423,11 @@ test("15C-4. 'Name shown to clients' starts from the account's own name when non
   // The wizard hands over the account's own name and email address from the
   // centralized standing, and shows the account on the review step.
   const page = codeOf(read("app/attorney/professional/page.tsx"));
+  // DEV-001 release 6 (pass 17c1) re-pin: read beside the configured
+  // credential options.
   assert.ok(
     page.includes(
-      "const standing = await resolveAccountStanding(ACCOUNT_STANDING_SOURCES);",
+      "const [standing, choices] = await Promise.all([\n      resolveAccountStanding(ACCOUNT_STANDING_SOURCES),",
     ),
   );
   // DEV-001 release 5 (pass 16b) re-pin: the name starts from the
@@ -838,7 +840,9 @@ const PROFILE_CONTENT = Object.freeze({
 // prices read "$90".
 test("15C-9. the public profile (page and dialog) and the profile editor's preview draw the same shared component; it shows the design's next-opening pill, consultation types, Licensing, two-column fees, the next opening in the Schedule choice and the caller's booking panel, with stars only from published ratings, and no open-times list, languages, save or phone bar", async () => {
   // One component for both.
-  const screen = codeOf(read("app/(public)/attorneys/[attorney]/profile-screen.tsx"));
+  const screen = codeOf(
+    read("app/(public)/attorneys/[attorney]/profile-screen.tsx"),
+  );
   const editor = codeOf(read("app/attorney/professional/forms.tsx"));
   // DEV-001 release 6 (pass 17b2) re-pin: the profile screen moved into the
   // app/(public) route group (its address unchanged), one directory deeper.
@@ -847,7 +851,10 @@ test("15C-9. the public profile (page and dialog) and the profile editor's previ
       screen,
       /from "\.\.\/\.\.\/\.\.\/\.\.\/src\/presentation\/attorney-profile\.tsx";/,
     ],
-    [editor, /from "\.\.\/\.\.\/\.\.\/src\/presentation\/attorney-profile\.tsx";/],
+    [
+      editor,
+      /from "\.\.\/\.\.\/\.\.\/src\/presentation\/attorney-profile\.tsx";/,
+    ],
   ]) {
     assert.match(source, from);
     assert.equal(source.match(/<AttorneyProfile\b/g).length, 1);
@@ -920,7 +927,10 @@ test("15C-9. the public profile (page and dialog) and the profile editor's previ
     ),
   );
   // The page frame: the reference's .pm2, labelled by its title.
-  assert.match(live, /<div class="pm2 rz-pfv rz-pfv-page" aria-labelledby="profile-title">/);
+  assert.match(
+    live,
+    /<div class="pm2 rz-pfv rz-pfv-page" aria-labelledby="profile-title">/,
+  );
   assert.equal(live.includes("rz-pf-bar"), false);
   // No reviews: no stars or rating anywhere.
   assert.doesNotMatch(live, /rz-pf-star|Average rating/);

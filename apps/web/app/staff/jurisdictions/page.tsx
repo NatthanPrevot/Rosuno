@@ -19,17 +19,27 @@
 // a list fills the name, region type and code (a typing aid; nothing exists
 // until staff save). A row opens the jurisdiction's record beside the
 // table (/staff/jurisdictions/[jurisdiction]).
+//
+// DEV-001 release 6 (pass 17c1; the owner's directive of 2026-12-01): the
+// add panel also offers "Add all US states" (every missing state and the
+// District of Columbia, each created as not supported through the same staff
+// write), and below the table staff keep the licence-type and coverage-type
+// option lists applicants choose from.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
-import { resolveJurisdictionList } from "../../../src/application/staff-configuration.ts";
+import {
+  resolveCredentialOptions,
+  resolveJurisdictionList,
+} from "../../../src/application/staff-configuration.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../../src/infrastructure/staff/staff-configuration-adapter.ts";
 import { AppLink } from "../../../src/presentation/app-link.tsx";
 import { RecordSplit } from "../../../src/presentation/staff-record.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { pageHref, PagerLinks, refusalPage, StaffFrame } from "../frame.tsx";
 import { AddJurisdictionPanel, JurisdictionTable } from "../marketplace.tsx";
+import { CredentialOptionsPanel } from "./credential-options.tsx";
 
 export const metadata: Metadata = {
   title: "Jurisdictions",
@@ -52,6 +62,10 @@ export default async function JurisdictionsPage({
   if (view.status !== "ready") {
     return refusalPage(view, "/staff/jurisdictions", "Jurisdictions");
   }
+  // DEV-001 release 6 (pass 17c1): the credential option lists, for holders
+  // of the jurisdiction-configuration capability (the read answers nothing
+  // otherwise, and the panel is then not drawn).
+  const options = await resolveCredentialOptions(STAFF_CONFIGURATION_SOURCES);
   const base = pageHref("/staff/jurisdictions", view.pager.page);
   const adding = add === "jurisdiction";
   return (
@@ -100,6 +114,12 @@ export default async function JurisdictionsPage({
           for all jurisdictions.
         </p>
       )}
+      {options.status === "ready" && options.canManage ? (
+        <CredentialOptionsPanel
+          licenseTypes={options.licenseTypes}
+          coverageTypes={options.coverageTypes}
+        />
+      ) : null}
     </StaffFrame>
   );
 }

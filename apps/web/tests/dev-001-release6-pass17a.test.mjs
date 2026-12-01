@@ -101,7 +101,10 @@ test("P17A-1. no first-party page link is a plain anchor: every <a> left is one 
   }
   assert.deepEqual(found, PLAIN_ANCHORS);
   // The listed hashes are hashes, the boundaries link only home or help.
-  assert.match(read("app/(public)/page.tsx"), /<a\s+className="link sm l-mb26"[^>]*href="#available"/);
+  assert.match(
+    read("app/(public)/page.tsx"),
+    /<a\s+className="link sm l-mb26"[^>]*href="#available"/,
+  );
   assert.match(
     read("app/attorney/professional/page.tsx"),
     /href="#add-claims"/,
@@ -385,8 +388,11 @@ test("P17A-3. every GET form is the shared AppForm (next/form, never prefetched,
   // gone: the Review chooses nothing, it shows exactly the choice made).
   // DEV-001 release 6 (pass 17b2) re-pin: and the client shell header's
   // Sign out (the reference's signed-in client header, in place of the
-  // account strip's).
-  assert.equal(shared, 137);
+  // account strip's). DEV-001 release 6 (pass 17c1) re-pin: and the staff
+  // jurisdiction panel's Add all US states, and the credential option
+  // lists' rename, up, down, retire or restore, add and one-click suggestion
+  // (seven more server-action submits).
+  assert.equal(shared, 144);
   assert.doesNotMatch(
     flat(read("app/client/requests/new/page.tsx")),
     /<ChoiceForm\b|type="submit"/,

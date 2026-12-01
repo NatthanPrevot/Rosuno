@@ -110,6 +110,12 @@ import {
 } from "../../../src/presentation/section-autosave.tsx";
 import { formHasUnsavedChanges } from "../../../src/presentation/step-continue.tsx";
 import {
+  JurisdictionPicker,
+  MoneyField,
+  TypeChoiceField,
+  type JurisdictionNote,
+} from "./credential-fields.tsx";
+import {
   correctClaim,
   removePhoto,
   saveDetails,
@@ -719,35 +725,25 @@ function useClaimAutosave(
   };
 }
 
-function JurisdictionOptions({
-  options,
-}: {
-  readonly options: readonly Option[];
-}) {
-  return (
-    <>
-      <option value="">Choose a jurisdiction</option>
-      {options.map((option) => (
-        <option key={option.value} value={option.value}>
-          {option.label}
-        </option>
-      ))}
-    </>
-  );
-}
-
 type LicenseFormProps = {
   readonly jurisdictions: readonly Option[];
   readonly license?: LicenseView;
   // DEV-001 release 5: the correction of a flagged licence (a corrected
   // licence replaces it) instead of the claim write.
   readonly replacing?: LicenseView;
+  // DEV-001 release 6 (pass 17c1): the licence types staff configured (the
+  // free text "Other" always available), and the note per jurisdiction
+  // where Rosuno's state there matters.
+  readonly licenseTypes?: readonly string[];
+  readonly notes?: Readonly<Record<string, JurisdictionNote>>;
 };
 
 export function LicenseForm({
   jurisdictions,
   license: revised,
   replacing,
+  licenseTypes = [],
+  notes = {},
 }: LicenseFormProps) {
   const [state, formAction, pending] = useForm(
     replacing === undefined ? saveLicense : correctClaim,
@@ -760,9 +756,6 @@ export function LicenseForm({
       : license === undefined
         ? "license-new"
         : `license-${license.id}`;
-  const optionalErrors = ["license_type", "effective_from", "effective_until"]
-    .map((field) => errorsOf(state, field))
-    .some((errors) => errors !== undefined && errors.length > 0);
   // DEV-001 pass 16b: a revision autosaves; a new or corrected licence
   // never does (it would add a claim), and says what it holds.
   const form = useRef<HTMLFormElement>(null);
@@ -806,75 +799,65 @@ export function LicenseForm({
             </Text>
           </>
         )}
-        <SelectField
-          id={`${prefix}-jurisdiction`}
-          name="jurisdiction_id"
-          label="Where you're licensed"
-          defaultValue={license?.jurisdictionId ?? ""}
-          required
-          errors={errorsOf(state, "jurisdiction_id")}
-        >
-          <JurisdictionOptions options={jurisdictions} />
-        </SelectField>
-        <TextField
-          id={`${prefix}-number`}
-          name="license_number"
-          label="Bar or licence number"
-          hint={
-            replacing === undefined
-              ? "As it appears on the licensing authority's records."
-              : "As it appears on the licensing authority's records. You can keep the same number."
-          }
-          defaultValue={license?.licenseNumber ?? ""}
-          maxLength={64}
-          required
-          errors={errorsOf(state, "license_number")}
-        />
-        <Disclosure
-          summary="More details (optional)"
-          open={
-            optionalErrors ||
-            (license !== undefined &&
-              (license.licenseType !== "" ||
-                license.effectiveFrom !== "" ||
-                license.effectiveUntil !== ""))
-          }
-        >
-          <Stack>
-            <TextField
-              id={`${prefix}-type`}
-              name="license_type"
-              label="Licence type"
-              defaultValue={license?.licenseType ?? ""}
-              maxLength={80}
-              errors={errorsOf(state, "license_type")}
-            />
-            <TextField
-              id={`${prefix}-from`}
-              name="effective_from"
-              type="date"
-              label="Date admitted"
-              defaultValue={license?.effectiveFrom ?? ""}
-              errors={errorsOf(state, "effective_from")}
-            />
-            <TextField
-              id={`${prefix}-until`}
-              name="effective_until"
-              type="date"
-              label="Expiry date"
-              hint="Only if your licence has one."
-              defaultValue={license?.effectiveUntil ?? ""}
-              errors={errorsOf(state, "effective_until")}
-            />
-          </Stack>
-        </Disclosure>
+        {/* DEV-001 release 6 (pass 17c1): the admission in one row
+            (jurisdiction, number, date admitted), then its type and expiry. */}
+        <div className="rz-cred-g3">
+          <JurisdictionPicker
+            id={`${prefix}-jurisdiction`}
+            options={jurisdictions}
+            defaultValue={license?.jurisdictionId ?? ""}
+            notes={notes}
+            errors={errorsOf(state, "jurisdiction_id")}
+          />
+          <TextField
+            id={`${prefix}-number`}
+            name="license_number"
+            label="Bar or licence number"
+            hint={
+              replacing === undefined
+                ? undefined
+                : "You can keep the same number."
+            }
+            defaultValue={license?.licenseNumber ?? ""}
+            maxLength={64}
+            required
+            errors={errorsOf(state, "license_number")}
+          />
+          <TextField
+            id={`${prefix}-from`}
+            name="effective_from"
+            type="date"
+            label="Date admitted"
+            defaultValue={license?.effectiveFrom ?? ""}
+            errors={errorsOf(state, "effective_from")}
+          />
+        </div>
+        <div className="rz-cred-g3">
+          <TypeChoiceField
+            id={`${prefix}-type`}
+            name="license_type"
+            label="Licence type"
+            options={licenseTypes}
+            defaultValue={license?.licenseType ?? ""}
+            errors={errorsOf(state, "license_type")}
+            otherLabel="Describe the licence type"
+          />
+          <TextField
+            id={`${prefix}-until`}
+            name="effective_until"
+            type="date"
+            label="Expiry date (if any)"
+            defaultValue={license?.effectiveUntil ?? ""}
+            errors={errorsOf(state, "effective_until")}
+          />
+        </div>
         <Cluster>
           <SubmitButton variant="primary" disabled={pending}>
             {replacing !== undefined
               ? "Save corrected licence"
               : license === undefined
-                ? "Add this licence"
-                : "Save changes"}
+                ? "Add licence"
+                : "Save licence"}
           </SubmitButton>
         </Cluster>
       </Stack>
@@ -894,6 +877,9 @@ type InsuranceFormProps = {
   // DEV-001 release 5: the correction of a flagged policy (a corrected
   // policy replaces it) instead of the claim write.
   readonly replacing?: InsuranceView;
+  // DEV-001 release 6 (pass 17c1): the types of cover staff configured (the
+  // free text "Other" always available).
+  readonly coverageTypes?: readonly string[];
 };
 
 const INSURANCE_OPTIONAL_FIELDS = Object.freeze([
@@ -912,6 +898,7 @@ export function InsuranceForm({
   record: revised,
   several,
   replacing,
+  coverageTypes = [],
 }: InsuranceFormProps) {
   const [state, formAction, pending] = useForm(
     replacing === undefined ? saveInsurance : correctClaim,
@@ -930,6 +917,8 @@ export function InsuranceForm({
     errorsOf(state, field),
   ).some((errors) => errors !== undefined && errors.length > 0);
   const recordCurrency = record?.currencyCode ?? "";
+  // DEV-001 release 6 (pass 17c1): the limits name the chosen currency.
+  const [currency, setCurrency] = useState(recordCurrency);
   const currencyOptions =
     recordCurrency !== "" &&
     !currencies.some((option) => option.value === recordCurrency)
@@ -969,22 +958,57 @@ export function InsuranceForm({
             <input type="hidden" name="intent" value="replace" />
           </>
         )}
+        {/* DEV-001 release 6 (pass 17c1): the policy in two short rows
+            (insurer and number; the type of cover), the states it covers as
+            one row of choices, and the limits and dates under More details. */}
+        <div className="rz-cred-g2">
+          <TextField
+            id={`${prefix}-carrier`}
+            name="carrier_name"
+            label="Insurer"
+            defaultValue={record?.carrierName ?? ""}
+            maxLength={120}
+            required
+            errors={errorsOf(state, "carrier_name")}
+          />
+          <TextField
+            id={`${prefix}-reference`}
+            name="policy_reference"
+            label="Policy number (optional)"
+            defaultValue={record?.policyReference ?? ""}
+            maxLength={80}
+            errors={errorsOf(state, "policy_reference")}
+          />
+        </div>
+        <div className="rz-cred-g2">
+          <TypeChoiceField
+            id={`${prefix}-type`}
+            name="coverage_type"
+            label="Type of cover"
+            options={coverageTypes}
+            defaultValue={record?.coverageType ?? ""}
+            errors={errorsOf(state, "coverage_type")}
+            otherLabel="Describe the type of cover"
+          />
+        </div>
         {many ? (
           <FieldGroup
             id={`${prefix}-jurisdictions`}
-            legend="Where the cover applies"
-            hint={`Choose each jurisdiction this policy covers (up to ${INSURANCE_JURISDICTIONS_AT_ONCE}); it's added once for each.`}
+            legend="States this policy covers"
+            hint={`Choose each one (up to ${INSURANCE_JURISDICTIONS_AT_ONCE}); the policy is added once for each.`}
           >
-            {several.map((option) => (
-              <Choice
-                key={option.value}
-                type="checkbox"
-                name="jurisdiction_id"
-                value={option.value}
-                label={option.label}
-                defaultChecked={several.length === 1}
-              />
-            ))}
+            <div className="rz-cred-chips">
+              {several.map((option) => (
+                <Choice
+                  key={option.value}
+                  type="checkbox"
+                  name="jurisdiction_id"
+                  value={option.value}
+                  label={option.label}
+                  defaultChecked={several.length === 1}
+                />
+              ))}
+            </div>
             {errorsOf(state, "jurisdiction_id") === undefined ? null : (
               <ul className="rz-errors">
                 {errorsOf(state, "jurisdiction_id")?.map((message) => (
@@ -996,67 +1020,33 @@ export function InsuranceForm({
             )}
           </FieldGroup>
         ) : (
-          <SelectField
+          <JurisdictionPicker
             id={`${prefix}-jurisdiction`}
-            name="jurisdiction_id"
-            label="Where the cover applies"
+            label="State this policy covers"
+            options={jurisdictions}
             defaultValue={record?.jurisdictionId ?? ""}
-            required
             errors={errorsOf(state, "jurisdiction_id")}
-          >
-            <JurisdictionOptions options={jurisdictions} />
-          </SelectField>
+          />
         )}
-        <TextField
-          id={`${prefix}-carrier`}
-          name="carrier_name"
-          label="Insurer"
-          hint="The company that provides your professional liability insurance."
-          defaultValue={record?.carrierName ?? ""}
-          maxLength={120}
-          required
-          errors={errorsOf(state, "carrier_name")}
-        />
         <Disclosure
-          summary="More details (optional)"
+          summary="More details: limits and dates (optional)"
           open={
             optionalErrors ||
             (record !== undefined &&
-              (record.policyReference !== "" ||
-                record.coverageType !== "" ||
-                record.perOccurrenceLimit !== "" ||
+              (record.perOccurrenceLimit !== "" ||
                 record.aggregateLimit !== "" ||
                 record.coverageFrom !== "" ||
                 record.coverageUntil !== ""))
           }
         >
           <Stack>
-            <TextField
-              id={`${prefix}-reference`}
-              name="policy_reference"
-              label="Policy number"
-              defaultValue={record?.policyReference ?? ""}
-              maxLength={80}
-              errors={errorsOf(state, "policy_reference")}
-            />
-            <TextField
-              id={`${prefix}-type`}
-              name="coverage_type"
-              label="Type of cover"
-              defaultValue={record?.coverageType ?? ""}
-              maxLength={80}
-              errors={errorsOf(state, "coverage_type")}
-            />
-            <FieldGroup
-              id={`${prefix}-limits`}
-              legend="Limits"
-              hint="As stated on the policy, for example 1,000,000."
-            >
+            <div className="rz-cred-g3">
               <SelectField
                 id={`${prefix}-currency`}
                 name="currency_code"
                 label="Currency"
-                defaultValue={recordCurrency}
+                value={currency}
+                onChange={(event) => setCurrency(event.currentTarget.value)}
                 errors={errorsOf(state, "currency_code")}
               >
                 <option value="">Choose a currency</option>
@@ -1066,39 +1056,41 @@ export function InsuranceForm({
                   </option>
                 ))}
               </SelectField>
-              <TextField
+              <MoneyField
                 id={`${prefix}-per-claim`}
                 name="per_occurrence_limit"
                 label="Per-claim limit"
-                inputMode="decimal"
+                currency={currency}
                 defaultValue={record?.perOccurrenceLimit ?? ""}
                 errors={errorsOf(state, "per_occurrence_limit")}
               />
-              <TextField
+              <MoneyField
                 id={`${prefix}-aggregate`}
                 name="aggregate_limit"
-                label="Total limit for the policy period"
-                inputMode="decimal"
+                label="Total limit"
+                currency={currency}
                 defaultValue={record?.aggregateLimit ?? ""}
                 errors={errorsOf(state, "aggregate_limit")}
               />
-            </FieldGroup>
-            <TextField
-              id={`${prefix}-from`}
-              name="coverage_from"
-              type="date"
-              label="Cover starts"
-              defaultValue={record?.coverageFrom ?? ""}
-              errors={errorsOf(state, "coverage_from")}
-            />
-            <TextField
-              id={`${prefix}-until`}
-              name="coverage_until"
-              type="date"
-              label="Cover ends"
-              defaultValue={record?.coverageUntil ?? ""}
-              errors={errorsOf(state, "coverage_until")}
-            />
+            </div>
+            <div className="rz-cred-g2">
+              <TextField
+                id={`${prefix}-from`}
+                name="coverage_from"
+                type="date"
+                label="Cover starts"
+                defaultValue={record?.coverageFrom ?? ""}
+                errors={errorsOf(state, "coverage_from")}
+              />
+              <TextField
+                id={`${prefix}-until`}
+                name="coverage_until"
+                type="date"
+                label="Cover ends"
+                defaultValue={record?.coverageUntil ?? ""}
+                errors={errorsOf(state, "coverage_until")}
+              />
+            </div>
           </Stack>
         </Disclosure>
         <Cluster>
@@ -1106,8 +1098,8 @@ export function InsuranceForm({
             {replacing !== undefined
               ? "Save corrected policy"
               : record === undefined
-                ? "Add this policy"
-                : "Save changes"}
+                ? "Add policy"
+                : "Save policy"}
           </SubmitButton>
         </Cluster>
       </Stack>

@@ -3234,10 +3234,7 @@ test("36. the sign-up page is an accessible design-system form with show and hid
   // component and the registration feedback panel.
   // DEV-001 release 6 (pass 17c1) re-pin: the form itself is now this
   // module's export, used by the page (pinned above), not by itself.
-  assert.deepEqual(
-    used,
-    [...imported, "AuthFrame", "RegistrationSent"].sort(),
-  );
+  assert.deepEqual(used, [...imported, "AuthFrame", "RegistrationSent"].sort());
   // DEV-001 release 6 (pass 17a) re-pin: the acknowledgment's two links are
   // the design system's first-party link (AppLink, counted above among the
   // design-system components), so no native anchor is left.
@@ -3315,7 +3312,7 @@ test("36. the sign-up page is an accessible design-system form with show and hid
       // switch (pinned above) in place of the selection cards.
       .replace('"Attorney account"', "")
       .replace('"client" : "attorney"', "")
-      .replace("\"I'm an attorney\"", "")
+      .replace('"I\'m an attorney"', "")
       .replace(/\battorneyPath\b/g, ""),
     /attorney|lawyer|\bstaff\b|capabilit|eligib|jurisdiction|booking|payment|subject|\.signUp\b/i,
   );
@@ -3452,6 +3449,12 @@ const CONFIGURATION_RPCS = Object.freeze([
   "staff_change_practice_area_subcategory",
   // DEV-001 pass 7: a practice area's home page copy, on the same page.
   "staff_set_practice_area_presentation",
+  // DEV-001 release 6 (pass 17c1; 20261213020000): the credential option
+  // lists' read and commands, on the jurisdictions page.
+  "staff_credential_type_options",
+  "staff_create_credential_type_option",
+  "staff_change_credential_type_option",
+  "staff_move_credential_type_option",
   "has_staff_capability",
 ]);
 // MVP-001 S2: the privileged module's only other calls are the three fixed
@@ -3899,6 +3902,9 @@ const ATTORNEY_PROFESSIONAL_ADAPTER =
 const ATTORNEY_PROFESSIONAL_RPCS = Object.freeze([
   "attorney_application_history",
   "attorney_listing_readiness",
+  // DEV-001 release 6 (pass 17c1; 20261213020000): the active options of one
+  // credential list (the database derives the caller).
+  "credential_type_options",
 ]);
 const APPEARANCE_RPCS = Object.freeze([
   "public_site_appearance",

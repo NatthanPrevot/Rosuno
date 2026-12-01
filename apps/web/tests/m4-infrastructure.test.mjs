@@ -802,6 +802,9 @@ test("M4-I4. the staff adapter asks the scope predicate through the request's ow
 
 const P3003_APP = [
   "app/attorney/professional/actions.ts",
+  // DEV-001 release 6 (pass 17c1): the application's compact credential
+  // fields (a client module of input only).
+  "app/attorney/professional/credential-fields.tsx",
   "app/attorney/professional/forms.tsx",
   "app/attorney/professional/page.tsx",
   "app/staff/verification/[attorney]/page.tsx",
@@ -888,6 +891,8 @@ const MVP001_STAFF_APP = [
   "app/staff/jurisdiction-review/forms.tsx",
   "app/staff/jurisdiction-review/page.tsx",
   "app/staff/jurisdictions/[jurisdiction]/page.tsx",
+  // DEV-001 release 6 (pass 17c1): the credential option lists' forms.
+  "app/staff/jurisdictions/credential-options.tsx",
   "app/staff/jurisdictions/forms.tsx",
   "app/staff/jurisdictions/page.tsx",
   "app/staff/launch/[jurisdiction]/page.tsx",
@@ -1018,11 +1023,11 @@ function withoutProfessionalStepQuery(code) {
 test("M4-I5. the new routes are exactly these files, server-rendered per request, unindexed, and read no request input of their own", () => {
   assert.deepEqual(
     filesIn("app/attorney/professional/"),
-    P3003_APP.slice(0, 3),
+    P3003_APP.slice(0, 4),
   );
   assert.deepEqual(
     filesIn("app/staff/"),
-    [...P3003_APP.slice(3), ...MVP001_STAFF_APP].sort(),
+    [...P3003_APP.slice(4), ...MVP001_STAFF_APP].sort(),
   );
   for (const file of P3003_APP.filter((f) => f.endsWith("page.tsx"))) {
     const code =

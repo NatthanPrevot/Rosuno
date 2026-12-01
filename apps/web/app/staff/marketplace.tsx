@@ -56,6 +56,7 @@ import {
   SubcategoryChangeForm,
 } from "./catalog/forms.tsx";
 import {
+  AddAllUsStatesForm,
   CreateJurisdictionForm,
   LifecycleForm,
   ServiceAreaForm,
@@ -653,6 +654,12 @@ export function AddJurisdictionPanel({
           />
         )}
       </Block>
+      {/* DEV-001 release 6 (pass 17c1): every missing state at once. */}
+      {canCreate ? (
+        <Block title="All US states">
+          <AddAllUsStatesForm />
+        </Block>
+      ) : null}
     </RecordSide>
   );
 }

@@ -558,9 +558,9 @@ test("R5-6. the professional setup marks what the applicant may correct, keeps a
   assert.equal(view.nameEditable, true);
   assert.equal(view.canAddClaims, true);
   const page = codeOf(read("app/attorney/professional/page.tsx"));
-  assert.ok(
-    page.includes(".filter((license) => license.correctable === true)"),
-  );
+  // DEV-001 release 6 (pass 17c1) re-pin: each licence's own card holds its
+  // correction (a flagged licence) or its edit form.
+  assert.ok(page.includes("{license.correctable === true ? (\n"));
   assert.ok(page.includes(".filter((record) => record.correctable === true)"));
   assert.ok(page.includes("[correction wording — per review policy]"));
   assert.ok(page.includes("doesn't match the licensing authority's record."));
@@ -787,9 +787,11 @@ test("R5-8. an approved attorney adds a licence or a policy, and revises one onl
   const compliance = codeOf(read("app/attorney/compliance/page.tsx"));
   assert.ok(compliance.includes('href="/attorney/professional#add-claims"'));
   const forms = codeOf(read("app/attorney/professional/forms.tsx"));
+  // DEV-001 release 6 (pass 17c1) re-pin: the states a policy covers drawn
+  // as one row of choices (one level deeper).
   assert.ok(
     forms.includes(
-      'name="jurisdiction_id"\n                value={option.value}',
+      'name="jurisdiction_id"\n                  value={option.value}',
     ),
   );
 });
@@ -1070,9 +1072,11 @@ test("R5-15. a corrected licence may keep the same number (pass 16d): the correc
       "Change what was wrong. If the licence number itself was right, keep it: Rosuno will check the corrected licence again before it counts. The licence it replaces stays on your application as withdrawn.",
     ),
   );
+  // DEV-001 release 6 (pass 17c1) re-pin: the compact admission row keeps
+  // only the correction's own hint.
   assert.ok(
     forms.includes(
-      'hint={ replacing === undefined ? "As it appears on the licensing authority\'s records." : "As it appears on the licensing authority\'s records. You can keep the same number." }',
+      'hint={ replacing === undefined ? undefined : "You can keep the same number." }',
     ),
   );
   assert.doesNotMatch(
