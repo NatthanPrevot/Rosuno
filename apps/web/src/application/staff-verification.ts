@@ -1062,6 +1062,10 @@ export type RecordView = {
     readonly replacementId: string | null;
   } | null;
   readonly replacesId?: string | null;
+  // DEV-001 release 5, pass 16d: a corrected licence that keeps the
+  // jurisdiction and number of the withdrawn licence it replaces (both read
+  // in the caller's scope); false otherwise.
+  readonly replacesSameNumber?: boolean;
 };
 
 // DEV-001 release 5: the account an application belongs to (the name it was
@@ -1865,6 +1869,23 @@ export async function resolveStaffReview(
         (entry) =>
           entry.attorneyId === attorneyId && entry.replacementId === recordId,
       )?.recordId ?? null;
+    // DEV-001 release 5, pass 16d: whether a corrected licence keeps the
+    // jurisdiction and number of the withdrawn licence it replaces (both in
+    // the caller's scope).
+    const keepsNumberOf = (record: AnyRecord, replacedId: string | null) => {
+      const replaced =
+        replacedId === null
+          ? undefined
+          : visible.find(
+              (v) => v.kind === "license" && v.record.id === replacedId,
+            );
+      return (
+        replaced !== undefined &&
+        replaced.record.jurisdictionId === record.jurisdictionId &&
+        (replaced.record as LicenseRecord).licenseNumber ===
+          (record as LicenseRecord).licenseNumber
+      );
+    };
     const records: RecordView[] = visible.map(({ kind, record }) => {
       const { title, details } = recordDetails(kind, record, areaNames);
       const withdrawal =
@@ -1927,6 +1948,8 @@ export async function resolveStaffReview(
           kind === "license" || kind === "insurance"
             ? replacedBy(record.id)
             : null,
+        replacesSameNumber:
+          kind === "license" && keepsNumberOf(record, replacedBy(record.id)),
       } satisfies RecordView);
     });
     const assessedJurisdictions = [

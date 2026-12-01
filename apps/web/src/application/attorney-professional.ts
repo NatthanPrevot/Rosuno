@@ -42,6 +42,11 @@
 // field as recorded instead of clearing it. A field the form carries,
 // empty included, is saved as before.
 //
+// DEV-001 release 5, pass 16d (the owner's decision of 2026-12-01): a
+// corrected licence may keep the flagged licence's jurisdiction and number;
+// it is a new claim review staff verify again, and the flagged claim stays
+// on the record as withdrawn (20261211010000).
+//
 // Every change is one call of one attorney write function through the
 // request's own authenticated session (P3-904). The checks below decide what
 // the page tells the attorney before anything is sent; the database function
@@ -1990,9 +1995,6 @@ export async function saveInsuranceClaim(
 // DEV-001 release 5: correcting a flagged claim
 // ---------------------------------------------------------------------------
 
-const SAME_LICENSE_NUMBER =
-  "This licence number is already on your application for this jurisdiction. Enter the corrected number, or contact Rosuno support if the number itself is right.";
-
 export const CLAIM_CORRECTION_INTENTS = Object.freeze([
   "withdraw",
   "replace",
@@ -2082,15 +2084,11 @@ export async function correctFlaggedClaim(
       if ("status" in claim) {
         return claim;
       }
-      // A licence's jurisdiction and number are unique: a correction that
-      // keeps both would be refused by the database, so say why first.
-      if (
-        "licenseNumber" in before &&
-        claim.jurisdiction_id === before.jurisdictionId &&
-        claim.license_number === before.licenseNumber
-      ) {
-        return invalid({ license_number: [SAME_LICENSE_NUMBER] });
-      }
+      // DEV-001 release 5, pass 16d (the owner's decision of 2026-12-01): a
+      // correction may keep the jurisdiction and number. The database
+      // withdraws the flagged claim first and records the corrected one as a
+      // new claim for review staff to verify; a number held by anyone else,
+      // or by another claim of the applicant still on file, stays a conflict.
       const replace = writes.replaceFlaggedLicense;
       return replace === undefined
         ? UNAVAILABLE

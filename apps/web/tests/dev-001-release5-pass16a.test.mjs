@@ -376,7 +376,7 @@ function correctionWorld(state = "applicant") {
   return { w, a, b, me, flagged, matching, policy, calls, sources };
 }
 
-test("R5-5. a flagged claim (its latest evidence records a discrepancy) is corrected or withdrawn by the applicant through one fixed write naming the claim and the version read; a claim that matches, is already withdrawn, belongs to someone else, or a profile under review sends nothing", async () => {
+test("R5-5. a flagged claim (its latest evidence records a discrepancy) is corrected or withdrawn by the applicant through one fixed write naming the claim and the version read, a corrected licence keeping the same jurisdiction and number included (pass 16d); a claim that matches, is already withdrawn, belongs to someone else, or a profile under review sends nothing", async () => {
   const s = correctionWorld();
   assert.deepEqual(
     await correctFlaggedClaim(
@@ -440,9 +440,11 @@ test("R5-5. a flagged claim (its latest evidence records a discrepancy) is corre
     { status: "saved" },
   );
   assert.equal(s.calls.at(-1)[0], "replaceInsurance");
-  const sent = s.calls.length;
-  // The same jurisdiction and number would break the licence key: refused
-  // with the reason before any write.
+  // DEV-001 (pass 16d; the owner's decision of 2026-12-01): a correction
+  // that keeps the same jurisdiction and number is no longer refused before
+  // the write: it is sent as the same one fixed write naming the claim and
+  // the version read (the database withdraws the flagged claim first and
+  // records the corrected one as a new claim for staff to verify).
   assert.deepEqual(
     await correctFlaggedClaim(
       s.sources,
@@ -457,15 +459,21 @@ test("R5-5. a flagged claim (its latest evidence records a discrepancy) is corre
         effective_until: "",
       }),
     ),
-    {
-      status: "invalid",
-      fieldErrors: {
-        license_number: [
-          "This licence number is already on your application for this jurisdiction. Enter the corrected number, or contact Rosuno support if the number itself is right.",
-        ],
-      },
-    },
+    { status: "saved" },
   );
+  assert.deepEqual(s.calls.at(-1), [
+    "replaceLicense",
+    s.flagged.id,
+    s.flagged.updated_at,
+    {
+      jurisdiction_id: s.flagged.jurisdiction_id,
+      license_number: s.flagged.license_number,
+      license_type: "Synthetic corrected type",
+      effective_from: null,
+      effective_until: null,
+    },
+  ]);
+  const sent = s.calls.length;
   // Not flagged; already withdrawn; malformed; someone else's.
   assert.deepEqual(
     await correctFlaggedClaim(
@@ -1044,4 +1052,274 @@ test("R5-14. after approval a licence or policy staff haven't checked is marked 
     "waitlist",
     "paused",
   ]);
+});
+
+// ---------------------------------------------------------------------------
+// DEV-001 (pass 16d; the owner's decision of 2026-12-01): a corrected licence
+// that keeps the same licence number
+// ---------------------------------------------------------------------------
+
+test("R5-15. a corrected licence may keep the same number (pass 16d): the correction form says so and that Rosuno checks it again, with no refusal before the write; the staff record names the withdrawn licence a correction replaces, linked to its row, and says (same number) only when the jurisdiction and number are the same, while the withdrawn licence stays listed as withdrawn with its evidence and takes none; and the fixture's licence key mirrors the database (the holder reuses their own withdrawn number; anyone else's number, withdrawn or not, and a second claim on file are refused)", async () => {
+  // The correction form.
+  const forms = codeOf(read("app/attorney/professional/forms.tsx")).replace(
+    /\s+/g,
+    " ",
+  );
+  assert.ok(
+    forms.includes(
+      "Change what was wrong. If the licence number itself was right, keep it: Rosuno will check the corrected licence again before it counts. The licence it replaces stays on your application as withdrawn.",
+    ),
+  );
+  assert.ok(
+    forms.includes(
+      'hint={ replacing === undefined ? "As it appears on the licensing authority\'s records." : "As it appears on the licensing authority\'s records. You can keep the same number." }',
+    ),
+  );
+  assert.doesNotMatch(
+    read("src/application/attorney-professional.ts"),
+    /SAME_LICENSE_NUMBER|if the number itself is right/,
+  );
+  // The staff record's read: a same-number correction, and a correction
+  // that keeps the number in another jurisdiction (not the same licence).
+  const w = createWorld();
+  const a = addJurisdiction(w, 1, "SYN_A");
+  const b = addJurisdiction(w, 2, "SYN_B");
+  const applicant = addAttorney(w, 10, "under_review");
+  const withdrawnSame = addLicense(w, applicant.attorneyId, a, {
+    license_number: "SYN-SAME",
+  });
+  addEvidence(w, "license", withdrawnSame, { discrepancy_flag: true });
+  const correctedSame = addLicense(w, applicant.attorneyId, a, {
+    license_number: "SYN-SAME",
+  });
+  const withdrawnElsewhere = addLicense(w, applicant.attorneyId, a, {
+    license_number: "SYN-MOVED",
+  });
+  addEvidence(w, "license", withdrawnElsewhere, { discrepancy_flag: true });
+  const correctedElsewhere = addLicense(w, applicant.attorneyId, b, {
+    license_number: "SYN-MOVED",
+  });
+  const reviewer = addStaff(w, 30);
+  addGrant(w, reviewer.userId);
+  const withdrawal = (n, from, to) => ({
+    id: `00000000-0000-4000-8000-0000000000e${n}`,
+    attorney_id: applicant.attorneyId,
+    license_id: from.id,
+    insurance_record_id: null,
+    replacement_license_id: to.id,
+    replacement_insurance_record_id: null,
+    withdrawn_at: "2026-12-01T10:00:00Z",
+  });
+  const withdrawals = [
+    withdrawal(1, withdrawnSame, correctedSame),
+    withdrawal(2, withdrawnElsewhere, correctedElsewhere),
+  ];
+  const review = await resolveStaffReview(
+    staffSources(w, reviewer.authId, {
+      reads: async () => ({
+        ...staffReadsFor(w, reviewer.authId),
+        claimWithdrawalsOf: async (attorneyId) => ({
+          kind: "rows",
+          rows: withdrawals.filter((row) => row.attorney_id === attorneyId),
+        }),
+      }),
+    }),
+    applicant.attorneyId,
+  );
+  assert.equal(review.status, "ready");
+  const byId = new Map(review.records.map((record) => [record.id, record]));
+  const facts = (record) => [
+    record.replacesId,
+    record.replacesSameNumber,
+    record.withdrawal,
+    record.evidence.length,
+    record.canRecordFinding,
+  ];
+  assert.deepEqual(facts(byId.get(correctedSame.id)), [
+    withdrawnSame.id,
+    true,
+    null,
+    0,
+    true,
+  ]);
+  assert.deepEqual(facts(byId.get(withdrawnSame.id)), [
+    null,
+    false,
+    { withdrawnAt: "2026-12-01T10:00:00Z", replacementId: correctedSame.id },
+    1,
+    false,
+  ]);
+  assert.deepEqual(facts(byId.get(correctedElsewhere.id)), [
+    withdrawnElsewhere.id,
+    false,
+    null,
+    0,
+    true,
+  ]);
+  assert.equal(
+    claimStateOf(byId.get(withdrawnSame.id)).label,
+    "Replaced by the applicant",
+  );
+  // The record's rows: the corrected claim names the withdrawn one, linked
+  // to its row; the withdrawn one names its replacement the same way.
+  const record = codeOf(read("app/staff/verification/record.tsx")).replace(
+    /\s+/g,
+    " ",
+  );
+  assert.ok(
+    record.includes(
+      'return record === undefined ? ( "another claim" ) : ( <a className="st-link" href={`#finding-${record.id}`}> {claimTitleOf(record)} </a> );',
+    ),
+  );
+  assert.ok(
+    record.includes(
+      '{record.kind === "license" ? "Corrects the withdrawn licence " : "Corrects the withdrawn policy "} {claimLink(record.replacesId)} {record.replacesSameNumber === true ? " (same number). Check it again like any new claim." : ". Check it like any new claim."}',
+    ),
+  );
+  assert.ok(
+    record.includes(
+      '{". Replaced by "} {claimLink(record.withdrawal.replacementId)} {"; kept on the record with its evidence."}',
+    ),
+  );
+  assert.ok(record.includes("id={`finding-${record.id}`}"));
+  assert.doesNotMatch(record, /Corrected claim, replacing/);
+  // The fixture's licence key, as the database keeps it (20261211010000).
+  const f = createWorld();
+  const j = addJurisdiction(f, 1, "SYN_A");
+  const holder = addAttorney(f, 10, "applicant");
+  const other = addAttorney(f, 11, "applicant");
+  const gone = addLicense(f, holder.attorneyId, j, { license_number: "SYN-W" });
+  addLicense(f, holder.attorneyId, j, { license_number: "SYN-LIVE" });
+  f.attorney_claim_withdrawals = [
+    {
+      id: "00000000-0000-4000-8000-0000000000e3",
+      attorney_id: holder.attorneyId,
+      license_id: gone.id,
+      insurance_record_id: null,
+      replacement_license_id: null,
+      replacement_insurance_record_id: null,
+      withdrawn_at: "2026-12-01T10:00:00Z",
+    },
+  ];
+  const claim = (number) =>
+    form({
+      record: "",
+      jurisdiction_id: j,
+      license_number: number,
+      license_type: "",
+      effective_from: "",
+      effective_until: "",
+    });
+  for (const number of ["SYN-W", "SYN-LIVE"]) {
+    assert.deepEqual(
+      await saveLicenseClaim(attorneySources(f, other.authId), claim(number)),
+      { status: "not-saved" },
+      number,
+    );
+  }
+  assert.deepEqual(
+    await saveLicenseClaim(attorneySources(f, holder.authId), claim("SYN-W")),
+    { status: "saved" },
+  );
+  assert.deepEqual(
+    await saveLicenseClaim(attorneySources(f, holder.authId), claim("SYN-W")),
+    { status: "not-saved" },
+  );
+  assert.equal(
+    f.licenses.filter((row) => row.license_number === "SYN-W").length,
+    2,
+  );
+});
+
+test("R5-16. the same-number correction migration follows the house rules: a DEV-001 program header naming the owner's decision, every security definer pinned to pg_catalog, pg_temp, every new function revoked from public, anon, authenticated and service_role, no actor argument, and both replaced functions identical to their 20261210020000 definitions but for the marked DEV-001 release 5 (pass 16d) lines", () => {
+  const dir = new URL("supabase/migrations/", repoRoot);
+  const files = readdirSync(dir).filter((f) => f.startsWith("20261211"));
+  assert.deepEqual(files, [
+    "20261211010000_dev_001_same_number_licence_correction.sql",
+  ]);
+  const text = readFileSync(new URL(files[0], dir), "utf8");
+  assert.match(
+    text,
+    /^-- DEV-001 engineering program \(WI-P2-DEV-001-ENGINEERING-PROGRAM, DEC-20261125-DEV-001-ENGINEERING-PROGRAM\)/,
+  );
+  assert.ok(
+    text
+      .replace(/\n-- /g, " ")
+      .includes(
+        '"A corrected licence may retain the same licence number, provided the correction is appropriately reviewed and historical records are preserved."',
+      ),
+  );
+  const definers = [...text.matchAll(/security definer\n(set [^\n]+)/g)];
+  assert.equal(definers.length, 3);
+  for (const definer of definers) {
+    assert.equal(definer[1], "set search_path = pg_catalog, pg_temp");
+  }
+  const created = [...text.matchAll(/^create function public\.([a-z_]+)\(/gm)];
+  assert.deepEqual(
+    created.map((m) => m[1]),
+    [
+      "license_withdrawal_guard",
+      "license_withdrawal_recorded",
+      "license_number_exclusivity",
+    ],
+  );
+  for (const [, name] of created) {
+    assert.match(
+      text,
+      new RegExp(
+        `revoke all on function public\\.${name}\\(\\)\\s*from public, anon, authenticated, service_role;`,
+      ),
+      name,
+    );
+    assert.doesNotMatch(text, new RegExp(`grant [^;]*${name}`), name);
+  }
+  assert.doesNotMatch(text, /p_actor|p_user_id|p_staff_id|p_reviewer/);
+  // Both replaced functions: the earlier definition plus only the marked
+  // lines (each marked block is a "-- DEV-001 release 5 (pass 16d)" comment
+  // and the lines it introduces, listed exactly here).
+  const earlier = readFileSync(
+    new URL("20261210020000_dev_001_claim_corrections.sql", dir),
+    "utf8",
+  );
+  const definition = (source, name, head) => {
+    const start = source.indexOf(`${head} function public.${name}(`);
+    assert.ok(start >= 0, `${name} in ${head}`);
+    return source.slice(start, source.indexOf("$function$;", start) + 11);
+  };
+  const added = {
+    attorney_flagged_claim_withdraw: [
+      "  -- DEV-001 release 5 (pass 16d): the licence's withdrawal marker, when the correction set it first, and the instant\n  -- the audit event is recorded (the withdrawal's own instant, or now when the correction marked the claim first, so\n  -- the event still follows the corrected claim's attorney_claim_recorded event).\n  v_marked timestamptz;\n  v_recorded timestamptz;\n",
+      "    -- DEV-001 release 5 (pass 16d): the licence leaves the licence key, marked with the withdrawal's instant.\n    select l.withdrawn_at into v_marked from public.licenses as l where l.id = p_record_id;\n    if v_marked is null then\n      update public.licenses as l set withdrawn_at = v_time where l.id = p_record_id;\n    else\n      v_time := v_marked;\n    end if;\n",
+      "  -- DEV-001 release 5 (pass 16d).\n  v_recorded := case when v_marked is null then v_time else clock_timestamp() end;\n",
+    ],
+    attorney_replace_flagged_license: [
+      "    -- DEV-001 release 5 (pass 16d): the flagged claim leaves the licence key first, so the corrected claim may keep\n    -- its jurisdiction and number; a refused insert undoes the mark with it, and attorney_flagged_claim_withdraw below\n    -- records the withdrawal with this instant.\n    update public.licenses as l set withdrawn_at = clock_timestamp() where l.id = p_license_id;\n",
+    ],
+  };
+  // The one changed line, marked on the line above it.
+  const changed = [
+    [
+      "    -- DEV-001 release 5 (pass 16d): recorded at v_recorded (before: v_time).\n    null, v_jurisdiction, v_recorded\n",
+      "    null, v_jurisdiction, v_time\n",
+    ],
+  ];
+  for (const [name, blocks] of Object.entries(added)) {
+    let replaced = definition(text, name, "create or replace");
+    for (const block of blocks) {
+      assert.equal(replaced.split(block).length, 2, `${name}: ${block}`);
+      replaced = replaced.replace(block, "");
+    }
+    if (name === "attorney_flagged_claim_withdraw") {
+      for (const [now, before] of changed) {
+        assert.equal(replaced.split(now).length, 2, `${name}: ${now}`);
+        replaced = replaced.replace(now, before);
+      }
+    }
+    assert.doesNotMatch(replaced, /DEV-001 release 5 \(pass 16d\)/, name);
+    assert.equal(
+      replaced.replace("create or replace function", "create function"),
+      definition(earlier, name, "create"),
+      name,
+    );
+  }
 });

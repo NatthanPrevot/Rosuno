@@ -785,6 +785,15 @@ export function LicenseForm({
           <>
             <input type="hidden" name="kind" value="license" />
             <input type="hidden" name="intent" value="replace" />
+            {/* DEV-001 release 5, pass 16d (the owner's decision of
+                2026-12-01): a corrected licence may keep its number; it is
+                checked again, and the one it replaces stays on record. */}
+            <Text size="small" tone="muted">
+              Change what was wrong. If the licence number itself was right,
+              keep it: Rosuno will check the corrected licence again before it
+              counts. The licence it replaces stays on your application as
+              withdrawn.
+            </Text>
           </>
         )}
         <SelectField
@@ -801,7 +810,11 @@ export function LicenseForm({
           id={`${prefix}-number`}
           name="license_number"
           label="Bar or licence number"
-          hint="As it appears on the licensing authority's records."
+          hint={
+            replacing === undefined
+              ? "As it appears on the licensing authority's records."
+              : "As it appears on the licensing authority's records. You can keep the same number."
+          }
           defaultValue={license?.licenseNumber ?? ""}
           maxLength={64}
           required

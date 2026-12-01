@@ -964,11 +964,19 @@ export function attorneyWritesFor(world, authId) {
       return ctx.refusal;
     }
     const now = stamp(world.tick());
+    // DEV-001 release 5, pass 16d (20261211010000): the licence key holds
+    // over the claims not withdrawn, and a jurisdiction and number belong to
+    // one attorney, withdrawn claims included.
+    const withdrawnLicence = (row) =>
+      (world.attorney_claim_withdrawals ?? []).some(
+        (w) => w.license_id === row.id,
+      );
     const duplicate = (row) =>
       table === "licenses" &&
       row.id !== id &&
       row.jurisdiction_id === claim.jurisdiction_id &&
-      row.license_number === claim.license_number;
+      row.license_number === claim.license_number &&
+      (row.attorney_id !== ctx.profile.id || !withdrawnLicence(row));
     const snapshot = (row) =>
       Object.fromEntries(snapshotKeys.map((k) => [k, row[k]]));
     if ((id === null) !== (expected === null)) {

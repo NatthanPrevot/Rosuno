@@ -422,12 +422,20 @@ export function ApplicationRecord({
   };
   const withdrawn = (record: (typeof view.records)[number]) =>
     record.withdrawal !== undefined && record.withdrawal !== null;
-  const claimNamed = (recordId: string | null | undefined) => {
+  // DEV-001 release 5, pass 16d: a claim named by another claim's row links
+  // to its own row in this list (when it is in the caller's scope).
+  const claimLink = (recordId: string | null | undefined): ReactNode => {
     const record =
       recordId === null || recordId === undefined
         ? undefined
         : view.records.find((entry) => entry.id === recordId);
-    return record === undefined ? "another claim" : claimTitleOf(record);
+    return record === undefined ? (
+      "another claim"
+    ) : (
+      <a className="st-link" href={`#finding-${record.id}`}>
+        {claimTitleOf(record)}
+      </a>
+    );
   };
   const account = view.account ?? null;
   const assessmentOf = (jurisdictionId: string | null) =>
@@ -941,15 +949,31 @@ export function ApplicationRecord({
                         at={record.withdrawal.withdrawnAt}
                         style="day-time"
                       />
-                      {record.withdrawal.replacementId === null
-                        ? ". Kept on the record with its evidence; it takes no further evidence."
-                        : `. Replaced by ${claimNamed(record.withdrawal.replacementId)}; kept on the record with its evidence.`}
+                      {record.withdrawal.replacementId === null ? (
+                        ". Kept on the record with its evidence; it takes no further evidence."
+                      ) : (
+                        <>
+                          {". Replaced by "}
+                          {claimLink(record.withdrawal.replacementId)}
+                          {"; kept on the record with its evidence."}
+                        </>
+                      )}
                     </p>
                   )}
+                  {/* DEV-001 release 5, pass 16d: the corrected claim names
+                      the withdrawn claim it corrects, linked to its row (which
+                      stays listed as withdrawn with its evidence), and says
+                      when it keeps the same licence number. */}
                   {record.replacesId === undefined ||
                   record.replacesId === null ? null : (
                     <p className="st-itemd">
-                      {`Corrected claim, replacing ${claimNamed(record.replacesId)}.`}
+                      {record.kind === "license"
+                        ? "Corrects the withdrawn licence "
+                        : "Corrects the withdrawn policy "}
+                      {claimLink(record.replacesId)}
+                      {record.replacesSameNumber === true
+                        ? " (same number). Check it again like any new claim."
+                        : ". Check it like any new claim."}
                     </p>
                   )}
                   {record.evidence.length === 0 ? (
