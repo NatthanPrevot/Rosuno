@@ -66,10 +66,13 @@
 /* Home: the hero figure, step lines, the issue grid.
    DEV-001 visual reconciliation: the hero shows the design's illustrative image (self-hosted, same origin) as the
    figure's background, so a studio hero image (a published instance rule on the same element, !important) replaces it;
-   the paper colour shows while it loads. The example composite of the two ways keeps the panel's column layout. */
+   the paper colour shows while it loads. The example composite of the two ways keeps the panel's column layout.
+   DEV-001 release 6 (pass 17a): the image is referenced by its path relative to this stylesheet, so the build emits
+   it into its own content-hashed output (/_next/static/media), served as immutable and outside the Staging access
+   gate's no-store answers. */
 .rz figure.rz-hero-figure {
   margin: 0;
-  background: url("/images/illustrations/home-hero-video-consultation.jpg")
+  background: url("../../public/images/illustrations/home-hero-video-consultation.jpg")
     center / cover no-repeat var(--paper-2) !important;
 }
 .rz .trust .ph {

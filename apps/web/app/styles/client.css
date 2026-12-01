@@ -1519,8 +1519,8 @@
   padding: 0 36px 0 12px;
   border-radius: 10px;
   border: 0;
-  background: var(--page) url("/icons/chevron-down.svg") no-repeat right 12px
-    center;
+  background: var(--page) url("../../public/icons/chevron-down.svg") no-repeat
+    right 12px center;
   box-shadow: 0 0 0 1px var(--line-2);
   font: inherit;
   font-size: 14px;

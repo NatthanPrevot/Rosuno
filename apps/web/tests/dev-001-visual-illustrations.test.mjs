@@ -330,7 +330,9 @@ test("VI-5 the hero image is the default background that a published studio imag
   // the design's layout class (0,2,0, !important, the paper colour).
   assert.match(
     product,
-    /\.rz figure\.rz-hero-figure \{\n {2}margin: 0;\n {2}background: url\("\/images\/illustrations\/home-hero-video-consultation\.jpg"\)\n {4}center \/ cover no-repeat var\(--paper-2\) !important;\n\}/,
+    // DEV-001 release 6 (pass 17a) re-pin: the same file, referenced by its
+    // path relative to the stylesheet (the build emits it, content-hashed).
+    /\.rz figure\.rz-hero-figure \{\n {2}margin: 0;\n {2}background: url\("\.\.\/\.\.\/public\/images\/illustrations\/home-hero-video-consultation\.jpg"\)\n {4}center \/ cover no-repeat var\(--paper-2\) !important;\n\}/,
   );
   assert.match(
     codeOf(read("app/styles/layout.css")),
