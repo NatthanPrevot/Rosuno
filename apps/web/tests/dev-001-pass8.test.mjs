@@ -540,14 +540,19 @@ test("P8-8. the wiring: the client and attorney layouts draw the bell only from 
   ]) {
     const code = norm(file);
     const lower = area.toLowerCase();
-    // DEV-001 release 6 (pass 17a) re-pin: the attorney layout reads the
-    // count beside (Promise.all) whether its workspace frame is drawn; the
-    // same one call of the center's own use case.
+    // DEV-001 release 6 (pass 17a) re-pin: the bell is its own async part
+    // of the layout, streamed in on its own (Suspense, no fallback), so the
+    // page never waits for its count; the same one call of the center's own
+    // use case.
     assert.ok(
       code.includes(
-        area === "Attorney"
-          ? "const [unread, shown] = await Promise.all([ resolveAttorneyUnreadCount(ATTORNEY_CENTER_SOURCES), workspaceShown(), ]);"
-          : `const unread = await resolve${area}UnreadCount(${area.toUpperCase()}_CENTER_SOURCES);`,
+        `async function ${area}Bell() { const unread = await resolve${area}UnreadCount(${area.toUpperCase()}_CENTER_SOURCES); return unread.status === "ready" ? ( <NotificationBell href="/${lower}/notifications" unread={unread.unread} /> ) : null; }`,
+      ),
+      file,
+    );
+    assert.ok(
+      code.includes(
+        `notifications={ <Suspense fallback={null}> <${area}Bell /> </Suspense> }`,
       ),
       file,
     );

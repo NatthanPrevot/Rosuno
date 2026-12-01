@@ -11,15 +11,20 @@ import {
   outcomeMessage,
   SUGGESTION_NOTE,
 } from "../src/presentation/client-intake-labels.ts";
+import { withoutLoadingBoundaries } from "./loading-boundaries.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (file) => readFileSync(new URL(file, appRoot), "utf8");
 
+// DEV-001 release 6 (pass 17a): without the workspaces' loading boundaries,
+// each checked against its one template (./loading-boundaries.mjs).
 function filesIn(directory) {
-  return readdirSync(new URL(directory, appRoot), { recursive: true })
-    .map((file) => `${directory}${file.replaceAll("\\", "/")}`)
-    .filter((file) => statSync(new URL(file, appRoot)).isFile())
-    .sort();
+  return withoutLoadingBoundaries(
+    readdirSync(new URL(directory, appRoot), { recursive: true })
+      .map((file) => `${directory}${file.replaceAll("\\", "/")}`)
+      .filter((file) => statSync(new URL(file, appRoot)).isFile())
+      .sort(),
+  );
 }
 
 function importsOf(source) {

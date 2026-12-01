@@ -646,15 +646,18 @@ test("DWR-7. the account strip is drawn by each signed-in area's layout from the
   // own unread count (checked in dev-001-pass8); the account layout's strip
   // is unchanged.
   for (const [file, area, strip] of [
+    // DEV-001 release 6 (pass 17a) re-pin: the bell is the layout's own
+    // async part, streamed in on its own (Suspense; checked in
+    // dev-001-pass8).
     [
       "app/client/layout.tsx",
       '"client"',
-      '<SignedInStrip area="client" notifications={ unread.status === "ready" ? ( <NotificationBell href="/client/notifications" unread={unread.unread} /> ) : null } />',
+      '<SignedInStrip area="client" notifications={ <Suspense fallback={null}> <ClientBell /> </Suspense> } />',
     ],
     [
       "app/attorney/layout.tsx",
       '"attorney"',
-      '<SignedInStrip area="attorney" notifications={ unread.status === "ready" ? ( <NotificationBell href="/attorney/notifications" unread={unread.unread} /> ) : null } />',
+      '<SignedInStrip area="attorney" notifications={ <Suspense fallback={null}> <AttorneyBell /> </Suspense> } />',
     ],
     ["app/account/layout.tsx", "{null}", "<SignedInStrip area={null} />"],
   ]) {

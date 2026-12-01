@@ -29,7 +29,7 @@
 // a page that refuses draws its own refusal frame.
 
 import { connection } from "next/server";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import { resolveAttorneyWorkspaceAccess } from "../../src/application/attorney-access.ts";
 import { resolveAttorneyUnreadCount } from "../../src/application/notification-center.ts";
@@ -59,6 +59,15 @@ async function workspaceShown(): Promise<"approved" | "applicant" | null> {
   return access.stage === "approved" ? "approved" : "applicant";
 }
 
+// DEV-001 release 6 (pass 17a): the bell streams in on its own (Suspense),
+// so the page never waits for its count.
+async function AttorneyBell() {
+  const unread = await resolveAttorneyUnreadCount(ATTORNEY_CENTER_SOURCES);
+  return unread.status === "ready" ? (
+    <NotificationBell href="/attorney/notifications" unread={unread.unread} />
+  ) : null;
+}
+
 export default async function AttorneyLayout({
   children,
 }: {
@@ -66,21 +75,15 @@ export default async function AttorneyLayout({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  const [unread, shown] = await Promise.all([
-    resolveAttorneyUnreadCount(ATTORNEY_CENTER_SOURCES),
-    workspaceShown(),
-  ]);
+  const shown = await workspaceShown();
   return (
     <div className="rz-acct-area">
       <SignedInStrip
         area="attorney"
         notifications={
-          unread.status === "ready" ? (
-            <NotificationBell
-              href="/attorney/notifications"
-              unread={unread.unread}
-            />
-          ) : null
+          <Suspense fallback={null}>
+            <AttorneyBell />
+          </Suspense>
         }
       />
       {shown === null ? (

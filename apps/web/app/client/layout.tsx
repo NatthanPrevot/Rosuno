@@ -39,7 +39,7 @@
 // own refusal.
 
 import { connection } from "next/server";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import { requestPathFor } from "../../src/application/consultation-request.ts";
 import { getShellView } from "../../src/application/shell.ts";
@@ -115,6 +115,15 @@ async function acceptedTalkNowConsultation(): Promise<TalkNowBarAccepted | null>
   });
 }
 
+// DEV-001 release 6 (pass 17a): the bell streams in on its own (Suspense),
+// so the page never waits for its count.
+async function ClientBell() {
+  const unread = await resolveClientUnreadCount(CLIENT_CENTER_SOURCES);
+  return unread.status === "ready" ? (
+    <NotificationBell href="/client/notifications" unread={unread.unread} />
+  ) : null;
+}
+
 export default async function ClientLayout({
   children,
 }: {
@@ -130,19 +139,15 @@ export default async function ClientLayout({
   const talkNow = waitingTalkNowRequest(open);
   const accepted =
     talkNow === null ? await acceptedTalkNowConsultation() : null;
-  const unread = await resolveClientUnreadCount(CLIENT_CENTER_SOURCES);
   const shell = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);
   return (
     <>
       <SignedInStrip
         area="client"
         notifications={
-          unread.status === "ready" ? (
-            <NotificationBell
-              href="/client/notifications"
-              unread={unread.unread}
-            />
-          ) : null
+          <Suspense fallback={null}>
+            <ClientBell />
+          </Suspense>
         }
       />
       <ClientTalkNowBar
