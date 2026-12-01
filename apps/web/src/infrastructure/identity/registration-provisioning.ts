@@ -423,14 +423,18 @@ export async function createRegistrationProvisioning(
           .limit(2),
       ),
     // DEV-001: with the display name the sign-up form built from the first
-    // and last names.
-    insertPendingUser: async (accountId, displayName) =>
+    // and last names. DEV-001 release 5 (20261210050000): and, when given,
+    // the first and last names themselves.
+    insertPendingUser: async (accountId, displayName, names) =>
       rowsResultOf(
         await admin
           .from("users")
           .insert({
             auth_user_id: accountId,
             display_name: displayName,
+            ...(names === undefined
+              ? {}
+              : { first_name: names.firstName, last_name: names.lastName }),
             account_state: "pending_verification",
           })
           .select(USER_COLUMNS),
@@ -1253,6 +1257,20 @@ export async function createAttorneyProfessionalProvisioning(
           .eq("action_code", "attorney_information_requested")
           .order("occurred_at", { ascending: false })
           .limit(100),
+      ),
+    // DEV-001 release 5: the decline of this applicant's own application
+    // (staff_change_profile_stage's decline audit event), for its status.
+    declinesOf: async (attorneyId) =>
+      rowsResultOf(
+        await admin
+          .from("audit_events")
+          .select("id, occurred_at, action_code, reason_code, after_snapshot")
+          .eq("resource_type", "attorney_profile")
+          .eq("resource_id", attorneyId)
+          .eq("action_code", "attorney_profile_state_changed")
+          .eq("reason_code", "staff_review_decline")
+          .order("occurred_at", { ascending: false })
+          .limit(10),
       ),
   } satisfies AttorneyProfessionalProvisioning);
 }

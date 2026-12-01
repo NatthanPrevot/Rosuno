@@ -399,7 +399,14 @@ test("1. a valid registration creates one unconfirmed account, its pending pair,
     ["createAccount", { email: EMAIL, password: PHRASE }, "client"],
     ["readAccount", accountId],
     ["usersOf", accountId],
-    ["insertPendingUser", accountId, DISPLAY_NAME],
+    // DEV-001 release 5 (20261210050000): with the first and last names
+    // kept apart beside the joined display name.
+    [
+      "insertPendingUser",
+      accountId,
+      DISPLAY_NAME,
+      { firstName: FIRST_NAME, lastName: LAST_NAME },
+    ],
     ["usersOf", accountId],
     ["insertClientProfile", user.id],
     ["clientProfilesOf", user.id],

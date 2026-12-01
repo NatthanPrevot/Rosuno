@@ -31,6 +31,12 @@
 // the neutral account page (fail closed: it shows only what it can read and
 // opens no workspace), a signed-out request on sign-in.
 //
+// DEV-001 release 5 (the owner's directive of 2026-11-30, "Decline
+// application"): for a removed profile, the pages that show the requests
+// also read whether the application was declined (the decline's audit
+// event, through the same exact-key professional boundary) and the message
+// review staff wrote for the applicant; nothing else of it is read.
+//
 // DEV-001 release 4 (pass 15c; the owner's directive on routing): a client
 // lands on the home page, not the client workspace; an account whose
 // standing cannot be read, that holds no Rosuno User or whose account is not
@@ -130,10 +136,20 @@ export type AccountStandingReads = {
 };
 
 // The existing exact-key read of the staff requests for more information
-// about one applicant's own profile (P3-003), newest first.
+// about one applicant's own profile (P3-003), newest first. DEV-001 release
+// 5: and the decline of the application, if any (its audit event).
 export type InformationRequestReads = {
   readonly informationRequestsOf: (attorneyId: string) => Promise<RowsResult>;
+  readonly declinesOf?: (attorneyId: string) => Promise<RowsResult>;
 };
+
+export const DECLINE_COLUMNS = Object.freeze([
+  "id",
+  "occurred_at",
+  "action_code",
+  "reason_code",
+  "after_snapshot",
+]);
 
 export type AccountStandingSources = {
   readonly session: ServerSessionSource;
@@ -165,6 +181,13 @@ export type InformationRequest = {
   readonly message: string;
 };
 
+// DEV-001 release 5: a declined application: when, and the message review
+// staff wrote for the applicant.
+export type ApplicationDecline = {
+  readonly decidedAt: string;
+  readonly message: string;
+};
+
 export type ReadyStanding = {
   readonly status: "ready";
   readonly email: string;
@@ -178,6 +201,10 @@ export type ReadyStanding = {
   // The staff requests for more information, newest first; empty unless
   // they were read (see AccountStandingSources).
   readonly informationRequests: readonly InformationRequest[];
+  // DEV-001 release 5: present only when read (a removed profile, on the
+  // pages that read the requests): the decline, or null when the removal
+  // was not a declined application.
+  readonly decline?: ApplicationDecline | null;
 };
 
 export type AccountStanding =
@@ -285,6 +312,45 @@ export function informationRequestsOf(
   }
   requests.sort((a, b) => b.at - a.at);
   return Object.freeze(requests.map((entry) => entry.view));
+}
+
+const DECLINE_ACTION = "attorney_profile_state_changed";
+const DECLINE_REASON = "staff_review_decline";
+
+// DEV-001 release 5: the newest decline of the application, or null when
+// there is none; a row of another kind or shape is unreadable (null result
+// means unreadable, { decline: null } none).
+export function declineOf(
+  result: unknown,
+): { readonly decline: ApplicationDecline | null } | null {
+  const rows = rowsOf(result);
+  if (rows === null) {
+    return null;
+  }
+  let newest: ApplicationDecline | null = null;
+  for (const row of rows) {
+    const fields = readExact(row, DECLINE_COLUMNS);
+    const at = fields?.get("occurred_at");
+    const after = fields?.get("after_snapshot");
+    if (
+      fields === null ||
+      !isUuid(fields.get("id")) ||
+      typeof at !== "string" ||
+      Number.isNaN(Date.parse(at)) ||
+      fields.get("action_code") !== DECLINE_ACTION ||
+      fields.get("reason_code") !== DECLINE_REASON
+    ) {
+      return null;
+    }
+    const message = snapshotMessage(after);
+    if (typeof message !== "string" || message.trim() === "") {
+      return null;
+    }
+    if (newest === null || Date.parse(at) > Date.parse(newest.decidedAt)) {
+      newest = Object.freeze({ decidedAt: at, message });
+    }
+  }
+  return Object.freeze({ decline: newest });
 }
 
 type Account = {
@@ -463,6 +529,24 @@ export async function resolveAccountStanding(
         standing = "more-information";
       }
     }
+    // DEV-001 release 5: a removed profile's decline, where it is shown.
+    let decline: { readonly decline: ApplicationDecline | null } | undefined;
+    if (
+      attorney !== null &&
+      standing === "removed" &&
+      sources.informationRequests !== undefined
+    ) {
+      const port = await portFrom(sources.informationRequests);
+      if (port !== null && port.declinesOf !== undefined) {
+        const read = declineOf(
+          await attempt(() => port.declinesOf!(attorney.get("id") as string)),
+        );
+        if (read === null) {
+          return UNAVAILABLE;
+        }
+        decline = read;
+      }
+    }
     return Object.freeze({
       ...base,
       displayName,
@@ -471,6 +555,7 @@ export async function resolveAccountStanding(
       client: client !== null,
       attorney: standing,
       informationRequests,
+      ...(decline === undefined ? {} : { decline: decline.decline }),
     });
   } catch {
     return UNAVAILABLE;

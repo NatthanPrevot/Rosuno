@@ -33,6 +33,14 @@
 // longer shows "Locked" to an applicant: weekly hours and time off can be
 // set now (the schedule read is made at every stage), and fees say plainly
 // that they open after approval.
+//
+// DEV-001 release 5 (the owner's directive of 2026-11-30): a declined
+// application (a removed profile whose removal was the review's decline)
+// shows that it wasn't approved, the date and the message review staff
+// wrote, and that applying again goes through Rosuno support; fees can be
+// prepared before approval (shown to nobody until the profile is listed),
+// so the setup card offers them at every stage, and Talk Now still waits
+// for approval and listing.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -908,6 +916,49 @@ export default async function AttorneyApplicationStatusPage() {
         requests={standing.informationRequests}
         reads={await statusReadsOf(standing.attorney)}
       />
+    );
+  }
+  // DEV-001 release 5: a declined application (the review's decline).
+  if (
+    standing.attorney === "removed" &&
+    standing.decline !== undefined &&
+    standing.decline !== null
+  ) {
+    return (
+      <Gate title="Application not approved">
+        <Alert
+          tone="warning"
+          title="Your application wasn't approved"
+          role="status"
+        >
+          <p>
+            {"Rosuno's review team decided on "}
+            <LocalTime at={standing.decline.decidedAt} style="date" />
+            {". Their message:"}
+          </p>
+          <p className="rz-ap-decline">{standing.decline.message}</p>
+          <p>
+            The attorney workspace is no longer available to this account. Any
+            other access the account has is unchanged. To apply again, contact
+            Rosuno support.{" "}
+            <span className="ph">[reapplication — per review policy]</span>
+          </p>
+        </Alert>
+        <Cluster>
+          <ButtonLink variant="primary" href="/contact">
+            Contact support
+          </ButtonLink>
+          <ButtonLink variant="secondary" href="/help">
+            Help
+          </ButtonLink>
+          {standing.client ? (
+            <ButtonLink variant="secondary" href="/client">
+              Client workspace
+            </ButtonLink>
+          ) : null}
+          <ReturnHome />
+        </Cluster>
+      </Gate>
     );
   }
   return (

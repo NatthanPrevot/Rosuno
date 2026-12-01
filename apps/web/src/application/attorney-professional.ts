@@ -133,6 +133,9 @@ export type AttorneyProfessionalProvisioning = {
   ) => Promise<RowsResult>;
   readonly evaluationsOf: (attorneyId: string) => Promise<RowsResult>;
   readonly informationRequestsOf: (attorneyId: string) => Promise<RowsResult>;
+  // DEV-001 release 5: the decline of the applicant's own application (its
+  // audit event), for the declined application status.
+  readonly declinesOf?: (attorneyId: string) => Promise<RowsResult>;
 };
 
 // Request-scoped write port: each call is one attorney write function run

@@ -80,6 +80,14 @@
   align-self: stretch;
   text-align: left;
 }
+/* DEV-001 release 5: a declined application's message from review staff, as written (its line breaks kept). */
+.aw .aw-gate__body .rz-ap-decline {
+  margin: 8px 0;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 /* The countdown ring in thirteen steps: twelfths of the response window still to run. */
 .aw .w-ring[data-step="0"] {

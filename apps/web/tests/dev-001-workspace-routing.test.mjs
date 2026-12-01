@@ -776,7 +776,14 @@ test("DWR-8. the attorney entry's registration records the hint 'attorney' on ac
     ["createAccount", { email: EMAIL, password: PHRASE }, "attorney"],
     ["readAccount", SUBJECT],
     ["usersOf", SUBJECT],
-    ["insertPendingUser", SUBJECT, "Synthetic Member"],
+    // DEV-001 release 5 (20261210050000): with the first and last names
+    // kept apart beside the joined display name.
+    [
+      "insertPendingUser",
+      SUBJECT,
+      "Synthetic Member",
+      { firstName: "Synthetic", lastName: "Member" },
+    ],
   ]);
   // The same User and Client profile are provisioned on either entry: the
   // account is canonical, and only the hint differs.
@@ -853,9 +860,15 @@ test("DWR-8. the attorney entry's registration records the hint 'attorney' on ac
 
 test("DWR-9. the design's names and acknowledgment are required and checked on the server before the abuse control or any provider is asked; no date of birth or age is asked", async () => {
   const valid = validateRegistrationDetails(form(BASE));
+  // DEV-001 release 5: and the two names as typed, kept apart.
   assert.deepEqual(valid, {
     ok: true,
-    value: { displayName: "Synthetic Member", registrationPath: "client" },
+    value: {
+      displayName: "Synthetic Member",
+      registrationPath: "client",
+      firstName: "Synthetic",
+      lastName: "Member",
+    },
   });
   assert.equal(
     validateRegistrationDetails(

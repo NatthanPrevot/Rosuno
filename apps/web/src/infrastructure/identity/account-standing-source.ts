@@ -138,9 +138,14 @@ export function createInformationRequestReads(
     if (port === null || typeof port !== "object") {
       return null;
     }
+    const declines = port.declinesOf;
     return Object.freeze({
       informationRequestsOf: (attorneyId: string) =>
         port.informationRequestsOf(attorneyId),
+      // DEV-001 release 5: the application's decline, when the port has it.
+      ...(declines === undefined
+        ? {}
+        : { declinesOf: (attorneyId: string) => declines(attorneyId) }),
     } satisfies InformationRequestReads);
   };
 }

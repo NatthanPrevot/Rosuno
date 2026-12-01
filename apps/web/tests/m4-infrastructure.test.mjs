@@ -176,6 +176,9 @@ test("M4-I1. both P3-003 privileged ports are built only for a verified project 
     "evidenceFlagsOf",
     "evaluationsOf",
     "informationRequestsOf",
+    // DEV-001 release 5: the applicant's own declined application (its
+    // audit event, exact keys), a read like the requests above.
+    "declinesOf",
   ]);
   const staff = await createStaffVerificationProvisioning(
     ENVIRONMENT,
