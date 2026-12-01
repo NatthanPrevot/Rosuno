@@ -82,9 +82,11 @@ import { ATTORNEY_PHOTO_SOURCES } from "../../../../src/infrastructure/professio
 import { REQUEST_SOURCES } from "../../../../src/infrastructure/requests/consultation-request-adapter.ts";
 import { AttorneyPortrait } from "../../../../src/presentation/attorney-portrait.tsx";
 import {
-  BookingPanel,
   panelLengthsOf,
   panelTypesOf,
+} from "../../../../src/presentation/booking-options.ts";
+import {
+  BookingPanel,
   type PanelTab,
 } from "../../../../src/presentation/booking-panel.tsx";
 import { ModalityIcon } from "../../../../src/presentation/client-account.tsx";
@@ -808,6 +810,9 @@ export default async function RequestReviewPage({
                           priceKeyOf(quote.totalMinor, quote.currency) ?? ""
                         }
                       />
+                      <p className="xs subtle l-mt10-tacenter">
+                        {`Nothing is booked until ${first} accepts.`}
+                      </p>
                     </div>
                   </>
                 ) : (

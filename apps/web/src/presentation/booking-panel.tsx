@@ -195,19 +195,17 @@ function nextMonthOf(key: string): string {
     : `${year}-${String(month + 1).padStart(2, "0")}`;
 }
 
-// The range read for one month in any zone: the UTC month widened by 14
-// hours each way (every zone's month lies inside it; at most 32 days), the
-// starts then kept by their day in the viewer's zone.
+// The range read for one month: the month in the viewer's own zone (its
+// first midnight to the next month's; at most 31 days and an hour, inside
+// the database's 32 days), the starts then kept by their day in that zone.
 function monthRangeOf(key: string): {
   readonly from: string;
   readonly to: string;
 } {
   const [year, month] = key.split("-").map(Number);
-  const from = Date.UTC(year, month - 1, 1) - 14 * 3_600_000;
-  const to = Date.UTC(year, month, 1) + 14 * 3_600_000;
   return {
-    from: new Date(from).toISOString(),
-    to: new Date(to).toISOString(),
+    from: new Date(year, month - 1, 1).toISOString(),
+    to: new Date(year, month, 1).toISOString(),
   };
 }
 
@@ -372,34 +370,6 @@ function typeHintOf(modality: string): string {
     return "In your browser · mic only, no phone call";
   }
   return modalityText(modality);
-}
-
-// The panel's lengths: the jurisdiction's own (the platform's permitted
-// lengths, ascending) with every offered one, ascending, each once.
-export function panelLengthsOf(
-  durations: readonly number[] | null,
-  offers: readonly PanelOffer[],
-): readonly number[] {
-  return [
-    ...new Set([
-      ...(durations ?? []),
-      ...offers.map((offer) => offer.durationMinutes),
-    ]),
-  ].sort((a, b) => a - b);
-}
-
-// The panel's types in the reference's order (video, then audio, then any
-// other type by its code), each once: the jurisdiction's own with every
-// offered one.
-export function panelTypesOf(
-  modalities: readonly string[] | null,
-  offers: readonly PanelOffer[],
-): readonly string[] {
-  const rank = (code: string) =>
-    /video/.test(code) ? 0 : isAudio(code) ? 1 : 2;
-  return [
-    ...new Set([...(modalities ?? []), ...offers.map((o) => o.modality)]),
-  ].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
 }
 
 // The option value the Review page reads ("modality-duration").
@@ -568,14 +538,38 @@ export function BookingPanel({
       : null;
   const entry = startsKey === null ? null : (starts[startsKey] ?? null);
 
-  // The month's starts, read once per option and month.
-  useEffect(() => {
-    if (startsKey === null || !zoneReady || starts[startsKey] !== undefined) {
+  // The month's starts, read once per option and month (a read started is
+  // never repeated or dropped while the panel is shown).
+  const requested = useRef(new Set<string>());
+  const mounted = useRef(true);
+  const [attempt, setAttempt] = useState(0);
+  const retryStarts = () => {
+    if (startsKey === null) {
       return;
     }
+    requested.current = new Set(
+      [...requested.current].filter((key) => key !== startsKey),
+    );
+    setStarts((all) =>
+      Object.fromEntries(
+        Object.entries(all).filter(([key]) => key !== startsKey),
+      ),
+    );
+    setAttempt((n) => n + 1);
+  };
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (startsKey === null || !zoneReady || requested.current.has(startsKey)) {
+      return;
+    }
+    requested.current.add(startsKey);
     const [option, monthKey] = startsKey.split("|");
     const { from, to } = monthRangeOf(monthKey);
-    let current = true;
     setStarts((all) => ({ ...all, [startsKey]: { status: "loading" } }));
     const query = new URLSearchParams({
       jurisdiction: jurisdictionId,
@@ -601,7 +595,7 @@ export function BookingPanel({
                   typeof (item as { start?: unknown }).start === "string",
               ) as { start: string }[])
             : null;
-        if (current) {
+        if (mounted.current) {
           setStarts((all) => ({
             ...all,
             [startsKey]:
@@ -612,17 +606,14 @@ export function BookingPanel({
         }
       })
       .catch(() => {
-        if (current) {
+        if (mounted.current) {
           setStarts((all) => ({
             ...all,
             [startsKey]: { status: "unavailable" },
           }));
         }
       });
-    return () => {
-      current = false;
-    };
-  }, [startsKey, zoneReady, starts, attorneyId, jurisdictionId]);
+  }, [startsKey, zoneReady, attempt, attorneyId, jurisdictionId]);
 
   // The shown month's starts grouped by the viewer's day.
   const byDay = useMemo(() => {
@@ -1330,8 +1321,14 @@ export function BookingPanel({
                       </p>
                     ) : entry.status === "unavailable" ? (
                       <p className="xs subtle" role="status">
-                        Open times can’t be shown right now. Please try again
-                        shortly.
+                        Open times can’t be shown right now.{" "}
+                        <button
+                          type="button"
+                          className="link xs"
+                          onClick={retryStarts}
+                        >
+                          Try again
+                        </button>
                       </p>
                     ) : byDay.size === 0 ? (
                       <p className="xs subtle">

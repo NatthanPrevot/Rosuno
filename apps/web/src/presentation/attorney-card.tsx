@@ -243,7 +243,7 @@ export function AttorneyCard({
           <CalendarIcon />
           Next opening
           <span className="t">
-            <LocalTime at={next} style="slot" />
+            <LocalTime at={next} style="slot-short" />
           </span>
         </span>
       ) : (

@@ -355,9 +355,10 @@ test("DFL-5. the select form and the start form post the refinements; the page's
     "src/presentation/directory-filters.tsx",
     "src/presentation/attorney-card.tsx",
   ]) {
-    // DEV-001 release 6 (pass 17b) re-pin: and LocalTime's "slot" style.
+    // DEV-001 release 6 (pass 17b) re-pin: and LocalTime's "slot" and
+    // "slot-short" styles.
     assert.doesNotMatch(
-      codeOf(read(file)).replace(/style="(?:day-time|slot)"/g, ""),
+      codeOf(read(file)).replace(/style="(?:day-time|slot|slot-short)"/g, ""),
       /\bstyle=|dangerouslySetInnerHTML|localStorage|sessionStorage|\bfetch\(|setTimeout|setInterval/,
       file,
     );

@@ -44,9 +44,11 @@ import {
   type ProfileFrame,
 } from "../../../src/presentation/attorney-profile.tsx";
 import {
-  BookingPanel,
   panelLengthsOf,
   panelTypesOf,
+} from "../../../src/presentation/booking-options.ts";
+import {
+  BookingPanel,
   type PanelInitial,
 } from "../../../src/presentation/booking-panel.tsx";
 import { Alert } from "../../../src/presentation/design-system.tsx";

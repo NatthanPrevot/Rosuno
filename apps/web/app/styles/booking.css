@@ -34,13 +34,11 @@ html.rz-modal-open {
 
 /* ---------- tablet (701-980 px), where the reference itself breaks (Builder decision) ---------- */
 
-@media (max-width: 980px) {
-  /* Browse: two columns of cards (the reference keeps three 189 px columns at 768). */
+@media (min-width: 701px) and (max-width: 980px) {
+  /* Browse: two columns of cards (the reference keeps three 189 px columns at 768; a phone keeps its one). */
   .rz .pg .grid3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-}
-@media (min-width: 701px) and (max-width: 980px) {
   /* The profile: one column (the reference's left pane breaks at 768), one scrolling sheet whose footer sticks. */
   .rz .pm2 {
     display: flex;
@@ -117,6 +115,17 @@ html.rz-modal-open {
 }
 .rz .rz-bp-loading {
   min-height: 30px;
+}
+@media (max-width: 700px) {
+  /* A phone: the open times below the calendar (the reference's own phone rule, which its inline grid lost to the
+     layout utility the panel carries instead). */
+  .rz .m4-pcal.l-dgrid-colsauto-mm0-1fr-g16-mt10 {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .rz .m4-pcal > .stack.l-minw0-bl1-solid-line-pl14 {
+    border-left: 0 !important;
+    padding-left: 0 !important;
+  }
 }
 
 /* ---------- Review and send (Request.dc.html 20-96) ---------- */

@@ -32,7 +32,11 @@ export type LocalTimeStyle =
   | "slot"
   // DEV-001 release 6 (pass 17b): the same without the zone (a list that
   // names its zone once, the panel's open times).
-  | "slot-plain";
+  | "slot-plain"
+  // DEV-001 release 6 (pass 17b; the reference card's shorter "Fri Nov 6 ·
+  // 9:15 AM"): the card's next opening, with the zone's abbreviation (the
+  // card names no zone elsewhere).
+  | "slot-short";
 
 const OPTIONS: Readonly<Record<LocalTimeStyle, Intl.DateTimeFormatOptions>> =
   Object.freeze({
@@ -83,7 +87,21 @@ const OPTIONS: Readonly<Record<LocalTimeStyle, Intl.DateTimeFormatOptions>> =
       hour: "numeric",
       minute: "2-digit",
     },
+    "slot-short": {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZoneName: "short",
+    },
   });
+
+const SLOT_STYLES: readonly LocalTimeStyle[] = Object.freeze([
+  "slot",
+  "slot-plain",
+  "slot-short",
+]);
 
 // DEV-001 release 6 (pass 17b): "Thu, Dec 3 · 9:30 AM PST" from the
 // formatter's own parts (the date, a middle dot, the time and the zone).
@@ -91,6 +109,7 @@ function slotTextOf(
   at: Date,
   options: Intl.DateTimeFormatOptions,
   timeZone: string | undefined,
+  comma: boolean,
 ): string {
   const parts = new Intl.DateTimeFormat("en-US", {
     ...options,
@@ -99,7 +118,7 @@ function slotTextOf(
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((entry) => entry.type === type)?.value ?? "";
   const zone = part("timeZoneName");
-  return `${part("weekday")}, ${part("month")} ${part("day")} · ${part("hour")}:${part("minute")} ${part("dayPeriod")}${zone === "" ? "" : ` ${zone}`}`;
+  return `${part("weekday")}${comma ? "," : ""} ${part("month")} ${part("day")} · ${part("hour")}:${part("minute")} ${part("dayPeriod")}${zone === "" ? "" : ` ${zone}`}`;
 }
 
 // The instant's text in the given time zone (the viewer's own when none is
@@ -113,8 +132,8 @@ export function zonedText(
   if (Number.isNaN(at.getTime())) {
     return timestamp;
   }
-  if (style === "slot" || style === "slot-plain") {
-    return slotTextOf(at, OPTIONS[style], timeZone);
+  if (SLOT_STYLES.includes(style)) {
+    return slotTextOf(at, OPTIONS[style], timeZone, style !== "slot-short");
   }
   return new Intl.DateTimeFormat("en-US", {
     ...OPTIONS[style],

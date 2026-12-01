@@ -17,22 +17,19 @@
   letter-spacing: -0.03em;
   color: var(--subtle);
 }
-/* DEV-001 (hosted E2E D3; release 6, pass 17b: on a phone only, the reference's own nowrap above it): a long fact
-   ("Licensed in <jurisdiction>") wraps inside its column instead of running out of the card (and widening the page
-   at 390). */
-@media (max-width: 700px) {
-  .acard .info .i {
-    align-items: flex-start;
-    white-space: normal;
-  }
-  .acard .info .i > svg {
-    flex: none;
-    margin-top: 2px;
-  }
-  .acard .info .i > span {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
+/* DEV-001 (hosted E2E D3): a long fact ("Licensed in <jurisdiction>") wraps inside its column instead of running
+   over the next one or out of the card (the reference's own facts are short enough for its nowrap). */
+.acard .info .i {
+  align-items: flex-start;
+  white-space: normal;
+}
+.acard .info .i > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.acard .info .i > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* DEV-001 pass 5 (Feature 4): an attorney's own profile photo, published after consent (and review where the

@@ -88,10 +88,10 @@ import {
 } from "../../../src/presentation/design-system.tsx";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import {
-  BookingPanel,
   panelLengthsOf,
   panelTypesOf,
-} from "../../../src/presentation/booking-panel.tsx";
+} from "../../../src/presentation/booking-options.ts";
+import { BookingPanel } from "../../../src/presentation/booking-panel.tsx";
 import {
   clockLabelOf,
   minutesOf,
