@@ -54,8 +54,11 @@ const UNREADABLE = { kind: "unreadable" };
 const directory = mkdtempSync(join(tmpdir(), "rosuno-dev-001-pass8-"));
 after(() => rmSync(directory, { recursive: true, force: true }));
 const STANDINS = {
+  // DEV-001 release 6 (pass 17a): and the router the bell asks to draw the
+  // page afresh once the notification center is left (never while
+  // rendering).
   "next/navigation":
-    "export function usePathname() { return globalThis.__pass8Path ?? null; }",
+    "export function usePathname() { return globalThis.__pass8Path ?? null; } export function useRouter() { return { refresh() {} }; }",
   "./countdown.tsx":
     "export function Countdown({ until, fallback }) { return `[${until}|${fallback}]`; }",
   "./live-refresh.tsx":

@@ -10,8 +10,16 @@
 // caller read. On the notification center itself the badge is not drawn
 // (opening the center marks the shown ones read). No storage, no fetch, no
 // timer and no inline style.
+//
+// DEV-001 release 6 (pass 17a): the area's layout stays mounted between its
+// pages (the App Router), so the count it read is not read again by the next
+// page by itself; leaving the notification center asks the router to draw
+// the current page afresh once (router.refresh), so the count is the
+// server's again.
 
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef } from "react";
+
 import { AppLink } from "./app-link.tsx";
 
 export const NOTIFICATION_CENTERS = Object.freeze([
@@ -32,6 +40,14 @@ export function NotificationBell({
   readonly unread: number;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const previous = useRef(pathname);
+  useEffect(() => {
+    if (previous.current === href && pathname !== href) {
+      router.refresh();
+    }
+    previous.current = pathname;
+  }, [pathname, href, router]);
   const badge = pathname === href ? null : badgeText(unread);
   return (
     <AppLink
