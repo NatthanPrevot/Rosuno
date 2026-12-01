@@ -488,20 +488,24 @@ function applyMigrations() {
   // migrations (registered and checked by the S10 proof).
   const s5 = files.indexOf(S5_LAST);
   assert.ok(s5 >= 0, "the last S5 migration is present");
-  assertTailThenRegistered(files.slice(s5 + 1), [
-    ...S6_MIGRATIONS,
+  assertTailThenRegistered(
+    files.slice(s5 + 1),
+    [
+      ...S6_MIGRATIONS,
+      PS_A3_MIGRATION,
+      ...S7_MIGRATIONS,
+      ...S8_MIGRATIONS,
+      ...S9_MIGRATIONS,
+      ...S10_MIGRATIONS,
+      ...S11_MIGRATIONS,
+      ...S11_OPERATIONS_MIGRATIONS,
+      ...S11_SURFACES_MIGRATIONS,
+      ...S11_CORRECTIONS_MIGRATIONS,
+      ...S11_PS_A6_MIGRATIONS,
+      ...S11_OFFERED_START_MIGRATIONS,
+    ],
     PS_A3_MIGRATION,
-    ...S7_MIGRATIONS,
-    ...S8_MIGRATIONS,
-    ...S9_MIGRATIONS,
-    ...S10_MIGRATIONS,
-    ...S11_MIGRATIONS,
-    ...S11_OPERATIONS_MIGRATIONS,
-    ...S11_SURFACES_MIGRATIONS,
-    ...S11_CORRECTIONS_MIGRATIONS,
-    ...S11_PS_A6_MIGRATIONS,
-    ...S11_OFFERED_START_MIGRATIONS,
-  ], PS_A3_MIGRATION);
+  );
   const workItems = JSON.parse(
     fs.readFileSync(
       path.join(REPOSITORY_ROOT, "governance/work-items/index.json"),
@@ -1529,13 +1533,16 @@ async function offerChecks() {
     },
   );
   await check(
-    "OFF-3 the attorney's offer functions require an aal2 session, an active User and an approved Attorney Profile: at aal1, without claims, for an applicant, under-review or suspended profile and for a client account every write answers denied and every read no row, anon cannot call them, and nothing is written",
+    // DEV-001 release 5 (20261210030000; owner decision register row 31): an
+    // applicant or under-review profile may now prepare its offers before
+    // approval (they stay public only once listed, PUB-1); every other
+    // refusal is unchanged, and the under-review write is asserted exactly.
+    "OFF-3 the attorney's offer functions require an aal2 session, an active User and an applicant, under-review or approved Attorney Profile: at aal1, without claims, for a suspended profile and for a client account every write answers denied and every read no row, anon cannot call them, and nothing is written; an under-review profile creates, lists and withdraws its own offer, which no public read shows",
     () => {
       const before = allCounts();
       const callers = [
         [world.bob, { aal: "aal1" }],
         [world.bob, { aal: null }],
-        [world.pen, {}],
         [world.sus, {}],
         [world.reader, {}],
       ];
@@ -1568,6 +1575,27 @@ async function offerChecks() {
         );
       }
       assert.deepEqual(allCounts(), before);
+      // DEV-001 release 5: the under-review profile prepares an offer: it is
+      // created, listed and offered options like an approved one, shown by no
+      // public read, and withdrawn again (so the later probes start alike).
+      const pen = world.pen;
+      const prepared = setOffer(pen, "synthetic_video", 30, 5000, "XTS");
+      assert.equal(prepared.outcome, "created", prepared.line);
+      assert.deepEqual(
+        listOffers(pen).map((o) => [o.offer_id, o.withdrawn_at === null]),
+        [[prepared.id, true]],
+      );
+      assert.equal(offerOptions(pen).length, 1);
+      assert.deepEqual(publicOffers(pen.profile, null), []);
+      assert.deepEqual(publicOffers(pen.profile, world.J.A), []);
+      assert.equal(asAttorney(pen, WITHDRAW_OFFER(prepared.id)), "withdrawn");
+      assert.equal(
+        count(
+          "attorney_consultation_offers",
+          `attorney_id = '${pen.profile}' and withdrawn_at is null`,
+        ),
+        0,
+      );
     },
   );
   await check(

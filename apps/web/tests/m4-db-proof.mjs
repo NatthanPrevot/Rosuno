@@ -1545,6 +1545,13 @@ function probes() {
           "attorney_remove_blackout:v",
           // DEV-001 pass 5 (see attorney_profile_photo_content above).
           "attorney_remove_profile_photo:v",
+          // DEV-001 release 5 (20261210020000): the applicant's corrections
+          // of a flagged claim (authenticated, aal2, the caller's own
+          // applicant-stage profile), which write only a new licence or
+          // insurance claim (as the claim writes do), the withdrawal row and
+          // audit events; the flagged claim and its evidence are never changed.
+          "attorney_replace_flagged_insurance:v",
+          "attorney_replace_flagged_license:v",
           // MVP-001 S8 (20261124020000): the attorney's own request reads
           // (authenticated, aal2), which write nothing.
           "attorney_request:s",
@@ -1581,6 +1588,10 @@ function probes() {
           // withdrawal (authenticated, aal2), which writes only the offer's
           // withdrawal and an audit event; no M4 relation.
           "attorney_withdraw_consultation_offer:v",
+          // DEV-001 release 5 (see attorney_replace_flagged_insurance above):
+          // the withdrawal alone, which writes only the withdrawal row and
+          // its audit event.
+          "attorney_withdraw_flagged_claim:v",
           // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
           "attorney_withdraw_practice_area_request:v",
           // MVP-001 S2 re-pin (20261118040000, PS-A4): the authentication-
@@ -1939,6 +1950,10 @@ function probes() {
           // write only payment attempts, reconciliation exceptions,
           // operational jobs and audit events; no M4 relation.
           "staff_assign_reconciliation_exception:v",
+          // DEV-001 release 5 (20261210050000): the application's account for
+          // review staff (authenticated, aal2, global
+          // manage_attorney_verification), stable, which writes nothing.
+          "staff_attorney_account_identity:s",
           // MVP-001 S2 re-pin (20261118010000): the staff job functions,
           // which write no M4 relation.
           // MVP-001 S11 pass 2 (20261127110000, 20261127090000): one Attorney Profile

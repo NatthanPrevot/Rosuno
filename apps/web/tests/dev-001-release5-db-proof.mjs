@@ -1,0 +1,2118 @@
+// DEV-001 disposable PostgreSQL proof: release 5, pass 16a (the owner's
+// directive of 2026-11-30): "Decline application", corrections after
+// "Request changes", a licence added after approval, preparing the profile
+// and fees before approval, the applicant's account for review staff, first
+// and last names kept apart, and the jurisdiction's lifecycle state in
+// listing, booking and Talk Now; with the multi-jurisdiction proof the
+// directive asks for (an attorney licensed in two states, listed only where
+// every rule holds).
+// Explicitly invoked only:
+//
+//   node apps/web/tests/dev-001-release5-db-proof.mjs
+//
+// Deliberately not a *.test.mjs file, so no application test run, p0:test,
+// or CI job starts it. It uses Node built-ins and the system-installed
+// PostgreSQL 16 initdb, pg_ctl, and psql binaries; no network.
+//
+// It creates a new mode-0700 temporary directory, initializes a new cluster
+// owned by an unprivileged account (never root), and starts it with TCP
+// disabled and a private Unix-domain socket (port 54432). The roles anon,
+// authenticated, and service_role (BYPASSRLS), the synthetic auth schema
+// (auth.users with an email and an auth.uid() that reads
+// request.jwt.claim.sub), the hosted platform's default privileges, and a
+// no-op public.rls_auto_enable() are synthetic objects of this cluster only.
+// Every migration is applied unmodified, in order, each in one transaction,
+// to three databases: the main one (every migration; its environment is
+// recorded as development), a base one that stops before the five release 5
+// migrations, and an inventory one migrated exactly through them, so the
+// catalog they leave can be compared with the catalog before them without
+// any later migration's own objects. The five migrations are pinned by
+// SHA-256.
+//
+// Configuration: every policy version is development configuration created by
+// the owner role inside this disposable cluster (the synthetic eligibility,
+// scheduling, referral, fee, bookability and payment parameters, the XTS test
+// currency and the synthetic modality), as in the DEV-001 proofs whose
+// fixtures this proof reuses. Every account, licence, evidence item,
+// membership, offer, referral and capability grant is synthetic test data,
+// never a product value. Findings on claims are recorded through the real
+// staff command (staff_record_verification_finding) where the proof is about
+// them; the listed attorneys' starting evidence is planted by the owner role
+// as in the other DEV-001 proofs.
+//
+// Request sessions are modelled as PostgREST sets them from a verified JWT:
+// request.jwt.claim.sub and the JSON request.jwt.claims (clients at aal1,
+// attorneys and staff at aal2 unless a probe says otherwise); anonymous and
+// service_role requests run without a subject.
+//
+// The JSON report goes to stdout; exit 0 means PASS, 1 FAIL, 2 cleanup
+// failure.
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  assertRegisteredLifecycle,
+  assertTailThenRegistered,
+} from "./migration-lifecycle.mjs";
+
+const BIN = "/usr/lib/postgresql/16/bin";
+const PORT = 54432;
+const DB = "rosuno_dev001_release5_proof";
+const BASE_DB = "rosuno_dev001_release5_proof_base";
+const INVENTORY_DB = "rosuno_dev001_release5_proof_inventory";
+const REPOSITORY_ROOT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../..",
+);
+const MIGRATIONS = path.join(REPOSITORY_ROOT, "supabase/migrations");
+const PREVIOUS_MIGRATION =
+  "20261209010000_dev_001_attorney_listing_readiness.sql";
+// The five release 5 migrations, in order, with their pinned bytes.
+const OWN_MIGRATIONS = Object.freeze([
+  [
+    "20261210010000_dev_001_application_decline.sql",
+    "1f7cad3b727edd0b78c8ab838bb766315dc5480aa9ae4889c16612e8ca3bcaf6",
+  ],
+  [
+    "20261210020000_dev_001_claim_corrections.sql",
+    "ad142c9c52ff669f2e32520adfae9711ab81e4889956007daaecd9d028695113",
+  ],
+  [
+    "20261210030000_dev_001_prepare_and_add_licence.sql",
+    "681948b1dbbc21b66ec8ef4265cf8a247ce5daa8171692bb8061500b0d761740",
+  ],
+  [
+    "20261210040000_dev_001_jurisdiction_marketplace_states.sql",
+    "76bf7e49ccd7a630d40c995e85b2b1d74b0ef545d958cdab0f7fcdc2e6ff0240",
+  ],
+  [
+    "20261210050000_dev_001_account_names_and_staff_identity.sql",
+    "98f3478f63f85cb733cdfecb80204c210b49b56cc3cd6785f79a6b79e1771722",
+  ],
+]);
+const FIRST_SEQUENCE = 102;
+const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
+const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
+const LOG_PREFIX = "dev-001-release5-proof";
+const TMP_PREFIX = "rosuno-dev-001-release5-db-proof-";
+
+// The catalog the five migrations add (checked exactly by MIG-2).
+const ADDED_FUNCTIONS = Object.freeze([
+  "attorney_claim_withdrawal_integrity()",
+  "attorney_flagged_claim_lock(uuid,text,uuid,timestamp with time zone)",
+  "attorney_flagged_claim_withdraw(attorney_profiles,text,uuid,uuid)",
+  "attorney_replace_flagged_insurance(uuid,timestamp with time zone,uuid,text,text,text,bigint,bigint,text,date,date)",
+  "attorney_replace_flagged_license(uuid,timestamp with time zone,uuid,text,text,date,date)",
+  "attorney_withdraw_flagged_claim(text,uuid,timestamp with time zone)",
+  "jurisdiction_marketplace_closed(uuid)",
+  "staff_attorney_account_identity(uuid)",
+]);
+// The existing functions replaced forward (their definitions change; their
+// signatures, owners and privileges do not).
+const REPLACED_FUNCTIONS = Object.freeze([
+  "attorney_consultation_offer_options()",
+  "attorney_consultation_offers()",
+  "attorney_save_insurance_claim(uuid,timestamp with time zone,uuid,text,text,text,bigint,bigint,text,date,date)",
+  "attorney_save_license_claim(uuid,timestamp with time zone,uuid,text,text,date,date)",
+  "attorney_save_profile_details(text,text,text,text,integer)",
+  "attorney_set_consultation_offer(text,integer,bigint,text)",
+  "attorney_withdraw_consultation_offer(uuid)",
+  "discovery_attorney_listed(uuid,uuid)",
+  "discovery_jurisdiction_listed(uuid)",
+  "discovery_presented_set_filtered(uuid,uuid,text,uuid,text,integer,bigint)",
+  "public_attorney_profile(uuid,uuid)",
+  "request_create(uuid,text,text,integer,timestamp with time zone,text)",
+  "staff_change_profile_stage(uuid,text,text,text)",
+  "staff_record_verification_finding(uuid,text,uuid,timestamp with time zone,text,text,text,timestamp with time zone,text,text,text,boolean,text,text,date)",
+]);
+// The API functions: executable by authenticated only.
+const API_FUNCTIONS = Object.freeze([
+  "attorney_replace_flagged_insurance(uuid,timestamp with time zone,uuid,text,text,text,bigint,bigint,text,date,date)",
+  "attorney_replace_flagged_license(uuid,timestamp with time zone,uuid,text,text,date,date)",
+  "attorney_withdraw_flagged_claim(text,uuid,timestamp with time zone)",
+  "staff_attorney_account_identity(uuid)",
+]);
+const INTERNAL_FUNCTIONS = Object.freeze([
+  "attorney_claim_withdrawal_integrity()",
+  "attorney_flagged_claim_lock(uuid,text,uuid,timestamp with time zone)",
+  "attorney_flagged_claim_withdraw(attorney_profiles,text,uuid,uuid)",
+  "jurisdiction_marketplace_closed(uuid)",
+]);
+
+const report = {
+  proof: "DEV-001 release 5 (pass 16a) disposable local PostgreSQL proof",
+  migrations: {},
+  checks: [],
+  cluster: {},
+};
+let state = null;
+const started = Date.now();
+
+// ---------------------------------------------------------------------------
+// Cluster and one-shot psql
+// ---------------------------------------------------------------------------
+
+function unprivilegedIdentity() {
+  if (process.getuid() !== 0) {
+    return { uid: process.getuid(), gid: process.getgid(), spawn: {} };
+  }
+  const entry = fs
+    .readFileSync("/etc/passwd", "utf8")
+    .split("\n")
+    .find((line) => line.startsWith("nobody:"));
+  const fields = entry?.split(":") ?? [];
+  if (fields[2] !== "65534" || fields[3] !== "65534") {
+    throw new Error("no unprivileged nobody:65534 account to run PostgreSQL");
+  }
+  return { uid: 65534, gid: 65534, spawn: { uid: 65534, gid: 65534 } };
+}
+
+function childEnvironment() {
+  return {
+    PATH: "/usr/bin:/bin",
+    LANG: "C",
+    LC_ALL: "C",
+    TZ: "UTC",
+    HOME: "/",
+  };
+}
+
+function run(tool, args, input) {
+  return spawnSync(path.join(BIN, tool), args, {
+    env: childEnvironment(),
+    encoding: "utf8",
+    input,
+    timeout: 120000,
+    maxBuffer: 64 * 1024 * 1024,
+    cwd: state.tmp,
+    ...state.identity.spawn,
+  });
+}
+
+function psqlArgs(db) {
+  return [
+    "-X",
+    "-q",
+    "-At",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-v",
+    "VERBOSITY=verbose",
+    "-h",
+    state.socketDir,
+    "-p",
+    String(PORT),
+    "-U",
+    "postgres",
+    "-d",
+    db,
+  ];
+}
+
+function psql(script, db = DB) {
+  return run("psql", psqlArgs(db), script);
+}
+
+function sql(script, db = DB) {
+  const result = psql(script, db);
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+}
+
+function sqlstateOf(text) {
+  return /ERROR:\s+([0-9A-Z]{5}):/.exec(text ?? "")?.[1] ?? null;
+}
+
+function lit(value) {
+  if (value === null || value === undefined) {
+    return "null";
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  const text = typeof value === "string" ? value : JSON.stringify(value);
+  return `'${text.replaceAll("'", "''")}'`;
+}
+
+// The session lines of one request: a role, an optional JWT subject, and the
+// JWT claims. With a subject, the claims default to an aal2 session; aal
+// "aal1" models a session before MFA step-up and aal null a request without
+// claims.
+function sessionLines(role, sub, { aal = "aal2" } = {}) {
+  const lines = [`set local role ${role};`];
+  if (sub !== null) {
+    lines.push(
+      `select set_config('request.jwt.claim.sub', ${lit(sub)}, true) is not null;`,
+    );
+    if (aal !== null) {
+      lines.push(
+        `select set_config('request.jwt.claims', ${lit(JSON.stringify({ sub, role, aal }))}, true) is not null;`,
+      );
+    }
+  }
+  return lines;
+}
+
+// One statement as a request, in its own committed transaction: the last
+// output line, or "ERROR <sqlstate>".
+function as(role, sub, statement, options = {}) {
+  const result = psql(
+    [
+      "begin;",
+      ...sessionLines(role, sub, options),
+      statement,
+      "commit;",
+      "",
+    ].join("\n"),
+  );
+  if (result.status === 0) {
+    const lines = result.stdout.trim().split("\n");
+    return lines[lines.length - 1];
+  }
+  return `ERROR ${sqlstateOf(result.stderr)}`;
+}
+
+// All output lines of one request statement (for row-returning reads).
+function rowsAs(role, sub, statement, options = {}) {
+  const result = psql(
+    [
+      "begin;",
+      ...sessionLines(role, sub, options),
+      statement,
+      "commit;",
+      "",
+    ].join("\n"),
+  );
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout
+    .trim()
+    .split("\n")
+    .filter((line) => line !== "" && line !== "t");
+}
+
+function rowsJson(account, statement, options = {}) {
+  return rowsAs("authenticated", account.auth, statement, options).map((r) =>
+    JSON.parse(r),
+  );
+}
+
+const uid = () => randomUUID();
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+
+const fixtureFor = (db) => `
+create database ${db} template template0 encoding 'UTF8' locale 'C';
+\\connect ${db}
+create schema auth;
+create table auth.users (id uuid primary key, email text);
+create function auth.uid() returns uuid language sql stable
+  as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+grant usage on schema auth to anon, authenticated, service_role;
+grant execute on function auth.uid() to anon, authenticated, service_role;
+create function public.rls_auto_enable() returns void language sql as $$ select $$;
+grant usage on schema public to anon, authenticated, service_role;
+alter default privileges for role postgres in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges for role postgres in schema public grant all on functions to anon, authenticated, service_role;
+alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated, service_role;
+`;
+
+const ROLES = `
+create role anon nologin noinherit;
+create role authenticated nologin noinherit;
+create role service_role nologin noinherit bypassrls;
+`;
+
+function startCluster() {
+  const identity = unprivilegedIdentity();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), TMP_PREFIX));
+  const socketDir = path.join(tmp, "socket");
+  state = { identity, tmp, socketDir, started: false };
+  fs.chmodSync(tmp, 0o700);
+  fs.chownSync(tmp, identity.uid, identity.gid);
+  fs.mkdirSync(socketDir, { mode: 0o700 });
+  fs.chownSync(socketDir, identity.uid, identity.gid);
+  const dataDir = path.join(tmp, "data");
+  state.dataDir = dataDir;
+  const init = run("initdb", [
+    "-D",
+    dataDir,
+    "-U",
+    "postgres",
+    "--auth=trust",
+    "--encoding=UTF8",
+    "--locale=C",
+    "--no-instructions",
+    "--no-sync",
+  ]);
+  assert.equal(init.status, 0, init.stderr);
+  fs.writeFileSync(path.join(dataDir, "pg_hba.conf"), "local all all trust\n");
+  fs.appendFileSync(
+    path.join(dataDir, "postgresql.conf"),
+    [
+      "",
+      "listen_addresses = ''",
+      `port = ${PORT}`,
+      `unix_socket_directories = '${socketDir}'`,
+      "unix_socket_permissions = 0700",
+      "fsync = off",
+      "timezone = 'UTC'",
+      "max_connections = 40",
+      "",
+    ].join("\n"),
+  );
+  const start = run("pg_ctl", [
+    "-D",
+    dataDir,
+    "-w",
+    "-t",
+    "60",
+    "-s",
+    "-l",
+    path.join(tmp, "postgres.log"),
+    "start",
+  ]);
+  assert.equal(start.status, 0, start.stderr);
+  state.started = true;
+  const settings = JSON.parse(
+    sql(
+      "select json_build_object('version', current_setting('server_version'), 'listen_addresses', current_setting('listen_addresses'), 'tcp', inet_server_addr() is not null)::text;",
+      "postgres",
+    ),
+  );
+  assert.equal(settings.listen_addresses, "");
+  assert.equal(settings.tcp, false);
+  report.cluster = { ...settings, postmaster_uid: identity.uid };
+}
+
+function teardown() {
+  if (state === null) {
+    return true;
+  }
+  if (state.started) {
+    run("pg_ctl", [
+      "-D",
+      state.dataDir,
+      "-w",
+      "-t",
+      "60",
+      "-s",
+      "-m",
+      "fast",
+      "stop",
+    ]);
+  }
+  fs.rmSync(state.tmp, { recursive: true, force: true });
+  return !fs.existsSync(state.tmp);
+}
+
+function migrationFiles() {
+  return fs
+    .readdirSync(MIGRATIONS)
+    .filter((f) => f.endsWith(".sql"))
+    .sort();
+}
+
+const OWN_FILES = OWN_MIGRATIONS.map(([file]) => file);
+
+// Applies the files in order, each in one transaction; answers the notices of
+// the release 5 migrations.
+function applyMigrationsTo(db, files) {
+  const notices = {};
+  for (const file of files) {
+    const result = run(
+      "psql",
+      [
+        "-X",
+        "-q",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-1",
+        "-h",
+        state.socketDir,
+        "-p",
+        String(PORT),
+        "-U",
+        "postgres",
+        "-d",
+        db,
+      ],
+      fs.readFileSync(path.join(MIGRATIONS, file), "utf8"),
+    );
+    assert.equal(result.status, 0, `${db} ${file}: ${result.stderr}`);
+    if (OWN_FILES.includes(file)) {
+      notices[file] = [...result.stderr.matchAll(/NOTICE:\s+(.*)/g)].map(
+        (match) => match[1],
+      );
+    }
+  }
+  return notices;
+}
+
+// The migration set, its order and its registration.
+function applyMigrations() {
+  const files = migrationFiles();
+  const first = files.indexOf(OWN_FILES[0]);
+  assert.ok(first > 0, `${OWN_FILES[0]} is present`);
+  assert.equal(files[first - 1], PREVIOUS_MIGRATION);
+  assert.deepEqual(
+    files.slice(first, first + OWN_FILES.length),
+    [...OWN_FILES],
+    "the five release 5 migrations follow one another",
+  );
+  const last = first + OWN_FILES.length - 1;
+  report.migrations.sha256 = Object.fromEntries(
+    OWN_FILES.map((file) => [
+      file,
+      sha256(fs.readFileSync(path.join(MIGRATIONS, file))),
+    ]),
+  );
+  const registered = JSON.parse(
+    fs.readFileSync(
+      path.join(
+        REPOSITORY_ROOT,
+        "governance/migrations/reviewed-migrations.json",
+      ),
+      "utf8",
+    ),
+  ).migrations;
+  const program = JSON.parse(
+    fs.readFileSync(
+      path.join(REPOSITORY_ROOT, "governance/work-items/index.json"),
+      "utf8",
+    ),
+  ).work_items.find((item) => item.work_item_id === PROGRAM_WORK_ITEM);
+  const lifecycles = [];
+  let previous = PREVIOUS_MIGRATION.replace(/\.sql$/, "");
+  OWN_FILES.forEach((file, index) => {
+    const id = file.replace(/\.sql$/, "");
+    const row = registered.find(
+      (migration) => migration.artifact_path === `supabase/migrations/${file}`,
+    );
+    assert.ok(row, `${file} is registered`);
+    assert.equal(row.migration_id, id);
+    assert.equal(row.migration_kind, "product");
+    assert.equal(row.sequence, FIRST_SEQUENCE + index);
+    assert.deepEqual(row.depends_on, [previous]);
+    assert.ok(row.work_item_refs.includes(PROGRAM_WORK_ITEM));
+    assert.ok(row.decision_refs.includes(PROGRAM_DECISION));
+    assert.ok(
+      typeof row.rollback_plan === "string" && row.rollback_plan !== "",
+    );
+    assert.ok(program.migration_refs.includes(id), `${id} is a Program ref`);
+    lifecycles.push(assertRegisteredLifecycle(row));
+    previous = id;
+  });
+  // A later migration needs its register entry, not an edit of this proof.
+  assertTailThenRegistered(files.slice(last + 1), [], OWN_FILES.at(-1));
+  report.migrations.registration = {
+    sequences: [FIRST_SEQUENCE, FIRST_SEQUENCE + OWN_FILES.length - 1],
+    lifecycles,
+    later: files.slice(last + 1),
+  };
+  sql(ROLES, "postgres");
+  sql(fixtureFor(DB), "postgres");
+  sql(fixtureFor(BASE_DB), "postgres");
+  sql(fixtureFor(INVENTORY_DB), "postgres");
+  report.migrations.notices = applyMigrationsTo(DB, files);
+  applyMigrationsTo(BASE_DB, files.slice(0, first));
+  applyMigrationsTo(INVENTORY_DB, files.slice(0, last + 1));
+  report.migrations.applied = files.length;
+  report.migrations.base_applied = first;
+}
+
+// ---------------------------------------------------------------------------
+// Checks
+// ---------------------------------------------------------------------------
+
+let failed = false;
+
+async function check(name, body) {
+  try {
+    const detail = await body();
+    report.checks.push({
+      name,
+      result: "PASS",
+      ...(detail === undefined ? {} : { detail }),
+    });
+    process.stderr.write(`[${LOG_PREFIX}] PASS ${name}\n`);
+  } catch (error) {
+    failed = true;
+    report.checks.push({
+      name,
+      result: "FAIL",
+      error: String(error?.message ?? error),
+    });
+    process.stderr.write(
+      `[${LOG_PREFIX}] FAIL ${name}\n${error?.stack ?? error}\n`,
+    );
+  }
+}
+
+// One catalog listing, for the before/after comparison.
+const CATALOG = Object.freeze({
+  relations:
+    "select coalesce(string_agg(relkind::text || ':' || relname, E'\\n' order by relname), '') from pg_class where relnamespace = 'public'::regnamespace;",
+  columns:
+    "select coalesce(string_agg(table_name || '.' || column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, ''), E'\\n' order by table_name, column_name), '') from information_schema.columns where table_schema = 'public';",
+  constraints:
+    "select coalesce(string_agg(conrelid::regclass::text || '.' || conname || ':' || pg_get_constraintdef(oid), E'\\n' order by conrelid::regclass::text, conname), '') from pg_constraint where connamespace = 'public'::regnamespace;",
+  indexes:
+    "select coalesce(string_agg(indexname || ':' || indexdef, E'\\n' order by indexname), '') from pg_indexes where schemaname = 'public';",
+  triggers:
+    "select coalesce(string_agg(tgrelid::regclass::text || '.' || tgname, E'\\n' order by tgrelid::regclass::text, tgname), '') from pg_trigger where not tgisinternal;",
+  policies:
+    "select coalesce(string_agg(tablename || '.' || policyname || ':' || cmd, E'\\n' order by tablename, policyname), '') from pg_policies where schemaname = 'public';",
+  types:
+    "select coalesce(string_agg(typname, E'\\n' order by typname), '') from pg_type where typnamespace = 'public'::regnamespace;",
+  policy_types:
+    "select coalesce(string_agg(code, E'\\n' order by code), '') from public.policy_types;",
+  capability_codes:
+    "select coalesce(string_agg(capability_code, E'\\n' order by capability_code), '') from public.capability_definitions;",
+  table_grants:
+    "select coalesce(string_agg(table_name || ':' || grantee || ':' || privilege_type, E'\\n' order by table_name, grantee, privilege_type), '') from information_schema.role_table_grants where table_schema = 'public' and grantee in ('anon', 'authenticated', 'service_role');",
+  default_privileges:
+    "select coalesce(string_agg(defaclrole::regrole::text || ':' || defaclobjtype::text || ':' || array_to_string(defaclacl, ';'), E'\\n' order by defaclrole::regrole::text, defaclobjtype), '') from pg_default_acl;",
+  functions: `select coalesce(string_agg(p.oid::regprocedure::text || ' => ' || md5(pg_get_functiondef(p.oid)) || ':' || coalesce(array_to_string(p.proacl, ';'), ''), E'\\n' order by p.oid::regprocedure::text), '') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind in ('f', 'p');`,
+});
+
+// The entries of one listing in the inventory database that are not in the
+// base database, and those that went away.
+function delta(name, separator = "\n") {
+  const before = new Set(sql(CATALOG[name], BASE_DB).split(separator));
+  const after = new Set(sql(CATALOG[name], INVENTORY_DB).split(separator));
+  return {
+    added: [...after].filter((entry) => !before.has(entry) && entry !== ""),
+    removed: [...before].filter((entry) => !after.has(entry) && entry !== ""),
+  };
+}
+
+const executors = (signature) =>
+  sql(
+    `select coalesce(string_agg(r.rolname, ',' order by r.rolname), '') from pg_roles r where r.rolname in ('anon', 'authenticated', 'service_role') and has_function_privilege(r.rolname, 'public.${signature}', 'execute');`,
+  );
+
+async function migrationChecks() {
+  await check(
+    "MIG-1 the five release 5 migrations follow the listing readiness migration in order, their bytes are the pinned bytes, they are registered as sequences 102 to 106 (chained, the Program work item and decision, a rollback plan, a valid lifecycle) with every later migration registered, and they apply without notices",
+    () => {
+      for (const [file, digest] of OWN_MIGRATIONS) {
+        assert.equal(report.migrations.sha256[file], digest, file);
+        assert.deepEqual(report.migrations.notices[file], [], file);
+      }
+      return report.migrations.registration;
+    },
+  );
+
+  await check(
+    "MIG-2 the catalog they leave is the catalog before them plus exactly: the relation attorney_claim_withdrawals (its columns, primary key, four unique keys, two checks, five foreign keys, attorney index, guard and no-truncate triggers, select policy and select grant to authenticated), the users columns first_name and last_name with their three checks, the eight functions, and the fourteen existing functions replaced forward; nothing removed, no other function changed, no type, policy type, capability code or default privilege beyond those",
+    () => {
+      const relations = delta("relations");
+      assert.deepEqual(relations.removed, []);
+      assert.deepEqual(relations.added.sort(), [
+        "i:attorney_claim_withdrawals_attorney_idx",
+        "i:attorney_claim_withdrawals_insurance_record_id_key",
+        "i:attorney_claim_withdrawals_license_id_key",
+        "i:attorney_claim_withdrawals_pkey",
+        "i:attorney_claim_withdrawals_replacement_insurance_record_id_key",
+        "i:attorney_claim_withdrawals_replacement_license_id_key",
+        "r:attorney_claim_withdrawals",
+      ]);
+      const columns = delta("columns");
+      assert.deepEqual(columns.removed, []);
+      assert.deepEqual(columns.added.sort(), [
+        "attorney_claim_withdrawals.attorney_id:uuid:NO:",
+        "attorney_claim_withdrawals.created_at:timestamp with time zone:NO:statement_timestamp()",
+        "attorney_claim_withdrawals.id:uuid:NO:gen_random_uuid()",
+        "attorney_claim_withdrawals.insurance_record_id:uuid:YES:",
+        "attorney_claim_withdrawals.license_id:uuid:YES:",
+        "attorney_claim_withdrawals.replacement_insurance_record_id:uuid:YES:",
+        "attorney_claim_withdrawals.replacement_license_id:uuid:YES:",
+        "attorney_claim_withdrawals.withdrawn_at:timestamp with time zone:NO:",
+        "users.first_name:text:YES:",
+        "users.last_name:text:YES:",
+      ]);
+      const constraints = delta("constraints");
+      assert.deepEqual(constraints.removed, []);
+      assert.deepEqual(
+        constraints.added.map((entry) => entry.split(":")[0]).sort(),
+        [
+          "attorney_claim_withdrawals.attorney_claim_withdrawals_attorney_id_fkey",
+          "attorney_claim_withdrawals.attorney_claim_withdrawals_insurance_record_id_fkey",
+          "attorney_claim_withdrawals.attorney_claim_withdrawals_insurance_record_id_key",
+          "attorney_claim_withdrawals.attorney_claim_withdrawals_license_id_fkey",
+          "attorney_claim_withdrawals.attorney_claim_withdrawals_license_id_key",
+          "attorney_claim_withdrawals.attorney_claim_withdrawals_pkey",
+          "attorney_claim_withdrawals.attorney_claim_withdrawals_replacement_check",
+          "attorney_claim_withdrawals.attorney_claim_withdrawals_replacement_insurance_record_id_fkey",
+          "attorney_claim_withdrawals.attorney_claim_withdrawals_replacement_insurance_record_id_key",
+          "attorney_claim_withdrawals.attorney_claim_withdrawals_replacement_license_id_fkey",
+          "attorney_claim_withdrawals.attorney_claim_withdrawals_replacement_license_id_key",
+          "attorney_claim_withdrawals.attorney_claim_withdrawals_subject_check",
+          "users.users_first_name_check",
+          "users.users_last_name_check",
+          "users.users_name_parts_check",
+        ],
+      );
+      assert.deepEqual(delta("indexes").removed, []);
+      assert.deepEqual(delta("triggers"), {
+        added: [
+          "attorney_claim_withdrawals.attorney_claim_withdrawals_change_guard",
+          "attorney_claim_withdrawals.attorney_claim_withdrawals_no_truncate",
+        ],
+        removed: [],
+      });
+      assert.deepEqual(delta("policies"), {
+        added: [
+          "attorney_claim_withdrawals.attorney_claim_withdrawals_select:SELECT",
+        ],
+        removed: [],
+      });
+      assert.deepEqual(delta("types"), {
+        added: ["_attorney_claim_withdrawals", "attorney_claim_withdrawals"],
+        removed: [],
+      });
+      assert.deepEqual(delta("table_grants"), {
+        added: ["attorney_claim_withdrawals:authenticated:SELECT"],
+        removed: [],
+      });
+      for (const name of [
+        "policy_types",
+        "capability_codes",
+        "default_privileges",
+      ]) {
+        assert.equal(
+          sql(CATALOG[name], BASE_DB),
+          sql(CATALOG[name], INVENTORY_DB),
+          name,
+        );
+      }
+      const functions = (db) =>
+        new Map(
+          sql(CATALOG.functions, db)
+            .split("\n")
+            .map((entry) => {
+              const at = entry.indexOf(" => ");
+              return [entry.slice(0, at), entry.slice(at + 4)];
+            }),
+        );
+      const before = functions(BASE_DB);
+      const after = functions(INVENTORY_DB);
+      assert.deepEqual(
+        [...after.keys()].filter((name) => !before.has(name)).sort(),
+        [...ADDED_FUNCTIONS],
+      );
+      assert.deepEqual(
+        [...before.keys()].filter((name) => !after.has(name)),
+        [],
+      );
+      const changed = [...before.keys()]
+        .filter((name) => before.get(name) !== after.get(name))
+        .sort();
+      assert.deepEqual(changed, [...REPLACED_FUNCTIONS]);
+      // Replaced forward: the privileges stay exactly as they were.
+      for (const name of REPLACED_FUNCTIONS) {
+        assert.equal(
+          before.get(name).split(":")[1],
+          after.get(name).split(":")[1],
+          name,
+        );
+      }
+      return { added: ADDED_FUNCTIONS, replaced: REPLACED_FUNCTIONS };
+    },
+  );
+
+  await check(
+    "MIG-3 every added function pins search_path pg_catalog, pg_temp; the four commands and reads are security definer, take no actor argument and are executable by authenticated only; the four internal helpers are executable by no API role; the replaced functions keep security definer or invoker as before and every comment begins with its program",
+    () => {
+      for (const signature of [...API_FUNCTIONS, ...INTERNAL_FUNCTIONS]) {
+        const [config, definer] = sql(
+          `select coalesce(array_to_string(p.proconfig, ';'), '') || '|' || p.prosecdef::text from pg_proc p where p.oid = 'public.${signature}'::regprocedure;`,
+        ).split("|");
+        assert.equal(
+          config.split(";")[0],
+          "search_path=pg_catalog, pg_temp",
+          signature,
+        );
+        assert.equal(
+          definer,
+          API_FUNCTIONS.includes(signature) ? "true" : "false",
+          signature,
+        );
+        assert.equal(
+          executors(signature),
+          API_FUNCTIONS.includes(signature) ? "authenticated" : "",
+          signature,
+        );
+        assert.equal(
+          sql(
+            `select exists (select 1 from pg_proc p, aclexplode(p.proacl) a where p.oid = 'public.${signature}'::regprocedure and a.grantee = 0)::text;`,
+          ),
+          "false",
+          signature,
+        );
+        assert.match(
+          sql(
+            `select coalesce(obj_description('public.${signature}'::regprocedure, 'pg_proc'), '');`,
+          ),
+          /^DEV-001 release 5/,
+          signature,
+        );
+        assert.doesNotMatch(
+          sql(
+            `select pg_get_function_identity_arguments('public.${signature}'::regprocedure);`,
+          ),
+          /actor|p_user|p_staff|reviewer/,
+          signature,
+        );
+      }
+      for (const signature of REPLACED_FUNCTIONS) {
+        assert.equal(
+          sql(
+            `select p.prosecdef::text from pg_proc p where p.oid = 'public.${signature}'::regprocedure;`,
+            BASE_DB,
+          ),
+          sql(
+            `select p.prosecdef::text from pg_proc p where p.oid = 'public.${signature}'::regprocedure;`,
+            INVENTORY_DB,
+          ),
+          signature,
+        );
+      }
+    },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Synthetic configuration and accounts (test data only; the DEV-001 proofs'
+// own fixtures)
+// ---------------------------------------------------------------------------
+
+const world = { ordinals: new Map(), slot: 0 };
+let accountNumber = 0;
+
+function newAccount(accountState = "active") {
+  accountNumber += 1;
+  const auth = uid();
+  const user = uid();
+  const email = `synthetic-r5-${String(accountNumber).padStart(3, "0")}@synthetic.invalid`;
+  sql(
+    `insert into auth.users (id, email) values ('${auth}', '${email}');
+     insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', '${accountState}');`,
+  );
+  return { auth, user, email };
+}
+
+function newJurisdiction(code, lifecycle = "unsupported") {
+  const id = uid();
+  sql(
+    `insert into public.jurisdictions (id, code, name, region_type, lifecycle_state) values ('${id}', '${code}', 'Synthetic ${code}', 'synthetic', '${lifecycle}');`,
+  );
+  return id;
+}
+
+function policy(type, jurisdiction, parameters, mode = null) {
+  const id = uid();
+  sql(
+    `insert into public.policy_versions (id, policy_type_code, jurisdiction_id, regulatory_mode_id, version_label, parameters, status, effective_from, development_only)
+     values ('${id}', ${lit(type)}, ${lit(jurisdiction)}, ${lit(mode)}, ${lit(`synthetic-${type}-${id.slice(0, 8)}`)}, ${lit(parameters)}::jsonb, 'draft', now() - interval '1 hour', true);`,
+  );
+  return id;
+}
+
+const QUALIFYING = "synthetic-active";
+const ELIGIBILITY = Object.freeze({
+  schema: "rosuno.attorney_eligibility.v1",
+  license: {
+    qualifying_reported_statuses: [QUALIFYING],
+    evidence_max_age_days: 30,
+  },
+  insurance: {
+    required: false,
+    evidence_max_age_days: null,
+    minimum_per_occurrence_minor: null,
+    minimum_aggregate_minor: null,
+    currency_code: null,
+  },
+  discipline: {
+    disqualifying_statuses: ["synthetic-revoked"],
+    cleared_statuses: ["synthetic-cleared"],
+  },
+  practice_area: { authorisation_required: true },
+});
+
+const SCHEDULING = Object.freeze({
+  hold_response_window_seconds: 900,
+  hold_pre_slot_interval_seconds: 300,
+  pending_hold_cap: 500,
+  minimum_notice_seconds: 3600,
+  instant_request_response_window_seconds: 600,
+  scheduled_request_response_window_seconds: 3600,
+});
+
+const COMPONENT = (basis, fixed = 0, minimum = null, maximum = null) => ({
+  basis_points: basis,
+  fixed_minor: fixed,
+  minimum_minor: minimum,
+  maximum_minor: maximum,
+});
+
+const FEE = Object.freeze({
+  currency_code: "XTS",
+  quote_validity_seconds: 900,
+  listed_price_minimum_minor: 1000,
+  listed_price_maximum_minor: 100000,
+  rounding: "half_up",
+  platform_fee: COMPONENT(1000),
+  client_fee: COMPONENT(250, 50, 100, 2000),
+  other_required_fee: COMPONENT(100),
+});
+
+const BEFORE = "before_attorney_decision";
+
+// Every policy a jurisdiction needs for listing, Referrals and Requests,
+// except (unless asked) the eligibility policy.
+function configure(id, { eligibility = true } = {}) {
+  if (eligibility) {
+    policy("eligibility", id, ELIGIBILITY);
+  }
+  policy("scheduling", id, SCHEDULING);
+  policy("referral", id, { outcome_codes: ["synthetic_closed"] });
+  policy("fee", id, FEE);
+  sql(
+    `insert into public.jurisdiction_regulatory_modes (jurisdiction_id, regulatory_mode_id, active_from, approval_status) values ('${id}', '${world.mode}', now() - interval '1 day', 'synthetic');`,
+  );
+  policy(
+    "payment_flow",
+    id,
+    {
+      instant: { authorization: BEFORE, capture: "at_attorney_acceptance" },
+      scheduled: { authorization: BEFORE, capture: "at_attorney_acceptance" },
+    },
+    world.mode,
+  );
+  for (const type of ["payment", "engagement", "cancellation", "refund"]) {
+    policy(type, id, {}, world.mode);
+  }
+}
+
+let licenceNumber = 0;
+
+// A licence row (owner fixture) with the qualifying reported status and one
+// fresh matching evidence item recorded by the seed's staff account, unless
+// evidence is false.
+function licence(
+  profile,
+  jurisdiction,
+  { evidence = true, status = QUALIFYING } = {},
+) {
+  licenceNumber += 1;
+  const id = uid();
+  sql(
+    `insert into public.licenses (id, attorney_id, jurisdiction_id, license_number, reported_status) values ('${id}', '${profile}', '${jurisdiction}', 'SYN-R5-LIC-${String(licenceNumber).padStart(4, "0")}', ${lit(status)});`,
+  );
+  if (evidence) {
+    const item = uid();
+    sql(
+      `insert into public.verification_evidence (id, jurisdiction_id, source_type, source_reference, retrieved_at, retrieved_by_user_id, evidence_summary, verification_method, discrepancy_flag)
+         values ('${item}', '${jurisdiction}', 'synthetic register', 'synthetic entry', now() - interval '1 hour', '${world.staff.user}', 'synthetic evidence', 'synthetic lookup', false);
+       insert into public.verification_evidence_subjects (verification_evidence_id, license_id) values ('${item}', '${id}');`,
+    );
+  }
+  return id;
+}
+
+// An attorney (owner fixture): profile, licences, weekly hours, a Talk Now
+// intent and an offer, as the DEV-001 proofs plant their listed attorneys.
+function attorney({
+  name,
+  profileState = "approved",
+  licences = [],
+  ready = true,
+}) {
+  const account = newAccount();
+  const profile = uid();
+  sql(
+    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${account.user}', ${lit(profileState)}, ${lit(name)}, 7);`,
+  );
+  const ids = licences.map(([jurisdiction, options]) =>
+    licence(profile, jurisdiction, options),
+  );
+  if (ready) {
+    for (let weekday = 1; weekday <= 7; weekday += 1) {
+      sql(
+        `insert into public.availability_rules (attorney_id, rule_kind, timezone_name, weekday, local_start_time, local_end_time, effective_from, active)
+         values ('${profile}', 'recurring', 'UTC', ${weekday}, '00:00', '24:00', current_date - 7, true);`,
+      );
+    }
+    const session = uid();
+    sql(
+      `insert into public.application_sessions (id, user_id, auth_session_reference, started_at, expires_at) values ('${session}', '${account.user}', '${sha256(session)}', now() - interval '1 hour', now() + interval '3 hours');
+       insert into public.instant_availability_intents (attorney_id, application_session_id, enabled_at, expires_at)
+         values ('${profile}', '${session}', now(), now() + interval '2 hours');
+       insert into public.attorney_consultation_offers (attorney_id, modality, duration_minutes, listed_price_minor, currency_code) values ('${profile}', 'synthetic_video', 30, 5000, 'XTS');`,
+    );
+  }
+  return { ...account, profile, name, licences: ids };
+}
+
+// A staff member (an active Staff Profile) holding the given capability
+// grants: [capability, jurisdiction id or null for a global grant].
+function staffWith(...grants) {
+  const account = newAccount();
+  sql(
+    [
+      `insert into public.staff_profiles (user_id, staff_state) values ('${account.user}', 'active');`,
+      ...grants.map(
+        ([capability, jurisdiction]) =>
+          `insert into public.capability_grants (user_id, capability_code, granted_by_user_id, jurisdiction_id, granted_at) values ('${account.user}', '${capability}', '${world.grantor.user}', ${lit(jurisdiction)}, now() - interval '1 day');`,
+      ),
+    ].join("\n"),
+  );
+  return account;
+}
+
+function practiceArea(code, name) {
+  const id = uid();
+  sql(
+    `insert into public.practice_areas (id, code, name, active) values ('${id}', ${lit(code)}, ${lit(name)}, true);`,
+  );
+  return id;
+}
+
+// A current authorised membership (owner fixture), as the DEV-001 proofs
+// plant approved practice areas.
+function authorise(who, jurisdiction, area) {
+  sql(
+    `insert into public.practice_area_authorisations (attorney_id, jurisdiction_id, practice_area_id, status, requested_at, decided_at, effective_from) values ('${who.profile}', '${jurisdiction}', '${area}', 'authorised', now() - interval '2 days', now() - interval '1 day', now() - interval '1 day');`,
+  );
+}
+
+function newClient() {
+  const account = newAccount();
+  const client = uid();
+  const intake = uid();
+  sql(
+    `insert into public.client_profiles (id, user_id) values ('${client}', '${account.user}');
+     insert into public.intakes (id, client_id, state) values ('${intake}', '${client}', 'submitted');`,
+  );
+  return { ...account, client, intake };
+}
+
+// A Referral planted by the owner role exactly as referral_create leaves one
+// (the talk-now proof's fixture): the attorney in the pool and presented,
+// with its evaluations, so request_create's own rules decide.
+function ownerReferral({ client, lawyer, jurisdiction, requestPath }) {
+  const referral = uid();
+  const evaluation = uid();
+  const ordinal = (world.ordinals.get(client.intake) ?? 0) + 1;
+  world.ordinals.set(client.intake, ordinal);
+  const basis =
+    requestPath === "scheduled"
+      ? `'{"request_path": "scheduled"}'::jsonb`
+      : "null";
+  const presence = requestPath === "instant" ? "true" : "null";
+  sql(
+    `begin;
+     insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${client.intake}', '${lawyer.profile}', '${jurisdiction}', ${ordinal}, 'client_selected');
+     insert into public.eligibility_evaluations (id, attorney_id, jurisdiction_id, context_type, context_id, evaluated_at, policy_references, result, factor_results, evidence_references, as_of) values ('${evaluation}', '${lawyer.profile}', '${jurisdiction}', 'jurisdiction', null, now(), '[]'::jsonb, 'eligible', '[]'::jsonb, '{}'::jsonb, now());
+     insert into public.referral_eligible_pool_entries (referral_id, attorney_id, eligibility_evaluation_id, eligible_as_of) values ('${referral}', '${lawyer.profile}', '${evaluation}', now());
+     insert into public.referral_presentations (referral_id, attorney_id, display_position, client_filter_context, narrowing_actor, shown_at) values ('${referral}', '${lawyer.profile}', 1, null, 'platform', now());
+     insert into public.bookability_evaluations (attorney_id, eligibility_evaluation_id, context_type, context_id, evaluated_at, as_of, modality, presence_observed, availability_basis, constraint_results, result) values ('${lawyer.profile}', '${evaluation}', 'referral', '${referral}', now(), now(), 'unselected', ${presence}, ${basis}, '[]'::jsonb, 'bookable');
+     commit;`,
+  );
+  return referral;
+}
+
+const DAY_MS = 86400000;
+function nextSlot() {
+  const n = world.slot;
+  world.slot += 1;
+  const midnight = Math.floor(Date.now() / DAY_MS) * DAY_MS;
+  return new Date(midnight + 2 * DAY_MS + n * 60 * 60000).toISOString();
+}
+
+const AAL1 = Object.freeze({ aal: "aal1" });
+const asUser = (who, statement, options = {}) =>
+  as("authenticated", who.auth, statement, options);
+const asClient = (client, statement) => asUser(client, statement, AAL1);
+
+// A Request through request_create from an owner Referral: its line
+// (outcome|request|problem).
+function requestLine(lawyer, jurisdiction, requestPath) {
+  const client = newClient();
+  const referral = ownerReferral({ client, lawyer, jurisdiction, requestPath });
+  const slot = requestPath === "scheduled" ? nextSlot() : null;
+  return asClient(
+    client,
+    `select outcome || '|' || coalesce(request_id::text, '') || '|' || coalesce(problem, '') from public.request_create(${lit(referral)}, ${lit(requestPath)}, 'synthetic_video', 30, ${slot === null ? "null" : `${lit(slot)}::timestamptz`}, null::text);`,
+  );
+}
+
+// A Referral through referral_create by a new client: its outcome.
+function referralOutcome(lawyer, jurisdiction, requestPath) {
+  const client = newClient();
+  return asClient(
+    client,
+    `select outcome from public.referral_create(${lit(client.intake)}, ${lit(lawyer.profile)}, ${lit(jurisdiction)}, null, ${lit(requestPath)}, 'any', 1);`,
+  );
+}
+
+const listed = (who, jurisdiction) =>
+  sql(
+    `select public.discovery_attorney_listed('${who.profile}', '${jurisdiction}')::text;`,
+  ) === "true";
+
+const publicJurisdictions = (who) => {
+  const text = as(
+    "anon",
+    null,
+    `select coalesce((select jurisdictions::text from public.public_attorney_profile('${who.profile}', null)), '[]');`,
+  );
+  return JSON.parse(text).map((j) => j.id);
+};
+
+const directory = (jurisdiction, area = null) =>
+  rowsAs(
+    "anon",
+    null,
+    `select attorney_id::text from public.public_attorney_directory(${lit(jurisdiction)}, ${lit(area)}, 'any', 1);`,
+  );
+
+const setLifecycle = (jurisdiction, lifecycle) =>
+  sql(
+    `update public.jurisdictions set lifecycle_state = ${lit(lifecycle)} where id = '${jurisdiction}';`,
+  );
+
+const count = (table, where = "true") =>
+  Number(sql(`select count(*) from public.${table} where ${where};`));
+
+function seed() {
+  world.staff = newAccount();
+  world.grantor = newAccount();
+  sql(
+    `insert into public.staff_profiles (user_id, staff_state) values ('${world.grantor.user}', 'active');`,
+  );
+  world.mode = uid();
+  sql(
+    `insert into public.regulatory_modes (id, code, name, status) values ('${world.mode}', 'SYN_R5_MARKETPLACE', 'Synthetic marketplace', 'synthetic');`,
+  );
+  policy("bookability", null, { presence_window_seconds: 600 });
+  policy("fee", null, {
+    permitted_durations_minutes: [30, 60],
+    permitted_modalities: ["synthetic_video"],
+  });
+  world.A = newJurisdiction("SYN_R5_A");
+  world.B = newJurisdiction("SYN_R5_B");
+  world.C = newJurisdiction("SYN_R5_C");
+  configure(world.A);
+  // B starts unconfigured for eligibility (no eligibility policy).
+  configure(world.B, { eligibility: false });
+  configure(world.C);
+  world.area = practiceArea("syn_r5_area", "Synthetic Release Five Matters");
+  world.verifier = staffWith(["manage_attorney_verification", null]);
+  world.scopedVerifier = staffWith(["manage_attorney_verification", world.C]);
+  world.plainStaff = staffWith();
+  world.client = newClient();
+  // Ann: approved, licensed in A and B, verified in both, a practice area
+  // approved in A only.
+  world.ann = attorney({
+    name: "Ann Synthetic",
+    licences: [[world.A], [world.B]],
+  });
+  authorise(world.ann, world.A, world.area);
+}
+
+// ---------------------------------------------------------------------------
+// MJ: the multi-jurisdiction proof
+// ---------------------------------------------------------------------------
+
+async function jurisdictionChecks() {
+  await check(
+    "MJ-1 an attorney licensed in A and B, eligible in A (verified licence, the policy, an approved practice area there) and unconfigured in B (no eligibility policy), is listed in A only: discovery_attorney_listed, the directory, the practice-area filter, the public profile's jurisdictions, the jurisdiction filter and the attorney's own listing readiness all agree; B lists nobody",
+    () => {
+      const { ann, A, B } = world;
+      assert.equal(listed(ann, A), true);
+      assert.equal(listed(ann, B), false);
+      assert.deepEqual(directory(A), [ann.profile]);
+      assert.deepEqual(directory(A, world.area), [ann.profile]);
+      assert.deepEqual(directory(B), []);
+      assert.deepEqual(publicJurisdictions(ann), [A]);
+      assert.equal(
+        sql(`select public.discovery_jurisdiction_listed('${A}')::text;`),
+        "true",
+      );
+      assert.equal(
+        sql(`select public.discovery_jurisdiction_listed('${B}')::text;`),
+        "false",
+      );
+      const readiness = rowsAs(
+        "authenticated",
+        ann.auth,
+        "select jurisdiction_id::text || '|' || listed::text from public.attorney_listing_readiness();",
+      ).sort();
+      assert.deepEqual(readiness, [`${A}|true`, `${B}|false`].sort());
+    },
+  );
+
+  await check(
+    "MJ-2 booking and Talk Now for a matter in B are refused while B is unconfigured: referral_create presents nobody there (not_available, scheduled and instant), and a Referral planted there anyway reaches request_create, which refuses it at its fresh eligibility (not_available, not_eligible) for both paths; the same calls in A create the Referral and the Request",
+    () => {
+      const { ann, A, B } = world;
+      for (const path of ["instant", "scheduled"]) {
+        assert.equal(referralOutcome(ann, B, path), "not_available", path);
+        assert.equal(referralOutcome(ann, A, path), "created", path);
+        assert.equal(
+          requestLine(ann, B, path).replace(/\|[0-9a-f-]{36}\|/, "|id|"),
+          "not_available||not_eligible",
+          path,
+        );
+      }
+      const control = requestLine(ann, A, "instant").split("|");
+      assert.equal(control[0], "created", control.join("|"));
+    },
+  );
+
+  await check(
+    "MJ-3 with B's eligibility policy in force and the licence verified, B on the waitlist, suspended or restricted still lists nobody and closes booking and Talk Now: not listed, no public jurisdiction, an empty directory, referral_create not_available, and request_create from an earlier Referral not_available with the problem jurisdiction_closed (both paths); A stays listed and bookable throughout",
+    () => {
+      const { ann, A, B } = world;
+      world.policyB = policy("eligibility", B, ELIGIBILITY);
+      for (const lifecycle of ["waitlist", "suspended", "restricted"]) {
+        setLifecycle(B, lifecycle);
+        assert.equal(listed(ann, B), false, lifecycle);
+        assert.deepEqual(directory(B), [], lifecycle);
+        assert.deepEqual(publicJurisdictions(ann), [A], lifecycle);
+        assert.equal(
+          sql(`select public.discovery_jurisdiction_listed('${B}')::text;`),
+          "false",
+          lifecycle,
+        );
+        for (const path of ["instant", "scheduled"]) {
+          assert.equal(
+            referralOutcome(ann, B, path),
+            "not_available",
+            `${lifecycle} ${path}`,
+          );
+          assert.equal(
+            requestLine(ann, B, path),
+            "not_available||jurisdiction_closed",
+            `${lifecycle} ${path}`,
+          );
+        }
+        // The engine still answers eligible there: the state alone closes it.
+        assert.equal(
+          sql(
+            `select public.eligibility_assessment('${ann.profile}', '${B}', null, clock_timestamp()) ->> 'result';`,
+          ),
+          "eligible",
+          lifecycle,
+        );
+        assert.equal(listed(ann, A), true, lifecycle);
+        assert.deepEqual(directory(A), [ann.profile], lifecycle);
+      }
+    },
+  );
+
+  await check(
+    "MJ-4 once B is open again (unsupported, staged or ready: live is not required) with the licence verified and a practice area approved there, the attorney is listed in B too, the practice-area filter shows them there, and a Referral and a Talk Now Request are created there",
+    () => {
+      const { ann, A, B } = world;
+      authorise(ann, B, world.area);
+      // live needs an explicit launch authorization (an existing guard), so
+      // the open states proven here are the others: none of them is live.
+      for (const lifecycle of ["staged", "ready", "unsupported"]) {
+        setLifecycle(B, lifecycle);
+        assert.equal(listed(ann, B), true, lifecycle);
+        assert.deepEqual(directory(B, world.area), [ann.profile], lifecycle);
+        assert.deepEqual(
+          publicJurisdictions(ann).sort(),
+          [A, B].sort(),
+          lifecycle,
+        );
+      }
+      assert.equal(referralOutcome(ann, B, "instant"), "created");
+      assert.equal(requestLine(ann, B, "instant").split("|")[0], "created");
+    },
+  );
+
+  await check(
+    "MJ-5 an approved attorney adds a licence in C after approval (a new claim only; a revision stays locked, and an under-review attorney still can't add one): their listing in A is unchanged, they are not listed in C until review staff verify it (the real finding, accepted for an approved profile) and a practice area is approved there; insurance can be added after approval the same way",
+    () => {
+      const { A, C } = world;
+      const bob = attorney({ name: "Bob Synthetic", licences: [[A]] });
+      authorise(bob, A, world.area);
+      assert.equal(listed(bob, A), true);
+      const SAVE = (number, id = null, version = null) =>
+        `select public.attorney_save_license_claim(${lit(id)}::uuid, ${lit(version)}::timestamptz, '${C}', ${lit(number)}, null, null, null);`;
+      assert.equal(asUser(bob, SAVE("SYN-R5-BOB-C")), "applied");
+      const added = JSON.parse(
+        sql(
+          `select row_to_json(l)::text from public.licenses l where attorney_id = '${bob.profile}' and jurisdiction_id = '${C}';`,
+        ),
+      );
+      assert.equal(added.reported_status, null);
+      assert.equal(
+        asUser(bob, SAVE("SYN-R5-BOB-C2", added.id, added.updated_at)),
+        "locked",
+      );
+      assert.equal(listed(bob, A), true);
+      assert.equal(listed(bob, C), false);
+      assert.deepEqual(
+        directory(A).sort(),
+        [world.ann.profile, bob.profile].sort(),
+      );
+      assert.equal(
+        asUser(
+          bob,
+          `select public.attorney_save_insurance_claim(null, null, '${C}', 'Synthetic Carrier', null, null, null, null, null, current_date - 1, current_date + 365);`,
+        ),
+        "applied",
+      );
+      // The real staff finding (an approved profile's record) verifies it.
+      assert.equal(
+        asUser(
+          world.verifier,
+          `select public.staff_record_verification_finding(null, 'license', '${added.id}', ${lit(added.updated_at)}::timestamptz, 'synthetic register', null, 'synthetic entry', now() - interval '5 minutes', 'synthetic lookup', 'synthetic evidence', null, false, ${lit(QUALIFYING)}, null, null);`,
+        ),
+        "applied",
+      );
+      assert.equal(listed(bob, C), true);
+      authorise(bob, C, world.area);
+      assert.deepEqual(directory(C, world.area), [bob.profile]);
+      assert.equal(listed(bob, A), true);
+      // An under-review attorney adds nothing.
+      const pen = attorney({
+        name: "Pen Synthetic",
+        profileState: "under_review",
+        licences: [[A]],
+        ready: false,
+      });
+      assert.equal(asUser(pen, SAVE("SYN-R5-PEN-C")), "locked");
+      world.bob = bob;
+    },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// DEC: Decline application
+// ---------------------------------------------------------------------------
+
+const DECLINE = (who, message, note = null) =>
+  `select public.staff_change_profile_stage('${who.profile}', 'decline', ${lit(message)}, ${lit(note)});`;
+const stageOf = (who) =>
+  sql(
+    `select profile_state from public.attorney_profiles where id = '${who.profile}';`,
+  );
+
+async function declineChecks() {
+  await check(
+    "DEC-1 staff holding the global verification grant at aal2 decline an application under review with a required message (1 to 1000 characters) and an optional staff note (at most 500): the profile is removed, the audit event records the reason staff_review_decline, the stages, the message and the note, and the applicant's application_status_changed Notification links to the application status page; a malformed call, another stage, the reviewer's own profile, aal1, a scoped or no grant and anon or service_role are refused and change nothing",
+    () => {
+      const dana = attorney({
+        name: "Dana Synthetic",
+        profileState: "under_review",
+        licences: [[world.A]],
+        ready: false,
+      });
+      const before = count("audit_events");
+      for (const [message, note] of [
+        [null, null],
+        ["", null],
+        [" padded", null],
+        ["x".repeat(1001), null],
+        ["Fine.", "y".repeat(501)],
+      ]) {
+        assert.equal(
+          asUser(world.verifier, DECLINE(dana, message, note)),
+          "invalid",
+        );
+      }
+      for (const [who, options, label] of [
+        [world.verifier, AAL1, "aal1"],
+        [world.scopedVerifier, {}, "scoped grant"],
+        [world.plainStaff, {}, "no grant"],
+        [dana, {}, "the applicant"],
+      ]) {
+        assert.equal(
+          asUser(who, DECLINE(dana, "Synthetic message."), options),
+          "denied",
+          label,
+        );
+      }
+      for (const role of ["anon", "service_role"]) {
+        assert.equal(
+          as(role, null, DECLINE(dana, "Synthetic message.")),
+          "ERROR 42501",
+        );
+      }
+      assert.equal(count("audit_events"), before);
+      assert.equal(stageOf(dana), "under_review");
+      // The reviewer's own Attorney Profile is never decided by them.
+      const both = staffWith(["manage_attorney_verification", null]);
+      const own = uid();
+      sql(
+        `insert into public.attorney_profiles (id, user_id, profile_state, display_name) values ('${own}', '${both.user}', 'under_review', 'Own Synthetic');`,
+      );
+      assert.equal(
+        asUser(both, DECLINE({ profile: own }, "Synthetic message.")),
+        "denied",
+      );
+      // Another stage is locked.
+      const approved = attorney({
+        name: "Eve Synthetic",
+        licences: [[world.A]],
+        ready: false,
+      });
+      const applicant = attorney({
+        name: "Fay Synthetic",
+        profileState: "applicant",
+        licences: [[world.A]],
+        ready: false,
+      });
+      for (const who of [approved, applicant]) {
+        assert.equal(
+          asUser(world.verifier, DECLINE(who, "Synthetic message.")),
+          "locked",
+        );
+      }
+      const message =
+        "Synthetic: the licence could not be matched.\nPlease contact support.";
+      assert.equal(
+        asUser(world.verifier, DECLINE(dana, message, "Synthetic staff note.")),
+        "applied",
+      );
+      assert.equal(stageOf(dana), "removed");
+      const audit = JSON.parse(
+        sql(
+          `select row_to_json(a)::text from public.audit_events a where resource_type = 'attorney_profile' and resource_id = '${dana.profile}' order by occurred_at desc limit 1;`,
+        ),
+      );
+      assert.equal(audit.action_code, "attorney_profile_state_changed");
+      assert.equal(audit.reason_code, "staff_review_decline");
+      assert.equal(audit.actor_user_id, world.verifier.user);
+      assert.equal(audit.actor_type, "staff");
+      assert.deepEqual(audit.before_snapshot, {
+        profile_state: "under_review",
+      });
+      assert.deepEqual(audit.after_snapshot, {
+        profile_state: "removed",
+        message_to_applicant: message,
+        staff_note: "Synthetic staff note.",
+      });
+      assert.ok(
+        count(
+          "notifications",
+          `recipient_user_id = '${dana.user}' and notification_type = 'application_status_changed' and source_event_id = '${audit.id}'`,
+        ) >= 1,
+      );
+      const link = sql(
+        `select public.notification_link_path(n) from public.notifications n where n.recipient_user_id = '${dana.user}' and n.source_event_id = '${audit.id}' limit 1;`,
+      );
+      assert.equal(link, "/attorney/application");
+      // A second decline of the same profile is locked.
+      assert.equal(asUser(world.verifier, DECLINE(dana, "Again.")), "locked");
+      world.dana = dana;
+    },
+  );
+
+  await check(
+    "DEC-2 a decline is final: the removed profile is approved, returned, declined, reinstated or submitted by no one, the applicant's claim, detail and offer writes are refused, and it is listed nowhere; its claims, evidence and audit events stay as they were",
+    () => {
+      const dana = world.dana;
+      const claims = sql(
+        `select md5(string_agg(row_to_json(l)::text, ',' order by id)) from public.licenses l where attorney_id = '${dana.profile}';`,
+      );
+      for (const intent of [
+        "approve",
+        "request_information",
+        "decline",
+        "suspend",
+      ]) {
+        const message =
+          intent === "request_information" || intent === "decline"
+            ? "'Synthetic.'"
+            : "null";
+        assert.equal(
+          asUser(
+            world.verifier,
+            `select public.staff_change_profile_stage('${dana.profile}', '${intent}', ${message}, null);`,
+          ),
+          "locked",
+          intent,
+        );
+      }
+      assert.equal(
+        asUser(
+          world.verifier,
+          `select public.staff_change_attorney_lifecycle('${dana.profile}', 'reinstate', 'Synthetic note.');`,
+        ),
+        "locked",
+      );
+      assert.equal(
+        asUser(dana, "select public.attorney_submit_application();"),
+        "denied",
+      );
+      assert.equal(
+        asUser(
+          dana,
+          "select public.attorney_save_profile_details('applicant', 'Dana Synthetic', null, null, 7);",
+        ),
+        "denied",
+      );
+      assert.equal(
+        asUser(
+          dana,
+          `select public.attorney_save_license_claim(null, null, '${world.C}', 'SYN-R5-DANA-2', null, null, null);`,
+        ),
+        "denied",
+      );
+      assert.equal(
+        asUser(
+          dana,
+          "select outcome from public.attorney_set_consultation_offer('synthetic_video', 30, 5000, 'XTS');",
+        ),
+        "denied",
+      );
+      assert.equal(listed(dana, world.A), false);
+      assert.equal(
+        sql(
+          `select md5(string_agg(row_to_json(l)::text, ',' order by id)) from public.licenses l where attorney_id = '${dana.profile}';`,
+        ),
+        claims,
+      );
+    },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// COR: corrections after Request changes
+// ---------------------------------------------------------------------------
+
+const FINDING = (kind, record, version, discrepancy, status = null) =>
+  `select public.staff_record_verification_finding(null, '${kind}', '${record}', ${lit(version)}::timestamptz, 'synthetic register', null, 'synthetic entry', now() - interval '5 minutes', 'synthetic lookup', 'synthetic finding', null, ${discrepancy}, ${lit(status)}, null, null);`;
+const versionOf = (table, id) =>
+  sql(
+    `select to_json(updated_at)::text from public.${table} where id = '${id}';`,
+  ).replaceAll('"', "");
+const rowOf = (table, id) =>
+  sql(`select row_to_json(t)::text from public.${table} t where id = '${id}';`);
+const WITHDRAW = (kind, id, version) =>
+  `select public.attorney_withdraw_flagged_claim('${kind}', ${lit(id)}::uuid, ${lit(version)}::timestamptz);`;
+const REPLACE_LICENCE = (id, version, jurisdiction, number) =>
+  `select public.attorney_replace_flagged_license(${lit(id)}::uuid, ${lit(version)}::timestamptz, '${jurisdiction}', ${lit(number)}, 'Synthetic type', null, null);`;
+const REPLACE_INSURANCE = (id, version, jurisdiction) =>
+  `select public.attorney_replace_flagged_insurance(${lit(id)}::uuid, ${lit(version)}::timestamptz, '${jurisdiction}', 'Synthetic Corrected Carrier', 'SYN-POL-2', null, null, null, null, current_date - 1, current_date + 365);`;
+
+async function correctionChecks() {
+  await check(
+    "COR-1 after review staff flag a licence and an insurance claim (the real finding records a discrepancy) and return the application, the applicant withdraws the flagged policy and replaces the flagged licence with a corrected one: the flagged claims and every evidence item stay byte-identical, one immutable withdrawal row names each (and the replacement), the new licence and both withdrawals are audited, and the application goes back to review; a claim that is not flagged, already withdrawn, another's, at another version, at another stage, at aal1 or a duplicate licence number is refused and changes nothing",
+    () => {
+      const { A, verifier } = world;
+      const cora = attorney({
+        name: "Cora Synthetic",
+        profileState: "under_review",
+        licences: [
+          [A, { evidence: false, status: null }],
+          [A, { evidence: false, status: null }],
+        ],
+        ready: false,
+      });
+      const [flagged, matching] = cora.licences;
+      // Another applicant (planted before the evidence is fingerprinted).
+      const gil = attorney({
+        name: "Gil Synthetic",
+        profileState: "applicant",
+        licences: [[A]],
+        ready: false,
+      });
+      const policyId = uid();
+      sql(
+        `insert into public.insurance_records (id, attorney_id, jurisdiction_id, carrier_name, coverage_from, coverage_until) values ('${policyId}', '${cora.profile}', '${A}', 'Synthetic Carrier', current_date - 30, current_date + 300);`,
+      );
+      assert.equal(
+        asUser(
+          verifier,
+          FINDING("license", flagged, versionOf("licenses", flagged), true),
+        ),
+        "applied",
+      );
+      assert.equal(
+        asUser(
+          verifier,
+          FINDING(
+            "license",
+            matching,
+            versionOf("licenses", matching),
+            false,
+            QUALIFYING,
+          ),
+        ),
+        "applied",
+      );
+      assert.equal(
+        asUser(
+          verifier,
+          FINDING(
+            "insurance",
+            policyId,
+            versionOf("insurance_records", policyId),
+            true,
+          ),
+        ),
+        "applied",
+      );
+      // Under review nothing can be corrected yet.
+      assert.equal(
+        asUser(
+          cora,
+          WITHDRAW("license", flagged, versionOf("licenses", flagged)),
+        ),
+        "locked",
+      );
+      assert.equal(
+        asUser(
+          verifier,
+          `select public.staff_change_profile_stage('${cora.profile}', 'request_information', 'Synthetic: please correct the flagged items.', null);`,
+        ),
+        "applied",
+      );
+      const evidence = sql(
+        "select md5(string_agg(row_to_json(e)::text, ',' order by id)) from public.verification_evidence e;",
+      );
+      const subjects = count("verification_evidence_subjects");
+      const flaggedRow = rowOf("licenses", flagged);
+      const policyRow = rowOf("insurance_records", policyId);
+      const writes = count("audit_events");
+      // Refusals: not flagged, wrong version, another's, aal1, anon.
+      assert.equal(
+        asUser(
+          cora,
+          WITHDRAW("license", matching, versionOf("licenses", matching)),
+        ),
+        "locked",
+      );
+      assert.equal(
+        asUser(cora, WITHDRAW("license", flagged, "2000-01-01T00:00:00Z")),
+        "conflict",
+      );
+      // Another applicant's withdrawal of this claim is denied; an approved
+      // attorney's is locked by their own stage first.
+      assert.equal(
+        asUser(
+          gil,
+          WITHDRAW("license", flagged, versionOf("licenses", flagged)),
+        ),
+        "denied",
+      );
+      assert.equal(
+        asUser(
+          world.ann,
+          WITHDRAW("license", flagged, versionOf("licenses", flagged)),
+        ),
+        "locked",
+      );
+      assert.equal(
+        asUser(
+          cora,
+          WITHDRAW("license", flagged, versionOf("licenses", flagged)),
+          AAL1,
+        ),
+        "denied",
+      );
+      assert.equal(
+        as(
+          "anon",
+          null,
+          WITHDRAW("license", flagged, versionOf("licenses", flagged)),
+        ),
+        "ERROR 42501",
+      );
+      assert.equal(
+        asUser(
+          cora,
+          WITHDRAW("discipline", flagged, versionOf("licenses", flagged)),
+        ),
+        "invalid",
+      );
+      // A duplicate licence number (the P1 unique key) is a conflict and
+      // writes nothing at all.
+      const taken = sql(
+        `select license_number from public.licenses where id = '${matching}';`,
+      );
+      assert.equal(
+        asUser(
+          cora,
+          REPLACE_LICENCE(flagged, versionOf("licenses", flagged), A, taken),
+        ),
+        "conflict",
+      );
+      assert.equal(count("audit_events"), writes);
+      assert.equal(count("attorney_claim_withdrawals"), 0);
+      // The withdrawal of the flagged policy.
+      assert.equal(
+        asUser(
+          cora,
+          WITHDRAW(
+            "insurance",
+            policyId,
+            versionOf("insurance_records", policyId),
+          ),
+        ),
+        "applied",
+      );
+      // The replacement of the flagged licence.
+      assert.equal(
+        asUser(
+          cora,
+          REPLACE_LICENCE(
+            flagged,
+            versionOf("licenses", flagged),
+            A,
+            "SYN-R5-CORRECTED-1",
+          ),
+        ),
+        "applied",
+      );
+      assert.equal(rowOf("licenses", flagged), flaggedRow);
+      assert.equal(rowOf("insurance_records", policyId), policyRow);
+      assert.equal(
+        sql(
+          "select md5(string_agg(row_to_json(e)::text, ',' order by id)) from public.verification_evidence e;",
+        ),
+        evidence,
+      );
+      assert.equal(count("verification_evidence_subjects"), subjects);
+      const corrected = sql(
+        `select id from public.licenses where attorney_id = '${cora.profile}' and license_number = 'SYN-R5-CORRECTED-1';`,
+      );
+      assert.ok(corrected);
+      const withdrawals = rowsAs(
+        "authenticated",
+        cora.auth,
+        "select row_to_json(w)::text from public.attorney_claim_withdrawals w order by withdrawn_at;",
+      ).map((line) => JSON.parse(line));
+      assert.deepEqual(
+        withdrawals.map((w) => [
+          w.license_id,
+          w.insurance_record_id,
+          w.replacement_license_id,
+          w.replacement_insurance_record_id,
+        ]),
+        [
+          [null, policyId, null, null],
+          [flagged, null, corrected, null],
+        ],
+      );
+      const audits = sql(
+        `select string_agg(action_code || ':' || resource_type || ':' || coalesce(reason_code, ''), ',' order by occurred_at, id) from public.audit_events where actor_user_id = '${cora.user}' and occurred_at > now() - interval '1 hour' and action_code in ('attorney_claim_withdrawn', 'attorney_claim_recorded');`,
+      );
+      assert.equal(
+        audits,
+        "attorney_claim_withdrawn:insurance_record:applicant_withdrawal,attorney_claim_recorded:license:applicant_correction,attorney_claim_withdrawn:license:applicant_correction",
+      );
+      // Withdrawn once only; a withdrawn claim takes no further evidence.
+      assert.equal(
+        asUser(
+          cora,
+          WITHDRAW("license", flagged, versionOf("licenses", flagged)),
+        ),
+        "locked",
+      );
+      assert.equal(
+        asUser(
+          cora,
+          REPLACE_INSURANCE(
+            policyId,
+            versionOf("insurance_records", policyId),
+            A,
+          ),
+        ),
+        "locked",
+      );
+      assert.equal(
+        asUser(
+          verifier,
+          FINDING(
+            "license",
+            flagged,
+            versionOf("licenses", flagged),
+            false,
+            QUALIFYING,
+          ),
+        ),
+        "locked",
+      );
+      // The corrected claim is an ordinary claim: it is edited before
+      // submission and verified once under review.
+      assert.equal(
+        asUser(cora, "select public.attorney_submit_application();"),
+        "applied",
+      );
+      assert.equal(stageOf(cora), "under_review");
+      assert.equal(
+        asUser(
+          verifier,
+          FINDING(
+            "license",
+            corrected,
+            versionOf("licenses", corrected),
+            false,
+            QUALIFYING,
+          ),
+        ),
+        "applied",
+      );
+      world.cora = { ...cora, flagged, corrected, policyId };
+    },
+  );
+
+  await check(
+    "COR-2 the withdrawals stay whole and private: no role (the owner included) updates, deletes or truncates them, no API role writes them, the applicant reads their own, review staff read them for the claim's jurisdiction, and another attorney, a scoped verifier elsewhere, a client and anon read none",
+    () => {
+      const cora = world.cora;
+      for (const statement of [
+        "update public.attorney_claim_withdrawals set withdrawn_at = now();",
+        "delete from public.attorney_claim_withdrawals;",
+        "truncate public.attorney_claim_withdrawals;",
+      ]) {
+        const result = psql(`begin; ${statement} rollback;`);
+        assert.notEqual(result.status, 0, statement);
+        assert.equal(sqlstateOf(result.stderr), "55000", statement);
+      }
+      for (const statement of [
+        `insert into public.attorney_claim_withdrawals (attorney_id, license_id, withdrawn_at) values ('${cora.profile}', '${cora.corrected}', now());`,
+        "update public.attorney_claim_withdrawals set withdrawn_at = now();",
+      ]) {
+        assert.equal(asUser(cora, statement), "ERROR 42501", statement);
+        assert.equal(
+          as("service_role", null, statement),
+          "ERROR 42501",
+          statement,
+        );
+      }
+      const read =
+        "select count(*)::text from public.attorney_claim_withdrawals;";
+      assert.equal(asUser(cora, read), "2");
+      assert.equal(
+        asUser(world.verifier, read),
+        String(count("attorney_claim_withdrawals")),
+      );
+      assert.equal(asUser(world.verifier, read, AAL1), "0");
+      assert.equal(asUser(world.scopedVerifier, read), "0");
+      assert.equal(asUser(world.ann, read), "0");
+      assert.equal(asUser(world.client, read, AAL1), "0");
+      assert.equal(as("anon", null, read), "ERROR 42501");
+    },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PRE: preparing before approval
+// ---------------------------------------------------------------------------
+
+async function prepareChecks() {
+  await check(
+    "PRE-1 an applicant and an attorney under review prepare their profile and fees: under review the headline and biography are saved (presentation_only) while a changed display name or years of experience is refused; both create, list and withdraw offers; nothing of it is public (no listing, public profile, offers or directory card) and Talk Now still can't be switched on before approval; a suspended profile is still refused",
+    () => {
+      const { A } = world;
+      const pria = attorney({
+        name: "Pria Synthetic",
+        profileState: "applicant",
+        licences: [[A]],
+        ready: false,
+      });
+      const rex = attorney({
+        name: "Rex Synthetic",
+        profileState: "under_review",
+        licences: [[A]],
+        ready: false,
+      });
+      const DETAILS = (stage, name, headline, years = 7) =>
+        `select public.attorney_save_profile_details(${lit(stage)}, ${lit(name)}, ${lit(headline)}, 'Synthetic biography.', ${years});`;
+      assert.equal(
+        asUser(
+          pria,
+          DETAILS("applicant", "Pria Renamed", "Synthetic headline"),
+        ),
+        "applied",
+      );
+      assert.equal(
+        asUser(
+          rex,
+          DETAILS("under_review", "Rex Synthetic", "Synthetic headline"),
+        ),
+        "applied",
+      );
+      assert.equal(
+        sql(
+          `select reason_code from public.audit_events where resource_id = '${rex.profile}' and action_code = 'attorney_profile_details_revised' order by occurred_at desc limit 1;`,
+        ),
+        "presentation_only",
+      );
+      assert.equal(
+        asUser(
+          rex,
+          DETAILS("under_review", "Rex Renamed", "Synthetic headline"),
+        ),
+        "invalid",
+      );
+      assert.equal(
+        asUser(
+          rex,
+          DETAILS("under_review", "Rex Synthetic", "Synthetic headline", 9),
+        ),
+        "invalid",
+      );
+      assert.equal(
+        asUser(
+          rex,
+          DETAILS("applicant", "Rex Synthetic", "Synthetic headline"),
+        ),
+        "locked",
+      );
+      assert.equal(
+        sql(
+          `select display_name || '|' || headline from public.attorney_profiles where id = '${rex.profile}';`,
+        ),
+        "Rex Synthetic|Synthetic headline",
+      );
+      for (const who of [pria, rex]) {
+        const created = asUser(
+          who,
+          "select outcome || '|' || offer_id::text from public.attorney_set_consultation_offer('synthetic_video', 30, 5000, 'XTS');",
+        ).split("|");
+        assert.equal(created[0], "created");
+        assert.equal(
+          asUser(
+            who,
+            "select count(*)::text from public.attorney_consultation_offers() where withdrawn_at is null;",
+          ),
+          "1",
+        );
+        assert.equal(
+          asUser(
+            who,
+            "select options_configured::text from public.attorney_consultation_offer_options();",
+          ),
+          "true",
+        );
+        assert.equal(listed(who, A), false);
+        assert.equal(
+          as(
+            "anon",
+            null,
+            `select count(*)::text from public.public_attorney_offers('${who.profile}', null);`,
+          ),
+          "0",
+        );
+        assert.equal(
+          as(
+            "anon",
+            null,
+            `select count(*)::text from public.public_attorney_profile('${who.profile}', null);`,
+          ),
+          "0",
+        );
+        assert.equal(
+          as(
+            "anon",
+            null,
+            `select count(*)::text from public.public_directory_card_details('${A}', array['${who.profile}']::uuid[]);`,
+          ),
+          "0",
+        );
+        assert.equal(directory(A).includes(who.profile), false);
+        // Talk Now waits for approval (and listing).
+        assert.equal(
+          asUser(who, "select public.attorney_set_instant_intent(true);"),
+          "denied",
+        );
+        assert.equal(
+          asUser(
+            who,
+            `select public.attorney_withdraw_consultation_offer('${created[1]}'::uuid);`,
+          ),
+          "withdrawn",
+        );
+      }
+      const sue = attorney({
+        name: "Sue Synthetic",
+        profileState: "suspended",
+        licences: [[A]],
+        ready: false,
+      });
+      assert.equal(
+        asUser(
+          sue,
+          "select outcome from public.attorney_set_consultation_offer('synthetic_video', 30, 5000, 'XTS');",
+        ),
+        "denied",
+      );
+      assert.equal(
+        asUser(sue, DETAILS("approved", "Sue Synthetic", "x")),
+        "denied",
+      );
+    },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// IDN and NAM: the account for review staff; first and last names
+// ---------------------------------------------------------------------------
+
+const IDENTITY = (who) =>
+  `select row_to_json(x)::text from public.staff_attorney_account_identity(${lit(who === null ? null : who.profile)}::uuid) x;`;
+
+async function identityChecks() {
+  await check(
+    "IDN-1 the global verifier at aal2 reads one application's account (the profile and User ids, the display, first and last name and the Auth email, nothing else); aal1, a scoped or no grant, an attorney (their own included), a client, the verifier's own profile, an unknown or null id get nothing, and anon and service_role may not execute it",
+    () => {
+      const ann = world.ann;
+      sql(
+        `update public.users set first_name = 'Ann', last_name = 'Synthetic', display_name = 'Ann Synthetic' where id = '${ann.user}';`,
+      );
+      const rows = rowsAs(
+        "authenticated",
+        world.verifier.auth,
+        IDENTITY(ann),
+      ).map((r) => JSON.parse(r));
+      assert.deepEqual(rows, [
+        {
+          attorney_id: ann.profile,
+          user_id: ann.user,
+          display_name: "Ann Synthetic",
+          first_name: "Ann",
+          last_name: "Synthetic",
+          email: ann.email,
+        },
+      ]);
+      for (const [who, options, label] of [
+        [world.verifier, AAL1, "aal1"],
+        [world.scopedVerifier, {}, "scoped"],
+        [world.plainStaff, {}, "no grant"],
+        [ann, {}, "the attorney"],
+        [world.client, AAL1, "client"],
+      ]) {
+        assert.deepEqual(
+          rowsAs("authenticated", who.auth, IDENTITY(ann), options),
+          [],
+          label,
+        );
+      }
+      assert.deepEqual(
+        rowsAs(
+          "authenticated",
+          world.verifier.auth,
+          IDENTITY({ profile: uid() }),
+        ),
+        [],
+      );
+      assert.deepEqual(
+        rowsAs("authenticated", world.verifier.auth, IDENTITY(null)),
+        [],
+      );
+      const both = staffWith(["manage_attorney_verification", null]);
+      const own = uid();
+      sql(
+        `insert into public.attorney_profiles (id, user_id, profile_state, display_name) values ('${own}', '${both.user}', 'under_review', 'Own Synthetic');`,
+      );
+      assert.deepEqual(
+        rowsAs("authenticated", both.auth, IDENTITY({ profile: own })),
+        [],
+      );
+      for (const role of ["anon", "service_role"]) {
+        assert.equal(as(role, null, IDENTITY(ann)), "ERROR 42501", role);
+      }
+    },
+  );
+
+  await check(
+    "NAM-1 users keep first_name and last_name apart beside display_name: both or neither, each 1 to 60 characters with no outer white space and no control, line or paragraph separator character; earlier Users keep null names (no backfill), and the User reads its own",
+    () => {
+      const earlier = count(
+        "users",
+        "first_name is not null or last_name is not null",
+      );
+      assert.equal(earlier, 1); // only the IDN-1 fixture
+      const auth = uid();
+      sql(
+        `insert into auth.users (id, email) values ('${auth}', 'synthetic-r5-names@synthetic.invalid');`,
+      );
+      const insert = (first, last) =>
+        psql(
+          `begin; insert into public.users (auth_user_id, display_name, first_name, last_name, account_state) values ('${auth}', ${lit(`${first ?? ""} ${last ?? ""}`.trim() || null)}, ${lit(first)}, ${lit(last)}, 'pending_verification'); rollback;`,
+        );
+      for (const [first, last] of [
+        ["Ana María", "O’Neil-Ng"],
+        [null, null],
+        ["A".repeat(60), "B"],
+      ]) {
+        assert.equal(insert(first, last).status, 0, `${first} ${last}`);
+      }
+      for (const [first, last] of [
+        ["Ana", null],
+        [null, "Ng"],
+        [" Ana", "Ng"],
+        ["Ana ", "Ng"],
+        ["", "Ng"],
+        ["A".repeat(61), "Ng"],
+        ["An\u0007a", "Ng"],
+        ["Ana", "N g"],
+      ]) {
+        const result = insert(first, last);
+        assert.notEqual(result.status, 0, JSON.stringify([first, last]));
+        assert.equal(
+          sqlstateOf(result.stderr),
+          "23514",
+          JSON.stringify([first, last]),
+        );
+      }
+      assert.equal(
+        asUser(
+          world.ann,
+          "select first_name || ' ' || last_name from public.users;",
+          AAL1,
+        ),
+        "Ann Synthetic",
+      );
+    },
+  );
+}
+
+async function main() {
+  try {
+    startCluster();
+    applyMigrations();
+    sql("select public.record_deployment_environment('development', null);");
+    report.environment = sql(
+      "select environment_class from public.deployment_environment;",
+    );
+    seed();
+    await migrationChecks();
+    await jurisdictionChecks();
+    await declineChecks();
+    await correctionChecks();
+    await prepareChecks();
+    await identityChecks();
+  } catch (error) {
+    report.error = String(error?.stack ?? error);
+    failed = true;
+  }
+  const cleaned = teardown();
+  report.cleanup = cleaned;
+  report.summary = {
+    checks: report.checks.length,
+    passed: report.checks.filter((c) => c.result === "PASS").length,
+    failed: report.checks.filter((c) => c.result === "FAIL").length,
+  };
+  report.duration_ms = Date.now() - started;
+  report.result = failed ? "FAIL" : cleaned ? "PASS" : "CLEANUP-FAILED";
+  process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+  process.exitCode = failed ? 1 : cleaned ? 0 : 2;
+}
+
+await main();
