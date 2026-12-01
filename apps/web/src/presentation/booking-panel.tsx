@@ -577,9 +577,9 @@ export function BookingPanel({
       from,
       to,
     });
+    // A first-party read (the browser's default same-origin credentials).
     fetch(`/attorneys/${attorneyId}/starts?${query.toString()}`, {
       cache: "no-store",
-      credentials: "same-origin",
     })
       .then(async (response) => {
         const body: unknown = response.ok ? await response.json() : null;
