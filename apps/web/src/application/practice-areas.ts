@@ -835,6 +835,21 @@ export type RequestSummary = {
   readonly updatedAt: string;
   readonly complete: boolean;
   readonly lastMessage: string | null;
+  // DEV-001 release 4: the pair the request concerns and, for filling it in
+  // where it is listed, its own saved details and the requirements it was
+  // last saved with (the attorney's own request, as the request page reads
+  // it).
+  readonly jurisdictionId: string;
+  readonly practiceAreaId: string;
+  readonly statement: string | null;
+  readonly answers: Readonly<Record<string, string>>;
+  readonly acknowledgedKeys: readonly string[];
+  readonly subcategoryIds: readonly string[];
+  readonly requirements: Requirements | null;
+  // DEV-001 release 4 (pass 15c): whether the request's jurisdiction is on
+  // the waitlist (Rosuno is not open there yet: the database refuses to
+  // send a request there, an application draft included).
+  readonly waitlist: boolean;
 };
 
 export type JurisdictionRestriction = {
@@ -975,6 +990,38 @@ export async function resolvePracticeAreaOverview(
       return UNAVAILABLE;
     }
     const nameOf = new Map(names.map((j) => [j.id, j]));
+    // DEV-001 release 4 (pass 15c): the supporting documents of each request
+    // the attorney can still change whose requirements ask for one, counted
+    // as the request page counts them (an available document; every listed
+    // one while their stored state cannot be read), so a missing required
+    // document makes the request unfinished. A list that cannot be read
+    // leaves the count unknown, and the documents then decide nothing here
+    // (as before); the database checks every request again on submission.
+    const documentCounts = new Map<string, number>();
+    await Promise.all(
+      requests
+        .filter(
+          (request) =>
+            request.requirements?.documentsRequired === true &&
+            EDITABLE_REQUEST_STATES.includes(request.state),
+        )
+        .map(async (request) => {
+          const listed = await readAll(
+            () => reads.documentsOf(request.id),
+            documentRowOf,
+          );
+          if (listed === null || listed.length > MAX_REQUEST_DOCUMENTS) {
+            return;
+          }
+          const documents = await documentsWithState(reads, listed);
+          documentCounts.set(
+            request.id,
+            documents.every((d) => d.state !== "unknown")
+              ? documents.filter((d) => d.state === "available").length
+              : documents.length,
+          );
+        }),
+    );
     const areaOf = new Map(areas.map((a) => [a.id, a.name]));
     for (const m of memberships) {
       areaOf.set(m.practiceAreaId, m.practiceArea);
@@ -1003,9 +1050,20 @@ export async function resolvePracticeAreaOverview(
               statement: request.statement,
               answers: request.answers,
               acknowledgedKeys: request.acknowledgedKeys,
-              documents: 0,
-            }).filter((gap) => gap.kind !== "documents").length === 0,
+              documents: documentCounts.get(request.id) ?? 0,
+            }).filter(
+              (gap) =>
+                gap.kind !== "documents" || documentCounts.has(request.id),
+            ).length === 0,
           lastMessage: events,
+          jurisdictionId: request.jurisdictionId,
+          practiceAreaId: request.practiceAreaId,
+          statement: request.statement,
+          answers: request.answers,
+          acknowledgedKeys: request.acknowledgedKeys,
+          subcategoryIds: request.subcategoryIds,
+          requirements: request.requirements,
+          waitlist: nameOf.get(request.jurisdictionId)?.waitlist === true,
         });
       })
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -1094,6 +1152,23 @@ function readDocumentResource(row: unknown): {
   });
 }
 
+// One listed document of a request (its resource and when it was linked),
+// or null.
+function documentRowOf(row: unknown): {
+  readonly resourceId: string;
+  readonly createdAt: string;
+} | null {
+  const f = readExact(row, DOCUMENT_COLUMNS);
+  return f !== null &&
+    isUuid(f.get("resource_id")) &&
+    isTimestamp(f.get("created_at"))
+    ? Object.freeze({
+        resourceId: f.get("resource_id") as string,
+        createdAt: f.get("created_at") as string,
+      })
+    : null;
+}
+
 // The documents with their stored state. Without a readable state every
 // document is "unknown" (the page still lists them).
 async function documentsWithState(
@@ -1153,20 +1228,7 @@ export async function resolvePracticeAreaRequest(
     }
     const [events, documents] = await Promise.all([
       readAll(() => context.reads.eventsOf(request.id), readEvent),
-      readAll(
-        () => context.reads.documentsOf(request.id),
-        (row) => {
-          const f = readExact(row, DOCUMENT_COLUMNS);
-          return f !== null &&
-            isUuid(f.get("resource_id")) &&
-            isTimestamp(f.get("created_at"))
-            ? Object.freeze({
-                resourceId: f.get("resource_id") as string,
-                createdAt: f.get("created_at") as string,
-              })
-            : null;
-        },
-      ),
+      readAll(() => context.reads.documentsOf(request.id), documentRowOf),
     ]);
     if (events === null || documents === null) {
       return UNAVAILABLE;
@@ -1249,8 +1311,22 @@ export type PracticeAreaActionState =
       readonly result: "uploaded" | "upload_failed" | "not_available" | "held";
     }
   | { readonly status: "download"; readonly url: string }
+  // DEV-001 release 4: several practice areas requested at once, each with
+  // its own result (the draft's, then its submission's when one is made).
+  | {
+      readonly status: "batch";
+      readonly results: readonly BatchResult[];
+    }
   | Refusal
   | StepUpRequired;
+
+export type BatchResult = {
+  readonly jurisdictionId: string;
+  readonly practiceAreaId: string;
+  readonly saved: PracticeAreaOutcome | "unknown" | "unavailable";
+  readonly submitted: PracticeAreaOutcome | "unknown" | "unavailable" | null;
+  readonly requestId: string | null;
+};
 
 export const INITIAL_PRACTICE_AREA_STATE: PracticeAreaActionState =
   Object.freeze({ status: "idle" });
@@ -1399,6 +1475,164 @@ export async function startPracticeAreaRequest(
         subcategoryIds: subcategories,
       }),
     );
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// DEV-001 release 4 (UX plan WP2): several practice areas at once, from the
+// catalog picker: each chosen jurisdiction and practice area (a pair the
+// database would not refuse to start: never one already approved, suspended
+// or with an open request), with its chosen specializations (active ones of
+// that area) and an optional statement. Each pair is one draft through the
+// existing attorney_save_practice_area_request, in order, and, for an
+// approved attorney (a supplemental request), then submitted through the
+// existing attorney_submit_practice_area_request at the version the save
+// answered (an application draft goes with the application instead). Every
+// pair answers its own outcome; one pair's refusal never stops the others,
+// and each approval stays separate: the database decides each request on
+// its own.
+export const MAX_BATCH_AREAS = 20;
+
+export async function startPracticeAreaRequests(
+  sources: PracticeAreaSources,
+  formData: unknown,
+): Promise<PracticeAreaActionState> {
+  try {
+    if (!(formData instanceof FormData)) {
+      return UNAVAILABLE;
+    }
+    const ready = await writesOf(sources);
+    if (!("writes" in ready)) {
+      return ready;
+    }
+    const overview = await resolvePracticeAreaOverview(sources);
+    if (overview.status !== "ready") {
+      return overview;
+    }
+    if (!overview.canRequest) {
+      return outcomeState({
+        kind: "outcome",
+        outcome: "locked",
+        requestId: null,
+        updatedAt: null,
+      });
+    }
+    const raw = formData.getAll("area");
+    if (
+      raw.length === 0 ||
+      raw.length > MAX_BATCH_AREAS ||
+      raw.some((value) => typeof value !== "string")
+    ) {
+      return invalid({ area: ["Choose at least one practice area."] });
+    }
+    const pairs = [...new Set(raw as string[])].map((value) => {
+      const [jurisdictionId, practiceAreaId, extra] = value.split(":");
+      return { value, jurisdictionId, practiceAreaId, extra };
+    });
+    const errors: Record<string, string[]> = {};
+    const chosen: {
+      readonly jurisdictionId: string;
+      readonly practiceAreaId: string;
+      readonly statement: string | null;
+      readonly subcategoryIds: string[];
+    }[] = [];
+    for (const pair of pairs) {
+      if (
+        pair.extra !== undefined ||
+        !overview.jurisdictions.some((j) => j.id === pair.jurisdictionId) ||
+        !overview.practiceAreas.some((a) => a.value === pair.practiceAreaId) ||
+        overview.startBlocked.some(
+          (b) =>
+            b.jurisdictionId === pair.jurisdictionId &&
+            b.practiceAreaId === pair.practiceAreaId,
+        )
+      ) {
+        errors.area = ["One of the chosen practice areas can’t be requested."];
+        continue;
+      }
+      const subcategories = uuidsOf(formData, `subcategory.${pair.value}`);
+      if (
+        subcategories === null ||
+        !subcategories.every((id) =>
+          overview.subcategories.some(
+            (s) => s.id === id && s.practiceAreaId === pair.practiceAreaId,
+          ),
+        )
+      ) {
+        errors[`subcategory.${pair.value}`] = [
+          "Choose at most 20 specializations of this area.",
+        ];
+        continue;
+      }
+      const statementRaw = single(formData, `statement.${pair.value}`) ?? "";
+      const statement = statementRaw.trim() === "" ? null : statementRaw.trim();
+      if (statement !== null && statement.length > STATEMENT_MAX) {
+        errors[`statement.${pair.value}`] = [
+          `Use at most ${STATEMENT_MAX} characters.`,
+        ];
+        continue;
+      }
+      chosen.push({
+        jurisdictionId: pair.jurisdictionId,
+        practiceAreaId: pair.practiceAreaId,
+        statement,
+        subcategoryIds: subcategories,
+      });
+    }
+    if (Object.keys(errors).length > 0) {
+      return invalid(errors);
+    }
+    const supplemental = overview.stage === "approved";
+    const results: BatchResult[] = [];
+    for (const pair of chosen) {
+      const saved = await ready.writes.save({
+        requestId: null,
+        expectedUpdatedAt: null,
+        jurisdictionId: pair.jurisdictionId,
+        practiceAreaId: pair.practiceAreaId,
+        kind: "area",
+        statement: pair.statement,
+        answers: {},
+        acknowledgedKeys: [],
+        subcategoryIds: pair.subcategoryIds,
+      });
+      const savedOutcome =
+        saved.kind === "outcome"
+          ? saved.outcome
+          : saved.kind === "rejected"
+            ? "unavailable"
+            : "unknown";
+      let submitted: BatchResult["submitted"] = null;
+      if (
+        supplemental &&
+        saved.kind === "outcome" &&
+        saved.outcome === "created" &&
+        saved.requestId !== null &&
+        saved.updatedAt !== null
+      ) {
+        const answer = await ready.writes.submit(
+          saved.requestId,
+          saved.updatedAt,
+        );
+        submitted =
+          answer.kind === "outcome"
+            ? answer.outcome
+            : answer.kind === "rejected"
+              ? "unavailable"
+              : "unknown";
+      }
+      results.push(
+        Object.freeze({
+          jurisdictionId: pair.jurisdictionId,
+          practiceAreaId: pair.practiceAreaId,
+          saved: savedOutcome,
+          submitted,
+          requestId: saved.kind === "outcome" ? saved.requestId : null,
+        }),
+      );
+    }
+    return Object.freeze({ status: "batch", results: Object.freeze(results) });
   } catch {
     return UNAVAILABLE;
   }
@@ -1835,6 +2069,23 @@ export function applicationAreasFrom(
     return Object.freeze({ status: "ready" });
   }
   return Object.freeze({ status: "none" });
+}
+
+// DEV-001 release 4 (pass 15c): the application drafts in a jurisdiction
+// that is on the waitlist; the database refuses to send any of them with
+// the application (the whole submission answers invalid), so the steps say
+// so before submission. Empty when the overview could not be read.
+export function waitlistedDraftsOf(
+  overview: PracticeAreaOverview,
+): readonly RequestSummary[] {
+  return overview.status !== "ready"
+    ? Object.freeze([])
+    : Object.freeze(
+        overview.requests.filter(
+          (r) =>
+            r.state === "draft" && r.origin === "application" && r.waitlist,
+        ),
+      );
 }
 
 export async function applicationAreasOf(

@@ -1,0 +1,2030 @@
+// Policy parameter schemas (DEV-001 release 4, pass 15b; UX plan package 4,
+// HOSTED-UX-AUDIT S3 and S4).
+//
+// Pure and dependency-free apart from the notification vocabulary. For every
+// policy type the database validates before approval
+// (policy_parameters_approvable, 20261203050000, and the validators it calls),
+// one descriptor per type and scope mirrors that validator: the keys, their
+// types, bounds, presence (required, optional or nullable), vocabularies,
+// list limits and the rules across keys. parameterProblems answers, for a
+// parameters object, what the validator would refuse, each problem at the
+// key it concerns; parametersApprovable is true exactly when there is none.
+// A type with no validator (payment, cancellation, refund, retention,
+// reporting, governance, ...) has no descriptor: the database approves any
+// object for it, and the editor says its settings are not defined yet.
+//
+// The mirror is an aid for the editor and the summaries, never the
+// authority: approval still runs the database's own validator, and a parity
+// proof (dev-001-policy-parameters-db-proof.mjs) runs the development test
+// definitions and their variants through both so the two cannot drift.
+// Nothing here holds a policy value: no default, no example, no seed. The
+// labels name what each key is; they decide nothing.
+//
+// The conversions below turn the editor's words into stored values with
+// exact string arithmetic (never floating point): an amount in major units
+// into minor units using the currency's own number of decimal places, a
+// percentage into whole basis points, and a duration into seconds.
+
+import { NOTIFICATION_TYPES } from "./notifications.ts";
+
+export type Presence = "required" | "optional" | "nullable";
+export type Unit = "seconds" | "minutes" | "days" | "count" | "characters";
+
+export type SelectOption = { readonly value: string; readonly label: string };
+
+// A path from the parameters object to one key.
+export type Path = readonly string[];
+
+type Base = {
+  readonly key: string;
+  readonly label: string;
+  readonly hint?: string;
+};
+
+export type FieldNode =
+  | (Base & {
+      readonly kind: "integer";
+      readonly presence: Presence;
+      readonly min: number;
+      readonly max: number;
+      readonly unit: Unit;
+      // Read as JSON.parse reads it, as a safe integer (eligibility).
+      readonly safe?: true;
+      readonly nullLabel?: string;
+    })
+  | (Base & {
+      readonly kind: "money";
+      readonly presence: Presence;
+      readonly min: number;
+      readonly max: number;
+      // Where the currency of the amount is, from the parameters' top.
+      readonly currency: Path;
+      readonly safe?: true;
+      readonly nullLabel?: string;
+    })
+  | (Base & {
+      readonly kind: "percent";
+      readonly presence: "required";
+    })
+  | (Base & {
+      readonly kind: "boolean";
+      readonly presence: "required";
+      readonly yes: string;
+      readonly no: string;
+    })
+  | (Base & {
+      readonly kind: "select";
+      readonly presence: "required";
+      readonly options: readonly SelectOption[];
+    })
+  | (Base & {
+      readonly kind: "currency";
+      readonly presence: "required" | "nullable";
+      readonly nullLabel?: string;
+    })
+  | (Base & {
+      readonly kind: "text";
+      readonly presence: "nullable";
+      readonly max: number;
+      readonly nullLabel?: string;
+    })
+  | (Base & { readonly kind: "constant"; readonly value: string })
+  | (Base & {
+      // Codes in the shape of the pattern, entered as names.
+      readonly kind: "codes";
+      readonly presence: "required" | "optional";
+      readonly minItems: number;
+      readonly maxItems: number | null;
+      readonly pattern: RegExp;
+      readonly maxLength: number;
+      readonly itemLabel: string;
+    })
+  | (Base & {
+      // Non-blank strings as the source reports them.
+      readonly kind: "statuses";
+      readonly presence: "required";
+      readonly minItems: number;
+      readonly itemLabel: string;
+    })
+  | (Base & {
+      // Values of a fixed vocabulary.
+      readonly kind: "multi";
+      readonly presence: "optional";
+      readonly vocabulary: "notification_types";
+      readonly options: readonly string[];
+    })
+  | (Base & {
+      readonly kind: "numbers";
+      readonly presence: "required";
+      readonly minItems: number;
+      readonly maxItems: number | null;
+      readonly itemMin: number;
+      readonly itemMax: number;
+      readonly unit: Unit;
+      readonly itemLabel: string;
+    })
+  | (Base & {
+      readonly kind: "group";
+      readonly presence: "required";
+      readonly fields: readonly FieldNode[];
+      // An amount component (percentage, fixed amount, minimum and maximum): shown on one line in the summary.
+      readonly layout?: "component";
+    })
+  | (Base & {
+      // The practice-area request requirements (one custom structure).
+      readonly kind: "requests";
+    });
+
+export type Rule =
+  | {
+      readonly kind: "order";
+      readonly low: Path;
+      readonly high: Path;
+      readonly message: string;
+    }
+  | {
+      readonly kind: "disjoint";
+      readonly a: Path;
+      readonly b: Path;
+      readonly message: string;
+    }
+  | {
+      readonly kind: "needs";
+      readonly when: readonly Path[];
+      readonly then: Path;
+      readonly message: string;
+    };
+
+export type ParameterSchema = {
+  readonly typeCode: string;
+  // "platform": the jurisdiction-free scope only; "jurisdiction": a
+  // jurisdiction's scope only; "any": both.
+  readonly scope: "platform" | "jurisdiction" | "any";
+  readonly title: string;
+  // Other keys are allowed (and kept as they are).
+  readonly open: boolean;
+  readonly fields: readonly FieldNode[];
+  readonly rules: readonly Rule[];
+};
+
+export type ProblemKind = "missing" | "invalid" | "extra";
+
+export type Problem = {
+  readonly path: Path;
+  readonly kind: ProblemKind;
+  readonly message: string;
+};
+
+// ---------------------------------------------------------------------------
+// Vocabularies the validators accept (their own words, never a choice)
+// ---------------------------------------------------------------------------
+
+export const ROUNDING_OPTIONS: readonly SelectOption[] = Object.freeze([
+  { value: "half_up", label: "Round half up (half away from zero)" },
+  { value: "half_even", label: "Round half to even" },
+  { value: "down", label: "Round down" },
+  { value: "up", label: "Round up" },
+]);
+
+export const AUTHORIZATION_OPTIONS: readonly SelectOption[] = Object.freeze([
+  { value: "before_attorney_decision", label: "Before the attorney decides" },
+  { value: "at_attorney_acceptance", label: "When the attorney accepts" },
+]);
+
+export const CAPTURE_OPTIONS: readonly SelectOption[] = Object.freeze([
+  { value: "at_authorization", label: "When the payment is authorized" },
+  { value: "at_attorney_acceptance", label: "When the attorney accepts" },
+  { value: "at_consultation_start", label: "When the consultation starts" },
+  {
+    value: "at_consultation_completion",
+    label: "When the consultation is completed",
+  },
+]);
+
+export const CONSULTATION_CREATION_OPTIONS: readonly SelectOption[] =
+  Object.freeze([
+    { value: "attorney_acceptance", label: "When the attorney accepts" },
+    {
+      value: "attorney_acceptance_and_payment_authorized",
+      label: "When the attorney accepts and the payment is authorized",
+    },
+    {
+      value: "attorney_acceptance_and_payment_captured",
+      label: "When the attorney accepts and the payment is captured",
+    },
+    {
+      value: "attorney_acceptance_and_engagement_effective",
+      label: "When the attorney accepts and the engagement is effective",
+    },
+  ]);
+
+export const ENGAGEMENT_EFFECTIVE_OPTIONS: readonly SelectOption[] =
+  Object.freeze([
+    { value: "at_request", label: "When the client sends the request" },
+    { value: "at_attorney_acceptance", label: "When the attorney accepts" },
+    { value: "at_payment_capture", label: "When the payment is captured" },
+    { value: "at_consultation_start", label: "When the consultation starts" },
+  ]);
+
+const LOWER_CODE_63 = /^[a-z][a-z0-9_]{1,63}$/;
+const LOWER_CODE_31 = /^[a-z][a-z0-9_]{1,31}$/;
+export const REQUEST_KEY = /^[a-z][a-z0-9_]{1,39}$/;
+const CURRENCY = /^[A-Z]{3}$/;
+const MONEY_MAX = 1000000000000;
+const SAFE_MAX = Number.MAX_SAFE_INTEGER;
+
+// The practice-area request ceilings (fixed technical bounds of the
+// validator, not policy values).
+export const REQUEST_LIMITS = Object.freeze({
+  questions: 20,
+  acknowledgments: 10,
+  documents: 5,
+  areas: 500,
+  labelMax: 200,
+  helpMax: 500,
+  answerMax: 4000,
+  acknowledgmentMax: 1000,
+});
+
+export const PRACTICE_AREA_REQUEST_SCHEMA = "rosuno.practice_area_request.v1";
+export const ELIGIBILITY_SCHEMA = "rosuno.attorney_eligibility.v1";
+export const PROFILE_PHOTO_SCHEMA = "rosuno.profile_photo.v1";
+
+// ---------------------------------------------------------------------------
+// The descriptors
+// ---------------------------------------------------------------------------
+
+function component(key: string, label: string): FieldNode {
+  return {
+    kind: "group",
+    key,
+    label,
+    // How pricing_component_minor (20261122020000) combines the four.
+    hint: "The percentage of the price, rounded, plus the fixed amount, kept within the minimum and the maximum when they are set.",
+    presence: "required",
+    layout: "component",
+    fields: [
+      {
+        kind: "percent",
+        key: "basis_points",
+        label: "Percentage",
+        presence: "required",
+      },
+      {
+        kind: "money",
+        key: "fixed_minor",
+        label: "Fixed amount",
+        presence: "required",
+        min: 0,
+        max: MONEY_MAX,
+        currency: ["currency_code"],
+      },
+      {
+        kind: "money",
+        key: "minimum_minor",
+        label: "Minimum",
+        presence: "nullable",
+        min: 0,
+        max: MONEY_MAX,
+        currency: ["currency_code"],
+        nullLabel: "No minimum",
+      },
+      {
+        kind: "money",
+        key: "maximum_minor",
+        label: "Maximum",
+        presence: "nullable",
+        min: 0,
+        max: MONEY_MAX,
+        currency: ["currency_code"],
+        nullLabel: "No maximum",
+      },
+    ],
+  };
+}
+
+function componentOrder(key: string, label: string): Rule {
+  return {
+    kind: "order",
+    low: [key, "minimum_minor"],
+    high: [key, "maximum_minor"],
+    message: `${label}: the minimum can't be above the maximum.`,
+  };
+}
+
+const FEE_PLATFORM: ParameterSchema = {
+  typeCode: "fee",
+  scope: "platform",
+  title: "Fee: consultation lengths and formats (all jurisdictions)",
+  open: false,
+  fields: [
+    {
+      kind: "numbers",
+      key: "permitted_durations_minutes",
+      label: "Consultation lengths offered",
+      presence: "required",
+      minItems: 1,
+      maxItems: null,
+      itemMin: 1,
+      itemMax: 1440,
+      unit: "minutes",
+      itemLabel: "length",
+    },
+    {
+      kind: "codes",
+      key: "permitted_modalities",
+      label: "Consultation formats offered",
+      presence: "required",
+      minItems: 1,
+      maxItems: null,
+      pattern: LOWER_CODE_31,
+      maxLength: 32,
+      itemLabel: "format",
+    },
+  ],
+  rules: [],
+};
+
+const FEE_JURISDICTION: ParameterSchema = {
+  typeCode: "fee",
+  scope: "jurisdiction",
+  title: "Fee: amounts in this jurisdiction",
+  open: false,
+  fields: [
+    {
+      kind: "currency",
+      key: "currency_code",
+      label: "Currency",
+      presence: "required",
+    },
+    {
+      kind: "integer",
+      key: "quote_validity_seconds",
+      label: "A price quote stays valid for",
+      presence: "required",
+      min: 60,
+      max: 604800,
+      unit: "seconds",
+    },
+    {
+      kind: "money",
+      key: "listed_price_minimum_minor",
+      label: "Lowest price an attorney may list",
+      presence: "nullable",
+      min: 1,
+      max: MONEY_MAX,
+      currency: ["currency_code"],
+      nullLabel: "No lowest price",
+    },
+    {
+      kind: "money",
+      key: "listed_price_maximum_minor",
+      label: "Highest price an attorney may list",
+      presence: "nullable",
+      min: 1,
+      max: MONEY_MAX,
+      currency: ["currency_code"],
+      nullLabel: "No highest price",
+    },
+    {
+      kind: "select",
+      key: "rounding",
+      label: "Rounding of percentage amounts",
+      presence: "required",
+      options: ROUNDING_OPTIONS,
+    },
+    component("platform_fee", "Platform fee"),
+    component("client_fee", "Client fee"),
+    component("other_required_fee", "Other required fee"),
+  ],
+  rules: [
+    {
+      kind: "order",
+      low: ["listed_price_minimum_minor"],
+      high: ["listed_price_maximum_minor"],
+      message: "The lowest listed price can't be above the highest.",
+    },
+    componentOrder("platform_fee", "Platform fee"),
+    componentOrder("client_fee", "Client fee"),
+    componentOrder("other_required_fee", "Other required fee"),
+  ],
+};
+
+const REFERRAL: ParameterSchema = {
+  typeCode: "referral",
+  scope: "any",
+  title: "Referral",
+  open: true,
+  fields: [
+    {
+      kind: "codes",
+      key: "outcome_codes",
+      label: "Referral outcomes",
+      presence: "optional",
+      minItems: 1,
+      maxItems: 100,
+      pattern: LOWER_CODE_63,
+      maxLength: 64,
+      itemLabel: "outcome",
+    },
+    {
+      kind: "integer",
+      key: "request_message_maximum_characters",
+      label: "Longest request message",
+      presence: "optional",
+      min: 1,
+      max: 20000,
+      unit: "characters",
+    },
+  ],
+  rules: [],
+};
+
+function paymentPath(key: string, label: string): FieldNode {
+  return {
+    kind: "group",
+    key,
+    label,
+    presence: "required",
+    fields: [
+      {
+        kind: "select",
+        key: "authorization",
+        label: "The payment is authorized",
+        presence: "required",
+        options: AUTHORIZATION_OPTIONS,
+      },
+      {
+        kind: "select",
+        key: "capture",
+        label: "The payment is captured",
+        presence: "required",
+        options: CAPTURE_OPTIONS,
+      },
+    ],
+  };
+}
+
+const PAYMENT_FLOW: ParameterSchema = {
+  typeCode: "payment_flow",
+  scope: "any",
+  title: "Payment flow",
+  open: false,
+  fields: [
+    paymentPath("instant", "Instant (Talk Now) requests"),
+    paymentPath("scheduled", "Scheduled requests"),
+  ],
+  rules: [],
+};
+
+const ENGAGEMENT: ParameterSchema = {
+  typeCode: "engagement",
+  scope: "any",
+  title: "Engagement",
+  open: false,
+  fields: [
+    {
+      kind: "select",
+      key: "consultation_creation",
+      label: "The consultation is created",
+      presence: "required",
+      options: CONSULTATION_CREATION_OPTIONS,
+    },
+    {
+      kind: "select",
+      key: "engagement_effective",
+      label: "The engagement takes effect",
+      presence: "required",
+      options: ENGAGEMENT_EFFECTIVE_OPTIONS,
+    },
+    {
+      kind: "integer",
+      key: "post_consultation_message_window_seconds",
+      label: "Messages stay open after the consultation for",
+      presence: "optional",
+      min: 0,
+      max: 31536000,
+      unit: "seconds",
+    },
+  ],
+  rules: [],
+};
+
+function optionalWhole(
+  key: string,
+  label: string,
+  min: number,
+  max: number,
+  unit: Unit,
+): FieldNode {
+  return { kind: "integer", key, label, presence: "optional", min, max, unit };
+}
+
+const SCHEDULING: ParameterSchema = {
+  typeCode: "scheduling",
+  scope: "any",
+  title: "Scheduling",
+  open: true,
+  fields: [
+    optionalWhole(
+      "minimum_notice_seconds",
+      "Minimum notice before a booked time",
+      0,
+      31536000,
+      "seconds",
+    ),
+    optionalWhole(
+      "instant_request_response_window_seconds",
+      "Time an attorney has to answer an instant (Talk Now) request",
+      1,
+      2592000,
+      "seconds",
+    ),
+    optionalWhole(
+      "scheduled_request_response_window_seconds",
+      "Time an attorney has to answer a scheduled request",
+      1,
+      2592000,
+      "seconds",
+    ),
+    optionalWhole(
+      "hold_response_window_seconds",
+      "Time to answer a held time",
+      1,
+      2592000,
+      "seconds",
+    ),
+    optionalWhole(
+      "hold_pre_slot_interval_seconds",
+      "Interval kept before a held time",
+      0,
+      2592000,
+      "seconds",
+    ),
+    optionalWhole(
+      "pending_hold_cap",
+      "Most held times waiting at once",
+      1,
+      10000,
+      "count",
+    ),
+    optionalWhole(
+      "consultation_join_window_seconds",
+      "Joining opens before the start by",
+      0,
+      86400,
+      "seconds",
+    ),
+    optionalWhole(
+      "consultation_overrun_seconds",
+      "A consultation may run over by",
+      0,
+      86400,
+      "seconds",
+    ),
+  ],
+  rules: [],
+};
+
+const NOTIFICATION: ParameterSchema = {
+  typeCode: "notification",
+  scope: "any",
+  title: "Notification",
+  open: true,
+  fields: [
+    {
+      kind: "multi",
+      key: "critical_notification_types",
+      label: "Critical notifications",
+      presence: "optional",
+      vocabulary: "notification_types",
+      options: NOTIFICATION_TYPES,
+    },
+    {
+      kind: "multi",
+      key: "acknowledgement_required_types",
+      label: "Notifications that must be acknowledged",
+      presence: "optional",
+      vocabulary: "notification_types",
+      options: NOTIFICATION_TYPES,
+    },
+  ],
+  rules: [],
+};
+
+const ELIGIBILITY: ParameterSchema = {
+  typeCode: "eligibility",
+  scope: "any",
+  title: "Eligibility",
+  open: false,
+  fields: [
+    {
+      kind: "constant",
+      key: "schema",
+      label: "Format",
+      value: ELIGIBILITY_SCHEMA,
+    },
+    {
+      kind: "group",
+      key: "license",
+      label: "License",
+      presence: "required",
+      fields: [
+        {
+          kind: "statuses",
+          key: "qualifying_reported_statuses",
+          label: "License statuses that qualify",
+          presence: "required",
+          minItems: 1,
+          itemLabel: "status",
+        },
+        {
+          kind: "integer",
+          key: "evidence_max_age_days",
+          label: "License evidence no older than",
+          presence: "required",
+          min: 1,
+          max: SAFE_MAX,
+          unit: "days",
+          safe: true,
+        },
+      ],
+    },
+    {
+      kind: "group",
+      key: "insurance",
+      label: "Insurance",
+      presence: "required",
+      fields: [
+        {
+          kind: "boolean",
+          key: "required",
+          label: "Insurance is required",
+          presence: "required",
+          yes: "Required",
+          no: "Not required",
+        },
+        {
+          kind: "integer",
+          key: "evidence_max_age_days",
+          label: "Insurance evidence no older than",
+          presence: "nullable",
+          min: 1,
+          max: SAFE_MAX,
+          unit: "days",
+          safe: true,
+          nullLabel: "No age limit",
+        },
+        {
+          kind: "currency",
+          key: "currency_code",
+          label: "Currency of the minimum limits",
+          presence: "nullable",
+          nullLabel: "No currency",
+        },
+        {
+          kind: "money",
+          key: "minimum_per_occurrence_minor",
+          label: "Minimum per-occurrence limit",
+          presence: "nullable",
+          min: 0,
+          max: SAFE_MAX,
+          currency: ["insurance", "currency_code"],
+          safe: true,
+          nullLabel: "No minimum",
+        },
+        {
+          kind: "money",
+          key: "minimum_aggregate_minor",
+          label: "Minimum aggregate limit",
+          presence: "nullable",
+          min: 0,
+          max: SAFE_MAX,
+          currency: ["insurance", "currency_code"],
+          safe: true,
+          nullLabel: "No minimum",
+        },
+      ],
+    },
+    {
+      kind: "group",
+      key: "discipline",
+      label: "Discipline",
+      presence: "required",
+      fields: [
+        {
+          kind: "statuses",
+          key: "disqualifying_statuses",
+          label: "Discipline statuses that disqualify",
+          presence: "required",
+          minItems: 0,
+          itemLabel: "status",
+        },
+        {
+          kind: "statuses",
+          key: "cleared_statuses",
+          label: "Discipline statuses that count as cleared",
+          presence: "required",
+          minItems: 0,
+          itemLabel: "status",
+        },
+      ],
+    },
+    {
+      kind: "group",
+      key: "practice_area",
+      label: "Practice areas",
+      presence: "required",
+      fields: [
+        {
+          kind: "boolean",
+          key: "authorisation_required",
+          label: "A practice-area authorisation is required",
+          presence: "required",
+          yes: "Required",
+          no: "Not required",
+        },
+      ],
+    },
+  ],
+  rules: [
+    {
+      kind: "disjoint",
+      a: ["discipline", "disqualifying_statuses"],
+      b: ["discipline", "cleared_statuses"],
+      message:
+        "A discipline status can't both disqualify and count as cleared.",
+    },
+    {
+      kind: "needs",
+      when: [
+        ["insurance", "minimum_per_occurrence_minor"],
+        ["insurance", "minimum_aggregate_minor"],
+      ],
+      then: ["insurance", "currency_code"],
+      message: "A minimum limit needs its currency.",
+    },
+  ],
+};
+
+const BOOKABILITY: ParameterSchema = {
+  typeCode: "bookability",
+  scope: "any",
+  title: "Bookability",
+  open: true,
+  fields: [
+    {
+      kind: "integer",
+      key: "presence_window_seconds",
+      label: "An attorney counts as present for, after their last signal",
+      presence: "required",
+      min: 1,
+      max: 86400,
+      unit: "seconds",
+    },
+  ],
+  rules: [],
+};
+
+const COMPLAINT: ParameterSchema = {
+  typeCode: "complaint",
+  scope: "any",
+  title: "Complaint",
+  open: false,
+  fields: [
+    {
+      kind: "codes",
+      key: "category_codes",
+      label: "Complaint categories",
+      presence: "required",
+      minItems: 1,
+      maxItems: 500,
+      pattern: LOWER_CODE_63,
+      maxLength: 64,
+      itemLabel: "category",
+    },
+    {
+      kind: "codes",
+      key: "resolution_codes",
+      label: "Resolutions",
+      presence: "required",
+      minItems: 1,
+      maxItems: 500,
+      pattern: LOWER_CODE_63,
+      maxLength: 64,
+      itemLabel: "resolution",
+    },
+  ],
+  rules: [],
+};
+
+const PRACTICE_AREA_REQUEST: ParameterSchema = {
+  typeCode: "practice_area_request",
+  scope: "any",
+  title: "Practice-area request requirements",
+  open: false,
+  fields: [{ kind: "requests", key: "requests", label: "Requirements" }],
+  rules: [],
+};
+
+const PROFILE_PHOTO: ParameterSchema = {
+  typeCode: "profile_photo",
+  scope: "any",
+  title: "Attorney profile photo",
+  open: false,
+  fields: [
+    {
+      kind: "constant",
+      key: "schema",
+      label: "Format",
+      value: PROFILE_PHOTO_SCHEMA,
+    },
+    {
+      kind: "boolean",
+      key: "review_required",
+      label: "Staff review every photo before it is shown",
+      presence: "required",
+      yes: "Review required",
+      no: "No review",
+    },
+    {
+      kind: "text",
+      key: "acknowledgment_text",
+      label: "Acknowledgment the attorney accepts when adding a photo",
+      presence: "nullable",
+      max: 1000,
+      nullLabel: "No acknowledgment",
+    },
+  ],
+  rules: [],
+};
+
+export const PARAMETER_SCHEMAS: readonly ParameterSchema[] = Object.freeze([
+  FEE_PLATFORM,
+  FEE_JURISDICTION,
+  REFERRAL,
+  PAYMENT_FLOW,
+  ENGAGEMENT,
+  SCHEDULING,
+  NOTIFICATION,
+  ELIGIBILITY,
+  BOOKABILITY,
+  COMPLAINT,
+  PRACTICE_AREA_REQUEST,
+  PROFILE_PHOTO,
+]);
+
+// The policy types the database validates before approval.
+export const VALIDATED_POLICY_TYPES: readonly string[] = Object.freeze([
+  ...new Set(PARAMETER_SCHEMAS.map((schema) => schema.typeCode)),
+]);
+
+// The descriptor for a type and scope, or null when the database approves
+// any object for that type (its settings are not defined yet).
+export function parameterSchemaOf(
+  typeCode: string,
+  jurisdictionScoped: boolean,
+): ParameterSchema | null {
+  return (
+    PARAMETER_SCHEMAS.find(
+      (schema) =>
+        schema.typeCode === typeCode &&
+        (schema.scope === "any" ||
+          schema.scope === (jurisdictionScoped ? "jurisdiction" : "platform")),
+    ) ?? null
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Value rules, as the database's helpers apply them
+// ---------------------------------------------------------------------------
+
+export function isPlainRecord(
+  value: unknown,
+): value is Record<string, unknown> {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    (Object.getPrototypeOf(value) === Object.prototype ||
+      Object.getPrototypeOf(value) === null)
+  );
+}
+
+function has(record: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(record, key);
+}
+
+// pricing_integer_within: a JSON number with no fraction, within bounds.
+function wholeWithin(value: unknown, min: number, max: number): boolean {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= min &&
+    value <= max
+  );
+}
+
+// eligibility_safe_integer: a JSON number JSON.parse reads as a safe
+// integer of at least the minimum.
+function safeWithin(value: unknown, min: number): boolean {
+  return (
+    typeof value === "number" && Number.isSafeInteger(value) && value >= min
+  );
+}
+
+// The number of Unicode code points, as PostgreSQL's char_length counts.
+export function codePoints(text: string): number {
+  return [...text].length;
+}
+
+// professional_text_within for a string: 1 to max characters, no leading or
+// trailing whitespace, no control character other than tab, line feed and
+// carriage return (and never NUL, which PostgreSQL text cannot hold).
+export function professionalText(value: unknown, max: number): boolean {
+  return (
+    typeof value === "string" &&
+    codePoints(value) >= 1 &&
+    codePoints(value) <= max &&
+    !/^\s/.test(value) &&
+    !/\s$/.test(value) &&
+    !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)
+  );
+}
+
+function distinct(values: readonly unknown[]): boolean {
+  return new Set(values).size === values.length;
+}
+
+function grouped(n: number): string {
+  return n.toLocaleString("en-US");
+}
+
+const UNIT_WORDS: Readonly<Record<Unit, string>> = {
+  seconds: "seconds",
+  minutes: "minutes",
+  days: "days",
+  count: "",
+  characters: "characters",
+};
+
+function rangeText(min: number, max: number, unit: Unit): string {
+  const words = UNIT_WORDS[unit];
+  const tail = words === "" ? "" : ` ${words}`;
+  return max >= SAFE_MAX
+    ? `a whole number of at least ${grouped(min)}${tail}`
+    : `a whole number from ${grouped(min)} to ${grouped(max)}${tail}`;
+}
+
+// ---------------------------------------------------------------------------
+// The checker
+// ---------------------------------------------------------------------------
+
+type Sink = Problem[];
+
+function add(sink: Sink, path: Path, kind: ProblemKind, message: string): void {
+  sink.push(Object.freeze({ path: Object.freeze([...path]), kind, message }));
+}
+
+function labelled(labels: readonly string[]): string {
+  return labels.join(" › ");
+}
+
+function missingMessage(node: FieldNode): string {
+  switch (node.kind) {
+    case "select":
+    case "boolean":
+    case "currency":
+      return "choose one";
+    case "codes":
+    case "statuses":
+    case "numbers":
+      return node.minItems > 0 ? "add at least one" : "not set";
+    case "money":
+    case "integer":
+    case "percent":
+      return node.presence === "nullable" ? "choose one" : "enter a value";
+    case "text":
+      return "choose one";
+    default:
+      return "not set";
+  }
+}
+
+function checkNode(
+  sink: Sink,
+  node: FieldNode,
+  container: Record<string, unknown>,
+  path: Path,
+  labels: readonly string[],
+): void {
+  const here = [...path, node.key];
+  const name = labelled([...labels, node.label]);
+  if (node.kind === "requests") {
+    return;
+  }
+  if (!has(container, node.key)) {
+    if (node.kind === "constant") {
+      add(sink, here, "missing", `${name}: missing`);
+      return;
+    }
+    if (node.kind === "group") {
+      // A missing group lists what it holds, each as missing.
+      const before = sink.length;
+      checkFields(sink, node.fields, {}, here, [...labels, node.label], true);
+      if (sink.length === before) {
+        add(sink, here, "missing", `${name}: not set`);
+      }
+      return;
+    }
+    if (node.presence !== "optional") {
+      add(sink, here, "missing", `${name}: ${missingMessage(node)}`);
+    }
+    return;
+  }
+  const value = container[node.key];
+  if (
+    value === null &&
+    node.kind !== "constant" &&
+    node.presence === "nullable"
+  ) {
+    return;
+  }
+  switch (node.kind) {
+    case "integer": {
+      const ok = node.safe
+        ? safeWithin(value, node.min)
+        : wholeWithin(value, node.min, node.max);
+      if (!ok) {
+        add(
+          sink,
+          here,
+          "invalid",
+          `${name}: must be ${rangeText(node.min, node.max, node.unit)}`,
+        );
+      }
+      return;
+    }
+    case "money": {
+      const ok = node.safe
+        ? safeWithin(value, node.min)
+        : wholeWithin(value, node.min, node.max);
+      if (!ok) {
+        add(
+          sink,
+          here,
+          "invalid",
+          `${name}: must be an amount of ${node.min === 0 ? "zero or more" : "more than zero"}${
+            node.safe ? "" : ` and at most ${grouped(node.max)} in minor units`
+          }`,
+        );
+      }
+      return;
+    }
+    case "percent":
+      if (!wholeWithin(value, 0, 10000)) {
+        add(
+          sink,
+          here,
+          "invalid",
+          `${name}: must be from 0% to 100% in whole basis points`,
+        );
+      }
+      return;
+    case "boolean":
+      if (typeof value !== "boolean") {
+        add(sink, here, "invalid", `${name}: choose one`);
+      }
+      return;
+    case "select":
+      if (
+        typeof value !== "string" ||
+        !node.options.some((option) => option.value === value)
+      ) {
+        add(sink, here, "invalid", `${name}: choose one of the listed options`);
+      }
+      return;
+    case "currency":
+      if (typeof value !== "string" || !CURRENCY.test(value)) {
+        add(
+          sink,
+          here,
+          "invalid",
+          `${name}: must be a three-letter currency code`,
+        );
+      }
+      return;
+    case "text":
+      if (!professionalText(value, node.max)) {
+        add(
+          sink,
+          here,
+          "invalid",
+          `${name}: must be 1 to ${grouped(node.max)} characters, without spaces at either end or control characters`,
+        );
+      }
+      return;
+    case "constant":
+      if (value !== node.value) {
+        add(sink, here, "invalid", `${name}: must be ${node.value}`);
+      }
+      return;
+    case "codes": {
+      const list = Array.isArray(value) ? value : null;
+      if (
+        list === null ||
+        list.length < node.minItems ||
+        (node.maxItems !== null && list.length > node.maxItems)
+      ) {
+        add(
+          sink,
+          here,
+          list !== null && list.length === 0 ? "missing" : "invalid",
+          list !== null && list.length === 0
+            ? `${name}: add at least one`
+            : `${name}: must list ${node.minItems} to ${node.maxItems === null ? "any number of" : grouped(node.maxItems)} entries`,
+        );
+        return;
+      }
+      if (
+        !list.every(
+          (entry) => typeof entry === "string" && node.pattern.test(entry),
+        )
+      ) {
+        add(
+          sink,
+          here,
+          "invalid",
+          `${name}: each entry must start with a letter and use only lowercase letters, digits and underscores (2 to ${node.maxLength} characters)`,
+        );
+        return;
+      }
+      if (!distinct(list)) {
+        add(sink, here, "invalid", `${name}: an entry is listed twice`);
+      }
+      return;
+    }
+    case "statuses": {
+      const list = Array.isArray(value) ? value : null;
+      if (list === null) {
+        add(sink, here, "invalid", `${name}: must be a list`);
+        return;
+      }
+      if (
+        !list.every((entry) => typeof entry === "string" && entry.trim() !== "")
+      ) {
+        add(sink, here, "invalid", `${name}: an entry is empty`);
+        return;
+      }
+      if (!distinct(list)) {
+        add(sink, here, "invalid", `${name}: an entry is listed twice`);
+        return;
+      }
+      if (list.length < node.minItems) {
+        add(sink, here, "missing", `${name}: add at least one`);
+      }
+      return;
+    }
+    case "multi": {
+      const list = Array.isArray(value) ? value : null;
+      if (
+        list === null ||
+        list.length > node.options.length ||
+        !list.every(
+          (entry) => typeof entry === "string" && node.options.includes(entry),
+        ) ||
+        !distinct(list)
+      ) {
+        add(
+          sink,
+          here,
+          "invalid",
+          `${name}: choose from the listed notifications`,
+        );
+      }
+      return;
+    }
+    case "numbers": {
+      const list = Array.isArray(value) ? value : null;
+      if (
+        list === null ||
+        list.length < node.minItems ||
+        (node.maxItems !== null && list.length > node.maxItems)
+      ) {
+        add(
+          sink,
+          here,
+          list !== null && list.length === 0 ? "missing" : "invalid",
+          list !== null && list.length === 0
+            ? `${name}: add at least one`
+            : `${name}: must list at least ${node.minItems}`,
+        );
+        return;
+      }
+      if (
+        !list.every((entry) => wholeWithin(entry, node.itemMin, node.itemMax))
+      ) {
+        add(
+          sink,
+          here,
+          "invalid",
+          `${name}: each must be ${rangeText(node.itemMin, node.itemMax, node.unit)}`,
+        );
+        return;
+      }
+      if (!distinct(list)) {
+        add(sink, here, "invalid", `${name}: a value is listed twice`);
+      }
+      return;
+    }
+    case "group": {
+      if (!isPlainRecord(value)) {
+        add(sink, here, "invalid", `${name}: must be a group of settings`);
+        return;
+      }
+      checkFields(
+        sink,
+        node.fields,
+        value,
+        here,
+        [...labels, node.label],
+        false,
+      );
+      return;
+    }
+  }
+}
+
+function checkFields(
+  sink: Sink,
+  fields: readonly FieldNode[],
+  container: Record<string, unknown>,
+  path: Path,
+  labels: readonly string[],
+  open: boolean,
+): void {
+  for (const node of fields) {
+    checkNode(sink, node, container, path, labels);
+  }
+  if (!open) {
+    const known = new Set(fields.map((node) => node.key));
+    for (const key of Object.keys(container)) {
+      if (!known.has(key)) {
+        add(
+          sink,
+          [...path, key],
+          "extra",
+          `${labelled([...labels, key])}: this setting isn't accepted here`,
+        );
+      }
+    }
+  }
+}
+
+function at(value: unknown, path: Path): unknown {
+  let current: unknown = value;
+  for (const key of path) {
+    if (!isPlainRecord(current) || !has(current, key)) {
+      return undefined;
+    }
+    current = current[key];
+  }
+  return current;
+}
+
+export function valueAt(value: unknown, path: Path): unknown {
+  return at(value, path);
+}
+
+function checkRules(
+  sink: Sink,
+  schema: ParameterSchema,
+  value: Record<string, unknown>,
+): void {
+  for (const rule of schema.rules) {
+    switch (rule.kind) {
+      case "order": {
+        const low = at(value, rule.low);
+        const high = at(value, rule.high);
+        if (typeof low === "number" && typeof high === "number" && low > high) {
+          add(sink, rule.high, "invalid", rule.message);
+        }
+        break;
+      }
+      case "disjoint": {
+        const a = at(value, rule.a);
+        const b = at(value, rule.b);
+        if (
+          Array.isArray(a) &&
+          Array.isArray(b) &&
+          a.some((entry) => b.includes(entry))
+        ) {
+          add(sink, rule.b, "invalid", rule.message);
+        }
+        break;
+      }
+      case "needs": {
+        const any = rule.when.some((path) => {
+          const v = at(value, path);
+          return v !== null && v !== undefined;
+        });
+        const then = at(value, rule.then);
+        if (any && (then === null || then === undefined)) {
+          add(sink, rule.then, "invalid", rule.message);
+        }
+        break;
+      }
+    }
+  }
+}
+
+// --- The practice-area request requirements --------------------------------
+
+function checkRequirementList(
+  sink: Sink,
+  value: unknown,
+  path: Path,
+  name: string,
+): void {
+  if (value === null) {
+    return;
+  }
+  if (!isPlainRecord(value)) {
+    add(sink, path, "invalid", `${name}: must be a set of requirements`);
+    return;
+  }
+  const keys = Object.keys(value);
+  for (const key of keys) {
+    if (
+      ![
+        "statement_required",
+        "questions",
+        "documents",
+        "acknowledgments",
+      ].includes(key)
+    ) {
+      add(
+        sink,
+        [...path, key],
+        "extra",
+        `${name} › ${key}: this setting isn't accepted here`,
+      );
+    }
+  }
+  if (!has(value, "statement_required")) {
+    add(
+      sink,
+      [...path, "statement_required"],
+      "missing",
+      `${name} › Statement: choose one`,
+    );
+  } else if (typeof value.statement_required !== "boolean") {
+    add(
+      sink,
+      [...path, "statement_required"],
+      "invalid",
+      `${name} › Statement: choose one`,
+    );
+  }
+  if (!has(value, "questions")) {
+    add(
+      sink,
+      [...path, "questions"],
+      "missing",
+      `${name} › Questions: missing`,
+    );
+  } else if (!Array.isArray(value.questions)) {
+    add(
+      sink,
+      [...path, "questions"],
+      "invalid",
+      `${name} › Questions: must be a list`,
+    );
+  } else {
+    if (value.questions.length > REQUEST_LIMITS.questions) {
+      add(
+        sink,
+        [...path, "questions"],
+        "invalid",
+        `${name} › Questions: at most ${REQUEST_LIMITS.questions}`,
+      );
+    }
+    const seen = new Set<string>();
+    value.questions.forEach((question, index) => {
+      const here = [...path, "questions", String(index)];
+      const label = `${name} › Question ${index + 1}`;
+      if (!isPlainRecord(question)) {
+        add(sink, here, "invalid", `${label}: must be a question`);
+        return;
+      }
+      for (const key of Object.keys(question)) {
+        if (!["key", "label", "help", "required", "max_length"].includes(key)) {
+          add(
+            sink,
+            [...here, key],
+            "extra",
+            `${label} › ${key}: this setting isn't accepted here`,
+          );
+        }
+      }
+      const key = question.key;
+      if (typeof key !== "string" || !REQUEST_KEY.test(key)) {
+        add(
+          sink,
+          [...here, "key"],
+          has(question, "key") ? "invalid" : "missing",
+          `${label}: needs its key (made from the question's words)`,
+        );
+      } else if (seen.has(key)) {
+        add(
+          sink,
+          [...here, "key"],
+          "invalid",
+          `${label}: its key is used twice`,
+        );
+      } else {
+        seen.add(key);
+      }
+      if (!has(question, "label") || question.label === "") {
+        add(
+          sink,
+          [...here, "label"],
+          "missing",
+          `${label}: enter the question`,
+        );
+      } else if (!professionalText(question.label, REQUEST_LIMITS.labelMax)) {
+        add(
+          sink,
+          [...here, "label"],
+          "invalid",
+          `${label}: the question must be 1 to ${REQUEST_LIMITS.labelMax} characters, without spaces at either end`,
+        );
+      }
+      if (!has(question, "help")) {
+        add(
+          sink,
+          [...here, "help"],
+          "missing",
+          `${label}: help text is missing (empty is allowed)`,
+        );
+      } else if (
+        question.help !== null &&
+        !professionalText(question.help, REQUEST_LIMITS.helpMax)
+      ) {
+        add(
+          sink,
+          [...here, "help"],
+          "invalid",
+          `${label}: help text must be 1 to ${REQUEST_LIMITS.helpMax} characters, without spaces at either end`,
+        );
+      }
+      if (!has(question, "required")) {
+        add(
+          sink,
+          [...here, "required"],
+          "missing",
+          `${label}: say whether an answer is required`,
+        );
+      } else if (typeof question.required !== "boolean") {
+        add(
+          sink,
+          [...here, "required"],
+          "invalid",
+          `${label}: say whether an answer is required`,
+        );
+      }
+      if (!has(question, "max_length")) {
+        add(
+          sink,
+          [...here, "max_length"],
+          "missing",
+          `${label}: enter the longest answer`,
+        );
+      } else if (
+        !wholeWithin(question.max_length, 1, REQUEST_LIMITS.answerMax)
+      ) {
+        add(
+          sink,
+          [...here, "max_length"],
+          "invalid",
+          `${label}: the longest answer must be a whole number from 1 to ${grouped(REQUEST_LIMITS.answerMax)} characters`,
+        );
+      }
+    });
+  }
+  if (!has(value, "documents")) {
+    add(
+      sink,
+      [...path, "documents"],
+      "missing",
+      `${name} › Documents: missing`,
+    );
+  } else if (!isPlainRecord(value.documents)) {
+    add(
+      sink,
+      [...path, "documents"],
+      "invalid",
+      `${name} › Documents: must be a group of settings`,
+    );
+  } else {
+    const documents = value.documents;
+    for (const key of Object.keys(documents)) {
+      if (!["required", "max_count"].includes(key)) {
+        add(
+          sink,
+          [...path, "documents", key],
+          "extra",
+          `${name} › Documents › ${key}: this setting isn't accepted here`,
+        );
+      }
+    }
+    if (
+      !has(documents, "required") ||
+      typeof documents.required !== "boolean"
+    ) {
+      add(
+        sink,
+        [...path, "documents", "required"],
+        has(documents, "required") ? "invalid" : "missing",
+        `${name} › Documents: say whether documents are required`,
+      );
+    }
+    if (
+      !has(documents, "max_count") ||
+      !wholeWithin(documents.max_count, 0, REQUEST_LIMITS.documents)
+    ) {
+      add(
+        sink,
+        [...path, "documents", "max_count"],
+        has(documents, "max_count") ? "invalid" : "missing",
+        `${name} › Documents: choose the most documents (0 to ${REQUEST_LIMITS.documents})`,
+      );
+    } else if (
+      documents.required === true &&
+      (documents.max_count as number) < 1
+    ) {
+      add(
+        sink,
+        [...path, "documents", "max_count"],
+        "invalid",
+        `${name} › Documents: required documents need room for at least one`,
+      );
+    }
+  }
+  if (!has(value, "acknowledgments")) {
+    add(
+      sink,
+      [...path, "acknowledgments"],
+      "missing",
+      `${name} › Acknowledgments: missing`,
+    );
+  } else if (!Array.isArray(value.acknowledgments)) {
+    add(
+      sink,
+      [...path, "acknowledgments"],
+      "invalid",
+      `${name} › Acknowledgments: must be a list`,
+    );
+  } else {
+    if (value.acknowledgments.length > REQUEST_LIMITS.acknowledgments) {
+      add(
+        sink,
+        [...path, "acknowledgments"],
+        "invalid",
+        `${name} › Acknowledgments: at most ${REQUEST_LIMITS.acknowledgments}`,
+      );
+    }
+    const seen = new Set<string>();
+    value.acknowledgments.forEach((acknowledgment, index) => {
+      const here = [...path, "acknowledgments", String(index)];
+      const label = `${name} › Acknowledgment ${index + 1}`;
+      if (!isPlainRecord(acknowledgment)) {
+        add(sink, here, "invalid", `${label}: must be an acknowledgment`);
+        return;
+      }
+      for (const key of Object.keys(acknowledgment)) {
+        if (!["key", "text"].includes(key)) {
+          add(
+            sink,
+            [...here, key],
+            "extra",
+            `${label} › ${key}: this setting isn't accepted here`,
+          );
+        }
+      }
+      const key = acknowledgment.key;
+      if (typeof key !== "string" || !REQUEST_KEY.test(key)) {
+        add(
+          sink,
+          [...here, "key"],
+          has(acknowledgment, "key") ? "invalid" : "missing",
+          `${label}: needs its key (made from its words)`,
+        );
+      } else if (seen.has(key)) {
+        add(
+          sink,
+          [...here, "key"],
+          "invalid",
+          `${label}: its key is used twice`,
+        );
+      } else {
+        seen.add(key);
+      }
+      if (!has(acknowledgment, "text") || acknowledgment.text === "") {
+        add(sink, [...here, "text"], "missing", `${label}: enter its words`);
+      } else if (
+        !professionalText(acknowledgment.text, REQUEST_LIMITS.acknowledgmentMax)
+      ) {
+        add(
+          sink,
+          [...here, "text"],
+          "invalid",
+          `${label}: must be 1 to ${grouped(REQUEST_LIMITS.acknowledgmentMax)} characters, without spaces at either end`,
+        );
+      }
+    });
+  }
+}
+
+function checkRequirementSet(
+  sink: Sink,
+  value: unknown,
+  path: Path,
+  name: string,
+  nullAllowed: boolean,
+): void {
+  if (value === null) {
+    if (!nullAllowed) {
+      add(sink, path, "invalid", `${name}: must hold requirements`);
+    }
+    return;
+  }
+  if (!isPlainRecord(value)) {
+    add(sink, path, "invalid", `${name}: must be a set of requirements`);
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (key !== "area" && key !== "subcategories") {
+      add(
+        sink,
+        [...path, key],
+        "extra",
+        `${name} › ${key}: this setting isn't accepted here`,
+      );
+    }
+  }
+  for (const [kind, words] of [
+    ["area", "Offering the practice area"],
+    ["subcategories", "Adding focus items"],
+  ] as const) {
+    if (!has(value, kind)) {
+      add(sink, [...path, kind], "missing", `${name} › ${words}: choose one`);
+    } else {
+      checkRequirementList(
+        sink,
+        value[kind],
+        [...path, kind],
+        `${name} › ${words}`,
+      );
+    }
+  }
+}
+
+function checkRequests(sink: Sink, value: Record<string, unknown>): void {
+  for (const key of Object.keys(value)) {
+    if (!["schema", "default", "areas"].includes(key)) {
+      add(sink, [key], "extra", `${key}: this setting isn't accepted here`);
+    }
+  }
+  if (!has(value, "schema")) {
+    add(sink, ["schema"], "missing", "Format: missing");
+  } else if (value.schema !== PRACTICE_AREA_REQUEST_SCHEMA) {
+    add(
+      sink,
+      ["schema"],
+      "invalid",
+      `Format: must be ${PRACTICE_AREA_REQUEST_SCHEMA}`,
+    );
+  }
+  if (!has(value, "default")) {
+    add(sink, ["default"], "missing", "Every practice area: choose one");
+  } else {
+    checkRequirementSet(
+      sink,
+      value.default,
+      ["default"],
+      "Every practice area",
+      true,
+    );
+  }
+  if (has(value, "areas")) {
+    const areas = value.areas;
+    if (!isPlainRecord(areas)) {
+      add(
+        sink,
+        ["areas"],
+        "invalid",
+        "Specific practice areas: must be a group",
+      );
+      return;
+    }
+    const codes = Object.keys(areas);
+    if (codes.length > REQUEST_LIMITS.areas) {
+      add(
+        sink,
+        ["areas"],
+        "invalid",
+        `Specific practice areas: at most ${REQUEST_LIMITS.areas}`,
+      );
+    }
+    for (const code of codes) {
+      if (!LOWER_CODE_63.test(code)) {
+        add(
+          sink,
+          ["areas", code],
+          "invalid",
+          `Practice area ${code}: not a practice-area code`,
+        );
+        continue;
+      }
+      checkRequirementSet(
+        sink,
+        areas[code],
+        ["areas", code],
+        `Practice area ${code}`,
+        false,
+      );
+    }
+  }
+}
+
+// What the database's validator would refuse in these parameters, each at
+// the key it concerns (an empty list when it would approve them). A type
+// with no validator answers an empty list for any object.
+export function parameterProblems(
+  typeCode: string,
+  jurisdictionScoped: boolean,
+  value: unknown,
+): readonly Problem[] {
+  const schema = parameterSchemaOf(typeCode, jurisdictionScoped);
+  if (schema === null) {
+    return Object.freeze([]);
+  }
+  const sink: Sink = [];
+  if (!isPlainRecord(value)) {
+    add(sink, [], "invalid", "The settings must be a group of settings.");
+    return Object.freeze(sink);
+  }
+  if (schema.fields.length === 1 && schema.fields[0].kind === "requests") {
+    checkRequests(sink, value);
+  } else {
+    checkFields(sink, schema.fields, value, [], [], schema.open);
+    checkRules(sink, schema, value);
+  }
+  return Object.freeze(sink);
+}
+
+// Whether the database's validator would approve these parameters.
+export function parametersApprovable(
+  typeCode: string,
+  jurisdictionScoped: boolean,
+  value: unknown,
+): boolean {
+  return parameterProblems(typeCode, jurisdictionScoped, value).length === 0;
+}
+
+// The node at a path of a schema (the requirements structure has none), or
+// null for a key the schema does not describe.
+export function nodeAt(schema: ParameterSchema, path: Path): FieldNode | null {
+  let fields: readonly FieldNode[] = schema.fields;
+  let found: FieldNode | null = null;
+  for (const key of path) {
+    found = fields.find((node) => node.key === key) ?? null;
+    if (found === null) {
+      return null;
+    }
+    fields = found.kind === "group" ? found.fields : [];
+  }
+  return found;
+}
+
+// The labels along a path ("Client fee", "Minimum"), or null.
+export function labelsAt(
+  schema: ParameterSchema,
+  path: Path,
+): readonly string[] | null {
+  let fields: readonly FieldNode[] = schema.fields;
+  const labels: string[] = [];
+  for (const key of path) {
+    const found = fields.find((node) => node.key === key);
+    if (found === undefined) {
+      return null;
+    }
+    labels.push(found.label);
+    fields = found.kind === "group" ? found.fields : [];
+  }
+  return labels;
+}
+
+// ---------------------------------------------------------------------------
+// Conversions (exact string arithmetic)
+// ---------------------------------------------------------------------------
+
+// The currency's own number of decimal places (the rule the app's amounts
+// use: Intl's maximum fraction digits), or null for a code that is not a
+// three-letter currency.
+export function currencyDigits(code: unknown): number | null {
+  if (typeof code !== "string" || !CURRENCY.test(code)) {
+    return null;
+  }
+  try {
+    const digits = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: code,
+    }).resolvedOptions().maximumFractionDigits;
+    return typeof digits === "number" && digits >= 0 && digits <= 4
+      ? digits
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export type Parsed =
+  | { readonly ok: true; readonly value: number }
+  | { readonly ok: false; readonly message: string };
+
+const MAX_DIGITS = 15;
+
+function plainNumber(text: string): string {
+  const trimmed = text.trim();
+  return /^\d{1,3}(?:,\d{3})+(?:\.\d*)?$/.test(trimmed)
+    ? trimmed.replaceAll(",", "")
+    : trimmed;
+}
+
+// An amount in major units ("12.50") as minor units (1250), with the
+// currency's decimal places; never more decimals than the currency has.
+export function minorFromMajor(text: string, digits: number): Parsed {
+  const plain = plainNumber(text);
+  const match = /^(\d*)(?:\.(\d*))?$/.exec(plain);
+  if (
+    match === null ||
+    (match[1] === "" && (match[2] === undefined || match[2] === ""))
+  ) {
+    return {
+      ok: false,
+      message: "Enter an amount, for example in the form 12.50.",
+    };
+  }
+  const whole = match[1];
+  const fraction = match[2] ?? "";
+  if (fraction.length > digits) {
+    return {
+      ok: false,
+      message:
+        digits === 0
+          ? "This currency has no decimal places."
+          : `Use at most ${digits} decimal ${digits === 1 ? "place" : "places"}.`,
+    };
+  }
+  const minor = `${whole}${fraction.padEnd(digits, "0")}`.replace(
+    /^0+(?=\d)/,
+    "",
+  );
+  if (minor.length > MAX_DIGITS) {
+    return { ok: false, message: "This amount is too large." };
+  }
+  return { ok: true, value: Number(minor) };
+}
+
+// Minor units (1250) as major units ("12.50").
+export function majorFromMinor(minor: number, digits: number): string {
+  if (!Number.isSafeInteger(minor) || minor < 0) {
+    return String(minor);
+  }
+  const text = String(minor);
+  if (digits === 0) {
+    return text;
+  }
+  const padded = text.padStart(digits + 1, "0");
+  return `${padded.slice(0, -digits)}.${padded.slice(-digits)}`;
+}
+
+// A percentage ("2.5") as whole basis points (250), at most 100%.
+export function basisPointsFromPercent(text: string): Parsed {
+  const match = /^(\d*)(?:\.(\d*))?$/.exec(text.trim());
+  if (
+    match === null ||
+    (match[1] === "" && (match[2] === undefined || match[2] === ""))
+  ) {
+    return {
+      ok: false,
+      message: "Enter a percentage, for example in the form 2.5.",
+    };
+  }
+  const fraction = match[2] ?? "";
+  if (fraction.length > 2) {
+    return {
+      ok: false,
+      message: "Use at most two decimal places (whole basis points).",
+    };
+  }
+  const points = Number(
+    `${match[1] === "" ? "0" : match[1]}${fraction.padEnd(2, "0")}`,
+  );
+  if (points > 10000) {
+    return { ok: false, message: "A percentage can't be above 100%." };
+  }
+  return { ok: true, value: points };
+}
+
+// Whole basis points (250) as a percentage ("2.5").
+export function percentFromBasisPoints(points: number): string {
+  if (!Number.isSafeInteger(points) || points < 0) {
+    return String(points);
+  }
+  const whole = Math.trunc(points / 100);
+  const rest = points % 100;
+  return rest === 0
+    ? String(whole)
+    : `${whole}.${String(rest).padStart(2, "0").replace(/0$/, "")}`;
+}
+
+// A whole number as typed ("1,800" or "1800").
+export function wholeFromText(text: string): Parsed {
+  const plain = plainNumber(text);
+  if (!/^\d+$/.test(plain)) {
+    return { ok: false, message: "Enter a whole number." };
+  }
+  const trimmed = plain.replace(/^0+(?=\d)/, "");
+  if (trimmed.length > MAX_DIGITS) {
+    return { ok: false, message: "This number is too large." };
+  }
+  return { ok: true, value: Number(trimmed) };
+}
+
+export type DurationUnit = "seconds" | "minutes" | "hours" | "days";
+
+export const DURATION_SECONDS: Readonly<Record<DurationUnit, number>> = {
+  seconds: 1,
+  minutes: 60,
+  hours: 3600,
+  days: 86400,
+};
+
+export const DURATION_UNITS: readonly DurationUnit[] = Object.freeze([
+  "seconds",
+  "minutes",
+  "hours",
+  "days",
+]);
+
+// A stored number of seconds as the largest unit that divides it exactly.
+export function durationOf(seconds: number): {
+  readonly amount: number;
+  readonly unit: DurationUnit;
+} {
+  for (const unit of ["days", "hours", "minutes"] as const) {
+    if (seconds > 0 && seconds % DURATION_SECONDS[unit] === 0) {
+      return { amount: seconds / DURATION_SECONDS[unit], unit };
+    }
+  }
+  return { amount: seconds, unit: "seconds" };
+}
+
+// An amount of a unit as seconds.
+export function secondsFrom(text: string, unit: DurationUnit): Parsed {
+  const whole = wholeFromText(text);
+  if (!whole.ok) {
+    return whole;
+  }
+  const seconds = whole.value * DURATION_SECONDS[unit];
+  return Number.isSafeInteger(seconds) && String(seconds).length <= MAX_DIGITS
+    ? { ok: true, value: seconds }
+    : { ok: false, message: "This duration is too long." };
+}
+
+// ---------------------------------------------------------------------------
+// Copies
+// ---------------------------------------------------------------------------
+
+// A deep copy of a JSON value (objects keep their key order).
+export function jsonCopy<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+// The keys of a parameters object the schema does not describe (kept as
+// they are by the editor).
+export function otherKeys(
+  schema: ParameterSchema,
+  value: Record<string, unknown>,
+): readonly string[] {
+  if (schema.fields.length === 1 && schema.fields[0].kind === "requests") {
+    return Object.keys(value).filter(
+      (key) => !["schema", "default", "areas"].includes(key),
+    );
+  }
+  const known = new Set(schema.fields.map((node) => node.key));
+  return Object.keys(value).filter((key) => !known.has(key));
+}

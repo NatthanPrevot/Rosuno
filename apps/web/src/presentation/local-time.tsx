@@ -18,7 +18,13 @@ export type LocalTimeStyle =
   | "date"
   | "day-time"
   // DEV-001 pass 6: the weekday and date alone (the staff dashboard rows).
-  | "day";
+  | "day"
+  // DEV-001 release 4 (pass 15a): the month, day and time (the staff
+  // queue's "Submitted" column, "Nov 30, 10:27 AM").
+  | "month-time"
+  // DEV-001 release 4 (pass 15c): the month, day and year ("Nov 30, 2026",
+  // the staff queue's "Submitted" date).
+  | "short-date";
 
 const OPTIONS: Readonly<Record<LocalTimeStyle, Intl.DateTimeFormatOptions>> =
   Object.freeze({
@@ -41,12 +47,19 @@ const OPTIONS: Readonly<Record<LocalTimeStyle, Intl.DateTimeFormatOptions>> =
     },
     time: { hour: "numeric", minute: "2-digit", timeZoneName: "short" },
     day: { weekday: "short", month: "short", day: "numeric" },
+    "month-time": {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    },
     date: {
       weekday: "short",
       month: "short",
       day: "numeric",
       year: "numeric",
     },
+    "short-date": { month: "short", day: "numeric", year: "numeric" },
   });
 
 // The instant's text in the given time zone (the viewer's own when none is

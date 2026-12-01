@@ -28,7 +28,9 @@ import {
   recordDisciplineFinding,
   recordEligibilityDetermination,
   recordSourceUnavailable,
+  recordVerificationEvidence,
   recordVerificationFinding,
+  requestApplicantInformation,
   type ArtifactAccessState,
   type StaffActionState,
 } from "../../../src/application/staff-verification.ts";
@@ -67,6 +69,28 @@ export async function recordUnavailableSource(
 ): Promise<StaffActionState> {
   return gated(() =>
     recordSourceUnavailable(STAFF_VERIFICATION_SOURCES, formData),
+  );
+}
+
+// DEV-001 release 4 (pass 15a): the review's one evidence form (a finding
+// or a source that could not be consulted) and the prepared information
+// request, each mapped by its use case onto the existing change, which then
+// decides exactly as before.
+export async function recordEvidence(
+  _previous: StaffActionState,
+  formData: FormData,
+): Promise<StaffActionState> {
+  return gated(() =>
+    recordVerificationEvidence(STAFF_VERIFICATION_SOURCES, formData),
+  );
+}
+
+export async function requestInformation(
+  _previous: StaffActionState,
+  formData: FormData,
+): Promise<StaffActionState> {
+  return gated(() =>
+    requestApplicantInformation(STAFF_VERIFICATION_SOURCES, formData),
   );
 }
 

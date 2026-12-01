@@ -319,12 +319,21 @@ test("S2-I3. the factor port makes exactly one fixed Auth MFA call per operation
       ],
     },
     { kind: "removed" },
-    // The provider's picture of the link is dropped.
-    { kind: "enrolled", factorId: FACTOR_ID, secret: KEY, uri: URI },
+    // DEV-001 release 4: the provider's picture of the link is handed on
+    // exactly as reported, for the application's strict reading into a
+    // module grid (tests/authenticator-qr.test.mjs); it is the one
+    // provider field beyond the key and link.
+    {
+      kind: "enrolled",
+      factorId: FACTOR_ID,
+      secret: KEY,
+      uri: URI,
+      qrCode: "data:image/svg+xml;utf-8,<svg/>",
+    },
     { kind: "challenge", challengeId: CHALLENGE_ID },
     { kind: "verified" },
   ]);
-  assert.equal(JSON.stringify(result).includes("data:image"), false);
+  assert.equal(JSON.stringify(result).split("data:image").length, 2);
   assert.deepEqual(client.log, [
     ["listFactors"],
     ["unenroll", { factorId: idOf(9, 2) }],

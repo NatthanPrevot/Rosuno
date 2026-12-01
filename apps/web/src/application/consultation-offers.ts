@@ -399,6 +399,12 @@ export const OFFER_OUTCOMES = Object.freeze([
   "options_unavailable",
   "rate_limited",
   "conflict",
+  // DEV-001 release 4 (pass 14b): "Publish changes" (one plan of the
+  // existing set and withdraw writes): everything published, nothing to
+  // change, or only part of the plan saved.
+  "offerings_published",
+  "offerings_unchanged",
+  "offerings_partial",
 ] as const);
 export type OfferOutcome = (typeof OFFER_OUTCOMES)[number];
 
@@ -612,6 +618,207 @@ export async function withdrawConsultationOffer(
         not_found: outcomeState("not_found"),
       }),
     );
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// DEV-001 release 4 (pass 14b; HOSTED-UX-AUDIT A3, UX plan 3.6;
+// Attorney.dc.html Offerings & fees): "Publish changes"
+// ---------------------------------------------------------------------------
+
+// The design's one form: the lengths switched on (each with one fee), the
+// consultation types switched on, and the currency. Publishing offers every
+// chosen length in every chosen type at that length's fee (one existing
+// "set" write for each pair that is new or priced differently), then
+// withdraws each current offer in that currency whose length or type was
+// switched off (one existing "withdraw" write each). Nothing is suggested or
+// prefilled by the server: every fee is the attorney's own entry, and only
+// the platform's permitted lengths and types and the attorney's allowed
+// currencies are accepted; the database checks every write again.
+export type OfferingsPlan = {
+  readonly sets: readonly OfferInput[];
+  readonly withdrawals: readonly string[];
+};
+
+export function planOfferings(
+  formData: FormData,
+  options: OfferOptions,
+  current: readonly OfferView[],
+):
+  | { readonly ok: true; readonly plan: OfferingsPlan }
+  | ReturnType<typeof invalid> {
+  const currencies = formData.getAll("currency");
+  const [currency] = currencies;
+  if (
+    currencies.length !== 1 ||
+    typeof currency !== "string" ||
+    !options.currencies.includes(currency)
+  ) {
+    return invalid({ currency: ["Choose a currency from the list."] });
+  }
+  const chosen = (name: string, allowed: readonly string[]) => {
+    const values = formData.getAll(name);
+    if (
+      values.length > allowed.length ||
+      !values.every(
+        (value) => typeof value === "string" && allowed.includes(value),
+      ) ||
+      new Set(values).size !== values.length
+    ) {
+      return null;
+    }
+    return values as string[];
+  };
+  const lengths = chosen(
+    "length",
+    options.durations.map((minutes) => String(minutes)),
+  );
+  const types = chosen("type", options.modalities);
+  if (lengths === null || types === null) {
+    return invalid({ submit: ["Reload the page and try again."] });
+  }
+  const errors: Record<string, string[]> = {};
+  const fees = new Map<number, number>();
+  for (const length of lengths) {
+    const minutes = Number(length);
+    const prices = formData.getAll(`price_${length}`);
+    const [price] = prices;
+    const minor =
+      prices.length === 1 && typeof price === "string"
+        ? amountToMinor(price, currency)
+        : null;
+    if (minor === null) {
+      const digits = currencyMinorDigits(currency);
+      errors[`price_${length}`] = [
+        digits === 0
+          ? `Enter a fee for ${minutes} min: a whole amount above zero.`
+          : `Enter a fee for ${minutes} min: an amount above zero with at most ${digits} decimal places.`,
+      ];
+    } else {
+      fees.set(minutes, minor);
+    }
+  }
+  if (Object.keys(errors).length > 0) {
+    return invalid(errors);
+  }
+  const sets: OfferInput[] = [];
+  for (const [minutes, minor] of fees) {
+    for (const modality of types) {
+      const same = current.find(
+        (offer) =>
+          offer.permitted &&
+          offer.durationMinutes === minutes &&
+          offer.modality === modality &&
+          offer.currency === currency,
+      );
+      if (same === undefined || same.listedPriceMinor !== minor) {
+        sets.push(
+          Object.freeze({
+            modality,
+            durationMinutes: minutes,
+            listedPriceMinor: minor,
+            currency,
+          }),
+        );
+      }
+    }
+  }
+  const withdrawals = current
+    .filter(
+      (offer) =>
+        offer.withdrawnAt === null &&
+        offer.permitted &&
+        offer.currency === currency &&
+        options.durations.includes(offer.durationMinutes) &&
+        options.modalities.includes(offer.modality) &&
+        !(fees.has(offer.durationMinutes) && types.includes(offer.modality)),
+    )
+    .map((offer) => offer.id);
+  return Object.freeze({
+    ok: true,
+    plan: Object.freeze({
+      sets: Object.freeze(sets),
+      withdrawals: Object.freeze(withdrawals),
+    }),
+  });
+}
+
+const SET_DONE = Object.freeze([
+  "offer_created",
+  "offer_replaced",
+  "offer_unchanged",
+]);
+const WITHDRAW_DONE = Object.freeze([
+  "offer_withdrawn",
+  "offer_already_withdrawn",
+]);
+
+export async function publishConsultationOfferings(
+  sources: OfferSources,
+  formData: FormData,
+): Promise<OfferActionState> {
+  try {
+    const view = await resolveAttorneyOffers(sources);
+    if (view.status !== "ready") {
+      return view;
+    }
+    if (
+      view.options === null ||
+      !view.options.configured ||
+      view.options.currencies.length === 0
+    ) {
+      return outcomeState("options_unavailable");
+    }
+    const read = planOfferings(formData, view.options, view.current);
+    if (!("ok" in read)) {
+      return read;
+    }
+    const { sets, withdrawals } = read.plan;
+    if (sets.length === 0 && withdrawals.length === 0) {
+      return outcomeState("offerings_unchanged");
+    }
+    return await withWrites(sources, async (writes) => {
+      let applied = 0;
+      const steps: readonly (() => Promise<OfferActionState>)[] = [
+        ...sets.map(
+          (input) => async () =>
+            settle(await attempt(() => writes.setOffer(input)), {
+              created: outcomeState("offer_created"),
+              replaced: outcomeState("offer_replaced"),
+              unchanged: outcomeState("offer_unchanged"),
+              not_permitted: outcomeState("not_permitted"),
+              currency_not_allowed: outcomeState("currency_not_allowed"),
+              options_unavailable: outcomeState("options_unavailable"),
+              rate_limited: outcomeState("rate_limited"),
+              conflict: outcomeState("conflict"),
+              invalid: REJECTED_BY_DATABASE,
+            }),
+        ),
+        ...withdrawals.map(
+          (offerId) => async () =>
+            settle(await attempt(() => writes.withdrawOffer(offerId)), {
+              withdrawn: outcomeState("offer_withdrawn"),
+              already_withdrawn: outcomeState("offer_already_withdrawn"),
+              not_found: outcomeState("not_found"),
+            }),
+        ),
+      ];
+      for (const [index, step] of steps.entries()) {
+        const state = await step();
+        const done =
+          state.status === "outcome" &&
+          (index < sets.length ? SET_DONE : WITHDRAW_DONE).includes(
+            state.outcome,
+          );
+        if (!done) {
+          return applied === 0 ? state : outcomeState("offerings_partial");
+        }
+        applied += 1;
+      }
+      return outcomeState("offerings_published");
+    });
   } catch {
     return UNAVAILABLE;
   }

@@ -265,17 +265,15 @@ test("CS-4. a change sends the version the page showed with both values; outcome
 test("CS-5. the catalog page and its forms post only the named fields to the two subcategory actions, with no inline style", () => {
   const forms = codeOf(read("app/staff/catalog/forms.tsx"));
   assert.match(forms, /^"use client";/);
+  // DEV-001 release 4 (pass 15a): the new area's name and code come from
+  // the shared name-and-code fields (posting "name" and "code" by default),
+  // and each subcategory token is posted as its own existing creation with
+  // exactly the area, its code, its name and, when ticked, approval_required.
   assert.deepEqual(
     [...forms.matchAll(/\bname="([^"]+)"/g)].map((m) => m[1]),
     [
-      "code",
-      "name",
       "practice_area",
       "active",
-      "practice_area",
-      "code",
-      "name",
-      "approval_required",
       "subcategory",
       "expected_updated_at",
       "active",
@@ -288,13 +286,27 @@ test("CS-5. the catalog page and its forms post only the named fields to the two
       "summary",
     ],
   );
+  assert.deepEqual(
+    [...forms.matchAll(/data\.set\("([^"]+)"/g)].map((m) => m[1]),
+    ["practice_area", "code", "name", "approval_required"],
+  );
+  assert.match(
+    forms,
+    /const answer = await createPracticeAreaSubcategoryAction\(\n\s+INITIAL_CONFIGURATION_STATE,\n\s+data,\n\s+\);/,
+  );
+  const fields = codeOf(read("src/presentation/code-name-fields.tsx"));
+  assert.match(fields, /nameField = "name",\n\s+codeField = "code",/);
   assert.match(forms, /createPracticeAreaSubcategoryAction/);
   assert.match(forms, /changePracticeAreaSubcategoryAction/);
   const page = codeOf(read("app/staff/catalog/page.tsx"));
-  for (const source of [forms, page]) {
-    assert.doesNotMatch(source, /\bstyle=|dangerouslySetInnerHTML/);
+  const marketplace = codeOf(read("app/staff/marketplace.tsx"));
+  for (const source of [forms, page, marketplace]) {
+    assert.doesNotMatch(
+      source.replace(/style="(?:datetime|day-time|date)"/g, ""),
+      /\bstyle=|dangerouslySetInnerHTML/,
+    );
   }
-  assert.match(page, /<SubcategoryChangeForm[\s\S]*change="active"/);
-  assert.match(page, /<SubcategoryChangeForm[\s\S]*change="approval"/);
-  assert.match(page, /Subcategories could not be shown right now\./);
+  assert.match(marketplace, /<SubcategoryChangeForm[\s\S]*change="active"/);
+  assert.match(marketplace, /<SubcategoryChangeForm[\s\S]*change="approval"/);
+  assert.match(marketplace, /Subcategories could not be shown right now\./);
 });

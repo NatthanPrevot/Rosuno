@@ -850,19 +850,32 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
   for (const file of [
     "src/presentation/attorney-card.tsx",
     "app/attorneys/[attorney]/page.tsx",
+    // DEV-001 pass 15c: the shared public profile the page and the editor's
+    // preview draw.
+    "src/presentation/attorney-profile.tsx",
     "app/attorney/professional/page.tsx",
     "app/attorney/professional/forms.tsx",
-    "app/staff/verification/[attorney]/page.tsx",
+    // DEV-001 release 4 (pass 15a): the staff record is drawn by
+    // record.tsx (the queue's record panel and the record's own page).
+    "app/staff/verification/record.tsx",
     "app/find-an-attorney/page.tsx",
   ]) {
     const code = codeOf(read(file));
     assert.doesNotMatch(code, /<img\b|style=\{|dangerouslySetInnerHTML/, file);
   }
+  // DEV-001 pass 15c: the public profile page draws the photo through the
+  // shared profile, which draws it only through the portrait.
+  assert.match(
+    codeOf(read("app/attorneys/[attorney]/page.tsx")),
+    /<AttorneyProfile\b[\s\S]*photoUrl: photos\.get\(attorney\) \?\? null,/,
+  );
   for (const file of [
     "src/presentation/attorney-card.tsx",
-    "app/attorneys/[attorney]/page.tsx",
+    "src/presentation/attorney-profile.tsx",
     "app/attorney/professional/page.tsx",
-    "app/staff/verification/[attorney]/page.tsx",
+    // DEV-001 release 4 (pass 15a): the staff record is drawn by
+    // record.tsx (the queue's record panel and the record's own page).
+    "app/staff/verification/record.tsx",
   ]) {
     assert.match(codeOf(read(file)), /<AttorneyPortrait\b/, file);
   }
@@ -895,7 +908,7 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
       "acknowledgment={photo.configuration.acknowledgmentText}",
     ),
   );
-  const staff = codeOf(read("app/staff/verification/[attorney]/page.tsx"));
+  const staff = codeOf(read("app/staff/verification/record.tsx"));
   assert.ok(staff.includes('photo.photo.state === "pending_review" ? ('));
   assert.equal(staff.match(/<PhotoReviewForm\b/g).length, 2);
   // The application module is provider-neutral.

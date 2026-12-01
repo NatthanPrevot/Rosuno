@@ -3,6 +3,11 @@
 // Fixed, plain wording for the attorney's schedule page and its forms, and
 // the display of server instants in a chosen IANA time zone. Every instant
 // shown comes from the database; the browser only formats it.
+//
+// DEV-001 release 4 (pass 14b; HOSTED-UX-AUDIT A1, UX plan 3.5): the words a
+// person reads ("Time off", "Talk Now"), never the platform's own terms
+// ("Blackout", "Instant mode", "server deadline"); the composed changes'
+// messages; and the 30-minute time choices of the availability tool.
 
 import type {
   EntryKind,
@@ -21,9 +26,9 @@ export const WEEKDAY_LABELS: Readonly<Record<number, string>> = Object.freeze({
 });
 
 export const ENTRY_LABELS: Readonly<Record<EntryKind, string>> = Object.freeze({
-  window: "Available",
-  blackout: "Blackout",
-  hold: "Held for a pending request",
+  window: "Open hours",
+  blackout: "Time off",
+  hold: "Held request · not booked",
   booking: "Booked",
 });
 
@@ -50,18 +55,18 @@ export const OUTCOME_MESSAGES: Readonly<
   },
   blackout_created: {
     tone: "success",
-    title: "Blackout added",
-    body: "No new requests can be held for times inside this blackout.",
+    title: "Time off added",
+    body: "Clients can’t request times inside your time off.",
   },
   blackout_removed: {
     tone: "success",
-    title: "Blackout removed",
-    body: "The blackout is removed.",
+    title: "Time off removed",
+    body: "Clients can request these hours again.",
   },
   blackout_not_removable: {
     tone: "warning",
-    title: "This blackout has started",
-    body: "A blackout can be removed only before it starts.",
+    title: "This time off has started",
+    body: "Time off can be removed only before it starts.",
   },
   not_found: {
     tone: "warning",
@@ -75,18 +80,18 @@ export const OUTCOME_MESSAGES: Readonly<
   },
   instant_enabled: {
     tone: "success",
-    title: "Instant mode is on",
-    body: "It stays on while this signed-in session remains open and active, until the time shown or until you turn it off or sign out.",
+    title: "Talk Now is on",
+    body: "It stays on while a Rosuno workspace tab is open and connected, until you turn it off or sign out.",
   },
   instant_disabled: {
     tone: "success",
-    title: "Instant mode is off",
-    body: "Instant mode is off on every device where you had turned it on.",
+    title: "Talk Now is off",
+    body: "Talk Now is off on every device where you had turned it on.",
   },
   instant_unchanged: {
     tone: "information",
     title: "No change",
-    body: "Instant mode was already in that state.",
+    body: "Talk Now was already in that state.",
   },
   no_session: {
     tone: "warning",
@@ -95,10 +100,113 @@ export const OUTCOME_MESSAGES: Readonly<
   },
   not_configured: {
     tone: "warning",
-    title: "Instant mode is not available yet",
-    body: "Instant mode has not been configured for the platform yet, so it cannot be turned on.",
+    title: "Talk Now is not available yet",
+    body: "Rosuno hasn’t set up Talk Now yet, so it can’t be turned on.",
+  },
+  hours_saved: {
+    tone: "success",
+    title: "Hours saved",
+    body: "Clients see your new weekly hours from now on. Existing bookings are not changed.",
+  },
+  hours_copied: {
+    tone: "success",
+    title: "Copied to Monday–Friday",
+    body: "Every weekday from Monday to Friday now has these hours.",
+  },
+  day_closed: {
+    tone: "success",
+    title: "Day turned off",
+    body: "Clients can no longer request this day of the week. Existing bookings are not changed.",
+  },
+  date_hours_set: {
+    tone: "success",
+    title: "Hours set for this date",
+    body: "Clients can request only these hours on this date. Other weeks keep your weekly hours.",
+  },
+  time_off_added: {
+    tone: "success",
+    title: "Time off added",
+    body: "Clients can’t request times inside your time off.",
+  },
+  zone_changed: {
+    tone: "success",
+    title: "Time zone changed",
+    body: "Your hours keep their times in your new time zone.",
+  },
+  partly_saved: {
+    tone: "warning",
+    title: "Only part of this change was saved",
+    body: "Check your hours on this page, then try the rest again.",
   },
 });
+
+// The 30-minute steps of the availability tool's time choices, as "HH:MM"
+// (24-hour, the forms' own value) from 00:00; an end may also be "24:00".
+export const TIME_STEPS: readonly string[] = Object.freeze(
+  Array.from({ length: 49 }, (_, index) => {
+    const minutes = index * 30;
+    return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+  }),
+);
+
+// "HH:MM" (24-hour, "24:00" allowed) as minutes from midnight, or null.
+export function minutesOf(time: string): number | null {
+  const match = /^(\d{2}):(\d{2})$/.exec(time);
+  if (match === null) {
+    return null;
+  }
+  const minutes = Number(match[1]) * 60 + Number(match[2]);
+  return Number(match[2]) < 60 && minutes <= 1440 ? minutes : null;
+}
+
+// Minutes from midnight as "HH:MM" (24-hour; 1440 is "24:00").
+export function timeValueOf(minutes: number): string {
+  const bounded = Math.min(Math.max(Math.round(minutes), 0), 1440);
+  return `${String(Math.floor(bounded / 60)).padStart(2, "0")}:${String(bounded % 60).padStart(2, "0")}`;
+}
+
+// Minutes from midnight in the design's words: "9:00 AM", "12:30 PM";
+// midnight at the end of a day is "12:00 AM".
+export function clockLabelOf(minutes: number): string {
+  const bounded = Math.min(Math.max(Math.round(minutes), 0), 1440);
+  const hour = Math.floor(bounded / 60) % 24;
+  const minute = bounded % 60;
+  return `${hour % 12 === 0 ? 12 : hour % 12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
+}
+
+function shortClock(minutes: number): {
+  readonly text: string;
+  readonly meridiem: "AM" | "PM";
+} {
+  const bounded = Math.min(Math.max(Math.round(minutes), 0), 1440);
+  const hour = Math.floor(bounded / 60) % 24;
+  const minute = bounded % 60;
+  const twelve = hour % 12 === 0 ? 12 : hour % 12;
+  return {
+    text:
+      minute === 0
+        ? String(twelve)
+        : `${twelve}:${String(minute).padStart(2, "0")}`,
+    meridiem: hour < 12 || bounded === 1440 ? "AM" : "PM",
+  };
+}
+
+// A range of minutes in the design's words: "9 AM–12 PM", "1–5 PM",
+// "10:30–11 AM"; compact (the month cells) drops the AM and PM: "9–12".
+export function rangeLabelOf(
+  from: number,
+  until: number,
+  compact = false,
+): string {
+  const a = shortClock(from);
+  const b = shortClock(until);
+  if (compact) {
+    return `${a.text}–${b.text}`;
+  }
+  return a.meridiem === b.meridiem
+    ? `${a.text}–${b.text} ${b.meridiem}`
+    : `${a.text} ${a.meridiem}–${b.text} ${b.meridiem}`;
+}
 
 // A server instant as the local date and time in a time zone, with the zone
 // named, for example "Mon, 23 Nov 2026, 09:00 (America/New_York)".
@@ -126,4 +234,10 @@ export function formatUtc(instant: string): string {
   return Number.isNaN(date.getTime())
     ? ""
     : `${date.toISOString().slice(0, 19).replace("T", " ")} UTC`;
+}
+
+// A start in the design's short words: "10 AM", "1:30 PM".
+export function startLabelOf(minutes: number): string {
+  const clock = shortClock(minutes);
+  return `${clock.text} ${clock.meridiem}`;
 }

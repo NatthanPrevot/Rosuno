@@ -13,6 +13,10 @@
 // prices there and the start times the database derives: nothing here holds,
 // books or prices anything. The summary only repeats the choices made; with
 // script it follows each choice.
+//
+// DEV-001 release 4 (pass 14b): the attorney's own Client preview shows the
+// same panel with nothing to submit (preview): no address, no fields, and
+// "Continue to review" shown but inert.
 
 import { useState, type ChangeEvent } from "react";
 
@@ -50,20 +54,24 @@ export function ProfileBookingForm({
   action,
   fields,
   path,
-  first,
+  name,
   options,
   windows,
+  preview = false,
 }: {
   // The selection page (a fixed first-party path).
   readonly action: string;
   // The selection's own checked fields, in their canonical order.
   readonly fields: readonly (readonly [string, string])[];
   readonly path: "instant" | "scheduled";
-  // The attorney's first name, for the design's sentences.
-  readonly first: string;
+  // The attorney's display name, for the design's sentences (DEV-001 pass
+  // 15c: as recorded, never its first word).
+  readonly name: string;
   readonly options: readonly BookingOption[];
   // The attorney's open windows (Schedule only).
   readonly windows: readonly BookingWindow[];
+  // DEV-001 release 4: the attorney's own preview (nothing is submitted).
+  readonly preview?: boolean;
 }) {
   const [option, setOption] = useState<string | null>(null);
   const [day, setDay] = useState<string | null>(null);
@@ -89,17 +97,18 @@ export function ProfileBookingForm({
       : `${chosen.length} · ${chosen.price} · ${chosen.type}`;
   const detail =
     path === "instant"
-      ? `Talk now · starts once ${first} accepts`
+      ? `Talk now · starts once ${name} accepts`
       : day === null
         ? "Date and time chosen when you review"
         : `${calendarDayTitle(day) ?? day} · time chosen when you review`;
   return (
     <form
       className="rz-book"
-      action={action}
+      action={preview ? undefined : action}
       method="get"
       onChange={follow}
-      aria-label={`Request a consultation with ${first}`}
+      onSubmit={preview ? (event) => event.preventDefault() : undefined}
+      aria-label={`Request a consultation with ${name}`}
     >
       {fields.map(([name, value]) => (
         <input key={name} type="hidden" name={name} value={value} />
@@ -107,7 +116,7 @@ export function ProfileBookingForm({
       <div className="pm2-rb" id="pm-panel">
         {options.length === 0 ? (
           <p className="sm muted">
-            {`${first}’s lengths and fees aren’t shown yet. You can still continue; the review shows what can be requested.`}
+            {`${name}’s lengths and fees aren’t shown yet. You can still continue; the review shows what can be requested.`}
           </p>
         ) : (
           <>
@@ -164,17 +173,17 @@ export function ProfileBookingForm({
           <div className="well l-mt20-p14-16-r12">
             <p className="sm row l-g8-fw600">
               <span className="dot" />
-              <span>{`${first} is available now`}</span>
+              <span>{`${name} is available now`}</span>
             </p>
             <p className="xs subtle l-mt4">
-              {`When you send, ${first} can accept or decline. Once your payment is checked, ${first} has a few minutes to respond. You’ll meet in your browser once accepted.`}
+              {`When you send, ${name} can accept or decline. Once your payment is checked, ${name} has a few minutes to respond. You’ll meet in your browser once accepted.`}
             </p>
           </div>
         ) : (
           <>
             <WindowCalendar heading="Date and time" windows={windows} />
             <p className="xs subtle l-mt14">
-              {`The time you choose is held while ${first} reviews your request. It’s confirmed only if they accept.`}{" "}
+              {`The time you choose is held while ${name} reviews your request. It’s confirmed only if they accept.`}{" "}
               <span className="ph">[Hold period — per policy]</span>
             </p>
           </>
@@ -190,9 +199,15 @@ export function ProfileBookingForm({
               {detail}
             </span>
           </div>
-          <button className="btn btn-ink l-minw176" type="submit">
-            Continue to review
-          </button>
+          {preview ? (
+            <span className="btn btn-ink l-minw176" aria-disabled="true">
+              Continue to review
+            </span>
+          ) : (
+            <button className="btn btn-ink l-minw176" type="submit">
+              Continue to review
+            </button>
+          )}
         </div>
       </div>
     </form>

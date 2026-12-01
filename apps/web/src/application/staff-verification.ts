@@ -41,6 +41,7 @@ import {
 import {
   ELIGIBILITY_POLICY_TYPE,
   POLICY_VERSION_COLUMNS,
+  selectEligibilityPolicy,
 } from "./policy-selection.ts";
 import {
   AUDIT_ACTIONS,
@@ -156,6 +157,21 @@ export type StaffReads = {
   readonly requestsOfAttorneys: (
     attorneyIds: readonly string[],
     count: number,
+  ) => Promise<RowsResult>;
+  // DEV-001 release 4 (pass 15a): the practice areas of the attorneys one
+  // queue page shows (every authorisation, whatever its status, under the
+  // same row policies), for the queue's "Practice areas" column only.
+  readonly authorisationsOfAttorneys?: (
+    attorneyIds: readonly string[],
+    count: number,
+  ) => Promise<RowsResult>;
+  // DEV-001 release 4 (pass 15a): how many profiles each stage tab holds
+  // for the caller's own session (the queue's own filters: never removed,
+  // never the caller's own profile, the same name search), one exact count
+  // per stage, read under the row policies.
+  readonly queueStageCounts?: (
+    excludedAttorneyId: string | null,
+    name: string | null,
   ) => Promise<RowsResult>;
   readonly attorneyProfileById: (attorneyId: string) => Promise<RowsResult>;
   readonly licensesOf: (attorneyId: string) => Promise<RowsResult>;
@@ -443,9 +459,9 @@ async function jurisdictionsOf(
     await attempt(() => provisioning.jurisdictions()),
     readJurisdiction,
   );
-  return list === null
-    ? null
-    : list.map((j) => ({ id: j.id, label: `${j.name} (${j.code})` }));
+  // DEV-001 release 4 (pass 15a): a jurisdiction by its name only (the
+  // design's no-internal-codes rule); its code is no label.
+  return list === null ? null : list.map((j) => ({ id: j.id, label: j.name }));
 }
 
 const SUBJECT_KINDS = Object.freeze([
@@ -484,8 +500,23 @@ export type QueueEntry = {
   // profile's last change as the queue read already answers it (its
   // submission: an attorney cannot edit a profile under review); null
   // otherwise or out of scope.
+  // DEV-001 release 4 (pass 15a): the latest submission when the history
+  // records one.
   readonly waitingSince: string | null;
+  // DEV-001 release 4 (pass 15a): the queue's design columns. The names of
+  // the jurisdictions of the attorney's licence claims in scope and of the
+  // practice areas the attorney asked for or holds (null: not readable now);
+  // for jurisdiction-free access, the latest submission of the application
+  // (the profile's own audit history) and whether review staff returned it
+  // for more information since.
+  readonly jurisdictions: readonly string[];
+  readonly practiceAreas: readonly string[] | null;
+  readonly submittedAt: string | null;
+  readonly returned: boolean;
 };
+
+// DEV-001 release 4 (pass 15a): how many profiles each stage tab holds.
+export type QueueStageCounts = Readonly<Record<QueueStageTab, number>>;
 
 export type StaffQueueView =
   | typeof SIGN_IN_REQUIRED
@@ -507,6 +538,11 @@ export type StaffQueueView =
       // only; a jurisdiction-scoped queue lists records, not profiles).
       readonly tab: QueueStageTab;
       readonly name: string | null;
+      // DEV-001 release 4 (pass 15a): each tab's count for jurisdiction-free
+      // access (with the name search applied), or null when not readable.
+      readonly counts: QueueStageCounts | null;
+      // The instant the "Waiting" column is measured to.
+      readonly asOf: string;
     };
 
 // The queue is read one page at a time, at any size (MVP-001 D-4).
@@ -703,6 +739,22 @@ export async function resolveStaffQueue(
     }
     const inScope = (jurisdictionId: string) =>
       scope.global || scope.jurisdictions.has(jurisdictionId);
+    // DEV-001 release 4 (pass 15a): the design's columns, each read only
+    // for what the page already shows and never failing the queue: the
+    // practice areas, each profile's latest submission and the tab counts.
+    const [areasOf, submissions, counts] = await Promise.all([
+      queueAreasOf(reads, attorneyIds),
+      scope.global
+        ? queueSubmissionsOf(
+            provisioning,
+            profiles.map((p) => p.id),
+          )
+        : Promise.resolve(new Map<string, Submission>()),
+      scope.global ? queueCountsOf(reads, own, name) : Promise.resolve(null),
+    ]);
+    const jurisdictionNames = new Map(
+      jurisdictions.map((j) => [j.id, j.label]),
+    );
     const entries = new Map<string, QueueEntry>();
     for (const attorneyId of attorneyIds) {
       entries.set(attorneyId, {
@@ -712,26 +764,42 @@ export async function resolveStaffQueue(
         pendingRequests: 0,
         licenseClaims: 0,
         waitingSince: null,
+        jurisdictions: [],
+        practiceAreas:
+          areasOf === null ? null : (areasOf.get(attorneyId) ?? []),
+        submittedAt: null,
+        returned: false,
       });
     }
     for (const profile of profiles) {
       const entry = entries.get(profile.id);
       if (entry !== undefined) {
+        const submission = submissions.get(profile.id) ?? null;
         entries.set(profile.id, {
           ...entry,
           name: profile.displayName?.trim() || "Name not provided",
           stage: profile.state,
           waitingSince:
-            profile.state === "under_review" ? profile.updatedAt : null,
+            profile.state === "under_review"
+              ? (submission?.submittedAt ?? profile.updatedAt)
+              : null,
+          submittedAt: submission?.submittedAt ?? null,
+          returned:
+            profile.state === "applicant" && submission?.returned === true,
         });
       }
     }
     for (const license of licenseCounts) {
       const entry = entries.get(license.attorneyId);
       if (entry !== undefined && inScope(license.jurisdictionId)) {
+        const named =
+          jurisdictionNames.get(license.jurisdictionId) ?? "Unavailable";
         entries.set(license.attorneyId, {
           ...entry,
           licenseClaims: entry.licenseClaims + 1,
+          jurisdictions: entry.jurisdictions.includes(named)
+            ? entry.jurisdictions
+            : [...entry.jurisdictions, named].sort(),
         });
       }
     }
@@ -768,10 +836,185 @@ export async function resolveStaffQueue(
       nextPage: more ? page + 1 : null,
       tab,
       name,
+      counts,
+      asOf: new Date(sources.clock()).toISOString(),
     });
   } catch {
     return UNAVAILABLE;
   }
+}
+
+// DEV-001 release 4 (pass 15a): the practice-area names of the attorneys
+// one queue page shows, from their authorisations (asked or held: never a
+// refused, withdrawn or revoked one), or null when either read is not
+// usable, so the column says it could not be read instead of guessing.
+const QUEUE_AREA_STATUSES: readonly string[] = Object.freeze([
+  "requested",
+  "authorised",
+  "suspended",
+]);
+
+async function queueAreasOf(
+  reads: StaffReads,
+  attorneyIds: readonly string[],
+): Promise<ReadonlyMap<string, readonly string[]> | null> {
+  if (attorneyIds.length === 0) {
+    return new Map();
+  }
+  const read = reads.authorisationsOfAttorneys;
+  if (read === undefined) {
+    return null;
+  }
+  const [authorisationRows, areaRows] = await Promise.all([
+    attempt(() => read(attorneyIds, QUEUE_RECORD_BOUND + 1)),
+    attempt(() => reads.practiceAreas()),
+  ]);
+  const authorisations = listOf(authorisationRows, readPracticeAuthorisation);
+  const areas = listOf(areaRows, readPracticeArea);
+  if (
+    authorisations === null ||
+    areas === null ||
+    authorisations.length > QUEUE_RECORD_BOUND ||
+    authorisations.some((a) => !attorneyIds.includes(a.attorneyId))
+  ) {
+    return null;
+  }
+  const names = new Map(areas.map((a) => [a.id, a.name]));
+  const byAttorney = new Map<string, string[]>();
+  for (const authorisation of authorisations) {
+    const name = names.get(authorisation.practiceAreaId);
+    if (
+      name === undefined ||
+      !QUEUE_AREA_STATUSES.includes(authorisation.status)
+    ) {
+      continue;
+    }
+    const list = byAttorney.get(authorisation.attorneyId) ?? [];
+    if (!list.includes(name)) {
+      byAttorney.set(authorisation.attorneyId, [...list, name].sort());
+    }
+  }
+  return byAttorney;
+}
+
+type Submission = {
+  readonly submittedAt: string | null;
+  readonly returned: boolean;
+};
+
+// The latest submission in one profile's audit history, and whether review
+// staff asked for more information after it; null when the history is not
+// readable.
+export function submissionOf(rows: readonly unknown[]): Submission | null {
+  let submitted: number | null = null;
+  let submittedAt: string | null = null;
+  let requested: number | null = null;
+  for (const row of rows) {
+    const f = readExact(row, ["occurred_at", "action_code", "after_snapshot"]);
+    const at = f?.get("occurred_at");
+    const action = f?.get("action_code");
+    if (
+      f === null ||
+      typeof at !== "string" ||
+      typeof action !== "string" ||
+      Number.isNaN(Date.parse(at))
+    ) {
+      return null;
+    }
+    const ms = Date.parse(at);
+    if (
+      action === AUDIT_ACTIONS.applicationSubmitted &&
+      (submitted === null || ms > submitted)
+    ) {
+      submitted = ms;
+      submittedAt = at;
+    }
+    if (
+      action === AUDIT_ACTIONS.informationRequested &&
+      (requested === null || ms > requested)
+    ) {
+      requested = ms;
+    }
+  }
+  return Object.freeze({
+    submittedAt,
+    returned:
+      requested !== null && (submitted === null || requested >= submitted),
+  });
+}
+
+async function queueSubmissionsOf(
+  provisioning: StaffProvisioning,
+  attorneyIds: readonly string[],
+): Promise<ReadonlyMap<string, Submission>> {
+  const answers = await Promise.all(
+    attorneyIds.map(async (attorneyId) => {
+      const rows = rowsOf(
+        await attempt(() => provisioning.profileHistoryOf(attorneyId)),
+      );
+      const submission = rows === null ? null : submissionOf(rows);
+      return [attorneyId, submission] as const;
+    }),
+  );
+  const map = new Map<string, Submission>();
+  for (const [attorneyId, submission] of answers) {
+    if (submission !== null) {
+      map.set(attorneyId, submission);
+    }
+  }
+  return map;
+}
+
+const COUNTED_STAGES = Object.freeze([
+  "under_review",
+  "applicant",
+  "approved",
+  "suspended",
+] as const satisfies readonly Exclude<QueueStageTab, "all">[]);
+
+// Each stage tab's count (and "all", their sum), or null when the counts
+// are not readable in full.
+async function queueCountsOf(
+  reads: StaffReads,
+  excludedAttorneyId: string | null,
+  name: string | null,
+): Promise<QueueStageCounts | null> {
+  const read = reads.queueStageCounts;
+  if (read === undefined) {
+    return null;
+  }
+  const rows = rowsOf(await attempt(() => read(excludedAttorneyId, name)));
+  if (rows === null || rows.length !== COUNTED_STAGES.length) {
+    return null;
+  }
+  const counts: Record<string, number> = {};
+  for (const row of rows) {
+    const f = readExact(row, ["profile_state", "profiles"]);
+    const stage = f?.get("profile_state");
+    const count = f?.get("profiles");
+    if (
+      f === null ||
+      !isOneOf(COUNTED_STAGES, stage) ||
+      Object.hasOwn(counts, stage) ||
+      typeof count !== "number" ||
+      !Number.isSafeInteger(count) ||
+      count < 0
+    ) {
+      return null;
+    }
+    counts[stage] = count;
+  }
+  return Object.freeze({
+    under_review: counts.under_review,
+    applicant: counts.applicant,
+    approved: counts.approved,
+    suspended: counts.suspended,
+    all:
+      counts.under_review +
+      counts.applicant +
+      counts.approved +
+      counts.suspended,
+  });
 }
 
 export type EvidenceView = {
@@ -791,6 +1034,10 @@ export type EvidenceView = {
 export type RecordView = {
   readonly kind: SubjectKind;
   readonly id: string;
+  // DEV-001 release 4 (pass 15a): the record's own status as recorded (a
+  // practice area's authorisation status, a licence's source-observed
+  // status, a discipline record's status), or null when none is recorded.
+  readonly status: string | null;
   readonly jurisdictionId: string | null;
   readonly jurisdiction: string;
   readonly title: string;
@@ -800,11 +1047,30 @@ export type RecordView = {
   readonly canDecide: boolean;
 };
 
+// DEV-001 release 4: the reported licence statuses the eligibility policy in
+// force names (the qualifying list first, then every other status its lists
+// name, which do not qualify a licence), for the staff finding form's choice;
+// null when no policy is selected for the jurisdiction at that instant.
+export type LicenceStatusChoices = {
+  readonly qualifying: readonly string[];
+  readonly other: readonly string[];
+};
+
 export type AssessmentView = {
   readonly jurisdictionId: string;
   readonly jurisdiction: string;
   readonly assessment: EligibilityAssessment;
   readonly canRecord: boolean;
+  readonly licenceStatuses: LicenceStatusChoices | null;
+  // DEV-001 release 4 (pass 15a): the discipline statuses the same policy
+  // names (cleared, and disqualifying), for a discipline finding's choice;
+  // null when no policy is selected.
+  readonly disciplineStatuses: DisciplineStatusChoices | null;
+};
+
+export type DisciplineStatusChoices = {
+  readonly cleared: readonly string[];
+  readonly disqualifying: readonly string[];
 };
 
 export type EvaluationView = {
@@ -846,6 +1112,15 @@ export type StaffReviewView =
       readonly assessments: readonly AssessmentView[];
       readonly evaluations: readonly EvaluationView[];
       readonly history: readonly HistoryView[];
+      // DEV-001 release 4 (pass 15a): from the same history (jurisdiction-
+      // free access only): the latest submission and whether review staff
+      // asked for more information since; null otherwise.
+      readonly submission: {
+        readonly submittedAt: string | null;
+        readonly returned: boolean;
+      } | null;
+      // The instant the review was read at (its "Time waiting").
+      readonly asOf: string;
       readonly disciplineJurisdictions: readonly {
         readonly value: string;
         readonly label: string;
@@ -925,6 +1200,48 @@ export function periodShown(from: string | null, until: string | null): string {
   return `${instantShown(from)} to ${instantShown(until)}`;
 }
 
+// DEV-001 release 4 (pass 15a): an amount in minor units in its currency
+// ("$1,000,000.00"), as stated when no currency is.
+function amountShown(minor: number | null, currency: string | null): string {
+  if (minor === null) {
+    return "Not stated";
+  }
+  if (currency === null || !/^[A-Z]{3}$/.test(currency)) {
+    return `${minor} (minor units, no currency stated)`;
+  }
+  try {
+    const format = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+    });
+    const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
+    return format.format(minor / 10 ** digits);
+  } catch {
+    return `${minor} (minor units, ${currency})`;
+  }
+}
+
+// DEV-001 release 4 (pass 15a): an authorisation's status in plain words.
+export const AUTHORISATION_STATUS_WORDS: Readonly<Record<string, string>> =
+  Object.freeze({
+    requested: "Requested",
+    authorised: "Authorised",
+    refused: "Not authorised",
+    withdrawn: "Withdrawn",
+    suspended: "Suspended",
+    revoked: "Revoked",
+  });
+
+// DEV-001 release 4 (pass 15a): a profile stage in plain words, for the
+// history's details.
+const STAGE_WORDS: Readonly<Record<string, string>> = Object.freeze({
+  applicant: "With the applicant",
+  under_review: "Under review",
+  approved: "Approved",
+  suspended: "Suspended",
+  removed: "Removed",
+});
+
 function recordDetails(
   kind: SubjectKind,
   record: AnyRecord,
@@ -945,14 +1262,21 @@ function recordDetails(
     }
     case "insurance": {
       const r = record as InsuranceRecord;
+      // DEV-001 release 4 (pass 15a): limits as amounts in their currency,
+      // never as minor units.
       return {
         title: `Insurance with ${shown(r.carrierName)}`,
         details: [
           ["Policy reference", shown(r.policyReference)],
           ["Coverage type", shown(r.coverageType)],
-          ["Per-claim limit (minor units)", shown(r.perOccurrenceLimitMinor)],
-          ["Aggregate limit (minor units)", shown(r.aggregateLimitMinor)],
-          ["Currency", shown(r.currencyCode)],
+          [
+            "Per-claim limit",
+            amountShown(r.perOccurrenceLimitMinor, r.currencyCode),
+          ],
+          [
+            "Aggregate limit",
+            amountShown(r.aggregateLimitMinor, r.currencyCode),
+          ],
           ["Coverage", periodShown(r.coverageFrom, r.coverageUntil)],
         ] as const,
       };
@@ -974,13 +1298,27 @@ function recordDetails(
       return {
         title: `Practice area: ${areaNames.get(r.practiceAreaId) ?? "Unavailable"}`,
         details: [
-          ["Status", r.status],
+          ["Status", AUTHORISATION_STATUS_WORDS[r.status] ?? "Recorded"],
           ["Requested", instantShown(r.requestedAt)],
           ["Decided", instantShown(r.decidedAt)],
           ["Effective", periodShown(r.effectiveFrom, r.effectiveUntil)],
         ] as const,
       };
     }
+  }
+}
+
+// DEV-001 release 4 (pass 15a): a record's own recorded status.
+function recordStatusOf(kind: SubjectKind, record: AnyRecord): string | null {
+  switch (kind) {
+    case "license":
+      return (record as LicenseRecord).reportedStatus;
+    case "discipline":
+      return (record as DisciplineRecord).status;
+    case "practice_area_authorisation":
+      return (record as PracticeAuthorisationRecord).status;
+    default:
+      return null;
   }
 }
 
@@ -994,6 +1332,33 @@ async function assessmentOf(
   asOfMs: number,
   environment: EnvironmentBinding,
 ): Promise<EligibilityAssessment> {
+  return (
+    await assessedWithPolicy(
+      provisioning,
+      attorneyId,
+      jurisdictionId,
+      practiceAreaId,
+      asOfMs,
+      environment,
+    )
+  ).assessment;
+}
+
+// DEV-001 release 4: the same assessment and, from the same policy reads,
+// the licence statuses the selected policy names (the pure selection the
+// assessment itself makes, at the same instant and environment).
+async function assessedWithPolicy(
+  provisioning: StaffProvisioning,
+  attorneyId: string,
+  jurisdictionId: string,
+  practiceAreaId: string | null,
+  asOfMs: number,
+  environment: EnvironmentBinding,
+): Promise<{
+  readonly assessment: EligibilityAssessment;
+  readonly licenceStatuses: LicenceStatusChoices | null;
+  readonly disciplineStatuses: DisciplineStatusChoices | null;
+}> {
   const profileRows = rowsOf(
     await attempt(() => provisioning.attorneyProfileOf(attorneyId)),
   );
@@ -1072,7 +1437,7 @@ async function assessmentOf(
               provisioning.authorityReferencesFor(versionIds),
             ),
           );
-  return assessEligibility(
+  const assessment = assessEligibility(
     {
       attorneyId,
       jurisdictionId,
@@ -1091,6 +1456,36 @@ async function assessmentOf(
     },
     asOfMs,
   );
+  const selection = selectEligibilityPolicy(
+    jurisdictionId,
+    asOfMs,
+    versionRows,
+    authorities,
+    environment,
+  );
+  if (selection.status !== "selected") {
+    return { assessment, licenceStatuses: null, disciplineStatuses: null };
+  }
+  const qualifying = [...selection.policy.license.qualifyingReportedStatuses];
+  const other = [
+    ...new Set([
+      ...selection.policy.discipline.disqualifyingStatuses,
+      ...selection.policy.discipline.clearedStatuses,
+    ]),
+  ].filter((status) => !qualifying.includes(status));
+  return {
+    assessment,
+    licenceStatuses: Object.freeze({
+      qualifying: Object.freeze(qualifying),
+      other: Object.freeze(other),
+    }),
+    disciplineStatuses: Object.freeze({
+      cleared: Object.freeze([...selection.policy.discipline.clearedStatuses]),
+      disqualifying: Object.freeze([
+        ...selection.policy.discipline.disqualifyingStatuses,
+      ]),
+    }),
+  };
 }
 
 // The privileged profile of an attorney, read for gating a change only.
@@ -1152,7 +1547,9 @@ function historyOf(rows: readonly unknown[]): readonly HistoryView[] | null {
     const state = snapshotText(after, "profile_state");
     const message = snapshotText(after, "message_to_applicant");
     const detail = [
-      typeof state === "string" ? `Stage: ${state}` : "",
+      typeof state === "string"
+        ? `Stage: ${STAGE_WORDS[state] ?? "Recorded"}`
+        : "",
       typeof message === "string" ? `Message: ${message}` : "",
     ];
     views.push({
@@ -1362,6 +1759,7 @@ export async function resolveStaffReview(
       return Object.freeze({
         kind,
         id: record.id,
+        status: recordStatusOf(kind, record),
         jurisdictionId: record.jurisdictionId,
         jurisdiction:
           record.jurisdictionId === null
@@ -1416,32 +1814,37 @@ export async function resolveStaffReview(
     );
     const assessments: AssessmentView[] = [];
     for (const jurisdictionId of assessedJurisdictions) {
+      const assessed = await assessedWithPolicy(
+        provisioning,
+        attorneyId,
+        jurisdictionId,
+        null,
+        asOfMs,
+        environment,
+      );
       assessments.push(
         Object.freeze({
           jurisdictionId,
           jurisdiction: jurisdictionNames.get(jurisdictionId) ?? "Unavailable",
-          assessment: await assessmentOf(
-            provisioning,
-            attorneyId,
-            jurisdictionId,
-            null,
-            asOfMs,
-            environment,
-          ),
+          assessment: assessed.assessment,
           canRecord: environment !== "unrecorded" && environment !== "mismatch",
+          licenceStatuses: assessed.licenceStatuses,
+          disciplineStatuses: assessed.disciplineStatuses,
         }),
       );
     }
     let history: readonly HistoryView[] = Object.freeze([]);
+    let submission: Submission | null = null;
     if (scope.global) {
       const rows = rowsOf(
         await attempt(() => provisioning.profileHistoryOf(attorneyId)),
       );
       const read = rows === null ? null : historyOf(rows);
-      if (read === null) {
+      if (rows === null || read === null) {
         return UNAVAILABLE;
       }
       history = read;
+      submission = submissionOf(rows);
     }
     return Object.freeze({
       status: "ready",
@@ -1468,6 +1871,8 @@ export async function resolveStaffReview(
           .map((e) => evaluationViewOf(e, jurisdictionNames, areaNames)),
       ),
       history,
+      submission,
+      asOf: new Date(asOfMs).toISOString(),
       disciplineJurisdictions: Object.freeze(
         jurisdictions
           .filter((j) => inScope(j.id))
@@ -2002,6 +2407,279 @@ async function storedArtifactOf(
     return started.value;
   }
   return completion === "denied" ? DENIED : UNAVAILABLE;
+}
+
+// ---------------------------------------------------------------------------
+// DEV-001 release 4 (pass 15a): the review's one "Record verification
+// evidence" form (the owner's design, Applications & verification record).
+// It names the claim, the kind of source, the result, the source reference,
+// when it was checked, the resulting status where the record has one and an
+// optional summary, and is mapped here onto the existing finding or
+// source-unavailable form, field for field; those use cases then decide
+// exactly as before (the same validation, authorization, step-up and
+// database write). Nothing is chosen for the reviewer: every choice starts
+// empty, and an unknown value is a field error.
+// ---------------------------------------------------------------------------
+
+export const EVIDENCE_SOURCE_KINDS = Object.freeze([
+  "official_record",
+  "applicant_document",
+  "uploaded_document",
+  "other",
+] as const);
+export type EvidenceSourceKind = (typeof EVIDENCE_SOURCE_KINDS)[number];
+
+// What each kind of source records as the evidence's source type and
+// method (the uploaded document is its own source type, set by the
+// database from the stored document).
+export const EVIDENCE_SOURCE_VALUES: Readonly<
+  Record<
+    EvidenceSourceKind,
+    { readonly sourceType: string | null; readonly method: string }
+  >
+> = Object.freeze({
+  official_record: {
+    sourceType: "Official record",
+    method: "Looked up by hand",
+  },
+  applicant_document: {
+    sourceType: "Document provided by the applicant",
+    method: "Document review",
+  },
+  uploaded_document: { sourceType: null, method: "Document review" },
+  other: { sourceType: "Other source", method: "Manual review" },
+});
+
+export const EVIDENCE_RESULTS = Object.freeze([
+  "matches",
+  "discrepancy",
+  "not_found",
+  "unavailable",
+] as const);
+export type EvidenceResult = (typeof EVIDENCE_RESULTS)[number];
+
+// The summary recorded when the reviewer writes none: the chosen result in
+// words, never more.
+export const EVIDENCE_RESULT_SUMMARIES: Readonly<
+  Record<Exclude<EvidenceResult, "unavailable">, string>
+> = Object.freeze({
+  matches: "Matches what the applicant provided.",
+  discrepancy: "Doesn't match what the applicant provided.",
+  not_found: "No record found at the source.",
+});
+
+export type EvidenceSubmission =
+  | { readonly kind: "finding"; readonly form: FormData }
+  | { readonly kind: "unavailable"; readonly form: FormData }
+  | { readonly kind: "invalid"; readonly state: StaffActionState };
+
+const CLAIM_VALUE =
+  /^(license|insurance|discipline|practice_area_authorisation):([0-9a-f-]{36})$/;
+
+// The claim a value names ("license:<id>"), or null.
+export function claimOf(
+  value: unknown,
+): { readonly kind: SubjectKind; readonly record: string } | null {
+  const match = typeof value === "string" ? CLAIM_VALUE.exec(value) : null;
+  if (match === null || !isUuid(match[2])) {
+    return null;
+  }
+  const kind = subjectKindOf(match[1]);
+  return kind === null ? null : { kind, record: match[2] };
+}
+
+export function evidenceSubmissionOf(formData: unknown): EvidenceSubmission {
+  if (!(formData instanceof FormData)) {
+    return { kind: "invalid", state: UNAVAILABLE };
+  }
+  const collected: Collected = { errors: {} };
+  const claim = claimOf(single(formData, "claim"));
+  if (claim === null) {
+    fail(collected, "claim", "Choose the record this evidence is for.");
+  }
+  const sourceKind = single(formData, "source_kind");
+  if (!isOneOf(EVIDENCE_SOURCE_KINDS, sourceKind)) {
+    fail(collected, "source_kind", "Choose the kind of source.");
+  }
+  const result = single(formData, "result");
+  if (!isOneOf(EVIDENCE_RESULTS, result)) {
+    fail(collected, "result", "Choose what the source showed.");
+  }
+  const attached = uploadFieldOf(formData, "artifact").kind !== "none";
+  if (sourceKind === "uploaded_document" && result !== "unavailable") {
+    if (!attached) {
+      fail(collected, "artifact", "Attach the source document.");
+    }
+  }
+  if (
+    claim === null ||
+    !isOneOf(EVIDENCE_SOURCE_KINDS, sourceKind) ||
+    !isOneOf(EVIDENCE_RESULTS, result) ||
+    Object.keys(collected.errors).length > 0
+  ) {
+    return { kind: "invalid", state: invalid(collected.errors) };
+  }
+  const summary = single(formData, "summary") ?? "";
+  const form = new FormData();
+  form.set("subject_kind", claim.kind);
+  form.set("record", claim.record);
+  if (result === "unavailable") {
+    // An unavailable source is an audit note only: what could not be
+    // consulted (the summary), never evidence.
+    form.set("note", summary);
+    return { kind: "unavailable", form };
+  }
+  const values = EVIDENCE_SOURCE_VALUES[sourceKind];
+  const copy = (from: string, to: string = from) => {
+    const value = single(formData, from);
+    form.set(to, value ?? "");
+  };
+  if (values.sourceType === null) {
+    // The document is the source: the type and reference stay empty and
+    // the database records them from the stored document.
+    form.set("source_type", "");
+    form.set("source_reference", "");
+    const file = formData.get("artifact");
+    if (file !== null) {
+      form.set("artifact", file);
+    }
+  } else {
+    form.set("source_type", values.sourceType);
+    copy("source_reference");
+  }
+  form.set("verification_method", values.method);
+  copy("checked_at", "retrieved_at");
+  copy("source_uri");
+  copy("evidence_digest");
+  form.set(
+    "evidence_summary",
+    summary.trim() === "" ? EVIDENCE_RESULT_SUMMARIES[result] : summary,
+  );
+  form.set("outcome", result === "matches" ? "consistent" : "discrepancy");
+  if (claim.kind === "license") {
+    copy("observed_status");
+  }
+  if (claim.kind === "discipline") {
+    copy("discipline_status");
+    copy("resolved_at");
+  }
+  return { kind: "finding", form };
+}
+
+// DEV-001 release 4 (pass 15a): the design's "Prepare an information
+// request": the standard items the reviewer ticked (offered from the
+// application's own claims), "Something else" and a message, composed into
+// the one message the existing request for more information carries; that
+// use case then decides exactly as before (its message limit included).
+export const INFORMATION_ASK_LIMIT = 12;
+
+export function informationRequestOf(
+  formData: unknown,
+): FormData | StaffActionState {
+  if (!(formData instanceof FormData)) {
+    return UNAVAILABLE;
+  }
+  const collected: Collected = { errors: {} };
+  const asks = formData.getAll("ask");
+  const items: string[] = [];
+  for (const ask of asks) {
+    const text = typeof ask === "string" ? textField(ask, 200) : null;
+    if (text === null || text === "") {
+      fail(collected, "ask", "One of the items could not be read.");
+      break;
+    }
+    items.push(text);
+  }
+  if (items.length > INFORMATION_ASK_LIMIT) {
+    fail(collected, "ask", `Choose at most ${INFORMATION_ASK_LIMIT} items.`);
+  }
+  const other = optionalText(
+    collected,
+    formData,
+    "ask_other",
+    "Something else",
+    300,
+  );
+  const message = optionalText(
+    collected,
+    formData,
+    "ask_message",
+    "Message to the applicant",
+    1000,
+  );
+  if (
+    Object.keys(collected.errors).length === 0 &&
+    items.length === 0 &&
+    other === null &&
+    message === null
+  ) {
+    fail(
+      collected,
+      "ask",
+      "Choose at least one item, describe something else, or write a message.",
+    );
+  }
+  if (
+    other === undefined ||
+    message === undefined ||
+    Object.keys(collected.errors).length > 0
+  ) {
+    return invalid(collected.errors);
+  }
+  const listed = [...items, ...(other === null ? [] : [other])];
+  const lines = [
+    ...(listed.length === 0
+      ? []
+      : // DEV-001 pass 15c: the items are what the applicant can do.
+        ["Please:", ...listed.map((item) => `- ${item}`)]),
+    ...(message === null
+      ? []
+      : listed.length === 0
+        ? [message]
+        : ["", message]),
+  ];
+  const form = new FormData();
+  form.set("attorney", single(formData, "attorney") ?? "");
+  form.set("intent", "request_information");
+  form.set("message", lines.join("\n"));
+  return form;
+}
+
+// DEV-001 release 4 (pass 15a): the one evidence form: an invalid choice is
+// answered as a field error before anything is read; otherwise the mapped
+// form goes to the finding, or for a source that could not be consulted to
+// the source-unavailable change, which decide everything again.
+export async function recordVerificationEvidence(
+  sources: StaffSources,
+  formData: unknown,
+): Promise<StaffActionState> {
+  try {
+    const submission = evidenceSubmissionOf(formData);
+    if (submission.kind === "invalid") {
+      return submission.state;
+    }
+    return submission.kind === "unavailable"
+      ? await recordSourceUnavailable(sources, submission.form)
+      : await recordVerificationFinding(sources, submission.form);
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// DEV-001 release 4 (pass 15a): the prepared information request: composed,
+// then the existing request for more information decides it.
+export async function requestApplicantInformation(
+  sources: StaffSources,
+  formData: unknown,
+): Promise<StaffActionState> {
+  try {
+    const composed = informationRequestOf(formData);
+    return composed instanceof FormData
+      ? await changeProfileStage(sources, composed)
+      : composed;
+  } catch {
+    return UNAVAILABLE;
+  }
 }
 
 // Records a source-grounded verification finding for one professional

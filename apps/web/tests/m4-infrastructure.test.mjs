@@ -734,6 +734,10 @@ const P3003_APP = [
   "app/staff/verification/actions.ts",
   "app/staff/verification/forms.tsx",
   "app/staff/verification/page.tsx",
+  // DEV-001 release 4 (pass 15a): the application record, drawn as the
+  // queue's record panel and on the record's own page (a server module that
+  // reads no request input of its own).
+  "app/staff/verification/record.tsx",
 ];
 const P3003_APPLICATION = [
   "src/application/attorney-professional.ts",
@@ -819,6 +823,9 @@ const MVP001_STAFF_APP = [
   // layout) and its navigation (a client module); their own contract is
   // SR-1 and SR-13 in staff-configuration-routes.test.mjs.
   "app/staff/layout.tsx",
+  // DEV-001 release 4 (pass 15a): the Marketplace's tables and record
+  // panels; their own contract is SR-1.
+  "app/staff/marketplace.tsx",
   "app/staff/navigation.tsx",
   // MVP-001 S11: the Legal Holds page, its forms and its server action module.
   "app/staff/legal-holds/actions.ts",
@@ -829,6 +836,11 @@ const MVP001_STAFF_APP = [
   "app/staff/policies/[version]/page.tsx",
   "app/staff/policies/forms.tsx",
   "app/staff/policies/page.tsx",
+  // DEV-001 release 4 (pass 15b): the settings editor (a client module) and
+  // the policy pages' shared parts (a server module); their own contract is
+  // SR-1 in staff-configuration-routes.test.mjs.
+  "app/staff/policies/parameter-editor.tsx",
+  "app/staff/policies/policy-parts.tsx",
   // MVP-001 S11: the shared review item list (a server module) and its
   // controls (a client module), and the review moderation page, its forms and
   // its server action module.
@@ -876,10 +888,14 @@ const MVP001_STAFF_APP = [
 // to every other check below, unchanged.
 // DEV-001 (journey fixes, S-APP-1): and the design's stage tab and name
 // search, handed unread to the queue use case, which checks them.
+// DEV-001 release 4 (pass 15a): and the open record, handed unread to the
+// review's own use case (resolveStaffReview checks it and decides access
+// exactly as the record's own page does).
 const QUEUE_PAGE_QUERY = [
   "export default async function StaffVerificationQueuePage({\n  searchParams,\n}: {",
-  "  readonly searchParams: Promise<{\n    readonly page?: string | string[];\n    readonly stage?: string | string[];\n    readonly q?: string | string[];\n  }>;\n",
-  "  const { page, stage, q } = await searchParams;\n  const view = await resolveStaffQueue(\n    STAFF_VERIFICATION_SOURCES,\n    page,\n    stage,\n    q,\n  );",
+  "  readonly searchParams: Promise<{\n    readonly page?: string | string[];\n    readonly stage?: string | string[];\n    readonly q?: string | string[];\n    readonly record?: string | string[];\n  }>;\n",
+  "  const { page, stage, q, record } = await searchParams;\n  const view = await resolveStaffQueue(\n    STAFF_VERIFICATION_SOURCES,\n    page,\n    stage,\n    q,\n  );",
+  '  const open = typeof record === "string" && record !== "" ? record : null;\n  const review =\n    open === null\n      ? null\n      : await resolveStaffReview(STAFF_VERIFICATION_SOURCES, open);',
 ];
 
 function withoutQueuePageQuery(code) {
@@ -889,6 +905,29 @@ function withoutQueuePageQuery(code) {
     assert.equal(rest.split(exact).length, 2, exact);
     rest = rest.replace(exact, "");
   }
+  return rest;
+}
+
+// DEV-001 release 4: the professional page's one query value, step, which
+// only chooses which step of the guided application is shown (read
+// strictly against its fixed list by wizardStepOf, pinned in
+// tests/m4-routes.test.mjs); it is the page's one request input.
+const PROFESSIONAL_STEP_QUERY = Object.freeze([
+  "export default async function ProfessionalSetupPage({\n  searchParams,\n}: {\n  readonly searchParams: Promise<{ readonly step?: string | string[] }>;\n}) {",
+  "requested={(await searchParams).step}",
+]);
+
+function withoutProfessionalStepQuery(code) {
+  assert.equal(code.match(/\bsearchParams\b/g)?.length, 3);
+  let rest = code;
+  for (const exact of PROFESSIONAL_STEP_QUERY) {
+    assert.equal(rest.split(exact).length, 2, exact);
+    rest = rest.replace(exact, "");
+  }
+  assert.match(
+    code,
+    /function wizardStepOf\(value: unknown\): WizardStep \| null \{\n {2}return typeof value === "string" &&\n {4}\(WIZARD_STEPS as readonly string\[\]\)\.includes\(value\)\n {4}\? \(value as WizardStep\)\n {4}: null;\n\}/,
+  );
   return rest;
 }
 
@@ -905,7 +944,9 @@ test("M4-I5. the new routes are exactly these files, server-rendered per request
     const code =
       file === "app/staff/verification/page.tsx"
         ? withoutQueuePageQuery(codeOf(read(file)))
-        : codeOf(read(file));
+        : file === "app/attorney/professional/page.tsx"
+          ? withoutProfessionalStepQuery(codeOf(read(file)))
+          : codeOf(read(file));
     assert.doesNotMatch(read(file), /["']use (?:client|server)["']/, file);
     assert.match(code, /robots: \{ index: false, follow: false \},/, file);
     assert.ok(code.indexOf("await connection();") > 0, file);
@@ -913,6 +954,16 @@ test("M4-I5. the new routes are exactly these files, server-rendered per request
       code,
       /searchParams|headers\(|cookies\(|process\.env|\bconsole\b|dangerouslySetInnerHTML|\.from\(|getUser|\.insert\(|\.update\(/,
       file,
+    );
+  }
+  // DEV-001 release 4 (pass 15a): the record module is a server module
+  // that reads no request input and nothing this list forbids.
+  {
+    const record = read("app/staff/verification/record.tsx");
+    assert.doesNotMatch(record, /["']use (?:client|server)["']/);
+    assert.doesNotMatch(
+      codeOf(record),
+      /searchParams|\bparams\b|headers\(|cookies\(|process\.env|\bconsole\b|dangerouslySetInnerHTML|\.from\(|getUser|\.insert\(|\.update\(|\bstyle=\{/,
     );
   }
   for (const file of [

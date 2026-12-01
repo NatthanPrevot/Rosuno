@@ -8,46 +8,39 @@
 // from the database through the request's own session; every state shown is
 // the database's, and every change is a request the review staff decide.
 // Rosuno approval is not a licence and not a specialist certification.
+// DEV-001 release 4: before approval the frame shows the applicant's own
+// navigation (no workspace sections or Talk Now) and a link back to the
+// application's practice areas step.
+// DEV-001 release 4 (UX plan WP2): the catalog picker (one tab per licensed
+// jurisdiction, a searchable list of the configured practice areas the
+// database would accept, each chosen area opening its specializations and a
+// statement) requests several areas at once, each its own request; and the
+// attorney's practice areas are one card per area and jurisdiction with its
+// pill and next action (the details a draft needs filled in on the card),
+// instead of tables split by state, in plain words.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
-import {
-  resolvePracticeAreaOverview,
-  type Membership,
-  type RequestSummary,
-} from "../../../src/application/practice-areas.ts";
+import { resolvePracticeAreaOverview } from "../../../src/application/practice-areas.ts";
 import { PRACTICE_AREA_SOURCES } from "../../../src/infrastructure/professional/practice-area-adapter.ts";
 import {
   AttorneyGate,
   AttorneyWorkspace,
   Card,
-  Pill,
   PROFILE_PAGES,
 } from "../../../src/presentation/attorney-workspace.tsx";
 import {
   Alert,
   ButtonLink,
   Cluster,
-  Table,
   Text,
 } from "../../../src/presentation/design-system.tsx";
-import { LocalTime } from "../../../src/presentation/local-time.tsx";
-import {
-  APPROVAL_NOTE,
-  MEMBERSHIP_LABELS,
-  REQUEST_KIND_LABELS,
-  REQUEST_STATE_LABELS,
-} from "../../../src/presentation/practice-area-labels.ts";
-import { reasonLabel } from "../../../src/presentation/professional-labels.ts";
-import { StickyDisclosure } from "../../../src/presentation/sticky-disclosure.tsx";
+import { APPROVAL_NOTE } from "../../../src/presentation/practice-area-labels.ts";
 import { requireSteppedUp } from "../../account/gate.ts";
-import {
-  RequestSpecializationForm,
-  SpecializationToggle,
-  StartRequestForm,
-} from "./forms.tsx";
+import { PracticeAreaCards } from "./cards.tsx";
+import { CatalogPicker } from "./forms.tsx";
 
 export const metadata: Metadata = {
   title: "Practice areas",
@@ -65,152 +58,6 @@ function GateFrame({
     <AttorneyGate titleId="practice-areas-title" title={title}>
       {children}
     </AttorneyGate>
-  );
-}
-
-function RequestRows({
-  rows,
-  applicant,
-}: {
-  readonly rows: readonly RequestSummary[];
-  readonly applicant: boolean;
-}) {
-  return (
-    <Table id="practice-area-request-list" caption="Requests">
-      <thead>
-        <tr>
-          <th scope="col">Jurisdiction</th>
-          <th scope="col">Practice area</th>
-          <th scope="col">Request</th>
-          <th scope="col">Status</th>
-          <th scope="col">Open</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={row.id}>
-            <td>{row.jurisdiction}</td>
-            <td>{row.practiceArea}</td>
-            <td>{REQUEST_KIND_LABELS[row.kind]}</td>
-            <td>
-              <Pill tone={REQUEST_STATE_LABELS[row.state].tone}>
-                {REQUEST_STATE_LABELS[row.state].label}
-              </Pill>
-              {row.state === "draft" &&
-              row.origin === "application" &&
-              applicant ? (
-                <span className="xs subtle"> Sent with your application</span>
-              ) : null}
-            </td>
-            <td>
-              <a
-                className="link sm"
-                href={`/attorney/practice-areas/requests/${row.id}`}
-              >
-                {row.state === "information_requested"
-                  ? "Update and resubmit"
-                  : "Open"}
-              </a>
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </Table>
-  );
-}
-
-function ApprovedArea({
-  membership,
-  subcategories,
-}: {
-  readonly membership: Membership;
-  readonly subcategories: readonly {
-    readonly id: string;
-    readonly practiceAreaId: string;
-    readonly code: string;
-    readonly name: string;
-    readonly active: boolean;
-    readonly approvalRequired: boolean;
-    readonly updatedAt: string;
-  }[];
-}) {
-  const own = subcategories.filter(
-    (s) => s.practiceAreaId === membership.practiceAreaId,
-  );
-  return (
-    <div className="w-box aw-box">
-      <Cluster>
-        <b>{membership.practiceArea}</b>
-        <span className="sm subtle">{membership.jurisdiction}</span>
-        <Pill tone={membership.listed ? "success" : "neutral"}>
-          {membership.listed ? "Shown in search" : "Not shown in search"}
-        </Pill>
-      </Cluster>
-      <Text tone="muted">
-        {membership.effectiveFrom === null ? null : (
-          <>
-            Approved from{" "}
-            <LocalTime at={membership.effectiveFrom} style="date" />
-          </>
-        )}
-        {membership.effectiveUntil === null ? null : (
-          <>
-            {" "}
-            until <LocalTime at={membership.effectiveUntil} style="date" />
-          </>
-        )}
-      </Text>
-      {membership.listed || membership.reasons.length === 0 ? null : (
-        <ul className="sm subtle">
-          {membership.reasons.map((reason) => (
-            <li key={reason}>{reasonLabel(reason)}</li>
-          ))}
-        </ul>
-      )}
-      <Text tone="muted">
-        {membership.heldSubcategories.length === 0
-          ? "No specializations shown yet."
-          : `Specializations shown: ${membership.heldSubcategories.join(", ")}`}
-      </Text>
-      {own.length === 0 ? null : (
-        <StickyDisclosure summary="Manage specializations">
-          {own.map((sub) =>
-            sub.approvalRequired ? (
-              <div className="row" key={sub.id}>
-                <span className="sm">
-                  {sub.name}{" "}
-                  <span className="xs subtle">
-                    {membership.heldSubcategories.includes(sub.name)
-                      ? "Approved"
-                      : "Needs review"}
-                  </span>
-                </span>
-                {membership.heldSubcategories.includes(sub.name) ? (
-                  <SpecializationToggle
-                    membership={membership.id}
-                    subcategory={sub}
-                    selected
-                  />
-                ) : (
-                  <RequestSpecializationForm
-                    jurisdictionId={membership.jurisdictionId}
-                    practiceAreaId={membership.practiceAreaId}
-                    subcategory={sub}
-                  />
-                )}
-              </div>
-            ) : (
-              <SpecializationToggle
-                key={sub.id}
-                membership={membership.id}
-                subcategory={sub}
-                selected={membership.heldSubcategories.includes(sub.name)}
-              />
-            ),
-          )}
-        </StickyDisclosure>
-      )}
-    </div>
   );
 }
 
@@ -255,25 +102,10 @@ export default async function PracticeAreasPage() {
       </GateFrame>
     );
   }
-  const approved = view.memberships.filter((m) => m.status === "authorised");
-  const notApproved = view.memberships.filter(
-    (m) =>
-      m.status === "refused" ||
-      m.status === "withdrawn" ||
-      m.status === "suspended" ||
-      m.status === "revoked",
-  );
-  const pending = view.requests.filter(
-    (r) =>
-      r.state === "submitted" ||
-      r.state === "under_review" ||
-      r.state === "information_requested",
-  );
-  const drafts = view.requests.filter((r) => r.state === "draft");
-  const closed = view.requests.filter(
-    (r) => r.state === "denied" || r.state === "withdrawn",
-  );
   const applicant = view.stage === "applicant";
+  // DEV-001 release 4: before approval, the applicant's own navigation and
+  // the way back to the application's practice areas step.
+  const applying = view.stage !== "approved";
   return (
     <AttorneyWorkspace
       section="profile"
@@ -281,85 +113,74 @@ export default async function PracticeAreasPage() {
       title="Practice Areas & Specializations"
       description="Your Rosuno-approved practice areas, specializations and requests"
       width="medium"
-      pages={{
-        label: "Public profile pages",
-        links: PROFILE_PAGES,
-        current: "/attorney/practice-areas",
-      }}
+      pages={
+        applying
+          ? undefined
+          : {
+              label: "Public profile pages",
+              links: PROFILE_PAGES,
+              current: "/attorney/practice-areas",
+            }
+      }
+      applicant={applying ? "/attorney/practice-areas" : null}
     >
+      {applying ? (
+        <p className="sm">
+          <a className="link" href="/attorney/professional?step=practice-areas">
+            Back to your application
+          </a>
+        </p>
+      ) : null}
       <p className="xs subtle aw-lead">{APPROVAL_NOTE}</p>
-      <Card id="practice-areas-approved-title" title="Approved">
-        {approved.length === 0 ? (
-          <Text tone="muted">No approved practice areas yet.</Text>
-        ) : (
-          approved.map((m) => (
-            <ApprovedArea
-              key={m.id}
-              membership={m}
-              subcategories={view.subcategories}
-            />
-          ))
-        )}
-      </Card>
-      <Card id="practice-areas-pending-title" title="Pending">
-        {pending.length === 0 ? (
-          <Text tone="muted">No requests waiting for review.</Text>
-        ) : (
-          <RequestRows rows={pending} applicant={applicant} />
-        )}
-      </Card>
-      <Card id="practice-areas-drafts-title" title="Drafts">
-        {drafts.length === 0 ? (
-          <Text tone="muted">No drafts.</Text>
-        ) : (
-          <>
-            {applicant ? (
-              <Text tone="muted">
-                Drafts are sent with your application when you submit it.
-              </Text>
-            ) : null}
-            <RequestRows rows={drafts} applicant={applicant} />
-          </>
-        )}
-      </Card>
-      <Card id="practice-areas-closed-title" title="Not approved">
-        {notApproved.length === 0 && closed.length === 0 ? (
-          <Text tone="muted">Nothing here.</Text>
-        ) : (
-          <>
-            {notApproved.length === 0 ? null : (
-              <Table id="practice-area-not-approved" caption="Practice areas">
-                <thead>
-                  <tr>
-                    <th scope="col">Jurisdiction</th>
-                    <th scope="col">Practice area</th>
-                    <th scope="col">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {notApproved.map((m) => (
-                    <tr key={m.id}>
-                      <td>{m.jurisdiction}</td>
-                      <td>{m.practiceArea}</td>
-                      <td>
-                        <Pill tone={MEMBERSHIP_LABELS[m.status].tone}>
-                          {MEMBERSHIP_LABELS[m.status].label}
-                        </Pill>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </Table>
+      <Card id="practice-areas-request-title" title="Request practice areas">
+        {!view.canRequest ? (
+          <Text tone="muted">
+            New requests can be made again once your application review is
+            complete.
+          </Text>
+        ) : view.jurisdictions.length === 0 ? (
+          // DEV-001 pass 15c: a licence comes first, said plainly, with the
+          // way to add one (the application's licences step before approval).
+          <Alert tone="information" title="Add a licence first" role="status">
+            You choose practice areas in each jurisdiction where you hold a
+            licence, so add your licence first.{" "}
+            {applying ? (
+              <a className="link" href="/attorney/professional?step=licences">
+                Add a licence
+              </a>
+            ) : (
+              <a className="link" href="/attorney/compliance">
+                See your licences
+              </a>
             )}
-            {closed.length === 0 ? null : (
-              <RequestRows rows={closed} applicant={applicant} />
-            )}
-          </>
+          </Alert>
+        ) : view.practiceAreas.length === 0 ? (
+          <Alert tone="information" title="Not available yet" role="status">
+            Rosuno hasn&apos;t configured practice areas yet. Please come back
+            later.
+          </Alert>
+        ) : (
+          <CatalogPicker
+            jurisdictions={view.jurisdictions.map((j) => ({
+              value: j.id,
+              label: j.name,
+            }))}
+            practiceAreas={view.practiceAreas}
+            subcategories={view.subcategories}
+            blocked={view.startBlocked}
+            applicant={applicant}
+            waitlisted={view.jurisdictions
+              .filter((j) => j.waitlist)
+              .map((j) => j.id)}
+          />
         )}
+      </Card>
+      <Card id="practice-areas-mine-title" title="Your practice areas">
+        <PracticeAreaCards view={view} applicant={applicant} />
       </Card>
       <Card
         id="practice-areas-jurisdictions-title"
-        title="Jurisdiction restrictions"
+        title="Where you can request"
       >
         {view.jurisdictions.length === 0 ? (
           <Text tone="muted">
@@ -372,34 +193,11 @@ export default async function PracticeAreasPage() {
               <li key={j.id}>
                 {j.name}: licence on file
                 {j.waitlist
-                  ? "; on the waitlist (not open on Rosuno yet, so requests there wait)"
+                  ? "; Rosuno isn’t open to clients there yet, so approved areas show once it opens"
                   : ""}
               </li>
             ))}
           </ul>
-        )}
-      </Card>
-      <Card id="practice-areas-request-title" title="Request a practice area">
-        {!view.canRequest ? (
-          <Text tone="muted">
-            New requests can be made again once your application review is
-            complete.
-          </Text>
-        ) : view.jurisdictions.length === 0 ||
-          view.practiceAreas.length === 0 ? (
-          <Alert tone="information" title="Not available yet" role="status">
-            Requests can be made once you have a licence claim on file and
-            Rosuno has configured practice areas.
-          </Alert>
-        ) : (
-          <StartRequestForm
-            jurisdictions={view.jurisdictions.map((j) => ({
-              value: j.id,
-              label: j.name,
-            }))}
-            practiceAreas={view.practiceAreas}
-            blocked={view.startBlocked}
-          />
         )}
       </Card>
       <Cluster>

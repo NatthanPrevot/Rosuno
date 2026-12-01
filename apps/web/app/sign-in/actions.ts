@@ -27,6 +27,11 @@
 // Instant mode on the server, best effort, through the same request-scoped
 // client (scheduling_end_session), so Instant mode never survives sign-out.
 //
+// DEV-001 release 4: the provider's "email not confirmed" refusal, which it
+// gives only after the correct password, is reported as its own outcome so
+// the page can offer to send the confirmation email again; it is counted as
+// a rejection, as before.
+//
 // MVP-001 S2 (PS-A4): the provider port also carries the request's
 // server-only authentication-abuse control for sign-in, which the
 // application asks before the provider, and a sign-out of the account's
@@ -88,6 +93,11 @@ async function requestProvider(): Promise<AuthenticationProvider | null> {
       });
       if (error === null) {
         return "accepted";
+      }
+      // DEV-001 release 4: the provider names an unconfirmed address only
+      // after the correct password; no session is started.
+      if (error.code === "email_not_confirmed") {
+        return "unconfirmed";
       }
       if (error.status !== 400) {
         await logRequestEvent("warn", "auth.sign_in.provider_unavailable", {

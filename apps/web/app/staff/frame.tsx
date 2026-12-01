@@ -216,8 +216,10 @@ export async function refusalPage(
             </a>
           }
         >
-          This account does not hold a current capability for this. A staff
-          profile alone grants none.
+          {/* DEV-001 release 4 (pass 15a): the design's "Not available yet"
+              words. */}
+          <span className="st-nav2">Not available yet</span>
+          {` — you don't have permission to open ${surface.toLowerCase()}. This account does not hold a current capability for it; a staff profile alone grants none.`}
         </DenyCard>
       </StaffFrame>
     );

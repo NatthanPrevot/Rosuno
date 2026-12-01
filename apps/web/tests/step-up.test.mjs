@@ -34,6 +34,9 @@ import {
   form,
   idOf,
   KEY,
+  QR,
+  QR_DARK,
+  QR_SIDE,
   sourcesFor,
   URI,
 } from "./step-up-fixtures.mjs";
@@ -667,7 +670,7 @@ test("S2-A6. the security and step-up pages resolve one fixed state from the pri
 // Setup
 // ---------------------------------------------------------------------------
 
-test("S2-A7. a setup removes only unverified TOTP factors left behind, creates one TOTP factor, and returns only its key and link", async () => {
+test("S2-A7. a setup removes only unverified TOTP factors left behind, creates one TOTP factor, and returns only its key, link and QR module grid", async () => {
   const w = createWorld();
   const staff = addAccount(w, 1, {
     staff: "active",
@@ -682,10 +685,21 @@ test("S2-A7. a setup removes only unverified TOTP factors left behind, creates o
     sourcesFor(w, staff.authId, { log }),
     START,
   );
-  assert.deepEqual(state, { status: "pending", secret: KEY, uri: URI });
+  // DEV-001 release 4: the provider's picture reaches the state only as the
+  // numbers of its module grid (tests/authenticator-qr.test.mjs).
+  assert.deepEqual(state, {
+    status: "pending",
+    secret: KEY,
+    uri: URI,
+    qr: { size: QR_SIDE, dark: QR_DARK },
+  });
   assertFrozen(state);
-  // No factor id, picture, or provider detail reaches the state.
-  assert.deepEqual(Object.keys(state), ["status", "secret", "uri"]);
+  // No factor id, provider markup, or other provider detail reaches the
+  // state.
+  assert.deepEqual(Object.keys(state), ["status", "secret", "uri", "qr"]);
+  assert.deepEqual(Object.keys(state.qr), ["size", "dark"]);
+  assert.ok(state.qr.dark.every((index) => Number.isInteger(index)));
+  assert.equal(JSON.stringify(state).includes("<"), false);
   assert.deepEqual(
     log.filter(([call]) =>
       ["listFactors", "unenroll", "enrollTotp"].includes(call),
@@ -701,6 +715,41 @@ test("S2-A7. a setup removes only unverified TOTP factors left behind, creates o
   assert.ok(
     w.accounts.get(staff.authId).factors.some((f) => f.id === idOf(9, 3)),
   );
+  // DEV-001 release 4: a picture that is missing or cannot be read strictly
+  // never fails the setup: it gives no QR code, and the key and link are
+  // offered alone.
+  for (const qrCode of [
+    undefined,
+    null,
+    "",
+    QR.replace("<rect", "<script>alert(1)</script><rect"),
+    QR.replace('style="fill:black;stroke:none"', 'onload="x()"'),
+    QR.replace("data:image/svg+xml;utf-8,", "data:text/html,"),
+    42,
+  ]) {
+    const world = createWorld();
+    const account = addAccount(world, 1, { staff: "active" });
+    const pending = await startTotpEnrollment(
+      sourcesFor(world, account.authId, {
+        script: {
+          enrollTotp: () => ({
+            kind: "enrolled",
+            factorId: idOf(8, 1),
+            secret: KEY,
+            uri: URI,
+            qrCode,
+          }),
+        },
+      }),
+      START,
+    );
+    assert.deepEqual(
+      pending,
+      { status: "pending", secret: KEY, uri: URI, qr: null },
+      String(qrCode).slice(0, 40),
+    );
+    assertFrozen(pending);
+  }
 });
 
 test("S2-A8. a setup is refused without an explicit request, a principal, or while a verified factor exists, and fails closed on anything unusable", async () => {
@@ -825,6 +874,7 @@ test("S2-A8. a setup is refused without an explicit request, a principal, or whi
         factorId: idOf(8, 1),
         secret: lower,
         uri: URI,
+        qrCode: QR,
       }),
     },
     {
@@ -833,6 +883,7 @@ test("S2-A8. a setup is refused without an explicit request, a principal, or whi
         factorId: idOf(8, 1),
         secret: SHORT,
         uri: URI,
+        qrCode: QR,
       }),
     },
     {
@@ -841,6 +892,7 @@ test("S2-A8. a setup is refused without an explicit request, a principal, or whi
         factorId: idOf(8, 1),
         secret: KEY,
         uri: URI.replace("otpauth://", "https://"),
+        qrCode: QR,
       }),
     },
     {
@@ -849,6 +901,7 @@ test("S2-A8. a setup is refused without an explicit request, a principal, or whi
         factorId: idOf(8, 1),
         secret: KEY,
         uri: URI.replace("totp/", "hotp/"),
+        qrCode: QR,
       }),
     },
     {
@@ -857,6 +910,7 @@ test("S2-A8. a setup is refused without an explicit request, a principal, or whi
         factorId: idOf(8, 1),
         secret: KEY,
         uri: URI.replace(KEY, "KRSXG5CTMVRXEZLU"),
+        qrCode: QR,
       }),
     },
     {
@@ -865,6 +919,7 @@ test("S2-A8. a setup is refused without an explicit request, a principal, or whi
         factorId: idOf(8, 1),
         secret: KEY,
         uri: `${URI}&secret=${KEY}`,
+        qrCode: QR,
       }),
     },
     {
@@ -873,6 +928,7 @@ test("S2-A8. a setup is refused without an explicit request, a principal, or whi
         factorId: idOf(8, 1),
         secret: KEY,
         uri: `${URI} `,
+        qrCode: QR,
       }),
     },
     {
@@ -881,15 +937,29 @@ test("S2-A8. a setup is refused without an explicit request, a principal, or whi
         factorId: null,
         secret: KEY,
         uri: URI,
+        qrCode: QR,
       }),
     },
+    // A field outside the answer's own (here a picture under another name)
+    // is never read.
     {
       enrollTotp: () => ({
         kind: "enrolled",
         factorId: idOf(8, 1),
         secret: KEY,
         uri: URI,
+        qrCode: QR,
         qr: "data:image/svg+xml",
+      }),
+    },
+    // DEV-001 release 4: the answer always names its picture, even when
+    // the provider reported none.
+    {
+      enrollTotp: () => ({
+        kind: "enrolled",
+        factorId: idOf(8, 1),
+        secret: KEY,
+        uri: URI,
       }),
     },
     {

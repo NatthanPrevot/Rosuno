@@ -12,6 +12,7 @@
 
 import type { ReactNode } from "react";
 
+import type { SignInAudience } from "./sign-in-entry.ts";
 import { SitePage } from "./site-chrome.tsx";
 
 export const AUTH_POINTS = Object.freeze([
@@ -82,6 +83,43 @@ export const ATTORNEY_AUTH_ASIDE: AuthAside = Object.freeze({
     },
   ] as const),
 });
+
+// DEV-001 release 4 (pass 15c; the owner's directive: administrators never
+// appear as clients while signing in): the plain sign-in card's statement
+// and three points, each true for every account and configuration: each
+// account continues to its own workspace, attorney and staff accounts
+// confirm each sign-in with a code from an authenticator app (the step-up
+// every attorney and staff route requires), and the public directory needs
+// no account.
+export const NEUTRAL_AUTH_ASIDE: AuthAside = Object.freeze({
+  title: "One sign-in, the right workspace.",
+  points: Object.freeze([
+    {
+      title: "Each account opens its own workspace",
+      detail:
+        "Clients, attorneys and Rosuno staff each continue to their own place.",
+    },
+    {
+      title: "Two-step sign-in for professionals",
+      detail:
+        "Attorney and staff accounts confirm each sign-in with a code from an authenticator app.",
+    },
+    {
+      title: "Browse without an account",
+      detail: "Clients sign in only when they’re ready to send a request.",
+    },
+  ] as const),
+});
+
+// DEV-001 pass 15c: the statement for the sign-in card's audience (the
+// fixed copy of the checked continuation decides it).
+export function asideOf(audience: SignInAudience): AuthAside {
+  return audience === "client"
+    ? CLIENT_AUTH_ASIDE
+    : audience === "attorney"
+      ? ATTORNEY_AUTH_ASIDE
+      : NEUTRAL_AUTH_ASIDE;
+}
 
 type AuthFrameProps = {
   // The page's account card (a design-system Surface).

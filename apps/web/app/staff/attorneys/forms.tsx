@@ -8,8 +8,10 @@
 // message for the state its action returned stays visible after the stage
 // changes (when the offered intents change). The server re-checks the
 // caller's step-up, identity and capability, and the database decides again.
+// DEV-001 release 4 (pass 15a): each intent confirms in the design's
+// dialog, holding the required note, instead of an inline form.
 
-import { useActionState } from "react";
+import { useActionState, useEffect, useState } from "react";
 
 import {
   INITIAL_LIFECYCLE_STATE,
@@ -17,11 +19,9 @@ import {
   type LifecycleActionState,
   type LifecycleIntent,
 } from "../../../src/application/administration-workspace.ts";
+import { ConfirmDialog } from "../../../src/presentation/confirm-dialog.tsx";
 import {
   Alert,
-  Button,
-  Cluster,
-  Heading,
   Stack,
   Text,
   TextAreaField,
@@ -58,6 +58,15 @@ export function AttorneyLifecyclePanel({
     LifecycleActionState,
     FormData
   >(changeAttorneyLifecycleAction, INITIAL_LIFECYCLE_STATE);
+  // DEV-001 release 4 (pass 15a; HOSTED-UX-AUDIT S13): the record's actions
+  // row; each intent opens the design's confirmation dialog with its
+  // required staff note before anything is sent.
+  const [open, setOpen] = useState<LifecycleIntent | null>(null);
+  useEffect(() => {
+    if (state.status !== "idle") {
+      setOpen(null);
+    }
+  }, [state]);
   return (
     <Stack>
       <Outcome state={state} />
@@ -65,40 +74,56 @@ export function AttorneyLifecyclePanel({
         <Text tone="muted">
           No lifecycle change is available at this stage.
         </Text>
-      ) : null}
-      {intents.map((intent) => (
-        <form key={intent} action={action}>
-          <Stack gap="tight">
-            <Heading as="h2" size="md">
+      ) : (
+        <div className="st-decbtns st-actrow">
+          {intents.map((intent) => (
+            <button
+              key={intent}
+              type="button"
+              className={
+                intent === "remove"
+                  ? "btn btn-line btn-sm btn-decline"
+                  : "btn btn-ink btn-sm"
+              }
+              disabled={pending}
+              onClick={() => setOpen(intent)}
+            >
               {LIFECYCLE_INTENT_LABELS[intent]}
-            </Heading>
-            {intent === "remove" ? (
-              <Text size="small" tone="muted">
-                {REMOVAL_NOTE}
-              </Text>
-            ) : null}
-            <input type="hidden" name="attorney" value={attorney} />
-            <input type="hidden" name="intent" value={intent} />
-            <TextAreaField
-              id={`attorney-note-${intent}`}
-              name="note"
-              label="Staff note"
-              hint={`Required, at most ${MAX_STAFF_NOTE} characters. Kept on the audit record only.`}
-              maxLength={MAX_STAFF_NOTE}
-              required
-            />
-            <Cluster>
-              <Button
-                variant={intent === "remove" ? "secondary" : "primary"}
-                type="submit"
-                disabled={pending}
-              >
-                {LIFECYCLE_INTENT_LABELS[intent]}
-              </Button>
-            </Cluster>
-          </Stack>
+            </button>
+          ))}
+        </div>
+      )}
+      {open === null ? null : (
+        <form action={action}>
+          <input type="hidden" name="attorney" value={attorney} />
+          <input type="hidden" name="intent" value={open} />
+          <ConfirmDialog
+            id={`attorney-${open}-title`}
+            title={`${LIFECYCLE_INTENT_LABELS[open]}?`}
+            keepLabel="Keep the attorney as is"
+            confirmLabel={LIFECYCLE_INTENT_LABELS[open]}
+            onKeep={() => setOpen(null)}
+            pending={pending}
+            destructive={open === "remove"}
+          >
+            <Stack gap="tight">
+              {open === "remove" ? (
+                <Text size="small" tone="muted">
+                  {REMOVAL_NOTE}
+                </Text>
+              ) : null}
+              <TextAreaField
+                id={`attorney-note-${open}`}
+                name="note"
+                label="Staff note"
+                hint={`Required, at most ${MAX_STAFF_NOTE} characters. Kept on the audit record only.`}
+                maxLength={MAX_STAFF_NOTE}
+                required
+              />
+            </Stack>
+          </ConfirmDialog>
         </form>
-      ))}
+      )}
     </Stack>
   );
 }

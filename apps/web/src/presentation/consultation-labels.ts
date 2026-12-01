@@ -104,13 +104,17 @@ export function waitingForTitle(name: string | null): string {
 export function talkNowWaitingSub(first: string | null): string {
   return `${first ?? "Your attorney"} accepted. You can join as soon as they start.`;
 }
-// The first word of a presentable name ("Maya" of "Maya Chen"), or null.
+// The name to use in a sentence about the attorney ("… until Maya Chen
+// accepts"), or null. DEV-001 release 4 (pass 15c): a display name has no
+// reliable first name (it is one recorded field, sometimes a firm's or a
+// synthetic label's), so the whole display name is used as recorded, never
+// its first word.
 export function firstNameOf(name: string | null): string | null {
   if (name === null) {
     return null;
   }
-  const first = name.trim().split(/\s+/)[0] ?? "";
-  return first === "" ? null : first;
+  const presentable = name.trim().replace(/\s+/g, " ");
+  return presentable === "" ? null : presentable;
 }
 export function roomMetaText(
   path: "instant" | "scheduled",

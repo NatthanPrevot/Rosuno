@@ -24,3 +24,328 @@
 .rz .rz-btn-block {
   width: 100%;
 }
+
+/* DEV-001 release 4: the sign-up page's two selection cards (the design's radio-card, theme.css), each a native
+   radio kept for keyboards and assistive technology but drawn by the card; the focus ring follows the radio. */
+.rz .rz-path {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.rz .rz-path > legend {
+  padding: 0;
+  margin-bottom: 8px;
+}
+.rz .rz-path__cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.rz .rz-path .radio-card {
+  align-items: flex-start;
+  cursor: pointer;
+  position: relative;
+}
+.rz .rz-path .radio-card .rd {
+  margin-top: 1px;
+}
+.rz .rz-path__text {
+  gap: 2px;
+  min-width: 0;
+}
+.rz .rz-path__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  opacity: 0;
+}
+.rz .rz-path .radio-card:has(.rz-path__input:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+@media (max-width: 420px) {
+  .rz .rz-path__cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* DEV-001 release 4: the panel that replaces the sign-up form once the neutral answer arrives (icon tile, heading,
+   the address as typed, numbered next steps, the "No email yet?" well with the resend request, and the links). */
+.rz .rz-auth-sent {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.rz .rz-auth-sent__icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--ink);
+}
+.rz .rz-auth .rz-auth-sent h1 {
+  margin-top: -4px;
+  scroll-margin-top: 96px;
+}
+.rz .rz-auth-sent h1:focus {
+  outline: none;
+}
+.rz .rz-auth-sent__address {
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.rz .rz-auth-sent__steps {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rz .rz-auth-sent__steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.rz .rz-auth-sent__steps .sn {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1.5px var(--line-3);
+  color: var(--ink);
+}
+.rz .rz-auth-sent__help {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--paper);
+}
+.rz .rz-auth-sent__tips {
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.rz .rz-auth-sent__actions {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rz .rz-auth-sent__actions .btn-quiet {
+  padding-left: 0;
+}
+/* DEV-001 release 4 (pass 15c): with a request kept through sign-up, the way back to it once confirmed. */
+.rz .rz-auth-sent__resume {
+  display: flex;
+}
+.rz .rz-auth-sent__resume .btn {
+  width: 100%;
+}
+
+/* DEV-001 release 4: the request for another confirmation email (sign-up panel and sign-in): the button, the wait
+   in seconds beside it, and the one neutral answer below. */
+.rz .rz-resend {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rz .rz-resend__row {
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+/* The live region stays in the page (so its answer is announced) and takes no room while empty. */
+.rz .rz-resend__result:empty {
+  margin-top: -10px;
+}
+.rz .rz-resend__note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--ink-2);
+}
+.rz .rz-resend__note > .rz-icon {
+  margin-top: 2px;
+  color: var(--live-ink);
+}
+.rz .rz-resend__note[data-tone="error"] > .rz-icon {
+  color: #9b2c21;
+}
+
+/* DEV-001 release 4: the authenticator setup (account security): what an authenticator app is, the three-step
+   plan, then each numbered step: the QR code on a white tile with its quiet zone, "Open in authenticator app" on
+   phones only, the setup key in groups of four with Copy, and the 6-digit code. */
+.rz .rz-mfa__what {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--paper);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rz .rz-mfa__plan {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rz .rz-mfa__plan li,
+.rz .rz-mfa__title {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.rz .rz-mfa__plan li {
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.rz .rz-mfa__plan b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.rz .rz-mfa__plan .sn,
+.rz .rz-mfa__title .sn {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1.5px var(--line-3);
+  color: var(--ink);
+  margin-top: 1px;
+}
+.rz .rz-mfa__title .sn {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+.rz .rz-mfa__step {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.rz .rz-mfa__step:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.rz .rz-mfa__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+.rz .rz-mfa__tile {
+  align-self: flex-start;
+  padding: 12px;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px var(--line-2),
+    var(--e1);
+}
+.rz .rz-mfa__qr {
+  display: block;
+  width: 196px;
+  height: 196px;
+}
+.rz .rz-mfa__open {
+  display: none;
+  align-self: flex-start;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .rz .rz-mfa__open {
+    display: inline-flex;
+  }
+}
+.rz .rz-mfa__key {
+  gap: 8px;
+  align-items: center;
+}
+.rz .rz-mfa__keyfield {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}
+
+/* DEV-001 release 4: a button that is waiting (the resend request during its wait, a form's submit while it runs)
+   looks unavailable. */
+.rz .rz-resend .btn:disabled:not([aria-busy="true"]),
+.rz .rz-auth .btn:disabled:not([aria-busy="true"]),
+.rz .rz-mfa__step .btn:disabled:not([aria-busy="true"]) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.rz .btn[aria-busy="true"] {
+  opacity: 0.85;
+  cursor: progress;
+}
+
+/* DEV-001 release 4: a field label with an aside (the password's Show and Hide, "Forgot password?") has the same
+   weight as every other field label on the account cards. */
+.rz .rz-auth .fld > .row.between > label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* DEV-001 release 4: the sign-in security pages (authenticator setup and code confirmation): one account card on
+   the design's paper page, as wide as the setup needs and no wider. */
+.rz.rz-acard {
+  background: var(--paper);
+  min-height: 100vh;
+}
+.rz .rz-acard__wrap {
+  max-width: 620px;
+  padding: 48px 16px 80px;
+}
+.rz.rz-acard .rz-surface.panel {
+  padding: 36px 36px 30px;
+}
+.rz.rz-acard .rz-surface.panel h1 {
+  font-size: 28px;
+}
+@media (max-width: 760px) {
+  .rz .rz-acard__wrap {
+    padding: 24px 16px 56px;
+  }
+  .rz.rz-acard .rz-surface.panel {
+    padding: 24px 20px 22px;
+  }
+}
+
+/* DEV-001 release 4: the 6-digit code field is as wide as a code. */
+.rz .rz-mfa__step .inp[autocomplete="one-time-code"],
+.rz.rz-acard .inp[autocomplete="one-time-code"] {
+  max-width: 240px;
+  font-size: 18px;
+  letter-spacing: 0.18em;
+}

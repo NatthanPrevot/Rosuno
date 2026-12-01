@@ -9,6 +9,13 @@
 // sees only the messages written to them. DEV-001 pass 6: each submitted
 // request's supporting documents, each opened only through the database's
 // own authorization of that resource for this staff member.
+//
+// DEV-001 release 4 (pass 15a; HOSTED-UX-AUDIT S10, 4.2 "visually
+// connected"): the record panel in plain words (the attorney's application
+// stage, each specialization's state), links both ways (the application in
+// the review queue, the attorney's record, the catalog area), one actions
+// row whose actions confirm in the design's dialog with the message and the
+// internal note, and Technical details for the ids.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -21,6 +28,8 @@ import {
 import { STAFF_PRACTICE_AREA_SOURCES } from "../../../../../src/infrastructure/staff/staff-practice-area-adapter.ts";
 import { Disclosure } from "../../../../../src/presentation/design-system.tsx";
 import { LocalTime } from "../../../../../src/presentation/local-time.tsx";
+import { RecordReference } from "../../../../../src/presentation/record-reference.tsx";
+import { TechnicalDetails } from "../../../../../src/presentation/staff-record.tsx";
 import {
   APPROVAL_NOTE,
   EVENT_LABELS,
@@ -52,6 +61,23 @@ export const metadata: Metadata = {
 };
 
 const TITLE_ID = "staff-practice-area-title";
+
+// DEV-001 release 4 (pass 15a): the attorney's application stage and a
+// specialization's state in plain words.
+const STAGE_WORDS: Readonly<Record<string, string>> = Object.freeze({
+  applicant: "With the applicant",
+  under_review: "Under review",
+  approved: "Approved",
+  suspended: "Suspended",
+  removed: "Removed",
+});
+
+const SELECTION_WORDS: Readonly<Record<string, string>> = Object.freeze({
+  selected: "selected",
+  approved: "approved",
+  denied: "not approved",
+  removed: "removed",
+});
 
 // DEV-001 pass 6: a request's supporting documents, each with its download.
 function Documents({
@@ -194,6 +220,70 @@ export default async function StaffPracticeAreaReviewPage({
     header.decidedAt === null;
   const membershipActions =
     header.status === "authorised" || header.status === "suspended";
+  // DEV-001 release 4 (pass 15a): the actions the record's state offers, as
+  // before, in one row.
+  const actions = [
+    ...(openRequest !== null && openRequest.state === "submitted"
+      ? [
+          <ReviewForm
+            key="start_review"
+            membership={header.authorisationId}
+            request={openRequest.id}
+            action="start_review"
+          />,
+        ]
+      : []),
+    ...(openRequest !== null || bare
+      ? [
+          <ReviewForm
+            key="approve"
+            membership={header.authorisationId}
+            request={openRequest?.id ?? null}
+            action="approve"
+            subcategories={approvable}
+          />,
+        ]
+      : []),
+    ...((openRequest !== null &&
+      (openRequest.state === "submitted" ||
+        openRequest.state === "under_review")) ||
+    bare
+      ? [
+          <ReviewForm
+            key="request_information"
+            membership={header.authorisationId}
+            request={openRequest?.id ?? null}
+            action="request_information"
+          />,
+        ]
+      : []),
+    ...(openRequest !== null || bare
+      ? [
+          <ReviewForm
+            key="deny"
+            membership={header.authorisationId}
+            request={openRequest?.id ?? null}
+            action="deny"
+          />,
+        ]
+      : []),
+    ...(membershipActions
+      ? [
+          <ReviewForm
+            key={header.status === "authorised" ? "suspend" : "reinstate"}
+            membership={header.authorisationId}
+            request={null}
+            action={header.status === "authorised" ? "suspend" : "reinstate"}
+          />,
+          <ReviewForm
+            key="revoke"
+            membership={header.authorisationId}
+            request={null}
+            action="revoke"
+          />,
+        ]
+      : []),
+  ];
   return (
     <>
       <StaffHeader
@@ -207,6 +297,7 @@ export default async function StaffPracticeAreaReviewPage({
           title={`${header.practiceArea} · ${header.jurisdiction}`}
           sub={header.displayName ?? "Name not set"}
           pill={{ tone: status.tone, label: status.label }}
+          reference={<RecordReference id={header.authorisationId} />}
           back={{
             href: "/staff/verification/practice-areas",
             label: "Practice-area queue",
@@ -214,21 +305,40 @@ export default async function StaffPracticeAreaReviewPage({
         >
           {/* DEV-001 (hosted E2E D7): stays after a decided form is gone. */}
           <RecordedNotice />
+          <div className="st-links st-reclinks">
+            <a
+              className="btn btn-line btn-sm"
+              href={`/staff/verification?record=${header.attorneyId}`}
+            >
+              Open the application
+            </a>
+            <a
+              className="btn btn-line btn-sm"
+              href={`/staff/attorneys/${header.attorneyId}`}
+            >
+              Attorney record
+            </a>
+            <a
+              className="btn btn-quiet btn-sm"
+              href={`/staff/catalog?area=${header.practiceAreaId}`}
+            >
+              {`${header.practiceArea} in the catalog`}
+            </a>
+          </div>
+          <Block title="Actions">
+            {actions.length === 0 ? (
+              <p className="st-emd">
+                No decision is open on this practice area right now.
+              </p>
+            ) : (
+              <div className="st-decbtns st-actrow">{actions}</div>
+            )}
+          </Block>
           <Block title="Attorney">
             <KeyValues
               items={[
                 ["Name", header.displayName ?? "Name not set"],
-                ["Profile stage", header.profileState],
-                [
-                  "Application",
-                  <a
-                    className="link"
-                    key="application"
-                    href={`/staff/verification/${header.attorneyId}`}
-                  >
-                    Open the application review
-                  </a>,
-                ],
+                ["Application", STAGE_WORDS[header.profileState] ?? "Recorded"],
                 [
                   "Other approved practice areas",
                   header.approvedAreas.length === 0
@@ -281,7 +391,7 @@ export default async function StaffPracticeAreaReviewPage({
                     : view.selections
                         .map(
                           (s) =>
-                            `${names.get(s.subcategoryId) ?? "Unknown"} (${s.state})`,
+                            `${names.get(s.subcategoryId) ?? "Unknown"} (${SELECTION_WORDS[s.state] ?? "recorded"})`,
                         )
                         .join(", "),
                 ],
@@ -308,76 +418,6 @@ export default async function StaffPracticeAreaReviewPage({
               </p>
             </Block>
           ) : null}
-          <Block title="Actions">
-            {openRequest !== null && openRequest.state === "submitted" ? (
-              <Disclosure summary="Start review">
-                <ReviewForm
-                  membership={header.authorisationId}
-                  request={openRequest.id}
-                  action="start_review"
-                />
-              </Disclosure>
-            ) : null}
-            {(openRequest !== null &&
-              (openRequest.state === "submitted" ||
-                openRequest.state === "under_review")) ||
-            bare ? (
-              <Disclosure summary="Request more information">
-                <ReviewForm
-                  membership={header.authorisationId}
-                  request={openRequest?.id ?? null}
-                  action="request_information"
-                />
-              </Disclosure>
-            ) : null}
-            {openRequest !== null || bare ? (
-              <>
-                <Disclosure summary="Approve">
-                  <ReviewForm
-                    membership={header.authorisationId}
-                    request={openRequest?.id ?? null}
-                    action="approve"
-                    subcategories={approvable}
-                  />
-                </Disclosure>
-                <Disclosure summary="Deny">
-                  <ReviewForm
-                    membership={header.authorisationId}
-                    request={openRequest?.id ?? null}
-                    action="deny"
-                  />
-                </Disclosure>
-              </>
-            ) : null}
-            {membershipActions ? (
-              <>
-                {header.status === "authorised" ? (
-                  <Disclosure summary="Suspend">
-                    <ReviewForm
-                      membership={header.authorisationId}
-                      request={null}
-                      action="suspend"
-                    />
-                  </Disclosure>
-                ) : (
-                  <Disclosure summary="Reinstate">
-                    <ReviewForm
-                      membership={header.authorisationId}
-                      request={null}
-                      action="reinstate"
-                    />
-                  </Disclosure>
-                )}
-                <Disclosure summary="Revoke">
-                  <ReviewForm
-                    membership={header.authorisationId}
-                    request={null}
-                    action="revoke"
-                  />
-                </Disclosure>
-              </>
-            ) : null}
-          </Block>
           <Block title="Requests">
             {view.requests.length === 0 ? (
               <p className="sm">No requests with a dossier.</p>
@@ -406,9 +446,25 @@ export default async function StaffPracticeAreaReviewPage({
               none="Nothing has happened yet."
               items={view.events.map((event) => ({
                 key: event.id,
-                at: <LocalTime at={event.occurredAt} style="datetime" />,
+                at: <LocalTime at={event.occurredAt} style="day-time" />,
                 text: `${EVENT_LABELS[event.type]} (${STAFF_ACTOR_LABELS[event.actor]})${event.message === null ? "" : ` — ${event.message}`}`,
               }))}
+            />
+          </Block>
+          <Block>
+            <TechnicalDetails
+              items={[
+                ["Membership", header.authorisationId],
+                ["Attorney profile", header.attorneyId],
+                ["Practice area", header.practiceAreaId],
+                ...view.requests.map(
+                  (request) =>
+                    [
+                      `${REQUEST_KIND_LABELS[request.kind]} request`,
+                      request.id,
+                    ] as const,
+                ),
+              ]}
             />
           </Block>
         </RecordPanel>

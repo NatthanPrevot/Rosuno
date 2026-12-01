@@ -28,6 +28,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 
+import { DEVELOPMENT_TEST_DEFINITIONS } from "../src/application/development-test-configuration.ts";
+import {
+  createPolicyVersion,
+  DEVELOPMENT_PARAMETERS_INCOMPLETE,
+} from "../src/application/staff-configuration.ts";
 import {
   addAssessment,
   addGate,
@@ -36,11 +41,13 @@ import {
   addPolicyType,
   addPolicyVersion,
   addPracticeArea,
+  addQuestionSet,
   addReviewIntake,
   addStaff,
   addSubcategory,
   configurationSources,
   createWorld,
+  form,
   grant,
   production,
   stamp,
@@ -102,12 +109,21 @@ const CONFIGURATION_FILES = [
   // DEV-001: the owner's UI/UX design's staff workspace frame (a server
   // layout) and its navigation (a client module the layout alone imports).
   "app/staff/layout.tsx",
+  // DEV-001 release 4 (pass 15a): the Marketplace's tables and record
+  // panels (a server module the catalog, jurisdiction and launch pages draw
+  // with what their own use cases answered).
+  "app/staff/marketplace.tsx",
   "app/staff/navigation.tsx",
   "app/staff/outcome.tsx",
   "app/staff/page.tsx",
   "app/staff/policies/[version]/page.tsx",
   "app/staff/policies/forms.tsx",
   "app/staff/policies/page.tsx",
+  // DEV-001 release 4 (pass 15b): the structured settings editor (a client
+  // module the policy forms draw) and the policy pages' shared parts (a
+  // server module drawing what the pages' own use cases answered).
+  "app/staff/policies/parameter-editor.tsx",
+  "app/staff/policies/policy-parts.tsx",
 ];
 
 // MVP-001 S11: the completion workspaces' staff files.
@@ -182,11 +198,12 @@ const APPEARANCE_STAFF_FILES = [
 ];
 
 // Each list page: its use case. Each reads exactly one query value, page.
+// DEV-001 release 4 (pass 15a): the catalog and jurisdiction lists read one
+// more (TWO_VALUE_LIST_PAGES).
+// DEV-001 release 4 (pass 15b): the policy list reads three more, its
+// filters (checked on their own below).
 const LIST_PAGES = {
-  "app/staff/policies/page.tsx": "resolvePolicyWorkspace",
-  "app/staff/jurisdictions/page.tsx": "resolveJurisdictionList",
   "app/staff/launch/page.tsx": "resolveLaunchList",
-  "app/staff/catalog/page.tsx": "resolveCatalog",
   "app/staff/capabilities/page.tsx": "resolveCapabilityAdministration",
   "app/staff/intake-configuration/page.tsx": "resolveIntakeConfiguration",
 };
@@ -454,6 +471,108 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
     codeOf(read("app/staff/page.tsx")),
     /searchParams|params/,
   );
+  // DEV-001 release 4 (pass 15a): the catalog also reads which area's record
+  // is open (matched against the areas its own use case listed) and the
+  // jurisdiction list whether the "Add a jurisdiction" panel is open (one
+  // fixed value); each hands page unread to its use case.
+  for (const [file, resolver, second] of [
+    ["app/staff/catalog/page.tsx", "resolveCatalog", "area"],
+    ["app/staff/jurisdictions/page.tsx", "resolveJurisdictionList", "add"],
+  ]) {
+    const code = codeOf(read(file));
+    assert.equal(code.match(/\bsearchParams\b/g)?.length, 3, file);
+    assert.ok(
+      code.includes(
+        `readonly searchParams: Promise<{\n    readonly page?: string | string[];\n    readonly ${second}?: string | string[];\n  }>;`,
+      ),
+      file,
+    );
+    assert.ok(
+      code.includes(`const { page, ${second} } = await searchParams;`),
+      file,
+    );
+    assert.match(
+      code.replace(/\s+/g, " "),
+      new RegExp(
+        `const view = await ${resolver}\\( ?STAFF_CONFIGURATION_SOURCES, page,? ?\\);`,
+      ),
+      file,
+    );
+    assert.doesNotMatch(code, /\bparams\b/, file);
+  }
+  assert.ok(
+    codeOf(read("app/staff/jurisdictions/page.tsx")).includes(
+      'const adding = add === "jurisdiction";',
+    ),
+  );
+  assert.ok(
+    codeOf(read("app/staff/catalog/page.tsx")).includes(
+      ": (view.areas.find((candidate) => candidate.id === wanted) ?? wanted);",
+    ),
+  );
+  {
+    const marketplace = read("app/staff/marketplace.tsx");
+    assert.doesNotMatch(marketplace, /["']use (?:client|server)["']/);
+    assert.doesNotMatch(
+      codeOf(marketplace).replace(
+        /style="(?:datetime|day-time|date|month-time)"/g,
+        "",
+      ),
+      FORBIDDEN_IN_PAGES,
+    );
+    assert.doesNotMatch(
+      codeOf(marketplace),
+      /searchParams|\bparams\b|STAFF_CONFIGURATION_SOURCES|await /,
+    );
+  }
+  // DEV-001 release 4 (pass 15b): the policy list reads exactly four query
+  // values, page and its three filters, in exactly these three places, and
+  // hands them unread to its use case, which checks each against what it
+  // offers.
+  {
+    const file = "app/staff/policies/page.tsx";
+    const code = codeOf(read(file));
+    assert.equal(code.match(/\bsearchParams\b/g)?.length, 3, file);
+    assert.ok(
+      code.includes(
+        "readonly searchParams: Promise<{\n    readonly page?: Query;\n    readonly type?: Query;\n    readonly scope?: Query;\n    readonly status?: Query;\n  }>;",
+      ),
+      file,
+    );
+    assert.ok(code.includes("type Query = string | string[] | undefined;"));
+    assert.ok(
+      code.includes(
+        "const { page, type, scope, status } = await searchParams;",
+      ),
+      file,
+    );
+    assert.match(
+      code.replace(/\s+/g, " "),
+      /const view = await resolvePolicyWorkspace\( ?STAFF_CONFIGURATION_SOURCES, page, \{ type, scope, status,? \},? ?\);/,
+      file,
+    );
+    assert.doesNotMatch(code, /\bparams\b/, file);
+  }
+  // The editor is a client module that reaches no infrastructure; the
+  // shared parts are a server module that reads nothing of the request.
+  {
+    const editor = read("app/staff/policies/parameter-editor.tsx");
+    assert.match(editor, /^"use client";\n/);
+    assert.ok(
+      importsOf(editor).every((s) => !/infrastructure|provisioning/.test(s)),
+    );
+    assert.doesNotMatch(
+      codeOf(editor),
+      /\bstyle=|dangerouslySetInnerHTML|innerHTML|\.rpc\(|process\.env|fetch\(/,
+    );
+    const parts = read("app/staff/policies/policy-parts.tsx");
+    assert.doesNotMatch(parts, /["']use (?:client|server)["']/);
+    assert.doesNotMatch(codeOf(parts), FORBIDDEN_IN_PAGES);
+    assert.doesNotMatch(
+      codeOf(parts),
+      /searchParams|\bparams\b|STAFF_CONFIGURATION_SOURCES|await /,
+    );
+  }
   for (const [file, resolver] of Object.entries(LIST_PAGES)) {
     const code = codeOf(read(file));
     assert.equal(code.match(/\bsearchParams\b/g)?.length, 3, file);
@@ -676,7 +795,13 @@ test("SR-3. no configuration value, jurisdiction, or payment term is written int
       file,
     );
     assert.doesNotMatch(code, /\bfee\b|stripe|payment|price/i, file);
-    assert.doesNotMatch(code, /\bstyle=/, file);
+    // DEV-001 release 4 (pass 15a): LocalTime's own style prop (a format
+    // name) is not an inline style.
+    assert.doesNotMatch(
+      code.replace(/style="(?:datetime|day-time|date|month-time)"/g, ""),
+      /\bstyle=/,
+      file,
+    );
   }
 });
 
@@ -713,6 +838,10 @@ const delegate = new Proxy({}, { get: (_t, key) => wiring.sources[key] });
 export const STAFF_CONFIGURATION_SOURCES = delegate;
 export const STAFF_VERIFICATION_SOURCES = delegate;
 export const ADMINISTRATION_SOURCES = delegate;
+// DEV-001 release 4 (pass 15a): the verification record's photo and
+// public-profile reads, answering nothing usable here.
+export const ATTORNEY_PHOTO_SOURCES = Object.freeze({});
+export const DISCOVERY_SOURCES = Object.freeze({ reads: async () => null });
 // DEV-001 pass 6: the staff dashboard's reads, given by the test.
 export const STAFF_DASHBOARD_SOURCES = {
   get staff() { return delegate; },
@@ -829,7 +958,11 @@ function targetOf(from, specifier) {
     // DEV-001: the Attorneys list's administration sources (SR-14).
     path === "src/infrastructure/staff/operations-adapter.ts" ||
     // DEV-001 pass 6: the staff dashboard's sources.
-    path === "src/infrastructure/staff/staff-dashboard-adapter.ts"
+    path === "src/infrastructure/staff/staff-dashboard-adapter.ts" ||
+    // DEV-001 release 4 (pass 15a): the verification record's photo and
+    // public-profile reads (the queue opens a record beside its list).
+    path === "src/infrastructure/professional/attorney-photo-adapter.ts" ||
+    path === "src/infrastructure/discovery/discovery-adapter.ts"
   ) {
     return target("wiring.mjs");
   }
@@ -1065,7 +1198,10 @@ test("SR-6. development configuration is offered and marked only where the datab
     firstPage,
   );
   assert.equal(productionView.html.includes('name="development_only"'), false);
-  assert.ok(productionView.html.includes("<form"));
+  // DEV-001 release 4 (pass 15b): the page also holds the list's filters, a
+  // GET search form that changes nothing; the creation form is still there.
+  assert.ok(productionView.html.includes('name="policy_type"'));
+  assert.ok(productionView.html.includes('name="parameters"'));
   // The existing development configuration row stays marked as such.
   assert.ok(productionView.text.includes("Development configuration"));
   w.deployment_environment = null;
@@ -1075,7 +1211,24 @@ test("SR-6. development configuration is offered and marked only where the datab
     firstPage,
   );
   assert.ok(unrecorded.text.includes("Policy changes are refused"));
-  assert.equal(unrecorded.html.includes("<form"), false);
+  // DEV-001 release 4 (pass 15b): nothing but the filters' GET search form,
+  // which posts nothing and holds only the three filter selects.
+  const searches = [
+    ...unrecorded.html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/g),
+  ].map((m) => m[0]);
+  assert.equal(searches.length, 1);
+  assert.match(
+    searches[0],
+    /^<form class="st-pol-filters" role="search" aria-label="Filter policy versions" action="\/staff\/policies" method="get">/,
+  );
+  assert.deepEqual(
+    [...searches[0].matchAll(/name="([^"]+)"/g)].map((m) => m[1]),
+    ["type", "scope", "status"],
+  );
+  assert.equal(
+    unrecorded.html.replace(searches[0], "").includes("<form"),
+    false,
+  );
 });
 
 test("SR-7. a policy version offers only the changes its state allows; a scoped caller sees only its own scope; the catalog is refused without the global grant", async () => {
@@ -1125,15 +1278,33 @@ test("SR-7. a policy version offers only the changes its state allows; a scoped 
     sources(w, admin),
     firstPage,
   );
-  assert.ok(adminCatalog.text.includes("Add a practice area"));
+  // DEV-001 release 4 (pass 15a): the catalog is a table; "New practice
+  // area" and each area open their panel beside it (?area=).
+  assert.ok(adminCatalog.text.includes("New practice area"));
+  assert.ok(adminCatalog.hrefs.includes(`/staff/catalog?area=${area}`));
+  assert.ok(adminCatalog.hrefs.includes("/staff/catalog?area=new"));
+  assert.equal(adminCatalog.text.includes("Synthetic sub off"), false);
+  const newArea = await render(
+    "app/staff/catalog/page.tsx",
+    sources(w, admin),
+    { searchParams: Promise.resolve({ area: "new" }) },
+  );
+  assert.ok(newArea.text.includes("Add practice area"));
   // DEV-001 pass 6: each listed area's subcategories, their changes and
-  // their creation form.
-  assert.ok(adminCatalog.text.includes("Synthetic area 1: 1 subcategory"));
-  assert.ok(adminCatalog.text.includes("Synthetic sub off"));
-  assert.ok(adminCatalog.text.includes("Switch on"));
-  assert.ok(adminCatalog.text.includes("Require approval"));
-  assert.ok(adminCatalog.text.includes("Add subcategory"));
-  assert.equal(adminCatalog.html.includes("style="), false);
+  // their creation form (in the area's record panel).
+  const areaRecord = await render(
+    "app/staff/catalog/page.tsx",
+    sources(w, admin),
+    { searchParams: Promise.resolve({ area }) },
+  );
+  assert.ok(areaRecord.text.includes("Focus items (subcategories)"));
+  assert.ok(areaRecord.text.includes("Synthetic sub off"));
+  assert.ok(areaRecord.text.includes("Switch on"));
+  assert.ok(areaRecord.text.includes("Require approval"));
+  assert.ok(areaRecord.text.includes("Add subcategory"));
+  for (const html of [adminCatalog.html, newArea.html, areaRecord.html]) {
+    assert.equal(html.includes("style="), false);
+  }
 });
 
 test("SR-8. launch offers gate changes and authorization only to their own capability holders, and nobody is offered a grant to themselves", async () => {
@@ -1150,7 +1321,19 @@ test("SR-8. launch offers gate changes and authorization only to their own capab
     props,
   );
   assert.ok(asLauncher.text.includes("Grant launch authorization"));
-  assert.equal(asLauncher.text.includes("Define a launch gate"), false);
+  // DEV-001 release 4 (pass 15a): a gate change is not offered to the
+  // launcher: it is shown only as not available, with the reason, and no
+  // gate field of any kind is rendered.
+  assert.equal(
+    asLauncher.html.includes("<summary>Define a launch gate</summary>"),
+    false,
+  );
+  assert.ok(
+    asLauncher.text.includes(
+      "Not available yet — you don't have permission to manage this jurisdiction's configuration.",
+    ),
+  );
+  assert.equal(asLauncher.html.includes('name="gate_code"'), false);
   assert.equal(asLauncher.html.includes('name="evaluation_status"'), false);
   assert.ok(asLauncher.text.includes("0 of 1"));
   const asAdmin = await render(
@@ -1158,7 +1341,7 @@ test("SR-8. launch offers gate changes and authorization only to their own capab
     sources(w, admin),
     props,
   );
-  assert.ok(asAdmin.text.includes("Define a launch gate"));
+  assert.ok(asAdmin.html.includes("<summary>Define a launch gate</summary>"));
   assert.ok(asAdmin.html.includes('name="evaluation_status"'));
   const self = await render(
     "app/staff/capabilities/[member]/page.tsx",
@@ -1198,21 +1381,25 @@ test("SR-9. D-4: the verification queue page links to its neighbouring pages (DE
   // DEV-001: the owner's UI/UX design reaches the other staff tools through
   // the staff layout's navigation (SR-13), so the queue page itself links
   // only its rows and its neighbouring pages.
-  // DEV-001 (journey fixes, S-APP-1): and the design's stage tabs (Under
-  // review, the default, first).
+  // DEV-001 (journey fixes, S-APP-1): and the design's stage tabs.
+  // DEV-001 release 4 (pass 15a): in the design's order (All first; Under
+  // review stays the default), and each row opens its record in the panel
+  // beside the list (?record=), keeping the tab and page.
+  const isRow = (h) => /[?&]record=/.test(h);
   assert.deepEqual(
-    first.hrefs.filter((h) => !/^\/staff\/verification\/.+/.test(h)),
+    first.hrefs.filter((h) => !isRow(h)),
     [
+      "/staff/verification?stage=all",
       "/staff/verification",
       "/staff/verification?stage=applicant",
       "/staff/verification?stage=approved",
       "/staff/verification?stage=suspended",
-      "/staff/verification?stage=all",
       "/staff/verification?page=2",
     ],
   );
   assert.equal(
-    first.hrefs.filter((h) => /^\/staff\/verification\/.+/.test(h)).length,
+    first.hrefs.filter((h) => /^\/staff\/verification\?record=.+$/.test(h))
+      .length,
     25,
   );
   const second = await render(
@@ -1224,7 +1411,9 @@ test("SR-9. D-4: the verification queue page links to its neighbouring pages (DE
   assert.ok(second.hrefs.includes("/staff/verification"));
   assert.equal(second.hrefs.includes("/staff/verification?page=3"), false);
   assert.equal(
-    second.hrefs.filter((h) => /^\/staff\/verification\/.+/.test(h)).length,
+    second.hrefs.filter((h) =>
+      /^\/staff\/verification\?page=2&(?:amp;)?record=.+$/.test(h),
+    ).length,
     5,
   );
   // A page value the server does not accept shows the first page.
@@ -1390,12 +1579,20 @@ test("SR-12. MVP-001 S3 part 2: the jurisdiction assessment review lists the Int
   );
   assert.deepEqual(view.log, ["connection"]);
   assert.ok(view.metadata.robots.index === false);
-  assert.ok(view.text.includes(`Intake ${several.id}`));
+  // DEV-001 release 4 (pass 15a): each Intake as a legal matter by its short
+  // reference (the full id only under Technical details), its basis in
+  // words.
+  const ref = (id) =>
+    `${id.replace(/-/g, "").slice(0, 4)}-${id.replace(/-/g, "").slice(4, 8)}`.toUpperCase();
+  assert.ok(view.text.includes(`Legal matter · Ref. ${ref(several.id)}`));
+  assert.equal(view.text.includes(`Intake ${several.id}`), false);
   assert.ok(view.text.includes("Several jurisdictions named; none is chosen"));
-  assert.ok(view.text.includes("Synthetic SYN_A (SYN_A)"));
+  // DEV-001 pass 15c: the jurisdiction by its name, never its code.
+  assert.ok(view.text.includes("Synthetic SYN_A"));
+  assert.equal(view.text.includes("(SYN_A)"), false);
   assert.ok(view.text.includes("Not reviewed"));
   assert.ok(view.text.includes("Not confirmed"));
-  assert.ok(view.text.includes("By you at"));
+  assert.ok(view.text.includes("By you ·"));
   assert.ok(view.text.includes("never decides which law applies"));
   // Exactly the two decision forms of the one unreviewed assessment.
   assert.equal(view.html.match(/<form/g).length, 2);
@@ -1424,7 +1621,7 @@ test("SR-12. MVP-001 S3 part 2: the jurisdiction assessment review lists the Int
     sources(w, admin),
     { searchParams: Promise.resolve({ group: "unnamed" }) },
   );
-  assert.ok(unnamed.text.includes(`Intake ${none.id}`));
+  assert.ok(unnamed.text.includes(`Legal matter · Ref. ${ref(none.id)}`));
   assert.ok(unnamed.text.includes("No jurisdiction named"));
   assert.ok(unnamed.text.includes("there is nothing to review"));
   assert.equal(unnamed.html.includes("<form"), false);
@@ -1534,12 +1731,14 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
   const full = await renderLayout(sources(w, admin), "/staff/launch");
   // DEV-001 pass 7: the layout asks the gate (without redirecting) first.
   assert.deepEqual(full.log, ["connection", "gate"]);
+  // DEV-001 release 4 (pass 15a): Marketplace opens its first view in the
+  // design's order, Practice areas.
   assert.deepEqual(nav(full.html), [
     "/staff",
     "/staff/policies",
     "/staff/attorneys",
     "/staff/verification",
-    "/staff/jurisdictions",
+    "/staff/catalog",
     "/staff/capabilities",
   ]);
   assert.deepEqual(full.hrefs, [
@@ -1563,13 +1762,13 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
   assert.equal(full.html.match(/aria-current="page"/g).length, 2);
   assert.ok(
     full.html.includes(
-      'class="w-ni on" href="/staff/jurisdictions" aria-current="page"',
+      'class="w-ni on" href="/staff/catalog" aria-current="page"',
     ),
   );
   assert.deepEqual(tabs(full.html), [
+    "/staff/catalog",
     "/staff/jurisdictions",
     "/staff/launch",
-    "/staff/catalog",
     "/staff/intake-configuration",
     "/staff/jurisdiction-review",
   ]);
@@ -1843,4 +2042,411 @@ test("SR-14. DEV-001: the Attorneys list shows the attorney records only to hold
   );
   assert.equal(code.match(/await /g).length, 4);
   assert.doesNotMatch(code, /\bparams\b|STAFF_CONFIGURATION_SOURCES/);
+});
+
+// ---------------------------------------------------------------------------
+// DEV-001 release 4 (pass 15b): the structured policy settings editor, the
+// version page's summary, difference and history, and the list's filters.
+// ---------------------------------------------------------------------------
+
+const hiddenParameters = (html) => {
+  const found = [
+    ...html.matchAll(/<input type="hidden" name="parameters" value="([^"]*)"/g),
+  ].map((m) =>
+    m[1]
+      .replaceAll("&quot;", '"')
+      .replaceAll("&#x27;", "'")
+      .replaceAll("&lt;", "<")
+      .replaceAll("&gt;", ">")
+      .replaceAll("&amp;", "&"),
+  );
+  return found;
+};
+
+async function editorHtml(props) {
+  const editor = await page("app/staff/policies/parameter-editor.tsx");
+  return renderToStaticMarkup(
+    createElement(editor.ParameterEditor, {
+      idPrefix: "t",
+      areas: [{ code: "synthetic_area", name: "Synthetic area" }],
+      ...props,
+    }),
+  );
+}
+
+test("SR-15. the settings editor posts exactly the stored settings it was given (every development test definition, unknown keys included), as the one hidden parameters field", async () => {
+  for (const d of DEVELOPMENT_TEST_DEFINITIONS) {
+    const html = await editorHtml({
+      typeCode: d.policyTypeCode,
+      jurisdictionScoped: d.scope === "jurisdiction",
+      initial: d.parameters,
+    });
+    const posted = hiddenParameters(html);
+    assert.equal(posted.length, 1, d.key);
+    assert.deepEqual(JSON.parse(posted[0]), d.parameters, d.key);
+    assert.equal(html.includes("style="), false, d.key);
+    const defined =
+      d.policyTypeCode !== "payment" &&
+      d.policyTypeCode !== "cancellation" &&
+      d.policyTypeCode !== "refund";
+    assert.equal(html.includes("Settings not defined yet"), !defined, d.key);
+    if (defined) {
+      assert.ok(html.includes("Ready for approval"), d.key);
+    }
+    // The JSON is only under Technical details › Advanced.
+    const technical = html.indexOf("<summary>Technical details</summary>");
+    assert.ok(technical > 0, d.key);
+    assert.ok(html.indexOf("Advanced: the settings as JSON") > technical);
+  }
+  // Settings the descriptor does not describe are kept as they are.
+  const referral = {
+    outcome_codes: ["synthetic_closed"],
+    synthetic_kept: { a: [1, 2] },
+  };
+  const open = await editorHtml({
+    typeCode: "referral",
+    jurisdictionScoped: true,
+    initial: referral,
+  });
+  assert.deepEqual(JSON.parse(hiddenParameters(open)[0]), referral);
+  assert.ok(open.includes("Other settings, kept as they are"));
+  const complaint = {
+    category_codes: ["synthetic_category"],
+    resolution_codes: ["synthetic_resolution"],
+    synthetic_extra: true,
+  };
+  const exact = await editorHtml({
+    typeCode: "complaint",
+    jurisdictionScoped: true,
+    initial: complaint,
+  });
+  assert.deepEqual(JSON.parse(hiddenParameters(exact)[0]), complaint);
+  assert.ok(exact.includes("Settings this policy type doesn&#x27;t accept"));
+});
+
+test("SR-16. a new version's editor starts with nothing chosen: no amount, no list, no checked choice, no wording; only the fixed format markers are posted", async () => {
+  for (const [type, scoped, posted] of [
+    ["fee", true, {}],
+    ["fee", false, {}],
+    ["scheduling", true, {}],
+    ["eligibility", true, { schema: "rosuno.attorney_eligibility.v1" }],
+    [
+      "practice_area_request",
+      false,
+      { schema: "rosuno.practice_area_request.v1" },
+    ],
+    ["profile_photo", false, { schema: "rosuno.profile_photo.v1" }],
+    ["payment_flow", true, {}],
+    ["engagement", true, {}],
+    ["notification", false, {}],
+    ["complaint", true, {}],
+    ["referral", true, {}],
+    ["bookability", false, {}],
+    ["payment", true, {}],
+  ]) {
+    const html = await editorHtml({
+      typeCode: type,
+      jurisdictionScoped: scoped,
+      initial: null,
+    });
+    assert.deepEqual(JSON.parse(hiddenParameters(html)[0]), posted, type);
+    assert.equal(/\schecked=""/.test(html), false, type);
+    // Every visible entry is empty: only the hidden field holds a value.
+    for (const [input] of html.matchAll(/<input\b[^>]*>/g)) {
+      if (!input.includes('type="hidden"')) {
+        assert.match(input, /value=""|^(?!.*value=)/, `${type}: ${input}`);
+      }
+    }
+    for (const [select] of html.matchAll(/<select\b[\s\S]*?<\/select>/g)) {
+      const chosen = select.match(/<option[^>]*selected=""[^>]*>([^<]*)</);
+      if (chosen !== null && !select.includes('aria-label="Unit"')) {
+        assert.match(chosen[1], /^Choose/, `${type}: ${chosen[1]}`);
+      }
+    }
+    assert.equal(
+      /<textarea[^>]*>[^<]+<\/textarea>/.test(
+        html.replace(/<details class="st-tech">[\s\S]*$/, ""),
+      ),
+      false,
+      type,
+    );
+  }
+  const scheduling = await editorHtml({
+    typeCode: "scheduling",
+    jurisdictionScoped: true,
+    initial: null,
+  });
+  assert.ok(scheduling.includes('placeholder="Not set"'));
+  assert.ok(scheduling.includes("Leave empty for Not set."));
+});
+
+test("SR-17. the version page shows the settings in words, the regulatory mode, the superseded version as a link with the changes against it and the policy's other versions; the JSON only under Technical details", async () => {
+  const { w, a, admin } = world();
+  addPolicyType(w, "fee", "Fee");
+  const fee = DEVELOPMENT_TEST_DEFINITIONS.find((d) => d.key === "fee");
+  const before = addPolicyVersion(w, {
+    policy_type_code: "fee",
+    jurisdiction_id: a,
+    version_label: "synthetic fee v1",
+    parameters: fee.parameters,
+    status: "approved",
+    effective_from: stamp(w.now - 86_400_000),
+  });
+  const changed = JSON.parse(JSON.stringify(fee.parameters));
+  changed.client_fee.maximum_minor = null;
+  changed.rounding = "up";
+  const after = addPolicyVersion(w, {
+    policy_type_code: "fee",
+    jurisdiction_id: a,
+    version_label: "synthetic fee v2",
+    parameters: changed,
+    supersedes_policy_version_id: before.id,
+  });
+  addPolicyVersion(w, {
+    policy_type_code: "fee",
+    jurisdiction_id: null,
+    version_label: "synthetic fee other scope",
+    parameters: {},
+  });
+  const view = await render(
+    "app/staff/policies/[version]/page.tsx",
+    sources(w, admin),
+    { params: Promise.resolve({ version: after.id }) },
+  );
+  assert.ok(
+    view.text.includes("Client fee $0.50 + 2.5%, minimum $1.00, no maximum"),
+  );
+  assert.ok(view.text.includes("Rounding of percentage amounts Round up"));
+  assert.ok(view.text.includes("Regulatory mode None (the whole scope)"));
+  assert.ok(view.hrefs.includes(`/staff/policies/${before.id}`));
+  assert.ok(view.text.includes("Changes from synthetic fee v1"));
+  assert.ok(
+    view.text.includes("Client fee › Maximum $20.00 No maximum"),
+    view.text,
+  );
+  assert.ok(view.text.includes("Versions of this policy"));
+  assert.ok(view.text.includes("synthetic fee v2 · this version"));
+  assert.equal(view.text.includes("synthetic fee other scope"), false);
+  assert.ok(view.text.includes("Ready for approval"));
+  // The JSON is only inside Technical details.
+  const technical = view.html.indexOf("<summary>Technical details</summary>");
+  assert.ok(view.html.indexOf('id="policy-parameters"') > technical);
+  assert.equal(view.html.slice(0, technical).includes("basis_points"), false);
+  // The revision form's editor posts the stored settings unchanged.
+  const posted = hiddenParameters(view.html);
+  assert.ok(posted.length >= 2);
+  for (const value of posted) {
+    assert.deepEqual(JSON.parse(value), changed);
+  }
+  assert.equal(view.html.includes("style="), false);
+});
+
+test("SR-18. the list's filters narrow the caller's own rows by type, scope and status; an unknown value filters nothing; the pager keeps the filters", async () => {
+  const { w, a, admin, scoped } = world();
+  addPolicyType(w, "fee", "Fee");
+  const feeA = addPolicyVersion(w, {
+    policy_type_code: "fee",
+    jurisdiction_id: a,
+  });
+  const feeGlobal = addPolicyVersion(w, {
+    policy_type_code: "fee",
+    jurisdiction_id: null,
+  });
+  const other = addPolicyVersion(w, { jurisdiction_id: a, status: "approved" });
+  const dev = addPolicyVersion(w, {
+    jurisdiction_id: a,
+    development_only: true,
+    effective_from: stamp(w.now - 1000),
+  });
+  const list = async (who, searchParams) =>
+    render("app/staff/policies/page.tsx", sources(w, who), {
+      searchParams: Promise.resolve(searchParams),
+    });
+  const ids = (view) =>
+    view.hrefs
+      .filter((h) => /^\/staff\/policies\/[0-9a-f-]{36}$/.test(h))
+      .map((h) => h.slice("/staff/policies/".length))
+      .sort();
+  assert.deepEqual(
+    ids(await list(admin, { type: "fee" })),
+    [feeA.id, feeGlobal.id].sort(),
+  );
+  assert.deepEqual(ids(await list(admin, { type: "fee", scope: "global" })), [
+    feeGlobal.id,
+  ]);
+  assert.deepEqual(ids(await list(admin, { status: "approved" })), [other.id]);
+  assert.deepEqual(ids(await list(admin, { status: "development" })), [dev.id]);
+  assert.deepEqual(
+    ids(await list(admin, { status: "draft" })),
+    [feeA.id, feeGlobal.id].sort(),
+  );
+  // Unknown values filter nothing.
+  assert.deepEqual(
+    ids(await list(admin, { type: "nonsense", scope: "x", status: "y" })),
+    [feeA.id, feeGlobal.id, other.id, dev.id].sort(),
+  );
+  // A scoped caller's filter never widens its rows.
+  assert.deepEqual(ids(await list(scoped, { type: "fee" })), [feeA.id]);
+  const view = await list(admin, { type: "fee" });
+  assert.ok(view.html.includes('<option value="fee" selected="">Fee</option>'));
+  assert.ok(view.hrefs.includes("/staff/policies"));
+});
+
+test("SR-19. a development configuration whose settings the database's approval check would refuse is refused before anything is sent; a complete one is sent exactly as entered", async () => {
+  const { w, a, admin } = world();
+  addPolicyType(w, "scheduling", "Scheduling");
+  const count = w.writes.length;
+  const refusedState = await createPolicyVersion(
+    sources(w, admin),
+    form({
+      policy_type: "scheduling",
+      scope: a,
+      regulatory_mode: "",
+      version_label: "synthetic dev",
+      parameters: JSON.stringify({ pending_hold_cap: 0 }),
+      effective_from: "2026-11-20T10:00",
+      effective_until: "",
+      development_only: "yes",
+    }),
+  );
+  assert.equal(refusedState.status, "invalid");
+  assert.equal(
+    refusedState.fieldErrors.parameters[0],
+    DEVELOPMENT_PARAMETERS_INCOMPLETE,
+  );
+  assert.match(
+    refusedState.fieldErrors.parameters[1],
+    /Most held times waiting at once/,
+  );
+  assert.equal(w.writes.length, count);
+  const settings = { pending_hold_cap: 5, synthetic_kept: "x" };
+  const sentState = await createPolicyVersion(
+    sources(w, admin),
+    form({
+      policy_type: "scheduling",
+      scope: a,
+      regulatory_mode: "",
+      version_label: "synthetic dev 2",
+      parameters: JSON.stringify(settings),
+      effective_from: "2026-11-20T10:00",
+      effective_until: "",
+      development_only: "yes",
+    }),
+  );
+  assert.equal(sentState.status, "recorded");
+  assert.deepEqual(w.writes.at(-1).args[0].parameters, settings);
+  // A draft is never refused for its settings (the database checks them at
+  // approval).
+  const draftState = await createPolicyVersion(
+    sources(w, admin),
+    form({
+      policy_type: "scheduling",
+      scope: a,
+      regulatory_mode: "",
+      version_label: "synthetic draft",
+      parameters: JSON.stringify({ pending_hold_cap: 0 }),
+      effective_from: "",
+      effective_until: "",
+    }),
+  );
+  assert.equal(draftState.status, "recorded");
+});
+
+test("SR-20. Forms & intake: the builder lists the version in force, posts only the version key and the canonical definition to the existing publication, says the intake rules before publishing, and previews with the client's renderer outside the form", async () => {
+  const { w, admin } = world();
+  addQuestionSet(w, 1);
+  const latest = addQuestionSet(w, 2);
+  const view = await render(
+    "app/staff/intake-configuration/page.tsx",
+    sources(w, admin),
+    firstPage,
+  );
+  assert.ok(view.text.includes("Client intake"));
+  assert.ok(view.text.includes("Synthetic practice-area prompt"));
+  assert.ok(view.text.includes("Synthetic choice prompt"));
+  assert.ok(
+    view.text.includes(
+      "A new substantive question, or any question about other parties, needs the owner's authorization before it is published (intake rules).",
+    ),
+  );
+  assert.ok(view.text.includes("Publish new version…"));
+  // The one form posts exactly two named fields: the key made from the
+  // current one, and the definition, unchanged until edited.
+  const forms = [...view.html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/g)].map(
+    (m) => m[0],
+  );
+  assert.equal(forms.length, 1);
+  assert.deepEqual(
+    [...forms[0].matchAll(/name="([^"]+)"/g)].map((m) => m[1]),
+    ["version_key", "definition"],
+  );
+  assert.ok(forms[0].includes('name="version_key" value="synthetic-v3"'));
+  const posted = /name="definition" value="([^"]*)"/
+    .exec(forms[0])[1]
+    .replaceAll("&quot;", '"')
+    .replaceAll("&amp;", "&");
+  assert.deepEqual(JSON.parse(posted), latest.definition);
+  // The JSON is shown only under Technical details.
+  const technical = forms[0].indexOf("<summary>Technical details</summary>");
+  assert.ok(forms[0].indexOf("The definition as JSON") > technical);
+  // The preview is drawn with the client's question renderer, inert and
+  // outside the form (its fields are never posted).
+  const preview = view.html.slice(view.html.indexOf("What the client sees"));
+  assert.match(preview, /<fieldset class="st-ib-frame" disabled="">/);
+  assert.ok(preview.includes("Synthetic not sure"));
+  assert.ok(preview.includes("Synthetic two"));
+  assert.equal(view.html.includes("style="), false);
+  // Nothing published yet: an empty builder (no question, no wording).
+  const empty = createWorld();
+  addJurisdiction(empty, 1, "SYN_A");
+  const owner = addStaff(empty, 10);
+  grant(empty, owner.userId, "manage_intake_configuration");
+  const first = await render(
+    "app/staff/intake-configuration/page.tsx",
+    sources(empty, owner),
+    firstPage,
+  );
+  assert.ok(first.text.includes("No question yet."));
+  assert.ok(
+    first.html.includes('name="version_key" value="intake-questions-v1"'),
+  );
+});
+
+test("SR-21. a staff member's permissions: plain names in a compact list with scope, grantor and expiry, revoke behind a confirmation, codes only under Technical details, and the grant form posting the same fields", async () => {
+  const { w, a, admin } = world();
+  const member = addStaff(w, 20, { name: "Synthetic Member" });
+  grant(w, member.userId, "authorize_jurisdiction_launch", {
+    jurisdiction_id: a,
+  });
+  const view = await render(
+    "app/staff/capabilities/[member]/page.tsx",
+    sources(w, admin),
+    { params: Promise.resolve({ member: member.userId }) },
+  );
+  assert.ok(view.text.includes("Permissions"));
+  assert.ok(view.text.includes("Authorize a jurisdiction launch"));
+  assert.ok(view.text.includes("Revoke…"));
+  // The confirmation is closed until asked for; the revoke form posts only
+  // the grant.
+  assert.equal(view.text.includes("Revoke permission"), false);
+  const technical = view.html.indexOf("<summary>Technical details</summary>");
+  assert.ok(technical > 0);
+  const beforeTechnical = view.html.slice(0, technical);
+  assert.equal(
+    beforeTechnical.includes("authorize_jurisdiction_launch"),
+    false,
+  );
+  assert.equal(beforeTechnical.includes("Capability code"), false);
+  // The picker names each permission in words only; the codes stay the
+  // posted values.
+  assert.ok(
+    view.html.includes(
+      '<option value="authorize_jurisdiction_launch">Authorize a jurisdiction launch</option>',
+    ),
+  );
+  for (const name of ["member", "capability_code", "scope", "expires_at"]) {
+    assert.ok(view.html.includes(`name="${name}"`), name);
+  }
+  assert.equal(view.html.includes('type="datetime-local" name='), false);
+  assert.equal(view.html.includes("style="), false);
 });

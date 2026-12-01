@@ -21,6 +21,11 @@
 // the design's group tabs above one card per Intake, each named jurisdiction
 // a bordered card with its source, basis, review state and the two decision
 // forms while it is reviewable, then the pager.
+//
+// DEV-001 release 4 (pass 15a; HOSTED-UX-AUDIT S6): each Intake is headed
+// "Legal matter · Ref. 589B-AB27" (its short reference; the full id under
+// Technical details), its start in the viewer's time, and each basis in
+// words (the exact recorded basis under Technical details).
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -30,14 +35,17 @@ import {
   resolveJurisdictionReview,
 } from "../../../src/application/staff-configuration.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../../src/infrastructure/staff/staff-configuration-adapter.ts";
+import { referenceOf } from "../../../src/presentation/code-labels.ts";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import {
   AMBIGUITY_LABELS,
   ASSESSMENT_SOURCE_LABELS,
   ASSESSMENT_STATUS_LABELS,
+  assessmentBasisLabel,
   REVIEW_GROUP_LINKS,
   REVIEW_NOTE,
-  utcDateTime,
 } from "../../../src/presentation/staff-configuration-labels.ts";
+import { TechnicalDetails } from "../../../src/presentation/staff-record.tsx";
 import {
   Empty,
   KeyValues,
@@ -86,9 +94,9 @@ export default async function JurisdictionReviewPage({
   return (
     <StaffFrame
       title="Marketplace"
-      subtitle="Jurisdiction review: the jurisdictions submitted Intakes name, as suggestions."
+      subtitle="Jurisdiction review: the jurisdictions submitted legal matters name, as suggestions."
       lead={<p>{REVIEW_NOTE}</p>}
-      utc
+      local
     >
       <TabLinks
         label="Intakes by group"
@@ -119,7 +127,7 @@ export default async function JurisdictionReviewPage({
         >
           <div className="st-ptop">
             <h2 className="st-h2" id={`intake-${intake.intakeId}`}>
-              {`Intake ${intake.intakeId}`}
+              {`Legal matter · Ref. ${referenceOf(intake.intakeId)}`}
             </h2>
             <span className="grow"></span>
             <Pill tone={AMBIGUITY_LABELS[intake.ambiguity].tone}>
@@ -127,7 +135,8 @@ export default async function JurisdictionReviewPage({
             </Pill>
           </div>
           <p className="st-emd">
-            {`${intake.state === "active" ? "Active" : "Submitted"}; started ${utcDateTime(intake.createdAt)}`}
+            {`${intake.state === "active" ? "Active" : "Submitted"} · started `}
+            <LocalTime at={intake.createdAt} />
           </p>
           {intake.assessments.length === 0 ? (
             <p className="st-note">
@@ -147,13 +156,16 @@ export default async function JurisdictionReviewPage({
                 <KeyValues
                   items={[
                     ["Source", ASSESSMENT_SOURCE_LABELS[assessment.source]],
-                    ["Basis", assessment.basis],
+                    ["Basis", assessmentBasisLabel(assessment.basis)],
                     ...(assessment.reviewedAt === null
                       ? []
                       : ([
                           [
                             "Review",
-                            `By ${assessment.reviewedBy ?? "staff"} at ${utcDateTime(assessment.reviewedAt)}`,
+                            <>
+                              {`By ${assessment.reviewedBy ?? "staff"} · `}
+                              <LocalTime at={assessment.reviewedAt} />
+                            </>,
                           ],
                         ] as const)),
                   ]}
@@ -164,6 +176,19 @@ export default async function JurisdictionReviewPage({
               </div>
             ))
           )}
+          <TechnicalDetails
+            items={[
+              ["Legal matter", intake.intakeId],
+              ["Started", intake.createdAt],
+              ...intake.assessments.map(
+                (assessment) =>
+                  [
+                    `Basis · ${assessment.jurisdiction}`,
+                    assessment.basis,
+                  ] as const,
+              ),
+            ]}
+          />
         </section>
       ))}
       <PagerLinks

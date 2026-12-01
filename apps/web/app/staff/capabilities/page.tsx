@@ -23,6 +23,7 @@ import { connection } from "next/server";
 
 import { resolveCapabilityAdministration } from "../../../src/application/staff-configuration.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../../src/infrastructure/staff/staff-configuration-adapter.ts";
+import { humanizeCode } from "../../../src/presentation/code-labels.ts";
 import { Alert } from "../../../src/presentation/design-system.tsx";
 import {
   Cell,
@@ -62,10 +63,10 @@ export default async function CapabilitiesPage({
   return (
     <StaffFrame
       title="Staff"
-      subtitle="Staff members and the capabilities granted to them."
+      subtitle="Staff members and the permissions granted to them."
       lead={
         <p>
-          A staff profile alone grants nothing. Each capability is a separate
+          A staff profile alone grants nothing. Each permission is a separate
           grant, for all jurisdictions or one, and can expire or be revoked.
         </p>
       }
@@ -90,12 +91,12 @@ export default async function CapabilitiesPage({
                 {member.isYou ? `${member.name} (you)` : member.name}
               </Cell>
               <Cell label="Email">{member.email ?? "Not available"}</Cell>
-              <Cell label="Account">{member.accountState}</Cell>
+              <Cell label="Account">{humanizeCode(member.accountState)}</Cell>
               <PillCell
                 label="Staff profile"
                 tone={member.staffState === "active" ? "success" : "neutral"}
               >
-                {member.staffState}
+                {humanizeCode(member.staffState)}
               </PillCell>
             </ListRow>
           ))

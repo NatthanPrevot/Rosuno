@@ -31,9 +31,15 @@
 
 import type { Metadata } from "next";
 
+import { resolveListingReadiness } from "../../../src/application/attorney-professional.ts";
 import { resolveAttorneySchedule } from "../../../src/application/attorney-schedule.ts";
+import {
+  listedAnywhere,
+  listingGapsOf,
+} from "../../../src/application/listing-readiness.ts";
 import { resolveAttorneyOffers } from "../../../src/application/consultation-offers.ts";
 import { OFFER_SOURCES } from "../../../src/infrastructure/offers/consultation-offer-adapter.ts";
+import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
@@ -70,6 +76,7 @@ import {
   Cluster,
   Text,
 } from "../../../src/presentation/design-system.tsx";
+import { gapText } from "../../../src/presentation/listing-labels.ts";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { AcknowledgeForm, MarkShownRead } from "./forms.tsx";
 
@@ -164,11 +171,14 @@ function CenterRows({
 // attorney, as the existing reads answer it (each use case decides access
 // again; nothing here turns anything on): an approved profile, at least one
 // consultation option, Instant mode configured for the attorney and on for
-// this signed-in session. A check that cannot be read says so.
+// this signed-in session. A check that cannot be read says so. DEV-001
+// release 4: and the profile listed in at least one jurisdiction (the
+// attorney's own listing readiness read).
 async function TalkNowReadiness() {
-  const [schedule, offers] = await Promise.all([
+  const [schedule, offers, readiness] = await Promise.all([
     resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES),
     resolveAttorneyOffers(OFFER_SOURCES),
+    resolveListingReadiness(ATTORNEY_PROFESSIONAL_SOURCES),
   ]);
   const scheduleReady = schedule.status === "ready" ? schedule : null;
   const offersReady = offers.status === "ready" ? offers : null;
@@ -177,8 +187,37 @@ async function TalkNowReadiness() {
   const approved =
     scheduleReady === null ? null : scheduleReady.stage === "approved";
   const AFTER_APPROVAL = "Talk Now starts after your profile is approved.";
+  // DEV-001 release 4: clients find a profile through the directory, so
+  // Talk Now reaches the attorney only once the profile is listed in at
+  // least one jurisdiction (the listing readiness read); the first fact that
+  // keeps it unlisted says why.
+  const rows = readiness.status === "ready" ? readiness.rows : null;
+  const listed = rows === null ? null : listedAnywhere(rows);
+  const firstGap =
+    rows === null
+      ? null
+      : (rows
+          .map((row) => listingGapsOf(row)[0])
+          .find((gap) => gap !== undefined) ?? null);
+  const listedHelp =
+    rows !== null && rows.length === 0
+      ? "Add a licence: you’re listed only where you hold one."
+      : firstGap === null
+        ? "You’re not listed yet. See what’s missing on your Overview."
+        : `${
+            gapText(firstGap, {
+              jurisdiction: "this jurisdiction",
+              approved: approved === true,
+              licenseNumber: () => null,
+            }).title
+          }. See what’s missing on your Overview.`;
   const checks: readonly (readonly [string, boolean | null, string])[] = [
     ["Your profile is approved", approved, "Requests start after approval."],
+    [
+      "You’re listed in at least one jurisdiction",
+      approved === false ? false : listed,
+      approved === false ? AFTER_APPROVAL : listedHelp,
+    ],
     [
       "At least one consultation option is set",
       offersReady === null ? null : offersReady.current.length > 0,

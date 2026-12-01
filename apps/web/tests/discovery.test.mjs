@@ -1304,7 +1304,9 @@ test("S5-13. the public navigation is the fixed list of public pages, linked as 
   // whose primary navigation is fixed first-party links.
   assert.match(
     codeOf(read("app/page.tsx")),
-    /<SitePage session=\{view\.session\} signOut=\{signOut\}>/,
+    // DEV-001 pass 15c: the header's session from the shell view and, for a
+    // signed-in request, the account standing (a staff member's header).
+    /<SitePage session=\{await siteSessionFor\(view\)\} signOut=\{signOut\}>/,
   );
   assert.deepEqual(
     [
@@ -1426,8 +1428,22 @@ test("S5-14. PS-A3: a profile carries the listed attorney's public offers exactl
   }
   const page = codeOf(read("app/attorneys/[attorney]/page.tsx"));
   assert.ok(page.includes("const { profile, jurisdictionId, offers } = view;"));
-  assert.ok(page.includes("{offerText(offer)}"));
-  assert.doesNotMatch(page, /\.sort\(|\.reverse\(/);
+  // DEV-001 release 4 (pass 15c; Profile.dc.html): the page hands the offers,
+  // in the database's order, to the shared profile, which shows each one as
+  // the design's two columns (its length, with its type when several types
+  // are offered, and its listed price with the currency's own decimals) and
+  // the consultation types below; nothing sorts or ranks them.
+  assert.ok(page.includes("            offers,\n"));
+  const shared = codeOf(read("src/presentation/attorney-profile.tsx"));
+  assert.ok(shared.includes("const fees = feeRowsOf(content.offers);"));
+  assert.ok(
+    shared.includes(
+      "price: moneyText(offer.listedPriceMinor, offer.currency),",
+    ),
+  );
+  for (const source of [page, shared]) {
+    assert.doesNotMatch(source, /\.sort\(|\.reverse\(/);
+  }
 });
 
 // DEV-001 (journey fixes, L6): a selection carried through starting a legal

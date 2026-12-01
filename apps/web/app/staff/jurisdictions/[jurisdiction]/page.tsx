@@ -10,25 +10,30 @@
 // DEV-001: the owner's UI/UX design (Staff.dc.html, the Marketplace record):
 // the design's record panel with the lifecycle pill, the jurisdiction, its
 // lifecycle form, the link to its launch gates and its service areas.
+//
+// DEV-001 release 4 (pass 15a; the owner's design, Marketplace ›
+// Jurisdictions record; HOSTED-UX-AUDIT 4.5 and S5): the jurisdictions'
+// table with this jurisdiction's record beside it: its facts in plain words
+// (with its regulatory mode where the caller may read it), the lifecycle as
+// a read-only stepper and its change, the launch conditions as a checklist
+// of the gates (resolveLaunch, the same record /staff/launch/[jurisdiction]
+// shows), the launch authorizations, the service areas, and Technical
+// details for the codes. A part the caller's capability does not open says
+// so instead of disappearing; the page is refused only when neither opens.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
-import { resolveJurisdiction } from "../../../../src/application/staff-configuration.ts";
+import {
+  resolveJurisdiction,
+  resolveLaunch,
+  resolveLaunchList,
+} from "../../../../src/application/staff-configuration.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../../../src/infrastructure/staff/staff-configuration-adapter.ts";
-import { Disclosure } from "../../../../src/presentation/design-system.tsx";
-import {
-  LIFECYCLE_LABELS,
-  periodLabel,
-} from "../../../../src/presentation/staff-configuration-labels.ts";
-import {
-  Block,
-  KeyValues,
-  RecordPanel,
-} from "../../../../src/presentation/staff-workspace.tsx";
+import { RecordSplit } from "../../../../src/presentation/staff-record.tsx";
 import { requireSteppedUp } from "../../../account/gate.ts";
-import { BoundNotice, refusalPage } from "../../frame.tsx";
-import { LifecycleForm, ServiceAreaForm } from "../forms.tsx";
+import { refusalPage, StaffFrame } from "../../frame.tsx";
+import { JurisdictionRecord, JurisdictionTable } from "../../marketplace.tsx";
 
 export const metadata: Metadata = {
   title: "Jurisdiction",
@@ -52,7 +57,9 @@ export default async function JurisdictionPage({
     STAFF_CONFIGURATION_SOURCES,
     jurisdiction,
   );
-  if (view.status !== "ready") {
+  const launch = await resolveLaunch(STAFF_CONFIGURATION_SOURCES, jurisdiction);
+  const list = await resolveLaunchList(STAFF_CONFIGURATION_SOURCES);
+  if (view.status !== "ready" && launch.status !== "ready") {
     return refusalPage(
       view,
       "/staff/jurisdictions/[jurisdiction]",
@@ -60,61 +67,42 @@ export default async function JurisdictionPage({
       params,
     );
   }
-  const j = view.jurisdiction;
+  const row =
+    view.status === "ready"
+      ? view.jurisdiction
+      : launch.status === "ready"
+        ? launch.jurisdiction
+        : null;
+  if (row === null) {
+    return null;
+  }
+  // The table beside the record: the jurisdictions the caller can read (or
+  // this one alone when that list cannot be read now).
+  const rows = list.status === "ready" ? list.jurisdictions : [row];
   return (
-    <RecordPanel
-      titleId="staff-configuration-title"
-      title={`${j.name} (${j.code})`}
-      sub="Jurisdiction"
-      pill={{
-        tone: LIFECYCLE_LABELS[j.state].tone,
-        label: LIFECYCLE_LABELS[j.state].label,
-      }}
-      back={{ href: "/staff/jurisdictions", label: "Back to jurisdictions" }}
+    <StaffFrame
+      title="Marketplace"
+      subtitle="Practice areas and jurisdictions."
     >
-      <Block title="Jurisdiction">
-        <KeyValues
-          items={[
-            ["Code", j.code],
-            ["Region type", j.regionType],
-            ["Lifecycle", LIFECYCLE_LABELS[j.state].label],
-          ]}
-        />
-        <Disclosure summary="Change the lifecycle state">
-          <LifecycleForm
-            jurisdiction={j.id}
-            expectedUpdatedAt={j.updatedAt}
-            targets={view.targets}
+      <RecordSplit
+        list={
+          <JurisdictionTable
+            jurisdictions={rows}
+            selected={row.id}
+            hrefOf={(id) => `/staff/jurisdictions/${id}`}
+            firstPage
           />
-        </Disclosure>
-        <div className="st-links">
-          <a className="btn btn-line btn-sm" href={`/staff/launch/${j.id}`}>
-            Launch gates and authorization
-          </a>
-        </div>
-      </Block>
-      <Block title="Service areas">
-        <BoundNotice
-          complete={view.serviceAreasComplete}
-          noun="service areas"
-        />
-        {view.serviceAreas.length === 0 ? (
-          <p className="st-emd">No service area is recorded.</p>
-        ) : (
-          <KeyValues
-            items={view.serviceAreas.map(
-              (area) =>
-                [
-                  `${area.name} (${area.code})`,
-                  periodLabel(area.activeFrom, area.activeUntil),
-                ] as const,
-            )}
+        }
+        record={
+          <JurisdictionRecord
+            row={row}
+            facts={view.status === "ready" ? view : null}
+            launch={launch.status === "ready" ? launch : null}
+            closeHref="/staff/jurisdictions"
+            closeLabel="Back to jurisdictions"
           />
-        )}
-        <Disclosure summary="Add a service area">
-          <ServiceAreaForm jurisdiction={j.id} />
-        </Disclosure>
-      </Block>
-    </RecordPanel>
+        }
+      />
+    </StaffFrame>
   );
 }

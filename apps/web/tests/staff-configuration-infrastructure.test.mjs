@@ -614,6 +614,55 @@ test("SC-I3. every read names its exact columns, is keyed only by the ids it is 
       ["range", 25, 50],
     ],
   );
+  // DEV-001 release 4 (pass 15b): a filter narrows the same read, its
+  // conditions in a fixed order before the ordering; "none" is IS NULL.
+  await expect(
+    () =>
+      reads.policyVersions(0, 26, {
+        typeCode: "synthetic_type",
+        jurisdictionId: null,
+        regulatoryModeId: ID(4),
+        status: "draft",
+        developmentOnly: false,
+      }),
+    [
+      ["from", "policy_versions"],
+      ["select", CONFIGURATION_POLICY_COLUMNS],
+      ["eq", "policy_type_code", "synthetic_type"],
+      ["is", "jurisdiction_id", null],
+      ["eq", "regulatory_mode_id", ID(4)],
+      ["eq", "status", "draft"],
+      ["eq", "development_only", false],
+      ["order", "created_at", { ascending: false }],
+      ["order", "id", { ascending: false }],
+      ["limit", 26],
+    ],
+  );
+  await expect(
+    () => reads.policyVersions(25, 26, { jurisdictionId: ID(5) }),
+    [
+      ["from", "policy_versions"],
+      ["select", CONFIGURATION_POLICY_COLUMNS],
+      ["eq", "jurisdiction_id", ID(5)],
+      ["order", "created_at", { ascending: false }],
+      ["order", "id", { ascending: false }],
+      ["range", 25, 50],
+    ],
+  );
+  // A filter of any other shape is never sent.
+  for (const filter of [
+    { typeCode: "Bad Type" },
+    { jurisdictionId: "not-an-id" },
+    { status: "live" },
+    { developmentOnly: "yes" },
+    { other: 1 },
+  ]) {
+    log.length = 0;
+    assert.deepEqual(await reads.policyVersions(0, 26, filter), {
+      kind: "unreadable",
+    });
+    assert.deepEqual(log, [], JSON.stringify(filter));
+  }
   for (const [call, table, columns] of [
     ["policyVersionById", "policy_versions", CONFIGURATION_POLICY_COLUMNS],
     [

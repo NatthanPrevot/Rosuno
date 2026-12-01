@@ -59,6 +59,7 @@ import {
 } from "../../src/presentation/request-labels.ts";
 import { SitePage } from "../../src/presentation/site-chrome.tsx";
 import { signOut } from "../sign-in/actions.ts";
+import { siteSessionFor } from "../site-session.ts";
 
 export const metadata: Metadata = {
   title: "Find an attorney",
@@ -210,13 +211,15 @@ export default async function FindAnAttorneyPage({
   });
   const query = view.status === "ready" ? view.query : asked;
   const shell = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);
+  // DEV-001 pass 15c: a staff member's header offers the staff workspace.
+  const session = await siteSessionFor(shell);
   if (view.status !== "ready") {
     await logRequestEvent("warn", "discovery.view_unavailable", {
       route: "/find-an-attorney",
       outcome: view.status,
     });
     return (
-      <SitePage session={shell.session} signOut={signOut}>
+      <SitePage session={session} signOut={signOut}>
         <section className="wrap pg l-pt28 rz-section-end">
           <Breadcrumbs />
           <Heading />
@@ -258,7 +261,7 @@ export default async function FindAnAttorneyPage({
       ? []
       : chipsOf(context, area?.name ?? null, view.options?.currency ?? null);
   return (
-    <SitePage session={shell.session} signOut={signOut}>
+    <SitePage session={session} signOut={signOut}>
       <section className="wrap pg l-pt28 rz-section-end">
         <Breadcrumbs />
         <Heading />

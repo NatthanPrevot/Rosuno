@@ -9,29 +9,24 @@
 //
 // DEV-001: the owner's UI/UX design (Staff.dc.html, Platform › Marketplace):
 // the design's list of jurisdictions, each row opening its launch record.
+//
+// DEV-001 release 4 (pass 15a): the Marketplace's jurisdictions table (name,
+// region type, status), each row opening the jurisdiction's record beside
+// it with its launch conditions (/staff/launch/[jurisdiction]).
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
 import { resolveLaunchList } from "../../../src/application/staff-configuration.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../../src/infrastructure/staff/staff-configuration-adapter.ts";
-import { LIFECYCLE_LABELS } from "../../../src/presentation/staff-configuration-labels.ts";
-import {
-  Cell,
-  Empty,
-  ListBox,
-  ListRow,
-  PillCell,
-} from "../../../src/presentation/staff-workspace.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { PagerLinks, refusalPage, StaffFrame } from "../frame.tsx";
+import { JurisdictionTable } from "../marketplace.tsx";
 
 export const metadata: Metadata = {
   title: "Launch gates and authorization",
   robots: { index: false, follow: false },
 };
-
-const COLUMNS = ["Jurisdiction", "Lifecycle"] as const;
 
 export default async function LaunchPage({
   searchParams,
@@ -49,7 +44,7 @@ export default async function LaunchPage({
   return (
     <StaffFrame
       title="Marketplace"
-      subtitle="Launch gates and authorization, by jurisdiction."
+      subtitle="Practice areas and jurisdictions."
       lead={
         <p>
           A jurisdiction becomes live only when every required launch
@@ -58,22 +53,12 @@ export default async function LaunchPage({
         </p>
       }
     >
-      <ListBox label="Jurisdictions, by code" columns={COLUMNS} sub>
-        {view.jurisdictions.length === 0 && view.pager.page === 1 ? (
-          <Empty title="There are no jurisdictions you can read yet." />
-        ) : null}
-        {view.jurisdictions.map((j) => (
-          <ListRow key={j.id} href={`/staff/launch/${j.id}`} columns={2} sub>
-            <Cell label="Jurisdiction" strong>
-              {j.name}
-            </Cell>
-            <Cell label="">{j.code}</Cell>
-            <PillCell label="Lifecycle" tone={LIFECYCLE_LABELS[j.state].tone}>
-              {LIFECYCLE_LABELS[j.state].label}
-            </PillCell>
-          </ListRow>
-        ))}
-      </ListBox>
+      <JurisdictionTable
+        jurisdictions={view.jurisdictions}
+        selected={null}
+        hrefOf={(id) => `/staff/launch/${id}`}
+        firstPage={view.pager.page === 1}
+      />
       <PagerLinks
         pager={view.pager}
         base="/staff/launch"

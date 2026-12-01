@@ -546,6 +546,40 @@ export function signInDestinationOf(formData: unknown): string {
   return continuationOf(values[0]) ?? WORKSPACE_PATH;
 }
 
+// DEV-001 release 4 (pass 15c): a booking continuation carried through
+// creating an account. Only the attorney selection page (the booking
+// continuation) is carried to the sign-up page and back, as continuationOf
+// rebuilds it from its checked parts; a protected page's path, or anything
+// else, is no booking continuation (null). Nothing the browser sends is ever
+// echoed: every address below is built from the rebuilt path only.
+export function selectionContinuationOf(value: unknown): string | null {
+  const continuation =
+    typeof value === "string" && value.startsWith(`${SELECTION_PATH}?`)
+      ? continuationOf(value)
+      : null;
+  return continuation !== null && continuation.startsWith(`${SELECTION_PATH}?`)
+    ? continuation
+    : null;
+}
+
+// The sign-up address that keeps a booking continuation (the plain sign-up
+// page for anything else).
+export function signUpPathWith(value: unknown): string {
+  const continuation = selectionContinuationOf(value);
+  return continuation === null
+    ? "/sign-up"
+    : `/sign-up?${CONTINUATION_FIELD}=${encodeURIComponent(continuation)}`;
+}
+
+// The sign-in address that keeps a booking continuation (the plain sign-in
+// page for anything else).
+export function signInPathWith(value: unknown): string {
+  const continuation = selectionContinuationOf(value);
+  return continuation === null
+    ? "/sign-in"
+    : `/sign-in?${CONTINUATION_FIELD}=${encodeURIComponent(continuation)}`;
+}
+
 // The sign-in address that continues to a selection afterwards (DEV-001
 // pass 10: with the booking panel's choice, if any).
 export function signInPathFor(

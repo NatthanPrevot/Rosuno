@@ -17,15 +17,26 @@
 import { revalidatePath } from "next/cache";
 
 import {
+  closeWeekday,
+  copyWeeklyHours,
   createAvailabilityRule,
   createBlackout,
+  createTimeOff,
   deactivateAvailabilityRule,
+  moveScheduleZone,
   observeScheduleSession,
   removeBlackout,
+  replaceWeeklyHours,
+  setDateHours,
   switchInstantMode,
   type HeartbeatState,
   type ScheduleActionState,
 } from "../../../src/application/attorney-schedule.ts";
+import {
+  resolveListingStatus,
+  type ListingStatusState,
+} from "../../../src/application/attorney-listing.ts";
+import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
 import { stepUpRefusal } from "../../account/gate.ts";
 
@@ -84,8 +95,64 @@ export async function setInstantMode(
   return gated(() => switchInstantMode(ATTORNEY_SCHEDULE_SOURCES, formData));
 }
 
+// DEV-001 release 4 (pass 14b; Attorney.dc.html Availability & pricing):
+// the availability tool's composed changes, each a sequence of the existing
+// schedule writes (create a rule, end a rule, add time off) decided again by
+// the database one by one: editing a weekly chip, turning a weekday off,
+// "Copy to Mon–Fri", "Set hours" on a date, "Add time off" on a date, and
+// moving the hours to the attorney's time zone.
+export async function replaceWeeklyRule(
+  _previous: ScheduleActionState,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  return gated(() => replaceWeeklyHours(ATTORNEY_SCHEDULE_SOURCES, formData));
+}
+
+export async function turnOffWeekday(
+  _previous: ScheduleActionState,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  return gated(() => closeWeekday(ATTORNEY_SCHEDULE_SOURCES, formData));
+}
+
+export async function copyToWeekdays(
+  _previous: ScheduleActionState,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  return gated(() => copyWeeklyHours(ATTORNEY_SCHEDULE_SOURCES, formData));
+}
+
+export async function setHoursOnDate(
+  _previous: ScheduleActionState,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  return gated(() => setDateHours(ATTORNEY_SCHEDULE_SOURCES, formData));
+}
+
+export async function addTimeOff(
+  _previous: ScheduleActionState,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  return gated(() => createTimeOff(ATTORNEY_SCHEDULE_SOURCES, formData));
+}
+
+export async function moveToZone(
+  _previous: ScheduleActionState,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  return gated(() => moveScheduleZone(ATTORNEY_SCHEDULE_SOURCES, formData));
+}
+
 // The heartbeat: asks the server to observe this session. It reads nothing
 // from the browser and changes no page.
 export async function observeSession(): Promise<HeartbeatState> {
   return gated(() => observeScheduleSession(ATTORNEY_SCHEDULE_SOURCES));
+}
+
+// DEV-001 release 4: whether the attorney's profile is listed in at least one
+// jurisdiction now (the attorney's own listing readiness read), for the
+// workspace's Talk Now switch. It reads nothing from the browser and changes
+// nothing; turning Talk Now on stays the database's own decision.
+export async function listingStatus(): Promise<ListingStatusState> {
+  return gated(() => resolveListingStatus(ATTORNEY_PROFESSIONAL_SOURCES));
 }

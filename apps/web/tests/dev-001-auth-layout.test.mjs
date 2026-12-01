@@ -114,23 +114,43 @@ test("AL-2. the full-width button adds only the stylesheet's block class; the in
 });
 
 test("AL-3. the sign-in card's copy is one of three fixed texts for the checked continuation: a selection keeps the request's choices, the attorney application offers the attorney sign-up, anything else the client sign-up", () => {
+  // DEV-001 release 4 (pass 15c; the owner's directive: administrators never
+  // appear as clients while signing in): the plain card is role-neutral and
+  // names its audience (the frame's statement); a booking continuation keeps
+  // the client's words and carries the checked continuation to the sign-up
+  // page; the attorney application keeps the attorney's.
   const plain = signInEntryOf(null);
   assert.deepEqual(
     { ...plain },
     {
-      title: "Sign in",
-      lead: "Use the email address and password of your existing account.",
+      title: "Sign in to Rosuno",
+      lead: "Use the email address and password of your Rosuno account.",
       switchQuestion: "New to Rosuno?",
       switchLabel: "Create an account",
       switchHref: "/sign-up",
+      audience: "neutral",
     },
   );
+  assert.doesNotMatch(JSON.stringify(plain), /client|legal help|attorney/i);
+  // An unchecked selection-shaped value never reaches the sign-up link.
   assert.deepEqual(
     { ...signInEntryOf(`${SELECTION_PATH}?attorney=x`) },
     {
       ...plain,
       title: "Sign in to send your request",
       lead: "Your attorney and consultation choices are kept.",
+      audience: "client",
+    },
+  );
+  const selection = `${SELECTION_PATH}?attorney=11111111-1111-4111-8111-111111111111&jurisdiction=22222222-2222-4222-8222-222222222222&availability=any&page=1`;
+  assert.deepEqual(
+    { ...signInEntryOf(selection) },
+    {
+      ...plain,
+      title: "Sign in to send your request",
+      lead: "Your attorney and consultation choices are kept.",
+      switchHref: `/sign-up?continuation=${encodeURIComponent(selection)}`,
+      audience: "client",
     },
   );
   assert.deepEqual(
@@ -140,6 +160,7 @@ test("AL-3. the sign-in card's copy is one of three fixed texts for the checked 
       switchQuestion: "Not on Rosuno yet?",
       switchLabel: "Apply to join",
       switchHref: "/sign-up?path=attorney",
+      audience: "attorney",
     },
   );
   for (const other of [
@@ -174,9 +195,12 @@ test("AL-4. the sign-in and sign-up pages keep their one form and fixed messages
     apply.indexOf('if (entry.status === "sign-in-required") {'),
     apply.indexOf('if (entry.status === "denied") {'),
   );
+  // DEV-001 release 4: the design's application frame, now the shared
+  // presentation (src/presentation/applicant-frame.tsx), with no applicant
+  // navigation before an application exists.
   assert.match(
     visitor,
-    /return \(\n\s+<SitePage session="anonymous">\n\s+<ApplicationFrame title="Apply to join Rosuno">/,
+    /return \(\n\s+<SitePage session="anonymous">\n\s+<ApplicantFrame\n\s+title="Apply to join Rosuno"\n\s+titleId=\{TITLE_ID\}\n\s+area=\{null\}\n\s+>/,
   );
   assert.equal(
     apply

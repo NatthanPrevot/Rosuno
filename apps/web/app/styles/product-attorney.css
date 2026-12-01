@@ -583,6 +583,306 @@
   }
 }
 
+/* ---------- DEV-001 release 4: the guided application (public root, Apply.dc.html) ---------- */
+/* The applicant's own navigation under the breadcrumb: the design's quiet tabs. */
+.rz .rz-apnav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 14px;
+  padding: 4px;
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 12px;
+  background: var(--page);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.rz .rz-apnav a {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--muted);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.rz .rz-apnav a:hover {
+  color: var(--ink);
+  background: var(--paper);
+}
+.rz .rz-apnav a.on {
+  color: var(--ink);
+  font-weight: 600;
+  background: var(--paper-2);
+}
+.rz .rz-ap-lead {
+  max-width: 760px;
+  margin-top: 6px;
+}
+/* The step list's entries are links to their steps. */
+.rz.rz-apply .ap-aside .vsteps a.vstep:hover {
+  color: var(--ink);
+  background: var(--paper);
+}
+.rz.rz-apply .ap-aside .vsteps li {
+  list-style: none;
+}
+.rz .rz-ap-sec > .h3 {
+  margin-top: -2px;
+}
+.rz .rz-ap-sec > .h3 + .sm {
+  margin-top: -10px;
+}
+/* What the application asks for (Welcome). */
+.rz .rz-ap-needs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.rz .rz-ap-needs li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--paper);
+}
+.rz .rz-ap-needs__t {
+  font-size: 14px;
+  font-weight: 600;
+}
+/* A step's or a status card's records: the design's paper rows with a pill and an action. */
+.rz .rz-ap-recs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rz .rz-ap-rec {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+}
+.rz .rz-ap-rec__t {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rz .rz-ap-rec__s {
+  gap: 8px;
+  flex: none;
+  align-items: center;
+}
+.rz .rz-ap-rec .pill {
+  height: 22px;
+  font-size: 11.5px;
+}
+.rz .rz-ap-rec .btn-sm {
+  height: 28px;
+  font-size: 12.5px;
+}
+/* The review step's summary: the design's divided rows with Edit. */
+.rz .rz-ap-summary {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rz .rz-ap-summary li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.rz .rz-ap-summary li:first-child {
+  border-top: 0;
+  padding-top: 4px;
+}
+.rz .rz-ap-summary__t {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rz .rz-ap-hist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rz .rz-ap-hist li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.rz .rz-ap-hist li > .xs {
+  min-width: 200px;
+}
+/* The step card's footer: Back on the left, Continue on the right. */
+.rz .rz-ap-foot {
+  margin-top: 12px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  gap: 8px;
+}
+.rz .rz-ap-next {
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+/* DEV-001 release 4 (pass 15c): the guarded Continue (src/presentation/step-continue.tsx): its unsaved-changes
+   notice above the button, and the waitlist warning's list of drafts to withdraw. */
+.rz .rz-ap-continue {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  max-width: 520px;
+}
+.rz .rz-ap-continue .rz-alert {
+  text-align: left;
+}
+.rz .rz-ap-waitlist {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  list-style: disc;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+/* The status page: the progress line, the request panel and the five cards. */
+.rz .rz-ap-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.rz.rz-apply .rz-ap-life {
+  list-style: none;
+  margin-top: 22px;
+}
+.rz .rz-ap-info {
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow:
+    0 0 0 1px #ebd9ae,
+    var(--e1);
+}
+.rz .rz-ap-tracks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.rz .rz-ap-track {
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.rz .rz-ap-track--wide {
+  grid-column: 1 / -1;
+}
+.rz .rz-ap-track__head {
+  gap: 12px;
+  align-items: flex-start;
+}
+.rz .rz-ap-track__name {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.rz .rz-ap-track__name .h4 {
+  font-size: 17px;
+}
+.rz .rz-ap-statusfoot {
+  gap: 24px;
+  align-items: center;
+  margin-top: 6px;
+}
+.rz .rz-ap-statusfoot > .xs {
+  max-width: 720px;
+}
+@media (max-width: 760px) {
+  .rz .rz-ap-needs,
+  .rz .rz-ap-tracks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rz.rz-apply .rz-ap-life {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .rz.rz-apply .rz-ap-life .ln {
+    display: none;
+  }
+  .rz.rz-apply .rz-ap-life .stack {
+    padding-top: 1px;
+    margin-left: 0;
+  }
+  .rz .rz-ap-rec {
+    flex-wrap: wrap;
+  }
+  .rz .rz-ap-foot,
+  .rz .rz-ap-statusfoot {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .rz .rz-ap-foot > .btn,
+  .rz .rz-ap-next > .btn,
+  .rz .rz-ap-continue > .btn {
+    width: 100%;
+  }
+  .rz .rz-ap-continue {
+    align-items: stretch;
+    max-width: none;
+  }
+  .rz .rz-apnav {
+    width: 100%;
+  }
+  /* On a phone the step list is a compact row of numbered steps; only the current step's name shows (every
+     name stays for assistive technology). */
+  .rz.rz-apply .ap-aside .vsteps {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+  }
+  .rz.rz-apply .ap-aside .vstep {
+    width: auto;
+    padding: 5px;
+  }
+  .rz.rz-apply .ap-aside .vstep.cur {
+    padding-right: 12px;
+  }
+  .rz.rz-apply .ap-aside .vstep:not(.cur) > span:not(.sn) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
 /* ---------- DEV-001: the attorney application status (workspace root): the design's lifecycle line and request panel ---------- */
 .aw .aw-life {
   display: grid;
@@ -1615,4 +1915,934 @@
 }
 .aw .aw-hist > li > .xs {
   min-width: 200px;
+}
+
+/* DEV-001 release 4: what keeps a jurisdiction unlisted, one fact per line under its listing row. */
+.aw .aw-gaps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.aw .aw-gaps > li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.aw .aw-gaps > li > .xs:first-child {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* DEV-001 release 4 (UX plan WP2; Apply.dc.html practice areas and its focus-area picker): the catalog picker and
+   the cards of the attorney's practice areas, on the design's msel, tok, seg and check primitives. */
+.rz.rz-pa {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  background: transparent;
+}
+.rz .rz-pa-tabs {
+  align-self: flex-start;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.rz .rz-pa-tabs button {
+  gap: 6px;
+}
+.rz .rz-pa-count {
+  display: inline-grid;
+  margin-left: 6px;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--ink);
+  color: var(--page);
+  font-size: 11px;
+  font-weight: 600;
+}
+.rz .rz-pa-toks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rz .rz-pa-toks .tok {
+  height: 28px;
+  font-size: 12.5px;
+}
+.rz .rz-pa-find {
+  height: 36px;
+  margin-top: 8px;
+}
+.rz .rz-pa-find > svg {
+  color: var(--subtle);
+}
+.rz.rz-pa .msel-list.rz-pa-list {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-height: 248px;
+}
+.rz .rz-pa-list .check {
+  padding: 5px 4px;
+}
+/* DEV-001 pass 15c: the picker's note for a jurisdiction Rosuno has not opened yet. */
+.rz .rz-pa-wait {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink-2);
+}
+.rz .rz-pa-review {
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+.rz .rz-pa-area {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.rz .rz-pa-areah {
+  gap: 10px;
+  align-items: flex-start;
+}
+.rz .rz-pa-areah > span,
+.rz .rz-pa-cardh > span:first-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.rz .rz-pa-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rz .rz-pa-results > li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: inset 3px 0 0 var(--line-3);
+}
+.rz .rz-pa-results > li[data-tone="success"] {
+  box-shadow: inset 3px 0 0 var(--live);
+}
+.rz .rz-pa-results > li[data-tone="warning"],
+.rz .rz-pa-results > li[data-tone="error"] {
+  box-shadow: inset 3px 0 0 var(--star);
+}
+.rz.rz-pa-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  align-items: start;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: transparent;
+}
+.rz .rz-pa-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--page);
+  box-shadow:
+    0 0 0 1px var(--line),
+    var(--e1);
+}
+.rz .rz-pa-cardh {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.rz .rz-pa-cardh > .col {
+  min-width: 0;
+}
+.rz .rz-pa-cardh .pill {
+  flex: none;
+}
+.rz .rz-pa-acts {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.rz .rz-pa-acts:empty {
+  display: none;
+}
+.rz .rz-pa-subrow {
+  gap: 10px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+@media (max-width: 640px) {
+  .rz.rz-pa .msel-list.rz-pa-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* DEV-001 release 4 (Attorney.dc.html Public profile editor): the profile editor beside its live client preview
+   (the real directory card or the profile page in the design's browser frame); in the application frame it brings
+   the workspace root with it, without the workspace's full-height frame. */
+.rzw.W.rz-pe-host {
+  height: auto;
+  display: block;
+  overflow: visible;
+  background: transparent;
+}
+@media (max-width: 700px) {
+  .rzw.W.rz-pe-host {
+    height: auto !important;
+  }
+}
+.aw .rz-pe {
+  container-type: inline-size;
+}
+.aw .rz-pe-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+@container (min-width: 840px) {
+  .aw .rz-pe-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  }
+  .aw .rz-pe-prev {
+    position: sticky;
+    top: 16px;
+  }
+}
+.aw .rz-pe-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.aw .rz-pe-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.aw .rz-pe-managed {
+  margin-top: 2px;
+}
+.aw .rz-pe-prev .w-pbar .seg button {
+  white-space: nowrap;
+}
+.aw .rz-pe-prev {
+  max-height: none;
+}
+.aw .rz-pe-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: none;
+  max-height: none;
+  overflow: visible;
+}
+.aw .rz-pe-stage > .w-note {
+  margin: 0;
+}
+.aw .rz-pe-card {
+  width: 100%;
+  max-width: 320px;
+}
+.aw .rz-pe-caption {
+  text-align: center;
+}
+.aw .rz-pe .pv-full {
+  margin-top: 0;
+  width: 100%;
+}
+.aw .rz-pe .pv-ph {
+  position: relative;
+}
+.aw .rz-pe .pv-ph .rz-portrait__initials {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--f-display);
+  font-size: 36px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  color: var(--subtle);
+}
+.aw .rz-pv-main {
+  gap: 0;
+  min-width: 0;
+}
+.aw .rz-pv-pills {
+  gap: 6px;
+}
+.aw .rz-pv-name {
+  margin-top: 12px;
+  font-size: 24px;
+  overflow-wrap: anywhere;
+}
+.aw .rz-pv-head {
+  margin-top: 6px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.aw .rz-pv-areas {
+  margin-top: 10px;
+}
+.aw .rz-pv-years {
+  margin-top: 8px;
+}
+.aw .rz-pv-about {
+  gap: 0;
+  min-width: 0;
+}
+.aw .rz-pe .pv-bio {
+  overflow-wrap: anywhere;
+}
+.aw .rz-pv-cta {
+  width: 100%;
+  margin-top: 12px;
+}
+.aw .rz-pv-only {
+  margin-top: 6px;
+  text-align: center;
+}
+@media (max-width: 640px) {
+  .aw .rz-pe .w-pbar {
+    flex-wrap: wrap;
+  }
+  .aw .rz-pe .w-purl {
+    display: none;
+  }
+}
+.aw .rz-pe-managed dt {
+  white-space: nowrap;
+}
+
+/* ---------- Availability & pricing tool (DEV-001 release 4, pass 14b; Attorney.dc.html 469-626) ---------- */
+/* The month calendar, the date editor beside it (sticky), the weekly hours and the dates list; one column on a phone,
+   the editor right after the calendar. */
+.aw .aw-avgrid2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  grid-template-areas:
+    "month editor"
+    "weekly editor"
+    "dates editor"
+    "talk editor";
+  grid-template-rows: auto auto auto 1fr;
+  gap: 16px;
+  align-items: start;
+}
+.aw .aw-month {
+  grid-area: month;
+}
+.aw .aw-weekly {
+  grid-area: weekly;
+}
+.aw .aw-dates {
+  grid-area: dates;
+}
+.aw .aw-talkcard {
+  grid-area: talk;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.aw .aw-talkcard > .w-ch {
+  margin-bottom: 0;
+}
+.aw .aw-dated {
+  grid-area: editor;
+  position: sticky;
+  top: 0;
+  max-height: none;
+  overflow: visible;
+  scroll-margin-top: 16px;
+}
+.aw .aw-mnav {
+  gap: 2px;
+}
+.aw a.xbtn {
+  text-decoration: none;
+}
+.aw .xbtn[aria-disabled="true"] {
+  opacity: 0.35;
+  pointer-events: none;
+}
+.aw a.w-amc {
+  color: inherit;
+  text-decoration: none;
+}
+.aw a.w-amc:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.aw span.w-amc {
+  cursor: default;
+}
+.aw .w-amc.past.sel {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.aw .lg.aw-lgextra {
+  background: rgba(18, 161, 80, 0.12);
+  box-shadow: inset 0 0 0 1px var(--open-line);
+}
+.aw .aw-month .w-legend-in .w-amb {
+  margin-right: 0;
+}
+/* Weekly hours: name, switch, chips and "+", and the quiet saved word. */
+.aw .w-wr.aw-wr2 {
+  grid-template-columns: 108px 42px minmax(0, 1fr) auto;
+}
+.aw .w-wr.aw-wr2:last-of-type {
+  border-bottom: 1px solid var(--line);
+}
+.aw .w-wk > .w-wr.aw-wr2:last-child {
+  border-bottom: 0;
+}
+.aw button.w-chip {
+  cursor: pointer;
+}
+.aw .aw-chipz {
+  font-weight: 400;
+  opacity: 0.75;
+}
+.aw .w-wt .aw-saved {
+  color: var(--live-ink);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.aw .aw-wnote {
+  padding: 4px 0 10px;
+}
+.aw .w-wed.aw-wed2 {
+  margin: 2px 0 10px;
+}
+.aw .aw-wedf {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.aw .w-wed.aw-wed2 .selx {
+  width: 124px;
+}
+.aw .w-wed .link {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+/* The date editor: the "why" disclosure, the removals and the saved word. */
+.aw .aw-why > summary {
+  list-style: none;
+  cursor: pointer;
+  margin-top: 4px;
+  align-self: flex-start;
+}
+.aw .aw-why > summary::-webkit-details-marker {
+  display: none;
+}
+.aw .aw-why[open] > summary .w-chev {
+  transform: rotate(180deg);
+}
+.aw .aw-why-note {
+  margin-top: 6px;
+}
+.aw .w-avform .rz-alert {
+  margin: 0;
+}
+.aw .w-avform .btn[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.aw .w-after.same b {
+  font-weight: 500;
+}
+.aw .w-avform .check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.aw .aw-dshort {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding-top: 4px;
+}
+.aw .aw-rmform {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.aw .aw-rmform .link {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.aw .aw-saved {
+  color: var(--live-ink);
+}
+.aw .aw-dlr .w-dld {
+  color: inherit;
+  text-decoration: none;
+}
+.aw .aw-dlr a.w-dld:hover {
+  text-decoration: underline;
+}
+.aw .aw-dlr .aw-rmform {
+  flex: none;
+}
+/* The one time zone: the switch row's end, a searchable list and the move confirmation. */
+.aw .aw-zone {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 100%;
+}
+.aw .aw-zone-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.aw .aw-zone-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink);
+  max-width: 320px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.aw .aw-zone-btn:hover {
+  box-shadow: inset 0 0 0 1px var(--line-3);
+}
+.aw .aw-zone-pop {
+  position: absolute;
+  top: 36px;
+  right: 0;
+  z-index: 20;
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  padding: 8px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 12px 32px rgba(15, 16, 19, 0.14);
+}
+.aw .aw-zone-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.aw .aw-zone-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.aw .aw-zone-opt.on {
+  background: var(--paper);
+}
+.aw .aw-zone-opt[aria-selected="true"] .sm {
+  font-weight: 600;
+}
+.aw .aw-zone-none {
+  padding: 8px;
+}
+.aw .aw-zone-move {
+  max-width: 380px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--hold-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.aw .aw-zone-acts {
+  gap: 8px;
+  justify-content: flex-end;
+}
+.aw .aw-clock {
+  margin-left: auto;
+  padding-left: 16px;
+}
+/* Talk Now's status line in the sidebar card. */
+.aw .aw-talk-status:empty {
+  display: none;
+}
+.aw .aw-talk-line {
+  margin: 2px 0 0;
+}
+/* Response hours and the client preview. */
+.aw .aw-rsp {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.aw .aw-rsp .aw-gated {
+  margin-top: 12px;
+}
+.aw .aw-rsp-set .set-row:last-child {
+  border-bottom: 0;
+}
+.aw .aw-rsp-set .ph {
+  white-space: normal;
+  text-align: right;
+}
+.aw .w-pvw.aw-pvw {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.aw .aw-chooser {
+  min-width: 0;
+}
+.aw .aw-chooser .aw-chooser-panel {
+  position: static;
+  width: 100%;
+}
+.aw .aw-chooser-more {
+  margin-top: 8px;
+}
+@media (max-width: 1100px) {
+  .aw .aw-avgrid2 {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "month" "editor" "weekly" "dates" "talk";
+    grid-template-rows: auto;
+  }
+  .aw .aw-dated {
+    position: static;
+  }
+  .aw .w-pvw.aw-pvw {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 700px) {
+  .aw .w-amg,
+  .aw .w-amh {
+    gap: 3px;
+  }
+  .aw .w-amc {
+    min-height: 58px;
+    padding: 5px 5px 4px;
+  }
+  .aw .w-amb {
+    min-width: 14px;
+    height: 14px;
+    font-size: 9px;
+    padding: 0 3px;
+  }
+  .aw .w-amt {
+    display: none;
+  }
+  .aw .w-wr.aw-wr2 {
+    grid-template-columns: minmax(0, 1fr) 42px;
+    gap: 8px 12px;
+  }
+  .aw .w-wr.aw-wr2 > .w-wch {
+    grid-column: 1 / -1;
+  }
+  .aw .w-wr.aw-wr2 > .w-wt {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+  .aw .w-wr.aw-wr2 > .w-wt:empty {
+    display: none;
+  }
+  .aw .w-wed.aw-wed2 .selx {
+    width: auto;
+    flex: 1;
+  }
+  .aw .aw-zone {
+    align-items: flex-start;
+    width: 100%;
+  }
+  .aw .aw-zone-pop {
+    left: 0;
+    right: auto;
+  }
+  .aw .aw-clock {
+    display: none;
+  }
+  .aw .aw-dlr {
+    flex-wrap: wrap;
+  }
+}
+.aw .aw-dshort .w-danger {
+  color: var(--accent);
+}
+
+/* ---------- Offerings & fees (DEV-001 release 4, pass 14b; Attorney.dc.html 592-607): one form ---------- */
+.aw .w-offer.aw-offer2 {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  grid-template-areas:
+    "lengths types"
+    "lengths see"
+    "publish publish";
+}
+.aw .aw-offer2 > .aw-lengths {
+  grid-area: lengths;
+  grid-row: auto;
+}
+.aw .aw-offer2 > .aw-types {
+  grid-area: types;
+}
+.aw .aw-offer2 > .aw-clientsee {
+  grid-area: see;
+}
+.aw .aw-offer2 > .aw-publish {
+  grid-area: publish;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.aw .aw-publish-row {
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.aw .aw-publish-row .btn[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.aw .w-durs.aw-durs3 {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+.aw .aw-offer-note {
+  margin-top: 12px;
+}
+.aw .aw-types .set-row:last-of-type {
+  border-bottom: 1px solid var(--line);
+}
+.aw .aw-cur {
+  width: auto;
+  height: 30px;
+}
+.aw .w-dur .err {
+  color: var(--no);
+}
+/* The design's switch over a real checkbox. */
+.aw .aw-sw {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.aw .aw-swi {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 1;
+}
+.aw .aw-swi:focus-visible + .switch {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.aw .aw-others,
+.aw .aw-history {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+}
+.aw .aw-history > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.aw .aw-history > summary::-webkit-details-marker {
+  display: none;
+}
+.aw .aw-history > summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border-right: 1.6px solid currentColor;
+  border-bottom: 1.6px solid currentColor;
+  transform: rotate(45deg);
+  color: var(--subtle);
+}
+.aw .aw-history[open] > summary::after {
+  transform: rotate(225deg);
+}
+.aw .aw-history[open] > summary {
+  margin-bottom: 10px;
+}
+@media (max-width: 1100px) {
+  .aw .w-offer.aw-offer2 {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "lengths" "types" "see" "publish";
+  }
+}
+@media (max-width: 700px) {
+  .aw .aw-dlr > .grow {
+    flex: 1 1 100%;
+    order: 4;
+    white-space: normal;
+  }
+  .aw .aw-dlr .w-dld {
+    width: auto;
+    flex: 1 1 auto;
+  }
+}
+
+/* ---------- Calendar views (DEV-001 release 4, pass 14b; Attorney.dc.html 294-381) ---------- */
+.aw .aw-cg1 {
+  grid-template-columns: 56px minmax(0, 1fr);
+}
+.aw .aw-steps {
+  gap: 2px;
+}
+.aw a.w-nb {
+  text-decoration: none;
+}
+.aw .aw-grid a.w-chd {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.aw .aw-grid a.w-chd:hover {
+  background: var(--paper);
+}
+/* Open hours open that date's editor. */
+.aw .aw-grid a.w-win.aw-winlink {
+  pointer-events: auto;
+  cursor: pointer;
+  z-index: 1;
+}
+.aw .aw-grid a.w-win.aw-winlink:hover {
+  background: rgba(18, 161, 80, 0.13);
+}
+.aw .aw-grid a.w-win.aw-winlink:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+/* The first hour label stays whole: the grid opens 16 px above its opening row. */
+.aw .aw-grid .aw-wkstart {
+  margin-top: -16px;
+}
+.aw .aw-grid .w-hrs > span {
+  white-space: nowrap;
+}
+.aw .aw-mon .w-mong {
+  overflow: visible;
+  grid-auto-rows: minmax(104px, auto);
+}
+.aw a.w-mc {
+  color: inherit;
+  text-decoration: none;
+}
+.aw .w-mc.past:not(.out) {
+  background: #fcfcfb;
+}
+.aw .aw-mcopen {
+  margin-top: auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.aw .aw-agview {
+  max-width: none;
+}
+.aw .aw-agview .w-agr {
+  grid-template-columns: 132px 4px minmax(0, 1fr);
+}
+@media (max-width: 700px) {
+  .aw .aw-weekbar {
+    gap: 8px;
+  }
+  .aw .aw-weekbar > .w-crange {
+    flex: 1 1 100%;
+  }
+  .aw .aw-mon .w-mong {
+    grid-auto-rows: minmax(64px, auto);
+  }
+  .aw .aw-mon .w-mc {
+    padding: 4px;
+  }
+  .aw .aw-mon .w-mci,
+  .aw .aw-mon .aw-mcopen {
+    display: none;
+  }
+  .aw .aw-mon .w-mc.has-items::after {
+    content: "";
+  }
+  .aw .aw-agview .w-agr {
+    grid-template-columns: 4px minmax(0, 1fr);
+  }
+  .aw .aw-agview .w-agr > .num {
+    grid-column: 1 / -1;
+  }
+}
+.aw .rz.w-box.aw-chooser {
+  overflow: hidden;
+  align-self: start;
+}
+.aw .aw-chooser .aw-chooser-panel {
+  border: 0;
+  box-shadow: none;
+}
+.aw .aw-chooser-more {
+  padding: 0 24px 16px;
+}
+@media (max-width: 700px) {
+  .aw .aw-weekbar > .grow {
+    display: none;
+  }
+}
+/* The Client preview's lengths keep the price and its mark apart in a narrow column. */
+.aw .aw-chooser .dopt .tx {
+  overflow: hidden;
+}
+@media (max-width: 1280px) {
+  .aw .aw-chooser .dur {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

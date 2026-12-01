@@ -632,16 +632,25 @@ test("OFFERS-7. the offers routes are exactly the gated page, its forms and its 
   for (const call of [
     "return gated(() => setConsultationOffer(OFFER_SOURCES, formData));",
     "return gated(() => withdrawConsultationOffer(OFFER_SOURCES, formData));",
+    // DEV-001 release 4 (pass 14b): "Publish changes".
+    "return gated(() => publishConsultationOfferings(OFFER_SOURCES, formData));",
     'revalidatePath("/attorney/offers");',
   ]) {
     assert.ok(codeOf(actions).includes(call), call);
   }
   const forms = read("app/attorney/offers/forms.tsx");
   assert.match(forms, /^"use client";\n/);
+  // DEV-001 release 4 (pass 14b) re-pin: the design's one form posts the
+  // currency (a choice when several are allowed, else hidden), the lengths
+  // and types switched on, one fee per length (price_<minutes>), and the
+  // withdrawal names its offer; nothing else.
   assert.deepEqual(
     [...codeOf(forms).matchAll(/\bname="([^"]+)"/g)].map((m) => m[1]),
-    ["modality", "duration", "currency", "price", "offer"],
+    ["currency", "currency", "length", "type", "offer"],
   );
+  assert.equal(codeOf(forms).match(/\bname=\{/g).length, 2);
+  assert.ok(codeOf(forms).includes("name={name}"));
+  assert.ok(codeOf(forms).includes("name={`price_${length.minutes}`}"));
   for (const file of [
     "app/attorney/offers/page.tsx",
     "app/attorney/offers/forms.tsx",

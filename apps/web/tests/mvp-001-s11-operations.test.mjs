@@ -493,7 +493,14 @@ test("S11B-3 the staff home groups its links by area (operations, attorneys, pol
     ]),
     // MVP-001 S11 PS-A6 re-pin: and break-glass access, which every active
     // staff member may request (no capability).
-    ["operations", "system-health", "audit", "clients", "referrals", "break-glass"],
+    [
+      "operations",
+      "system-health",
+      "audit",
+      "clients",
+      "referrals",
+      "break-glass",
+    ],
   );
   assert.deepEqual(await home([["manage_financial_operations"]]), [
     "finance",
@@ -649,7 +656,8 @@ test("S11B-5 audit reads need view_audit_events in some scope; every list row is
   assert.deepEqual(await resolveAuditEvent(malformed.sources, "x"), {
     status: "ready",
     event: null,
-    names: new Map([[ID(5), "Synthetic A (SYN_A)"]]),
+    // DEV-001 pass 15c: the jurisdiction by its name.
+    names: new Map([[ID(5), "Synthetic A"]]),
   });
   assert.deepEqual(malformed.calls, []);
 });
@@ -1536,7 +1544,8 @@ test("S11B-15 (correction D2) the new policy version form offers the Regulatory 
   assert.deepEqual(workspace.regulatoryModes, [
     {
       value: ID(80),
-      label: "Synthetic mode (SYN_MODE), Synthetic SYN_A (SYN_A)",
+      // DEV-001 pass 15c: the jurisdiction by its name (the mode keeps its code).
+      label: "Synthetic mode (SYN_MODE), Synthetic SYN_A",
     },
   ]);
   const fields = {

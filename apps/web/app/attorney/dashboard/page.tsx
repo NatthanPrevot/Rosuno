@@ -59,16 +59,27 @@
 // this week, this month, this year, each a whole UTC period of the
 // dashboard's own clock reading, the activity read's own bound of 366 days):
 // the one query value read, period, only chooses it, read strictly.
+//
+// DEV-001 release 4 (UX plan WP1 1.1): an attorney who is not approved is
+// sent to the applicant hub (the application status page, in the design's
+// application frame) instead of the Overview.
+//
+// DEV-001 release 4 (approved but not listed): a jurisdiction where the
+// profile is not listed shows each live fact that keeps it unlisted (the
+// attorney's own listing readiness read, by the directory's own rule; never
+// a recorded determination, which listing does not use), each in plain words
+// with its next action; and, once listed, a line when no approved practice
+// area shows, which matters for the practice-area filters only.
 
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import {
   isListed,
-  notListedFactOf,
+  notListedGapsOf,
   resolveOwnListings,
-  type NotListedFact,
   type OwnListingsView,
 } from "../../../src/application/attorney-listing.ts";
 import {
@@ -148,6 +159,10 @@ import {
   Cluster,
   Text,
 } from "../../../src/presentation/design-system.tsx";
+import {
+  AREA_FILTER_NOTE,
+  gapText,
+} from "../../../src/presentation/listing-labels.ts";
 import { formatInZone } from "../../../src/presentation/schedule-labels.ts";
 import {
   availabilityText,
@@ -234,29 +249,6 @@ type Todo = {
   readonly action: string;
 };
 
-const ELIGIBILITY_RESULTS = Object.freeze({
-  eligible: "Eligible",
-  not_eligible: "Not eligible",
-  undetermined: "Not determined",
-  other: "Recorded",
-} as const);
-
-// The fact the attorney's own records give for a jurisdiction where the
-// public profile is not listed; the plain fact when they give none.
-function notListedText(fact: NotListedFact | null): string {
-  if (fact === null) {
-    return "Your public profile is not shown to clients there yet.";
-  }
-  switch (fact.kind) {
-    case "waitlist":
-      return "Rosuno is not open to clients in this jurisdiction yet.";
-    case "no-determination":
-      return "No eligibility determination is recorded for you here yet.";
-    default:
-      return `Latest recorded eligibility: ${ELIGIBILITY_RESULTS[fact.result]} (${fact.evaluatedAt.slice(0, 10)}).`;
-  }
-}
-
 // What is left to finish after approval: each permitted length without a
 // current fee, no weekly hours, and each licensed jurisdiction where the
 // public profile is not listed. A read that could not be made says so.
@@ -317,24 +309,70 @@ function todosOf(
       action: "Open",
     });
   } else {
+    // DEV-001 release 4: each fact that keeps the profile from being listed
+    // in a jurisdiction, from the listing readiness read, in plain words
+    // with its next action.
+    const licenseNumber = (id: string) =>
+      listings.licenses.find((license) => license.id === id)?.licenseNumber ??
+      null;
     for (const listing of listings.listings) {
       if (isListed(listing)) {
         continue;
       }
+      const gaps = notListedGapsOf(listing);
+      if (gaps === null) {
+        todos.push({
+          key: `listing-${listing.jurisdictionId}`,
+          title: `Not listed yet in ${listing.jurisdiction}`,
+          detail: "What’s missing could not be checked right now",
+          href: "/attorney/professional#professional-listing-title",
+          action: "Review",
+        });
+        continue;
+      }
+      gaps.forEach((gap, index) => {
+        const text = gapText(gap, {
+          jurisdiction: listing.jurisdiction,
+          approved: true,
+          licenseNumber,
+        });
+        todos.push({
+          key: `listing-${listing.jurisdictionId}-${index}`,
+          title: text.title,
+          detail: `Not listed in ${listing.jurisdiction} until this is done. ${text.detail}`,
+          href:
+            text.href ?? "/attorney/professional#professional-listing-title",
+          action: text.action ?? "Details",
+        });
+      });
+    }
+    // Needed for the practice-area filters only (never for being listed):
+    // listed somewhere, but no approved practice area shows there.
+    const listedRows = listings.listings.filter(
+      (listing) => isListed(listing) && listing.readiness !== null,
+    );
+    if (
+      listedRows.length > 0 &&
+      listedRows.every((listing) =>
+        (listing.readiness?.practiceAreas ?? []).every(
+          (area) => !area.shownInAreaFilter,
+        ),
+      )
+    ) {
       todos.push({
-        key: `listing-${listing.jurisdictionId}`,
-        title: `Not listed yet in ${listing.jurisdiction}`,
-        detail:
-          listing.profile?.status === "unavailable"
-            ? "Could not be checked right now"
-            : notListedText(notListedFactOf(listing, listings.eligibility)),
-        href: "/attorney/professional#professional-listing-title",
-        action: "Review",
+        key: "area-filters",
+        title: "No approved practice area shown yet",
+        detail: AREA_FILTER_NOTE,
+        href: "/attorney/practice-areas",
+        action: "Practice areas",
       });
     }
   }
   return todos;
 }
+
+// DEV-001 release 4: the applicant hub, for an attorney not approved yet.
+const APPLICANT_HUB = "/attorney/application";
 
 function GateFrame({ children }: { readonly children: ReactNode }) {
   return (
@@ -615,10 +653,13 @@ export default async function AttorneyDashboardPage({
     ATTORNEY_WORKSPACE_SOURCES,
     period,
   );
-  // DEV-001 pass 3 (A-WS-3): before approval the banner says what starts
-  // after approval; the empty request and consultation cards are not shown.
-  const notApproved = activity.status === "not-approved";
-  if (activity.status !== "ready" && activity.status !== "not-approved") {
+  // DEV-001 release 4 (UX plan WP1 1.1): an attorney who is not approved
+  // has no workspace Overview yet: the applicant hub (the application
+  // status, in the application frame) is where the application continues.
+  if (activity.status === "not-approved") {
+    redirect(APPLICANT_HUB);
+  }
+  if (activity.status !== "ready") {
     await logRequestEvent("warn", "attorney_dashboard.unavailable", {
       route: "/attorney/dashboard",
       operation: "resolveAttorneyActivity",
@@ -669,67 +710,55 @@ export default async function AttorneyDashboardPage({
       waiting={waiting}
     >
       <LiveRefresh seconds={15} />
-      {activity.status === "not-approved" ? (
-        <p className="w-note info aw-blocker" role="note">
-          Your attorney profile is not approved yet, so requests, consultations
-          and Talk Now start after approval.{" "}
-          <a className="link" href="/attorney/professional">
-            See your application
-          </a>
-        </p>
-      ) : null}
       <p className="xs subtle aw-lead">{DASHBOARD_INTRO}</p>
       <div className="w-ov">
-        {notApproved ? null : (
-          <>
-            <Card
-              id="dashboard-requests"
-              title="Needs your attention"
-              count={waiting === null || waiting === 0 ? undefined : waiting}
-              link={{ href: "/attorney/requests", label: "All requests" }}
-              place="w-z7 w-att"
-            >
-              {requests === null ? (
-                <Unavailable />
-              ) : (
-                <div className="w-ql">
-                  {queue.length === 0 ? (
-                    <Calm
-                      title="You’re all caught up"
-                      note={pendingText(requests.instant, requests.scheduled)}
-                    />
-                  ) : (
-                    queue.map((entry) => (
-                      <QueueRow key={entry.id} entry={entry} now={now} />
-                    ))
-                  )}
-                </div>
-              )}
-            </Card>
-            <Card
-              id="dashboard-consultations"
-              title="Up next"
-              link={{ href: "/attorney/schedule/week", label: "Calendar" }}
-              place="w-z5 w-today"
-            >
-              {consultations === null ? (
-                <Unavailable />
-              ) : current === null ? (
+        <Card
+          id="dashboard-requests"
+          title="Needs your attention"
+          count={waiting === null || waiting === 0 ? undefined : waiting}
+          link={{ href: "/attorney/requests", label: "All requests" }}
+          place="w-z7 w-att"
+        >
+          {requests === null ? (
+            <Unavailable />
+          ) : (
+            <div className="w-ql">
+              {queue.length === 0 ? (
                 <Calm
-                  title="No consultations coming up"
-                  note="Accepted requests appear here."
+                  title="You’re all caught up"
+                  note={pendingText(requests.instant, requests.scheduled)}
                 />
               ) : (
-                <>
-                  <NextUp entry={current} />
-                  {consultations.active.length > 1 ? (
-                    <p className="xs muted">{`${consultations.active.length} consultations are in progress or ready to start.`}</p>
-                  ) : null}
-                </>
+                queue.map((entry) => (
+                  <QueueRow key={entry.id} entry={entry} now={now} />
+                ))
               )}
-            </Card>
-          </>
-        )}
+            </div>
+          )}
+        </Card>
+        <Card
+          id="dashboard-consultations"
+          title="Up next"
+          link={{ href: "/attorney/schedule/week", label: "Calendar" }}
+          place="w-z5 w-today"
+        >
+          {consultations === null ? (
+            <Unavailable />
+          ) : current === null ? (
+            <Calm
+              title="No consultations coming up"
+              note="Accepted requests appear here."
+            />
+          ) : (
+            <>
+              <NextUp entry={current} />
+              {consultations.active.length > 1 ? (
+                <p className="xs muted">{`${consultations.active.length} consultations are in progress or ready to start.`}</p>
+              ) : null}
+            </>
+          )}
+        </Card>
+
         <Card
           id="dashboard-performance"
           title="Performance"
@@ -764,7 +793,6 @@ export default async function AttorneyDashboardPage({
                 : activityLabelOf(choice, period.from).phrase
             }
             activity={activity.status === "ready" ? activity.activity : null}
-            afterApproval={activity.status === "not-approved"}
           />
           <p className="lbl aw-perf-ledger">Earnings in the ledger</p>
           {earnings === null ? (
@@ -788,39 +816,37 @@ export default async function AttorneyDashboardPage({
             <span className="xs subtle grow">{EARNINGS_NOTE}</span>
           </div>
         </Card>
-        {notApproved ? null : (
-          <Card
-            id="dashboard-coming"
-            title="Coming up"
-            count={consultations === null ? undefined : coming.length}
-            link={{
-              href: "/attorney/consultations",
-              label: "All consultations",
-            }}
-            place="w-z5 w-up"
-          >
-            {consultations === null ? (
-              <Unavailable />
-            ) : (
-              <div className="w-uplw">
-                <div
-                  className="w-upl"
-                  tabIndex={0}
-                  role="region"
-                  aria-labelledby="dashboard-coming"
-                >
-                  {coming.length === 0 ? (
-                    <p className="sm muted aw-none">Nothing else booked yet.</p>
-                  ) : (
-                    coming.map((entry) => (
-                      <ComingRow key={entry.id} entry={entry} />
-                    ))
-                  )}
-                </div>
+        <Card
+          id="dashboard-coming"
+          title="Coming up"
+          count={consultations === null ? undefined : coming.length}
+          link={{
+            href: "/attorney/consultations",
+            label: "All consultations",
+          }}
+          place="w-z5 w-up"
+        >
+          {consultations === null ? (
+            <Unavailable />
+          ) : (
+            <div className="w-uplw">
+              <div
+                className="w-upl"
+                tabIndex={0}
+                role="region"
+                aria-labelledby="dashboard-coming"
+              >
+                {coming.length === 0 ? (
+                  <p className="sm muted aw-none">Nothing else booked yet.</p>
+                ) : (
+                  coming.map((entry) => (
+                    <ComingRow key={entry.id} entry={entry} />
+                  ))
+                )}
               </div>
-            )}
-          </Card>
-        )}
+            </div>
+          )}
+        </Card>
         <Card id="dashboard-alerts" title="Recent updates" place="w-rec">
           {/* DEV-001 pass 11 (A-UP-2): the newest Notifications, then the
               alerts under their own label. */}

@@ -406,6 +406,30 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
         );
         continue;
       }
+      // DEV-001 release 4 (UX plan WP1 1.1): the Overview sends an attorney
+      // who is not approved to the applicant hub, its one redirect, after
+      // the gate and the activity read that says so.
+      if (
+        file === "app/attorney/dashboard/page.tsx" &&
+        specifier === "next/navigation"
+      ) {
+        assert.ok(
+          source.includes('\nimport { redirect } from "next/navigation";\n'),
+          file,
+        );
+        assert.equal(code.match(/\bredirect\(/g).length, 1, file);
+        assert.ok(
+          code.includes(
+            'if (activity.status === "not-approved") {\n    redirect(APPLICANT_HUB);\n  }',
+          ),
+          file,
+        );
+        assert.ok(
+          code.includes('const APPLICANT_HUB = "/attorney/application";'),
+          file,
+        );
+        continue;
+      }
       // DEV-001: the owner's UI/UX design renders the client pages inside the
       // site chrome, which offers the existing sign-out server action; a page
       // imports exactly that action and hands it only to the chrome (it still
@@ -500,8 +524,17 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
       assert.equal(queries, 3, file);
       assert.ok(code.includes("const { page } = await searchParams;"), file);
     } else if (file === "app/attorney/schedule/week/page.tsx") {
+      // DEV-001 release 4 (pass 14b) re-pin: the Calendar reads its own two
+      // query values (the view and the date shown), once, each checked
+      // strictly; the week value it hands the week read is its own.
       assert.equal(queries, 3, file);
-      assert.ok(code.includes("const { week } = await searchParams;"), file);
+      assert.ok(
+        code.includes(
+          "const { view: askedView, date: askedDate } = await searchParams;",
+        ),
+        file,
+      );
+      assert.ok(code.includes("const mode = viewOf(askedView);"), file);
     } else if (file === "app/attorney/dashboard/page.tsx") {
       // DEV-001 pass 11 (A-UP-3): the dashboard reads only the period value.
       assert.equal(queries, 3, file);

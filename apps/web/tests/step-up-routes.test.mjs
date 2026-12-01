@@ -191,26 +191,65 @@ test("S2-R1. the account routes are exactly these files: two server pages, two c
   }
 });
 
-test("S2-R2. no setup picture, embedded markup, or image is ever rendered, and the setup key and link are read-only text that is never posted", () => {
+test("S2-R2. no provider picture, embedded markup, or image is ever rendered; the QR code is drawn from numbers only; and the setup key and link are read-only and never posted", () => {
+  // DEV-001 release 4: the provider's picture travels only from the adapter
+  // (exactly as reported) to the application's strict reader, which keeps
+  // numbers only (tests/authenticator-qr.test.mjs); nothing else names it.
+  const CARRIED = {
+    "src/infrastructure/identity/authenticator-provider.ts": [
+      'qrCode: ownField(totp, "qr_code"),',
+    ],
+    "src/application/totp-step-up.ts": [
+      "readonly qrCode: unknown;",
+      '"qrCode",',
+      'qr: qrModulesOf(enrolled.get("qrCode")),',
+    ],
+  };
   for (const file of [...ACCOUNT_FILES, ...NEW_MODULES]) {
-    const code = codeOf(read(file));
+    let code = codeOf(read(file));
+    for (const line of CARRIED[file] ?? []) {
+      assert.equal(code.split(line).length, 2, `${file}: ${line}`);
+      code = code.replace(line, "");
+    }
     assert.doesNotMatch(
       code,
-      /dangerouslySetInnerHTML|<img\b|qr_?code|qrCode|data:image|\bsrc=|innerHTML/i,
+      /dangerouslySetInnerHTML|<img\b|qr_?code|data:image|\bsrc=|innerHTML/i,
       file,
     );
   }
   const forms = codeOf(read("app/account/security/forms.tsx"));
-  for (const id of ["authenticator-setup-key", "authenticator-setup-link"]) {
-    const field = forms.slice(
-      forms.indexOf(`id="${id}"`),
-      forms.indexOf("/>", forms.indexOf(`id="${id}"`)),
-    );
-    assert.match(field, /\breadOnly\b/, id);
-    assert.doesNotMatch(field, /\bname=/, id);
-  }
-  assert.equal(forms.match(/value=\{setup\.secret\}/g).length, 1);
-  assert.equal(forms.match(/value=\{setup\.uri\}/g).length, 1);
+  // The QR code is drawn by the presentation module from the grid alone.
+  assert.equal(
+    forms.match(
+      /<AuthenticatorQr\n\s+qr=\{setup\.qr\}\n\s+label="QR code that adds your Rosuno account to an authenticator app"\n\s+\/>/g,
+    ).length,
+    1,
+  );
+  assert.equal(forms.match(/\bsetup\.qr\b/g).length, 4);
+  // The setup key is a read-only field with no name, outside any form.
+  const id = "authenticator-setup-key";
+  const field = forms.slice(
+    forms.lastIndexOf("<input", forms.indexOf(`id="${id}"`)),
+    forms.indexOf("/>", forms.indexOf(`id="${id}"`)),
+  );
+  assert.match(field, /\breadOnly\b/, id);
+  assert.doesNotMatch(field, /\bname=/, id);
+  assert.equal(forms.match(/value=\{groupedKey\(setup\.secret\)\}/g).length, 1);
+  // The setup link is only the phone's "Open in authenticator app" link: no
+  // field holds it and no form posts it.
+  assert.equal(forms.match(/href=\{setup\.uri\}/g).length, 1);
+  assert.equal(forms.match(/\bsetup\.uri\b/g).length, 1);
+  assert.doesNotMatch(
+    forms,
+    /value=\{setup\.(?:uri|secret)\}|authenticator-setup-link/,
+  );
+  // The key is copied only to the browser's own clipboard.
+  assert.equal(forms.match(/\bsetup\.secret\b/g).length, 2);
+  assert.equal(
+    forms.match(/navigator\.clipboard\.writeText\(keyText\)/g).length,
+    1,
+  );
+  assert.doesNotMatch(forms, /\bfetch\s*\(|localStorage|sessionStorage/);
   // The setup key is shown only by the pending-setup branch, outside any form.
   const pending = forms.slice(forms.indexOf('if (setup.status !== "pending")'));
   assert.ok(
@@ -431,12 +470,27 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       // longer decides practice areas (six).
       // DEV-001 pass 6: and a request's supporting documents (upload,
       // removal and opening), and the staff opening of one (one more).
-      "app/attorney/practice-areas/actions.ts": 8,
+      // DEV-001 release 4: and the catalog picker's several areas at once
+      // (one more).
+      "app/attorney/practice-areas/actions.ts": 9,
       "app/staff/verification/practice-areas/actions.ts": 2,
       // DEV-001 pass 5 (Feature 4): and the profile photo's upload and
       // removal (two more), and the photo decision (one more).
       "app/attorney/professional/actions.ts": 6, // DEV-001
-      "app/staff/verification/actions.ts": 7, // DEV-001
+      // DEV-001 release 4 (pass 15a): and the record's one evidence form and
+      // its prepared information request (two more), each mapped by its use
+      // case onto the existing changes.
+      "app/staff/verification/actions.ts": 9, // DEV-001
+      // DEV-001 release 4: the schedule's five changes, its heartbeat and
+      // the Talk Now switch's listing status read (one more), every one
+      // through the same guarded helper. DEV-001 release 4 (pass 14b): and
+      // the availability tool's six composed changes (a weekly chip, a
+      // weekday off, Copy to Mon–Fri, Set hours on a date, Add time off, the
+      // time zone move), each a sequence of the existing writes.
+      "app/attorney/schedule/actions.ts": 13,
+      // DEV-001 release 4 (pass 14b): the offers' two changes and "Publish
+      // changes" (one plan of the same two writes).
+      "app/attorney/offers/actions.ts": 3,
     };
     const verification = file === "app/staff/verification/actions.ts";
     const offers = file === "app/attorney/offers/actions.ts";
@@ -644,6 +698,9 @@ export const PRACTICE_AREA_SOURCES = delegate;
 export const ATTORNEY_PHOTO_SOURCES = delegate;
 // DEV-001 pass 6: the staff dashboard's sources (a stopped page reads none).
 export const STAFF_DASHBOARD_SOURCES = delegate;
+// DEV-001 pass 15c: the account standing the guided application reads for
+// the account's own name (a stopped page reads none).
+export const ACCOUNT_STANDING_SOURCES = delegate;
 `;
 const NEXT_SERVER = `import { wiring } from "./wiring.mjs";
 export async function connection() { wiring.log.push("connection"); }
@@ -745,6 +802,9 @@ const WIRED = {
   "src/infrastructure/professional/attorney-photo-adapter.ts": "wiring.mjs",
   // DEV-001 pass 6: the staff dashboard's reads (a stopped page reads none).
   "src/infrastructure/staff/staff-dashboard-adapter.ts": "wiring.mjs",
+  // DEV-001 pass 15c: the guided application's account standing read (a
+  // stopped page reads none of it).
+  "src/infrastructure/identity/account-standing-source.ts": "wiring.mjs",
 };
 
 // Account pages and the real gate and account actions, over synthetic
@@ -799,7 +859,18 @@ test("S2-R7. the security page shows one fixed state per principal and assurance
   assert.ok(setUp.text.includes("Set up an authenticator app"));
   assert.ok(setUp.html.includes("<form"));
   assert.ok(setUp.html.includes('value="start-authenticator-setup"'));
-  assert.deepEqual(setUp.hrefs, []);
+  // DEV-001 release 4 (pass 15c; the owner's directive: administrators never
+  // appear as clients while signing in): a staff member's states are drawn
+  // in the staff frame without its navigation; its one link is the frame's
+  // brand (the public home page), and no other workspace is offered.
+  const staffFramed = (view) => {
+    assert.ok(view.html.includes('data-rz="staff.workspace"'));
+    assert.ok(view.text.includes("Admin · Sign-in security"));
+    assert.equal(view.hrefs[0], "/");
+    assert.doesNotMatch(view.html, /href="\/client|Client workspace/);
+  };
+  staffFramed(setUp);
+  assert.deepEqual(setUp.hrefs, ["/"]);
   assert.equal(setUp.metadata.robots.index, false);
   assert.equal(setUp.metadata.robots.follow, false);
   assert.equal(setUp.html.includes("<img"), false);
@@ -817,7 +888,10 @@ test("S2-R7. the security page shows one fixed state per principal and assurance
     query("//elsewhere.invalid"),
   );
   assert.ok(done.text.includes("Sign-in confirmed"));
-  assert.deepEqual(done.hrefs, ["/staff"]);
+  staffFramed(done);
+  assert.deepEqual(done.hrefs, ["/", "/staff"]);
+  // An attorney's states keep the account card (no staff frame).
+  assert.equal(step.html.includes('data-rz="staff.workspace"'), false);
   const denied = await render(page, sourcesFor(w, client.authId), query());
   assert.ok(denied.text.includes("Sign-in security not available"));
   assert.deepEqual(denied.hrefs, ["/"]);
@@ -855,14 +929,20 @@ test("S2-R8. the step-up page offers the code form only to a principal at aal1 w
     sourcesFor(w, enrolled.authId),
     query("staff"),
   );
-  assert.ok(ready.text.includes("Confirm your sign-in"));
+  // DEV-001 release 4 (pass 15c): a staff member confirms in the staff frame
+  // with staff wording; the frame's one link is its brand (the public home
+  // page), and no client workspace is offered.
+  assert.ok(ready.text.includes("Confirm your staff sign-in"));
+  assert.ok(ready.text.includes("Admin · Sign-in security"));
+  assert.ok(ready.html.includes('data-rz="staff.workspace"'));
+  assert.doesNotMatch(ready.html, /href="\/client|Client workspace/);
   assert.ok(ready.html.includes('name="code"'));
   assert.ok(
     ready.html.includes('autoComplete="one-time-code"') ||
       ready.html.includes('autocomplete="one-time-code"'),
   );
   assert.ok(ready.html.includes('name="to" value="staff"'));
-  assert.deepEqual(ready.hrefs, []);
+  assert.deepEqual(ready.hrefs, ["/"]);
   const setUp = await render(
     page,
     sourcesFor(w, fresh.authId),
@@ -870,6 +950,8 @@ test("S2-R8. the step-up page offers the code form only to a principal at aal1 w
   );
   assert.deepEqual(setUp.hrefs, ["/account/security?to=attorney"]);
   assert.equal(setUp.html.includes("<form"), false);
+  // An attorney keeps the account card and its own wording.
+  assert.equal(setUp.html.includes('data-rz="staff.workspace"'), false);
   const done = await render(
     page,
     sourcesFor(w, stepped.authId),
@@ -1097,7 +1179,13 @@ test("S2-R11. a stopped attorney or staff page redirects before it reads anythin
       { params: Promise.resolve({ version: "x" }) },
     ],
     ["app/attorney/page.tsx", "attorney", undefined],
-    ["app/attorney/professional/page.tsx", "attorney", undefined],
+    // DEV-001 release 4: with its query values, as Next.js always passes
+    // them (the guided application's step).
+    [
+      "app/attorney/professional/page.tsx",
+      "attorney",
+      { searchParams: Promise.resolve({ step: "licences" }) },
+    ],
   ]) {
     const page = await gatedHarness.load(path);
     resetGated();

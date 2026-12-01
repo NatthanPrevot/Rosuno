@@ -23,11 +23,18 @@
 // waits on Overview or Requests; the schedule page shows the server check
 // line through the presence. A session the server no longer recognises is
 // told to sign in again (the refusal names no reload).
+//
+// DEV-001 release 4 (pass 14b; UX plan 3.5 and 3.7): the status line is
+// drawn in the sidebar's Talk Now card on every page, in plain words and the
+// viewer's own time: "On until 3:46 PM" (the server's own lease deadline,
+// renewed while the tab stays connected), the plain reason when Talk Now
+// stopped or cannot be checked, and nothing while it is simply off (the
+// switch says so). No "Server check:" or "Instant mode" wording remains.
 
 import { useCallback, useEffect, useState } from "react";
 
 import type { HeartbeatState } from "../../../src/application/attorney-schedule.ts";
-import { formatUtc } from "../../../src/presentation/schedule-labels.ts";
+import { zonedText } from "../../../src/presentation/local-time.tsx";
 import { observeSession } from "./actions.ts";
 
 const INTERVAL_MS = 30000;
@@ -51,32 +58,33 @@ export function describeHeartbeat(
               text: "Talk Now turned off because Rosuno couldn’t reach this browser. Turn it on again.",
               signIn: false,
             }
-          : { text: "Server check: Instant mode is off.", signIn: false };
+          : null;
       }
       return {
-        text: `Server check: Instant mode is on until ${formatUtc(
+        text: `On until ${zonedText(
           state.instant.expiresAt ?? "",
-        )}.`,
+          "time",
+        )} · renews while this tab stays connected.`,
         signIn: false,
       };
     case "no-session":
       return {
-        text: "Server check: this sign-in is no longer recognised for Talk Now. Sign in again to continue.",
+        text: "This sign-in is no longer recognised for Talk Now. Sign in again to continue.",
         signIn: true,
       };
     case "refused":
       return {
-        text: "Server check: sign in again to continue.",
+        text: "Sign in again to use Talk Now.",
         signIn: true,
       };
     case "step-up-required":
       return {
-        text: "Server check: confirm your sign-in with your authenticator app to continue.",
+        text: "Confirm your sign-in with your authenticator app to use Talk Now.",
         signIn: true,
       };
     default:
       return {
-        text: "Server check: Rosuno can’t be reached from this browser. Talk Now turns off automatically if this continues.",
+        text: "Rosuno can’t reach this browser right now. Talk Now turns off automatically if this continues.",
         signIn: false,
       };
   }

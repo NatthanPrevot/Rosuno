@@ -12,8 +12,39 @@
 // WebP image, checked here for its type and size before anything is sent,
 // then inspected again on the server; the configured acknowledgment, when
 // there is one, confirmed with its own checkbox) and its removal.
+//
+// DEV-001 release 4 (guided application): plain labels; years of experience
+// is chosen from a list (0 to 60, keeping a value already on record); the
+// optional licence and insurance details sit under "More details
+// (optional)"; and the insurance limits are typed as ordinary amounts with
+// the currency chosen by name, which the server converts to minor units
+// with the same bounds. The same fields are posted under the same rules
+// otherwise.
+//
+// DEV-001 release 4 (Attorney.dc.html, the Public profile editor): the
+// profile details are an interactive editor holding the form's own values:
+// as the attorney types, a preview of the real public directory card (the
+// same AttorneyCard the directory uses) and of the public profile page
+// updates beside the form. The preview takes every other value from the
+// page (the public reads' own answers and the published photo only), so it
+// never shows what the public card would not; saving still posts the same
+// fields to the existing save action.
+//
+// DEV-001 release 4 (pass 15c; the owner's directive on onboarding): in the
+// guided application the editor starts "Name shown to clients" from the
+// account's own name when none is saved yet (still the applicant's to
+// change, and saved only with the form), marks its form data-unsaved while
+// it holds unsaved changes (the step's guarded Continue reads it), and
+// offers "Save and continue": the same save, then the next step once the
+// action answers "Saved" (or straight on when nothing changed).
 
-import { useActionState, useState, type FormEvent } from "react";
+import {
+  useActionState,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 
 import type { AttorneyPhotoActionState } from "../../../src/application/attorney-photo.ts";
 
@@ -30,12 +61,21 @@ import {
   Button,
   Choice,
   Cluster,
+  Disclosure,
   FieldGroup,
   SelectField,
   Stack,
   TextAreaField,
   TextField,
 } from "../../../src/presentation/design-system.tsx";
+import {
+  AttorneyCard,
+  type AttorneyCardDetails,
+} from "../../../src/presentation/attorney-card.tsx";
+import {
+  AttorneyProfile,
+  type AttorneyProfileContent,
+} from "../../../src/presentation/attorney-profile.tsx";
 import {
   removePhoto,
   saveDetails,
@@ -59,7 +99,8 @@ function Outcome({ state }: { readonly state: ProfessionalActionState }) {
     case "saved":
       return (
         <Alert tone="success" title="Saved" role="status">
-          Your change is saved. It is a claim for review, not a verification.
+          Your change is saved. Rosuno checks it when it reviews your
+          application; saving it doesn&apos;t verify anything.
         </Alert>
       );
     case "invalid":
@@ -76,8 +117,8 @@ function Outcome({ state }: { readonly state: ProfessionalActionState }) {
           title="This can no longer be changed here"
           role="alert"
         >
-          Claims change only while your application is in the applicant stage
-          and before review staff record a source check for them.
+          Details can be changed only before you submit your application, and
+          only until Rosuno has checked them.
         </Alert>
       );
     case "not-saved":
@@ -143,56 +184,327 @@ type DetailsProps = {
   readonly yearsEditable: boolean;
 };
 
-export function DetailsForm(props: DetailsProps) {
+// DEV-001 release 4: years of experience from a list, 0 to 60; a value
+// already on record outside that range stays chosen.
+const YEARS = Object.freeze(Array.from({ length: 61 }, (_, n) => String(n)));
+
+// DEV-001 release 4: what the preview shows besides the form's own values,
+// each from the page's public reads (or nothing): the jurisdiction the card
+// names, the approved practice areas, availability, the public offers and
+// the next opening, the published photo, and whether the profile is listed.
+export type PreviewFacts = {
+  readonly attorneyId: string;
+  readonly jurisdiction: string;
+  readonly profileHref: string | null;
+  readonly practiceAreas: readonly string[];
+  readonly availableNow: boolean;
+  readonly scheduledAvailability: boolean;
+  readonly details: AttorneyCardDetails | null;
+  readonly photoUrl: string | null;
+  readonly listed: boolean;
+  // Facts Rosuno manages (changed only through verification).
+  readonly managed: readonly (readonly [string, string])[];
+  // DEV-001 pass 15c: for the full profile (the public page's own
+  // component): where the profile is listed (else the licences on file) and
+  // each practice area's specializations, when read.
+  readonly licensedIn?: readonly string[];
+  readonly areaDetails?: AttorneyProfileContent["areaDetails"];
+};
+
+const PREVIEW_MODES = Object.freeze([
+  ["card", "Directory card"],
+  ["profile", "Profile page"],
+] as const);
+type PreviewMode = (typeof PREVIEW_MODES)[number][0];
+
+const trimmed = (value: string) => (value.trim() === "" ? null : value.trim());
+
+export function ProfileEditor({
+  facts,
+  host = false,
+  suggestedName = null,
+  continueHref = null,
+  ...props
+}: DetailsProps & {
+  readonly facts: PreviewFacts;
+  // Outside the workspace (the application frame), the editor brings the
+  // workspace's own design root with it.
+  readonly host?: boolean;
+  // DEV-001 pass 15c: the account's own name, the starting value of the
+  // name shown to clients when none is saved yet.
+  readonly suggestedName?: string | null;
+  // DEV-001 pass 15c: the guided application's next step, for "Save and
+  // continue" (a fixed first-party path), or null.
+  readonly continueHref?: string | null;
+}) {
   const [state, formAction, pending] = useForm(saveDetails);
-  return (
-    <form action={formAction}>
-      <Stack>
-        <Outcome state={state} />
-        <TextField
-          id="details-display-name"
-          name="display_name"
-          label="Display name"
-          defaultValue={props.displayName}
-          maxLength={120}
-          autoComplete="name"
-          errors={errorsOf(state, "display_name")}
-        />
-        <TextField
-          id="details-headline"
-          name="headline"
-          label="Professional headline"
-          defaultValue={props.headline}
-          maxLength={160}
-          errors={errorsOf(state, "headline")}
-        />
-        <TextAreaField
-          id="details-bio"
-          name="bio"
-          label="Biography"
-          defaultValue={props.bio}
-          maxLength={2000}
-          rows={5}
-          errors={errorsOf(state, "bio")}
-        />
-        {props.yearsEditable ? (
-          <TextField
-            id="details-years"
-            name="years_experience"
-            label="Years of experience"
-            inputMode="numeric"
-            defaultValue={props.yearsExperience}
-            errors={errorsOf(state, "years_experience")}
-          />
-        ) : null}
-        <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
-            Save profile details
-          </Button>
-        </Cluster>
-      </Stack>
-    </form>
+  const suggested =
+    props.displayName.trim() === "" &&
+    suggestedName !== null &&
+    suggestedName.trim() !== ""
+      ? suggestedName.trim().slice(0, 120)
+      : null;
+  const [displayName, setDisplayName] = useState(
+    suggested ?? props.displayName,
   );
+  // "Save and continue" asked for the next step once this save answers.
+  const continuing = useRef(false);
+  useEffect(() => {
+    if (!continuing.current || pending) {
+      return;
+    }
+    continuing.current = false;
+    if (state.status === "saved" && continueHref !== null) {
+      window.location.assign(continueHref);
+    }
+  }, [state, pending, continueHref]);
+  const [headline, setHeadline] = useState(props.headline);
+  const [bio, setBio] = useState(props.bio);
+  const [years, setYears] = useState(props.yearsExperience);
+  const [mode, setMode] = useState<PreviewMode>("card");
+  const choices =
+    props.yearsExperience !== "" && !YEARS.includes(props.yearsExperience)
+      ? [...YEARS, props.yearsExperience]
+      : YEARS;
+  const changed =
+    displayName !== props.displayName ||
+    headline !== props.headline ||
+    bio !== props.bio ||
+    years !== props.yearsExperience;
+  const name = trimmed(displayName) ?? "Your name";
+  const yearsShown = /^\d+$/.test(years) ? Number(years) : null;
+  const href = facts.profileHref ?? "#profile-editor-preview";
+  const editor = (
+    <div className="rz-pe">
+      <div className="rz-pe-grid">
+        <section className="rz-pe-edit" aria-label="Profile editor">
+          <div className="rz-pe-head">
+            <span className={facts.listed ? "pill ok" : "pill muted"}>
+              <i aria-hidden="true"></i>
+              {facts.listed
+                ? `Listed in ${facts.jurisdiction}`
+                : "Not shown to clients yet"}
+            </span>
+            {changed ? (
+              <span className="xs subtle" role="status">
+                Unsaved changes
+              </span>
+            ) : null}
+          </div>
+          <form action={formAction} data-unsaved={changed ? "true" : undefined}>
+            <Stack>
+              <Outcome state={state} />
+              <TextField
+                id="details-display-name"
+                name="display_name"
+                label="Name shown to clients"
+                hint={
+                  suggested !== null && displayName === suggested
+                    ? "From your account. Change it if clients know you by another name."
+                    : "Usually your full professional name."
+                }
+                value={displayName}
+                onChange={(event) => setDisplayName(event.currentTarget.value)}
+                maxLength={120}
+                autoComplete="name"
+                errors={errorsOf(state, "display_name")}
+              />
+              <TextField
+                id="details-headline"
+                name="headline"
+                label="Professional headline"
+                hint={`One line that sums up how you help clients · ${headline.length} / 160`}
+                value={headline}
+                onChange={(event) => setHeadline(event.currentTarget.value)}
+                maxLength={160}
+                errors={errorsOf(state, "headline")}
+              />
+              <TextAreaField
+                id="details-bio"
+                name="bio"
+                label="About you"
+                hint={`Plain language helps clients. Avoid promising outcomes · ${bio.length} / 2000`}
+                value={bio}
+                onChange={(event) => setBio(event.currentTarget.value)}
+                maxLength={2000}
+                rows={7}
+                errors={errorsOf(state, "bio")}
+              />
+              {props.yearsEditable ? (
+                <SelectField
+                  id="details-years"
+                  name="years_experience"
+                  label="Years in practice"
+                  value={years}
+                  onChange={(event) => setYears(event.currentTarget.value)}
+                  errors={errorsOf(state, "years_experience")}
+                >
+                  <option value="">Choose</option>
+                  {choices.map((n) => (
+                    <option key={n} value={n}>
+                      {n === "1" ? "1 year" : `${n} years`}
+                    </option>
+                  ))}
+                </SelectField>
+              ) : null}
+              <Cluster>
+                {continueHref === null ? null : (
+                  <Button
+                    variant="primary"
+                    type={changed ? "submit" : "button"}
+                    disabled={pending}
+                    onClick={() => {
+                      if (changed) {
+                        continuing.current = true;
+                      } else {
+                        window.location.assign(continueHref);
+                      }
+                    }}
+                  >
+                    Save and continue
+                  </Button>
+                )}
+                <Button
+                  variant={continueHref === null ? "primary" : "secondary"}
+                  type="submit"
+                  disabled={pending}
+                  onClick={() => {
+                    continuing.current = false;
+                  }}
+                >
+                  Save
+                </Button>
+                {changed ? (
+                  <Button
+                    variant="tertiary"
+                    type="button"
+                    onClick={() => {
+                      setDisplayName(props.displayName);
+                      setHeadline(props.headline);
+                      setBio(props.bio);
+                      setYears(props.yearsExperience);
+                    }}
+                  >
+                    Discard changes
+                  </Button>
+                ) : null}
+              </Cluster>
+            </Stack>
+          </form>
+          {facts.managed.length === 0 ? null : (
+            <div className="w-managed rz-pe-managed">
+              <div className="row between w-mgh">
+                <p className="lbl">Managed by Rosuno</p>
+                <span className="xs subtle">
+                  Changes go through verification
+                </span>
+              </div>
+              <dl className="w-kv">
+                {facts.managed.map(([label, value]) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
+        </section>
+        <section
+          className="w-pframe rz-pe-prev"
+          aria-label="Client preview"
+          id="profile-editor-preview"
+        >
+          <div className="w-pbar">
+            <i></i>
+            <i></i>
+            <i></i>
+            <span className="w-purl">{`rosuno.com/attorneys/${facts.attorneyId.slice(0, 8)}`}</span>
+            <div className="seg w-segsm" role="group" aria-label="Preview">
+              {PREVIEW_MODES.map(([value, label]) => (
+                <button
+                  type="button"
+                  key={value}
+                  className={mode === value ? "on" : undefined}
+                  aria-pressed={mode === value}
+                  onClick={() => setMode(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="w-pstage rz-pe-stage">
+            {facts.listed ? null : (
+              <p className="w-note warn">
+                Not shown to clients until your profile is listed. This is how
+                it will look.
+              </p>
+            )}
+            {mode === "card" ? (
+              <div className="rz-pe-card">
+                <AttorneyCard
+                  entry={{
+                    attorneyId: facts.attorneyId,
+                    displayName: name,
+                    headline: trimmed(headline),
+                    yearsExperience: yearsShown,
+                    practiceAreas: facts.practiceAreas,
+                    availableNow: facts.availableNow,
+                    scheduledAvailability: facts.scheduledAvailability,
+                  }}
+                  jurisdictionName={facts.jurisdiction}
+                  profileHref={href}
+                  talkNowHref={null}
+                  scheduleHref={null}
+                  photoUrl={facts.photoUrl}
+                  details={facts.details}
+                />
+              </div>
+            ) : (
+              // DEV-001 pass 15c: the public profile page's own component,
+              // with the values being typed and the page's public facts;
+              // nothing in it is a link or a control.
+              <div className="rz rz-pf-preview">
+                <AttorneyProfile
+                  titleId="profile-editor-preview-title"
+                  title={
+                    <h3
+                      className="h2 l-fs32-mt12 rz-pf-name"
+                      id="profile-editor-preview-title"
+                    >
+                      {name}
+                    </h3>
+                  }
+                  content={{
+                    name,
+                    headline: trimmed(headline),
+                    bio: trimmed(bio),
+                    yearsExperience: yearsShown,
+                    practiceAreas: facts.practiceAreas,
+                    areaDetails: facts.areaDetails ?? [],
+                    licensedIn: facts.licensedIn ?? [facts.jurisdiction],
+                    availableNow: facts.availableNow,
+                    nextOpening: facts.details?.nextWindowStart ?? null,
+                    offers: facts.details?.offers ?? [],
+                    photoUrl: facts.photoUrl,
+                    reviews: null,
+                  }}
+                  booking={null}
+                />
+              </div>
+            )}
+            <p className="xs muted rz-pe-caption">
+              {mode === "card"
+                ? "The directory and search results use this card. Updates as you type."
+                : "Your public profile page. Updates as you type."}
+            </p>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+  return host ? <div className="rzw W aw rz-pe-host">{editor}</div> : editor;
 }
 
 function JurisdictionOptions({
@@ -221,6 +533,9 @@ export function LicenseForm({ jurisdictions, license }: LicenseFormProps) {
   const [state, formAction, pending] = useForm(saveLicense);
   const prefix =
     license === undefined ? "license-new" : `license-${license.id}`;
+  const optionalErrors = ["license_type", "effective_from", "effective_until"]
+    .map((field) => errorsOf(state, field))
+    .some((errors) => errors !== undefined && errors.length > 0);
   return (
     <form action={formAction}>
       <Stack>
@@ -229,7 +544,7 @@ export function LicenseForm({ jurisdictions, license }: LicenseFormProps) {
         <SelectField
           id={`${prefix}-jurisdiction`}
           name="jurisdiction_id"
-          label="Licensing jurisdiction"
+          label="Where you're licensed"
           defaultValue={license?.jurisdictionId ?? ""}
           required
           errors={errorsOf(state, "jurisdiction_id")}
@@ -239,39 +554,54 @@ export function LicenseForm({ jurisdictions, license }: LicenseFormProps) {
         <TextField
           id={`${prefix}-number`}
           name="license_number"
-          label="License or bar number"
+          label="Bar or licence number"
+          hint="As it appears on the licensing authority's records."
           defaultValue={license?.licenseNumber ?? ""}
           maxLength={64}
           required
           errors={errorsOf(state, "license_number")}
         />
-        <TextField
-          id={`${prefix}-type`}
-          name="license_type"
-          label="License type (optional)"
-          defaultValue={license?.licenseType ?? ""}
-          maxLength={80}
-          errors={errorsOf(state, "license_type")}
-        />
-        <TextField
-          id={`${prefix}-from`}
-          name="effective_from"
-          type="date"
-          label="Admission or effective date (optional)"
-          defaultValue={license?.effectiveFrom ?? ""}
-          errors={errorsOf(state, "effective_from")}
-        />
-        <TextField
-          id={`${prefix}-until`}
-          name="effective_until"
-          type="date"
-          label="Expiry date (optional)"
-          defaultValue={license?.effectiveUntil ?? ""}
-          errors={errorsOf(state, "effective_until")}
-        />
+        <Disclosure
+          summary="More details (optional)"
+          open={
+            optionalErrors ||
+            (license !== undefined &&
+              (license.licenseType !== "" ||
+                license.effectiveFrom !== "" ||
+                license.effectiveUntil !== ""))
+          }
+        >
+          <Stack>
+            <TextField
+              id={`${prefix}-type`}
+              name="license_type"
+              label="Licence type"
+              defaultValue={license?.licenseType ?? ""}
+              maxLength={80}
+              errors={errorsOf(state, "license_type")}
+            />
+            <TextField
+              id={`${prefix}-from`}
+              name="effective_from"
+              type="date"
+              label="Date admitted"
+              defaultValue={license?.effectiveFrom ?? ""}
+              errors={errorsOf(state, "effective_from")}
+            />
+            <TextField
+              id={`${prefix}-until`}
+              name="effective_until"
+              type="date"
+              label="Expiry date"
+              hint="Only if your licence has one."
+              defaultValue={license?.effectiveUntil ?? ""}
+              errors={errorsOf(state, "effective_until")}
+            />
+          </Stack>
+        </Disclosure>
         <Cluster>
           <Button variant="primary" type="submit" disabled={pending}>
-            {license === undefined ? "Add license claim" : "Save license claim"}
+            {license === undefined ? "Add this licence" : "Save changes"}
           </Button>
         </Cluster>
       </Stack>
@@ -281,13 +611,38 @@ export function LicenseForm({ jurisdictions, license }: LicenseFormProps) {
 
 type InsuranceFormProps = {
   readonly jurisdictions: readonly Option[];
+  // DEV-001 release 4: the currencies to choose from, each by its name.
+  readonly currencies: readonly Option[];
   readonly record?: InsuranceView;
 };
 
-export function InsuranceForm({ jurisdictions, record }: InsuranceFormProps) {
+const INSURANCE_OPTIONAL_FIELDS = Object.freeze([
+  "policy_reference",
+  "coverage_type",
+  "per_occurrence_limit",
+  "aggregate_limit",
+  "currency_code",
+  "coverage_from",
+  "coverage_until",
+]);
+
+export function InsuranceForm({
+  jurisdictions,
+  currencies,
+  record,
+}: InsuranceFormProps) {
   const [state, formAction, pending] = useForm(saveInsurance);
   const prefix =
     record === undefined ? "insurance-new" : `insurance-${record.id}`;
+  const optionalErrors = INSURANCE_OPTIONAL_FIELDS.map((field) =>
+    errorsOf(state, field),
+  ).some((errors) => errors !== undefined && errors.length > 0);
+  const recordCurrency = record?.currencyCode ?? "";
+  const currencyOptions =
+    recordCurrency !== "" &&
+    !currencies.some((option) => option.value === recordCurrency)
+      ? [...currencies, { value: recordCurrency, label: recordCurrency }]
+      : currencies;
   return (
     <form action={formAction}>
       <Stack>
@@ -296,7 +651,7 @@ export function InsuranceForm({ jurisdictions, record }: InsuranceFormProps) {
         <SelectField
           id={`${prefix}-jurisdiction`}
           name="jurisdiction_id"
-          label="Jurisdiction the coverage applies to"
+          label="Where the cover applies"
           defaultValue={record?.jurisdictionId ?? ""}
           required
           errors={errorsOf(state, "jurisdiction_id")}
@@ -307,79 +662,99 @@ export function InsuranceForm({ jurisdictions, record }: InsuranceFormProps) {
           id={`${prefix}-carrier`}
           name="carrier_name"
           label="Insurer"
+          hint="The company that provides your professional liability insurance."
           defaultValue={record?.carrierName ?? ""}
           maxLength={120}
           required
           errors={errorsOf(state, "carrier_name")}
         />
-        <TextField
-          id={`${prefix}-reference`}
-          name="policy_reference"
-          label="Policy reference (optional)"
-          defaultValue={record?.policyReference ?? ""}
-          maxLength={80}
-          errors={errorsOf(state, "policy_reference")}
-        />
-        <TextField
-          id={`${prefix}-type`}
-          name="coverage_type"
-          label="Coverage type (optional)"
-          defaultValue={record?.coverageType ?? ""}
-          maxLength={80}
-          errors={errorsOf(state, "coverage_type")}
-        />
-        <FieldGroup
-          id={`${prefix}-limits`}
-          legend="Limits (optional)"
-          hint="Enter amounts in the currency's smallest unit, such as cents, exactly as stated on the policy."
+        <Disclosure
+          summary="More details (optional)"
+          open={
+            optionalErrors ||
+            (record !== undefined &&
+              (record.policyReference !== "" ||
+                record.coverageType !== "" ||
+                record.perOccurrenceLimit !== "" ||
+                record.aggregateLimit !== "" ||
+                record.coverageFrom !== "" ||
+                record.coverageUntil !== ""))
+          }
         >
-          <TextField
-            id={`${prefix}-per-claim`}
-            name="per_occurrence_limit_minor"
-            label="Per-claim limit"
-            inputMode="numeric"
-            defaultValue={record?.perOccurrenceLimitMinor ?? ""}
-            errors={errorsOf(state, "per_occurrence_limit_minor")}
-          />
-          <TextField
-            id={`${prefix}-aggregate`}
-            name="aggregate_limit_minor"
-            label="Aggregate limit"
-            inputMode="numeric"
-            defaultValue={record?.aggregateLimitMinor ?? ""}
-            errors={errorsOf(state, "aggregate_limit_minor")}
-          />
-          <TextField
-            id={`${prefix}-currency`}
-            name="currency_code"
-            label="Currency code"
-            maxLength={3}
-            autoCapitalize="characters"
-            defaultValue={record?.currencyCode ?? ""}
-            errors={errorsOf(state, "currency_code")}
-          />
-        </FieldGroup>
-        <TextField
-          id={`${prefix}-from`}
-          name="coverage_from"
-          type="date"
-          label="Coverage start (optional)"
-          defaultValue={record?.coverageFrom ?? ""}
-          errors={errorsOf(state, "coverage_from")}
-        />
-        <TextField
-          id={`${prefix}-until`}
-          name="coverage_until"
-          type="date"
-          label="Coverage end (optional)"
-          defaultValue={record?.coverageUntil ?? ""}
-          errors={errorsOf(state, "coverage_until")}
-        />
+          <Stack>
+            <TextField
+              id={`${prefix}-reference`}
+              name="policy_reference"
+              label="Policy number"
+              defaultValue={record?.policyReference ?? ""}
+              maxLength={80}
+              errors={errorsOf(state, "policy_reference")}
+            />
+            <TextField
+              id={`${prefix}-type`}
+              name="coverage_type"
+              label="Type of cover"
+              defaultValue={record?.coverageType ?? ""}
+              maxLength={80}
+              errors={errorsOf(state, "coverage_type")}
+            />
+            <FieldGroup
+              id={`${prefix}-limits`}
+              legend="Limits"
+              hint="As stated on the policy, for example 1,000,000."
+            >
+              <SelectField
+                id={`${prefix}-currency`}
+                name="currency_code"
+                label="Currency"
+                defaultValue={recordCurrency}
+                errors={errorsOf(state, "currency_code")}
+              >
+                <option value="">Choose a currency</option>
+                {currencyOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </SelectField>
+              <TextField
+                id={`${prefix}-per-claim`}
+                name="per_occurrence_limit"
+                label="Per-claim limit"
+                inputMode="decimal"
+                defaultValue={record?.perOccurrenceLimit ?? ""}
+                errors={errorsOf(state, "per_occurrence_limit")}
+              />
+              <TextField
+                id={`${prefix}-aggregate`}
+                name="aggregate_limit"
+                label="Total limit for the policy period"
+                inputMode="decimal"
+                defaultValue={record?.aggregateLimit ?? ""}
+                errors={errorsOf(state, "aggregate_limit")}
+              />
+            </FieldGroup>
+            <TextField
+              id={`${prefix}-from`}
+              name="coverage_from"
+              type="date"
+              label="Cover starts"
+              defaultValue={record?.coverageFrom ?? ""}
+              errors={errorsOf(state, "coverage_from")}
+            />
+            <TextField
+              id={`${prefix}-until`}
+              name="coverage_until"
+              type="date"
+              label="Cover ends"
+              defaultValue={record?.coverageUntil ?? ""}
+              errors={errorsOf(state, "coverage_until")}
+            />
+          </Stack>
+        </Disclosure>
         <Cluster>
           <Button variant="primary" type="submit" disabled={pending}>
-            {record === undefined
-              ? "Add insurance claim"
-              : "Save insurance claim"}
+            {record === undefined ? "Add this policy" : "Save changes"}
           </Button>
         </Cluster>
       </Stack>

@@ -750,9 +750,40 @@ test("S4-A11. the page is server-rendered per request behind the step-up gate, n
     ),
   );
   const pageCode = page.replace(/^\s*\/\/.*$/gm, "");
+  // DEV-001 release 4 (pass 14b) re-pin: the page reads its own three query
+  // values only (the section, the selected date and the month shown), once,
+  // after the gate, each checked strictly (anything else is the default);
+  // still no route parameter, header, cookie or client data.
   assert.doesNotMatch(
     pageCode,
-    /searchParams|\bparams\b|headers\(|cookies\(|client_id|intake/i,
+    /\bparams\b|headers\(|cookies\(|client_id|intake/i,
+  );
+  assert.equal(pageCode.match(/\bsearchParams\b/g).length, 3);
+  assert.ok(pageCode.includes("  const asked = await searchParams;\n"));
+  assert.ok(
+    pageCode.indexOf("const asked = await searchParams;") >
+      pageCode.indexOf(
+        'await requireSteppedUp("attorney", "/attorney/schedule");',
+      ),
+  );
+  assert.deepEqual(
+    [...new Set([...pageCode.matchAll(/\basked\.([a-z]+)/g)].map((m) => m[1]))],
+    ["section", "date", "month"],
+  );
+  assert.ok(
+    pageCode.includes(
+      'return value === "response" || value === "preview" ? value : "hours";',
+    ),
+  );
+  assert.ok(
+    pageCode.includes(
+      "isMonth(askedMonth) && askedMonth >= thisMonth && askedMonth <= lastMonth",
+    ),
+  );
+  assert.ok(
+    pageCode.includes(
+      "isDate(askedDate) && askedDate >= today && monthOf(askedDate) === month",
+    ),
   );
   assert.equal(
     formatInZone("2026-11-18T14:00:00+00:00", "America/New_York"),

@@ -643,6 +643,98 @@ async function decisionOf(
   }
 }
 
+// DEV-001 release 4: asking again for the signup confirmation email of an
+// address that may be waiting for confirmation. The only field read is the
+// email address, validated exactly as registration validates it. A trusted
+// abuse-control decision (the registration's own limits, counted with the
+// registrations) must allow the attempt before the unprivileged dispatch
+// asks the provider for the provider's normal signup confirmation; nothing
+// is created, read or adopted. Every outcome once the attempt is allowed,
+// and a throttled attempt too, reports the same neutral "requested", so the
+// answer never reveals whether an account exists, is unconfirmed, or was
+// sent anything: a provider refusal or rate limit (HTTP 429) reads the same.
+// "unavailable" means only that this deployment could not try at all, which
+// is the same for every address.
+export type ResendSources = {
+  readonly abuseControl: AbuseControl;
+  readonly dispatch: () => Promise<ConfirmationDispatch | null>;
+};
+
+export type ResendState =
+  | { readonly status: "idle" }
+  | { readonly status: "invalid"; readonly fieldErrors: FieldErrors }
+  | { readonly status: "unavailable" }
+  | { readonly status: "requested" };
+
+export const INITIAL_RESEND_STATE: ResendState = Object.freeze({
+  status: "idle",
+});
+
+const RESEND_REQUESTED: ResendState = Object.freeze({ status: "requested" });
+const RESEND_UNAVAILABLE: ResendState = Object.freeze({
+  status: "unavailable",
+});
+
+// The one email field of a resend request, validated as registration does.
+export function validateResendEmail(payload: unknown): Validation<string> {
+  const submitted = fieldOf(payload, "email");
+  const email = submitted === null ? null : submitted.trim();
+  if (email === "") {
+    return {
+      ok: false,
+      fieldErrors: Object.freeze({
+        email: Object.freeze(["Enter your email address."]),
+      }),
+    };
+  }
+  if (
+    email === null ||
+    !email.isWellFormed() ||
+    email.length > EMAIL_MAX_LENGTH ||
+    !EMAIL_SHAPE.test(email)
+  ) {
+    return {
+      ok: false,
+      fieldErrors: Object.freeze({
+        email: Object.freeze(["Enter a valid email address."]),
+      }),
+    };
+  }
+  return { ok: true, value: email };
+}
+
+export async function resendSignupConfirmation(
+  sources: ResendSources,
+  payload: unknown,
+): Promise<ResendState> {
+  const validation = validateResendEmail(payload);
+  if (!validation.ok) {
+    return Object.freeze({
+      status: "invalid",
+      fieldErrors: validation.fieldErrors,
+    });
+  }
+  const decision = await decisionOf(sources.abuseControl, validation.value);
+  // Too many attempts reads like the provider's own rate limit: the same
+  // neutral answer, with nothing asked of the provider.
+  if (decision === "throttle") {
+    return RESEND_REQUESTED;
+  }
+  if (decision !== "allow") {
+    return RESEND_UNAVAILABLE;
+  }
+  const dispatch = await portFrom(sources.dispatch);
+  if (dispatch === null) {
+    return RESEND_UNAVAILABLE;
+  }
+  // The provider stores addresses in lower case. Its answer, acceptance,
+  // refusal or rate limit alike, is never read, retried or shown.
+  await attempt(() =>
+    dispatch.requestSignupConfirmation(validation.value.toLowerCase()),
+  );
+  return RESEND_REQUESTED;
+}
+
 export async function registerClientAccount(
   sources: RegistrationSources,
   payload: unknown,

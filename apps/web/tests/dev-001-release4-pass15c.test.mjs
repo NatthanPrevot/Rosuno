@@ -1,0 +1,899 @@
+// DEV-001 release 4, pass 15c (the owner's directive "PRODUCT EXPERIENCE,
+// ONBOARDING AND MARKETPLACE REFINEMENT"): routing by role and state, a
+// booking continuation carried through creating an account (never an open
+// redirect), administrators who never look like clients while signing in,
+// and the onboarding, profile and staff refinements of this pass. Synthetic
+// data only.
+
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { pathToFileURL } from "node:url";
+
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
+
+import {
+  continuationOf,
+  selectionContinuationOf,
+  signInPathWith,
+  signUpPathWith,
+  SELECTION_PATH,
+} from "../src/application/sign-in-continuation.ts";
+import {
+  resolvePracticeAreaOverview,
+  waitlistedDraftsOf,
+} from "../src/application/practice-areas.ts";
+import { moneyText } from "../src/presentation/request-labels.ts";
+import { informationAsksOf } from "../src/presentation/staff-review-labels.ts";
+import {
+  accountSummaryOf,
+  siteSessionOf,
+  workspaceDestinationOf,
+  WORKSPACE_DESTINATIONS,
+} from "../src/application/workspace-routing.ts";
+import { signInEntryOf } from "../src/presentation/sign-in-entry.ts";
+
+const appRoot = new URL("../", import.meta.url);
+const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
+const codeOf = (source) =>
+  source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+
+const directory = mkdtempSync(join(tmpdir(), "rosuno-dev-001-15c-"));
+after(() => rmSync(directory, { recursive: true, force: true }));
+const jsxRuntime = import.meta.resolve("react/jsx-runtime");
+const react = import.meta.resolve("react");
+const loaded = new Map();
+
+// A presentation module transpiled as written, its .tsx imports likewise and
+// its .ts imports as the real files (or a named stand-in: a server action
+// module is never loaded here).
+async function load(path, stubs = {}) {
+  if (loaded.has(path)) {
+    return loaded.get(path);
+  }
+  const output = ts.transpileModule(read(path), {
+    fileName: path,
+    reportDiagnostics: true,
+    compilerOptions: {
+      jsx: ts.JsxEmit.ReactJSX,
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2022,
+      verbatimModuleSyntax: true,
+    },
+  });
+  assert.deepEqual(output.diagnostics, [], path);
+  const imports = [];
+  const code = output.outputText.replace(
+    /(\bfrom\s+|\bimport\s+)"([^"]+)"/g,
+    (_m, keyword, specifier) => {
+      if (specifier === "react/jsx-runtime") {
+        return `${keyword}"${jsxRuntime}"`;
+      }
+      if (specifier === "react") {
+        return `${keyword}"${react}"`;
+      }
+      if (Object.hasOwn(stubs, specifier)) {
+        return `${keyword}"${stubs[specifier]}"`;
+      }
+      const target = new URL(specifier, new URL(path, appRoot));
+      if (specifier.endsWith(".tsx")) {
+        const relative = target.pathname.slice(appRoot.pathname.length);
+        imports.push(relative);
+        return `${keyword}"${pathToFileURL(join(directory, `${relative.replace(/[/[\]]/g, "_")}.mjs`)).href}"`;
+      }
+      return `${keyword}"${target.href}"`;
+    },
+  );
+  for (const dependency of imports) {
+    await load(dependency);
+  }
+  const name = `${path.replace(/[/[\]]/g, "_")}.mjs`;
+  writeFileSync(join(directory, name), code);
+  const module = await import(pathToFileURL(join(directory, name)).href);
+  loaded.set(path, module);
+  return module;
+}
+
+const ATTORNEY = "00000000-0000-4000-8000-000000000010";
+const JURISDICTION = "00000000-0000-4000-8000-000000000020";
+const SELECTION = `${SELECTION_PATH}?attorney=${ATTORNEY}&jurisdiction=${JURISDICTION}&availability=any&page=1&path=scheduled`;
+
+function ready(overrides = {}) {
+  return {
+    status: "ready",
+    email: "member@example.invalid",
+    displayName: "Synthetic Member",
+    accountState: "active",
+    registrationPath: "client",
+    staff: false,
+    client: true,
+    attorney: null,
+    informationRequests: [],
+    ...overrides,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Routing
+// ---------------------------------------------------------------------------
+
+test("15C-1. routing per role and state: clients land on the home page, applicants on the application, submitted applicants on the status page, approved attorneys on the workspace, staff on the administration workspace, and an unreadable or inactive account on the neutral account page", () => {
+  const cases = [
+    [ready(), "/"],
+    [ready({ client: false }), "/"],
+    [ready({ registrationPath: "attorney" }), "/attorney/apply"],
+    [ready({ attorney: "in-progress" }), "/attorney/professional"],
+    [ready({ attorney: "more-information" }), "/attorney/professional"],
+    [ready({ attorney: "under-review" }), "/attorney/application"],
+    [ready({ attorney: "approved" }), "/attorney/dashboard"],
+    [ready({ staff: true }), "/staff"],
+    // QA-02: a staff member who also holds a client profile.
+    [ready({ staff: true, client: true }), "/staff"],
+    [{ status: "unavailable" }, "/account"],
+    [ready({ accountState: null, client: false }), "/account"],
+    [ready({ accountState: "suspended", staff: true }), "/account"],
+    [ready({ accountState: "pending_verification" }), "/auth/confirm"],
+    [{ status: "sign-in-required" }, "/sign-in"],
+  ];
+  for (const [standing, destination] of cases) {
+    assert.equal(
+      workspaceDestinationOf(standing),
+      destination,
+      JSON.stringify(standing),
+    );
+    assert.ok(WORKSPACE_DESTINATIONS.includes(destination));
+  }
+  // Nothing routes to the client workspace any more.
+  for (const [standing] of cases) {
+    assert.notEqual(workspaceDestinationOf(standing), "/client");
+  }
+  // The sign-in action still lets a checked continuation win (unchanged):
+  // the page posts the rebuilt continuation, the action rebuilds it again.
+  const action = codeOf(read("app/sign-in/actions.ts"));
+  assert.ok(action.includes("redirect(signInDestinationOf(formData));"));
+});
+
+test("15C-2. a booking continuation is carried through creating an account: the sign-in page's sign-up link, the sign-up page's sign-in link and the 'Check your email' panel keep only the checked selection path, never anything else", async () => {
+  // The sign-in card's "Create an account" keeps the checked selection.
+  const entry = signInEntryOf(continuationOf(SELECTION));
+  assert.equal(
+    entry.switchHref,
+    `/sign-up?continuation=${encodeURIComponent(SELECTION)}`,
+  );
+  assert.equal(entry.audience, "client");
+  // Round trip: each hop rebuilds exactly the same checked path.
+  const carried = new URL(entry.switchHref, "https://rosuno.invalid");
+  assert.equal(
+    selectionContinuationOf(carried.searchParams.get("continuation")),
+    SELECTION,
+  );
+  assert.equal(
+    signInPathWith(SELECTION),
+    `/sign-in?continuation=${encodeURIComponent(SELECTION)}`,
+  );
+  // Open redirects and anything that is not a booking continuation are
+  // refused: the plain pages, never the value.
+  for (const hostile of [
+    "https://elsewhere.invalid/find-an-attorney/select",
+    "//elsewhere.invalid",
+    "/\\elsewhere.invalid",
+    `${SELECTION}&next=https://elsewhere.invalid`,
+    `${SELECTION}#fragment`,
+    `${SELECTION_PATH}?attorney=${ATTORNEY}`,
+    "/client",
+    "/staff",
+    "/attorney/apply",
+    "javascript:alert(1)",
+    "",
+    null,
+    undefined,
+    ["one", "two"],
+  ]) {
+    assert.equal(selectionContinuationOf(hostile), null, String(hostile));
+    assert.equal(signUpPathWith(hostile), "/sign-up", String(hostile));
+    assert.equal(signInPathWith(hostile), "/sign-in", String(hostile));
+  }
+  // The sign-up page reads it only through the checks, on the client path,
+  // never posts it and never stores it.
+  const signUp = codeOf(read("app/sign-up/page.tsx"));
+  assert.ok(
+    signUp.includes(
+      "continuation={selectionContinuationOf(query.continuation)}",
+    ),
+  );
+  assert.ok(
+    signUp.includes("const selection = attorneyPath ? null : continuation;"),
+  );
+  assert.doesNotMatch(
+    signUp,
+    /name=\{CONTINUATION_FIELD\}|name="continuation"|localStorage|sessionStorage|document\.cookie/,
+  );
+  // The panel: with a kept request, the way back to it once confirmed and a
+  // sign-in link that keeps it; without one (or on the attorney entry), the
+  // plain links.
+  const { RegistrationSent } = await load(
+    "src/presentation/registration-feedback.tsx",
+  );
+  const render = (props) =>
+    renderToStaticMarkup(
+      createElement(RegistrationSent, {
+        titleId: "synthetic-sent",
+        email: "member@example.invalid",
+        attorney: false,
+        resend: async (state) => state,
+        onUseDifferentEmail: () => {},
+        ...props,
+      }),
+    );
+  const hrefs = (html) =>
+    [...html.matchAll(/href="([^"]*)"/g)].map((m) =>
+      m[1].replaceAll("&amp;", "&"),
+    );
+  const kept = render({ continuation: SELECTION });
+  assert.deepEqual(hrefs(kept), [
+    SELECTION,
+    `/sign-in?continuation=${encodeURIComponent(SELECTION)}`,
+    "/forgot-password",
+  ]);
+  assert.ok(kept.includes("continue my request"));
+  const plain = render({});
+  assert.deepEqual(hrefs(plain), ["/sign-in", "/forgot-password"]);
+  const hostile = render({ continuation: "https://elsewhere.invalid" });
+  assert.deepEqual(hrefs(hostile), ["/sign-in", "/forgot-password"]);
+  const attorney = render({ attorney: true, continuation: SELECTION });
+  assert.deepEqual(hrefs(attorney), [
+    "/sign-in?continuation=%2Fattorney%2Fapply",
+    "/forgot-password",
+  ]);
+  // The confirmation link and its route stay fixed (P2-006): no
+  // destination is read there.
+  const confirm = codeOf(read("app/auth/confirm/route.ts"));
+  assert.doesNotMatch(confirm, /continuation/);
+});
+
+// ---------------------------------------------------------------------------
+// Administrators never look like clients while signing in
+// ---------------------------------------------------------------------------
+
+test("15C-3. the sign-in card is role-neutral; a staff member's step-up and setup pages use the staff frame and staff wording; the account pages' strip offers a staff member no client workspace; the public header offers a staff member the Admin link", async () => {
+  const plain = signInEntryOf(null);
+  assert.equal(plain.title, "Sign in to Rosuno");
+  assert.equal(plain.audience, "neutral");
+  const frame = await load("src/presentation/auth-frame.tsx");
+  assert.equal(frame.asideOf("neutral"), frame.NEUTRAL_AUTH_ASIDE);
+  assert.equal(frame.asideOf("client"), frame.CLIENT_AUTH_ASIDE);
+  assert.equal(frame.asideOf("attorney"), frame.ATTORNEY_AUTH_ASIDE);
+  assert.doesNotMatch(
+    JSON.stringify(frame.NEUTRAL_AUTH_ASIDE.title),
+    /client|legal help/i,
+  );
+  // The step-up and setup pages: the staff frame for a staff principal only
+  // (the use case's own kind), with every state, form and check unchanged.
+  for (const page of [
+    "app/account/step-up/page.tsx",
+    "app/account/security/page.tsx",
+  ]) {
+    const code = codeOf(read(page));
+    assert.ok(code.includes("<StaffSecurityFrame"), page);
+    assert.ok(code.includes('subtitle="Admin · Sign-in security"'), page);
+    assert.match(code, /staff=\{view\.kind === "staff"\}/, page);
+  }
+  const stepUp = codeOf(read("app/account/step-up/page.tsx"));
+  assert.ok(stepUp.includes('"Confirm your staff sign-in"'));
+  assert.ok(stepUp.includes("<StepUpForm to={view.target} />"));
+  // The strip: staff takes precedence on the account pages (QA-02 holds a
+  // client profile too); elsewhere the account's workspaces are unchanged.
+  const qa02 = ready({ staff: true, client: true });
+  const accountPages = accountSummaryOf(qa02, null);
+  assert.equal(accountPages.role, "Staff account");
+  assert.deepEqual(accountPages.workspaces, []);
+  assert.deepEqual(
+    accountSummaryOf(qa02, "staff").workspaces.map((w) => w.label),
+    ["Client workspace"],
+  );
+  assert.deepEqual(
+    accountSummaryOf(ready({ attorney: "approved" }), null).workspaces.map(
+      (w) => w.label,
+    ),
+    ["Client workspace"],
+  );
+  // The public header.
+  assert.equal(siteSessionOf(qa02), "staff");
+  assert.equal(siteSessionOf(ready()), "authenticated");
+  assert.equal(
+    siteSessionOf(ready({ staff: true, accountState: "suspended" })),
+    "authenticated",
+  );
+  assert.equal(siteSessionOf({ status: "unavailable" }), "authenticated");
+  assert.equal(siteSessionOf({ status: "sign-in-required" }), "anonymous");
+  const { SiteHeader } = await load("src/presentation/site-chrome.tsx");
+  const header = (session) =>
+    renderToStaticMarkup(
+      createElement(SiteHeader, { session, signOut: async () => {} }),
+    );
+  assert.ok(header("staff").includes('href="/staff"'));
+  assert.ok(header("staff").includes(">Admin<"));
+  assert.equal(header("staff").includes("Your workspace"), false);
+  assert.ok(header("authenticated").includes('href="/workspace"'));
+  assert.equal(header("authenticated").includes('href="/staff"'), false);
+});
+
+// ---------------------------------------------------------------------------
+// Onboarding
+// ---------------------------------------------------------------------------
+
+const ACTIONS_STUB = (() => {
+  const file = join(directory, "professional-actions-stub.mjs");
+  writeFileSync(
+    file,
+    "const action = async (state) => state;\nexport const saveDetails = action, saveLicense = action, saveInsurance = action, submitForReview = action, uploadPhoto = action, removePhoto = action;\n",
+  );
+  return pathToFileURL(file).href;
+})();
+
+const FACTS = Object.freeze({
+  attorneyId: ATTORNEY,
+  jurisdiction: "Synthetic State A",
+  profileHref: null,
+  practiceAreas: [],
+  availableNow: false,
+  scheduledAvailability: false,
+  details: null,
+  photoUrl: null,
+  listed: false,
+  managed: [],
+});
+
+test("15C-4. 'Name shown to clients' starts from the account's own name when none is saved (the applicant's to change, saved only with the form), the editor says it holds unsaved changes, and About you offers 'Save and continue'; a saved name is never replaced", async () => {
+  const { ProfileEditor } = await load("app/attorney/professional/forms.tsx", {
+    "./actions.ts": ACTIONS_STUB,
+  });
+  const render = (props) =>
+    renderToStaticMarkup(
+      createElement(ProfileEditor, {
+        displayName: "",
+        headline: "",
+        bio: "",
+        yearsExperience: "",
+        yearsEditable: true,
+        facts: FACTS,
+        ...props,
+      }),
+    );
+  const prefilled = render({
+    suggestedName: "Synthetic Member",
+    continueHref: "/attorney/professional?step=review",
+  });
+  assert.match(prefilled, /name="display_name"[^>]*value="Synthetic Member"/);
+  assert.ok(prefilled.includes("From your account."));
+  assert.ok(prefilled.includes('data-unsaved="true"'));
+  assert.ok(prefilled.includes("Save and continue"));
+  assert.ok(prefilled.includes("Unsaved changes"));
+  // A saved name stays as saved; nothing to save, nothing marked.
+  const saved = render({
+    displayName: "Synthetic Attorney",
+    suggestedName: "Synthetic Member",
+  });
+  assert.match(saved, /name="display_name"[^>]*value="Synthetic Attorney"/);
+  assert.equal(saved.includes("Synthetic Member"), false);
+  assert.equal(saved.includes("data-unsaved"), false);
+  assert.equal(saved.includes("Save and continue"), false);
+  // The wizard hands over the account's own name and email address from the
+  // centralized standing, and shows the account on the review step.
+  const page = codeOf(read("app/attorney/professional/page.tsx"));
+  assert.ok(
+    page.includes(
+      "const standing = await resolveAccountStanding(ACCOUNT_STANDING_SOURCES);",
+    ),
+  );
+  assert.ok(page.includes("suggestedName={account?.name ?? null}"));
+  assert.ok(page.includes('continueHref={stepHref("review")}'));
+  assert.ok(page.includes("`${account.name} · ${account.email}`"));
+  // Every step's Continue is guarded against unsaved changes.
+  assert.ok(page.includes("<GuardedContinue"));
+  assert.equal(page.match(/<ButtonLink\n\s+variant=\{done\[current\]/g), null);
+});
+
+test("15C-5. the unsaved-changes guard: a form whose fields differ from what the page rendered, or that marks itself unsaved, keeps the visitor on the step; nothing else does", async () => {
+  const { formHasUnsavedChanges } = await load(
+    "src/presentation/step-continue.tsx",
+  );
+  const field = (props) => Object.assign(Object.create(null), props);
+  class FakeInput {
+    constructor(props) {
+      Object.assign(this, props);
+    }
+  }
+  class FakeTextArea {
+    constructor(props) {
+      Object.assign(this, props);
+    }
+  }
+  class FakeSelect {
+    constructor(props) {
+      Object.assign(this, props);
+    }
+  }
+  globalThis.HTMLInputElement = FakeInput;
+  globalThis.HTMLTextAreaElement = FakeTextArea;
+  globalThis.HTMLSelectElement = FakeSelect;
+  try {
+    const form = (elements, unsaved) => ({
+      dataset: unsaved ? { unsaved: "true" } : {},
+      elements,
+    });
+    assert.equal(formHasUnsavedChanges(form([], true)), true);
+    assert.equal(
+      formHasUnsavedChanges(
+        form([
+          new FakeInput({ type: "hidden", value: "x", defaultValue: "y" }),
+          new FakeInput({ type: "search", value: "x", defaultValue: "" }),
+          new FakeInput({ type: "text", value: "same", defaultValue: "same" }),
+          new FakeSelect({
+            value: "a",
+            options: [
+              field({ value: "a", defaultSelected: false }),
+              field({ value: "b", defaultSelected: false }),
+            ],
+          }),
+        ]),
+      ),
+      false,
+    );
+    assert.equal(
+      formHasUnsavedChanges(
+        form([new FakeInput({ type: "text", value: "new", defaultValue: "" })]),
+      ),
+      true,
+    );
+    assert.equal(
+      formHasUnsavedChanges(
+        form([
+          new FakeTextArea({
+            value: "typed",
+            defaultValue: "",
+            disabled: false,
+          }),
+        ]),
+      ),
+      true,
+    );
+    assert.equal(
+      formHasUnsavedChanges(
+        form([
+          new FakeInput({
+            type: "checkbox",
+            checked: true,
+            defaultChecked: false,
+          }),
+        ]),
+      ),
+      true,
+    );
+    assert.equal(
+      formHasUnsavedChanges(
+        form([
+          new FakeSelect({
+            value: "b",
+            options: [
+              field({ value: "a", defaultSelected: true }),
+              field({ value: "b", defaultSelected: false }),
+            ],
+          }),
+        ]),
+      ),
+      true,
+    );
+  } finally {
+    delete globalThis.HTMLInputElement;
+    delete globalThis.HTMLTextAreaElement;
+    delete globalThis.HTMLSelectElement;
+  }
+});
+
+// A practice-area world: an applicant licensed in a waitlisted and an open
+// jurisdiction, with application drafts in each.
+const pid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const J_WAIT = pid(110);
+const J_OPEN = pid(111);
+const AREA = pid(120);
+const DOC_REQUIREMENTS = Object.freeze({
+  statement_required: false,
+  questions: [],
+  documents: { required: true, max_count: 3 },
+  acknowledgments: [],
+});
+function areaWorld({ documents = [], documentRead = "rows" } = {}) {
+  const rows = (value) => ({ kind: "rows", rows: value });
+  const draft = (id, jurisdiction, requirements) => ({
+    id,
+    attorney_id: pid(3),
+    jurisdiction_id: jurisdiction,
+    practice_area_id: AREA,
+    authorisation_id: null,
+    origin: "application",
+    request_kind: "area",
+    state: "draft",
+    statement: null,
+    answers: {},
+    acknowledged_keys: [],
+    subcategory_ids: [],
+    requirements,
+    requirements_policy_version_id: pid(160),
+    submitted_at: null,
+    decided_at: null,
+    created_at: "2026-11-29T12:00:00+00:00",
+    updated_at: "2026-11-29T12:05:00+00:00",
+  });
+  const reads = {
+    usersOf: async () =>
+      rows([{ id: pid(2), auth_user_id: pid(1), account_state: "active" }]),
+    profilesOf: async () =>
+      rows([
+        {
+          id: pid(3),
+          user_id: pid(2),
+          display_name: "",
+          headline: null,
+          bio: null,
+          years_experience: null,
+          profile_state: "applicant",
+          created_at: "2026-11-29T12:00:00+00:00",
+          updated_at: "2026-11-29T12:00:00+00:00",
+        },
+      ]),
+    standing: async () => rows([]),
+    requestsOf: async () =>
+      rows([
+        draft(pid(150), J_WAIT, {
+          ...DOC_REQUIREMENTS,
+          documents: { required: false, max_count: 0 },
+        }),
+        draft(pid(151), J_OPEN, DOC_REQUIREMENTS),
+      ]),
+    eventsOf: async () => rows([]),
+    documentsOf: async () =>
+      documentRead === "rows" ? rows(documents) : { kind: "error" },
+    documentResourcesOf: async (ids) =>
+      rows(
+        ids.map((resource) => ({
+          id: resource,
+          state: "available",
+          mime_type: "application/pdf",
+          byte_size: 1000,
+        })),
+      ),
+    licensesOf: async () =>
+      rows([{ jurisdiction_id: J_WAIT }, { jurisdiction_id: J_OPEN }]),
+    practiceAreas: async () =>
+      rows([
+        { id: AREA, code: "syn_area", name: "Synthetic area", active: true },
+      ]),
+    subcategories: async () => rows([]),
+  };
+  return {
+    session: { currentSubject: async () => pid(1) },
+    account: {
+      currentAccount: async () => ({
+        kind: "user",
+        id: pid(1),
+        emailConfirmedAt: "2026-11-29T12:00:00+00:00",
+      }),
+    },
+    reads: async () => reads,
+    directory: async () => ({
+      jurisdictions: async () =>
+        rows([
+          {
+            id: J_WAIT,
+            code: "SYN_W",
+            name: "Synthetic Waitlist",
+            lifecycle_state: "waitlist",
+          },
+          {
+            id: J_OPEN,
+            code: "SYN_O",
+            name: "Synthetic Open",
+            lifecycle_state: "live",
+          },
+        ]),
+    }),
+    writes: async () => ({}),
+  };
+}
+
+test("15C-6. a draft in a waitlisted jurisdiction is flagged before submission (the database would refuse the whole application), and a missing required document makes a draft unfinished", async () => {
+  const missing = await resolvePracticeAreaOverview(areaWorld());
+  assert.equal(missing.status, "ready");
+  const byId = new Map(missing.requests.map((r) => [r.id, r]));
+  assert.equal(byId.get(pid(150)).waitlist, true);
+  assert.equal(byId.get(pid(151)).waitlist, false);
+  // The open jurisdiction's draft needs a supporting document it lacks.
+  assert.equal(byId.get(pid(151)).complete, false);
+  assert.deepEqual(
+    waitlistedDraftsOf(missing).map((r) => [r.id, r.jurisdiction]),
+    [[pid(150), "Synthetic Waitlist"]],
+  );
+  // With an available document, the draft is complete.
+  const withDocument = await resolvePracticeAreaOverview(
+    areaWorld({
+      documents: [
+        { resource_id: pid(170), created_at: "2026-11-29T12:06:00+00:00" },
+      ],
+    }),
+  );
+  assert.equal(
+    withDocument.requests.find((r) => r.id === pid(151)).complete,
+    true,
+  );
+  // A document list that can't be read decides nothing here (as before);
+  // the database checks every draft again on submission.
+  const unread = await resolvePracticeAreaOverview(
+    areaWorld({ documentRead: "error" }),
+  );
+  assert.equal(unread.requests.find((r) => r.id === pid(151)).complete, true);
+  assert.deepEqual(waitlistedDraftsOf({ status: "unavailable" }), []);
+  // The steps warn before submission and offer no submit button meanwhile.
+  const page = codeOf(read("app/attorney/professional/page.tsx"));
+  assert.ok(page.includes("const waitlisted = waitlistedDraftsOf(areas);"));
+  assert.ok(
+    page.includes(
+      "{waitlisted.length > 0 ? (\n                <WaitlistWarning drafts={waitlisted} review />",
+    ),
+  );
+  const cards = codeOf(read("app/attorney/practice-areas/cards.tsx"));
+  assert.ok(
+    cards.includes(
+      'if (request !== null && request.state === "draft" && request.waitlist) {',
+    ),
+  );
+  // A licence comes first, said plainly, with the way to add one.
+  const areas = codeOf(read("app/attorney/practice-areas/page.tsx"));
+  assert.ok(areas.includes('href="/attorney/professional?step=licences"'));
+  // Before approval no specialization is marked as needing its own review.
+  const forms = codeOf(read("app/attorney/practice-areas/forms.tsx"));
+  assert.ok(forms.includes("{sub.approvalRequired && !applicant ? ("));
+});
+
+test("15C-7. the status hub shows nothing as Locked to an applicant: weekly hours can be set now, fees open after approval with the plain reason", () => {
+  const page = codeOf(read("app/attorney/application/page.tsx"));
+  assert.equal(page.includes(">Locked<"), false);
+  assert.ok(page.includes("Fees after approval"));
+  assert.ok(
+    page.includes("Fees can be set once Rosuno approves your application."),
+  );
+  assert.ok(
+    page.includes("resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES),"),
+  );
+  assert.ok(
+    page.includes(
+      '!hoursDone ? (\n                <Action href="/attorney/schedule">Add hours</Action>',
+    ),
+  );
+});
+
+test("15C-8. the information request offers only what the applicant can act on today; staff see jurisdictions by name", () => {
+  const asks = informationAsksOf([
+    { kind: "license", jurisdiction: "State A", title: "L", evidence: [] },
+    { kind: "insurance", jurisdiction: "State A", title: "I", evidence: [{}] },
+    { kind: "discipline", jurisdiction: "State A", title: "D", evidence: [] },
+  ]);
+  assert.deepEqual(asks, [
+    "Check and correct your licence details · State A",
+    "Complete your profile: name, headline and about you",
+  ]);
+  for (const file of [
+    "src/application/operations-workspace.ts",
+    "src/application/staff-configuration.ts",
+    "src/application/attorney-professional.ts",
+  ]) {
+    assert.doesNotMatch(
+      codeOf(read(file)),
+      /`\$\{(?:j\.)?name\} \(\$\{(?:j\.)?code\}\)`/,
+      file,
+    );
+  }
+});
+
+// ---------------------------------------------------------------------------
+// The public profile and its booking panel, shared with the editor preview
+// ---------------------------------------------------------------------------
+
+const PROFILE_CONTENT = Object.freeze({
+  name: "Synthetic Attorney QA-01",
+  headline: "Synthetic headline",
+  bio: "Synthetic biography",
+  yearsExperience: 11,
+  practiceAreas: ["Synthetic Housing"],
+  areaDetails: [
+    { name: "Synthetic Housing", subcategories: ["Synthetic deposits"] },
+  ],
+  licensedIn: ["Synthetic State A"],
+  availableNow: false,
+  nextOpening: "2026-12-04T15:00:00.000Z",
+  offers: [
+    {
+      modality: "video",
+      durationMinutes: 30,
+      listedPriceMinor: 9000,
+      currency: "USD",
+    },
+    {
+      modality: "audio",
+      durationMinutes: 60,
+      listedPriceMinor: 16000,
+      currency: "USD",
+    },
+  ],
+  photoUrl: null,
+  reviews: null,
+});
+
+test("15C-9. the public profile page and the profile editor's preview draw the same shared component; the page shows the design's next-opening pill, consultation types, Licensing, two-column fees, the next opening in the Schedule choice and a sticky phone bar, with stars only from published ratings, and no open-times list, languages or save", async () => {
+  // One component for both.
+  const page = codeOf(read("app/attorneys/[attorney]/page.tsx"));
+  const editor = codeOf(read("app/attorney/professional/forms.tsx"));
+  for (const source of [page, editor]) {
+    assert.match(
+      source,
+      /from "\.\.\/\.\.\/\.\.\/src\/presentation\/attorney-profile\.tsx";/,
+    );
+    assert.equal(source.match(/<AttorneyProfile\b/g).length, 1);
+  }
+  assert.ok(editor.includes("booking={null}"));
+  assert.doesNotMatch(editor, /ProfilePagePreview|profile-preview/);
+  // The page names the attorney by the display name, never its first word.
+  assert.doesNotMatch(page, /firstNameOf|split\(\/\\s\+\/\)/);
+  assert.ok(page.includes("const name = profile.displayName;"));
+  assert.doesNotMatch(page, /Open times|NO_WINDOWS|WINDOWS_NOTE/);
+  const { AttorneyProfile, consultationTypesText, feeRowsOf } = await load(
+    "src/presentation/attorney-profile.tsx",
+  );
+  assert.equal(consultationTypesText(PROFILE_CONTENT.offers), "Video or audio");
+  assert.deepEqual(
+    feeRowsOf(PROFILE_CONTENT.offers).map((row) => [row.label, row.price]),
+    [
+      ["30 min · Video", moneyText(9000, "USD")],
+      ["60 min · Audio", moneyText(16000, "USD")],
+    ],
+  );
+  const render = (content, booking) =>
+    renderToStaticMarkup(
+      createElement(AttorneyProfile, {
+        titleId: "profile-title",
+        title: createElement("h1", { id: "profile-title" }, content.name),
+        content,
+        booking,
+      }),
+    );
+  const live = render(PROFILE_CONTENT, {
+    jurisdictionKnown: true,
+    talkNowHref: null,
+    scheduleHref: "/attorneys/x?jurisdiction=y&book=scheduled#booking",
+    current: null,
+    form: null,
+    directoryHref: "/find-an-attorney?jurisdiction=y",
+  });
+  const text = live.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  for (const piece of [
+    "Next opening ·",
+    "11 years in practice",
+    "Consultation types",
+    "Video or audio",
+    "Licensing",
+    "Licensed in Synthetic State A",
+    "[Verification status — per verification policy]",
+    "Schedule a time",
+    "Lengths and fees · set by Synthetic Attorney QA-01",
+    "Nothing is booked until Synthetic Attorney QA-01 accepts.",
+    "Synthetic deposits",
+    "Request a consultation",
+  ]) {
+    assert.ok(text.includes(piece), piece);
+  }
+  assert.doesNotMatch(
+    text,
+    /Languages|Save\b|Open times|until Synthetic accepts/,
+  );
+  // Two columns: the length, then its price.
+  assert.ok(
+    live.includes(
+      `<span class="sm">30 min · Video</span><span class="sm num l-fw600">${moneyText(9000, "USD")}</span>`,
+    ),
+  );
+  // The sticky bar on a phone, to the Schedule tab (only while no tab is open).
+  assert.match(
+    live,
+    /<div class="rz-pf-bar">[\s\S]*href="\/attorneys\/x\?jurisdiction=y&amp;book=scheduled#booking"/,
+  );
+  // No reviews: no stars or rating anywhere.
+  assert.doesNotMatch(live, /rz-pf-star|Average rating/);
+  // Published reviews with real ratings: the average and one star row each.
+  const reviewed = render(
+    {
+      ...PROFILE_CONTENT,
+      reviews: {
+        count: 2,
+        average: 4.5,
+        reviews: [
+          {
+            rating: 5,
+            text: "Synthetic review",
+            publishedAt: "2026-11-02T10:00:00Z",
+          },
+          { rating: 4, text: null, publishedAt: "2026-11-01T10:00:00Z" },
+        ],
+      },
+    },
+    {
+      jurisdictionKnown: true,
+      talkNowHref: null,
+      scheduleHref: null,
+      current: null,
+      form: null,
+      directoryHref: "/find-an-attorney",
+    },
+  );
+  assert.ok(
+    reviewed.includes("Average rating 4.5 of 5 from 2 published reviews"),
+  );
+  assert.ok(reviewed.includes('aria-label="Rating: 5 of 5"'));
+  assert.equal(reviewed.match(/rz-pf-star on/g).length, 5 + 5 + 4);
+  // Nothing offered now: the design's well, and the bar goes to the directory.
+  assert.ok(reviewed.includes("Not taking requests right now"));
+  assert.match(
+    reviewed,
+    /<div class="rz-pf-bar">[\s\S]*href="\/find-an-attorney"/,
+  );
+  // An open tab: its form replaces the choices and the bar steps aside.
+  const tab = render(PROFILE_CONTENT, {
+    jurisdictionKnown: true,
+    talkNowHref: null,
+    scheduleHref: "/attorneys/x?jurisdiction=y&book=scheduled#booking",
+    current: "scheduled",
+    form: createElement("form", { className: "synthetic-form" }),
+    directoryHref: "/find-an-attorney",
+  });
+  assert.ok(tab.includes('class="synthetic-form"'));
+  assert.ok(tab.includes('aria-current="page"'));
+  assert.equal(tab.includes("rz-pf-bar"), false);
+  // The preview: the same profile, nothing a link or a control.
+  const preview = render(PROFILE_CONTENT, null);
+  assert.doesNotMatch(preview, /<a\b|<form\b|rz-pf-bar/);
+  assert.ok(preview.includes("Preview only — not clickable"));
+  assert.ok(preview.includes("Next opening ·"));
+  // No inline style anywhere.
+  assert.doesNotMatch(
+    codeOf(read("src/presentation/attorney-profile.tsx")),
+    /style=\{|dangerouslySetInnerHTML|<img\b/,
+  );
+});
+
+test("15C-10. the review queue shows the submission date with its time on a quieter line, lets names wrap instead of cutting them, and keeps each status pill on one line", async () => {
+  const page = codeOf(read("app/staff/verification/page.tsx"));
+  assert.ok(page.includes('<LocalTime at={submitted} style="short-date" />'));
+  assert.match(
+    page,
+    /<span className="rz-st-time">\s+<LocalTime at=\{submitted\} style="time" \/>/,
+  );
+  assert.equal(page.includes('style="month-time"'), false);
+  assert.ok(page.includes('<div className="rz-st-queue">'));
+  const css = read("app/styles/product-staff.css");
+  assert.match(
+    css,
+    /\.W\.st \.rz-st-queue \.st-cell \.st-cv \{\n {2}white-space: normal;/,
+  );
+  assert.match(
+    css,
+    /\.W\.st \.rz-st-queue \.st-cell\.pc \.pill \{\n {2}max-width: none;\n {2}white-space: nowrap;/,
+  );
+  const { zonedText } = await load("src/presentation/local-time.tsx");
+  assert.equal(
+    zonedText("2026-11-30T10:27:00Z", "short-date", "UTC"),
+    "Nov 30, 2026",
+  );
+});

@@ -2,26 +2,37 @@
 
 // Policy configuration forms (MVP-001 S1).
 //
-// Parameters are entered as a JSON object and checked on the server before
-// anything is sent. A development configuration is offered only where the
-// page says the database records a development or staging environment, and
-// it is marked as such wherever it is offered.
+// A development configuration is offered only where the page says the
+// database records a development or staging environment, and it is marked
+// as such wherever it is offered.
 //
 // DEV-001: the development test configuration is one button and a
 // confirmation listing every version it creates; the one posted value is the
 // fixed confirmation, and the server decides everything else again.
+//
+// DEV-001 release 4 (pass 15b; UX plan package 4; HOSTED-UX-AUDIT S3): the
+// settings are entered in the structured editor for the chosen type and
+// scope (parameter-editor.tsx), which writes the canonical settings object
+// to the same "parameters" field the form always posted, so the server
+// action reads and checks it exactly as before; the settings as JSON stay
+// only under Technical details › Advanced. Times are chosen in the viewer's
+// own zone and posted in UTC (LocalDateTimeField), as the server reads them.
+// Every field the user typed stays after a submission (the reset React runs
+// after an action is cancelled: every control is the page's own state).
 
-import { useActionState, useState } from "react";
+import { useActionState, useState, type FormEvent } from "react";
 
 import {
   DEVELOPMENT_TEST_CONFIRMATION,
   DEVELOPMENT_TEST_DEFINITIONS,
 } from "../../../src/application/development-test-configuration.ts";
 import {
+  GLOBAL_SCOPE,
   INITIAL_CONFIGURATION_STATE,
   type DevelopmentTestResult,
   type DevelopmentTestState,
   type Option,
+  type PolicyCatalogArea,
   type PolicyStatus,
 } from "../../../src/application/staff-configuration.ts";
 import {
@@ -41,6 +52,7 @@ import {
   TextField,
 } from "../../../src/presentation/design-system.tsx";
 import { keepEntries } from "../../../src/presentation/form-entries.ts";
+import { LocalDateTimeField } from "../../../src/presentation/local-datetime-field.tsx";
 import {
   outcomeMessage,
   POLICY_STATUS_LABELS,
@@ -54,15 +66,19 @@ import {
   revisePolicyDraftAction,
   transitionPolicyVersionAction,
 } from "../actions.ts";
-import {
-  errorsOf,
-  fieldDateTime,
-  Outcome,
-  useConfigurationAction,
-} from "../outcome.tsx";
+import { errorsOf, Outcome, useConfigurationAction } from "../outcome.tsx";
+import { ParameterEditor } from "./parameter-editor.tsx";
 
-const PARAMETERS_HINT =
-  "A JSON object, for example {}. Numbers keep at most 15 significant digits so they are stored exactly.";
+// React resets a form after its action; every control here is the page's
+// own state, so nothing is reset.
+function keepEverything(event: FormEvent<HTMLFormElement>): void {
+  event.preventDefault();
+}
+
+function messagesOf(state: Parameters<typeof errorsOf>[0], field: string) {
+  const messages = errorsOf(state, field);
+  return messages === undefined ? undefined : [...messages];
+}
 
 type CreateProps =
   | {
@@ -72,34 +88,52 @@ type CreateProps =
       readonly developmentAllowed: boolean;
       // MVP-001 S11 D2: the Regulatory Modes of the offered jurisdictions.
       readonly regulatoryModes: readonly Option[];
+      readonly areas: readonly PolicyCatalogArea[] | null;
     }
   | {
       readonly mode: "successor";
       readonly supersedes: string;
-      readonly parametersText: string;
+      readonly typeCode: string;
+      readonly jurisdictionScoped: boolean;
+      // The superseded version's own settings, as the successor's start.
+      readonly parameters: Readonly<Record<string, unknown>>;
+      readonly areas: readonly PolicyCatalogArea[] | null;
     };
 
 export function CreatePolicyForm(props: CreateProps) {
   const [state, formAction, pending] = useConfigurationAction(
     createPolicyVersionAction,
   );
+  const [type, setType] = useState("");
+  const [scope, setScope] = useState("");
+  const [development, setDevelopment] = useState(false);
+  const [blocking, setBlocking] = useState(false);
   const prefix =
     props.mode === "new"
       ? "policy-new"
       : `policy-successor-${props.supersedes}`;
+  const typeCode = props.mode === "new" ? type : props.typeCode;
+  const scoped =
+    props.mode === "new"
+      ? scope === ""
+        ? null
+        : scope !== GLOBAL_SCOPE
+      : props.jurisdictionScoped;
+  const typeName =
+    props.mode === "new"
+      ? (props.policyTypes.find((t) => t.value === type)?.label ?? null)
+      : null;
+  // Only the editor on screen can block saving.
+  const blocked = blocking && typeCode !== "" && scoped !== null;
   return (
     <form
       action={formAction}
-      onReset={keepEntries([
-        "policy_type",
-        "scope",
-        "regulatory_mode",
-        "version_label",
-        "parameters",
-        "effective_from",
-        "effective_until",
-        "development_only",
-      ])}
+      onReset={keepEverything}
+      onSubmit={(event) => {
+        if (blocked) {
+          event.preventDefault();
+        }
+      }}
     >
       <Stack>
         <Outcome state={state} />
@@ -109,14 +143,15 @@ export function CreatePolicyForm(props: CreateProps) {
               id={`${prefix}-type`}
               name="policy_type"
               label="Policy type"
-              defaultValue=""
+              value={type}
+              onChange={(event) => setType(event.currentTarget.value)}
               required
               errors={errorsOf(state, "policy_type")}
             >
               <option value="">Choose a policy type</option>
-              {props.policyTypes.map((type) => (
-                <option key={type.value} value={type.value}>
-                  {type.label}
+              {props.policyTypes.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
                 </option>
               ))}
             </SelectField>
@@ -124,14 +159,15 @@ export function CreatePolicyForm(props: CreateProps) {
               id={`${prefix}-scope`}
               name="scope"
               label="Scope"
-              defaultValue=""
+              value={scope}
+              onChange={(event) => setScope(event.currentTarget.value)}
               required
               errors={errorsOf(state, "scope")}
             >
               <option value="">Choose a scope</option>
-              {props.scopes.map((scope) => (
-                <option key={scope.value} value={scope.value}>
-                  {scope.label}
+              {props.scopes.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
                 </option>
               ))}
             </SelectField>
@@ -163,48 +199,62 @@ export function CreatePolicyForm(props: CreateProps) {
           required
           errors={errorsOf(state, "version_label")}
         />
-        <TextAreaField
-          id={`${prefix}-parameters`}
-          name="parameters"
-          label="Parameters (JSON object)"
-          hint={PARAMETERS_HINT}
-          rows={8}
-          defaultValue={props.mode === "successor" ? props.parametersText : ""}
-          required
-          errors={errorsOf(state, "parameters")}
-        />
-        <TextField
+        <section className="st-pe-box" aria-labelledby={`${prefix}-settings`}>
+          <p className="st-pe-boxtitle" id={`${prefix}-settings`}>
+            Settings
+          </p>
+          {typeCode === "" || scoped === null ? (
+            <>
+              <input type="hidden" name="parameters" value="" />
+              <p className="st-pe-note">
+                {typeName === null
+                  ? "Choose the policy type and the scope to see the settings this version holds."
+                  : `Choose the scope to see the settings of ${typeName}.`}
+              </p>
+            </>
+          ) : (
+            <ParameterEditor
+              key={`${typeCode}:${scoped ? "j" : "p"}`}
+              idPrefix={`${prefix}-pe`}
+              typeCode={typeCode}
+              jurisdictionScoped={scoped}
+              initial={props.mode === "successor" ? props.parameters : null}
+              areas={props.areas}
+              errors={messagesOf(state, "parameters")}
+              onBlocking={setBlocking}
+            />
+          )}
+        </section>
+        <LocalDateTimeField
           id={`${prefix}-from`}
           name="effective_from"
-          type="datetime-local"
-          step={1}
-          label="Effective from (UTC, optional for a draft)"
+          label="Effective from (optional for a draft)"
           errors={errorsOf(state, "effective_from")}
         />
-        <TextField
+        <LocalDateTimeField
           id={`${prefix}-until`}
           name="effective_until"
-          type="datetime-local"
-          step={1}
-          label="Effective until (UTC, optional)"
+          label="Effective until (optional)"
           errors={errorsOf(state, "effective_until")}
         />
         {props.mode === "new" && props.developmentAllowed ? (
           <FieldGroup
             id={`${prefix}-development`}
             legend="Development configuration"
-            hint="Only for development or staging databases. A development configuration is never approved, needs an effective start, and is fixed once created except for a single end."
+            hint="Only for development or staging databases. A development configuration is never approved, needs an effective start, and is fixed once created except for a single end, so its settings must be complete and valid."
           >
             <Choice
               type="checkbox"
               name="development_only"
               value="yes"
               label="Create as development configuration (development or staging only)"
+              checked={development}
+              onChange={(event) => setDevelopment(event.currentTarget.checked)}
             />
           </FieldGroup>
         ) : null}
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <Button variant="primary" type="submit" disabled={pending || blocked}>
             {props.mode === "new"
               ? "Create draft version"
               : "Create successor draft"}
@@ -224,28 +274,35 @@ export function RevisePolicyForm({
   version,
   expectedUpdatedAt,
   label,
-  parametersText,
+  typeCode,
+  jurisdictionScoped,
+  parameters,
   effectiveFrom,
   effectiveUntil,
+  areas,
 }: VersionProps & {
   readonly label: string;
-  readonly parametersText: string;
+  readonly typeCode: string;
+  readonly jurisdictionScoped: boolean;
+  readonly parameters: Readonly<Record<string, unknown>>;
   readonly effectiveFrom: string | null;
   readonly effectiveUntil: string | null;
+  readonly areas: readonly PolicyCatalogArea[] | null;
 }) {
   const [state, formAction, pending] = useConfigurationAction(
     revisePolicyDraftAction,
   );
+  const [blocking, setBlocking] = useState(false);
   const prefix = `policy-revise-${version}`;
   return (
     <form
       action={formAction}
-      onReset={keepEntries([
-        "version_label",
-        "parameters",
-        "effective_from",
-        "effective_until",
-      ])}
+      onReset={keepEverything}
+      onSubmit={(event) => {
+        if (blocking) {
+          event.preventDefault();
+        }
+      }}
     >
       <Stack>
         <Outcome state={state} />
@@ -264,36 +321,42 @@ export function RevisePolicyForm({
           required
           errors={errorsOf(state, "version_label")}
         />
-        <TextAreaField
-          id={`${prefix}-parameters`}
-          name="parameters"
-          label="Parameters (JSON object)"
-          hint={PARAMETERS_HINT}
-          rows={10}
-          defaultValue={parametersText}
-          required
-          errors={errorsOf(state, "parameters")}
-        />
-        <TextField
+        <section className="st-pe-box" aria-labelledby={`${prefix}-settings`}>
+          <p className="st-pe-boxtitle" id={`${prefix}-settings`}>
+            Settings
+          </p>
+          <ParameterEditor
+            idPrefix={`${prefix}-pe`}
+            typeCode={typeCode}
+            jurisdictionScoped={jurisdictionScoped}
+            initial={parameters}
+            areas={areas}
+            errors={messagesOf(state, "parameters")}
+            onBlocking={setBlocking}
+          />
+        </section>
+        <LocalDateTimeField
           id={`${prefix}-from`}
           name="effective_from"
-          type="datetime-local"
-          step={1}
-          label="Effective from (UTC, optional for a draft)"
-          defaultValue={fieldDateTime(effectiveFrom)}
+          label="Effective from (optional for a draft)"
+          initial={effectiveFrom}
+          withSeconds
           errors={errorsOf(state, "effective_from")}
         />
-        <TextField
+        <LocalDateTimeField
           id={`${prefix}-until`}
           name="effective_until"
-          type="datetime-local"
-          step={1}
-          label="Effective until (UTC, optional)"
-          defaultValue={fieldDateTime(effectiveUntil)}
+          label="Effective until (optional)"
+          initial={effectiveUntil}
+          withSeconds
           errors={errorsOf(state, "effective_until")}
         />
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <Button
+            variant="primary"
+            type="submit"
+            disabled={pending || blocking}
+          >
             Save revision
           </Button>
         </Cluster>
@@ -344,12 +407,10 @@ export function EndPolicyForm({ version }: { readonly version: string }) {
       <Stack>
         <Outcome state={state} />
         <input type="hidden" name="version" value={version} />
-        <TextField
+        <LocalDateTimeField
           id={`policy-end-${version}`}
           name="effective_until"
-          type="datetime-local"
-          step={1}
-          label="End at (UTC, in the future)"
+          label="End at (in the future)"
           hint="An end is set only once and cannot be changed."
           required
           errors={errorsOf(state, "effective_until")}
@@ -421,12 +482,10 @@ export function AuthorityReferenceForm({
           maxLength={2048}
           errors={errorsOf(state, "source_uri")}
         />
-        <TextField
+        <LocalDateTimeField
           id={`${prefix}-retrieved`}
           name="retrieved_at"
-          type="datetime-local"
-          step={1}
-          label="Retrieved at (UTC)"
+          label="Retrieved at"
           required
           errors={errorsOf(state, "retrieved_at")}
         />

@@ -192,15 +192,20 @@ function ready(overrides = {}) {
 // The routing matrix
 // ---------------------------------------------------------------------------
 
-test("DWR-1. the routing matrix: each standing lands on exactly one fixed destination, staff first, then the attorney standing, then the attorney entry's hint, then the client workspace", () => {
+test("DWR-1. the routing matrix: each standing lands on exactly one fixed destination, staff first, then the attorney standing, then the attorney entry's hint, then the home page", () => {
+  // DEV-001 release 4 (pass 15c; the owner's directive on routing): a client
+  // lands on the home page; an unreadable standing, an account without a
+  // Rosuno User and an inactive account land on the neutral account page,
+  // never on a workspace. The attorney and staff destinations are unchanged.
   const cases = [
     [{ status: "sign-in-required" }, "/sign-in"],
-    [{ status: "unavailable" }, "/client"],
-    [ready({ accountState: null, client: false }), "/client"],
+    [{ status: "unavailable" }, "/account"],
+    [ready({ accountState: null, client: false }), "/account"],
     [ready({ accountState: "pending_verification" }), "/auth/confirm"],
-    [ready({ accountState: "suspended" }), "/client"],
-    [ready({ accountState: "closed" }), "/client"],
-    [ready(), "/client"],
+    [ready({ accountState: "suspended" }), "/account"],
+    [ready({ accountState: "closed" }), "/account"],
+    [ready(), "/"],
+    [ready({ client: false }), "/"],
     [ready({ registrationPath: "attorney" }), "/attorney/apply"],
     [ready({ registrationPath: "attorney", client: false }), "/attorney/apply"],
     [ready({ attorney: "in-progress" }), "/attorney/professional"],
@@ -224,7 +229,7 @@ test("DWR-1. the routing matrix: each standing lands on exactly one fixed destin
     [ready({ staff: true, attorney: "approved" }), "/staff"],
     [ready({ staff: true, registrationPath: "attorney" }), "/staff"],
     // A suspended or closed account holds no workspace, whatever it holds.
-    [ready({ accountState: "suspended", staff: true }), "/client"],
+    [ready({ accountState: "suspended", staff: true }), "/account"],
   ];
   for (const [standing, destination] of cases) {
     assert.equal(
@@ -244,9 +249,10 @@ test("DWR-1. the routing matrix: each standing lands on exactly one fixed destin
   ]);
   assert.ok(Object.isFrozen(WORKSPACE_DESTINATIONS));
   assert.ok(Object.isFrozen(ATTORNEY_DESTINATIONS));
-  // Every destination is a fixed first-party path.
+  // Every destination is a fixed first-party path (DEV-001 pass 15c: the
+  // home page "/" among them).
   for (const destination of WORKSPACE_DESTINATIONS) {
-    assert.match(destination, /^\/[a-z/-]+$/);
+    assert.match(destination, /^\/(?:[a-z][a-z/-]*)?$/);
   }
 });
 
@@ -255,8 +261,8 @@ test("DWR-2. resolved end to end: the owner's defect (attorney entry, confirmed 
     // The reported defect: an account created through the attorney entry,
     // email confirmed, no attorney profile yet.
     [{ account: { registrationPath: "attorney" } }, "/attorney/apply"],
-    [{ account: { registrationPath: "client" } }, "/client"],
-    [{}, "/client"],
+    [{ account: { registrationPath: "client" } }, "/"],
+    [{}, "/"],
     [{ attorney: { profile_state: "applicant" } }, "/attorney/professional"],
     [{ attorney: { profile_state: "under_review" } }, "/attorney/application"],
     // DEV-001 pass 7 (O1): the Overview.
@@ -272,14 +278,14 @@ test("DWR-2. resolved end to end: the owner's defect (attorney entry, confirmed 
       "/attorney/dashboard",
     ],
     [{ user: { account_state: "pending_verification" } }, "/auth/confirm"],
-    [{ user: { account_state: "suspended" } }, "/client"],
-    [{ user: null }, "/client"],
-    // Signed out: sign-in. Anything unreadable: the client workspace.
+    [{ user: { account_state: "suspended" } }, "/account"],
+    [{ user: null }, "/account"],
+    // Signed out: sign-in. Anything unreadable: the neutral account page.
     [{ subject: null }, "/sign-in"],
-    [{ subject: new Error("synthetic") }, "/client"],
-    [{ account: { id: OTHER } }, "/client"],
-    [{ attorney: { profile_state: "verified" } }, "/client"],
-    [{ overrides: { usersOf: async () => UNREADABLE } }, "/client"],
+    [{ subject: new Error("synthetic") }, "/account"],
+    [{ account: { id: OTHER } }, "/account"],
+    [{ attorney: { profile_state: "verified" } }, "/account"],
+    [{ overrides: { usersOf: async () => UNREADABLE } }, "/account"],
   ];
   for (const [options, destination] of cases) {
     const w = world(options);
@@ -304,7 +310,7 @@ test("DWR-2. resolved end to end: the owner's defect (attorney entry, confirmed 
       session: { currentSubject: async () => SUBJECT },
       reads: async () => null,
     }),
-    "/client",
+    "/account",
   );
   assert.equal(
     await resolveWorkspaceDestination({
@@ -313,7 +319,7 @@ test("DWR-2. resolved end to end: the owner's defect (attorney entry, confirmed 
         throw new Error("synthetic");
       },
     }),
-    "/client",
+    "/account",
   );
 });
 
@@ -789,6 +795,14 @@ test("DWR-8. the attorney entry's registration records the hint 'attorney' on ac
     status: "submitted",
   });
   assert.equal(client.calls[0][2], "client");
+  // DEV-001 release 4: the client selection card posts "client", which is
+  // the client path.
+  const chosen = recordingRegistration();
+  await registerClientAccount(
+    chosen.sources,
+    form([...BASE, [REGISTRATION_PATH_FIELD, "client"]]),
+  );
+  assert.equal(chosen.calls[0][2], "client");
   // Any other, repeated or foreign value is the default client path.
   for (const extra of [
     [[REGISTRATION_PATH_FIELD, "staff"]],
@@ -815,16 +829,26 @@ test("DWR-8. the attorney entry's registration records the hint 'attorney' on ac
     1,
   );
   assert.doesNotMatch(provisioning, /app_metadata/);
-  // The sign-up page posts it only on the attorney entry.
+  // DEV-001 release 4: the sign-up page posts it from its two selection
+  // cards, one radio of the field for each path; the attorney card starts
+  // checked for the attorney entry (path=attorney) and either can be chosen.
   const page = read("app/sign-up/page.tsx");
+  assert.equal(page.match(/name=\{REGISTRATION_PATH_FIELD\}/g).length, 2);
   assert.match(
     page,
-    /\{attorneyPath \? \(\n\s+<input\n\s+type="hidden"\n\s+name=\{REGISTRATION_PATH_FIELD\}\n\s+value="attorney"\n\s+\/>\n\s+\) : null\}/,
+    /type="radio"\n\s+name=\{REGISTRATION_PATH_FIELD\}\n\s+value="client"\n\s+checked=\{!attorneyPath\}/,
   );
   assert.match(
     page,
-    /const attorneyPath = use\(searchParams\)\.path === "attorney";/,
+    /type="radio"\n\s+name=\{REGISTRATION_PATH_FIELD\}\n\s+value="attorney"\n\s+checked=\{attorneyPath\}/,
   );
+  assert.match(
+    page,
+    // DEV-001 pass 15c: the query is read once (path and the booking
+    // continuation), and path alone chooses the card.
+    /const query = use\(searchParams\);\n\s+const queryPath = query\.path === "attorney" \? "attorney" : "client";/,
+  );
+  assert.match(page, /const attorneyPath = path === "attorney";/);
 });
 
 test("DWR-9. the design's names and acknowledgment are required and checked on the server before the abuse control or any provider is asked; no date of birth or age is asked", async () => {
@@ -1183,6 +1207,11 @@ const statusTarget = (name) => pathToFileURL(join(statusDirectory, name)).href;
 const statusWrite = (name, text) =>
   writeFileSync(join(statusDirectory, name), text);
 const jsxRuntime = import.meta.resolve("react/jsx-runtime");
+// DEV-001 release 4: the status cards' own reads (the professional setup,
+// the practice areas, the application history and, once approved, the
+// offers and the schedule) answer nothing usable here, so each card says it
+// cannot be shown and nothing is claimed; tests/m4-routes.test.mjs renders
+// them with records.
 statusWrite(
   "wiring.mjs",
   `export const wiring = { sources: null, log: [] };
@@ -1191,6 +1220,21 @@ export const ACCOUNT_STANDING_WITH_REQUESTS = Object.freeze({
   reads: () => wiring.sources.reads(),
   informationRequests: () => wiring.sources.informationRequests(),
 });
+const UNUSABLE = Object.freeze({
+  session: { currentSubject: async () => { throw new Error("synthetic"); } },
+  account: { currentAccount: async () => ({ kind: "unreadable" }) },
+  attorney: { currentAttorney: async () => { throw new Error("synthetic"); } },
+  reads: async () => null,
+  provisioning: async () => null,
+  writes: async () => null,
+  directory: async () => null,
+  clock: () => 0,
+  environment: () => ({}),
+});
+export const ATTORNEY_PROFESSIONAL_SOURCES = UNUSABLE;
+export const PRACTICE_AREA_SOURCES = UNUSABLE;
+export const OFFER_SOURCES = UNUSABLE;
+export const ATTORNEY_SCHEDULE_SOURCES = UNUSABLE;
 `,
 );
 statusWrite(
@@ -1211,13 +1255,27 @@ export async function requireSteppedUp(kind) {
 for (const [name, path] of [
   ["design-system.mjs", "src/presentation/design-system.tsx"],
   ["attorney-workspace.mjs", "src/presentation/attorney-workspace.tsx"],
-  ["attorney-application.mjs", "src/presentation/attorney-application.tsx"],
+  ["applicant-frame.mjs", "src/presentation/applicant-frame.tsx"],
 ]) {
   statusWrite(
     name,
     relink(transpile(read(path), path), { "react/jsx-runtime": jsxRuntime }),
   );
 }
+statusWrite(
+  "local-time.mjs",
+  relink(
+    transpile(
+      read("src/presentation/local-time.tsx"),
+      "src/presentation/local-time.tsx",
+    ),
+    {
+      react: import.meta.resolve("react"),
+      "react/jsx-runtime": jsxRuntime,
+    },
+  ),
+);
+const real = (path) => new URL(path, appRoot).href;
 statusWrite(
   "page.mjs",
   relink(
@@ -1228,20 +1286,44 @@ statusWrite(
     {
       "react/jsx-runtime": jsxRuntime,
       "next/server": statusTarget("next-server.mjs"),
-      "../../../src/application/workspace-routing.ts": new URL(
+      "../../../src/application/attorney-professional.ts": real(
+        "src/application/attorney-professional.ts",
+      ),
+      "../../../src/application/attorney-schedule.ts": real(
+        "src/application/attorney-schedule.ts",
+      ),
+      "../../../src/application/consultation-offers.ts": real(
+        "src/application/consultation-offers.ts",
+      ),
+      "../../../src/application/practice-areas.ts": real(
+        "src/application/practice-areas.ts",
+      ),
+      "../../../src/application/workspace-routing.ts": real(
         "src/application/workspace-routing.ts",
-        appRoot,
-      ).href,
+      ),
       "../../../src/infrastructure/identity/account-standing-source.ts":
         statusTarget("wiring.mjs"),
-      "../../../src/presentation/attorney-application.tsx": statusTarget(
-        "attorney-application.mjs",
+      "../../../src/infrastructure/offers/consultation-offer-adapter.ts":
+        statusTarget("wiring.mjs"),
+      "../../../src/infrastructure/professional/attorney-professional-adapter.ts":
+        statusTarget("wiring.mjs"),
+      "../../../src/infrastructure/professional/practice-area-adapter.ts":
+        statusTarget("wiring.mjs"),
+      "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts":
+        statusTarget("wiring.mjs"),
+      "../../../src/presentation/applicant-frame.tsx": statusTarget(
+        "applicant-frame.mjs",
       ),
       "../../../src/presentation/attorney-workspace.tsx": statusTarget(
         "attorney-workspace.mjs",
       ),
       "../../../src/presentation/design-system.tsx":
         statusTarget("design-system.mjs"),
+      "../../../src/presentation/local-time.tsx":
+        statusTarget("local-time.mjs"),
+      "../../../src/presentation/practice-area-labels.ts": real(
+        "src/presentation/practice-area-labels.ts",
+      ),
       "../../account/gate.ts": statusTarget("gate.mjs"),
     },
   ),
@@ -1265,12 +1347,13 @@ async function renderStatus(options) {
   };
 }
 
+// DEV-001 release 4: the design's application frame (Apply.dc.html).
 const FRAME =
-  '<div class="rzw W aw" data-rz="attorney.workspace"><div class="w-app"><aside';
+  '<div class="rz l-bgpaper-minh100vh rz-apply"><div class="wrap ap-wrap l-pt32-pb88-mw1200"><nav class="crumbs" aria-label="Breadcrumb">';
 const GATE =
   '<div class="rzw W aw" data-rz="attorney.workspace"><div class="signedout">';
 
-test("DWR-13. the application status page: each stage is a coherent attorney page (the workspace frame for the stages it admits, the attorney panel otherwise), never a client interface, and it changes nothing", async () => {
+test("DWR-13. the application status page: each stage is a coherent attorney page (the application frame for the stages it admits, the attorney panel otherwise), never a client interface, and it changes nothing", async () => {
   const stages = {
     applicant: {
       title: "Application in progress",
@@ -1289,11 +1372,53 @@ test("DWR-13. the application status page: each stage is a coherent attorney pag
     assert.deepEqual(page.log, ["connection", "gate"], state);
     assert.ok(
       page.html.includes(
-        `<h1 class="w-h1" data-rz="attorney.title" id="attorney-application-status-title">${expected.title}</h1>`,
+        `<h1 class="h2 ap-h1 l-fs38" id="attorney-application-status-title">${expected.title}</h1>`,
       ),
       state,
     );
     assert.ok(page.html.includes('aria-label="Application progress"'), state);
+    // DEV-001 release 4: the applicant's own navigation before approval
+    // (never the workspace's), and the five status cards in order; here
+    // their own reads answer nothing usable, so they claim nothing.
+    assert.equal(
+      page.html.includes(
+        '<nav class="rz-apnav" aria-label="Your application">',
+      ),
+      state !== "approved",
+      state,
+    );
+    assert.equal(page.html.includes("w-app"), false, state);
+    let at = -1;
+    for (const card of [
+      "1 · Application",
+      "2 · Verification",
+      "3 · Practice areas",
+      "4 · Setup",
+      "5 · Talk Now",
+    ]) {
+      const next = page.text.indexOf(card);
+      assert.ok(next > at, `${state}: ${card}`);
+      at = next;
+    }
+    assert.ok(
+      page.text.includes(
+        "Your licences and insurance can&#x27;t be shown right now.",
+      ),
+      state,
+    );
+    assert.ok(
+      page.text.includes("Your practice areas can&#x27;t be shown right now."),
+      state,
+    );
+    // DEV-001 release 4 (pass 15c; the owner's directive): nothing is shown
+    // as "Locked" to an applicant: weekly hours can be set now, and fees say
+    // plainly that they open after approval.
+    assert.equal(page.text.includes("Locked"), false, state);
+    assert.equal(
+      page.text.includes("Fees after approval"),
+      state !== "approved",
+      state,
+    );
     assert.ok(page.hrefs.includes(expected.primary), state);
     assert.ok(
       page.text.includes(
@@ -1369,20 +1494,35 @@ test("DWR-14. the signed-in site header names no one role's pages, and the appli
     chrome.indexOf("export function SiteFooter"),
   );
   const authenticated = signedIn.slice(signedIn.indexOf(") : ("));
+  // DEV-001 release 4 (pass 15c; the owner's directive: administrators never
+  // appear as clients): a signed-in staff member's header offers "Admin"
+  // (the staff workspace) in place of "Your workspace"; every other signed-in
+  // header keeps the fixed workspace route. Neither names a client or
+  // attorney page.
   assert.deepEqual(
     [...authenticated.matchAll(/href="([^"]+)"/g)].map((m) => m[1]),
-    ["/workspace", "/account"],
+    ["/staff", "/workspace", "/account"],
+  );
+  assert.ok(
+    authenticated
+      .replace(/\s+/g, " ")
+      .includes(
+        '{session === "staff" ? ( <a className="btn btn-quiet btn-sm" href="/staff"> Admin </a> ) : ( <a className="btn btn-quiet btn-sm" href="/workspace"> Your workspace </a> )}',
+      ),
   );
   assert.match(authenticated, /<form action=\{signOut\}>/);
-  assert.doesNotMatch(authenticated, /\/client|\/attorney|\/staff/);
+  assert.doesNotMatch(authenticated, /\/client|\/attorney/);
   // The start is outside the step-up gate (pinned in step-up-routes S2-R4);
   // every attorney page, the application's included, keeps the gate, and
   // the start state says so before anything is started.
   assert.doesNotMatch(read("app/attorney/apply/actions.ts"), /stepUpRefusal/);
+  // DEV-001 release 4: the start is the application's Welcome step; the
+  // step list shows "Secure your account" next, and the start state says
+  // plainly what comes after starting.
   const apply = read("app/attorney/apply/page.tsx").replace(/\s+/g, " ");
   assert.ok(
     apply.includes(
-      "Starting needs no code. Once it is started, attorney pages ask for sign-in security: you&apos;ll set up an authenticator app and confirm a 6-digit code, then continue with your professional details.",
+      "Next, you&apos;ll secure your account with an authenticator app, then add your licences. Starting an application doesn&apos;t verify or approve you, or make you visible to clients.",
     ),
   );
   // DEV-001 pass 7: naming the page's own route.
@@ -1391,4 +1531,55 @@ test("DWR-14. the signed-in site header names no one role's pages, and the appli
       stepUpGateOf("app/attorney/apply/page.tsx").replace(/\s+/g, " ").trim(),
     ),
   );
+});
+
+test("DWR-15. DEV-001 release 4: before approval a workspace-framed page shows the applicant's own short navigation, never the workspace sections or Talk Now", async () => {
+  const shell = await import(statusTarget("attorney-workspace.mjs"));
+  const render = (applicant) =>
+    renderToStaticMarkup(
+      shell.AttorneyWorkspace({
+        section: "profile",
+        titleId: "synthetic-title",
+        title: "Synthetic",
+        applicant,
+        children: null,
+      }),
+    );
+  const applicant = render("/attorney/practice-areas");
+  const hrefs = [...applicant.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
+  assert.deepEqual(hrefs, [
+    "/",
+    "/attorney/professional",
+    "/attorney/practice-areas",
+    "/attorney/application",
+    "/account/security?to=attorney",
+    "/help",
+  ]);
+  assert.ok(
+    applicant.includes(
+      '<a class="w-ni on" href="/attorney/practice-areas" aria-current="page">',
+    ),
+  );
+  for (const absent of [
+    "Talk Now",
+    "aw-talk-switch",
+    "aw-requests-count",
+    "/attorney/requests",
+    "/attorney/earnings",
+    "/attorney/schedule",
+  ]) {
+    assert.equal(applicant.includes(absent), false, absent);
+  }
+  // An approved attorney keeps the workspace's sections and Talk Now.
+  const approved = render(null);
+  assert.ok(approved.includes("aw-talk-switch"));
+  assert.ok(approved.includes('href="/attorney/requests"'));
+  // The practice areas page asks for it exactly before approval, with the
+  // way back to the application's practice areas step.
+  const page = read("app/attorney/practice-areas/page.tsx");
+  assert.ok(page.includes('const applying = view.stage !== "approved";'));
+  assert.ok(
+    page.includes('applicant={applying ? "/attorney/practice-areas" : null}'),
+  );
+  assert.ok(page.includes('href="/attorney/professional?step=practice-areas"'));
 });

@@ -1140,6 +1140,10 @@ test("12. presentation reaches application state only through application module
     "../src/presentation/site-chrome.tsx",
     "./home-finder.tsx",
     "./sign-in/actions.ts",
+    // DEV-001 release 4 (pass 15c): the header's session (a staff member's
+    // header offers the staff workspace), from the shell view and the
+    // centralized account standing, read on the server (app/site-session.ts).
+    "./site-session.ts",
   ]);
   assert.match(page, /\nexport default async function HomePage\(\{/);
   assert.equal(page.split("await connection();").length, 2);
@@ -1151,7 +1155,9 @@ test("12. presentation reaches application state only through application module
   assert.equal(page.split(`\n${sessionEntryImport}\n`).length, 2);
   assert.match(
     page,
-    /<SitePage session=\{view\.session\} signOut=\{signOut\}>/,
+    // DEV-001 pass 15c: the header's session from the shell view and, for a
+    // signed-in request, the account standing (a staff member's header).
+    /<SitePage session=\{await siteSessionFor\(view\)\} signOut=\{signOut\}>/,
   );
   assert.doesNotMatch(page, /["']use (?:client|server)["']/);
   assert.doesNotMatch(codeOf(page), /<form\b/);

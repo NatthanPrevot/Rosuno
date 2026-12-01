@@ -20,44 +20,51 @@
 // findings, practice areas and recorded eligibility), each with what the
 // records hold in words. Nothing here verifies, approves or decides. A
 // visitor the page does not admit sees the design's signed-out panel.
+//
+// DEV-001 release 4 (pass 14b; HOSTED-UX-AUDIT A5 and A8, section 4.3 item
+// 7): what an approved attorney's Public profile page used to stack below
+// its editor lives here, as the applicant status page's cards (pass 13), in
+// plain words: where you stand (review, checks, listing, eligibility, each
+// a fact of its own), each licence and each insurance policy with its pill,
+// the dates to note, practice areas, discipline and the application
+// history (the professional setup's own history read and the listing
+// readiness read, after the compliance read, each deciding access again).
+// Dates are calendar dates in words, instants in the viewer's own zone.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
+import {
+  resolveApplicationHistory,
+  resolveListingReadiness,
+  type ApplicationEvent,
+  type ClaimVerification,
+} from "../../../src/application/attorney-professional.ts";
 import { resolveAttorneyCompliance } from "../../../src/application/participant-workspaces.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
 import { ATTORNEY_WORKSPACE_SOURCES } from "../../../src/infrastructure/workspaces/workspace-adapter.ts";
 import {
+  RecordRow,
+  StatusPill,
+} from "../../../src/presentation/applicant-frame.tsx";
+import {
   AttorneyGate,
   AttorneyWorkspace,
   Calm,
-  ExpandGroup,
-  Pill,
 } from "../../../src/presentation/attorney-workspace.tsx";
 import {
   Alert,
   ButtonLink,
   Cluster,
-  Status,
-  Table,
   Text,
+  type Tone,
 } from "../../../src/presentation/design-system.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import {
   AUTHORISATION_LABELS,
-  COMPLIANCE_ALERT_NOTE,
-  COMPLIANCE_INTRO,
-  ELIGIBILITY_LABELS,
-  evidenceAgedText,
-  lapsedText,
-  nextDateText,
   NO_DISCIPLINE,
-  NOT_RECORDED,
-  openFindingsText,
-  PROFILE_STAGE_LABELS,
-  utcText,
-  VERIFICATION_LABELS,
   WAITLIST_NOTE,
 } from "../../../src/presentation/workspace-labels.ts";
 import { requireSteppedUp } from "../../account/gate.ts";
@@ -75,11 +82,128 @@ function GateFrame({ children }: { readonly children: ReactNode }) {
   );
 }
 
-const shown = (value: string | null | undefined) =>
-  value === null || value === undefined || value === "" ? NOT_RECORDED : value;
+// A calendar date (a record's own date, with no time of day) in words, the
+// same in every time zone: "Dec 31, 2027".
+function dateWords(value: string | null | undefined): string | null {
+  if (
+    value === null ||
+    value === undefined ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(value)
+  ) {
+    return null;
+  }
+  const at = new Date(`${value}T00:00:00Z`);
+  return Number.isNaN(at.getTime())
+    ? null
+    : new Intl.DateTimeFormat("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        timeZone: "UTC",
+      }).format(at);
+}
 
-const recorded = (count: number) =>
-  count === 0 ? "None recorded" : `${count} recorded`;
+// A claim's review in plain words (the applicant status page's pills).
+function checkPill(verification: ClaimVerification) {
+  switch (verification) {
+    case "source_checked":
+      return <StatusPill tone="success">Checked</StatusPill>;
+    case "needs_attention":
+      return <StatusPill tone="error">Needs attention</StatusPill>;
+    default:
+      return <StatusPill tone="warning">Waiting for review</StatusPill>;
+  }
+}
+
+const STAGE_WORDS: Readonly<
+  Record<string, { readonly tone: Tone; readonly label: string }>
+> = Object.freeze({
+  applicant: { tone: "neutral", label: "Not submitted" },
+  under_review: { tone: "warning", label: "Under review" },
+  approved: { tone: "success", label: "Approved" },
+  suspended: { tone: "error", label: "Suspended" },
+  removed: { tone: "error", label: "Removed" },
+});
+
+const RESULT_WORDS: Readonly<
+  Record<string, { readonly tone: Tone; readonly label: string }>
+> = Object.freeze({
+  eligible: { tone: "success", label: "Eligible" },
+  not_eligible: { tone: "error", label: "Not eligible" },
+  undetermined: { tone: "warning", label: "Not decided yet" },
+  other: { tone: "neutral", label: "Recorded" },
+});
+
+const AREA_TONES: Readonly<Record<string, Tone>> = Object.freeze({
+  authorised: "success",
+  requested: "warning",
+  refused: "error",
+  suspended: "error",
+  revoked: "error",
+  withdrawn: "neutral",
+});
+
+// One application step in plain words (the professional setup's own
+// history words).
+function stepWords(event: ApplicationEvent): string {
+  switch (event.kind) {
+    case "submitted":
+      return "Application submitted";
+    case "information_requested":
+      return "Rosuno asked for more information";
+    default:
+      return event.stageAfter === "approved"
+        ? event.stageBefore === "suspended"
+          ? "Reinstated"
+          : "Approved"
+        : event.stageAfter === "suspended"
+          ? "Suspended"
+          : event.stageAfter === "removed"
+            ? "Removed"
+            : "Review stage changed";
+  }
+}
+
+// One of the applicant status page's cards, in the workspace.
+function StatusCard({
+  id,
+  name,
+  title,
+  pill,
+  wide = false,
+  note,
+  children,
+}: {
+  readonly id: string;
+  readonly name: string;
+  readonly title: string;
+  readonly pill?: ReactNode;
+  readonly wide?: boolean;
+  readonly note?: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return (
+    <section
+      className={
+        wide ? "panel rz-ap-track rz-ap-track--wide" : "panel rz-ap-track"
+      }
+      aria-labelledby={id}
+      id={id.replace(/-title$/, "")}
+    >
+      <div className="row between rz-ap-track__head">
+        <span className="rz-ap-track__name">
+          <span className="xs subtle">{name}</span>
+          <h2 className="h4" id={id}>
+            {title}
+          </h2>
+        </span>
+        {pill}
+      </div>
+      <ul className="rz-ap-recs">{children}</ul>
+      {note === undefined ? null : <p className="xs subtle">{note}</p>}
+    </section>
+  );
+}
 
 export default async function AttorneyCompliancePage() {
   // Access belongs to each request on the server; never prerender or cache it.
@@ -151,264 +275,339 @@ export default async function AttorneyCompliancePage() {
     );
   }
   const { setup, records, alerts, jurisdictionNames } = view;
+  // DEV-001 release 4 (pass 14b): the application history and where the
+  // profile is listed, read after the compliance read (each deciding access
+  // again).
+  const [history, readiness] = await Promise.all([
+    resolveApplicationHistory(ATTORNEY_PROFESSIONAL_SOURCES),
+    resolveListingReadiness(ATTORNEY_PROFESSIONAL_SOURCES),
+  ]);
   const recordOf = (id: string) => records.find((r) => r.id === id);
   const findings = records.filter((r) => r.kind === "discipline");
-  const passed = alerts.lapsed + alerts.evidenceAged;
+  const claims = [...setup.licenses, ...setup.insurance];
+  const checked = claims.filter((c) => c.verification === "source_checked");
+  const attention = claims.some((c) => c.verification === "needs_attention");
+  const nameOf = (jurisdictionId: string) =>
+    setup.licenses.find((l) => l.jurisdictionId === jurisdictionId)
+      ?.jurisdiction ??
+    jurisdictionNames.get(jurisdictionId) ??
+    "a jurisdiction";
+  const listed =
+    readiness.status === "ready"
+      ? readiness.rows.filter((row) => row.listed)
+      : null;
+  const stage = STAGE_WORDS[setup.stage] ?? STAGE_WORDS.applicant;
+  const toNote = alerts.lapsed + alerts.evidenceAged;
+  const next = dateWords(alerts.nextDate);
   return (
     <AttorneyWorkspace
       section="compliance"
       titleId="attorney-compliance-title"
       title="Compliance & readiness"
-      description="Your professional records as Rosuno has recorded them"
-      width="narrow"
+      description="What Rosuno has on record for you, and what it means"
+      width="medium"
     >
-      <p className="xs subtle aw-lead">{COMPLIANCE_INTRO}</p>
-      <section className="w-box w-crl" aria-label="Your compliance records">
-        <ExpandGroup
-          title="Profile"
-          note="The stage of your attorney profile"
-          summary={
-            <Pill tone="neutral">{PROFILE_STAGE_LABELS[setup.stage]}</Pill>
-          }
-        >
-          <Table id="compliance-standing" caption="Profile">
-            <tbody>
-              <tr>
-                <th scope="row">Profile stage</th>
-                <td>
-                  <Status tone="neutral">
-                    {PROFILE_STAGE_LABELS[setup.stage]}
-                  </Status>
-                </td>
-              </tr>
-            </tbody>
-          </Table>
-        </ExpandGroup>
-        <ExpandGroup
-          title="Dates to note"
-          note={COMPLIANCE_ALERT_NOTE}
-          summary={
-            passed > 0 ? (
-              <Pill tone="warning">{`${passed} to note`}</Pill>
+      <div className="rz aw-crcards">
+        <div className="rz-ap-tracks">
+          <StatusCard
+            id="standing-title"
+            name="Overview"
+            title="Where you stand"
+            wide
+            note="Approval, checks, being listed and eligibility are each decided on their own: one doesn’t imply the others."
+          >
+            <RecordRow
+              title="Rosuno review"
+              detail="Rosuno reviews every application before it’s approved."
+              pill={<StatusPill tone={stage.tone}>{stage.label}</StatusPill>}
+            />
+            <RecordRow
+              title="Licence and insurance checks"
+              detail={
+                claims.length === 0
+                  ? "Nothing to check yet."
+                  : `${checked.length} of ${claims.length} checked by Rosuno`
+              }
+              pill={
+                claims.length === 0 ? (
+                  <StatusPill tone="neutral">Not started</StatusPill>
+                ) : attention ? (
+                  <StatusPill tone="error">Needs attention</StatusPill>
+                ) : checked.length === claims.length ? (
+                  <StatusPill tone="success">Checked</StatusPill>
+                ) : (
+                  <StatusPill tone="warning">In progress</StatusPill>
+                )
+              }
+            />
+            <RecordRow
+              title="Shown to clients"
+              detail={
+                listed === null ? (
+                  "This couldn’t be checked right now."
+                ) : listed.length === 0 ? (
+                  <>
+                    {"Clients can’t find you in the directory yet. "}
+                    <a className="link" href="/attorney/dashboard">
+                      See what’s missing
+                    </a>
+                  </>
+                ) : (
+                  `Listed in ${listed
+                    .map((row) => nameOf(row.jurisdictionId))
+                    .join(", ")}`
+                )
+              }
+              pill={
+                listed === null ? (
+                  <StatusPill tone="neutral">Unknown</StatusPill>
+                ) : listed.length === 0 ? (
+                  <StatusPill tone="warning">Not listed</StatusPill>
+                ) : (
+                  <StatusPill tone="success">Listed</StatusPill>
+                )
+              }
+            />
+            {setup.eligibility.map((entry) => {
+              const result = RESULT_WORDS[entry.result] ?? RESULT_WORDS.other;
+              return (
+                <RecordRow
+                  key={`${entry.jurisdiction}|${entry.context}`}
+                  title={`Eligibility in ${entry.jurisdiction}`}
+                  detail={
+                    <>
+                      {"Decided by Rosuno on "}
+                      <LocalTime at={entry.evaluatedAt} style="date" />
+                    </>
+                  }
+                  pill={
+                    <StatusPill tone={result.tone}>{result.label}</StatusPill>
+                  }
+                />
+              );
+            })}
+          </StatusCard>
+          <StatusCard
+            id="licences-title"
+            name="Verification"
+            title="Licences"
+            note={
+              setup.licenses.some((license) => license.waitlist)
+                ? WAITLIST_NOTE
+                : "Rosuno checks each licence with the licensing authority."
+            }
+          >
+            {setup.licenses.length === 0 ? (
+              <RecordRow title="No licence is on record." />
             ) : (
-              <Pill tone="neutral">None passed</Pill>
-            )
-          }
-        >
-          <div className="aw-crrows">
+              setup.licenses.map((license) => {
+                const until = dateWords(
+                  recordOf(license.id)?.endsOn ?? license.effectiveUntil,
+                );
+                return (
+                  <RecordRow
+                    key={license.id}
+                    title={`Licence ${license.licenseNumber} · ${license.jurisdiction}`}
+                    detail={[
+                      until === null ? null : `Valid until ${until}`,
+                      license.observedStatus === null
+                        ? null
+                        : `Licensing authority: ${license.observedStatus}`,
+                      license.waitlist ? "Jurisdiction not open yet" : null,
+                    ]
+                      .filter((part) => part !== null)
+                      .join(" · ")}
+                    pill={checkPill(license.verification)}
+                  />
+                );
+              })
+            )}
+          </StatusCard>
+          <StatusCard
+            id="insurance-title"
+            name="Verification"
+            title="Insurance"
+            note="Rosuno checks each policy against its documents."
+          >
+            {setup.insurance.length === 0 ? (
+              <RecordRow title="No insurance is on record." />
+            ) : (
+              setup.insurance.map((record) => {
+                const from = dateWords(record.coverageFrom);
+                const until = dateWords(
+                  recordOf(record.id)?.endsOn ?? record.coverageUntil,
+                );
+                return (
+                  <RecordRow
+                    key={record.id}
+                    title={`${record.carrierName} · ${record.jurisdiction}`}
+                    detail={
+                      from === null && until === null
+                        ? "Coverage dates not given"
+                        : from === null
+                          ? `Covered until ${until}`
+                          : until === null
+                            ? `Covered from ${from}`
+                            : `Covered ${from} – ${until}`
+                    }
+                    pill={checkPill(record.verification)}
+                  />
+                );
+              })
+            )}
+          </StatusCard>
+          <StatusCard
+            id="dates-title"
+            name="Dates"
+            title="Dates to note"
+            pill={
+              toNote > 0 ? (
+                <StatusPill tone="warning">{`${toNote} to look at`}</StatusPill>
+              ) : (
+                <StatusPill tone="success">Nothing passed</StatusPill>
+              )
+            }
+            note="From the dates on your own records. Rosuno doesn’t send reminders from this page."
+          >
             {alerts.lapsed === 0 ? null : (
-              <Status tone="warning">{lapsedText(alerts.lapsed)}</Status>
+              <RecordRow
+                title={
+                  alerts.lapsed === 1
+                    ? "A licence or policy has passed its end date"
+                    : `${alerts.lapsed} licences or policies have passed their end date`
+                }
+                detail="Contact Rosuno support to update it."
+                pill={<StatusPill tone="warning">Passed</StatusPill>}
+              />
             )}
             {alerts.evidenceAged === 0 ? null : (
-              <Status tone="warning">
-                {evidenceAgedText(alerts.evidenceAged)}
-              </Status>
+              <RecordRow
+                title={
+                  alerts.evidenceAged === 1
+                    ? "A check is due to be renewed"
+                    : `${alerts.evidenceAged} checks are due to be renewed`
+                }
+                detail="Rosuno renews checks; it may ask you for a document."
+                pill={<StatusPill tone="warning">Due</StatusPill>}
+              />
             )}
             {alerts.openFindings === 0 ? null : (
-              <Status tone="information">
-                {openFindingsText(alerts.openFindings)}
-              </Status>
+              <RecordRow
+                title={
+                  alerts.openFindings === 1
+                    ? "A discipline matter is still open"
+                    : `${alerts.openFindings} discipline matters are still open`
+                }
+                pill={<StatusPill tone="information">Open</StatusPill>}
+              />
             )}
-            <Text>{nextDateText(alerts.nextDate)}</Text>
-          </div>
-        </ExpandGroup>
-        <ExpandGroup
-          title="Licences"
-          note="Each licence claim with its recorded dates and review"
-          summary={
-            <Pill tone="neutral">{recorded(setup.licenses.length)}</Pill>
-          }
-        >
-          {setup.licenses.length === 0 ? (
-            <Text tone="muted">No licence claim is recorded.</Text>
-          ) : (
-            <Table id="compliance-licence-table" caption="Your licences">
-              <thead>
-                <tr>
-                  <th scope="col">Jurisdiction</th>
-                  <th scope="col">Valid until</th>
-                  <th scope="col">Evidence reaches its age</th>
-                  <th scope="col">Verification</th>
-                </tr>
-              </thead>
-              <tbody>
-                {setup.licenses.map((license) => {
-                  const verification =
-                    VERIFICATION_LABELS[license.verification];
-                  return (
-                    <tr key={license.id}>
-                      <th scope="row">
-                        {license.jurisdiction}
-                        {license.waitlist ? (
-                          <>
-                            {" "}
-                            <Status tone="neutral">Waitlist</Status>
-                          </>
-                        ) : null}
-                      </th>
-                      <td>{shown(recordOf(license.id)?.endsOn)}</td>
-                      <td>{shown(recordOf(license.id)?.evidenceLapsesOn)}</td>
-                      <td>
-                        <Status tone={verification.tone}>
-                          {verification.label}
-                        </Status>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </Table>
-          )}
-          {setup.licenses.some((license) => license.waitlist) ? (
-            <p className="xs subtle aw-crnote">{WAITLIST_NOTE}</p>
-          ) : null}
-        </ExpandGroup>
-        <ExpandGroup
-          title="Insurance"
-          note="Each insurance claim with its recorded dates and review"
-          summary={
-            <Pill tone="neutral">{recorded(setup.insurance.length)}</Pill>
-          }
-        >
-          {setup.insurance.length === 0 ? (
-            <Text tone="muted">No insurance claim is recorded.</Text>
-          ) : (
-            <Table id="compliance-insurance-table" caption="Your insurance">
-              <thead>
-                <tr>
-                  <th scope="col">Jurisdiction</th>
-                  <th scope="col">Covered until</th>
-                  <th scope="col">Evidence reaches its age</th>
-                  <th scope="col">Verification</th>
-                </tr>
-              </thead>
-              <tbody>
-                {setup.insurance.map((record) => {
-                  const verification = VERIFICATION_LABELS[record.verification];
-                  return (
-                    <tr key={record.id}>
-                      <th scope="row">{record.jurisdiction}</th>
-                      <td>{shown(recordOf(record.id)?.endsOn)}</td>
-                      <td>{shown(recordOf(record.id)?.evidenceLapsesOn)}</td>
-                      <td>
-                        <Status tone={verification.tone}>
-                          {verification.label}
-                        </Status>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </Table>
-          )}
-        </ExpandGroup>
-        <ExpandGroup
-          title="Discipline findings"
-          note="Findings recorded against your licences"
-          summary={<Pill tone="neutral">{recorded(findings.length)}</Pill>}
-        >
-          {findings.length === 0 ? (
-            <Text tone="muted">{NO_DISCIPLINE}</Text>
-          ) : (
-            <Table id="compliance-discipline-table" caption="Recorded findings">
-              <thead>
-                <tr>
-                  <th scope="col">Jurisdiction</th>
-                  <th scope="col">Recorded status</th>
-                  <th scope="col">Opened</th>
-                  <th scope="col">Resolved</th>
-                </tr>
-              </thead>
-              <tbody>
-                {findings.map((finding) => (
-                  <tr key={finding.id}>
-                    <th scope="row">
-                      {shown(
-                        finding.jurisdictionId === null
-                          ? null
-                          : jurisdictionNames.get(finding.jurisdictionId),
-                      )}
-                    </th>
-                    <td>{shown(finding.statusCode)}</td>
-                    <td>{shown(finding.startsOn)}</td>
-                    <td>{shown(finding.endsOn)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-          )}
-        </ExpandGroup>
-        <ExpandGroup
-          title="Practice-area authorisations"
-          note="The practice areas you asked for, by jurisdiction"
-          summary={
-            <Pill tone="neutral">{recorded(setup.authorisations.length)}</Pill>
-          }
-        >
-          {setup.authorisations.length === 0 ? (
-            <Text tone="muted">No practice-area request is recorded.</Text>
-          ) : (
-            <Table id="compliance-area-table" caption="Your practice areas">
-              <thead>
-                <tr>
-                  <th scope="col">Practice area</th>
-                  <th scope="col">Jurisdiction</th>
-                  <th scope="col">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {setup.authorisations.map((entry) => (
-                  <tr key={entry.id}>
-                    <th scope="row">{entry.practiceArea}</th>
-                    <td>{entry.jurisdiction}</td>
-                    <td>{AUTHORISATION_LABELS[entry.status]}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-          )}
-        </ExpandGroup>
-        <ExpandGroup
-          title="Recorded eligibility"
-          note="The latest determination recorded for each jurisdiction and context"
-          summary={
-            <Pill tone="neutral">{recorded(setup.eligibility.length)}</Pill>
-          }
-        >
-          {setup.eligibility.length === 0 ? (
-            <Text tone="muted">No eligibility determination is recorded.</Text>
-          ) : (
-            <Table id="compliance-eligibility-table" caption="Latest recorded">
-              <thead>
-                <tr>
-                  <th scope="col">Jurisdiction</th>
-                  <th scope="col">Context</th>
-                  <th scope="col">Result</th>
-                  <th scope="col">Recorded</th>
-                </tr>
-              </thead>
-              <tbody>
-                {setup.eligibility.map((entry) => {
-                  const result = ELIGIBILITY_LABELS[entry.result];
-                  return (
-                    <tr key={`${entry.jurisdiction}|${entry.context}`}>
-                      <th scope="row">{entry.jurisdiction}</th>
-                      <td>{entry.context}</td>
-                      <td>
-                        <Status tone={result.tone}>{result.label}</Status>
-                      </td>
-                      <td>{utcText(entry.evaluatedAt)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </Table>
-          )}
-        </ExpandGroup>
-      </section>
+            <RecordRow
+              title={next === null ? "No upcoming date" : `Next date: ${next}`}
+              detail={
+                next === null
+                  ? "None of your records has an end or renewal date ahead."
+                  : "The next end or renewal date on your records."
+              }
+            />
+          </StatusCard>
+          <StatusCard
+            id="areas-title"
+            name="Practice"
+            title="Practice areas"
+            note="Rosuno approval lets you offer a practice area on Rosuno in one jurisdiction. It isn’t a licence or a specialist certification."
+          >
+            {setup.authorisations.length === 0 ? (
+              <RecordRow title="No practice area requested yet." />
+            ) : (
+              setup.authorisations.map((entry) => (
+                <RecordRow
+                  key={entry.id}
+                  title={entry.practiceArea}
+                  detail={entry.jurisdiction}
+                  pill={
+                    <StatusPill tone={AREA_TONES[entry.status] ?? "neutral"}>
+                      {AUTHORISATION_LABELS[entry.status]}
+                    </StatusPill>
+                  }
+                />
+              ))
+            )}
+            <li className="aw-crlink">
+              <a className="link xs" href="/attorney/practice-areas">
+                Manage practice areas
+              </a>
+            </li>
+          </StatusCard>
+          <StatusCard
+            id="discipline-title"
+            name="Standing"
+            title="Discipline"
+            pill={
+              findings.length === 0 ? (
+                <StatusPill tone="success">None on record</StatusPill>
+              ) : undefined
+            }
+          >
+            {findings.length === 0 ? (
+              <RecordRow title={NO_DISCIPLINE} />
+            ) : (
+              findings.map((finding) => {
+                const opened = dateWords(finding.startsOn);
+                const resolved = dateWords(finding.endsOn);
+                return (
+                  <RecordRow
+                    key={finding.id}
+                    title={
+                      finding.jurisdictionId === null
+                        ? "Discipline matter"
+                        : `Discipline matter · ${nameOf(finding.jurisdictionId)}`
+                    }
+                    detail={[
+                      opened === null ? null : `Opened ${opened}`,
+                      resolved === null ? null : `Resolved ${resolved}`,
+                    ]
+                      .filter((part) => part !== null)
+                      .join(" · ")}
+                    pill={
+                      resolved === null ? (
+                        <StatusPill tone="information">Open</StatusPill>
+                      ) : (
+                        <StatusPill tone="neutral">Resolved</StatusPill>
+                      )
+                    }
+                  />
+                );
+              })
+            )}
+          </StatusCard>
+          <StatusCard
+            id="history-title"
+            name="Application"
+            title="Application history"
+            wide
+          >
+            {history.status !== "ready" ? (
+              <RecordRow title="Your application history can’t be shown right now." />
+            ) : history.events.length === 0 ? (
+              <RecordRow title="Nothing has been submitted yet." />
+            ) : (
+              history.events.map((event, index) => (
+                <RecordRow
+                  key={`${event.occurredAt}-${index}`}
+                  title={stepWords(event)}
+                  detail={<LocalTime at={event.occurredAt} />}
+                />
+              ))
+            )}
+            {history.status === "ready" && history.more ? (
+              <li className="xs subtle">Only the newest 50 steps are shown.</li>
+            ) : null}
+          </StatusCard>
+        </div>
+      </div>
       <Cluster>
         <ButtonLink variant="secondary" href="/attorney/professional">
-          Professional profile
+          Public profile
         </ButtonLink>
       </Cluster>
     </AttorneyWorkspace>

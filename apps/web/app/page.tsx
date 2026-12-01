@@ -35,6 +35,10 @@
 // directory's instant list for that area and never broadens an unknown
 // one), the carousel's count and arrows, the legal-issue explorer's tabs and
 // panel, and the schedule links to the directory's scheduled filter.
+//
+// DEV-001 release 4 (pass 15c): a client lands here after signing in or
+// confirming registration (without a booking continuation), and a staff
+// member's header offers the staff workspace (siteSessionFor).
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -87,6 +91,7 @@ import {
 import { SitePage } from "../src/presentation/site-chrome.tsx";
 import { HomeFinder } from "./home-finder.tsx";
 import { signOut } from "./sign-in/actions.ts";
+import { siteSessionFor } from "./site-session.ts";
 
 export const metadata: Metadata = {
   title: "Rosuno",
@@ -957,8 +962,9 @@ export default async function HomePage({
       <AttorneyInvitation key="home.attorneys" appearance={configuration} />
     ),
   };
+  // DEV-001 pass 15c: a staff member's header offers the staff workspace.
   return (
-    <SitePage session={view.session} signOut={signOut}>
+    <SitePage session={await siteSessionFor(view)} signOut={signOut}>
       {sectionOrderOf(configuration, HOME_SECTIONS).map((id) => sections[id])}
     </SitePage>
   );

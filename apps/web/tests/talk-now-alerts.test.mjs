@@ -132,11 +132,21 @@ test("TNA-4. a desktop notification is shown only with an already granted permis
   for (const source of [presence, heartbeat, page]) {
     assert.doesNotMatch(source, /requestPermission|new Notification/);
   }
-  // The button is rendered in the Talk Now panel.
-  assert.match(
-    page,
-    /<div id="instant-heartbeat"><\/div>\s*<TalkNowDesktopAlerts \/>/,
+  // The button is rendered in the Talk Now card (DEV-001 release 4, pass
+  // 14b re-pin: the card on the Availability & pricing page, the status line
+  // in the sidebar's Talk Now card).
+  const card = page.slice(
+    page.indexOf("function TalkNowCard("),
+    page.indexOf("function ClientTimes("),
   );
+  assert.match(card, /<\/p>\s*<TalkNowDesktopAlerts \/>\s*<\/section>/);
+  assert.equal(page.match(/<TalkNowDesktopAlerts \/>/g).length, 1);
+  assert.ok(
+    codeOf(read("src/presentation/attorney-workspace.tsx")).includes(
+      '<span className="aw-talk-status" id="aw-talk-status"></span>',
+    ),
+  );
+  assert.ok(presence.includes('const CHECK_SLOT = "aw-talk-status";'));
   // The chime starts only from a context primed by a gesture: a pointer
   // press in the workspace (once), the Talk Now switch, the alerts button.
   assert.match(
@@ -205,23 +215,32 @@ test("TNA-7. the server check line says when Rosuno cannot reach this browser an
     heartbeat.indexOf("export function useHeartbeat("),
   );
   assert.match(describe, /\n {2}lapsed = false,\n/);
+  // DEV-001 release 4 (pass 14b) re-pin (UX plan 3.5, 3.7): the same cases
+  // in plain words, without "Server check:" or "Instant mode"; plainly off
+  // shows no line (the switch says so); on shows the server's own deadline
+  // in the viewer's time.
   assert.match(
     describe,
-    /if \(state\.instant === null \|\| !state\.instant\.on\) \{\s*return lapsed\s*\? \{\s*text: "Talk Now turned off because Rosuno couldn’t reach this browser\. Turn it on again\.",\s*signIn: false,\s*\}\s*: \{ text: "Server check: Instant mode is off\.", signIn: false \};/,
+    /if \(state\.instant === null \|\| !state\.instant\.on\) \{\s*return lapsed\s*\? \{\s*text: "Talk Now turned off because Rosuno couldn’t reach this browser\. Turn it on again\.",\s*signIn: false,\s*\}\s*: null;/,
   );
   assert.match(
     describe,
-    /default:\s*return \{\s*text: "Server check: Rosuno can’t be reached from this browser\. Talk Now turns off automatically if this continues\.",\s*signIn: false,\s*\};/,
+    /text: `On until \$\{zonedText\(\s*state\.instant\.expiresAt \?\? "",\s*"time",\s*\)\} · renews while this tab stays connected\.`,/,
   );
+  assert.match(
+    describe,
+    /default:\s*return \{\s*text: "Rosuno can’t reach this browser right now\. Talk Now turns off automatically if this continues\.",\s*signIn: false,\s*\};/,
+  );
+  assert.doesNotMatch(heartbeat, /Server check|Instant mode|formatUtc/);
   // A failed request reads as unavailable.
   assert.match(
     heartbeat,
     /\} catch \{\s*if \(active\) \{\s*setState\(Object\.freeze\(\{ status: "unavailable" \}\)\);/,
   );
-  const page = read("app/attorney/schedule/page.tsx");
+  const page = read("app/attorney/schedule/page.tsx").replace(/\s+/g, " ");
   assert.ok(
     page.includes(
-      "Talk Now stays on while a Rosuno workspace tab is open and connected,\n        even in the background. It turns off shortly after Rosuno stops hearing\n        from this browser, and when you sign out. It is always off when you sign\n        in again.",
+      "Talk Now stays on while a Rosuno workspace tab is open and connected, even in the background. It turns off shortly after Rosuno stops hearing from this browser, and when you sign out. It is always off when you sign in again.",
     ),
   );
 });

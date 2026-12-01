@@ -19,6 +19,7 @@ import {
   savePracticeAreaRequest,
   setPracticeSubcategory,
   startPracticeAreaRequest,
+  startPracticeAreaRequests,
   submitPracticeAreaRequest,
   uploadPracticeAreaDocument,
   withdrawPracticeAreaRequest,
@@ -39,6 +40,11 @@ async function gated(
   if (state.status === "document") {
     revalidatePath("/attorney/practice-areas");
   }
+  // DEV-001 release 4: several areas requested at once change both pages.
+  if (state.status === "batch") {
+    revalidatePath("/attorney/practice-areas");
+    revalidatePath("/attorney/professional");
+  }
   if (state.status === "outcome") {
     revalidatePath("/attorney/practice-areas");
     revalidatePath("/attorney/professional");
@@ -56,6 +62,17 @@ export async function startRequest(
   formData: FormData,
 ): Promise<PracticeAreaActionState> {
   return gated(() => startPracticeAreaRequest(PRACTICE_AREA_SOURCES, formData));
+}
+
+// DEV-001 release 4: the catalog picker's several practice areas, each its
+// own draft (and, after approval, its own submission).
+export async function startRequests(
+  _previous: PracticeAreaActionState,
+  formData: FormData,
+): Promise<PracticeAreaActionState> {
+  return gated(() =>
+    startPracticeAreaRequests(PRACTICE_AREA_SOURCES, formData),
+  );
 }
 
 export async function saveRequest(

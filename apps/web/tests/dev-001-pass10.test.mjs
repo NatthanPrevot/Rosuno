@@ -213,7 +213,8 @@ test("P10-2. the profile booking panel is a plain GET of the selection page with
       action: "/find-an-attorney/select",
       fields,
       path: "scheduled",
-      first: "Maya",
+      // DEV-001 pass 15c: the attorney's display name as recorded.
+      name: "Maya",
       options,
       windows,
     }),
@@ -262,7 +263,8 @@ test("P10-2. the profile booking panel is a plain GET of the selection page with
           : [name, value],
       ),
       path: "instant",
-      first: "Maya",
+      // DEV-001 pass 15c: the attorney's display name as recorded.
+      name: "Maya",
       options,
       windows: [],
     }),

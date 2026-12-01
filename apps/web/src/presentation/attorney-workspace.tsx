@@ -123,6 +123,18 @@ export const ATTORNEY_SECTIONS: readonly AttorneySectionLink[] = Object.freeze([
 
 export const ATTORNEY_SECTIONS_LABEL = "Sections";
 
+// DEV-001 release 4: an attorney who is not approved has no workspace yet:
+// the pages it opens in this frame show the applicant's own short
+// navigation instead of the sections (the same links as the application
+// frame's, src/presentation/applicant-frame.tsx), and no Talk Now card.
+export const APPLICANT_LINKS: readonly AttorneyPageLink[] = Object.freeze([
+  { href: "/attorney/professional", label: "Application" },
+  { href: "/attorney/practice-areas", label: "Practice areas" },
+  { href: "/attorney/application", label: "Status" },
+  { href: "/account/security?to=attorney", label: "Security" },
+  { href: "/help", label: "Help" },
+]);
+
 const GROUPS: readonly AttorneySectionGroup[] = Object.freeze([
   "Work",
   "Practice",
@@ -142,9 +154,15 @@ export const CONSULTATION_PAGES: readonly AttorneyPageLink[] = Object.freeze([
   { href: "/attorney/documents", label: "Documents" },
 ]);
 
+// DEV-001 release 4 (pass 14b; HOSTED-UX-AUDIT A2): the design's sections
+// Hours · Response hours · Offerings & fees · Client preview, and the
+// Calendar beside them.
 export const AVAILABILITY_PAGES: readonly AttorneyPageLink[] = Object.freeze([
   { href: "/attorney/schedule", label: "Hours" },
+  { href: "/attorney/schedule?section=response", label: "Response hours" },
   { href: "/attorney/offers", label: "Offerings & fees" },
+  { href: "/attorney/schedule?section=preview", label: "Client preview" },
+  { href: "/attorney/schedule/week", label: "Calendar" },
 ]);
 
 // DEV-001 pass 5: and the attorney's practice areas and specializations.
@@ -224,6 +242,45 @@ const WRAP_CLASSES: Readonly<Record<WorkspaceWidth, string>> = {
   settings: "w-setwrap",
 };
 
+// DEV-001 release 4: the applicant's sidebar: the brand and the short
+// navigation, with the page's own link marked.
+function ApplicantSidebar({ current }: { readonly current: string | null }) {
+  return (
+    <aside className="w-side" data-rz="attorney.sidebar" aria-label="Workspace">
+      <div className="w-brand">
+        <a
+          className="brand"
+          data-rz="attorney.sidebar.brand"
+          href="/"
+          aria-label="Rosuno home — open the public site"
+        >
+          <span className="mark" aria-hidden="true"></span>rosuno
+        </a>
+        <span className="xs subtle">for attorneys</span>
+      </div>
+      <nav
+        className="w-nav"
+        data-rz="attorney.sidebar.nav"
+        aria-label="Your application"
+      >
+        <div className="aw-ngroup">
+          <p className="w-ng">Your application</p>
+          {APPLICANT_LINKS.map((link) => (
+            <a
+              key={link.href}
+              className={link.href === current ? "w-ni on" : "w-ni"}
+              href={link.href}
+              aria-current={link.href === current ? "page" : undefined}
+            >
+              <span className="grow">{link.label}</span>
+            </a>
+          ))}
+        </div>
+      </nav>
+    </aside>
+  );
+}
+
 function Sidebar({
   section,
   talk,
@@ -263,7 +320,11 @@ function Sidebar({
             {talk ? "On · taking urgent requests" : "Off"}
           </p>
         )}
-        <a className="link xs w-tfix" href="/attorney/schedule">
+        {/* DEV-001 release 4 (pass 14b): the slot the workspace presence
+            draws Talk Now's status into (local times, or the plain reason it
+            is off); empty in the server render. */}
+        <span className="aw-talk-status" id="aw-talk-status"></span>
+        <a className="link xs w-tfix" href="/attorney/schedule#talk-now">
           Talk Now settings
         </a>
         <p className="xs subtle w-toff">
@@ -339,7 +400,15 @@ type AttorneyWorkspaceProps = {
     readonly label: string;
     readonly links: readonly AttorneyPageLink[];
     readonly current: string;
+    // DEV-001 release 4 (pass 14b): what the design shows at the switch
+    // row's end (the Availability & pricing time zone).
+    readonly aside?: ReactNode;
   };
+  // DEV-001 release 4 (pass 14b): the header's end (the design's clock).
+  readonly aside?: ReactNode;
+  // DEV-001 release 4: the page's own path in the applicant's navigation,
+  // for an attorney who is not approved (null: the workspace's sections).
+  readonly applicant?: string | null;
   readonly children: ReactNode;
 };
 
@@ -354,12 +423,18 @@ export function AttorneyWorkspace({
   talk = null,
   waiting = null,
   pages,
+  applicant = null,
+  aside,
   children,
 }: AttorneyWorkspaceProps) {
   return (
     <div className="rzw W aw" data-rz="attorney.workspace">
       <div className="w-app">
-        <Sidebar section={section} talk={talk} waiting={waiting} />
+        {applicant === null ? (
+          <Sidebar section={section} talk={talk} waiting={waiting} />
+        ) : (
+          <ApplicantSidebar current={applicant} />
+        )}
         <div
           className={section === null ? "w-main" : `w-main w-tab-${section}`}
         >
@@ -372,6 +447,7 @@ export function AttorneyWorkspace({
                 <p className="sm subtle">{description}</p>
               )}
             </div>
+            {aside === undefined ? null : aside}
           </header>
           <div className="w-body">
             <div
@@ -386,6 +462,12 @@ export function AttorneyWorkspace({
                       links={pages.links}
                       current={pages.current}
                     />
+                    {pages.aside === undefined ? null : (
+                      <>
+                        <span className="grow"></span>
+                        {pages.aside}
+                      </>
+                    )}
                   </div>
                 )}
                 {children}

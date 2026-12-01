@@ -1,0 +1,189 @@
+/* The email confirmation page (app/auth/confirm/route.ts; DEV-001 release 4): the Rosuno brand, a white card on the
+   design's paper background and the design's ink button, with the design system's own values (app/styles/theme.css).
+   A static, first-party stylesheet: the page loads no script and nothing from elsewhere. */
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/inter/inter-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/inter/inter-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/instrument-sans/instrument-sans-latin-600-normal.woff2")
+    format("woff2");
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: #f6f5f2;
+  color: #0f1013;
+  font-family:
+    "Inter",
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  height: 72px;
+  padding: 0 24px;
+  background: #ffffff;
+  box-shadow: 0 1px 0 #eae8e4;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: #0f1013;
+  font-family: "Instrument Sans", "Inter", system-ui, sans-serif;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  text-decoration: none;
+}
+.mark {
+  position: relative;
+  width: 24px;
+  height: 16px;
+  flex: none;
+}
+.mark::before,
+.mark::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+.mark::before {
+  left: 0;
+  background: #0f1013;
+}
+.mark::after {
+  right: 0;
+  border: 1.75px solid #0f1013;
+}
+main {
+  display: block;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 48px 16px 80px;
+}
+.card {
+  padding: 32px 32px 28px;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px #eae8e4,
+    0 1px 1px rgba(15, 16, 19, 0.03),
+    0 1px 3px rgba(15, 16, 19, 0.05);
+}
+.kicker {
+  margin: 0 0 6px;
+  color: #6f737b;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+h1 {
+  margin: 0 0 10px;
+  font-family: "Instrument Sans", "Inter", system-ui, sans-serif;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+h2 {
+  margin: 22px 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+p {
+  margin: 0 0 14px;
+  color: #585c64;
+}
+ol {
+  margin: 0 0 18px;
+  padding-left: 20px;
+  color: #585c64;
+}
+li + li {
+  margin-top: 4px;
+}
+form {
+  margin: 20px 0 6px;
+}
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 12px;
+  background: #0f1013;
+  color: #ffffff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:hover {
+  background: #2b2d33;
+}
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid #0f1013;
+  outline-offset: 3px;
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 18px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid #eae8e4;
+  font-size: 14px;
+}
+.links a {
+  color: #0f1013;
+  font-weight: 500;
+}
+@media (max-width: 520px) {
+  main {
+    padding-top: 24px;
+  }
+  .card {
+    padding: 24px 20px 22px;
+  }
+  h1 {
+    font-size: 24px;
+  }
+}

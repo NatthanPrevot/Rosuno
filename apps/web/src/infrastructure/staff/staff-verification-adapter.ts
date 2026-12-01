@@ -334,6 +334,77 @@ export function createStaffReads(
                   .limit(count),
               );
         },
+        // DEV-001 release 4 (pass 15a): every authorisation of the
+        // attorneys one queue page shows, whatever its status, under the
+        // same row policies, within an explicit row count.
+        authorisationsOfAttorneys: async (
+          attorneyIds: readonly string[],
+          count: number,
+        ) => {
+          const ids = idList(attorneyIds);
+          return ids === null || !isRowCount(count)
+            ? NO_ROWS_FOR_BAD_IDS
+            : rowsResultOf(
+                await client
+                  .from("practice_area_authorisations")
+                  .select(PRACTICE_AUTHORISATION_COLUMNS)
+                  .in("attorney_id", ids)
+                  .order("attorney_id")
+                  .order("id")
+                  .limit(count),
+              );
+        },
+        // DEV-001 release 4 (pass 15a): one exact count per stage tab, with
+        // the queue's own filters (never removed, never the caller's own
+        // profile, the same checked name search), each counted by the
+        // database under the row policies; nothing but the counts is read.
+        queueStageCounts: async (
+          excludedAttorneyId: string | null,
+          name: string | null,
+        ) => {
+          if (
+            (excludedAttorneyId !== null && !isUuid(excludedAttorneyId)) ||
+            (name !== null && queueNameOf(name) !== name)
+          ) {
+            return NO_ROWS_FOR_BAD_IDS;
+          }
+          const stages = [
+            "under_review",
+            "applicant",
+            "approved",
+            "suspended",
+          ] as const;
+          const answers = await Promise.all(
+            stages.map(async (stage) => {
+              let counted = client
+                .from("attorney_profiles")
+                .select("id", { count: "exact", head: true })
+                .eq("profile_state", stage);
+              if (excludedAttorneyId !== null) {
+                counted = counted.neq("id", excludedAttorneyId);
+              }
+              if (name !== null) {
+                counted = counted.ilike(
+                  "display_name",
+                  `%${name.replace(/[\\%_]/g, (c) => `\\${c}`)}%`,
+                );
+              }
+              const { count, error } = await counted;
+              return error === null &&
+                typeof count === "number" &&
+                Number.isSafeInteger(count) &&
+                count >= 0
+                ? { profile_state: stage, profiles: count }
+                : null;
+            }),
+          );
+          return answers.some((answer) => answer === null)
+            ? NO_ROWS_FOR_BAD_IDS
+            : Object.freeze({
+                kind: "rows" as const,
+                rows: Object.freeze(answers.map((a) => Object.freeze(a))),
+              });
+        },
         attorneyProfileById: async (attorneyId: string) =>
           rowsResultOf(
             await client

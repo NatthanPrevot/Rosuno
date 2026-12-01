@@ -13,6 +13,11 @@
 // DEV-001 pass 7 (hosted E2E D2 residual): or the one page inside the served
 // workspace that to names, checked by the step-up rules (stepUpTargetOf);
 // the setup's code form, the code confirmation link and Continue carry it.
+// DEV-001 release 4: the setup in plain words (what an authenticator app is,
+// then scan, or enter the key, then the code); the QR code the setup form
+// shows is drawn from the server's strict reading of the provider's picture.
+// DEV-001 release 4 (pass 15c): for a staff member, every state is drawn in
+// the staff frame (StaffSecurityFrame); the forms and checks are unchanged.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -21,16 +26,21 @@ import type { ReactNode } from "react";
 import { resolveAccountSecurity } from "../../../src/application/totp-step-up.ts";
 import { AUTHENTICATOR_SOURCES } from "../../../src/infrastructure/identity/authenticator-provider.ts";
 import {
+  APPLICATION_STEPS,
+  ApplicantFrame,
+  type StepItem,
+} from "../../../src/presentation/applicant-frame.tsx";
+import {
   Alert,
   ButtonLink,
   Cluster,
   Eyebrow,
   Heading,
-  Page,
   Stack,
   Surface,
   Text,
 } from "../../../src/presentation/design-system.tsx";
+import { StaffSecurityFrame } from "../../../src/presentation/staff-security-frame.tsx";
 import { EnrollmentForms } from "./forms.tsx";
 
 export const metadata: Metadata = {
@@ -40,23 +50,86 @@ export const metadata: Metadata = {
 
 function SecurityFrame({
   title,
+  staff = false,
   children,
 }: {
   readonly title: string;
+  // DEV-001 pass 15c: the page serves a staff member: the staff frame.
+  readonly staff?: boolean;
   readonly children: ReactNode;
 }) {
+  if (staff) {
+    return (
+      <StaffSecurityFrame
+        titleId="account-security-title"
+        title={title}
+        subtitle="Admin · Sign-in security"
+      >
+        <Stack>{children}</Stack>
+      </StaffSecurityFrame>
+    );
+  }
+  // DEV-001 release 4: the account card on the design's paper page, as the
+  // sign-in card is drawn.
   return (
-    <Page density="public">
-      <Surface emphasis="raised" labelledBy="account-security-title">
-        <Stack>
-          <Eyebrow>Sign-in security</Eyebrow>
-          <Heading as="h1" size="lg" id="account-security-title">
-            {title}
-          </Heading>
-          {children}
-        </Stack>
-      </Surface>
-    </Page>
+    <div className="rz rz-acard">
+      <div className="wrap rz-acard__wrap">
+        <Surface emphasis="raised" labelledBy="account-security-title">
+          <Stack>
+            <Eyebrow>Sign-in security</Eyebrow>
+            <Heading as="h1" size="lg" id="account-security-title">
+              {title}
+            </Heading>
+            {children}
+          </Stack>
+        </Surface>
+      </div>
+    </div>
+  );
+}
+
+// DEV-001 release 4: the attorney application's pages, for which setting
+// up sign-in security is the application's "Secure your account" step.
+const APPLICATION_TARGETS: readonly string[] = Object.freeze([
+  "/attorney/apply",
+  "/attorney/professional",
+  "/attorney/application",
+]);
+
+const SECURE_STEPS: readonly StepItem[] = Object.freeze(
+  APPLICATION_STEPS.map((step) =>
+    Object.freeze({
+      step,
+      state:
+        step === "welcome"
+          ? ("done" as const)
+          : step === "security"
+            ? ("current" as const)
+            : ("todo" as const),
+      href: null,
+    }),
+  ),
+);
+
+// The setup's own words: what it is and why, and what an authenticator app
+// is, with examples as a hint only.
+function SetUpIntroduction() {
+  return (
+    <>
+      <Text tone="muted">
+        Attorney and staff accounts confirm each sign-in with a 6-digit code
+        from an authenticator app. It keeps your account safe even if someone
+        learns your password, and it takes about two minutes to set up.
+      </Text>
+      <div className="rz-mfa__what">
+        <p className="sm l-fw600">What&apos;s an authenticator app?</p>
+        <p className="sm muted">
+          A free app on your phone that shows a new 6-digit code every 30
+          seconds, for example Google Authenticator, Microsoft Authenticator or
+          1Password.
+        </p>
+      </div>
+    </>
   );
 }
 
@@ -71,20 +144,37 @@ export default async function AccountSecurityPage({
   const { to } = await searchParams;
   const view = await resolveAccountSecurity(AUTHENTICATOR_SOURCES, to);
   if (view.status === "set-up") {
+    // DEV-001 release 4: on the way into the attorney application, the
+    // setup is shown as the application's second step; it returns to the
+    // application, which opens its next step.
+    if (view.kind === "attorney" && APPLICATION_TARGETS.includes(view.target)) {
+      return (
+        <ApplicantFrame
+          title="Secure your account"
+          titleId="account-security-title"
+          area={null}
+          steps={SECURE_STEPS}
+          stepNote="Your application is started. Next: your licences."
+          kicker="Step 2 of 7"
+        >
+          <SetUpIntroduction />
+          <EnrollmentForms kind={view.kind} to={view.target} />
+        </ApplicantFrame>
+      );
+    }
     return (
-      <SecurityFrame title="Set up an authenticator app">
-        <Text tone="muted">
-          Attorney and staff accounts confirm each sign-in with a 6-digit code
-          from an authenticator app on a device you keep with you. Set one up
-          now to continue.
-        </Text>
+      <SecurityFrame title="Secure your account" staff={view.kind === "staff"}>
+        <SetUpIntroduction />
         <EnrollmentForms kind={view.kind} to={view.target} />
       </SecurityFrame>
     );
   }
   if (view.status === "step-up-required") {
     return (
-      <SecurityFrame title="Authenticator app set up">
+      <SecurityFrame
+        title="Authenticator app set up"
+        staff={view.kind === "staff"}
+      >
         <Text tone="muted">
           An authenticator app is set up for this account. Confirm a code from
           it to continue.
@@ -99,7 +189,7 @@ export default async function AccountSecurityPage({
   }
   if (view.status === "protected") {
     return (
-      <SecurityFrame title="Sign-in confirmed">
+      <SecurityFrame title="Sign-in confirmed" staff={view.kind === "staff"}>
         <Alert tone="success" title="Authenticator app set up" role="status">
           This session is confirmed with a code from your authenticator app.
         </Alert>

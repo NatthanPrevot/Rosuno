@@ -12,14 +12,18 @@
 // browser sends names a factor, a challenge, an identity, or a destination.
 // A submitted code is passed to the provider once and kept nowhere; the
 // setup key and setup link are handed only to the principal's own browser
-// for manual entry in an authenticator app (no picture of them is made
-// here), and no factor id ever leaves the server. Unverified factors left
+// for its authenticator app, and no factor id ever leaves the server.
+// DEV-001 release 4: so is the provider's QR code of the setup link, read
+// strictly on the server into a grid of numbers (authenticator-qr.ts) that
+// the browser redraws; anything unexpected gives no QR code, and the setup
+// key alone is offered. Unverified factors left
 // by an abandoned setup are removed before a new one is created; a verified
 // factor is never removed here. Every result is a fixed status. Success is
 // reported only when the provider accepted the code and a fresh read of
 // the request's session then shows it stepped up; an outcome that is lost,
 // late, or unknown is never reported as success.
 
+import { qrModulesOf, type QrModules } from "./authenticator-qr.ts";
 import {
   attempt,
   portFrom,
@@ -57,12 +61,15 @@ export type FactorsRead =
   | { readonly kind: "factors"; readonly factors: readonly FactorRecord[] }
   | { readonly kind: "unreadable" };
 
+// DEV-001 release 4: qrCode is the provider's picture of the setup link,
+// exactly as reported (or undefined when none was reported).
 export type EnrollmentAnswer =
   | {
       readonly kind: "enrolled";
       readonly factorId: unknown;
       readonly secret: unknown;
       readonly uri: unknown;
+      readonly qrCode: unknown;
     }
   | { readonly kind: "unavailable" };
 
@@ -145,7 +152,9 @@ export type StepUpView =
     };
 
 // Starting a setup. "pending": a new factor awaits its first code; the key
-// and link are for manual entry in the principal's own authenticator app.
+// and link are for the principal's own authenticator app, and qr (DEV-001
+// release 4) is the setup link's QR code as a module grid, or null when the
+// provider's picture could not be read strictly.
 // "already-set-up": a verified factor exists, so nothing was created.
 export type EnrollmentState =
   | { readonly status: "idle" }
@@ -153,6 +162,7 @@ export type EnrollmentState =
       readonly status: "pending";
       readonly secret: string;
       readonly uri: string;
+      readonly qr: QrModules | null;
     }
   | { readonly status: "already-set-up" }
   | Refusal;
@@ -468,7 +478,13 @@ export async function startTotpEnrollment(
       }
     }
     const answer = await attempt(() => factors.enrollTotp());
-    const enrolled = readExact(answer, ["kind", "factorId", "secret", "uri"]);
+    const enrolled = readExact(answer, [
+      "kind",
+      "factorId",
+      "secret",
+      "uri",
+      "qrCode",
+    ]);
     if (
       enrolled?.get("kind") !== "enrolled" ||
       !isFactorId(enrolled.get("factorId"))
@@ -479,7 +495,11 @@ export async function startTotpEnrollment(
     if (setup === null) {
       return UNAVAILABLE;
     }
-    return Object.freeze({ status: "pending", ...setup });
+    return Object.freeze({
+      status: "pending",
+      ...setup,
+      qr: qrModulesOf(enrolled.get("qrCode")),
+    });
   } catch {
     return UNAVAILABLE;
   }

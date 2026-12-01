@@ -661,7 +661,8 @@ test("SC-4. policy versions are listed under the row policies, newest first, one
     admin.scopes.map((o) => o.value),
     ["global", s.a, s.b],
   );
-  assert.equal(admin.versions[0].jurisdiction, "Synthetic SYN_B (SYN_B)");
+  // DEV-001 pass 15c: the jurisdiction by its name (codes are technical).
+  assert.equal(admin.versions[0].jurisdiction, "Synthetic SYN_B");
   assert.equal(admin.versions[0].type, "Synthetic synthetic_type");
   for (let n = 0; n < 30; n += 1) {
     addPolicyVersion(s.world, { jurisdiction_id: s.a });
@@ -1436,9 +1437,7 @@ test("SC-16. the catalog and the staff list page explicitly; capability grants s
     "revoked",
     "scheduled",
   ]);
-  assert.ok(
-    member.grants.some((g) => g.jurisdiction === "Synthetic SYN_A (SYN_A)"),
-  );
+  assert.ok(member.grants.some((g) => g.jurisdiction === "Synthetic SYN_A"));
   assert.ok(
     member.capabilities.some((c) => c.value === "manage_staff_capabilities"),
   );

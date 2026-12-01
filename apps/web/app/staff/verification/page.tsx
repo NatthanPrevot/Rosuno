@@ -27,25 +27,50 @@
 // under review, its last change as the queue read already answers it (the
 // submission; the attorney cannot edit a profile under review), in the
 // viewer's zone.
+//
+// DEV-001 release 4 (pass 15a; the owner's design, Applications &
+// verification; HOSTED-UX-AUDIT 4.2 and S2): the tabs in plain words with
+// their counts (All, Under review, With the applicant, Approved, Suspended:
+// the data model has no "More information needed" or "Not approved" stage,
+// so a returned application shows "More information needed" in its row),
+// "Search applicants", and the columns Applicant, Jurisdictions, Practice
+// areas, Submitted (the viewer's time), Waiting and Status. A row opens the
+// record in a panel beside the list (?record=, read by the review's own use
+// case, which checks it and decides access exactly as the record's own page
+// does); the list stays visible, the row is marked, and a phone shows the
+// record full screen with a way back.
+//
+// DEV-001 release 4 (pass 15c): Submitted shows the date, with the time on a
+// quieter line below it; names and lists wrap instead of being cut, and the
+// status pills stay on one line.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
 import {
   DEFAULT_QUEUE_TAB,
-  QUEUE_STAGE_TABS,
   resolveStaffQueue,
+  resolveStaffReview,
   type QueueStageTab,
 } from "../../../src/application/staff-verification.ts";
-import type { ProfileState } from "../../../src/application/professional-records.ts";
 import { STAFF_VERIFICATION_SOURCES } from "../../../src/infrastructure/staff/staff-verification-adapter.ts";
 import { Alert } from "../../../src/presentation/design-system.tsx";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import {
+  RecordSide,
+  RecordSplit,
+} from "../../../src/presentation/staff-record.tsx";
+import {
+  QUEUE_COLUMNS,
+  QUEUE_TAB_LABELS,
+  QUEUE_TAB_ORDER,
+  queueStatusOf,
+  waitingText,
+} from "../../../src/presentation/staff-review-labels.ts";
+import {
   Cell,
   DenyCard,
   Empty,
-  Lead,
   ListBox,
   ListRow,
   PagerRow,
@@ -54,52 +79,80 @@ import {
   StaffHeader,
 } from "../../../src/presentation/staff-workspace.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
+import {
+  ApplicationRecord,
+  applicationRecordData,
+  type ApplicationRecordData,
+} from "./record.tsx";
 
 export const metadata: Metadata = {
   title: "Verification review",
   robots: { index: false, follow: false },
 };
 
-const STAGE_LABELS: Readonly<Record<ProfileState, string>> = {
-  applicant: "Applicant (editing)",
-  under_review: "Under review",
-  approved: "Approved (stage only)",
-  suspended: "Suspended",
-  removed: "Removed",
-};
-
 const TITLE_ID = "staff-verification-title";
 
-const COLUMNS = [
-  "Attorney",
-  "Waiting since",
-  "License claims",
-  "Pending practice-area requests",
-  "Profile stage",
-] as const;
-
-const TAB_LABELS: Readonly<Record<QueueStageTab, string>> = {
-  under_review: "Under review",
-  applicant: "Applicants (editing)",
-  approved: "Approved",
-  suspended: "Suspended",
-  all: "All",
-};
-
-// The queue's own address for a tab, a checked name and a page.
+// The queue's own address for a tab, a checked name, a page and, when one is
+// open, a record.
 function queueHref(
   tab: QueueStageTab,
   name: string | null,
   page: number,
+  record: string | null = null,
 ): string {
   const query = [
     ...(tab === DEFAULT_QUEUE_TAB ? [] : [`stage=${tab}`]),
     ...(name === null ? [] : [`q=${encodeURIComponent(name)}`]),
     ...(page === 1 ? [] : [`page=${page}`]),
+    ...(record === null ? [] : [`record=${record}`]),
   ];
   return query.length === 0
     ? "/staff/verification"
     : `/staff/verification?${query.join("&")}`;
+}
+
+// The record panel for the record the address names, as its own use case
+// decided it (a refused or unavailable record says so in the panel).
+function QueueRecord({
+  review,
+  data,
+  closeHref,
+}: {
+  readonly review: Awaited<ReturnType<typeof resolveStaffReview>>;
+  readonly data: ApplicationRecordData | null;
+  readonly closeHref: string;
+}) {
+  if (review.status === "ready" && data !== null) {
+    return (
+      <ApplicationRecord
+        view={review}
+        data={data}
+        frame="side"
+        closeHref={closeHref}
+      />
+    );
+  }
+  const unavailable =
+    review.status === "unavailable" ||
+    (review.status === "ready" && data === null);
+  return (
+    <RecordSide
+      titleId="staff-review-title"
+      title={unavailable ? "Review unavailable" : "Review not available"}
+      closeHref={closeHref}
+      closeLabel="Back to the queue"
+    >
+      <DenyCard
+        pill={unavailable ? "The review could not be opened" : "Not available"}
+        tone={unavailable ? "error" : "warning"}
+        role={unavailable ? "alert" : "status"}
+      >
+        {unavailable
+          ? "This review could not be opened right now. Please try again later."
+          : "There is nothing to review here within your current verification access."}
+      </DenyCard>
+    </RecordSide>
+  );
 }
 
 export default async function StaffVerificationQueuePage({
@@ -109,12 +162,13 @@ export default async function StaffVerificationQueuePage({
     readonly page?: string | string[];
     readonly stage?: string | string[];
     readonly q?: string | string[];
+    readonly record?: string | string[];
   }>;
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
   await requireSteppedUp("staff", "/staff/verification");
-  const { page, stage, q } = await searchParams;
+  const { page, stage, q, record } = await searchParams;
   const view = await resolveStaffQueue(
     STAFF_VERIFICATION_SOURCES,
     page,
@@ -191,38 +245,49 @@ export default async function StaffVerificationQueuePage({
       </>
     );
   }
+  // The record the address names: one plain value, checked again by the
+  // review's own use case.
+  const open = typeof record === "string" && record !== "" ? record : null;
+  const review =
+    open === null
+      ? null
+      : await resolveStaffReview(STAFF_VERIFICATION_SOURCES, open);
+  const reviewData =
+    review === null || review.status !== "ready"
+      ? null
+      : await applicationRecordData(review);
+  const closeHref = queueHref(view.tab, view.name, view.page);
   return (
     <>
       <StaffHeader
         titleId={TITLE_ID}
         title="Applications & verification"
-        subtitle="Attorney applications and professional records waiting for review."
+        subtitle="Attorney applications waiting for review."
       />
-      <Lead>
-        <p>{`Your current scope: ${view.scope.join(", ")}.`}</p>
-      </Lead>
       <StaffBody>
         {view.global ? null : (
           <Alert tone="information" title="Jurisdiction-scoped access">
-            Profile details and profile-stage changes need jurisdiction-free
-            access. You can review the professional records in your
-            jurisdictions.
+            {`Your current scope: ${view.scope.join(", ")}. Profile details and application decisions need jurisdiction-free access; you can review the professional records in your jurisdictions.`}
           </Alert>
         )}
         {view.global ? (
           <div className="st-ph">
-            <nav className="w-tabs st-tabs" aria-label="Applications by stage">
-              {QUEUE_STAGE_TABS.map((tab) => (
+            <nav className="w-tabs st-tabs" aria-label="Applications by status">
+              {QUEUE_TAB_ORDER.map((tab) => (
                 <a
                   key={tab}
                   className={tab === view.tab ? "w-tb on" : "w-tb"}
                   aria-current={tab === view.tab ? "page" : undefined}
                   href={queueHref(tab, view.name, 1)}
                 >
-                  {TAB_LABELS[tab]}
+                  {QUEUE_TAB_LABELS[tab]}
+                  {view.counts === null ? null : (
+                    <span className="num">{view.counts[tab]}</span>
+                  )}
                 </a>
               ))}
             </nav>
+            <span className="grow"></span>
             <form action="/staff/verification" method="get" role="search">
               {view.tab === DEFAULT_QUEUE_TAB ? null : (
                 <input type="hidden" name="stage" value={view.tab} />
@@ -245,65 +310,128 @@ export default async function StaffVerificationQueuePage({
                   name="q"
                   type="search"
                   defaultValue={view.name ?? ""}
-                  placeholder="Search by name"
-                  aria-label="Search by name"
+                  placeholder="Search applicants"
+                  aria-label="Search applicants"
                   maxLength={80}
                 />
               </label>
             </form>
           </div>
         ) : null}
-        <ListBox label="Applications and records in scope" columns={COLUMNS}>
-          {view.entries.length === 0 && view.page === 1 ? (
-            <Empty
-              title="Nothing in your scope is waiting."
-              note="An application appears here once it is submitted through the attorney application."
-            />
-          ) : null}
-          {view.entries.length === 0 && view.page > 1 ? (
-            <Empty
-              title="There is nothing on this page of the queue."
-              note={
-                <a className="st-link" href="/staff/verification">
-                  Show the first page
-                </a>
-              }
-            />
-          ) : null}
-          {view.entries.map((entry) => (
-            <ListRow
-              key={entry.attorneyId}
-              href={`/staff/verification/${entry.attorneyId}`}
-              columns={5}
-            >
-              <Cell label="Attorney" strong>
-                {entry.name}
-              </Cell>
-              {/* DEV-001 pass 11 (S-APP-3): since the profile entered review
-                  (its last change), in the viewer's zone. */}
-              <Cell label="Waiting since">
-                {entry.waitingSince === null ? (
-                  "—"
-                ) : (
-                  <LocalTime at={entry.waitingSince} />
-                )}
-              </Cell>
-              <Cell label="License claims">{entry.licenseClaims}</Cell>
-              <Cell label="Pending practice-area requests">
-                {entry.pendingRequests}
-              </Cell>
-              {entry.stage === null ? (
-                <PillCell label="Profile stage" tone="neutral">
-                  Not in your scope
-                </PillCell>
-              ) : (
-                <PillCell label="Profile stage" tone="neutral">
-                  {STAGE_LABELS[entry.stage]}
-                </PillCell>
-              )}
-            </ListRow>
-          ))}
-        </ListBox>
+        <RecordSplit
+          list={
+            // DEV-001 pass 15c: the queue's own layout (names wrap instead of
+            // being cut, status pills stay on one line).
+            <div className="rz-st-queue">
+              <ListBox
+                label="Applications and records in scope"
+                columns={QUEUE_COLUMNS}
+              >
+                {view.entries.length === 0 && view.page === 1 ? (
+                  <Empty
+                    title={
+                      view.name === null
+                        ? "Nothing in your scope is waiting."
+                        : "No applicant matches this search."
+                    }
+                    note="An application appears here once it is submitted through the attorney application."
+                  />
+                ) : null}
+                {view.entries.length === 0 && view.page > 1 ? (
+                  <Empty
+                    title="There is nothing on this page of the queue."
+                    note={
+                      <a className="st-link" href="/staff/verification">
+                        Show the first page
+                      </a>
+                    }
+                  />
+                ) : null}
+                {view.entries.map((entry) => {
+                  const status = queueStatusOf(
+                    entry.stage,
+                    entry.returned,
+                    entry.submittedAt,
+                  );
+                  const waiting =
+                    entry.waitingSince === null
+                      ? null
+                      : waitingText(entry.waitingSince, view.asOf);
+                  // An application under review with no recorded submission
+                  // was submitted when it entered review (its last change).
+                  const submitted =
+                    entry.submittedAt ??
+                    (entry.stage === "under_review"
+                      ? entry.waitingSince
+                      : null);
+                  return (
+                    <ListRow
+                      key={entry.attorneyId}
+                      href={queueHref(
+                        view.tab,
+                        view.name,
+                        view.page,
+                        entry.attorneyId,
+                      )}
+                      columns={6}
+                      selected={entry.attorneyId === open}
+                    >
+                      <Cell label="Applicant" strong>
+                        {entry.name}
+                      </Cell>
+                      <Cell label="Jurisdictions">
+                        {entry.jurisdictions.length === 0
+                          ? "None claimed"
+                          : entry.jurisdictions.join(", ")}
+                      </Cell>
+                      <Cell label="Practice areas">
+                        {entry.practiceAreas === null
+                          ? "Not shown right now"
+                          : entry.practiceAreas.length === 0
+                            ? "None requested"
+                            : entry.practiceAreas.join(", ")}
+                      </Cell>
+                      {/* DEV-001 pass 15c: the date, with the time on its own
+                        quieter line. */}
+                      <Cell label="Submitted">
+                        {submitted === null ? (
+                          entry.stage === "applicant" ? (
+                            "Not submitted"
+                          ) : (
+                            "—"
+                          )
+                        ) : (
+                          <>
+                            <LocalTime at={submitted} style="short-date" />
+                            <span className="rz-st-time">
+                              <LocalTime at={submitted} style="time" />
+                            </span>
+                          </>
+                        )}
+                      </Cell>
+                      {/* DEV-001 pass 11 (S-APP-3), pass 15a: how long the
+                        application has waited for review, from its latest
+                        submission. */}
+                      <Cell label="Waiting">{waiting ?? "—"}</Cell>
+                      <PillCell label="Status" tone={status.tone}>
+                        {status.label}
+                      </PillCell>
+                    </ListRow>
+                  );
+                })}
+              </ListBox>
+            </div>
+          }
+          record={
+            review === null ? null : (
+              <QueueRecord
+                review={review}
+                data={reviewData}
+                closeHref={closeHref}
+              />
+            )
+          }
+        />
         {view.previousPage === null && view.nextPage === null ? null : (
           <PagerRow
             note={

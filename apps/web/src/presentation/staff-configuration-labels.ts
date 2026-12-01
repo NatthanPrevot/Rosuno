@@ -6,6 +6,7 @@
 // rule, or capability decision is written here; every such value is
 // configuration read from the database.
 
+import { humanizeCode } from "./code-labels.ts";
 import type {
   Ambiguity,
   AssessmentReviewStatus,
@@ -567,4 +568,55 @@ export function periodLabel(from: string | null, until: string | null): string {
   return until === null
     ? `From ${utcDateTime(from)} (open-ended)`
     : `From ${utcDateTime(from)} until ${utcDateTime(until)}`;
+}
+
+// DEV-001 release 4 (pass 15a; HOSTED-UX-AUDIT S6): a jurisdiction
+// assessment's recorded basis in words. The database records two shapes
+// ("client_statement:intake_revision:<n>:question_set:<key>" and
+// "ai_suggestion:confirmed_by_client:intake_revision:<n>"); anything else is
+// its own words (humanizeCode). The exact basis stays under Technical
+// details.
+export function assessmentBasisLabel(basis: string): string {
+  const statement =
+    /^client_statement:intake_revision:(\d+):question_set:([A-Za-z0-9._-]{1,64})$/.exec(
+      basis,
+    );
+  if (statement !== null) {
+    return `Stated by the client (revision ${statement[1]}, question set ${statement[2]})`;
+  }
+  const suggestion =
+    /^ai_suggestion:confirmed_by_client:intake_revision:(\d+)$/.exec(basis);
+  if (suggestion !== null) {
+    return `A suggestion the client confirmed (revision ${suggestion[1]})`;
+  }
+  return humanizeCode(basis);
+}
+
+// DEV-001 release 4 (pass 15a; HOSTED-UX-AUDIT 4.5): the lifecycle as the
+// design's read-only stepper (unsupported, waitlist, staged, ready, live):
+// the states before the current one done, the current one marked, the rest
+// not reached; a restricted or suspended jurisdiction has passed them all
+// and says so under Live. Display only: a change is the lifecycle form's,
+// and live is the database's decision.
+const LIFECYCLE_PATH: readonly LifecycleState[] = Object.freeze([
+  "unsupported",
+  "waitlist",
+  "staged",
+  "ready",
+  "live",
+]);
+
+export function lifecycleStepsOf(state: LifecycleState): readonly {
+  readonly label: string;
+  readonly state: "done" | "cur" | "todo";
+  readonly note?: string;
+}[] {
+  const at = LIFECYCLE_PATH.indexOf(state);
+  return LIFECYCLE_PATH.map((step, index) => ({
+    label: LIFECYCLE_LABELS[step].label,
+    state: at === -1 || index < at ? "done" : index === at ? "cur" : "todo",
+    ...(at === -1 && step === "live"
+      ? { note: `Now ${LIFECYCLE_LABELS[state].label.toLowerCase()}.` }
+      : {}),
+  }));
 }
