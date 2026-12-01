@@ -15,7 +15,8 @@
 -- Added to public.licenses:
 -- - withdrawn_at timestamptz (nullable; no default): the instant of the claim's withdrawal, set only by the
 --   withdrawal path (attorney_flagged_claim_withdraw, below) in the transaction that records its
---   attorney_claim_withdrawals row, with the same instant. Backfilled here from the existing withdrawal rows.
+--   attorney_claim_withdrawals row, with the same instant. Backfilled from the existing withdrawal rows by the
+--   migration's last statement (the backfill, below).
 -- - trigger licenses_withdrawal_guard (before insert or update; public.license_withdrawal_guard, security invoker):
 --   a claim is never recorded withdrawn (an insert with withdrawn_at answers 55000); a withdrawn claim is history and
 --   never changes again (any update answers 55000, so withdrawn_at is written once and never cleared or changed); the
@@ -43,10 +44,32 @@
 --   committed (including a claim inserted and withdrawn in one transaction, which the unique index never sees). Under
 --   REPEATABLE READ or SERIALIZABLE the transaction's snapshot may be older than the lock and miss a claim committed
 --   meanwhile (the serializable checks do not cover a write made at READ COMMITTED), so a claim write at either level
---   answers serialization_failure (40001) instead of deciding on it. Two claims that are not withdrawn are also kept
---   apart by the unique index, whatever the isolation level.
+--   is refused with feature_not_supported (0A000) instead of deciding on it: not serialization_failure (40001), which
+--   clients retry and which would fail again on every retry at that level; the error's hint says to write at READ
+--   COMMITTED. Two claims that are not withdrawn are also kept apart by the unique index, whatever the isolation level.
 -- Dropped: the P1 unique constraint licenses_jurisdiction_id_license_number_key (its rule is kept, withdrawn claims
 -- aside, by the two indexes and the trigger above).
+--
+-- The backfill: each licence claim withdrawn before this migration (one with an attorney_claim_withdrawals row) is
+-- marked with that row's instant by the migration's last statement, after every DDL statement on public.licenses. An
+-- update of licenses queues the deferred constraint-trigger events of licenses_withdrawal_recorded (below) and
+-- licenses_decision_review (20261124030000), and while they are pending PostgreSQL refuses CREATE INDEX and ALTER
+-- TABLE on licenses in the same transaction; so the index, constraint and trigger statements come first, and the
+-- migration applies in one transaction whether or not withdrawals exist. The backfill changes withdrawn_at only, so
+-- licenses_withdrawal_guard admits it as it admits a withdrawal (updated_at kept), licenses_number_exclusivity and
+-- licenses_rejoin_detection (which watch other columns) do not fire, and at commit licenses_withdrawal_recorded finds
+-- each marked claim's withdrawal row at the same instant. licenses_decision_review fires on every update of a licence
+-- row, so at commit it re-derives the open matters (at most 1000) of each attorney whose claim is backfilled with the
+-- eligibility engine, which does not read withdrawn_at and is unchanged here: it opens an eligibility_change_review
+-- (audited, system actor) only for an open matter for which that attorney is already not eligible and none is open,
+-- as any other change of that attorney's licence rows would, and changes no Request, Consultation, Booking or payment.
+--
+-- For later migrations: licenses_withdrawal_guard refuses any update of a withdrawn claim, for every role, so a
+-- migration that updates every licence row must skip the withdrawn ones (where withdrawn_at is null). As for every
+-- trigger-enforced rule in this schema, a session of the table owner (or a superuser) in replica mode
+-- (session_replication_role = replica) or with these triggers disabled (alter table ... disable trigger) fires none of
+-- them, so it bypasses the guard, the exclusivity check and the withdrawal checks (the unique index still holds); no
+-- API role can do either.
 --
 -- Rejoin detection (attorney_rejoin_detect, 20261210020000) is unchanged: it compares claims of different profiles
 -- only, so a profile's reuse of its own withdrawn number matches nothing, and an exact duplicate of another profile's
@@ -170,17 +193,12 @@ for each row
 when (new.license_id is not null)
 execute function public.license_withdrawal_recorded();
 
--- The licence claims withdrawn so far (none on Staging; correct either way).
-update public.licenses as l
-set withdrawn_at = w.withdrawn_at
-from public.attorney_claim_withdrawals as w
-where w.license_id = l.id
-  and l.withdrawn_at is null;
-
 -- ---------------------------------------------------------------------------
 -- The licence key without the withdrawn claims, and exclusivity between attorneys.
 -- ---------------------------------------------------------------------------
 
+-- No claim is marked yet (the backfill comes last), so the partial index first holds every claim, which the P1 key
+-- keeps unique.
 create unique index licenses_jurisdiction_license_number_unwithdrawn_key
   on public.licenses (jurisdiction_id, license_number)
   where withdrawn_at is null;
@@ -198,7 +216,9 @@ as $function$
 begin
   if pg_catalog.current_setting('transaction_isolation') in ('repeatable read', 'serializable') then
     raise exception 'public.licenses: a licence claim is written under READ COMMITTED only'
-      using errcode = '40001';
+      using errcode = '0A000',
+        detail = 'The licence number exclusivity check decides on a fresh read taken after its advisory lock, which a REPEATABLE READ or SERIALIZABLE transaction does not take.',
+        hint = 'Write the licence claim in a READ COMMITTED transaction (the default); a retry at this isolation level is refused the same way.';
   end if;
   perform pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtext('license-number|' || new.jurisdiction_id::text || '|' || new.license_number), 7320
@@ -405,8 +425,22 @@ comment on function public.license_withdrawal_guard() is
 comment on function public.license_withdrawal_recorded() is
   'DEV-001 release 5 (pass 16d; deferred constraint trigger): at commit a licence marked withdrawn has its attorney_claim_withdrawals row and a licence withdrawal row its marked licence, with the same instant. Executable by no API role.';
 comment on function public.license_number_exclusivity() is
-  'DEV-001 release 5 (pass 16d; trigger): a jurisdiction and exact licence number belong to one Attorney Profile, withdrawn claims included (unique_violation otherwise), checked under the transaction advisory lock of that jurisdiction and number with a fresh READ COMMITTED read; a write under REPEATABLE READ or SERIALIZABLE answers serialization_failure. Executable by no API role.';
+  'DEV-001 release 5 (pass 16d; trigger): a jurisdiction and exact licence number belong to one Attorney Profile, withdrawn claims included (unique_violation otherwise), checked under the transaction advisory lock of that jurisdiction and number with a fresh READ COMMITTED read; a write under REPEATABLE READ or SERIALIZABLE is refused with feature_not_supported (0A000, not a retryable serialization failure). Executable by no API role.';
 comment on function public.attorney_flagged_claim_withdraw(public.attorney_profiles, text, uuid, uuid) is
   'DEV-001 release 5 (internal): records a locked claim''s withdrawal with its optional replacement and its attorney_claim_withdrawn audit event (pass 16d: a licence is marked withdrawn with the same instant, the instant the correction marked it when it did). Executable by no API role.';
 comment on function public.attorney_replace_flagged_license(uuid, timestamptz, uuid, text, text, date, date) is
   'DEV-001 release 5: the caller''s own applicant-stage Attorney Profile at aal2 replaces one of its own flagged licence claims with a corrected claim (pass 16d: the flagged claim is marked withdrawn first, so the corrected claim may keep the same jurisdiction and number; then a new licence row under the claim write''s rules, with no evidence, for review staff to verify, then the withdrawal of the flagged one), atomically and audited; the flagged claim''s content and its evidence stay unchanged. Outcomes: applied, invalid, denied, locked, conflict.';
+
+-- ---------------------------------------------------------------------------
+-- The backfill: the licence claims withdrawn so far. The last statement of this migration.
+-- ---------------------------------------------------------------------------
+
+-- Each licence claim withdrawn before this migration is marked with its withdrawal row's instant (withdrawn_at only;
+-- licenses_withdrawal_guard keeps its updated_at). The update queues deferred constraint-trigger events on
+-- public.licenses (licenses_withdrawal_recorded, licenses_decision_review), which would refuse any later CREATE INDEX
+-- or ALTER TABLE on licenses in this transaction, so nothing follows it; the events run at commit.
+update public.licenses as l
+set withdrawn_at = w.withdrawn_at
+from public.attorney_claim_withdrawals as w
+where w.license_id = l.id
+  and l.withdrawn_at is null;

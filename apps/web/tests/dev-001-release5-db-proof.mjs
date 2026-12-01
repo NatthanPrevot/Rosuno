@@ -12,7 +12,12 @@
 // same-number correction (SN checks: the review, the history, withdrawn_at
 // written once and never without its withdrawal, exclusivity between
 // attorneys under concurrency, the key over claims not withdrawn, rejoin
-// detection and the engine unchanged).
+// detection and the engine unchanged). DEV-001 release 5, pass 16d
+// corrections (an independent review's H1 and L1): the sixth migration
+// applied in one transaction to another copy of the inventory database that
+// already holds synthetic licence withdrawals made through the real
+// commands (the backfill), and the non-retryable refusal of a claim write
+// under REPEATABLE READ or SERIALIZABLE.
 // Explicitly invoked only:
 //
 //   node apps/web/tests/dev-001-release5-db-proof.mjs
@@ -110,11 +115,14 @@ const FIRST_SEQUENCE = 102;
 // is the inventory database plus exactly this migration.
 const SAME_NUMBER_MIGRATION = Object.freeze([
   "20261211010000_dev_001_same_number_licence_correction.sql",
-  "c01bf4121873770fab4a86d57b7721add6a0644b4808bfc87921c3d8938ce7a6",
+  "e3bc3af31f6b2763bc098a2119b2f617367ae7367e139f8537ea387ea941dd1a",
 ]);
 const SAME_NUMBER_FILE = SAME_NUMBER_MIGRATION[0];
 const SAME_NUMBER_SEQUENCE = 107;
 const SAME_NUMBER_DB = "rosuno_dev001_release5_proof_16d";
+// DEV-001 (pass 16d corrections): another copy of the inventory database,
+// given synthetic licence withdrawals before the same-number migration.
+const BACKFILL_DB = "rosuno_dev001_release5_proof_16d_backfill";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
 const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
 const LOG_PREFIX = "dev-001-release5-proof";
@@ -247,11 +255,16 @@ function psqlArgs(db) {
   ];
 }
 
-function psql(script, db = DB) {
+// DEV-001 (pass 16d corrections): the database the helpers address by
+// default: the main one, except while a check works in another database of
+// this cluster (inDatabase).
+let target = DB;
+
+function psql(script, db = target) {
   return run("psql", psqlArgs(db), script);
 }
 
-function sql(script, db = DB) {
+function sql(script, db = target) {
   const result = psql(script, db);
   assert.equal(result.status, 0, result.stderr);
   return result.stdout.trim();
@@ -591,6 +604,9 @@ function applyMigrations() {
     `create database ${SAME_NUMBER_DB} template ${INVENTORY_DB};`,
     "postgres",
   );
+  // DEV-001 (pass 16d corrections): and another copy, which SN-7 gives
+  // synthetic withdrawals before it applies the same-number migration.
+  sql(`create database ${BACKFILL_DB} template ${INVENTORY_DB};`, "postgres");
   report.migrations.same_number_notices = applyMigrationsTo(SAME_NUMBER_DB, [
     SAME_NUMBER_FILE,
   ])[SAME_NUMBER_FILE];
@@ -3289,6 +3305,43 @@ const ownerTry = (script) => {
   const result = psql(script);
   return result.status === 0 ? "ok" : `ERROR ${sqlstateOf(result.stderr)}`;
 };
+// DEV-001 (pass 16d corrections): runs body with every helper addressing
+// another database of this cluster and a world of its own (which body seeds
+// there), then gives the main database its world back.
+async function inDatabase(db, body) {
+  const saved = { ...world };
+  for (const key of Object.keys(world)) {
+    delete world[key];
+  }
+  Object.assign(world, { ordinals: new Map(), slot: 0 });
+  target = db;
+  try {
+    return await body();
+  } finally {
+    target = DB;
+    for (const key of Object.keys(world)) {
+      delete world[key];
+    }
+    Object.assign(world, saved);
+  }
+}
+// Every licence row of the current database, as id -> row.
+const licenceRows = () =>
+  JSON.parse(
+    sql(
+      "select coalesce(json_object_agg(l.id, row_to_json(l)), '{}')::text from public.licenses l;",
+    ),
+  );
+// The catalog listings a migrated database is compared on: CATALOG, every
+// trigger's definition and the comments of the public functions and
+// relations.
+const CATALOG_IN_FULL = Object.freeze({
+  ...CATALOG,
+  trigger_definitions:
+    "select coalesce(string_agg(tgrelid::regclass::text || '.' || tgname || ':' || pg_get_triggerdef(oid), E'\\n' order by tgrelid::regclass::text, tgname), '') from pg_trigger where not tgisinternal;",
+  comments:
+    "select coalesce(string_agg(entry, E'\\n' order by entry), '') from (select 'f:' || p.oid::regprocedure::text || ':' || md5(d.description) as entry from pg_description d join pg_proc p on p.oid = d.objoid and d.classoid = 'pg_proc'::regclass where p.pronamespace = 'public'::regnamespace union all select 'c:' || c.oid::regclass::text || ':' || d.objsubid::text || ':' || md5(d.description) from pg_description d join pg_class c on c.oid = d.objoid and d.classoid = 'pg_class'::regclass where c.relnamespace = 'public'::regnamespace) as listed;",
+});
 
 async function sameNumberChecks() {
   await check(
@@ -3838,10 +3891,12 @@ async function sameNumberChecks() {
   );
 
   await check(
-    "SN-6 the exclusivity check decides only on a fresh read: a claim write under REPEATABLE READ or SERIALIZABLE (a snapshot that may be older than the lock; the serializable checks do not cover writes made at READ COMMITTED) answers serialization_failure (40001) and writes nothing, while the same writes under READ COMMITTED are decided as usual (applied; conflict for another attorney's number)",
+    "SN-6 the exclusivity check decides only on a fresh read: a claim write under REPEATABLE READ or SERIALIZABLE (a snapshot that may be older than the lock; the serializable checks do not cover writes made at READ COMMITTED) is refused with feature_not_supported (0A000: not serialization_failure 40001, which clients retry; its hint says to write at READ COMMITTED) and writes nothing, while the same writes under READ COMMITTED are decided as usual (applied; conflict for another attorney's number)",
     () => {
       const { A } = world;
       const pia = world.pia;
+      // DEV-001 (pass 16d corrections): with the refusal's hint.
+      let hint = null;
       const under = (level, number) => {
         const result = psql(
           [
@@ -3852,16 +3907,20 @@ async function sameNumberChecks() {
             "",
           ].join("\n"),
         );
-        return result.status === 0
-          ? outputLines(result).at(-1)
-          : `ERROR ${sqlstateOf(result.stderr)}`;
+        if (result.status === 0) {
+          return outputLines(result).at(-1);
+        }
+        hint = /HINT:\s+(.*)/.exec(result.stderr)?.[1] ?? null;
+        return `ERROR ${sqlstateOf(result.stderr)}`;
       };
       const writes = count("audit_events");
       for (const level of ["repeatable read", "serializable"]) {
-        assert.equal(under(level, "SYN-R5-SN-ISO"), "ERROR 40001", level);
+        hint = null;
+        assert.equal(under(level, "SYN-R5-SN-ISO"), "ERROR 0A000", level);
+        assert.match(hint ?? "", /in a READ COMMITTED transaction/, level);
         assert.equal(
           under(level, world.nia.number),
-          "ERROR 40001",
+          "ERROR 0A000",
           `${level} (another attorney's number)`,
         );
       }
@@ -3870,6 +3929,143 @@ async function sameNumberChecks() {
       assert.equal(under("read committed", "SYN-R5-SN-ISO"), "applied");
       assert.equal(under("read committed", world.nia.number), "conflict");
     },
+  );
+
+  // DEV-001 (pass 16d corrections): the review's H1 (the backfill's deferred
+  // trigger events refused the migration's later index and table statements
+  // on a database that already held a licence withdrawal).
+  await check(
+    "SN-7 the same-number migration applies in one transaction to a database that already holds licence withdrawals: on another copy of the inventory database (every migration through 20261210050000) with synthetic data, where a same-number correction is still refused, one flagged licence withdrawn and another replaced by a corrected claim through the real 20261210020000 commands, the migration (psql -1, as every migration here) applies without notices; each withdrawn licence is marked with its withdrawal row's instant and is otherwise unchanged (its version kept), no other licence is marked or changed, and nothing else is written (no review opened: no attorney there has an open matter); the catalog it leaves is the one MIG-4 checked (every listing, trigger definition and comment); and there a flagged licence is then corrected keeping its number (marker and withdrawal agree), and the holder alone reuses a backfilled number (another attorney's claim on it answers conflict)",
+    () =>
+      inDatabase(BACKFILL_DB, () => {
+        sql(
+          "select public.record_deployment_environment('development', null);",
+        );
+        seed();
+        const { A } = world;
+        // An applicant whose one licence claim review staff flagged (the
+        // real finding) before returning the application.
+        const applicant = (name) => {
+          const who = attorney({
+            name,
+            profileState: "under_review",
+            licences: [[A, { evidence: false, status: null }]],
+            ready: false,
+          });
+          flagAndReturn(who, who.licences);
+          const [flagged] = who.licences;
+          return { ...who, flagged, number: numberOf(flagged) };
+        };
+        const uma = applicant("Uma Synthetic");
+        const vic = applicant("Vic Synthetic");
+        const wes = applicant("Wes Synthetic");
+        const correctWes = () =>
+          asUser(
+            wes,
+            REPLACE_LICENCE(
+              wes.flagged,
+              versionOf("licenses", wes.flagged),
+              A,
+              wes.number,
+            ),
+          );
+        // Before the migration: the P1 key refuses a same-number correction;
+        // a withdrawal and a correction with another number are recorded.
+        assert.equal(correctWes(), "conflict");
+        assert.equal(
+          asUser(
+            uma,
+            WITHDRAW(
+              "license",
+              uma.flagged,
+              versionOf("licenses", uma.flagged),
+            ),
+          ),
+          "applied",
+        );
+        assert.equal(
+          asUser(
+            vic,
+            REPLACE_LICENCE(
+              vic.flagged,
+              versionOf("licenses", vic.flagged),
+              A,
+              "SYN-R5-BF-VIC-CORRECTED",
+            ),
+          ),
+          "applied",
+        );
+        const withdrawn = [uma.flagged, vic.flagged].sort();
+        assert.equal(
+          sql(
+            "select string_agg(license_id::text, ',' order by license_id) from public.attorney_claim_withdrawals where license_id is not null;",
+          ),
+          withdrawn.join(","),
+        );
+        const before = licenceRows();
+        const tables = [
+          "licenses",
+          "attorney_claim_withdrawals",
+          "verification_evidence",
+          "verification_evidence_subjects",
+          "eligibility_evaluations",
+          "reconciliation_exceptions",
+          "audit_events",
+        ];
+        const counts = () =>
+          Object.fromEntries(tables.map((table) => [table, count(table)]));
+        const counted = counts();
+        // The migration, in one transaction (applyMigrationsTo asserts it
+        // succeeds), with the withdrawals already recorded.
+        assert.deepEqual(
+          applyMigrationsTo(BACKFILL_DB, [SAME_NUMBER_FILE])[SAME_NUMBER_FILE],
+          [],
+        );
+        assert.deepEqual(counts(), counted);
+        const after = licenceRows();
+        assert.deepEqual(Object.keys(after).sort(), Object.keys(before).sort());
+        for (const [id, row] of Object.entries(after)) {
+          const { withdrawn_at: mark, ...rest } = row;
+          assert.deepEqual(rest, before[id], id);
+          assert.equal(mark !== null, withdrawn.includes(id), id);
+        }
+        assert.equal(
+          sql(
+            "select string_agg(l.id::text, ',' order by l.id) from public.licenses l join public.attorney_claim_withdrawals w on w.license_id = l.id where l.withdrawn_at = w.withdrawn_at;",
+          ),
+          withdrawn.join(","),
+        );
+        // The catalog MIG-4 checked, listing by listing.
+        for (const [name, listing] of Object.entries(CATALOG_IN_FULL)) {
+          assert.equal(sql(listing), sql(listing, SAME_NUMBER_DB), name);
+        }
+        // The same-number correction now works there.
+        assert.equal(correctWes(), "applied");
+        const corrected = sql(
+          `select id from public.licenses where attorney_id = '${wes.profile}' and id <> '${wes.flagged}';`,
+        );
+        assert.equal(numberOf(corrected), wes.number);
+        assert.equal(
+          sql(
+            `select (l.withdrawn_at = w.withdrawn_at and w.replacement_license_id = '${corrected}')::text from public.licenses l join public.attorney_claim_withdrawals w on w.license_id = l.id where l.id = '${wes.flagged}';`,
+          ),
+          "true",
+        );
+        // A backfilled number: its holder's again, never another's.
+        assert.equal(asUser(vic, SAVE_LICENCE(A, uma.number)), "conflict");
+        assert.equal(asUser(wes, SAVE_LICENCE(A, vic.number)), "conflict");
+        assert.equal(asUser(uma, SAVE_LICENCE(A, uma.number)), "applied");
+        assert.equal(
+          sql(
+            "select count(*)::text from public.licenses l full join (select * from public.attorney_claim_withdrawals where license_id is not null) w on w.license_id = l.id where (l.withdrawn_at is not null or w.id is not null) and (l.withdrawn_at is distinct from w.withdrawn_at or l.id is null);",
+          ),
+          "0",
+        );
+        return {
+          withdrawn_before_migration: withdrawn.length,
+          rows_before_migration: counted,
+        };
+      }),
   );
 }
 
