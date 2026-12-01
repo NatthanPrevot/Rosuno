@@ -212,7 +212,6 @@ export function ProfileBookingForm({
   return preview ? (
     <form
       className="rz-book"
-      method="get"
       onChange={follow}
       onSubmit={(event) => event.preventDefault()}
       aria-label={`Request a consultation with ${name}`}
