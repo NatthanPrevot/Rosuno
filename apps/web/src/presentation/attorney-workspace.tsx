@@ -127,13 +127,37 @@ export const ATTORNEY_SECTIONS_LABEL = "Sections";
 // the pages it opens in this frame show the applicant's own short
 // navigation instead of the sections (the same links as the application
 // frame's, src/presentation/applicant-frame.tsx), and no Talk Now card.
+// DEV-001 release 5 (pass 16b): the applicant workspace's Overview first,
+// as in the application frame.
 export const APPLICANT_LINKS: readonly AttorneyPageLink[] = Object.freeze([
+  { href: "/attorney/application", label: "Overview" },
   { href: "/attorney/professional", label: "Application" },
   { href: "/attorney/practice-areas", label: "Practice areas" },
-  { href: "/attorney/application", label: "Status" },
   { href: "/account/security?to=attorney", label: "Security" },
   { href: "/help", label: "Help" },
 ]);
+
+// DEV-001 release 5 (pass 16b): on a phone the navigation folds into one
+// "Menu" line naming the current page, opening the whole list: a plain
+// details element (no script, no inline style). Above 700 px it is hidden
+// and the navigation is as before.
+function PhoneNav({
+  current,
+  children,
+}: {
+  readonly current: string | null;
+  readonly children: ReactNode;
+}) {
+  return (
+    <details className="aw-phonenav">
+      <summary>
+        <span className="aw-phonenav__k">Menu</span>
+        <span className="aw-phonenav__c">{current ?? "Sections"}</span>
+      </summary>
+      <div className="aw-phonenav__list">{children}</div>
+    </details>
+  );
+}
 
 const GROUPS: readonly AttorneySectionGroup[] = Object.freeze([
   "Work",
@@ -277,6 +301,21 @@ function ApplicantSidebar({ current }: { readonly current: string | null }) {
           ))}
         </div>
       </nav>
+      <PhoneNav
+        current={
+          APPLICANT_LINKS.find((link) => link.href === current)?.label ?? null
+        }
+      >
+        {APPLICANT_LINKS.map((link) => (
+          <a
+            key={link.href}
+            className={link.href === current ? "w-ni on" : "w-ni"}
+            href={link.href}
+          >
+            {link.label}
+          </a>
+        ))}
+      </PhoneNav>
     </aside>
   );
 }
@@ -370,6 +409,30 @@ function Sidebar({
           </div>
         ))}
       </nav>
+      <PhoneNav
+        current={
+          ATTORNEY_SECTIONS.find((link) => link.section === section)?.label ??
+          null
+        }
+      >
+        {GROUPS.map((group) => (
+          <div className="aw-phonenav__group" key={group}>
+            <p className="w-ng">{group}</p>
+            {ATTORNEY_SECTIONS.filter((link) => link.group === group).map(
+              (link) => (
+                <a
+                  key={link.href}
+                  className={link.section === section ? "w-ni on" : "w-ni"}
+                  href={link.href}
+                >
+                  <SectionIcon section={link.section} />
+                  <span className="grow">{link.label}</span>
+                </a>
+              ),
+            )}
+          </div>
+        ))}
+      </PhoneNav>
       <span className="grow"></span>
       <div className="w-me">
         <a className="w-out" href="/account/security">

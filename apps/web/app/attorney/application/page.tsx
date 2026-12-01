@@ -41,11 +41,26 @@
 // prepared before approval (shown to nobody until the profile is listed),
 // so the setup card offers them at every stage, and Talk Now still waits
 // for approval and listing.
+//
+// DEV-001 release 5, pass 16b (the owner's directive: a restricted
+// applicant workspace with status and next steps, where the applicant
+// prepares the profile): before approval the page is the applicant's
+// Overview, the landing of a sent application: the status cards, then
+// "Prepare your profile" (id prepare): the headline and biography in the
+// profile editor with its live preview of the real directory card and
+// public profile page (the name and years in practice are the
+// application's, shown, not edited here), the photo, fees and weekly hours,
+// each offered exactly as its own read answers (an item the server doesn't
+// allow at this stage is shown locked, with why), and nothing in it says or
+// suggests the profile is public: the editor marks it "Not shown to
+// clients yet" and the section says clients see none of it until approval
+// and listing. The setup card is shown once approved, as before.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
+import { resolveOwnPhoto } from "../../../src/application/attorney-photo.ts";
 import {
   resolveApplicationHistory,
   resolveListingReadiness,
@@ -64,6 +79,7 @@ import {
 } from "../../../src/application/workspace-routing.ts";
 import { ACCOUNT_STANDING_WITH_REQUESTS } from "../../../src/infrastructure/identity/account-standing-source.ts";
 import { OFFER_SOURCES } from "../../../src/infrastructure/offers/consultation-offer-adapter.ts";
+import { ATTORNEY_PHOTO_SOURCES } from "../../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
 import { PRACTICE_AREA_SOURCES } from "../../../src/infrastructure/professional/practice-area-adapter.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
@@ -85,7 +101,9 @@ import {
   areaShownText,
   MEMBERSHIP_LABELS,
 } from "../../../src/presentation/practice-area-labels.ts";
+import { previewFactsOf } from "../../../src/presentation/preview-facts.ts";
 import { requireSteppedUp } from "../../account/gate.ts";
+import { PhotoPanel, ProfileEditor } from "../professional/forms.tsx";
 
 export const metadata: Metadata = {
   title: "Attorney application status",
@@ -124,7 +142,7 @@ function stepsOf(
           title: prepared ? "Submitted" : "Add and submit",
           detail: prepared
             ? "Your details are with Rosuno"
-            : "Your licences, insurance and profile",
+            : "The five sections of your application",
           state: prepared ? "done" : "cur",
         },
     {
@@ -165,7 +183,7 @@ const MARKS: Readonly<Record<LifeState, string | null>> = Object.freeze({
 
 const SUBTITLES: Readonly<Record<Stage, string>> = Object.freeze({
   "in-progress":
-    "Add your licences, insurance and profile, then submit. Nothing is sent to Rosuno until you do.",
+    "Finish the five sections of your application, then submit. Nothing is sent to Rosuno until you do.",
   "more-information":
     "Rosuno's review team asked for more information. Your review continues once you update and resubmit your application.",
   "under-review":
@@ -278,6 +296,9 @@ type StatusReads = {
   // DEV-001 release 4: the listing readiness (each licence's own live
   // verification state).
   readonly readiness: Awaited<ReturnType<typeof resolveListingReadiness>>;
+  // DEV-001 pass 16b: the attorney's own photo (Prepare your profile), or
+  // null when the professional setup could not be read.
+  readonly photo: Awaited<ReturnType<typeof resolveOwnPhoto>> | null;
 };
 
 // The status cards' own reads, each deciding access again: the
@@ -293,11 +314,15 @@ async function statusReadsOf(stage: Stage): Promise<StatusReads> {
   ]);
   // DEV-001 pass 15c: the schedule at every stage (an applicant may set
   // weekly hours and time off). DEV-001 release 5: and the offers.
-  const [offers, schedule] = await Promise.all([
+  const [offers, schedule, photo] = await Promise.all([
     resolveAttorneyOffers(OFFER_SOURCES),
     resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES),
+    // DEV-001 pass 16b: the photo, for Prepare your profile.
+    setup.status === "ready" && stage !== "approved"
+      ? resolveOwnPhoto(ATTORNEY_PHOTO_SOURCES, setup.attorneyId)
+      : Promise.resolve(null),
   ]);
-  return { setup, areas, history, offers, schedule, readiness };
+  return { setup, areas, history, offers, schedule, readiness, photo };
 }
 
 // DEV-001 release 4: a licence's own live verification state (the listing
@@ -343,6 +368,149 @@ function licenceStateOf(record: ReadinessRecord | null): {
     default:
       return { text: "Not confirmed yet", verified: false };
   }
+}
+
+// DEV-001 pass 16b: "Prepare your profile": what clients will see once
+// the applicant is approved and listed, prepared now: the headline and
+// biography (the profile editor and its live preview of the real directory
+// card and profile page), the photo, fees and weekly hours. Each is offered
+// as its own read answers; one the server doesn't allow now is shown
+// locked, with why. Nothing here is shown to clients before approval and
+// listing, and the section says so.
+function PrepareProfile({
+  stage,
+  reads,
+}: {
+  readonly stage: Exclude<Stage, "approved">;
+  readonly reads: StatusReads;
+}) {
+  const { setup, areas, offers, schedule, photo } = reads;
+  const ready = setup.status === "ready" ? setup : null;
+  const feesDone =
+    offers !== null && offers.status === "ready" && offers.current.length > 0;
+  const hoursDone =
+    schedule !== null &&
+    schedule.status === "ready" &&
+    schedule.rules.length > 0;
+  return (
+    <section
+      className="panel rz-prep"
+      id="prepare"
+      aria-labelledby="prepare-title"
+    >
+      <div className="row between rz-ap-track__head">
+        <span className="rz-ap-track__name">
+          <span className="xs subtle">Prepare your profile</span>
+          <h2 className="h4" id="prepare-title">
+            What clients will see once you&apos;re listed
+          </h2>
+        </span>
+        <StatusPill tone="neutral">Not shown to clients yet</StatusPill>
+      </div>
+      <p className="sm muted">
+        This isn&apos;t part of Rosuno&apos;s review, and nothing here is
+        public: clients see your profile only once Rosuno approves your
+        application and your profile is listed. Prepare it whenever you like.
+      </p>
+      <h3 className="h4 rz-prep__h">Headline and biography</h3>
+      {ready === null ? (
+        <p className="sm muted">Your profile can&apos;t be shown right now.</p>
+      ) : ready.detailsEditable ? (
+        <ProfileEditor
+          host
+          prepare
+          displayName={ready.details.displayName}
+          headline={ready.details.headline}
+          bio={ready.details.bio}
+          yearsExperience={ready.details.yearsExperience}
+          yearsEditable={ready.yearsEditable}
+          nameEditable={ready.nameEditable !== false}
+          facts={previewFactsOf(
+            ready,
+            areas,
+            photo ?? { status: "unavailable" },
+            null,
+          )}
+        />
+      ) : (
+        <ul className="rz-ap-recs">
+          <RecordRow
+            title="Headline and biography"
+            detail="They can't be changed at your application's current stage."
+            pill={<StatusPill tone="neutral">Locked</StatusPill>}
+          />
+        </ul>
+      )}
+      <h3 className="h4 rz-prep__h">Photo</h3>
+      {ready === null || photo === null ? (
+        <p className="sm muted">Your photo can&apos;t be shown right now.</p>
+      ) : (
+        <PhotoPanel name={ready.details.displayName} photo={photo} />
+      )}
+      <h3 className="h4 rz-prep__h">Fees and availability</h3>
+      <ul className="rz-ap-recs">
+        <RecordRow
+          title="Lengths and fees"
+          detail={
+            offers === null || offers.status !== "ready"
+              ? "Can't be checked right now."
+              : offers.options === null
+                ? "Rosuno doesn't offer fees at your application's stage yet."
+                : "Saved for you and shown to clients only once you're approved and listed."
+          }
+          action={
+            // Offered unless the offer read itself refuses fees at this
+            // stage (the fees page decides again).
+            offers !== null &&
+            offers.status === "ready" &&
+            offers.options === null ? undefined : (
+              <Action href="/attorney/offers">
+                {feesDone ? "Review" : "Set fees"}
+              </Action>
+            )
+          }
+          pill={
+            offers === null || offers.status !== "ready" ? (
+              <StatusPill tone="neutral">Can&apos;t be checked</StatusPill>
+            ) : offers.options === null ? (
+              <StatusPill tone="neutral">Locked</StatusPill>
+            ) : feesDone ? (
+              <StatusPill tone="success">Done</StatusPill>
+            ) : (
+              <StatusPill tone="neutral">Not set yet</StatusPill>
+            )
+          }
+        />
+        <RecordRow
+          title="Weekly hours and time off"
+          detail={
+            schedule === null || schedule.status !== "ready"
+              ? "Can't be checked right now."
+              : "When clients can request you once you're listed."
+          }
+          action={
+            <Action href="/attorney/schedule">
+              {hoursDone ? "Review" : "Add hours"}
+            </Action>
+          }
+          pill={
+            schedule === null || schedule.status !== "ready" ? (
+              <StatusPill tone="neutral">Can&apos;t be checked</StatusPill>
+            ) : hoursDone ? (
+              <StatusPill tone="success">Done</StatusPill>
+            ) : (
+              <StatusPill tone="neutral">Not set yet</StatusPill>
+            )
+          }
+        />
+      </ul>
+      <p className="xs subtle">
+        {stage === "under-review"
+          ? "Talk Now opens once you're approved and listed."
+          : "Your application continues in its own sections; this doesn't change it."}
+      </p>
+    </section>
+  );
 }
 
 function StatusPage({
@@ -506,7 +674,9 @@ function StatusPage({
               ) : stage === "more-information" ? (
                 <Action href="/attorney/professional">Update</Action>
               ) : (
-                <Action href="/attorney/professional?step=review">View</Action>
+                <Action href="/attorney/professional?section=review">
+                  View
+                </Action>
               )
             }
             pill={
@@ -603,7 +773,7 @@ function StatusPage({
                   title="No licence added yet"
                   action={
                     ready.editable ? (
-                      <Action href="/attorney/professional?step=licences">
+                      <Action href="/attorney/professional?section=credentials">
                         Add
                       </Action>
                     ) : undefined
@@ -616,7 +786,7 @@ function StatusPage({
                   title="No insurance added yet"
                   action={
                     ready.editable ? (
-                      <Action href="/attorney/professional?step=insurance">
+                      <Action href="/attorney/professional?section=credentials">
                         Add
                       </Action>
                     ) : undefined
@@ -660,7 +830,7 @@ function StatusPage({
             <RecordRow
               title="No practice area chosen yet"
               action={
-                <Action href="/attorney/professional?step=practice-areas">
+                <Action href="/attorney/professional?section=practice-areas">
                   Choose
                 </Action>
               }
@@ -696,7 +866,7 @@ function StatusPage({
                   detail={request.jurisdiction}
                   action={
                     request.complete && !request.waitlist ? undefined : (
-                      <Action href="/attorney/professional?step=practice-areas">
+                      <Action href="/attorney/professional?section=practice-areas">
                         {request.waitlist ? "Review" : "Finish"}
                       </Action>
                     )
@@ -721,79 +891,83 @@ function StatusPage({
             </>
           )}
         </Track>
-        <Track
-          index={4}
-          name="Setup"
-          title="Fees and weekly hours"
-          pill={
-            feesDone && hoursDone ? (
-              <StatusPill tone="success">Complete</StatusPill>
-            ) : (
-              <StatusPill tone={approved ? "warning" : "neutral"}>
-                {approved ? "To do" : "Can be prepared now"}
-              </StatusPill>
-            )
-          }
-          note={
-            approved
-              ? "Clients can book once your fees are set; scheduled requests also need weekly hours."
-              : "You can set your fees, weekly hours and time off now. Clients see none of it until your application is approved and your profile is listed."
-          }
-        >
-          <RecordRow
-            title="Lengths and fees"
-            detail={
-              approved
-                ? undefined
-                : "Available now: shown to clients only once you're approved and listed."
-            }
-            action={
-              !feesDone ? (
-                <Action href="/attorney/offers">Set fees</Action>
-              ) : undefined
-            }
+        {/* DEV-001 pass 16b: before approval fees and hours are prepared
+            in "Prepare your profile" below. */}
+        {approved ? (
+          <Track
+            index={4}
+            name="Setup"
+            title="Fees and weekly hours"
             pill={
-              offers === null || offers.status !== "ready" ? (
-                <StatusPill tone="neutral">Can&apos;t be checked</StatusPill>
-              ) : feesDone ? (
-                <StatusPill tone="success">Done</StatusPill>
+              feesDone && hoursDone ? (
+                <StatusPill tone="success">Complete</StatusPill>
               ) : (
                 <StatusPill tone={approved ? "warning" : "neutral"}>
-                  {approved ? "To do" : "Not set yet"}
+                  {approved ? "To do" : "Can be prepared now"}
                 </StatusPill>
               )
             }
-          />
-          <RecordRow
-            title="Weekly hours"
-            detail={
+            note={
               approved
-                ? undefined
-                : "Available now: set your weekly hours and time off."
+                ? "Clients can book once your fees are set; scheduled requests also need weekly hours."
+                : "You can set your fees, weekly hours and time off now. Clients see none of it until your application is approved and your profile is listed."
             }
-            action={
-              !hoursDone ? (
-                <Action href="/attorney/schedule">Add hours</Action>
-              ) : undefined
-            }
-            pill={
-              schedule === null || schedule.status !== "ready" ? (
-                <StatusPill tone="neutral">Can&apos;t be checked</StatusPill>
-              ) : hoursDone ? (
-                <StatusPill tone="success">Done</StatusPill>
-              ) : (
-                <StatusPill tone={approved ? "warning" : "neutral"}>
-                  {approved ? "To do" : "Not set yet"}
-                </StatusPill>
-              )
-            }
-          />
-        </Track>
+          >
+            <RecordRow
+              title="Lengths and fees"
+              detail={
+                approved
+                  ? undefined
+                  : "Available now: shown to clients only once you're approved and listed."
+              }
+              action={
+                !feesDone ? (
+                  <Action href="/attorney/offers">Set fees</Action>
+                ) : undefined
+              }
+              pill={
+                offers === null || offers.status !== "ready" ? (
+                  <StatusPill tone="neutral">Can&apos;t be checked</StatusPill>
+                ) : feesDone ? (
+                  <StatusPill tone="success">Done</StatusPill>
+                ) : (
+                  <StatusPill tone={approved ? "warning" : "neutral"}>
+                    {approved ? "To do" : "Not set yet"}
+                  </StatusPill>
+                )
+              }
+            />
+            <RecordRow
+              title="Weekly hours"
+              detail={
+                approved
+                  ? undefined
+                  : "Available now: set your weekly hours and time off."
+              }
+              action={
+                !hoursDone ? (
+                  <Action href="/attorney/schedule">Add hours</Action>
+                ) : undefined
+              }
+              pill={
+                schedule === null || schedule.status !== "ready" ? (
+                  <StatusPill tone="neutral">Can&apos;t be checked</StatusPill>
+                ) : hoursDone ? (
+                  <StatusPill tone="success">Done</StatusPill>
+                ) : (
+                  <StatusPill tone={approved ? "warning" : "neutral"}>
+                    {approved ? "To do" : "Not set yet"}
+                  </StatusPill>
+                )
+              }
+            />
+          </Track>
+        ) : null}
         <Track
-          index={5}
+          index={approved ? 5 : 4}
           name="Talk Now"
           title="Taking requests right now"
-          wide
+          wide={approved}
           pill={
             approved &&
             schedule !== null &&
@@ -827,6 +1001,7 @@ function StatusPage({
           />
         </Track>
       </div>
+      {approved ? null : <PrepareProfile stage={stage} reads={reads} />}
       <div className="row between rz-ap-statusfoot">
         <p className="xs subtle">{SEPARATE_TRACKS}</p>
         {approved ? (

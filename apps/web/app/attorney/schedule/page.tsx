@@ -845,6 +845,9 @@ export default async function AttorneySchedulePage({
           current: SECTION_HREF[section],
           aside: section === "hours" ? <ZonePicker /> : undefined,
         }}
+        // DEV-001 pass 16b: before approval, the applicant's own navigation
+        // (hours are prepared from the applicant workspace's Overview).
+        applicant={view.stage === "approved" ? null : "/attorney/application"}
       >
         {section === "response" ? (
           <div className="w-wrap-s aw-rsp">
