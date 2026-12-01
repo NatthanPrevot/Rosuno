@@ -35,7 +35,11 @@ import {
   resolvePolicyWorkspace,
 } from "../../../src/application/staff-configuration.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../../src/infrastructure/staff/staff-configuration-adapter.ts";
-import { Alert, Disclosure } from "../../../src/presentation/design-system.tsx";
+import {
+  Alert,
+  AppLink,
+  Disclosure,
+} from "../../../src/presentation/design-system.tsx";
 import {
   ENVIRONMENT_LABELS,
   POLICY_STATUS_LABELS,
@@ -170,9 +174,9 @@ export default async function PolicyConfigurationPage({
             Show
           </button>
           {filtered ? (
-            <a className="btn btn-quiet btn-sm" href="/staff/policies">
+            <AppLink className="btn btn-quiet btn-sm" href="/staff/policies">
               Clear filters
-            </a>
+            </AppLink>
           ) : null}
         </span>
       </form>

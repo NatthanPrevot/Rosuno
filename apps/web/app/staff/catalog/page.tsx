@@ -31,6 +31,7 @@ import { connection } from "next/server";
 
 import { resolveCatalog } from "../../../src/application/staff-configuration.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../../src/infrastructure/staff/staff-configuration-adapter.ts";
+import { AppLink } from "../../../src/presentation/app-link.tsx";
 import {
   RecordSide,
   RecordSplit,
@@ -84,9 +85,9 @@ export default async function CatalogPage({
           {`${view.areas.length} ${view.areas.length === 1 ? "practice area" : "practice areas"} on this page.`}
         </p>
         <span className="grow"></span>
-        <a className="btn btn-ink btn-sm" href={`${base}${join}area=new`}>
+        <AppLink className="btn btn-ink btn-sm" href={`${base}${join}area=new`}>
           New practice area
-        </a>
+        </AppLink>
       </div>
       <RecordSplit
         list={

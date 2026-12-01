@@ -30,6 +30,7 @@ import { STAFF_CONFIGURATION_SOURCES } from "../../../../src/infrastructure/staf
 import { parametersApprovable } from "../../../../src/application/policy-parameter-schemas.ts";
 import {
   Alert,
+  AppLink,
   Disclosure,
   Status,
   TextAreaField,
@@ -161,13 +162,13 @@ export default async function PolicyVersionPage({
               ) : view.predecessor === null ? (
                 "An earlier version you can't open"
               ) : (
-                <a
+                <AppLink
                   key="supersedes"
                   className="st-link"
                   href={`/staff/policies/${view.predecessor.id}`}
                 >
                   {view.predecessor.label}
-                </a>
+                </AppLink>
               ),
             ],
             ["Last changed", <LocalTime key="changed" at={v.updatedAt} />],

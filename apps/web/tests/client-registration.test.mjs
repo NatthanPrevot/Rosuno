@@ -3073,9 +3073,11 @@ test("36. the sign-up page is an accessible design-system form with show and hid
   // the Terms and the Privacy notice, and its server message tied to it.
   assert.ok(
     flat.includes(
-      '<Choice type="checkbox" id="sign-up-agreement" name={AGREEMENT_FIELD} value={AGREEMENT_VALUE} required aria-invalid={agreementErrors.length > 0 ? true : undefined} aria-describedby={ agreementErrors.length > 0 ? "sign-up-agreement-errors" : undefined } label={ <> I agree to the{" "} <a className="link sm" href="/terms"> Terms </a>{" "} and{" "} <a className="link sm" href="/privacy"> Privacy notice </a>{" "} <span className="ph">[final text pending counsel]</span> </> } />',
+      '<Choice type="checkbox" id="sign-up-agreement" name={AGREEMENT_FIELD} value={AGREEMENT_VALUE} required aria-invalid={agreementErrors.length > 0 ? true : undefined} aria-describedby={ agreementErrors.length > 0 ? "sign-up-agreement-errors" : undefined } label={ <> I agree to the{" "} <AppLink className="link sm" href="/terms"> Terms </AppLink>{" "} and{" "} <AppLink className="link sm" href="/privacy"> Privacy notice </AppLink>{" "} <span className="ph">[final text pending counsel]</span> </> } />',
     ),
   );
+  // DEV-001 release 6 (pass 17a) re-pin above: the two links are the
+  // interface's first-party link (the same fixed pages).
   assert.ok(
     flat.includes(
       '{agreementErrors.length > 0 ? ( <ul className="rz-errors" id="sign-up-agreement-errors"> {agreementErrors.map((message) => ( <li className="err" key={message}> <Icon name="error" /> <span>{message}</span> </li> ))} </ul> ) : null}',
@@ -3195,20 +3197,12 @@ test("36. the sign-up page is an accessible design-system form with show and hid
     used,
     [...imported, "AuthFrame", "RegistrationSent", "SignUpForm"].sort(),
   );
+  // DEV-001 release 6 (pass 17a) re-pin: the acknowledgment's two links are
+  // the design system's first-party link (AppLink, counted above among the
+  // design-system components), so no native anchor is left.
   assert.deepEqual(
     [...new Set([...markup.matchAll(/<([a-z]\w*)/g)].map((match) => match[1]))],
-    [
-      "div",
-      "form",
-      "fieldset",
-      "legend",
-      "label",
-      "input",
-      "span",
-      "a",
-      "ul",
-      "li",
-    ],
+    ["div", "form", "fieldset", "legend", "label", "input", "span", "ul", "li"],
   );
   assert.deepEqual(
     [...new Set([...code.matchAll(/className="([^"]+)"/g)].map((m) => m[1]))],

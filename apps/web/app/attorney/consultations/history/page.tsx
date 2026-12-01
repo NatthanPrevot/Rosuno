@@ -40,6 +40,7 @@ import {
 } from "../../../../src/presentation/consultation-labels.ts";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Cluster,
   Text,
@@ -170,7 +171,7 @@ export default async function AttorneyHistoryPage() {
                         }
                         key={entry.id}
                       >
-                        <a
+                        <AppLink
                           className="w-crh"
                           href={attorneyConsultationPathFor(entry.id)}
                           aria-labelledby={`history-${entry.id}`}
@@ -201,7 +202,7 @@ export default async function AttorneyHistoryPage() {
                           </span>
                           <Pill tone={state.tone}>{state.label}</Pill>
                           <RowChevron />
-                        </a>
+                        </AppLink>
                       </div>
                     );
                   })}

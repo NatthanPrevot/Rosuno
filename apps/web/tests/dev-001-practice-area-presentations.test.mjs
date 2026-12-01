@@ -40,6 +40,7 @@ import {
   grant,
   stamp,
 } from "./configuration-fixtures.mjs";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -51,6 +52,9 @@ const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 // as the home interaction tests do, with React as its only import.
 const directory = mkdtempSync(join(tmpdir(), "rosuno-dev-001-presentations-"));
 after(() => rmSync(directory, { recursive: true, force: true }));
+// DEV-001 release 6 (pass 17a): the interface's first-party link, linked to
+// the stand-ins of next/link and next/navigation (./app-link-fixture.mjs).
+const appLink = writeAppLink(directory);
 async function loadTsx(path) {
   const output = ts.transpileModule(read(path), {
     fileName: path,
@@ -68,6 +72,9 @@ async function loadTsx(path) {
     (_m, keyword, specifier) => {
       if (specifier === "react/jsx-runtime" || specifier === "react") {
         return `${keyword}"${import.meta.resolve(specifier)}"`;
+      }
+      if (specifier === "./app-link.tsx") {
+        return `${keyword}"${appLink}"`;
       }
       throw new Error(`unexpected import ${specifier}`);
     },

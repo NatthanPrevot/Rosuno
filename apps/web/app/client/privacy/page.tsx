@@ -37,7 +37,11 @@ import {
   ClientPill,
   ClientSettings,
 } from "../../../src/presentation/client-account.tsx";
-import { Alert, Text } from "../../../src/presentation/design-system.tsx";
+import {
+  Alert,
+  AppLink,
+  Text,
+} from "../../../src/presentation/design-system.tsx";
 import {
   DATA_REQUEST_NOTE,
   OUTCOME_LABELS,
@@ -75,12 +79,12 @@ export default async function ClientDataPage() {
           <p className="sm muted">
             This page is available only to its signed-in client.
           </p>
-          <a
+          <AppLink
             className="btn btn-ink"
             href="/sign-in?continuation=%2Fclient%2Fprivacy"
           >
             Sign in
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );
@@ -147,9 +151,9 @@ export default async function ClientDataPage() {
                 <p className="cx-st">Privacy notice</p>
                 <Text>{PRIVACY_NOT_AVAILABLE}</Text>
               </div>
-              <a className="btn btn-line btn-sm" href="/privacy">
+              <AppLink className="btn btn-line btn-sm" href="/privacy">
                 Read
-              </a>
+              </AppLink>
             </div>
           </div>
           <section aria-labelledby="cx-priv-h">

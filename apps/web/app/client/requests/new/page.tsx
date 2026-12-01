@@ -51,6 +51,7 @@ import { REQUEST_SOURCES } from "../../../../src/infrastructure/requests/consult
 import { ModalityIcon } from "../../../../src/presentation/client-account.tsx";
 import {
   Alert,
+  AppLink,
   Button,
   Choice,
   Cluster,
@@ -119,9 +120,9 @@ function RequestFrame({
 }
 
 const BACK = (
-  <a className="link sm" href="/client">
+  <AppLink className="link sm" href="/client">
     ← Back to your account
-  </a>
+  </AppLink>
 );
 
 // The design's progress steps; this page is the review.
@@ -224,12 +225,12 @@ export default async function RequestReviewPage({
     return (
       <RequestFrame session={shell.session} title="Sign in to continue">
         <Text>Sign in to your client account to request a consultation.</Text>
-        <a
+        <AppLink
           className="btn btn-ink rz-rq-start"
           href="/sign-in?continuation=%2Fclient%2Frequests%2Fnew"
         >
           Sign in
-        </a>
+        </AppLink>
       </RequestFrame>
     );
   }
@@ -246,9 +247,9 @@ export default async function RequestReviewPage({
     return (
       <RequestFrame session={shell.session} title="Already requested">
         <Text>{ALREADY_REQUESTED}</Text>
-        <a className="btn btn-ink rz-rq-start" href={view.requestHref}>
+        <AppLink className="btn btn-ink rz-rq-start" href={view.requestHref}>
           View your request
-        </a>
+        </AppLink>
         {BACK}
       </RequestFrame>
     );
@@ -350,12 +351,12 @@ export default async function RequestReviewPage({
                   {matter.practiceArea ?? "Practice area not chosen"}
                 </p>
                 <p className="l-mt10">
-                  <a
+                  <AppLink
                     className="link sm"
                     href={`/client/intakes/${matter.intakeId}`}
                   >
                     See what you told us
-                  </a>
+                  </AppLink>
                 </p>
               </section>
             )}

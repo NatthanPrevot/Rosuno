@@ -17,6 +17,7 @@
 
 import type { ReactNode } from "react";
 
+import { AppLink } from "./app-link.tsx";
 import { ServerCountdown, useServerNow } from "./countdown.tsx";
 import { DeadlinePanel } from "./deadline-panel.tsx";
 import { LocalTime } from "./local-time.tsx";
@@ -113,9 +114,9 @@ export function RoomShell({
         <button className="btn btn-line btn-sm" type="button" onClick={onLeave}>
           Leave
         </button>
-        <a className="btn btn-quiet btn-sm" href={facts.reportHref}>
+        <AppLink className="btn btn-quiet btn-sm" href={facts.reportHref}>
           Report a problem
-        </a>
+        </AppLink>
         {endControl}
       </div>
       <p className="xs subtle rz-room__note">

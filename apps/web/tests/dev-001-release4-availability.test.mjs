@@ -1196,7 +1196,8 @@ test("R4-AV-13. the Calendar: Day, Week, Month and Agenda from its own strictly 
   );
   assert.ok(page.includes("href={editorHref(date)}"));
   assert.ok(page.includes("return date < today ? ("));
-  assert.ok(page.includes(">\n          Today\n        </a>"));
+  // DEV-001 release 6 (pass 17a) re-pin: the first-party link.
+  assert.ok(page.includes(">\n          Today\n        </AppLink>"));
   assert.ok(page.includes("label={`Previous ${periodName}`}"));
   assert.ok(page.includes('aria-label="Calendar view"'));
   // Month view: the attorney's own calendar read, a link per day.

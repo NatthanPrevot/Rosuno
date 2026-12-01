@@ -29,6 +29,7 @@ import {
 import { CLIENT_STATE_LABELS } from "../../../src/presentation/consultation-labels.ts";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Status,
   Table,
@@ -62,12 +63,12 @@ export default async function ClientMessagesPage() {
           <p className="sm muted">
             Your messages are available only to their signed-in client.
           </p>
-          <a
+          <AppLink
             className="btn btn-ink"
             href="/sign-in?continuation=%2Fclient%2Fmessages"
           >
             Sign in
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );
@@ -110,9 +111,9 @@ export default async function ClientMessagesPage() {
   return (
     <SitePage session={shell.session} signOut={signOut}>
       <ClientAccount area="consultations" heading="Your messages">
-        <a className="link sm" href="/client/consultations">
+        <AppLink className="link sm" href="/client/consultations">
           ← My consultations
-        </a>
+        </AppLink>
         <section
           className="cx-card cx-pad rz-cx-panel l-mt12"
           aria-label="Your consultation threads"

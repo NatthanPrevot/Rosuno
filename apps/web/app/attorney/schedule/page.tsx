@@ -82,6 +82,7 @@ import {
 } from "../../../src/presentation/availability-plan.ts";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Cluster,
   Text,
@@ -438,14 +439,14 @@ function MonthCell({
       {content}
     </span>
   ) : (
-    <a
+    <AppLink
       className={className}
       href={dayHref(plan.date)}
       aria-label={cellLabel(plan)}
       aria-current={plan.date === selected ? "date" : undefined}
     >
       {content}
-    </a>
+    </AppLink>
   );
 }
 
@@ -481,9 +482,9 @@ function NavLink({
       <Chevron back={back} />
     </span>
   ) : (
-    <a className="xbtn" href={href} aria-label={label}>
+    <AppLink className="xbtn" href={href} aria-label={label}>
       <Chevron back={back} />
-    </a>
+    </AppLink>
   );
 }
 
@@ -550,9 +551,9 @@ function DatesList({
       {rows.map((row) => (
         <div className="w-dlr aw-dlr" key={row.key}>
           {row.date >= today ? (
-            <a className="sm b w-dld" href={dayHref(row.date)}>
+            <AppLink className="sm b w-dld" href={dayHref(row.date)}>
               {dayShortOf(row.date)}
-            </a>
+            </AppLink>
           ) : (
             <span className="sm b w-dld">{dayShortOf(row.date)}</span>
           )}

@@ -234,7 +234,8 @@ test("P9-3. the request list reads the resolved Requests only after the queue is
     '{resolved.status !== "ready" ? ( <p className="xs subtle">{RESOLVED_UNAVAILABLE_NOTE}</p> ) : resolved.entries.length === 0 ? null : (',
     '<p className="w-grp">Resolved</p>',
     "{resolved.entries.map((entry) => ( <ResolvedRow key={entry.id} entry={entry} /> ))}",
-    '<a className="w-lrow" href={attorneyRequestPathFor(entry.id)}>',
+    // DEV-001 release 6 (pass 17a) re-pin: the first-party link.
+    '<AppLink className="w-lrow" href={attorneyRequestPathFor(entry.id)}>',
     "const outcome = RESOLVED_OUTCOME_LABELS[entry.outcome];",
     "<span className={`xs w-rst ${outcome.status}`}>{outcome.label}</span>",
     'Decided <LocalTime at={entry.decidedAt} style="day-time" />',

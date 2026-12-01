@@ -32,6 +32,7 @@
 
 import type { ReactNode } from "react";
 
+import { AppLink } from "./app-link.tsx";
 import { AttorneyPortrait } from "./attorney-portrait.tsx";
 import { PUBLIC_REVIEWS_NOTE, RATING_LABELS } from "./completion-labels.ts";
 import {
@@ -204,9 +205,9 @@ function Choice({
       {children}
     </span>
   ) : (
-    <a className="choice" href={href}>
+    <AppLink className="choice" href={href}>
       {children}
-    </a>
+    </AppLink>
   );
 }
 
@@ -451,19 +452,19 @@ export function AttorneyProfile({
             <span className="xs subtle">{availability}</span>
           </span>
           {booking.talkNowHref !== null ? (
-            <a className="btn btn-ink" href={booking.talkNowHref}>
+            <AppLink className="btn btn-ink" href={booking.talkNowHref}>
               <span className="dot l-bg3ddc84" />
               Talk now
-            </a>
+            </AppLink>
           ) : booking.scheduleHref !== null ? (
-            <a className="btn btn-ink" href={booking.scheduleHref}>
+            <AppLink className="btn btn-ink" href={booking.scheduleHref}>
               <CalendarIcon />
               Schedule
-            </a>
+            </AppLink>
           ) : (
-            <a className="btn btn-line" href={booking.directoryHref}>
+            <AppLink className="btn btn-line" href={booking.directoryHref}>
               Browse attorneys
-            </a>
+            </AppLink>
           )}
         </div>
       )}
@@ -482,27 +483,35 @@ export function AttorneyProfile({
               className="tabs l-mt12 rz-book-tabs"
               aria-label={`How to talk with ${name}`}
             >
+              {/* DEV-001 release 6 (pass 17a): the tabs switch the booking
+                  panel in place (the App Router, the scroll position kept,
+                  the history entry replaced); the page reads them as
+                  before. */}
               {booking.talkNowHref === null ? null : (
-                <a
+                <AppLink
                   className={booking.current === "instant" ? "on" : undefined}
                   href={booking.talkNowHref}
+                  scroll={false}
+                  replace
                   aria-current={
                     booking.current === "instant" ? "page" : undefined
                   }
                 >
                   Talk now
-                </a>
+                </AppLink>
               )}
               {booking.scheduleHref === null ? null : (
-                <a
+                <AppLink
                   className={booking.current === "scheduled" ? "on" : undefined}
                   href={booking.scheduleHref}
+                  scroll={false}
+                  replace
                   aria-current={
                     booking.current === "scheduled" ? "page" : undefined
                   }
                 >
                   Schedule
-                </a>
+                </AppLink>
               )}
             </nav>
           )}
@@ -514,12 +523,12 @@ export function AttorneyProfile({
             {!preview && !booking.jurisdictionKnown ? (
               <div className="well l-p16-18-r12">
                 <p className="sm">{PROFILE_JURISDICTION_NOTE}</p>
-                <a
+                <AppLink
                   className="btn btn-line btn-sm l-mt10"
                   href={booking.directoryHref}
                 >
                   Choose a state in the directory
-                </a>
+                </AppLink>
               </div>
             ) : !talkNow && !schedule ? (
               <div className="well l-p16-18-r12">
@@ -602,9 +611,9 @@ export function AttorneyProfile({
                 Preview only — not clickable
               </p>
             ) : (
-              <a className="link sm l-mt22" href={booking.directoryHref}>
+              <AppLink className="link sm l-mt22" href={booking.directoryHref}>
                 Back to the directory
-              </a>
+              </AppLink>
             )}
           </div>
         )}

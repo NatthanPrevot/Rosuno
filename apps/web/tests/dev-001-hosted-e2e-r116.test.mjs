@@ -613,10 +613,11 @@ test("R5, R6, R7. phone widths: the explorer's button wraps a long area name, an
     explorer,
     /\.rz #legal-issues \.row\.l-g16 > \.btn \{[^}]*max-width: 100%;[^}]*white-space: normal;[^}]*\}/,
   );
-  // The markup the rule targets.
+  // The markup the rule targets. DEV-001 release 6 (pass 17a) re-pin: the
+  // first-party link (it renders the same anchor).
   assert.match(
     codeOf(read("src/presentation/home-issues.tsx")),
-    /<div className="row l-g16">\n\s*<a className="btn btn-ink" href=\{current\.directoryHref\}>/,
+    /<div className="row l-g16">\n\s*<AppLink className="btn btn-ink" href=\{current\.directoryHref\}>/,
   );
   // R6: on a phone the menus are positioned by the bar and span it.
   const phone = mediaBlockWith(

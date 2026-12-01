@@ -42,6 +42,7 @@ import {
 } from "../../../src/presentation/communication-labels.ts";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Stack,
   Status,
@@ -132,12 +133,12 @@ export default async function ClientNotificationsPage() {
           <p className="sm muted">
             Notifications are available only to signed-in client accounts.
           </p>
-          <a
+          <AppLink
             className="btn btn-ink"
             href="/sign-in?continuation=%2Fclient%2Fnotifications"
           >
             Sign in
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );
@@ -165,9 +166,9 @@ export default async function ClientNotificationsPage() {
             Your notifications could not be shown right now. Please try again
             later.
           </Alert>
-          <a className="cx-link" href="/client">
+          <AppLink className="cx-link" href="/client">
             Back to your account
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );

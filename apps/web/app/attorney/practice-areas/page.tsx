@@ -37,6 +37,7 @@ import {
 } from "../../../src/presentation/attorney-workspace.tsx";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Cluster,
   Text,
@@ -130,12 +131,12 @@ export default async function PracticeAreasPage() {
     >
       {applying ? (
         <p className="sm">
-          <a
+          <AppLink
             className="link"
             href="/attorney/professional?section=practice-areas"
           >
             Back to your application
-          </a>
+          </AppLink>
         </p>
       ) : null}
       <p className="xs subtle aw-lead">{APPROVAL_NOTE}</p>
@@ -152,16 +153,16 @@ export default async function PracticeAreasPage() {
             You choose practice areas in each jurisdiction where you hold a
             licence, so add your licence first.{" "}
             {applying ? (
-              <a
+              <AppLink
                 className="link"
                 href="/attorney/professional?section=credentials"
               >
                 Add a licence
-              </a>
+              </AppLink>
             ) : (
-              <a className="link" href="/attorney/compliance">
+              <AppLink className="link" href="/attorney/compliance">
                 See your licences
-              </a>
+              </AppLink>
             )}
           </Alert>
         ) : view.practiceAreas.length === 0 ? (

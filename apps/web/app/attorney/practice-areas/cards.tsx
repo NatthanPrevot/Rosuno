@@ -22,6 +22,7 @@ import type {
   RequestSummary,
   Subcategory,
 } from "../../../src/application/practice-areas.ts";
+import { AppLink } from "../../../src/presentation/app-link.tsx";
 import { StatusPill } from "../../../src/presentation/applicant-frame.tsx";
 import type { Tone } from "../../../src/presentation/design-system.tsx";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
@@ -332,13 +333,13 @@ export function PracticeAreaCards({
               !request.waitlist ? (
               <p className="xs muted">
                 Rosuno asks for a few details for this area.{" "}
-                <a
+                <AppLink
                   className="link"
                   href={verificationHref}
                   data-section-link=""
                 >
                   Add them in Verification &amp; documents
-                </a>
+                </AppLink>
               </p>
             ) : (
               <p className="xs muted">{state.note}</p>
@@ -429,21 +430,21 @@ export function PracticeAreaCards({
             ) : null}
             <div className="row rz-pa-acts">
               {editable ? (
-                <a
+                <AppLink
                   className="link xs"
                   href={`/attorney/practice-areas/requests/${request.id}`}
                 >
                   {request.state === "information_requested"
                     ? "Update and resubmit"
                     : "Documents and history"}
-                </a>
+                </AppLink>
               ) : request !== null ? (
-                <a
+                <AppLink
                   className="link xs"
                   href={`/attorney/practice-areas/requests/${request.id}`}
                 >
                   Open the request
-                </a>
+                </AppLink>
               ) : null}
             </div>
             {!readOnly &&

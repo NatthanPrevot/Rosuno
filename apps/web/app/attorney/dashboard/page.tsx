@@ -167,6 +167,7 @@ import {
 } from "../../../src/presentation/consultation-labels.ts";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Cluster,
   Text,
@@ -390,12 +391,12 @@ function ListingStatus({
                   : "Not listed yet: what’s left"}
             </span>
             {first === null || ready === null ? null : (
-              <a
+              <AppLink
                 className="link sm"
                 href={`/attorneys/${ready.attorneyId}?jurisdiction=${first.jurisdictionId}`}
               >
                 View your public profile
-              </a>
+              </AppLink>
             )}
           </div>
           {listed ? (
@@ -405,9 +406,12 @@ function ListingStatus({
           ) : summary.notListed.length === 0 ? (
             <p className="xs muted">
               Add the licence you practise under; Rosuno verifies it.{" "}
-              <a className="link" href="/attorney/professional#add-claims">
+              <AppLink
+                className="link"
+                href="/attorney/professional#add-claims"
+              >
                 Add a licence
-              </a>
+              </AppLink>
             </p>
           ) : null}
           {summary.notListed.length === 0 ? null : (
@@ -438,9 +442,9 @@ function ListingStatus({
                                 text.action === null ? null : (
                                   <>
                                     {" "}
-                                    <a className="link" href={text.href}>
+                                    <AppLink className="link" href={text.href}>
                                       {text.action}
-                                    </a>
+                                    </AppLink>
                                   </>
                                 )}
                               </span>
@@ -547,12 +551,12 @@ function QueueRow({
           requestHref={attorneyRequestPathFor(entry.id)}
         />
       ) : null}
-      <a
+      <AppLink
         className="btn btn-line btn-sm"
         href={attorneyRequestPathFor(entry.id)}
       >
         Review
-      </a>
+      </AppLink>
     </div>
   );
 }
@@ -561,7 +565,7 @@ function QueueRow({
 function ComingRow({ entry }: { readonly entry: ConsultationEntry }) {
   const state = ATTORNEY_STATE_LABELS[displayStateOf(entry)];
   return (
-    <a className="w-upr" href={attorneyConsultationPathFor(entry.id)}>
+    <AppLink className="w-upr" href={attorneyConsultationPathFor(entry.id)}>
       {entry.bookingStart === null ? null : (
         <LocalDateBadge timestamp={entry.bookingStart} />
       )}
@@ -576,7 +580,7 @@ function ComingRow({ entry }: { readonly entry: ConsultationEntry }) {
         <span className="xs muted ell">{consultationText(entry)}</span>
       </span>
       <span className="tag">{state.label}</span>
-    </a>
+    </AppLink>
   );
 }
 
@@ -617,12 +621,12 @@ function NextUp({ entry }: { readonly entry: ConsultationEntry }) {
             before the room opens it is shown disabled with the opening
             time. */}
         {active ? (
-          <a
+          <AppLink
             className="btn btn-ink btn-sm"
             href={`${attorneyConsultationPathFor(entry.id)}#room`}
           >
             Join
-          </a>
+          </AppLink>
         ) : (
           <>
             <button
@@ -633,12 +637,12 @@ function NextUp({ entry }: { readonly entry: ConsultationEntry }) {
             >
               Join
             </button>
-            <a
+            <AppLink
               className="btn btn-quiet btn-sm"
               href={attorneyConsultationPathFor(entry.id)}
             >
               Details
-            </a>
+            </AppLink>
           </>
         )}
         {active ? null : (
@@ -866,7 +870,7 @@ export default async function AttorneyDashboardPage({
         >
           <div className="seg w-segsm" role="group" aria-label="Period">
             {ACTIVITY_CHOICES.map((option) => (
-              <a
+              <AppLink
                 key={option}
                 className={option === choice ? "on" : undefined}
                 aria-current={option === choice ? "true" : undefined}
@@ -877,7 +881,7 @@ export default async function AttorneyDashboardPage({
                 }
               >
                 {ACTIVITY_CHOICE_LABELS[option]}
-              </a>
+              </AppLink>
             ))}
           </div>
           <ActivityPanel
@@ -969,9 +973,9 @@ export default async function AttorneyDashboardPage({
                         {NOTIFICATION_LABELS[entry.type]}
                       </span>
                     ) : (
-                      <a className="sm ell link" href={entry.linkPath}>
+                      <AppLink className="sm ell link" href={entry.linkPath}>
                         {NOTIFICATION_LABELS[entry.type]}
-                      </a>
+                      </AppLink>
                     )}
                   </span>
                   <span className="xs subtle num">
@@ -998,9 +1002,9 @@ export default async function AttorneyDashboardPage({
                     {unacknowledgedText(alerts.unacknowledged)}
                   </span>
                 </span>
-                <a className="link xs" href="/attorney/notifications">
+                <AppLink className="link xs" href="/attorney/notifications">
                   Notifications
-                </a>
+                </AppLink>
               </li>
               <li>
                 <span
@@ -1014,9 +1018,9 @@ export default async function AttorneyDashboardPage({
                     {openComplaintsText(alerts.openComplaints)}
                   </span>
                 </span>
-                <a className="link xs" href="/attorney/complaints">
+                <AppLink className="link xs" href="/attorney/complaints">
                   Reported problems
-                </a>
+                </AppLink>
               </li>
               {alerts.compliance === null ? (
                 <li>
@@ -1026,9 +1030,9 @@ export default async function AttorneyDashboardPage({
                       Your compliance records could not be read right now.
                     </span>
                   </span>
-                  <a className="link xs" href="/attorney/compliance">
+                  <AppLink className="link xs" href="/attorney/compliance">
                     Compliance
-                  </a>
+                  </AppLink>
                 </li>
               ) : (
                 <li>
@@ -1063,9 +1067,9 @@ export default async function AttorneyDashboardPage({
                     )}
                     <span className="xs muted">{COMPLIANCE_ALERT_NOTE}</span>
                   </span>
-                  <a className="link xs" href="/attorney/compliance">
+                  <AppLink className="link xs" href="/attorney/compliance">
                     Compliance
-                  </a>
+                  </AppLink>
                 </li>
               )}
             </ul>
@@ -1088,9 +1092,9 @@ export default async function AttorneyDashboardPage({
                       <span className="sm">{todo.title}</span>
                       <span className="xs muted">{todo.detail}</span>
                     </span>
-                    <a className="link sm" href={todo.href}>
+                    <AppLink className="link sm" href={todo.href}>
                       {todo.action}
-                    </a>
+                    </AppLink>
                   </div>
                 ))}
               </div>
@@ -1132,9 +1136,9 @@ export default async function AttorneyDashboardPage({
                     <span className="xs muted">{`${countText(availability.blackouts, "blackout", "blackouts")} in the same period.`}</span>
                   )}
                 </span>
-                <a className="link sm" href="/attorney/schedule/week">
+                <AppLink className="link sm" href="/attorney/schedule/week">
                   Week view
-                </a>
+                </AppLink>
               </div>
             </div>
           )}

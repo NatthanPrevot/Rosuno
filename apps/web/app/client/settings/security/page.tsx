@@ -31,7 +31,7 @@ import {
   ClientSettings,
   NotAvailableYet,
 } from "../../../../src/presentation/client-account.tsx";
-import { Alert } from "../../../../src/presentation/design-system.tsx";
+import { Alert, AppLink } from "../../../../src/presentation/design-system.tsx";
 import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
 import { SIGN_IN_SECURITY_NOTE } from "../../../../src/presentation/workspace-labels.ts";
 import { signOut } from "../../../sign-in/actions.ts";
@@ -54,12 +54,12 @@ export default async function ClientSecurityPage() {
           <p className="sm muted">
             Your settings are available only to their signed-in client.
           </p>
-          <a
+          <AppLink
             className="btn btn-ink"
             href="/sign-in?continuation=%2Fclient%2Fsettings%2Fsecurity"
           >
             Sign in
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );

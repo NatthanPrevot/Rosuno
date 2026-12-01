@@ -89,7 +89,11 @@ import { logRequestEvent } from "../../../../src/infrastructure/observability/re
 import { CLIENT_PAYMENT_SOURCES } from "../../../../src/infrastructure/payments/payment-adapter.ts";
 import { REQUEST_SOURCES } from "../../../../src/infrastructure/requests/consultation-request-adapter.ts";
 import { ClientPill } from "../../../../src/presentation/client-account.tsx";
-import { Alert, Text } from "../../../../src/presentation/design-system.tsx";
+import {
+  Alert,
+  AppLink,
+  Text,
+} from "../../../../src/presentation/design-system.tsx";
 import {
   CONSULTATION_STATE_TEXT,
   COULD_NOT_PROCEED_LABEL,
@@ -176,9 +180,9 @@ function StatusLayout({
 }
 
 const BACK = (
-  <a className="link sm" href="/client">
+  <AppLink className="link sm" href="/client">
     ← Back to your account
-  </a>
+  </AppLink>
 );
 
 // One fact of the design's side panel and decision rows.
@@ -217,12 +221,12 @@ export default async function RequestPage({
     return (
       <RequestFrame session={shell.session} title="Sign in to continue">
         <Text>Sign in to your client account to see your request.</Text>
-        <a
+        <AppLink
           className="btn btn-ink rz-rq-start"
           href={`/sign-in?continuation=%2Fclient%2Frequests%2F${encodeURIComponent(request)}`}
         >
           Sign in
-        </a>
+        </AppLink>
       </RequestFrame>
     );
   }
@@ -523,12 +527,12 @@ export default async function RequestPage({
               )}
               {decision.consultationId === null ? null : (
                 <div className="row l-g10-mt24-fwrwrap">
-                  <a
+                  <AppLink
                     className="btn btn-ink"
                     href={clientConsultationPathFor(decision.consultationId)}
                   >
                     Go to your consultation
-                  </a>
+                  </AppLink>
                 </div>
               )}
             </>
@@ -545,12 +549,12 @@ export default async function RequestPage({
               : DECISION_COULD_NOT_PROCEED}
           </Text>
           <div className="row l-g10-fwrwrap">
-            <a
+            <AppLink
               className="btn btn-line"
               href={`/client/intakes/${decision.intakeId}`}
             >
               {SELECT_AGAIN_LABEL}
-            </a>
+            </AppLink>
           </div>
         </div>
       ) : null}
@@ -588,12 +592,12 @@ export default async function RequestPage({
                   </Row>
                 )}
                 <div className="row l-g10-fwrwrap">
-                  <a
+                  <AppLink
                     className="btn btn-line btn-sm"
                     href={`/client/payments/${latest.id}`}
                   >
                     View payment receipt
-                  </a>
+                  </AppLink>
                 </div>
               </div>
             )}

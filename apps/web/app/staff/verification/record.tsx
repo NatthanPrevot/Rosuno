@@ -93,6 +93,7 @@ import { STAFF_PRACTICE_AREA_SOURCES } from "../../../src/infrastructure/staff/s
 import { AttorneyPortrait } from "../../../src/presentation/attorney-portrait.tsx";
 import {
   Alert,
+  AppLink,
   Disclosure,
   Status,
   Text,
@@ -726,9 +727,9 @@ export function ApplicationRecord({
                 <ul className="st-checks">
                   {steps.map((step) => (
                     <li key={step.label} data-done={String(step.done)}>
-                      <a className="st-link" href={step.href}>
+                      <AppLink className="st-link" href={step.href}>
                         {step.label}
-                      </a>
+                      </AppLink>
                       {": "}
                       {step.done === null
                         ? "needs jurisdiction-free access to see"
@@ -746,12 +747,12 @@ export function ApplicationRecord({
                     {listed === "ready" ? (
                       <>
                         {"yes. "}
-                        <a
+                        <AppLink
                           className="st-link"
                           href={`/attorneys/${view.attorneyId}?jurisdiction=${entry.jurisdictionId}`}
                         >
                           Open the public profile
-                        </a>
+                        </AppLink>
                       </>
                     ) : listed === "not-found" ? (
                       "no"
@@ -1201,12 +1202,12 @@ export function ApplicationRecord({
                         hint="The applicant reads this line with the request. To let them update this practice area's own details, also use its Request more information."
                       />
                     ) : null}
-                    <a
+                    <AppLink
                       className="st-link"
                       href={`/staff/verification/practice-areas/${record.id}`}
                     >
                       Open the full practice-area review
-                    </a>
+                    </AppLink>
                   </div>
                 </ItemRow>
               );

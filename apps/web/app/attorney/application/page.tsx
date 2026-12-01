@@ -94,6 +94,7 @@ import {
 import { AttorneyGate } from "../../../src/presentation/attorney-workspace.tsx";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Cluster,
   Text,
@@ -269,9 +270,9 @@ function Action({
   readonly children: ReactNode;
 }) {
   return (
-    <a className="btn btn-line btn-sm" href={href}>
+    <AppLink className="btn btn-line btn-sm" href={href}>
       {children}
-    </a>
+    </AppLink>
   );
 }
 

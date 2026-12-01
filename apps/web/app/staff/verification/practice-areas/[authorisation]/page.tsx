@@ -27,7 +27,10 @@ import {
   type RequestDocument,
 } from "../../../../../src/application/staff-practice-areas.ts";
 import { STAFF_PRACTICE_AREA_SOURCES } from "../../../../../src/infrastructure/staff/staff-practice-area-adapter.ts";
-import { Disclosure } from "../../../../../src/presentation/design-system.tsx";
+import {
+  AppLink,
+  Disclosure,
+} from "../../../../../src/presentation/design-system.tsx";
 import { DocumentTile } from "../../../../../src/presentation/document-tile.tsx";
 import { LocalTime } from "../../../../../src/presentation/local-time.tsx";
 import { RecordReference } from "../../../../../src/presentation/record-reference.tsx";
@@ -205,12 +208,12 @@ export default async function StaffPracticeAreaReviewPage({
             tone={view.status === "unavailable" ? "error" : "warning"}
             role={view.status === "unavailable" ? "alert" : "status"}
             links={
-              <a
+              <AppLink
                 className="btn btn-line btn-sm"
                 href="/staff/verification/practice-areas"
               >
                 Practice-area queue
-              </a>
+              </AppLink>
             }
           >
             {view.status === "unavailable"
@@ -272,24 +275,24 @@ export default async function StaffPracticeAreaReviewPage({
           {/* DEV-001 (hosted E2E D7): stays after a decided form is gone. */}
           <RecordedNotice />
           <div className="st-links st-reclinks">
-            <a
+            <AppLink
               className="btn btn-line btn-sm"
               href={`/staff/verification?record=${header.attorneyId}`}
             >
               Open the application
-            </a>
-            <a
+            </AppLink>
+            <AppLink
               className="btn btn-line btn-sm"
               href={`/staff/attorneys/${header.attorneyId}`}
             >
               Attorney record
-            </a>
-            <a
+            </AppLink>
+            <AppLink
               className="btn btn-quiet btn-sm"
               href={`/staff/catalog?area=${header.practiceAreaId}`}
             >
               {`${header.practiceArea} in the catalog`}
-            </a>
+            </AppLink>
           </div>
           <Block title="Actions">
             {actions.length === 0 ? (

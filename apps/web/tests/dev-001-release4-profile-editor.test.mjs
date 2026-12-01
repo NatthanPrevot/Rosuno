@@ -16,6 +16,7 @@ import { pathToFileURL } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -24,6 +25,9 @@ const codeOf = (source) =>
 
 const directory = mkdtempSync(join(tmpdir(), "rosuno-dev-001-editor-"));
 after(() => rmSync(directory, { recursive: true, force: true }));
+// DEV-001 release 6 (pass 17a): the interface's first-party link, linked to
+// the stand-ins of next/link and next/navigation (./app-link-fixture.mjs).
+const appLink = writeAppLink(directory);
 const jsxRuntime = import.meta.resolve("react/jsx-runtime");
 const react = import.meta.resolve("react");
 const loaded = new Map();
@@ -56,6 +60,11 @@ async function load(path) {
         return `${keyword}"${react}"`;
       }
       const target = new URL(specifier, new URL(path, appRoot));
+      if (
+        target.href === new URL("src/presentation/app-link.tsx", appRoot).href
+      ) {
+        return `${keyword}"${appLink}"`;
+      }
       if (specifier.endsWith(".tsx")) {
         const relative = target.pathname.slice(appRoot.pathname.length);
         imports.push(relative);

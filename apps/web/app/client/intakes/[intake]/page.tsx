@@ -81,6 +81,7 @@ import {
 } from "../../../../src/presentation/client-account.tsx";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Cluster,
   Heading,
@@ -155,9 +156,9 @@ function IntakeFrame({
 }
 
 const ALL_MATTERS = (
-  <a className="link sm" href="/client/intakes">
+  <AppLink className="link sm" href="/client/intakes">
     ← All legal matters
-  </a>
+  </AppLink>
 );
 
 // The saved answer to one question, in ordinary words.
@@ -615,9 +616,9 @@ export default async function ClientIntakePage({
           referrals.canSelect ? (
           <Alert tone="success" title="Your legal matter is ready">
             Continue with the attorney you chose; your request is reviewed next.{" "}
-            <a className="cx-link" href={selectionPath(continuation)}>
+            <AppLink className="cx-link" href={selectionPath(continuation)}>
               Continue with your selected attorney
-            </a>
+            </AppLink>
           </Alert>
         ) : (
           <Alert tone="information" title="Then continue with your attorney">
@@ -640,12 +641,12 @@ export default async function ClientIntakePage({
       <SitePage session={shell.session} signOut={signOut}>
         <ClientGate heading="Sign in to continue">
           <p className="sm muted">Sign in to see your legal matter.</p>
-          <a
+          <AppLink
             className="btn btn-ink"
             href={`/sign-in?continuation=%2Fclient%2Fintakes%2F${encodeURIComponent(intake)}`}
           >
             Sign in
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );

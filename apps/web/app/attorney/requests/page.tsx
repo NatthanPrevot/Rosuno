@@ -59,6 +59,7 @@ import {
 } from "../../../src/presentation/attorney-workspace.tsx";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Cluster,
   Text,
@@ -101,7 +102,7 @@ function RequestRow({ entry }: { readonly entry: QueueEntry }) {
   const instant = entry.path === "instant";
   const respondBy = respondByOf(entry.decideBy, entry.slotStart);
   return (
-    <a
+    <AppLink
       className={instant ? "w-lrow u" : "w-lrow"}
       href={attorneyRequestPathFor(entry.id)}
     >
@@ -143,7 +144,7 @@ function RequestRow({ entry }: { readonly entry: QueueEntry }) {
           )}
         </span>
       </span>
-    </a>
+    </AppLink>
   );
 }
 
@@ -153,7 +154,7 @@ function RequestRow({ entry }: { readonly entry: QueueEntry }) {
 function ResolvedRow({ entry }: { readonly entry: ResolvedEntry }) {
   const outcome = RESOLVED_OUTCOME_LABELS[entry.outcome];
   return (
-    <a className="w-lrow" href={attorneyRequestPathFor(entry.id)}>
+    <AppLink className="w-lrow" href={attorneyRequestPathFor(entry.id)}>
       <ModalityTile modality={entry.modality} urgent={false} />
       <span className="col grow l-g1-minw0">
         <span className="row between l-g8">
@@ -182,7 +183,7 @@ function ResolvedRow({ entry }: { readonly entry: ResolvedEntry }) {
           )}
         </span>
       </span>
-    </a>
+    </AppLink>
   );
 }
 

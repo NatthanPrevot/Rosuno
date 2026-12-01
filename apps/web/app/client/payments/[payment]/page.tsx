@@ -29,7 +29,7 @@ import {
   ClientPill,
   NotAvailableYet,
 } from "../../../../src/presentation/client-account.tsx";
-import { Alert } from "../../../../src/presentation/design-system.tsx";
+import { Alert, AppLink } from "../../../../src/presentation/design-system.tsx";
 import {
   LocalTime,
   LocalZoneLabel,
@@ -107,12 +107,12 @@ export default async function PaymentReceiptPage({
           <p className="sm muted">
             Sign in to your client account to see your payment receipt.
           </p>
-          <a
+          <AppLink
             className="btn btn-ink"
             href={`/sign-in?continuation=%2Fclient%2Fpayments%2F${encodeURIComponent(payment)}`}
           >
             Sign in
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );
@@ -144,9 +144,9 @@ export default async function PaymentReceiptPage({
             Your payment receipt could not be shown right now. Please try again
             later.
           </Alert>
-          <a className="link sm" href="/client/payments">
+          <AppLink className="link sm" href="/client/payments">
             ← All payments
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );
@@ -156,9 +156,9 @@ export default async function PaymentReceiptPage({
   return (
     <SitePage session={shell.session} signOut={signOut}>
       <ClientAccount area="payments" heading="Payment receipt">
-        <a className="link sm" href="/client/payments">
+        <AppLink className="link sm" href="/client/payments">
           ← All payments
-        </a>
+        </AppLink>
         <section
           className="cx-card l-mt12-p22-24"
           aria-labelledby="receipt-title"
@@ -191,12 +191,12 @@ export default async function PaymentReceiptPage({
             </PriceRow>
           </div>
           <div className="row l-g10-mt16-fwrwrap">
-            <a
+            <AppLink
               className="btn btn-line btn-sm"
               href={`/client/requests/${receipt.requestId}`}
             >
               Back to the request
-            </a>
+            </AppLink>
           </div>
         </section>
         <section

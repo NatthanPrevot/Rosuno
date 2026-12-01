@@ -16,6 +16,7 @@ import {
 } from "../../src/application/sign-in-continuation.ts";
 import {
   Alert,
+  AppLink,
   Button,
   Choice,
   Columns,
@@ -344,13 +345,13 @@ function SignUpForm({
                   label={
                     <>
                       I agree to the{" "}
-                      <a className="link sm" href="/terms">
+                      <AppLink className="link sm" href="/terms">
                         Terms
-                      </a>{" "}
+                      </AppLink>{" "}
                       and{" "}
-                      <a className="link sm" href="/privacy">
+                      <AppLink className="link sm" href="/privacy">
                         Privacy notice
-                      </a>{" "}
+                      </AppLink>{" "}
                       <span className="ph">[final text pending counsel]</span>
                     </>
                   }

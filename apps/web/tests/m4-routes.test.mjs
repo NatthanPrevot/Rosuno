@@ -206,6 +206,7 @@ write(
     {
       react,
       "react/jsx-runtime": jsxRuntime,
+      "./app-link.tsx": appLink,
       "./design-system.tsx": target("design-system.mjs"),
       "./step-continue.tsx": target("step-continue.mjs"),
     },
@@ -228,6 +229,7 @@ write(
     ),
     {
       "react/jsx-runtime": jsxRuntime,
+      "./app-link.tsx": appLink,
       "./attorney-portrait.tsx": target("attorney-portrait.mjs"),
       "./completion-labels.ts": real("src/presentation/completion-labels.ts"),
       "./discovery-labels.ts": real("src/presentation/discovery-labels.ts"),
@@ -273,6 +275,7 @@ write(
     transpile(read("src/presentation/attorney-card.tsx"), "attorney-card.tsx"),
     {
       "react/jsx-runtime": jsxRuntime,
+      "./app-link.tsx": appLink,
       "./attorney-portrait.tsx": target("attorney-portrait.mjs"),
       "./discovery-labels.ts": real("src/presentation/discovery-labels.ts"),
       "./local-time.tsx": target("local-time.mjs"),
@@ -358,6 +361,8 @@ write(
     transpile(read("app/attorney/practice-areas/cards.tsx"), "cards.tsx"),
     {
       "react/jsx-runtime": jsxRuntime,
+      // DEV-001 release 6 (pass 17a): the first-party link.
+      "../../../src/presentation/app-link.tsx": appLink,
       "../../../src/presentation/applicant-frame.tsx": target(
         "applicant-frame.mjs",
       ),
@@ -474,6 +479,7 @@ write(
     {
       react,
       "react/jsx-runtime": jsxRuntime,
+      "./app-link.tsx": appLink,
       "./design-system.tsx": target("design-system.mjs"),
     },
   ),
@@ -692,6 +698,8 @@ write(
     transpile(read("app/staff/verification/[attorney]/page.tsx"), "page.tsx"),
     {
       "react/jsx-runtime": jsxRuntime,
+      // DEV-001 release 6 (pass 17a): the first-party link.
+      "../../../../src/presentation/app-link.tsx": appLink,
       "next/server": target("next-server.mjs"),
       "../../../../src/application/staff-verification.ts": real(
         "src/application/staff-verification.ts",

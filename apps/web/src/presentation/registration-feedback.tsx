@@ -175,6 +175,10 @@ export function RegistrationSent({
   readonly resend: ResendAction;
   readonly onUseDifferentEmail: () => void;
 }) {
+  // DEV-001 release 6 (pass 17a): the way back to the request stays a plain
+  // anchor, a full navigation on purpose: the account was confirmed in
+  // another tab, so every session-aware frame of the next page is drawn
+  // afresh.
   const resume = attorney ? null : selectionContinuationOf(continuation);
   return (
     <div className="rz-auth-sent">

@@ -45,6 +45,7 @@ import {
 } from "../../../src/presentation/consultation-labels.ts";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Cluster,
   Text,
@@ -165,7 +166,7 @@ export default async function AttorneyConsultationsPage() {
               at: entry.bookingStart,
               row: (
                 <div className="w-cr">
-                  <a
+                  <AppLink
                     className="w-crh"
                     href={attorneyConsultationPathFor(entry.id)}
                   >
@@ -197,7 +198,7 @@ export default async function AttorneyConsultationsPage() {
                     </span>
                     <Pill tone={state.tone}>{state.label}</Pill>
                     <RowChevron />
-                  </a>
+                  </AppLink>
                   {/* DEV-001 pass 10 (PASS3 N-C5): Join once the server
                       reports the window open, else disabled with when it
                       opens. */}

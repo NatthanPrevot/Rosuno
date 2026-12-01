@@ -63,6 +63,7 @@ import {
 } from "../../../src/presentation/attorney-workspace.tsx";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Cluster,
   Text,
@@ -374,12 +375,12 @@ export default async function AttorneyCompliancePage() {
                 ) : listed.length === 0 ? (
                   <>
                     {"Clients can’t find you in the directory yet. "}
-                    <a
+                    <AppLink
                       className="link"
                       href="/attorney/dashboard#dashboard-listing"
                     >
                       See what’s missing
-                    </a>
+                    </AppLink>
                   </>
                 ) : (
                   `Listed in ${listed
@@ -430,9 +431,12 @@ export default async function AttorneyCompliancePage() {
               // the Public profile page.
               setup.stage === "approved" && setup.canAddClaims === true ? (
                 <p className="sm">
-                  <a className="link" href="/attorney/professional#add-claims">
+                  <AppLink
+                    className="link"
+                    href="/attorney/professional#add-claims"
+                  >
                     Add a licence
-                  </a>
+                  </AppLink>
                   {
                     " for another jurisdiction. Where you're listed now doesn't change."
                   }
@@ -474,9 +478,12 @@ export default async function AttorneyCompliancePage() {
             more={
               setup.stage === "approved" && setup.canAddClaims === true ? (
                 <p className="sm">
-                  <a className="link" href="/attorney/professional#add-claims">
+                  <AppLink
+                    className="link"
+                    href="/attorney/professional#add-claims"
+                  >
                     Add insurance
-                  </a>
+                  </AppLink>
                   {" for a newly licensed jurisdiction."}
                 </p>
               ) : undefined
@@ -586,9 +593,9 @@ export default async function AttorneyCompliancePage() {
               ))
             )}
             <li className="aw-crlink">
-              <a className="link xs" href="/attorney/practice-areas">
+              <AppLink className="link xs" href="/attorney/practice-areas">
                 Manage practice areas
-              </a>
+              </AppLink>
             </li>
           </StatusCard>
           <StatusCard

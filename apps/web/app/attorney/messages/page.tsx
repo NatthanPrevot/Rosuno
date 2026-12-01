@@ -38,6 +38,7 @@ import {
 import { ATTORNEY_STATE_LABELS } from "../../../src/presentation/consultation-labels.ts";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Cluster,
   Text,
@@ -70,7 +71,7 @@ function ThreadRow({ thread }: { readonly thread: MessageThread }) {
   const state = ATTORNEY_STATE_LABELS[thread.consultationState];
   const messaging = MESSAGING_STATUS_LABELS[thread.messaging];
   return (
-    <a
+    <AppLink
       className="w-th"
       href={attorneyConsultationPathFor(thread.consultationId)}
     >
@@ -106,7 +107,7 @@ function ThreadRow({ thread }: { readonly thread: MessageThread }) {
           )}
         </span>
       </span>
-    </a>
+    </AppLink>
   );
 }
 

@@ -44,7 +44,7 @@ import { SUPABASE_SERVER_SESSION_SOURCE } from "../../src/infrastructure/identit
 import { logRequestEvent } from "../../src/infrastructure/observability/request-log.ts";
 import { ATTORNEY_PHOTO_SOURCES } from "../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import { AttorneyCard } from "../../src/presentation/attorney-card.tsx";
-import { Alert } from "../../src/presentation/design-system.tsx";
+import { Alert, AppLink } from "../../src/presentation/design-system.tsx";
 import { DirectoryFilters } from "../../src/presentation/directory-filters.tsx";
 import {
   CHOOSE_PROMPT,
@@ -135,7 +135,7 @@ function chipsOf(
 function Breadcrumbs() {
   return (
     <nav className="crumbs" aria-label="Breadcrumb">
-      <a href="/">Home</a>
+      <AppLink href="/">Home</AppLink>
       <span aria-hidden="true">/</span>
       <span className="l-cink" aria-current="page">
         Find an attorney
@@ -178,10 +178,10 @@ function Heading() {
         </h1>
         <p className="sm muted">{DIRECTORY_NOTE}</p>
       </div>
-      <a className="link sm" href="/client/intakes">
+      <AppLink className="link sm" href="/client/intakes">
         <CompassIcon />
         Help me find an attorney
-      </a>
+      </AppLink>
     </div>
   );
 }
@@ -270,9 +270,9 @@ export default async function FindAnAttorneyPage({
           <div className="panel stack l-mt18-p48-aicenter-tacenter">
             <p className="h3 l-fs22-mt16">{NO_JURISDICTIONS}</p>
             <div className="row l-g8-mt20">
-              <a className="btn btn-line" href="/client/intakes">
+              <AppLink className="btn btn-line" href="/client/intakes">
                 Help me find an attorney
-              </a>
+              </AppLink>
             </div>
           </div>
         ) : (
@@ -335,7 +335,7 @@ export default async function FindAnAttorneyPage({
                   <span>Licensed in {jurisdiction.name}</span>
                 </span>
                 {chips.map((chip) => (
-                  <a
+                  <AppLink
                     className="tok l-h28-fs12_5"
                     key={chip.href}
                     href={chip.href}
@@ -345,15 +345,15 @@ export default async function FindAnAttorneyPage({
                     <span className="x" aria-hidden="true">
                       <CloseIcon />
                     </span>
-                  </a>
+                  </AppLink>
                 ))}
                 {chips.length === 0 ? null : (
-                  <a
+                  <AppLink
                     className="link sm"
                     href={`/find-an-attorney?jurisdiction=${jurisdiction.id}`}
                   >
                     Clear all
-                  </a>
+                  </AppLink>
                 )}
               </div>
               <span className="xs subtle">{ORDER_LABEL}</span>
@@ -376,7 +376,7 @@ export default async function FindAnAttorneyPage({
                   </p>
                 </div>
                 <div className="row l-g8">
-                  <a
+                  <AppLink
                     className="btn btn-ink"
                     href={directoryPathOf({
                       ...context,
@@ -385,10 +385,10 @@ export default async function FindAnAttorneyPage({
                     })}
                   >
                     Show open times
-                  </a>
-                  <a className="btn btn-line" href="/client/intakes">
+                  </AppLink>
+                  <AppLink className="btn btn-line" href="/client/intakes">
                     Help me find an attorney
-                  </a>
+                  </AppLink>
                 </div>
               </div>
             ) : results.entries.length === 0 ? (
@@ -418,15 +418,15 @@ export default async function FindAnAttorneyPage({
                   more and we’ll narrow things down with you.
                 </p>
                 <div className="row l-g8-mt20">
-                  <a
+                  <AppLink
                     className="btn btn-ink"
                     href={`/find-an-attorney?jurisdiction=${jurisdiction.id}`}
                   >
                     Clear filters
-                  </a>
-                  <a className="btn btn-line" href="/client/intakes">
+                  </AppLink>
+                  <AppLink className="btn btn-line" href="/client/intakes">
                     Help me find an attorney
-                  </a>
+                  </AppLink>
                 </div>
               </div>
             ) : (
@@ -469,7 +469,7 @@ export default async function FindAnAttorneyPage({
             results.nextPage === null ? null : (
               <nav className="row l-mt22-g24 rz-pager" aria-label="Pages">
                 {results.previousPage === null ? null : (
-                  <a
+                  <AppLink
                     className="btn btn-line btn-sm"
                     href={directoryPathOf({
                       ...context,
@@ -477,10 +477,10 @@ export default async function FindAnAttorneyPage({
                     })}
                   >
                     Previous page
-                  </a>
+                  </AppLink>
                 )}
                 {results.nextPage === null ? null : (
-                  <a
+                  <AppLink
                     className="btn btn-line btn-sm"
                     href={directoryPathOf({
                       ...context,
@@ -488,7 +488,7 @@ export default async function FindAnAttorneyPage({
                     })}
                   >
                     Next page
-                  </a>
+                  </AppLink>
                 )}
               </nav>
             )}

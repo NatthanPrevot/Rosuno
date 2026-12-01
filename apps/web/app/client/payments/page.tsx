@@ -30,7 +30,7 @@ import {
   ClientGate,
   ClientPill,
 } from "../../../src/presentation/client-account.tsx";
-import { Alert } from "../../../src/presentation/design-system.tsx";
+import { Alert, AppLink } from "../../../src/presentation/design-system.tsx";
 import {
   PAYMENT_STATE_LABELS,
   PAYMENT_STATUS_NOTE,
@@ -72,12 +72,12 @@ export default async function ClientPaymentsPage({
           <p className="sm muted">
             Your payments are available only to their signed-in client.
           </p>
-          <a
+          <AppLink
             className="btn btn-ink"
             href="/sign-in?continuation=%2Fclient%2Fpayments"
           >
             Sign in
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );
@@ -136,9 +136,12 @@ export default async function ClientPaymentsPage({
               No payments yet
             </h2>
             <p className="sm muted l-mt4-mw460">{NO_PAYMENTS}</p>
-            <a className="btn btn-ink btn-sm l-mt16" href="/find-an-attorney">
+            <AppLink
+              className="btn btn-ink btn-sm l-mt16"
+              href="/find-an-attorney"
+            >
               Find an attorney
-            </a>
+            </AppLink>
           </section>
         ) : (
           <>
@@ -167,7 +170,7 @@ export default async function ClientPaymentsPage({
                 );
                 return (
                   <li key={payment.id}>
-                    <a
+                    <AppLink
                       className="cx-card l-dflex-w100pc-p16-20-g12-aicenter-j-730d17 rz-cx-row"
                       href={`/client/payments/${payment.id}`}
                     >
@@ -189,7 +192,7 @@ export default async function ClientPaymentsPage({
                         </span>
                         <ClientPill tone={state.tone}>{state.label}</ClientPill>
                       </span>
-                    </a>
+                    </AppLink>
                   </li>
                 );
               })}
@@ -200,20 +203,20 @@ export default async function ClientPaymentsPage({
         {paged ? (
           <div className="row l-g8 l-mt14">
             {view.pager.page > 1 ? (
-              <a
+              <AppLink
                 className="btn btn-line btn-sm"
                 href={pageHref(view.pager.page - 1)}
               >
                 Show newer payments
-              </a>
+              </AppLink>
             ) : null}
             {view.pager.hasNext ? (
-              <a
+              <AppLink
                 className="btn btn-line btn-sm"
                 href={pageHref(view.pager.page + 1)}
               >
                 Show older payments
-              </a>
+              </AppLink>
             ) : null}
           </div>
         ) : null}

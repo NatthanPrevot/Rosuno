@@ -44,7 +44,7 @@ import {
   CLIENT_STATE_LABELS,
   modalityText,
 } from "../../../src/presentation/consultation-labels.ts";
-import { Alert } from "../../../src/presentation/design-system.tsx";
+import { Alert, AppLink } from "../../../src/presentation/design-system.tsx";
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../sign-in/actions.ts";
 import { ReportForm } from "./forms.tsx";
@@ -72,12 +72,12 @@ export default async function ClientComplaintsPage({
       <SitePage session={shell.session} signOut={signOut}>
         <ClientGate heading="Sign in to continue">
           <p className="sm muted">Sign in to report a problem.</p>
-          <a
+          <AppLink
             className="btn btn-ink"
             href="/sign-in?continuation=%2Fclient%2Fcomplaints"
           >
             Sign in
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );
@@ -226,12 +226,12 @@ export default async function ClientComplaintsPage({
                           <p className="cx-quote">{`What you described: ${entry.statement}`}</p>
                         )}
                         {entry.consultationId === null ? null : (
-                          <a
+                          <AppLink
                             className="cx-link"
                             href={`/client/consultations/${entry.consultationId}`}
                           >
                             Open the consultation
-                          </a>
+                          </AppLink>
                         )}
                       </div>
                     )}

@@ -22,6 +22,7 @@ import {
 } from "../../../../src/presentation/attorney-request-labels.ts";
 import {
   Alert,
+  AppLink,
   Button,
   Cluster,
   Stack,
@@ -121,9 +122,9 @@ export function InlineDecision({
       <Outcome state={acceptState} />
       <Outcome state={declineState} />
       {decided ? (
-        <a className="btn btn-line btn-sm" href={requestHref}>
+        <AppLink className="btn btn-line btn-sm" href={requestHref}>
           Open the request
-        </a>
+        </AppLink>
       ) : confirming ? (
         <div
           className="w-cconf aw-confirm"

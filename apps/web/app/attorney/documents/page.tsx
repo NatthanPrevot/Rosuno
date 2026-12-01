@@ -35,6 +35,7 @@ import {
 } from "../../../src/presentation/attorney-workspace.tsx";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Cluster,
   Text,
@@ -161,12 +162,12 @@ export default async function AttorneyDocumentsPage() {
                 >
                   {sharingLabel(document.sharing, document.mine)}
                 </Pill>
-                <a
+                <AppLink
                   className="link sm"
                   href={attorneyConsultationPathFor(document.consultationId)}
                 >
                   Open the consultation
-                </a>
+                </AppLink>
               </div>
             </div>
           ))}

@@ -45,6 +45,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { AppLink } from "./app-link.tsx";
 import { Alert } from "./design-system.tsx";
 import { formHasUnsavedChanges } from "./step-continue.tsx";
 
@@ -322,11 +323,11 @@ export function SectionAutosave({ scopeId }: { readonly scopeId: string }) {
             </button>
           ) : null}
           {shown.href === null ? null : (
-            <a className="link sm" href={shown.href}>
+            <AppLink className="link sm" href={shown.href}>
               {shown.kind === "pending"
                 ? "Continue without it"
                 : "Continue without saving"}
-            </a>
+            </AppLink>
           )}
           <button
             type="button"

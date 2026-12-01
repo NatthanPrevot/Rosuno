@@ -16,6 +16,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 
 import { reviewDayOf } from "../src/application/consultation-request.ts";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -30,6 +31,9 @@ const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 const directory = mkdtempSync(join(tmpdir(), "rosuno-dev-001-pass10-"));
 after(() => rmSync(directory, { recursive: true, force: true }));
+// DEV-001 release 6 (pass 17a): the interface's first-party link, linked to
+// the stand-ins of next/link and next/navigation (./app-link-fixture.mjs).
+const appLink = writeAppLink(directory);
 const STANDINS = {
   // The viewer's zone is only named after hydration; a server render never
   // asks for it.
@@ -80,6 +84,9 @@ async function loadModule(path) {
         const file = `${specifier.replace(/[^a-z]/g, "_")}.mjs`;
         writeFileSync(join(directory, file), STANDINS[specifier]);
         return `${keyword}"${pathToFileURL(join(directory, file)).href}"`;
+      }
+      if (specifier === "./app-link.tsx") {
+        return `${keyword}"${appLink}"`;
       }
       throw new Error(`unexpected import ${specifier}`);
     },
@@ -443,6 +450,8 @@ test("P10-6. 'N pending' beside My consultations: the client layout's one open-r
 test("P10-7. consultation rows offer Join once the server reports the window open (ready) or the consultation live, to the consultation page's room; before that a disabled Join described by when it opens (in the viewer's zone); client rows only while upcoming", async () => {
   // The component is a server module; its one import (LocalTime) is the
   // stand-in below, which shows the UTC fallback the real one renders first.
+  // DEV-001 release 6 (pass 17a): and the first-party link of its Join,
+  // linked as written.
   const source = read("src/presentation/join-window.tsx");
   assert.doesNotMatch(source, /^"use client"/);
   const output = ts.transpileModule(source, {
@@ -464,6 +473,7 @@ test("P10-7. consultation rows offer Join once the server reports the window ope
     out,
     output.outputText
       .replace('"./local-time.tsx"', `"${pathToFileURL(standIn).href}"`)
+      .replace('"./app-link.tsx"', `"${appLink}"`)
       .replace(
         '"react/jsx-runtime"',
         `"${import.meta.resolve("react/jsx-runtime")}"`,

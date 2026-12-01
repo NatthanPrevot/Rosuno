@@ -71,6 +71,7 @@ import {
 } from "../../../src/presentation/communication-labels.ts";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Cluster,
   Text,
@@ -150,9 +151,9 @@ function CenterRows({
           <div className="aw-row-acts">
             {entry.linkPath === null ||
             (readOnly && entry.linkPath !== SUSPENDED_LINK) ? null : (
-              <a className="link sm" href={entry.linkPath}>
+              <AppLink className="link sm" href={entry.linkPath}>
                 {OPEN_NOTIFICATION_LABEL}
-              </a>
+              </AppLink>
             )}
             {!readOnly &&
             entry.acknowledgementRequired &&

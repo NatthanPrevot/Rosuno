@@ -1126,6 +1126,8 @@ test("12. presentation reaches application state only through application module
     "../src/infrastructure/discovery/discovery-adapter.ts",
     "../src/infrastructure/identity/server-session-source.ts",
     "../src/infrastructure/professional/attorney-photo-adapter.ts",
+    // DEV-001 release 6 (pass 17a): the interface's one first-party link.
+    "../src/presentation/app-link.tsx",
     "../src/presentation/appearance/registry.ts",
     "../src/presentation/appearance/slot.tsx",
     "../src/presentation/attorney-card.tsx",

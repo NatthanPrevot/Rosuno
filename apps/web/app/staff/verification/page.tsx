@@ -54,7 +54,7 @@ import {
   type QueueStageTab,
 } from "../../../src/application/staff-verification.ts";
 import { STAFF_VERIFICATION_SOURCES } from "../../../src/infrastructure/staff/staff-verification-adapter.ts";
-import { Alert } from "../../../src/presentation/design-system.tsx";
+import { Alert, AppLink } from "../../../src/presentation/design-system.tsx";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import {
   RecordSide,
@@ -185,12 +185,12 @@ export default async function StaffVerificationQueuePage({
             tone="neutral"
             role="status"
             links={
-              <a
+              <AppLink
                 className="btn btn-ink btn-sm"
                 href="/sign-in?continuation=%2Fstaff%2Fverification"
               >
                 Sign in
-              </a>
+              </AppLink>
             }
           >
             Verification review is available only to signed-in staff with the
@@ -213,9 +213,9 @@ export default async function StaffVerificationQueuePage({
             tone="warning"
             role="status"
             links={
-              <a className="btn btn-line btn-sm" href="/staff">
+              <AppLink className="btn btn-line btn-sm" href="/staff">
                 Other staff tools
-              </a>
+              </AppLink>
             }
           >
             This account does not hold current verification access. A staff
@@ -274,7 +274,7 @@ export default async function StaffVerificationQueuePage({
           <div className="st-ph">
             <nav className="w-tabs st-tabs" aria-label="Applications by status">
               {QUEUE_TAB_ORDER.map((tab) => (
-                <a
+                <AppLink
                   key={tab}
                   className={tab === view.tab ? "w-tb on" : "w-tb"}
                   aria-current={tab === view.tab ? "page" : undefined}
@@ -284,7 +284,7 @@ export default async function StaffVerificationQueuePage({
                   {view.counts === null ? null : (
                     <span className="num">{view.counts[tab]}</span>
                   )}
-                </a>
+                </AppLink>
               ))}
             </nav>
             <span className="grow"></span>
@@ -341,9 +341,9 @@ export default async function StaffVerificationQueuePage({
                   <Empty
                     title="There is nothing on this page of the queue."
                     note={
-                      <a className="st-link" href="/staff/verification">
+                      <AppLink className="st-link" href="/staff/verification">
                         Show the first page
-                      </a>
+                      </AppLink>
                     }
                   />
                 ) : null}

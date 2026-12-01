@@ -46,7 +46,7 @@ import {
 } from "../../../../src/application/finance-workspace.ts";
 import { staffConsultationPathFor } from "../../../../src/application/consultation-outcomes.ts";
 import { FINANCE_SOURCES } from "../../../../src/infrastructure/payments/payment-adapter.ts";
-import { Table } from "../../../../src/presentation/design-system.tsx";
+import { AppLink, Table } from "../../../../src/presentation/design-system.tsx";
 import { severityLabelOf } from "../../../../src/presentation/exception-labels.ts";
 import { codeWordsOf } from "../../../../src/presentation/operations-labels.ts";
 import { REQUEST_STATE_LABELS } from "../../../../src/presentation/request-labels.ts";
@@ -177,13 +177,13 @@ export default async function FinancePaymentPage({
               consultationId === null ? (
                 requestText
               ) : (
-                <a
+                <AppLink
                   key="request"
                   className="link"
                   href={staffConsultationPathFor(consultationId)}
                 >
                   {requestText}
-                </a>
+                </AppLink>
               ),
             ],
             ...(parties === null || parties.requestId !== payment.requestId
@@ -196,13 +196,13 @@ export default async function FinancePaymentPage({
               : ([
                   [
                     "Consultation",
-                    <a
+                    <AppLink
                       key="consultation"
                       className="link"
                       href={staffConsultationPathFor(consultationId)}
                     >
                       Open the consultation record
-                    </a>,
+                    </AppLink>,
                   ],
                 ] as const)),
             [

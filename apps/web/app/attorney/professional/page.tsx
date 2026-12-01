@@ -202,6 +202,7 @@ import {
 } from "../../../src/presentation/attorney-workspace.tsx";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Cluster,
   Disclosure,
@@ -591,13 +592,13 @@ function VerificationSection({
           <Alert tone="information" title="Choose your practice areas first">
             Anything Rosuno asks for your practice areas appears here once
             you&apos;ve chosen them.{" "}
-            <a
+            <AppLink
               className="link"
               href={sectionHref("practice-areas")}
               data-section-link=""
             >
               Choose your practice areas
-            </a>
+            </AppLink>
           </Alert>
         )
       ) : asking.length === 0 ? (
@@ -663,12 +664,12 @@ function VerificationSection({
                     {view === null ? (
                       <p className="xs muted">
                         Your documents can&apos;t be shown right now.{" "}
-                        <a
+                        <AppLink
                           className="link"
                           href={`/attorney/practice-areas/requests/${draft.id}`}
                         >
                           Open the request
-                        </a>
+                        </AppLink>
                       </p>
                     ) : (
                       <>
@@ -715,12 +716,12 @@ function VerificationSection({
                           <DocumentUploadForm request={draft.id} />
                         ) : null}
                         {view.documents.length === 0 ? null : (
-                          <a
+                          <AppLink
                             className="link xs"
                             href={`/attorney/practice-areas/requests/${draft.id}`}
                           >
                             Remove or replace a document
-                          </a>
+                          </AppLink>
                         )}
                       </>
                     )}
@@ -859,9 +860,9 @@ function ApplicationWizard({
           <>
             While Rosuno reviews your application, prepare your headline,
             biography, photo, fees and hours in your{" "}
-            <a className="link" href="/attorney/application#prepare">
+            <AppLink className="link" href="/attorney/application#prepare">
               workspace
-            </a>
+            </AppLink>
             . Nothing is shown to clients until you&apos;re approved and listed.
           </>
         ) : (
@@ -944,13 +945,13 @@ function ApplicationWizard({
             Your photo, headline and biography aren&apos;t part of the
             application. Prepare them in your workspace whenever you like;
             clients see them only once you&apos;re approved and listed.{" "}
-            <a
+            <AppLink
               className="link"
               href="/attorney/application#prepare"
               data-section-link=""
             >
               Prepare your profile
-            </a>
+            </AppLink>
           </p>
         </>
       ) : null}
@@ -1177,9 +1178,9 @@ function ApplicationWizard({
           {areas.status !== "ready" ? (
             <Text tone="muted">
               Your practice areas can&apos;t be shown right now.{" "}
-              <a className="link" href="/attorney/practice-areas">
+              <AppLink className="link" href="/attorney/practice-areas">
                 Open your practice areas
-              </a>
+              </AppLink>
             </Text>
           ) : (
             <>
@@ -1191,13 +1192,13 @@ function ApplicationWizard({
                     You choose practice areas in each jurisdiction where you
                     hold a licence, so add your licence first. Then every
                     practice area Rosuno offers there is yours to choose.{" "}
-                    <a
+                    <AppLink
                       className="link"
                       href={sectionHref("credentials")}
                       data-section-link=""
                     >
                       Add a licence
-                    </a>
+                    </AppLink>
                   </Alert>
                 ) : areas.practiceAreas.length === 0 ? (
                   <Alert tone="information" title="Not available yet">
@@ -1257,9 +1258,9 @@ function ApplicationWizard({
                       : `${account.name} · ${account.email}`}
                   </span>
                 </span>
-                <a className="link sm" href="/account">
+                <AppLink className="link sm" href="/account">
                   View
-                </a>
+                </AppLink>
               </li>
             )}
             {(
@@ -1320,13 +1321,13 @@ function ApplicationWizard({
                   <span className="sm l-fw600">{label}</span>
                   <span className="sm muted">{value}</span>
                 </span>
-                <a
+                <AppLink
                   className="link sm"
                   href={sectionHref(section)}
                   data-section-link=""
                 >
                   {view.editable ? "Edit" : "View"}
-                </a>
+                </AppLink>
               </li>
             ))}
           </ul>
@@ -1358,13 +1359,13 @@ function ApplicationWizard({
                     .map((d) => `${d.practiceArea} (${d.jurisdiction})`)
                     .join(", ")}
                   .{" "}
-                  <a
+                  <AppLink
                     className="link"
                     href={sectionHref("verification")}
                     data-section-link=""
                   >
                     Finish them
-                  </a>
+                  </AppLink>
                 </Alert>
               ) : areasReady.status === "ready" ||
                 areasReady.status === "unavailable" ? (
@@ -1376,13 +1377,13 @@ function ApplicationWizard({
               ) : (
                 <Alert tone="information" title="Choose a practice area first">
                   Your application needs at least one practice area.{" "}
-                  <a
+                  <AppLink
                     className="link"
                     href={sectionHref("practice-areas")}
                     data-section-link=""
                   >
                     Choose your practice areas
-                  </a>
+                  </AppLink>
                   .
                 </Alert>
               )}
@@ -1460,12 +1461,12 @@ function WaitlistWarning({
       <ul className="rz-ap-waitlist">
         {drafts.map((draft) => (
           <li key={draft.id}>
-            <a
+            <AppLink
               className="link sm"
               href={`/attorney/practice-areas/requests/${draft.id}`}
             >
               {`${draft.practiceArea} (${draft.jurisdiction})`}
-            </a>
+            </AppLink>
           </li>
         ))}
       </ul>
@@ -1510,9 +1511,9 @@ function ListingGaps({
               {text.href === null || text.action === null ? null : (
                 <>
                   {" "}
-                  <a className="link" href={text.href}>
+                  <AppLink className="link" href={text.href}>
                     {text.action}
-                  </a>
+                  </AppLink>
                 </>
               )}
             </span>
@@ -1888,12 +1889,12 @@ export default async function ProfessionalSetupPage({
                   )}
                 </span>
                 {listing.listed ? (
-                  <a
+                  <AppLink
                     className="link xs"
                     href={`/attorneys/${view.attorneyId}?jurisdiction=${listing.jurisdictionId}`}
                   >
                     View your public profile
-                  </a>
+                  </AppLink>
                 ) : null}
               </li>
             ))}
@@ -1917,9 +1918,9 @@ export default async function ProfessionalSetupPage({
                       : "Not done yet"}
                 </span>
               </span>
-              <a className="link xs" href={item.href}>
+              <AppLink className="link xs" href={item.href}>
                 {item.done ? "Review" : "Open"}
-              </a>
+              </AppLink>
             </li>
           ))}
         </ul>

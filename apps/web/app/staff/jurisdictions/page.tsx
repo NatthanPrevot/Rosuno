@@ -25,6 +25,7 @@ import { connection } from "next/server";
 
 import { resolveJurisdictionList } from "../../../src/application/staff-configuration.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../../src/infrastructure/staff/staff-configuration-adapter.ts";
+import { AppLink } from "../../../src/presentation/app-link.tsx";
 import { RecordSplit } from "../../../src/presentation/staff-record.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { pageHref, PagerLinks, refusalPage, StaffFrame } from "../frame.tsx";
@@ -64,12 +65,12 @@ export default async function JurisdictionsPage({
         </p>
         <span className="grow"></span>
         {view.canCreate ? (
-          <a
+          <AppLink
             className="btn btn-ink btn-sm"
             href={`${base}${base.includes("?") ? "&" : "?"}add=jurisdiction`}
           >
             Add a jurisdiction
-          </a>
+          </AppLink>
         ) : null}
       </div>
       <RecordSplit

@@ -44,6 +44,7 @@ import {
 } from "../../../../src/application/finance-workspace.ts";
 import { isUuid } from "../../../../src/application/professional-records.ts";
 import { FINANCE_SOURCES } from "../../../../src/infrastructure/payments/payment-adapter.ts";
+import { AppLink } from "../../../../src/presentation/app-link.tsx";
 import {
   exceptionNextStepOf,
   exceptionStateOf,
@@ -210,20 +211,20 @@ export default async function ReconciliationExceptionsPage({
               {paymentId === null && consultationId === null ? null : (
                 <div className="st-links">
                   {paymentId === null ? null : (
-                    <a
+                    <AppLink
                       className="btn btn-line btn-sm"
                       href={`/staff/finance/${paymentId}`}
                     >
                       Open the payment record
-                    </a>
+                    </AppLink>
                   )}
                   {consultationId === null ? null : (
-                    <a
+                    <AppLink
                       className="btn btn-line btn-sm"
                       href={staffConsultationPathFor(consultationId)}
                     >
                       Open the consultation record
-                    </a>
+                    </AppLink>
                   )}
                 </div>
               )}

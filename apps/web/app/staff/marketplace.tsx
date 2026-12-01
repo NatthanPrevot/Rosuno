@@ -22,6 +22,7 @@ import type {
   PracticeAreaRow,
 } from "../../src/application/staff-configuration.ts";
 import type { Subcategory } from "../../src/application/practice-areas.ts";
+import { AppLink } from "../../src/presentation/app-link.tsx";
 import { humanizeCode } from "../../src/presentation/code-labels.ts";
 import { LocalTime } from "../../src/presentation/local-time.tsx";
 import {
@@ -186,12 +187,12 @@ export function PracticeAreaRecord({
         />
         <div className="st-links">
           <PracticeAreaActivityForm area={area.id} active={area.active} />
-          <a
+          <AppLink
             className="btn btn-quiet btn-sm"
             href="/staff/verification/practice-areas"
           >
             Requests for practice areas
-          </a>
+          </AppLink>
         </div>
         <Note>
           Each attorney&apos;s request to offer a practice area is decided in

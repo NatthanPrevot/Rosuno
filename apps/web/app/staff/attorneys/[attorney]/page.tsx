@@ -29,7 +29,7 @@ import {
   resolveAttorneyLifecycle,
 } from "../../../../src/application/administration-workspace.ts";
 import { ADMINISTRATION_SOURCES } from "../../../../src/infrastructure/staff/operations-adapter.ts";
-import { Alert } from "../../../../src/presentation/design-system.tsx";
+import { Alert, AppLink } from "../../../../src/presentation/design-system.tsx";
 import {
   PROFILE_STAGE_LABELS,
   REJOIN_REVIEW_NOTE,
@@ -118,21 +118,21 @@ export default async function AttorneyOperationsPage({
           credentials, authorize a practice area or make an attorney eligible.
         </Note>
         <div className="st-links">
-          <a
+          <AppLink
             className="btn btn-line btn-sm"
             href={`/staff/verification?stage=all&record=${attorney.id}`}
           >
             Open the application
-          </a>
+          </AppLink>
           {/* DEV-001 pass 11 (PASS3 S-ATT-1): straight to the verification
               record's "What remains before listing" block (that page reads
               the verification data under its own access). */}
-          <a
+          <AppLink
             className="btn btn-quiet btn-sm"
             href={`/staff/verification/${attorney.id}#staff-review-listing`}
           >
             What remains before listing
-          </a>
+          </AppLink>
         </div>
       </Block>
       {attorney.rejoinReviewOpen ? (

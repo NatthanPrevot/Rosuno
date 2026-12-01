@@ -13,6 +13,7 @@ import type {
   PolicyCatalogArea,
   PolicyRow,
 } from "../../../src/application/staff-configuration.ts";
+import { AppLink } from "../../../src/presentation/app-link.tsx";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import {
   parameterDiff,
@@ -228,9 +229,12 @@ export function PolicyHistory({
                     <span className="st-pol-this"> · this version</span>
                   </span>
                 ) : (
-                  <a className="st-link" href={`/staff/policies/${row.id}`}>
+                  <AppLink
+                    className="st-link"
+                    href={`/staff/policies/${row.id}`}
+                  >
                     {row.label}
-                  </a>
+                  </AppLink>
                 )
               }
               status={{ tone: status.tone, label: status.label }}

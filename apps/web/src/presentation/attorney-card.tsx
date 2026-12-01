@@ -13,6 +13,7 @@
 // (the design's length chips; not a control: the length is chosen at
 // Review) and the next opening; nothing compares or ranks a price.
 
+import { AppLink } from "./app-link.tsx";
 import { AttorneyPortrait } from "./attorney-portrait.tsx";
 import {
   AVAILABLE_NOW,
@@ -176,7 +177,11 @@ export function AttorneyCard({
       data-rz="directory.card"
       aria-label={entry.displayName}
     >
-      <a className="portrait rz-portrait" href={profileHref} tabIndex={-1}>
+      <AppLink
+        className="portrait rz-portrait"
+        href={profileHref}
+        tabIndex={-1}
+      >
         <AttorneyPortrait name={entry.displayName} photoUrl={photoUrl} />
         {entry.availableNow ? (
           <span className="status now">
@@ -216,10 +221,10 @@ export function AttorneyCard({
             {NO_AVAILABILITY_SHOWN}
           </span>
         )}
-      </a>
+      </AppLink>
       <div className="bd">
         <h3 className="name">
-          <a href={profileHref}>{entry.displayName}</a>
+          <AppLink href={profileHref}>{entry.displayName}</AppLink>
         </h3>
         {area === null ? null : <p className="area">{area}</p>}
         {entry.headline === null ? null : (
@@ -292,23 +297,23 @@ export function AttorneyCard({
         )}
         <div className="acts">
           {talkNowHref === null ? null : (
-            <a className="btn btn-ink" href={talkNowHref}>
+            <AppLink className="btn btn-ink" href={talkNowHref}>
               <span className="dot l-bg3ddc84" />
               Talk now
-            </a>
+            </AppLink>
           )}
           {scheduleHref === null ? null : (
-            <a
+            <AppLink
               className={talkNowHref === null ? "btn btn-ink" : "btn btn-line"}
               href={scheduleHref}
             >
               <CalendarIcon />
               Schedule
-            </a>
+            </AppLink>
           )}
-          <a className="btn btn-line" href={profileHref}>
+          <AppLink className="btn btn-line" href={profileHref}>
             View profile
-          </a>
+          </AppLink>
         </div>
       </div>
     </article>

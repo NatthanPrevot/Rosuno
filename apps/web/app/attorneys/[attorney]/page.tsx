@@ -58,7 +58,7 @@ import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../src/infrastructure/iden
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 import { ATTORNEY_PHOTO_SOURCES } from "../../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import { AttorneyProfile } from "../../../src/presentation/attorney-profile.tsx";
-import { Alert } from "../../../src/presentation/design-system.tsx";
+import { Alert, AppLink } from "../../../src/presentation/design-system.tsx";
 import { ProfileBookingForm } from "../../../src/presentation/profile-booking.tsx";
 import {
   modalityText,
@@ -184,9 +184,9 @@ export default async function AttorneyProfilePage({
     <SitePage session={session} signOut={signOut}>
       <section className="wrap pg l-pt28 rz-section-end rz-profile">
         <nav className="crumbs" aria-label="Breadcrumb">
-          <a href="/">Home</a>
+          <AppLink href="/">Home</AppLink>
           <span aria-hidden="true">/</span>
-          <a href={directory}>Find an attorney</a>
+          <AppLink href={directory}>Find an attorney</AppLink>
           <span aria-hidden="true">/</span>
           <span className="l-cink" aria-current="page">
             {name}

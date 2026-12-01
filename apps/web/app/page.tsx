@@ -66,6 +66,7 @@ import { APPEARANCE_SOURCES } from "../src/infrastructure/appearance/appearance-
 import { DISCOVERY_SOURCES } from "../src/infrastructure/discovery/discovery-adapter.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../src/infrastructure/identity/server-session-source.ts";
 import { ATTORNEY_PHOTO_SOURCES } from "../src/infrastructure/professional/attorney-photo-adapter.ts";
+import { AppLink } from "../src/presentation/app-link.tsx";
 import {
   HOME_SECTIONS,
   validateWithRegistry,
@@ -282,7 +283,7 @@ function AvailableNow({
               You’ll see the full price before you send anything.
             </p>
           </div>
-          <a
+          <AppLink
             className="link sm l-mb4"
             data-rz="home.available.browse"
             data-rz-slot="home.available.browse"
@@ -290,12 +291,12 @@ function AvailableNow({
           >
             <SlotText appearance={appearance} id="home.available.browse" />
             <ArrowIcon />
-          </a>
+          </AppLink>
         </div>
         {ready !== null && ready.jurisdictions.length > 1 ? (
           <nav className="row l-mt32-g24 rz-chips" aria-label="State">
             {ready.jurisdictions.map((option) => (
-              <a
+              <AppLink
                 className={
                   option.id === jurisdictionId ? "opt-chip on" : "opt-chip"
                 }
@@ -304,7 +305,7 @@ function AvailableNow({
                 href={`/?jurisdiction=${option.id}#available`}
               >
                 {option.name}
-              </a>
+              </AppLink>
             ))}
           </nav>
         ) : null}
@@ -374,20 +375,20 @@ function AvailableNow({
               </p>
             </div>
             <div className="row l-g8">
-              <a
+              <AppLink
                 className="btn btn-ink"
                 href={openTimesHref(jurisdictionId, area?.id ?? null)}
               >
                 See open times
-              </a>
-              <a
+              </AppLink>
+              <AppLink
                 className="btn btn-line"
                 data-rz="home.available.browse"
                 data-rz-slot="home.available.browse"
                 href={directoryHref(jurisdictionId, null)}
               >
                 <SlotText appearance={appearance} id="home.available.browse" />
-              </a>
+              </AppLink>
             </div>
           </div>
         )}
@@ -505,7 +506,7 @@ function TwoWays({
               Pick an open time on an attorney’s calendar. It’s held for you
               while they review your request.
             </p>
-            <a
+            <AppLink
               className="link sm l-mb26"
               data-rz="home.ways.schedule.link"
               data-rz-slot="home.ways.schedule.link"
@@ -513,7 +514,7 @@ function TwoWays({
             >
               <SlotText appearance={appearance} id="home.ways.schedule.link" />
               <ArrowIcon />
-            </a>
+            </AppLink>
             <ScheduleIllustration calendar={exampleCalendar(now)} />
           </article>
         </div>
@@ -553,10 +554,10 @@ function HowItWorks({ appearance }: { readonly appearance: Appearance }) {
               Four simple steps. Nothing is confirmed until the attorney
               accepts.
             </p>
-            <a className="link sm" href="/how-it-works">
+            <AppLink className="link sm" href="/how-it-works">
               More about how it works
               <ArrowIcon />
-            </a>
+            </AppLink>
           </div>
         </div>
         <ol
@@ -650,10 +651,10 @@ function BrowseByIssue({
           <>
             <div className="panel stack l-p32-32-28 l-mt44 rz-issues-empty">
               <p className="h3">No legal issues are listed yet.</p>
-              <a className="link sm" href="/client/intakes">
+              <AppLink className="link sm" href="/client/intakes">
                 <CompassIcon />
                 Help me find an attorney
-              </a>
+              </AppLink>
             </div>
             <p className="xs subtle l-mt14">
               Examples only — choosing an area isn’t legal advice or a legal
@@ -719,15 +720,15 @@ function AttorneyInvitation({
               <SlotText appearance={appearance} id="home.attorneys.body" />
             </span>
           </span>
-          <a
+          <AppLink
             className="link sm l-mr10"
             data-rz="home.attorneys.apply"
             data-rz-slot="home.attorneys.apply"
             href="/attorney/apply"
           >
             <SlotText appearance={appearance} id="home.attorneys.apply" />
-          </a>
-          <a
+          </AppLink>
+          <AppLink
             className="btn btn-line"
             data-rz="home.attorneys.explore"
             data-rz-slot="home.attorneys.explore"
@@ -735,7 +736,7 @@ function AttorneyInvitation({
           >
             <SlotText appearance={appearance} id="home.attorneys.explore" />
             <ArrowIcon />
-          </a>
+          </AppLink>
         </div>
       </div>
     </section>

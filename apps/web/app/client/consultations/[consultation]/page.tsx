@@ -125,6 +125,7 @@ import {
 } from "../../../../src/presentation/communication-labels.ts";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Cluster,
   Heading,
@@ -390,9 +391,9 @@ function ConsultationFrame({
   return (
     <SitePage session={session} signOut={signOut}>
       <ClientAccount area="consultations" heading="Your consultation">
-        <a className="link sm" href="/client/consultations">
+        <AppLink className="link sm" href="/client/consultations">
           ← All consultations
-        </a>
+        </AppLink>
         {children}
       </ClientAccount>
     </SitePage>
@@ -469,12 +470,12 @@ export default async function ClientConsultationPage({
           <p className="sm muted">
             Your consultation is available only to its signed-in client.
           </p>
-          <a
+          <AppLink
             className="btn btn-ink"
             href={`/sign-in?continuation=%2Fclient%2Fconsultations%2F${encodeURIComponent(consultation)}`}
           >
             Sign in
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );
@@ -502,9 +503,9 @@ export default async function ClientConsultationPage({
             This consultation could not be shown right now. Please try again
             later.
           </Alert>
-          <a className="link sm" href="/client/consultations">
+          <AppLink className="link sm" href="/client/consultations">
             ← All consultations
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );
@@ -721,9 +722,9 @@ export default async function ClientConsultationPage({
               {CUTOFF_SUB}
             </p>
             <div className="cux-dl-acts">
-              <a className="btn btn-line btn-sm" href={complaintHref}>
+              <AppLink className="btn btn-line btn-sm" href={complaintHref}>
                 {CUTOFF_ACTION}
-              </a>
+              </AppLink>
             </div>
           </section>
         ) : null}
@@ -785,9 +786,12 @@ export default async function ClientConsultationPage({
               </div>
             )}
             <div className="row rz-cluster">
-              <a className="btn btn-ink btn-sm" href="/client/consultations">
+              <AppLink
+                className="btn btn-ink btn-sm"
+                href="/client/consultations"
+              >
                 Go to My consultations
-              </a>
+              </AppLink>
             </div>
           </div>
         ) : null}
@@ -805,17 +809,17 @@ export default async function ClientConsultationPage({
         </RescheduleOrCancel>
         <div className="row rz-cluster">
           {review !== null && review.status === "reviewed" ? (
-            <a
+            <AppLink
               className="btn btn-line btn-sm"
               href={`/client/reviews#review-${record.id}`}
             >
               See your review
-            </a>
+            </AppLink>
           ) : null}
           {reportable && phase !== "closed_unstarted" ? (
-            <a className="btn btn-line btn-sm" href={complaintHref}>
+            <AppLink className="btn btn-line btn-sm" href={complaintHref}>
               Report a problem
-            </a>
+            </AppLink>
           ) : null}
         </div>
       </section>

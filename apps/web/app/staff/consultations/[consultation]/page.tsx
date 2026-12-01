@@ -29,6 +29,7 @@ import { resolveStaffConsultation } from "../../../../src/application/consultati
 import { resolveFinanceConsultationPayment } from "../../../../src/application/finance-workspace.ts";
 import { OPERATIONS_SOURCES } from "../../../../src/infrastructure/consultations/completion-adapter.ts";
 import { FINANCE_SOURCES } from "../../../../src/infrastructure/payments/payment-adapter.ts";
+import { AppLink } from "../../../../src/presentation/app-link.tsx";
 import {
   outcomeLabelOf,
   WINDOW_BASIS_LABELS,
@@ -188,13 +189,13 @@ export default async function StaffConsultationPage({
               : ([
                   [
                     "Payment",
-                    <a
+                    <AppLink
                       key="payment"
                       className="link"
                       href={`/staff/finance/${paymentId}`}
                     >
                       Open the payment record
-                    </a>,
+                    </AppLink>,
                   ],
                 ] as const)),
           ]}
