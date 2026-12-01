@@ -28,7 +28,7 @@ import { logRequestEvent } from "../observability/request-log.ts";
 
 const SUPABASE_ORIGIN =
   /^(?:https:\/\/[a-z]{20}\.supabase\.co|http:\/\/(?:127\.0\.0\.1|localhost):54321)$/;
-const TOKEN = /^[A-Za-z0-9._-]{1,4096}$/;
+const SIGNATURE_TEXT = /^[A-Za-z0-9._-]{1,4096}$/;
 
 // Reading up to the byte ceiling may take longer than an ordinary call.
 export const SIGNED_CONTENT_DEADLINE_MS = 20_000;
@@ -64,7 +64,7 @@ export function signedAddressFor(
     return null;
   }
   const keys = [...address.searchParams.keys()];
-  const token = address.searchParams.get("token");
+  const signature = address.searchParams.get("token");
   return address.origin === origin &&
     address.username === "" &&
     address.password === "" &&
@@ -73,8 +73,8 @@ export function signedAddressFor(
       `/storage/v1/object/sign/${PROTECTED_BUCKET}/${path}` &&
     keys.length === 1 &&
     keys[0] === "token" &&
-    token !== null &&
-    TOKEN.test(token)
+    signature !== null &&
+    SIGNATURE_TEXT.test(signature)
     ? address
     : null;
 }

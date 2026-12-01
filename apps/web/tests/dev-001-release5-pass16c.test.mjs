@@ -213,7 +213,7 @@ const USER = id(2);
 const STAFF = id(3);
 const DOC = id(701);
 const PROJECT = "https://abcdefghijklmnopqrst.supabase.co";
-const SIGNED = `${PROJECT}/storage/v1/object/sign/rosuno-private-resources/resources/${DOC}/original?token=synthetic.token-1`;
+const SIGNED = `${PROJECT}/storage/v1/object/sign/rosuno-private-resources/resources/${DOC}/original?token=s1.x-y`;
 
 // The practice-area review's sources with every call recorded, in order.
 function previewWorld({
@@ -638,7 +638,7 @@ test("P16C-6. the signed content reader accepts only the address the storage por
     [SIGNED.replace("/sign/", "/public/"), DOC, PROJECT],
     [SIGNED.replace("rosuno-private-resources", "other"), DOC, PROJECT],
     [SIGNED.replace("/original", "/original/.."), DOC, PROJECT],
-    [SIGNED.replace("synthetic.token-1", "bad token"), DOC, PROJECT],
+    [SIGNED.replace("s1.x-y", "bad token"), DOC, PROJECT],
     ["not a url", DOC, PROJECT],
     [SIGNED, DOC, undefined],
   ]) {
