@@ -3362,3 +3362,36 @@
 .aw .aw-listing__rows {
   margin: 0;
 }
+
+/* DEV-001 release 6 (pass 17a; the owner's directive: workspace shells stay in place): the attorney layout's
+   persistent shell (src/presentation/attorney-shell.tsx). A page that draws its own frame inside it (a refusal) is
+   shown as before, without the shell's sidebar. The shell's Talk Now card says what the presence's switch shows. */
+.rzw.W.aw > .w-app:has(> .rzw, > .rz) {
+  display: block;
+}
+.rzw.W.aw > .w-app:has(> .rzw, > .rz) > .w-side {
+  display: none;
+}
+.aw .aw-tword-live {
+  display: none;
+}
+.aw .w-talk:has(.switch) .aw-tword-live {
+  display: flex;
+}
+.aw .aw-tword-live > .aw-tword-on,
+.aw .w-talk:has(.switch.on) .aw-tword-live > .aw-tword-off {
+  display: none;
+}
+.aw .w-talk:has(.switch.on) .aw-tword-live > .aw-tword-on {
+  display: inline;
+}
+.W .w-talk:has(.aw-tword-live):has(.switch.on) {
+  background: var(--live-bg);
+  box-shadow: inset 0 0 0 1px rgba(18, 161, 80, 0.3);
+}
+.W .w-talk:has(.aw-tword-live):has(.switch.on) .w-tword {
+  color: var(--live-ink);
+}
+.W .w-talk:has(.aw-tword-live):has(.switch.on) .w-tword > i {
+  background: var(--live);
+}

@@ -432,7 +432,10 @@ test("P10-6. 'N pending' beside My consultations: the client layout's one open-r
     "const talkNow = waitingTalkNowRequest(open);",
     '(entry) => entry.displayState !== "expired",',
     'return count === 0 ? null : `${count}${view.pager.hasNext ? "+" : ""}`;',
-    "<ClientPendingCount pending={pendingCountOf(open)}> {children} </ClientPendingCount>",
+    // DEV-001 release 6 (pass 17a) re-pin: around the layout's shell (the
+    // site frame and the account navigation, whose chip reads the count),
+    // which wraps the pages.
+    '<ClientPendingCount pending={pendingCountOf(open)}> <ClientShell session={shell.session} signOut={signOut} navigation={open.status === "ready"} > {children} </ClientShell> </ClientPendingCount>',
   ]) {
     assert.ok(layout.includes(fragment), fragment);
   }
@@ -441,6 +444,13 @@ test("P10-6. 'N pending' beside My consultations: the client layout's one open-r
     account.includes(
       '{link.area === "consultations" ? <PendingChip /> : null}',
     ),
+  );
+  // DEV-001 release 6 (pass 17a): the navigation is the account's own
+  // (ClientNavigation), drawn by a page on its own or by the shell.
+  assert.equal(account.match(/<PendingChip \/>/g).length, 1);
+  assert.match(
+    codeOf(read("src/presentation/client-shell.tsx")),
+    /<ClientNavigation area=\{area\} \/>/,
   );
   const chip = codeOf(read("src/presentation/client-navigation-count.tsx"));
   assert.doesNotMatch(

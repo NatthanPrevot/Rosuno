@@ -689,3 +689,13 @@
     padding-right: 14px !important;
   }
 }
+
+/* DEV-001 release 6 (pass 17a; the owner's directive: workspace shells stay in place): the client layout's
+   persistent shell (src/presentation/client-shell.tsx). A page that draws its own refusal frame inside it is shown
+   as before, without the shell's account navigation. */
+.rz.cx > .cx-shell:has(> .rz.cx) {
+  display: block;
+}
+.rz.cx > .cx-shell:has(> .rz.cx) > .cx-nav {
+  display: none;
+}

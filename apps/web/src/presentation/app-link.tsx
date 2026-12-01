@@ -38,6 +38,8 @@ import Form from "next/form";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  createContext,
+  useContext,
   useEffect,
   useRef,
   useTransition,
@@ -291,4 +293,50 @@ export function ActionDestination({
       </a>
     </noscript>
   );
+}
+
+// DEV-001 release 6 (pass 17a; the owner's directive: workspace shells stay
+// in place between views): the frame a workspace page draws around its own
+// column. Where the area's layout already holds the frame (its sidebar or
+// navigation persists across the area's pages, with its scroll and the
+// presence's controls), the page draws only its column; anywhere else (a
+// visitor the layout does not admit, or a page drawn on its own) it draws the
+// whole frame exactly as before. The layout's frame is presentation only:
+// every page still decides its own access on the server.
+// "site": the public site frame (header and footer) the client layout keeps;
+// "client": the client account's navigation; "attorney": the attorney
+// workspace's sidebar; "applicant": the applicant's short sidebar of the
+// same frame.
+export type WorkspaceShell = "attorney" | "applicant" | "client" | "site";
+
+const WorkspaceShellContext = createContext<readonly WorkspaceShell[]>([]);
+
+export function WorkspaceShellProvider({
+  shell,
+  children,
+}: {
+  readonly shell: WorkspaceShell;
+  readonly children: ReactNode;
+}) {
+  const held = useContext(WorkspaceShellContext);
+  return (
+    <WorkspaceShellContext.Provider value={[...held, shell]}>
+      {children}
+    </WorkspaceShellContext.Provider>
+  );
+}
+
+export function ShellFrame({
+  shell,
+  frame,
+  children,
+}: {
+  readonly shell: WorkspaceShell;
+  // The whole frame as the page draws it on its own, its column included.
+  readonly frame: ReactNode;
+  // The page's own column, drawn alone inside the layout's frame.
+  readonly children: ReactNode;
+}) {
+  const held = useContext(WorkspaceShellContext);
+  return <>{held.includes(shell) ? children : frame}</>;
 }

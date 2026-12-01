@@ -28,11 +28,21 @@
 // also gives the account navigation's "N pending" beside My consultations
 // (those still awaiting the attorney's answer), handed to the pages through
 // a display-only provider.
+//
+// DEV-001 release 6 (pass 17a; the owner's directive: workspace shells stay
+// in place between views): the layout also draws the site frame (the header
+// with the session the trusted session source answers, and the footer) and,
+// when that same open requests read admits the client, the account
+// navigation (ClientShell), so they stay mounted while the client moves
+// between pages and each page draws only its own part. This is presentation
+// only: every page still decides its own access on the server and draws its
+// own refusal.
 
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import { requestPathFor } from "../../src/application/consultation-request.ts";
+import { getShellView } from "../../src/application/shell.ts";
 import { clientConsultationPathFor } from "../../src/application/consultations.ts";
 import { resolveClientUnreadCount } from "../../src/application/notification-center.ts";
 import {
@@ -41,8 +51,10 @@ import {
   type ClientRequestsView,
 } from "../../src/application/participant-workspaces.ts";
 import { CLIENT_CENTER_SOURCES } from "../../src/infrastructure/communications/communication-adapter.ts";
+import { SUPABASE_SERVER_SESSION_SOURCE } from "../../src/infrastructure/identity/server-session-source.ts";
 import { CLIENT_WORKSPACE_SOURCES } from "../../src/infrastructure/workspaces/workspace-adapter.ts";
 import { ClientPendingCount } from "../../src/presentation/client-navigation-count.tsx";
+import { ClientShell } from "../../src/presentation/client-shell.tsx";
 import {
   ClientTalkNowBar,
   type TalkNowBarAccepted,
@@ -51,6 +63,7 @@ import {
 import { firstNameOf } from "../../src/presentation/consultation-labels.ts";
 import { NotificationBell } from "../../src/presentation/notification-bell.tsx";
 import { SignedInStrip } from "../account/strip.tsx";
+import { signOut } from "../sign-in/actions.ts";
 
 // The newest Talk Now request of the client's own still waiting for the
 // attorney's answer, or none (also when the requests cannot be read).
@@ -118,6 +131,7 @@ export default async function ClientLayout({
   const accepted =
     talkNow === null ? await acceptedTalkNowConsultation() : null;
   const unread = await resolveClientUnreadCount(CLIENT_CENTER_SOURCES);
+  const shell = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);
   return (
     <>
       <SignedInStrip
@@ -137,7 +151,13 @@ export default async function ClientLayout({
         serverNow={Date.now()}
       />
       <ClientPendingCount pending={pendingCountOf(open)}>
-        {children}
+        <ClientShell
+          session={shell.session}
+          signOut={signOut}
+          navigation={open.status === "ready"}
+        >
+          {children}
+        </ClientShell>
       </ClientPendingCount>
     </>
   );

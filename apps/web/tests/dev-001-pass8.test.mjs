@@ -540,10 +540,20 @@ test("P8-8. the wiring: the client and attorney layouts draw the bell only from 
   ]) {
     const code = norm(file);
     const lower = area.toLowerCase();
+    // DEV-001 release 6 (pass 17a) re-pin: the attorney layout reads the
+    // count beside (Promise.all) whether its workspace frame is drawn; the
+    // same one call of the center's own use case.
     assert.ok(
       code.includes(
-        `const unread = await resolve${area}UnreadCount(${area.toUpperCase()}_CENTER_SOURCES);`,
+        area === "Attorney"
+          ? "const [unread, shown] = await Promise.all([ resolveAttorneyUnreadCount(ATTORNEY_CENTER_SOURCES), workspaceShown(), ]);"
+          : `const unread = await resolve${area}UnreadCount(${area.toUpperCase()}_CENTER_SOURCES);`,
       ),
+      file,
+    );
+    assert.equal(
+      code.match(new RegExp(`resolve${area}UnreadCount\\(`, "g")).length,
+      1,
       file,
     );
     assert.ok(

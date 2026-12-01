@@ -29,7 +29,7 @@ import type {
   ClientRequestEntry,
   ClientRequestsView,
 } from "../application/participant-workspaces.ts";
-import { AppLink } from "./app-link.tsx";
+import { AppLink, ShellFrame } from "./app-link.tsx";
 import { PendingChip } from "./client-navigation-count.tsx";
 import type { Tone } from "./design-system.tsx";
 import { LocalTime } from "./local-time.tsx";
@@ -152,43 +152,74 @@ type ClientAccountProps = {
   readonly children: ReactNode;
 };
 
-// The account frame: the navigation, the page heading, the page's sections.
-// The root layout already holds the document's main landmark, so the page
-// column is a plain container.
-export function ClientAccount({ area, heading, children }: ClientAccountProps) {
+// DEV-001 release 6 (pass 17a): the account frame's root, drawn by a page on
+// its own or by the client layout's shell.
+export function ClientFrame({ children }: { readonly children: ReactNode }) {
   return (
     <div className="rz cx" data-rz="client.account">
-      <div className="cx-shell">
-        <nav
-          className="cx-nav"
-          data-rz="client.nav"
-          aria-label={CLIENT_ACCOUNT_NAVIGATION_LABEL}
-        >
-          {CLIENT_ACCOUNT_NAVIGATION.map((link) => (
-            <AppLink
-              key={link.href}
-              className={link.area === area ? "cx-ni on" : "cx-ni"}
-              href={link.href}
-              aria-current={link.area === area ? "page" : undefined}
-            >
-              <NavigationIcon area={link.area} />
-              <span>{link.label}</span>
-              {/* DEV-001 pass 10 (PASS3 C-ONB-3): the client's own open
-                  Requests awaiting an answer, as the layout read them. */}
-              {link.area === "consultations" ? <PendingChip /> : null}
-            </AppLink>
-          ))}
-        </nav>
-        <div className="cx-main">
-          <div className="cx-head">
-            <h1 className="cx-h1" data-rz="client.heading">
-              {heading}
-            </h1>
-          </div>
-          <div className="cx-body">{children}</div>
-        </div>
-      </div>
+      <div className="cx-shell">{children}</div>
     </div>
+  );
+}
+
+// The account navigation, the page's own area marked.
+export function ClientNavigation({
+  area,
+}: {
+  readonly area: ClientArea | null;
+}) {
+  return (
+    <nav
+      className="cx-nav"
+      data-rz="client.nav"
+      aria-label={CLIENT_ACCOUNT_NAVIGATION_LABEL}
+    >
+      {CLIENT_ACCOUNT_NAVIGATION.map((link) => (
+        <AppLink
+          key={link.href}
+          className={link.area === area ? "cx-ni on" : "cx-ni"}
+          href={link.href}
+          aria-current={link.area === area ? "page" : undefined}
+        >
+          <NavigationIcon area={link.area} />
+          <span>{link.label}</span>
+          {/* DEV-001 pass 10 (PASS3 C-ONB-3): the client's own open
+              Requests awaiting an answer, as the layout read them. */}
+          {link.area === "consultations" ? <PendingChip /> : null}
+        </AppLink>
+      ))}
+    </nav>
+  );
+}
+
+// The account frame: the navigation, the page heading, the page's sections.
+// The root layout already holds the document's main landmark, so the page
+// column is a plain container. DEV-001 release 6 (pass 17a): inside the
+// client layout's shell, which keeps the navigation in place across the
+// account's pages, the page draws only its column (ShellFrame).
+export function ClientAccount({ area, heading, children }: ClientAccountProps) {
+  const column = (
+    <div className="cx-main">
+      <div className="cx-head">
+        <h1 className="cx-h1" data-rz="client.heading">
+          {heading}
+        </h1>
+      </div>
+      <div className="cx-body">{children}</div>
+    </div>
+  );
+  return (
+    <ShellFrame
+      shell="client"
+      frame={
+        <ClientFrame>
+          <ClientNavigation area={area} />
+          {column}
+        </ClientFrame>
+      }
+    >
+      {column}
+    </ShellFrame>
   );
 }
 

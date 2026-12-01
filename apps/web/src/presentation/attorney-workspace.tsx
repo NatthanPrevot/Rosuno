@@ -33,7 +33,7 @@ import type {
   ConsultationOutcome,
   RequestOutcome,
 } from "../application/participant-workspaces.ts";
-import { AppLink } from "./app-link.tsx";
+import { AppLink, ShellFrame } from "./app-link.tsx";
 import type { Tone } from "./design-system.tsx";
 
 export type AttorneySection =
@@ -268,8 +268,14 @@ const WRAP_CLASSES: Readonly<Record<WorkspaceWidth, string>> = {
 };
 
 // DEV-001 release 4: the applicant's sidebar: the brand and the short
-// navigation, with the page's own link marked.
-function ApplicantSidebar({ current }: { readonly current: string | null }) {
+// navigation, with the page's own link marked. DEV-001 release 6 (pass 17a):
+// also drawn by the attorney layout's shell for an attorney who is not
+// approved yet.
+export function ApplicantSidebar({
+  current,
+}: {
+  readonly current: string | null;
+}) {
   return (
     <aside className="w-side" data-rz="attorney.sidebar" aria-label="Workspace">
       <div className="w-brand">
@@ -321,14 +327,21 @@ function ApplicantSidebar({ current }: { readonly current: string | null }) {
   );
 }
 
-function Sidebar({
+// DEV-001 release 6 (pass 17a): also drawn by the attorney layout's shell
+// (src/presentation/attorney-shell.tsx), which keeps it in place across the
+// workspace's pages; there Instant mode is not read by the page, so the card
+// says it as the presence's switch shows it (live: the stylesheet shows the
+// matching words once the switch is drawn).
+export function Sidebar({
   section,
   talk,
   waiting,
+  live = false,
 }: {
   readonly section: AttorneySection | null;
   readonly talk: TalkState;
   readonly waiting: number | null;
+  readonly live?: boolean;
 }) {
   return (
     <aside className="w-side" data-rz="attorney.sidebar" aria-label="Workspace">
@@ -354,7 +367,15 @@ function Sidebar({
               render. */}
           <span className="aw-talk-slot" id="aw-talk-switch"></span>
         </div>
-        {talk === null ? null : (
+        {talk === null ? (
+          live ? (
+            <p className="w-tword aw-tword-live">
+              <i aria-hidden="true"></i>
+              <span className="aw-tword-on">On · taking urgent requests</span>
+              <span className="aw-tword-off">Off</span>
+            </p>
+          ) : null
+        ) : (
           <p className="w-tword">
             <i aria-hidden="true"></i>
             {talk ? "On · taking urgent requests" : "Off"}
@@ -476,8 +497,23 @@ type AttorneyWorkspaceProps = {
   readonly children: ReactNode;
 };
 
+// DEV-001 release 6 (pass 17a): the frame around the sidebar and the page
+// column, drawn by a page on its own or by the attorney layout's shell.
+export function WorkspaceFrame({ children }: { readonly children: ReactNode }) {
+  return (
+    <div className="rzw W aw" data-rz="attorney.workspace">
+      <div className="w-app">{children}</div>
+    </div>
+  );
+}
+
 // The workspace frame for an admitted attorney. The root layout already holds
 // the document's main landmark, so the page column is a plain container.
+// DEV-001 release 6 (pass 17a): inside the attorney layout's shell (a
+// stepped-up attorney: the workspace's sidebar once approved, the
+// applicant's before) the page draws only its column and the shell's
+// sidebar stays in place; anywhere else it draws the whole frame as before
+// (ShellFrame).
 export function AttorneyWorkspace({
   section,
   titleId,
@@ -491,56 +527,62 @@ export function AttorneyWorkspace({
   aside,
   children,
 }: AttorneyWorkspaceProps) {
-  return (
-    <div className="rzw W aw" data-rz="attorney.workspace">
-      <div className="w-app">
-        {applicant === null ? (
-          <Sidebar section={section} talk={talk} waiting={waiting} />
-        ) : (
-          <ApplicantSidebar current={applicant} />
-        )}
+  const column = (
+    <div className={section === null ? "w-main" : `w-main w-tab-${section}`}>
+      <header className="w-top" data-rz="attorney.top">
+        <div className="col grow l-g0-minw0">
+          <h1 className="w-h1" data-rz="attorney.title" id={titleId}>
+            {title}
+          </h1>
+          {description === undefined ? null : (
+            <p className="sm subtle">{description}</p>
+          )}
+        </div>
+        {aside === undefined ? null : aside}
+      </header>
+      <div className="w-body">
         <div
-          className={section === null ? "w-main" : `w-main w-tab-${section}`}
+          className="w-page"
+          id={section === "dashboard" ? "w-ov" : undefined}
         >
-          <header className="w-top" data-rz="attorney.top">
-            <div className="col grow l-g0-minw0">
-              <h1 className="w-h1" data-rz="attorney.title" id={titleId}>
-                {title}
-              </h1>
-              {description === undefined ? null : (
-                <p className="sm subtle">{description}</p>
-              )}
-            </div>
-            {aside === undefined ? null : aside}
-          </header>
-          <div className="w-body">
-            <div
-              className="w-page"
-              id={section === "dashboard" ? "w-ov" : undefined}
-            >
-              <div className={`${WRAP_CLASSES[width]} aw-page`}>
-                {pages === undefined ? null : (
-                  <div className="w-ph">
-                    <PageSwitch
-                      label={pages.label}
-                      links={pages.links}
-                      current={pages.current}
-                    />
-                    {pages.aside === undefined ? null : (
-                      <>
-                        <span className="grow"></span>
-                        {pages.aside}
-                      </>
-                    )}
-                  </div>
+          <div className={`${WRAP_CLASSES[width]} aw-page`}>
+            {pages === undefined ? null : (
+              <div className="w-ph">
+                <PageSwitch
+                  label={pages.label}
+                  links={pages.links}
+                  current={pages.current}
+                />
+                {pages.aside === undefined ? null : (
+                  <>
+                    <span className="grow"></span>
+                    {pages.aside}
+                  </>
                 )}
-                {children}
               </div>
-            </div>
+            )}
+            {children}
           </div>
         </div>
       </div>
     </div>
+  );
+  return (
+    <ShellFrame
+      shell={applicant === null ? "attorney" : "applicant"}
+      frame={
+        <WorkspaceFrame>
+          {applicant === null ? (
+            <Sidebar section={section} talk={talk} waiting={waiting} />
+          ) : (
+            <ApplicantSidebar current={applicant} />
+          )}
+          {column}
+        </WorkspaceFrame>
+      }
+    >
+      {column}
+    </ShellFrame>
   );
 }
 

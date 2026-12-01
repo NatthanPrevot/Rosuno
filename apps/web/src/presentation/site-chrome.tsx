@@ -25,7 +25,7 @@
 // its own access, as every destination does.
 
 import type { ReactNode } from "react";
-import { AppLink, FormSubmit } from "./app-link.tsx";
+import { AppLink, FormSubmit, ShellFrame } from "./app-link.tsx";
 
 export type SiteSession = "anonymous" | "authenticated" | "staff";
 
@@ -214,16 +214,34 @@ type SitePageProps = SiteHeaderProps & {
   readonly children: ReactNode;
 };
 
-// The public page frame: the design root, the header, the page's own
-// sections, and the footer.
-export function SitePage({ session, signOut, children }: SitePageProps) {
+// DEV-001 release 6 (pass 17a): the design root around the header, the
+// page's own sections and the footer.
+export function SiteFrame({ children }: { readonly children: ReactNode }) {
   return (
     <div className="rz rz-site">
-      <div className="app-scroll">
-        <SiteHeader session={session} signOut={signOut} />
-        {children}
-        <SiteFooter />
-      </div>
+      <div className="app-scroll">{children}</div>
     </div>
+  );
+}
+
+// The public page frame: the design root, the header, the page's own
+// sections, and the footer. DEV-001 release 6 (pass 17a): inside the client
+// layout's shell, which keeps the header and footer in place across the
+// client's pages, a page draws only its own sections (ShellFrame); anywhere
+// else the whole frame, as before.
+export function SitePage({ session, signOut, children }: SitePageProps) {
+  return (
+    <ShellFrame
+      shell="site"
+      frame={
+        <SiteFrame>
+          <SiteHeader session={session} signOut={signOut} />
+          {children}
+          <SiteFooter />
+        </SiteFrame>
+      }
+    >
+      {children}
+    </ShellFrame>
   );
 }
