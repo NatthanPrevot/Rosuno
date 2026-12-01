@@ -19,6 +19,7 @@
 // the request on with its own path.
 
 import { redirect } from "next/navigation";
+import { cache } from "react";
 
 import {
   resolveStepUpGate,
@@ -29,6 +30,16 @@ import {
 } from "../../src/application/session-assurance.ts";
 import { STEP_UP_SOURCES } from "../../src/infrastructure/identity/authenticator-provider.ts";
 
+// DEV-001 release 6 (pass 17a; server time per page): the gate's answer for
+// one principal kind is read once per server render (React's cache is scoped
+// to one request: the layout and the page of that request share the answer,
+// and nothing outlives the request or crosses to another one). A Server
+// Action is not a render, so every action still asks the gate afresh
+// (stepUpRefusal).
+const gateOfThisRender = cache((kind: PrincipalKind) =>
+  resolveStepUpGate(STEP_UP_SOURCES, kind),
+);
+
 // For a page: returns only when the request may go on to the page's own
 // access decision.
 export async function requireSteppedUp(
@@ -37,7 +48,7 @@ export async function requireSteppedUp(
   routeValues?: Promise<Readonly<Record<string, string>>>,
 ): Promise<void> {
   const path = stepUpPathOf(
-    await resolveStepUpGate(STEP_UP_SOURCES, kind),
+    await gateOfThisRender(kind),
     kind,
     routePathOf(route, await routeValues),
   );
@@ -49,9 +60,7 @@ export async function requireSteppedUp(
 // DEV-001 pass 7: for a layout: whether the request's session passes the
 // gate. It redirects nowhere.
 export async function steppedUp(kind: PrincipalKind): Promise<boolean> {
-  return (
-    stepUpPathOf(await resolveStepUpGate(STEP_UP_SOURCES, kind), kind) === null
-  );
+  return stepUpPathOf(await gateOfThisRender(kind), kind) === null;
 }
 
 // For a server action: the fixed refusal to return before anything is sent,

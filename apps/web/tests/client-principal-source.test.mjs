@@ -441,10 +441,22 @@ test("9. the source module is unprivileged, read-only, and loads the request-sco
   const file = "src/infrastructure/identity/client-principal-source.ts";
   const source = read(file);
   const code = codeOf(source);
+  // DEV-001 release 6 (pass 17a) re-pin: and React's request-scoped cache,
+  // which the exported source uses to read a subject's contexts once per
+  // server render (keyed by the subject; nothing outlives the request, and
+  // outside a render every call reads afresh); the factory is unchanged.
   assert.deepEqual(importsOf(source), [
     "@supabase/supabase-js",
+    "react",
     "../../application/security.ts",
   ]);
+  assert.match(code, /^import \{ cache \} from "react";$/m);
+  assert.ok(
+    code.includes(
+      "export const CLIENT_PRINCIPAL_SOURCE: PrincipalContextSource = Object.freeze({\n  contextsOf: cache((subject: string) => clientPrincipals.contextsOf(subject)),\n});",
+    ),
+  );
+  assert.equal(code.match(/\bcache\(/g).length, 1);
   assert.match(
     code,
     /^import type \{ SupabaseClient \} from "@supabase\/supabase-js";$/m,

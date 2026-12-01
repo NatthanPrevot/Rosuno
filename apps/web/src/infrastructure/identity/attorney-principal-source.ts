@@ -22,6 +22,7 @@
 // is not professional verification, current eligibility, or bookability.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { cache } from "react";
 
 import {
   isAttorneyWorkspaceStage,
@@ -230,4 +231,20 @@ export function createAttorneyPrincipalSource(
   } satisfies AttorneyPrincipalSource);
 }
 
-export const ATTORNEY_PRINCIPAL_SOURCE = createAttorneyPrincipalSource();
+// DEV-001 release 6 (pass 17a; server time per page): a subject's principal
+// is read once per server render (React's cache, scoped to one request and
+// keyed by the subject: the layout and the page of one render share it;
+// nothing outlives the request). Outside a render (a Server Action) every
+// call reads afresh, as before.
+const attorneyPrincipals = createAttorneyPrincipalSource();
+const principalOfThisRender = cache((subject: string) =>
+  attorneyPrincipals.principalOf(subject),
+);
+
+export const ATTORNEY_PRINCIPAL_SOURCE: AttorneyPrincipalSource = Object.freeze(
+  {
+    contextsOf: async (subject: string) =>
+      (await principalOfThisRender(subject)).contexts,
+    principalOf: principalOfThisRender,
+  },
+);

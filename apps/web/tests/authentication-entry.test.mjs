@@ -2671,10 +2671,15 @@ test("21. the request model runs the real adapter's cookie methods and the serve
     boundary,
     /async function createDefaultClaimsClient\(\): Promise<ClaimsClient \| null> \{\n {2}const \{ createSupabaseServerClient \} = await import\("\.\/supabase-server\.ts"\);\n\n {2}return createSupabaseServerClient\(\);\n\}/,
   );
+  // DEV-001 release 6 (pass 17a) re-pin: the exported source reads the
+  // subject once per server render (React's request-scoped cache); outside
+  // a render (the server actions) every read still initializes a new
+  // client, as above.
   assert.match(
     boundary,
-    /export const SUPABASE_SERVER_SESSION_SOURCE =\n {2}createSupabaseServerSessionSource\(\);/,
+    /const sessionSource = createSupabaseServerSessionSource\(\);\n\nexport const SUPABASE_SERVER_SESSION_SOURCE: ServerSessionSource =\n {2}Object\.freeze\(\{\n {4}currentSubject: cache\(\(\) => sessionSource\.currentSubject\(\)\),\n {2}\}\);/,
   );
+  assert.match(boundary, /^import \{ cache \} from "react";$/m);
   // The model's provider port is wired as the server actions wire theirs.
   const port = actionProvider.toString();
   assert.match(port, /\n {4}issuedSession: \(\) => sessionOf\(client\),\n/);

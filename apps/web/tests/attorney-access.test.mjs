@@ -971,8 +971,13 @@ test("11. the source module is unprivileged, read-only, attorney-only, and loads
   const file = "src/infrastructure/identity/attorney-principal-source.ts";
   const source = read(file);
   const code = codeOf(source);
+  // DEV-001 release 6 (pass 17a) re-pin: and React's request-scoped cache,
+  // which the exported source uses to read a subject's principal once per
+  // server render (keyed by the subject; nothing outlives the request, and
+  // outside a render every call reads afresh); the factory is unchanged.
   assert.deepEqual(importsOf(source), [
     "@supabase/supabase-js",
+    "react",
     "../../application/attorney-access.ts",
     "../../application/security.ts",
   ]);
@@ -980,6 +985,13 @@ test("11. the source module is unprivileged, read-only, attorney-only, and loads
     code,
     /^import type \{ SupabaseClient \} from "@supabase\/supabase-js";$/m,
   );
+  assert.match(code, /^import \{ cache \} from "react";$/m);
+  assert.ok(
+    code.includes(
+      "const attorneyPrincipals = createAttorneyPrincipalSource();\nconst principalOfThisRender = cache((subject: string) =>\n  attorneyPrincipals.principalOf(subject),\n);",
+    ),
+  );
+  assert.equal(code.match(/\bcache\(/g).length, 1);
   assert.match(
     code,
     /^import type \{ PrincipalContext \} from "\.\.\/\.\.\/application\/security\.ts";$/m,

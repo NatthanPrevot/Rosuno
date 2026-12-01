@@ -15,6 +15,7 @@
 // and asserts no capability.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { cache } from "react";
 
 import type {
   PrincipalContext,
@@ -136,4 +137,12 @@ export function createClientPrincipalSource(
   } satisfies PrincipalContextSource);
 }
 
-export const CLIENT_PRINCIPAL_SOURCE = createClientPrincipalSource();
+// DEV-001 release 6 (pass 17a; server time per page): a subject's contexts
+// are read once per server render (React's cache, scoped to one request and
+// keyed by the subject; nothing outlives the request). Outside a render (a
+// Server Action) every call reads afresh, as before.
+const clientPrincipals = createClientPrincipalSource();
+
+export const CLIENT_PRINCIPAL_SOURCE: PrincipalContextSource = Object.freeze({
+  contextsOf: cache((subject: string) => clientPrincipals.contextsOf(subject)),
+});

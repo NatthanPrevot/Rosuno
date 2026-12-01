@@ -569,23 +569,35 @@ test("S2-R5. the gate and the account actions read no request input and return o
     read("app/account/gate.ts"),
     /["']use (?:client|server)["']/,
   );
+  // DEV-001 release 6 (pass 17a) re-pin: and React's request-scoped cache:
+  // a page's and a layout's gate answer is read once per server render;
+  // a server action's refusal is always asked afresh.
   assert.deepEqual(importsOf(read("app/account/gate.ts")), [
     "next/navigation",
+    "react",
     "../../src/application/session-assurance.ts",
     "../../src/infrastructure/identity/authenticator-provider.ts",
   ]);
+  assert.match(
+    gate,
+    /const gateOfThisRender = cache\(\(kind: PrincipalKind\) =>\n {2}resolveStepUpGate\(STEP_UP_SOURCES, kind\),\n\);/,
+  );
+  assert.match(
+    gate,
+    /export async function stepUpRefusal\(kind: PrincipalKind\) \{\n {2}return stepUpRefusalOf\(await resolveStepUpGate\(STEP_UP_SOURCES, kind\)\);\n\}/,
+  );
   assert.equal(gate.match(/\bredirect\(/g).length, 1);
   assert.match(gate, /if \(path !== null\) \{\n {4}redirect\(path\);\n {2}\}/);
   // DEV-001 pass 7: with the page's own route, built by the application
   // (routePathOf) and checked again there (stepUpPathOf).
   assert.match(
     gate,
-    /const path = stepUpPathOf\(\n {4}await resolveStepUpGate\(STEP_UP_SOURCES, kind\),\n {4}kind,\n {4}routePathOf\(route, await routeValues\),\n {2}\);/,
+    /const path = stepUpPathOf\(\n {4}await gateOfThisRender\(kind\),\n {4}kind,\n {4}routePathOf\(route, await routeValues\),\n {2}\);/,
   );
   // DEV-001 pass 7: the layout's question redirects nowhere.
   assert.match(
     gate,
-    /export async function steppedUp\(kind: PrincipalKind\): Promise<boolean> \{\n {2}return \(\n {4}stepUpPathOf\(await resolveStepUpGate\(STEP_UP_SOURCES, kind\), kind\) === null\n {2}\);\n\}/,
+    /export async function steppedUp\(kind: PrincipalKind\): Promise<boolean> \{\n {2}return stepUpPathOf\(await gateOfThisRender\(kind\), kind\) === null;\n\}/,
   );
   assert.doesNotMatch(
     gate,
