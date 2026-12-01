@@ -95,7 +95,7 @@ export function utcText(timestamp: string): string {
 }
 
 export const SELECTION_NOTE =
-  "You choose which attorney to select. Selecting records your choice for one of your Intakes; nothing is sent to the attorney yet.";
+  "You choose which attorney to select. Selecting records your choice for one of your legal matters; nothing is sent to the attorney yet.";
 
 // MVP-001 S6: after a recorded selection the client can review and request
 // a consultation from it.
@@ -109,12 +109,13 @@ export const NO_OPEN_INTAKES =
   "You have no submitted legal matter to send to this attorney yet.";
 
 export const MORE_INTAKES_NOTE =
-  "Only your 20 most recent Intakes are offered here.";
+  "Only your 20 most recent legal matters are offered here.";
 
 export const ATTEMPTS_NOTE =
-  "Each time you select an attorney for this Intake, the selection is listed here.";
+  "Each time you select an attorney for this legal matter, the selection is listed here.";
 
-export const NO_ATTEMPTS = "You have not selected an attorney for this Intake.";
+export const NO_ATTEMPTS =
+  "You have not selected an attorney for this legal matter.";
 
 export const OUTCOME_RECORDED = "Outcome recorded";
 export const NO_OUTCOME = "No outcome yet";
@@ -131,25 +132,25 @@ export function selectionMessage(state: SelectionActionState): {
       return {
         tone: "success",
         title: "Your selection is recorded",
-        body: `Your selection is recorded for your Intake. ${REQUEST_NEXT_STEP}`,
+        body: `Your selection is recorded for your legal matter. ${REQUEST_NEXT_STEP}`,
       };
     case "invalid":
       return {
         tone: "error",
         title: "Check the form",
-        body: "Choose one of your Intakes and how soon you need help, then try again.",
+        body: "Choose one of your legal matters and how soon you need help, then try again.",
       };
     case "not-found":
       return {
         tone: "error",
-        title: "Intake not found",
-        body: "That Intake was not found in your workspace.",
+        title: "Legal matter not found",
+        body: "That legal matter was not found in your workspace.",
       };
     case "intake-not-ready":
       return {
         tone: "warning",
-        title: "This Intake cannot be used",
-        body: "Only a submitted Intake that is still open can be used to select an attorney.",
+        title: "This legal matter cannot be used",
+        body: "Only a submitted legal matter that is still open can be used to select an attorney.",
       };
     case "not-available":
       return {
@@ -161,13 +162,13 @@ export function selectionMessage(state: SelectionActionState): {
       return {
         tone: "warning",
         title: "Limit reached",
-        body: "This Intake already has the maximum number of selections.",
+        body: "This legal matter already has the maximum number of selections.",
       };
     case "outcome-unknown":
       return {
         tone: "warning",
         title: "We could not confirm your selection",
-        body: "Your selection may or may not have been recorded. Check your Intake before trying again.",
+        body: "Your selection may or may not have been recorded. Check your legal matter before trying again.",
       };
     case "sign-in-required":
       return {

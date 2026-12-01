@@ -124,7 +124,7 @@ import {
 import { LocalTime } from "../../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
-  title: "Your Intake",
+  title: "Your legal matter",
   robots: { index: false, follow: false },
 };
 
@@ -192,8 +192,8 @@ function VoiceMemoSection({ view }: { readonly view: VoiceMemoView }) {
         <>
           <Text>
             {memo.durationSeconds === null
-              ? "Your voice memo is saved with this Intake."
-              : `Your voice memo of ${memo.durationSeconds} seconds is saved with this Intake.`}
+              ? "Your voice memo is saved with this legal matter."
+              : `Your voice memo of ${memo.durationSeconds} seconds is saved with this legal matter.`}
           </Text>
           <VoiceMemoPlayer resourceId={memo.resourceId} />
         </>
@@ -208,7 +208,7 @@ function VoiceMemoSection({ view }: { readonly view: VoiceMemoView }) {
         <Text tone="muted">{VOICE_MEMO_NOT_CONFIGURED}</Text>
       ) : null}
       {recording.kind === "not-editable" && memo === null ? (
-        <Text tone="muted">No voice memo was added to this Intake.</Text>
+        <Text tone="muted">No voice memo was added to this legal matter.</Text>
       ) : null}
     </Stack>
   );
@@ -639,7 +639,7 @@ export default async function ClientIntakePage({
     return (
       <SitePage session={shell.session} signOut={signOut}>
         <ClientGate heading="Sign in to continue">
-          <p className="sm muted">Sign in to see your Intake.</p>
+          <p className="sm muted">Sign in to see your legal matter.</p>
           <a
             className="btn btn-ink"
             href={`/sign-in?continuation=%2Fclient%2Fintakes%2F${encodeURIComponent(intake)}`}

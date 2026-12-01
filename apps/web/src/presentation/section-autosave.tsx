@@ -29,6 +29,13 @@
 // Nothing here reads or writes anything but the page's own forms and the
 // server actions the caller hands in; nothing is stored. Every save is
 // decided again on the server (the step-up gate, the stage, the record).
+//
+// DEV-001 release 5 (pass 16e; hosted E2E O3): a form may hold a value the
+// page filled in for the visitor (the account's own name as the name shown
+// to clients, until one is saved). It is saved with the section when the
+// visitor leaves it, as any change is, but it is not the visitor's change:
+// the indicator says "Unsaved changes" only for what the visitor changed
+// (useSectionSaver's changed), so nothing warns on arrival.
 
 import {
   useEffect,
@@ -45,6 +52,9 @@ export type AutosaveStatus = "idle" | "saving" | "saved" | "failed";
 
 type Entry = {
   readonly dirty: boolean;
+  // DEV-001 pass 16e: whether the visitor changed what it holds (a prefill
+  // alone is dirty, saved on leave, but not changed).
+  readonly changed: boolean;
   readonly valid: () => boolean;
   readonly save: () => Promise<boolean>;
 };
@@ -85,7 +95,8 @@ function useRegistry() {
   return {
     status,
     notice,
-    dirty: [...entries.values()].some((entry) => entry.dirty),
+    // DEV-001 pass 16e: what the visitor changed, for the indicator.
+    dirty: [...entries.values()].some((entry) => entry.changed),
   };
 }
 
@@ -99,13 +110,17 @@ export function markSaved() {
 
 // Registers one form whose changes are saved when the section is left:
 // whether it holds changes now, whether its fields are valid, and its save
-// (true only for the server's own "saved" answer).
+// (true only for the server's own "saved" answer). DEV-001 pass 16e: and
+// whether those changes are the visitor's own (false while the form holds
+// only what the page filled in for them; true by default).
 export function useSectionSaver({
   dirty,
+  changed = true,
   valid,
   save,
 }: {
   readonly dirty: boolean;
+  readonly changed?: boolean;
   readonly valid: () => boolean;
   readonly save: () => Promise<boolean>;
 }) {
@@ -118,16 +133,18 @@ export function useSectionSaver({
     if (key.current === null) {
       key.current = Symbol("section-form");
     }
+    const shown = dirty && changed;
     entries.set(key.current, {
       dirty,
+      changed: shown,
       valid: () => latest.current.valid(),
       save: () => latest.current.save(),
     });
-    if (dirty && status === "saved") {
+    if (shown && status === "saved") {
       status = "idle";
     }
     emit();
-  }, [dirty]);
+  }, [dirty, changed]);
   useEffect(
     () => () => {
       const own = key.current;

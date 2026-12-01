@@ -467,7 +467,7 @@ export function VoiceMemoRecorder({
     <Stack>
       <Message message={voiceMemoMessage(state)} />
       <Text tone="muted">
-        {`You can record one voice memo of up to ${maxSeconds} seconds. It is kept with this Intake.`}
+        {`You can record one voice memo of up to ${maxSeconds} seconds. It is kept with this legal matter.`}
       </Text>
       {phase === "unsupported" ? (
         <Alert tone="warning" title="Recording not supported" role="alert">

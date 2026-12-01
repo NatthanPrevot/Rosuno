@@ -38,6 +38,16 @@
 // other sessions, used only after a confirmed sign-in judged suspicious. That
 // sign-out goes through the same request-scoped client, which holds the new
 // session and keeps it.
+//
+// DEV-001 release 5 (pass 16e; hosted E2E D4): after a confirmed sign-in with
+// a booking continuation that already names how soon, the visitor goes
+// straight on to the request review when their legal matter is unambiguous
+// (exactly one open legal matter): the booking continuation's own use case
+// (continuedSignInOf) decides the selection as its page does and records it
+// as its form does, through the discovery production sources, over the new
+// session. Its only destinations are the checked continuation itself and
+// the review of the selection the database recorded; a selection not
+// completed writes one log line naming only the outcome.
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -49,7 +59,9 @@ import {
   type SessionRead,
   type SignInState,
 } from "../../src/application/authentication-entry.ts";
+import { continuedSignInOf } from "../../src/application/booking-continuation.ts";
 import { signInDestinationOf } from "../../src/application/workspace-routing.ts";
+import { DISCOVERY_SOURCES } from "../../src/infrastructure/discovery/discovery-adapter.ts";
 import { createAuthenticationAbuseControl } from "../../src/infrastructure/identity/authentication-abuse-control.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../src/infrastructure/identity/server-session-source.ts";
 import { createSupabaseServerClient } from "../../src/infrastructure/identity/supabase-server.ts";
@@ -145,7 +157,20 @@ export async function signIn(
   const state = await signInExistingAccount(requestProvider, formData);
   if (state.status === "signed-in") {
     revalidatePath("/");
-    redirect(signInDestinationOf(formData));
+    const continued = await continuedSignInOf(
+      DISCOVERY_SOURCES,
+      signInDestinationOf(formData),
+    );
+    if (
+      continued.selection === "unavailable" ||
+      continued.selection === "outcome-unknown"
+    ) {
+      await logRequestEvent("warn", "discovery.action_not_completed", {
+        operation: "selectAttorneyAfterSignIn",
+        outcome: continued.selection,
+      });
+    }
+    redirect(continued.destination);
   }
   return state;
 }

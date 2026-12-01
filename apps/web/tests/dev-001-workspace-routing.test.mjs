@@ -552,6 +552,11 @@ test("DWR-6. an account with several roles lands on the highest one and sees lin
     ],
   );
   assert.equal(workspaceDestinationOf(all), workspacesOf(all)[0].href);
+  // DEV-001 release 5 (pass 16e; hosted E2E D1 and O4, the owner's
+  // directive: administrators must not appear as clients) re-pin, equally
+  // strict: the staff and attorney frames list no client workspace (the
+  // account page lists it, from workspacesOf above); the client area still
+  // lists the other workspaces.
   assert.deepEqual(accountSummaryOf(all, "staff"), {
     email: EMAIL,
     displayName: NAME,
@@ -560,7 +565,6 @@ test("DWR-6. an account with several roles lands on the highest one and sees lin
     standingHref: null,
     workspaces: [
       { href: "/attorney/application", label: "Attorney application" },
-      { href: "/client", label: "Client workspace" },
     ],
   });
   assert.deepEqual(accountSummaryOf(all, "attorney"), {
@@ -569,9 +573,17 @@ test("DWR-6. an account with several roles lands on the highest one and sees lin
     role: "Attorney account",
     standing: "Application under review",
     standingHref: "/attorney/application",
+    workspaces: [{ href: "/staff", label: "Staff workspace" }],
+  });
+  assert.deepEqual(accountSummaryOf(all, "client"), {
+    email: EMAIL,
+    displayName: NAME,
+    role: "Client account",
+    standing: null,
+    standingHref: null,
     workspaces: [
       { href: "/staff", label: "Staff workspace" },
-      { href: "/client", label: "Client workspace" },
+      { href: "/attorney/application", label: "Attorney application" },
     ],
   });
   // A client-only account in the attorney area is named a client account,

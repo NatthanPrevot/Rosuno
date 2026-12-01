@@ -118,10 +118,13 @@ const NAVIGATION_HREFS = [
 // DEV-001: the public site chrome of the owner's design (header and footer)
 // frames every public page. Its text is fixed first-party navigation and the
 // design's placeholders, pinned here once and held to the fail-closed rule.
+// DEV-001 release 5 (pass 16e; hosted E2E O1) re-pin: the header's "Log in"
+// and the footer's "Attorney sign in" both open the role-neutral sign-in
+// page, so both say "Sign in", as that page does.
 const CHROME_HEADER_TEXT =
-  "rosuno Find an attorney Legal matters How it works Help For attorneys Log in Sign up";
+  "rosuno Find an attorney Legal matters How it works Help For attorneys Sign in Sign up";
 const CHROME_FOOTER_TEXT =
-  "rosuno Talk to an attorney by video or audio — now, or at a time that suits you. [platform statement — counsel’s text] Clients Find an attorney Help me find an attorney How it works My consultations Finish account confirmation Attorneys Rosuno for attorneys Apply to join Attorney sign in Rosuno About Help &amp; FAQ Contact Legal Privacy Terms Disclosures © Rosuno Legal and regulatory disclosures [jurisdiction disclosures — counsel’s text]";
+  "rosuno Talk to an attorney by video or audio — now, or at a time that suits you. [platform statement — counsel’s text] Clients Find an attorney Help me find an attorney How it works My consultations Finish account confirmation Attorneys Rosuno for attorneys Apply to join Sign in Rosuno About Help &amp; FAQ Contact Legal Privacy Terms Disclosures © Rosuno Legal and regulatory disclosures [jurisdiction disclosures — counsel’s text]";
 const CHROME_HEADER_HREFS = [
   "/",
   "/find-an-attorney",
@@ -192,7 +195,8 @@ const SIDE_TEXT = `Rosuno ${NAVIGATION_TEXT}`;
 // content claim): the attorney registration entry and sign-in.
 const CONTENT_ACTIONS = Object.freeze({
   "For attorneys": {
-    text: "Apply to join Attorney sign in ",
+    // DEV-001 release 5 (pass 16e; hosted E2E O1) re-pin.
+    text: "Apply to join Sign in ",
     hrefs: ["/sign-up?path=attorney", "/sign-in"],
   },
 });

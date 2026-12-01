@@ -53,7 +53,9 @@ export const SITE_FOOTER = Object.freeze([
     links: [
       { href: "/for-attorneys", label: "Rosuno for attorneys" },
       { href: "/attorney/apply", label: "Apply to join" },
-      { href: "/sign-in", label: "Attorney sign in" },
+      // DEV-001 release 5 (pass 16e; hosted E2E O1): the sign-in page is
+      // role-neutral, so its link says "Sign in" everywhere.
+      { href: "/sign-in", label: "Sign in" },
     ],
   },
   {
@@ -110,8 +112,10 @@ export function SiteHeader({ session, signOut }: SiteHeaderProps) {
               <a className="btn btn-quiet btn-sm" href="/for-attorneys">
                 For attorneys
               </a>
+              {/* DEV-001 release 5 (pass 16e; hosted E2E O1): "Sign in", as
+                  the sign-in page and every other link to it say. */}
               <a className="btn btn-quiet btn-sm" href="/sign-in">
-                Log in
+                Sign in
               </a>
               <a className="btn btn-ink btn-sm l-ml6" href="/sign-up">
                 Sign up

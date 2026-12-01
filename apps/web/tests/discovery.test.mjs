@@ -1092,9 +1092,11 @@ test("S5-11. banned claims: no S5 label, message, navigation entry, content stat
   // The selection confirms only that the choice is recorded and (MVP-001 S6)
   // that the client can now review and request a consultation from it, which
   // the form links to for exactly the recorded Referral.
+  // DEV-001 release 5 (pass 16e; hosted E2E O2) re-pin: the product's term,
+  // "legal matter", in client-facing text.
   assert.equal(
     labels.selectionMessage({ status: "created", referralId: REFERRAL }).body,
-    "Your selection is recorded for your Intake. You can now review the consultation options for this attorney and request a consultation.",
+    "Your selection is recorded for your legal matter. You can now review the consultation options for this attorney and request a consultation.",
   );
   assert.equal(labels.REQUEST_REVIEW_LINK, "Review and request a consultation");
   // DEV-001 pass 10 (PASS3 C-PROF-1): the link (and the automatic step)
@@ -1271,9 +1273,12 @@ test("S5-13. the public navigation is the fixed list of public pages, linked as 
         .slice(actionsAt)
         .matchAll(/\{ href: "([^"]+)", label: "([^"]+)" \}/g),
     ].map((m) => [m[1], m[2]]),
+    // DEV-001 release 5 (pass 16e; hosted E2E O1) re-pin: the role-neutral
+    // sign-in page's link says "Sign in" (the design said "Attorney sign
+    // in").
     [
       ["/sign-up?path=attorney", "Apply to join"],
-      ["/sign-in", "Attorney sign in"],
+      ["/sign-in", "Sign in"],
     ],
   );
   assert.deepEqual(

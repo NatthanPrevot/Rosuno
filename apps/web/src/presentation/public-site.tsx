@@ -88,7 +88,9 @@ export function PublicFrame({
 // and the way home, and nothing else.
 // DEV-001 registration and routing: the design's For attorneys entry points
 // (ForAttorneys.dc.html hero): "Apply to join", the attorney registration
-// entry, and "Attorney sign in". Fixed first-party links only, navigation
+// entry, and "Sign in" (DEV-001 release 5, pass 16e: the role-neutral
+// sign-in page's own name; the design said "Attorney sign in"). Fixed
+// first-party links only, navigation
 // and no content claim, so the page's own statement stays the fail-closed
 // one until its content is approved.
 export const CONTENT_ACTIONS: Readonly<
@@ -96,7 +98,7 @@ export const CONTENT_ACTIONS: Readonly<
 > = Object.freeze({
   "For attorneys": Object.freeze([
     { href: "/sign-up?path=attorney", label: "Apply to join" },
-    { href: "/sign-in", label: "Attorney sign in" },
+    { href: "/sign-in", label: "Sign in" },
   ]),
 });
 

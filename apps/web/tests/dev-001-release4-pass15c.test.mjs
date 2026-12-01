@@ -151,10 +151,18 @@ test("15C-1. routing per role and state: clients land on the home page, applican
   for (const [standing] of cases) {
     assert.notEqual(workspaceDestinationOf(standing), "/client");
   }
-  // The sign-in action still lets a checked continuation win (unchanged):
-  // the page posts the rebuilt continuation, the action rebuilds it again.
+  // The sign-in action still lets a checked continuation win: the page
+  // posts the rebuilt continuation, the action rebuilds it again. DEV-001
+  // release 5 (pass 16e; hosted E2E D4) re-pin, equally strict: the rebuilt
+  // destination goes through the booking continuation's use case (its own
+  // destination, or the review of the selection the database recorded).
   const action = codeOf(read("app/sign-in/actions.ts"));
-  assert.ok(action.includes("redirect(signInDestinationOf(formData));"));
+  assert.ok(
+    action.includes(
+      "const continued = await continuedSignInOf(\n      DISCOVERY_SOURCES,\n      signInDestinationOf(formData),\n    );",
+    ),
+  );
+  assert.ok(action.includes("redirect(continued.destination);"));
 });
 
 test("15C-2. a booking continuation is carried through creating an account: the sign-in page's sign-up link, the sign-up page's sign-in link and the 'Check your email' panel keep only the checked selection path, never anything else", async () => {
@@ -286,20 +294,28 @@ test("15C-3. the sign-in card is role-neutral; a staff member's step-up and setu
   assert.ok(stepUp.includes('"Confirm your staff sign-in"'));
   assert.ok(stepUp.includes("<StepUpForm to={view.target} />"));
   // The strip: staff takes precedence on the account pages (QA-02 holds a
-  // client profile too); elsewhere the account's workspaces are unchanged.
+  // client profile too). DEV-001 release 5 (pass 16e; hosted E2E D1 and O4,
+  // the owner's directive: administrators must not appear as clients)
+  // re-pin, equally strict: the staff frame and the attorney frame (and an
+  // attorney's step-up and setup pages) list no client workspace either; the
+  // client area still lists the account's other workspaces, and the account
+  // page lists every workspace (tests/dev-001-release5-pass16e.test.mjs).
   const qa02 = ready({ staff: true, client: true });
   const accountPages = accountSummaryOf(qa02, null);
   assert.equal(accountPages.role, "Staff account");
   assert.deepEqual(accountPages.workspaces, []);
+  assert.deepEqual(accountSummaryOf(qa02, "staff").workspaces, []);
   assert.deepEqual(
-    accountSummaryOf(qa02, "staff").workspaces.map((w) => w.label),
-    ["Client workspace"],
+    accountSummaryOf(ready({ attorney: "approved" }), null).workspaces,
+    [],
   );
   assert.deepEqual(
-    accountSummaryOf(ready({ attorney: "approved" }), null).workspaces.map(
-      (w) => w.label,
-    ),
-    ["Client workspace"],
+    accountSummaryOf(ready({ attorney: "approved" }), "attorney").workspaces,
+    [],
+  );
+  assert.deepEqual(
+    accountSummaryOf(qa02, "client").workspaces.map((w) => w.label),
+    ["Staff workspace"],
   );
   // The public header.
   assert.equal(siteSessionOf(qa02), "staff");

@@ -1094,11 +1094,17 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
   // centralized routing module, which re-exports the same pure continuation
   // function (signInDestinationOf), unchanged apart from the protected-page
   // continuation it also admits (tests/discovery.test.mjs).
+  // DEV-001 release 5 (pass 16e; hosted E2E D4): and the booking
+  // continuation's use case with its discovery production sources, asked
+  // only after a confirmed sign-in, for the checked continuation (pinned
+  // below and in tests/dev-001-release5-pass16e.test.mjs).
   assert.deepEqual(importsOf(source), [
     "next/cache",
     "next/navigation",
     "../../src/application/authentication-entry.ts",
+    "../../src/application/booking-continuation.ts",
     "../../src/application/workspace-routing.ts",
+    "../../src/infrastructure/discovery/discovery-adapter.ts",
     "../../src/infrastructure/identity/authentication-abuse-control.ts",
     "../../src/infrastructure/identity/server-session-source.ts",
     "../../src/infrastructure/identity/supabase-server.ts",
@@ -1130,21 +1136,37 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
   // the submitted form (MVP-001 S5): the fixed home page, or the attorney
   // selection path rebuilt from its checked parameters (every case pinned in
   // tests/discovery.test.mjs). Sign-out still goes only to the home page.
+  // DEV-001 release 5 (pass 16e; hosted E2E D4) re-pin, equally strict:
+  // after a confirmed sign-in the destination is the booking continuation
+  // use case's answer for exactly that checked destination (the checked
+  // destination itself, or the review of the selection the database
+  // recorded: tests/dev-001-release5-pass16e.test.mjs); a selection not
+  // completed writes one log line with only its outcome.
   assert.deepEqual(
     [...code.matchAll(/\b(?:permanentRedirect|redirect)\([^)]*\)/g)].map(
       (match) => match[0],
     ),
-    ["redirect(signInDestinationOf(formData)", 'redirect("/")'],
+    ["redirect(continued.destination)", 'redirect("/")'],
   );
   assert.match(
     code,
     /^import \{ signInDestinationOf \} from "\.\.\/\.\.\/src\/application\/workspace-routing\.ts";$/m,
   );
+  assert.match(
+    code,
+    /^import \{ continuedSignInOf \} from "\.\.\/\.\.\/src\/application\/booking-continuation\.ts";$/m,
+  );
+  assert.match(
+    code,
+    /^import \{ DISCOVERY_SOURCES \} from "\.\.\/\.\.\/src\/infrastructure\/discovery\/discovery-adapter\.ts";$/m,
+  );
   assert.equal(code.match(/signInDestinationOf/g)?.length, 2);
+  assert.equal(code.match(/continuedSignInOf/g)?.length, 2);
+  assert.equal(code.match(/DISCOVERY_SOURCES/g)?.length, 2);
   assert.equal(code.match(/revalidatePath\("\/"\);/g)?.length, 2);
   assert.match(
     code,
-    /if \(state\.status === "signed-in"\) \{\n {4}revalidatePath\("\/"\);\n {4}redirect\(signInDestinationOf\(formData\)\);\n {2}\}\n {2}return state;/,
+    /if \(state\.status === "signed-in"\) \{\n {4}revalidatePath\("\/"\);\n {4}const continued = await continuedSignInOf\(\n {6}DISCOVERY_SOURCES,\n {6}signInDestinationOf\(formData\),\n {4}\);\n {4}if \(\n {6}continued\.selection === "unavailable" \|\|\n {6}continued\.selection === "outcome-unknown"\n {4}\) \{\n {6}await logRequestEvent\("warn", "discovery\.action_not_completed", \{\n {8}operation: "selectAttorneyAfterSignIn",\n {8}outcome: continued\.selection,\n {6}\}\);\n {4}\}\n {4}redirect\(continued\.destination\);\n {2}\}\n {2}return state;/,
   );
   assert.match(
     code,

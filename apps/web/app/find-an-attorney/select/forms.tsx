@@ -141,7 +141,7 @@ export function SelectionForm({
             />
           )}
           <Stack>
-            <FieldGroup legend="Which Intake is this for?">
+            <FieldGroup legend="Which legal matter is this for?">
               {intakes.map((intake) => (
                 <Choice
                   key={intake.id}

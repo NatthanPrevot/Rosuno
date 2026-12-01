@@ -601,6 +601,12 @@ export function PersonalDetailsForm({
       ? [...YEARS, yearsExperience]
       : YEARS;
   const dirty = name !== displayName || years !== yearsExperience;
+  // DEV-001 release 5 (pass 16e; hosted E2E O3): the account's name filled
+  // in above is saved with the section when the applicant leaves it, but it
+  // is not their change: "Unsaved changes" shows only once they change the
+  // name or the years from what the page showed on arrival.
+  const changed =
+    name !== (suggested ?? displayName) || years !== yearsExperience;
   useEffect(() => {
     if (state.status === "saved") {
       markSaved();
@@ -608,6 +614,7 @@ export function PersonalDetailsForm({
   }, [state]);
   useSectionSaver({
     dirty,
+    changed,
     valid: () => form.current?.checkValidity() ?? false,
     save: async () => {
       if (form.current === null) {

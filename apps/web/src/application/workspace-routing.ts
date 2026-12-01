@@ -801,7 +801,14 @@ export function accountSummaryOf(
   // never appear as clients while signing in): on the account pages (the
   // sign-in security pages among them), a staff member's strip lists no
   // client workspace: staff takes precedence there.
-  const staffFirst = area === null && role === "staff";
+  // DEV-001 release 5 (pass 16e; hosted E2E D1 and O4, the owner's
+  // directive: administrators must not appear as clients): wherever the
+  // strip names the account a staff or attorney account (the staff and
+  // attorney frames, and the account pages' step-up and setup pages for
+  // such an account), it lists no client workspace. An account that also
+  // holds a client profile reaches it from the account page (/account),
+  // which lists every workspace the account holds (workspacesOf).
+  const professional = role === "staff" || role === "attorney";
   return Object.freeze({
     email: standing.email,
     displayName: standing.displayName,
@@ -812,7 +819,7 @@ export function accountSummaryOf(
       workspacesOf(standing)
         .filter(
           (link) =>
-            link.role !== role && !(staffFirst && link.role === "client"),
+            link.role !== role && !(professional && link.role === "client"),
         )
         .map((link) => Object.freeze({ href: link.href, label: link.label })),
     ),
