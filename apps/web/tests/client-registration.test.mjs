@@ -10,6 +10,10 @@
 // sign-up page and server action. No real provider, account, credential,
 // email, network, or database is contacted, and every value here is
 // synthetic test data.
+//
+// DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+// app/(public) route group (their addresses unchanged); every page path
+// pinned here names its file there, exactly as before.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -5577,7 +5581,7 @@ test("38. registration navigation is fixed first-party links on the sign-in and 
   // owner's UI/UX design). The fixed confirmation-resume link and the help
   // and privacy entry points are fixed first-party links of the site chrome,
   // which the home page renders.
-  const home = codeOf(read("app/page.tsx"));
+  const home = codeOf(read("app/(public)/page.tsx"));
   const chrome = codeOf(read("src/presentation/site-chrome.tsx"));
   assert.match(
     home,

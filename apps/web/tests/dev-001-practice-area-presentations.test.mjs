@@ -6,6 +6,10 @@
 // read answers (public_practice_area_presentations), strictly read: an
 // unexpected answer is no copy at all, never part of one. Nothing is seeded:
 // every summary and example here is synthetic test data.
+//
+// DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+// app/(public) route group (their addresses unchanged); every page path
+// pinned here names its file there, exactly as before.
 
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -435,7 +439,7 @@ test("PP-5. the home explorer shows an area's summary under its name and its exa
   );
   // Only the first area has a summary (the disclaimer has its own class).
   assert.equal(html.match(/class="xs subtle">/g).length, 1);
-  const page = codeOf(read("app/page.tsx"));
+  const page = codeOf(read("app/(public)/page.tsx"));
   assert.match(
     page,
     /const presentations = await resolveAreaPresentations\(DISCOVERY_SOURCES\);/,

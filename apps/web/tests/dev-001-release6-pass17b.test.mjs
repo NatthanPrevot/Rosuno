@@ -15,6 +15,10 @@
 // a page for a direct link; "Help me find an attorney" keeps a visitor's
 // answers in the page only. Every attorney, client, legal matter, Referral,
 // option code and amount is synthetic test data.
+//
+// DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+// app/(public) route group (their addresses unchanged); every page path
+// pinned here names its file there, exactly as before.
 
 import assert from "node:assert/strict";
 import {
@@ -598,7 +602,7 @@ test("17B-4. the card, the panel, the profile and the Review share one set of fo
     "src/presentation/attorney-profile.tsx",
     "app/client/requests/new/page.tsx",
     "app/client/requests/new/forms.tsx",
-    "app/attorneys/[attorney]/profile-screen.tsx",
+    "app/(public)/attorneys/[attorney]/profile-screen.tsx",
   ]) {
     assert.doesNotMatch(read(file), /Times are in UTC/, file);
   }
@@ -610,8 +614,8 @@ test("17B-5. the profile opens as a dialog over the list through an intercepting
     "app/@modal/page.tsx",
     "app/@modal/[...rest]/page.tsx",
     "app/@modal/(.)attorneys/[attorney]/page.tsx",
-    "app/attorneys/[attorney]/page.tsx",
-    "app/attorneys/[attorney]/profile-screen.tsx",
+    "app/(public)/attorneys/[attorney]/page.tsx",
+    "app/(public)/attorneys/[attorney]/profile-screen.tsx",
   ]) {
     assert.ok(existsSync(new URL(file, appRoot)), file);
   }
@@ -627,7 +631,7 @@ test("17B-5. the profile opens as a dialog over the list through an intercepting
   const modalPage = flat(read("app/@modal/(.)attorneys/[attorney]/page.tsx"));
   assert.match(modalPage, /<ProfileModal/);
   assert.match(modalPage, /frame="modal"/);
-  const page = flat(read("app/attorneys/[attorney]/page.tsx"));
+  const page = flat(read("app/(public)/attorneys/[attorney]/page.tsx"));
   assert.match(page, /<ProfileScreen/);
   assert.match(page, /frame="page"/);
   const modal = flat(read("src/presentation/profile-modal.tsx"));
@@ -693,7 +697,7 @@ test("17B-6. 'Help me find an attorney' works for a visitor as a pre-filter of t
     /const finish = \(\) => router\.push\(guidedDirectoryHref\(answers\)\);/,
   );
   assert.match(finder, /: "\/sign-in\?continuation=%2Fclient%2Fintakes"/);
-  const help = codeOf(read("app/find-an-attorney/help/page.tsx"));
+  const help = codeOf(read("app/(public)/find-an-attorney/help/page.tsx"));
   assert.doesNotMatch(help, /writes|createIntake|insert|\.rpc\(/);
   assert.match(help, /<GuidedFinder/);
 });

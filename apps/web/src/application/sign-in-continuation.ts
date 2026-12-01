@@ -465,6 +465,13 @@ export function selectionFields(
 // it never meets the Legal matters page's own page value), and is rebuilt
 // from the checked values only, never echoed. Anything else is no
 // continuation.
+//
+// DEV-001 release 6 (pass 17b2; decision register row 39): the booking
+// panel's exact choice (the option, the start as a UTC minute, the listed
+// price shown and the calendar date) travels with it, checked and rebuilt
+// like the rest (bookingChoiceFrom), so the client who starts a legal matter
+// from the Review comes back to the Review of exactly that choice; a
+// malformed choice is no continuation at all (never broadened).
 export const INTAKE_CONTINUATION_NEXT = "select";
 
 export type IntakeContinuationValues = {
@@ -478,6 +485,11 @@ export type IntakeContinuationValues = {
   readonly modality?: unknown;
   readonly duration?: unknown;
   readonly max_price?: unknown;
+  // DEV-001 release 6 (pass 17b2): the booking panel's choice.
+  readonly option?: unknown;
+  readonly day?: unknown;
+  readonly slot?: unknown;
+  readonly price?: unknown;
 };
 
 // One string value; undefined when absent, null when repeated or not a
@@ -496,7 +508,10 @@ function oneString(value: unknown): string | undefined | null {
 export function intakeContinuationOf(
   values: IntakeContinuationValues,
 ): Selection | null {
-  if (oneString(values.next) !== INTAKE_CONTINUATION_NEXT) {
+  if (
+    oneString(values.next) !== INTAKE_CONTINUATION_NEXT ||
+    intakeChoiceOf(values) === null
+  ) {
     return null;
   }
   return selectionFrom({
@@ -512,8 +527,27 @@ export function intakeContinuationOf(
   });
 }
 
-// The continuation's query, rebuilt from the checked selection.
-export function intakeContinuationQuery(selection: Selection): string {
+// DEV-001 release 6 (pass 17b2): the booking panel's choice a continuation
+// carries (none when absent), or null when any part of it is malformed.
+export function intakeChoiceOf(
+  values: IntakeContinuationValues,
+): BookingChoice | null {
+  const option = oneString(values.option);
+  const day = oneString(values.day);
+  const slot = oneString(values.slot);
+  const price = oneString(values.price);
+  if (option === null || day === null || slot === null || price === null) {
+    return null;
+  }
+  return bookingChoiceFrom({ option, day, slot, price });
+}
+
+// The continuation's query, rebuilt from the checked selection and (DEV-001
+// release 6, pass 17b2) the checked choice, when one is carried.
+export function intakeContinuationQuery(
+  selection: Selection,
+  choice: BookingChoice = NO_BOOKING_CHOICE,
+): string {
   return [
     `next=${INTAKE_CONTINUATION_NEXT}`,
     `attorney=${selection.attorneyId}`,
@@ -527,6 +561,7 @@ export function intakeContinuationQuery(selection: Selection): string {
       ? []
       : [`path=${selection.requestPath}`]),
     ...refinementQuery(selection.refinements),
+    ...bookingChoiceQuery(choice),
   ].join("&");
 }
 
@@ -547,7 +582,33 @@ export function intakeContinuationOfForm(formData: FormData): Selection | null {
     modality: one("modality"),
     duration: one("duration"),
     max_price: one("max_price"),
+    option: one("option"),
+    day: one("day"),
+    slot: one("slot"),
+    price: one("price"),
   });
+}
+
+// DEV-001 release 6 (pass 17b2): the choice a submitted form carries (each
+// field at most once; a repeated one is malformed), or null.
+export function intakeChoiceOfForm(formData: FormData): BookingChoice | null {
+  const one = (name: string): string | null | undefined => {
+    const all = formData.getAll(name);
+    return all.length === 0
+      ? undefined
+      : all.length === 1 && typeof all[0] === "string"
+        ? all[0]
+        : null;
+  };
+  const values = {
+    option: one("option"),
+    day: one("day"),
+    slot: one("slot"),
+    price: one("price"),
+  };
+  return Object.values(values).includes(null)
+    ? null
+    : bookingChoiceFrom(values);
 }
 
 // DEV-001: the protected areas a signed-out visitor is sent back to after

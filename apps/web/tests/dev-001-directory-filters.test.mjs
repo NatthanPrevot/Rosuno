@@ -83,6 +83,13 @@ function harness({
           currency_code: currency,
         },
       ],
+      // DEV-001 release 6 (pass 17b2) re-pin: the card read's focus column.
+      focus: [
+        {
+          practice_area: "Synthetic Housing",
+          specializations: ["Synthetic deposits", "Synthetic repairs"],
+        },
+      ],
     })),
 } = {}) {
   const calls = [];
@@ -216,27 +223,69 @@ test("DFL-2. each listed attorney's card facts come from one batched read, read 
         currency: "USD",
       },
     ],
+    // DEV-001 release 6 (pass 17b2) re-pin: the focus, read strictly.
+    focus: [
+      {
+        practiceArea: "Synthetic Housing",
+        specializations: ["Synthetic deposits", "Synthetic repairs"],
+      },
+    ],
   });
+  // DEV-001 release 6 (pass 17b2) re-pin: every broken answer below also
+  // carries the focus column, so each is broken for its own reason; and a
+  // missing focus column or a malformed focus breaks the answer too.
   for (const details of [
     null,
-    () => [{ attorney_id: id(999), next_window_start: null, offers: [] }],
+    () => [
+      { attorney_id: id(999), next_window_start: null, offers: [], focus: [] },
+    ],
     (ids) =>
       ids.map((a) => ({
         attorney_id: a,
         next_window_start: "soon",
         offers: [],
+        focus: [],
       })),
     (ids) =>
       ids.map((a) => ({
         attorney_id: a,
         next_window_start: null,
         offers: [{ modality: VIDEO }],
+        focus: [],
       })),
     (ids) =>
       [...ids, ids[0]].map((a) => ({
         attorney_id: a,
         next_window_start: null,
         offers: [],
+        focus: [],
+      })),
+    (ids) =>
+      ids.map((a) => ({
+        attorney_id: a,
+        next_window_start: null,
+        offers: [],
+      })),
+    (ids) =>
+      ids.map((a) => ({
+        attorney_id: a,
+        next_window_start: null,
+        offers: [],
+        focus: [{ practice_area: "Synthetic Housing" }],
+      })),
+    (ids) =>
+      ids.map((a) => ({
+        attorney_id: a,
+        next_window_start: null,
+        offers: [],
+        focus: [{ practice_area: " ", specializations: [] }],
+      })),
+    (ids) =>
+      ids.map((a) => ({
+        attorney_id: a,
+        next_window_start: null,
+        offers: [],
+        focus: [{ practice_area: "Synthetic Housing", specializations: [""] }],
       })),
   ]) {
     const broken = await resolveDirectory(
@@ -322,7 +371,7 @@ test("DFL-4. the selection, its sign-in continuation and the intake continuation
 });
 
 test("DFL-5. the select form and the start form post the refinements; the page's chips remove one filter each and Clear all keeps the jurisdiction; the order is named, never chosen", () => {
-  const select = codeOf(read("app/find-an-attorney/select/forms.tsx"));
+  const select = codeOf(read("app/(public)/find-an-attorney/select/forms.tsx"));
   for (const name of ["modality", "duration", "max_price"]) {
     assert.match(
       select,
@@ -336,7 +385,7 @@ test("DFL-5. the select form and the start form post the refinements; the page's
   for (const name of ["modality", "duration", "max_price"]) {
     assert.match(start, new RegExp(`name="${name}"`), name);
   }
-  const page = codeOf(read("app/find-an-attorney/page.tsx"));
+  const page = codeOf(read("app/(public)/find-an-attorney/page.tsx"));
   assert.match(page, /aria-label=\{`Remove \$\{chip\.label\}`\}/);
   assert.match(
     page,
@@ -351,7 +400,7 @@ test("DFL-5. the select form and the start form post the refinements; the page's
   );
   assert.doesNotMatch(page, /\bsort\b|searchParams\.\w*sort/);
   for (const file of [
-    "app/find-an-attorney/page.tsx",
+    "app/(public)/find-an-attorney/page.tsx",
     "src/presentation/directory-filters.tsx",
     "src/presentation/attorney-card.tsx",
   ]) {

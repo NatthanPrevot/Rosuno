@@ -641,8 +641,14 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
 });
 
 test("S11C-2 one consistent navigation per workspace: fixed first-party links, each to a page that exists (or a public page), shown by every new page with its own path marked; the client home links every client area of the set from its own page-local links (its Help and Privacy links are pinned there); the attorney home links the dashboard; the staff home's grouped links stay the staff navigation", () => {
+  // DEV-001 release 6 (pass 17b2) re-pin: a public page lives in the
+  // app/(public) route group, which adds nothing to its address.
   const exists = (href) =>
-    existsSync(new URL(`app${href === "/" ? "" : href}/page.tsx`, appRoot));
+    ["app", "app/(public)"].some((root) =>
+      existsSync(
+        new URL(`${root}${href === "/" ? "" : href}/page.tsx`, appRoot),
+      ),
+    );
   for (const [list, prefix] of [
     [labels.CLIENT_NAVIGATION, "/client"],
     [labels.ATTORNEY_NAVIGATION, "/attorney"],
@@ -2568,7 +2574,7 @@ test("S11C-13 (Packet rule 11) the workspace wording is fixed and neutral: every
   ]) {
     assert.ok(labels.ACCOUNT_STATE_LABELS[state].label.length > 0);
   }
-  const privacy = codeOf(read("app/privacy/page.tsx"));
+  const privacy = codeOf(read("app/(public)/privacy/page.tsx"));
   assert.ok(privacy.includes(labels.PRIVACY_NOT_AVAILABLE));
   // MVP-001 S11 PS-A6 section 3 re-pin: data requests can be made on the
   // privacy and data page now, so the sentence saying they could not is

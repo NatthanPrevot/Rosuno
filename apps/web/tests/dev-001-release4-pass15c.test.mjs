@@ -831,17 +831,22 @@ const PROFILE_CONTENT = Object.freeze({
 // prices read "$90".
 test("15C-9. the public profile (page and dialog) and the profile editor's preview draw the same shared component; it shows the design's next-opening pill, consultation types, Licensing, two-column fees, the next opening in the Schedule choice and the caller's booking panel, with stars only from published ratings, and no open-times list, languages, save or phone bar", async () => {
   // One component for both.
-  const screen = codeOf(read("app/attorneys/[attorney]/profile-screen.tsx"));
+  const screen = codeOf(read("app/(public)/attorneys/[attorney]/profile-screen.tsx"));
   const editor = codeOf(read("app/attorney/professional/forms.tsx"));
-  for (const source of [screen, editor]) {
-    assert.match(
-      source,
-      /from "\.\.\/\.\.\/\.\.\/src\/presentation\/attorney-profile\.tsx";/,
-    );
+  // DEV-001 release 6 (pass 17b2) re-pin: the profile screen moved into the
+  // app/(public) route group (its address unchanged), one directory deeper.
+  for (const [source, from] of [
+    [
+      screen,
+      /from "\.\.\/\.\.\/\.\.\/\.\.\/src\/presentation\/attorney-profile\.tsx";/,
+    ],
+    [editor, /from "\.\.\/\.\.\/\.\.\/src\/presentation\/attorney-profile\.tsx";/],
+  ]) {
+    assert.match(source, from);
     assert.equal(source.match(/<AttorneyProfile\b/g).length, 1);
   }
   for (const route of [
-    "app/attorneys/[attorney]/page.tsx",
+    "app/(public)/attorneys/[attorney]/page.tsx",
     "app/@modal/(.)attorneys/[attorney]/page.tsx",
   ]) {
     const code = codeOf(read(route));

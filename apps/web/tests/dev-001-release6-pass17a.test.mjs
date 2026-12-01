@@ -78,7 +78,7 @@ const PLAIN_ANCHORS = Object.freeze({
   "app/staff/appearance/preview-frame.tsx": 1,
   "app/staff/appearance/studio.tsx": 1,
   // Same-page hashes.
-  "app/page.tsx": 1,
+  "app/(public)/page.tsx": 1,
   "app/attorney/professional/page.tsx": 1,
   "app/attorney/schedule/forms.tsx": 1,
   "app/staff/verification/record.tsx": 4,
@@ -101,7 +101,7 @@ test("P17A-1. no first-party page link is a plain anchor: every <a> left is one 
   }
   assert.deepEqual(found, PLAIN_ANCHORS);
   // The listed hashes are hashes, the boundaries link only home or help.
-  assert.match(read("app/page.tsx"), /<a\s+className="link sm l-mb26"[^>]*href="#available"/);
+  assert.match(read("app/(public)/page.tsx"), /<a\s+className="link sm l-mb26"[^>]*href="#available"/);
   assert.match(
     read("app/attorney/professional/page.tsx"),
     /href="#add-claims"/,
@@ -383,7 +383,10 @@ test("P17A-3. every GET form is the shared AppForm (next/form, never prefetched,
   // FormSubmit (DEV-001 release 6, pass 17b re-pin: and the booking panel's
   // Continue, a server-action submit; the Review's two GET choice forms are
   // gone: the Review chooses nothing, it shows exactly the choice made).
-  assert.equal(shared, 136);
+  // DEV-001 release 6 (pass 17b2) re-pin: and the client shell header's
+  // Sign out (the reference's signed-in client header, in place of the
+  // account strip's).
+  assert.equal(shared, 137);
   assert.doesNotMatch(
     flat(read("app/client/requests/new/page.tsx")),
     /<ChoiceForm\b|type="submit"/,
@@ -577,9 +580,11 @@ test("P17A-7. the attorney and client layouts hold the shells (presentation only
     /requireSteppedUp|redirect\(|headers\(|cookies\(|searchParams/,
   );
   const client = flat(read("app/client/layout.tsx"));
+  // DEV-001 release 6 (pass 17b2) re-pin: the shell also takes the admitted
+  // client's account view (from the account standing) and the streamed bell.
   assert.ok(
     client.includes(
-      '<ClientShell session={shell.session} signOut={signOut} navigation={open.status === "ready"} >',
+      '<ClientShell session={shell.session} signOut={signOut} navigation={open.status === "ready"} account={ summary === null ? null : clientAccountViewOf(summary.displayName, summary.email) } bell={ <Suspense fallback={null}> <ClientBell /> </Suspense> } >',
     ),
   );
   assert.doesNotMatch(

@@ -19,7 +19,9 @@ import { connection } from "next/server";
 
 import { resolveClientWorkspace } from "../../../src/application/client-intake.ts";
 import {
+  intakeChoiceOf,
   intakeContinuationOf,
+  NO_BOOKING_CHOICE,
   type IntakeContinuationValues,
 } from "../../../src/application/sign-in-continuation.ts";
 import { getShellView } from "../../../src/application/shell.ts";
@@ -62,6 +64,8 @@ export default async function ClientIntakesPage({
   // DEV-001 (journey fixes): an attorney selection to return to once a new
   // legal matter is submitted (checked and rebuilt; anything else is none).
   const continuation = intakeContinuationOf(await searchParams);
+  // DEV-001 release 6 (pass 17b2): and the booking panel's exact choice.
+  const choice = intakeChoiceOf(await searchParams) ?? NO_BOOKING_CHOICE;
   const view = await resolveClientWorkspace(CLIENT_INTAKE_SOURCES, page);
   if (view.status === "sign-in-required") {
     return (
@@ -130,7 +134,11 @@ export default async function ClientIntakesPage({
               request. Start one, answer the questions and submit it; you then
               continue with the attorney you chose.
             </p>
-            <StartIntakeForm prominent continuation={continuation} />
+            <StartIntakeForm
+              prominent
+              continuation={continuation}
+              choice={choice}
+            />
           </section>
         ) : null}
         {view.intakes.length === 0 && view.page === 1 ? null : (

@@ -388,7 +388,8 @@ async function referralBookingOf(
 }
 
 // Whether exactly this start is bookable now for the Referral's attorney
-// (the public start times of the option, request_slot_starts' own rules):
+// (the public start times of the option: DEV-001 release 6, pass 17b2,
+// every refusal of request creation that does not depend on the client):
 // true, false, or null when it cannot be told.
 async function startOfferedFor(
   reads: RequestReads,

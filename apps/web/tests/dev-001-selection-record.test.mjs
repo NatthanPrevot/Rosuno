@@ -6,6 +6,10 @@
 // narrowing. Before this fix the card's path was sent as the availability
 // filter, which misrecorded the narrowing and refused selections from page 2
 // onwards or from a profile. Every id is synthetic test data.
+//
+// DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+// app/(public) route group (their addresses unchanged); every page path
+// pinned here names its file there, exactly as before.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -170,14 +174,14 @@ test("SR-2. a selection from a profile records the context's filter and page wit
 // selection with the request path separately; the card follows booking
 // readiness (cardStatusOf), and the panel's paths the profile's own.
 test("SR-3. directory and home cards send the page's own filter and page to the profile, with the request path separately in the panel; Talk now and Schedule follow the attorney's own booking readiness", () => {
-  const directory = codeOf(read("app/find-an-attorney/page.tsx"));
+  const directory = codeOf(read("app/(public)/find-an-attorney/page.tsx"));
   assert.match(
     directory,
     /const seen = \{\n\s+attorneyId: entry\.attorneyId,\n\s+jurisdictionId: jurisdiction\.id,\n\s+practiceAreaId: query\.practiceAreaId,\n\s+availability: query\.availability,\n\s+page: results\.page,\n\s+refinements: query\.refinements,/,
   );
   assert.doesNotMatch(directory, /selectionPath\(|talkNowHref|scheduleHref/);
   assert.match(directory, /profileHref=\{profilePathFor\(entry\.attorneyId, seen\)\}/);
-  const home = codeOf(read("app/page.tsx"));
+  const home = codeOf(read("app/(public)/page.tsx"));
   assert.doesNotMatch(home, /selectionPath\(|talkNowHref|scheduleHref/);
   assert.match(home, /profileHref=\{profilePathFor\(entry\.attorneyId, seen\)\}/);
   const choice = codeOf(read("src/presentation/attorney-card-choice.tsx"));
@@ -204,7 +208,7 @@ test("SR-3. directory and home cards send the page's own filter and page to the 
     directory,
     /href=\{directoryPathOf\(\{\n\s+\.\.\.context,\n\s+availability: "scheduled",\n\s+page: 1,\n\s+\}\)\}/,
   );
-  const profile = codeOf(read("app/attorneys/[attorney]/profile-screen.tsx"));
+  const profile = codeOf(read("app/(public)/attorneys/[attorney]/profile-screen.tsx"));
   assert.match(
     profile,
     /const context = profileContextOf\(\n\s+\{\n\s+practice_area: seen\.practice_area,\n\s+availability: seen\.availability,\n\s+page: seen\.page,\n\s+modality: seen\.modality,\n\s+duration: seen\.duration,\n\s+max_price: seen\.max_price,\n\s+\},\n\s+jurisdictionId,\n\s+\);/,
@@ -221,7 +225,7 @@ test("SR-3. directory and home cards send the page's own filter and page to the 
 });
 
 test("SR-4. the selection form posts the selection's own request path, never one derived from the availability filter", () => {
-  const forms = codeOf(read("app/find-an-attorney/select/forms.tsx"));
+  const forms = codeOf(read("app/(public)/find-an-attorney/select/forms.tsx"));
   assert.match(forms, /const chosenPath = selection\.requestPath;/);
   assert.doesNotMatch(forms, /selection\.availability ===/);
   assert.match(

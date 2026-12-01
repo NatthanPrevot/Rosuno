@@ -13,8 +13,11 @@
 // directory card, homepage card and profile preview should use shared
 // canonical components"): the reference card, shared unchanged by Home,
 // Browse and the attorney's own preview. Its information hierarchy is the
-// reference's: the name, the practice area, the headline (the reference's
-// focus line; the directory has no specializations), then the published
+// reference's: the name, the practice area, the focus line (DEV-001 release
+// 6, pass 17b2: the specializations the attorney holds in that approved
+// practice area, from the database's card read, joined as the reference
+// joins them; omitted when none is held; the headline is no longer drawn on
+// the card, as in the reference), then the published
 // reviews' rating (only where published reviews exist: the database's own
 // count and average), the years in practice, "Licensed in" the jurisdiction
 // (the reference's scales icon) and each offered type; then one chip per
@@ -50,6 +53,16 @@ export type AttorneyCardDetails = {
     readonly listedPriceMinor: number;
     readonly currency: string;
   }[];
+  // DEV-001 release 6 (pass 17b2): the approved practice areas with the
+  // specializations held, when read.
+  readonly focus?: readonly AttorneyCardFocus[];
+};
+
+// DEV-001 release 6 (pass 17b2): one approved practice area of the card's
+// focus and the specializations held in it.
+export type AttorneyCardFocus = {
+  readonly practiceArea: string;
+  readonly specializations: readonly string[];
 };
 
 // DEV-001 release 6 (pass 17b): the published reviews' count and average.
@@ -86,6 +99,9 @@ type AttorneyCardProps = {
   readonly lengths?: readonly number[] | null;
   // DEV-001 release 6 (pass 17b): the published reviews' rating, if any.
   readonly rating?: AttorneyCardRating | null;
+  // DEV-001 release 6 (pass 17b2): the focus to draw instead of the card
+  // read's (the attorney's own preview, from their approved areas).
+  readonly focus?: readonly AttorneyCardFocus[] | null;
   // false in the attorney's own preview: nothing is a link or a control.
   readonly interactive?: boolean;
 };
@@ -99,6 +115,22 @@ export function cardAreaOf(
   return filteredArea !== null && practiceAreas.includes(filteredArea)
     ? filteredArea
     : (practiceAreas[0] ?? null);
+}
+
+// DEV-001 release 6 (pass 17b2): the card's focus line, the specializations
+// held in the practice area the card names, in the read's order, joined as
+// the reference joins them ("Security deposits · Evictions"); null when the
+// card names no area or none is held there.
+export function cardFocusOf(
+  area: string | null,
+  focus: readonly AttorneyCardFocus[] | null,
+): string | null {
+  if (area === null || focus === null) {
+    return null;
+  }
+  const names =
+    focus.find((entry) => entry.practiceArea === area)?.specializations ?? [];
+  return names.length === 0 ? null : names.join(" · ");
 }
 
 // The offered types in the database's own order, each once.
@@ -225,9 +257,11 @@ export function AttorneyCard({
   filteredArea = null,
   lengths = null,
   rating = null,
+  focus = null,
   interactive = true,
 }: AttorneyCardProps) {
   const area = cardAreaOf(entry.practiceAreas, filteredArea);
+  const focusLine = cardFocusOf(area, focus ?? details?.focus ?? null);
   const status = cardStatusOf(entry, details);
   const next = details?.nextWindowStart ?? null;
   const portrait = (
@@ -292,9 +326,9 @@ export function AttorneyCard({
           )}
         </h3>
         {area === null ? null : <p className="area">{area}</p>}
-        {entry.headline === null ? null : (
-          <p className="spec" title={entry.headline}>
-            {entry.headline}
+        {focusLine === null ? null : (
+          <p className="spec" title={focusLine}>
+            {focusLine}
           </p>
         )}
         <div className="info">

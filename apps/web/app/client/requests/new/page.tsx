@@ -116,7 +116,7 @@ import {
   validityText,
 } from "../../../../src/presentation/request-labels.ts";
 import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
-import { SelectionForm } from "../../../find-an-attorney/select/forms.tsx";
+import { SelectionForm } from "../../../(public)/find-an-attorney/select/forms.tsx";
 import { signOut } from "../../../sign-in/actions.ts";
 import {
   ConfirmRequestForm,
@@ -980,7 +980,7 @@ async function ChoiceReview({
                     </p>
                     <AppLink
                       className="btn btn-ink l-mt14"
-                      href={`/client/intakes?${intakeContinuationQuery(view.selection)}`}
+                      href={`/client/intakes?${intakeContinuationQuery(view.selection, view.choice)}`}
                     >
                       Start a legal matter
                     </AppLink>

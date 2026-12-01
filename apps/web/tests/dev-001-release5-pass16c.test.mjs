@@ -1317,7 +1317,7 @@ test("P16C-15. a person reads every time this pass touched in their own zone: no
     "app/client/messages/page.tsx",
     "app/client/consultations/[consultation]/page.tsx",
     "app/client/intakes/[intake]/page.tsx",
-    "app/find-an-attorney/select/forms.tsx",
+    "app/(public)/find-an-attorney/select/forms.tsx",
     "app/staff/break-glass/page.tsx",
     "app/staff/break-glass/[grant]/page.tsx",
   ]) {
@@ -1359,9 +1359,9 @@ test("P16C-15. a person reads every time this pass touched in their own zone: no
 
 test("P16C-16. the public For attorneys, How it works and Help pages exist with their fail-closed statements (no invented claim), and every header, footer and site-pages link resolves to a page or route of this site", async () => {
   for (const file of [
-    "app/for-attorneys/page.tsx",
-    "app/how-it-works/page.tsx",
-    "app/help/page.tsx",
+    "app/(public)/for-attorneys/page.tsx",
+    "app/(public)/how-it-works/page.tsx",
+    "app/(public)/help/page.tsx",
   ]) {
     assert.ok(existsSync(new URL(file, appRoot)), file);
   }
@@ -1374,15 +1374,21 @@ test("P16C-16. the public For attorneys, How it works and Help pages exist with 
     hrefs.add(literal[1]);
   }
   assert.ok(hrefs.size >= 20);
+  // DEV-001 release 6 (pass 17b2) re-pin: the public pages live in the
+  // app/(public) route group, which adds nothing to their addresses, so a
+  // link resolves to a page or route at its path in the app or in the group.
   for (const href of hrefs) {
     const path = href.split(/[?#]/)[0];
-    const base = path === "/" ? "app" : `app${path}`;
+    const suffix = path === "/" ? "" : path;
     assert.ok(
-      existsSync(new URL(`${base}/page.tsx`, appRoot)) ||
-        existsSync(new URL(`${base}/route.ts`, appRoot)),
+      ["app", "app/(public)"].some(
+        (root) =>
+          existsSync(new URL(`${root}${suffix}/page.tsx`, appRoot)) ||
+          existsSync(new URL(`${root}${suffix}/route.ts`, appRoot)),
+      ),
       href,
     );
   }
   // The home page holds the header's "Legal matters" anchor.
-  assert.ok(read("app/page.tsx").includes('id="legal-issues"'));
+  assert.ok(read("app/(public)/page.tsx").includes('id="legal-issues"'));
 });

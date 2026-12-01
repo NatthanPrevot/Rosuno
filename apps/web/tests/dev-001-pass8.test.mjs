@@ -553,9 +553,14 @@ test("P8-8. the wiring: the client and attorney layouts draw the bell only from 
       ),
       file,
     );
+    // DEV-001 release 6 (pass 17b2) re-pin: the client layout hands its bell
+    // to the shell's header (the reference's signed-in client header) in
+    // place of the account strip; the attorney layout as before.
     assert.ok(
       code.includes(
-        `notifications={ <Suspense fallback={null}> <${area}Bell /> </Suspense> }`,
+        area === "Client"
+          ? `bell={ <Suspense fallback={null}> <${area}Bell /> </Suspense> }`
+          : `notifications={ <Suspense fallback={null}> <${area}Bell /> </Suspense> }`,
       ),
       file,
     );

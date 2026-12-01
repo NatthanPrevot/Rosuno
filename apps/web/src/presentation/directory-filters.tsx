@@ -13,6 +13,12 @@
 // a click outside closes it. Choices the server did not offer are never
 // shown; there is no sort, ranking or name search. No inline style, timer,
 // storage or network call.
+//
+// DEV-001 release 6 (pass 17b2; Browse.dc.html has no Search button): every
+// choice applies at once through the App Router (AppForm: the address is the
+// filters' own, so Back and a shared link show the same list), and the
+// Search button exists only without script (inside noscript), where a choice
+// cannot submit by itself.
 
 import {
   useEffect,
@@ -277,8 +283,8 @@ export function DirectoryFilters(props: DirectoryFilterProps) {
     };
   }, [open]);
 
-  // A choice submits at once (the Search button stays for keyboard and
-  // no-script use).
+  // A choice submits at once (DEV-001 release 6, pass 17b2: the Search
+  // button is drawn only without script).
   function onChange(event: FormEvent<HTMLFormElement>) {
     if (
       event.target instanceof HTMLInputElement &&
@@ -348,9 +354,11 @@ export function DirectoryFilters(props: DirectoryFilterProps) {
             />
           </div>
         ))}
-        <button className="btn btn-ink btn-sm" type="submit">
-          Search
-        </button>
+        <noscript>
+          <button className="btn btn-ink btn-sm" type="submit">
+            Search
+          </button>
+        </noscript>
       </div>
     </AppForm>
   );

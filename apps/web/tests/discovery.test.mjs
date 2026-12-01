@@ -3,6 +3,10 @@
 // as the trusted sources and the database's own functions do; and the
 // banned-claims and fixed-wording checks over every S5 string. Every
 // attorney, client, Intake, jurisdiction and value is synthetic test data.
+//
+// DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+// app/(public) route group (their addresses unchanged); every page path
+// pinned here names its file there, exactly as before.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -414,14 +418,14 @@ test("S5-1. a continuation is only the attorney selection path rebuilt from chec
 // ---------------------------------------------------------------------------
 
 test("S5-2. the public content renderer fails closed: each known topic only says its information is not yet available, and any other topic is not found", () => {
-  assert.deepEqual(Object.keys(PUBLIC_CONTENT_TOPICS), [
-    "how-it-works",
-    "for-attorneys",
-    "about",
-    "contact",
-    "terms",
-    "disclosures",
-  ]);
+  // DEV-001 release 6 (pass 17b2) re-pin: How it works, For attorneys,
+  // About and Contact draw the copy the owner approved (decision register
+  // row 37; pinned in public-site.test.mjs S5-P1); the topics whose text is
+  // the counsel's to write stay fail-closed here.
+  assert.deepEqual(Object.keys(PUBLIC_CONTENT_TOPICS), ["terms", "disclosures"]);
+  for (const approved of ["how-it-works", "for-attorneys", "about", "contact"]) {
+    assert.deepEqual(publicContentOf(approved), { status: "not-found" });
+  }
   for (const [topic, title] of Object.entries(PUBLIC_CONTENT_TOPICS)) {
     assert.deepEqual(publicContentOf(topic), {
       status: "not-available",
@@ -449,24 +453,26 @@ test("S5-2. the public content renderer fails closed: each known topic only says
 });
 
 test("S5-3. every public content page is a fixed page rendered by the one renderer for its own topic, reading nothing from the request", () => {
+  // DEV-001 release 6 (pass 17b2) re-pin: the counsel's pages (Terms,
+  // Disclosures) stay on the one fail-closed renderer, in the app/(public)
+  // route group (their addresses unchanged, one directory deeper); the pages
+  // whose copy the owner approved (decision register row 37) are fixed pages
+  // of their own, each drawing exactly its one approved content component and
+  // reading nothing from the request either.
   const pages = {
-    "how-it-works": "HowItWorksPage",
-    "for-attorneys": "ForAttorneysPage",
-    about: "AboutPage",
-    contact: "ContactPage",
     terms: "TermsPage",
     disclosures: "DisclosuresPage",
   };
   for (const [topic, name] of Object.entries(pages)) {
-    const file = `app/${topic}/page.tsx`;
+    const file = `app/(public)/${topic}/page.tsx`;
     const source = read(file);
     const code = codeOf(source);
-    assert.deepEqual(filesIn(`app/${topic}/`), [file]);
+    assert.deepEqual(filesIn(`app/(public)/${topic}/`), [file]);
     assert.deepEqual(importsOf(source), [
       "next",
       "next/navigation",
-      "../../src/application/public-content.ts",
-      "../../src/presentation/public-site.tsx",
+      "../../../src/application/public-content.ts",
+      "../../../src/presentation/public-site.tsx",
     ]);
     assert.doesNotMatch(source, /["']use (?:client|server)["']/);
     assert.doesNotMatch(
@@ -484,6 +490,38 @@ test("S5-3. every public content page is a fixed page rendered by the one render
       code.includes(
         `export const metadata: Metadata = {\n  title: "${PUBLIC_CONTENT_TOPICS[topic]}",\n};`,
       ),
+      file,
+    );
+  }
+  for (const [topic, name, content, title] of [
+    ["how-it-works", "HowItWorksPage", "HowItWorksContent", "How Rosuno works"],
+    ["for-attorneys", "ForAttorneysPage", "ForAttorneysContent", "For attorneys"],
+    ["about", "AboutPage", "AboutContent", "About"],
+    ["help", "HelpPage", "HelpContent", "Help"],
+    ["contact", "ContactPage", "ContactContent", "Contact"],
+  ]) {
+    const file = `app/(public)/${topic}/page.tsx`;
+    const source = read(file);
+    const code = codeOf(source);
+    assert.deepEqual(filesIn(`app/(public)/${topic}/`), [file]);
+    assert.deepEqual(importsOf(source), [
+      "next",
+      "../../../src/presentation/public-pages.tsx",
+    ]);
+    assert.doesNotMatch(source, /["']use (?:client|server)["']/);
+    assert.doesNotMatch(
+      code,
+      /searchParams|params|connection|headers\(|cookies\(|process\.env|fetch\(|dangerouslySetInnerHTML|\bstyle=|https?:|\bawait\b/,
+      file,
+    );
+    assert.ok(
+      code.includes(
+        `export default function ${name}() {\n  return <${content} />;\n}`,
+      ),
+      file,
+    );
+    assert.ok(
+      code.includes(`export const metadata: Metadata = {\n  title: "${title}",\n};`),
       file,
     );
   }
@@ -1068,15 +1106,26 @@ test("S5-11. banned claims: no S5 label, message, navigation entry, content stat
     texts.push(view.title, view.statement);
   }
   const pageFiles = [
-    "app/find-an-attorney/page.tsx",
-    "app/find-an-attorney/select/page.tsx",
-    "app/find-an-attorney/select/forms.tsx",
-    "app/attorneys/[attorney]/page.tsx",
+    "app/(public)/find-an-attorney/page.tsx",
+    "app/(public)/find-an-attorney/select/page.tsx",
+    "app/(public)/find-an-attorney/select/forms.tsx",
+    "app/(public)/attorneys/[attorney]/page.tsx",
     "src/presentation/public-site.tsx",
     "src/presentation/attorney-card.tsx",
     "src/presentation/discovery-labels.ts",
     "src/application/discovery.ts",
-    ...Object.keys(PUBLIC_CONTENT_TOPICS).map((t) => `app/${t}/page.tsx`),
+    // DEV-001 release 6 (pass 17b2) re-pin: in the app/(public) route group;
+    // and the approved copy of How it works, For attorneys, About, Help and
+    // Contact (decision register row 37), held to the same banned claims and
+    // legal text.
+    ...Object.keys(PUBLIC_CONTENT_TOPICS).map(
+      (t) => `app/(public)/${t}/page.tsx`,
+    ),
+    ...["how-it-works", "for-attorneys", "about", "help", "contact"].map(
+      (t) => `app/(public)/${t}/page.tsx`,
+    ),
+    "src/presentation/public-pages.tsx",
+    "src/presentation/faq-list.tsx",
   ];
   for (const file of pageFiles) {
     texts.push(codeOf(read(file)));
@@ -1102,7 +1151,7 @@ test("S5-11. banned claims: no S5 label, message, navigation entry, content stat
   // DEV-001 pass 10 (PASS3 C-PROF-1): the link (and the automatic step)
   // goes to exactly the recorded Referral's review, with the profile
   // booking panel's checked choice appended after the review's own address.
-  const selectForms = codeOf(read("app/find-an-attorney/select/forms.tsx"));
+  const selectForms = codeOf(read("app/(public)/find-an-attorney/select/forms.tsx"));
   assert.ok(
     selectForms.includes("href={reviewHrefFor(state.referralId, choice)}"),
   );
@@ -1121,29 +1170,29 @@ test("S5-11. banned claims: no S5 label, message, navigation entry, content stat
 });
 
 test("S5-12. the discovery routes are exactly the directory, the selection page, its form and action, and the profile; each reads only its own request values and reaches the database only through the discovery use cases and production sources", () => {
-  assert.deepEqual(filesIn("app/find-an-attorney/"), [
+  assert.deepEqual(filesIn("app/(public)/find-an-attorney/"), [
     // DEV-001 (hosted E2E D8): no loading boundary (it would stream the
     // selection page, whose not-found then answered 200;
     // application-shell test 3).
     // DEV-001 release 6 (pass 17b) re-pin: "Help me find an attorney", the
     // directory's unsaved pre-filter (pinned below).
-    "app/find-an-attorney/help/page.tsx",
-    "app/find-an-attorney/page.tsx",
-    "app/find-an-attorney/select/actions.ts",
-    "app/find-an-attorney/select/forms.tsx",
-    "app/find-an-attorney/select/page.tsx",
+    "app/(public)/find-an-attorney/help/page.tsx",
+    "app/(public)/find-an-attorney/page.tsx",
+    "app/(public)/find-an-attorney/select/actions.ts",
+    "app/(public)/find-an-attorney/select/forms.tsx",
+    "app/(public)/find-an-attorney/select/page.tsx",
   ]);
-  assert.deepEqual(filesIn("app/attorneys/"), [
+  assert.deepEqual(filesIn("app/(public)/attorneys/"), [
     // DEV-001 release 6 (pass 17b) re-pin: the booking continuation's server
     // action, the page of a direct link, the profile screen it shares with
     // the dialog (app/@modal) and the booking panel's start-times route.
-    "app/attorneys/[attorney]/actions.ts",
-    "app/attorneys/[attorney]/page.tsx",
+    "app/(public)/attorneys/[attorney]/actions.ts",
+    "app/(public)/attorneys/[attorney]/page.tsx",
     // DEV-001 pass 5 (Feature 4): the attorney profile photo route (its own
     // contract is in attorney-photo.test.mjs).
-    "app/attorneys/[attorney]/photo/[asset]/route.ts",
-    "app/attorneys/[attorney]/profile-screen.tsx",
-    "app/attorneys/[attorney]/starts/route.ts",
+    "app/(public)/attorneys/[attorney]/photo/[asset]/route.ts",
+    "app/(public)/attorneys/[attorney]/profile-screen.tsx",
+    "app/(public)/attorneys/[attorney]/starts/route.ts",
   ]);
   assert.deepEqual(filesIn("app/@modal/"), [
     "app/@modal/(.)attorneys/[attorney]/page.tsx",
@@ -1151,7 +1200,7 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
     "app/@modal/default.tsx",
     "app/@modal/page.tsx",
   ]);
-  const help = codeOf(read("app/find-an-attorney/help/page.tsx"));
+  const help = codeOf(read("app/(public)/find-an-attorney/help/page.tsx"));
   assert.match(help, /await connection\(\);/);
   assert.ok(
     help.includes(
@@ -1159,7 +1208,7 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
     ),
   );
   assert.ok(help.includes("resolveAreaPresentations(DISCOVERY_SOURCES),"));
-  const directory = codeOf(read("app/find-an-attorney/page.tsx"));
+  const directory = codeOf(read("app/(public)/find-an-attorney/page.tsx"));
   assert.match(directory, /await connection\(\);/);
   // DEV-001 pass 10 (PASS3 C-DISC-2): the query is the request's own, and
   // the page uses the query the directory answered (the only listed
@@ -1216,17 +1265,17 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
   // for a fresh request and draw the shared profile screen, which reads the
   // profile through the discovery use case.
   for (const route of [
-    "app/attorneys/[attorney]/page.tsx",
+    "app/(public)/attorneys/[attorney]/page.tsx",
     "app/@modal/(.)attorneys/[attorney]/page.tsx",
   ]) {
     assert.match(codeOf(read(route)), /await connection\(\);/, route);
   }
-  const profile = codeOf(read("app/attorneys/[attorney]/profile-screen.tsx"));
+  const profile = codeOf(read("app/(public)/attorneys/[attorney]/profile-screen.tsx"));
   assert.match(
     profile,
     /const view = await resolveAttorneyProfile\(\n {4}DISCOVERY_SOURCES,\n {4}attorney,\n {4}jurisdiction,\n {2}\);\n {2}if \(view\.status === "not-found"\) \{\n {4}notFound\(\);\n {2}\}/,
   );
-  const continueAction = read("app/attorneys/[attorney]/actions.ts");
+  const continueAction = read("app/(public)/attorneys/[attorney]/actions.ts");
   assert.match(continueAction, /^"use server";\n/);
   assert.equal(
     codeOf(continueAction).match(/export async function \w+\(/g).length,
@@ -1237,7 +1286,7 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
       "const answer = await continueBooking(DISCOVERY_SOURCES, formData);",
     ),
   );
-  const select = codeOf(read("app/find-an-attorney/select/page.tsx"));
+  const select = codeOf(read("app/(public)/find-an-attorney/select/page.tsx"));
   assert.match(select, /await connection\(\);/);
   // DEV-001 pass 10 (PASS3 C-PROF-1): and the booking panel's choice,
   // checked by the same use case (a malformed one is not found either).
@@ -1245,7 +1294,7 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
     select,
     /const view = await resolveSelection\(\n {4}DISCOVERY_SOURCES,\n {4}selectionOf\(await searchParams\),\n {4}bookingChoiceOf\(await searchParams\),\n {2}\);\n {2}if \(view\.status === "invalid"\) \{\n {4}notFound\(\);\n {2}\}/,
   );
-  const actions = read("app/find-an-attorney/select/actions.ts");
+  const actions = read("app/(public)/find-an-attorney/select/actions.ts");
   assert.match(actions, /^"use server";\n/);
   assert.equal(codeOf(actions).match(/export async function \w+\(/g).length, 1);
   assert.ok(
@@ -1253,7 +1302,7 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
       "const state = await createReferral(DISCOVERY_SOURCES, formData);",
     ),
   );
-  const forms = read("app/find-an-attorney/select/forms.tsx");
+  const forms = read("app/(public)/find-an-attorney/select/forms.tsx");
   assert.match(forms, /^"use client";\n/);
   // The form sends the selection's own five values, one Intake and one path.
   // DEV-001 (journey fixes): the path is asked (two choices) or, when the
@@ -1277,15 +1326,15 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
     ],
   );
   for (const file of [
-    "app/find-an-attorney/page.tsx",
-    "app/find-an-attorney/help/page.tsx",
-    "app/find-an-attorney/select/page.tsx",
-    "app/find-an-attorney/select/forms.tsx",
-    "app/find-an-attorney/select/actions.ts",
-    "app/attorneys/[attorney]/page.tsx",
-    "app/attorneys/[attorney]/profile-screen.tsx",
-    "app/attorneys/[attorney]/actions.ts",
-    "app/attorneys/[attorney]/starts/route.ts",
+    "app/(public)/find-an-attorney/page.tsx",
+    "app/(public)/find-an-attorney/help/page.tsx",
+    "app/(public)/find-an-attorney/select/page.tsx",
+    "app/(public)/find-an-attorney/select/forms.tsx",
+    "app/(public)/find-an-attorney/select/actions.ts",
+    "app/(public)/attorneys/[attorney]/page.tsx",
+    "app/(public)/attorneys/[attorney]/profile-screen.tsx",
+    "app/(public)/attorneys/[attorney]/actions.ts",
+    "app/(public)/attorneys/[attorney]/starts/route.ts",
     "app/@modal/(.)attorneys/[attorney]/page.tsx",
     "src/application/booking-continuation.ts",
     "src/application/booking-review.ts",
@@ -1320,30 +1369,15 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
 
 test("S5-13. the public navigation is the fixed list of public pages, linked as first-party paths in order, and the home page renders it", () => {
   const source = codeOf(read("src/presentation/public-site.tsx"));
-  // DEV-001 registration and routing: the For attorneys page's two entry
-  // points (CONTENT_ACTIONS) follow the navigation and are pinned below it.
-  const actionsAt = source.indexOf("export const CONTENT_ACTIONS");
-  assert.ok(actionsAt > 0);
+  // DEV-001 release 6 (pass 17b2) re-pin: the For attorneys page's two entry
+  // points moved into its approved page (src/presentation/public-pages.tsx;
+  // pinned in dev-001-release5-pass16e P16E-7); the navigation is the only
+  // link list here.
+  assert.equal(source.indexOf("CONTENT_ACTIONS"), -1);
   assert.deepEqual(
-    [
-      ...source
-        .slice(actionsAt)
-        .matchAll(/\{ href: "([^"]+)", label: "([^"]+)" \}/g),
-    ].map((m) => [m[1], m[2]]),
-    // DEV-001 release 5 (pass 16e; hosted E2E O1) re-pin: the role-neutral
-    // sign-in page's link says "Sign in" (the design said "Attorney sign
-    // in").
-    [
-      ["/sign-up?path=attorney", "Apply to join"],
-      ["/sign-in", "Sign in"],
-    ],
-  );
-  assert.deepEqual(
-    [
-      ...source
-        .slice(0, actionsAt)
-        .matchAll(/\{ href: "([^"]+)", label: "([^"]+)" \}/g),
-    ].map((m) => [m[1], m[2]]),
+    [...source.matchAll(/\{ href: "([^"]+)", label: "([^"]+)" \}/g)].map(
+      (m) => [m[1], m[2]],
+    ),
     [
       ["/", "Home"],
       ["/find-an-attorney", "Find an attorney"],
@@ -1368,7 +1402,7 @@ test("S5-13. the public navigation is the fixed list of public pages, linked as 
   // DEV-001: the home page renders the site chrome of the owner's design,
   // whose primary navigation is fixed first-party links.
   assert.match(
-    codeOf(read("app/page.tsx")),
+    codeOf(read("app/(public)/page.tsx")),
     // DEV-001 pass 15c: the header's session from the shell view and, for a
     // signed-in request, the account standing (a staff member's header).
     /<SitePage session=\{await siteSessionFor\(view\)\} signOut=\{signOut\}>/,
@@ -1496,7 +1530,7 @@ test("S5-14. PS-A3: a profile carries the listed attorney's public offers exactl
   // profile and to the booking panel; the list price reads "$90" (the
   // currency's narrow symbol, whole units without decimals; Builder
   // decision), the exact amounts with their currency staying on the Review.
-  const page = codeOf(read("app/attorneys/[attorney]/profile-screen.tsx"));
+  const page = codeOf(read("app/(public)/attorneys/[attorney]/profile-screen.tsx"));
   assert.ok(page.includes("const { profile, jurisdictionId, offers } = view;"));
   // DEV-001 release 4 (pass 15c; Profile.dc.html): the page hands the offers,
   // in the database's order, to the shared profile, which shows each one as
@@ -1744,7 +1778,7 @@ test("P10-D2. the selection page checks the booking choice with the selection (a
   const plain = await resolveSelection(harness().sources, SELECTION);
   assert.deepEqual(plain.choice, NO_BOOKING_CHOICE);
   // The form posts no choice field: the selection action never reads one.
-  const forms = codeOf(read("app/find-an-attorney/select/forms.tsx"));
+  const forms = codeOf(read("app/(public)/find-an-attorney/select/forms.tsx"));
   assert.doesNotMatch(forms, /name="(?:option|day)"/);
 });
 

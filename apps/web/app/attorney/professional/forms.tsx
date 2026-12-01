@@ -522,6 +522,7 @@ export function ProfileEditor({
                   profileHref={href}
                   photoUrl={facts.photoUrl}
                   details={facts.details}
+                  focus={facts.focus ?? null}
                   interactive={false}
                 />
               </div>

@@ -603,6 +603,15 @@ export type CardDetails = {
   // half-hour grid), or null when none is bookable in the horizon.
   readonly nextWindowStart: string | null;
   readonly offers: readonly CardOffer[];
+  // DEV-001 release 6 (pass 17b2): the attorney's approved practice areas
+  // offered in the jurisdiction, each with the specializations held (the
+  // card's focus line), by name; empty when none.
+  readonly focus: readonly CardFocus[];
+};
+
+export type CardFocus = {
+  readonly practiceArea: string;
+  readonly specializations: readonly string[];
 };
 
 // DEV-001 release 6 (pass 17b): one listed attorney's published-review
@@ -629,7 +638,35 @@ export const CARD_DETAIL_COLUMNS = Object.freeze([
   "attorney_id",
   "next_window_start",
   "offers",
+  // DEV-001 release 6 (pass 17b2).
+  "focus",
 ]);
+
+// The most practice areas a card's focus holds (the database's own bound),
+// and the most specializations read for one of them.
+const MAX_CARD_FOCUS = 50;
+const MAX_CARD_SPECIALIZATIONS = 100;
+
+// DEV-001 release 6 (pass 17b2): one practice area of a card's focus, read
+// strictly (its name and its specializations' names, each non-empty text).
+function readCardFocus(value: unknown): CardFocus | null {
+  const fields = readExact(value, ["practice_area", "specializations"]);
+  const area = fields?.get("practice_area");
+  const names = fields?.get("specializations");
+  if (
+    typeof area !== "string" ||
+    area.trim() === "" ||
+    !Array.isArray(names) ||
+    names.length > MAX_CARD_SPECIALIZATIONS ||
+    !names.every((name) => typeof name === "string" && name.trim() !== "")
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    practiceArea: area,
+    specializations: Object.freeze([...(names as string[])]),
+  });
+}
 
 function readOfferOptions(rows: readonly unknown[]): OfferOptions | null {
   let currency: string | null = null;
@@ -713,22 +750,30 @@ function readCardDetails(
   const attorneyId = fields?.get("attorney_id");
   const next = fields?.get("next_window_start");
   const offers = fields?.get("offers");
+  const focus = fields?.get("focus");
   if (
     !isUuid(attorneyId) ||
     !(next === null || isTimestamp(next)) ||
     !Array.isArray(offers) ||
-    offers.length > MAX_PUBLIC_OFFERS
+    offers.length > MAX_PUBLIC_OFFERS ||
+    !Array.isArray(focus) ||
+    focus.length > MAX_CARD_FOCUS
   ) {
     return null;
   }
   const read = offers.map(readCardOffer);
-  if (read.some((offer) => offer === null)) {
+  const areas = focus.map(readCardFocus);
+  if (
+    read.some((offer) => offer === null) ||
+    areas.some((area) => area === null)
+  ) {
     return null;
   }
   return Object.freeze({
     attorneyId,
     nextWindowStart: next,
     offers: Object.freeze(read as CardOffer[]),
+    focus: Object.freeze(areas as CardFocus[]),
   });
 }
 
@@ -839,7 +884,11 @@ async function cardDetailsOf(
   return new Map(
     details.map((d) => [
       d.attorneyId,
-      Object.freeze({ nextWindowStart: d.nextWindowStart, offers: d.offers }),
+      Object.freeze({
+        nextWindowStart: d.nextWindowStart,
+        offers: d.offers,
+        focus: d.focus,
+      }),
     ]),
   );
 }

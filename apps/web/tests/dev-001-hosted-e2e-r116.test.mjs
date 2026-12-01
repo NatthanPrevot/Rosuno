@@ -4,6 +4,10 @@
 // tests/attorney-photo.test.mjs AP-10, tests/site-appearance-image.test.mjs
 // IMG-9 and the photo proof's PH-8. Every account, id and value here is
 // synthetic test data.
+//
+// DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+// app/(public) route group (their addresses unchanged); every page path
+// pinned here names its file there, exactly as before.
 
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -907,7 +911,7 @@ test("R12. a signed-out record page's sign-in link returns to the record itself,
 // ---------------------------------------------------------------------------
 
 test("O-b. the empty states name the practice area as written, never lower-cased", () => {
-  for (const file of ["app/page.tsx", "app/find-an-attorney/page.tsx"]) {
+  for (const file of ["app/(public)/page.tsx", "app/(public)/find-an-attorney/page.tsx"]) {
     const code = codeOf(read(file));
     assert.match(
       code,
@@ -950,7 +954,7 @@ test("O-d. a card in a list filtered to a legal issue names that issue when the 
     );
   assert.match(html("Area Two"), /<p class="area">Area Two<\/p>/);
   assert.match(html(undefined), /<p class="area">Area One<\/p>/);
-  for (const file of ["app/page.tsx", "app/find-an-attorney/page.tsx"]) {
+  for (const file of ["app/(public)/page.tsx", "app/(public)/find-an-attorney/page.tsx"]) {
     assert.match(
       codeOf(read(file)),
       /<AttorneyCard[^>]*filteredArea=\{area\?\.name \?\? null\}/,

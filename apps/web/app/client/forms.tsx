@@ -11,13 +11,19 @@
 // DEV-001 (journey fixes): a form opened for an attorney selection carries
 // that selection's own checked values as hidden fields, so the new legal
 // matter's page can lead back to the same selection once it is submitted;
-// the server checks them again and rebuilds the return from them.
+// the server checks them again and rebuilds the return from them. DEV-001
+// release 6 (pass 17b2): and the booking panel's exact choice (option, date,
+// start and price shown), so the client comes back to the Review of exactly
+// that choice.
 
 import { useActionState } from "react";
 
 import { INITIAL_CLIENT_INTAKE_STATE } from "../../src/application/client-intake.ts";
 import {
+  bookingChoiceQuery,
   INTAKE_CONTINUATION_NEXT,
+  NO_BOOKING_CHOICE,
+  type BookingChoice,
   type Selection,
 } from "../../src/application/sign-in-continuation.ts";
 import {
@@ -31,11 +37,15 @@ import { startIntakeAction, type StartIntakeActionState } from "./actions.ts";
 export function StartIntakeForm({
   prominent = false,
   continuation = null,
+  choice = NO_BOOKING_CHOICE,
 }: {
   // The empty list's call to action (the design's ink button).
   readonly prominent?: boolean;
   // The attorney selection to return to once the matter is submitted.
   readonly continuation?: Selection | null;
+  // DEV-001 release 6 (pass 17b2): the booking panel's exact choice, carried
+  // with the selection (the server checks it again).
+  readonly choice?: BookingChoice;
 }) {
   const [state, action, pending] = useActionState<
     StartIntakeActionState,
@@ -97,6 +107,10 @@ export function StartIntakeForm({
               value={String(continuation.refinements.maxPriceMinor)}
             />
           )}
+          {bookingChoiceQuery(choice).map((pair) => {
+            const [name, value] = pair.split("=");
+            return <input key={name} type="hidden" name={name} value={value} />;
+          })}
         </>
       )}
       {message === null ? null : (

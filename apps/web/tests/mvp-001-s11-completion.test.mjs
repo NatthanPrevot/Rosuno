@@ -8,6 +8,10 @@
 // database. The database decides everything again (proven by the S11 DB
 // proof); these tests prove that the application only refuses early, reads
 // strictly and passes the database's own fixed outcomes on.
+//
+// DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+// app/(public) route group (their addresses unchanged); every page path
+// pinned here names its file there, exactly as before.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -1472,7 +1476,7 @@ test("S11-16. the new participant pages are server pages rendered per request an
   // DEV-001 release 6 (pass 17b) re-pin: through the profile screen the
   // page and the dialog share.
   assert.match(
-    read("app/attorneys/[attorney]/profile-screen.tsx"),
+    read("app/(public)/attorneys/[attorney]/profile-screen.tsx"),
     /resolvePublicReviews\(PUBLIC_REVIEW_SOURCES, attorney\)/,
   );
 });

@@ -73,6 +73,37 @@ export const CLIENT_ACCOUNT_NAVIGATION: readonly ClientAccountLink[] =
 
 export const CLIENT_ACCOUNT_NAVIGATION_LABEL = "Your account";
 
+// DEV-001 release 6 (pass 17b2; Client.dc.html cx-me): the signed-in
+// client's account block: the initials, the name (the account's display
+// name, else its email address) and the email address beneath a display
+// name ("Client account" otherwise), from the account standing read.
+export type ClientAccountView = {
+  readonly initials: string;
+  readonly name: string;
+  readonly detail: string;
+};
+
+export function clientAccountViewOf(
+  displayName: string | null,
+  email: string,
+): ClientAccountView {
+  const name = displayName ?? email;
+  const words = name
+    .split(/\s+/)
+    .filter((part) => /^[\p{L}]/u.test(part))
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("");
+  return Object.freeze({
+    initials:
+      displayName !== null && words !== ""
+        ? words
+        : (/[\p{L}\p{N}]/u.exec(email)?.[0] ?? "").toUpperCase(),
+    name,
+    detail: displayName === null ? "Client account" : email,
+  });
+}
+
 // The design's Settings categories. "Payment methods" is not offered: no
 // saved payment method exists.
 export type SettingsCategory = "security" | "notifications" | "privacy";
@@ -162,11 +193,14 @@ export function ClientFrame({ children }: { readonly children: ReactNode }) {
   );
 }
 
-// The account navigation, the page's own area marked.
+// The account navigation, the page's own area marked. DEV-001 release 6
+// (pass 17b2): headed by the account block when the shell has the account.
 export function ClientNavigation({
   area,
+  account = null,
 }: {
   readonly area: ClientArea | null;
+  readonly account?: ClientAccountView | null;
 }) {
   return (
     <nav
@@ -174,6 +208,17 @@ export function ClientNavigation({
       data-rz="client.nav"
       aria-label={CLIENT_ACCOUNT_NAVIGATION_LABEL}
     >
+      {account === null ? null : (
+        <div className="cx-me">
+          <span className="cx-av" aria-hidden="true">
+            {account.initials}
+          </span>
+          <span className="rz-cx-me">
+            <span className="sm l-fw600">{account.name}</span>
+            <span className="xs subtle">{account.detail}</span>
+          </span>
+        </div>
+      )}
       {CLIENT_ACCOUNT_NAVIGATION.map((link) => (
         <AppLink
           key={link.href}

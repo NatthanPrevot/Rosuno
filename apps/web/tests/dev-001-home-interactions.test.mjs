@@ -5,6 +5,10 @@
 // count and arrows (no timer, storage, network call or inline style), the
 // legal-issue explorer's ARIA tabs, the finder's wording and the schedule
 // links. Every id and name is synthetic test data.
+//
+// DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+// app/(public) route group (their addresses unchanged); every page path
+// pinned here names its file there, exactly as before.
 
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -129,7 +133,7 @@ test("HI-1. the filter is one GET form back to the home page's list, with exactl
     "true",
   );
   // No form in the page itself (the page's own pins forbid one there).
-  assert.doesNotMatch(codeOf(read("app/page.tsx")), /<form\b/);
+  assert.doesNotMatch(codeOf(read("app/(public)/page.tsx")), /<form\b/);
 });
 
 test("HI-2. the carousel holds no timer, storage, network call, inline style or scroll behaviour of its own, and its first label is deterministic", () => {
@@ -270,7 +274,7 @@ test("HI-4. the explorer is ARIA tabs over the catalogue with first-party links 
 });
 
 test("HI-5. the home page reads the area into the directory query, shows the design's empty states, and links open times to the scheduled filter", () => {
-  const page = codeOf(read("app/page.tsx"));
+  const page = codeOf(read("app/(public)/page.tsx"));
   assert.match(
     page,
     /discoveryQueryOf\(\{\n\s+jurisdiction,\n\s+practice_area: practiceArea,\n\s+availability: "instant",\n\s+\}\)/,

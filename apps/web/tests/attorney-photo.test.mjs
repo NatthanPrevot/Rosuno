@@ -7,6 +7,10 @@
 // adapter's literal calls, and the source contracts of the route, the pages
 // and the portrait. Every account, id, digest and image is synthetic test
 // data.
+//
+// DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+// app/(public) route group (their addresses unchanged); every page path
+// pinned here names its file there, exactly as before.
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -835,7 +839,7 @@ test("AP-7. the adapter calls exactly the photo functions with their named argum
 // ---------------------------------------------------------------------------
 
 test("AP-8. the route answers GET only through the delivery module; the pages show the photo only through the portrait; the upload accepts only PNG, JPEG and WebP and confirms the configured acknowledgment; the staff block decides only a pending photo", () => {
-  const route = read("app/attorneys/[attorney]/photo/[asset]/route.ts");
+  const route = read("app/(public)/attorneys/[attorney]/photo/[asset]/route.ts");
   assert.deepEqual(
     [...codeOf(route).matchAll(/^export (?:async function|const) (\w+)/gm)].map(
       (m) => m[1],
@@ -849,10 +853,10 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
   );
   for (const file of [
     "src/presentation/attorney-card.tsx",
-    "app/attorneys/[attorney]/page.tsx",
+    "app/(public)/attorneys/[attorney]/page.tsx",
     // DEV-001 release 6 (pass 17b) re-pin: the profile screen the page and
     // the dialog draw, the dialog itself and the Review's attorney line.
-    "app/attorneys/[attorney]/profile-screen.tsx",
+    "app/(public)/attorneys/[attorney]/profile-screen.tsx",
     "app/@modal/(.)attorneys/[attorney]/page.tsx",
     "app/client/requests/new/page.tsx",
     // DEV-001 pass 15c: the shared public profile the page and the editor's
@@ -863,7 +867,7 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
     // DEV-001 release 4 (pass 15a): the staff record is drawn by
     // record.tsx (the queue's record panel and the record's own page).
     "app/staff/verification/record.tsx",
-    "app/find-an-attorney/page.tsx",
+    "app/(public)/find-an-attorney/page.tsx",
   ]) {
     const code = codeOf(read(file));
     assert.doesNotMatch(code, /<img\b|style=\{|dangerouslySetInnerHTML/, file);
@@ -873,7 +877,7 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
   // release 6, pass 17b re-pin: through the profile screen the page and the
   // dialog share; the Review's attorney line through the portrait).
   assert.match(
-    codeOf(read("app/attorneys/[attorney]/profile-screen.tsx")),
+    codeOf(read("app/(public)/attorneys/[attorney]/profile-screen.tsx")),
     /<AttorneyProfile\b[\s\S]*photoUrl: photos\.get\(attorney\) \?\? null,/,
   );
   assert.match(
@@ -904,8 +908,8 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
     2,
   );
   for (const file of [
-    "app/attorneys/[attorney]/profile-screen.tsx",
-    "app/find-an-attorney/page.tsx",
+    "app/(public)/attorneys/[attorney]/profile-screen.tsx",
+    "app/(public)/find-an-attorney/page.tsx",
   ]) {
     assert.equal(
       codeOf(read(file)).match(/resolvePublicPhotoPaths\(/g).length,

@@ -216,7 +216,7 @@ test("VI-2 only the illustration surfaces and the studio's own library render im
       );
     }
     if (/presentation\/illustrations\.tsx"/.test(code)) {
-      assert.equal(file, "app/page.tsx", file);
+      assert.equal(file, "app/(public)/page.tsx", file);
     }
   }
 });
@@ -224,9 +224,9 @@ test("VI-2 only the illustration surfaces and the studio's own library render im
 test("VI-3 no component bound to a marketplace participant shows an image, and no sample name, rating, review count or price reaches the product", () => {
   for (const file of [
     "src/presentation/attorney-card.tsx",
-    "app/attorneys/[attorney]/page.tsx",
-    "app/find-an-attorney/page.tsx",
-    "app/find-an-attorney/select/page.tsx",
+    "app/(public)/attorneys/[attorney]/page.tsx",
+    "app/(public)/find-an-attorney/page.tsx",
+    "app/(public)/find-an-attorney/select/page.tsx",
     "src/presentation/room-shell.tsx",
     "src/presentation/client-account.tsx",
     "src/presentation/attorney-workspace.tsx",
@@ -266,11 +266,14 @@ test("VI-4 every illustration image has its size, loads lazily, and has a descri
       ...[1, 2, 3, 4].map((step) => illustrations.StepIllustration({ step })),
     ].map((node, index) => ({ ...node, key: String(index) })),
   );
+  // DEV-001 release 6 (pass 17b2) re-pin: the For attorneys page draws its
+  // approved copy (decision register row 37), whose "Meet in the browser"
+  // and "Your profile, previewed" tiles hold the two illustrations, each
+  // drawn on its own.
   const forAttorneys = renderToStaticMarkup(
-    publicSite.PublicContentPage({
-      title: "For attorneys",
-      statement: "For attorneys information is not yet available.",
-    }),
+    [publicSite.RoomIllustration({}), publicSite.ProfileIllustration({})].map(
+      (node, index) => ({ ...node, key: String(index) }),
+    ),
   );
   const images = [...imagesOf(html), ...imagesOf(forAttorneys)];
   assert.equal(images.length, 11);
@@ -294,29 +297,22 @@ test("VI-4 every illustration image has its size, loads lazily, and has a descri
   for (const markup of [html, forAttorneys]) {
     assert.doesNotMatch(markup, /\sstyle=|<style\b|<script\b/);
   }
-  // The For attorneys illustration adds no text and no link to the page (its
-  // statement stays the fail-closed one): without it the page is identical.
-  const withoutIllustration = forAttorneys.replace(
-    /<div class="rz-fa-visuals">[\s\S]*<\/div><\/article>/,
-    "</article>",
-  );
+  // The For attorneys illustrations add no text and no link to the page:
+  // pictures only (DEV-001 release 6, pass 17b2 re-pin: each on its own).
   const text = (markup) =>
     markup
       .replace(/<[^>]+>/g, " ")
       .replace(/\s+/g, " ")
       .trim();
-  assert.equal(text(forAttorneys), text(withoutIllustration));
-  assert.deepEqual(
-    [...forAttorneys.matchAll(/href="([^"]*)"/g)].map((m) => m[1]),
-    [...withoutIllustration.matchAll(/href="([^"]*)"/g)].map((m) => m[1]),
-  );
-  // Other content pages carry no illustration.
+  assert.equal(text(forAttorneys), "");
+  assert.deepEqual([...forAttorneys.matchAll(/href="([^"]*)"/g)], []);
+  // The fail-closed content pages carry no illustration.
   assert.equal(
     imagesOf(
       renderToStaticMarkup(
         publicSite.PublicContentPage({
-          title: "About",
-          statement: "About information is not yet available.",
+          title: "Terms",
+          statement: "Terms information is not yet available.",
         }),
       ),
     ).length,
@@ -391,7 +387,7 @@ test("VI-5 the hero image is the default background that a published studio imag
   assert.equal(compileAppearanceCss(empty.value, APPEARANCE_REGISTRY), "");
   // The designed image's description is rendered only while it is the image
   // shown.
-  const page = codeOf(read("app/page.tsx"));
+  const page = codeOf(read("app/(public)/page.tsx"));
   assert.match(
     page,
     /return appearance\?\.components\?\.\["home\.hero\.figure"\]\?\.background !== undefined;/,

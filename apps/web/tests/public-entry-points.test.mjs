@@ -41,12 +41,14 @@ const importsOf = (source) =>
     ),
   ].map((m) => m[1]);
 
+// DEV-001 release 6 (pass 17b2) re-pin: the Help page draws the copy the
+// owner approved (decision register row 37; pinned in public-site.test.mjs
+// S5-P1 and below in PE-1); the privacy page stays fail-closed.
 const PAGES = Object.freeze({
-  "app/privacy/page.tsx": [
+  "app/(public)/privacy/page.tsx": [
     "Privacy",
     "Privacy information is not yet available.",
   ],
-  "app/help/page.tsx": ["Help", "Help information is not yet available."],
 });
 
 // MBS section 10's banned recommendation claims, and affirmative claims that
@@ -96,12 +98,21 @@ const relink = (code) =>
     if (s.endsWith("public-site.tsx")) {
       return `${keyword}"${pathToFileURL(join(directory, "public-site.mjs")).href}"`;
     }
+    // DEV-001 release 6 (pass 17b2): the approved pages' copy.
+    if (s.endsWith("public-pages.tsx")) {
+      return `${keyword}"${pathToFileURL(join(directory, "public-pages.mjs")).href}"`;
+    }
+    if (s === "./faq-list.tsx") {
+      return `${keyword}"${pathToFileURL(join(directory, "faq-list.mjs")).href}"`;
+    }
     throw new Error(`unexpected import ${s}`);
   });
 for (const [name, path] of [
   ["design-system.mjs", "src/presentation/design-system.tsx"],
   ["site-chrome.mjs", "src/presentation/site-chrome.tsx"],
   ["public-site.mjs", "src/presentation/public-site.tsx"],
+  ["faq-list.mjs", "src/presentation/faq-list.tsx"],
+  ["public-pages.mjs", "src/presentation/public-pages.tsx"],
 ]) {
   writeFileSync(join(directory, name), relink(transpile(read(path), path)));
 }
@@ -122,15 +133,64 @@ async function render(path) {
   };
 }
 
-test("PE-1. the privacy and help pages are fixed public server pages that read and decide nothing, and render only that the information is not yet available", async () => {
+test("PE-1. the privacy and help pages are fixed public server pages that read and decide nothing; privacy renders only that its information is not yet available, and help its approved questions and answers (decision register row 37)", async () => {
+  // DEV-001 release 6 (pass 17b2) re-pin: the Help page is a fixed public
+  // server page that draws exactly its approved content component and reads
+  // nothing from the request; its article holds the help center's heading,
+  // search and topics, no link, and the first question open, with no policy,
+  // terms, collection, cookie, consent, retention, disclosure, complaint or
+  // contact text.
+  {
+    const path = "app/(public)/help/page.tsx";
+    const source = read(path);
+    const code = codeOf(source);
+    assert.doesNotMatch(source, /["']use (?:client|server)["']/, path);
+    assert.deepEqual(importsOf(source), [
+      "next",
+      "../../../src/presentation/public-pages.tsx",
+    ]);
+    assert.doesNotMatch(
+      code,
+      /searchParams|params|connection|headers\(|cookies\(|process\.env|fetch\(|dangerouslySetInnerHTML|\bstyle=|https?:|\bawait\b/,
+      path,
+    );
+    assert.ok(
+      code.includes("export default function HelpPage() {\n  return <HelpContent />;\n}"),
+    );
+    const page = await render(path);
+    const article = page.html.slice(
+      page.html.indexOf("<article"),
+      page.html.indexOf("</article>") + "</article>".length,
+    );
+    const articleText = article
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    assert.equal(
+      articleText,
+      "Help center How can we help? All Requests Consultations Payments Account What happens after I send a request? The attorney accepts or declines. A scheduled time is held while they decide, and you can follow the request in My consultations. Why didn’t my request go through? How do I join a consultation? When do I see the price? Do I need an account to browse?",
+    );
+    assert.deepEqual([...article.matchAll(/href="([^"]*)"/g)], []);
+    assert.match(
+      article,
+      /<input type="search" placeholder="Search help articles" aria-label="Search help" value=""\/>/,
+    );
+    assert.deepEqual(page.metadata, { title: "Help" });
+    assert.doesNotMatch(
+      articleText,
+      /policy|terms|we collect|personal data|cookie|consent|retain|disclos|complain|contact us|@/i,
+    );
+  }
   for (const [path, [title, sentence]] of Object.entries(PAGES)) {
     const source = read(path);
     const code = codeOf(source);
     assert.doesNotMatch(source, /["']use (?:client|server)["']/, path);
     // DEV-001: the pages render the public-site frame of the owner's design.
+    // DEV-001 release 6 (pass 17b2) re-pin: in the app/(public) route
+    // group, one directory deeper.
     assert.deepEqual(importsOf(source), [
       "next",
-      "../../src/presentation/public-site.tsx",
+      "../../../src/presentation/public-site.tsx",
     ]);
     assert.doesNotMatch(
       code,
@@ -171,7 +231,7 @@ test("PE-1. the privacy and help pages are fixed public server pages that read a
 test("PE-2. the entry points are reachable from the home page and the client workspace as fixed first-party links", () => {
   // DEV-001: the home page renders the site chrome, whose footer holds the
   // fixed help and privacy entry points once each.
-  const home = codeOf(read("app/page.tsx"));
+  const home = codeOf(read("app/(public)/page.tsx"));
   const chrome = codeOf(read("src/presentation/site-chrome.tsx"));
   const footer = chrome.slice(chrome.indexOf("SITE_FOOTER"));
   assert.match(

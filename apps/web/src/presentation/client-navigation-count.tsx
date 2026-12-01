@@ -34,3 +34,12 @@ export function PendingChip() {
     <span className="cx-ct">{`${pending} pending`}</span>
   );
 }
+
+// DEV-001 release 6 (pass 17b2; Main.dc.html's signed-in client header): the
+// same count in the header beside My consultations, as the design's pill.
+export function PendingPill() {
+  const pending = useContext(PendingCount);
+  return pending === null ? null : (
+    <span className="pill pending rz-hdr-pend">{`${pending} pending`}</span>
+  );
+}

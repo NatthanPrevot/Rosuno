@@ -356,26 +356,13 @@
   }
 }
 
-/* DEV-001: a public content page's entry points (src/presentation/public-site.tsx), in one wrapping row. */
-.rz .rz-content-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 32px;
-}
 .rz-acct a.rz-acct__standing {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
-/* DEV-001 visual reconciliation: the For attorneys page's two workspace illustrations (the design's tiles, pictures
-   only; the profile preview's text drawn as blank lines), two columns, one on a phone. */
-.rz .rz-fa-visuals {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-  margin-top: 48px;
-}
+/* DEV-001 visual reconciliation: the For attorneys page's workspace illustrations (the design's tiles, pictures
+   only; the profile preview's text drawn as blank lines). */
 .rz .rz-ill-line {
   display: block;
   width: 90%;
@@ -408,11 +395,6 @@
   min-height: 0;
   margin-top: auto;
   align-self: flex-start;
-}
-@media (max-width: 700px) {
-  .rz .rz-fa-visuals {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 /* DEV-001 pass 3: the focused consultation room (ROOM-3; Room.dc.html header, stage and controls) and the
@@ -760,5 +742,408 @@ body:has(.rz-nav-pending, form[data-busy], button[data-busy])::before {
   body:has(.rz-nav-pending, form[data-busy], button[data-busy])::before {
     animation: none;
     transform: scaleX(0.6);
+  }
+}
+
+/* DEV-001 release 6 (pass 17b2): the public pages' approved copy (src/presentation/public-pages.tsx, decision register
+   row 37) in the reference's layouts (Pages.dc.html How it works, About, Help and Contact; ForAttorneys.dc.html), the
+   reference's inline values as classes. */
+.rz .rz-pp-steps {
+  gap: 0;
+  margin: 40px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.rz .rz-pp-step {
+  gap: 20px;
+  align-items: flex-start;
+  padding: 22px 0;
+  border-top: 1px solid var(--line);
+}
+.rz .rz-pp-num {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--ink);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.rz .rz-pp-num--sm {
+  width: 28px;
+  height: 28px;
+}
+.rz .rz-pp-step__tx {
+  gap: 4px;
+}
+.rz .rz-pp-well {
+  margin-top: 32px;
+  padding: 26px 28px;
+}
+.rz .rz-pp-well__tx {
+  margin-top: 6px;
+}
+.rz .rz-pp-acts,
+.rz .rz-pp-hero__acts,
+.rz .rz-pp-cta__acts,
+.rz .rz-pp-card__acts {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.rz .rz-pp-acts {
+  margin-top: 28px;
+}
+.rz .rz-pp-principles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 36px;
+}
+.rz .rz-pp-principle {
+  padding: 22px;
+}
+.rz .rz-pp-principle__t {
+  font-size: 17px;
+}
+.rz .rz-pp-principle__d,
+.rz .rz-pp-card__tx {
+  margin-top: 6px;
+}
+.rz .rz-pp-search {
+  margin-top: 22px;
+  height: 48px;
+  max-width: 560px;
+}
+.rz .rz-pp-search__ic {
+  color: var(--subtle);
+}
+.rz .rz-pp-chips {
+  gap: 6px;
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
+.rz .rz-pp-faq {
+  margin-top: 22px;
+}
+.rz .rz-pp-empty {
+  padding: 28px;
+  text-align: center;
+}
+.rz .rz-pp-empty__tx {
+  margin-top: 4px;
+}
+.rz .rz-pp-contact {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 24px;
+}
+.rz .rz-pp-card {
+  padding: 24px 26px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.rz .rz-pp-card__btn,
+.rz .rz-pp-card__acts {
+  margin-top: 14px;
+}
+.rz .rz-pp-note {
+  margin-top: 18px;
+}
+/* Home's closing questions (Home.dc.html #faq) */
+.rz .rz-pp-home-faq {
+  padding: 0 0 96px;
+}
+.rz .rz-pp-home-faq__in {
+  display: grid;
+  grid-template-columns: 4fr 7fr;
+  gap: 96px;
+  padding-top: 96px;
+  border-top: 1px solid var(--line);
+}
+.rz .rz-pp-home-faq__tx {
+  margin-top: 14px;
+  max-width: 340px;
+}
+.rz .rz-pp-home-faq__link {
+  margin-top: 18px;
+  align-self: flex-start;
+}
+/* For attorneys */
+.rz .rz-pp-hero {
+  padding: 56px 0 88px;
+}
+.rz .rz-pp-hero__in {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 620px;
+  gap: 64px;
+  align-items: center;
+}
+.rz .rz-pp-display {
+  font-size: 72px;
+  margin-top: 18px;
+}
+.rz .rz-pp-hero__lead {
+  margin-top: 22px;
+  max-width: 520px;
+}
+.rz .rz-pp-hero__acts {
+  margin-top: 32px;
+}
+.rz .btn.rz-pp-big {
+  height: 48px;
+  padding: 0 22px;
+  font-size: 15px;
+}
+.rz .rz-pp-hero__note {
+  margin-top: 16px;
+  max-width: 480px;
+}
+.rz .rz-pp-hero__pv {
+  padding: 28px;
+  border-radius: 24px;
+}
+.rz .rz-pp-hero__panel {
+  padding: 18px;
+  box-shadow:
+    0 0 0 1px var(--line),
+    var(--e3);
+}
+.rz .rz-pp-tn {
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 12px;
+}
+.rz .rz-pp-hero__lbl {
+  margin: 16px 0 6px;
+}
+.rz .rz-pp-band {
+  padding: 96px 0;
+  background: var(--paper);
+}
+.rz .rz-pp-sec {
+  padding: 104px 0;
+}
+.rz .rz-pp-head {
+  max-width: 640px;
+}
+.rz .rz-pp-head__tx {
+  margin-top: 12px;
+}
+.rz .rz-pp-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  margin-top: 44px;
+}
+.rz .rz-pp-two--wide {
+  gap: 64px;
+  margin-top: 0;
+}
+.rz .rz-pp-way {
+  padding: 30px;
+}
+.rz .rz-pp-live {
+  color: var(--live-ink);
+}
+.rz .rz-pp-way__t {
+  margin-top: 10px;
+}
+.rz .rz-pp-way__d {
+  margin-top: 8px;
+}
+.rz .rz-pp-way__pv {
+  gap: 8px;
+  margin-top: 22px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--paper);
+}
+.rz .rz-pp-switch {
+  gap: 12px;
+}
+.rz .rz-pp-switch__tx {
+  gap: 1px;
+}
+.rz .rz-pp-head2 {
+  align-items: flex-end;
+  gap: 48px;
+}
+.rz .rz-pp-head2__tx {
+  max-width: 400px;
+  text-align: right;
+}
+.rz .rz-pp-tools {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  margin-top: 44px;
+}
+.rz .rz-pp-tool__t {
+  margin-top: 16px;
+}
+.rz .rz-pp-tool__d {
+  margin-top: 4px;
+}
+.rz .rz-pp-pv {
+  width: 100%;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rz .rz-pp-pv--rows {
+  padding: 4px 0;
+  gap: 0;
+}
+.rz .rz-pp-pv__sep {
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.rz .rz-pp-req {
+  gap: 10px;
+  padding: 10px 12px;
+}
+.rz .rz-pp-req + .rz-pp-req {
+  border-top: 1px solid var(--line);
+}
+.rz .rz-pp-ini {
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+.rz .rz-pp-req__tx {
+  flex: 1;
+  gap: 4px;
+}
+.rz .btn.rz-pp-req__btn {
+  height: 28px;
+  min-height: 0;
+  font-size: 12px;
+  pointer-events: none;
+}
+.rz .rz-pp-cal {
+  height: 120px;
+}
+.rz .rz-pp-ev + .rz-pp-ev {
+  margin-top: 8px;
+}
+.rz .rz-pp-line {
+  width: 70%;
+}
+.rz .rz-pp-join {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+  margin: 44px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.rz .rz-pp-join__step {
+  padding: 22px 20px 24px;
+}
+.rz .rz-pp-join__t {
+  margin-top: 16px;
+  font-size: 17px;
+}
+.rz .rz-pp-join__d {
+  margin-top: 4px;
+}
+.rz .rz-pp-who {
+  font-size: 38px;
+}
+.rz .rz-pp-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  margin-top: 30px;
+}
+.rz .rz-pp-list {
+  gap: 10px;
+}
+.rz .rz-pp-li {
+  gap: 8px;
+  align-items: flex-start;
+}
+.rz .rz-pp-tick {
+  flex: none;
+  margin-top: 3px;
+  color: var(--live-ink);
+}
+.rz .rz-pp-lock {
+  flex: none;
+  margin-top: 3px;
+  color: var(--subtle);
+}
+.rz .rz-pp-cta {
+  padding: 0 0 96px;
+}
+.rz .rz-pp-cta__in {
+  padding: 32px 36px;
+  gap: 24px;
+}
+.rz .rz-pp-cta__tx {
+  gap: 4px;
+}
+@media (max-width: 1100px) {
+  .rz .rz-pp-hero__in {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+  }
+  .rz .rz-pp-join {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 980px) {
+  .rz .rz-pp-home-faq__in {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+    padding-top: 64px;
+  }
+  .rz .rz-pp-tools {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rz .rz-pp-two--wide {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 48px;
+  }
+}
+@media (max-width: 700px) {
+  .rz .rz-pp-principles,
+  .rz .rz-pp-contact,
+  .rz .rz-pp-two,
+  .rz .rz-pp-tools,
+  .rz .rz-pp-join,
+  .rz .rz-pp-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rz .rz-pp-display {
+    font-size: 48px;
+  }
+  .rz .rz-pp-who {
+    font-size: 30px;
+  }
+  .rz .rz-pp-hero {
+    padding: 32px 0 56px;
+  }
+  .rz .rz-pp-band,
+  .rz .rz-pp-sec {
+    padding: 64px 0;
+  }
+  .rz .rz-pp-head2,
+  .rz .rz-pp-cta__in {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .rz .rz-pp-head2__tx {
+    text-align: left;
+  }
+  .rz .rz-pp-hero__pv {
+    padding: 16px;
   }
 }

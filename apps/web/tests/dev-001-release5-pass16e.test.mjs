@@ -702,7 +702,7 @@ test("P16E-4. after a confirmed sign-in, a booking continuation that names how s
     /\.rpc\(|\.from\(|createClient|service_role|cookies|headers/,
   );
   // A signed-out visitor goes straight to "Sign in to send your request".
-  const page = codeOf(read("app/find-an-attorney/select/page.tsx"));
+  const page = codeOf(read("app/(public)/find-an-attorney/select/page.tsx"));
   assert.ok(
     page.includes(
       'if (view.status === "sign-in-required") {\n    redirect(view.signInHref);\n  }',
@@ -862,11 +862,35 @@ test("P16E-7. every link to the role-neutral sign-in page says 'Sign in': the he
   const footer = renderToStaticMarkup(createElement(chrome.SiteFooter));
   assert.ok(footer.includes('href="/sign-in">Sign in</a>'));
   assert.doesNotMatch(footer, /Attorney sign in/);
-  const site = await load("src/presentation/public-site.tsx");
-  assert.deepEqual(site.CONTENT_ACTIONS["For attorneys"], [
-    { href: "/sign-up?path=attorney", label: "Apply to join" },
-    { href: "/sign-in", label: "Sign in" },
-  ]);
+  // DEV-001 release 6 (pass 17b2) re-pin: the For attorneys page draws the
+  // approved copy (decision register row 37; src/presentation/public-pages.tsx),
+  // whose hero and closing call each link "Sign in" to the sign-in page and
+  // "Apply to join" to the attorney registration entry, and nothing says
+  // "Attorney sign in".
+  const pages = codeOf(read("src/presentation/public-pages.tsx")).replace(
+    /\s+/g,
+    " ",
+  );
+  const links = [
+    ...pages.matchAll(
+      /<AppLink className="[^"]*" href="([^"]+)" ?> ?([^<]+?) ?<\/AppLink>/g,
+    ),
+  ].map((m) => [m[1], m[2].trim()]);
+  assert.deepEqual(
+    links.filter(([href]) => href === "/sign-in"),
+    [
+      ["/sign-in", "Sign in"],
+      ["/sign-in", "Sign in"],
+    ],
+  );
+  assert.deepEqual(
+    links.filter(([href]) => href === "/sign-up?path=attorney"),
+    [
+      ["/sign-up?path=attorney", "Apply to join"],
+      ["/sign-up?path=attorney", "Apply to join"],
+    ],
+  );
+  assert.doesNotMatch(pages, /Attorney sign in|Log in/);
 });
 
 // ---------------------------------------------------------------------------
@@ -875,7 +899,7 @@ test("P16E-7. every link to the role-neutral sign-in page says 'Sign in': the he
 
 test("P16E-8. client-facing text says 'legal matter', never the developer term 'Intake': the selection page, its messages, the legal matter's own page, requests and voice memos", () => {
   assert.ok(
-    read("app/find-an-attorney/select/forms.tsx").includes(
+    read("app/(public)/find-an-attorney/select/forms.tsx").includes(
       '<FieldGroup legend="Which legal matter is this for?">',
     ),
   );
@@ -895,8 +919,8 @@ test("P16E-8. client-facing text says 'legal matter', never the developer term '
   }
   const literal = /["`][^"`\n]*\bIntakes?\b[^"`\n]*["`]/;
   for (const file of [
-    "app/find-an-attorney/select/forms.tsx",
-    "app/find-an-attorney/select/page.tsx",
+    "app/(public)/find-an-attorney/select/forms.tsx",
+    "app/(public)/find-an-attorney/select/page.tsx",
     "src/presentation/discovery-labels.ts",
     "src/presentation/client-intake-labels.ts",
     "src/presentation/request-labels.ts",

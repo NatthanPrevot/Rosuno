@@ -37,11 +37,26 @@
 // between pages and each page draws only its own part. This is presentation
 // only: every page still decides its own access on the server and draws its
 // own refusal.
+//
+// DEV-001 release 6 (pass 17b2; Client.dc.html and Main.dc.html, CX-01: the
+// reference's signed-in client header and the account block of the
+// navigation): the slim account strip above the page is no longer drawn
+// here; for the client the open requests read admits, the shell's header
+// shows My consultations with the pending count, the notification bell
+// (still streamed on its own), the account's initials (the account page,
+// which lists every workspace the account holds) and sign-out, and the
+// navigation starts with the account's name and email address, read from
+// the centralized account standing through the request's own session (as
+// the strip read it).
 
 import { connection } from "next/server";
 import { Suspense, type ReactNode } from "react";
 
 import { requestPathFor } from "../../src/application/consultation-request.ts";
+import {
+  accountSummaryOf,
+  resolveAccountStanding,
+} from "../../src/application/workspace-routing.ts";
 import { getShellView } from "../../src/application/shell.ts";
 import { clientConsultationPathFor } from "../../src/application/consultations.ts";
 import { resolveClientUnreadCount } from "../../src/application/notification-center.ts";
@@ -51,8 +66,10 @@ import {
   type ClientRequestsView,
 } from "../../src/application/participant-workspaces.ts";
 import { CLIENT_CENTER_SOURCES } from "../../src/infrastructure/communications/communication-adapter.ts";
+import { ACCOUNT_STANDING_SOURCES } from "../../src/infrastructure/identity/account-standing-source.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../src/infrastructure/identity/server-session-source.ts";
 import { CLIENT_WORKSPACE_SOURCES } from "../../src/infrastructure/workspaces/workspace-adapter.ts";
+import { clientAccountViewOf } from "../../src/presentation/client-account.tsx";
 import { ClientPendingCount } from "../../src/presentation/client-navigation-count.tsx";
 import { ClientShell } from "../../src/presentation/client-shell.tsx";
 import {
@@ -62,7 +79,6 @@ import {
 } from "../../src/presentation/client-talk-now-bar.tsx";
 import { firstNameOf } from "../../src/presentation/consultation-labels.ts";
 import { NotificationBell } from "../../src/presentation/notification-bell.tsx";
-import { SignedInStrip } from "../account/strip.tsx";
 import { signOut } from "../sign-in/actions.ts";
 
 // The newest Talk Now request of the client's own still waiting for the
@@ -140,16 +156,17 @@ export default async function ClientLayout({
   const accepted =
     talkNow === null ? await acceptedTalkNowConsultation() : null;
   const shell = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);
+  // DEV-001 release 6 (pass 17b2): the account's name and email address for
+  // the header and the navigation, only for the client the read admits.
+  const summary =
+    open.status === "ready"
+      ? accountSummaryOf(
+          await resolveAccountStanding(ACCOUNT_STANDING_SOURCES),
+          "client",
+        )
+      : null;
   return (
     <>
-      <SignedInStrip
-        area="client"
-        notifications={
-          <Suspense fallback={null}>
-            <ClientBell />
-          </Suspense>
-        }
-      />
       <ClientTalkNowBar
         request={talkNow}
         accepted={accepted}
@@ -160,6 +177,16 @@ export default async function ClientLayout({
           session={shell.session}
           signOut={signOut}
           navigation={open.status === "ready"}
+          account={
+            summary === null
+              ? null
+              : clientAccountViewOf(summary.displayName, summary.email)
+          }
+          bell={
+            <Suspense fallback={null}>
+              <ClientBell />
+            </Suspense>
+          }
         >
           {children}
         </ClientShell>

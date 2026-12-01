@@ -25,7 +25,12 @@
 // its own access, as every destination does.
 
 import type { ReactNode } from "react";
-import { AppLink, FormSubmit, ShellFrame } from "./app-link.tsx";
+import {
+  AppLink,
+  FormSubmit,
+  ShellFrame,
+  WorkspaceShellProvider,
+} from "./app-link.tsx";
 
 export type SiteSession = "anonymous" | "authenticated" | "staff";
 
@@ -85,9 +90,14 @@ type SiteHeaderProps = {
   readonly session: SiteSession;
   // The caller's sign-out server action, offered when signed in.
   readonly signOut?: () => Promise<void>;
+  // DEV-001 release 6 (pass 17b2; Main.dc.html's signed-in client header):
+  // an area's own account controls in place of the signed-in defaults
+  // (the client layout's shell: My consultations with its pending count,
+  // the notification bell, the account avatar and sign-out).
+  readonly controls?: ReactNode;
 };
 
-export function SiteHeader({ session, signOut }: SiteHeaderProps) {
+export function SiteHeader({ session, signOut, controls }: SiteHeaderProps) {
   return (
     <header className="rz-site-header" data-rz="site.header">
       <div className="wrap nav">
@@ -122,6 +132,8 @@ export function SiteHeader({ session, signOut }: SiteHeaderProps) {
                 Sign up
               </AppLink>
             </>
+          ) : controls !== undefined ? (
+            controls
           ) : (
             <>
               {session === "staff" ? (
@@ -224,11 +236,31 @@ export function SiteFrame({ children }: { readonly children: ReactNode }) {
   );
 }
 
+// DEV-001 release 6 (pass 17b2; the owner's directive: workspace shells stay
+// in place between views): the public pages' persistent shell, drawn once by
+// the public route group's layout (app/(public)/layout.tsx) with the session
+// the trusted session source answered: the design root, the header and the
+// footer stay mounted while the visitor moves between public pages, and each
+// page draws only its own sections (SitePage inside it). Presentation only:
+// every page still reads and decides everything of its own on the server.
+export function PublicShell({ session, signOut, children }: SitePageProps) {
+  return (
+    <WorkspaceShellProvider shell="site">
+      <SiteFrame>
+        <SiteHeader session={session} signOut={signOut} />
+        {children}
+        <SiteFooter />
+      </SiteFrame>
+    </WorkspaceShellProvider>
+  );
+}
+
 // The public page frame: the design root, the header, the page's own
 // sections, and the footer. DEV-001 release 6 (pass 17a): inside the client
 // layout's shell, which keeps the header and footer in place across the
 // client's pages, a page draws only its own sections (ShellFrame); anywhere
-// else the whole frame, as before.
+// else the whole frame, as before. DEV-001 release 6 (pass 17b2): and inside
+// the public pages' shell (PublicShell) alike.
 export function SitePage({ session, signOut, children }: SitePageProps) {
   return (
     <ShellFrame

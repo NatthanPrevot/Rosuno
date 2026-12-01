@@ -646,14 +646,6 @@ test("DWR-7. the account strip is drawn by each signed-in area's layout from the
   // own unread count (checked in dev-001-pass8); the account layout's strip
   // is unchanged.
   for (const [file, area, strip] of [
-    // DEV-001 release 6 (pass 17a) re-pin: the bell is the layout's own
-    // async part, streamed in on its own (Suspense; checked in
-    // dev-001-pass8).
-    [
-      "app/client/layout.tsx",
-      '"client"',
-      '<SignedInStrip area="client" notifications={ <Suspense fallback={null}> <ClientBell /> </Suspense> } />',
-    ],
     [
       "app/attorney/layout.tsx",
       '"attorney"',
@@ -670,6 +662,28 @@ test("DWR-7. the account strip is drawn by each signed-in area's layout from the
       code,
       /redirect|searchParams|params|headers\(|cookies\(|resolveStaffHome|requireSteppedUp/,
       file,
+    );
+  }
+  // DEV-001 release 6 (pass 17b2) re-pin (Client.dc.html and Main.dc.html,
+  // CX-01): the client layout draws no strip; for the client its open
+  // requests read admits, it reads the same standing through the request's
+  // own session for the shell's header and navigation (the account's name,
+  // email address and initials; the bell is checked in dev-001-pass8), and
+  // decides no access.
+  {
+    const client = read("app/client/layout.tsx");
+    const flatClient = client.replace(/\s+/g, " ");
+    assert.doesNotMatch(client, /SignedInStrip/);
+    assert.ok(
+      flatClient.includes(
+        'const summary = open.status === "ready" ? accountSummaryOf( await resolveAccountStanding(ACCOUNT_STANDING_SOURCES), "client", ) : null;',
+      ),
+    );
+    assert.equal(client.match(/resolveAccountStanding\(/g).length, 1);
+    assert.ok(client.includes("await connection();"));
+    assert.doesNotMatch(
+      client,
+      /redirect|searchParams|params|headers\(|cookies\(|resolveStaffHome|requireSteppedUp/,
     );
   }
   assert.equal(

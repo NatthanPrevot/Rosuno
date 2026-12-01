@@ -18,7 +18,7 @@ import {
   ProfileScreen,
   ProfileUnavailable,
   type ProfileQuery,
-} from "../../../attorneys/[attorney]/profile-screen.tsx";
+} from "../../../(public)/attorneys/[attorney]/profile-screen.tsx";
 import {
   ProfileClose,
   ProfileModal,

@@ -116,10 +116,12 @@ const principalContextVocabulary = new Map([
 // anonymous, and a sign-out POST form otherwise. These exact lines are the
 // only additions admitted to the historical page contract; every other check
 // below still reads the rest of the page.
+// DEV-001 release 6 (pass 17b2) re-pin: the home page moved into the
+// app/(public) route group (its address unchanged), one directory deeper.
 const trustedSessionImport =
-  'import { SUPABASE_SERVER_SESSION_SOURCE } from "../src/infrastructure/identity/server-session-source.ts";';
+  'import { SUPABASE_SERVER_SESSION_SOURCE } from "../../src/infrastructure/identity/server-session-source.ts";';
 const trustedShellView = "getShellView(SUPABASE_SERVER_SESSION_SOURCE)";
-const sessionEntryImport = 'import { signOut } from "./sign-in/actions.ts";';
+const sessionEntryImport = 'import { signOut } from "../sign-in/actions.ts";';
 // P5-001: the authenticated branch of the session entry also offers one fixed
 // first-party link to the client workspace, beside the sign-out form.
 // MVP-001 D-11: it also offers fixed first-party links to the attorney
@@ -133,7 +135,7 @@ const attorneyWorkspaceLink =
   '<ButtonLink variant="secondary" href="/attorney">\n                Attorney workspace\n              </ButtonLink>';
 const trustedSourceVocabulary = new Map([
   [
-    "app/page.tsx",
+    "app/(public)/page.tsx",
     [trustedSessionImport, trustedShellView, attorneyWorkspaceLink],
   ],
 ]);
@@ -1085,7 +1087,7 @@ test("11. browser-supplied assertions are never authoritative session state", as
 
   // The page reaches the shell through the application service. A later P3
   // slice may pass a trusted server-owned request/session source explicitly.
-  assert.match(read("app/page.tsx"), /getShellView\(/);
+  assert.match(read("app/(public)/page.tsx"), /getShellView\(/);
   for (const file of shellApplicationFiles) {
     assert.doesNotMatch(
       read(file),
@@ -1109,7 +1111,10 @@ test("12. presentation reaches application state only through application module
   // through the trusted server source, and sign-out as the one server action,
   // offered by the site chrome. Its other reads go through application
   // modules and their adapters.
-  const page = read("app/page.tsx");
+  // DEV-001 release 6 (pass 17b2) re-pin: the home page moved into the
+  // app/(public) route group (its address unchanged): every import is one
+  // directory deeper, the same modules.
+  const page = read("app/(public)/page.tsx");
   assert.deepEqual(importsOf(page), [
     "next",
     "next/server",
@@ -1118,37 +1123,40 @@ test("12. presentation reaches application state only through application module
     // the presentation registry (its validator and the Home section group)
     // and the text slot component.
     "react",
-    "../src/application/appearance.ts",
+    "../../src/application/appearance.ts",
     // DEV-001 pass 6: the listed attorneys' published photos (pass 5's
     // public photo read), as on the directory.
-    "../src/application/attorney-photo.ts",
-    "../src/application/appearance-schema.ts",
-    "../src/application/discovery.ts",
-    "../src/application/shell.ts",
-    "../src/infrastructure/appearance/appearance-adapter.ts",
-    "../src/infrastructure/discovery/discovery-adapter.ts",
-    "../src/infrastructure/identity/server-session-source.ts",
-    "../src/infrastructure/professional/attorney-photo-adapter.ts",
+    "../../src/application/attorney-photo.ts",
+    "../../src/application/appearance-schema.ts",
+    "../../src/application/discovery.ts",
+    "../../src/application/shell.ts",
+    "../../src/infrastructure/appearance/appearance-adapter.ts",
+    "../../src/infrastructure/discovery/discovery-adapter.ts",
+    "../../src/infrastructure/identity/server-session-source.ts",
+    "../../src/infrastructure/professional/attorney-photo-adapter.ts",
     // DEV-001 release 6 (pass 17a): the interface's one first-party link.
-    "../src/presentation/app-link.tsx",
-    "../src/presentation/appearance/registry.ts",
-    "../src/presentation/appearance/slot.tsx",
-    "../src/presentation/attorney-card.tsx",
+    "../../src/presentation/app-link.tsx",
+    "../../src/presentation/appearance/registry.ts",
+    "../../src/presentation/appearance/slot.tsx",
+    "../../src/presentation/attorney-card.tsx",
     // DEV-001 pass 6: the design's Home interactions (Home.dc.html): the
     // available-now filter and carousel, and the legal-issue explorer.
-    "../src/presentation/home-available.tsx",
-    "../src/presentation/home-issues.tsx",
+    "../../src/presentation/home-available.tsx",
+    "../../src/presentation/home-issues.tsx",
     // DEV-001 visual reconciliation: the design's illustrations (the hero
     // image's description, the two ways and the how-it-works steps), static
     // presentation only.
-    "../src/presentation/illustrations.tsx",
-    "../src/presentation/site-chrome.tsx",
-    "./home-finder.tsx",
-    "./sign-in/actions.ts",
+    "../../src/presentation/illustrations.tsx",
+    // DEV-001 release 6 (pass 17b2; decision register row 37): the
+    // reference's closing questions (fixed copy, static presentation).
+    "../../src/presentation/public-pages.tsx",
+    "../../src/presentation/site-chrome.tsx",
+    "../home-finder.tsx",
+    "../sign-in/actions.ts",
     // DEV-001 release 4 (pass 15c): the header's session (a staff member's
     // header offers the staff workspace), from the shell view and the
     // centralized account standing, read on the server (app/site-session.ts).
-    "./site-session.ts",
+    "../site-session.ts",
   ]);
   assert.match(page, /\nexport default async function HomePage\(\{/);
   assert.equal(page.split("await connection();").length, 2);
@@ -1193,7 +1201,7 @@ test("12. presentation reaches application state only through application module
           (specifier === "./globals.css" ||
             specifier ===
               "../src/presentation/appearance/preview-loader.tsx")) ||
-        (file === "app/page.tsx" &&
+        (file === "app/(public)/page.tsx" &&
           [
             "../src/presentation/design-system.tsx",
             "../src/presentation/public-site.tsx",

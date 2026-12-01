@@ -95,14 +95,16 @@ test("R4-PE1. the editor holds the form's own values and posts the same fields t
     ),
   );
   for (const directoryPage of [
-    "app/find-an-attorney/page.tsx",
+    "app/(public)/find-an-attorney/page.tsx",
     "src/presentation/attorney-card.tsx",
   ]) {
     assert.ok(read(directoryPage).length > 0, directoryPage);
   }
+  // DEV-001 release 6 (pass 17b2) re-pin: the directory moved into the
+  // app/(public) route group (its address unchanged), one directory deeper.
   assert.match(
-    read("app/find-an-attorney/page.tsx"),
-    /from "\.\.\/\.\.\/src\/presentation\/attorney-card\.tsx"/,
+    read("app/(public)/find-an-attorney/page.tsx"),
+    /from "\.\.\/\.\.\/\.\.\/src\/presentation\/attorney-card\.tsx"/,
   );
   // The form's own values, live.
   for (const field of ["displayName", "headline", "bio", "years"]) {

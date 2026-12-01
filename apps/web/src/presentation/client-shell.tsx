@@ -16,16 +16,30 @@
 // Presentation only: every page still decides its own access on the server,
 // and a page that refuses draws its own refusal frame (the stylesheet then
 // hides the navigation).
+//
+// DEV-001 release 6 (pass 17b2; Client.dc.html and Main.dc.html, CX-01: the
+// signed-in client's header and the account block of the navigation, in
+// place of the slim account strip above the page): for the client the
+// layout's own reads admit, the header shows My consultations with the count
+// of requests awaiting an answer, the notification bell, the account's
+// initials (the account page, which lists every workspace the account holds)
+// and sign-out (on a phone, where the row has no room for it, sign-out is
+// the account page's own); the navigation starts with the account's initials, name and
+// email address. Every value is the layout's server read (the account
+// standing, the client's own open requests, the unread count); nothing here
+// reads, stores or decides anything.
 
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
-import { WorkspaceShellProvider } from "./app-link.tsx";
+import { AppLink, FormSubmit, WorkspaceShellProvider } from "./app-link.tsx";
 import {
   ClientFrame,
   ClientNavigation,
+  type ClientAccountView,
   type ClientArea,
 } from "./client-account.tsx";
+import { PendingPill } from "./client-navigation-count.tsx";
 import {
   SiteFooter,
   SiteFrame,
@@ -62,6 +76,8 @@ export function ClientShell({
   session,
   signOut,
   navigation,
+  account = null,
+  bell = null,
   children,
 }: {
   readonly session: SiteSession;
@@ -69,16 +85,50 @@ export function ClientShell({
   // Whether the layout's own read admitted the client (the account
   // navigation is drawn only then).
   readonly navigation: boolean;
+  // DEV-001 release 6 (pass 17b2): the admitted client's account, as the
+  // account standing read answered it, and the streamed notification bell.
+  readonly account?: ClientAccountView | null;
+  readonly bell?: ReactNode;
   readonly children: ReactNode;
 }) {
   const area = clientAreaOfPath(usePathname());
+  const client = navigation ? account : null;
   return (
     <WorkspaceShellProvider shell="site">
       <SiteFrame>
-        <SiteHeader session={session} signOut={signOut} />
+        <SiteHeader
+          session={session}
+          signOut={signOut}
+          controls={
+            client === null ? undefined : (
+              <>
+                <AppLink
+                  className="btn btn-quiet btn-sm"
+                  href="/client/consultations"
+                >
+                  <span>My consultations</span>
+                  <PendingPill />
+                </AppLink>
+                {bell}
+                <AppLink
+                  className="btn btn-quiet btn-sm rz-hdr-me"
+                  href="/account"
+                  aria-label="Your account"
+                >
+                  <span className="ini rz-hdr-ini">{client.initials}</span>
+                </AppLink>
+                <form className="rz-hdr-out" action={signOut}>
+                  <FormSubmit className="btn btn-quiet btn-sm">
+                    Sign out
+                  </FormSubmit>
+                </form>
+              </>
+            )
+          }
+        />
         {navigation && area !== null ? (
           <ClientFrame>
-            <ClientNavigation area={area} />
+            <ClientNavigation area={area} account={client} />
             <WorkspaceShellProvider shell="client">
               {children}
             </WorkspaceShellProvider>

@@ -8,6 +8,10 @@
 // credential, network, or database is contacted. The server actions and the
 // sign-in page need the Next.js and React runtime, so their wiring is held to
 // these models as source contracts.
+//
+// DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+// app/(public) route group (their addresses unchanged); every page path
+// pinned here names its file there, exactly as before.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -1257,6 +1261,15 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
   assert.deepEqual(
     filesIn("app/").filter((path) => /(?:^|\/)route\.[jt]sx?$/.test(path)),
     [
+      // DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+      // app/(public) route group (their addresses unchanged), so their route
+      // handlers sort first and import from one directory deeper.
+      // DEV-001 pass 5 (Feature 4): the attorney profile photo route, admitted
+      // by its exact path; pinned below with the appearance routes.
+      "app/(public)/attorneys/[attorney]/photo/[asset]/route.ts",
+      // DEV-001 release 6 (pass 17b) re-pin: the booking panel's start times,
+      // admitted by its exact path; pinned below with the photo route.
+      "app/(public)/attorneys/[attorney]/starts/route.ts",
       "app/api/jobs/run/route.ts",
       "app/api/media/daily/route.ts",
       "app/api/notifications/resend/route.ts",
@@ -1265,12 +1278,6 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
       "app/appearance/draft.css/route.ts",
       "app/appearance/editor/route.ts",
       "app/appearance/theme.css/route.ts",
-      // DEV-001 pass 5 (Feature 4): the attorney profile photo route, admitted
-      // by its exact path; pinned below with the appearance routes.
-      "app/attorneys/[attorney]/photo/[asset]/route.ts",
-      // DEV-001 release 6 (pass 17b) re-pin: the booking panel's start times,
-      // admitted by its exact path; pinned below with the photo route.
-      "app/attorneys/[attorney]/starts/route.ts",
       "app/auth/confirm/route.ts",
       "app/build-info/route.ts",
       "app/staff/verification/documents/[resource]/preview/route.ts", // DEV-001
@@ -1282,12 +1289,13 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
   // or authentication call itself, never ends a session, and answers GET
   // only.
   {
-    const route = "app/attorneys/[attorney]/starts/route.ts";
+    const route = "app/(public)/attorneys/[attorney]/starts/route.ts";
     const startsSource = read(route);
     assert.deepEqual(importsOf(startsSource), [
-      "../../../../src/application/discovery.ts",
-      "../../../../src/infrastructure/discovery/discovery-adapter.ts",
-      "../../../../src/infrastructure/observability/request-log.ts",
+      // DEV-001 release 6 (pass 17b2) re-pin: one directory deeper.
+      "../../../../../src/application/discovery.ts",
+      "../../../../../src/infrastructure/discovery/discovery-adapter.ts",
+      "../../../../../src/infrastructure/observability/request-log.ts",
     ]);
     assert.doesNotMatch(
       codeOf(startsSource),
@@ -1368,12 +1376,13 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
   // session or authentication call itself, never ends a session, and answers
   // GET only.
   {
-    const route = "app/attorneys/[attorney]/photo/[asset]/route.ts";
+    const route = "app/(public)/attorneys/[attorney]/photo/[asset]/route.ts";
     const photoSource = read(route);
     assert.deepEqual(importsOf(photoSource), [
-      "../../../../../src/infrastructure/observability/request-log.ts",
-      "../../../../../src/infrastructure/professional/attorney-photo-adapter.ts",
-      "../../../../../src/presentation/attorney-photo-delivery.ts",
+      // DEV-001 release 6 (pass 17b2) re-pin: one directory deeper.
+      "../../../../../../src/infrastructure/observability/request-log.ts",
+      "../../../../../../src/infrastructure/professional/attorney-photo-adapter.ts",
+      "../../../../../../src/presentation/attorney-photo-delivery.ts",
     ]);
     assert.doesNotMatch(
       codeOf(photoSource),
@@ -1534,7 +1543,7 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
   ]);
   // DEV-001: the home page renders the site chrome, whose one form is the
   // sign-out action; the page passes the action and holds no form itself.
-  const home = read("app/page.tsx");
+  const home = read("app/(public)/page.tsx");
   const chrome = read("src/presentation/site-chrome.tsx");
   assert.equal(codeOf(home).match(/<form\b/g), null);
   assert.match(home, /signOut=\{signOut\}/);

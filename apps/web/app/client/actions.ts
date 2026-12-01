@@ -36,6 +36,7 @@ import {
 } from "../../src/application/client-intake.ts";
 import { isUuid } from "../../src/application/professional-records.ts";
 import {
+  intakeChoiceOfForm,
   intakeContinuationOfForm,
   intakeContinuationQuery,
 } from "../../src/application/sign-in-continuation.ts";
@@ -116,13 +117,16 @@ export async function startIntakeAction(
   );
   if (state.status === "created") {
     revalidatePath("/client");
+    // DEV-001 release 6 (pass 17b2): and the booking panel's exact choice
+    // (checked again; a malformed one is no continuation).
     const continuation = intakeContinuationOfForm(formData);
+    const choice = intakeChoiceOfForm(formData);
     return Object.freeze({
       ...state,
       destination:
-        continuation === null
+        continuation === null || choice === null
           ? `/client/intakes/${state.intakeId}`
-          : `/client/intakes/${state.intakeId}?${intakeContinuationQuery(continuation)}`,
+          : `/client/intakes/${state.intakeId}?${intakeContinuationQuery(continuation, choice)}`,
     });
   }
   return state;

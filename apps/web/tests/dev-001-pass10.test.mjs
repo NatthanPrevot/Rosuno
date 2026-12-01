@@ -179,7 +179,7 @@ test("P10-3. the Review page's date is a real calendar date or nothing; the Revi
 });
 
 test("P10-4. the profile's tabs are client state for a path the attorney can book now; each path's Continue fields are that path's own profile selection; no start time is read on the profile page itself", () => {
-  const screen = codeOf(read("app/attorneys/[attorney]/profile-screen.tsx"));
+  const screen = codeOf(read("app/(public)/attorneys/[attorney]/profile-screen.tsx"));
   assert.ok(
     screen.includes(
       "const talkNow =\n    jurisdictionId !== null && profile.availableNow && offers.length > 0;",
@@ -307,8 +307,10 @@ test("P10-6. 'N pending' beside My consultations: the client layout's one open-r
     'return count === 0 ? null : `${count}${view.pager.hasNext ? "+" : ""}`;',
     // DEV-001 release 6 (pass 17a) re-pin: around the layout's shell (the
     // site frame and the account navigation, whose chip reads the count),
-    // which wraps the pages.
-    '<ClientPendingCount pending={pendingCountOf(open)}> <ClientShell session={shell.session} signOut={signOut} navigation={open.status === "ready"} > {children} </ClientShell> </ClientPendingCount>',
+    // which wraps the pages. DEV-001 release 6 (pass 17b2) re-pin: the shell
+    // also takes the admitted client's account view and the streamed bell
+    // (its header's pill reads the same count).
+    '<ClientPendingCount pending={pendingCountOf(open)}> <ClientShell session={shell.session} signOut={signOut} navigation={open.status === "ready"} account={ summary === null ? null : clientAccountViewOf(summary.displayName, summary.email) } bell={ <Suspense fallback={null}> <ClientBell /> </Suspense> } > {children} </ClientShell> </ClientPendingCount>',
   ]) {
     assert.ok(layout.includes(fragment), fragment);
   }
@@ -321,10 +323,12 @@ test("P10-6. 'N pending' beside My consultations: the client layout's one open-r
   // DEV-001 release 6 (pass 17a): the navigation is the account's own
   // (ClientNavigation), drawn by a page on its own or by the shell.
   assert.equal(account.match(/<PendingChip \/>/g).length, 1);
-  assert.match(
-    codeOf(read("src/presentation/client-shell.tsx")),
-    /<ClientNavigation area=\{area\} \/>/,
-  );
+  // DEV-001 release 6 (pass 17b2) re-pin: with the admitted client's
+  // account block; and the header's pill reads the same count (PendingPill),
+  // once, beside My consultations.
+  const shellCode = codeOf(read("src/presentation/client-shell.tsx"));
+  assert.match(shellCode, /<ClientNavigation area=\{area\} account=\{client\} \/>/);
+  assert.equal(shellCode.match(/<PendingPill \/>/g).length, 1);
   const chip = codeOf(read("src/presentation/client-navigation-count.tsx"));
   assert.doesNotMatch(
     chip,

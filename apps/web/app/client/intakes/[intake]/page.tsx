@@ -53,11 +53,13 @@ import {
   discoveryQueryOf,
   resolveDirectory,
   resolveIntakeReferrals,
-  selectionPath,
   type IntakeReferralsView,
 } from "../../../../src/application/discovery.ts";
 import {
+  intakeChoiceOf,
   intakeContinuationOf,
+  NO_BOOKING_CHOICE,
+  selectionPathWith,
   type IntakeContinuationValues,
 } from "../../../../src/application/sign-in-continuation.ts";
 import {
@@ -426,6 +428,9 @@ export default async function ClientIntakePage({
   // DEV-001 (journey fixes): the attorney selection this matter was started
   // for (checked and rebuilt; anything else is none).
   const continuation = intakeContinuationOf(await searchParams);
+  // DEV-001 release 6 (pass 17b2): and the booking panel's exact choice,
+  // carried back to the Review with the selection.
+  const choice = intakeChoiceOf(await searchParams) ?? NO_BOOKING_CHOICE;
   const view = await resolveIntake(
     CLIENT_INTAKE_SOURCES,
     intake,
@@ -616,7 +621,10 @@ export default async function ClientIntakePage({
           referrals.canSelect ? (
           <Alert tone="success" title="Your legal matter is ready">
             Continue with the attorney you chose; your request is reviewed next.{" "}
-            <AppLink className="cx-link" href={selectionPath(continuation)}>
+            <AppLink
+              className="cx-link"
+              href={selectionPathWith(continuation, choice)}
+            >
               Continue with your selected attorney
             </AppLink>
           </Alert>

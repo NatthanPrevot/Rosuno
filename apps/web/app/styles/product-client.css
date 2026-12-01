@@ -489,3 +489,31 @@
 .rz.rz-site:has(.rz.rz-site) .cx-shell {
   display: block;
 }
+
+/* DEV-001 release 6 (pass 17b2; Main.dc.html's signed-in client header, Client.dc.html cx-me): the header's pending
+   pill beside My consultations, the account's initials, and the navigation's account block. */
+.rz .rz-hdr-pend {
+  height: 20px;
+  margin-left: 4px;
+}
+.rz .btn.rz-hdr-me {
+  padding: 0 6px;
+}
+.rz .rz-hdr-ini {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-size: 11.5px;
+}
+.cx .rz-cx-me {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+@media (max-width: 600px) {
+  /* A phone's header row has no room for Sign out beside the client's controls; the account page (the avatar) has
+     its own. */
+  .rz .rz-site-header form.rz-hdr-out {
+    display: none;
+  }
+}
