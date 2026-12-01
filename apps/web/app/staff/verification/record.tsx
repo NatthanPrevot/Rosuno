@@ -982,6 +982,17 @@ export function ApplicationRecord({
                         : ". Check it like any new claim."}
                     </p>
                   )}
+                  {/* DEV-001 release 5, pass 16e: a licence added as a plain
+                      new claim with the number of one of the attorney's own
+                      withdrawn licences names it too, linked to its row. */}
+                  {record.sameNumberAsId === undefined ||
+                  record.sameNumberAsId === null ? null : (
+                    <p className="st-itemd">
+                      {"Same number as a withdrawn licence: "}
+                      {claimLink(record.sameNumberAsId, "a withdrawn claim")}
+                      {". Check it again like any new claim."}
+                    </p>
+                  )}
                   {record.evidence.length === 0 ? (
                     <p className="st-itemd">
                       No verification evidence recorded

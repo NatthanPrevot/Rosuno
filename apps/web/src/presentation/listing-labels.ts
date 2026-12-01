@@ -291,3 +291,13 @@ export function gapText(gap: ListingGap, context: GapContext): GapText {
 // for being listed.
 export const AREA_FILTER_NOTE =
   "Needed for practice-area filters only: until a practice area is approved, clients who filter by one won’t see you. You’re still listed.";
+
+// DEV-001 release 5 (pass 16e; hosted E2E D2): the Overview's listing
+// status line, naming each jurisdiction where the profile is listed ("Listed
+// in A", "Listed in A and B", "Listed in A, B and C").
+export function listedInText(jurisdictions: readonly string[]): string {
+  if (jurisdictions.length <= 1) {
+    return `Listed in ${jurisdictions[0] ?? "no jurisdiction"}`;
+  }
+  return `Listed in ${jurisdictions.slice(0, -1).join(", ")} and ${jurisdictions.at(-1)}`;
+}

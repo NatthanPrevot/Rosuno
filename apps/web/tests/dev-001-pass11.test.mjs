@@ -57,7 +57,16 @@ test("P11-1. the Overview's 'To finish' card: after the activity counts, and onl
   assert.ok(
     code.includes('title={todos.length === 0 ? "Availability" : "To finish"}'),
   );
-  assert.ok(code.includes('detail: "Clients can’t request this length yet",'));
+  // DEV-001 release 5 (pass 16e; hosted E2E D6) re-pin, equally strict:
+  // only what blocks booking is a to-do: no fee for any length (a length
+  // without a fee is optional), with its own words.
+  assert.ok(
+    code.includes(
+      'detail: "Clients can’t request a consultation until a length has a fee",',
+    ),
+  );
+  assert.ok(code.includes("!offers.current.some((offer) => offer.permitted)"));
+  assert.doesNotMatch(code, /No fee set for|request this length yet/);
   // DEV-001 release 4: the listing facts, from the attorney's own listing
   // readiness read (the directory's own rule, now), never a recorded
   // determination (which listing does not use); the public profile read

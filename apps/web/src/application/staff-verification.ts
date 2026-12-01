@@ -1066,6 +1066,12 @@ export type RecordView = {
   // jurisdiction and number of the withdrawn licence it replaces (both read
   // in the caller's scope); false otherwise.
   readonly replacesSameNumber?: boolean;
+  // DEV-001 release 5, pass 16e: a licence added as a plain new claim (not a
+  // correction) with the jurisdiction and number of one of the attorney's
+  // own withdrawn licences (both in the caller's scope): that withdrawn
+  // licence's id (the most recently withdrawn when there are several); null
+  // otherwise.
+  readonly sameNumberAsId?: string | null;
 };
 
 // DEV-001 release 5: the account an application belongs to (the name it was
@@ -1886,6 +1892,31 @@ export async function resolveStaffReview(
           (record as LicenseRecord).licenseNumber
       );
     };
+    // DEV-001 release 5, pass 16e: the attorney's own withdrawn licence with
+    // the same jurisdiction and number as a licence added as a plain new
+    // claim (not a correction, and not itself withdrawn), both in the
+    // caller's scope; the most recently withdrawn when there are several.
+    const sameNumberAsOf = (record: AnyRecord): string | null => {
+      if (withdrawalOf(record.id) !== null || replacedBy(record.id) !== null) {
+        return null;
+      }
+      const number = (record as LicenseRecord).licenseNumber;
+      const matches = visible
+        .filter(
+          (v) =>
+            v.kind === "license" &&
+            v.record.id !== record.id &&
+            v.record.jurisdictionId === record.jurisdictionId &&
+            (v.record as LicenseRecord).licenseNumber === number &&
+            withdrawalOf(v.record.id) !== null,
+        )
+        .map((v) => ({
+          id: v.record.id,
+          at: Date.parse(withdrawalOf(v.record.id)?.withdrawnAt ?? ""),
+        }))
+        .sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
+      return matches[0]?.id ?? null;
+    };
     const records: RecordView[] = visible.map(({ kind, record }) => {
       const { title, details } = recordDetails(kind, record, areaNames);
       const withdrawal =
@@ -1950,6 +1981,7 @@ export async function resolveStaffReview(
             : null,
         replacesSameNumber:
           kind === "license" && keepsNumberOf(record, replacedBy(record.id)),
+        sameNumberAsId: kind === "license" ? sameNumberAsOf(record) : null,
       } satisfies RecordView);
     });
     const assessedJurisdictions = [

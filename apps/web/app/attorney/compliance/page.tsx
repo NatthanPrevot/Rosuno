@@ -374,7 +374,10 @@ export default async function AttorneyCompliancePage() {
                 ) : listed.length === 0 ? (
                   <>
                     {"Clients can’t find you in the directory yet. "}
-                    <a className="link" href="/attorney/dashboard">
+                    <a
+                      className="link"
+                      href="/attorney/dashboard#dashboard-listing"
+                    >
                       See what’s missing
                     </a>
                   </>

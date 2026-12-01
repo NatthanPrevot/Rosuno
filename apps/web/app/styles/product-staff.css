@@ -330,6 +330,13 @@
   white-space: normal;
 }
 
+/* DEV-001 pass 16e (hosted E2E D3): each line, its link and its "done" included, wraps inside its card at any width. */
+.W.st .st-checks > li {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
 /* DEV-001 release 4: what keeps the attorney unlisted, each line's own reason under it, and each record's own reason in a factor table. */
 .W.st .st-checks .st-checknote {
   display: block;

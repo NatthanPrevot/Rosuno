@@ -161,7 +161,10 @@ import {
   sectionStatesOf,
   type ApplicationSection,
 } from "../../../src/application/application-sections.ts";
-import { resolveAttorneySchedule } from "../../../src/application/attorney-schedule.ts";
+import {
+  hasWeeklyHours,
+  resolveAttorneySchedule,
+} from "../../../src/application/attorney-schedule.ts";
 import { resolveAttorneyOffers } from "../../../src/application/consultation-offers.ts";
 import { resolveAttorneyProfile } from "../../../src/application/discovery.ts";
 import {
@@ -1788,10 +1791,12 @@ export default async function ProfessionalSetupPage({
       done: offers.status === "ready" && offers.current.length > 0,
       known: offers.status === "ready",
     },
+    // DEV-001 release 5 (pass 16e; hosted E2E D5): weekly hours, not a
+    // date's extra hours.
     {
       label: "Add weekly hours",
       href: "/attorney/schedule",
-      done: schedule.status === "ready" && schedule.rules.length > 0,
+      done: schedule.status === "ready" && hasWeeklyHours(schedule.rules),
       known: schedule.status === "ready",
     },
     {

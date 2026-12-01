@@ -311,7 +311,16 @@ test("R4-L4. the readiness use case: admitted as the professional setup admits, 
 
 test("R4-L5. the attorney side uses the readiness read: the dashboard's to-dos word each gap with its action and the area-filter line (never a recorded determination), the Talk Now readiness checks the listing, the public profile's listing card shows the gaps instead of the old wording, and the switch cannot be turned on (only off) while listed nowhere, asking the server through the step-up gate", () => {
   const dashboard = codeOf(read("app/attorney/dashboard/page.tsx"));
-  assert.ok(dashboard.includes("const gaps = notListedGapsOf(listing);"));
+  // DEV-001 release 5 (pass 16e; hosted E2E D2) re-pin, equally strict: the
+  // gaps of each jurisdiction not listed come from the same readiness read
+  // through the listing summary (notListedGapsOf, in listingSummaryOf), and
+  // the Overview's listing card words each with its action.
+  assert.ok(dashboard.includes("const summary = listingSummaryOf(listings);"));
+  assert.ok(
+    codeOf(read("src/application/attorney-listing.ts")).includes(
+      "Object.freeze({ listing, gaps: notListedGapsOf(listing) }),",
+    ),
+  );
   assert.ok(dashboard.includes("const text = gapText(gap, {"));
   assert.ok(dashboard.includes("detail: AREA_FILTER_NOTE,"));
   assert.doesNotMatch(

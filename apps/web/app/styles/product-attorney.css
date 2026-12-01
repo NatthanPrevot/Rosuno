@@ -3344,3 +3344,21 @@
     padding: 8px 8px 2px;
   }
 }
+
+/* DEV-001 release 5 (pass 16e; hosted E2E D2): the Overview's listing status, first, above the Overview grid (the
+   page's own column gap spaces it): the status pill, the line naming where the profile is listed (or that it isn't
+   yet) and the public profile link wrap as one row; each jurisdiction not listed lists what's left under it. */
+.aw .aw-listing__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+}
+.aw .aw-listing__head > .sm {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.aw .aw-listing__rows {
+  margin: 0;
+}

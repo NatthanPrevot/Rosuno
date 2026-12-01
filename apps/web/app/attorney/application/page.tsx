@@ -67,7 +67,10 @@ import {
   resolveProfessionalSetup,
   type ClaimVerification,
 } from "../../../src/application/attorney-professional.ts";
-import { resolveAttorneySchedule } from "../../../src/application/attorney-schedule.ts";
+import {
+  hasWeeklyHours,
+  resolveAttorneySchedule,
+} from "../../../src/application/attorney-schedule.ts";
 import { resolveAttorneyOffers } from "../../../src/application/consultation-offers.ts";
 import type { ReadinessRecord } from "../../../src/application/listing-readiness.ts";
 import { resolvePracticeAreaOverview } from "../../../src/application/practice-areas.ts";
@@ -388,10 +391,12 @@ function PrepareProfile({
   const ready = setup.status === "ready" ? setup : null;
   const feesDone =
     offers !== null && offers.status === "ready" && offers.current.length > 0;
+  // DEV-001 release 5 (pass 16e; hosted E2E D5): weekly hours, not a
+  // date's extra hours.
   const hoursDone =
     schedule !== null &&
     schedule.status === "ready" &&
-    schedule.rules.length > 0;
+    hasWeeklyHours(schedule.rules);
   return (
     <section
       className="panel rz-prep"
@@ -537,10 +542,12 @@ function StatusPage({
           ?.records.find((record) => record.id === licenseId) ?? null);
   const feesDone =
     offers !== null && offers.status === "ready" && offers.current.length > 0;
+  // DEV-001 release 5 (pass 16e; hosted E2E D5): weekly hours, not a
+  // date's extra hours.
   const hoursDone =
     schedule !== null &&
     schedule.status === "ready" &&
-    schedule.rules.length > 0;
+    hasWeeklyHours(schedule.rules);
   const submittedAt =
     history.status === "ready"
       ? (history.events.find((event) => event.kind === "submitted")

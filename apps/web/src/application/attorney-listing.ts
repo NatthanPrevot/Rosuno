@@ -156,6 +156,38 @@ export function notListedGapsOf(
   return listing.readiness === null ? null : listingGapsOf(listing.readiness);
 }
 
+// DEV-001 release 5 (pass 16e; hosted E2E D2): the Overview's listing
+// status, from the same listings the Public profile's "Listing and what to
+// finish" card shows (the readiness read, else the public profile read):
+// the jurisdictions where the profile is listed now, and each one where it
+// is not with what keeps it unlisted (null when the readiness read could not
+// answer it; never a guess). Null when the listings could not be read.
+export type ListingSummary = {
+  readonly listed: readonly OwnListing[];
+  readonly notListed: readonly {
+    readonly listing: OwnListing;
+    readonly gaps: readonly ListingGap[] | null;
+  }[];
+};
+
+export function listingSummaryOf(
+  view: OwnListingsView | null,
+): ListingSummary | null {
+  if (view === null || view.status !== "ready") {
+    return null;
+  }
+  return Object.freeze({
+    listed: Object.freeze(view.listings.filter(isListed)),
+    notListed: Object.freeze(
+      view.listings
+        .filter((listing) => !isListed(listing))
+        .map((listing) =>
+          Object.freeze({ listing, gaps: notListedGapsOf(listing) }),
+        ),
+    ),
+  });
+}
+
 // DEV-001 release 4: whether the attorney is listed anywhere now, for the
 // workspace's Talk Now switch (the readiness read; it changes nothing).
 export type ListingStatusState =
