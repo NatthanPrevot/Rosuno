@@ -23,9 +23,10 @@ import {
 import {
   Alert,
   AppLink,
-  Button,
   Cluster,
+  FormSubmit,
   Stack,
+  SubmitButton,
 } from "../../../../src/presentation/design-system.tsx";
 import { acceptRequestAction, declineRequestAction } from "../actions.ts";
 
@@ -73,15 +74,15 @@ export function DecisionPanel({
         <Cluster>
           <form action={acceptAction}>
             <input type="hidden" name="request" value={requestId} />
-            <Button variant="primary" type="submit" disabled={pending}>
+            <SubmitButton variant="primary" disabled={pending}>
               {ACCEPT_LABEL}
-            </Button>
+            </SubmitButton>
           </form>
           <form action={declineAction}>
             <input type="hidden" name="request" value={requestId} />
-            <Button variant="secondary" type="submit" disabled={pending}>
+            <SubmitButton variant="secondary" disabled={pending}>
               {DECLINE_LABEL}
-            </Button>
+            </SubmitButton>
           </form>
         </Cluster>
       ) : null}
@@ -145,13 +146,9 @@ export function InlineDecision({
             </button>
             <form action={declineAction}>
               <input type="hidden" name="request" value={requestId} />
-              <button
-                type="submit"
-                className="btn btn-decline btn-sm"
-                disabled={pending}
-              >
+              <FormSubmit className="btn btn-decline btn-sm" disabled={pending}>
                 {DECLINE_LABEL}
-              </button>
+              </FormSubmit>
             </form>
           </div>
         </div>
@@ -167,13 +164,9 @@ export function InlineDecision({
           </button>
           <form action={acceptAction}>
             <input type="hidden" name="request" value={requestId} />
-            <button
-              type="submit"
-              className="btn btn-ok btn-sm"
-              disabled={pending}
-            >
+            <FormSubmit className="btn btn-ok btn-sm" disabled={pending}>
               Accept
-            </button>
+            </FormSubmit>
           </form>
         </div>
       )}

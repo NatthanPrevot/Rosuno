@@ -10,10 +10,10 @@ import {
 } from "../../src/application/sign-in-continuation.ts";
 import {
   Alert,
-  Button,
   Eyebrow,
   Heading,
   Stack,
+  SubmitButton,
   Surface,
   Text,
   TextField,
@@ -177,9 +177,9 @@ export default function SignInPage({
                 required
                 errors={fieldErrors.password}
               />
-              <Button variant="primary" type="submit" disabled={pending} block>
+              <SubmitButton variant="primary" disabled={pending} block>
                 Sign in
-              </Button>
+              </SubmitButton>
             </Stack>
           </form>
           <Text tone="muted">

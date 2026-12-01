@@ -1216,15 +1216,16 @@ test("12. presentation reaches application state only through application module
     assert.doesNotMatch(source, /["']use (?:client|server)["']/, file);
     if (file === designSystem) {
       // DEV-001 release 6 (pass 17a): and the interface's one first-party
-      // link and GET form, which import only next/form, next/link,
-      // next/navigation and React types (no application or infrastructure
-      // module).
+      // link, GET form and server-action submit button, which import only
+      // next/form, next/link, next/navigation, React and react-dom's form
+      // status (no application or infrastructure module).
       assert.deepEqual(importsOf(source), ["react", "./app-link.tsx"], file);
       assert.deepEqual(importsOf(read("src/presentation/app-link.tsx")), [
         "next/form",
         "next/link",
         "next/navigation",
         "react",
+        "react-dom",
       ]);
       continue;
     }
@@ -1465,6 +1466,6 @@ test("15. the P2-owned tests and modules need only their established imports", (
   );
   assert.match(
     read(designSystem),
-    /^import \{ AppForm, AppLink \} from "\.\/app-link\.tsx";$/m,
+    /^import \{ AppForm, AppLink, FormSubmit \} from "\.\/app-link\.tsx";$/m,
   );
 });

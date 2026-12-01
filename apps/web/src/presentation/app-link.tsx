@@ -26,7 +26,9 @@
 // Its counterpart for a search or filter form (AppForm, next/form): a GET
 // form whose submission opens the page with the form's fields as its query
 // through the App Router (the scroll position kept unless the caller says
-// otherwise, never prefetched), and still a plain GET form without script.
+// otherwise, never prefetched, busy until the page is shown), and still a
+// plain GET form without script. And the submit button of a server-action
+// form (FormSubmit), busy from the moment it is pressed.
 //
 // Presentation only: it decides nothing about access. Every page it opens
 // checks the request again on the server (its own step-up gate and use
@@ -35,7 +37,13 @@
 import Form from "next/form";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import type { ComponentProps, ComponentPropsWithoutRef } from "react";
+import {
+  useTransition,
+  type ComponentProps,
+  type ComponentPropsWithoutRef,
+  type ReactNode,
+} from "react";
+import { useFormStatus } from "react-dom";
 
 // Paths answered by a route handler or a static file, never by a page.
 const NOT_A_PAGE: readonly RegExp[] = Object.freeze([
@@ -167,24 +175,29 @@ export type AppFormProps = Omit<
 export function AppForm(props: AppFormProps) {
   const { scroll = false, replace, onSubmit, ...form } = props;
   const router = useRouter();
+  const [pending, startTransition] = useTransition();
   return (
     <Form
       {...form}
       scroll={scroll}
       replace={replace}
       prefetch={false}
+      aria-busy={pending ? true : form["aria-busy"]}
+      data-busy={pending ? "" : undefined}
       onSubmit={(event) => {
         onSubmit?.(event);
         if (event.defaultPrevented) {
           return;
         }
-        // next/form leaves a named submit button's own value out of the
-        // address; a form choosing by its buttons (a filter row) is opened
-        // here with that value, exactly as the browser would send it.
+        // The page is opened here (next/form's own way, with two
+        // additions): inside a transition, so the form says it is busy
+        // until the new page is shown, and with a named submit button's own
+        // value, which next/form would leave out of the address (a form
+        // choosing by its buttons: a filter row), exactly as the browser
+        // sends it.
         const submitter = event.nativeEvent.submitter;
         if (
-          !(submitter instanceof HTMLButtonElement) ||
-          submitter.name === "" ||
+          submitter instanceof HTMLElement &&
           submitter.hasAttribute("formaction")
         ) {
           return;
@@ -197,15 +210,51 @@ export function AppForm(props: AppFormProps) {
             fields.append(name, value);
           }
         }
-        fields.append(submitter.name, submitter.value);
+        if (submitter instanceof HTMLButtonElement && submitter.name !== "") {
+          fields.append(submitter.name, submitter.value);
+        }
         address.search = fields.toString();
         const href = `${address.pathname}${address.search}${address.hash}`;
-        if (replace === true) {
-          router.replace(href, { scroll });
-        } else {
-          router.push(href, { scroll });
-        }
+        startTransition(() => {
+          if (replace === true) {
+            router.replace(href, { scroll });
+          } else {
+            router.push(href, { scroll });
+          }
+        });
       }}
     />
+  );
+}
+
+// DEV-001 release 6 (pass 17a; the owner's directive: immediate feedback
+// when a button is pressed): the submit button of a form that posts to a
+// server action. From the moment the form is submitted until its action
+// answers (useFormStatus) it is disabled, says it is busy, may show its
+// pending words, and carries the pending mark the stylesheet draws as the
+// page's thin progress line. It decides nothing: the action and the page
+// check everything again on the server. An idle button's markup is exactly
+// the caller's button.
+export type FormSubmitProps = Omit<
+  ComponentProps<"button">,
+  "type" | "style"
+> & {
+  // What the button says while its form's action runs (unset: its words).
+  readonly pendingLabel?: ReactNode;
+};
+
+export function FormSubmit(props: FormSubmitProps) {
+  const { pendingLabel, children, disabled, ...button } = props;
+  const { pending } = useFormStatus();
+  return (
+    <button
+      {...button}
+      type="submit"
+      disabled={pending ? true : disabled}
+      aria-busy={pending ? true : button["aria-busy"]}
+      data-busy={pending ? "" : undefined}
+    >
+      {pending && pendingLabel !== undefined ? pendingLabel : children}
+    </button>
   );
 }

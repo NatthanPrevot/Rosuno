@@ -93,6 +93,7 @@ import {
   SelectField,
   Stack,
   Status,
+  SubmitButton,
   Text,
   TextAreaField,
   TextField,
@@ -429,16 +430,15 @@ export function ProfileEditor({
                     Save and continue
                   </Button>
                 )}
-                <Button
+                <SubmitButton
                   variant={continueHref === null ? "primary" : "secondary"}
-                  type="submit"
                   disabled={pending}
                   onClick={() => {
                     continuing.current = false;
                   }}
                 >
                   Save
-                </Button>
+                </SubmitButton>
                 {changed ? (
                   <Button
                     variant="tertiary"
@@ -674,9 +674,9 @@ export function PersonalDetailsForm({
           ))}
         </SelectField>
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             Save
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -869,13 +869,13 @@ export function LicenseForm({
           </Stack>
         </Disclosure>
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             {replacing !== undefined
               ? "Save corrected licence"
               : license === undefined
                 ? "Add this licence"
                 : "Save changes"}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -1102,13 +1102,13 @@ export function InsuranceForm({
           </Stack>
         </Disclosure>
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             {replacing !== undefined
               ? "Save corrected policy"
               : record === undefined
                 ? "Add this policy"
                 : "Save changes"}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -1188,11 +1188,11 @@ export function SubmitApplicationForm({
           value={SUBMIT_APPLICATION_INTENT.value}
         />
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             {returned
               ? "Send your updated application"
               : "Submit application for review"}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -1351,9 +1351,9 @@ export function PhotoUploadForm({
           />
         )}
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             {replacing ? "Replace photo" : "Upload photo"}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -1371,9 +1371,9 @@ export function PhotoRemoveForm() {
         <PhotoOutcome state={state} />
         <input type="hidden" name="intent" value="remove" />
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             Remove photo
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>

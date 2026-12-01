@@ -15,14 +15,15 @@
 // the application's own pages with the App Router instead of a document
 // load and stays a plain anchor for everything else; it is offered here too
 // (AppLink) for a page's own styled links, with its GET form counterpart
-// (AppForm) for searches and filters. The design system still reads no
-// application or server state.
+// (AppForm) for searches and filters and the server-action submit button
+// (FormSubmit, and SubmitButton drawn as Button). The design system still
+// reads no application or server state.
 
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
-import { AppForm, AppLink } from "./app-link.tsx";
+import { AppForm, AppLink, FormSubmit } from "./app-link.tsx";
 
-export { AppForm, AppLink };
+export { AppForm, AppLink, FormSubmit };
 
 // The four approved density contexts. They select spacing and scale only.
 export type Density = "public" | "client" | "attorney" | "admin";
@@ -342,6 +343,37 @@ export function Button({
     >
       {children}
     </button>
+  );
+}
+
+// DEV-001 release 6 (pass 17a): the submit button of a server-action form,
+// drawn exactly as Button, that is disabled and busy from the moment its
+// form is submitted until the action answers (FormSubmit, ./app-link.tsx).
+type SubmitButtonProps = Omit<Native<"button">, "type"> & {
+  readonly variant: ButtonVariant;
+  readonly block?: boolean;
+  // What the button says while the action runs (unset: its words).
+  readonly pendingLabel?: ReactNode;
+};
+
+export function SubmitButton({
+  variant,
+  block = false,
+  children,
+  ...native
+}: SubmitButtonProps) {
+  return (
+    <FormSubmit
+      {...native}
+      className={
+        block
+          ? `${BUTTON_CLASSES[variant]} rz-btn-block`
+          : BUTTON_CLASSES[variant]
+      }
+      data-variant={variant}
+    >
+      {children}
+    </FormSubmit>
   );
 }
 

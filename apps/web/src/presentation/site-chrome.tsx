@@ -25,7 +25,7 @@
 // its own access, as every destination does.
 
 import type { ReactNode } from "react";
-import { AppLink } from "./app-link.tsx";
+import { AppLink, FormSubmit } from "./app-link.tsx";
 
 export type SiteSession = "anonymous" | "authenticated" | "staff";
 
@@ -146,9 +146,9 @@ export function SiteHeader({ session, signOut }: SiteHeaderProps) {
               {signOut === undefined ? null : (
                 <span className="rz-hdr-acct">
                   <form action={signOut}>
-                    <button className="btn btn-quiet btn-sm" type="submit">
+                    <FormSubmit className="btn btn-quiet btn-sm">
                       Sign out
-                    </button>
+                    </FormSubmit>
                   </form>
                 </span>
               )}

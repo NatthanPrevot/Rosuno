@@ -22,9 +22,9 @@ import {
 } from "../../src/presentation/completion-labels.ts";
 import {
   Alert,
-  Button,
   Cluster,
   Stack,
+  SubmitButton,
   TextAreaField,
 } from "../../src/presentation/design-system.tsx";
 
@@ -77,9 +77,9 @@ export function ReviewItemControls({
           value={assignedToMe ? "nobody" : "me"}
         />
         <Cluster>
-          <Button variant="tertiary" type="submit" disabled={pending}>
+          <SubmitButton variant="tertiary" disabled={pending}>
             {assignedToMe ? "Clear assignment" : "Assign to me"}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </form>
       <Outcome state={resolveState} />
@@ -95,9 +95,9 @@ export function ReviewItemControls({
             required
           />
           <Cluster>
-            <Button variant="secondary" type="submit" disabled={pending}>
+            <SubmitButton variant="secondary" disabled={pending}>
               Resolve
-            </Button>
+            </SubmitButton>
           </Cluster>
         </Stack>
       </form>

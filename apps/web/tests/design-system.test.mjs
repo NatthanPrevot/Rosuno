@@ -238,6 +238,9 @@ const exportedComponents = Object.freeze(
     "TextField",
     // DEV-001 pass 7 (PASS6-SPEC §4 row 28): the design's inline text link.
     "TextLink",
+    // DEV-001 release 6 (pass 17a): the server-action submit button, drawn
+    // as Button and busy while its form's action runs.
+    "SubmitButton",
   ].sort(),
 );
 
@@ -673,14 +676,16 @@ test("15. the primitives module is presentation only", () => {
     moduleSource,
     /^import type \{ ComponentPropsWithoutRef, ReactNode \} from "react";$/m,
   );
-  const LINK_IMPORT = 'import { AppForm, AppLink } from "./app-link.tsx";';
+  const LINK_IMPORT =
+    'import { AppForm, AppLink, FormSubmit } from "./app-link.tsx";';
   assert.equal(moduleSource.split(LINK_IMPORT).length, 2);
-  assert.match(moduleSource, /^export \{ AppForm, AppLink \};$/m);
+  assert.match(moduleSource, /^export \{ AppForm, AppLink, FormSubmit \};$/m);
   assert.deepEqual(importsOf(read("src/presentation/app-link.tsx")), [
     "next/form",
     "next/link",
     "next/navigation",
     "react",
+    "react-dom",
   ]);
   assert.match(read("src/presentation/app-link.tsx"), /^"use client";$/m);
   assert.doesNotMatch(

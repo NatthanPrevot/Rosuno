@@ -25,10 +25,10 @@ import {
 } from "../../../src/presentation/completion-labels.ts";
 import {
   Alert,
-  Button,
   Cluster,
   SelectField,
   Stack,
+  SubmitButton,
   Text,
   TextAreaField,
   TextField,
@@ -108,9 +108,9 @@ export function PlaceHoldForm({
           required
         />
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             Place the Legal Hold
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -128,9 +128,9 @@ export function ReleaseHoldForm({ hold }: { readonly hold: string }) {
         <Outcome state={state} />
         <input type="hidden" name="hold" value={hold} />
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             Release the Legal Hold
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>

@@ -55,7 +55,7 @@ import {
   type DayTask,
   type Span,
 } from "../../../src/presentation/availability-plan.ts";
-import { Alert } from "../../../src/presentation/design-system.tsx";
+import { Alert, FormSubmit } from "../../../src/presentation/design-system.tsx";
 import { keepEntries } from "../../../src/presentation/form-entries.ts";
 import {
   clockLabelOf,
@@ -438,13 +438,9 @@ export function ZonePicker() {
             >
               Keep {kept === null ? "it" : zoneLabelOf(kept, now)}
             </button>
-            <button
-              type="submit"
-              className="btn btn-ink btn-sm"
-              disabled={pending}
-            >
+            <FormSubmit className="btn btn-ink btn-sm" disabled={pending}>
               {pending ? "Moving…" : "Move my hours"}
-            </button>
+            </FormSubmit>
           </div>
         </form>
       )}
@@ -756,22 +752,22 @@ function ChipEditor({
           onChange={range.onEnd}
           ends
         />
-        <button type="submit" className="btn btn-ink btn-sm" disabled={busy}>
+        <FormSubmit className="btn btn-ink btn-sm" disabled={busy}>
           {saving ? "Saving…" : "Save"}
-        </button>
+        </FormSubmit>
       </form>
       <form action={copy}>
         <input type="hidden" name="weekday" value={String(row.weekday)} />
         <input type="hidden" name="timezone" value={zone} />
-        <button type="submit" className="link xs" disabled={busy}>
+        <FormSubmit className="link xs" disabled={busy}>
           {copying ? "Copying…" : "Copy to Mon–Fri"}
-        </button>
+        </FormSubmit>
       </form>
       <form action={remove}>
         <input type="hidden" name="rule" value={chip.id} />
-        <button type="submit" className="link xs w-danger" disabled={busy}>
+        <FormSubmit className="link xs w-danger" disabled={busy}>
           {removing ? "Removing…" : "Remove"}
-        </button>
+        </FormSubmit>
       </form>
       <span className="grow"></span>
       <button type="button" className="btn btn-quiet btn-sm" onClick={onCancel}>
@@ -831,9 +827,9 @@ function AddHours({
       <button type="button" className="btn btn-quiet btn-sm" onClick={onCancel}>
         Cancel
       </button>
-      <button type="submit" className="btn btn-ink btn-sm" disabled={pending}>
+      <FormSubmit className="btn btn-ink btn-sm" disabled={pending}>
         {pending ? "Adding…" : `Add ${label} hours`}
-      </button>
+      </FormSubmit>
     </form>
   );
 }
@@ -863,9 +859,9 @@ function TurnOff({
       <button type="button" className="btn btn-quiet btn-sm" onClick={onCancel}>
         Keep
       </button>
-      <button type="submit" className="btn btn-line btn-sm" disabled={pending}>
+      <FormSubmit className="btn btn-line btn-sm" disabled={pending}>
         {pending ? "Turning off…" : `Turn off ${label}s`}
-      </button>
+      </FormSubmit>
     </form>
   );
 }
@@ -1037,13 +1033,9 @@ export function DateEditor({
           </b>
         </div>
         <Outcome state={state} />
-        <button
-          type="submit"
-          className="btn btn-ink w-full"
-          disabled={pending || same}
-        >
+        <FormSubmit className="btn btn-ink w-full" disabled={pending || same}>
           {submitLabel}
-        </button>
+        </FormSubmit>
       </form>
       <DateRemovals plan={plan} extras={extras} weekday={weekday} />
     </>
@@ -1098,9 +1090,9 @@ export function EndRuleForm({
   return (
     <form action={formAction} className="aw-rmform">
       <input type="hidden" name="rule" value={ruleId} />
-      <button type="submit" className="link xs w-danger" disabled={pending}>
+      <FormSubmit className="link xs w-danger" disabled={pending}>
         {pending ? "Removing…" : label}
-      </button>
+      </FormSubmit>
       <Notice state={state} />
     </form>
   );
@@ -1117,9 +1109,9 @@ export function RemoveBlackoutForm({
   return (
     <form action={formAction} className="aw-rmform">
       <input type="hidden" name="blackout" value={blackoutId} />
-      <button type="submit" className="link xs w-danger" disabled={pending}>
+      <FormSubmit className="link xs w-danger" disabled={pending}>
         {pending ? "Removing…" : label}
-      </button>
+      </FormSubmit>
       <Notice state={state} />
     </form>
   );
@@ -1141,13 +1133,12 @@ export function InstantForm({
     <form action={formAction} className="aw-instant">
       <Outcome state={state} />
       <input type="hidden" name="instant" value={on ? "off" : "on"} />
-      <button
-        type="submit"
+      <FormSubmit
         className={on ? "btn btn-line btn-sm" : "btn btn-ink btn-sm"}
         disabled={pending || !available}
       >
         {on ? "Turn Talk Now off" : "Turn Talk Now on"}
-      </button>
+      </FormSubmit>
     </form>
   );
 }

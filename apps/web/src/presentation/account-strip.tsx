@@ -15,7 +15,7 @@
 // area with a notification center: the client and attorney areas), drawn
 // first among the links.
 
-import { AppLink } from "./app-link.tsx";
+import { AppLink, FormSubmit } from "./app-link.tsx";
 
 export type AccountStripView = {
   readonly email: string;
@@ -77,9 +77,7 @@ export function AccountStrip({
             Account
           </AppLink>
           <form className="rz-acct__out" action={signOut}>
-            <button className="rz-acct__btn" type="submit">
-              Sign out
-            </button>
+            <FormSubmit className="rz-acct__btn">Sign out</FormSubmit>
           </form>
         </nav>
       </div>

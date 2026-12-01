@@ -76,10 +76,10 @@ import {
 } from "../../../src/presentation/applicant-frame.tsx";
 import {
   Alert,
-  Button,
   ButtonLink,
   Cluster,
   Disclosure,
+  SubmitButton,
   Text,
 } from "../../../src/presentation/design-system.tsx";
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
@@ -210,9 +210,7 @@ export default async function AttorneyApplicationPage() {
             value={ATTORNEY_APPLICATION_INTENT.value}
           />
           <Cluster>
-            <Button variant="primary" type="submit">
-              Start my application
-            </Button>
+            <SubmitButton variant="primary">Start my application</SubmitButton>
             <ReturnHome />
           </Cluster>
         </form>

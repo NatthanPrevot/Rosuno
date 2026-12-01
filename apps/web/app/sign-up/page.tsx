@@ -24,6 +24,7 @@ import {
   Heading,
   Icon,
   Stack,
+  SubmitButton,
   Surface,
   Text,
   TextField,
@@ -366,15 +367,14 @@ function SignUpForm({
                     ))}
                   </ul>
                 ) : null}
-                <Button
+                <SubmitButton
                   variant="primary"
-                  type="submit"
                   disabled={pending}
                   aria-busy={pending ? true : undefined}
                   block
                 >
                   {pending ? "Creating your account…" : "Create account"}
-                </Button>
+                </SubmitButton>
               </Stack>
             </form>
             <Text tone="muted">

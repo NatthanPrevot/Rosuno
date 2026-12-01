@@ -23,9 +23,9 @@ import {
 } from "../../../../src/application/consultation-request.ts";
 import {
   Alert,
-  Button,
   Cluster,
   Stack,
+  SubmitButton,
   Text,
   TextAreaField,
 } from "../../../../src/presentation/design-system.tsx";
@@ -110,11 +110,7 @@ export function ConfirmRequestForm({
           <Cluster>
             {/* DEV-001 pass 3 (N-C1): one click sends the request and opens
                 the payment step. */}
-            <Button
-              variant="primary"
-              type="submit"
-              disabled={pending || over > 0}
-            >
+            <SubmitButton variant="primary" disabled={pending || over > 0}>
               {pending ? (
                 <>
                   <span className="spin" aria-hidden="true" />
@@ -123,7 +119,7 @@ export function ConfirmRequestForm({
               ) : (
                 "Send request"
               )}
-            </Button>
+            </SubmitButton>
           </Cluster>
         </Stack>
       </form>

@@ -18,6 +18,7 @@ import {
   Button,
   Cluster,
   Stack,
+  SubmitButton,
 } from "../../../../src/presentation/design-system.tsx";
 import { authorizeMessage } from "../../../../src/presentation/payment-labels.ts";
 import { withdrawMessage } from "../../../../src/presentation/request-labels.ts";
@@ -72,9 +73,9 @@ export function WithdrawRequestForm({
               >
                 Keep request
               </Button>
-              <Button variant="secondary" type="submit" disabled={pending}>
+              <SubmitButton variant="secondary" disabled={pending}>
                 Withdraw request
-              </Button>
+              </SubmitButton>
             </Cluster>
           </Stack>
         </form>
@@ -119,9 +120,9 @@ export function AuthorizePaymentForm({
       <form action={action}>
         <input type="hidden" name="request" value={requestId} />
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             {label}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </form>
     </Stack>

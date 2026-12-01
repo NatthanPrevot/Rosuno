@@ -676,10 +676,18 @@ test("DWR-7. the account strip is drawn by each signed-in area's layout from the
   );
   const presentation = read("src/presentation/account-strip.tsx");
   // DEV-001 release 6 (pass 17a): its one import is the interface's
-  // first-party link (fixed links still, now opened by the App Router).
+  // first-party link (fixed links still, now opened by the App Router) and
+  // the sign-out button that is busy while the existing sign-out runs.
   assert.deepEqual(
     [...presentation.matchAll(/^import .*$/gm)].map((m) => m[0]),
-    ['import { AppLink } from "./app-link.tsx";'],
+    ['import { AppLink, FormSubmit } from "./app-link.tsx";'],
+  );
+  assert.ok(
+    presentation
+      .replace(/\s+/g, " ")
+      .includes(
+        '<form className="rz-acct__out" action={signOut}> <FormSubmit className="rz-acct__btn">Sign out</FormSubmit> </form>',
+      ),
   );
   assert.deepEqual(
     [...presentation.matchAll(/href="([^"]+)"/g)].map((m) => m[1]),

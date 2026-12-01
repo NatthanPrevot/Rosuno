@@ -90,13 +90,13 @@ import type { SubjectKind } from "../../../src/application/professional-records.
 import { ConfirmDialog } from "../../../src/presentation/confirm-dialog.tsx";
 import {
   Alert,
-  Button,
   Choice,
   Cluster,
   FieldGroup,
   Icon,
   SelectField,
   Stack,
+  SubmitButton,
   TextAreaField,
   TextField,
 } from "../../../src/presentation/design-system.tsx";
@@ -594,9 +594,9 @@ export function EvidenceForm({
             </details>
           )}
           <Cluster>
-            <Button variant="primary" type="submit" disabled={pending}>
+            <SubmitButton variant="primary" disabled={pending}>
               {unavailable ? "Record source unavailable" : "Record evidence"}
-            </Button>
+            </SubmitButton>
           </Cluster>
         </Stack>
       </form>
@@ -773,9 +773,9 @@ export function DisciplineForm({
             </div>
           </details>
           <Cluster>
-            <Button variant="secondary" type="submit" disabled={pending}>
+            <SubmitButton variant="secondary" disabled={pending}>
               Record discipline finding
-            </Button>
+            </SubmitButton>
           </Cluster>
         </Stack>
       </form>
@@ -1054,9 +1054,9 @@ export function InformationRequestForm({
           errors={errorsOf(state, "ask_message", "message")}
         />
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             Send the request to the applicant
-          </Button>
+          </SubmitButton>
         </Cluster>
         <p className="st-emd">
           Sending returns the application to the applicant until they submit it
@@ -1182,13 +1182,12 @@ export function PhotoReviewForm({
           errors={errorsOf(state, "note")}
         />
         <Cluster>
-          <Button
+          <SubmitButton
             variant={decision === "publish" ? "primary" : "secondary"}
-            type="submit"
             disabled={pending}
           >
             {decision === "publish" ? "Approve the photo" : "Reject the photo"}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -1226,9 +1225,9 @@ export function DeterminationForm({
           ))}
         </SelectField>
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             Record eligibility determination
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -1302,9 +1301,9 @@ export function ArtifactDownload({ artifact }: { readonly artifact: string }) {
     <form action={formAction}>
       <Stack>
         <input type="hidden" name="artifact" value={artifact} />
-        <Button variant="tertiary" type="submit" disabled={pending}>
+        <SubmitButton variant="tertiary" disabled={pending}>
           Download the source document
-        </Button>
+        </SubmitButton>
         <ArtifactMessage state={state} />
       </Stack>
     </form>

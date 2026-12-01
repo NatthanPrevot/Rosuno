@@ -3102,12 +3102,15 @@ test("36. the sign-up page is an accessible design-system form with show and hid
     /labelAside=\{\n\s+<Button\n\s+variant="tertiary"\n\s+aria-controls="sign-up-confirm-password"\n\s+aria-label="Show confirm password"\n\s+aria-pressed=\{confirmationShown\}\n\s+onClick=\{\(\) => setConfirmationShown\(!confirmationShown\)\}\n\s+>\n\s+\{confirmationShown \? "Hide" : "Show"\}\n\s+<\/Button>\n\s+\}/,
   );
   assert.equal(code.match(/\btype="button"/g), null);
-  assert.equal(code.match(/<Button\b/g).length, 3);
+  // DEV-001 release 6 (pass 17a) re-pin: the two show and hide toggles stay
+  // Buttons; the submit is the shared submit button.
+  assert.equal(code.match(/<Button\b/g).length, 2);
+  assert.equal(code.match(/<SubmitButton\b/g).length, 1);
   // DEV-001 pass 7 (row 29): the design's full-width account button.
   // DEV-001 release 4: while the action runs it says so and is busy.
   assert.ok(
     flat.includes(
-      '<Button variant="primary" type="submit" disabled={pending} aria-busy={pending ? true : undefined} block > {pending ? "Creating your account…" : "Create account"} </Button>',
+      '<SubmitButton variant="primary" disabled={pending} aria-busy={pending ? true : undefined} block > {pending ? "Creating your account…" : "Create account"} </SubmitButton>',
     ),
   );
   // State is read only to choose a fixed message or present fixed field

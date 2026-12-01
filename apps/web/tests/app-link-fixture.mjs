@@ -95,6 +95,7 @@ export function writeAppLink(directory) {
     "next/link": local("app-link-next-link.mjs"),
     "next/navigation": local("app-link-next-navigation.mjs"),
     react,
+    "react-dom": import.meta.resolve("react-dom"),
     "react/jsx-runtime": jsxRuntime,
   };
   const seen = new Set();
@@ -106,12 +107,7 @@ export function writeAppLink(directory) {
     seen.add(specifier);
     return `${keyword}"${targets[specifier]}"`;
   });
-  assert.deepEqual(
-    [...seen].sort(),
-    Object.keys(targets)
-      .filter((key) => key !== "react")
-      .sort(),
-  );
+  assert.deepEqual([...seen].sort(), Object.keys(targets).sort());
   writeFileSync(join(directory, "app-link.mjs"), code);
   return local("app-link.mjs");
 }

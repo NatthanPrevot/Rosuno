@@ -751,9 +751,10 @@ body:has(.rz-acct) .rz .rz-hdr-acct {
 }
 
 /* DEV-001 release 6 (pass 17a; the owner's directive: immediate feedback): a first-party link whose navigation is
-   pending holds the pending mark (src/presentation/app-link.tsx). The link shows it is busy and a thin line runs
-   along the top of the window until the new page is shown; the line waits a moment first, so a quick navigation
-   shows nothing. Nothing is drawn while no navigation is pending. */
+   pending holds the pending mark, and a search form opening its page or a server-action submit button whose action
+   runs is marked busy (data-busy; src/presentation/app-link.tsx). The link or button shows it is busy and a thin
+   line runs along the top of the window until the new page is shown or the action answers; the line waits a moment
+   first, so a quick answer shows nothing. Nothing is drawn while nothing is pending. */
 .rz-nav-pending {
   position: absolute;
   width: 0;
@@ -764,7 +765,11 @@ a:has(> .rz-nav-pending) {
   cursor: progress;
   opacity: 0.72;
 }
-body:has(.rz-nav-pending)::before {
+button[data-busy],
+form[data-busy] button[type="submit"] {
+  cursor: progress;
+}
+body:has(.rz-nav-pending, form[data-busy], button[data-busy])::before {
   content: "";
   position: fixed;
   z-index: 1000;
@@ -786,7 +791,7 @@ body:has(.rz-nav-pending)::before {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  body:has(.rz-nav-pending)::before {
+  body:has(.rz-nav-pending, form[data-busy], button[data-busy])::before {
     animation: none;
     transform: scaleX(0.6);
   }

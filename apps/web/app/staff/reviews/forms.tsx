@@ -21,9 +21,9 @@ import {
 } from "../../../src/presentation/completion-labels.ts";
 import {
   Alert,
-  Button,
   Cluster,
   Stack,
+  SubmitButton,
 } from "../../../src/presentation/design-system.tsx";
 import { moderateReviewAction } from "./actions.ts";
 
@@ -58,17 +58,17 @@ export function ModerationForm({
           <form action={action}>
             <input type="hidden" name="review" value={review} />
             <input type="hidden" name="decision" value="publish" />
-            <Button variant="primary" type="submit" disabled={pending}>
+            <SubmitButton variant="primary" disabled={pending}>
               Publish
-            </Button>
+            </SubmitButton>
           </form>
         ) : null}
         <form action={action}>
           <input type="hidden" name="review" value={review} />
           <input type="hidden" name="decision" value="reject" />
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             {reviewState === "published" ? "Take down" : "Reject"}
-          </Button>
+          </SubmitButton>
         </form>
       </Cluster>
     </Stack>

@@ -13,9 +13,9 @@ import {
   type ReviewDecision,
 } from "../../../src/application/staff-configuration.ts";
 import {
-  Button,
   Cluster,
   Stack,
+  SubmitButton,
 } from "../../../src/presentation/design-system.tsx";
 import { REVIEW_DECISION_LABELS } from "../../../src/presentation/staff-configuration-labels.ts";
 import { reviewJurisdictionAssessmentAction } from "../actions.ts";
@@ -38,13 +38,12 @@ function ReviewDecisionForm({
         <input type="hidden" name="assessment" value={assessment} />
         <input type="hidden" name="decision" value={decision} />
         <Cluster>
-          <Button
+          <SubmitButton
             variant={decision === "confirmed" ? "secondary" : "tertiary"}
-            type="submit"
             disabled={pending}
           >
             {REVIEW_DECISION_LABELS[decision]}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>

@@ -2416,7 +2416,8 @@ test("30. the request page is an accessible design-system form whose copy never 
   );
   assert.match(
     code,
-    /<Button variant="primary" type="submit" disabled=\{pending\}>\n\s+Request recovery link\n\s+<\/Button>/,
+    // DEV-001 release 6 (pass 17a) re-pin: the shared submit button.
+    /<SubmitButton variant="primary" disabled=\{pending\}>\n\s+Request recovery link\n\s+<\/SubmitButton>/,
   );
   assert.deepEqual(
     [...new Set([...code.matchAll(/\bstate\.\w+/g)].map((match) => match[0]))],
@@ -2496,7 +2497,8 @@ test("31. the sign-in page gains one fixed, keyboard-reachable recovery link and
   );
   assert.match(
     code,
-    /<Button variant="primary" type="submit" disabled=\{pending\} block>\n\s+Sign in\n\s+<\/Button>/,
+    // DEV-001 release 6 (pass 17a) re-pin: the shared submit button.
+    /<SubmitButton variant="primary" disabled=\{pending\} block>\n\s+Sign in\n\s+<\/SubmitButton>/,
   );
   assert.equal(code.match(/href="\/forgot-password"/g)?.length, 1);
   // MVP-001 S1: no account-creation link while registration was refused.

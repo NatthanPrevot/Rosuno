@@ -18,9 +18,9 @@ import {
 import { codeMessage } from "../../../src/presentation/authenticator-labels.ts";
 import {
   Alert,
-  Button,
   Cluster,
   Stack,
+  SubmitButton,
   TextField,
 } from "../../../src/presentation/design-system.tsx";
 import { confirmStepUp } from "../actions.ts";
@@ -62,9 +62,9 @@ export function StepUpForm({ to }: { readonly to: string }) {
             }
           />
           <Cluster>
-            <Button variant="primary" type="submit" disabled={pending}>
+            <SubmitButton variant="primary" disabled={pending}>
               Confirm code
-            </Button>
+            </SubmitButton>
           </Cluster>
         </Stack>
       </form>

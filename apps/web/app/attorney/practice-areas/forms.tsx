@@ -43,12 +43,12 @@ import {
 } from "../../../src/application/practice-areas.ts";
 import {
   Alert,
-  Button,
   Choice,
   Cluster,
   FieldGroup,
   SelectField,
   Stack,
+  SubmitButton,
   TextAreaField,
   TextField,
 } from "../../../src/presentation/design-system.tsx";
@@ -586,9 +586,8 @@ export function CatalogPicker({
           : "Each area is sent to Rosuno’s review on its own: approving one doesn’t approve another, and the areas you already have stay as they are."}
       </p>
       <Cluster>
-        <Button
+        <SubmitButton
           variant="primary"
-          type="submit"
           disabled={pending || chosen.length === 0}
         >
           {chosen.length === 0
@@ -596,7 +595,7 @@ export function CatalogPicker({
             : applicant
               ? `Add ${chosen.length === 1 ? "1 practice area" : `${chosen.length} practice areas`}`
               : `Request ${chosen.length === 1 ? "1 practice area" : `${chosen.length} practice areas`}`}
-        </Button>
+        </SubmitButton>
       </Cluster>
     </form>
   );
@@ -621,9 +620,9 @@ export function RequestSpecializationForm({
       <input type="hidden" name="practice_area" value={practiceAreaId} />
       <input type="hidden" name="subcategory" value={subcategory.id} />
       <Cluster>
-        <Button variant="secondary" type="submit" disabled={pending}>
+        <SubmitButton variant="secondary" disabled={pending}>
           Request
-        </Button>
+        </SubmitButton>
       </Cluster>
       <Outcome state={state} />
     </form>
@@ -647,9 +646,9 @@ export function SpecializationToggle({
       <input type="hidden" name="selected" value={selected ? "no" : "yes"} />
       <Cluster>
         <span className="sm">{subcategory.name}</span>
-        <Button variant="secondary" type="submit" disabled={pending}>
+        <SubmitButton variant="secondary" disabled={pending}>
           {selected ? "Remove" : "Add"}
-        </Button>
+        </SubmitButton>
       </Cluster>
       <Outcome state={state} />
     </form>
@@ -862,13 +861,12 @@ export function RequestDetailsForm({
             ))
         )}
         <Cluster>
-          <Button
+          <SubmitButton
             variant={fields === "all" ? "primary" : "secondary"}
-            type="submit"
             disabled={pending}
           >
             Save
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -891,9 +889,9 @@ export function SubmitRequestForm({
         <Outcome state={state} />
         <input type="hidden" name="request" value={request} />
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             {resubmit ? "Update and resubmit" : "Submit for review"}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -908,9 +906,9 @@ export function WithdrawRequestForm({ request }: { readonly request: string }) {
         <Outcome state={state} />
         <input type="hidden" name="request" value={request} />
         <Cluster>
-          <Button variant="tertiary" type="submit" disabled={pending}>
+          <SubmitButton variant="tertiary" disabled={pending}>
             Withdraw this request
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -938,9 +936,9 @@ export function DocumentUploadForm({ request }: { readonly request: string }) {
           errors={errorsOf(state, "document")}
         />
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             Upload document
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -962,9 +960,9 @@ export function DocumentDetachForm({
         <input type="hidden" name="request" value={request} />
         <input type="hidden" name="resource" value={resource} />
         <Cluster>
-          <Button variant="tertiary" type="submit" disabled={pending}>
+          <SubmitButton variant="tertiary" disabled={pending}>
             Remove from request
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -990,9 +988,9 @@ export function DocumentOpenForm({ resource }: { readonly resource: string }) {
           </Cluster>
         ) : (
           <Cluster>
-            <Button variant="tertiary" type="submit" disabled={pending}>
+            <SubmitButton variant="tertiary" disabled={pending}>
               Open
-            </Button>
+            </SubmitButton>
           </Cluster>
         )}
       </Stack>

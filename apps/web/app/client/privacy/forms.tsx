@@ -18,10 +18,10 @@ import {
 import { messageOf } from "../../../src/presentation/completion-labels.ts";
 import {
   Alert,
-  Button,
   Cluster,
   SelectField,
   Stack,
+  SubmitButton,
   TextAreaField,
 } from "../../../src/presentation/design-system.tsx";
 import {
@@ -79,9 +79,9 @@ export function DataRequestForm() {
           maxLength={MAX_DETAILS}
         />
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             Submit the request
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -99,9 +99,9 @@ export function WithdrawRequestForm({ request }: { readonly request: string }) {
         <Outcome state={state} />
         <input type="hidden" name="request" value={request} />
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             Withdraw the request
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>

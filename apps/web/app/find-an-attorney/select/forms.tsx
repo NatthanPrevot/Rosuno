@@ -30,12 +30,12 @@ import {
 } from "../../../src/application/discovery.ts";
 import {
   Alert,
-  Button,
   ButtonLink,
   Choice,
   Cluster,
   FieldGroup,
   Stack,
+  SubmitButton,
 } from "../../../src/presentation/design-system.tsx";
 import {
   PATH_LABELS,
@@ -192,9 +192,9 @@ export function SelectionForm({
               <input type="hidden" name="path" value={chosenPath} />
             )}
             <Cluster>
-              <Button variant="primary" type="submit" disabled={pending}>
+              <SubmitButton variant="primary" disabled={pending}>
                 Continue to review
-              </Button>
+              </SubmitButton>
             </Cluster>
           </Stack>
         </form>

@@ -45,6 +45,7 @@ import {
   Cluster,
   Disclosure,
   Stack,
+  SubmitButton,
   Text,
   TextField,
 } from "../../../src/presentation/design-system.tsx";
@@ -155,14 +156,13 @@ export function EnrollmentForms({
             value={ENROLLMENT_INTENT.value}
           />
           <Cluster>
-            <Button
+            <SubmitButton
               variant="primary"
-              type="submit"
               disabled={starting}
               aria-busy={starting ? true : undefined}
             >
               Set up an authenticator app
-            </Button>
+            </SubmitButton>
           </Cluster>
         </form>
       </Stack>
@@ -252,14 +252,13 @@ export function EnrollmentForms({
               }
             />
             <Cluster>
-              <Button
+              <SubmitButton
                 variant="primary"
-                type="submit"
                 disabled={confirming}
                 aria-busy={confirming ? true : undefined}
               >
                 Confirm code
-              </Button>
+              </SubmitButton>
               <ButtonLink
                 variant="tertiary"
                 href={ACCOUNT_PAGES[kind].security}

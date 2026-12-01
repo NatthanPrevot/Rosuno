@@ -20,11 +20,12 @@ import {
 import { ConfirmDialog } from "../../../../src/presentation/confirm-dialog.tsx";
 import {
   Alert,
-  Button,
   Choice,
   Cluster,
   FieldGroup,
+  FormSubmit,
   Stack,
+  SubmitButton,
   TextAreaField,
   TextField,
 } from "../../../../src/presentation/design-system.tsx";
@@ -247,13 +248,9 @@ export function ReviewForm({
       <input type="hidden" name="request" value={request ?? ""} />
       <input type="hidden" name="action" value={action} />
       {action === "start_review" ? (
-        <button
-          className="btn btn-line btn-sm"
-          type="submit"
-          disabled={pending}
-        >
+        <FormSubmit className="btn btn-line btn-sm" disabled={pending}>
           {LABELS[action]}
-        </button>
+        </FormSubmit>
       ) : (
         <button
           className={
@@ -312,9 +309,9 @@ export function StaffDocumentOpenForm({
           </Cluster>
         ) : (
           <Cluster>
-            <Button variant="tertiary" type="submit" disabled={pending}>
+            <SubmitButton variant="tertiary" disabled={pending}>
               Download
-            </Button>
+            </SubmitButton>
           </Cluster>
         )}
       </Stack>

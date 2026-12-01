@@ -19,7 +19,7 @@ import {
   INTAKE_CONTINUATION_NEXT,
   type Selection,
 } from "../../src/application/sign-in-continuation.ts";
-import { Alert } from "../../src/presentation/design-system.tsx";
+import { Alert, FormSubmit } from "../../src/presentation/design-system.tsx";
 import { outcomeMessage } from "../../src/presentation/client-intake-labels.ts";
 import { startIntakeAction } from "./actions.ts";
 
@@ -100,9 +100,8 @@ export function StartIntakeForm({
           {message.body}
         </Alert>
       )}
-      <button
+      <FormSubmit
         className={prominent ? "btn btn-ink btn-sm" : "btn btn-line btn-sm"}
-        type="submit"
         disabled={pending}
       >
         {continuation !== null
@@ -110,7 +109,7 @@ export function StartIntakeForm({
           : prominent
             ? "Help me find an attorney"
             : "Start a new matter"}
-      </button>
+      </FormSubmit>
     </form>
   );
 }

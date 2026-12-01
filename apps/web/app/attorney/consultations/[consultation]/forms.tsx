@@ -86,6 +86,7 @@ import {
   Cluster,
   MediaFrame,
   Stack,
+  SubmitButton,
   Text,
   TextAreaField,
   TextField,
@@ -272,9 +273,9 @@ export function RoomCommandPanel({
                   name="consultation"
                   value={consultationId}
                 />
-                <Button variant="primary" type="submit" disabled={pending}>
+                <SubmitButton variant="primary" disabled={pending}>
                   {START_LABEL}
-                </Button>
+                </SubmitButton>
               </form>
             ) : null}
             {joinable ? (
@@ -284,9 +285,9 @@ export function RoomCommandPanel({
                   name="consultation"
                   value={consultationId}
                 />
-                <Button variant="secondary" type="submit" disabled={pending}>
+                <SubmitButton variant="secondary" disabled={pending}>
                   {state.status === "granted" ? REJOIN_LABEL : JOIN_LABEL}
-                </Button>
+                </SubmitButton>
               </form>
             ) : null}
             {end}
@@ -361,9 +362,9 @@ export function CompletionPanel({
                 >
                   {CANCEL_KEEP_LABEL}
                 </Button>
-                <Button variant="secondary" type="submit" disabled={pending}>
+                <SubmitButton variant="secondary" disabled={pending}>
                   {CANCEL_CONFIRM_LABEL}
-                </Button>
+                </SubmitButton>
               </div>
             </div>
           </div>
@@ -436,13 +437,9 @@ export function CompletionPanel({
                     >
                       {END_KEEP_LABEL}
                     </Button>
-                    <Button
-                      variant="secondary"
-                      type="submit"
-                      disabled={pending}
-                    >
+                    <SubmitButton variant="secondary" disabled={pending}>
                       {END_EARLY_CONFIRM_LABEL}
-                    </Button>
+                    </SubmitButton>
                   </div>
                 </div>
               </div>
@@ -507,9 +504,9 @@ export function MessageComposer({
           required
         />
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             {SEND_LABEL}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -540,9 +537,9 @@ export function DocumentUpload({
           required
         />
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             {UPLOAD_LABEL}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -580,9 +577,9 @@ export function DocumentReplace({
           required
         />
         <Cluster>
-          <Button variant="tertiary" type="submit" disabled={pending}>
+          <SubmitButton variant="tertiary" disabled={pending}>
             {REPLACE_LABEL}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -627,18 +624,18 @@ export function DocumentControls({
         {openable ? (
           <form action={openAction}>
             <input type="hidden" name="resource" value={resourceId} />
-            <Button variant="secondary" type="submit" disabled={opening}>
+            <SubmitButton variant="secondary" disabled={opening}>
               {OPEN_LABEL}
-            </Button>
+            </SubmitButton>
           </form>
         ) : null}
         {revocable ? (
           <form action={revokeAction}>
             <input type="hidden" name="consultation" value={consultationId} />
             <input type="hidden" name="resource" value={resourceId} />
-            <Button variant="tertiary" type="submit" disabled={revoking}>
+            <SubmitButton variant="tertiary" disabled={revoking}>
               {REVOKE_LABEL}
-            </Button>
+            </SubmitButton>
           </form>
         ) : null}
       </Cluster>

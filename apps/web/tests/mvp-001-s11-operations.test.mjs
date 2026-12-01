@@ -1988,10 +1988,14 @@ test("S11B-19 (correction pass A1, A4 and A7) rendered: the review item list's p
       /\{!cancellable \? null : confirmingAt === (?:state|cancelState) \? \(\s+<form action=\{(?:action|cancelAction)\}>[\s\S]*?\{CANCEL_CONFIRM_LABEL\}[\s\S]*?<\/form>\s+\) : \(/,
       file,
     );
+    // DEV-001 release 6 (pass 17a) re-pin: each submit is the shared
+    // server-action submit button (always type="submit"), and no other
+    // button submits.
     assert.equal(
-      panelCode.match(/type="submit"/g).length,
+      panelCode.match(/<SubmitButton\b/g).length,
       exported === "CancelPanel" ? 1 : 2,
       file,
     );
+    assert.equal(panelCode.match(/type="submit"/g), null, file);
   }
 });

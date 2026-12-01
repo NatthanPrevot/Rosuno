@@ -508,7 +508,8 @@ write(
   "confirm-dialog.mjs",
   relink(
     transpile(read("src/presentation/confirm-dialog.tsx"), "confirm.tsx"),
-    { react, "react/jsx-runtime": jsxRuntime },
+    // DEV-001 release 6 (pass 17a): its confirm is the shared submit button.
+    { react, "react/jsx-runtime": jsxRuntime, "./app-link.tsx": appLink },
   ),
 );
 write(

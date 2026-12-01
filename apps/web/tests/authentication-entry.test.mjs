@@ -1611,7 +1611,8 @@ test("10. the sign-in page is an accessible design-system form that shows only f
   assert.match(
     code,
     // DEV-001 pass 7 (Auth.dc.html): the full-width account button.
-    /<Button variant="primary" type="submit" disabled=\{pending\} block>\n\s+Sign in\n\s+<\/Button>/,
+    // DEV-001 release 6 (pass 17a) re-pin: the shared submit button.
+    /<SubmitButton variant="primary" disabled=\{pending\} block>\n\s+Sign in\n\s+<\/SubmitButton>/,
   );
   // State is read only to choose a fixed message or to present the fixed
   // field messages from validation.

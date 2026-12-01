@@ -25,10 +25,10 @@ import {
 } from "../../../src/presentation/code-labels.ts";
 import { NameWithCode } from "../../../src/presentation/code-name-fields.tsx";
 import {
-  Button,
   Cluster,
   SelectField,
   Stack,
+  SubmitButton,
   TextField,
 } from "../../../src/presentation/design-system.tsx";
 import { keepEntries } from "../../../src/presentation/form-entries.ts";
@@ -134,9 +134,9 @@ export function CreateJurisdictionForm() {
           its launch gates pass and a launch is authorized.
         </p>
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             Add jurisdiction
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -182,9 +182,9 @@ export function LifecycleForm({
           ))}
         </SelectField>
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             Change lifecycle state
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -228,9 +228,9 @@ export function ServiceAreaForm({
           errors={errorsOf(state, "active_until")}
         />
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             Add service area
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>

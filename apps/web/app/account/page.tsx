@@ -28,13 +28,13 @@ import {
 import { ACCOUNT_STANDING_WITH_REQUESTS } from "../../src/infrastructure/identity/account-standing-source.ts";
 import {
   Alert,
-  Button,
   ButtonLink,
   Cluster,
   Eyebrow,
   Heading,
   Page,
   Stack,
+  SubmitButton,
   Surface,
   Table,
   Text,
@@ -202,9 +202,7 @@ export default async function AccountPage() {
       </Cluster>
       <form action={signOut}>
         <Cluster>
-          <Button variant="secondary" type="submit">
-            Sign out
-          </Button>
+          <SubmitButton variant="secondary">Sign out</SubmitButton>
         </Cluster>
       </form>
     </AccountFrame>

@@ -21,10 +21,10 @@ import {
 } from "../../../src/presentation/completion-labels.ts";
 import {
   Alert,
-  Button,
   Cluster,
   SelectField,
   Stack,
+  SubmitButton,
   TextAreaField,
 } from "../../../src/presentation/design-system.tsx";
 import { openComplaintAction } from "./actions.ts";
@@ -79,9 +79,9 @@ export function ReportForm({
           maxLength={MAX_STATEMENT}
         />
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             Report the problem
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
