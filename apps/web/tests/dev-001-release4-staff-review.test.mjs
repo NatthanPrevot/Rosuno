@@ -540,7 +540,7 @@ test("R15A-10. the information request's standard items come from the claims, an
     "Check and correct your licence details · State A",
     "Check and correct your licence details · State B",
     "Check and correct your insurance details · State A",
-    "Complete your profile: name, headline and about you",
+    "Check and correct your personal information: the name shown to clients and your years in practice", // DEV-001
   ]);
   // A claim with evidence recorded can't be changed by the applicant, so it
   // is not offered; without insurance, adding it is; a discipline record
@@ -565,7 +565,7 @@ test("R15A-10. the information request's standard items come from the claims, an
     [
       "Correct or withdraw your licence · State A",
       "Add your professional liability insurance",
-      "Complete your profile: name, headline and about you",
+      "Check and correct your personal information: the name shown to clients and your years in practice", // DEV-001
     ],
   );
   // DEV-001 release 5: evidence that matches offers nothing, and a claim
@@ -583,10 +583,15 @@ test("R15A-10. the information request's standard items come from the claims, an
         jurisdiction: "State B",
         title: "Insurance",
         evidence: [{ discrepancy: true }],
-        withdrawal: { withdrawnAt: "2026-11-30T10:00:00Z", replacementId: null },
+        withdrawal: {
+          withdrawnAt: "2026-11-30T10:00:00Z",
+          replacementId: null,
+        },
       },
     ]),
-    ["Complete your profile: name, headline and about you"],
+    [
+      "Check and correct your personal information: the name shown to clients and your years in practice", // DEV-001
+    ],
   );
   for (const ask of informationAsksOf(records)) {
     assert.doesNotMatch(ask, /certificate|declarations|discipline|upload/i);

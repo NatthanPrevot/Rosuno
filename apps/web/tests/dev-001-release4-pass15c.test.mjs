@@ -743,7 +743,7 @@ test("15C-8. the information request offers only what the applicant can act on t
   ]);
   assert.deepEqual(asks, [
     "Check and correct your licence details · State A",
-    "Complete your profile: name, headline and about you",
+    "Check and correct your personal information: the name shown to clients and your years in practice", // DEV-001
   ]);
   for (const file of [
     "src/application/operations-workspace.ts",

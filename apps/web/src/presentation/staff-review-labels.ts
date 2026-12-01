@@ -163,6 +163,14 @@ export function claimStateOf(record: RecordView): Label {
 // and the message stay for anything else. DEV-001 release 5: a claim whose
 // latest evidence records a discrepancy can now be corrected or withdrawn by
 // the applicant, so it is offered too (never one already withdrawn).
+// DEV-001 release 5, pass 16c (the owner's directive: the asks match the
+// five-section application): the profile ask names the application's own
+// Personal information (the name shown to clients and years in practice);
+// the headline and the about text are prepared in the applicant's
+// workspace, not reviewed, so they are no longer asked for here.
+export const PERSONAL_INFORMATION_ASK =
+  "Check and correct your personal information: the name shown to clients and your years in practice";
+
 export function informationAsksOf(records: readonly RecordView[]): string[] {
   const asks: string[] = [];
   const add = (ask: string) => {
@@ -193,7 +201,7 @@ export function informationAsksOf(records: readonly RecordView[]): string[] {
       add(`Correct or withdraw your insurance · ${record.jurisdiction}`);
     }
   }
-  add("Complete your profile: name, headline and about you");
+  add(PERSONAL_INFORMATION_ASK);
   return asks;
 }
 
