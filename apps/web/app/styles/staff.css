@@ -2465,6 +2465,7 @@
   padding: 10px 12px;
   border-radius: 10px;
   background: var(--paper);
+  box-shadow: var(--st-ring);
 }
 .W.st .rz-credopt.is-retired {
   opacity: 0.72;
@@ -2476,8 +2477,8 @@
   gap: 8px;
   min-width: 0;
 }
-.W.st .rz-credopt__name > :first-child,
-.W.st .rz-credopt__add > :nth-child(2) {
+.W.st .rz-credopt__name > .fld,
+.W.st .rz-credopt__add > .fld {
   flex: 1 1 auto;
   min-width: 0;
 }

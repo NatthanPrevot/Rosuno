@@ -786,6 +786,19 @@
   flex-wrap: wrap;
   justify-content: flex-end;
 }
+/* DEV-001 release 6 (pass 17c1): a long Continue label beside Back on a narrow card (a tablet with the rail)
+   moves to its own line, right-aligned, and wraps inside the card instead of overflowing it. */
+.rz .rz-ap-foot {
+  flex-wrap: wrap;
+}
+.rz .rz-ap-next {
+  margin-left: auto;
+  max-width: 100%;
+}
+.rz .rz-ap-next > .btn {
+  white-space: normal;
+  text-align: center;
+}
 /* DEV-001 release 4 (pass 15c): the guarded Continue (src/presentation/step-continue.tsx): its unsaved-changes
    notice above the button, and the waitlist warning's list of drafts to withdraw. */
 .rz .rz-ap-continue {
@@ -3465,6 +3478,21 @@
 }
 .rz .rz-cred-g2 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.rz .rz-cred-g1 {
+  display: grid;
+  gap: 12px 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+/* In a row of fields, a field's hint follows its control (the label and control line up across the row); the
+   control stays described by it. */
+.rz .rz-cred-g3 > .fld > .hint,
+.rz .rz-cred-g2 > .fld > .hint {
+  order: 1;
+}
+.rz .rz-cred-g3 > .fld > .rz-errors,
+.rz .rz-cred-g2 > .fld > .rz-errors {
+  order: 2;
 }
 .rz .rz-cred-chips {
   display: flex;

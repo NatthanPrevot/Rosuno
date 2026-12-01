@@ -980,7 +980,8 @@ export function InsuranceForm({
             errors={errorsOf(state, "policy_reference")}
           />
         </div>
-        <div className="rz-cred-g2">
+        {/* The type of cover on its own row: its option names are long. */}
+        <div className="rz-cred-g1">
           <TypeChoiceField
             id={`${prefix}-type`}
             name="coverage_type"

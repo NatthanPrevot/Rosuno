@@ -153,11 +153,11 @@ export function SignUpForm({
         <div hidden={checkEmail}>
           <Stack>
             <Heading as="h1" size="lg" id="sign-up-title">
-              {attorneyPath
-                ? "Create your attorney account"
-                : selection !== null
-                  ? "Create an account to send your request"
-                  : "Create your account"}
+              {/* DEV-001 release 6 (pass 17c1): the account type is said by
+                  the line below, so the heading doesn't repeat it. */}
+              {!attorneyPath && selection !== null
+                ? "Create an account to send your request"
+                : "Create your account"}
             </Heading>
             {/* DEV-001 release 6 (pass 17c1): the account type, said once,
                 with the switch to the other one. */}

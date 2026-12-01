@@ -3193,7 +3193,10 @@ test("36. the sign-up page is an accessible design-system form with show and hid
   const attorneyCopy = [
     // DEV-001 pass 15c: with a booking continuation, the request's heading
     // and the statement that its choices are kept.
-    '{attorneyPath ? "Create your attorney account" : selection !== null ? "Create an account to send your request" : "Create your account"}',
+    // DEV-001 release 6 (pass 17c1) re-pin: the account type is said once,
+    // by the line under the heading, so the attorney heading is the plain
+    // one (the client's request heading unchanged).
+    '{!attorneyPath && selection !== null ? "Create an account to send your request" : "Create your account"}',
     '{selection !== null ? ( <Text tone="muted"> Your attorney and consultation choices are kept. </Text> ) : null}',
     // DEV-001 pass 7 (row 29): the design's plain question with a text link
     // to sign in (the attorney entry continuing to its application).

@@ -317,7 +317,7 @@ const SECTION_LEADS: Readonly<Record<ApplicationSection, string>> =
     personal:
       "Who you are on Rosuno. Your account details come from your registration; the name shown to clients starts from them.",
     credentials:
-      "Each bar admission you hold, and the professional liability insurance that covers your practice. Add a policy once for every state it covers.",
+      "Each bar admission you hold, and the professional liability insurance that covers your practice.",
     "practice-areas":
       "The areas of law you'll offer consultations in, in each state where you're licensed. Choose freely: Rosuno reviews each one.",
     verification:
