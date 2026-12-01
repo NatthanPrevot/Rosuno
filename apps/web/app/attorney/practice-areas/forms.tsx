@@ -42,6 +42,7 @@ import {
   type Subcategory,
 } from "../../../src/application/practice-areas.ts";
 import {
+  ActionDestination,
   Alert,
   Choice,
   Cluster,
@@ -108,7 +109,26 @@ function errorsOf(state: PracticeAreaActionState, field: string) {
   return state.status === "invalid" ? state.errors[field] : undefined;
 }
 
+// DEV-001 release 6 (pass 17a): a new draft's page, as the action answered
+// it, opens with the App Router.
 export function Outcome({
+  state,
+}: {
+  readonly state: PracticeAreaActionState;
+}) {
+  const destination =
+    "destination" in state && typeof state.destination === "string"
+      ? state.destination
+      : null;
+  return (
+    <>
+      <ActionDestination to={destination} />
+      <OutcomeMessage state={state} />
+    </>
+  );
+}
+
+function OutcomeMessage({
   state,
 }: {
   readonly state: PracticeAreaActionState;

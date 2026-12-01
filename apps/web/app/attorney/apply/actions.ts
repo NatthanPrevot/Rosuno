@@ -11,9 +11,15 @@
 // reads the account's standing afresh, so success is never taken from this
 // action's own answer. A failed or unconfirmed start is never reported as
 // success: it is shown only as the generic error boundary.
+//
+// DEV-001 release 6 (pass 17a): the entry page is the form's own page, so it
+// is renewed (revalidatePath) instead of redirected to: the action's answer
+// carries that page drawn afresh, which then opens where the standing lands
+// through its own redirect, followed by the App Router. A redirect here was
+// a document load on Staging (the access gate refuses Next's own re-fetch of
+// the target).
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 
 import { startAttorneyApplication } from "../../../src/application/attorney-application.ts";
 import {
@@ -36,5 +42,4 @@ export async function startApplication(formData: FormData): Promise<void> {
   }
   revalidatePath("/attorney");
   revalidatePath("/attorney/apply");
-  redirect("/attorney/apply");
 }

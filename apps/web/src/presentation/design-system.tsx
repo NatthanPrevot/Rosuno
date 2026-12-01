@@ -15,15 +15,21 @@
 // the application's own pages with the App Router instead of a document
 // load and stays a plain anchor for everything else; it is offered here too
 // (AppLink) for a page's own styled links, with its GET form counterpart
-// (AppForm) for searches and filters and the server-action submit button
-// (FormSubmit, and SubmitButton drawn as Button). The design system still
-// reads no application or server state.
+// (AppForm) for searches and filters, the server-action submit button
+// (FormSubmit, and SubmitButton drawn as Button) and the opening of the page
+// a server action answered with (ActionDestination). The design system
+// still reads no application or server state.
 
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
-import { AppForm, AppLink, FormSubmit } from "./app-link.tsx";
+import {
+  ActionDestination,
+  AppForm,
+  AppLink,
+  FormSubmit,
+} from "./app-link.tsx";
 
-export { AppForm, AppLink, FormSubmit };
+export { ActionDestination, AppForm, AppLink, FormSubmit };
 
 // The four approved density contexts. They select spacing and scale only.
 export type Density = "public" | "client" | "attorney" | "admin";

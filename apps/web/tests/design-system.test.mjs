@@ -677,9 +677,12 @@ test("15. the primitives module is presentation only", () => {
     /^import type \{ ComponentPropsWithoutRef, ReactNode \} from "react";$/m,
   );
   const LINK_IMPORT =
-    'import { AppForm, AppLink, FormSubmit } from "./app-link.tsx";';
+    'import {\n  ActionDestination,\n  AppForm,\n  AppLink,\n  FormSubmit,\n} from "./app-link.tsx";';
   assert.equal(moduleSource.split(LINK_IMPORT).length, 2);
-  assert.match(moduleSource, /^export \{ AppForm, AppLink, FormSubmit \};$/m);
+  assert.match(
+    moduleSource,
+    /^export \{ ActionDestination, AppForm, AppLink, FormSubmit \};$/m,
+  );
   assert.deepEqual(importsOf(read("src/presentation/app-link.tsx")), [
     "next/form",
     "next/link",

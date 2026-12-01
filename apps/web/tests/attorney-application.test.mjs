@@ -2504,9 +2504,12 @@ test("24. the server action is POST-only, hands the form over unread, and never 
   const source = read("app/attorney/apply/actions.ts");
   const code = codeOf(source);
   assert.match(source, /^"use server";\n/);
+  // DEV-001 release 6 (pass 17a) re-pin: the fixed entry page is the form's
+  // own page, renewed (revalidatePath) instead of redirected to (the
+  // renewed page opens where the standing lands through its own redirect,
+  // followed by the App Router); nothing else is a destination.
   assert.deepEqual(importsOf(source), [
     "next/cache",
-    "next/navigation",
     "../../../src/application/attorney-application.ts",
     "../../../src/infrastructure/identity/attorney-application-provisioning.ts",
     "../../../src/infrastructure/identity/server-session-source.ts",
@@ -2528,8 +2531,11 @@ test("24. the server action is POST-only, hands the form over unread, and never 
     code,
     /formData\.|headers|cookies|searchParams|process\.env|\bconsole\b|ATTORNEY_APPLICATION_RECORDS|createAttorneyApplicantProvisioning|registration-provisioning/,
   );
-  assert.equal(code.match(/\bredirect\(/g).length, 1);
-  assert.match(code, /redirect\("\/attorney\/apply"\);/);
+  assert.equal(code.match(/\bredirect\(/g), null);
+  assert.match(
+    code,
+    /  revalidatePath\("\/attorney"\);\n  revalidatePath\("\/attorney\/apply"\);\n\}/,
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -2734,7 +2740,6 @@ async function buildHarness() {
     "actions.mjs",
     relink(transpile(read("app/attorney/apply/actions.ts"), "actions.ts"), {
       "next/cache": target("next-cache.mjs"),
-      "next/navigation": target("next-navigation.mjs"),
       "../../../src/application/attorney-application.ts": application,
       "../../../src/infrastructure/identity/attorney-application-provisioning.ts":
         target("wiring.mjs"),
@@ -3208,16 +3213,17 @@ async function runAction(formData, options) {
   return { ...state, thrown, log: [...harness.wiring.log] };
 }
 
+// DEV-001 release 6 (pass 17a) re-pin: the entry page (the form's own) is
+// renewed and drawn afresh in the action's answer; no redirect.
 const RETURN_TO_ENTRY = [
   ["revalidatePath", "/attorney"],
   ["revalidatePath", "/attorney/apply"],
-  ["redirect", "/attorney/apply"],
 ];
 
 test("28. the action returns every definite outcome to the fixed entry page, and only the explicit start through the trusted wiring writes", async () => {
   // Created: the one insert, then back to the entry, which reads afresh.
   const created = await runAction(startForm());
-  assert.ok(created.thrown instanceof harness.SyntheticRedirect);
+  assert.equal(created.thrown, undefined);
   assert.deepEqual(created.log, [
     "session",
     "account",
@@ -3255,7 +3261,7 @@ test("28. the action returns every definite outcome to the fixed entry page, and
   for (const [name, { log, ...options }] of Object.entries(definite)) {
     const before = snapshot(options.db ?? memoryDatabase());
     const run = await runAction(startForm(), options);
-    assert.ok(run.thrown instanceof harness.SyntheticRedirect, name);
+    assert.equal(run.thrown, undefined, name);
     assert.deepEqual(run.log, [...log, ...RETURN_TO_ENTRY], name);
     assert.ok(
       run.writes.calls.every(([call]) => call !== "insertApplicantProfile"),
@@ -3273,7 +3279,7 @@ test("28. the action returns every definite outcome to the fixed entry page, and
       ["role", "attorney"],
     ]),
   );
-  assert.ok(spoofed.thrown instanceof harness.SyntheticRedirect);
+  assert.equal(spoofed.thrown, undefined);
   assert.deepEqual(
     spoofed.db.attorney_profiles.map((row) => [row.user_id, row.profile_state]),
     [[USER_ID, "applicant"]],

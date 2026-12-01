@@ -42,10 +42,19 @@ import { logRequestEvent } from "../../../src/infrastructure/observability/reque
 import { CLIENT_PAYMENT_SOURCES } from "../../../src/infrastructure/payments/payment-adapter.ts";
 import { REQUEST_SOURCES } from "../../../src/infrastructure/requests/consultation-request-adapter.ts";
 
+// DEV-001 release 6 (pass 17a): a created Request whose payment step does
+// not open the provider's hosted page answers with the Request's own page as
+// the state's destination, which the form opens with the App Router (a
+// redirect to it was a document load on Staging); the provider's hosted page
+// is another origin and stays a redirect (a full navigation).
+export type CreateRequestActionState = RequestActionState & {
+  readonly destination?: string;
+};
+
 export async function createRequestAction(
-  _previous: RequestActionState,
+  _previous: CreateRequestActionState,
   formData: FormData,
-): Promise<RequestActionState> {
+): Promise<CreateRequestActionState> {
   const state = await createConsultationRequest(REQUEST_SOURCES, formData);
   if (state.status === "unavailable" || state.status === "outcome-unknown") {
     await logRequestEvent("warn", "consultation_request.action_not_completed", {
@@ -76,7 +85,10 @@ export async function createRequestAction(
     if (next.status === "redirect") {
       redirect(next.url);
     }
-    redirect(requestPathFor(state.requestId));
+    return Object.freeze({
+      ...state,
+      destination: requestPathFor(state.requestId),
+    });
   }
   return state;
 }

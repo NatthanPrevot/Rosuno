@@ -1466,6 +1466,6 @@ test("15. the P2-owned tests and modules need only their established imports", (
   );
   assert.match(
     read(designSystem),
-    /^import \{ AppForm, AppLink, FormSubmit \} from "\.\/app-link\.tsx";$/m,
+    /^import \{\n {2}ActionDestination,\n {2}AppForm,\n {2}AppLink,\n {2}FormSubmit,\n\} from "\.\/app-link\.tsx";$/m,
   );
 });

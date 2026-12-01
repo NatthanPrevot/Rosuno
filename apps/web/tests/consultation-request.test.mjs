@@ -1262,20 +1262,28 @@ test("S6-11. the request routes are exactly the review page, the request page, t
   for (const call of [
     "const state = await createConsultationRequest(REQUEST_SOURCES, formData);",
     "const state = await withdrawConsultationRequest(REQUEST_SOURCES, formData);",
-    "redirect(requestPathFor(state.requestId));",
     "const state = await authorizeRequestPayment(CLIENT_PAYMENT_SOURCES, formData);",
     'if (state.status === "redirect") {\n    redirect(state.url);\n  }',
     // DEV-001 pass 3 (N-C1): a created Request starts its payment step with
     // exactly its own id through the same use case and production sources,
     // and redirects only to the address that use case answers.
     'payment.set("request", state.requestId);\n    const next = await authorizeRequestPayment(CLIENT_PAYMENT_SOURCES, payment);',
-    'if (next.status === "redirect") {\n      redirect(next.url);\n    }\n    redirect(requestPathFor(state.requestId));',
+    // DEV-001 release 6 (pass 17a) re-pin: otherwise the created state is
+    // returned with the Request's own page as its destination (the form
+    // opens it with the App Router) instead of a redirect to it; the
+    // provider's hosted page (another origin) stays a redirect.
+    'if (next.status === "redirect") {\n      redirect(next.url);\n    }\n    return Object.freeze({\n      ...state,\n      destination: requestPathFor(state.requestId),\n    });',
   ]) {
     assert.ok(codeOf(actions).includes(call), call);
   }
   // DEV-001 pass 3 (N-C1): one more redirect, to the provider's hosted page
-  // the payment use case answers after a creation.
-  assert.equal(codeOf(actions).match(/\bredirect\(/g).length, 3);
+  // the payment use case answers after a creation. DEV-001 release 6 (pass
+  // 17a): the two left are both the provider's hosted page.
+  assert.equal(codeOf(actions).match(/\bredirect\(/g).length, 2);
+  assert.deepEqual(
+    [...codeOf(actions).matchAll(/\bredirect\(([^)]*)\)/g)].map((m) => m[1]),
+    ["next.url", "state.url"],
+  );
   const confirm = read("app/client/requests/new/forms.tsx");
   assert.match(confirm, /^"use client";\n/);
   // MVP-001 S6 PS-A3: and the optional message.

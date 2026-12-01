@@ -525,7 +525,24 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       verification,
       file,
     );
-    assert.doesNotMatch(code, /return (?!gated|refusal|state)\w/, file);
+    // DEV-001 release 6 (pass 17a): a new practice-area draft's state is
+    // returned with its own page as the destination (built only from the
+    // server's own request id), in exactly this one statement, instead of a
+    // redirect; every other return is still the gate's, the refusal or the
+    // state.
+    const DRAFT_DESTINATION =
+      "return Object.freeze({\n        ...state,\n        destination: `/attorney/practice-areas/requests/${state.requestId}`,\n      });";
+    assert.equal(
+      code.split(DRAFT_DESTINATION).length,
+      file === "app/attorney/practice-areas/actions.ts" ? 2 : 1,
+      file,
+    );
+    assert.doesNotMatch(
+      code.replace(DRAFT_DESTINATION, ""),
+      /return (?!gated|refusal|state)\w/,
+      file,
+    );
+    assert.doesNotMatch(code, /\bredirect\(/, file);
   }
   // The one attorney or staff action left outside the gate is the
   // application start: it creates an applicant profile for an account that
@@ -572,9 +589,12 @@ test("S2-R5. the gate and the account actions read no request input and return o
   const actions = read("app/account/actions.ts");
   const code = codeOf(actions);
   assert.match(actions, /^"use server";\n/);
+  // DEV-001 release 6 (pass 17a) re-pin: a confirmed code answers with the
+  // application boundary's own destination (the verified state carries it,
+  // and the form opens it with the App Router) instead of redirecting; the
+  // destination is still revalidated, and nothing else is returned.
   assert.deepEqual(importsOf(actions), [
     "next/cache",
-    "next/navigation",
     "../../src/application/totp-step-up.ts",
     "../../src/infrastructure/identity/authenticator-provider.ts",
   ]);
@@ -583,10 +603,10 @@ test("S2-R5. the gate and the account actions read no request input and return o
     ["startEnrollment", "confirmEnrollment", "confirmStepUp"],
   );
   assert.equal(code.match(/\bexport\b/g).length, 3);
-  assert.equal(code.match(/\bredirect\(/g).length, 1);
+  assert.equal(code.match(/\bredirect\(/g), null);
   assert.match(
     code,
-    /if \(state\.status === "verified"\) \{\n {4}revalidatePath\(state\.destination\);\n {4}redirect\(state\.destination\);\n {2}\}/,
+    /function settled\(state: CodeState\): CodeState \{\n {2}if \(state\.status === "verified"\) \{\n {4}revalidatePath\(state\.destination\);\n {2}\}\n {2}return state;\n\}/,
   );
   assert.doesNotMatch(
     code,
@@ -1117,6 +1137,8 @@ test("S2-R10. a confirmed code returns only to the fixed workspace; any other ou
     attorney: "approved",
     factors: [{}],
   });
+  // DEV-001 release 6 (pass 17a) re-pin: the fixed destination is the
+  // verified state's (the form opens it), never a redirect.
   assert.deepEqual(
     await run(
       sourcesFor(w, staff.authId),
@@ -1125,11 +1147,8 @@ test("S2-R10. a confirmed code returns only to the fixed workspace; any other ou
     ),
     {
       // DEV-001 pass 7 (O1): the attorney workspace's Overview.
-      redirected: "/attorney/dashboard",
-      log: [
-        ["revalidatePath", "/attorney/dashboard"],
-        ["redirect", "/attorney/dashboard"],
-      ],
+      state: { status: "verified", destination: "/attorney/dashboard" },
+      log: [["revalidatePath", "/attorney/dashboard"]],
     },
   );
   w.accounts.get(staff.authId).level = "aal1";
@@ -1140,8 +1159,8 @@ test("S2-R10. a confirmed code returns only to the fixed workspace; any other ou
         "confirmStepUp",
         form({ code: "123456", to: "staff" }),
       )
-    ).redirected,
-    "/staff",
+    ).state,
+    { status: "verified", destination: "/staff" },
   );
   w.accounts.get(staff.authId).level = "aal1";
   assert.deepEqual(
@@ -1167,8 +1186,8 @@ test("S2-R10. a confirmed code returns only to the fixed workspace; any other ou
         "confirmEnrollment",
         form({ code: "123456", to: "staff" }),
       )
-    ).redirected,
-    "/staff",
+    ).state,
+    { status: "verified", destination: "/staff" },
   );
 });
 

@@ -38,6 +38,8 @@ import Form from "next/form";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  useEffect,
+  useRef,
   useTransition,
   type ComponentProps,
   type ComponentPropsWithoutRef,
@@ -256,5 +258,37 @@ export function FormSubmit(props: FormSubmitProps) {
     >
       {pending && pendingLabel !== undefined ? pendingLabel : children}
     </button>
+  );
+}
+
+// DEV-001 release 6 (pass 17a; Server Actions return their destination): a
+// server action that has done its work answers with the page to open next
+// (an address it chose on the server from its own fixed list) instead of
+// redirecting, and its form opens that page here with the App Router
+// (router.replace), once for each new answer. A redirect inside a Server
+// Action is a document load on Staging (the access gate refuses Next's own
+// re-fetch of the target). Without script the page says where to continue.
+export function ActionDestination({
+  to,
+  label = "Continue",
+}: {
+  // The address the action answered with, or null before it answers.
+  readonly to: string | null;
+  readonly label?: string;
+}) {
+  const router = useRouter();
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    if (to !== null && to !== opened.current && isClientRoutable(to)) {
+      opened.current = to;
+      router.replace(to);
+    }
+  }, [to, router]);
+  return to === null ? null : (
+    <noscript>
+      <a className="link sm" href={to}>
+        {label}
+      </a>
+    </noscript>
   );
 }

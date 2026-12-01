@@ -17,6 +17,7 @@ import {
 } from "../../../src/application/totp-step-up.ts";
 import { codeMessage } from "../../../src/presentation/authenticator-labels.ts";
 import {
+  ActionDestination,
   Alert,
   Cluster,
   Stack,
@@ -36,6 +37,11 @@ export function StepUpForm({ to }: { readonly to: string }) {
   const message = codeMessage(state);
   return (
     <Stack>
+      {/* DEV-001 release 6 (pass 17a): a confirmed code opens the page the
+          server answered with. */}
+      <ActionDestination
+        to={state.status === "verified" ? state.destination : null}
+      />
       {message === null ? null : (
         <Alert
           tone={message.tone}

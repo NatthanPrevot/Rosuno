@@ -20,7 +20,6 @@
 // post-submission changes, which the database answers as not yet available.
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 
 import {
   requestIntakeSuggestions,
@@ -99,10 +98,18 @@ function refreshed(
 // to the new Intake with that selection's continuation, rebuilt from the
 // checked values (nothing submitted is echoed); without one the redirect is
 // unchanged.
+// DEV-001 release 6 (pass 17a): the new Intake's page is answered as the
+// state's destination, which the form opens with the App Router (a redirect
+// here was a document load on Staging); it is built here exactly as the
+// redirect's was.
+export type StartIntakeActionState = ClientIntakeActionState & {
+  readonly destination?: string;
+};
+
 export async function startIntakeAction(
-  _previous: ClientIntakeActionState,
+  _previous: StartIntakeActionState,
   formData: FormData,
-): Promise<ClientIntakeActionState> {
+): Promise<StartIntakeActionState> {
   const state = await observed(
     "startIntake",
     await startIntake(CLIENT_INTAKE_SOURCES),
@@ -110,11 +117,13 @@ export async function startIntakeAction(
   if (state.status === "created") {
     revalidatePath("/client");
     const continuation = intakeContinuationOfForm(formData);
-    redirect(
-      continuation === null
-        ? `/client/intakes/${state.intakeId}`
-        : `/client/intakes/${state.intakeId}?${intakeContinuationQuery(continuation)}`,
-    );
+    return Object.freeze({
+      ...state,
+      destination:
+        continuation === null
+          ? `/client/intakes/${state.intakeId}`
+          : `/client/intakes/${state.intakeId}?${intakeContinuationQuery(continuation)}`,
+    });
   }
   return state;
 }

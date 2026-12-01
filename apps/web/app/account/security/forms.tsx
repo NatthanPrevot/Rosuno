@@ -39,6 +39,7 @@ import {
   type StepUpMessage,
 } from "../../../src/presentation/authenticator-labels.ts";
 import {
+  ActionDestination,
   Alert,
   Button,
   ButtonLink,
@@ -235,6 +236,11 @@ export function EnrollmentForms({
           <span>Enter the 6-digit code</span>
         </h2>
         <Message message={codeMessage(code)} />
+        {/* DEV-001 release 6 (pass 17a): a confirmed code opens the page the
+            server answered with. */}
+        <ActionDestination
+          to={code.status === "verified" ? code.destination : null}
+        />
         <form action={confirmAction}>
           <input type="hidden" name={DESTINATION_FIELD} value={to} />
           <Stack>

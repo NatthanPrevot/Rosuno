@@ -4,8 +4,10 @@
 // the path, the chosen option and, for a scheduled Request, the chosen start
 // time, to the request action, and shows only the fixed message for the
 // state that action returns. The server decides everything again, the price
-// included; a created Request opens its own page. DEV-001 pass 3 (N-C1): or,
-// when its payment step starts, the payment provider's hosted page.
+// included; a created Request opens its own page (DEV-001 release 6, pass
+// 17a: the page the action answered with, through the App Router). DEV-001
+// pass 3 (N-C1): or, when its payment step starts, the payment provider's
+// hosted page (a full navigation to the provider).
 //
 // MVP-001 S6 PS-A3: the optional plain-text message, with the maximum the
 // server provided and a live character count (Unicode code points, as the
@@ -22,6 +24,7 @@ import {
   type RequestPath,
 } from "../../../../src/application/consultation-request.ts";
 import {
+  ActionDestination,
   Alert,
   Cluster,
   Stack,
@@ -37,7 +40,10 @@ import {
   NO_MESSAGE,
   requestMessage,
 } from "../../../../src/presentation/request-labels.ts";
-import { createRequestAction } from "../actions.ts";
+import {
+  createRequestAction,
+  type CreateRequestActionState,
+} from "../actions.ts";
 
 export function ConfirmRequestForm({
   referralId,
@@ -54,16 +60,19 @@ export function ConfirmRequestForm({
   readonly slotStart: string | null;
   readonly messageMaximum: number | null;
 }) {
-  const [state, action, pending] = useActionState(
-    createRequestAction,
-    INITIAL_REQUEST_STATE,
-  );
+  const [state, action, pending] = useActionState<
+    CreateRequestActionState,
+    FormData
+  >(createRequestAction, INITIAL_REQUEST_STATE);
   const [draft, setDraft] = useState("");
   const used = messageLength(draft);
   const over = messageMaximum === null ? 0 : Math.max(0, used - messageMaximum);
   const message = requestMessage(state);
   return (
     <Stack>
+      {/* DEV-001 release 6 (pass 17a): the created Request's page, as the
+          server answered it. */}
+      <ActionDestination to={state.destination ?? null} />
       {message === null ? null : (
         <Alert
           tone={message.tone}
