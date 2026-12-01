@@ -1318,6 +1318,10 @@ export async function requireSteppedUp(kind) {
   if (kind !== "attorney") { throw new Error("unexpected principal kind"); }
   wiring.log.push("gate");
 }
+export async function attorneyTwoStepState() {
+  wiring.log.push("two-step");
+  return "on";
+}
 `,
 );
 // DEV-001 release 6 (pass 17a): and the first-party link they render.
@@ -1430,8 +1434,10 @@ async function renderStatus(options) {
 }
 
 // DEV-001 release 4: the design's application frame (Apply.dc.html).
+// DEV-001 release 6 (pass 17c1) re-pin: the application frame draws no
+// public-site breadcrumb (the owner's directive of 2026-12-01).
 const FRAME =
-  '<div class="rz l-bgpaper-minh100vh rz-apply"><div class="wrap ap-wrap l-pt32-pb88-mw1200"><nav class="crumbs" aria-label="Breadcrumb">';
+  '<div class="rz l-bgpaper-minh100vh rz-apply"><div class="wrap ap-wrap l-pt32-pb88-mw1200">';
 const GATE =
   '<div class="rzw W aw" data-rz="attorney.workspace"><div class="signedout">';
 
@@ -1451,7 +1457,10 @@ test("DWR-13. the application status page: each stage is a coherent attorney pag
   for (const [state, expected] of Object.entries(stages)) {
     const page = await renderStatus({ attorney: { profile_state: state } });
     assert.ok(page.html.startsWith(FRAME), state);
-    assert.deepEqual(page.log, ["connection", "gate"], state);
+    assert.equal(page.html.includes("crumbs"), false, state);
+    // DEV-001 release 6 (pass 17c1; DEC-20261201-MFA-ACTIVATION): and the
+    // account's two-step sign-in, as the request's own gate answered it.
+    assert.deepEqual(page.log, ["connection", "gate", "two-step"], state);
     assert.ok(
       page.html.includes(
         `<h1 class="h2 ap-h1 l-fs38" id="attorney-application-status-title">${expected.title}</h1>`,
@@ -1618,14 +1627,15 @@ test("DWR-14. the signed-in site header names no one role's pages, and the appli
   // every attorney page, the application's included, keeps the gate, and
   // the start state says so before anything is started.
   assert.doesNotMatch(read("app/attorney/apply/actions.ts"), /stepUpRefusal/);
-  // DEV-001 release 4: the start is the application's Welcome step; the
-  // step list shows "Secure your account" next, and the start state says
-  // plainly what comes after starting.
+  // DEV-001 release 4: the start is the application's Welcome step, and the
+  // start state says plainly what comes after starting. DEV-001 release 6
+  // (pass 17c1) re-pin (DEC-20261201-MFA-ACTIVATION): the application is
+  // filled in and submitted at the current sign-in, and two-step sign-in is
+  // set up while Rosuno reviews it (an account-preparation task).
   const apply = read("app/attorney/apply/page.tsx").replace(/\s+/g, " ");
   assert.ok(
     apply.includes(
-      // DEV-001 release 5 (pass 16b) re-pin: the first of the five sections.
-      "Next, you&apos;ll secure your account with an authenticator app, then start with your personal information. Starting an application doesn&apos;t verify or approve you, or make you visible to clients.",
+      "Starting or submitting an application doesn&apos;t verify or approve you. While Rosuno reviews it, prepare your profile, fees and hours, and set up two-step sign-in.",
     ),
   );
   // DEV-001 pass 7: naming the page's own route.

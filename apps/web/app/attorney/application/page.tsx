@@ -106,7 +106,7 @@ import {
   MEMBERSHIP_LABELS,
 } from "../../../src/presentation/practice-area-labels.ts";
 import { previewFactsOf } from "../../../src/presentation/preview-facts.ts";
-import { requireSteppedUp } from "../../account/gate.ts";
+import { attorneyTwoStepState, requireSteppedUp } from "../../account/gate.ts";
 import { PhotoPanel, ProfileEditor } from "../professional/forms.tsx";
 
 export const metadata: Metadata = {
@@ -262,6 +262,11 @@ function Track({
   );
 }
 
+// DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): the two-step sign-in
+// setup, returning here once it is done.
+type TwoStepState = "on" | "off" | "unknown";
+const TWO_STEP_SETUP = "/account/security?to=%2Fattorney%2Fapplication";
+
 function Action({
   href,
   children,
@@ -384,9 +389,13 @@ function licenceStateOf(record: ReadinessRecord | null): {
 function PrepareProfile({
   stage,
   reads,
+  twoStep,
 }: {
   readonly stage: Exclude<Stage, "approved">;
   readonly reads: StatusReads;
+  // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): the account's two-step
+  // sign-in as this request's step-up gate answered it.
+  readonly twoStep: TwoStepState;
 }) {
   const { setup, areas, offers, schedule, photo } = reads;
   const ready = setup.status === "ready" ? setup : null;
@@ -453,8 +462,31 @@ function PrepareProfile({
       ) : (
         <PhotoPanel name={ready.details.displayName} photo={photo} />
       )}
-      <h3 className="h4 rz-prep__h">Fees and availability</h3>
+      <h3 className="h4 rz-prep__h">Fees, availability and sign-in</h3>
       <ul className="rz-ap-recs">
+        {/* DEV-001 release 6 (pass 17c1; DEC-20261201-MFA-ACTIVATION): two-step
+            sign-in is an account-preparation task, needed before the profile
+            can be listed or a consultation taken. */}
+        <RecordRow
+          title="Two-step sign-in"
+          detail={
+            twoStep === "on"
+              ? "On: each sign-in is confirmed with a code from your authenticator app."
+              : "Needed before you can be listed or take consultations."
+          }
+          action={
+            twoStep === "on" ? undefined : (
+              <Action href={TWO_STEP_SETUP}>Set up two-step sign-in</Action>
+            )
+          }
+          pill={
+            twoStep === "on" ? (
+              <StatusPill tone="success">Done</StatusPill>
+            ) : (
+              <StatusPill tone="neutral">Not set up yet</StatusPill>
+            )
+          }
+        />
         <RecordRow
           title="Lengths and fees"
           detail={
@@ -523,7 +555,9 @@ function StatusPage({
   stage,
   requests,
   reads,
+  twoStep,
 }: {
+  readonly twoStep: TwoStepState;
   readonly stage: Stage;
   readonly requests: readonly {
     readonly requestedAt: string;
@@ -587,6 +621,7 @@ function StatusPage({
       title={ATTORNEY_STANDING_LABELS[stage]}
       titleId="attorney-application-status-title"
       area={approved ? null : "status"}
+      nav={!approved}
       lead={<p className="body muted">{SUBTITLES[stage]}</p>}
       bare
     >
@@ -1009,7 +1044,9 @@ function StatusPage({
           />
         </Track>
       </div>
-      {approved ? null : <PrepareProfile stage={stage} reads={reads} />}
+      {approved ? null : (
+        <PrepareProfile stage={stage} reads={reads} twoStep={twoStep} />
+      )}
       <div className="row between rz-ap-statusfoot">
         <p className="xs subtle">{SEPARATE_TRACKS}</p>
         {approved ? (
@@ -1098,6 +1135,7 @@ export default async function AttorneyApplicationStatusPage() {
         stage={standing.attorney}
         requests={standing.informationRequests}
         reads={await statusReadsOf(standing.attorney)}
+        twoStep={await attorneyTwoStepState()}
       />
     );
   }

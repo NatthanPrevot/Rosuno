@@ -783,15 +783,20 @@ test("M4-R1. the guided application opens the first step still to do, keeps the 
   );
   assert.deepEqual(log, ["connection"]);
   assert.ok(html.startsWith('<div class="rz l-bgpaper-minh100vh rz-apply">'));
-  assert.ok(
+  // DEV-001 release 6 (pass 17c1) re-pin (the owner's directive of
+  // 2026-12-01): while the application is being completed it shows the
+  // application and its sections only, no workspace navigation.
+  assert.equal(
     html.includes('<nav class="rz-apnav" aria-label="Your application">'),
+    false,
   );
   assert.equal(html.includes("w-app"), false);
   // The first section still to do: Personal information (the name shown to
-  // clients isn't saved yet); the gate before the sections is done to reach
-  // this page.
+  // clients isn't saved yet). DEV-001 release 6 (pass 17c1) re-pin
+  // (DEC-20261201-MFA-ACTIVATION): no authenticator gate before the
+  // sections.
   assert.ok(text.includes("Section 1 of 5 Personal information"));
-  assert.ok(text.includes("Secure your account Authenticator set up"));
+  assert.equal(text.includes("Secure your account"), false);
   assert.ok(html.includes('<span class="vstep cur" aria-current="step">'));
   assert.ok(html.includes('name="display_name"'));
   assert.ok(html.includes('name="years_experience"'));

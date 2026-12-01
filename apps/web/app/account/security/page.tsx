@@ -18,6 +18,14 @@
 // shows is drawn from the server's strict reading of the provider's picture.
 // DEV-001 release 4 (pass 15c): for a staff member, every state is drawn in
 // the staff frame (StaffSecurityFrame); the forms and checks are unchanged.
+//
+// DEV-001 release 6 (pass 17c1; DEC-20261201-MFA-ACTIVATION): for an
+// attorney, setting up two-step sign-in is no longer the application's gate
+// right after starting but an account-preparation task: reached from the
+// applicant's own pages it is drawn as that task (no application rail), and
+// reached from any other attorney page it says why the page needs it
+// (listing, consultations and the attorney workspace). Its words name no
+// staff rule. The forms, checks and destinations are unchanged.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -25,10 +33,7 @@ import type { ReactNode } from "react";
 
 import { resolveAccountSecurity } from "../../../src/application/totp-step-up.ts";
 import { AUTHENTICATOR_SOURCES } from "../../../src/infrastructure/identity/authenticator-provider.ts";
-import {
-  ApplicantFrame,
-  railBefore,
-} from "../../../src/presentation/applicant-frame.tsx";
+import { ApplicantFrame } from "../../../src/presentation/applicant-frame.tsx";
 import {
   Alert,
   ButtonLink,
@@ -87,30 +92,25 @@ function SecurityFrame({
   );
 }
 
-// DEV-001 release 4: the attorney application's pages, for which setting
-// up sign-in security is the application's "Secure your account" step.
-// DEV-001 release 5 (pass 16b): it is the required gate before the five
-// sections, not one of them.
+// DEV-001 release 4: the attorney application's pages. DEV-001 release 6
+// (pass 17c1): reached from one of them, the setup is drawn as the
+// applicant's account-preparation task and returns there.
 const APPLICATION_TARGETS: readonly string[] = Object.freeze([
   "/attorney/apply",
   "/attorney/professional",
   "/attorney/application",
 ]);
 
-// DEV-001 release 5 (pass 16b): the gate before the application's five
-// sections, shown as the rail's first entry, with the sections still to
-// come.
-const SECURE_RAIL = railBefore("current");
-
 // The setup's own words: what it is and why, and what an authenticator app
-// is, with examples as a hint only.
-function SetUpIntroduction() {
+// is, with examples as a hint only. DEV-001 release 6: for an attorney, why
+// it is needed (activation and privileged work), never a staff rule.
+function SetUpIntroduction({ attorney }: { readonly attorney: boolean }) {
   return (
     <>
       <Text tone="muted">
-        Attorney and staff accounts confirm each sign-in with a 6-digit code
-        from an authenticator app. It keeps your account safe even if someone
-        learns your password, and it takes about two minutes to set up.
+        {attorney
+          ? "Two-step sign-in confirms each sign-in with a 6-digit code from an authenticator app. It's needed before your profile can be listed and before you can take consultations or use the attorney workspace, and it takes about two minutes."
+          : "Staff accounts confirm each sign-in with a 6-digit code from an authenticator app. It keeps your account safe even if someone learns your password, and it takes about two minutes to set up."}
       </Text>
       <div className="rz-mfa__what">
         <p className="sm l-fw600">What&apos;s an authenticator app?</p>
@@ -135,27 +135,31 @@ export default async function AccountSecurityPage({
   const { to } = await searchParams;
   const view = await resolveAccountSecurity(AUTHENTICATOR_SOURCES, to);
   if (view.status === "set-up") {
-    // DEV-001 release 4: on the way into the attorney application, the
-    // setup is shown as the application's second step; it returns to the
-    // application, which opens its next step.
+    // DEV-001 release 6 (pass 17c1): from the applicant's own pages, the
+    // account-preparation task; it returns to the page that asked.
     if (view.kind === "attorney" && APPLICATION_TARGETS.includes(view.target)) {
       return (
         <ApplicantFrame
-          title="Secure your account"
+          title="Set up two-step sign-in"
           titleId="account-security-title"
           area={null}
-          rail={SECURE_RAIL}
-          stepNote="Your application is started. Next: your personal information."
-          kicker="Before you start"
+          kicker="Account preparation"
         >
-          <SetUpIntroduction />
+          <SetUpIntroduction attorney />
           <EnrollmentForms kind={view.kind} to={view.target} />
         </ApplicantFrame>
       );
     }
     return (
-      <SecurityFrame title="Secure your account" staff={view.kind === "staff"}>
-        <SetUpIntroduction />
+      <SecurityFrame
+        title={
+          view.kind === "attorney"
+            ? "Set up two-step sign-in"
+            : "Secure your account"
+        }
+        staff={view.kind === "staff"}
+      >
+        <SetUpIntroduction attorney={view.kind === "attorney"} />
         <EnrollmentForms kind={view.kind} to={view.target} />
       </SecurityFrame>
     );

@@ -30,14 +30,19 @@ import {
   type ScheduleActionState,
 } from "../../../src/application/attorney-schedule.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
+import { SINGLE_FACTOR_SCOPE } from "../../../src/application/session-assurance.ts";
 import { stepUpRefusal } from "../../account/gate.ts";
 
 type Refusal = NonNullable<Awaited<ReturnType<typeof stepUpRefusal>>>;
 
+// DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): weekly hours and time
+// off are account preparation, which a never-enrolled account may change at
+// single-factor assurance (scope); Talk Now's switch is not (no scope).
 async function gated<State extends { readonly status: string }>(
   operation: () => Promise<State>,
+  scope: typeof SINGLE_FACTOR_SCOPE | null = SINGLE_FACTOR_SCOPE,
 ): Promise<State | Refusal> {
-  const refusal = await stepUpRefusal("attorney");
+  const refusal = await stepUpRefusal("attorney", scope ?? undefined);
   if (refusal !== null) {
     return refusal;
   }
@@ -84,7 +89,10 @@ export async function setInstantMode(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(() => switchInstantMode(ATTORNEY_SCHEDULE_SOURCES, formData));
+  return gated(
+    () => switchInstantMode(ATTORNEY_SCHEDULE_SOURCES, formData),
+    null,
+  );
 }
 
 // DEV-001 release 4 (pass 14b; Attorney.dc.html Availability & pricing):

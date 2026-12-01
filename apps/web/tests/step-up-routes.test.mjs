@@ -85,6 +85,19 @@ const GATED_PAGES = [
 ];
 
 // The gated server action modules and the kind each serves.
+// DEV-001 release 6 (pass 17c1; DEC-20261201-MFA-ACTIVATION): the attorney
+// action files whose gate call names the single-factor scope.
+const SINGLE_FACTOR_ACTIONS = Object.freeze({
+  "app/attorney/professional/actions.ts":
+    'stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE)',
+  "app/attorney/practice-areas/actions.ts":
+    'stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE)',
+  "app/attorney/offers/actions.ts":
+    'stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE)',
+  "app/attorney/schedule/actions.ts":
+    'stepUpRefusal("attorney", scope ?? undefined)',
+});
+
 const GATED_ACTIONS = {
   "app/attorney/professional/actions.ts": "attorney",
   // MVP-001 S4: the attorney schedule changes and its heartbeat.
@@ -362,8 +375,15 @@ test("S2-R3. every attorney page and every staff page asks the step-up gate firs
     const code = codeOf(read(file));
     const depth = file.split("/").length - 2;
     const specifier = `${"../".repeat(depth)}account/gate.ts`;
+    // DEV-001 release 6 (pass 17c1; DEC-20261201-MFA-ACTIVATION) re-pin: the
+    // applicant workspace also reads, from the same gate, the account's
+    // two-step sign-in as this render's gate answered it (nothing else).
     assert.ok(
-      code.includes(`import { requireSteppedUp } from "${specifier}";`),
+      code.includes(
+        file === "app/attorney/application/page.tsx"
+          ? `import { attorneyTwoStepState, requireSteppedUp } from "${specifier}";`
+          : `import { requireSteppedUp } from "${specifier}";`,
+      ),
       file,
     );
     // DEV-001 pass 7 (hosted E2E D2 residual): the gate call names exactly
@@ -399,8 +419,36 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       ),
       file,
     );
-    const guard = `  const refusal = await stepUpRefusal("${kind}");\n  if (refusal !== null) {\n    return refusal;\n  }\n`;
+    // DEV-001 release 6 (pass 17c1; DEC-20261201-MFA-ACTIVATION) re-pin:
+    // exactly the application, practice-area, fee and schedule actions name
+    // the single-factor scope (a never-enrolled attorney account's own
+    // application and account preparation; the schedule's Talk Now switch
+    // passes none, pinned below); every other action asks as before.
+    const call =
+      SINGLE_FACTOR_ACTIONS[file] ?? `stepUpRefusal("${kind}")`;
+    const guard = `  const refusal = await ${call};\n  if (refusal !== null) {\n    return refusal;\n  }\n`;
     assert.equal(code.split(guard).length, 2, file);
+    if (file === "app/attorney/schedule/actions.ts") {
+      assert.ok(
+        code.includes(
+          "  scope: typeof SINGLE_FACTOR_SCOPE | null = SINGLE_FACTOR_SCOPE,\n",
+        ),
+      );
+      assert.ok(
+        code.includes(
+          "  return gated(\n    () => switchInstantMode(ATTORNEY_SCHEDULE_SOURCES, formData),\n    null,\n  );",
+        ),
+      );
+      assert.equal(code.match(/\bnull,\n {2}\);/g).length, 1, file);
+    }
+    if (file in SINGLE_FACTOR_ACTIONS) {
+      assert.ok(
+        code.includes(
+          'import { SINGLE_FACTOR_SCOPE } from "../../../src/application/session-assurance.ts";',
+        ),
+        file,
+      );
+    }
     assert.equal(code.match(/stepUpRefusal\(/g).length, 1, file);
     const after = code.slice(code.indexOf(guard) + guard.length);
     if (file === "app/staff/actions.ts") {
@@ -522,7 +570,14 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
                 : 6;
     const exported = [...code.matchAll(/^export async function (\w+)\(/gm)];
     assert.equal(exported.length, expected, file);
-    assert.equal(code.match(/return gated\(\(\) =>/g).length, expected, file);
+    // DEV-001 release 6 (pass 17c1) re-pin: the schedule's Talk Now switch
+    // goes through the same helper with no single-factor scope (pinned
+    // above), written over three lines.
+    assert.equal(
+      code.match(/return gated\(\(\) =>/g).length,
+      file === "app/attorney/schedule/actions.ts" ? expected - 1 : expected,
+      file,
+    );
     assert.equal(
       code.includes(
         "export async function openArtifact(\n  _previous: ArtifactAccessState,\n  formData: FormData,\n): Promise<ArtifactAccessState> {\n  return gated(() => observedArtifact(formData));\n}",
@@ -582,17 +637,28 @@ test("S2-R5. the gate and the account actions read no request input and return o
     gate,
     /const gateOfThisRender = cache\(\(kind: PrincipalKind\) =>\n {2}resolveStepUpGate\(STEP_UP_SOURCES, kind\),\n\);/,
   );
+  // DEV-001 release 6 (pass 17c1; DEC-20261201-MFA-ACTIVATION) re-pin: the
+  // single-factor pages' own actions name their scope, passed through.
   assert.match(
     gate,
-    /export async function stepUpRefusal\(kind: PrincipalKind\) \{\n {2}return stepUpRefusalOf\(await resolveStepUpGate\(STEP_UP_SOURCES, kind\)\);\n\}/,
+    /export async function stepUpRefusal\(kind: PrincipalKind, scope\?: StepUpScope\) \{\n {2}return stepUpRefusalOf\(\n {4}await resolveStepUpGate\(STEP_UP_SOURCES, kind\),\n {4}scope \?\? null,\n {2}\);\n\}/,
+  );
+  // DEV-001 release 6: and the account's two-step sign-in, as this render's
+  // gate answered it, for the applicant workspace's preparation task.
+  assert.match(
+    gate,
+    /export async function attorneyTwoStepState\(\): Promise<\n {2}"on" \| "off" \| "unknown"\n> \{\n {2}const gate = await gateOfThisRender\("attorney"\);\n {2}return gate\.status === "pass"\n {4}\? "on"\n {4}: gate\.status === "never-enrolled"\n {6}\? "off"\n {6}: "unknown";\n\}/,
   );
   assert.equal(gate.match(/\bredirect\(/g).length, 1);
   assert.match(gate, /if \(path !== null\) \{\n {4}redirect\(path\);\n {2}\}/);
   // DEV-001 pass 7: with the page's own route, built by the application
   // (routePathOf) and checked again there (stepUpPathOf).
+  // DEV-001 release 6 (pass 17c1) re-pin: and the page's own route pattern,
+  // against which a never-enrolled attorney account's single-factor pages
+  // are matched (SINGLE_FACTOR_ROUTES).
   assert.match(
     gate,
-    /const path = stepUpPathOf\(\n {4}await gateOfThisRender\(kind\),\n {4}kind,\n {4}routePathOf\(route, await routeValues\),\n {2}\);/,
+    /const path = stepUpPathOf\(\n {4}await gateOfThisRender\(kind\),\n {4}kind,\n {4}routePathOf\(route, await routeValues\),\n {4}route,\n {2}\);/,
   );
   // DEV-001 pass 7: the layout's question redirects nowhere.
   assert.match(

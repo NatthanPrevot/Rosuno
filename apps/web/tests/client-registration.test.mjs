@@ -3995,6 +3995,10 @@ const RPC_OCCURRENCES = Object.freeze({
   // DEV-001 pass 11: the application history read (DEV-001 release 4: and
   // the listing readiness read).
   [ATTORNEY_PROFESSIONAL_ADAPTER]: ATTORNEY_PROFESSIONAL_RPCS.length,
+  // DEV-001 release 6 (pass 17c1; DEC-20261201-MFA-ACTIVATION): the
+  // enrolment record, asked only once a session is verified with a second
+  // factor (account_record_mfa_enrolment; no argument).
+  ["src/infrastructure/identity/enrolment-recorder.ts"]: 1,
 });
 
 // codes: app/ and src/ source paths mapped to their comment-free code.

@@ -35,6 +35,7 @@ import {
 } from "../../../src/application/attorney-professional.ts";
 import { ATTORNEY_PHOTO_SOURCES } from "../../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
+import { SINGLE_FACTOR_SCOPE } from "../../../src/application/session-assurance.ts";
 import { stepUpRefusal } from "../../account/gate.ts";
 
 async function gated<
@@ -42,7 +43,9 @@ async function gated<
 >(
   operation: () => Promise<State>,
 ): Promise<State | NonNullable<Awaited<ReturnType<typeof stepUpRefusal>>>> {
-  const refusal = await stepUpRefusal("attorney");
+  // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): the application and account preparation,
+  // which a never-enrolled account may change at single-factor assurance.
+  const refusal = await stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE);
   if (refusal !== null) {
     return refusal;
   }

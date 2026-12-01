@@ -10,6 +10,16 @@
 // It reads nothing, decides nothing and keeps no state; every linked page
 // decides its own access on the server (the step-up gate and its own use
 // case). No inline style is written.
+//
+// DEV-001 release 6 (pass 17c1; the owner's directive of 2026-12-01: "During
+// application completion, show the application and its progress steps rather
+// than unrelated workspace tabs"): the frame draws no public-site breadcrumb
+// and no workspace navigation while the application is being completed; the
+// short navigation (Overview, Application, Help) is drawn only on the
+// applicant workspace after the application is sent (nav). The rail holds the
+// five sections only: two-step sign-in is no longer a gate before them
+// (DEC-20261201-MFA-ACTIVATION) but an account-preparation task in the
+// applicant workspace.
 
 import type { ReactNode } from "react";
 
@@ -20,13 +30,15 @@ import type {
 import { AppLink } from "./app-link.tsx";
 import type { Tone } from "./design-system.tsx";
 
-export type ApplicantArea =
-  "application" | "practice-areas" | "status" | "security" | "help";
+export type ApplicantArea = "application" | "status" | "help";
 
 // DEV-001 release 5 (pass 16b): the applicant's restricted workspace first
 // (its Overview: status, next steps and preparing the profile), then the
 // application itself. Each link is marked data-section-link, so leaving the
 // application by it saves the section first (section-autosave.tsx).
+// DEV-001 release 6 (pass 17c1): drawn only once the application is sent;
+// practice areas live in the application's own section and two-step sign-in
+// in the workspace's preparation tasks, so neither has a tab.
 export const APPLICANT_NAV: readonly {
   readonly area: ApplicantArea;
   readonly href: string;
@@ -38,22 +50,11 @@ export const APPLICANT_NAV: readonly {
     href: "/attorney/professional",
     label: "Application",
   },
-  {
-    area: "practice-areas",
-    href: "/attorney/practice-areas",
-    label: "Practice areas",
-  },
-  {
-    area: "security",
-    href: "/account/security?to=attorney",
-    label: "Security",
-  },
   { area: "help", href: "/help", label: "Help" },
 ]);
 
 // DEV-001 release 5 (pass 16b): the application's five sections, in the
-// owner's order; authenticator setup is the gate before them, not one of
-// them.
+// owner's order.
 // (Written as pairs: the repository's secret scan reads "credentials:"
 // followed by a word as an assigned secret.)
 export const APPLICATION_SECTION_LABELS = Object.freeze(
@@ -73,10 +74,6 @@ const SECTION_STATE_WORDS: Readonly<Record<SectionState, string>> =
     attention: "Needs attention",
   });
 
-// The gate before the sections: authenticator setup, done, being set up
-// now, or still to come (before the application is started).
-export type GateState = "done" | "current" | "todo";
-
 export type SectionItem = {
   readonly section: ApplicationSection;
   readonly state: SectionState;
@@ -87,17 +84,15 @@ export type SectionItem = {
 };
 
 export type ApplicationRail = {
-  readonly gate: GateState;
   readonly sections: readonly SectionItem[];
   // Before the sections can be opened, their states are not said.
   readonly quiet?: boolean;
 };
 
-// The rail before the sections can be opened (the start, and the
-// authenticator setup): every section still to finish, none a link.
-export function railBefore(gate: GateState): ApplicationRail {
+// The rail before the sections can be opened (the start): every section
+// still to finish, none a link.
+export function railBefore(): ApplicationRail {
   return Object.freeze({
-    gate,
     quiet: true,
     sections: Object.freeze(
       (
@@ -120,53 +115,9 @@ export function railBefore(gate: GateState): ApplicationRail {
   });
 }
 
-function LockGlyph() {
-  return (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" />
-    </svg>
-  );
-}
-
 function Rail({ rail }: { readonly rail: ApplicationRail }) {
   return (
     <ol className="vsteps rz-rail">
-      <li className="rz-rail__gate">
-        <span
-          className={
-            rail.gate === "done"
-              ? "vstep done"
-              : rail.gate === "current"
-                ? "vstep cur"
-                : "vstep"
-          }
-          aria-current={rail.gate === "current" ? "step" : undefined}
-        >
-          <span className="sn" aria-hidden="true">
-            {rail.gate === "done" ? "✓" : <LockGlyph />}
-          </span>
-          <span className="rz-rail__t">
-            <span>Secure your account</span>
-            <span className="rz-rail__s">
-              {rail.gate === "done"
-                ? "Authenticator set up"
-                : rail.gate === "current"
-                  ? "Before you start"
-                  : "Right after you start"}
-            </span>
-          </span>
-        </span>
-      </li>
       {rail.sections.map((item, index) => {
         const className = [
           "vstep",
@@ -236,7 +187,7 @@ function PhoneRail({ rail }: { readonly rail: ApplicationRail }) {
         </span>
         <span className="rz-rail-phone__t">
           {current === null
-            ? "Secure your account"
+            ? "Your application"
             : APPLICATION_SECTION_LABELS[current.section]}
         </span>
         <span className="rz-rail-phone__o xs">All sections</span>
@@ -250,6 +201,7 @@ export function ApplicantFrame({
   title,
   titleId,
   area,
+  nav = false,
   lead,
   rail,
   stepNote,
@@ -260,9 +212,12 @@ export function ApplicantFrame({
 }: {
   readonly title: string;
   readonly titleId: string;
-  // The applicant navigation's current area, or null to show no navigation
-  // (before an application exists, or while sign-in security is set up).
+  // The applicant navigation's current area, or null for none.
   readonly area: ApplicantArea | null;
+  // DEV-001 release 6 (pass 17c1): whether the applicant navigation is drawn
+  // (only on the applicant workspace once the application is sent; never
+  // while the application is being completed).
+  readonly nav?: boolean;
   readonly lead?: ReactNode;
   // The progress rail beside the card, or none for a card on its own.
   readonly rail?: ApplicationRail;
@@ -302,14 +257,7 @@ export function ApplicantFrame({
   return (
     <div className="rz l-bgpaper-minh100vh rz-apply">
       <div className="wrap ap-wrap l-pt32-pb88-mw1200">
-        <nav className="crumbs" aria-label="Breadcrumb">
-          <AppLink href="/for-attorneys">For attorneys</AppLink>
-          <span aria-hidden="true">/</span>
-          <span className="l-cink" aria-current="page">
-            {area === "status" ? "Overview" : "Apply"}
-          </span>
-        </nav>
-        {area === null ? null : (
+        {area === null || !nav ? null : (
           <nav className="rz-apnav" aria-label="Your application">
             {APPLICANT_NAV.map((link) => (
               <AppLink

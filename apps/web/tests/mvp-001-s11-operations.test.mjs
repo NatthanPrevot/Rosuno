@@ -235,6 +235,19 @@ function operationsSources(grants, answers = {}) {
 const SIGN_IN_BACK =
   /href=(?:"\/sign-in\?continuation=%2F[A-Za-z0-9%-]+"|\{`\/sign-in\?continuation=%2F[A-Za-z0-9%-]+\$\{encodeURIComponent\(\w+\)\}`\}|\{signInPathTo\("\/[a-z/-]+"\)\})/;
 
+// DEV-001 release 6 (pass 17c1; DEC-20261201-MFA-ACTIVATION): the attorney
+// action files whose gate call names the single-factor scope.
+const SINGLE_FACTOR_ACTION_CALLS = Object.freeze({
+  "app/attorney/professional/actions.ts":
+    'stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE)',
+  "app/attorney/practice-areas/actions.ts":
+    'stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE)',
+  "app/attorney/offers/actions.ts":
+    'stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE)',
+  "app/attorney/schedule/actions.ts":
+    'stepUpRefusal("attorney", scope ?? undefined)',
+});
+
 test("S11B-1 (MBS section 18.6) every page and server action under app/client, app/attorney and app/staff is enumerated from the file system and is behind its gate: pages are server pages rendered per request and unindexed; client and attorney pages send a signed-out caller to sign-in and refuse a wrong principal; every attorney and staff page asks the step-up gate first and every staff page refuses through the fixed refusal page or its own denied state; every attorney and staff action asks the step-up gate before anything; every client action hands the request's trusted sources to a use case that re-verifies the client; so a new unprotected surface fails this test", () => {
   const pages = [
     ...filesIn("app/client/"),
@@ -342,9 +355,15 @@ test("S11B-1 (MBS section 18.6) every page and server action under app/client, a
       continue;
     } else {
       const kind = file.startsWith("app/staff/") ? "staff" : "attorney";
+      // DEV-001 release 6 (pass 17c1; DEC-20261201-MFA-ACTIVATION) re-pin:
+      // exactly the application, practice-area, fee and schedule actions
+      // name the single-factor scope (a never-enrolled attorney account's
+      // own application and account preparation; the schedule's Talk Now
+      // switch passes none); every other action asks the gate as before.
+      const call = SINGLE_FACTOR_ACTION_CALLS[file] ?? `stepUpRefusal("${kind}")`;
       assert.ok(
         code.includes(
-          `  const refusal = await stepUpRefusal("${kind}");\n  if (refusal !== null) {\n    return refusal;\n  }\n`,
+          `  const refusal = await ${call};\n  if (refusal !== null) {\n    return refusal;\n  }\n`,
         ),
         file,
       );

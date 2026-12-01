@@ -854,19 +854,22 @@ function ApplicationWizard({
       title={submitted ? "Your submitted application" : "Your application"}
       titleId="professional-setup-title"
       area="application"
-      rail={{ gate: "done", sections }}
+      // DEV-001 release 6 (pass 17c1): the sections only (two-step sign-in
+      // is an account-preparation task, DEC-20261201-MFA-ACTIVATION), and
+      // the applicant navigation only once the application is sent.
+      nav={submitted}
+      rail={{ sections }}
       stepNote={
         submitted ? (
           <>
-            While Rosuno reviews your application, prepare your headline,
-            biography, photo, fees and hours in your{" "}
+            Submitted for review. Meanwhile, prepare your{" "}
             <AppLink className="link" href="/attorney/application#prepare">
-              workspace
+              profile, fees and hours
             </AppLink>
-            . Nothing is shown to clients until you&apos;re approved and listed.
+            .
           </>
         ) : (
-          "Your changes are saved as you move between sections. Nothing is sent to Rosuno until you submit."
+          "Saved as a draft as you go. Nothing is sent to Rosuno until you submit."
         )
       }
       kicker={`Section ${position + 1} of ${APPLICATION_SECTIONS.length}`}

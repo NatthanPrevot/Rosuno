@@ -644,9 +644,12 @@ test("P17A-7. the attorney and client layouts hold the shells (presentation only
 test("P17A-8. the identity reads are cached per server render only (keyed by primitives), the server actions' gate is asked afresh, and the fonts are the build's hashed files", () => {
   const gate = codeOf(read("app/account/gate.ts"));
   assert.equal(gate.match(/\bcache\(/g).length, 1);
+  // DEV-001 release 6 (pass 17c1) re-pin (DEC-20261201-MFA-ACTIVATION): the
+  // action's gate is still asked afresh (not the render's cache), with the
+  // single-factor pages' own scope passed through.
   assert.match(
     gate,
-    /export async function stepUpRefusal\(kind: PrincipalKind\) \{\n {2}return stepUpRefusalOf\(await resolveStepUpGate\(STEP_UP_SOURCES, kind\)\);\n\}/,
+    /export async function stepUpRefusal\(kind: PrincipalKind, scope\?: StepUpScope\) \{\n {2}return stepUpRefusalOf\(\n {4}await resolveStepUpGate\(STEP_UP_SOURCES, kind\),\n {4}scope \?\? null,\n {2}\);\n\}/,
   );
   for (const [file, cached] of [
     [

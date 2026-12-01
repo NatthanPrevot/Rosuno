@@ -25,6 +25,7 @@ import {
   type PracticeAreaActionState,
 } from "../../../src/application/practice-areas.ts";
 import { PRACTICE_AREA_SOURCES } from "../../../src/infrastructure/professional/practice-area-adapter.ts";
+import { SINGLE_FACTOR_SCOPE } from "../../../src/application/session-assurance.ts";
 import { stepUpRefusal } from "../../account/gate.ts";
 
 // DEV-001 release 6 (pass 17a): a new draft's page is answered as the
@@ -37,7 +38,9 @@ export type PracticeAreaActionResult = PracticeAreaActionState & {
 async function gated(
   operation: () => Promise<PracticeAreaActionState>,
 ): Promise<PracticeAreaActionResult> {
-  const refusal = await stepUpRefusal("attorney");
+  // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): the own practice-area requests and their documents,
+  // which a never-enrolled account may change at single-factor assurance.
+  const refusal = await stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE);
   if (refusal !== null) {
     return refusal;
   }

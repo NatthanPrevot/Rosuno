@@ -17,6 +17,14 @@
 // inside the served workspace, or the fixed account page). The staff layout
 // asks steppedUp, which sends nothing anywhere: the page's own gate sends
 // the request on with its own path.
+//
+// DEV-001 release 6 (pass 17c1; DEC-20261201-MFA-ACTIVATION): an attorney
+// account that has never enrolled a second factor passes at single-factor
+// assurance on its own application, applicant workspace and account
+// preparation pages only (the page's own route among SINGLE_FACTOR_ROUTES),
+// and the server actions of those pages ask stepUpRefusal with the
+// single-factor scope; every other attorney page and action is gated as
+// before. The database decides the same rule again for every call.
 
 import { redirect } from "next/navigation";
 import { cache } from "react";
@@ -27,6 +35,7 @@ import {
   stepUpPathOf,
   stepUpRefusalOf,
   type PrincipalKind,
+  type StepUpScope,
 } from "../../src/application/session-assurance.ts";
 import { STEP_UP_SOURCES } from "../../src/infrastructure/identity/authenticator-provider.ts";
 
@@ -51,6 +60,7 @@ export async function requireSteppedUp(
     await gateOfThisRender(kind),
     kind,
     routePathOf(route, await routeValues),
+    route,
   );
   if (path !== null) {
     redirect(path);
@@ -64,7 +74,26 @@ export async function steppedUp(kind: PrincipalKind): Promise<boolean> {
 }
 
 // For a server action: the fixed refusal to return before anything is sent,
-// or null when the change may go on to its use case.
-export async function stepUpRefusal(kind: PrincipalKind) {
-  return stepUpRefusalOf(await resolveStepUpGate(STEP_UP_SOURCES, kind));
+// or null when the change may go on to its use case. DEV-001 release 6: the
+// single-factor pages' own actions name their scope.
+export async function stepUpRefusal(kind: PrincipalKind, scope?: StepUpScope) {
+  return stepUpRefusalOf(
+    await resolveStepUpGate(STEP_UP_SOURCES, kind),
+    scope ?? null,
+  );
+}
+
+// DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): for an attorney page, the
+// state of the account's two-step sign-in as this render's gate answered it:
+// "on" (this session is verified with a second factor), "off" (the account
+// has never enrolled one), or "unknown" (anything else).
+export async function attorneyTwoStepState(): Promise<
+  "on" | "off" | "unknown"
+> {
+  const gate = await gateOfThisRender("attorney");
+  return gate.status === "pass"
+    ? "on"
+    : gate.status === "never-enrolled"
+      ? "off"
+      : "unknown";
 }

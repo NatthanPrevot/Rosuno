@@ -28,6 +28,7 @@ import type {
   StepUpSources,
 } from "../../application/session-assurance.ts";
 import {
+  ENROLMENT_COLUMNS,
   STEP_UP_ATTORNEY_COLUMNS,
   STEP_UP_STAFF_COLUMNS,
 } from "../../application/session-assurance.ts";
@@ -55,6 +56,7 @@ import {
   createRequestAccountSource,
   type RequestClientSource,
 } from "../professional/professional-request-client.ts";
+import { createEnrolmentRecorder } from "./enrolment-recorder.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "./server-session-source.ts";
 
 const CALL_FAILED = "auth_mfa.call_failed";
@@ -435,6 +437,16 @@ export function createStepUpPrincipalReads(
               .eq("user_id", userId)
               .limit(2),
           ),
+        // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): the User's own
+        // enrolment marker, under its own-row policy.
+        enrolmentOf: async (userId: string) =>
+          rowsResultOf(
+            await client
+              .from("users")
+              .select(ENROLMENT_COLUMNS)
+              .eq("id", userId)
+              .limit(2),
+          ),
       } satisfies PrincipalReads,
       deadlineMs,
     );
@@ -453,4 +465,7 @@ export const STEP_UP_SOURCES: StepUpSources = Object.freeze({
 export const AUTHENTICATOR_SOURCES: AuthenticatorSources = Object.freeze({
   ...STEP_UP_SOURCES,
   factors: createAuthenticatorFactors(),
+  // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): the database's
+  // enrolment record (its own adapter; this one talks to Auth only).
+  enrolment: createEnrolmentRecorder(),
 });

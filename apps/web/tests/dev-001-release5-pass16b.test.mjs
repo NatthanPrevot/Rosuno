@@ -206,7 +206,9 @@ test("P16B-1. the application is five sections in the owner's order, opened by o
     previous: "verification",
     next: null,
   });
-  // The rail's labels, and the gate before the sections.
+  // The rail's labels. DEV-001 release 6 (pass 17c1) re-pin
+  // (DEC-20261201-MFA-ACTIVATION): no authenticator gate before the
+  // sections; two-step sign-in is an account-preparation task.
   const frame = await load("src/presentation/applicant-frame.tsx");
   assert.deepEqual(Object.values(frame.APPLICATION_SECTION_LABELS), [
     "Personal information",
@@ -215,8 +217,8 @@ test("P16B-1. the application is five sections in the owner's order, opened by o
     "Verification & documents",
     "Review & submit",
   ]);
-  const before = frame.railBefore("current");
-  assert.equal(before.gate, "current");
+  const before = frame.railBefore();
+  assert.equal("gate" in before, false);
   assert.equal(before.quiet, true);
   assert.ok(before.sections.every((item) => item.href === null));
   const html = renderToStaticMarkup(
@@ -224,8 +226,10 @@ test("P16B-1. the application is five sections in the owner's order, opened by o
       title: "Synthetic",
       titleId: "synthetic-title",
       area: "application",
+      // DEV-001 release 6 (pass 17c1) re-pin: the applicant navigation is
+      // drawn only when asked for (once the application is sent).
+      nav: true,
       rail: {
-        gate: "done",
         sections: APPLICATION_SECTIONS.map((section, index) => ({
           section,
           state: ["done", "attention", "todo", "todo", "todo"][index],
@@ -262,7 +266,7 @@ test("P16B-1. the application is five sections in the owner's order, opened by o
       '<a class="vstep done" href="/attorney/professional?section=personal" data-section-link="">',
     ),
   );
-  assert.ok(html.includes("Secure your account"));
+  assert.equal(html.includes("Secure your account"), false);
   // On a phone the rail folds into one disclosure; no script is needed.
   assert.ok(html.includes('<details class="rz-rail-phone">'));
   assert.ok(html.includes("2 of 5 · Needs attention"));
@@ -692,15 +696,15 @@ test("P16B-6. each attorney lands where the owner's routing says: a new attorney
       'redirect(\n      standing.status === "ready" && standing.attorney !== null\n        ? ATTORNEY_DESTINATIONS[standing.attorney]\n        : "/attorney/professional",\n    );',
     ),
   );
-  // The gate's page names the next section; the start names the sections.
+  // DEV-001 release 6 (pass 17c1) re-pin (DEC-20261201-MFA-ACTIVATION): no
+  // authenticator gate after the start; from the applicant's own pages the
+  // setup is the account-preparation task, with no application rail; the
+  // start names the sections.
   const security = codeOf(read("app/account/security/page.tsx"));
-  assert.ok(security.includes('const SECURE_RAIL = railBefore("current");'));
-  assert.ok(
-    security.includes(
-      'stepNote="Your application is started. Next: your personal information."',
-    ),
-  );
-  assert.ok(apply.includes('const START_RAIL = railBefore("todo");'));
+  assert.ok(security.includes('title="Set up two-step sign-in"'));
+  assert.ok(security.includes('kicker="Account preparation"'));
+  assert.doesNotMatch(security, /railBefore|SECURE_RAIL|stepNote=/);
+  assert.ok(apply.includes("const START_RAIL = railBefore();"));
   // Fees and hours, prepared before approval, keep the applicant's own
   // navigation.
   for (const file of [
@@ -730,9 +734,11 @@ test("P16B-6. each attorney lands where the owner's routing says: a new attorney
 
 test("P16B-7. the applicant workspace's 'Prepare your profile': the real editor and preview for the headline and biography (the name and years shown, never sent), the photo, fees and hours as their own reads answer, locked only when the server refuses, and nothing said public", async () => {
   const page = codeOf(read("app/attorney/application/page.tsx"));
+  // DEV-001 release 6 (pass 17c1) re-pin (DEC-20261201-MFA-ACTIVATION):
+  // and the account's two-step sign-in as the request's gate answered it.
   assert.ok(
     page.includes(
-      "{approved ? null : <PrepareProfile stage={stage} reads={reads} />}",
+      "{approved ? null : (\n        <PrepareProfile stage={stage} reads={reads} twoStep={twoStep} />\n      )}",
     ),
   );
   assert.ok(page.includes('id="prepare"'));
