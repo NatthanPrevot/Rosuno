@@ -5,7 +5,14 @@
 // and last names kept apart, and the jurisdiction's lifecycle state in
 // listing, booking and Talk Now; with the multi-jurisdiction proof the
 // directive asks for (an attorney licensed in two states, listed only where
-// every rule holds).
+// every rule holds). DEV-001 release 5, pass 16d (the owner's decision of
+// 2026-12-01: a corrected licence may keep the same licence number, reviewed
+// again, with the history kept): the sixth migration, pinned by SHA-256 and
+// compared catalog to catalog on a copy of the inventory database, and the
+// same-number correction (SN checks: the review, the history, withdrawn_at
+// written once and never without its withdrawal, exclusivity between
+// attorneys under concurrency, the key over claims not withdrawn, rejoin
+// detection and the engine unchanged).
 // Explicitly invoked only:
 //
 //   node apps/web/tests/dev-001-release5-db-proof.mjs
@@ -98,6 +105,16 @@ const OWN_MIGRATIONS = Object.freeze([
   ],
 ]);
 const FIRST_SEQUENCE = 102;
+// DEV-001 (pass 16d): the same-number correction migration, right after the
+// five, with its pinned bytes and register sequence, and the database that
+// is the inventory database plus exactly this migration.
+const SAME_NUMBER_MIGRATION = Object.freeze([
+  "20261211010000_dev_001_same_number_licence_correction.sql",
+  "c01bf4121873770fab4a86d57b7721add6a0644b4808bfc87921c3d8938ce7a6",
+]);
+const SAME_NUMBER_FILE = SAME_NUMBER_MIGRATION[0];
+const SAME_NUMBER_SEQUENCE = 107;
+const SAME_NUMBER_DB = "rosuno_dev001_release5_proof_16d";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
 const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
 const LOG_PREFIX = "dev-001-release5-proof";
@@ -459,7 +476,8 @@ function applyMigrationsTo(db, files) {
       fs.readFileSync(path.join(MIGRATIONS, file), "utf8"),
     );
     assert.equal(result.status, 0, `${db} ${file}: ${result.stderr}`);
-    if (OWN_FILES.includes(file)) {
+    // DEV-001 (pass 16d): and the same-number correction migration.
+    if (OWN_FILES.includes(file) || file === SAME_NUMBER_FILE) {
       notices[file] = [...result.stderr.matchAll(/NOTICE:\s+(.*)/g)].map(
         (match) => match[1],
       );
@@ -522,10 +540,41 @@ function applyMigrations() {
     lifecycles.push(assertRegisteredLifecycle(row));
     previous = id;
   });
+  // DEV-001 (pass 16d): the same-number correction migration follows the
+  // five, registered as the next sequence on the last of them.
+  assert.equal(files[last + 1], SAME_NUMBER_FILE);
+  report.migrations.sha256[SAME_NUMBER_FILE] = sha256(
+    fs.readFileSync(path.join(MIGRATIONS, SAME_NUMBER_FILE)),
+  );
+  {
+    const id = SAME_NUMBER_FILE.replace(/\.sql$/, "");
+    const row = registered.find(
+      (migration) =>
+        migration.artifact_path === `supabase/migrations/${SAME_NUMBER_FILE}`,
+    );
+    assert.ok(row, `${SAME_NUMBER_FILE} is registered`);
+    assert.equal(row.migration_id, id);
+    assert.equal(row.migration_kind, "product");
+    assert.equal(row.sequence, SAME_NUMBER_SEQUENCE);
+    assert.deepEqual(row.depends_on, [previous]);
+    assert.ok(row.work_item_refs.includes(PROGRAM_WORK_ITEM));
+    assert.ok(row.decision_refs.includes(PROGRAM_DECISION));
+    assert.ok(
+      typeof row.rollback_plan === "string" && row.rollback_plan !== "",
+    );
+    assert.ok(program.migration_refs.includes(id), `${id} is a Program ref`);
+    lifecycles.push(assertRegisteredLifecycle(row));
+  }
   // A later migration needs its register entry, not an edit of this proof.
-  assertTailThenRegistered(files.slice(last + 1), [], OWN_FILES.at(-1));
+  // DEV-001 (pass 16d): the same-number correction migration pinned
+  // literally as the known tail.
+  assertTailThenRegistered(
+    files.slice(last + 1),
+    [SAME_NUMBER_FILE],
+    OWN_FILES.at(-1),
+  );
   report.migrations.registration = {
-    sequences: [FIRST_SEQUENCE, FIRST_SEQUENCE + OWN_FILES.length - 1],
+    sequences: [FIRST_SEQUENCE, SAME_NUMBER_SEQUENCE],
     lifecycles,
     later: files.slice(last + 1),
   };
@@ -536,6 +585,15 @@ function applyMigrations() {
   report.migrations.notices = applyMigrationsTo(DB, files);
   applyMigrationsTo(BASE_DB, files.slice(0, first));
   applyMigrationsTo(INVENTORY_DB, files.slice(0, last + 1));
+  // DEV-001 (pass 16d): a copy of the inventory database (no session is
+  // connected to it any more) plus exactly the same-number migration.
+  sql(
+    `create database ${SAME_NUMBER_DB} template ${INVENTORY_DB};`,
+    "postgres",
+  );
+  report.migrations.same_number_notices = applyMigrationsTo(SAME_NUMBER_DB, [
+    SAME_NUMBER_FILE,
+  ])[SAME_NUMBER_FILE];
   report.migrations.applied = files.length;
   report.migrations.base_applied = first;
 }
@@ -596,10 +654,16 @@ const CATALOG = Object.freeze({
 });
 
 // The entries of one listing in the inventory database that are not in the
-// base database, and those that went away.
-function delta(name, separator = "\n") {
-  const before = new Set(sql(CATALOG[name], BASE_DB).split(separator));
-  const after = new Set(sql(CATALOG[name], INVENTORY_DB).split(separator));
+// base database, and those that went away. DEV-001 (pass 16d): or between
+// any two of the databases.
+function delta(
+  name,
+  separator = "\n",
+  beforeDb = BASE_DB,
+  afterDb = INVENTORY_DB,
+) {
+  const before = new Set(sql(CATALOG[name], beforeDb).split(separator));
+  const after = new Set(sql(CATALOG[name], afterDb).split(separator));
   return {
     added: [...after].filter((entry) => !before.has(entry) && entry !== ""),
     removed: [...before].filter((entry) => !after.has(entry) && entry !== ""),
@@ -798,6 +862,176 @@ async function migrationChecks() {
           signature,
         );
       }
+    },
+  );
+
+  // DEV-001 (pass 16d).
+  await check(
+    "MIG-4 the same-number correction migration follows the five, its bytes are the pinned bytes, it is registered as sequence 107 on the last of them (the Program work item and decision, a rollback plan, a valid lifecycle) and applies without notices; the catalog it leaves is the inventory catalog plus exactly: the nullable column licenses.withdrawn_at, the partial unique index on (jurisdiction_id, license_number) where withdrawn_at is null and the plain index on the same columns in place of the P1 unique key, the guard, exclusivity and deferred withdrawal triggers (two of them constraint triggers), the three trigger functions (invoker guard; definer exclusivity and withdrawal check; search_path pinned; executable by no API role; comments of pass 16d) and the two functions replaced forward with their privileges and security mode; insurance_records keeps no unique key but its primary key; nothing else",
+    () => {
+      assert.equal(
+        report.migrations.sha256[SAME_NUMBER_FILE],
+        SAME_NUMBER_MIGRATION[1],
+      );
+      assert.deepEqual(report.migrations.notices[SAME_NUMBER_FILE], []);
+      assert.deepEqual(report.migrations.same_number_notices, []);
+      const between = (name) => delta(name, "\n", INVENTORY_DB, SAME_NUMBER_DB);
+      assert.deepEqual(between("relations"), {
+        added: [
+          "i:licenses_jurisdiction_license_number_idx",
+          "i:licenses_jurisdiction_license_number_unwithdrawn_key",
+        ],
+        removed: ["i:licenses_jurisdiction_id_license_number_key"],
+      });
+      assert.deepEqual(between("columns"), {
+        added: ["licenses.withdrawn_at:timestamp with time zone:YES:"],
+        removed: [],
+      });
+      assert.deepEqual(between("constraints"), {
+        added: [
+          "attorney_claim_withdrawals.attorney_claim_withdrawals_license_marked:TRIGGER DEFERRABLE INITIALLY DEFERRED",
+          "licenses.licenses_withdrawal_recorded:TRIGGER DEFERRABLE INITIALLY DEFERRED",
+        ],
+        removed: [
+          "licenses.licenses_jurisdiction_id_license_number_key:UNIQUE (jurisdiction_id, license_number)",
+        ],
+      });
+      assert.deepEqual(between("indexes"), {
+        added: [
+          "licenses_jurisdiction_license_number_idx:CREATE INDEX licenses_jurisdiction_license_number_idx ON public.licenses USING btree (jurisdiction_id, license_number)",
+          "licenses_jurisdiction_license_number_unwithdrawn_key:CREATE UNIQUE INDEX licenses_jurisdiction_license_number_unwithdrawn_key ON public.licenses USING btree (jurisdiction_id, license_number) WHERE (withdrawn_at IS NULL)",
+        ],
+        removed: [
+          "licenses_jurisdiction_id_license_number_key:CREATE UNIQUE INDEX licenses_jurisdiction_id_license_number_key ON public.licenses USING btree (jurisdiction_id, license_number)",
+        ],
+      });
+      assert.deepEqual(between("triggers"), {
+        added: [
+          "attorney_claim_withdrawals.attorney_claim_withdrawals_license_marked",
+          "licenses.licenses_number_exclusivity",
+          "licenses.licenses_withdrawal_guard",
+          "licenses.licenses_withdrawal_recorded",
+        ],
+        removed: [],
+      });
+      assert.equal(
+        sql(
+          "select string_agg(t.tgname || ':' || t.tgtype::text || ':' || t.tgdeferrable::text || ':' || t.tginitdeferred::text || ':' || t.tgfoid::regproc::text || ':' || coalesce(pg_get_triggerdef(t.oid), ''), E'\\n' order by t.tgname) from pg_trigger t where t.tgname in ('attorney_claim_withdrawals_license_marked', 'licenses_number_exclusivity', 'licenses_withdrawal_guard', 'licenses_withdrawal_recorded');",
+          SAME_NUMBER_DB,
+        ),
+        [
+          "attorney_claim_withdrawals_license_marked:5:true:true:license_withdrawal_recorded:CREATE CONSTRAINT TRIGGER attorney_claim_withdrawals_license_marked AFTER INSERT ON public.attorney_claim_withdrawals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.license_id IS NOT NULL)) EXECUTE FUNCTION license_withdrawal_recorded()",
+          "licenses_number_exclusivity:23:false:false:license_number_exclusivity:CREATE TRIGGER licenses_number_exclusivity BEFORE INSERT OR UPDATE OF attorney_id, jurisdiction_id, license_number ON public.licenses FOR EACH ROW EXECUTE FUNCTION license_number_exclusivity()",
+          "licenses_withdrawal_guard:23:false:false:license_withdrawal_guard:CREATE TRIGGER licenses_withdrawal_guard BEFORE INSERT OR UPDATE ON public.licenses FOR EACH ROW EXECUTE FUNCTION license_withdrawal_guard()",
+          "licenses_withdrawal_recorded:17:true:true:license_withdrawal_recorded:CREATE CONSTRAINT TRIGGER licenses_withdrawal_recorded AFTER UPDATE OF withdrawn_at ON public.licenses DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.withdrawn_at IS NOT NULL)) EXECUTE FUNCTION license_withdrawal_recorded()",
+        ].join("\n"),
+      );
+      for (const name of [
+        "policies",
+        "types",
+        "table_grants",
+        "policy_types",
+        "capability_codes",
+        "default_privileges",
+      ]) {
+        assert.equal(
+          sql(CATALOG[name], INVENTORY_DB),
+          sql(CATALOG[name], SAME_NUMBER_DB),
+          name,
+        );
+      }
+      // Insurance claims have no comparable key: only the primary key.
+      assert.equal(
+        sql(
+          "select string_agg(indexrelid::regclass::text, ',' order by 1) from pg_index where indrelid = 'public.insurance_records'::regclass and indisunique;",
+          SAME_NUMBER_DB,
+        ),
+        "insurance_records_pkey",
+      );
+      const functions = (db) =>
+        new Map(
+          sql(CATALOG.functions, db)
+            .split("\n")
+            .map((entry) => {
+              const at = entry.indexOf(" => ");
+              return [entry.slice(0, at), entry.slice(at + 4)];
+            }),
+        );
+      const before = functions(INVENTORY_DB);
+      const after = functions(SAME_NUMBER_DB);
+      assert.deepEqual(
+        [...after.keys()].filter((name) => !before.has(name)).sort(),
+        [
+          "license_number_exclusivity()",
+          "license_withdrawal_guard()",
+          "license_withdrawal_recorded()",
+        ],
+      );
+      assert.deepEqual(
+        [...before.keys()].filter((name) => !after.has(name)),
+        [],
+      );
+      const replaced = [
+        "attorney_flagged_claim_withdraw(attorney_profiles,text,uuid,uuid)",
+        "attorney_replace_flagged_license(uuid,timestamp with time zone,uuid,text,text,date,date)",
+      ];
+      assert.deepEqual(
+        [...before.keys()]
+          .filter((name) => before.get(name) !== after.get(name))
+          .sort(),
+        replaced,
+      );
+      for (const name of replaced) {
+        assert.equal(
+          before.get(name).split(":")[1],
+          after.get(name).split(":")[1],
+          name,
+        );
+        for (const attribute of ["prosecdef", "provolatile", "proconfig"]) {
+          const read = (db) =>
+            sql(
+              `select coalesce(${attribute}::text, '') from pg_proc where oid = 'public.${name}'::regprocedure;`,
+              db,
+            );
+          assert.equal(read(INVENTORY_DB), read(SAME_NUMBER_DB), name);
+        }
+      }
+      for (const [signature, definer] of [
+        ["license_number_exclusivity()", "true"],
+        ["license_withdrawal_guard()", "false"],
+        ["license_withdrawal_recorded()", "true"],
+      ]) {
+        assert.equal(
+          sql(
+            `select coalesce(array_to_string(p.proconfig, ';'), '') || '|' || p.prosecdef::text from pg_proc p where p.oid = 'public.${signature}'::regprocedure;`,
+          ),
+          `search_path=pg_catalog, pg_temp|${definer}`,
+          signature,
+        );
+        assert.equal(executors(signature), "", signature);
+        assert.equal(
+          sql(
+            `select exists (select 1 from pg_proc p, aclexplode(p.proacl) a where p.oid = 'public.${signature}'::regprocedure and a.grantee = 0)::text;`,
+          ),
+          "false",
+          signature,
+        );
+        assert.match(
+          sql(
+            `select coalesce(obj_description('public.${signature}'::regprocedure, 'pg_proc'), '');`,
+          ),
+          /^DEV-001 release 5 \(pass 16d; /,
+          signature,
+        );
+      }
+      return {
+        added: [
+          "license_number_exclusivity()",
+          "license_withdrawal_guard()",
+          "license_withdrawal_recorded()",
+        ],
+        replaced,
+      };
     },
   );
 }
@@ -1613,7 +1847,9 @@ async function correctionChecks() {
         "select md5(string_agg(row_to_json(e)::text, ',' order by id)) from public.verification_evidence e;",
       );
       const subjects = count("verification_evidence_subjects");
+      // DEV-001 (pass 16d): the flagged claim is not withdrawn yet.
       const flaggedRow = rowOf("licenses", flagged);
+      assert.equal(JSON.parse(flaggedRow).withdrawn_at, null);
       const policyRow = rowOf("insurance_records", policyId);
       const writes = count("audit_events");
       // Refusals: not flagged, wrong version, another's, aal1, anon.
@@ -1667,7 +1903,8 @@ async function correctionChecks() {
         ),
         "invalid",
       );
-      // A duplicate licence number (the P1 unique key) is a conflict and
+      // A duplicate licence number (the P1 unique key; DEV-001 pass 16d: over
+      // the claims not withdrawn, as the matching claim is) is a conflict and
       // writes nothing at all.
       const taken = sql(
         `select license_number from public.licenses where id = '${matching}';`,
@@ -1706,7 +1943,16 @@ async function correctionChecks() {
         ),
         "applied",
       );
-      assert.equal(rowOf("licenses", flagged), flaggedRow);
+      // DEV-001 (pass 16d): the flagged claim is byte-identical but for its
+      // withdrawal marker, which is the withdrawal row's instant (checked
+      // below); its version (updated_at) is unchanged.
+      const { withdrawn_at: flaggedWithdrawnAt, ...flaggedAfter } = JSON.parse(
+        rowOf("licenses", flagged),
+      );
+      const { withdrawn_at: flaggedBefore, ...flaggedUnchanged } =
+        JSON.parse(flaggedRow);
+      assert.equal(flaggedBefore, null);
+      assert.deepEqual(flaggedAfter, flaggedUnchanged);
       assert.equal(rowOf("insurance_records", policyId), policyRow);
       assert.equal(
         sql(
@@ -1736,6 +1982,14 @@ async function correctionChecks() {
           [flagged, null, corrected, null],
         ],
       );
+      // DEV-001 (pass 16d): the marker is the withdrawal's own instant.
+      assert.equal(
+        sql(
+          `select (l.withdrawn_at = w.withdrawn_at)::text from public.licenses l join public.attorney_claim_withdrawals w on w.license_id = l.id where l.id = '${flagged}';`,
+        ),
+        "true",
+      );
+      assert.ok(typeof flaggedWithdrawnAt === "string");
       const audits = sql(
         `select string_agg(action_code || ':' || resource_type || ':' || coalesce(reason_code, ''), ',' order by occurred_at, id) from public.audit_events where actor_user_id = '${cora.user}' and occurred_at > now() - interval '1 hour' and action_code in ('attorney_claim_withdrawn', 'attorney_claim_recorded');`,
       );
@@ -2783,8 +3037,14 @@ async function correctionFollowUpChecks() {
         asUser(oda, SAVE_INSURANCE(A, "Synthetic Carrier 61")),
         "rate_limited",
       );
+      // DEV-001 (pass 16d): the owner fixture withdraws the claim as the
+      // withdrawal does, the licence marked with the withdrawal row's
+      // instant in the same transaction (now() is the transaction's start).
       sql(
-        `insert into public.attorney_claim_withdrawals (attorney_id, license_id, withdrawn_at) select '${oda.profile}', id, now() from public.licenses where attorney_id = '${oda.profile}' and license_number = 'SYN-R5-ODA-1';`,
+        `begin;
+         update public.licenses set withdrawn_at = now() where attorney_id = '${oda.profile}' and license_number = 'SYN-R5-ODA-1';
+         insert into public.attorney_claim_withdrawals (attorney_id, license_id, withdrawn_at) select '${oda.profile}', id, now() from public.licenses where attorney_id = '${oda.profile}' and license_number = 'SYN-R5-ODA-1';
+         commit;`,
       );
       assert.equal(asUser(oda, SAVE_LICENCE(A, "SYN-R5-ODA-61")), "applied");
       assert.equal(
@@ -2998,6 +3258,621 @@ async function correctionFollowUpChecks() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// SN: the same-number correction (DEV-001 release 5, pass 16d)
+// ---------------------------------------------------------------------------
+
+const numberOf = (id) =>
+  sql(`select license_number from public.licenses where id = '${id}';`);
+// The licence factor's records of the eligibility engine for one attorney in
+// one jurisdiction (jurisdiction context), as id -> outcome.
+const licenceOutcomes = (who, jurisdiction) =>
+  Object.fromEntries(
+    JSON.parse(
+      sql(
+        `select jsonb_path_query_array(public.eligibility_assessment('${who.profile}', '${jurisdiction}', null, clock_timestamp()), '$.factor_results[*] ? (@.factor == "license").records[*]')::text;`,
+      ),
+    ).map((record) => [record.id, record.outcome]),
+  );
+// The evidence linked to one licence, its rows and links, fingerprinted.
+const evidenceOf = (id) =>
+  sql(
+    `select coalesce(md5(string_agg(row_to_json(e)::text || row_to_json(s)::text, ',' order by e.id)), 'none') from public.verification_evidence_subjects s join public.verification_evidence e on e.id = s.verification_evidence_id where s.license_id = '${id}';`,
+  );
+const rejoinReviews = (who) =>
+  count(
+    "reconciliation_exceptions",
+    `exception_type = 'rejoin_review' and source_id = '${who.profile}'`,
+  );
+// One owner statement in its own transaction: "ok" or "ERROR <sqlstate>".
+const ownerTry = (script) => {
+  const result = psql(script);
+  return result.status === 0 ? "ok" : `ERROR ${sqlstateOf(result.stderr)}`;
+};
+
+async function sameNumberChecks() {
+  await check(
+    "SN-1 an applicant corrects a flagged licence keeping its jurisdiction and number: the correction is applied and the corrected claim is a new claim with no evidence and no source observation, so it waits for staff verification; the withdrawn claim is byte-identical but for withdrawn_at (its version kept), which is its withdrawal row's instant, and its evidence is unchanged; the withdrawal row names the corrected claim and the correction is audited as before (the new claim, then the withdrawal, reason applicant_correction, the withdrawal's instant); staff read both claims, the evidence and the withdrawal; the withdrawn claim takes no evidence and never passes the eligibility engine, which passes the corrected claim only once staff verify it, after which the approved attorney is listed",
+    () => {
+      const { A, verifier } = world;
+      const nia = attorney({
+        name: "Nia Synthetic",
+        profileState: "under_review",
+        licences: [[A, { evidence: false, status: null }]],
+      });
+      const [flagged] = nia.licences;
+      flagAndReturn(nia, [flagged]);
+      const number = numberOf(flagged);
+      const flaggedRow = JSON.parse(rowOf("licenses", flagged));
+      const flaggedEvidence = evidenceOf(flagged);
+      assert.notEqual(flaggedEvidence, "none");
+      assert.equal(flaggedRow.withdrawn_at, null);
+      assert.equal(
+        asUser(
+          nia,
+          REPLACE_LICENCE(flagged, versionOf("licenses", flagged), A, number),
+        ),
+        "applied",
+      );
+      const corrected = sql(
+        `select id from public.licenses where attorney_id = '${nia.profile}' and id <> '${flagged}';`,
+      );
+      const correctedRow = JSON.parse(rowOf("licenses", corrected));
+      assert.deepEqual(
+        [
+          correctedRow.attorney_id,
+          correctedRow.jurisdiction_id,
+          correctedRow.license_number,
+          correctedRow.license_type,
+          correctedRow.reported_status,
+          correctedRow.withdrawn_at,
+        ],
+        [nia.profile, A, number, "Synthetic type", null, null],
+      );
+      assert.equal(evidenceOf(corrected), "none");
+      const { withdrawn_at: marked, ...after } = JSON.parse(
+        rowOf("licenses", flagged),
+      );
+      const { withdrawn_at: unmarked, ...before } = flaggedRow;
+      assert.equal(unmarked, null);
+      assert.ok(typeof marked === "string");
+      assert.deepEqual(after, before);
+      assert.equal(evidenceOf(flagged), flaggedEvidence);
+      const withdrawal = JSON.parse(
+        sql(
+          `select row_to_json(w)::text from public.attorney_claim_withdrawals w where w.license_id = '${flagged}';`,
+        ),
+      );
+      assert.deepEqual(
+        [
+          withdrawal.attorney_id,
+          withdrawal.insurance_record_id,
+          withdrawal.replacement_license_id,
+          withdrawal.replacement_insurance_record_id,
+        ],
+        [nia.profile, null, corrected, null],
+      );
+      assert.equal(
+        sql(
+          `select (l.withdrawn_at = w.withdrawn_at)::text from public.licenses l join public.attorney_claim_withdrawals w on w.license_id = l.id where l.id = '${flagged}';`,
+        ),
+        "true",
+      );
+      assert.equal(
+        sql(
+          `select string_agg(action_code || ':' || resource_type || ':' || resource_id::text || ':' || coalesce(reason_code, ''), ',' order by occurred_at, id) from public.audit_events where actor_user_id = '${nia.user}' and action_code in ('attorney_claim_withdrawn', 'attorney_claim_recorded');`,
+        ),
+        `attorney_claim_recorded:license:${corrected}:applicant_correction,attorney_claim_withdrawn:license:${flagged}:applicant_correction`,
+      );
+      assert.equal(
+        sql(
+          `select ((a.after_snapshot ->> 'withdrawn_at')::timestamptz = l.withdrawn_at and (a.after_snapshot ->> 'replacement_id')::uuid = '${corrected}')::text from public.audit_events a join public.licenses l on l.id = a.resource_id where a.action_code = 'attorney_claim_withdrawn' and a.resource_id = '${flagged}';`,
+        ),
+        "true",
+      );
+      // Staff read both claims, the withdrawn one with its evidence.
+      assert.equal(
+        asUser(
+          verifier,
+          `select string_agg(id::text || ':' || (withdrawn_at is not null)::text, ',' order by withdrawn_at nulls first) from public.licenses where attorney_id = '${nia.profile}';`,
+        ),
+        `${corrected}:false,${flagged}:true`,
+      );
+      assert.equal(
+        asUser(
+          verifier,
+          `select count(*)::text from public.verification_evidence_subjects where license_id = '${flagged}';`,
+        ),
+        "1",
+      );
+      assert.equal(
+        asUser(
+          verifier,
+          `select count(*)::text from public.attorney_claim_withdrawals where license_id = '${flagged}' and replacement_license_id = '${corrected}';`,
+        ),
+        "1",
+      );
+      // The engine: neither claim passes yet.
+      const pending = licenceOutcomes(nia, A);
+      assert.deepEqual(
+        Object.keys(pending).sort(),
+        [corrected, flagged].sort(),
+      );
+      assert.notEqual(pending[flagged], "pass");
+      assert.notEqual(pending[corrected], "pass");
+      assert.equal(
+        asUser(nia, "select public.attorney_submit_application();"),
+        "applied",
+      );
+      // The withdrawn claim takes no evidence; the corrected one is verified.
+      assert.equal(
+        asUser(
+          verifier,
+          FINDING(
+            "license",
+            flagged,
+            versionOf("licenses", flagged),
+            false,
+            QUALIFYING,
+          ),
+        ),
+        "locked",
+      );
+      assert.equal(
+        asUser(
+          verifier,
+          FINDING(
+            "license",
+            corrected,
+            versionOf("licenses", corrected),
+            false,
+            QUALIFYING,
+          ),
+        ),
+        "applied",
+      );
+      const verified = licenceOutcomes(nia, A);
+      assert.equal(verified[corrected], "pass");
+      assert.notEqual(verified[flagged], "pass");
+      assert.equal(evidenceOf(flagged), flaggedEvidence);
+      assert.equal(
+        asUser(
+          verifier,
+          `select public.staff_change_profile_stage('${nia.profile}', 'approve', null, 'Synthetic: approved.');`,
+        ),
+        "applied",
+      );
+      authorise(nia, A, world.area);
+      assert.equal(listed(nia, A), true);
+      assert.equal(rejoinReviews(nia), 0);
+      world.nia = { ...nia, flagged, corrected, number };
+    },
+  );
+
+  await check(
+    "SN-2 withdrawn_at is written once and never without its withdrawal: for every role a withdrawn claim's marker is never changed or cleared and no other column of it changes; a claim is never inserted withdrawn; marking a claim without its withdrawal row, a licence withdrawal row without the mark, the two at different instants, or the mark together with another column fails (at commit, or at once with immediate constraints) and changes nothing; no API role updates licences; the withdrawal alone marks the claim with its own instant and keeps its version; and every licence withdrawal in the database has its licence marked with the same instant and every marked licence its withdrawal",
+    () => {
+      const { A } = world;
+      const { flagged, corrected } = world.nia;
+      const nia = world.nia;
+      for (const statement of [
+        `update public.licenses set withdrawn_at = now() where id = '${flagged}';`,
+        `update public.licenses set withdrawn_at = null where id = '${flagged}';`,
+        `update public.licenses set license_type = 'Synthetic changed' where id = '${flagged}';`,
+        `update public.licenses set reported_status = '${QUALIFYING}' where id = '${flagged}';`,
+        `insert into public.licenses (attorney_id, jurisdiction_id, license_number, withdrawn_at) values ('${nia.profile}', '${A}', 'SYN-R5-SN-INSERTED', now());`,
+        `begin; update public.licenses set withdrawn_at = now() where id = '${corrected}'; commit;`,
+        `begin; set constraints all immediate; update public.licenses set withdrawn_at = now() where id = '${corrected}'; commit;`,
+        `begin; insert into public.attorney_claim_withdrawals (attorney_id, license_id, withdrawn_at) values ('${nia.profile}', '${corrected}', now()); commit;`,
+        `begin; update public.licenses set withdrawn_at = now() where id = '${corrected}'; insert into public.attorney_claim_withdrawals (attorney_id, license_id, withdrawn_at) values ('${nia.profile}', '${corrected}', now() + interval '1 second'); commit;`,
+        `begin; update public.licenses set withdrawn_at = now(), license_type = 'Synthetic changed' where id = '${corrected}'; commit;`,
+      ]) {
+        assert.equal(ownerTry(statement), "ERROR 55000", statement);
+      }
+      assert.equal(
+        sql(
+          `select coalesce(withdrawn_at::text, 'null') || '|' || coalesce(license_type, 'null') from public.licenses where id = '${corrected}';`,
+        ),
+        "null|Synthetic type",
+      );
+      assert.equal(
+        count("attorney_claim_withdrawals", `license_id = '${corrected}'`),
+        0,
+      );
+      assert.equal(
+        count("licenses", "license_number = 'SYN-R5-SN-INSERTED'"),
+        0,
+      );
+      for (const statement of [
+        `update public.licenses set withdrawn_at = now() where id = '${corrected}';`,
+        `update public.licenses set withdrawn_at = null where id = '${flagged}';`,
+      ]) {
+        assert.equal(asUser(nia, statement), "ERROR 42501", statement);
+        assert.equal(
+          as("service_role", null, statement),
+          "ERROR 42501",
+          statement,
+        );
+      }
+      // The withdrawal alone (no correction) marks the claim.
+      const oli = attorney({
+        name: "Oli Synthetic",
+        profileState: "under_review",
+        licences: [[A, { evidence: false, status: null }]],
+        ready: false,
+      });
+      const [olis] = oli.licences;
+      flagAndReturn(oli, [olis]);
+      const { withdrawn_at: none, ...unwithdrawn } = JSON.parse(
+        rowOf("licenses", olis),
+      );
+      assert.equal(none, null);
+      assert.equal(
+        asUser(oli, WITHDRAW("license", olis, versionOf("licenses", olis))),
+        "applied",
+      );
+      const { withdrawn_at: mark, ...withdrawn } = JSON.parse(
+        rowOf("licenses", olis),
+      );
+      assert.ok(typeof mark === "string");
+      assert.deepEqual(withdrawn, unwithdrawn);
+      // Every path this proof took (corrections, withdrawals and the owner
+      // fixture): marker and withdrawal agree, one to one.
+      assert.equal(
+        sql(
+          "select count(*)::text from public.licenses l full join (select * from public.attorney_claim_withdrawals where license_id is not null) w on w.license_id = l.id where (l.withdrawn_at is not null or w.id is not null) and (l.withdrawn_at is distinct from w.withdrawn_at or l.id is null);",
+        ),
+        "0",
+      );
+      const marked = count("licenses", "withdrawn_at is not null");
+      assert.equal(
+        marked,
+        count("attorney_claim_withdrawals", "license_id is not null"),
+      );
+      assert.ok(marked >= 5, `${marked} withdrawn licence claims`);
+      world.oli = { ...oli, withdrawn: olis, number: numberOf(olis) };
+      return { withdrawn_licence_claims: marked };
+    },
+  );
+
+  await check(
+    "SN-3 a jurisdiction and number belong to one attorney, withdrawn claims included: another applicant's new claim, revision and correction naming a number held by someone else's live or only withdrawn claim answer conflict and write nothing (the refused correction leaves its flagged claim unwithdrawn), the owner role's direct insert answers 23505, and the holder alone reuses their own withdrawn number; under concurrency (two sessions) the second write waits for the first and then answers conflict: a claim inserted and withdrawn in one still-open transaction (which the unique index cannot see), another attorney's new claim still open, and a same-number correction still open",
+    async () => {
+      const { A } = world;
+      const nia = world.nia;
+      const oli = world.oli;
+      const pia = attorney({
+        name: "Pia Synthetic",
+        profileState: "under_review",
+        licences: [[A, { evidence: false, status: null }]],
+        ready: false,
+      });
+      const [piaFlagged] = pia.licences;
+      flagAndReturn(pia, [piaFlagged]);
+      assert.equal(
+        asUser(pia, SAVE_LICENCE(A, "SYN-R5-SN-PIA-OWN")),
+        "applied",
+      );
+      const piaOwn = sql(
+        `select id from public.licenses where license_number = 'SYN-R5-SN-PIA-OWN';`,
+      );
+      const writes = count("audit_events");
+      const claims = count("licenses");
+      for (const number of [nia.number, oli.number]) {
+        assert.equal(asUser(pia, SAVE_LICENCE(A, number)), "conflict", number);
+        assert.equal(
+          asUser(
+            pia,
+            SAVE_LICENCE(A, number, piaOwn, versionOf("licenses", piaOwn)),
+          ),
+          "conflict",
+          number,
+        );
+        assert.equal(
+          asUser(
+            pia,
+            REPLACE_LICENCE(
+              piaFlagged,
+              versionOf("licenses", piaFlagged),
+              A,
+              number,
+            ),
+          ),
+          "conflict",
+          number,
+        );
+        assert.equal(
+          ownerTry(
+            `insert into public.licenses (attorney_id, jurisdiction_id, license_number) values ('${pia.profile}', '${A}', ${lit(number)});`,
+          ),
+          "ERROR 23505",
+          number,
+        );
+      }
+      assert.equal(count("audit_events"), writes);
+      assert.equal(count("licenses"), claims);
+      assert.equal(
+        sql(
+          `select coalesce(withdrawn_at::text, 'null') from public.licenses where id = '${piaFlagged}';`,
+        ),
+        "null",
+      );
+      assert.equal(
+        count("attorney_claim_withdrawals", `license_id = '${piaFlagged}'`),
+        0,
+      );
+      assert.equal(numberOf(piaOwn), "SYN-R5-SN-PIA-OWN");
+      // The holder reuses their own withdrawn number (a new claim).
+      assert.equal(asUser(oli, SAVE_LICENCE(A, oli.number)), "applied");
+      assert.equal(
+        count(
+          "licenses",
+          `jurisdiction_id = '${A}' and license_number = ${lit(oli.number)} and attorney_id = '${oli.profile}'`,
+        ),
+        2,
+      );
+      // Concurrency 1: a claim inserted and withdrawn in one transaction
+      // that is still open. The unique index cannot see it (the version it
+      // indexed is already superseded in that transaction), so without the
+      // advisory lock the other attorney's claim would pass the check and
+      // commit; with it, the claim waits and then answers conflict.
+      const qin = attorney({
+        name: "Qin Synthetic",
+        profileState: "applicant",
+        ready: false,
+      });
+      const hidden = uid();
+      const held1 = spawnPsql(
+        heldRequest(
+          "r5-sn-held-withdrawn",
+          null,
+          null,
+          [
+            `insert into public.licenses (id, attorney_id, jurisdiction_id, license_number) values ('${hidden}', '${qin.profile}', '${A}', 'SYN-R5-SN-HIDDEN');`,
+            `update public.licenses set withdrawn_at = now() where id = '${hidden}';`,
+            `insert into public.attorney_claim_withdrawals (attorney_id, license_id, withdrawn_at) values ('${qin.profile}', '${hidden}', now());`,
+          ],
+          2,
+        ),
+      );
+      await sleeping("r5-sn-held-withdrawn");
+      let started = Date.now();
+      assert.equal(
+        asUser(pia, SAVE_LICENCE(A, "SYN-R5-SN-HIDDEN")),
+        "conflict",
+      );
+      assert.ok(Date.now() - started >= 1000, "the claim waited");
+      const done1 = await held1;
+      assert.equal(done1.status, 0, done1.stderr);
+      assert.equal(
+        sql(
+          "select string_agg(attorney_id::text || ':' || (withdrawn_at is not null)::text, ',') from public.licenses where license_number = 'SYN-R5-SN-HIDDEN';",
+        ),
+        `${qin.profile}:true`,
+      );
+      // Concurrency 2: another attorney's new claim, still open.
+      const rae = attorney({
+        name: "Rae Synthetic",
+        profileState: "applicant",
+        ready: false,
+      });
+      const held2 = spawnPsql(
+        heldRequest(
+          "r5-sn-held-claim",
+          "authenticated",
+          rae.auth,
+          [SAVE_LICENCE(A, "SYN-R5-SN-RACE")],
+          2,
+        ),
+      );
+      await sleeping("r5-sn-held-claim");
+      started = Date.now();
+      assert.equal(asUser(pia, SAVE_LICENCE(A, "SYN-R5-SN-RACE")), "conflict");
+      assert.ok(Date.now() - started >= 1000, "the claim waited");
+      const done2 = await held2;
+      assert.equal(done2.status, 0, done2.stderr);
+      assert.deepEqual(outputLines(done2), ["applied"]);
+      assert.equal(
+        sql(
+          "select string_agg(attorney_id::text, ',') from public.licenses where license_number = 'SYN-R5-SN-RACE';",
+        ),
+        rae.profile,
+      );
+      // Concurrency 3: a same-number correction, still open.
+      const sam = attorney({
+        name: "Sam Synthetic",
+        profileState: "under_review",
+        licences: [[A, { evidence: false, status: null }]],
+        ready: false,
+      });
+      const [samFlagged] = sam.licences;
+      flagAndReturn(sam, [samFlagged]);
+      const samNumber = numberOf(samFlagged);
+      const held3 = spawnPsql(
+        heldRequest(
+          "r5-sn-held-correction",
+          "authenticated",
+          sam.auth,
+          [
+            REPLACE_LICENCE(
+              samFlagged,
+              versionOf("licenses", samFlagged),
+              A,
+              samNumber,
+            ),
+          ],
+          2,
+        ),
+      );
+      await sleeping("r5-sn-held-correction");
+      started = Date.now();
+      assert.equal(asUser(pia, SAVE_LICENCE(A, samNumber)), "conflict");
+      assert.ok(Date.now() - started >= 1000, "the claim waited");
+      const done3 = await held3;
+      assert.equal(done3.status, 0, done3.stderr);
+      assert.deepEqual(outputLines(done3), ["applied"]);
+      assert.equal(
+        sql(
+          `select string_agg(distinct attorney_id::text, ',') || '|' || count(*)::text || '|' || count(withdrawn_at)::text from public.licenses where jurisdiction_id = '${A}' and license_number = ${lit(samNumber)};`,
+        ),
+        `${sam.profile}|2|1`,
+      );
+      assert.equal(
+        count("licenses", `attorney_id = '${pia.profile}'`),
+        2,
+        "Pia holds only her own two claims",
+      );
+      world.pia = { ...pia, own: piaOwn };
+    },
+  );
+
+  await check(
+    "SN-4 two claims that are not withdrawn never share a jurisdiction and number: the owner role's second live row for the same attorney is refused by the partial unique index (23505), the attorney's new claim and the revision of an unreviewed claim to the corrected claim's number answer conflict, and a withdrawn claim and the holder's live claim with that number coexist",
+    () => {
+      const { A } = world;
+      const nia = world.nia;
+      const oli = world.oli;
+      const result = psql(
+        `insert into public.licenses (attorney_id, jurisdiction_id, license_number) values ('${nia.profile}', '${A}', ${lit(nia.number)});`,
+      );
+      assert.notEqual(result.status, 0);
+      assert.equal(sqlstateOf(result.stderr), "23505");
+      assert.match(
+        result.stderr,
+        /licenses_jurisdiction_license_number_unwithdrawn_key/,
+      );
+      assert.equal(asUser(nia, SAVE_LICENCE(A, nia.number)), "conflict");
+      assert.equal(asUser(nia, SAVE_LICENCE(A, "SYN-R5-SN-NIA-2")), "applied");
+      const second = sql(
+        "select id from public.licenses where license_number = 'SYN-R5-SN-NIA-2';",
+      );
+      assert.equal(
+        asUser(
+          nia,
+          SAVE_LICENCE(A, nia.number, second, versionOf("licenses", second)),
+        ),
+        "conflict",
+      );
+      assert.equal(asUser(oli, SAVE_LICENCE(A, oli.number)), "conflict");
+      for (const number of [nia.number, oli.number]) {
+        assert.equal(
+          sql(
+            `select count(*)::text || '|' || count(withdrawn_at)::text from public.licenses where jurisdiction_id = '${A}' and license_number = ${lit(number)};`,
+          ),
+          "2|1",
+          number,
+        );
+      }
+    },
+  );
+
+  await check(
+    "SN-5 rejoin detection is unchanged: another applicant's exact copy of a removed profile's licence number (live or withdrawn) is refused as conflict before anything is written and opens nothing; a variant of the declined applicant's withdrawn number still matches nothing, while a variant of a removed profile's live number still opens one rejoin review naming that licence; an attorney's reuse of their own number (the same-number correction, a withdrawn number added again) opens none",
+    () => {
+      const { A } = world;
+      const pia = world.pia;
+      const ray = attorney({
+        name: "Ray Synthetic",
+        profileState: "removed",
+        licences: [[A]],
+        ready: false,
+      });
+      const [rayLicence] = ray.licences;
+      const tod = attorney({
+        name: "Tod Synthetic",
+        profileState: "under_review",
+        licences: [[A, { evidence: false, status: null }], [A]],
+        ready: false,
+      });
+      const [todWrong] = tod.licences;
+      flagAndReturn(tod, [todWrong]);
+      assert.equal(
+        asUser(
+          tod,
+          WITHDRAW("license", todWrong, versionOf("licenses", todWrong)),
+        ),
+        "applied",
+      );
+      assert.equal(
+        asUser(tod, "select public.attorney_submit_application();"),
+        "applied",
+      );
+      assert.equal(
+        asUser(world.verifier, DECLINE(tod, "Synthetic: not approved.")),
+        "applied",
+      );
+      assert.equal(stageOf(tod), "removed");
+      const variant = (number) => number.toLowerCase().replaceAll("-", " ");
+      const writes = count("audit_events");
+      for (const number of [numberOf(rayLicence), numberOf(todWrong)]) {
+        assert.equal(asUser(pia, SAVE_LICENCE(A, number)), "conflict", number);
+      }
+      assert.equal(count("audit_events"), writes);
+      assert.equal(rejoinReviews(pia), 0);
+      assert.equal(
+        asUser(pia, SAVE_LICENCE(A, variant(numberOf(todWrong)))),
+        "applied",
+      );
+      assert.equal(rejoinReviews(pia), 0);
+      assert.equal(
+        asUser(pia, SAVE_LICENCE(A, variant(numberOf(rayLicence)))),
+        "applied",
+      );
+      assert.equal(rejoinReviews(pia), 1);
+      assert.equal(
+        sql(
+          `select evidence_reference ->> 'removed_license_id' from public.reconciliation_exceptions where exception_type = 'rejoin_review' and source_id = '${pia.profile}';`,
+        ),
+        rayLicence,
+      );
+      for (const who of [world.nia, world.oli]) {
+        assert.equal(rejoinReviews(who), 0);
+        assert.equal(
+          sql(
+            `select coalesce(public.attorney_rejoin_detect('${who.profile}')::text, 'none');`,
+          ),
+          "none",
+        );
+      }
+    },
+  );
+
+  await check(
+    "SN-6 the exclusivity check decides only on a fresh read: a claim write under REPEATABLE READ or SERIALIZABLE (a snapshot that may be older than the lock; the serializable checks do not cover writes made at READ COMMITTED) answers serialization_failure (40001) and writes nothing, while the same writes under READ COMMITTED are decided as usual (applied; conflict for another attorney's number)",
+    () => {
+      const { A } = world;
+      const pia = world.pia;
+      const under = (level, number) => {
+        const result = psql(
+          [
+            `begin isolation level ${level};`,
+            ...sessionLines("authenticated", pia.auth),
+            SAVE_LICENCE(A, number),
+            "commit;",
+            "",
+          ].join("\n"),
+        );
+        return result.status === 0
+          ? outputLines(result).at(-1)
+          : `ERROR ${sqlstateOf(result.stderr)}`;
+      };
+      const writes = count("audit_events");
+      for (const level of ["repeatable read", "serializable"]) {
+        assert.equal(under(level, "SYN-R5-SN-ISO"), "ERROR 40001", level);
+        assert.equal(
+          under(level, world.nia.number),
+          "ERROR 40001",
+          `${level} (another attorney's number)`,
+        );
+      }
+      assert.equal(count("licenses", "license_number = 'SYN-R5-SN-ISO'"), 0);
+      assert.equal(count("audit_events"), writes);
+      assert.equal(under("read committed", "SYN-R5-SN-ISO"), "applied");
+      assert.equal(under("read committed", world.nia.number), "conflict");
+    },
+  );
+}
+
 async function main() {
   try {
     startCluster();
@@ -3015,6 +3890,8 @@ async function main() {
     await identityChecks();
     // DEV-001 (pass 16a corrections).
     await correctionFollowUpChecks();
+    // DEV-001 (pass 16d).
+    await sameNumberChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;
