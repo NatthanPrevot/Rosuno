@@ -699,3 +699,13 @@
 .rz.cx > .cx-shell:has(> .rz.cx) > .cx-nav {
   display: none;
 }
+/* The not-found and error boundaries draw the whole site frame of their own; inside the client layout's shell they
+   are shown as before, without the shell's header, footer and navigation around them. */
+.rz.rz-site:has(.rz.rz-site) > .app-scroll > .rz-site-header,
+.rz.rz-site:has(.rz.rz-site) > .app-scroll > [data-rz="site.footer"],
+.rz.rz-site:has(.rz.rz-site) .cx-shell > .cx-nav {
+  display: none;
+}
+.rz.rz-site:has(.rz.rz-site) .cx-shell {
+  display: block;
+}
