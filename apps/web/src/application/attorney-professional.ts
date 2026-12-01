@@ -20,6 +20,16 @@
 // recorded Eligibility determinations, and marketplace and scheduling
 // readiness apart; this page becomes the source of none of them.
 //
+// DEV-001 release 5 (the owner's directive of 2026-11-30): an under-review
+// profile may change its headline and biography (its display name and years
+// of experience stay as submitted); an approved profile may add a licence
+// or insurance claim (never revise one), which review staff then verify; an
+// applicant whose claim review staff flagged (its latest evidence records a
+// discrepancy) may withdraw it or replace it with a corrected claim, and the
+// flagged claim, its evidence and its withdrawal stay on the record; and one
+// insurance policy may be added for several licensed jurisdictions at once,
+// one claim per jurisdiction through the same write.
+//
 // Every change is one call of one attorney write function through the
 // request's own authenticated session (P3-904). The checks below decide what
 // the page tells the attorney before anything is sent; the database function
@@ -53,6 +63,7 @@ import {
   isTimestamp,
   PROFILE_STATES,
   isUuid,
+  readClaimWithdrawal,
   readExact,
   readInsurance,
   readJurisdiction,
@@ -89,6 +100,9 @@ export type AttorneyProfessionalReads = {
   readonly applicationHistory: () => Promise<RowsResult>;
   // DEV-001 release 4 (20261209010000): attorney_listing_readiness()
   readonly listingReadiness: () => Promise<RowsResult>;
+  // DEV-001 release 5 (20261210020000): the caller's own claim withdrawals,
+  // under their own row policy.
+  readonly claimWithdrawalsOf?: (attorneyId: string) => Promise<RowsResult>;
 };
 
 export type ProfileDetails = {
@@ -147,8 +161,10 @@ export type AttorneyProfessionalWrites = {
   // In the applicant stage all four fields change; in the approved stage
   // only the presentation fields do, and years of experience must be the
   // reviewed value unchanged.
+  // DEV-001 release 5: and under_review, where only the headline and
+  // biography change (the display name and years must be as recorded).
   readonly saveProfileDetails: (
-    expectedStage: "applicant" | "approved",
+    expectedStage: "applicant" | "under_review" | "approved",
     details: ProfileDetails,
   ) => Promise<WriteAnswer>;
   // A null id and null version add a claim (the database generates its id,
@@ -174,6 +190,23 @@ export type AttorneyProfessionalWrites = {
     expectedUpdatedAt: string,
   ) => Promise<WriteAnswer>;
   readonly submitApplication: () => Promise<WriteAnswer>;
+  // DEV-001 release 5 (20261210020000): withdraw one of the applicant's own
+  // flagged claims, or replace it with a corrected one, at the version read.
+  readonly withdrawFlaggedClaim?: (
+    kind: "license" | "insurance",
+    recordId: string,
+    expectedUpdatedAt: string,
+  ) => Promise<WriteAnswer>;
+  readonly replaceFlaggedLicense?: (
+    licenseId: string,
+    expectedUpdatedAt: string,
+    claim: LicenseClaim,
+  ) => Promise<WriteAnswer>;
+  readonly replaceFlaggedInsurance?: (
+    recordId: string,
+    expectedUpdatedAt: string,
+    claim: InsuranceClaim,
+  ) => Promise<WriteAnswer>;
 };
 
 export type AttorneyProfessionalSources = {
@@ -192,6 +225,13 @@ export type AttorneyProfessionalSources = {
 export type ClaimVerification =
   "awaiting_review" | "source_checked" | "needs_attention";
 
+// DEV-001 release 5: a claim the applicant withdrew after a flag (and the
+// corrected claim that replaced it, if any).
+export type ClaimWithdrawalView = {
+  readonly withdrawnAt: string;
+  readonly replacementId: string | null;
+};
+
 export type LicenseView = {
   readonly id: string;
   readonly jurisdictionId: string;
@@ -207,6 +247,16 @@ export type LicenseView = {
   // MVP-001 S11 (MB section 22): the licence's jurisdiction is on the
   // waitlist (not open yet; no marketplace visibility there).
   readonly waitlist: boolean;
+  // DEV-001 release 5: the jurisdiction is restricted or suspended (closed
+  // to the marketplace like the waitlist, but not "not open yet").
+  readonly paused?: boolean;
+  // DEV-001 release 5: withdrawn after a flag; the claim it corrected; and
+  // whether the applicant may correct or withdraw it now.
+  readonly withdrawal?: ClaimWithdrawalView | null;
+  readonly replacesId?: string | null;
+  readonly correctable?: boolean;
+  // The record's version as read (a correction names it).
+  readonly updatedAt?: string;
 };
 
 export type InsuranceView = {
@@ -227,6 +277,11 @@ export type InsuranceView = {
   readonly coverageUntil: string;
   readonly verification: ClaimVerification;
   readonly editable: boolean;
+  // DEV-001 release 5 (see LicenseView).
+  readonly withdrawal?: ClaimWithdrawalView | null;
+  readonly replacesId?: string | null;
+  readonly correctable?: boolean;
+  readonly updatedAt?: string;
 };
 
 export type AuthorisationView = {
@@ -274,8 +329,14 @@ export type ProfessionalSetupView =
       readonly canSubmit: boolean;
       // Ordinary presentation fields stay editable once approved; years of
       // experience is a reviewed claim and changes only before submission.
+      // DEV-001 release 5: under review the headline and biography are
+      // editable too, the display name is not.
       readonly detailsEditable: boolean;
       readonly yearsEditable: boolean;
+      readonly nameEditable?: boolean;
+      // DEV-001 release 5: a new licence or insurance claim may be added
+      // (the applicant stage, or approved).
+      readonly canAddClaims?: boolean;
       readonly hasLicenseClaim: boolean;
       readonly details: {
         readonly displayName: string;
@@ -904,6 +965,30 @@ export async function resolveProfessionalSetup(
     ) {
       return UNAVAILABLE;
     }
+    // DEV-001 release 5: the claims withdrawn after a flag (own row policy).
+    const withdrawals =
+      reads.claimWithdrawalsOf === undefined
+        ? []
+        : ownedRows(
+            await attempt(() => reads.claimWithdrawalsOf!(profile.id)),
+            readClaimWithdrawal,
+            profile.id,
+          );
+    if (withdrawals === null) {
+      return UNAVAILABLE;
+    }
+    const withdrawalOf = (recordId: string): ClaimWithdrawalView | null => {
+      const found = withdrawals.find((entry) => entry.recordId === recordId);
+      return found === undefined
+        ? null
+        : Object.freeze({
+            withdrawnAt: found.withdrawnAt,
+            replacementId: found.replacementId,
+          });
+    };
+    const replacedBy = (recordId: string) =>
+      withdrawals.find((entry) => entry.replacementId === recordId)?.recordId ??
+      null;
     // DEV-001 release 4 (pass 15c): jurisdictions by the name people read.
     const jurisdictionNames = new Map(jurisdictions.map((j) => [j.id, j.name]));
     // MVP-001 S11 (MB section 22): the jurisdictions on the waitlist, from
@@ -918,6 +1003,23 @@ export async function resolveProfessionalSetup(
         ]);
         const id = fields?.get("id");
         return fields?.get("lifecycle_state") === "waitlist" && isUuid(id)
+          ? [id]
+          : [];
+      }),
+    );
+    // DEV-001 release 5: restricted or suspended jurisdictions (closed to
+    // the marketplace, from the same lifecycle state).
+    const paused = new Set(
+      (jurList ?? []).flatMap((row) => {
+        const fields = readExact(row, [
+          "id",
+          "code",
+          "name",
+          "lifecycle_state",
+        ]);
+        const id = fields?.get("id");
+        const state = fields?.get("lifecycle_state");
+        return (state === "restricted" || state === "suspended") && isUuid(id)
           ? [id]
           : [];
       }),
@@ -939,9 +1041,18 @@ export async function resolveProfessionalSetup(
       stage: profile.state,
       editable,
       canSubmit: editable,
-      detailsEditable: editable || profile.state === "approved",
+      // DEV-001 release 5: and under review (headline and biography only).
+      detailsEditable:
+        editable ||
+        profile.state === "approved" ||
+        profile.state === "under_review",
       yearsEditable: editable,
-      hasLicenseClaim: licenses.length > 0,
+      nameEditable: profile.state !== "under_review",
+      canAddClaims: editable || profile.state === "approved",
+      // DEV-001 release 5: a withdrawn claim no longer counts as on file.
+      hasLicenseClaim: licenses.some(
+        (license) => withdrawalOf(license.id) === null,
+      ),
       details: Object.freeze({
         displayName: shown(profile.displayName),
         headline: shown(profile.headline),
@@ -952,6 +1063,7 @@ export async function resolveProfessionalSetup(
         licenses.map((license) => {
           const verification =
             licenseFlags.get(license.id) ?? "awaiting_review";
+          const withdrawal = withdrawalOf(license.id);
           return Object.freeze({
             id: license.id,
             jurisdictionId: license.jurisdictionId,
@@ -967,6 +1079,14 @@ export async function resolveProfessionalSetup(
               verification === "awaiting_review" &&
               license.reportedStatus === null,
             waitlist: waitlisted.has(license.jurisdictionId),
+            paused: paused.has(license.jurisdictionId),
+            withdrawal,
+            replacesId: replacedBy(license.id),
+            correctable:
+              editable &&
+              withdrawal === null &&
+              verification === "needs_attention",
+            updatedAt: license.updatedAt,
           });
         }),
       ),
@@ -996,6 +1116,14 @@ export async function resolveProfessionalSetup(
             coverageUntil: shown(record.coverageUntil),
             verification,
             editable: editable && verification === "awaiting_review",
+            // DEV-001 release 5 (see the licences above).
+            withdrawal: withdrawalOf(record.id),
+            replacesId: replacedBy(record.id),
+            correctable:
+              editable &&
+              withdrawalOf(record.id) === null &&
+              verification === "needs_attention",
+            updatedAt: record.updatedAt,
           });
         }),
       ),
@@ -1302,12 +1430,30 @@ export async function saveProfileDetails(
     ) {
       return invalid(collected.errors);
     }
-    const writable = await writableOf(sources, ["applicant", "approved"]);
+    // DEV-001 release 5: and under review (headline and biography only).
+    const writable = await writableOf(sources, [
+      "applicant",
+      "under_review",
+      "approved",
+    ]);
     if (!("context" in writable)) {
       return writable;
     }
     const { context, writes } = writable;
-    const presentationOnly = context.profile.state === "approved";
+    const underReview = context.profile.state === "under_review";
+    const presentationOnly =
+      context.profile.state === "approved" || underReview;
+    if (
+      underReview &&
+      formData.getAll("display_name").length > 0 &&
+      displayName !== context.profile.displayName
+    ) {
+      return invalid({
+        display_name: [
+          "Your name can't be changed while Rosuno reviews your application.",
+        ],
+      });
+    }
     const yearsSubmitted = formData.getAll("years_experience").length > 0;
     if (
       presentationOnly &&
@@ -1321,7 +1467,8 @@ export async function saveProfileDetails(
       });
     }
     const details: ProfileDetails = Object.freeze({
-      display_name: displayName,
+      // DEV-001 release 5: under review the recorded name, unchanged.
+      display_name: underReview ? context.profile.displayName : displayName,
       headline,
       bio,
       years_experience: presentationOnly
@@ -1331,7 +1478,11 @@ export async function saveProfileDetails(
     return stateOf(
       await writeOnce(() =>
         writes.saveProfileDetails(
-          presentationOnly ? "approved" : "applicant",
+          underReview
+            ? "under_review"
+            : presentationOnly
+              ? "approved"
+              : "applicant",
           details,
         ),
       ),
@@ -1433,7 +1584,12 @@ export async function saveLicenseClaim(
     if (recordField !== "" && recordId === null) {
       return UNAVAILABLE;
     }
-    const writable = await writableOf(sources);
+    // DEV-001 release 5: an approved attorney may add a licence (never
+    // revise one); a revision stays with the applicant stage.
+    const writable = await writableOf(
+      sources,
+      recordId === null ? ["applicant", "approved"] : ["applicant"],
+    );
     if (!("context" in writable)) {
       return writable;
     }
@@ -1596,8 +1752,40 @@ function insuranceClaimOf(
   });
 }
 
+// DEV-001 release 5: one new policy for several jurisdictions at once: at
+// most this many, each chosen once.
+export const INSURANCE_JURISDICTIONS_AT_ONCE = 20;
+
+// The jurisdictions one new policy is added for (one or more of the allowed
+// ones, each once), or a field error.
+function insuranceJurisdictionsOf(
+  formData: FormData,
+  allowed: readonly string[],
+): readonly string[] | ProfessionalActionState {
+  const chosen = formData.getAll("jurisdiction_id");
+  const message = "Choose where the cover applies.";
+  if (
+    chosen.length === 0 ||
+    chosen.length > INSURANCE_JURISDICTIONS_AT_ONCE ||
+    chosen.some(
+      (value) => typeof value !== "string" || !allowed.includes(value),
+    )
+  ) {
+    return invalid({ jurisdiction_id: [message] });
+  }
+  const ids = chosen as string[];
+  if (new Set(ids).size !== ids.length) {
+    return invalid({ jurisdiction_id: [message] });
+  }
+  return Object.freeze([...ids]);
+}
+
 // Adds an insurance claim or revises one of the attorney's own unreviewed
-// insurance claims.
+// insurance claims. DEV-001 release 5: a new policy may name several of the
+// attorney's jurisdictions; each becomes its own claim through the same
+// write, in the order chosen, stopping at the first that is not saved (the
+// claims already saved are kept and say so); an approved attorney may add a
+// policy, never revise one.
 export async function saveInsuranceClaim(
   sources: AttorneyProfessionalSources,
   formData: unknown,
@@ -1611,7 +1799,10 @@ export async function saveInsuranceClaim(
     if (recordField !== "" && recordId === null) {
       return UNAVAILABLE;
     }
-    const writable = await writableOf(sources);
+    const writable = await writableOf(
+      sources,
+      recordId === null ? ["applicant", "approved"] : ["applicant"],
+    );
     if (!("context" in writable)) {
       return writable;
     }
@@ -1619,6 +1810,47 @@ export async function saveInsuranceClaim(
     const jurisdictions = await jurisdictionIdsOf(provisioning);
     if (jurisdictions === null) {
       return UNAVAILABLE;
+    }
+    if (recordId === null) {
+      const chosen = insuranceJurisdictionsOf(formData, jurisdictions);
+      if ("status" in chosen) {
+        return chosen;
+      }
+      // The policy's own fields, read once (with the first jurisdiction).
+      const fields = new FormData();
+      for (const [name, value] of formData.entries()) {
+        if (name !== "jurisdiction_id") {
+          fields.append(name, value);
+        }
+      }
+      fields.set("jurisdiction_id", chosen[0]);
+      const claim = insuranceClaimOf(fields, jurisdictions);
+      if ("status" in claim) {
+        return claim;
+      }
+      const saved: string[] = [];
+      for (const jurisdiction of chosen) {
+        const state = stateOf(
+          await writeOnce(() =>
+            writable.writes.saveInsurance(
+              null,
+              null,
+              Object.freeze({ ...claim, jurisdiction_id: jurisdiction }),
+            ),
+          ),
+        );
+        if (state.status !== "saved") {
+          return saved.length === 0
+            ? state
+            : invalid({
+                submit: [
+                  `Saved for ${saved.length} of ${chosen.length} jurisdictions. The rest weren't saved: refresh the page to see what's on file, then add the policy again for the others.`,
+                ],
+              });
+        }
+        saved.push(jurisdiction);
+      }
+      return SAVED;
     }
     const claim = insuranceClaimOf(formData, jurisdictions);
     if ("status" in claim) {
@@ -1657,6 +1889,121 @@ export async function saveInsuranceClaim(
         writable.writes.saveInsurance(recordId, expectedUpdatedAt, claim),
       ),
     );
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// DEV-001 release 5: correcting a flagged claim
+// ---------------------------------------------------------------------------
+
+export const CLAIM_CORRECTION_INTENTS = Object.freeze([
+  "withdraw",
+  "replace",
+] as const);
+
+// Withdraws one of the applicant's own flagged licence or insurance claims
+// (its latest evidence records a discrepancy), or replaces it with a
+// corrected claim under the claim form's own rules. The flagged claim, its
+// evidence and its withdrawal stay on the record; the database decides
+// again on locked rows (applicant stage, the caller's own claim, flagged,
+// not yet withdrawn, at the version read).
+export async function correctFlaggedClaim(
+  sources: AttorneyProfessionalSources,
+  formData: unknown,
+): Promise<ProfessionalActionState> {
+  try {
+    if (!(formData instanceof FormData)) {
+      return UNAVAILABLE;
+    }
+    const kind = single(formData, "kind");
+    const intent = single(formData, "intent");
+    const recordId = recordIdOf(formData);
+    if (
+      (kind !== "license" && kind !== "insurance") ||
+      !isOneOf(CLAIM_CORRECTION_INTENTS, intent) ||
+      recordId === null
+    ) {
+      return UNAVAILABLE;
+    }
+    const writable = await writableOf(sources);
+    if (!("context" in writable)) {
+      return writable;
+    }
+    const { context, reads, provisioning, writes } = writable;
+    const attorneyId = context.profile.id;
+    const own =
+      kind === "license"
+        ? ownedRows(
+            await attempt(() => reads.licensesOf(attorneyId)),
+            readLicense,
+            attorneyId,
+          )
+        : ownedRows(
+            await attempt(() => reads.insuranceOf(attorneyId)),
+            readInsurance,
+            attorneyId,
+          );
+    if (own === null) {
+      return UNAVAILABLE;
+    }
+    const before = own.find((record) => record.id === recordId) ?? null;
+    if (before === null) {
+      return DENIED;
+    }
+    const flags = await evidenceStatusOf(provisioning, kind, [recordId]);
+    const withdrawn =
+      reads.claimWithdrawalsOf === undefined
+        ? []
+        : ownedRows(
+            await attempt(() => reads.claimWithdrawalsOf!(attorneyId)),
+            readClaimWithdrawal,
+            attorneyId,
+          );
+    if (flags === null || withdrawn === null) {
+      return UNAVAILABLE;
+    }
+    if (
+      flags.get(recordId) !== "needs_attention" ||
+      withdrawn.some((entry) => entry.recordId === recordId)
+    ) {
+      return LOCKED;
+    }
+    if (intent === "withdraw") {
+      const withdraw = writes.withdrawFlaggedClaim;
+      return withdraw === undefined
+        ? UNAVAILABLE
+        : stateOf(
+            await writeOnce(() => withdraw(kind, recordId, before.updatedAt)),
+          );
+    }
+    const jurisdictions = await jurisdictionIdsOf(provisioning);
+    if (jurisdictions === null) {
+      return UNAVAILABLE;
+    }
+    if (kind === "license") {
+      const claim = licenseClaimOf(formData, jurisdictions);
+      if ("status" in claim) {
+        return claim;
+      }
+      const replace = writes.replaceFlaggedLicense;
+      return replace === undefined
+        ? UNAVAILABLE
+        : stateOf(
+            await writeOnce(() => replace(recordId, before.updatedAt, claim)),
+          );
+    }
+    const claim = insuranceClaimOf(formData, jurisdictions);
+    if ("status" in claim) {
+      return claim;
+    }
+    const replace = writes.replaceFlaggedInsurance;
+    return replace === undefined
+      ? UNAVAILABLE
+      : stateOf(
+          await writeOnce(() => replace(recordId, before.updatedAt, claim)),
+        );
   } catch {
     return UNAVAILABLE;
   }

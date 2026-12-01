@@ -237,6 +237,11 @@ test("M4-I2. the attorney write port calls exactly one fixed write function per 
     "requestPracticeArea",
     "changePracticeAreaRequest",
     "submitApplication",
+    // DEV-001 release 5 (20261210020000): a flagged claim's withdrawal and
+    // replacement, each one fixed write function (asserted below).
+    "withdrawFlaggedClaim",
+    "replaceFlaggedLicense",
+    "replaceFlaggedInsurance",
   ]);
   const claim = {
     jurisdiction_id: ID(5),
@@ -277,6 +282,22 @@ test("M4-I2. the attorney write port calls exactly one fixed write function per 
     "2026-11-04T12:00:00.000000+00:00",
   );
   await writes.submitApplication();
+  // DEV-001 release 5: the corrections name the record and its version.
+  await writes.withdrawFlaggedClaim(
+    "license",
+    ID(7),
+    "2026-11-04T12:00:00.000000+00:00",
+  );
+  await writes.replaceFlaggedLicense(
+    ID(7),
+    "2026-11-04T12:00:00.000000+00:00",
+    claim,
+  );
+  await writes.replaceFlaggedInsurance(
+    ID(8),
+    "2026-11-04T12:00:00.000000+00:00",
+    insurance,
+  );
   assert.deepEqual(log, [
     [
       [
@@ -363,6 +384,51 @@ test("M4-I2. the attorney write port calls exactly one fixed write function per 
       ],
     ],
     [["rpc", "attorney_submit_application", {}]],
+    [
+      [
+        "rpc",
+        "attorney_withdraw_flagged_claim",
+        {
+          p_kind: "license",
+          p_record_id: ID(7),
+          p_expected_updated_at: "2026-11-04T12:00:00.000000+00:00",
+        },
+      ],
+    ],
+    [
+      [
+        "rpc",
+        "attorney_replace_flagged_license",
+        {
+          p_license_id: ID(7),
+          p_expected_updated_at: "2026-11-04T12:00:00.000000+00:00",
+          p_jurisdiction_id: ID(5),
+          p_license_number: "SYN-1",
+          p_license_type: null,
+          p_effective_from: null,
+          p_effective_until: null,
+        },
+      ],
+    ],
+    [
+      [
+        "rpc",
+        "attorney_replace_flagged_insurance",
+        {
+          p_record_id: ID(8),
+          p_expected_updated_at: "2026-11-04T12:00:00.000000+00:00",
+          p_jurisdiction_id: ID(5),
+          p_carrier_name: "Synthetic",
+          p_policy_reference: null,
+          p_coverage_type: null,
+          p_per_occurrence_limit_minor: 100,
+          p_aggregate_limit_minor: null,
+          p_currency_code: "XTS",
+          p_coverage_from: null,
+          p_coverage_until: null,
+        },
+      ],
+    ],
   ]);
   // No request client: no port. A slow or throwing client: unreadable.
   assert.equal(

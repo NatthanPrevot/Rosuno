@@ -26,6 +26,11 @@
 // permits (or in another currency) stays listed apart, still withdrawable.
 // Wherever the platform has not set something up, the design's "Not
 // available yet" says why.
+//
+// DEV-001 release 5 (the owner's directive of 2026-11-30): an applicant or
+// an attorney under review may prepare fees here; the page says that
+// clients see them only once the application is approved and the profile
+// is listed (the public reads show offers only for a listed attorney).
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -299,6 +304,13 @@ export default async function AttorneyOffersPage() {
         current: "/attorney/offers",
       }}
     >
+      {view.stage === "approved" ? null : (
+        <Alert tone="information" title="Prepare your fees now">
+          Clients see your fees only once Rosuno approves your application and
+          your profile is listed. Until then they&apos;re saved for you and
+          shown to no one.
+        </Alert>
+      )}
       {settable === null || currency === null ? (
         <div className="w-offer aw-offer2">
           <section
@@ -313,7 +325,7 @@ export default async function AttorneyOffersPage() {
             <NotAvailableYet
               reason={
                 options === null
-                  ? "you can set your fees once your attorney profile is approved."
+                  ? "fees can't be set for this account right now."
                   : !options.configured
                     ? "Rosuno hasn’t set up consultation lengths and types yet, so fees can’t be set."
                     : "no currency is set up for your licensed jurisdictions yet, so fees can’t be set."

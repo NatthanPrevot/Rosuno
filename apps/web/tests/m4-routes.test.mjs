@@ -103,6 +103,7 @@ export const recordFinding = action, recordUnavailableSource = action, recordDis
 export const recordEvidence = action, requestInformation = action;
 export const openArtifact = action;
 export const uploadPhoto = action, removePhoto = action, decidePhoto = action;
+export const correctClaim = action;
 `;
 
 const directory = mkdtempSync(join(tmpdir(), "rosuno-p3-003-"));
@@ -170,6 +171,10 @@ write(
     "../../../src/presentation/attorney-profile.tsx": target(
       "attorney-profile.mjs",
     ),
+    // DEV-001 release 5: the withdrawal of a flagged claim confirms in the
+    // design's dialog.
+    "../../../src/presentation/confirm-dialog.tsx":
+      target("confirm-dialog.mjs"),
   }),
 );
 write(
@@ -731,7 +736,7 @@ test("M4-R2. under review, the application is shown read-only with each claim's 
   assert.ok(
     licences.text.includes("Licensing authority status: synthetic-active"),
   );
-  for (const step of ["practice-areas", "insurance", "about"]) {
+  for (const step of ["practice-areas", "insurance"]) {
     const page = await render(
       attorneyPage,
       attorneySources(w, me.authId),
@@ -739,6 +744,25 @@ test("M4-R2. under review, the application is shown read-only with each claim's 
     );
     assert.equal(page.html.includes("<form"), false, step);
   }
+  // DEV-001 release 5 (owner decision register row 31): under review the
+  // About you step keeps one form, the editor, which posts the headline and
+  // biography only: the name is shown as submitted and never sent, and
+  // years of experience is not offered.
+  const about = await render(
+    attorneyPage,
+    attorneySources(w, me.authId),
+    STEP("about"),
+  );
+  assert.equal(about.html.split("<form").length - 1, 1);
+  assert.ok(about.html.includes('name="headline"'));
+  assert.ok(about.html.includes('name="bio"'));
+  assert.equal(about.html.includes('name="display_name"'), false);
+  assert.equal(about.html.includes('name="years_experience"'), false);
+  assert.ok(
+    about.text.includes(
+      "Your name stays as submitted while Rosuno reviews your application.",
+    ),
+  );
   // An approved stage is labeled as a stage only.
   w.attorney_profiles[0].profile_state = "approved";
   const approved = await render(

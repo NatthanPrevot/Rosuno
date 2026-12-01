@@ -292,9 +292,9 @@ async function statusReadsOf(stage: Stage): Promise<StatusReads> {
     resolveListingReadiness(ATTORNEY_PROFESSIONAL_SOURCES),
   ]);
   // DEV-001 pass 15c: the schedule at every stage (an applicant may set
-  // weekly hours and time off); the offers once approved.
+  // weekly hours and time off). DEV-001 release 5: and the offers.
   const [offers, schedule] = await Promise.all([
-    stage === "approved" ? resolveAttorneyOffers(OFFER_SOURCES) : null,
+    resolveAttorneyOffers(OFFER_SOURCES),
     resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES),
   ]);
   return { setup, areas, history, offers, schedule, readiness };
@@ -726,18 +726,18 @@ function StatusPage({
           name="Setup"
           title="Fees and weekly hours"
           pill={
-            !approved ? (
-              <StatusPill tone="neutral">Fees after approval</StatusPill>
-            ) : feesDone && hoursDone ? (
+            feesDone && hoursDone ? (
               <StatusPill tone="success">Complete</StatusPill>
             ) : (
-              <StatusPill tone="warning">To do</StatusPill>
+              <StatusPill tone={approved ? "warning" : "neutral"}>
+                {approved ? "To do" : "Can be prepared now"}
+              </StatusPill>
             )
           }
           note={
             approved
               ? "Clients can book once your fees are set; scheduled requests also need weekly hours."
-              : "You can set your weekly hours and time off now. Fees open once your application is approved."
+              : "You can set your fees, weekly hours and time off now. Clients see none of it until your application is approved and your profile is listed."
           }
         >
           <RecordRow
@@ -745,22 +745,22 @@ function StatusPage({
             detail={
               approved
                 ? undefined
-                : "Fees can be set once Rosuno approves your application."
+                : "Available now: shown to clients only once you're approved and listed."
             }
             action={
-              approved && !feesDone ? (
+              !feesDone ? (
                 <Action href="/attorney/offers">Set fees</Action>
               ) : undefined
             }
             pill={
-              !approved ? (
-                <StatusPill tone="neutral">After approval</StatusPill>
-              ) : offers === null || offers.status !== "ready" ? (
+              offers === null || offers.status !== "ready" ? (
                 <StatusPill tone="neutral">Can&apos;t be checked</StatusPill>
               ) : feesDone ? (
                 <StatusPill tone="success">Done</StatusPill>
               ) : (
-                <StatusPill tone="warning">To do</StatusPill>
+                <StatusPill tone={approved ? "warning" : "neutral"}>
+                  {approved ? "To do" : "Not set yet"}
+                </StatusPill>
               )
             }
           />

@@ -97,6 +97,17 @@
 // readiness, in plain words (claims cannot be changed once submitted, so no
 // form moved). The practice-areas link stays.
 
+// DEV-001 release 5 (the owner's directive of 2026-11-30): before approval
+// the application is a restricted workspace: while it is under review the
+// About you step keeps the editor (headline and biography; the name stays as
+// submitted) and the photo; a licence or insurance claim review staff
+// flagged says so on its step, with the request's message above, and can be
+// corrected (a corrected claim replaces it) or withdrawn, the flagged claim
+// staying on the application as withdrawn; insurance is added once for
+// several licensed jurisdictions (one claim each) and the policies on file
+// are shown grouped; a jurisdiction where Rosuno is paused (restricted or
+// suspended) says so like the waitlist does.
+
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
@@ -180,6 +191,7 @@ import {
   PhotoUploadForm,
   ProfileEditor,
   SubmitApplicationForm,
+  WithdrawClaimForm,
   type PreviewFacts,
 } from "./forms.tsx";
 
@@ -372,6 +384,114 @@ type ReadyView = Extract<
   { readonly status: "ready" }
 >;
 
+type LicenceView = ReadyView["licenses"][number];
+type PolicyView = ReadyView["insurance"][number];
+
+// DEV-001 release 5: a claim withdrawn after a flag (it stays on file).
+const isWithdrawn = (claim: LicenceView | PolicyView) =>
+  claim.withdrawal !== undefined && claim.withdrawal !== null;
+
+// DEV-001 release 5: a claim's pill: withdrawn or replaced first, then its
+// review state.
+function claimPillOf(claim: LicenceView | PolicyView, submitted: boolean) {
+  if (claim.withdrawal !== undefined && claim.withdrawal !== null) {
+    return (
+      <StatusPill tone="neutral">
+        {claim.withdrawal.replacementId === null ? "Withdrawn" : "Replaced"}
+      </StatusPill>
+    );
+  }
+  return claimPill(claim.verification, submitted);
+}
+
+// DEV-001 release 5: what a claim's own line adds: when it was withdrawn,
+// or that it is the corrected claim.
+function claimHistoryText(claim: LicenceView | PolicyView): ReactNode {
+  if (claim.withdrawal !== undefined && claim.withdrawal !== null) {
+    return (
+      <>
+        {" · Withdrawn "}
+        <LocalTime at={claim.withdrawal.withdrawnAt} style="date" />
+      </>
+    );
+  }
+  return claim.replacesId === undefined || claim.replacesId === null
+    ? null
+    : " · Corrected";
+}
+
+// DEV-001 release 5: one policy on file, as the applicant entered it once
+// for several jurisdictions: the claims with the same insurer, number, type,
+// limits and dates, grouped (withdrawn claims are listed on their own).
+function policyGroupsOf(records: readonly PolicyView[]) {
+  const groups = new Map<string, PolicyView[]>();
+  for (const record of records) {
+    const key = [
+      record.carrierName,
+      record.policyReference,
+      record.coverageType,
+      record.perOccurrenceLimitMinor,
+      record.aggregateLimitMinor,
+      record.currencyCode,
+      record.coverageFrom,
+      record.coverageUntil,
+    ].join("|");
+    groups.set(key, [...(groups.get(key) ?? []), record]);
+  }
+  return [...groups.values()];
+}
+
+function policyDatesText(record: PolicyView): string {
+  return record.coverageFrom || record.coverageUntil
+    ? `${
+        record.coverageFrom
+          ? calendarDateText(record.coverageFrom)
+          : "start not stated"
+      } to ${
+        record.coverageUntil
+          ? calendarDateText(record.coverageUntil)
+          : "end not stated"
+      }`
+    : "dates not stated";
+}
+
+// DEV-001 release 5: a claim review staff flagged, with what is safe to
+// say about it (the review found it doesn't match its source; the staff
+// request's own message is shown above), and its correction and withdrawal.
+function FlaggedClaim({
+  kind,
+  title,
+  children,
+  withdraw,
+}: {
+  readonly kind: "license" | "insurance";
+  readonly title: string;
+  readonly children: ReactNode;
+  readonly withdraw: ReactNode;
+}) {
+  return (
+    <Alert tone="warning" title={`Needs your attention: ${title}`}>
+      <p>
+        {kind === "license"
+          ? "Rosuno's review found that this licence doesn't match the licensing authority's record."
+          : "Rosuno's review found that this policy doesn't match its documents."}{" "}
+        Correct it (the corrected one replaces it) or withdraw it, then send
+        your application again. It stays on your application as withdrawn, with
+        Rosuno&apos;s check.{" "}
+        <span className="ph">[correction wording — per review policy]</span>
+      </p>
+      <Disclosure
+        summary={
+          kind === "license" ? "Correct this licence" : "Correct this policy"
+        }
+      >
+        {children}
+      </Disclosure>
+      {withdraw}
+    </Alert>
+  );
+}
+
 function HowReviewWorks() {
   return (
     <Disclosure summary="How review works">
@@ -414,13 +534,15 @@ function previewFactsOf(
   photo: Awaited<ReturnType<typeof resolveOwnPhoto>>,
   listed: ListedPreview | null,
 ): PreviewFacts {
+  // DEV-001 release 5: a withdrawn licence is no longer on file.
+  const onFile = view.licenses.filter((license) => !isWithdrawn(license));
   const jurisdictions = [
-    ...new Set(view.licenses.map((license) => license.jurisdiction)),
+    ...new Set(onFile.map((license) => license.jurisdiction)),
   ];
   const jurisdiction =
     listed?.jurisdiction ?? jurisdictions[0] ?? "your jurisdiction";
   const jurisdictionId =
-    listed?.jurisdictionId ?? view.licenses[0]?.jurisdictionId ?? null;
+    listed?.jurisdictionId ?? onFile[0]?.jurisdictionId ?? null;
   const approvedAreas =
     areas.status === "ready"
       ? areas.memberships.filter((m) => m.status === "authorised")
@@ -515,12 +637,24 @@ function ApplicationWizard({
   // DEV-001 pass 15c: application drafts in a jurisdiction that is not open
   // yet (the database refuses to send them with the application).
   const waitlisted = waitlistedDraftsOf(areas);
+  // DEV-001 release 5: withdrawn claims stay listed but no longer count.
+  const activeLicences = view.licenses.filter((l) => !isWithdrawn(l));
+  const activePolicies = view.insurance.filter((r) => !isWithdrawn(r));
+  // The licensed jurisdictions a new policy can name at once.
+  const licensedOptions = [
+    ...new Map(
+      activeLicences.map((l) => [
+        l.jurisdictionId,
+        { value: l.jurisdictionId, label: l.jurisdiction },
+      ]),
+    ).values(),
+  ];
   const done: Readonly<Record<WizardStep, boolean>> = {
-    licences: view.licenses.length > 0,
+    licences: activeLicences.length > 0,
     "practice-areas":
       areasReady.status === "ready" ||
       view.authorisations.some((entry) => entry.status !== "withdrawn"),
-    insurance: view.insurance.length > 0,
+    insurance: activePolicies.length > 0,
     about:
       view.details.displayName.trim() !== "" &&
       view.details.headline.trim() !== "" &&
@@ -562,7 +696,8 @@ function ApplicationWizard({
       steps={steps}
       stepNote={
         submitted
-          ? "Submitted applications can't be changed while Rosuno reviews them."
+          ? // DEV-001 release 5: the headline, biography and photo stay open.
+            "While Rosuno reviews your application you can still update your headline, about you and photo; nothing is shown to clients until you're approved and listed."
           : "What you add is kept. Nothing is sent to Rosuno until you submit."
       }
       kicker={`Step ${APPLICATION_STEPS.indexOf(current) + 1} of ${APPLICATION_STEPS.length}`}
@@ -607,9 +742,16 @@ function ApplicationWizard({
                           <Status tone="neutral">Waitlist</Status>
                         </>
                       ) : null}
+                      {license.paused === true ? (
+                        <>
+                          {" · "}
+                          <Status tone="neutral">Paused</Status>
+                        </>
+                      ) : null}
+                      {claimHistoryText(license)}
                     </>
                   }
-                  pill={claimPill(license.verification, submitted)}
+                  pill={claimPillOf(license, submitted)}
                 />
               ))}
             </ul>
@@ -621,6 +763,34 @@ function ApplicationWizard({
               until it opens.
             </Text>
           ) : null}
+          {view.licenses.some((license) => license.paused === true) ? (
+            <Text size="small" tone="muted">
+              Paused: Rosuno isn&apos;t taking requests in this jurisdiction
+              right now. A licence there doesn&apos;t make you visible or bring
+              requests while it&apos;s paused.
+            </Text>
+          ) : null}
+          {view.licenses
+            .filter((license) => license.correctable === true)
+            .map((license) => (
+              <FlaggedClaim
+                key={license.id}
+                kind="license"
+                title={`${license.jurisdiction} · ${license.licenseNumber}`}
+                withdraw={
+                  <WithdrawClaimForm
+                    kind="license"
+                    record={license.id}
+                    title={`${license.jurisdiction} · ${license.licenseNumber}`}
+                  />
+                }
+              >
+                <LicenseForm
+                  jurisdictions={view.jurisdictions}
+                  replacing={license}
+                />
+              </FlaggedClaim>
+            ))}
           {view.licenses
             .filter((license) => license.editable)
             .map((license) => (
@@ -640,7 +810,7 @@ function ApplicationWizard({
                 Rosuno hasn&apos;t opened any jurisdictions for licences yet.
                 Please come back later.
               </Alert>
-            ) : view.licenses.length === 0 ? (
+            ) : activeLicences.length === 0 ? (
               <LicenseForm jurisdictions={view.jurisdictions} />
             ) : (
               <StickyDisclosure summary="Add another licence">
@@ -723,36 +893,83 @@ function ApplicationWizard({
       ) : null}
       {current === "insurance" ? (
         <>
+          {/* DEV-001 release 5: each policy once, with the jurisdictions it
+              covers (one claim each); withdrawn claims on their own lines. */}
           {view.insurance.length === 0 ? null : (
             <ul className="rz-ap-recs">
-              {view.insurance.map((record) => (
+              {policyGroupsOf(activePolicies).map((group) => {
+                const first = group[0];
+                const verifications = group.map((r) => r.verification);
+                return (
+                  <RecordRow
+                    key={group.map((r) => r.id).join("-")}
+                    title={
+                      first.policyReference === ""
+                        ? first.carrierName
+                        : `${first.carrierName} · ${first.policyReference}`
+                    }
+                    detail={
+                      <>
+                        {`Covers ${group.map((r) => r.jurisdiction).join(", ")} · ${policyDatesText(first)}`}
+                        {group.some((r) => r.replacesId != null)
+                          ? " · Corrected"
+                          : null}
+                      </>
+                    }
+                    pill={claimPill(
+                      verifications.includes("needs_attention")
+                        ? "needs_attention"
+                        : verifications.every((v) => v === "source_checked")
+                          ? "source_checked"
+                          : "awaiting_review",
+                      submitted,
+                    )}
+                  />
+                );
+              })}
+              {view.insurance.filter(isWithdrawn).map((record) => (
                 <RecordRow
                   key={record.id}
                   title={record.carrierName}
                   detail={
-                    record.coverageFrom || record.coverageUntil
-                      ? `${record.jurisdiction} · ${
-                          record.coverageFrom
-                            ? calendarDateText(record.coverageFrom)
-                            : "start not stated"
-                        } to ${
-                          record.coverageUntil
-                            ? calendarDateText(record.coverageUntil)
-                            : "end not stated"
-                        }`
-                      : `${record.jurisdiction} · dates not stated`
+                    <>
+                      {`${record.jurisdiction} · ${policyDatesText(record)}`}
+                      {claimHistoryText(record)}
+                    </>
                   }
-                  pill={claimPill(record.verification, submitted)}
+                  pill={claimPillOf(record, submitted)}
                 />
               ))}
             </ul>
           )}
           {view.insurance
+            .filter((record) => record.correctable === true)
+            .map((record) => (
+              <FlaggedClaim
+                key={record.id}
+                kind="insurance"
+                title={`${record.carrierName} · ${record.jurisdiction}`}
+                withdraw={
+                  <WithdrawClaimForm
+                    kind="insurance"
+                    record={record.id}
+                    title={`${record.carrierName} · ${record.jurisdiction}`}
+                  />
+                }
+              >
+                <InsuranceForm
+                  jurisdictions={view.jurisdictions}
+                  currencies={currencyOptions()}
+                  replacing={record}
+                />
+              </FlaggedClaim>
+            ))}
+          {view.insurance
             .filter((record) => record.editable)
             .map((record) => (
               <Disclosure
                 key={record.id}
-                summary={`Edit ${record.carrierName}`}
+                summary={`Edit ${record.carrierName} · ${record.jurisdiction}`}
               >
                 <InsuranceForm
                   jurisdictions={view.jurisdictions}
@@ -762,16 +979,18 @@ function ApplicationWizard({
               </Disclosure>
             ))}
           {view.editable && view.jurisdictions.length > 0 ? (
-            view.insurance.length === 0 ? (
+            activePolicies.length === 0 ? (
               <InsuranceForm
                 jurisdictions={view.jurisdictions}
                 currencies={currencyOptions()}
+                several={licensedOptions}
               />
             ) : (
               <StickyDisclosure summary="Add another policy">
                 <InsuranceForm
                   jurisdictions={view.jurisdictions}
                   currencies={currencyOptions()}
+                  several={licensedOptions}
                 />
               </StickyDisclosure>
             )
@@ -788,6 +1007,7 @@ function ApplicationWizard({
               bio={view.details.bio}
               yearsExperience={view.details.yearsExperience}
               yearsEditable={view.yearsEditable}
+              nameEditable={view.nameEditable !== false}
               facts={previewFactsOf(view, areas, photo, null)}
               suggestedName={account?.name ?? null}
               continueHref={stepHref("review")}
@@ -839,9 +1059,9 @@ function ApplicationWizard({
                 [
                   "licences",
                   "Licences",
-                  view.licenses.length === 0
+                  activeLicences.length === 0
                     ? "None added yet"
-                    : view.licenses
+                    : activeLicences
                         .map((l) => `${l.jurisdiction} · ${l.licenseNumber}`)
                         .join("; "),
                 ],
@@ -866,10 +1086,13 @@ function ApplicationWizard({
                 [
                   "insurance",
                   "Insurance",
-                  view.insurance.length === 0
+                  activePolicies.length === 0
                     ? "None added yet"
-                    : view.insurance
-                        .map((r) => `${r.carrierName} (${r.jurisdiction})`)
+                    : policyGroupsOf(activePolicies)
+                        .map(
+                          (group) =>
+                            `${group[0].carrierName} (${group.map((r) => r.jurisdiction).join(", ")})`,
+                        )
                         .join("; "),
                 ],
                 [
@@ -899,9 +1122,11 @@ function ApplicationWizard({
           <HowReviewWorks />
           {submitted ? (
             <Alert tone="information" title="Submitted" role="status">
-              Your application is with Rosuno&apos;s review team. Your details
-              can&apos;t be changed while it&apos;s under review; if anything
-              more is needed, you&apos;ll see it here and by email.
+              Your application is with Rosuno&apos;s review team. Your licences,
+              insurance and practice areas can&apos;t be changed while it&apos;s
+              under review; your headline, about you, photo, fees and weekly
+              hours can. If anything more is needed, you&apos;ll see it here and
+              by email.
             </Alert>
           ) : null}
           {view.editable && view.canSubmit ? (
@@ -1034,10 +1259,13 @@ function ListingGaps({
   readiness,
   jurisdiction,
   licenseNumber,
+  paused = false,
 }: {
   readonly readiness: JurisdictionReadiness | null;
   readonly jurisdiction: string;
   readonly licenseNumber: (id: string) => string | null;
+  // DEV-001 release 5: Rosuno is paused in the jurisdiction.
+  readonly paused?: boolean;
 }) {
   if (readiness === null) {
     return (
@@ -1048,7 +1276,7 @@ function ListingGaps({
   }
   return (
     <ul className="aw-gaps">
-      {listingGapsOf(readiness).map((gap, index) => {
+      {listingGapsOf(readiness, paused).map((gap, index) => {
         const text = gapText(gap, {
           jurisdiction,
           approved: true,
@@ -1254,10 +1482,9 @@ export default async function ProfessionalSetupPage({
   // jurisdiction (the public read a visitor's page makes), and what remains.
   const licensed = [
     ...new Map(
-      view.licenses.map((license) => [
-        license.jurisdictionId,
-        license.jurisdiction,
-      ]),
+      view.licenses
+        .filter((license) => !isWithdrawn(license))
+        .map((license) => [license.jurisdictionId, license.jurisdiction]),
     ),
   ];
   const listings = await Promise.all(
@@ -1404,6 +1631,11 @@ export default async function ProfessionalSetupPage({
                       readiness={readinessOf(listing.jurisdictionId)}
                       jurisdiction={listing.jurisdiction}
                       licenseNumber={licenseNumber}
+                      paused={view.licenses.some(
+                        (license) =>
+                          license.jurisdictionId === listing.jurisdictionId &&
+                          license.paused === true,
+                      )}
                     />
                   )}
                 </span>
@@ -1460,6 +1692,43 @@ export default async function ProfessionalSetupPage({
           Your licences, insurance, review history and where you&rsquo;re listed
           are on Compliance &amp; readiness.
         </Text>
+        {/* DEV-001 release 5 (the owner's directive): an approved attorney
+            declares another licensed jurisdiction here, and insurance for
+            it; each is a claim for Rosuno to verify and changes no existing
+            listing. */}
+        {view.canAddClaims === true ? (
+          <div id="add-claims" className="stack">
+            <Text size="small" tone="muted">
+              A new licence goes to Rosuno for verification. Where you&apos;re
+              listed now doesn&apos;t change; you appear in the new jurisdiction
+              once the licence is verified, a practice area is approved there
+              and Rosuno is open there.{" "}
+              <span className="ph">[per verification policy]</span>
+            </Text>
+            <StickyDisclosure summary="Add a licence">
+              <LicenseForm jurisdictions={view.jurisdictions} />
+            </StickyDisclosure>
+            <StickyDisclosure summary="Add insurance">
+              <InsuranceForm
+                jurisdictions={view.jurisdictions}
+                currencies={currencyOptions()}
+                several={[
+                  ...new Map(
+                    view.licenses
+                      .filter((license) => !isWithdrawn(license))
+                      .map((license) => [
+                        license.jurisdictionId,
+                        {
+                          value: license.jurisdictionId,
+                          label: license.jurisdiction,
+                        },
+                      ]),
+                  ).values(),
+                ]}
+              />
+            </StickyDisclosure>
+          </div>
+        ) : null}
       </Card>
 
       <Card

@@ -234,6 +234,9 @@ export function readReadinessRow(row: unknown): JurisdictionReadiness | null {
 // gap names the record and its own reason.
 export type ListingGap =
   | { readonly kind: "waitlist" }
+  // DEV-001 release 5: Rosuno is paused there (the jurisdiction is
+  // restricted or suspended, which closes it like the waitlist).
+  | { readonly kind: "paused" }
   | { readonly kind: "account" }
   | { readonly kind: "profile"; readonly reason: string }
   | { readonly kind: "name" }
@@ -255,6 +258,9 @@ const BLOCKING: readonly FactorOutcome[] = Object.freeze([
 
 export function listingGapsOf(
   row: JurisdictionReadiness,
+  // DEV-001 release 5: whether the jurisdiction is restricted or suspended
+  // (from its lifecycle state, which the caller read).
+  paused = false,
 ): readonly ListingGap[] {
   if (row.listed) {
     return Object.freeze([]);
@@ -262,6 +268,9 @@ export function listingGapsOf(
   const gaps: ListingGap[] = [];
   if (row.waitlist) {
     gaps.push({ kind: "waitlist" });
+  }
+  if (paused && !row.waitlist) {
+    gaps.push({ kind: "paused" });
   }
   if (row.assessment === "unverifiable") {
     gaps.push({ kind: "unverifiable" });

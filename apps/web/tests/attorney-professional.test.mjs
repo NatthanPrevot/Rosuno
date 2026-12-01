@@ -368,10 +368,6 @@ test("M4-A4. IDOR and locks: another attorney's record, a record with evidence o
         saveLicenseClaim(sources, LICENSE(s.a, { license_number: "SYN-Z" })),
     ],
     [
-      "details",
-      () => saveProfileDetails(sources, form({ display_name: "Synthetic" })),
-    ],
-    [
       "area",
       () =>
         requestPracticeArea(
@@ -382,6 +378,22 @@ test("M4-A4. IDOR and locks: another attorney's record, a record with evidence o
   ]) {
     assert.deepEqual(await call(), { status: "locked" }, name);
   }
+  // DEV-001 release 5 (owner decision register row 31): under review only
+  // the headline and biography change; a changed name is refused before any
+  // write, and nothing changes.
+  const writesBefore = s.world.audit_events.length;
+  assert.deepEqual(
+    await saveProfileDetails(sources, form({ display_name: "Synthetic" })),
+    {
+      status: "invalid",
+      fieldErrors: {
+        display_name: [
+          "Your name can't be changed while Rosuno reviews your application.",
+        ],
+      },
+    },
+  );
+  assert.equal(s.world.audit_events.length, writesBefore);
 });
 
 test("M4-A5. insurance claims and profile details: own fields only, validated, and saved only on the database's applied answer", async () => {
@@ -851,15 +863,27 @@ test("M4-A9. an approved attorney may revise presentation fields only; years of 
     ),
     { status: "saved" },
   );
-  // Claims stay locked once approved.
+  // DEV-001 release 5 (the owner's directive: approved attorneys declare
+  // further licensed jurisdictions): a new licence is a claim for review;
+  // a claim on file still can't be revised once approved.
   assert.deepEqual(await saveLicenseClaim(sources, LICENSE(s.a)), {
-    status: "locked",
+    status: "saved",
   });
-  // Under review and suspended profiles change nothing.
-  profile.profile_state = "under_review";
+  const added = s.world.licenses.at(-1);
   assert.deepEqual(
-    await saveProfileDetails(sources, form({ display_name: "Z" })),
+    await saveLicenseClaim(
+      sources,
+      LICENSE(s.a, { record: added.id, license_number: "SYN-REVISED" }),
+    ),
     { status: "locked" },
+  );
+  assert.notEqual(added.license_number, "SYN-REVISED");
+  // DEV-001 release 5: under review a changed name is refused and nothing
+  // changes; suspended profiles change nothing.
+  profile.profile_state = "under_review";
+  assert.equal(
+    (await saveProfileDetails(sources, form({ display_name: "Z" }))).status,
+    "invalid",
   );
   profile.profile_state = "suspended";
   assert.deepEqual(

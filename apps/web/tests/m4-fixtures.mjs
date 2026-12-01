@@ -957,7 +957,9 @@ export function attorneyWritesFor(world, authId) {
     world.verification_evidence_subjects.some((s) => s[column] === id);
   const audit = (user, fields) => auditRow(world, user.id, "attorney", fields);
   const claimWrite = (table, column, snapshotKeys, id, expected, claim) => {
-    const ctx = own(["applicant"]);
+    // DEV-001 release 5 (20261210030000): an approved profile may add a new
+    // claim; a revision stays with the applicant stage.
+    const ctx = own(expected === null ? ["applicant", "approved"] : ["applicant"]);
     if (ctx.refusal) {
       return ctx.refusal;
     }
@@ -1029,7 +1031,9 @@ export function attorneyWritesFor(world, authId) {
   };
   return {
     saveProfileDetails: async (expectedStage, details) => {
-      const ctx = own(["applicant", "approved"]);
+      // DEV-001 release 5 (20261210030000): and under review, where the
+      // display name and years of experience must be as recorded.
+      const ctx = own(["applicant", "under_review", "approved"]);
       if (ctx.refusal) {
         return ctx.refusal;
       }
@@ -1037,8 +1041,14 @@ export function attorneyWritesFor(world, authId) {
         return outcome("locked");
       }
       if (
-        expectedStage === "approved" &&
+        (expectedStage === "approved" || expectedStage === "under_review") &&
         details.years_experience !== ctx.profile.years_experience
+      ) {
+        return outcome("invalid");
+      }
+      if (
+        expectedStage === "under_review" &&
+        details.display_name !== ctx.profile.display_name
       ) {
         return outcome("invalid");
       }
@@ -1056,7 +1066,10 @@ export function attorneyWritesFor(world, authId) {
           resourceId: ctx.profile.id,
           before,
           after: { ...details },
-          reasonCode: expectedStage === "approved" ? "presentation_only" : null,
+          reasonCode:
+            expectedStage === "approved" || expectedStage === "under_review"
+              ? "presentation_only"
+              : null,
         }),
       );
     },

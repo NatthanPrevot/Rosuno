@@ -330,7 +330,8 @@ const ACTIONS_STUB = (() => {
   const file = join(directory, "professional-actions-stub.mjs");
   writeFileSync(
     file,
-    "const action = async (state) => state;\nexport const saveDetails = action, saveLicense = action, saveInsurance = action, submitForReview = action, uploadPhoto = action, removePhoto = action;\n",
+    // DEV-001 release 5: and the flagged-claim correction.
+    "const action = async (state) => state;\nexport const saveDetails = action, saveLicense = action, saveInsurance = action, submitForReview = action, uploadPhoto = action, removePhoto = action, correctClaim = action;\n",
   );
   return pathToFileURL(file).href;
 })();
@@ -662,10 +663,25 @@ test("15C-6. a draft in a waitlisted jurisdiction is flagged before submission (
 test("15C-7. the status hub shows nothing as Locked to an applicant: weekly hours can be set now, fees open after approval with the plain reason", () => {
   const page = codeOf(read("app/attorney/application/page.tsx"));
   assert.equal(page.includes(">Locked<"), false);
-  assert.ok(page.includes("Fees after approval"));
-  assert.ok(
+  // DEV-001 release 5 (owner decision register row 31): fees can be
+  // prepared before approval and are shown to nobody until the profile is
+  // listed; the card says exactly that and offers "Set fees" at every stage.
+  assert.equal(page.includes("Fees after approval"), false);
+  assert.equal(
     page.includes("Fees can be set once Rosuno approves your application."),
+    false,
   );
+  assert.ok(
+    page.includes(
+      "Available now: shown to clients only once you're approved and listed.",
+    ),
+  );
+  assert.ok(
+    page.includes(
+      '!feesDone ? (\n                <Action href="/attorney/offers">Set fees</Action>',
+    ),
+  );
+  assert.ok(page.includes("resolveAttorneyOffers(OFFER_SOURCES),"));
   assert.ok(
     page.includes("resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES),"),
   );

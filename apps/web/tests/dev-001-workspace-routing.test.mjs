@@ -1427,11 +1427,16 @@ test("DWR-13. the application status page: each stage is a coherent attorney pag
     // as "Locked" to an applicant: weekly hours can be set now, and fees say
     // plainly that they open after approval.
     assert.equal(page.text.includes("Locked"), false, state);
+    // DEV-001 release 5 (owner decision register row 31): fees can be
+    // prepared before approval (shown to nobody until listed): the setup
+    // card says so before approval, and offers "Set fees" at every stage.
+    assert.equal(page.text.includes("Fees after approval"), false, state);
     assert.equal(
-      page.text.includes("Fees after approval"),
+      page.text.includes("Can be prepared now"),
       state !== "approved",
       state,
     );
+    assert.ok(page.hrefs.includes("/attorney/offers"), state);
     assert.ok(page.hrefs.includes(expected.primary), state);
     assert.ok(
       page.text.includes(

@@ -37,6 +37,14 @@
 // it holds unsaved changes (the step's guarded Continue reads it), and
 // offers "Save and continue": the same save, then the next step once the
 // action answers "Saved" (or straight on when nothing changed).
+//
+// DEV-001 release 5 (the owner's directive of 2026-11-30): while the
+// application is under review the editor keeps the name as submitted (shown,
+// not editable) and saves the headline and biography; a new insurance
+// policy may be added for several of the attorney's licensed jurisdictions
+// at once (one checkbox each; one claim per jurisdiction); and a claim
+// review staff flagged can be corrected (a corrected claim replaces it) or
+// withdrawn, each confirmed, while the flagged claim stays on record.
 
 import {
   useActionState,
@@ -50,6 +58,7 @@ import type { AttorneyPhotoActionState } from "../../../src/application/attorney
 
 import {
   INITIAL_PROFESSIONAL_STATE,
+  INSURANCE_JURISDICTIONS_AT_ONCE,
   SUBMIT_APPLICATION_INTENT,
   type InsuranceView,
   type LicenseView,
@@ -76,7 +85,9 @@ import {
   AttorneyProfile,
   type AttorneyProfileContent,
 } from "../../../src/presentation/attorney-profile.tsx";
+import { ConfirmDialog } from "../../../src/presentation/confirm-dialog.tsx";
 import {
+  correctClaim,
   removePhoto,
   saveDetails,
   saveInsurance,
@@ -182,6 +193,9 @@ type DetailsProps = {
   // Years of experience is a reviewed claim: editable only before
   // submission, and shown read-only afterwards.
   readonly yearsEditable: boolean;
+  // DEV-001 release 5: false while the application is under review (the
+  // name stays as submitted; it is shown, not sent).
+  readonly nameEditable?: boolean;
 };
 
 // DEV-001 release 4: years of experience from a list, 0 to 60; a value
@@ -274,6 +288,34 @@ export function ProfileEditor({
   const name = trimmed(displayName) ?? "Your name";
   const yearsShown = /^\d+$/.test(years) ? Number(years) : null;
   const href = facts.profileHref ?? "#profile-editor-preview";
+  // DEV-001 release 5: under review the name is kept as submitted; it is
+  // shown here and not sent.
+  const nameField =
+    props.nameEditable === false ? (
+      <div className="fld">
+        <span className="fl">Name shown to clients</span>
+        <p className="sm">{props.displayName || "Not added"}</p>
+        <p className="hint">
+          Your name stays as submitted while Rosuno reviews your application.
+        </p>
+      </div>
+    ) : (
+      <TextField
+        id="details-display-name"
+        name="display_name"
+        label="Name shown to clients"
+        hint={
+          suggested !== null && displayName === suggested
+            ? "From your account. Change it if clients know you by another name."
+            : "Usually your full professional name."
+        }
+        value={displayName}
+        onChange={(event) => setDisplayName(event.currentTarget.value)}
+        maxLength={120}
+        autoComplete="name"
+        errors={errorsOf(state, "display_name")}
+      />
+    );
   const editor = (
     <div className="rz-pe">
       <div className="rz-pe-grid">
@@ -294,21 +336,7 @@ export function ProfileEditor({
           <form action={formAction} data-unsaved={changed ? "true" : undefined}>
             <Stack>
               <Outcome state={state} />
-              <TextField
-                id="details-display-name"
-                name="display_name"
-                label="Name shown to clients"
-                hint={
-                  suggested !== null && displayName === suggested
-                    ? "From your account. Change it if clients know you by another name."
-                    : "Usually your full professional name."
-                }
-                value={displayName}
-                onChange={(event) => setDisplayName(event.currentTarget.value)}
-                maxLength={120}
-                autoComplete="name"
-                errors={errorsOf(state, "display_name")}
-              />
+              {nameField}
               <TextField
                 id="details-headline"
                 name="headline"
@@ -527,12 +555,27 @@ function JurisdictionOptions({
 type LicenseFormProps = {
   readonly jurisdictions: readonly Option[];
   readonly license?: LicenseView;
+  // DEV-001 release 5: the correction of a flagged licence (a corrected
+  // licence replaces it) instead of the claim write.
+  readonly replacing?: LicenseView;
 };
 
-export function LicenseForm({ jurisdictions, license }: LicenseFormProps) {
-  const [state, formAction, pending] = useForm(saveLicense);
+export function LicenseForm({
+  jurisdictions,
+  license: revised,
+  replacing,
+}: LicenseFormProps) {
+  const [state, formAction, pending] = useForm(
+    replacing === undefined ? saveLicense : correctClaim,
+  );
+  // A correction starts from the flagged licence's own values.
+  const license = replacing ?? revised;
   const prefix =
-    license === undefined ? "license-new" : `license-${license.id}`;
+    replacing !== undefined
+      ? `license-fix-${replacing.id}`
+      : license === undefined
+        ? "license-new"
+        : `license-${license.id}`;
   const optionalErrors = ["license_type", "effective_from", "effective_until"]
     .map((field) => errorsOf(state, field))
     .some((errors) => errors !== undefined && errors.length > 0);
@@ -541,6 +584,12 @@ export function LicenseForm({ jurisdictions, license }: LicenseFormProps) {
       <Stack>
         <Outcome state={state} />
         <input type="hidden" name="record" value={license?.id ?? ""} />
+        {replacing === undefined ? null : (
+          <>
+            <input type="hidden" name="kind" value="license" />
+            <input type="hidden" name="intent" value="replace" />
+          </>
+        )}
         <SelectField
           id={`${prefix}-jurisdiction`}
           name="jurisdiction_id"
@@ -601,7 +650,11 @@ export function LicenseForm({ jurisdictions, license }: LicenseFormProps) {
         </Disclosure>
         <Cluster>
           <Button variant="primary" type="submit" disabled={pending}>
-            {license === undefined ? "Add this licence" : "Save changes"}
+            {replacing !== undefined
+              ? "Replace with this corrected licence"
+              : license === undefined
+                ? "Add this licence"
+                : "Save changes"}
           </Button>
         </Cluster>
       </Stack>
@@ -614,6 +667,13 @@ type InsuranceFormProps = {
   // DEV-001 release 4: the currencies to choose from, each by its name.
   readonly currencies: readonly Option[];
   readonly record?: InsuranceView;
+  // DEV-001 release 5: a new policy names one or more of these
+  // jurisdictions (one checkbox each, one claim each); without it, or for a
+  // record being revised or corrected, one jurisdiction is chosen.
+  readonly several?: readonly Option[];
+  // DEV-001 release 5: the correction of a flagged policy (a corrected
+  // policy replaces it) instead of the claim write.
+  readonly replacing?: InsuranceView;
 };
 
 const INSURANCE_OPTIONAL_FIELDS = Object.freeze([
@@ -629,11 +689,23 @@ const INSURANCE_OPTIONAL_FIELDS = Object.freeze([
 export function InsuranceForm({
   jurisdictions,
   currencies,
-  record,
+  record: revised,
+  several,
+  replacing,
 }: InsuranceFormProps) {
-  const [state, formAction, pending] = useForm(saveInsurance);
+  const [state, formAction, pending] = useForm(
+    replacing === undefined ? saveInsurance : correctClaim,
+  );
+  // A correction starts from the flagged policy's own values.
+  const record = replacing ?? revised;
   const prefix =
-    record === undefined ? "insurance-new" : `insurance-${record.id}`;
+    replacing !== undefined
+      ? `insurance-fix-${replacing.id}`
+      : record === undefined
+        ? "insurance-new"
+        : `insurance-${record.id}`;
+  const many =
+    record === undefined && several !== undefined && several.length > 0;
   const optionalErrors = INSURANCE_OPTIONAL_FIELDS.map((field) =>
     errorsOf(state, field),
   ).some((errors) => errors !== undefined && errors.length > 0);
@@ -648,16 +720,50 @@ export function InsuranceForm({
       <Stack>
         <Outcome state={state} />
         <input type="hidden" name="record" value={record?.id ?? ""} />
-        <SelectField
-          id={`${prefix}-jurisdiction`}
-          name="jurisdiction_id"
-          label="Where the cover applies"
-          defaultValue={record?.jurisdictionId ?? ""}
-          required
-          errors={errorsOf(state, "jurisdiction_id")}
-        >
-          <JurisdictionOptions options={jurisdictions} />
-        </SelectField>
+        {replacing === undefined ? null : (
+          <>
+            <input type="hidden" name="kind" value="insurance" />
+            <input type="hidden" name="intent" value="replace" />
+          </>
+        )}
+        {many ? (
+          <FieldGroup
+            id={`${prefix}-jurisdictions`}
+            legend="Where the cover applies"
+            hint={`Choose each jurisdiction this policy covers (up to ${INSURANCE_JURISDICTIONS_AT_ONCE}); it's added once for each.`}
+          >
+            {several.map((option) => (
+              <Choice
+                key={option.value}
+                type="checkbox"
+                name="jurisdiction_id"
+                value={option.value}
+                label={option.label}
+                defaultChecked={several.length === 1}
+              />
+            ))}
+            {errorsOf(state, "jurisdiction_id") === undefined ? null : (
+              <ul className="rz-errors">
+                {errorsOf(state, "jurisdiction_id")?.map((message) => (
+                  <li className="err" key={message}>
+                    {message}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </FieldGroup>
+        ) : (
+          <SelectField
+            id={`${prefix}-jurisdiction`}
+            name="jurisdiction_id"
+            label="Where the cover applies"
+            defaultValue={record?.jurisdictionId ?? ""}
+            required
+            errors={errorsOf(state, "jurisdiction_id")}
+          >
+            <JurisdictionOptions options={jurisdictions} />
+          </SelectField>
+        )}
         <TextField
           id={`${prefix}-carrier`}
           name="carrier_name"
@@ -754,9 +860,70 @@ export function InsuranceForm({
         </Disclosure>
         <Cluster>
           <Button variant="primary" type="submit" disabled={pending}>
-            {record === undefined ? "Add this policy" : "Save changes"}
+            {replacing !== undefined
+              ? "Replace with this corrected policy"
+              : record === undefined
+                ? "Add this policy"
+                : "Save changes"}
           </Button>
         </Cluster>
+      </Stack>
+    </form>
+  );
+}
+
+// DEV-001 release 5: withdraw a claim review staff flagged, confirmed in the
+// design's dialog. The claim stays on record as withdrawn, with its
+// evidence; the server decides again.
+export function WithdrawClaimForm({
+  kind,
+  record,
+  title,
+}: {
+  readonly kind: "license" | "insurance";
+  readonly record: string;
+  readonly title: string;
+}) {
+  const [state, formAction, pending] = useForm(correctClaim);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (state.status !== "idle") {
+      setOpen(false);
+    }
+  }, [state]);
+  const noun = kind === "license" ? "licence" : "policy";
+  return (
+    <form action={formAction}>
+      <Stack>
+        <Outcome state={state} />
+        <input type="hidden" name="kind" value={kind} />
+        <input type="hidden" name="record" value={record} />
+        <input type="hidden" name="intent" value="withdraw" />
+        <Cluster>
+          <Button
+            variant="secondary"
+            type="button"
+            disabled={pending}
+            onClick={() => setOpen(true)}
+          >
+            {`Withdraw this ${noun}`}
+          </Button>
+        </Cluster>
+        {open ? (
+          <ConfirmDialog
+            id={`withdraw-${record}-title`}
+            title={`Withdraw ${title}?`}
+            keepLabel="Keep it"
+            confirmLabel={`Withdraw this ${noun}`}
+            onKeep={() => setOpen(false)}
+            pending={pending}
+            destructive
+          >
+            <p>
+              {`It stays on your application as withdrawn, together with Rosuno's check, and it no longer counts towards your application. You can add another ${noun} at any time before you send your application again.`}
+            </p>
+          </ConfirmDialog>
+        ) : null}
       </Stack>
     </form>
   );

@@ -204,6 +204,13 @@ export function gapText(gap: ListingGap, context: GapContext): GapText {
         href: null,
         action: null,
       };
+    case "paused":
+      return {
+        title: `Rosuno isn’t taking requests in ${context.jurisdiction} right now`,
+        detail: "Nothing to do now. You’re listed there again once it reopens.",
+        href: null,
+        action: null,
+      };
     case "unverifiable":
       return {
         title: "Your records couldn’t be checked right now",
