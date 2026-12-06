@@ -978,6 +978,15 @@ const MVP001_STAFF_APP = [
   // staff (one route handler; its own contract is
   // dev-001-release5-pass16c.test.mjs and security-headers.test.mjs).
   "app/staff/verification/documents/[resource]/preview/route.ts",
+  // DEV-001 release 6 (pass 18d): the approvals center, the payments & fees
+  // page, the refunds list and the staff notifications page (server pages;
+  // their own contract is dev-001-release6-pass18d.test.mjs, S2-R3 in
+  // step-up-routes.test.mjs and SR-1 in staff-configuration-routes.test.mjs)
+  // // DEV-001
+  "app/staff/approvals/page.tsx",
+  "app/staff/finance/fees/page.tsx",
+  "app/staff/finance/refunds/page.tsx",
+  "app/staff/notifications/page.tsx",
 ];
 
 // MVP-001 D-4: the verification queue page reads exactly one query value,

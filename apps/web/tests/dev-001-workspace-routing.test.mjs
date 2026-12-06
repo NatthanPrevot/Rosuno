@@ -693,9 +693,21 @@ test("DWR-7. the account strip is drawn by each signed-in area's layout from the
       /redirect|searchParams|params|headers\(|cookies\(|resolveStaffHome|requireSteppedUp/,
     );
   }
+  // DEV-001 release 6 pass 18d re-pin: one plain strip (no staff home) and
+  // one carrying the staff bell (with a staff home); two in all, both staff.
   assert.equal(
     read("app/staff/layout.tsx").match(/<SignedInStrip area="staff" \/>/g)
       .length,
+    1,
+  );
+  assert.equal(
+    read("app/staff/layout.tsx").match(
+      /<SignedInStrip\s+area="staff"\s+notifications=\{/g,
+    ).length,
+    1,
+  );
+  assert.equal(
+    read("app/staff/layout.tsx").match(/<SignedInStrip\b/g).length,
     2,
   );
   const presentation = read("src/presentation/account-strip.tsx");
@@ -740,7 +752,10 @@ test("DWR-7. the account strip is drawn by each signed-in area's layout from the
     [...menu.matchAll(/href="([^"]+)"/g)].map((m) => m[1]),
     ["/account"],
   );
-  assert.doesNotMatch(menu, /style=|dangerouslySetInnerHTML|data-rz|fetch\(|localStorage|sessionStorage/);
+  assert.doesNotMatch(
+    menu,
+    /style=|dangerouslySetInnerHTML|data-rz|fetch\(|localStorage|sessionStorage/,
+  );
 });
 
 // ---------------------------------------------------------------------------

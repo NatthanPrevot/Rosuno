@@ -351,6 +351,25 @@ test("P17A-3. every GET form is the shared AppForm (next/form, never prefetched,
       "app/staff/catalogs.tsx",
       '<AppForm className="st-pol-filters" action="/staff/catalog" role="search" aria-label="Filter practice areas" >',
     ],
+    // DEV-001 release 6 (pass 18d): the attorney and client directories'
+    // searches, the payments & fees jurisdiction choice and the staff
+    // notifications filter // DEV-001
+    [
+      "app/staff/attorneys/page.tsx",
+      '<AppForm className="st-pol-filters" action="/staff/attorneys" role="search" aria-label="Search attorneys" >',
+    ],
+    [
+      "app/staff/clients/page.tsx",
+      '<AppForm className="st-pol-filters" action="/staff/clients" role="search" aria-label="Search clients" >',
+    ],
+    [
+      "app/staff/finance/fees/page.tsx",
+      '<AppForm className="st-pol-filters" action="/staff/finance/fees" aria-label="Choose a jurisdiction" >',
+    ],
+    [
+      "app/staff/notifications/page.tsx",
+      '<AppForm className="st-pol-filters" action="/staff/notifications" role="search" aria-label="Filter notifications" >',
+    ],
     [
       "src/presentation/choice-form.tsx",
       "<AppForm action={action} onChange={choose}>",
@@ -375,6 +394,11 @@ test("P17A-3. every GET form is the shared AppForm (next/form, never prefetched,
     "app/staff/audit/page.tsx": 1,
     // DEV-001 release 6 (pass 18c): its two filters' Show // DEV-001
     "app/staff/catalogs.tsx": 2,
+    // DEV-001 release 6 (pass 18d): each new GET form's one Show // DEV-001
+    "app/staff/attorneys/page.tsx": 1,
+    "app/staff/clients/page.tsx": 1,
+    "app/staff/finance/fees/page.tsx": 1,
+    "app/staff/notifications/page.tsx": 1,
     "src/presentation/directory-filters.tsx": 1,
     "src/presentation/home-available.tsx": 1,
     // The shared submit button itself.
@@ -414,7 +438,9 @@ test("P17A-3. every GET form is the shared AppForm (next/form, never prefetched,
   // practice area's and the specialization's Save the name and Rename, the
   // one deletion form (a practice area or a jurisdiction) and the
   // authenticator reset are four more server-action submits // DEV-001
-  assert.equal(shared, 147);
+  // DEV-001 release 6 (pass 18d) re-pin: and the identity check's Record the
+  // check (RecordRecoveryCheckForm), one more server-action submit // DEV-001
+  assert.equal(shared, 148);
   assert.doesNotMatch(
     flat(read("app/client/requests/new/page.tsx")),
     /<ChoiceForm\b|type="submit"/,

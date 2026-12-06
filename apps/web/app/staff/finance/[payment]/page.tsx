@@ -41,6 +41,7 @@ import {
   resolveFinancePaymentConsultation,
   resolveFinancePaymentParties,
   resolveFinancePayment,
+  resolvePaymentRefundRequests,
   type DisputeEventType,
   type RefundComponent,
 } from "../../../../src/application/finance-workspace.ts";
@@ -53,9 +54,13 @@ import { REQUEST_STATE_LABELS } from "../../../../src/presentation/request-label
 import { TechnicalDetails } from "../../../../src/presentation/staff-record.tsx";
 import {
   ENTRY_TYPE_LABELS,
+  moneySummaryOf,
   moneyText,
   NO_NAME_RECORDED,
   REFUND_NOTE,
+  REFUND_OUTCOME_LABELS,
+  REFUND_OUTCOME_TONES,
+  refundStepsOf,
   STAFF_PAYMENT_STATE_LABELS,
 } from "../../../../src/presentation/payment-labels.ts";
 import {
@@ -63,7 +68,9 @@ import {
   KeyFact,
   KeyValues,
   NotAvailableYet,
+  Pill,
   RecordPanel,
+  Steps,
   Timeline,
 } from "../../../../src/presentation/staff-workspace.tsx";
 import { requireSteppedUp } from "../../../account/gate.ts";
@@ -129,6 +136,12 @@ export default async function FinancePaymentPage({
       paymentId,
     ) ?? null;
   const { payment, ledger, receipts, refundable } = view;
+  // DEV-001 release 6 (pass 18d): each refund request and its recorded
+  // outcome (null when they could not be read).
+  const refundRequests = await resolvePaymentRefundRequests(
+    FINANCE_SOURCES,
+    paymentId,
+  );
   // DEV-001 pass 16c: the request in words (its identifier under Technical
   // details).
   const requestText = `${payment.requestPath === "instant" ? "Talk Now" : "Scheduled"} request · ${
@@ -168,6 +181,89 @@ export default async function FinancePaymentPage({
         label="Client total"
         value={moneyText(payment.totalMinor, payment.currency)}
       />
+      {/* DEV-001 release 6 (pass 18d): the money in plain words first. */}
+      <Block title="Money summary">
+        {moneySummaryOf(payment).map((line) => (
+          <p key={line} className="st-note">
+            {line}
+          </p>
+        ))}
+      </Block>
+      <Block title="Refunds">
+        {refundRequests === null ? (
+          <p className="st-emd">
+            The refund requests could not be shown right now.
+          </p>
+        ) : refundRequests.length === 0 ? (
+          <p className="st-emd">
+            No refund has been requested for this payment.
+          </p>
+        ) : (
+          refundRequests.map((request) => (
+            <section
+              key={request.id}
+              className="st-refund"
+              aria-label={`Refund of ${moneyText(request.amountMinor, request.currency)}`}
+            >
+              <div className="st-ptop">
+                <b>{moneyText(request.amountMinor, request.currency)}</b>
+                <span className="grow"></span>
+                <Pill tone={REFUND_OUTCOME_TONES[request.outcome]}>
+                  {REFUND_OUTCOME_LABELS[request.outcome]}
+                </Pill>
+              </div>
+              <Steps
+                label="Refund progress"
+                steps={refundStepsOf(request.outcome)}
+              />
+              <KeyValues
+                items={[
+                  [
+                    "Requested",
+                    <LocalTime key="at" at={request.requestedAt} />,
+                  ],
+                  ...(request.decidedAt === null
+                    ? []
+                    : ([
+                        [
+                          request.outcome === "refused"
+                            ? "Refused"
+                            : "Confirmed",
+                          <LocalTime key="decided" at={request.decidedAt} />,
+                        ],
+                      ] as const)),
+                  ["Reason given", request.reason ?? "No reason recorded"],
+                  [
+                    "Attorney's share",
+                    moneyText(
+                      request.components.attorney_share,
+                      request.currency,
+                    ),
+                  ],
+                  [
+                    "Platform fee",
+                    moneyText(
+                      request.components.platform_fee,
+                      request.currency,
+                    ),
+                  ],
+                  [
+                    "Client fee",
+                    moneyText(request.components.client_fee, request.currency),
+                  ],
+                  [
+                    "Other required fee",
+                    moneyText(
+                      request.components.other_required_fee,
+                      request.currency,
+                    ),
+                  ],
+                ]}
+              />
+            </section>
+          ))
+        )}
+      </Block>
       <Block title="Recorded state">
         <KeyValues
           items={[
@@ -291,48 +387,55 @@ export default async function FinancePaymentPage({
           ]}
         />
       </Block>
-      <Block title="Ledger">
-        {ledger.length === 0 ? (
-          <p className="st-emd">
-            There are no ledger entries for this payment.
-          </p>
-        ) : (
-          <Table id="finance-ledger" caption="Ledger entries">
-            <thead>
-              <tr>
-                <th scope="col">Effective</th>
-                <th scope="col">Entry</th>
-                <th scope="col">Direction</th>
-                <th scope="col">Amount</th>
-                <th scope="col">Source</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ledger.map((line) => (
-                <tr key={line.id}>
-                  <td>
-                    <LocalTime at={line.effectiveAt} />
-                  </td>
-                  <td>{ENTRY_TYPE_LABELS[line.entryType]}</td>
-                  <td>{line.direction}</td>
-                  <td>{moneyText(line.amountMinor, line.currency)}</td>
-                  <td>{line.sourceReference}</td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        )}
-      </Block>
-      <Block title="Provider events">
-        <Timeline
-          items={receipts.map((receipt) => ({
-            key: receipt.eventReference,
-            at: <LocalTime at={receipt.receivedAt} />,
-            text: `${codeWordsOf(receipt.eventType)} · ${codeWordsOf(receipt.processing).toLowerCase()}`,
-          }))}
-          none="No provider event is recorded for this payment."
-        />
-      </Block>
+      {/* DEV-001 release 6 (pass 18d): the ledger and the provider events,
+          collapsed below the plain summary. */}
+      <details className="st-tech">
+        <summary>Ledger and provider events</summary>
+        <div className="st-tech-body">
+          <Block title="Ledger">
+            {ledger.length === 0 ? (
+              <p className="st-emd">
+                There are no ledger entries for this payment.
+              </p>
+            ) : (
+              <Table id="finance-ledger" caption="Ledger entries">
+                <thead>
+                  <tr>
+                    <th scope="col">Effective</th>
+                    <th scope="col">Entry</th>
+                    <th scope="col">Direction</th>
+                    <th scope="col">Amount</th>
+                    <th scope="col">Source</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ledger.map((line) => (
+                    <tr key={line.id}>
+                      <td>
+                        <LocalTime at={line.effectiveAt} />
+                      </td>
+                      <td>{ENTRY_TYPE_LABELS[line.entryType]}</td>
+                      <td>{line.direction}</td>
+                      <td>{moneyText(line.amountMinor, line.currency)}</td>
+                      <td>{line.sourceReference}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            )}
+          </Block>
+          <Block title="Provider events">
+            <Timeline
+              items={receipts.map((receipt) => ({
+                key: receipt.eventReference,
+                at: <LocalTime at={receipt.receivedAt} />,
+                text: `${codeWordsOf(receipt.eventType)} · ${codeWordsOf(receipt.processing).toLowerCase()}`,
+              }))}
+              none="No provider event is recorded for this payment."
+            />
+          </Block>
+        </div>
+      </details>
       <Block title="Dispute timeline">
         {disputes.status !== "ready" ? (
           <p className="st-emd">
@@ -375,7 +478,7 @@ export default async function FinancePaymentPage({
       )}
       {payment.state === "authorized" ||
       payment.state === "pending_authorization" ? (
-        <Block title="Release the authorization">
+        <Block title="Release the authorization" id="release">
           <p className="st-emd">
             Releases an authorization that was never captured, once its
             consultation has a terminal outcome and nothing is open; the release
@@ -385,7 +488,7 @@ export default async function FinancePaymentPage({
         </Block>
       ) : null}
       {refundableNow ? (
-        <Block title="Refund">
+        <Block title="Refund" id="refund">
           <p className="st-emd">{REFUND_NOTE}</p>
           <RefundForm payment={payment.id} remaining={remaining} />
         </Block>

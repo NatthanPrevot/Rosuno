@@ -10,6 +10,10 @@
 //
 // DEV-001: the owner's UI/UX design (Staff.dc.html, People › Clients): the
 // design's state tabs and list, one row per account opening its record.
+//
+// DEV-001 release 6 (pass 18d; the owner's direction: searchable directory
+// tables): a search by name narrows the rows of the page shown (one more
+// query value, q, which only filters).
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -19,6 +23,7 @@ import {
   resolveClients,
 } from "../../../src/application/administration-workspace.ts";
 import { ADMINISTRATION_SOURCES } from "../../../src/infrastructure/staff/operations-adapter.ts";
+import { AppForm, AppLink } from "../../../src/presentation/app-link.tsx";
 import {
   ACCOUNT_STATE_LABELS,
   CLIENTS_INTRO,
@@ -55,16 +60,24 @@ export default async function ClientAccountsPage({
   readonly searchParams: Promise<{
     readonly state?: string | string[];
     readonly page?: string | string[];
+    readonly q?: string | string[];
   }>;
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
   await requireSteppedUp("staff", "/staff/clients");
-  const { state, page } = await searchParams;
+  const { state, page, q } = await searchParams;
+  const search =
+    typeof q === "string" ? q.trim().slice(0, 80).toLocaleLowerCase() : "";
   const view = await resolveClients(ADMINISTRATION_SOURCES, state, page);
   if (view.status !== "ready") {
     return refusalPage(view, "/staff/clients", "Client accounts");
   }
+  const clients = view.clients.filter(
+    (client) =>
+      search === "" ||
+      (client.displayName ?? "").toLocaleLowerCase().includes(search),
+  );
   const base =
     view.stateFilter === null
       ? "/staff/clients?"
@@ -91,8 +104,51 @@ export default async function ClientAccountsPage({
             : `/staff/clients?state=${view.stateFilter}`
         }
       />
+      <AppForm
+        className="st-pol-filters"
+        action="/staff/clients"
+        role="search"
+        aria-label="Search clients"
+      >
+        {view.stateFilter === null ? null : (
+          <input type="hidden" name="state" value={view.stateFilter} />
+        )}
+        <label className="st-pol-filter">
+          <span>Search</span>
+          <input
+            className="inp"
+            type="search"
+            name="q"
+            defaultValue={typeof q === "string" ? q : ""}
+            maxLength={80}
+            placeholder="Client name"
+          />
+        </label>
+        <span className="st-pol-filterbtns">
+          <button className="btn btn-line btn-sm" type="submit">
+            Show
+          </button>
+          {search === "" ? null : (
+            <AppLink
+              className="btn btn-quiet btn-sm"
+              href={
+                view.stateFilter === null
+                  ? "/staff/clients"
+                  : `/staff/clients?state=${view.stateFilter}`
+              }
+            >
+              Clear search
+            </AppLink>
+          )}
+        </span>
+      </AppForm>
+      {search === "" ? null : (
+        <p className="st-emd">
+          {`${clients.length} of the ${view.clients.length} accounts on this page match.`}
+        </p>
+      )}
       <ListBox label="Client accounts, newest first" columns={COLUMNS}>
-        {view.clients.length === 0 ? (
+        {clients.length === 0 ? (
           <Empty
             title={
               view.pager.page === 1
@@ -101,7 +157,7 @@ export default async function ClientAccountsPage({
             }
           />
         ) : (
-          view.clients.map((client) => {
+          clients.map((client) => {
             const label = ACCOUNT_STATE_LABELS[client.state];
             return (
               <ListRow

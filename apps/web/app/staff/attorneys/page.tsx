@@ -14,12 +14,18 @@
 // requires (a plain row otherwise). The two query values read, section and
 // page, only choose the stage and the page; a section that is not a profile
 // stage shows the first stage.
+//
+// DEV-001 release 6 (pass 18d; the owner's direction: searchable directory
+// tables with filters): the profile stages stay the filter tabs, and a search
+// by name narrows the rows of the page shown. One more query value, q, only
+// filters (trimmed and bounded on the server).
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
 import { resolveComplianceWorkspace } from "../../../src/application/administration-workspace.ts";
 import { ADMINISTRATION_SOURCES } from "../../../src/infrastructure/staff/operations-adapter.ts";
+import { AppForm, AppLink } from "../../../src/presentation/app-link.tsx";
 import {
   COMPLIANCE_SECTION_LABELS,
   COMPLIANCE_SECTION_NOTES,
@@ -56,12 +62,15 @@ export default async function AttorneysPage({
   readonly searchParams: Promise<{
     readonly section?: string | string[];
     readonly page?: string | string[];
+    readonly q?: string | string[];
   }>;
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
   await requireSteppedUp("staff", "/staff/attorneys");
-  const { section, page } = await searchParams;
+  const { section, page, q } = await searchParams;
+  const search =
+    typeof q === "string" ? q.trim().slice(0, 80).toLocaleLowerCase() : "";
   const workspace = await resolveComplianceWorkspace(
     ADMINISTRATION_SOURCES,
     STAGES.some((stage) => stage === section) ? section : undefined,
@@ -82,7 +91,13 @@ export default async function AttorneysPage({
       "Attorneys",
     );
   }
-  const records = workspace.records ?? [];
+  const allRecords = workspace.records ?? [];
+  const records = allRecords.filter(
+    (record) =>
+      search === "" ||
+      (record.displayName ?? "").toLocaleLowerCase().includes(search),
+  );
+  const filtered = search !== "";
   const pager = workspace.pager ?? { page: 1, hasNext: false };
   const base = `/staff/attorneys?section=${workspace.section}`;
   return (
@@ -106,6 +121,40 @@ export default async function AttorneysPage({
         current={base}
       />
       <p className="st-emd">{COMPLIANCE_SECTION_NOTES[workspace.section]}</p>
+      <AppForm
+        className="st-pol-filters"
+        action="/staff/attorneys"
+        role="search"
+        aria-label="Search attorneys"
+      >
+        <input type="hidden" name="section" value={workspace.section} />
+        <label className="st-pol-filter">
+          <span>Search</span>
+          <input
+            className="inp"
+            type="search"
+            name="q"
+            defaultValue={typeof q === "string" ? q : ""}
+            maxLength={80}
+            placeholder="Attorney name"
+          />
+        </label>
+        <span className="st-pol-filterbtns">
+          <button className="btn btn-line btn-sm" type="submit">
+            Show
+          </button>
+          {filtered ? (
+            <AppLink className="btn btn-quiet btn-sm" href={base}>
+              Clear search
+            </AppLink>
+          ) : null}
+        </span>
+      </AppForm>
+      {filtered ? (
+        <p className="st-emd">
+          {`${records.length} of the ${allRecords.length} profiles on this page match.`}
+        </p>
+      ) : null}
       <ListBox
         label={COMPLIANCE_SECTION_LABELS[workspace.section]}
         columns={COLUMNS}
@@ -114,7 +163,9 @@ export default async function AttorneysPage({
           <Empty
             title={
               pager.page === 1
-                ? "There is nothing in this section."
+                ? filtered
+                  ? "No profile on this page matches the search."
+                  : "There is nothing in this section."
                 : "There is nothing on this page."
             }
           />
@@ -129,7 +180,7 @@ export default async function AttorneysPage({
                     ? `/staff/attorneys/${record.attorneyId}`
                     : undefined
                 }
-                columns={3}
+                columns={4}
               >
                 <Cell label="Attorney" strong>
                   {record.displayName ?? "No name recorded"}

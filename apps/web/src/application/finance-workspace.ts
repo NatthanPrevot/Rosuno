@@ -283,6 +283,10 @@ export type FinanceReads = {
   readonly paymentParties?: (
     paymentIds: readonly string[],
   ) => Promise<RowsResult>;
+  // DEV-001 release 6 (pass 18d, 20261217030000): the refund lifecycle,
+  // staff_finance_refund_requests(payment) and staff_finance_refunds(offset).
+  readonly refundRequests?: (paymentId: string) => Promise<RowsResult>;
+  readonly refunds?: (offset: number) => Promise<RowsResult>;
   // deployment_environment_identity()
   readonly environmentIdentity: () => Promise<RowsResult>;
 };
@@ -1509,5 +1513,213 @@ export async function requestFinanceReconciliation(
     );
   } catch {
     return STATE("unavailable");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// DEV-001 release 6 (pass 18d): the refund lifecycle (20261217030000)
+// ---------------------------------------------------------------------------
+
+// A refund request's recorded outcome: confirmed (its ledger reversal is
+// posted), refused (the provider's refusal was recorded after it), pending
+// (the payment's latest request while the payment waits for the provider),
+// or unresolved (nothing recorded an outcome).
+export const REFUND_REQUEST_OUTCOMES = Object.freeze([
+  "pending",
+  "confirmed",
+  "refused",
+  "unresolved",
+] as const);
+export type RefundRequestOutcome = (typeof REFUND_REQUEST_OUTCOMES)[number];
+
+export const REFUND_REQUEST_COLUMNS = Object.freeze([
+  "refund_request_id",
+  "requested_at",
+  "amount_minor",
+  "attorney_share_minor",
+  "platform_fee_minor",
+  "client_fee_minor",
+  "other_required_fee_minor",
+  "currency_code",
+  "reason",
+  "outcome",
+  "decided_at",
+]);
+export const REFUND_ROW_COLUMNS = Object.freeze([
+  "refund_request_id",
+  "payment_transaction_id",
+  "requested_at",
+  "currency_code",
+  "amount_minor",
+  "outcome",
+  "decided_at",
+]);
+export const MAX_REFUND_REQUESTS = 200;
+export const REFUNDS_PAGE_SIZE = 25;
+
+export type RefundRequestLine = {
+  readonly id: string;
+  readonly requestedAt: string;
+  readonly amountMinor: number;
+  readonly components: Readonly<Record<RefundComponent, number>>;
+  readonly currency: string;
+  readonly reason: string | null;
+  readonly outcome: RefundRequestOutcome;
+  readonly decidedAt: string | null;
+};
+
+export type RefundRow = {
+  readonly id: string;
+  readonly paymentId: string;
+  readonly requestedAt: string;
+  readonly currency: string;
+  readonly amountMinor: number;
+  readonly outcome: RefundRequestOutcome;
+  readonly decidedAt: string | null;
+};
+
+function decidedOf(outcome: unknown, decidedAt: unknown): boolean {
+  return outcome === "confirmed" || outcome === "refused"
+    ? isTimestamp(decidedAt)
+    : decidedAt === null;
+}
+
+export function readRefundRequestLine(row: unknown): RefundRequestLine | null {
+  const f = readExact(row, REFUND_REQUEST_COLUMNS);
+  if (f === null) {
+    return null;
+  }
+  const reason = f.get("reason");
+  const components = {
+    attorney_share: f.get("attorney_share_minor"),
+    platform_fee: f.get("platform_fee_minor"),
+    client_fee: f.get("client_fee_minor"),
+    other_required_fee: f.get("other_required_fee_minor"),
+  };
+  const line = {
+    id: f.get("refund_request_id"),
+    requestedAt: f.get("requested_at"),
+    amountMinor: f.get("amount_minor"),
+    currency: f.get("currency_code"),
+    reason: reason === null ? null : reason,
+    outcome: f.get("outcome"),
+    decidedAt: f.get("decided_at"),
+  };
+  if (
+    !isUuid(line.id) ||
+    !isTimestamp(line.requestedAt) ||
+    !isAmountMinor(line.amountMinor) ||
+    !Object.values(components).every(isAmountMinor) ||
+    !isCurrencyCode(line.currency) ||
+    !(
+      line.reason === null ||
+      (typeof line.reason === "string" && line.reason.length <= 2000)
+    ) ||
+    !isOneOf(REFUND_REQUEST_OUTCOMES, line.outcome) ||
+    !decidedOf(line.outcome, line.decidedAt)
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    ...line,
+    components: Object.freeze(components),
+  }) as RefundRequestLine;
+}
+
+export function readRefundRow(row: unknown): RefundRow | null {
+  const f = readExact(row, REFUND_ROW_COLUMNS);
+  if (f === null) {
+    return null;
+  }
+  const value = {
+    id: f.get("refund_request_id"),
+    paymentId: f.get("payment_transaction_id"),
+    requestedAt: f.get("requested_at"),
+    currency: f.get("currency_code"),
+    amountMinor: f.get("amount_minor"),
+    outcome: f.get("outcome"),
+    decidedAt: f.get("decided_at"),
+  };
+  if (
+    !isUuid(value.id) ||
+    !isUuid(value.paymentId) ||
+    !isTimestamp(value.requestedAt) ||
+    !isCurrencyCode(value.currency) ||
+    !isAmountMinor(value.amountMinor) ||
+    !isOneOf(REFUND_REQUEST_OUTCOMES, value.outcome) ||
+    !decidedOf(value.outcome, value.decidedAt)
+  ) {
+    return null;
+  }
+  return Object.freeze(value) as RefundRow;
+}
+
+// One payment's refund requests, newest first, or null when they could not
+// be read (the payment record then says so); a caller without the global
+// grant is refused by the payment record's own read first.
+export async function resolvePaymentRefundRequests(
+  sources: FinanceSources,
+  paymentId: unknown,
+): Promise<readonly RefundRequestLine[] | null> {
+  try {
+    if (!isUuid(paymentId)) {
+      return null;
+    }
+    const context = await financeContext(sources);
+    if (!("userId" in context)) {
+      return null;
+    }
+    const read = context.reads.refundRequests;
+    if (read === undefined) {
+      return null;
+    }
+    const rows = rowsOf(await attempt(() => read(paymentId)));
+    if (rows === null || rows.length > MAX_REFUND_REQUESTS) {
+      return null;
+    }
+    const lines = readRows(rows, readRefundRequestLine);
+    return lines === null ? null : Object.freeze(lines);
+  } catch {
+    return null;
+  }
+}
+
+export type FinanceRefundsView =
+  | {
+      readonly status: "ready";
+      readonly refunds: readonly RefundRow[];
+      readonly pager: FinancePager;
+    }
+  | Refusal;
+
+// Every refund request, newest first, one page at a time.
+export async function resolveFinanceRefunds(
+  sources: FinanceSources,
+  pageValue: unknown,
+): Promise<FinanceRefundsView> {
+  try {
+    const page = financePageOf(pageValue);
+    const context = await financeContext(sources);
+    if (!("userId" in context)) {
+      return context;
+    }
+    const read = context.reads.refunds;
+    if (read === undefined) {
+      return UNAVAILABLE;
+    }
+    const result = pageOf(
+      rowsOf(await attempt(() => read((page - 1) * REFUNDS_PAGE_SIZE))),
+      readRefundRow,
+      page,
+    );
+    return result === null
+      ? UNAVAILABLE
+      : Object.freeze({
+          status: "ready",
+          refunds: result.rows,
+          pager: result.pager,
+        });
+  } catch {
+    return UNAVAILABLE;
   }
 }

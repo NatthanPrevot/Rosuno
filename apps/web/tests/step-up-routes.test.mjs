@@ -297,7 +297,18 @@ test("S2-R3. every attorney page and every staff page asks the step-up gate firs
   // the staff practice-area queue and one membership's review.
   // DEV-001 release 6 (pass 18c) re-pin: and one practice area's page and
   // one attorney's authenticator reset (each checked below) // DEV-001
-  assert.equal(GATED_PAGES.length, 66);
+  // DEV-001 release 6 (pass 18d) re-pin: and the approvals center, the
+  // payments & fees page, the refunds list and the staff notifications page
+  // (each checked below) // DEV-001
+  assert.equal(GATED_PAGES.length, 70);
+  for (const file of [
+    "app/staff/approvals/page.tsx",
+    "app/staff/finance/fees/page.tsx",
+    "app/staff/finance/refunds/page.tsx",
+    "app/staff/notifications/page.tsx",
+  ]) {
+    assert.ok(GATED_PAGES.includes(file), file);
+  }
   for (const file of [
     "app/staff/catalog/[area]/page.tsx",
     "app/staff/attorneys/[attorney]/authenticator/page.tsx",
@@ -488,10 +499,13 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
         file,
       );
       const exported = [...code.matchAll(/^export async function (\w+)\(/gm)];
-      assert.equal(exported.length, 5, file);
+      // DEV-001 release 6 (pass 18d) re-pin: and the identity check's
+      // record action (recordAuthenticatorRecoveryCheckAction), the same way:
+      // six actions, each through the runner // DEV-001
+      assert.equal(exported.length, 6, file);
       assert.equal(
         code.replace(/\s+/g, " ").match(/ return run\( ?"/g).length,
-        5,
+        6,
         file,
       );
       assert.doesNotMatch(code, /return (?!run|refusal|state)\w/, file);

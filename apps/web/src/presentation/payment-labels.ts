@@ -329,3 +329,80 @@ export function financeMessage(state: FinanceActionState): Message | null {
 
 export const EARNINGS_INTRO =
   "Amounts the ledger attributes to you from collected payments of your own requests, less what refunds reversed, in each payment's currency. This view shows ledger entries only; it is not a balance or a payout.";
+
+// DEV-001 release 6 (pass 18d): a refund request's lifecycle in words
+// (requested, then waiting for the payment provider, then confirmed or
+// refused), from its recorded outcome.
+export const REFUND_OUTCOME_LABELS: Readonly<
+  Record<"pending" | "confirmed" | "refused" | "unresolved", string>
+> = Object.freeze({
+  pending: "Waiting for the payment provider",
+  confirmed: "Confirmed",
+  refused: "Refused by the payment provider",
+  unresolved: "No outcome recorded",
+});
+
+export const REFUND_OUTCOME_TONES = Object.freeze({
+  pending: "warning",
+  confirmed: "success",
+  refused: "error",
+  unresolved: "neutral",
+} as const);
+
+// The steps of one refund request: requested, sent to the provider, then
+// confirmed or refused.
+export function refundStepsOf(
+  outcome: "pending" | "confirmed" | "refused" | "unresolved",
+): readonly {
+  readonly label: string;
+  readonly state: "done" | "cur" | "todo" | "blocked";
+}[] {
+  return Object.freeze([
+    { label: "Requested", state: "done" },
+    {
+      label: "Waiting for the payment provider",
+      state: outcome === "pending" ? "cur" : "done",
+    },
+    outcome === "refused"
+      ? { label: "Refused by the payment provider", state: "blocked" }
+      : outcome === "unresolved"
+        ? { label: "No outcome recorded", state: "blocked" }
+        : {
+            label: "Confirmed",
+            state: outcome === "confirmed" ? "done" : "todo",
+          },
+  ]);
+}
+
+// The payment's money in plain words, from its recorded amounts.
+export function moneySummaryOf(payment: {
+  readonly state: string;
+  readonly currency: string;
+  readonly totalMinor: number;
+  readonly authorizedMinor: number | null;
+  readonly capturedMinor: number | null;
+  readonly refundedMinor: number;
+}): readonly string[] {
+  const money = (minor: number) => moneyText(minor, payment.currency);
+  const lines: string[] = [];
+  if (payment.capturedMinor !== null && payment.capturedMinor > 0) {
+    lines.push(`The client was charged ${money(payment.capturedMinor)}.`);
+  } else if (payment.authorizedMinor !== null && payment.authorizedMinor > 0) {
+    lines.push(
+      `${money(payment.authorizedMinor)} is held on the client's card; nothing has been charged yet.`,
+    );
+  } else {
+    lines.push(
+      `Nothing has been charged. The client total is ${money(payment.totalMinor)}.`,
+    );
+  }
+  if (payment.refundedMinor > 0) {
+    lines.push(`${money(payment.refundedMinor)} has been refunded so far.`);
+  }
+  if (payment.capturedMinor !== null && payment.capturedMinor > 0) {
+    lines.push(
+      `${money(Math.max(payment.capturedMinor - payment.refundedMinor, 0))} of the charge remains after refunds.`,
+    );
+  }
+  return Object.freeze(lines);
+}

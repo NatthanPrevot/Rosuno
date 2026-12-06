@@ -36,8 +36,12 @@ export function NotificationPopover({
   unread,
   entries,
   variant = "header",
+  unreadLabel = "Unread",
 }: {
   readonly href: NotificationCenterPath;
+  // DEV-001 release 6 (pass 18d): the word for an entry still needing the
+  // reader ("Open" for the staff notifications, which are work waiting).
+  readonly unreadLabel?: "Unread" | "Open";
   readonly unread: number;
   // null: the latest could not be read (the popover says so).
   readonly entries: readonly PopoverEntry[] | null;
@@ -103,7 +107,9 @@ export function NotificationPopover({
         aria-expanded={open}
         aria-controls={`${id}-pop`}
         aria-label={
-          badge === null ? "Notifications" : `Notifications, ${unread} unread`
+          badge === null
+            ? "Notifications"
+            : `Notifications, ${unread} ${unreadLabel.toLowerCase()}`
         }
         onClick={() => setOpen((current) => !current)}
         onKeyDown={onKey}
@@ -161,7 +167,8 @@ export function NotificationPopover({
                   aria-pressed={onlyUnread}
                   onClick={() => setOnlyUnread(true)}
                 >
-                  Unread{unread > 0 ? ` (${badgeText(unread)})` : ""}
+                  {unreadLabel}
+                  {unread > 0 ? ` (${badgeText(unread)})` : ""}
                 </button>
               </div>
             </div>
@@ -193,7 +200,7 @@ export function NotificationPopover({
                   <span className="cx-ntext">
                     <span className="nt">
                       {entry.unread ? (
-                        <span className="sr-only">Unread: </span>
+                        <span className="sr-only">{`${unreadLabel}: `}</span>
                       ) : null}
                       {entry.title}
                     </span>
@@ -208,7 +215,7 @@ export function NotificationPopover({
                   {entries === null
                     ? "Your latest notifications can’t be shown here right now."
                     : onlyUnread
-                      ? "No unread notifications."
+                      ? `No ${unreadLabel.toLowerCase()} notifications.`
                       : "No notifications yet."}
                 </p>
               ) : null}

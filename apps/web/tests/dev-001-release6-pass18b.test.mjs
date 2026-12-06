@@ -269,9 +269,18 @@ test("P18B-1. the Review's inline legal matter: the current question set with th
   assert.equal(form.draft, null);
   assert.deepEqual(form.prefilled, ["practice_area", "jurisdictions"]);
   // The note names only what the booking filled in.
-  assert.equal(bookingMatterPrefilledText(form.prefilled), BOOKING_MATTER_PREFILLED);
-  assert.match(bookingMatterPrefilledText(["practice_area"]), /^The practice area is filled in/);
-  assert.match(bookingMatterPrefilledText(["jurisdictions"]), /^The state is filled in/);
+  assert.equal(
+    bookingMatterPrefilledText(form.prefilled),
+    BOOKING_MATTER_PREFILLED,
+  );
+  assert.match(
+    bookingMatterPrefilledText(["practice_area"]),
+    /^The practice area is filled in/,
+  );
+  assert.match(
+    bookingMatterPrefilledText(["jurisdictions"]),
+    /^The state is filled in/,
+  );
   assert.equal(bookingMatterPrefilledText([]), null);
   assert.deepEqual(
     form.questions.map((q) => q.id),
@@ -389,7 +398,10 @@ test("P18B-2. the inline form's booking values are checked as the continuation c
   assert.equal(refused.draft, null);
   assert.deepEqual(calls, []);
   assert.deepEqual(
-    await submitBookingMatter({ clientIntake: sources }, matterForm({ path: "" })),
+    await submitBookingMatter(
+      { clientIntake: sources },
+      matterForm({ path: "" }),
+    ),
     { status: "malformed", draft: null },
   );
   assert.deepEqual(await submitBookingMatter({ clientIntake: sources }, null), {
@@ -505,7 +517,8 @@ test("P18B-3. the read-path drain schedules one bounded drain after the response
 // 3. Talk Now presence (display), 5. the hold period, 6. payment lines
 // ---------------------------------------------------------------------------
 
-const MIGRATION = "supabase/migrations/20261215010000_dev_001_booking_flow_reads.sql";
+const MIGRATION =
+  "supabase/migrations/20261215010000_dev_001_booking_flow_reads.sql";
 
 test("P18B-4. the migration: Available Now also excludes a Talk Now being held, and the two client reads are definer, pinned, authenticated only and registered", () => {
   const sql = repo(MIGRATION);
@@ -588,7 +601,11 @@ test("P18B-5. the Review's hold period is the policy's response window (in words
       },
     ]);
   assert.equal(
-    await resolveReviewResponseWindow(windowSources(row(3600)), REFERRAL, "scheduled"),
+    await resolveReviewResponseWindow(
+      windowSources(row(3600)),
+      REFERRAL,
+      "scheduled",
+    ),
     3600,
   );
   for (const answerRows of [
@@ -619,7 +636,11 @@ test("P18B-5. the Review's hold period is the policy's response window (in words
     null,
   );
   assert.equal(
-    await resolveReviewResponseWindow(windowSources(row(3600)), "x", "scheduled"),
+    await resolveReviewResponseWindow(
+      windowSources(row(3600)),
+      "x",
+      "scheduled",
+    ),
     null,
   );
   assert.equal(responseWindowText(86400), "1 day");
@@ -677,9 +698,20 @@ test("P18B-6. the payment status lines come from recorded state only: an open re
   }
   const open = (value, id = PAYMENT) =>
     rows([{ payment_transaction_id: id, review_open: value }]);
-  assert.equal(await resolvePaymentReviewOpen(paymentSources(open(true)), PAYMENT), true);
-  assert.equal(await resolvePaymentReviewOpen(paymentSources(open(false)), PAYMENT), false);
-  for (const answerRows of [open("yes"), open(true, ID(952)), rows([]), { kind: "error" }]) {
+  assert.equal(
+    await resolvePaymentReviewOpen(paymentSources(open(true)), PAYMENT),
+    true,
+  );
+  assert.equal(
+    await resolvePaymentReviewOpen(paymentSources(open(false)), PAYMENT),
+    false,
+  );
+  for (const answerRows of [
+    open("yes"),
+    open(true, ID(952)),
+    rows([]),
+    { kind: "error" },
+  ]) {
     assert.equal(
       await resolvePaymentReviewOpen(paymentSources(answerRows), PAYMENT),
       null,
@@ -689,7 +721,10 @@ test("P18B-6. the payment status lines come from recorded state only: an open re
     await resolvePaymentReviewOpen(paymentSources(open(true), null), PAYMENT),
     null,
   );
-  assert.equal(await resolvePaymentReviewOpen(paymentSources(open(true)), "x"), null);
+  assert.equal(
+    await resolvePaymentReviewOpen(paymentSources(open(true)), "x"),
+    null,
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -726,13 +761,17 @@ test("P18B-7. the account menu lists the destinations of the account's type, its
     [["/attorney/dashboard", "Attorney workspace"]],
   );
   assert.deepEqual(
-    labels(standing({ staff: true, attorney: "approved", client: true }), "staff")
-      .map(([, label]) => label),
+    labels(
+      standing({ staff: true, attorney: "approved", client: true }),
+      "staff",
+    ).map(([, label]) => label),
     ["Staff workspace", "Attorney workspace"],
   );
   assert.deepEqual(
-    labels(standing({ staff: true, attorney: "approved", client: true }), "client")
-      .map(([, label]) => label),
+    labels(
+      standing({ staff: true, attorney: "approved", client: true }),
+      "client",
+    ).map(([, label]) => label),
     ["Client workspace", "Staff workspace", "Attorney workspace"],
   );
   assert.equal(accountMenuLinksOf({ status: "sign-in-required" }, null), null);
@@ -762,7 +801,10 @@ test("P18B-7. the account menu lists the destinations of the account's type, its
     html,
     /<button type="button" class="rz-am__btn" aria-haspopup="menu" aria-expanded="false" aria-controls="[^"]+-menu" aria-label="Your account: Synthetic Member">/,
   );
-  assert.match(html, /<div class="rz-am__pop" id="[^"]+-menu" role="menu" aria-label="Your account" hidden="">/);
+  assert.match(
+    html,
+    /<div class="rz-am__pop" id="[^"]+-menu" role="menu" aria-label="Your account" hidden="">/,
+  );
   assert.deepEqual(
     [...html.matchAll(/role="menuitem"[^>]*>([^<]+)</g)].map((m) => m[1]),
     ["Client workspace", "Account", "Notifications", "Sign out"],
@@ -814,18 +856,40 @@ test("P18B-7. the account menu lists the destinations of the account's type, its
 
 test("P18B-8. the menu and the popover are keyboard reachable, CSP-safe and drawn in every signed-in shell; the bell reads the center's own use cases and marks nothing read", () => {
   const menu = codeOf(read("src/presentation/account-menu.tsx"));
-  for (const key of ["ArrowDown", "ArrowUp", "Home", "End", "Escape", "Tab", "Enter"]) {
+  for (const key of [
+    "ArrowDown",
+    "ArrowUp",
+    "Home",
+    "End",
+    "Escape",
+    "Tab",
+    "Enter",
+  ]) {
     assert.ok(menu.includes(`"${key}"`), key);
   }
   assert.ok(menu.includes('event.key === " "'));
   assert.ok(menu.includes('event.pointerType !== "mouse"'));
-  assert.ok(menu.includes('document.addEventListener("pointerdown", outside);'));
+  assert.ok(
+    menu.includes('document.addEventListener("pointerdown", outside);'),
+  );
   const popover = codeOf(read("src/presentation/notification-popover.tsx"));
   assert.ok(popover.includes('role="dialog"'));
   assert.ok(popover.includes('aria-label="Notifications"'));
   assert.ok(popover.includes("View all notifications"));
   assert.ok(popover.includes('event.key === "Escape"'));
-  assert.ok(popover.includes('<span className="sr-only">Unread: </span>'));
+  // DEV-001 release 6 pass 18d re-pin: the screen-reader prefix is the
+  // popover's own fixed word, "Unread" by default and "Open" only for the
+  // staff bell; nothing else can be passed.
+  assert.ok(
+    popover.includes('<span className="sr-only">{`${unreadLabel}: `}</span>'),
+  );
+  assert.ok(popover.includes('unreadLabel = "Unread",'));
+  assert.ok(popover.includes('readonly unreadLabel?: "Unread" | "Open";'));
+  assert.ok(
+    flat(read("app/notification-bells.tsx")).includes(
+      'variant="strip" unreadLabel="Open" />',
+    ),
+  );
   for (const code of [menu, popover]) {
     assert.doesNotMatch(
       code,
@@ -833,7 +897,10 @@ test("P18B-8. the menu and the popover are keyboard reachable, CSP-safe and draw
     );
   }
   const bells = flat(read("app/notification-bells.tsx"));
-  assert.doesNotMatch(bells, /markClientNotificationsRead|markAttorneyNotificationsRead|"use client"/);
+  assert.doesNotMatch(
+    bells,
+    /markClientNotificationsRead|markAttorneyNotificationsRead|"use client"/,
+  );
   // Every shell: the public header, the client header, the attorney and
   // account strips (and the staff frame's strip) draw the menu.
   assert.ok(

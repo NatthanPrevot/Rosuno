@@ -92,6 +92,11 @@ function filesIn(directory) {
 // Every staff configuration route file, exactly.
 const CONFIGURATION_FILES = [
   "app/staff/actions.ts",
+  // DEV-001 release 6 (pass 18d): the approvals center (the policy versions'
+  // own use case, by status) and the staff notifications (the staff home and
+  // the queue counts); server pages held to the pages' contract below
+  // // DEV-001
+  "app/staff/approvals/page.tsx",
   "app/staff/capabilities/[member]/page.tsx",
   "app/staff/capabilities/forms.tsx",
   "app/staff/capabilities/page.tsx",
@@ -124,6 +129,7 @@ const CONFIGURATION_FILES = [
   // with what their own use cases answered).
   "app/staff/marketplace.tsx",
   "app/staff/navigation.tsx",
+  "app/staff/notifications/page.tsx",
   "app/staff/outcome.tsx",
   "app/staff/page.tsx",
   "app/staff/policies/[version]/page.tsx",
@@ -564,8 +570,14 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
     "app/staff/finance/[payment]/page.tsx",
     "app/staff/finance/actions.ts",
     "app/staff/finance/exceptions/page.tsx",
+    // DEV-001 release 6 (pass 18d): the payments & fees page (checked
+    // below) // DEV-001
+    "app/staff/finance/fees/page.tsx",
     "app/staff/finance/forms.tsx",
     "app/staff/finance/page.tsx",
+    // DEV-001 release 6 (pass 18d): the refunds list (a finance page, checked
+    // with them) // DEV-001
+    "app/staff/finance/refunds/page.tsx",
     // MVP-001 S11 pass 2: the financial activity summary (checked with the
     // operations pages above).
     "app/staff/finance/summary/page.tsx",
@@ -574,6 +586,7 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
     "app/staff/finance/[payment]/page.tsx",
     "app/staff/finance/exceptions/page.tsx",
     "app/staff/finance/page.tsx",
+    "app/staff/finance/refunds/page.tsx",
   ]) {
     const source = read(file);
     const code = codeOf(source);
@@ -588,6 +601,40 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
       file,
     );
   }
+  // DEV-001 release 6 (pass 18d): the payments & fees page reads the
+  // jurisdictions through the reference catalogs' own use cases and sources
+  // (the jurisdiction capabilities decide), never the configuration or
+  // finance sources, writes nothing, and reads one query value that names
+  // the jurisdiction shown, checked against the directory's own rows
+  // // DEV-001
+  {
+    const file = "app/staff/finance/fees/page.tsx";
+    const source = read(file);
+    const code = codeOf(source);
+    assert.doesNotMatch(source, /["']use (?:client|server)["']/, file);
+    assert.match(code, /robots: \{ index: false, follow: false \},/, file);
+    assert.ok(code.indexOf("await connection();") > 0, file);
+    assert.ok(
+      code.indexOf('await requireSteppedUp("staff", "/staff/finance/fees");') >
+        code.indexOf("await connection();"),
+      file,
+    );
+    assert.doesNotMatch(code, FORBIDDEN_IN_PAGES, file);
+    assert.doesNotMatch(
+      code,
+      /STAFF_CONFIGURATION_SOURCES|FINANCE_SOURCES|Action\b|action=\{/,
+      file,
+    );
+    assert.match(code, CATALOG_IMPORT, file);
+    assert.equal(code.match(/\bsearchParams\b/g)?.length, 3, file);
+    const flat = code.replace(/\s+/g, " ");
+    assert.ok(flat.includes("const { jurisdiction } = await searchParams;"));
+    assert.ok(
+      flat.includes(
+        'typeof jurisdiction === "string" && isUuid(jurisdiction) && rows.some((row) => row.id === jurisdiction)',
+      ),
+    );
+  }
   assert.match(read("app/staff/finance/actions.ts"), /^"use server";\n/);
   assert.match(read("app/staff/finance/forms.tsx"), /^"use client";\n/);
   assert.ok(
@@ -596,7 +643,9 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
     ),
   );
   const pages = CONFIGURATION_FILES.filter((f) => f.endsWith("page.tsx"));
-  assert.equal(pages.length, 13);
+  // DEV-001 release 6 (pass 18d) re-pin: and the approvals center and the
+  // staff notifications page // DEV-001
+  assert.equal(pages.length, 15);
   for (const file of pages) {
     const source = read(file);
     const code = codeOf(source);
@@ -902,9 +951,24 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
     "../../src/presentation/staff-workspace.tsx",
     "../account/gate.ts",
     "../account/strip.tsx",
+    // DEV-001 release 6 (pass 18d): the staff bell (the work waiting in the
+    // caller's scope), streamed into the strip; the layout itself still
+    // awaits only the gate and the staff home // DEV-001
+    "../notification-bells.tsx",
     "./navigation.tsx",
   ]);
-  assert.equal(layoutCode.match(/<SignedInStrip area="staff" \/>/g).length, 2);
+  // DEV-001 release 6 (pass 18d) re-pin: the plain strip without a staff
+  // home, and with one the strip carrying the staff bell and the
+  // notifications page; two strips in all, both for the staff area.
+  assert.equal(layoutCode.match(/<SignedInStrip area="staff" \/>/g).length, 1);
+  assert.ok(
+    layoutCode
+      .replace(/\s+/g, " ")
+      .includes(
+        '<SignedInStrip area="staff" notifications={ <Suspense fallback={null}> <StaffBell /> </Suspense> } notificationsHref="/staff/notifications" />',
+      ),
+  );
+  assert.equal(layoutCode.match(/<SignedInStrip\b/g).length, 2);
   const navigation = read("app/staff/navigation.tsx");
   assert.match(navigation, /^"use client";\n/);
   assert.deepEqual(importsOf(navigation), [
@@ -1120,6 +1184,17 @@ write(
 }
 `,
 );
+// DEV-001 release 6 (pass 18d): the staff bell, a stand-in here (the strip
+// stand-in draws nothing it is handed; the bell's own wiring is pinned in
+// tests/dev-001-pass8.test.mjs and its view in
+// tests/dev-001-release6-pass18d.test.mjs) // DEV-001
+write(
+  "bells.mjs",
+  `export function StaffBell() {
+  return null;
+}
+`,
+);
 const ACTION_NAMES = [
   ...codeOf(read("app/staff/actions.ts")).matchAll(
     /^export async function (\w+)\(/gm,
@@ -1226,6 +1301,10 @@ function targetOf(from, specifier) {
   }
   if (path === "app/account/strip.tsx") {
     return target("strip.mjs");
+  }
+  if (path === "app/notification-bells.tsx") {
+    assert.equal(from, "app/staff/layout.tsx");
+    return target("bells.mjs");
   }
   assert.ok(!path.startsWith("src/infrastructure/"), `${from}: ${path}`);
   return path.startsWith("src/application/") ? real(path) : build(path);
@@ -1794,7 +1873,11 @@ test("SR-9. D-4: the verification queue page links to its neighbouring pages (DE
   // DEV-001 release 4 (pass 15a): in the design's order (All first; Under
   // review stays the default), and each row opens its record in the panel
   // beside the list (?record=), keeping the tab and page.
-  const isRow = (h) => /[?&]record=/.test(h);
+  // DEV-001 release 6 (pass 18d) re-pin: each row opens the full-width
+  // application review page (/staff/verification/<attorney>), the primary
+  // view; no row link opens the side panel any more.
+  const isRow = (h) => /^\/staff\/verification\/[0-9a-f-]{36}$/.test(h);
+  assert.equal(first.hrefs.filter((h) => /[?&]record=/.test(h)).length, 0);
   assert.deepEqual(
     first.hrefs.filter((h) => !isRow(h)),
     [
@@ -1808,11 +1891,7 @@ test("SR-9. D-4: the verification queue page links to its neighbouring pages (DE
       "/staff/verification?page=2",
     ],
   );
-  assert.equal(
-    first.hrefs.filter((h) => /^\/staff\/verification\?record=.+$/.test(h))
-      .length,
-    25,
-  );
+  assert.equal(first.hrefs.filter(isRow).length, 25);
   const second = await render(
     "app/staff/verification/page.tsx",
     staffSources(w, reviewer.authId),
@@ -1821,12 +1900,8 @@ test("SR-9. D-4: the verification queue page links to its neighbouring pages (DE
   assert.ok(second.text.includes("This is the last page."));
   assert.ok(second.hrefs.includes("/staff/verification"));
   assert.equal(second.hrefs.includes("/staff/verification?page=3"), false);
-  assert.equal(
-    second.hrefs.filter((h) =>
-      /^\/staff\/verification\?page=2&(?:amp;)?record=.+$/.test(h),
-    ).length,
-    5,
-  );
+  assert.equal(second.hrefs.filter(isRow).length, 5);
+  assert.equal(second.hrefs.filter((h) => /[?&]record=/.test(h)).length, 0);
   // A page value the server does not accept shows the first page.
   const odd = await render(
     "app/staff/verification/page.tsx",
@@ -2111,24 +2186,39 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
     [...new Set(views.map((view) => view.surface).filter(Boolean))].sort(),
     [...STAFF_SURFACES].sort(),
   );
+  // DEV-001 release 6 (pass 18d) re-pin: and the staff notifications (the
+  // work waiting in the caller's scope, read from the staff home's own
+  // surfaces and the queue counts), which needs no surface either.
   assert.deepEqual(
     views.filter((view) => view.surface === null).map((view) => view.href),
-    ["/staff"],
+    ["/staff", "/staff/notifications"],
   );
-  // The Owner group holds Approvals only (no owner role exists); the
-  // design's Readiness and access matrix are not shipped.
+  // Every view is listed once, under exactly one destination.
+  assert.equal(new Set(views.map((view) => view.href)).size, views.length);
+  // DEV-001 release 6 (pass 18d) re-pin: the owner's grouping (Overview;
+  // People; Marketplace; Money; Approvals and Notifications; Settings); the
+  // design's Readiness and access matrix are still not shipped.
   assert.deepEqual(
     shell.STAFF_NAVIGATION.map((group) => [
       group.id,
+      group.hidden,
       group.destinations.map((destination) => destination.id),
     ]),
     [
-      ["home", ["overview"]],
-      ["owner", ["approvals"]],
-      ["operations", ["bookings", "support"]],
-      ["people", ["attorneys", "clients", "applications"]],
-      ["platform", ["marketplace", "finance"]],
-      ["admin", ["staff", "settings"]],
+      ["home", true, ["overview"]],
+      ["people", false, ["applications", "attorneys", "clients"]],
+      [
+        "marketplace",
+        false,
+        ["consultations", "jurisdictions", "practice-areas"],
+      ],
+      ["money", false, ["payments", "refunds", "payment-reviews"]],
+      ["attention", true, ["approvals", "notifications"]],
+      [
+        "settings",
+        false,
+        ["policies", "forms", "appearance", "staff", "activity", "system"],
+      ],
     ],
   );
 
@@ -2142,16 +2232,26 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
   const full = await renderLayout(sources(w, admin), "/staff/launch");
   // DEV-001 pass 7: the layout asks the gate (without redirecting) first.
   assert.deepEqual(full.log, ["connection", "gate"]);
-  // DEV-001 release 4 (pass 15a): Marketplace opens its first view in the
-  // design's order, Practice areas.
+  // DEV-001 release 6 (pass 18d) re-pin: the owner's grouping, each
+  // destination to its first held view: Applications, Attorneys,
+  // Jurisdictions, Practice areas, Payments (its Payments & fees view, held
+  // through the jurisdiction capabilities; the payments list itself needs
+  // the finance grant this caller does not hold), Approvals, Notifications
+  // (every staff member), Policies, Forms and Staff & permissions.
   assert.deepEqual(nav(full.html), [
     "/staff",
-    "/staff/policies",
-    "/staff/attorneys",
     "/staff/verification",
+    "/staff/attorneys",
+    "/staff/jurisdictions",
     "/staff/catalog",
+    "/staff/finance/fees",
+    "/staff/approvals",
+    "/staff/notifications",
+    "/staff/policies",
+    "/staff/intake-configuration",
     "/staff/capabilities",
   ]);
+  assert.equal(full.hrefs.includes("/staff/finance"), false);
   assert.deepEqual(full.hrefs, [
     "/",
     ...nav(full.html),
@@ -2171,16 +2271,17 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
   // The current destination and its current view are marked, and the
   // destination's held views are its tabs.
   assert.equal(full.html.match(/aria-current="page"/g).length, 2);
+  // DEV-001 release 6 (pass 18d) re-pin: Launch belongs to Jurisdictions,
+  // whose held views (the directory, Launch, Jurisdiction review) are its
+  // tabs.
   assert.ok(
     full.html.includes(
-      'class="w-ni on" href="/staff/catalog" aria-current="page"',
+      'class="w-ni on" href="/staff/jurisdictions" aria-current="page"',
     ),
   );
   assert.deepEqual(tabs(full.html), [
-    "/staff/catalog",
     "/staff/jurisdictions",
     "/staff/launch",
-    "/staff/intake-configuration",
     "/staff/jurisdiction-review",
   ]);
   assert.ok(
@@ -2198,29 +2299,33 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
       'class="w-ni on" href="/staff/capabilities" aria-current="page"',
     ),
   );
-  // Only the held views are tabs (the activity log needs view_audit_events,
-  // which this caller does not hold), the list's view marked.
-  assert.deepEqual(tabs(record.html), [
-    "/staff/capabilities",
-    "/staff/break-glass",
-  ]);
-  assert.ok(
-    record.html.includes(
-      'class="w-tb on" href="/staff/capabilities" aria-current="page"',
-    ),
-  );
+  // DEV-001 release 6 (pass 18d) re-pin: Staff & permissions holds the
+  // staff members' page alone (break-glass access moved to Approvals and
+  // the activity log is its own destination), so it shows no tabs.
+  assert.deepEqual(tabs(record.html), []);
+  assert.equal(record.html.match(/aria-current="page"/g).length, 1);
   // A destination with one held view shows no tabs.
+  // DEV-001 release 6 (pass 18d) re-pin: Approvals opens the approvals
+  // center (the policy surface), Notifications is every staff member's.
   const policies = await renderLayout(sources(w, scoped), "/staff/policies");
   assert.deepEqual(nav(policies.html), [
     "/staff",
+    "/staff/approvals",
+    "/staff/notifications",
     "/staff/policies",
-    "/staff/break-glass",
   ]);
   assert.deepEqual(tabs(policies.html), []);
   // An active staff member without any grant: the dashboard and break-glass
   // access only.
+  // DEV-001 release 6 (pass 18d) re-pin: break-glass access is Approvals'
+  // one held view here; the notifications (the work waiting in the caller's
+  // scope, none without a grant) are every staff member's.
   const none = await renderLayout(sources(w, plain), "/staff");
-  assert.deepEqual(nav(none.html), ["/staff", "/staff/break-glass"]);
+  assert.deepEqual(nav(none.html), [
+    "/staff",
+    "/staff/break-glass",
+    "/staff/notifications",
+  ]);
   assert.deepEqual(tabs(none.html), []);
   for (const forbidden of [
     "/staff/policies",
@@ -2234,7 +2339,11 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
   // On a page the caller does not hold, nothing of it is advertised: the
   // page's own refusal decides, the navigation adds no way in.
   const elsewhere = await renderLayout(sources(w, plain), "/staff/catalog");
-  assert.deepEqual(nav(elsewhere.html), ["/staff", "/staff/break-glass"]);
+  assert.deepEqual(nav(elsewhere.html), [
+    "/staff",
+    "/staff/break-glass",
+    "/staff/notifications",
+  ]);
   assert.equal(elsewhere.html.includes('aria-current="page"'), false);
   assert.deepEqual(tabs(elsewhere.html), []);
   // DEV-001: website & appearance studio: a holder of the global
@@ -2246,6 +2355,7 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
   assert.deepEqual(nav(studio.html), [
     "/staff",
     "/staff/break-glass",
+    "/staff/notifications",
     "/staff/appearance",
   ]);
   assert.ok(
@@ -2262,7 +2372,11 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
     sources(w, scopedDesigner),
     "/staff/appearance",
   );
-  assert.deepEqual(nav(scopedStudio.html), ["/staff", "/staff/break-glass"]);
+  assert.deepEqual(nav(scopedStudio.html), [
+    "/staff",
+    "/staff/break-glass",
+    "/staff/notifications",
+  ]);
   assert.equal(scopedStudio.html.includes("/staff/appearance"), false);
   const operator = jobWorld();
   const jobs = await renderLayout(
@@ -2272,6 +2386,7 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
   assert.deepEqual(nav(jobs.html), [
     "/staff",
     "/staff/break-glass",
+    "/staff/notifications",
     "/staff/jobs",
   ]);
   // A visitor the staff home does not admit, or a home that cannot be read:
@@ -2378,7 +2493,42 @@ test("SR-14. DEV-001: the Attorneys list shows the attorney records only to hold
       'class="w-tb on" href="/staff/attorneys?section=under_review" aria-current="page"',
     ),
   );
-  assert.equal(first.html.includes("<form"), false);
+  // DEV-001 release 6 (pass 18d) re-pin: one form, the GET search (by
+  // name) that narrows the page shown; no form posts anything.
+  assert.equal(first.html.match(/<form\b/g).length, 1);
+  assert.ok(first.html.includes('role="search" aria-label="Search attorneys"'));
+  assert.doesNotMatch(first.html, /method="post"|name="\$ACTION/i);
+  // The search narrows the rows of the page shown (the same one read), and
+  // names how many match; a search matching nothing says so.
+  const searched = administration(w, admin, [
+    profileRow(w, 70, "under_review"),
+    profileRow(w, 74, "under_review"),
+  ]);
+  const narrowed = await render(
+    "app/staff/attorneys/page.tsx",
+    searched.sources,
+    {
+      searchParams: Promise.resolve({ q: "  attorney 74 " }),
+    },
+  );
+  assert.deepEqual(searched.calls, [["under_review", 0]]);
+  assert.ok(narrowed.text.includes("Synthetic Attorney 74"));
+  assert.equal(narrowed.text.includes("Synthetic Attorney 70"), false);
+  assert.ok(narrowed.text.includes("1 of the 2 profiles on this page match."));
+  assert.ok(narrowed.hrefs.includes("/staff/attorneys?section=under_review"));
+  const nothing = await render(
+    "app/staff/attorneys/page.tsx",
+    searched.sources,
+    {
+      searchParams: Promise.resolve({ q: ["70", "74"] }),
+    },
+  );
+  assert.ok(nothing.text.includes("Synthetic Attorney 70"));
+  assert.ok(nothing.text.includes("Synthetic Attorney 74"));
+  const none = await render("app/staff/attorneys/page.tsx", searched.sources, {
+    searchParams: Promise.resolve({ q: "nobody" }),
+  });
+  assert.ok(none.text.includes("No profile on this page matches the search."));
   // A profile stage is read as asked; any other section shows the first
   // stage (the page lists attorney profiles only).
   const removed = administration(w, admin, [profileRow(w, 71, "removed")]);
@@ -2444,13 +2594,17 @@ test("SR-14. DEV-001: the Attorneys list shows the attorney records only to hold
     },
   ]);
   // The page asks only the compliance workspace use case, with the trusted
-  // administration sources, and reads only its two query values.
+  // administration sources, and reads only its query values. DEV-001
+  // release 6 (pass 18d) re-pin: three, the search q being trimmed, bounded
+  // and read only as text (any other shape searches nothing) before the one
+  // use case is asked.
   const code = codeOf(read("app/staff/attorneys/page.tsx"));
   assert.ok(
     code.includes(
-      "  const { section, page } = await searchParams;\n  const workspace = await resolveComplianceWorkspace(\n    ADMINISTRATION_SOURCES,\n",
+      '  const { section, page, q } = await searchParams;\n  const search =\n    typeof q === "string" ? q.trim().slice(0, 80).toLocaleLowerCase() : "";\n  const workspace = await resolveComplianceWorkspace(\n    ADMINISTRATION_SOURCES,\n',
     ),
   );
+  assert.equal(code.match(/\bsearchParams\b/g).length, 3);
   assert.equal(code.match(/await /g).length, 4);
   assert.doesNotMatch(code, /\bparams\b|STAFF_CONFIGURATION_SOURCES/);
 });

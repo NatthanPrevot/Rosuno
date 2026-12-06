@@ -436,7 +436,8 @@ write(
         "src/application/attorney-professional.ts",
       ),
       "../../../src/presentation/app-link.tsx": appLink,
-      "../../../src/presentation/attorney-card.tsx": target("attorney-card.mjs"),
+      "../../../src/presentation/attorney-card.tsx":
+        target("attorney-card.mjs"),
       "../../../src/presentation/attorney-portrait.tsx": target(
         "attorney-portrait.mjs",
       ),
@@ -915,7 +916,9 @@ test("M4-R1. the guided application opens the first step still to do, keeps the 
   assert.equal(review.text.includes("How review works"), false);
   assert.ok(review.text.includes("Licences &amp; credentials To finish"));
   assert.ok(review.text.includes("About you Recommended"));
-  assert.ok(review.html.includes('href="/attorney/professional?section=credentials"'));
+  assert.ok(
+    review.html.includes('href="/attorney/professional?section=credentials"'),
+  );
   // The earlier step value opens the section that holds it.
   assert.equal(
     (await render(attorneyPage, attorneySources(w, me.authId), STEP("review")))
@@ -1000,7 +1003,12 @@ test("M4-R2. under review, the application is shown read-only with each claim's 
   assert.ok(
     licences.text.includes("Licensing authority status: synthetic-active"),
   );
-  for (const section of ["personal", "practice-areas", "verification", "about"]) {
+  for (const section of [
+    "personal",
+    "practice-areas",
+    "verification",
+    "about",
+  ]) {
     const page = await render(
       attorneyPage,
       attorneySources(w, me.authId),
@@ -1025,7 +1033,11 @@ test("M4-R2. under review, the application is shown read-only with each claim's 
   );
   assert.ok(about.html.includes('id="studio-headline"'));
   assert.ok(about.text.includes("Save changes"));
-  assert.ok(about.text.includes("Kept as submitted while Rosuno reviews your application."));
+  assert.ok(
+    about.text.includes(
+      "Kept as submitted while Rosuno reviews your application.",
+    ),
+  );
   // An approved stage is labeled as a stage only.
   w.attorney_profiles[0].profile_state = "approved";
   const approved = await render(
@@ -1114,10 +1126,14 @@ test("M4-R4. the staff queue and review render only within the reviewer's scope,
     firstPage,
   );
   assert.ok(queue.text.includes("Synthetic Applicant"));
-  // DEV-001 release 4 (pass 15a): a row opens the record in the panel
-  // beside the list (?record=), with the design's columns.
+  // DEV-001 release 4 (pass 15a): the design's columns. DEV-001 release 6
+  // pass 18d re-pin: a row opens the full-width application review page (the
+  // primary view), and no row link opens the side panel any more.
   assert.ok(
-    queue.html.includes(
+    queue.html.includes(`href="/staff/verification/${applicant.attorneyId}"`),
+  );
+  assert.ok(
+    !queue.html.includes(
       `href="/staff/verification?record=${applicant.attorneyId}"`,
     ),
   );

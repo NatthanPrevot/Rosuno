@@ -383,14 +383,12 @@ export default async function StaffVerificationQueuePage({
                       ? entry.waitingSince
                       : null);
                   return (
+                    // DEV-001 release 6 (pass 18d): a row opens the
+                    // full-width application review page; the side panel
+                    // (?record=) stays reachable by its address.
                     <ListRow
                       key={entry.attorneyId}
-                      href={queueHref(
-                        view.tab,
-                        view.name,
-                        view.page,
-                        entry.attorneyId,
-                      )}
+                      href={`/staff/verification/${entry.attorneyId}`}
                       columns={6}
                       selected={entry.attorneyId === open}
                     >

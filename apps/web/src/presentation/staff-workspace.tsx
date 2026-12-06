@@ -71,21 +71,43 @@ const ICON = Object.freeze({
   staff:
     "M9 5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM2.5 20a6.5 6.5 0 0 1 13 0M16 5.2a3.5 3.5 0 0 1 0 6.6M21.5 20a6.5 6.5 0 0 0-4-6",
   settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
+  // DEV-001 release 6 (pass 18d): the regrouped destinations' glyphs.
+  areas:
+    "M4.5 4.5h6v6h-6zM13.5 4.5h6v6h-6zM4.5 13.5h6v6h-6zM16.5 13.5v6M13.5 16.5h6",
+  refunds: "M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11",
+  reviews:
+    "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.3 15.3 20 20M10.5 7.5v3.5M10.5 13.5v.01",
+  notifications:
+    "M6 9.5a6 6 0 0 1 12 0c0 4.6 1.6 6.3 2.4 7H3.6C4.4 15.8 6 14.1 6 9.5zM10 20a2.2 2.2 0 0 0 4 0",
+  policies: "M7 3.5h7l4 4v13H7zM14 3.5v4h4M9.5 12h6M9.5 15.5h6",
+  forms: "M5 4.5h14v15H5zM8 8.5h8M8 12h8M8 15.5h5",
+  appearance:
+    "M12 3.5a8.5 8.5 0 1 0 0 17c1 0 1.5-.7 1.5-1.5 0-1.2-1-1.5-1-2.5s.8-1.5 1.8-1.5H17a3.5 3.5 0 0 0 3.5-3.5c0-4.4-3.8-8-8.5-8zM7.5 11.5v.01M10 7.5v.01M14.5 7.5v.01",
+  permissions:
+    "M12 3 4.5 6v5.5c0 4.5 3.2 8.3 7.5 9.5 4.3-1.2 7.5-5 7.5-9.5V6zM12 10v4M12 8v.01",
+  activity: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 7.5V12l3 2",
 });
 
-// The design's groups and destinations, in its order, each holding the
-// canonical staff pages as its views. The Owner group holds Approvals only:
-// no owner role exists, and the design's Readiness and access matrix are
-// prototype planning data that is not shipped.
+// The design's groups and destinations, each holding the canonical staff
+// pages as its views. DEV-001 release 6 (pass 18d; the owner's direction:
+// one staff navigation grouped as Overview; People; Marketplace; Money;
+// Approvals; Notifications; Settings): every earlier view keeps its page and
+// its surface, and is reachable under the group that owns it now (support,
+// referrals and complaints under Consultations; launch and jurisdiction
+// review under Jurisdictions; break-glass under Approvals; privacy
+// requests, legal holds, system health and jobs under Settings, System).
+// Staff have no in-app notifications, so Notifications lists the work
+// waiting in the caller's scope (the dashboard's own counts) and needs no
+// surface, as the overview.
 export const STAFF_NAVIGATION: readonly StaffNavigationGroup[] = Object.freeze([
   {
     id: "home",
-    label: "Home",
+    label: "Overview",
     hidden: true,
     destinations: [
       {
         id: "overview",
-        label: "Dashboard",
+        label: "Overview",
         icon: ICON.overview,
         views: [
           { href: "/staff", label: "Overview", surface: null },
@@ -99,93 +121,13 @@ export const STAFF_NAVIGATION: readonly StaffNavigationGroup[] = Object.freeze([
     ],
   },
   {
-    id: "owner",
-    label: "Owner",
-    hidden: false,
-    destinations: [
-      {
-        id: "approvals",
-        label: "Approvals",
-        icon: ICON.approvals,
-        views: [
-          {
-            href: "/staff/policies",
-            label: "Policy versions",
-            surface: "policies",
-          },
-        ],
-      },
-    ],
-  },
-  {
-    id: "operations",
-    label: "Operations",
-    hidden: false,
-    destinations: [
-      {
-        id: "bookings",
-        label: "Bookings & consultations",
-        icon: ICON.bookings,
-        views: [
-          {
-            href: "/staff/consultations",
-            label: "Consultations",
-            surface: "consultations",
-          },
-          {
-            href: "/staff/referrals",
-            label: "Referrals",
-            surface: "referrals",
-          },
-        ],
-      },
-      {
-        id: "support",
-        label: "Support",
-        icon: ICON.support,
-        views: [
-          {
-            href: "/staff/complaints",
-            label: "Complaints",
-            surface: "complaints",
-          },
-          {
-            href: "/staff/reviews",
-            label: "Client reviews",
-            surface: "reviews",
-          },
-        ],
-      },
-    ],
-  },
-  {
     id: "people",
     label: "People",
     hidden: false,
     destinations: [
       {
-        id: "attorneys",
-        label: "Attorneys",
-        icon: ICON.attorneys,
-        views: [
-          {
-            href: "/staff/attorneys",
-            label: "Attorneys",
-            surface: "verification",
-          },
-        ],
-      },
-      {
-        id: "clients",
-        label: "Clients",
-        icon: ICON.clients,
-        views: [
-          { href: "/staff/clients", label: "Clients", surface: "clients" },
-        ],
-      },
-      {
         id: "applications",
-        label: "Applications & verification",
+        label: "Applications",
         icon: ICON.applications,
         views: [
           {
@@ -206,36 +148,71 @@ export const STAFF_NAVIGATION: readonly StaffNavigationGroup[] = Object.freeze([
           },
         ],
       },
+      {
+        id: "attorneys",
+        label: "Attorneys",
+        icon: ICON.attorneys,
+        views: [
+          {
+            href: "/staff/attorneys",
+            label: "Attorneys",
+            surface: "verification",
+          },
+        ],
+      },
+      {
+        id: "clients",
+        label: "Clients",
+        icon: ICON.clients,
+        views: [
+          { href: "/staff/clients", label: "Clients", surface: "clients" },
+        ],
+      },
     ],
   },
   {
-    id: "platform",
-    label: "Platform",
+    id: "marketplace",
+    label: "Marketplace",
     hidden: false,
     destinations: [
       {
-        id: "marketplace",
-        label: "Marketplace",
-        icon: ICON.marketplace,
-        // DEV-001 release 4 (pass 15a): the design's tab order, Practice
-        // areas first.
+        id: "consultations",
+        label: "Consultations",
+        icon: ICON.bookings,
         views: [
           {
-            href: "/staff/catalog",
-            label: "Practice areas",
-            surface: "catalog",
+            href: "/staff/consultations",
+            label: "Consultations",
+            surface: "consultations",
           },
+          {
+            href: "/staff/referrals",
+            label: "Referrals",
+            surface: "referrals",
+          },
+          {
+            href: "/staff/complaints",
+            label: "Complaints",
+            surface: "complaints",
+          },
+          {
+            href: "/staff/reviews",
+            label: "Client reviews",
+            surface: "reviews",
+          },
+        ],
+      },
+      {
+        id: "jurisdictions",
+        label: "Jurisdictions",
+        icon: ICON.marketplace,
+        views: [
           {
             href: "/staff/jurisdictions",
             label: "Jurisdictions",
             surface: "jurisdictions",
           },
           { href: "/staff/launch", label: "Launch", surface: "launch" },
-          {
-            href: "/staff/intake-configuration",
-            label: "Forms & intake",
-            surface: "intake",
-          },
           {
             href: "/staff/jurisdiction-review",
             label: "Jurisdiction review",
@@ -244,15 +221,34 @@ export const STAFF_NAVIGATION: readonly StaffNavigationGroup[] = Object.freeze([
         ],
       },
       {
-        id: "finance",
-        label: "Finance",
+        id: "practice-areas",
+        label: "Practice areas",
+        icon: ICON.areas,
+        views: [
+          {
+            href: "/staff/catalog",
+            label: "Practice areas",
+            surface: "catalog",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "money",
+    label: "Money",
+    hidden: false,
+    destinations: [
+      {
+        id: "payments",
+        label: "Payments",
         icon: ICON.finance,
         views: [
           { href: "/staff/finance", label: "Payments", surface: "finance" },
           {
-            href: "/staff/finance/exceptions",
-            label: "Payment exceptions",
-            surface: "finance",
+            href: "/staff/finance/fees",
+            label: "Payments & fees",
+            surface: "jurisdictions",
           },
           {
             href: "/staff/finance/summary",
@@ -261,27 +257,46 @@ export const STAFF_NAVIGATION: readonly StaffNavigationGroup[] = Object.freeze([
           },
         ],
       },
+      {
+        id: "refunds",
+        label: "Refunds",
+        icon: ICON.refunds,
+        views: [
+          {
+            href: "/staff/finance/refunds",
+            label: "Refunds",
+            surface: "finance",
+          },
+        ],
+      },
+      {
+        id: "payment-reviews",
+        label: "Payment reviews",
+        icon: ICON.reviews,
+        views: [
+          {
+            href: "/staff/finance/exceptions",
+            label: "Payment reviews",
+            surface: "finance",
+          },
+        ],
+      },
     ],
   },
   {
-    id: "admin",
-    label: "Administration",
-    hidden: false,
+    id: "attention",
+    label: "Approvals and notifications",
+    hidden: true,
     destinations: [
       {
-        id: "staff",
-        label: "Staff",
-        icon: ICON.staff,
+        id: "approvals",
+        label: "Approvals",
+        icon: ICON.approvals,
         views: [
           {
-            href: "/staff/capabilities",
-            label: "Staff members",
-            surface: "capabilities",
-          },
-          {
-            href: "/staff/audit",
-            label: "Activity log",
-            surface: "audit",
+            href: "/staff/approvals",
+            label: "Approvals",
+            surface: "policies",
           },
           {
             href: "/staff/break-glass",
@@ -291,10 +306,96 @@ export const STAFF_NAVIGATION: readonly StaffNavigationGroup[] = Object.freeze([
         ],
       },
       {
-        id: "settings",
-        label: "Settings",
+        id: "notifications",
+        label: "Notifications",
+        icon: ICON.notifications,
+        views: [
+          {
+            href: "/staff/notifications",
+            label: "Notifications",
+            surface: null,
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "settings",
+    label: "Settings",
+    hidden: false,
+    destinations: [
+      {
+        id: "policies",
+        label: "Policies",
+        icon: ICON.policies,
+        views: [
+          {
+            href: "/staff/policies",
+            label: "Policy versions",
+            surface: "policies",
+          },
+        ],
+      },
+      {
+        id: "forms",
+        label: "Forms",
+        icon: ICON.forms,
+        views: [
+          {
+            href: "/staff/intake-configuration",
+            label: "Forms & intake",
+            surface: "intake",
+          },
+        ],
+      },
+      {
+        id: "appearance",
+        label: "Appearance",
+        icon: ICON.appearance,
+        views: [
+          // DEV-001: the website and appearance studio.
+          {
+            href: "/staff/appearance",
+            label: "Content & brand",
+            surface: "appearance",
+          },
+        ],
+      },
+      {
+        id: "staff",
+        label: "Staff & permissions",
+        icon: ICON.permissions,
+        views: [
+          {
+            href: "/staff/capabilities",
+            label: "Staff members",
+            surface: "capabilities",
+          },
+        ],
+      },
+      {
+        id: "activity",
+        label: "Activity log",
+        icon: ICON.activity,
+        views: [
+          {
+            href: "/staff/audit",
+            label: "Activity log",
+            surface: "audit",
+          },
+        ],
+      },
+      {
+        id: "system",
+        label: "System",
         icon: ICON.settings,
         views: [
+          {
+            href: "/staff/system-health",
+            label: "System health",
+            surface: "system-health",
+          },
+          { href: "/staff/jobs", label: "Jobs", surface: "jobs" },
           {
             href: "/staff/data-requests",
             label: "Privacy requests",
@@ -304,19 +405,6 @@ export const STAFF_NAVIGATION: readonly StaffNavigationGroup[] = Object.freeze([
             href: "/staff/legal-holds",
             label: "Legal holds",
             surface: "legal-holds",
-          },
-          {
-            href: "/staff/system-health",
-            label: "System health",
-            surface: "system-health",
-          },
-          { href: "/staff/jobs", label: "Jobs", surface: "jobs" },
-          // DEV-001: the website and appearance studio (the design
-          // package's name for this module).
-          {
-            href: "/staff/appearance",
-            label: "Content & brand",
-            surface: "appearance",
           },
         ],
       },

@@ -319,6 +319,61 @@ function PolicyItem({
   );
 }
 
+// DEV-001 release 6 (pass 18d): one jurisdiction's payments and fees, for
+// Money › Payments & fees: the payment flow, the jurisdiction's and the
+// platform's fee policies, referral and scheduling as approved (each "Not
+// decided" until an approved version applies), then cancellation and
+// refunds, which wait for the owner's decisions (#41 to #44). Nothing is
+// assumed and nothing is written here.
+export function JurisdictionPaymentsAndFees({
+  management,
+}: {
+  readonly management: JurisdictionManagement;
+}) {
+  return (
+    <>
+      <Block title="Payments and fees">
+        <ItemList label="Payments and fees">
+          <PolicyItem
+            management={management}
+            policy={policyOf(management, "payment_flow", "jurisdiction")}
+          />
+          <PolicyItem
+            management={management}
+            policy={policyOf(management, "fee", "jurisdiction")}
+          />
+          <PolicyItem
+            management={management}
+            policy={policyOf(management, "fee", "platform")}
+          />
+          <PolicyItem
+            management={management}
+            policy={policyOf(management, "referral", "jurisdiction")}
+          />
+        </ItemList>
+      </Block>
+      <Block title="Cancellation and refunds">
+        <QuietNote>
+          Not decided. Cancellation, refund and the related payment rules wait
+          for the owner&apos;s decisions (#41 to #44). Until an approved version
+          applies here, no refund or cancellation rule is assumed: a refund is
+          only ever requested by a person on the payment record.
+        </QuietNote>
+        <ItemList label="Cancellation and refunds">
+          <PolicyItem
+            management={management}
+            policy={policyOf(management, "cancellation", "jurisdiction")}
+          />
+          <PolicyItem
+            management={management}
+            policy={policyOf(management, "refund", "jurisdiction")}
+          />
+        </ItemList>
+      </Block>
+    </>
+  );
+}
+
 function ReferenceSummary({
   references,
   noun,

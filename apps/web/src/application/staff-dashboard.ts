@@ -476,3 +476,21 @@ export async function resolveUpcomingConsultations(
     return UNAVAILABLE;
   }
 }
+
+// DEV-001 release 6 (pass 18d): only the queue counts (staff_queue_counts,
+// which answers within the caller's own grants and scopes), for the staff
+// notifications page and bell; null when they could not be read.
+export async function resolveStaffQueueCounts(
+  sources: StaffDashboardSources,
+): Promise<QueueCounts | null> {
+  try {
+    const reads = await portFrom(sources.reads);
+    if (reads === null) {
+      return null;
+    }
+    const rows = await rowsFrom(() => reads.queueCounts());
+    return rows === null ? null : queueCountsOf(rows);
+  } catch {
+    return null;
+  }
+}

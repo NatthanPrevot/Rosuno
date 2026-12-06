@@ -526,6 +526,23 @@ export function createFinanceReads(
                 }),
               )
             : UNREADABLE_ROWS,
+        // DEV-001 release 6 (pass 18d, 20261217030000): the refund
+        // lifecycle reads; a value that is not an id or an offset sends
+        // nothing.
+        refundRequests: async (paymentId: string) =>
+          isId(paymentId)
+            ? observedRead("staff_finance_refund_requests", deadlineMs, () =>
+                client.rpc("staff_finance_refund_requests", {
+                  p_payment_id: paymentId,
+                }),
+              )
+            : UNREADABLE_ROWS,
+        refunds: async (offset: number) =>
+          isOffset(offset)
+            ? observedRead("staff_finance_refunds", deadlineMs, () =>
+                client.rpc("staff_finance_refunds", { p_offset: offset }),
+              )
+            : UNREADABLE_ROWS,
         environmentIdentity: () => environmentRead(client, deadlineMs),
       },
       deadlineMs,

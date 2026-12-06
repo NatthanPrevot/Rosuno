@@ -545,8 +545,13 @@ test("P8-8. the wiring: the client and attorney layouts draw the bell only from 
   // stream it in on its own (Suspense, no fallback) exactly as before and
   // read no count themselves.
   const bells = norm("app/notification-bells.tsx");
-  assert.doesNotMatch(bells, /headers\(|cookies\(|\.rpc\(|process\.env|"use client"/);
-  assert.equal(bells.match(/<NotificationPopover\b/g).length, 2);
+  assert.doesNotMatch(
+    bells,
+    /headers\(|cookies\(|\.rpc\(|process\.env|"use client"/,
+  );
+  // DEV-001 release 6 pass 18d re-pin: a third popover, the staff bell
+  // (pinned below), beside the client and attorney bells.
+  assert.equal(bells.match(/<NotificationPopover\b/g).length, 3);
   for (const [file, area] of [
     ["app/client/layout.tsx", "Client"],
     ["app/attorney/layout.tsx", "Attorney"],
@@ -582,7 +587,23 @@ test("P8-8. the wiring: the client and attorney layouts draw the bell only from 
     assert.doesNotMatch(code, /UnreadCount|NotificationBell\b/, file);
     assert.doesNotMatch(code, /headers\(|cookies\(|\.rpc\(|process\.env/, file);
   }
-  assert.doesNotMatch(read("app/staff/layout.tsx"), /NotificationBell|Unread/);
+  // DEV-001 release 6 pass 18d re-pin: the staff layout now draws the staff
+  // bell (the work waiting in the caller's scope, read from the staff home and
+  // the queue counts; there are still no staff notification records, so
+  // nothing reads an unread count or marks anything read) in the strip.
+  const staffLayout = norm("app/staff/layout.tsx");
+  assert.doesNotMatch(staffLayout, /NotificationBell|Unread/);
+  assert.ok(
+    staffLayout.includes(
+      'notifications={ <Suspense fallback={null}> <StaffBell /> </Suspense> } notificationsHref="/staff/notifications"',
+    ),
+  );
+  assert.ok(
+    bells.includes(
+      'export async function StaffBell() { const home = await resolveStaffHome(STAFF_CONFIGURATION_SOURCES); if (home.status !== "ready") { return null; } const counts = await resolveStaffQueueCounts(STAFF_DASHBOARD_SOURCES); if (counts === null) { return null; }',
+    ),
+  );
+  assert.doesNotMatch(bells, /resolveStaffUnread|markStaff/);
   for (const area of ["client", "attorney"]) {
     const page = norm(`app/${area}/notifications/page.tsx`);
     assert.ok(

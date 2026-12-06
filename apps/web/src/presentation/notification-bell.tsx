@@ -25,6 +25,9 @@ import { AppLink } from "./app-link.tsx";
 export const NOTIFICATION_CENTERS = Object.freeze([
   "/client/notifications",
   "/attorney/notifications",
+  // DEV-001 release 6 (pass 18d): the staff notifications (the work waiting
+  // in the caller's scope; nothing is marked read).
+  "/staff/notifications",
 ] as const);
 export type NotificationCenterPath = (typeof NOTIFICATION_CENTERS)[number];
 

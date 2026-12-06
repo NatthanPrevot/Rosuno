@@ -1860,7 +1860,9 @@ test("S7-20. the S7 pages decide on the server for every request through the S7 
   // through the same use case module and production sources, for exactly the
   // route's payment, asked only once the payment itself is ready; the list
   // asks them for exactly its own page's payments.
-  assert.equal(payment.match(/FINANCE_SOURCES\b/g).length, 5);
+  // DEV-001 release 6 pass 18d re-pin: six, the refund requests (pinned
+  // below) being the sixth.
+  assert.equal(payment.match(/FINANCE_SOURCES\b/g).length, 6);
   assert.ok(
     payment
       .replace(/\s+/g, " ")
@@ -1874,6 +1876,24 @@ test("S7-20. the S7 pages decide on the server for every request through the S7 
     ) < payment.indexOf("await resolveFinancePaymentParties("),
   );
   assert.equal(payment.match(/resolveFinancePaymentParties\(/g).length, 1);
+  // DEV-001 release 6 pass 18d re-pin: and the payment's refund requests,
+  // through the same use case module and production sources, for exactly the
+  // route's payment, asked only once the payment itself is ready (the sixth
+  // FINANCE_SOURCES above is this call).
+  assert.equal(payment.match(/FINANCE_SOURCES\b/g).length, 6);
+  assert.ok(
+    payment
+      .replace(/\s+/g, " ")
+      .includes(
+        "const refundRequests = await resolvePaymentRefundRequests( FINANCE_SOURCES, paymentId, );",
+      ),
+  );
+  assert.equal(payment.match(/resolvePaymentRefundRequests\(/g).length, 1);
+  assert.ok(
+    payment.indexOf(
+      'return refusalPage(view, "/staff/finance/[payment]", "Finance");',
+    ) < payment.indexOf("await resolvePaymentRefundRequests("),
+  );
   const list = codeOf(read("app/staff/finance/page.tsx")).replace(/\s+/g, " ");
   assert.ok(
     list.includes(

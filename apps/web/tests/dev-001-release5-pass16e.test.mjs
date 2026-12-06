@@ -236,7 +236,16 @@ test("P16E-1. the staff frame, the attorney frame and a staff or attorney accoun
   // own area, the staff layout still asks the step-up gate first.
   const staffLayout = codeOf(read("app/staff/layout.tsx"));
   assert.ok(staffLayout.includes('await steppedUp("staff")'));
-  assert.equal(staffLayout.match(/<SignedInStrip area="staff" \/>/g).length, 2);
+  // DEV-001 release 6 pass 18d re-pin: the strip without a staff home stays
+  // the plain one; with a staff home it also carries the staff bell and the
+  // notifications page. Still exactly two strips, both for the staff area.
+  assert.equal(staffLayout.match(/<SignedInStrip area="staff" \/>/g).length, 1);
+  assert.equal(
+    staffLayout.match(/<SignedInStrip\s+area="staff"\s+notifications=\{/g)
+      .length,
+    1,
+  );
+  assert.equal(staffLayout.match(/<SignedInStrip\b/g).length, 2);
   assert.ok(
     codeOf(read("app/attorney/layout.tsx")).includes('area="attorney"'),
   );
@@ -402,7 +411,10 @@ test("P16E-2. the Overview's listing card: listed in each jurisdiction the readi
     css,
     /\.aw \.aw-page \{\n {2}display: flex;\n {2}flex-direction: column;\n {2}gap: 16px;\n\}/,
   );
-  assert.match(css, /\.rz\.rz-act \{\n {2}display: flex;\n {2}flex-direction: column;/);
+  assert.match(
+    css,
+    /\.rz\.rz-act \{\n {2}display: flex;\n {2}flex-direction: column;/,
+  );
   assert.doesNotMatch(page, /style=\{|dangerouslySetInnerHTML/);
 });
 
@@ -783,7 +795,9 @@ test("P16E-5. 'Add weekly hours' is done only with a weekly rule: a date's extra
     ),
   );
   assert.match(
-    read("../../supabase/migrations/20261214010000_dev_001_marketplace_go_live.sql"),
+    read(
+      "../../supabase/migrations/20261214010000_dev_001_marketplace_go_live.sql",
+    ),
     /and r\.rule_kind = 'recurring'/,
   );
   for (const file of [

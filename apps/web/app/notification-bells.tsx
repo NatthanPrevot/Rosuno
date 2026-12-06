@@ -20,8 +20,18 @@ import {
   ATTORNEY_CENTER_SOURCES,
   CLIENT_CENTER_SOURCES,
 } from "../src/infrastructure/communications/communication-adapter.ts";
+import { resolveStaffHome } from "../src/application/staff-configuration.ts";
+import { resolveStaffQueueCounts } from "../src/application/staff-dashboard.ts";
+import { STAFF_CONFIGURATION_SOURCES } from "../src/infrastructure/staff/staff-configuration-adapter.ts";
+import { STAFF_DASHBOARD_SOURCES } from "../src/infrastructure/staff/staff-dashboard-adapter.ts";
 import { popoverEntriesOf } from "../src/presentation/account-menu-view.ts";
 import { NotificationPopover } from "../src/presentation/notification-popover.tsx";
+import { dashboardTasks } from "../src/presentation/staff-dashboard-view.ts";
+import {
+  STAFF_NOTIFICATIONS_HREF,
+  staffNotificationsOf,
+  staffPopoverEntriesOf,
+} from "../src/presentation/staff-notifications-view.ts";
 
 export async function ClientBell({
   variant = "header",
@@ -75,4 +85,31 @@ export async function AttorneyBell({
       variant={variant}
     />
   ) : null;
+}
+
+// DEV-001 release 6 (pass 18d): the staff bell. Staff have no in-app
+// notification records, so it counts the queues with work waiting in the
+// caller's scope (the staff home's surfaces and the database's own queue
+// counts, as the dashboard's tasks) and lists them as "open"; nothing is
+// stored or marked read. With no answer there is no bell.
+export async function StaffBell() {
+  const home = await resolveStaffHome(STAFF_CONFIGURATION_SOURCES);
+  if (home.status !== "ready") {
+    return null;
+  }
+  const counts = await resolveStaffQueueCounts(STAFF_DASHBOARD_SOURCES);
+  if (counts === null) {
+    return null;
+  }
+  const entries = staffNotificationsOf(dashboardTasks(counts, home.surfaces));
+  const open = entries.filter((entry) => entry.open).length;
+  return (
+    <NotificationPopover
+      href={STAFF_NOTIFICATIONS_HREF}
+      unread={open}
+      entries={staffPopoverEntriesOf(entries, new Date().toISOString())}
+      variant="strip"
+      unreadLabel="Open"
+    />
+  );
 }
