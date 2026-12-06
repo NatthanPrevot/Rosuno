@@ -28,6 +28,12 @@
 // email address. Every value is the layout's server read (the account
 // standing, the client's own open requests, the unread count); nothing here
 // reads, stores or decides anything.
+//
+// DEV-001 release 6 (pass 18b; the owner's direction: an account avatar menu
+// in place of the header's Account and Sign out): the initials open the
+// account menu (the account's name, email and role, its workspaces, Account,
+// Notifications and Sign out, on a phone too), and the bell opens the latest
+// notifications.
 
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
@@ -77,6 +83,7 @@ export function ClientShell({
   signOut,
   navigation,
   account = null,
+  menu = null,
   bell = null,
   children,
 }: {
@@ -88,6 +95,9 @@ export function ClientShell({
   // DEV-001 release 6 (pass 17b2): the admitted client's account, as the
   // account standing read answered it, and the streamed notification bell.
   readonly account?: ClientAccountView | null;
+  // DEV-001 release 6 (pass 18b): the account avatar menu
+  // (src/presentation/account-menu.tsx), drawn by the layout.
+  readonly menu?: ReactNode;
   readonly bell?: ReactNode;
   readonly children: ReactNode;
 }) {
@@ -110,18 +120,24 @@ export function ClientShell({
                   <PendingPill />
                 </AppLink>
                 {bell}
-                <AppLink
-                  className="btn btn-quiet btn-sm rz-hdr-me"
-                  href="/account"
-                  aria-label="Your account"
-                >
-                  <span className="ini rz-hdr-ini">{client.initials}</span>
-                </AppLink>
-                <form className="rz-hdr-out" action={signOut}>
-                  <FormSubmit className="btn btn-quiet btn-sm">
-                    Sign out
-                  </FormSubmit>
-                </form>
+                {menu === null ? (
+                  <>
+                    <AppLink
+                      className="btn btn-quiet btn-sm rz-hdr-me"
+                      href="/account"
+                      aria-label="Your account"
+                    >
+                      <span className="ini rz-hdr-ini">{client.initials}</span>
+                    </AppLink>
+                    <form className="rz-hdr-out" action={signOut}>
+                      <FormSubmit className="btn btn-quiet btn-sm">
+                        Sign out
+                      </FormSubmit>
+                    </form>
+                  </>
+                ) : (
+                  menu
+                )}
               </>
             )
           }

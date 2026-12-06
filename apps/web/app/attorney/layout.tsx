@@ -27,17 +27,19 @@
 // own frame. This is presentation
 // only: every page still runs its own step-up gate and its own use case, and
 // a page that refuses draws its own refusal frame.
+//
+// DEV-001 release 6 (pass 18b; the owner's direction): the strip's bell
+// opens the latest notifications (app/notification-bells.tsx) and the strip ends
+// with the account avatar menu.
 
 import { connection } from "next/server";
 import { Suspense, type ReactNode } from "react";
 
 import { resolveAttorneyWorkspaceAccess } from "../../src/application/attorney-access.ts";
-import { resolveAttorneyUnreadCount } from "../../src/application/notification-center.ts";
-import { ATTORNEY_CENTER_SOURCES } from "../../src/infrastructure/communications/communication-adapter.ts";
 import { ATTORNEY_PRINCIPAL_SOURCE } from "../../src/infrastructure/identity/attorney-principal-source.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../src/infrastructure/identity/server-session-source.ts";
 import { AttorneyShell } from "../../src/presentation/attorney-shell.tsx";
-import { NotificationBell } from "../../src/presentation/notification-bell.tsx";
+import { AttorneyBell } from "../notification-bells.tsx";
 import { steppedUp } from "../account/gate.ts";
 import { SignedInStrip } from "../account/strip.tsx";
 import { AttorneyPresence } from "./presence.tsx";
@@ -59,15 +61,6 @@ async function workspaceShown(): Promise<"approved" | "applicant" | null> {
   return access.stage === "approved" ? "approved" : "applicant";
 }
 
-// DEV-001 release 6 (pass 17a): the bell streams in on its own (Suspense),
-// so the page never waits for its count.
-async function AttorneyBell() {
-  const unread = await resolveAttorneyUnreadCount(ATTORNEY_CENTER_SOURCES);
-  return unread.status === "ready" ? (
-    <NotificationBell href="/attorney/notifications" unread={unread.unread} />
-  ) : null;
-}
-
 export default async function AttorneyLayout({
   children,
 }: {
@@ -78,6 +71,9 @@ export default async function AttorneyLayout({
   const shown = await workspaceShown();
   return (
     <div className="rz-acct-area">
+      {/* DEV-001 release 6 (pass 17a): the bell streams in on its own
+          (Suspense), so the page never waits for it; pass 18b: it opens the
+          latest notifications (app/notification-bells.tsx). */}
       <SignedInStrip
         area="attorney"
         notifications={
@@ -85,6 +81,7 @@ export default async function AttorneyLayout({
             <AttorneyBell />
           </Suspense>
         }
+        notificationsHref="/attorney/notifications"
       />
       {shown === null ? (
         children

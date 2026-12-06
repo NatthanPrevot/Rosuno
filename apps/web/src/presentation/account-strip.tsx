@@ -4,7 +4,8 @@
 // staff and account pages), drawn by each area's layout from the
 // centralized account standing (src/application/workspace-routing.ts): who
 // is signed in (the account's name and email address), which role this area
-// is used as, the account's other workspaces as fixed first-party links, the
+// is used as, and (DEV-001 release 6, pass 18b) the account avatar menu the
+// caller draws: the account's workspaces as fixed first-party links, the
 // account page, and sign-out through the caller's server action.
 //
 // Presentation only: caller-supplied text and fixed first-party links. It
@@ -15,7 +16,13 @@
 // area with a notification center: the client and attorney areas), drawn
 // first among the links.
 
-import { AppLink, FormSubmit } from "./app-link.tsx";
+// DEV-001 release 6 (pass 18b; the owner's direction: an account avatar
+// menu in place of the Account and Sign out buttons): the strip's right side
+// is the bell (where the area has one) and the account avatar menu, which
+// holds the account's name and email address, its workspaces (the area's own
+// first), Account, Notifications and Sign out (the same server action).
+
+import { AppLink } from "./app-link.tsx";
 
 export type AccountStripView = {
   readonly email: string;
@@ -35,11 +42,13 @@ export type AccountStripView = {
 
 export function AccountStrip({
   view,
-  signOut,
+  menu,
   notifications = null,
 }: {
   readonly view: AccountStripView;
-  readonly signOut: () => Promise<void>;
+  // DEV-001 release 6 (pass 18b): the account avatar menu
+  // (src/presentation/account-menu.tsx), with the caller's sign-out.
+  readonly menu: React.ReactNode;
   readonly notifications?: React.ReactNode;
 }) {
   return (
@@ -62,24 +71,10 @@ export function AccountStrip({
             </AppLink>
           )}
         </p>
-        <nav className="rz-acct__links" aria-label="Your account">
+        <div className="rz-acct__links">
           {notifications}
-          {view.workspaces.map((workspace) => (
-            <AppLink
-              className="rz-acct__link"
-              key={workspace.href}
-              href={workspace.href}
-            >
-              {workspace.label}
-            </AppLink>
-          ))}
-          <AppLink className="rz-acct__link" href="/account">
-            Account
-          </AppLink>
-          <form className="rz-acct__out" action={signOut}>
-            <FormSubmit className="rz-acct__btn">Sign out</FormSubmit>
-          </form>
-        </nav>
+          {menu}
+        </div>
       </div>
     </div>
   );

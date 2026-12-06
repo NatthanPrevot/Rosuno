@@ -1147,3 +1147,166 @@ body:has(.rz-nav-pending, form[data-busy], button[data-busy])::before {
     padding: 16px;
   }
 }
+
+/* DEV-001 release 6 (pass 18b; the owner's direction: an account avatar menu in place of the header's Account and
+   Sign out, src/presentation/account-menu.tsx). The avatar opens a menu with the account's name, email and role, the
+   destinations of its type, Account, Notifications and Sign out; hidden with the hidden attribute. */
+.rz .rz-am {
+  position: relative;
+  display: inline-flex;
+}
+.rz .rz-am__btn {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.rz .rz-am__btn:hover,
+.rz .rz-am__btn.on {
+  background: var(--paper);
+}
+.rz .rz-am__btn:focus-visible,
+.rz .cx-bell:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rz .rz-am__ini {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-size: 11.5px;
+}
+.rz .rz-am__ini--lg {
+  width: 40px;
+  height: 40px;
+  font-size: 14px;
+}
+.rz .rz-am--strip .rz-am__btn {
+  width: 32px;
+  height: 32px;
+}
+.rz .rz-am--strip .rz-am__btn:hover,
+.rz .rz-am--strip .rz-am__btn.on {
+  background: var(--page);
+}
+.rz .rz-am__pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: -4px;
+  z-index: 61;
+  width: 288px;
+  border-radius: 14px;
+  background: var(--page);
+  box-shadow:
+    0 0 0 1px var(--line),
+    var(--e3);
+  overflow: hidden;
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.rz .rz-am__pop[hidden] {
+  display: none;
+}
+.rz .rz-am__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.rz .rz-am__who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.rz .rz-am__name {
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rz .rz-am__email {
+  color: var(--muted);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.rz .rz-am__role {
+  margin-top: 4px;
+  color: var(--subtle);
+  font-size: 12px;
+}
+.rz .rz-am__list {
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+}
+.rz .rz-am__out {
+  margin: 0;
+  padding: 6px;
+  border-top: 1px solid var(--line);
+}
+.rz .rz-am__item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.rz .rz-am__item:hover,
+.rz .rz-am__item:focus-visible {
+  background: var(--paper);
+}
+.rz .rz-am__item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+/* The popover's text column (client.css .cx-nrow): its title and time on their own lines. */
+.rz .cx-ntext {
+  min-width: 0;
+}
+.rz .cx-ntext > span {
+  display: block;
+}
+.rz .cx-nrow:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.rz .cx-pop:focus {
+  outline: none;
+}
+@media (max-width: 700px) {
+  .rz .rz-am__pop {
+    width: min(288px, calc(100vw - 24px));
+  }
+  .rz .rz-am__item {
+    min-height: 44px;
+  }
+  /* The strip's links start at the left edge on a phone: its menu and popover open from there. */
+  .rz-acct .rz-am__pop {
+    left: 0;
+    right: auto;
+  }
+  .rz-acct .cx-pop {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: -8px;
+    right: auto;
+    width: min(400px, calc(100vw - 24px));
+  }
+}

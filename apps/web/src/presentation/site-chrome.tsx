@@ -23,6 +23,11 @@
 // staff workspace) in place of "Your workspace"; the caller decides it from
 // the server's account standing (siteSessionOf). The staff workspace decides
 // its own access, as every destination does.
+//
+// DEV-001 release 6 (pass 18b; the owner's direction): where the caller read
+// the signed-in account (the public pages' shell), Account and Sign out give
+// way to the account avatar menu and the bell's popover; elsewhere the
+// header is as before.
 
 import type { ReactNode } from "react";
 import {
@@ -95,9 +100,20 @@ type SiteHeaderProps = {
   // (the client layout's shell: My consultations with its pending count,
   // the notification bell, the account avatar and sign-out).
   readonly controls?: ReactNode;
+  // DEV-001 release 6 (pass 18b; the owner's direction): the signed-in
+  // account's avatar menu (src/presentation/account-menu.tsx, in place of
+  // Account and Sign out) and its bell, when the caller read them.
+  readonly account?: ReactNode;
+  readonly bell?: ReactNode;
 };
 
-export function SiteHeader({ session, signOut, controls }: SiteHeaderProps) {
+export function SiteHeader({
+  session,
+  signOut,
+  controls,
+  account = null,
+  bell = null,
+}: SiteHeaderProps) {
   return (
     <header className="rz-site-header" data-rz="site.header">
       <div className="wrap nav">
@@ -145,24 +161,33 @@ export function SiteHeader({ session, signOut, controls }: SiteHeaderProps) {
                   Your workspace
                 </AppLink>
               )}
-              {/* DEV-001 (hosted E2E D13): where a signed-in area draws its
-                  account strip, the strip's Account and Sign out are the
-                  only ones shown (rz-hdr-acct, product.css). */}
-              <AppLink
-                className="btn btn-quiet btn-sm rz-hdr-acct"
-                href="/account"
-                aria-label="Your account"
-              >
-                Account
-              </AppLink>
-              {signOut === undefined ? null : (
-                <span className="rz-hdr-acct">
-                  <form action={signOut}>
-                    <FormSubmit className="btn btn-quiet btn-sm">
-                      Sign out
-                    </FormSubmit>
-                  </form>
+              {account !== null ? (
+                <span className="row l-g4 rz-hdr-acct">
+                  {bell}
+                  {account}
                 </span>
+              ) : (
+                <>
+                  {/* DEV-001 (hosted E2E D13): where a signed-in area draws
+                      its account strip, the strip's Account and Sign out are
+                      the only ones shown (rz-hdr-acct, product.css). */}
+                  <AppLink
+                    className="btn btn-quiet btn-sm rz-hdr-acct"
+                    href="/account"
+                    aria-label="Your account"
+                  >
+                    Account
+                  </AppLink>
+                  {signOut === undefined ? null : (
+                    <span className="rz-hdr-acct">
+                      <form action={signOut}>
+                        <FormSubmit className="btn btn-quiet btn-sm">
+                          Sign out
+                        </FormSubmit>
+                      </form>
+                    </span>
+                  )}
+                </>
               )}
             </>
           )}
@@ -243,11 +268,22 @@ export function SiteFrame({ children }: { readonly children: ReactNode }) {
 // footer stay mounted while the visitor moves between public pages, and each
 // page draws only its own sections (SitePage inside it). Presentation only:
 // every page still reads and decides everything of its own on the server.
-export function PublicShell({ session, signOut, children }: SitePageProps) {
+export function PublicShell({
+  session,
+  signOut,
+  account = null,
+  bell = null,
+  children,
+}: SitePageProps) {
   return (
     <WorkspaceShellProvider shell="site">
       <SiteFrame>
-        <SiteHeader session={session} signOut={signOut} />
+        <SiteHeader
+          session={session}
+          signOut={signOut}
+          account={account}
+          bell={bell}
+        />
         {children}
         <SiteFooter />
       </SiteFrame>

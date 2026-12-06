@@ -10,10 +10,17 @@
 
 import type { ShellView } from "../src/application/shell.ts";
 import {
+  accountMenuLinksOf,
+  accountSummaryOf,
   resolveAccountStanding,
+  roleIn,
   siteSessionOf,
 } from "../src/application/workspace-routing.ts";
 import { ACCOUNT_STANDING_SOURCES } from "../src/infrastructure/identity/account-standing-source.ts";
+import {
+  accountMenuViewOf,
+  type AccountMenuView,
+} from "../src/presentation/account-menu-view.ts";
 import type { SiteSession } from "../src/presentation/site-chrome.tsx";
 
 export async function siteSessionFor(shell: ShellView): Promise<SiteSession> {
@@ -21,4 +28,42 @@ export async function siteSessionFor(shell: ShellView): Promise<SiteSession> {
     return "anonymous";
   }
   return siteSessionOf(await resolveAccountStanding(ACCOUNT_STANDING_SOURCES));
+}
+
+// DEV-001 release 6 (pass 18b; the owner's direction: an account avatar menu
+// in place of the header's Account and Sign out, and the bell's popover in
+// every shell): the public header's session, account menu and bell from one
+// read of the account standing. The menu lists the destinations of the
+// account's type (its highest workspace first); the bell is the client's or
+// the attorney's own notification center's, by the account's highest role
+// (an attorney's only once the database's aal2 rule admits the session), and
+// none for a staff member (no staff notification center exists).
+export type SiteAccount = {
+  readonly session: SiteSession;
+  readonly menu: AccountMenuView | null;
+  readonly bell: "client" | "attorney" | null;
+};
+
+export async function siteAccountFor(shell: ShellView): Promise<SiteAccount> {
+  if (shell.session !== "authenticated") {
+    return Object.freeze({ session: "anonymous", menu: null, bell: null });
+  }
+  const standing = await resolveAccountStanding(ACCOUNT_STANDING_SOURCES);
+  const session = siteSessionOf(standing);
+  const summary = accountSummaryOf(standing, null);
+  const links = accountMenuLinksOf(standing, null);
+  const role = roleIn(standing, null);
+  const bell = role === "client" || role === "attorney" ? role : null;
+  return Object.freeze({
+    session,
+    menu:
+      summary === null || links === null
+        ? null
+        : accountMenuViewOf(
+            summary,
+            links,
+            bell === null ? null : `/${bell}/notifications`,
+          ),
+    bell: summary === null ? null : bell,
+  });
 }

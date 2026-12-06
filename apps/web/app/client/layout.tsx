@@ -48,27 +48,32 @@
 // navigation starts with the account's name and email address, read from
 // the centralized account standing through the request's own session (as
 // the strip read it).
+//
+// DEV-001 release 6 (pass 18b; the owner's direction): the initials open the
+// account avatar menu (its destinations from the same standing read) and the
+// bell opens the latest notifications.
 
 import { connection } from "next/server";
 import { Suspense, type ReactNode } from "react";
 
 import { requestPathFor } from "../../src/application/consultation-request.ts";
 import {
+  accountMenuLinksOf,
   accountSummaryOf,
   resolveAccountStanding,
 } from "../../src/application/workspace-routing.ts";
 import { getShellView } from "../../src/application/shell.ts";
 import { clientConsultationPathFor } from "../../src/application/consultations.ts";
-import { resolveClientUnreadCount } from "../../src/application/notification-center.ts";
 import {
   resolveClientRequests,
   resolveClientTalkNowConsultation,
   type ClientRequestsView,
 } from "../../src/application/participant-workspaces.ts";
-import { CLIENT_CENTER_SOURCES } from "../../src/infrastructure/communications/communication-adapter.ts";
 import { ACCOUNT_STANDING_SOURCES } from "../../src/infrastructure/identity/account-standing-source.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../src/infrastructure/identity/server-session-source.ts";
 import { CLIENT_WORKSPACE_SOURCES } from "../../src/infrastructure/workspaces/workspace-adapter.ts";
+import { AccountMenu } from "../../src/presentation/account-menu.tsx";
+import { accountMenuViewOf } from "../../src/presentation/account-menu-view.ts";
 import { clientAccountViewOf } from "../../src/presentation/client-account.tsx";
 import { ClientPendingCount } from "../../src/presentation/client-navigation-count.tsx";
 import { ClientShell } from "../../src/presentation/client-shell.tsx";
@@ -78,7 +83,7 @@ import {
   type TalkNowBarRequest,
 } from "../../src/presentation/client-talk-now-bar.tsx";
 import { firstNameOf } from "../../src/presentation/consultation-labels.ts";
-import { NotificationBell } from "../../src/presentation/notification-bell.tsx";
+import { ClientBell } from "../notification-bells.tsx";
 import { signOut } from "../sign-in/actions.ts";
 
 // The newest Talk Now request of the client's own still waiting for the
@@ -131,15 +136,6 @@ async function acceptedTalkNowConsultation(): Promise<TalkNowBarAccepted | null>
   });
 }
 
-// DEV-001 release 6 (pass 17a): the bell streams in on its own (Suspense),
-// so the page never waits for its count.
-async function ClientBell() {
-  const unread = await resolveClientUnreadCount(CLIENT_CENTER_SOURCES);
-  return unread.status === "ready" ? (
-    <NotificationBell href="/client/notifications" unread={unread.unread} />
-  ) : null;
-}
-
 export default async function ClientLayout({
   children,
 }: {
@@ -158,13 +154,23 @@ export default async function ClientLayout({
   const shell = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);
   // DEV-001 release 6 (pass 17b2): the account's name and email address for
   // the header and the navigation, only for the client the read admits.
-  const summary =
+  const standing =
     open.status === "ready"
-      ? accountSummaryOf(
-          await resolveAccountStanding(ACCOUNT_STANDING_SOURCES),
-          "client",
-        )
+      ? await resolveAccountStanding(ACCOUNT_STANDING_SOURCES)
       : null;
+  const summary =
+    standing === null ? null : accountSummaryOf(standing, "client");
+  // DEV-001 release 6 (pass 18b): the account avatar menu, from the same
+  // standing read.
+  const links =
+    standing === null ? null : accountMenuLinksOf(standing, "client");
+  const menu =
+    summary === null || links === null ? null : (
+      <AccountMenu
+        view={accountMenuViewOf(summary, links, "/client/notifications")}
+        signOut={signOut}
+      />
+    );
   return (
     <>
       <ClientTalkNowBar
@@ -182,7 +188,11 @@ export default async function ClientLayout({
               ? null
               : clientAccountViewOf(summary.displayName, summary.email)
           }
+          menu={menu}
           bell={
+            // DEV-001 release 6 (pass 17a): the bell streams in on its own
+            // (Suspense), so the page never waits for it; pass 18b: it opens
+            // the latest notifications (app/notification-bells.tsx).
             <Suspense fallback={null}>
               <ClientBell />
             </Suspense>
