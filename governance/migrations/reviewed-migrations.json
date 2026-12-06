@@ -3026,6 +3026,34 @@
       "drift_check": "clean",
       "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the 20261213010000 bodies and comments of discovery_attorney_listed, discovery_jurisdiction_listed, discovery_presented_set_filtered, public_attorney_profile and request_create (listing without the activation state) and drop attorney_set_marketplace_listing, attorney_marketplace_activation, staff_attorney_marketplace_listings, staff_approved_unlisted_attorneys, attorney_marketplace_requirements, discovery_attorney_listable and attorney_marketplace_live; the relation attorney_marketplace_listings, the states recorded (by the backfill and by the attorneys) and their audit events stay as recorded. This migration, every earlier migration and the migration history stay byte-identical.",
       "depends_on": ["20261213020000_dev_001_credential_type_options"]
+    },
+    {
+      "migration_id": "20261215010000_dev_001_booking_flow_reads",
+      "migration_kind": "product",
+      "sequence": 112,
+      "artifact_path": "supabase/migrations/20261215010000_dev_001_booking_flow_reads.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "FINANCIAL-PROVENANCE-PHYSICAL-CORRECTION-FP-1-LOCKED",
+        "PAYMENT-ENGAGEMENT-MATRIX-V0.2-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the 20261121020000 body and comment of discovery_available_now (Available Now without the Talk Now exclusions) and drop client_referral_response_window and client_payment_review_open; they write nothing, so nothing recorded changes. This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261214010000_dev_001_marketplace_go_live"]
     }
   ]
 }
