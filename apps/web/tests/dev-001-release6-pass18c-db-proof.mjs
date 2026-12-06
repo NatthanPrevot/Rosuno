@@ -815,12 +815,25 @@ function migrate() {
   world.afterManagement = snapshot();
   report.migrations.notices[RESET] = applyFile(RESET);
   world.afterReset = snapshot();
+  // DEV-001 (release 6 pass 18d): the reference catalogs once more, right
+  // after this pass's migrations (nothing is inserted); every later
+  // migration is applied after the reset's own checks (applyLater), because
+  // owner decision #52 (20261217010000) closes this pass's single-method
+  // reset. None of the later migrations touches a catalog relation.
+  report.migrations.notices.rerun = applyFile(CATALOGS);
+  world.afterRerun = snapshot();
+  world.files = files;
+}
+
+function applyLater() {
+  const files = world.files;
+  world.beforeLater = snapshot();
   for (const file of files.slice(files.indexOf(RESET) + 1)) {
     applyFile(file);
   }
-  // The reference catalogs once more: nothing is inserted.
-  report.migrations.notices.rerun = applyFile(CATALOGS);
-  world.afterRerun = snapshot();
+  // DEV-001 (release 6 pass 18d): the later migrations change no catalog
+  // or dependent relation.
+  world.afterLater = snapshot();
   report.migrations.applied = files.length;
 }
 
@@ -947,15 +960,6 @@ async function catalogChecks() {
         ),
         "1",
       );
-    },
-  );
-  await check(
-    "CAT-4 the reference catalogs are idempotent: applied a second time, they insert nothing and change nothing (every catalog and dependent relation byte-identical)",
-    () => {
-      for (const [relation, digest] of Object.entries(world.afterReset)) {
-        assert.equal(world.afterRerun[relation], digest, relation);
-      }
-      return { jurisdictions: world.afterRerun.jurisdictions.split(":")[0] };
     },
   );
   await check(
@@ -1904,6 +1908,26 @@ async function resetChecks() {
   );
 }
 
+// DEV-001 (release 6 pass 18d): moved from catalogChecks, unchanged, and
+// the second run's notices checked as MIG-1 checked them before.
+async function laterChecks() {
+  assert.deepEqual(report.migrations.notices.rerun, [], "rerun notices");
+  await check(
+    "CAT-4 the reference catalogs are idempotent: applied a second time, they insert nothing and change nothing (every catalog and dependent relation byte-identical)",
+    () => {
+      for (const [relation, digest] of Object.entries(world.afterReset)) {
+        assert.equal(world.afterRerun[relation], digest, relation);
+      }
+      // DEV-001 (release 6 pass 18d): and the later migrations change none
+      // of these relations.
+      for (const [relation, digest] of Object.entries(world.beforeLater)) {
+        assert.equal(world.afterLater[relation], digest, relation);
+      }
+      return { jurisdictions: world.afterRerun.jurisdictions.split(":")[0] };
+    },
+  );
+}
+
 async function main() {
   try {
     startCluster();
@@ -1915,6 +1939,10 @@ async function main() {
     await functionChecks();
     await managementChecks();
     await resetChecks();
+    // DEV-001 (release 6 pass 18d): the later migrations, then the
+    // idempotency check of the reference catalogs after them.
+    applyLater();
+    await laterChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;

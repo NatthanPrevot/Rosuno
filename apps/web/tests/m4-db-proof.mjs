@@ -1492,6 +1492,10 @@ function probes() {
           // aal2), which writes only users.mfa_enrolled_at and one audit
           // event; no M4 relation.
           "account_record_mfa_enrolment:v",
+          // DEV-001 release 6, pass 18d re-pin (20261217010000; owner
+          // decision #52): the attorney's own reset cutoff read
+          // (authenticated), stable, which writes nothing // DEV-001
+          "account_session_reset_cutoff_met:s",
           // MVP-001 S3 part 2 re-pin (20261119050000): the AI suggestion
           // recording function (service_role only), which writes only
           // ai_suggestions and audit events; no M4 relation.
@@ -2132,6 +2136,12 @@ function probes() {
           "staff_finance_payment_parties:s",
           "staff_finance_payments:s",
           "staff_finance_receipts:s",
+          // DEV-001 release 6, pass 18d re-pin (20261217030000): the refund
+          // lifecycle reads (authenticated, aal2, global
+          // manage_financial_operations), stable, which write nothing
+          // // DEV-001
+          "staff_finance_refund_requests:s",
+          "staff_finance_refunds:s",
           // MVP-001 S11 pass 2 (20261127130000): the financial activity summary
           // (authenticated, aal2, manage_financial_operations), which writes
           // nothing.
@@ -2210,6 +2220,12 @@ function probes() {
           // Consultation, payment transitions through the S7 release path,
           // Reconciliation Exceptions, Notifications, jobs and audit events; no
           // M4 relation.
+          // DEV-001 release 6, pass 18d re-pin (20261217010000; owner
+          // decision #52): one identity check of the two an authenticator
+          // reset needs (authenticated, aal2, reset_attorney_authenticator),
+          // which writes only authenticator_recovery_checks and one audit
+          // event; no M4 relation // DEV-001
+          "staff_record_authenticator_recovery_check:v",
           "staff_record_consultation_outcome:v",
           "staff_record_discipline_finding:v",
           "staff_record_eligibility_evaluation:v",
@@ -2241,6 +2257,13 @@ function probes() {
           // DEV-001 release 6, pass 18c re-pin (see
           // account_authenticator_reset_notice above) // DEV-001
           "staff_reset_attorney_authenticator:v",
+          // DEV-001 release 6, pass 18d re-pin (20261217010000; owner
+          // decision #52): the reset that names both succeeded identity
+          // checks (authenticated, aal2, reset_attorney_authenticator), which
+          // writes only the identity provider's factors and sessions,
+          // authenticator_resets and one audit event; no M4 relation
+          // // DEV-001
+          "staff_reset_attorney_authenticator_checked:v",
           // DEV-001: website & appearance studio (20261130010000): the staff
           // appearance commands (authenticated, aal2, manage_site_appearance),
           // which write only the appearance relations and audit events; no M4

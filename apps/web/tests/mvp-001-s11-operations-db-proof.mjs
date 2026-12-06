@@ -2918,6 +2918,25 @@ const D8_FUNCTIONS = Object.freeze([
   "client_close_intake(uuid)",
 ]);
 
+// DEV-001 release 6, pass 18d re-pin: the D8 functions a later registered
+// migration replaces, and that migration (see D8).
+const D8_REPLACED_LATER = Object.freeze({
+  "client_intake_jurisdictions()": [
+    "20261217020000_dev_001_open_marketplace_choices.sql",
+    "client_intake_jurisdictions",
+  ],
+});
+
+// The body (prosrc) a migration gives one function: the text between its
+// $function$ delimiters.
+function laterBodyOf(file, name) {
+  const text = fs.readFileSync(path.join(MIGRATIONS, file), "utf8");
+  const start = text.indexOf(`create or replace function public.${name}(`);
+  assert.ok(start >= 0, `${file} replaces ${name}`);
+  const open = text.indexOf("$function$", start) + "$function$".length;
+  return text.slice(open, text.indexOf("$function$", open));
+}
+
 const opsExecutors = (signature, db = DB) =>
   sql(
     `select coalesce(string_agg(r.rolname, ',' order by r.rolname), '') from pg_roles r where r.rolname in ('anon', 'authenticated', 'service_role') and has_function_privilege(r.rolname, 'public.${signature}', 'execute');`,
@@ -3160,15 +3179,24 @@ const RELEASE5_16D_TRIGGERS = Object.freeze([
 // 20261216030000 (the relation authenticator_resets with its row type,
 // primary key, checks, foreign keys, one index and guard and no-truncate
 // triggers, no policy and no grant; checked exactly by the pass 18c proof)
-// // DEV-001
+// // DEV-001. DEV-001 release 6, pass 18d re-pin: and 20261217010000 (owner
+// decision #52: the relation authenticator_recovery_checks with its row
+// type, primary key, checks, foreign keys, one index and guard and
+// no-truncate triggers, no policy and no grant, and the two unique check
+// indexes of authenticator_resets; checked by the pass 18d proof) // DEV-001
 const RELEASE6_RELATIONS = Object.freeze([
   "attorney_marketplace_listings",
+  "authenticator_recovery_checks",
   "authenticator_resets",
   "credential_type_options",
 ]);
 const RELEASE6_INDEXES = Object.freeze([
   "attorney_marketplace_listings_pkey",
+  "authenticator_recovery_checks_attorney_idx",
+  "authenticator_recovery_checks_pkey",
   "authenticator_resets_attorney_idx",
+  "authenticator_resets_email_check_key",
+  "authenticator_resets_phone_check_key",
   "authenticator_resets_pkey",
   "credential_type_options_pkey",
   "credential_type_options_label_idx",
@@ -3179,6 +3207,8 @@ const RELEASE6_USER_COLUMNS = Object.freeze(["mfa_enrolled_at"]);
 const RELEASE6_TRIGGERS = Object.freeze([
   "attorney_marketplace_listings.attorney_marketplace_listings_guard",
   "attorney_marketplace_listings.attorney_marketplace_listings_no_truncate",
+  "authenticator_recovery_checks.authenticator_recovery_checks_guard",
+  "authenticator_recovery_checks.authenticator_recovery_checks_no_truncate",
   "authenticator_resets.authenticator_resets_guard",
   "authenticator_resets.authenticator_resets_no_truncate",
   "credential_type_options.credential_type_options_guard",
@@ -3500,14 +3530,26 @@ async function opsMigrationChecks() {
           "true|search_path=pg_catalog, pg_temp|postgres",
           signature,
         );
+        // DEV-001 release 6, pass 18d re-pin: a body a later registered
+        // migration replaces is that migration's own body, byte for byte
+        // (client_intake_jurisdictions: 20261217020000, which offers only
+        // the jurisdictions open for booking), with the same privileges.
+        const replaced = D8_REPLACED_LATER[signature];
         assert.equal(
           sql(
             `select md5(prosrc) || '|' || coalesce(proacl::text, '') from pg_proc where oid = 'public.${signature}'::regprocedure;`,
           ),
-          sql(
-            `select md5(prosrc) || '|' || coalesce(proacl::text, '') from pg_proc where oid = 'public.${signature}'::regprocedure;`,
-            BASE_DB,
-          ),
+          replaced === undefined
+            ? sql(
+                `select md5(prosrc) || '|' || coalesce(proacl::text, '') from pg_proc where oid = 'public.${signature}'::regprocedure;`,
+                BASE_DB,
+              )
+            : `${createHash("md5")
+                .update(laterBodyOf(...replaced))
+                .digest("hex")}|${sql(
+                `select coalesce(proacl::text, '') from pg_proc where oid = 'public.${signature}'::regprocedure;`,
+                BASE_DB,
+              )}`,
           signature,
         );
       }

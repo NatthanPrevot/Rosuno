@@ -613,10 +613,31 @@ function applyMigrations() {
   report.migrations.p5_001 = { file: files[15][0], sha256: files[15][1] };
   report.migrations.later_registered = files.slice(16).map(([file]) => file);
   sql(FIXTURE, "postgres");
-  for (const [file] of files) {
+  // DEV-001 (release 6 pass 18d): 20261217020000 offers a client only the
+  // jurisdictions open for booking (proven in
+  // dev-001-release6-pass18d-db-proof.mjs), and nobody is listed in this
+  // proof's world; that migration and every later one are applied after
+  // this proof's own checks (applyLaterMigrations), each still applied
+  // unmodified and required to succeed.
+  const cut = files.findIndex(([file]) => file === OPEN_CHOICES_MIGRATION);
+  assert.ok(cut > 15, "the open choices migration follows P5-001");
+  for (const [file] of files.slice(0, cut)) {
     applyFile(DB, file);
   }
-  report.migrations.applied = files.map(([file]) => file);
+  laterMigrations = files.slice(cut);
+  report.migrations.applied = files.slice(0, cut).map(([file]) => file);
+}
+
+// DEV-001 (release 6 pass 18d): see applyMigrations.
+const OPEN_CHOICES_MIGRATION =
+  "20261217020000_dev_001_open_marketplace_choices.sql";
+let laterMigrations = [];
+
+function applyLaterMigrations() {
+  for (const [file] of laterMigrations) {
+    applyFile(DB, file);
+    report.migrations.applied.push(file);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -3200,6 +3221,8 @@ async function main() {
     await rateLimitChecks();
     await atomicityChecks();
     await applicationChecks();
+    // DEV-001 (release 6 pass 18d): see applyMigrations.
+    applyLaterMigrations();
     await reconciliationChecks();
     report.migrations.accepted_verified_after = inventory()
       .slice(0, 15)

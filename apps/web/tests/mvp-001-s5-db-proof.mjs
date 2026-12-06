@@ -1553,7 +1553,7 @@ const NEVER_LISTED = () => [
 
 async function discoveryChecks() {
   await check(
-    "PUB-1 the filter catalog lists exactly the jurisdictions where an attorney is listed now (A, B, D, M; not C, which has no eligibility policy) and the active practice areas (not the inactive one), with id, code and name only",
+    "PUB-1 the filter catalog lists exactly the jurisdictions where an attorney is listed now (A, B, D, M; not C, which has no eligibility policy) and the active practice areas with a listed, eligible attorney (not the inactive one, not the unauthorised library areas), with id, code and name only",
     () => {
       const rows = filters();
       for (const row of rows) {
@@ -1568,37 +1568,36 @@ async function discoveryChecks() {
         rows.filter((r) => r.filter_kind === "jurisdiction").map((r) => r.code),
         ["SYN_S5_A", "SYN_S5_B", "SYN_S5_D", "SYN_S5_M"],
       );
-      // DEV-001 release 6, pass 18c re-pin: the practice-area library the
-      // reference catalog migration (20261216010000) inserts active is
-      // listed too: exactly its areas and the two active synthetic ones (not
-      // the inactive one), in the function's own order (name, then code,
+      // DEV-001 release 6, pass 18d re-pin (20261217020000, replacing the
+      // pass 18c re-pin): only an active area for which an approved attorney
+      // is listed and eligible somewhere now is offered, so the reference
+      // library's 45 areas (active, nobody authorised) and the inactive
+      // synthetic area are left out, and exactly the two active synthetic
+      // areas remain, in the function's own order (name, then code,
       // collate "C") // DEV-001
-      const library = [
-        ...fs
-          .readFileSync(
-            path.join(
-              MIGRATIONS,
-              "20261216010000_dev_001_reference_catalogs.sql",
-            ),
-            "utf8",
-          )
-          .split("insert into public.practice_areas (code, name, active)")[1]
-          .split(") as v (code, name)")[0]
-          .matchAll(/\('([a-z_]+)', '((?:[^']|'')+)'\)/g),
-      ].map((m) => ({ code: m[1], name: m[2].replace(/''/g, "'") }));
+      const library = fs
+        .readFileSync(
+          path.join(
+            MIGRATIONS,
+            "20261216010000_dev_001_reference_catalogs.sql",
+          ),
+          "utf8",
+        )
+        .split("insert into public.practice_areas (code, name, active)")[1]
+        .split(") as v (code, name)")[0]
+        .match(/\('([a-z_]+)', '((?:[^']|'')+)'\)/g);
       assert.equal(library.length, 45);
-      const byte = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
+      assert.equal(
+        sql(
+          "select count(*) from public.practice_areas where active and code !~ '^SYN_';",
+        ),
+        "45",
+      );
       assert.deepEqual(
         rows
           .filter((r) => r.filter_kind === "practice_area")
           .map((r) => r.code),
-        [
-          ...library,
-          { code: "SYN_S5_ONE", name: "Synthetic area SYN_S5_ONE" },
-          { code: "SYN_S5_TWO", name: "Synthetic area SYN_S5_TWO" },
-        ]
-          .sort((a, b) => byte(a.name, b.name) || byte(a.code, b.code))
-          .map((a) => a.code),
+        ["SYN_S5_ONE", "SYN_S5_TWO"],
       );
       assert.deepEqual(filters("authenticated"), rows);
     },
