@@ -174,13 +174,19 @@ async function succeeded(
   return ownField(result, "data");
 }
 
-// The account's verified TOTP factors as listFactors reported them.
-function verifiedTotpCountOf(data: unknown): number | null {
+// The account's verified second factors as listFactors reported them.
+// DEV-001 release 6 (pass 18a; security review L1): every verified factor of
+// any type counts, as the database counts it (auth.mfa_factors, any verified
+// factor), so the application never treats as never-enrolled an account the
+// database treats as enrolled (fail closed). The TOTP list is still checked
+// for shape (each entry a verified TOTP factor), and a list of all factors
+// that holds fewer verified factors than the TOTP list is unreadable.
+function verifiedFactorCountOf(data: unknown): number | null {
   const totp = ownField(data, "totp");
-  if (!Array.isArray(totp)) {
+  const all = ownField(data, "all");
+  if (!Array.isArray(totp) || !Array.isArray(all)) {
     return null;
   }
-  let count = 0;
   for (const factor of totp as readonly unknown[]) {
     if (
       ownField(factor, "factor_type") !== "totp" ||
@@ -188,9 +194,18 @@ function verifiedTotpCountOf(data: unknown): number | null {
     ) {
       return null;
     }
-    count += 1;
   }
-  return count;
+  let count = 0;
+  for (const factor of all as readonly unknown[]) {
+    const status = ownField(factor, "status");
+    if (typeof status !== "string") {
+      return null;
+    }
+    if (status === "verified") {
+      count += 1;
+    }
+  }
+  return count < totp.length ? null : count;
 }
 
 export function createSessionAssuranceSource(
@@ -227,7 +242,7 @@ export function createSessionAssuranceSource(
         deadlineMs,
       ),
     );
-    const verified = verifiedTotpCountOf(factors);
+    const verified = verifiedFactorCountOf(factors);
     if (!isRecord(level) || verified === null) {
       return UNREADABLE_ASSURANCE;
     }
@@ -459,13 +474,15 @@ export const STEP_UP_SOURCES: StepUpSources = Object.freeze({
   account: createRequestAccountSource(),
   principals: createStepUpPrincipalReads(),
   assurance: createSessionAssuranceSource(),
+  // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION; pass 18a, security
+  // review M1): the database's enrolment record (its own adapter; this one
+  // talks to Auth only), asked on every verified attorney gate pass while
+  // the marker is absent.
+  enrolment: createEnrolmentRecorder(),
 });
 
 // The trusted wiring of the authenticator setup and step-up for one request.
 export const AUTHENTICATOR_SOURCES: AuthenticatorSources = Object.freeze({
   ...STEP_UP_SOURCES,
   factors: createAuthenticatorFactors(),
-  // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): the database's
-  // enrolment record (its own adapter; this one talks to Auth only).
-  enrolment: createEnrolmentRecorder(),
 });

@@ -5,9 +5,13 @@
 --
 -- What changes, and nothing else:
 -- - The enrolment marker. public.users.mfa_enrolled_at records, once, that the account has enrolled a verified second
---   factor: written by account_record_mfa_enrolment from a session verified with a second factor (aal2; the
---   application calls it after a factor is verified and after each step-up), never cleared or changed afterwards and
---   never present on a new account (users_mfa_enrolment_guard, every role). It is backfilled here for every account
+--   factor: written from a session verified with a second factor (aal2) by account_record_mfa_enrolment (the
+--   application calls it after a factor is verified, after each step-up and on every gate pass while it is absent) and
+--   by the database itself whenever an attorney acts from such a session (lock_current_attorney_profile, through which
+--   every aal2 attorney write passes, records it through the internal account_record_mfa_enrolment_of), never cleared
+--   or changed afterwards and never present on a new account (users_mfa_enrolment_guard, every role, which also lets
+--   it be written only while those recording paths or this migration's backfill have set the transaction-local flag
+--   rosuno.mfa_record). It is backfilled here for every account
 --   that holds a verified factor (auth.mfa_factors, where that relation exists) and for every account that has acted
 --   as an attorney (an audit event with actor_type attorney: until this migration every such write needed aal2, so
 --   the account enrolled a factor at some point, even if it was removed since). Removing a factor needs an aal2
@@ -20,13 +24,16 @@
 --   read, and no Staff Profile of any state), and only an Attorney Profile in the stages of the call's scope:
 --   'application' (applicant or under_review) and 'preparation' (applicant, under_review, or approved, which can never
 --   have been listed while unenrolled). The functions that use them, each replaced forward byte-for-byte from its
---   latest definition with only the marked DEV-001 release 6 lines, are exactly:
+--   latest definition with only the marked DEV-001 release 6 lines, are exactly (with resource_abandon_upload, whose
+--   practice-area-document branch now follows the rule of the begin and finalize branches, and the recording lock
+--   below, 40 functions):
 --     application: attorney_save_license_claim, attorney_save_insurance_claim, attorney_replace_flagged_license,
 --       attorney_replace_flagged_insurance, attorney_withdraw_flagged_claim, attorney_save_practice_area_request,
 --       attorney_submit_practice_area_request, attorney_withdraw_practice_area_request,
 --       attorney_set_practice_subcategory, resource_begin_practice_area_document,
 --       attorney_detach_practice_area_document, attorney_submit_application, and the practice-area-document branches
---       of resource_finalize_upload, resource_authorize_access and has_resource_metadata_access (the owner's own
+--       of resource_finalize_upload, resource_abandon_upload, resource_authorize_access and
+--       has_resource_metadata_access (the owner's own
 --       application documents only; a consultation document, a voice memo and a verification artifact are unchanged);
 --     preparation: attorney_save_profile_details, attorney_save_profile_photo, attorney_remove_profile_photo,
 --       attorney_set_consultation_offer, attorney_withdraw_consultation_offer, attorney_create_availability_rule,
@@ -34,13 +41,17 @@
 --       attorney_application_history, attorney_listing_readiness, attorney_practice_area_standing,
 --       attorney_profile_photo_status, attorney_profile_photo_content (the owner's private copy),
 --       attorney_profile_photo_requirements, attorney_consultation_offers, attorney_consultation_offer_options and
---       attorney_schedule_calendar.
+--       attorney_schedule_calendar (which, at aal1, answers availability windows and Blackouts only: no client Hold
+--       or Booking).
 --   Each function keeps its own stage rules, outcomes, locks, bounds and audit events. Every other attorney function
 --   (requests and their decisions, consultations, media, messages, consultation documents, payments and earnings,
 --   reviews, complaints, compliance, notifications, Talk Now's intent and presence, the legacy practice-area writes
 --   attorney_request_practice_area and attorney_change_practice_area_request) and every staff function, predicate and
---   row policy still requires aal2 exactly as before: lock_current_attorney_profile and current_session_aal2 are not
---   changed. attorney_start_application is unchanged (aal1, as before).
+--   row policy still requires aal2 exactly as before: current_session_aal2 is not changed, and
+--   lock_current_attorney_profile is replaced only to record the enrolment marker (the recording lock: the same lock,
+--   then, for an Attorney Profile at aal2, account_record_mfa_enrolment_of, which takes the account's row only when no
+--   other transaction holds it, so concurrent first actions never deadlock). attorney_start_application is unchanged
+--   (aal1, as before).
 -- - Listing, bookability and Talk Now. An attorney is listed (discovery_attorney_listed, discovery_jurisdiction_listed,
 --   the presented set discovery_presented_set_filtered and the public profile public_attorney_profile, which every
 --   public read, booking start, card, rating, filter, referral and staff count goes through) only once the account
@@ -51,10 +62,11 @@
 --   Referral made through the directory can reach.
 --
 -- Replaced forward (signature, volatility, security mode, search_path, lock timeout, owner and privileges kept); their
--- comments are restated at the end with one DEV-001 release 6 sentence appended. Added: the column, its guard
--- trigger and function, the command account_record_mfa_enrolment (EXECUTE for authenticated only) and the internal
--- helpers account_has_verified_factor, attorney_assurance_met and lock_current_attorney_profile_preactivation
--- (executable by no API role). No other relation, column, constraint, index, trigger, policy, type, capability code,
+-- comments are restated at the end with one DEV-001 release 6 sentence appended (lock_current_attorney_profile, which
+-- had none, gains one). Added: the column, its guard trigger and function, the command account_record_mfa_enrolment
+-- (EXECUTE for authenticated only) and the internal helpers account_record_mfa_enrolment_of,
+-- account_has_verified_factor, attorney_assurance_met and lock_current_attorney_profile_preactivation (executable by
+-- no API role). No other relation, column, constraint, index, trigger, policy, type, capability code,
 -- seed or default is added or changed, and no other function is replaced, dropped or altered.
 --
 -- Rollback is forward-only: a separately authorized corrective migration may restore the earlier bodies (every
@@ -86,6 +98,14 @@ begin
     raise exception 'a recorded second-factor enrolment is never changed or cleared'
       using errcode = '55000';
   end if;
+  -- Recorded only by its own paths (account_record_mfa_enrolment_of and this migration's backfill), which set the
+  -- transaction-local flag around their one update.
+  if old.mfa_enrolled_at is null
+     and new.mfa_enrolled_at is not null
+     and coalesce(current_setting('rosuno.mfa_record', true), '') <> 'on' then
+    raise exception 'a second-factor enrolment is recorded only by its recording path'
+      using errcode = '42501';
+  end if;
   return new;
 end;
 $function$;
@@ -95,41 +115,49 @@ before insert or update of mfa_enrolled_at on public.users
 for each row
 execute function public.users_mfa_enrolment_guard();
 
--- Records, once, that the caller's own account has enrolled a verified second factor. Only from a session verified
--- with one (aal2); the caller's own active User, locked first. Outcomes: recorded (written now, with one audit event),
--- already_recorded (nothing written), denied (aal1, no session, or no active User).
-create function public.account_record_mfa_enrolment()
-returns text
+-- Records the enrolment marker of one active account that has none, with one audit event, from a session verified with
+-- a second factor (aal2) only: true when recorded now. With p_wait the account's row is waited for; without it (the
+-- attorney lock's path, whose caller already holds the row for share) it is taken only when no other transaction holds
+-- it, so two concurrent first actions never deadlock (the marker is then recorded by the next action or gate pass).
+-- The update alone sets the transaction-local flag the guard requires.
+create function public.account_record_mfa_enrolment_of(p_account uuid, p_wait boolean)
+returns boolean
 language plpgsql
 volatile
-security definer
+security invoker
 set search_path = pg_catalog, pg_temp
-set lock_timeout = '3s'
 as $function$
 declare
   v_user uuid;
-  v_recorded timestamptz;
   v_time timestamptz;
 begin
-  if public.current_session_aal2() is not true then
-    return 'denied';
+  if p_account is null or public.current_session_aal2() is not true then
+    return false;
   end if;
-  select u.id, u.mfa_enrolled_at
-  into v_user, v_recorded
-  from public.users as u
-  where u.auth_user_id = auth.uid()
-    and u.account_state = 'active'
-  for no key update;
-  if not found then
-    return 'denied';
+  if p_wait is true then
+    select u.id into v_user
+    from public.users as u
+    where u.id = p_account
+      and u.account_state = 'active'
+      and u.mfa_enrolled_at is null
+    for no key update;
+  else
+    select u.id into v_user
+    from public.users as u
+    where u.id = p_account
+      and u.account_state = 'active'
+      and u.mfa_enrolled_at is null
+    for no key update skip locked;
   end if;
-  if v_recorded is not null then
-    return 'already_recorded';
+  if v_user is null then
+    return false;
   end if;
   v_time := clock_timestamp();
+  perform pg_catalog.set_config('rosuno.mfa_record', 'on', true);
   update public.users as u
   set mfa_enrolled_at = v_time
   where u.id = v_user;
+  perform pg_catalog.set_config('rosuno.mfa_record', 'off', true);
   insert into public.audit_events (
     actor_user_id, actor_type, action_code, resource_type, resource_id,
     before_snapshot, after_snapshot, reason_code, policy_references,
@@ -146,6 +174,43 @@ begin
     jsonb_build_object('mfa_enrolled_at', v_time),
     null, null, null, v_time
   );
+  return true;
+end;
+$function$;
+
+-- Records, once, that the caller's own account has enrolled a verified second factor. Only from a session verified
+-- with one (aal2); the caller's own active User, locked first. Outcomes: recorded (written now, with one audit event),
+-- already_recorded (nothing written), denied (aal1, no session, or no active User).
+create function public.account_record_mfa_enrolment()
+returns text
+language plpgsql
+volatile
+security definer
+set search_path = pg_catalog, pg_temp
+set lock_timeout = '3s'
+as $function$
+declare
+  v_user uuid;
+  v_recorded timestamptz;
+begin
+  if public.current_session_aal2() is not true then
+    return 'denied';
+  end if;
+  select u.id, u.mfa_enrolled_at
+  into v_user, v_recorded
+  from public.users as u
+  where u.auth_user_id = auth.uid()
+    and u.account_state = 'active'
+  for no key update;
+  if not found then
+    return 'denied';
+  end if;
+  if v_recorded is not null then
+    return 'already_recorded';
+  end if;
+  if public.account_record_mfa_enrolment_of(v_user, true) is not true then
+    return 'denied';
+  end if;
   return 'recorded';
 end;
 $function$;
@@ -154,6 +219,7 @@ $function$;
 -- every account that has acted as an attorney (each such write needed aal2 until now).
 do $backfill$
 begin
+  perform pg_catalog.set_config('rosuno.mfa_record', 'on', true);
   if to_regclass('auth.mfa_factors') is not null then
     update public.users as u
     set mfa_enrolled_at = statement_timestamp()
@@ -172,12 +238,52 @@ begin
       where e.actor_user_id = u.id
         and e.actor_type = 'attorney'
     );
+  perform pg_catalog.set_config('rosuno.mfa_record', 'off', true);
 end;
 $backfill$;
 
 -- ---------------------------------------------------------------------------
 -- Attorney session assurance: the helpers.
 -- ---------------------------------------------------------------------------
+
+-- lock_current_attorney_profile (latest: 20261118030000): the recording lock.
+create or replace function public.lock_current_attorney_profile(for_change boolean)
+returns public.attorney_profiles
+language plpgsql
+volatile
+security invoker
+set search_path = pg_catalog
+as $function$
+declare
+  v_user uuid;
+  v_profile public.attorney_profiles;
+begin
+  if public.current_session_aal2() is not true then
+    return v_profile;
+  end if;
+  v_user := public.lock_current_active_user();
+  if v_user is null then
+    return v_profile;
+  end if;
+  if for_change then
+    select p.* into v_profile
+    from public.attorney_profiles as p
+    where p.user_id = v_user
+    for no key update;
+  else
+    select p.* into v_profile
+    from public.attorney_profiles as p
+    where p.user_id = v_user
+    for share;
+  end if;
+  -- DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): an attorney acting from a session verified with a second factor
+  -- records the account's enrolment (once, never cleared), whether or not the application recorded it.
+  if v_profile.id is not null then
+    perform public.account_record_mfa_enrolment_of(v_user, false);
+  end if;
+  return v_profile;
+end;
+$function$;
 
 -- Whether the account holds a verified second factor in the identity provider's own relation: true or false, or null
 -- when that cannot be read (no such relation, no privilege, or any other failure), which every caller treats as
@@ -1607,6 +1713,75 @@ begin
     null, null, null, statement_timestamp()
   );
   return 'available';
+end;
+$function$;
+
+-- resource_abandon_upload (latest: 20261203020000).
+create or replace function public.resource_abandon_upload(p_resource_id uuid)
+returns text
+language plpgsql
+volatile
+security definer
+set search_path = pg_catalog, pg_temp
+set lock_timeout = '3s'
+as $function$
+declare
+  v_user uuid;
+  v_resource public.resources;
+  v_actor_type text;
+begin
+  if p_resource_id is null then
+    return 'not_found';
+  end if;
+  v_user := public.lock_current_active_user();
+  if v_user is null then
+    return 'not_found';
+  end if;
+  select r.* into v_resource
+  from public.resources as r
+  where r.id = p_resource_id
+    and r.owner_user_id = v_user
+  for update;
+  if not found then
+    return 'not_found';
+  end if;
+  if v_resource.visibility_state <> 'pending' then
+    return 'not_pending';
+  end if;
+  -- DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): a practice-area document under the rule that begins and finalizes
+  -- it: aal2, or aal1 for a never-enrolled account (application scope).
+  if v_resource.resource_kind = 'practice_area_document'
+     and public.attorney_assurance_met('application') is not true then
+    return 'not_found';
+  end if;
+  v_actor_type := case v_resource.resource_kind
+    when 'voice_memo' then 'client'
+    when 'verification_artifact' then 'staff'
+    when 'practice_area_document' then 'attorney'
+    else (
+      select case when x.client_user_id = v_user then 'client' else 'attorney' end
+      from public.consultation_context(v_resource.consultation_id) as x
+    )
+  end;
+  update public.resources
+  set visibility_state = 'rejected'
+  where id = v_resource.id;
+  insert into public.audit_events (
+    actor_user_id, actor_type, action_code, resource_type, resource_id,
+    before_snapshot, after_snapshot, reason_code, policy_references,
+    jurisdiction_id, occurred_at
+  ) values (
+    v_user,
+    coalesce(v_actor_type, 'client'),
+    'resource_upload_abandoned', 'resource', v_resource.id,
+    jsonb_build_object('visibility_state', 'pending'),
+    jsonb_build_object(
+      'resource_kind', v_resource.resource_kind,
+      'visibility_state', 'rejected'
+    ),
+    null, null, null, statement_timestamp()
+  );
+  return 'rejected';
 end;
 $function$;
 
@@ -3103,6 +3278,8 @@ as $function$
     where h.released_at is null
       and h.expires_at > statement_timestamp()
       and h.slot_start_at < span.hi and h.slot_end_at > span.lo
+      -- DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): client Holds and Bookings only at aal2.
+      and public.current_session_aal2() is true
     union all
     select 'booking', b.id, b.starts_at, b.ends_at, null, null, 'confirmed', null
     from me
@@ -3110,6 +3287,8 @@ as $function$
     join public.bookings as b on b.attorney_id = me.id
     where b.status = 'confirmed'
       and b.starts_at < span.hi and b.ends_at > span.lo
+      -- DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): client Holds and Bookings only at aal2.
+      and public.current_session_aal2() is true
   )
   select e.kind, e.id, e.s, e.e, e.zone, e.day, e.state, e.reason
   from entries as e
@@ -3816,6 +3995,8 @@ $function$;
 
 revoke all on function public.users_mfa_enrolment_guard()
   from public, anon, authenticated, service_role;
+revoke all on function public.account_record_mfa_enrolment_of(uuid, boolean)
+  from public, anon, authenticated, service_role;
 revoke all on function public.account_record_mfa_enrolment()
   from public, anon, authenticated, service_role;
 grant execute on function public.account_record_mfa_enrolment() to authenticated;
@@ -3827,9 +4008,11 @@ revoke all on function public.lock_current_attorney_profile_preactivation(boolea
   from public, anon, authenticated, service_role;
 
 comment on column public.users.mfa_enrolled_at is
-  'DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): when the account''s enrolment of a verified second factor was first recorded (account_record_mfa_enrolment from an aal2 session, or this migration''s backfill); written once, never changed or cleared, never present on a new account. Its presence ends single-factor attorney access for good and is required for listing.';
+  'DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): when the account''s enrolment of a verified second factor was first recorded (from an aal2 session by account_record_mfa_enrolment or by an attorney''s own action through lock_current_attorney_profile, or by this migration''s backfill); written once, never changed or cleared, never present on a new account. Its presence ends single-factor attorney access for good and is required for listing.';
 comment on function public.users_mfa_enrolment_guard() is
-  'DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION; trigger, every role): a new account carries no enrolment marker, and a recorded marker is never changed or cleared.';
+  'DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION; trigger, every role): a new account carries no enrolment marker, a recorded marker is never changed or cleared, and a marker is written only under the transaction-local flag rosuno.mfa_record that its recording paths (account_record_mfa_enrolment_of, the backfill) set.';
+comment on function public.account_record_mfa_enrolment_of(uuid, boolean) is
+  'DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION; internal): records the enrolment marker of one active account that has none, with one audit event, from an aal2 session only (waiting for the account''s row, or taking it only when free); true when recorded now. Executable by no API role.';
 comment on function public.account_record_mfa_enrolment() is
   'DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): records once, from a session verified with a second factor (aal2), that the caller''s own active account has enrolled one; audited. Outcomes: recorded, already_recorded, denied. Takes no identity argument.';
 comment on function public.account_has_verified_factor(uuid) is
@@ -3869,6 +4052,10 @@ comment on function public.attorney_submit_application() is
   'Caller''s own applicant profile to under_review with atomic audit. DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): also at single-factor assurance (aal1) for the caller''s own applicant or under-review profile while its account has never enrolled a second factor (no verified factor, no enrolment marker, no Staff Profile); otherwise as before.';
 comment on function public.resource_finalize_upload(uuid) is
   'MVP-001 S3 and S10: the caller''s own pending resource becomes available once its context is still valid and (where the storage schema exists) its object is stored at its exact path with its recorded size and type; a document is then shared with the Consultation''s other participant through one grant and that participant is notified. Audited. DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): also at single-factor assurance (aal1) for the caller''s own applicant or under-review profile while its account has never enrolled a second factor (no verified factor, no enrolment marker, no Staff Profile); otherwise as before.';
+comment on function public.resource_abandon_upload(uuid) is
+  'MVP-001 S3 and S10: the caller''s own pending resource is marked rejected when its bytes could not be stored or confirmed. Audited with the uploader''s role. DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): a practice-area document only under the rule that begins and finalizes it (aal2, or aal1 for the caller''s own applicant or under-review profile while its account has never enrolled a second factor).';
+comment on function public.lock_current_attorney_profile(boolean) is
+  'DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION; internal): the caller''s own Attorney Profile locked for change or for share at aal2 only (otherwise the all-null profile), recording the account''s second-factor enrolment once when it is not yet recorded (account_record_mfa_enrolment_of, without waiting for another transaction). Executable by no API role.';
 comment on function public.resource_authorize_access(uuid,text) is
   'MVP-001 S3 and S10 (PS section 29; IMP section 13): decides access to one resource for the caller''s own identity (principal, capability, relationship, active grant locked FOR SHARE and read again at clock time, visibility, retention, Legal Hold) and only then answers its object path for a short-lived signed URL. A document: its uploader or the recipient of an active consultation grant, each a participant of its Consultation, the attorney at aal2. Unknown and unauthorized look alike. Audited. DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): also at single-factor assurance (aal1) for the caller''s own applicant or under-review profile while its account has never enrolled a second factor (no verified factor, no enrolment marker, no Staff Profile); otherwise as before.';
 comment on function public.has_resource_metadata_access(uuid) is
@@ -3908,7 +4095,7 @@ comment on function public.attorney_consultation_offers() is
 comment on function public.attorney_consultation_offer_options() is
   'MVP-001 S6 (PS-A3 section 4; DEV-001 release 5): for the caller''s own applicant, under-review or approved profile at aal2: whether the platform-scope Fee Policy is configured, its permitted durations and modalities, and the currencies the attorney may offer in. DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): also at single-factor assurance (aal1) for the caller''s own applicant, under-review or approved profile while its account has never enrolled a second factor (no verified factor, no enrolment marker, no Staff Profile), which is never listed while so; otherwise as before.';
 comment on function public.attorney_schedule_calendar(date,integer) is
-  'MVP-001 S4: the caller''s own calendar (availability windows, Blackouts, active Holds, confirmed Bookings) for 1..31 local days, at aal2. No client, Request or Intake detail. DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): also at single-factor assurance (aal1) for the caller''s own applicant, under-review or approved profile while its account has never enrolled a second factor (no verified factor, no enrolment marker, no Staff Profile), which is never listed while so; otherwise as before.';
+  'MVP-001 S4: the caller''s own calendar (availability windows, Blackouts, active Holds, confirmed Bookings) for 1..31 local days, at aal2. No client, Request or Intake detail. DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): also at single-factor assurance (aal1) for the caller''s own applicant, under-review or approved profile while its account has never enrolled a second factor (no verified factor, no enrolment marker, no Staff Profile), which is never listed while so, and then without any client Hold or Booking; otherwise as before.';
 comment on function public.discovery_attorney_listed(uuid,uuid) is
   'DEV-001 (internal): whether the attorney is listed in the jurisdiction now (the jurisdiction not on the waitlist, restricted or suspended (release 5); among the first 500 candidates by profile id; presentable display name; eligible now). DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): only an attorney whose account has recorded a verified second factor (users.mfa_enrolled_at, written once) is listed or may be requested.';
 comment on function public.discovery_jurisdiction_listed(uuid) is

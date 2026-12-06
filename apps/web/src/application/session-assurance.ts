@@ -69,9 +69,10 @@ import {
 // ---------------------------------------------------------------------------
 
 // One read of the request's own session assurance, exactly as reported: the
-// level its verified Auth token carries and how many verified authenticator
-// app (TOTP) factors the account holds; or "unreadable" when any part of
-// the read failed, was refused, or timed out.
+// level its verified Auth token carries and how many verified second factors
+// the account holds (DEV-001 release 6, pass 18a: of any type, as the
+// database counts them; the field keeps its earlier name); or "unreadable"
+// when any part of the read failed, was refused, or timed out.
 export type AssuranceRead =
   | {
       readonly kind: "assurance";
@@ -86,9 +87,9 @@ export type SessionAssuranceSource = {
   readonly currentAssurance: () => Promise<AssuranceRead>;
 };
 
-// "stepped-up": aal2 and at least one verified TOTP factor.
-// "step-up-required": aal1 and at least one verified TOTP factor.
-// "enrollment-required": no verified TOTP factor (at either level).
+// "stepped-up": aal2 and at least one verified factor.
+// "step-up-required": aal1 and at least one verified factor.
+// "enrollment-required": no verified factor (at either level).
 // "unavailable": the read failed or does not add up; never stepped up.
 export type SessionAssurance =
   | { readonly status: "stepped-up" }
@@ -164,11 +165,21 @@ export type PrincipalReads = {
 // DEV-001 release 6: the columns of the enrolment read.
 export const ENROLMENT_COLUMNS = "id, mfa_enrolled_at";
 
+// DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): the database's record
+// that the caller's own account has enrolled a second factor
+// (account_record_mfa_enrolment, which refuses anything below aal2).
+export type EnrolmentRecorder = {
+  readonly record: () => Promise<unknown>;
+};
+
 export type StepUpSources = {
   readonly session: ServerSessionSource;
   readonly account: AccountSource;
   readonly principals: () => Promise<PrincipalReads | null>;
   readonly assurance: SessionAssuranceSource;
+  // DEV-001 release 6 (pass 18a, security review M1): asked on every
+  // verified attorney gate pass while the account's marker reads as absent.
+  readonly enrolment?: () => Promise<EnrolmentRecorder | null>;
 };
 
 // "principal": the account's active User holds these kinds, in the fixed
@@ -310,6 +321,19 @@ async function neverEnrolled(read: StandingRead): Promise<boolean> {
   );
 }
 
+// DEV-001 release 6 (pass 18a): asks the database to record the enrolment
+// once; any failure is ignored.
+async function recordEnrolmentOf(sources: StepUpSources): Promise<void> {
+  const source = sources.enrolment;
+  if (typeof source !== "function") {
+    return;
+  }
+  const recorder = await portFrom(source);
+  if (recorder !== null && typeof recorder.record === "function") {
+    await attempt(() => recorder.record());
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Gate
 // ---------------------------------------------------------------------------
@@ -384,6 +408,13 @@ export async function resolveStepUpGate(
     const assurance = await readSessionAssurance(sources.assurance);
     switch (assurance.status) {
       case "stepped-up":
+        // DEV-001 release 6 (pass 18a, security review M1): a verified
+        // attorney session whose account's marker still reads as absent asks
+        // the database to record it (best effort; the database also records
+        // it at the attorney's first verified write). Never changes the gate.
+        if (kind === "attorney" && (await neverEnrolled(read))) {
+          await recordEnrolmentOf(sources);
+        }
         return PASS;
       case "step-up-required":
         return GATE_STEP_UP;

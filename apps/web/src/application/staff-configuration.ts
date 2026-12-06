@@ -391,6 +391,8 @@ export const CHANGE_CREDENTIAL_OPTION_OUTCOMES = Object.freeze([
   "denied",
   "not_found",
   "conflict",
+  // DEV-001 release 6 (pass 18a): restoring into a list of 50 active options.
+  "rate_limited",
 ]);
 export const LIFECYCLE_OUTCOMES = Object.freeze([
   "applied",
@@ -5133,7 +5135,9 @@ export async function resolveCredentialOptions(
       await attempt(() => context.reads.credentialOptions()),
       readCredentialOption,
     );
-    if (rows === null || rows.length > 100) {
+    // DEV-001 release 6 (pass 18a): 50 active and 200 options in all per
+    // list, so at most 400 rows.
+    if (rows === null || rows.length > 400) {
       return UNAVAILABLE;
     }
     return Object.freeze({
@@ -5166,8 +5170,8 @@ async function credentialOptionContext(
   return refusal ?? context;
 }
 
-// A list that already holds its 50 options says so as "not possible in this
-// state".
+// A list that already holds its 50 active options (or 200 in all) says so as
+// "not possible in this state".
 function credentialAnswerState(
   answer: unknown,
   outcomes: readonly string[],
@@ -5237,14 +5241,15 @@ export async function changeCredentialOption(
     if (!("writes" in context)) {
       return context;
     }
-    return sent(
-      () =>
+    return credentialAnswerState(
+      await attempt(() =>
         context.writes.changeCredentialOption(
           optionId,
           expected,
           label,
           retired,
         ),
+      ),
       CHANGE_CREDENTIAL_OPTION_OUTCOMES,
     );
   });

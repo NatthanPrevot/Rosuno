@@ -8,7 +8,8 @@
 --   characters, no edge spaces or control characters), a position in its list and, once retired, the instant it was
 --   retired. Nothing is seeded: the lists start empty and staff add every option (the application offers staff a list
 --   of general suggestions to add, which creates nothing by itself). A label is unique in its list (case-insensitive);
---   a list holds at most 50 options (a fixed technical bound, not a policy value). Rows are never deleted (an option is
+--   a list holds at most 50 active options and 200 options in all, retired ones included (fixed technical bounds, not
+--   policy values). Rows are never deleted (an option is
 --   retired instead, and may be restored), and an option keeps its id, list, creator and creation (the guard trigger,
 --   every role); no API role reads or writes the relation directly.
 -- - credential_type_options(kind) (authenticated; any caller with an active User): the active options of one list in
@@ -137,7 +138,7 @@ as $function$
   from public.credential_type_options as o
   where public.has_staff_capability('manage_jurisdiction_configuration', null, false) is true
   order by o.option_kind, o.sort_position, o.label collate "C", o.id
-  limit 100;
+  limit 400;
 $function$;
 
 -- ---------------------------------------------------------------------------
@@ -145,7 +146,7 @@ $function$;
 -- ---------------------------------------------------------------------------
 
 -- Adds an option at the end of its list. Outcomes: created, invalid, denied, conflict (the label is in the list),
--- rate_limited (the list holds 50 options).
+-- rate_limited (the list holds 50 active options, or 200 in all).
 create function public.staff_create_credential_type_option(p_kind text, p_label text)
 returns table (outcome text, option_id uuid)
 language plpgsql
@@ -174,7 +175,8 @@ begin
   end if;
   -- One list's writes are serialized by its own transaction-scoped advisory lock.
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('credential_type_options|' || p_kind), 7311);
-  if (select count(*) from public.credential_type_options as o where o.option_kind = p_kind) >= 50 then
+  if (select count(*) from public.credential_type_options as o where o.option_kind = p_kind and o.retired_at is null) >= 50
+     or (select count(*) from public.credential_type_options as o where o.option_kind = p_kind) >= 200 then
     return query select 'rate_limited'::text, null::uuid;
     return;
   end if;
@@ -200,7 +202,8 @@ end;
 $function$;
 
 -- Renames an option, or retires or restores it, at the version the caller saw. Outcomes: applied, unchanged,
--- invalid, denied, not_found, conflict (another version, or the label is in the list).
+-- invalid, denied, not_found, conflict (another version, or the label is in the list), rate_limited (restoring an
+-- option into a list that holds 50 active options).
 create function public.staff_change_credential_type_option(
   p_option_id uuid,
   p_expected_updated_at timestamptz,
@@ -248,6 +251,12 @@ begin
   end if;
   if v_before.label = p_label and (v_before.retired_at is not null) = p_retired then
     return 'unchanged';
+  end if;
+  if v_before.retired_at is not null
+     and not p_retired
+     and (select count(*) from public.credential_type_options as o
+          where o.option_kind = v_before.option_kind and o.retired_at is null) >= 50 then
+    return 'rate_limited';
   end if;
   v_retired_at := case
     when not p_retired then null
@@ -387,10 +396,10 @@ comment on function public.credential_type_options_guard() is
 comment on function public.credential_type_options(text) is
   'DEV-001 release 6: the active options of one list (license_type or coverage_type), in order (at most 50), for any caller with an active User; nothing otherwise.';
 comment on function public.staff_credential_type_options() is
-  'DEV-001 release 6: every credential option of both lists, retired ones included (at most 100), for manage_jurisdiction_configuration (global grant, aal2); nothing for anyone else.';
+  'DEV-001 release 6: every credential option of both lists, retired ones included (at most 400), for manage_jurisdiction_configuration (global grant, aal2); nothing for anyone else.';
 comment on function public.staff_create_credential_type_option(text, text) is
-  'DEV-001 release 6 (manage_jurisdiction_configuration, global grant, aal2): adds an option at the end of its list; audited. Outcomes: created, invalid, denied, conflict, rate_limited (50 options).';
+  'DEV-001 release 6 (manage_jurisdiction_configuration, global grant, aal2): adds an option at the end of its list; audited. Outcomes: created, invalid, denied, conflict, rate_limited (50 active options, or 200 in all).';
 comment on function public.staff_change_credential_type_option(uuid, timestamptz, text, boolean) is
-  'DEV-001 release 6 (manage_jurisdiction_configuration, global grant, aal2): renames an option or retires or restores it at the version seen; audited. Outcomes: applied, unchanged, invalid, denied, not_found, conflict.';
+  'DEV-001 release 6 (manage_jurisdiction_configuration, global grant, aal2): renames an option or retires or restores it at the version seen; audited. Outcomes: applied, unchanged, invalid, denied, not_found, conflict, rate_limited (restoring into a list of 50 active options).';
 comment on function public.staff_move_credential_type_option(uuid, timestamptz, text) is
   'DEV-001 release 6 (manage_jurisdiction_configuration, global grant, aal2): moves an option one place up or down in its list (trading positions with its neighbour) at the version seen; audited. Outcomes: applied, unchanged, invalid, denied, not_found, conflict.';

@@ -38,9 +38,11 @@ type Refusal = NonNullable<Awaited<ReturnType<typeof stepUpRefusal>>>;
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): weekly hours and time
 // off are account preparation, which a never-enrolled account may change at
 // single-factor assurance (scope); Talk Now's switch is not (no scope).
+// Pass 18a (security review L2): the scope is opt-in: each preparation
+// action names it, and an action that names none is gated at aal2.
 async function gated<State extends { readonly status: string }>(
   operation: () => Promise<State>,
-  scope: typeof SINGLE_FACTOR_SCOPE | null = SINGLE_FACTOR_SCOPE,
+  scope: typeof SINGLE_FACTOR_SCOPE | null = null,
 ): Promise<State | Refusal> {
   const refusal = await stepUpRefusal("attorney", scope ?? undefined);
   if (refusal !== null) {
@@ -57,8 +59,9 @@ export async function addAvailabilityRule(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(() =>
-    createAvailabilityRule(ATTORNEY_SCHEDULE_SOURCES, formData),
+  return gated(
+    () => createAvailabilityRule(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
   );
 }
 
@@ -66,8 +69,9 @@ export async function endAvailabilityRule(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(() =>
-    deactivateAvailabilityRule(ATTORNEY_SCHEDULE_SOURCES, formData),
+  return gated(
+    () => deactivateAvailabilityRule(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
   );
 }
 
@@ -75,24 +79,27 @@ export async function addBlackout(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(() => createBlackout(ATTORNEY_SCHEDULE_SOURCES, formData));
+  return gated(
+    () => createBlackout(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
 }
 
 export async function deleteBlackout(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(() => removeBlackout(ATTORNEY_SCHEDULE_SOURCES, formData));
+  return gated(
+    () => removeBlackout(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
 }
 
 export async function setInstantMode(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(
-    () => switchInstantMode(ATTORNEY_SCHEDULE_SOURCES, formData),
-    null,
-  );
+  return gated(() => switchInstantMode(ATTORNEY_SCHEDULE_SOURCES, formData));
 }
 
 // DEV-001 release 4 (pass 14b; Attorney.dc.html Availability & pricing):
@@ -105,42 +112,60 @@ export async function replaceWeeklyRule(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(() => replaceWeeklyHours(ATTORNEY_SCHEDULE_SOURCES, formData));
+  return gated(
+    () => replaceWeeklyHours(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
 }
 
 export async function turnOffWeekday(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(() => closeWeekday(ATTORNEY_SCHEDULE_SOURCES, formData));
+  return gated(
+    () => closeWeekday(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
 }
 
 export async function copyToWeekdays(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(() => copyWeeklyHours(ATTORNEY_SCHEDULE_SOURCES, formData));
+  return gated(
+    () => copyWeeklyHours(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
 }
 
 export async function setHoursOnDate(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(() => setDateHours(ATTORNEY_SCHEDULE_SOURCES, formData));
+  return gated(
+    () => setDateHours(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
 }
 
 export async function addTimeOff(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(() => createTimeOff(ATTORNEY_SCHEDULE_SOURCES, formData));
+  return gated(
+    () => createTimeOff(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
 }
 
 export async function moveToZone(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(() => moveScheduleZone(ATTORNEY_SCHEDULE_SOURCES, formData));
+  return gated(
+    () => moveScheduleZone(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
 }
 
 // DEV-001 release 6 (pass 17a): the heartbeat (the server observes this

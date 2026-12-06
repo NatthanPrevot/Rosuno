@@ -40,6 +40,7 @@ import {
   stepUpDestinationOf,
   stepUpPathOf,
   stepUpTargetOf,
+  type EnrolmentRecorder,
   type PrincipalKind,
   type StepUpSources,
 } from "./session-assurance.ts";
@@ -113,14 +114,12 @@ export type AuthenticatorFactors = {
 
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): the database's record
 // that the caller's own account has enrolled a second factor
-// (account_record_mfa_enrolment), asked only once a session is verified.
-export type EnrolmentRecorder = {
-  readonly record: () => Promise<unknown>;
-};
+// (account_record_mfa_enrolment), asked only once a session is verified
+// (pass 18a: the type is the step-up gate's, which asks it too).
+export type { EnrolmentRecorder };
 
 export type AuthenticatorSources = StepUpSources & {
   readonly factors: () => Promise<AuthenticatorFactors | null>;
-  readonly enrolment?: () => Promise<EnrolmentRecorder | null>;
 };
 
 // ---------------------------------------------------------------------------
