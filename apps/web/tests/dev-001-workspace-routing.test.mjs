@@ -634,9 +634,12 @@ test("DWR-7. the account strip is drawn by each signed-in area's layout from the
     strip.includes(
       // DEV-001 (hosted E2E D6): with the requests for more information,
       // so the strip's label matches the application page.
-      "const summary = accountSummaryOf(\n    await resolveAccountStanding(ACCOUNT_STANDING_WITH_REQUESTS),\n    area,\n  );",
+      // DEV-001 release 6 (pass 18b) re-pin: the standing read once, for the
+      // summary and the account avatar menu's destinations.
+      "const standing = await resolveAccountStanding(ACCOUNT_STANDING_WITH_REQUESTS);\n  const summary = accountSummaryOf(standing, area);\n  const links = accountMenuLinksOf(standing, area);",
     ),
   );
+  assert.equal(strip.match(/resolveAccountStanding\(/g).length, 1);
   assert.match(
     strip,
     /import \{ signOut \} from "\.\.\/sign-in\/actions\.ts";/,
@@ -649,7 +652,9 @@ test("DWR-7. the account strip is drawn by each signed-in area's layout from the
     [
       "app/attorney/layout.tsx",
       '"attorney"',
-      '<SignedInStrip area="attorney" notifications={ <Suspense fallback={null}> <AttorneyBell /> </Suspense> } />',
+      // DEV-001 release 6 (pass 18b) re-pin: and the area's notification
+      // center, listed in the account avatar menu.
+      '<SignedInStrip area="attorney" notifications={ <Suspense fallback={null}> <AttorneyBell /> </Suspense> } notificationsHref="/attorney/notifications" />',
     ],
     ["app/account/layout.tsx", "{null}", "<SignedInStrip area={null} />"],
   ]) {
@@ -674,9 +679,11 @@ test("DWR-7. the account strip is drawn by each signed-in area's layout from the
     const client = read("app/client/layout.tsx");
     const flatClient = client.replace(/\s+/g, " ");
     assert.doesNotMatch(client, /SignedInStrip/);
+    // DEV-001 release 6 (pass 18b) re-pin: the same one read, held for the
+    // account avatar menu's destinations too.
     assert.ok(
       flatClient.includes(
-        'const summary = open.status === "ready" ? accountSummaryOf( await resolveAccountStanding(ACCOUNT_STANDING_SOURCES), "client", ) : null;',
+        'const standing = open.status === "ready" ? await resolveAccountStanding(ACCOUNT_STANDING_SOURCES) : null; const summary = standing === null ? null : accountSummaryOf(standing, "client");',
       ),
     );
     assert.equal(client.match(/resolveAccountStanding\(/g).length, 1);
@@ -695,26 +702,45 @@ test("DWR-7. the account strip is drawn by each signed-in area's layout from the
   // DEV-001 release 6 (pass 17a): its one import is the interface's
   // first-party link (fixed links still, now opened by the App Router) and
   // the sign-out button that is busy while the existing sign-out runs.
+  // DEV-001 release 6 (pass 18b) re-pin (the owner's direction: an account
+  // avatar menu in place of Account and Sign out): the strip draws the menu
+  // its caller built (and the bell) and links only the standing's own fixed
+  // page; the Account link and the existing sign-out form are the menu's
+  // (src/presentation/account-menu.tsx), whose only imports are the router's
+  // path, React, its view's type and the interface's first-party link.
   assert.deepEqual(
     [...presentation.matchAll(/^import .*$/gm)].map((m) => m[0]),
-    ['import { AppLink, FormSubmit } from "./app-link.tsx";'],
-  );
-  assert.ok(
-    presentation
-      .replace(/\s+/g, " ")
-      .includes(
-        '<form className="rz-acct__out" action={signOut}> <FormSubmit className="rz-acct__btn">Sign out</FormSubmit> </form>',
-      ),
+    ['import { AppLink } from "./app-link.tsx";'],
   );
   assert.deepEqual(
     [...presentation.matchAll(/href="([^"]+)"/g)].map((m) => m[1]),
+    [],
+  );
+  assert.doesNotMatch(presentation, /signOut|<form\b/);
+  assert.doesNotMatch(presentation, /style=|dangerouslySetInnerHTML|data-rz/);
+  const menu = read("src/presentation/account-menu.tsx");
+  assert.deepEqual(
+    [...menu.matchAll(/^import .*$/gm)].map((m) => m[0]),
+    [
+      'import { usePathname } from "next/navigation";',
+      "import {",
+      'import type { AccountMenuView } from "./account-menu-view.ts";',
+      'import { AppLink, FormSubmit } from "./app-link.tsx";',
+    ],
+  );
+  assert.ok(
+    menu
+      .replace(/\s+/g, " ")
+      .includes(
+        '<form className="rz-am__out" action={signOut}> <FormSubmit className="rz-am__item rz-am__signout" role="menuitem" tabIndex={-1} > Sign out </FormSubmit> </form>',
+      ),
+  );
+  assert.equal(menu.match(/<form\b/g).length, 1);
+  assert.deepEqual(
+    [...menu.matchAll(/href="([^"]+)"/g)].map((m) => m[1]),
     ["/account"],
   );
-  assert.match(
-    presentation,
-    /<form className="rz-acct__out" action=\{signOut\}>/,
-  );
-  assert.doesNotMatch(presentation, /style=|dangerouslySetInnerHTML|data-rz/);
+  assert.doesNotMatch(menu, /style=|dangerouslySetInnerHTML|data-rz|fetch\(|localStorage|sessionStorage/);
 });
 
 // ---------------------------------------------------------------------------

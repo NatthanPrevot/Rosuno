@@ -885,6 +885,14 @@ write(
 export function usePathname() { return wiring.path; }
 `,
 );
+// DEV-001 release 6 (pass 18b): the read-path drain, replaced by a stand-in
+// that records each schedule (nothing runs).
+write(
+  "read-path-drain.mjs",
+  `export const drains = [];
+export async function scheduleReadPathDrains(scope) { drains.push(scope ?? null); }
+`,
+);
 write(
   "request-log.mjs",
   `import { wiring } from "./wiring.mjs";
@@ -1000,6 +1008,15 @@ function targetOf(from, specifier) {
   }
   if (path === "src/infrastructure/observability/request-log.ts") {
     return target("request-log.mjs");
+  }
+  // DEV-001 release 6 (pass 18b): the staff dashboard and finance views
+  // schedule the general read-path drain.
+  if (path === "src/infrastructure/jobs/read-path-drain.ts") {
+    assert.ok(
+      from === "app/staff/page.tsx" || from === "app/staff/finance/page.tsx",
+      from,
+    );
+    return target("read-path-drain.mjs");
   }
   if (
     path === "app/staff/actions.ts" ||
@@ -1131,6 +1148,12 @@ test("SR-4. the staff home links only to the surfaces the caller holds, and refu
   const none = await render("app/staff/page.tsx", sources(w, plain));
   assert.deepEqual(none.hrefs, ["/staff/break-glass"]);
   assert.equal(none.text.includes("No staff tools available"), false);
+  // DEV-001 release 6 (pass 18b): each admitted render schedules the general
+  // read-path drain once; a refused one schedules none.
+  const { drains } = await import(target("read-path-drain.mjs"));
+  const scheduled = drains.length;
+  assert.ok(scheduled >= 3);
+  assert.ok(drains.every((scope) => scope === null));
   const anonymous = await render(
     "app/staff/page.tsx",
     configurationSources(w, null),
@@ -1138,6 +1161,7 @@ test("SR-4. the staff home links only to the surfaces the caller holds, and refu
   // DEV-001: back to the staff home after signing in.
   assert.deepEqual(anonymous.hrefs, ["/sign-in?continuation=%2Fstaff"]);
   assert.ok(anonymous.text.includes("Sign in to continue"));
+  assert.equal(drains.length, scheduled);
 });
 
 test("SR-5. every surface refuses a caller without its capability with no form and no configuration data, and an unavailable view writes one log line naming the route", async () => {

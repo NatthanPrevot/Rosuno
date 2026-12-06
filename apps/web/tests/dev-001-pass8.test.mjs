@@ -537,20 +537,35 @@ test("P8-7. the communication adapter calls the count and the mark by their lite
 
 test("P8-8. the wiring: the client and attorney layouts draw the bell only from their notification center's own unread count; both centers render the mark of the ids they show; the client action hands them to the client use case and the attorney action goes through the step-up gate first; the forms send only the ids; the staff area has no bell (no staff notification center)", () => {
   const norm = (file) => codeOf(read(file)).replace(/\s+/g, " ");
+  // DEV-001 release 6 (pass 18b) re-pin: each bell is its own async server
+  // component in app/notification-bells.tsx (shared by the area layouts and
+  // the public header), which makes the same one call of the center's own
+  // unread count (and reads the newest the center shows, at once) and hands
+  // that count to the popover; with no count there is no bell. The layouts
+  // stream it in on its own (Suspense, no fallback) exactly as before and
+  // read no count themselves.
+  const bells = norm("app/notification-bells.tsx");
+  assert.doesNotMatch(bells, /headers\(|cookies\(|\.rpc\(|process\.env|"use client"/);
+  assert.equal(bells.match(/<NotificationPopover\b/g).length, 2);
   for (const [file, area] of [
     ["app/client/layout.tsx", "Client"],
     ["app/attorney/layout.tsx", "Attorney"],
   ]) {
     const code = norm(file);
     const lower = area.toLowerCase();
-    // DEV-001 release 6 (pass 17a) re-pin: the bell is its own async part
-    // of the layout, streamed in on its own (Suspense, no fallback), so the
-    // page never waits for its count; the same one call of the center's own
-    // use case.
     assert.ok(
-      code.includes(
-        `async function ${area}Bell() { const unread = await resolve${area}UnreadCount(${area.toUpperCase()}_CENTER_SOURCES); return unread.status === "ready" ? ( <NotificationBell href="/${lower}/notifications" unread={unread.unread} /> ) : null; }`,
+      bells.includes(
+        `export async function ${area}Bell({ variant = "${area === "Client" ? "header" : "strip"}", }: { readonly variant?: "header" | "strip"; }) { const [unread, center] = await Promise.all([ resolve${area}UnreadCount(${area.toUpperCase()}_CENTER_SOURCES), resolve${area}Notifications(${area.toUpperCase()}_CENTER_SOURCES), ]); return unread.status === "ready" ? ( <NotificationPopover href="/${lower}/notifications" unread={unread.unread} entries={ center.status === "ready" ? popoverEntriesOf( center.entries, unread.unread, "/${lower}/notifications", ) : null } variant={variant} /> ) : null; }`,
       ),
+      area,
+    );
+    assert.equal(
+      bells.match(new RegExp(`resolve${area}UnreadCount\\(`, "g")).length,
+      1,
+      area,
+    );
+    assert.ok(
+      code.includes(`import { ${area}Bell } from "../notification-bells.tsx";`),
       file,
     );
     // DEV-001 release 6 (pass 17b2) re-pin: the client layout hands its bell
@@ -564,18 +579,7 @@ test("P8-8. the wiring: the client and attorney layouts draw the bell only from 
       ),
       file,
     );
-    assert.equal(
-      code.match(new RegExp(`resolve${area}UnreadCount\\(`, "g")).length,
-      1,
-      file,
-    );
-    assert.ok(
-      code.includes(
-        `<NotificationBell href="/${lower}/notifications" unread={unread.unread} />`,
-      ),
-      file,
-    );
-    assert.equal(code.match(/<NotificationBell\b/g).length, 1, file);
+    assert.doesNotMatch(code, /UnreadCount|NotificationBell\b/, file);
     assert.doesNotMatch(code, /headers\(|cookies\(|\.rpc\(|process\.env/, file);
   }
   assert.doesNotMatch(read("app/staff/layout.tsx"), /NotificationBell|Unread/);
@@ -608,9 +612,7 @@ test("P8-8. the wiring: the client and attorney layouts draw the bell only from 
     ),
   );
   const strip = read("src/presentation/account-strip.tsx");
-  assert.ok(
-    strip.includes(
-      "          {notifications}\n          {view.workspaces.map(",
-    ),
-  );
+  // DEV-001 release 6 (pass 18b) re-pin: the bell, then the account avatar
+  // menu (which lists the workspaces).
+  assert.ok(strip.includes("          {notifications}\n          {menu}\n"));
 });

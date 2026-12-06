@@ -1039,6 +1039,10 @@ test("J-I12. the route and the adapter stay narrow: exact imports, no cookie, se
     "src/infrastructure/consultations/completion-adapter.ts",
     "src/infrastructure/consultations/consultation-adapter.ts",
     "src/infrastructure/jobs/after-commit.ts",
+    // DEV-001 release 6 (pass 18b) re-pin: and the read-path drain, for one
+    // bounded, throttled drain after a page that follows due work is drawn
+    // (the same drain, bounds and handlers as the after-commit drain).
+    "src/infrastructure/jobs/read-path-drain.ts",
     "src/infrastructure/payments/payment-adapter.ts",
     "src/infrastructure/requests/attorney-request-adapter.ts",
     "src/infrastructure/requests/consultation-request-adapter.ts",
@@ -1046,7 +1050,25 @@ test("J-I12. the route and the adapter stay narrow: exact imports, no cookie, se
   assert.deepEqual(filesIn("src/infrastructure/jobs/"), [
     "src/infrastructure/jobs/after-commit.ts",
     "src/infrastructure/jobs/job-worker-adapter.ts",
+    "src/infrastructure/jobs/read-path-drain.ts",
   ]);
+  {
+    const readPath = read("src/infrastructure/jobs/read-path-drain.ts");
+    assert.deepEqual(importsOf(readPath), [
+      "../../application/job-worker.ts",
+      "./job-worker-adapter.ts",
+    ]);
+    assert.deepEqual(
+      [...codeOf(readPath).matchAll(/\bimport\s*\(([^)]*)\)/g)].map(
+        (m) => m[1],
+      ),
+      ['"next/server"'],
+    );
+    assert.doesNotMatch(
+      codeOf(readPath),
+      /cookies\(|headers\(|process\.env|\.rpc\(|createClient|service_role|setTimeout|setInterval/,
+    );
+  }
   // MVP-001 S7: and the Stripe webhook route, its own exact path.
   // MVP-001 S9: and the Daily webhook route, its own exact path.
   // MVP-001 S10: and the Resend webhook route, its own exact path.

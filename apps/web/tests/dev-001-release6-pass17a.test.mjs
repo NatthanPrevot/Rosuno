@@ -395,7 +395,10 @@ test("P17A-3. every GET form is the shared AppForm (next/form, never prefetched,
   // re-pin: and Go live and the studio's Remove photo; the profile editor's
   // Save and the photo panel's Upload and Remove are gone with them (the
   // studio saves through the section's Continue or its one Save changes).
-  assert.equal(shared, 143);
+  // DEV-001 release 6 (pass 18b) re-pin: and the Review's inline legal
+  // matter Continue (BookingMatterForm); the account strip's Sign out moved
+  // into the account avatar menu (one FormSubmit, as before).
+  assert.equal(shared, 144);
   assert.doesNotMatch(
     flat(read("app/client/requests/new/page.tsx")),
     /<ChoiceForm\b|type="submit"/,
@@ -591,9 +594,10 @@ test("P17A-7. the attorney and client layouts hold the shells (presentation only
   const client = flat(read("app/client/layout.tsx"));
   // DEV-001 release 6 (pass 17b2) re-pin: the shell also takes the admitted
   // client's account view (from the account standing) and the streamed bell.
+  // DEV-001 release 6 (pass 18b) re-pin: and the account avatar menu.
   assert.ok(
     client.includes(
-      '<ClientShell session={shell.session} signOut={signOut} navigation={open.status === "ready"} account={ summary === null ? null : clientAccountViewOf(summary.displayName, summary.email) } bell={ <Suspense fallback={null}> <ClientBell /> </Suspense> } >',
+      '<ClientShell session={shell.session} signOut={signOut} navigation={open.status === "ready"} account={ summary === null ? null : clientAccountViewOf(summary.displayName, summary.email) } menu={menu} bell={ <Suspense fallback={null}> <ClientBell /> </Suspense> } >',
     ),
   );
   assert.doesNotMatch(

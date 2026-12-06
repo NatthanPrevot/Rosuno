@@ -3629,7 +3629,9 @@ const REQUEST_RPCS = Object.freeze([
   "client_request_decision",
   // DEV-001 pass 3 (20261202020000, C-REQ-3): the client's own legal matter,
   // called the same way.
-  "client_referral_matter",
+  "client_referral_matter",  // DEV-001 release 6 pass 18b (20261215010000): the response window of the
+  // client's own Referral, called the same way.
+  "client_referral_response_window",
 ]);
 // MVP-001 S6 PS-A3: the consultation offer adapter calls the database's own
 // two offer reads (the attorney's options and offer list), the two offer
@@ -3955,6 +3957,9 @@ const PAYMENT_RPCS = Object.freeze([
   // DEV-001 pass 10 (20261208010000): one Consultation's latest payment id
   // for finance staff (the staff consultation record's link).
   "staff_consultation_payment",
+  // DEV-001 release 6 pass 18b (20261215010000): whether a payment review of
+  // the client's own payment attempt is open, called the same way.
+  "client_payment_review_open",
 ]);
 const CAPABILITY_PREDICATE_RPC =
   'const result = await client.rpc("has_staff_capability", {\n                p_capability: capability,\n                p_jurisdiction: jurisdictionId,\n                p_any_jurisdiction: anyJurisdiction,\n              });';

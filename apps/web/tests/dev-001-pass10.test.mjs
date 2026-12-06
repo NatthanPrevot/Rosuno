@@ -310,7 +310,8 @@ test("P10-6. 'N pending' beside My consultations: the client layout's one open-r
     // which wraps the pages. DEV-001 release 6 (pass 17b2) re-pin: the shell
     // also takes the admitted client's account view and the streamed bell
     // (its header's pill reads the same count).
-    '<ClientPendingCount pending={pendingCountOf(open)}> <ClientShell session={shell.session} signOut={signOut} navigation={open.status === "ready"} account={ summary === null ? null : clientAccountViewOf(summary.displayName, summary.email) } bell={ <Suspense fallback={null}> <ClientBell /> </Suspense> } > {children} </ClientShell> </ClientPendingCount>',
+    // DEV-001 release 6 (pass 18b) re-pin: and the account avatar menu.
+    '<ClientPendingCount pending={pendingCountOf(open)}> <ClientShell session={shell.session} signOut={signOut} navigation={open.status === "ready"} account={ summary === null ? null : clientAccountViewOf(summary.displayName, summary.email) } menu={menu} bell={ <Suspense fallback={null}> <ClientBell /> </Suspense> } > {children} </ClientShell> </ClientPendingCount>',
   ]) {
     assert.ok(layout.includes(fragment), fragment);
   }

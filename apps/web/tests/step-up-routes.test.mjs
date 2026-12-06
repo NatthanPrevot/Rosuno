@@ -864,6 +864,11 @@ export function revalidatePath(path) { wiring.log.push(["revalidatePath", path])
 const REQUEST_LOG = `import { wiring } from "./wiring.mjs";
 export async function logRequestEvent(level, event) { wiring.log.push(["log", level, event]); }
 `;
+// DEV-001 release 6 (pass 18b): the read-path drain's stand-in records each
+// schedule (a stopped page schedules none).
+const READ_PATH_DRAIN = `import { wiring } from "./wiring.mjs";
+export async function scheduleReadPathDrains(scope) { wiring.log.push(["drain", scope ?? null]); }
+`;
 // A gate stand-in: a page stops when wiring.stop names a path, and an action
 // gets wiring.refusal.
 const GATE = `import { wiring } from "./wiring.mjs";
@@ -897,6 +902,7 @@ function harness(prefix, stubbed) {
   write("next-cache.mjs", NEXT_CACHE);
   write("request-log.mjs", REQUEST_LOG);
   write("gate.mjs", GATE);
+  write("read-path-drain.mjs", READ_PATH_DRAIN);
   const stubs = {
     "next/server": "next-server.mjs",
     "next/navigation": "next-navigation.mjs",
@@ -958,6 +964,9 @@ const WIRED = {
   // DEV-001 release 5 (pass 16b): the staff record's practice-area reviews
   // (a stopped page reads none of them).
   "src/infrastructure/staff/staff-practice-area-adapter.ts": "wiring.mjs",
+  // DEV-001 release 6 (pass 18b): the staff dashboard's and finance view's
+  // read-path drain (a stopped page schedules none).
+  "src/infrastructure/jobs/read-path-drain.ts": "read-path-drain.mjs",
   // DEV-001 release 6 (pass 18a): the activation read and command, and the
   // environment class (a stopped page or refused action asks none).
   "src/infrastructure/professional/marketplace-activation-adapter.ts":

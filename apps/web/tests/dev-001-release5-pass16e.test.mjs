@@ -31,6 +31,7 @@ import {
 } from "../src/application/discovery.ts";
 import { resolveStaffReview } from "../src/application/staff-verification.ts";
 import {
+  accountMenuLinksOf,
   accountSummaryOf,
   workspacesOf,
 } from "../src/application/workspace-routing.ts";
@@ -201,17 +202,30 @@ test("P16E-1. the staff frame, the attorney frame and a staff or attorney accoun
   assert.ok(account.includes("const workspaces = workspacesOf(standing);"));
   assert.ok(account.includes("{workspaces.map((workspace, index) => ("));
   // The strip as drawn: no client link, the account page and sign-out kept.
+  // DEV-001 release 6 (pass 18b) re-pin: the strip's Account link and
+  // sign-out are in the account avatar menu, built from the same standing
+  // (accountMenuLinksOf, as app/account/strip.tsx builds it) and drawn here
+  // as the strip draws it; the menu lists no client link either.
   const { AccountStrip } = await load("src/presentation/account-strip.tsx");
+  const { AccountMenu } = await load("src/presentation/account-menu.tsx");
+  const { accountMenuViewOf } = await load(
+    "src/presentation/account-menu-view.ts",
+  );
   for (const [standing, area] of [
     [qa02, "staff"],
     [qa02, null],
     [attorney, "attorney"],
     [attorney, null],
   ]) {
+    const summary = accountSummaryOf(standing, area);
     const html = renderToStaticMarkup(
       createElement(AccountStrip, {
-        view: accountSummaryOf(standing, area),
-        signOut: async () => {},
+        view: summary,
+        menu: createElement(AccountMenu, {
+          view: accountMenuViewOf(summary, accountMenuLinksOf(standing, area)),
+          signOut: async () => {},
+          variant: "strip",
+        }),
       }),
     );
     assert.doesNotMatch(html, /href="\/client|Client workspace/, `${area}`);

@@ -417,10 +417,33 @@ test("17B2-4. the legal-matter continuation carries the exact choice (option, st
 });
 
 test("17B2-5. every step of that route keeps the choice: the Review's 'Start a legal matter', the Legal matters start form's hidden fields, the start action's destination and the new legal matter's way back to the Review", () => {
+  // DEV-001 release 6 (pass 18b) re-pin (the owner's direction: one booking
+  // flow, no detour into the Legal matters area): the Review's legal matter
+  // is answered inline, with the booking's checked selection and choice as
+  // the form's hidden fields, and the action's destination is the Review of
+  // exactly that selection and choice; the Legal matters route below still
+  // keeps the choice for a matter started there.
+  const review = flat(read("app/client/requests/new/page.tsx"));
+  assert.doesNotMatch(review, /href=\{`\/client\/intakes\?/);
   assert.ok(
-    flat(read("app/client/requests/new/page.tsx")).includes(
-      "href={`/client/intakes?${intakeContinuationQuery(view.selection, view.choice)}`}",
+    review.includes(
+      "<BookingMatterForm selectionFields={selectionFields(view.selection)} choiceFields={choiceFields} draft={matter.draft}",
     ),
+  );
+  assert.ok(
+    review.includes(
+      "const choiceFields = bookingChoiceQuery(view.choice).map((pair) => { const [name, value] = pair.split(\"=\"); return [name, value] as const; });",
+    ),
+  );
+  const matterForm = flat(read("app/client/requests/new/forms.tsx"));
+  assert.ok(
+    matterForm.includes(
+      '{selectionFields.map(([name, value]) => ( <input key={name} type="hidden" name={name} value={value} /> ))} {choiceFields.map(([name, value]) => ( <input key={name} type="hidden" name={name} value={value} /> ))}',
+    ),
+  );
+  assert.match(
+    flat(read("src/application/booking-matter.ts")),
+    /destination: bookingReviewDestinationOf\(/,
   );
   const list = flat(read("app/client/intakes/page.tsx"));
   assert.ok(
@@ -574,11 +597,21 @@ test("17B2-8. the public pages live in the app/(public) route group, whose layou
   for (const fragment of [
     "await connection();",
     "const shell = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);",
-    "const session = await siteSessionFor(shell);",
-    "<PublicShell session={session} signOut={signOut}> {children} </PublicShell>",
+    // DEV-001 release 6 (pass 18b) re-pin: the session, the account avatar
+    // menu and the bell from one read of the standing (siteAccountFor, which
+    // answers the same session siteSessionFor does); the bell streams in on
+    // its own.
+    "const account = await siteAccountFor(shell);",
+    "<PublicShell session={account.session} signOut={signOut} account={ account.menu === null ? null : ( <AccountMenu view={account.menu} signOut={signOut} /> ) } bell={ account.bell === null ? null : ( <Suspense fallback={null}> {account.bell === \"client\" ? ( <ClientBell /> ) : ( <AttorneyBell variant=\"header\" /> )} </Suspense> ) } > {children} </PublicShell>",
   ]) {
     assert.ok(layout.includes(fragment), fragment);
   }
+  const siteSession = flat(read("app/site-session.ts"));
+  assert.ok(
+    siteSession.includes(
+      "if (shell.session !== \"authenticated\") { return Object.freeze({ session: \"anonymous\", menu: null, bell: null }); } const standing = await resolveAccountStanding(ACCOUNT_STANDING_SOURCES); const session = siteSessionOf(standing);",
+    ),
+  );
   assert.doesNotMatch(
     layout,
     /redirect\(|notFound\(|searchParams|params|headers\(|cookies\(|\.rpc\(|process\.env/,
@@ -663,12 +696,31 @@ test("17B2-10. the client workspace header (Main.dc.html, CX-01): for the admitt
   // The layout: no strip; the standing read only for the admitted client.
   const layout = flat(read("app/client/layout.tsx"));
   assert.doesNotMatch(layout, /SignedInStrip/);
+  // DEV-001 release 6 (pass 18b) re-pin: the same one standing read, held
+  // for the account avatar menu's destinations too.
   assert.ok(
     layout.includes(
-      'const summary = open.status === "ready" ? accountSummaryOf( await resolveAccountStanding(ACCOUNT_STANDING_SOURCES), "client", ) : null;',
+      'const standing = open.status === "ready" ? await resolveAccountStanding(ACCOUNT_STANDING_SOURCES) : null; const summary = standing === null ? null : accountSummaryOf(standing, "client");',
     ),
   );
+  assert.equal(layout.match(/resolveAccountStanding\(/g).length, 1);
   assert.doesNotMatch(layout, /redirect\(|requireSteppedUp|searchParams|cookies\(|headers\(/);
+  // DEV-001 release 6 (pass 18b): with the layout's account avatar menu, the
+  // menu takes the place of the initials link and the sign-out form, after
+  // the bell; the pending count is unchanged.
+  const withMenu = render({
+    menu: createElement("div", { className: "rz-am" }, "menu"),
+  });
+  const menuHeader = withMenu.slice(
+    withMenu.indexOf("<header"),
+    withMenu.indexOf("</header>"),
+  );
+  assert.ok(
+    menuHeader.includes(
+      '<span class="pill pending rz-hdr-pend">2 pending</span></a><a class="cx-bell" href="/client/notifications">bell</a><div class="rz-am">menu</div>',
+    ),
+  );
+  assert.doesNotMatch(menuHeader, /rz-hdr-out|rz-hdr-me|>Sign out</);
 });
 
 test("17B2-11. the account block heads the client navigation (Client.dc.html cx-me): the initials, the name and the email address, from the layout's own read; without an account nothing is drawn there", () => {

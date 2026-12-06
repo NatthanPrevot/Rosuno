@@ -1477,10 +1477,14 @@ test("S6-11. the request routes are exactly the review page, the request page, t
       'const query = requestReviewQueryOf(values);\n  if (query.referralId === null) {\n    if (values.referral !== undefined) {\n      notFound();\n    }',
     ),
   );
+  // DEV-001 release 6 (pass 18b) re-pin (the owner's direction: the booking
+  // is one flow, never a detour to the legal-matter dashboard): without a
+  // selection the page sends the client to the attorney search, the start
+  // of the booking, instead of Legal matters; the same fixed address check.
   assert.ok(
     review.includes(
-      '    if (values.attorney === undefined) {\n      redirect("/client/intakes");\n    }\n    return <ChoiceReview session={shell.session} values={values} />;\n  }\n  const view = await resolveRequestReview(REQUEST_SOURCES, query);\n  if (view.status === "not-found") {\n    notFound();\n  }',
-    ),
+      '    if (values.attorney === undefined) {\n      redirect("/find-an-attorney");\n    }\n    return <ChoiceReview session={shell.session} values={values} />;\n  }\n  const view = await resolveRequestReview(REQUEST_SOURCES, query);\n  if (view.status === "not-found") {\n    notFound();\n  }',
+    ), // DEV-001
   );
   assert.ok(
     review.includes(
@@ -1489,7 +1493,7 @@ test("S6-11. the request routes are exactly the review page, the request page, t
   );
   assert.deepEqual(
     [...review.matchAll(/\bredirect\(([^)]*)\)/g)].map((m) => m[1]),
-    ['"/client/intakes"', "view.signInHref"],
+    ['"/find-an-attorney"', "view.signInHref"], // DEV-001 (pass 18b)
   );
   // DEV-001 release 6 (pass 17b) re-pin (decision register row 39): the
   // Review chooses nothing (no choice form, no calendar, no start list); it
@@ -1530,8 +1534,13 @@ test("S6-11. the request routes are exactly the review page, the request page, t
   // reaches the database only through the client payment use case and its
   // production sources and redirects only to the address that use case
   // answers (the provider's hosted page the server read itself).
-  assert.equal(codeOf(actions).match(/export async function \w+\(/g).length, 3);
+  // DEV-001 release 6 (pass 18b) re-pin: and exactly one more, the legal
+  // matter inside the booking Review, which reaches the database only
+  // through its use case (the existing intake and referral use cases) and
+  // the production discovery sources, and redirects nowhere.
+  assert.equal(codeOf(actions).match(/export async function \w+\(/g).length, 4); // DEV-001
   for (const call of [
+    "const state = await submitBookingMatter(DISCOVERY_SOURCES, formData);", // DEV-001
     "const state = await createConsultationRequest(REQUEST_SOURCES, formData);",
     "const state = await withdrawConsultationRequest(REQUEST_SOURCES, formData);",
     "const state = await authorizeRequestPayment(CLIENT_PAYMENT_SOURCES, formData);",
@@ -1561,9 +1570,12 @@ test("S6-11. the request routes are exactly the review page, the request page, t
   // MVP-001 S6 PS-A3: and the optional message (DEV-001 release 6, pass
   // 17b re-pin: in the page's left column, the same form's field by its form
   // attribute; and the listed price and the total shown).
+  // DEV-001 release 6 (pass 18b) re-pin: and the legal matter's own fields
+  // inside the Review (the draft resumed, its revision and the description;
+  // the selection, the choice and the questions by their checked names).
   assert.deepEqual(
     [...codeOf(confirm).matchAll(/\bname="([^"]+)"/g)].map((m) => m[1]),
-    ["message", "referral", "path", "modality", "duration", "slot", "price", "total"],
+    ["message", "referral", "path", "modality", "duration", "slot", "price", "total", "intake", "expected_revision", "description"], // DEV-001
   );
   assert.ok(codeOf(confirm).includes("form={FORM_ID}"));
   assert.ok(codeOf(confirm).includes("<form action={action} id={FORM_ID}>"));
