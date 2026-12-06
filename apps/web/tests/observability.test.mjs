@@ -486,6 +486,10 @@ test("6. the logger depends on nothing, and only server modules write log lines,
     "app/staff/appearance/actions.ts",
     "app/staff/attorneys/actions.ts",
     "app/staff/break-glass/actions.ts",
+    // DEV-001 release 6 (pass 18c): the reference catalogs' and the
+    // authenticator reset's actions (an action not completed, with the
+    // operation and its fixed outcome only) // DEV-001
+    "app/staff/catalog-actions.ts",
     "app/staff/clients/actions.ts",
     "app/staff/complaints/actions.ts",
     "app/staff/compliance/actions.ts",

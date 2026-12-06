@@ -482,11 +482,13 @@ test("PP-6. the catalog's home page text form posts only the area, the version, 
   assert.match(form, /maxLength=\{120\}/);
   // DEV-001 release 4 (pass 15a): the form sits in the selected area's
   // record panel (app/staff/marketplace.tsx), beside its subcategories.
-  const page = codeOf(read("app/staff/marketplace.tsx"));
+  // DEV-001 release 6 (pass 18c) re-pin: the area's own page
+  // (app/staff/catalogs.tsx), from the parts its page read // DEV-001
+  const page = codeOf(read("app/staff/catalogs.tsx"));
   assert.match(page, /<Block title="Home page text">/);
   assert.match(
     page,
-    /<PresentationForm[\s\S]*updatedAt=\{presentation\?\.updatedAt \?\? null\}/,
+    /<PresentationForm[\s\S]*updatedAt=\{parts\.presentation\?\.updatedAt \?\? null\}/,
   );
   assert.match(page, /Home page text could not be shown right now\./);
   for (const source of [forms, page]) {

@@ -143,6 +143,9 @@ const GATED_ACTIONS = {
   // specializations, and the staff practice-area review.
   "app/attorney/practice-areas/actions.ts": "attorney",
   "app/staff/verification/practice-areas/actions.ts": "staff",
+  // DEV-001 release 6 (pass 18c): the reference catalogs' renames and
+  // deletions and the staff-assisted authenticator reset // DEV-001
+  "app/staff/catalog-actions.ts": "staff",
 };
 
 // ---------------------------------------------------------------------------
@@ -292,7 +295,15 @@ test("S2-R3. every attorney page and every staff page asks the step-up gate firs
   // routing: and the attorney application status page.
   // DEV-001 pass 5: and the attorney's practice areas and one request, and
   // the staff practice-area queue and one membership's review.
-  assert.equal(GATED_PAGES.length, 64);
+  // DEV-001 release 6 (pass 18c) re-pin: and one practice area's page and
+  // one attorney's authenticator reset (each checked below) // DEV-001
+  assert.equal(GATED_PAGES.length, 66);
+  for (const file of [
+    "app/staff/catalog/[area]/page.tsx",
+    "app/staff/attorneys/[attorney]/authenticator/page.tsx",
+  ]) {
+    assert.ok(GATED_PAGES.includes(file), file);
+  }
   for (const file of [
     "app/attorney/practice-areas/page.tsx",
     "app/attorney/practice-areas/requests/[request]/page.tsx",
@@ -426,8 +437,7 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
     // the single-factor scope (a never-enrolled attorney account's own
     // application and account preparation; the schedule's Talk Now switch
     // passes none, pinned below); every other action asks as before.
-    const call =
-      SINGLE_FACTOR_ACTIONS[file] ?? `stepUpRefusal("${kind}")`;
+    const call = SINGLE_FACTOR_ACTIONS[file] ?? `stepUpRefusal("${kind}")`;
     const guard = `  const refusal = await ${call};\n  if (refusal !== null) {\n    return refusal;\n  }\n`;
     assert.equal(code.split(guard).length, 2, file);
     if (file === "app/attorney/schedule/actions.ts") {
@@ -465,6 +475,26 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
         ),
         file,
       );
+      continue;
+    }
+    // DEV-001 release 6 (pass 18c): the catalog actions, the same runner
+    // as the configuration actions with the catalog sources: five actions,
+    // each through it // DEV-001
+    if (file === "app/staff/catalog-actions.ts") {
+      assert.ok(
+        after.startsWith(
+          "  const state = await operation(STAFF_CATALOG_SOURCES, formData);",
+        ),
+        file,
+      );
+      const exported = [...code.matchAll(/^export async function (\w+)\(/gm)];
+      assert.equal(exported.length, 5, file);
+      assert.equal(
+        code.replace(/\s+/g, " ").match(/ return run\( ?"/g).length,
+        5,
+        file,
+      );
+      assert.doesNotMatch(code, /return (?!run|refusal|state)\w/, file);
       continue;
     }
     // DEV-001 release 6 (pass 18a): Go live and Pause, one action, straight
@@ -842,6 +872,13 @@ export const isPreProductionEnvironment = () => {
   wiring.touched.push("environment");
   return false;
 };
+// DEV-001 release 6 (pass 18c; owner decision #40): the attorney's own
+// authenticator-reset notice, asked only on an attorney's set-up; it answers
+// what the test gives (nothing by default) // DEV-001
+export const AUTHENTICATOR_RESET_NOTICE_SOURCE = async () => {
+  wiring.touched.push("reset_notice");
+  return wiring.resetNotice ?? null;
+};
 `;
 const NEXT_SERVER = `import { wiring } from "./wiring.mjs";
 export async function connection() { wiring.log.push("connection"); }
@@ -972,6 +1009,10 @@ const WIRED = {
   "src/infrastructure/professional/marketplace-activation-adapter.ts":
     "wiring.mjs",
   "src/infrastructure/environment/environment-configuration.ts": "wiring.mjs",
+  // DEV-001 release 6 (pass 18c): the authenticator-reset notice the
+  // attorney's set-up asks (a stopped page asks nothing) // DEV-001
+  "src/infrastructure/identity/authenticator-reset-notice-adapter.ts":
+    "wiring.mjs",
 };
 
 // Account pages and the real gate and account actions, over synthetic
@@ -984,6 +1025,7 @@ const { SyntheticRedirect } = await import(
 
 function resetWiring(target, sources) {
   target.sources = sources;
+  target.resetNotice = null;
   target.touched.length = 0;
   target.log.length = 0;
   target.stop = null;
@@ -991,8 +1033,11 @@ function resetWiring(target, sources) {
 }
 const reset = (sources = null) => resetWiring(wiring, sources);
 
-async function render(path, sources, props) {
+// DEV-001 release 6 (pass 18c): a render may give the attorney's reset
+// notice (nothing by default) // DEV-001
+async function render(path, sources, props, resetNotice = null) {
   reset(sources);
+  wiring.resetNotice = resetNotice;
   const module = await accountHarness.load(path);
   const html = renderToStaticMarkup(await module.default(props));
   return {
@@ -1059,6 +1104,47 @@ test("S2-R7. the security page shows one fixed state per principal and assurance
   assert.deepEqual(done.hrefs, ["/", "/staff"]);
   // An attorney's states keep the account card (no staff frame).
   assert.equal(step.html.includes('data-rz="staff.workspace"'), false);
+  // DEV-001 release 6 (pass 18c; owner decision #40): an attorney whose
+  // authenticator staff reset is told to set up a new one; the notice is
+  // asked only on an attorney's set-up, and its answer changes the wording
+  // only, never what is offered // DEV-001
+  const attorney = addAccount(w, 5, { attorney: "approved" });
+  const ordinary = await render(page, sourcesFor(w, attorney.authId), query());
+  assert.ok(wiring.touched.includes("reset_notice"));
+  assert.equal(ordinary.text.includes("Set up your new authenticator"), false);
+  const afterReset = await render(
+    page,
+    sourcesFor(w, attorney.authId),
+    query(),
+    "2026-12-05T10:00:00.000000+00:00",
+  );
+  assert.ok(afterReset.text.includes("Set up your new authenticator"));
+  assert.ok(afterReset.html.includes('value="start-authenticator-setup"'));
+  assert.equal(
+    afterReset.html.replace(/<[^>]*>/g, "").includes("2026-12-05T10:00"),
+    false,
+  );
+  const unreadable = await render(
+    page,
+    sourcesFor(w, attorney.authId),
+    query(),
+    "soon",
+  );
+  assert.equal(
+    unreadable.text.includes("Set up your new authenticator"),
+    false,
+  );
+  const staffNotice = await render(
+    page,
+    sourcesFor(w, fresh.authId),
+    query("staff"),
+    "2026-12-05T10:00:00.000000+00:00",
+  );
+  assert.equal(wiring.touched.includes("reset_notice"), false);
+  assert.equal(
+    staffNotice.text.includes("Set up your new authenticator"),
+    false,
+  );
   const denied = await render(page, sourcesFor(w, client.authId), query());
   assert.ok(denied.text.includes("Sign-in security not available"));
   assert.deepEqual(denied.hrefs, ["/"]);

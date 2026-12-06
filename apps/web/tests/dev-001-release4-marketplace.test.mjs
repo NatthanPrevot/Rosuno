@@ -91,7 +91,11 @@ test("R15A-M3. the pages: one table with its record beside it, the existing form
   const marketplace = codeOf(read("app/staff/marketplace.tsx"));
   assert.ok(marketplace.includes("<RecordSide"));
   assert.match(marketplace, /<TechnicalDetails\n/);
-  assert.ok(marketplace.includes('["Code", area.code]'));
+  // DEV-001 release 6 (pass 18c) re-pin: a practice area's code is under
+  // Technical details on its own page (catalogs.tsx) // DEV-001
+  assert.ok(
+    codeOf(read("app/staff/catalogs.tsx")).includes('["Code", area.code]'),
+  );
   assert.ok(marketplace.includes('["Code", row.code]'));
   // A code is never shown as a table cell or a title.
   assert.doesNotMatch(marketplace, /<Cell label="">\{[a-z]+\.code\}<\/Cell>/);

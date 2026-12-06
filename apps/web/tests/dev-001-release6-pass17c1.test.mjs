@@ -41,9 +41,8 @@ import {
   confirmTotpEnrollment,
   stepUpSession,
 } from "../src/application/totp-step-up.ts";
+import * as staffConfiguration from "../src/application/staff-configuration.ts";
 import {
-  ADD_MISSING_JURISDICTIONS_INTENT,
-  addMissingJurisdictions,
   changeCredentialOption,
   createCredentialOption,
   moveCredentialOption,
@@ -412,7 +411,9 @@ test("P17C1-3. only the single-factor pages' own changes pass for a never-enroll
     // names it, and Talk Now (setInstantMode) names none, so it needs a
     // verified factor.
     const code = flat(read("app/attorney/schedule/actions.ts"));
-    assert.ok(code.includes("scope: typeof SINGLE_FACTOR_SCOPE | null = null,"));
+    assert.ok(
+      code.includes("scope: typeof SINGLE_FACTOR_SCOPE | null = null,"),
+    );
     assert.ok(code.includes('stepUpRefusal("attorney", scope ?? undefined)'));
     assert.match(
       code,
@@ -689,7 +690,8 @@ test("P17C1-9. the welcome is short: what you'll need, how it works, what starti
 });
 
 // ---------------------------------------------------------------------------
-// Add all US states
+// The states (Add all US states, retired in pass 18c), and the staff world
+// the credential option tests use
 // ---------------------------------------------------------------------------
 
 function staffWorld({ capability = true } = {}) {
@@ -736,16 +738,6 @@ function writesWith(world, optionAnswers = {}) {
   });
 }
 
-const ENTRIES = US_STATES_AND_DC.map((region) => ({
-  code: region.code,
-  name: region.name,
-  regionType: region.type,
-}));
-const ADD_ALL = configurationForm({
-  [ADD_MISSING_JURISDICTIONS_INTENT.field]:
-    ADD_MISSING_JURISDICTIONS_INTENT.value,
-});
-
 test("P17C1-10. the list is the 50 states and the District of Columbia, without territories", () => {
   assert.equal(US_STATES_AND_DC.length, 51);
   assert.equal(new Set(US_STATES_AND_DC.map((r) => r.code)).size, 51);
@@ -755,115 +747,54 @@ test("P17C1-10. the list is the 50 states and the District of Columbia, without 
   assert.ok(Object.isFrozen(US_STATES_AND_DC));
 });
 
-test("P17C1-11. Add all US states creates only the missing ones through the one jurisdiction write, and a second click creates nothing", async () => {
-  const { world, staff } = staffWorld();
-  const [first, second] = US_STATES_AND_DC;
-  // One already held by code, one by name (another code).
-  addJurisdiction(world, 1, first.code, "live");
-  world.jurisdictions.push({
-    id: configurationIdOf(5, 2),
-    code: "SYN_OTHER",
-    name: second.name,
-    region_type: "synthetic",
-    lifecycle_state: "waitlist",
-    updated_at: "2026-11-30T00:00:00.000000+00:00",
-  });
-  const sources = configurationSources(world, staff.authId, {
-    writes: async () => writesWith(world),
-  });
-  assert.deepEqual(await addMissingJurisdictions(sources, ADD_ALL, ENTRIES), {
-    status: "recorded",
-  });
-  const created = world.writes.filter((w) => w.name === "createJurisdiction");
-  assert.equal(created.length, 49);
-  assert.ok(created.every((w) => w.args.length === 3));
-  assert.ok(!created.some((w) => w.args[0] === first.code));
-  assert.ok(!created.some((w) => w.args[1] === second.name));
-  assert.deepEqual(created[0].args, [
-    US_STATES_AND_DC[2].code,
-    US_STATES_AND_DC[2].name,
-    US_STATES_AND_DC[2].type,
-  ]);
-  // Idempotent.
-  world.writes.length = 0;
-  assert.deepEqual(await addMissingJurisdictions(sources, ADD_ALL, ENTRIES), {
-    status: "unchanged",
-  });
-  assert.deepEqual(world.writes, []);
+// DEV-001 release 6 (pass 18c) re-pin (the owner's direction of 2026-12-05,
+// DEC-20261205-REFERENCE-CATALOGS: "I should not have to add every state
+// individually or press an initialization button"): Add all US states is
+// retired. No use case, action or form remains; the 50 states and the
+// District of Columbia come from the reference catalog migration, exactly
+// the factual list above, each unsupported // DEV-001
+test("P17C1-11. Add all US states is retired: no use case, no server action and no form remain", () => {
+  assert.equal("addMissingJurisdictions" in staffConfiguration, false);
+  assert.equal("ADD_MISSING_JURISDICTIONS_INTENT" in staffConfiguration, false);
+  for (const file of [
+    "src/application/staff-configuration.ts",
+    "app/staff/actions.ts",
+    "app/staff/jurisdictions/forms.tsx",
+    "app/staff/jurisdictions/page.tsx",
+    "app/staff/marketplace.tsx",
+  ]) {
+    const code = codeOf(read(file));
+    assert.doesNotMatch(
+      code,
+      /addMissingJurisdictions|addAllUsStates|AddAllUsStatesForm|Add all US states|US_STATES_AND_DC/,
+      file,
+    );
+  }
 });
 
-test("P17C1-12. Add all US states checks the form, the staff identity and the capability first; a conflict is skipped and any other refusal stops the run", async () => {
-  {
-    const { world, staff } = staffWorld({ capability: false });
-    const sources = configurationSources(world, staff.authId, {
-      writes: async () => writesWith(world),
-    });
-    assert.deepEqual(await addMissingJurisdictions(sources, ADD_ALL, ENTRIES), {
-      status: "denied",
-    });
-    assert.deepEqual(world.writes, []);
-  }
-  {
-    const { world, staff } = staffWorld();
-    const sources = configurationSources(world, staff.authId, {
-      writes: async () => writesWith(world),
-    });
-    for (const [formData, entries] of [
-      [configurationForm({}), ENTRIES],
-      [configurationForm({ intent: "something-else" }), ENTRIES],
-      [
-        configurationForm({
-          intent: [
-            ADD_MISSING_JURISDICTIONS_INTENT.value,
-            ADD_MISSING_JURISDICTIONS_INTENT.value,
-          ],
-        }),
-        ENTRIES,
-      ],
-      [{ intent: ADD_MISSING_JURISDICTIONS_INTENT.value }, ENTRIES],
-      [ADD_ALL, []],
-      [ADD_ALL, [{ code: "lower", name: "Synthetic", regionType: "State" }]],
-      [ADD_ALL, [{ code: "SY", name: " Padded", regionType: "State" }]],
-    ]) {
-      assert.deepEqual(
-        await addMissingJurisdictions(sources, formData, entries),
-        { status: "unavailable" },
-      );
-    }
-    assert.deepEqual(world.writes, []);
-  }
-  {
-    const { world, staff } = staffWorld();
-    let n = 0;
-    world.answers.set("createJurisdiction", () => {
-      n += 1;
-      return n === 1 ? answer("conflict") : answer("created", world.nextId());
-    });
-    const sources = configurationSources(world, staff.authId);
-    assert.deepEqual(await addMissingJurisdictions(sources, ADD_ALL, ENTRIES), {
-      status: "recorded",
-    });
-    assert.equal(n, 51);
-  }
-  {
-    const { world, staff } = staffWorld();
-    let n = 0;
-    world.answers.set("createJurisdiction", () => {
-      n += 1;
-      return n === 3 ? answer("denied") : answer("created", world.nextId());
-    });
-    const sources = configurationSources(world, staff.authId);
-    assert.deepEqual(await addMissingJurisdictions(sources, ADD_ALL, ENTRIES), {
-      status: "denied",
-    });
-    assert.equal(n, 3);
-  }
-  // The action is the ordinary runner over the factual list; nothing seeds
-  // jurisdictions.
-  const actions = flat(read("app/staff/actions.ts"));
+test("P17C1-12. the reference catalog migration inserts exactly the 50 states and the District of Columbia, unsupported, and nothing else", () => {
+  const migration = readRepository(
+    "supabase/migrations/20261216010000_dev_001_reference_catalogs.sql",
+  );
+  const block = migration.slice(
+    migration.indexOf("insert into public.jurisdictions"),
+  );
+  const rows = [
+    ...block
+      .slice(0, block.indexOf(") as v"))
+      .matchAll(/\('([A-Z]{2})', '([^']+)', '(State|District)'\)/g),
+  ].map((m) => ({ code: m[1], name: m[2], type: m[3] }));
+  assert.deepEqual(
+    rows,
+    US_STATES_AND_DC.map((r) => ({ code: r.code, name: r.name, type: r.type })),
+  );
+  assert.equal(
+    migration.match(/insert into public\.jurisdictions/g)?.length,
+    1,
+  );
   assert.ok(
-    actions.includes(
-      'return run("addAllUsStates", addAllUsStates, "jurisdictions", formData);',
+    block.startsWith(
+      "insert into public.jurisdictions (code, name, region_type, lifecycle_state)\nselect v.code, v.name, v.region_type, 'unsupported'\n",
     ),
   );
 });
@@ -1126,6 +1057,8 @@ test("P17C1-15. staff read both lists only with the capability; applicants read 
       canManage: false,
       licenseTypes: [],
       coverageTypes: [],
+      // DEV-001 release 6 (pass 18c): and the identity checks // DEV-001
+      identityMethods: [],
     });
     assert.equal(reads, 0);
   }

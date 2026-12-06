@@ -3629,7 +3629,7 @@ const REQUEST_RPCS = Object.freeze([
   "client_request_decision",
   // DEV-001 pass 3 (20261202020000, C-REQ-3): the client's own legal matter,
   // called the same way.
-  "client_referral_matter",  // DEV-001 release 6 pass 18b (20261215010000): the response window of the
+  "client_referral_matter", // DEV-001 release 6 pass 18b (20261215010000): the response window of the
   // client's own Referral, called the same way.
   "client_referral_response_window",
 ]);
@@ -4054,6 +4054,13 @@ const RPC_OCCURRENCES = Object.freeze({
   // activation read and Go live / Pause command (no identity argument),
   // pinned by name below.
   ["src/infrastructure/professional/marketplace-activation-adapter.ts"]: 2,
+  // DEV-001 release 6 (pass 18c; 20261216020000 and 20261216030000): the
+  // reference catalogs' six staff reads and five staff commands, each one
+  // named call with only its named arguments (no actor) // DEV-001
+  ["src/infrastructure/staff/staff-catalogs-adapter.ts"]: 11,
+  // and the attorney's own authenticator-reset notice (no argument; the
+  // database derives the caller) // DEV-001
+  ["src/infrastructure/identity/authenticator-reset-notice-adapter.ts"]: 1,
 });
 
 // codes: app/ and src/ source paths mapped to their comment-free code.
@@ -4531,8 +4538,8 @@ function assertQuotaRpcContract(codes) {
       ],
     ]) {
       assert.equal(
-        code.match(new RegExp(`client\\.rpc\\(\\s*"${name}"`, "g"))
-          ?.length ?? 0,
+        code.match(new RegExp(`client\\.rpc\\(\\s*"${name}"`, "g"))?.length ??
+          0,
         file === owner ? 1 : 0,
         `${file}: ${name}`,
       );

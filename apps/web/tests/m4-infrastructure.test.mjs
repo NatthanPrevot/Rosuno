@@ -845,6 +845,10 @@ const MVP001_STAFF_APP = [
   // operations and system health, each with its forms and its one server
   // action module where it has any.
   "app/staff/attorneys/[attorney]/page.tsx",
+  // DEV-001 release 6 (pass 18c; owner decision #40): one attorney's
+  // staff-assisted authenticator reset; its own contract is SR-1 in
+  // staff-configuration-routes.test.mjs and the pass 18c test // DEV-001
+  "app/staff/attorneys/[attorney]/authenticator/page.tsx",
   "app/staff/attorneys/actions.ts",
   "app/staff/attorneys/forms.tsx",
   // DEV-001: the owner's UI/UX design's Attorneys list.
@@ -864,6 +868,14 @@ const MVP001_STAFF_APP = [
   "app/staff/capabilities/page.tsx",
   "app/staff/catalog/forms.tsx",
   "app/staff/catalog/page.tsx",
+  // DEV-001 release 6 (pass 18c): one practice area's page, the reference
+  // catalogs' server action module, their forms (a client module) and their
+  // pages' shared parts (a server module); their own contract is SR-1 in
+  // staff-configuration-routes.test.mjs and the pass 18c test // DEV-001
+  "app/staff/catalog/[area]/page.tsx",
+  "app/staff/catalog-actions.ts",
+  "app/staff/catalog-forms.tsx",
+  "app/staff/catalogs.tsx",
   // MVP-001 S11: the reported problems queue and case, the compliance review
   // items, the consultation operations (queue and one Consultation), each with
   // its forms where it has any and its one server action module.

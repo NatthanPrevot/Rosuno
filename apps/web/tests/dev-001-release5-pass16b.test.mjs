@@ -707,7 +707,17 @@ test("P16B-6. each attorney lands where the owner's routing says: a new attorney
   // setup is the account-preparation task, with no application rail; the
   // start names the sections.
   const security = codeOf(read("app/account/security/page.tsx"));
-  assert.ok(security.includes('title="Set up two-step sign-in"'));
+  // DEV-001 release 6 (pass 18c) re-pin (owner decision #40): the same
+  // title, or "Set up your new authenticator" after a staff-assisted reset
+  // the database reports for the caller's own account // DEV-001
+  assert.ok(
+    security.includes(
+      'title={resetAt === null ? "Set up two-step sign-in" : RESET_TITLE}',
+    ),
+  );
+  assert.ok(
+    security.includes('const RESET_TITLE = "Set up your new authenticator";'),
+  );
   assert.ok(security.includes('kicker="Account preparation"'));
   assert.doesNotMatch(security, /railBefore|SECURE_RAIL|stepNote=/);
   assert.ok(apply.includes("const START_RAIL = railBefore();"));
@@ -793,7 +803,6 @@ test("P16B-7. the applicant workspace's 'Prepare your profile': the real editor 
   assert.ok(studio.includes("<AttorneyCard\n"));
   assert.ok(studio.includes("<AttorneyProfile\n"));
 });
-
 
 // ---------------------------------------------------------------------------
 // The staff review as one package
