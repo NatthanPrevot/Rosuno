@@ -82,9 +82,18 @@ import {
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
 // factor, recorded once in users.mfa_enrolled_at (where the database already
-// has that column), so its attorneys are listed and requested as before.
+// has that column; under the recording flag its guard requires), so its
+// attorneys are listed and requested as before.
 const ENROLLED = (user) =>
-  `do $enrolled$ begin if exists (select 1 from pg_attribute where attrelid = 'public.users'::regclass and attname = 'mfa_enrolled_at' and not attisdropped) then update public.users set mfa_enrolled_at = statement_timestamp() where id = '${user}'; end if; end $enrolled$;`;
+  `do $enrolled$ begin if exists (select 1 from pg_attribute where attrelid = 'public.users'::regclass and attname = 'mfa_enrolled_at' and not attisdropped) then perform set_config('rosuno.mfa_record', 'on', true); update public.users set mfa_enrolled_at = statement_timestamp() where id = '${user}'; end if; end $enrolled$;`;
+
+// DEV-001 release 6 (pass 18a, owner decision register row 38, migration
+// 20261214010000): every synthetic attorney profile here has gone live
+// (recorded right after the profile is, where the database already has the
+// activation state), so its listing turns on the facts each check sets, as
+// before.
+const LIVE = (user) =>
+  `do $live$ begin if to_regclass('public.attorney_marketplace_listings') is not null then insert into public.attorney_marketplace_listings (attorney_id, listing_state, changed_at) select p.id, 'live', statement_timestamp() from public.attorney_profiles as p where p.user_id = '${user}' on conflict (attorney_id) do nothing; end if; end $live$;`;
 
 const BIN = "/usr/lib/postgresql/16/bin";
 const PORT = 54345;
@@ -858,7 +867,7 @@ function attorney({ name, jurisdictions = [] }) {
   const account = newAccount();
   const profile = uid();
   sql(
-    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${account.user}', 'approved', ${lit(name)}, 7);`,
+    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${account.user}', 'approved', ${lit(name)}, 7); ${LIVE(account.user)}`,
   );
   for (const jurisdiction of jurisdictions) {
     licenceNumber += 1;
@@ -4608,7 +4617,7 @@ function prodReadyConsultation(jurisdiction, state = "ready") {
     `begin;
      set local session_replication_role = replica;
      insert into public.client_profiles (id, user_id) values ('${ids.clientProfile}', '${client.user}');
-     insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${ids.attorneyProfile}', '${attorneyAccount.user}', 'approved', 'Synthetic Prod Attorney', 5);
+     insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${ids.attorneyProfile}', '${attorneyAccount.user}', 'approved', 'Synthetic Prod Attorney', 5); ${LIVE(attorneyAccount.user)}
      insert into public.intakes (id, client_id, state) values ('${ids.intake}', '${ids.clientProfile}', 'submitted');
      insert into public.policy_versions (id, policy_type_code, jurisdiction_id, version_label, parameters, status, effective_from, development_only) values ('${ids.referralPolicy}', 'referral', '${jurisdiction.id}', 'synthetic-planted-referral-${ids.referralPolicy.slice(0, 8)}', '{}'::jsonb, 'draft', now() - interval '1 day', false);
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${ids.referral}', '${ids.intake}', '${ids.attorneyProfile}', '${jurisdiction.id}', 1, 'client_selected');

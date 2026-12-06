@@ -95,9 +95,18 @@ import { notificationJobContextOf } from "../src/application/notifications.ts";
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
 // factor, recorded once in users.mfa_enrolled_at (where the database already
-// has that column), so its attorneys are listed and requested as before.
+// has that column; under the recording flag its guard requires), so its
+// attorneys are listed and requested as before.
 const ENROLLED = (user) =>
-  `do $enrolled$ begin if exists (select 1 from pg_attribute where attrelid = 'public.users'::regclass and attname = 'mfa_enrolled_at' and not attisdropped) then update public.users set mfa_enrolled_at = statement_timestamp() where id = '${user}'; end if; end $enrolled$;`;
+  `do $enrolled$ begin if exists (select 1 from pg_attribute where attrelid = 'public.users'::regclass and attname = 'mfa_enrolled_at' and not attisdropped) then perform set_config('rosuno.mfa_record', 'on', true); update public.users set mfa_enrolled_at = statement_timestamp() where id = '${user}'; end if; end $enrolled$;`;
+
+// DEV-001 release 6 (pass 18a, owner decision register row 38, migration
+// 20261214010000): every synthetic attorney profile here has gone live
+// (recorded right after the profile is, where the database already has the
+// activation state), so its listing turns on the facts each check sets, as
+// before.
+const LIVE = (user) =>
+  `do $live$ begin if to_regclass('public.attorney_marketplace_listings') is not null then insert into public.attorney_marketplace_listings (attorney_id, listing_state, changed_at) select p.id, 'live', statement_timestamp() from public.attorney_profiles as p where p.user_id = '${user}' on conflict (attorney_id) do nothing; end if; end $live$;`;
 
 const BIN = "/usr/lib/postgresql/16/bin";
 const PORT = 54348;
@@ -954,7 +963,7 @@ function attorney({ name, jurisdictions = [] }) {
   const account = newAccount();
   const profile = uid();
   sql(
-    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${account.user}', 'approved', ${lit(name)}, 7);`,
+    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${account.user}', 'approved', ${lit(name)}, 7); ${LIVE(account.user)}`,
   );
   for (const jurisdiction of jurisdictions) {
     licenceNumber += 1;
@@ -1839,7 +1848,7 @@ function prodReadyConsultation(jurisdiction, state = "ready") {
     `begin;
      set local session_replication_role = replica;
      insert into public.client_profiles (id, user_id) values ('${ids.clientProfile}', '${client.user}');
-     insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${ids.attorneyProfile}', '${attorneyAccount.user}', 'approved', 'Synthetic Prod Attorney', 5);
+     insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${ids.attorneyProfile}', '${attorneyAccount.user}', 'approved', 'Synthetic Prod Attorney', 5); ${LIVE(attorneyAccount.user)}
      insert into public.intakes (id, client_id, state) values ('${ids.intake}', '${ids.clientProfile}', 'submitted');
      insert into public.policy_versions (id, policy_type_code, jurisdiction_id, version_label, parameters, status, effective_from, development_only) values ('${ids.referralPolicy}', 'referral', '${jurisdiction.id}', 'synthetic-planted-referral-${ids.referralPolicy.slice(0, 8)}', '{}'::jsonb, 'draft', now() - interval '1 day', false);
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${ids.referral}', '${ids.intake}', '${ids.attorneyProfile}', '${jurisdiction.id}', 1, 'client_selected');
@@ -2789,7 +2798,7 @@ function profileWith({ stage: state = "approved", licences = [] } = {}) {
   const account = newAccount();
   const profile = uid();
   sql(
-    `insert into public.attorney_profiles (id, user_id, profile_state, display_name) values ('${profile}', '${account.user}', '${state}', 'Synthetic Profile ${profile.slice(0, 6)}');`,
+    `insert into public.attorney_profiles (id, user_id, profile_state, display_name) values ('${profile}', '${account.user}', '${state}', 'Synthetic Profile ${profile.slice(0, 6)}'); ${LIVE(account.user)}`,
   );
   const ids = [];
   for (const [jurisdiction, number, until = null] of licences) {
@@ -3138,9 +3147,17 @@ const RELEASE5_16D_TRIGGERS = Object.freeze([
 // ACTIVATION) and 20261213020000 (the relation credential_type_options with
 // its row type, primary key, label and list indexes, position key, checks
 // and guard and no-truncate triggers, no policy and no grant); each checked
-// exactly by the DEV-001 release 6 enrolment proof, MIG-3.
-const RELEASE6_RELATIONS = Object.freeze(["credential_type_options"]);
+// exactly by the DEV-001 release 6 enrolment proof, MIG-3. DEV-001 release
+// 6, pass 18a re-pin: and 20261214010000 (the relation
+// attorney_marketplace_listings with its row type, primary key, checks and
+// guard and no-truncate triggers, no policy and no grant; checked exactly by
+// the same proof, G-1).
+const RELEASE6_RELATIONS = Object.freeze([
+  "attorney_marketplace_listings",
+  "credential_type_options",
+]);
 const RELEASE6_INDEXES = Object.freeze([
+  "attorney_marketplace_listings_pkey",
   "credential_type_options_pkey",
   "credential_type_options_label_idx",
   "credential_type_options_list_idx",
@@ -3148,6 +3165,8 @@ const RELEASE6_INDEXES = Object.freeze([
 ]);
 const RELEASE6_USER_COLUMNS = Object.freeze(["mfa_enrolled_at"]);
 const RELEASE6_TRIGGERS = Object.freeze([
+  "attorney_marketplace_listings.attorney_marketplace_listings_guard",
+  "attorney_marketplace_listings.attorney_marketplace_listings_no_truncate",
   "credential_type_options.credential_type_options_guard",
   "credential_type_options.credential_type_options_no_truncate",
   "users.users_mfa_enrolment_guard",
@@ -5601,7 +5620,7 @@ function prodPendingPayment(
     `begin;
      set local session_replication_role = replica;
      insert into public.client_profiles (id, user_id) values ('${ids.clientProfile}', '${client.user}');
-     insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${ids.attorneyProfile}', '${attorneyAccount.user}', 'approved', 'Synthetic Gate Attorney', 5);
+     insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${ids.attorneyProfile}', '${attorneyAccount.user}', 'approved', 'Synthetic Gate Attorney', 5); ${LIVE(attorneyAccount.user)}
      insert into public.intakes (id, client_id, state) values ('${ids.intake}', '${ids.clientProfile}', 'submitted');
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${ids.referral}', '${ids.intake}', '${ids.attorneyProfile}', '${jurisdiction}', 1, 'client_selected');
      insert into public.consultation_requests (id, intake_id, client_id, selected_attorney_id, referral_id, request_path, referral_policy_version_id, engagement_policy_version_id, requested_modality, requested_duration_minutes, state, response_deadline_at, accepted_at)
@@ -5845,7 +5864,7 @@ async function gateChecks() {
           `begin;
            set local session_replication_role = replica;
            insert into public.client_profiles (id, user_id) values ('${c.clientProfile}', '${client.user}');
-           insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${c.attorneyProfile}', '${attorneyAccount.user}', 'approved', 'Synthetic Prod Attorney', 5);
+           insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${c.attorneyProfile}', '${attorneyAccount.user}', 'approved', 'Synthetic Prod Attorney', 5); ${LIVE(attorneyAccount.user)}
            insert into public.intakes (id, client_id, state) values ('${c.intake}', '${c.clientProfile}', 'submitted');
            insert into public.policy_versions (id, policy_type_code, jurisdiction_id, version_label, parameters, status, effective_from, development_only) values ('${c.referralPolicy}', 'referral', '${jurisdiction.id}', 'synthetic-planted-referral-${c.referralPolicy.slice(0, 8)}', '{}'::jsonb, 'draft', now() - interval '1 day', false);
            insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${c.referral}', '${c.intake}', '${c.attorneyProfile}', '${jurisdiction.id}', 1, 'client_selected');

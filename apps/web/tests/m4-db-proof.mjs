@@ -175,9 +175,10 @@ import {
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
 // factor, recorded once in users.mfa_enrolled_at (where the database already
-// has that column), so its attorneys are listed and requested as before.
+// has that column; under the recording flag its guard requires), so its
+// attorneys are listed and requested as before.
 const ENROLLED = (user) =>
-  `do $enrolled$ begin if exists (select 1 from pg_attribute where attrelid = 'public.users'::regclass and attname = 'mfa_enrolled_at' and not attisdropped) then update public.users set mfa_enrolled_at = statement_timestamp() where id = '${user}'; end if; end $enrolled$;`;
+  `do $enrolled$ begin if exists (select 1 from pg_attribute where attrelid = 'public.users'::regclass and attname = 'mfa_enrolled_at' and not attisdropped) then perform set_config('rosuno.mfa_record', 'on', true); update public.users set mfa_enrolled_at = statement_timestamp() where id = '${user}'; end if; end $enrolled$;`;
 
 const BIN = "/usr/lib/postgresql/16/bin";
 const PORT = 54333;
@@ -1539,6 +1540,10 @@ function probes() {
           // DEV-001 release 4 (20261209010000): the attorney's own listing
           // readiness (authenticated, aal2), stable, which writes nothing.
           "attorney_listing_readiness:s",
+          // DEV-001 release 6 (pass 18a) re-pin (20261214010000): the attorney's
+          // own marketplace activation read (authenticated), stable, which
+          // writes nothing; no M4 relation.
+          "attorney_marketplace_activation:s",
           // MVP-001 S7 re-pin (20261123020000): the attorney's own ledger-derived
           // earnings read (authenticated, aal2), which writes nothing.
           "attorney_payment_earnings:s",
@@ -1593,6 +1598,10 @@ function probes() {
           // attorney_consultation_offers and audit events; no M4 relation.
           "attorney_set_consultation_offer:v",
           "attorney_set_instant_intent:v",
+          // DEV-001 release 6 (pass 18a) re-pin (20261214010000): Go live and pause
+          // (authenticated, aal2), which writes only the attorney's own
+          // activation state and one audit event; no M4 relation.
+          "attorney_set_marketplace_listing:v",
           // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
           "attorney_set_practice_subcategory:v",
           "attorney_start_application:v",
@@ -1980,6 +1989,10 @@ function probes() {
           "staff_add_policy_authority_reference:v",
           // MVP-001 S11 PS-A6 (see client_data_requests above).
           "staff_approve_break_glass:v",
+          // DEV-001 release 6 (pass 18a) re-pin (20261214010000): the approved
+          // attorneys listed nowhere (authenticated, aal2, global
+          // manage_attorney_verification), stable, which writes nothing.
+          "staff_approved_unlisted_attorneys:s",
           "staff_assign_data_request:v",
           // MVP-001 S7 re-pin (20261123020000): the finance workspace functions
           // (authenticated, aal2, manage_financial_operations): the reads
@@ -1991,6 +2004,10 @@ function probes() {
           // review staff (authenticated, aal2, global
           // manage_attorney_verification), stable, which writes nothing.
           "staff_attorney_account_identity:s",
+          // DEV-001 release 6 (pass 18a) re-pin (20261214010000): the attorneys'
+          // activation states (authenticated, aal2, global
+          // manage_attorney_verification), stable, which writes nothing.
+          "staff_attorney_marketplace_listings:s",
           // MVP-001 S2 re-pin (20261118010000): the staff job functions,
           // which write no M4 relation.
           // MVP-001 S11 pass 2 (20261127110000, 20261127090000): one Attorney Profile

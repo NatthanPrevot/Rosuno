@@ -8,7 +8,14 @@
 // account's own application and account preparation, listing and requests
 // only with a recorded second factor) and
 // 20261213020000_dev_001_credential_type_options (the staff-configured
-// option lists). Explicitly invoked only:
+// option lists), both as corrected in place after the security review of
+// 98fd9f1 (the database records the marker at an attorney's verified write;
+// the marker is written only under its recording flag; the abandoned
+// practice-area upload, the single-factor calendar and the active-option
+// bound), and, from release 6 pass 18a (owner decision register row 38),
+// 20261214010000_dev_001_marketplace_go_live (the attorney's explicit Go
+// live: listing only once live, the readiness read, pause, the staff reads
+// and the backfill of the attorneys listed then). Explicitly invoked only:
 //
 //   node apps/web/tests/dev-001-release6-mfa-db-proof.mjs
 //
@@ -27,10 +34,12 @@
 // this cluster only. Every migration is applied unmodified, in order, each in
 // one transaction, to four databases: the main one (every migration; its
 // environment is recorded as development), a base one that stops before
-// these two migrations, an inventory one migrated exactly through them, and a
+// these two migrations, an inventory one migrated exactly through them, a
 // backfill one migrated to the base, given synthetic accounts, and then
-// migrated through the enrolment migration. Both migrations are pinned by
-// SHA-256.
+// migrated through the enrolment migration, and a go-live backfill one
+// migrated to just before the go-live migration, given a listed and an
+// unlisted synthetic attorney, and then migrated through it. The three
+// migrations are pinned by SHA-256.
 //
 // Every account, profile, licence, factor, availability rule, offer, Intake,
 // Referral and option is synthetic test data created by the owner role in
@@ -58,6 +67,7 @@ const DB = "rosuno_dev001_release6_mfa_proof";
 const BASE_DB = "rosuno_dev001_release6_mfa_proof_base";
 const INVENTORY_DB = "rosuno_dev001_release6_mfa_proof_inventory";
 const BACKFILL_DB = "rosuno_dev001_release6_mfa_proof_backfill";
+const GOLIVE_BACKFILL_DB = "rosuno_dev001_release6_mfa_proof_golive";
 const REPOSITORY_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../..",
@@ -66,14 +76,19 @@ const MIGRATIONS = path.join(REPOSITORY_ROOT, "supabase/migrations");
 const PREVIOUS_MIGRATION = "20261212010000_dev_001_public_booking_starts.sql";
 const MFA_MIGRATION = "20261213010000_dev_001_attorney_mfa_activation.sql";
 const OPTIONS_MIGRATION = "20261213020000_dev_001_credential_type_options.sql";
+const GOLIVE_MIGRATION = "20261214010000_dev_001_marketplace_go_live.sql";
 const PINNED = Object.freeze({
   [MFA_MIGRATION]: {
-    sha256: "a265be6460f4a23534058de14c31da526e5708604085107d5195ff462e7e7a7e",
+    sha256: "c6483724ea866876a2f2154a14632fb7d3ead27a00580b68d2c55db278f3e238",
     sequence: 109,
   },
   [OPTIONS_MIGRATION]: {
-    sha256: "c7cf55d7cce5db6cdb050e5d0b9ebbf926f10b1a5c367a59068d14554e38fe70",
+    sha256: "d53764173c43b70304efa0a0b108fb2bbb291a79dc9c5d500b004938ae97363a",
     sequence: 110,
+  },
+  [GOLIVE_MIGRATION]: {
+    sha256: "7f8dbc43c335e2fbc6563a30ef3c5cceadd97ba11a087f911e1a342dc8646f83",
+    sequence: 111,
   },
 });
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
@@ -390,6 +405,7 @@ function applyMigrations() {
   assert.ok(own > 0, `${MFA_MIGRATION} is present`);
   assert.equal(files[own - 1], PREVIOUS_MIGRATION);
   assert.equal(files[own + 1], OPTIONS_MIGRATION);
+  assert.equal(files[own + 2], GOLIVE_MIGRATION);
   report.migrations.sha256 = Object.fromEntries(
     Object.keys(PINNED).map((file) => [
       file,
@@ -440,10 +456,10 @@ function applyMigrations() {
     "the enrolment migration's header names the decision",
   );
   // A later migration needs its register entry, not an edit of this proof.
-  assertTailThenRegistered(files.slice(own + 2), [], OPTIONS_MIGRATION);
+  assertTailThenRegistered(files.slice(own + 3), [], GOLIVE_MIGRATION);
   report.migrations.registration = { lifecycle: registration };
   sql(ROLES, "postgres");
-  for (const db of [DB, BASE_DB, INVENTORY_DB, BACKFILL_DB]) {
+  for (const db of [DB, BASE_DB, INVENTORY_DB, BACKFILL_DB, GOLIVE_BACKFILL_DB]) {
     sql(fixtureFor(db), "postgres");
   }
   report.migrations.notices = applyMigrationsTo(DB, files);
@@ -451,6 +467,8 @@ function applyMigrations() {
   applyMigrationsTo(INVENTORY_DB, files.slice(0, own + 2));
   applyMigrationsTo(BACKFILL_DB, files.slice(0, own));
   state.backfillTail = files.slice(own, own + 1);
+  applyMigrationsTo(GOLIVE_BACKFILL_DB, files.slice(0, own + 2));
+  state.goliveTail = files.slice(own + 2, own + 3);
   report.migrations.applied = files.length;
 }
 
@@ -490,6 +508,7 @@ const TAG = "-- DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): ";
 const APP = "aal1 too, for a never-enrolled account (application scope).";
 const PREP = "aal1 too, for a never-enrolled account (preparation scope).";
 const LISTED = "listed only with a recorded second factor.";
+const HELD = "client Holds and Bookings only at aal2.";
 
 const marked = (indent, reason, line) =>
   `${indent}${TAG}${reason}\n${line}`;
@@ -610,8 +629,59 @@ const REPLACED = Object.freeze([
     ["attorney_profile_photo_requirements", "  if public.current_session_aal2() is not true"],
     ["attorney_consultation_offers", "      and public.current_session_aal2() is true"],
     ["attorney_consultation_offer_options", "  if public.current_session_aal2() is not true then"],
-    ["attorney_schedule_calendar", "      and public.current_session_aal2() is true"],
   ].map(([name, line]) => [name, "preparation", [aalSub(line, "preparation", PREP)]]),
+  // Corrected in place (security review of 98fd9f1): at aal1 the calendar
+  // answers no client Hold or Booking.
+  [
+    "attorney_schedule_calendar",
+    "calendar",
+    [
+      aalSub("      and public.current_session_aal2() is true", "preparation", PREP),
+      [
+        "      and h.slot_start_at < span.hi and h.slot_end_at > span.lo\n",
+        "      and h.slot_start_at < span.hi and h.slot_end_at > span.lo\n" +
+          marked("      ", HELD, "      and public.current_session_aal2() is true\n"),
+      ],
+      [
+        "      and b.starts_at < span.hi and b.ends_at > span.lo\n  )",
+        "      and b.starts_at < span.hi and b.ends_at > span.lo\n" +
+          marked("      ", HELD, "      and public.current_session_aal2() is true\n  )"),
+      ],
+    ],
+  ],
+  // Corrected in place: an abandoned practice-area upload follows the rule of
+  // its begin and finalize branches.
+  [
+    "resource_abandon_upload",
+    "abandon",
+    [
+      [
+        "    return 'not_pending';\n  end if;\n",
+        "    return 'not_pending';\n  end if;\n" +
+          marked(
+            "  ",
+            "a practice-area document under the rule that begins and finalizes\n  -- it: aal2, or aal1 for a never-enrolled account (application scope).",
+            "  if v_resource.resource_kind = 'practice_area_document'\n     and public.attorney_assurance_met('application') is not true then\n    return 'not_found';\n  end if;\n",
+          ),
+      ],
+    ],
+  ],
+  // Corrected in place (security review M1): the recording lock.
+  [
+    "lock_current_attorney_profile",
+    "recording",
+    [
+      [
+        "  end if;\n  return v_profile;\nend;",
+        "  end if;\n" +
+          marked(
+            "  ",
+            "an attorney acting from a session verified with a second factor\n  -- records the account's enrolment (once, never cleared), whether or not the application recorded it.",
+            "  if v_profile.id is not null then\n    perform public.account_record_mfa_enrolment_of(v_user, false);\n  end if;\n  return v_profile;\nend;",
+          ),
+      ],
+    ],
+  ],
   ...[
     ["discovery_attorney_listed", "          and u.account_state = 'active'"],
     ["discovery_jurisdiction_listed", "        and u.account_state = 'active'"],
@@ -666,12 +736,19 @@ const SENTENCE = Object.freeze({
     " DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): also at single-factor assurance (aal1) for the caller's own applicant, under-review or approved profile while its account has never enrolled a second factor (no verified factor, no enrolment marker, no Staff Profile), which is never listed while so; otherwise as before.",
   listing:
     " DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): only an attorney whose account has recorded a verified second factor (users.mfa_enrolled_at, written once) is listed or may be requested.",
+  calendar:
+    " DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): also at single-factor assurance (aal1) for the caller's own applicant, under-review or approved profile while its account has never enrolled a second factor (no verified factor, no enrolment marker, no Staff Profile), which is never listed while so, and then without any client Hold or Booking; otherwise as before.",
+  abandon:
+    " DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): a practice-area document only under the rule that begins and finalizes it (aal2, or aal1 for the caller's own applicant or under-review profile while its account has never enrolled a second factor).",
+  recording:
+    "DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION; internal): the caller's own Attorney Profile locked for change or for share at aal2 only (otherwise the all-null profile), recording the account's second-factor enrolment once when it is not yet recorded (account_record_mfa_enrolment_of, without waiting for another transaction). Executable by no API role.",
 });
 
 const ADDED_FUNCTIONS = Object.freeze(
   [
     "account_has_verified_factor(uuid)",
     "account_record_mfa_enrolment()",
+    "account_record_mfa_enrolment_of(uuid,boolean)",
     "attorney_assurance_met(text)",
     "credential_type_options(text)",
     "credential_type_options_guard()",
@@ -776,7 +853,7 @@ async function migrationChecks() {
     },
   );
   await check(
-    "MIG-2 exactly 38 functions are replaced forward, each byte-for-byte its latest earlier body with only the marked DEV-001 release 6 substitutions (the application and preparation scopes' assurance helpers, the listing predicates' recorded second factor, and request_create's refusal), with its signature, result, volatility, security mode, search_path, owner and privileges unchanged and its comment the earlier comment with its one DEV-001 release 6 sentence",
+    "MIG-2 exactly 40 functions are replaced forward, each byte-for-byte its latest earlier body with only the marked DEV-001 release 6 substitutions (the application and preparation scopes' assurance helpers, the listing predicates' recorded second factor, and request_create's refusal), with its signature, result, volatility, security mode, search_path, owner and privileges unchanged and its comment the earlier comment with its one DEV-001 release 6 sentence (lock_current_attorney_profile, which had none, its own; with the in-place corrections: the recording lock, the abandoned practice-area upload and the single-factor calendar without client Holds or Bookings)",
     () => {
       for (const [name, group, substitutions] of REPLACED) {
         const signature = signatureOf(name);
@@ -798,15 +875,18 @@ async function migrationChecks() {
         assert.equal(attributes(INVENTORY_DB), attributes(BASE_DB), name);
         assert.equal(
           commentOf(signature, INVENTORY_DB),
-          commentOf(signature, BASE_DB) + SENTENCE[group],
+          group === "recording"
+            ? (assert.equal(commentOf(signature, BASE_DB), ""), SENTENCE[group])
+            : commentOf(signature, BASE_DB) + SENTENCE[group],
           name,
         );
       }
+      assert.equal(REPLACED.length, 40);
       return { replaced: REPLACED.length };
     },
   );
   await check(
-    "MIG-3 the catalog the two migrations leave differs from the catalog before them only by users.mfa_enrolled_at with its guard trigger, the credential option relation (row security on, no policy, no API grant) with its columns, constraints, indexes and guard triggers, the eleven added functions and the 38 replaced bodies; no view, capability code, policy type, policy or other table grant changes, and lock_current_attorney_profile and current_session_aal2 are unchanged",
+    "MIG-3 the catalog the two migrations leave differs from the catalog before them only by users.mfa_enrolled_at with its guard trigger, the credential option relation (row security on, no policy, no API grant) with its columns, constraints, indexes and guard triggers, the twelve added functions and the 40 replaced bodies; no view, capability code, policy type, policy or other table grant changes, and current_session_aal2 is unchanged",
     () => {
       const relations = listingDelta("relations");
       assert.deepEqual(relations.removed, []);
@@ -873,7 +953,6 @@ async function migrationChecks() {
         [...replaced, ...ADDED_FUNCTIONS].sort(),
       );
       for (const fixed of [
-        "lock_current_attorney_profile(boolean)",
         "current_session_aal2()",
         "lock_current_capability_staff(text,uuid)",
         "has_staff_capability(text,uuid,boolean)",
@@ -891,7 +970,7 @@ async function migrationChecks() {
     },
   );
   await check(
-    "MIG-4 every added function pins search_path pg_catalog, pg_temp and is commented as DEV-001 release 6; the recorder and the option reads and commands are security definer, take no actor argument and are executable by authenticated only; the assurance helpers, the factor read and the guards are executable by no API role",
+    "MIG-4 every added function pins search_path pg_catalog, pg_temp and is commented as DEV-001 release 6; the recorder and the option reads and commands are security definer, take no actor argument and are executable by authenticated only; the assurance helpers, the internal recording path, the factor read and the guards are executable by no API role",
     () => {
       for (const signature of ADDED_FUNCTIONS) {
         const [config, definer] = sql(
@@ -908,7 +987,9 @@ async function migrationChecks() {
             `select pg_get_function_identity_arguments('public.${signature}'::regprocedure);`,
             INVENTORY_DB,
           ),
-          /actor|p_user|p_staff|reviewer/,
+          signature === "account_record_mfa_enrolment_of(uuid,boolean)"
+            ? /actor|p_staff|reviewer/
+            : /actor|p_user|p_staff|reviewer/,
           signature,
         );
       }
@@ -945,10 +1026,19 @@ const factor = (account, status = "verified") =>
     `insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status) values ('${uid()}', '${account.auth}', 'synthetic', 'totp', '${status}');`,
   );
 
-// The owner records the marker directly (the fixture's own enrolled accounts).
+// The owner records the marker directly (the fixture's own enrolled
+// accounts), under the recording flag the guard requires.
 const enrol = (account) =>
   sql(
-    `update public.users set mfa_enrolled_at = statement_timestamp() where id = '${account.user}';`,
+    `begin; select set_config('rosuno.mfa_record', 'on', true) is not null; update public.users set mfa_enrolled_at = statement_timestamp() where id = '${account.user}'; commit;`,
+  );
+
+// DEV-001 release 6 (pass 18a): the owner records an approved fixture
+// attorney as gone live (the go-live migration's state), so the listing
+// checks here turn on the enrolment marker alone.
+const live = (lawyer) =>
+  sql(
+    `insert into public.attorney_marketplace_listings (attorney_id, listing_state, changed_at) values ('${lawyer.profile}', 'live', statement_timestamp()) on conflict (attorney_id) do update set listing_state = 'live', changed_at = excluded.changed_at;`,
   );
 
 function policy(type, jurisdiction, parameters) {
@@ -1030,7 +1120,7 @@ function licence(profile, jurisdiction) {
 // One synthetic attorney profile in a stage; an approved one is licensed in A
 // with fresh evidence, available all day and priced (listable but for the
 // account's enrolment).
-function attorney(name, stage) {
+function attorney(name, stage, options = {}) {
   const account = newAccount();
   const profile = uid();
   sql(
@@ -1047,6 +1137,9 @@ function attorney(name, stage) {
     sql(
       `insert into public.attorney_consultation_offers (attorney_id, modality, duration_minutes, listed_price_minor, currency_code) values ('${profile}', ${lit(VIDEO)}, 30, 5000, 'XTS');`,
     );
+    if (options.live !== false) {
+      live({ profile });
+    }
   }
   return { ...account, profile, name };
 }
@@ -1526,6 +1619,123 @@ async function assuranceChecks() {
       assert.equal(marker(), before);
     },
   );
+  await check(
+    "A-8 the marker is recorded only by its recording paths (security review L3): without the transaction-local flag rosuno.mfa_record, the owner and service_role cannot write a marker on an unmarked account (42501) and nothing changes; with the flag the owner can (the fixtures' and backfill's path)",
+    () => {
+      const account = newAccount();
+      const marker = () =>
+        sql(
+          `select coalesce(mfa_enrolled_at::text, '') from public.users where id = '${account.user}';`,
+        );
+      assert.equal(
+        ownerError(
+          `update public.users set mfa_enrolled_at = now() where id = '${account.user}';`,
+        ),
+        "42501",
+      );
+      assert.equal(
+        as(
+          "service_role",
+          null,
+          `update public.users set mfa_enrolled_at = now() where id = '${account.user}';`,
+        ),
+        "ERROR 42501",
+      );
+      assert.equal(marker(), "");
+      enrol(account);
+      assert.notEqual(marker(), "");
+    },
+  );
+  await check(
+    "A-9 the database records the marker itself at an attorney's verified write (security review M1): an applicant whose factor is verified but whose marker was never recorded (the application's call lost) saves its details at aal2, which records the marker once with one audit event; once the factor is removed, its single-factor calls are refused; a second verified write records nothing more; at aal1 a write records nothing",
+    () => {
+      const lawyer = attorney("Mon Synthetic", "applicant");
+      const marker = () =>
+        sql(
+          `select (mfa_enrolled_at is not null)::text from public.users where id = '${lawyer.user}';`,
+        );
+      const events = () =>
+        sql(
+          `select count(*) from public.audit_events where actor_user_id = '${lawyer.user}' and action_code = 'account_mfa_enrolment_recorded';`,
+        );
+      assert.equal(applicationCalls(lawyer).details, "applied", "aal1 never enrolled");
+      assert.equal(marker(), "false", "an aal1 write records nothing");
+      factor(lawyer);
+      assert.equal(marker(), "false");
+      assert.equal(
+        as(
+          "authenticated",
+          lawyer.auth,
+          `select public.attorney_save_profile_details('applicant', ${lit(lawyer.name)}, 'Verified headline', null, 6);`,
+          { aal: "aal2" },
+        ),
+        "applied",
+      );
+      assert.equal(marker(), "true");
+      assert.equal(events(), "1");
+      assert.equal(
+        sql(
+          `select actor_type || ':' || resource_type from public.audit_events where actor_user_id = '${lawyer.user}' and action_code = 'account_mfa_enrolment_recorded';`,
+        ),
+        "attorney:user",
+      );
+      sql(`delete from auth.mfa_factors where user_id = '${lawyer.auth}';`);
+      assert.deepEqual(applicationCalls(lawyer), REFUSED);
+      assert.equal(
+        as(
+          "authenticated",
+          lawyer.auth,
+          `select outcome from public.attorney_create_availability_rule('recurring', 'UTC', 4, null, '09:00', '10:00', current_date, null);`,
+          { aal: "aal2" },
+        ),
+        "created",
+      );
+      assert.equal(events(), "1");
+      return { recorded: marker() };
+    },
+  );
+  await check(
+    "A-10 the in-place corrections' other rules: a never-enrolled applicant at aal1 abandons its own pending practice-area upload (rejected), an enrolled one at aal1 cannot (not_found) and can at aal2; the single-factor calendar shows no client Hold or Booking while the aal2 calendar does",
+    () => {
+      const pending = (lawyer) => {
+        const id = uid();
+        sql(
+          `set session_replication_role = replica;
+           insert into public.resources (id, owner_user_id, resource_kind, storage_bucket, storage_object_path, mime_type, byte_size, content_digest, visibility_state, retention_state)
+           values ('${id}', '${lawyer.user}', 'practice_area_document', 'rosuno-private-resources', 'resources/${id}/original', 'application/pdf', 10, 'sha256:${"0".repeat(64)}', 'pending', 'active');
+           reset session_replication_role;`,
+        );
+        return id;
+      };
+      const abandon = (lawyer, id, aal = "aal1") =>
+        as("authenticated", lawyer.auth, `select public.resource_abandon_upload('${id}');`, { aal });
+      const fresh = attorney("Pnd Synthetic", "applicant");
+      assert.equal(abandon(fresh, pending(fresh)), "rejected");
+      const marked = attorney("Pnm Synthetic", "applicant");
+      enrol(marked);
+      const kept = pending(marked);
+      assert.equal(abandon(marked, kept), "not_found");
+      assert.equal(abandon(marked, kept, "aal2"), "rejected");
+      const holds = (lawyer, aal) =>
+        as(
+          "authenticated",
+          lawyer.auth,
+          "select count(*) from public.attorney_schedule_calendar(current_date, 7) where entry_kind in ('hold', 'booking');",
+          { aal },
+        );
+      const lawyer = attorney("Cal Synthetic", "approved");
+      const start = sql("select (date_trunc('hour', now()) + interval '2 days 10 hours')::text;");
+      sql(
+        `set session_replication_role = replica;
+         insert into public.slot_holds (id, consultation_request_id, attorney_id, slot_start_at, slot_end_at, held_at, expires_at) values ('${uid()}', '${uid()}', '${lawyer.profile}', ${lit(start)}::timestamptz, ${lit(start)}::timestamptz + interval '30 minutes', now(), now() + interval '1 hour');
+         reset session_replication_role;`,
+      );
+      assert.equal(holds(lawyer, "aal1"), "0");
+      enrol(lawyer);
+      factor(lawyer);
+      assert.equal(holds(lawyer, "aal2"), "1");
+    },
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1907,6 +2117,23 @@ async function optionChecks() {
         createOption("coverage_type", "Synthetic coverage 51").outcome,
         "rate_limited",
       );
+      // The bound counts active options only (security review nit): a
+      // retired one makes room, and restoring it into a full list answers
+      // rate_limited.
+      const retired = sql(
+        "select id from public.credential_type_options where option_kind = 'coverage_type' and label = 'Synthetic coverage 50';",
+      );
+      const change = (retire) =>
+        staffCall(
+          world.config,
+          `select public.staff_change_credential_type_option('${retired}', ${lit(optionVersion(retired))}, 'Synthetic coverage 50', ${retire});`,
+        );
+      assert.equal(change(true), "applied");
+      assert.equal(
+        createOption("coverage_type", "Synthetic coverage 51").outcome,
+        "created",
+      );
+      assert.equal(change(false), "rate_limited");
     },
   );
   await check(
@@ -1960,6 +2187,448 @@ async function optionChecks() {
 }
 
 // ---------------------------------------------------------------------------
+// G: the marketplace go-live (release 6, pass 18a; owner decision register
+// row 38), migration 20261214010000
+// ---------------------------------------------------------------------------
+
+const GO_TAG =
+  "-- DEV-001 release 6 (pass 18a, owner decision register row 38): ";
+const GO_LIVE_LINE = "and public.attorney_marketplace_live(p.id)";
+const GO_SENTENCE =
+  " DEV-001 release 6 (pass 18a, owner decision register row 38): only an attorney who has gone live (attorney_marketplace_listings live: the attorney's own Go live once every requirement is met, until they pause it) is listed or may be requested; the listing is account and profile state, never the attorney's session.";
+
+// Each replaced function and the exact substitution that turns its
+// 20261213010000 body into the go-live one.
+const GO_REPLACED = Object.freeze([
+  ...[
+    ["discovery_attorney_listed", "          "],
+    ["discovery_jurisdiction_listed", "        "],
+    ["discovery_presented_set_filtered", "      "],
+  ].map(([name, indent]) => [
+    name,
+    `${indent}and u.mfa_enrolled_at is not null\n`,
+    `${indent}and u.mfa_enrolled_at is not null\n${indent}${GO_TAG}listed only once the attorney has gone live.\n${indent}${GO_LIVE_LINE}\n`,
+  ]),
+  [
+    "public_attorney_profile",
+    "    and u.mfa_enrolled_at is not null;\n",
+    `    and u.mfa_enrolled_at is not null\n    ${GO_TAG}listed only once the attorney has gone live.\n    ${GO_LIVE_LINE};\n`,
+  ],
+  [
+    "request_create",
+    "    where p.id = v_referral.attorney_id\n      and u.mfa_enrolled_at is not null\n",
+    `    where p.id = v_referral.attorney_id\n      and u.mfa_enrolled_at is not null\n      ${GO_TAG}nor for one who has not gone live or has paused their listing.\n      ${GO_LIVE_LINE}\n`,
+  ],
+]);
+
+const GO_ADDED = Object.freeze(
+  [
+    "attorney_marketplace_activation()",
+    "attorney_marketplace_listing_guard()",
+    "attorney_marketplace_live(uuid)",
+    "attorney_marketplace_requirements(uuid)",
+    "attorney_set_marketplace_listing(text)",
+    "discovery_attorney_listable(uuid,uuid)",
+    "staff_approved_unlisted_attorneys(text)",
+    "staff_attorney_marketplace_listings(uuid[])",
+  ].sort(),
+);
+const GO_API = Object.freeze([
+  "attorney_marketplace_activation()",
+  "attorney_set_marketplace_listing(text)",
+  "staff_approved_unlisted_attorneys(text)",
+  "staff_attorney_marketplace_listings(uuid[])",
+]);
+
+// A synthetic, listable attorney (approved, enrolled, licensed in a
+// jurisdiction with fresh qualifying evidence) in the go-live backfill
+// database, before the go-live migration.
+function goLiveBackfillWorld() {
+  const db = GOLIVE_BACKFILL_DB;
+  const account = () => {
+    const auth = uid();
+    const user = uid();
+    sql(
+      `insert into auth.users (id) values ('${auth}');
+       insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', 'active');`,
+      db,
+    );
+    return { auth, user };
+  };
+  const staff = account();
+  sql(
+    `insert into public.staff_profiles (user_id, staff_state) values ('${staff.user}', 'active');
+     select public.record_deployment_environment('development', null);`,
+    db,
+  );
+  const jurisdiction = uid();
+  sql(
+    `insert into public.jurisdictions (id, code, name, region_type, lifecycle_state) values ('${jurisdiction}', 'SYN_R6G_B', 'Synthetic R6G B', 'synthetic', 'unsupported');
+     insert into public.policy_versions (id, policy_type_code, jurisdiction_id, regulatory_mode_id, version_label, parameters, status, effective_from, development_only)
+       values ('${uid()}', 'eligibility', '${jurisdiction}', null, 'synthetic-eligibility-r6g', ${lit(ELIGIBILITY)}::jsonb, 'draft', now() - interval '1 hour', true);`,
+    db,
+  );
+  const lawyer = (name, enrolled) => {
+    const a = account();
+    const profile = uid();
+    const licence = uid();
+    const evidence = uid();
+    sql(
+      `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${a.user}', 'approved', ${lit(name)}, 7);
+       insert into public.licenses (id, attorney_id, jurisdiction_id, license_number, reported_status) values ('${licence}', '${profile}', '${jurisdiction}', 'SYN-R6G-${profile.slice(0, 8)}', 'synthetic-active');
+       insert into public.verification_evidence (id, jurisdiction_id, source_type, source_reference, retrieved_at, retrieved_by_user_id, evidence_summary, verification_method, discrepancy_flag)
+         values ('${evidence}', '${jurisdiction}', 'synthetic register', 'synthetic entry', now() - interval '1 hour', '${staff.user}', 'synthetic evidence', 'synthetic lookup', false);
+       insert into public.verification_evidence_subjects (verification_evidence_id, license_id) values ('${evidence}', '${licence}');`,
+      db,
+    );
+    if (enrolled) {
+      sql(
+        `begin; select set_config('rosuno.mfa_record', 'on', true) is not null; update public.users set mfa_enrolled_at = statement_timestamp() where id = '${a.user}'; commit;`,
+        db,
+      );
+    }
+    return { ...a, profile, jurisdiction };
+  };
+  return {
+    listed: lawyer("Lst Synthetic", true),
+    unlisted: lawyer("Unl Synthetic", false),
+  };
+}
+
+const goState = (lawyer) =>
+  sql(
+    `select coalesce((select listing_state from public.attorney_marketplace_listings where attorney_id = '${lawyer.profile}'), 'none');`,
+  );
+
+const goCall = (lawyer, action, aal = "aal2") =>
+  as(
+    "authenticated",
+    lawyer.auth,
+    `select public.attorney_set_marketplace_listing(${lit(action)});`,
+    { aal },
+  );
+
+const goRead = (lawyer, aal = "aal2") =>
+  as(
+    "authenticated",
+    lawyer.auth,
+    `select coalesce((select row_to_json(r)::text from public.attorney_marketplace_activation() as r), 'none');`,
+    { aal },
+  );
+
+async function goLiveChecks() {
+  await check(
+    "G-1 the go-live migration: replaced forward exactly discovery_attorney_listed, discovery_jurisdiction_listed, discovery_presented_set_filtered, public_attorney_profile and request_create, each byte-for-byte its 20261213010000 body with only the marked go-live lines, attributes unchanged and its comment the earlier one with the go-live sentence; added exactly the activation relation (row security on, no policy, no API grant) with its guard triggers and eight functions (search_path pg_catalog, pg_temp; the reads and command security definer and executable by authenticated only, the helpers by no API role; discovery_attorney_listable is the earlier listing rule byte-for-byte); and its backfill records live exactly the attorneys listed at the migration (an enrolled listable attorney) and nobody else (an unenrolled one), writing no audit event",
+    () => {
+      const world0 = goLiveBackfillWorld();
+      const db = GOLIVE_BACKFILL_DB;
+      const before = Object.fromEntries(
+        GO_REPLACED.map(([name]) => {
+          const signature = signatureOf(name, db);
+          return [
+            name,
+            {
+              signature,
+              source: decoded(sourceOf(signature, db)),
+              comment: commentOf(signature, db),
+              attributes: sql(
+                `select pg_get_function_result(p.oid) || ':' || p.provolatile::text || ':' || p.prosecdef::text || ':' || coalesce(array_to_string(p.proconfig, ';'), '') || ':' || p.proowner::regrole::text || ':' || coalesce(array_to_string(p.proacl, ';'), '') from pg_proc p where p.oid = 'public.${signature}'::regprocedure;`,
+                db,
+              ),
+            },
+          ];
+        }),
+      );
+      const listedBefore = sql(
+        `select public.discovery_attorney_listed('${world0.listed.profile}', '${world0.listed.jurisdiction}')::text || ':' || public.discovery_attorney_listed('${world0.unlisted.profile}', '${world0.unlisted.jurisdiction}')::text;`,
+        db,
+      );
+      assert.equal(listedBefore, "true:false");
+      const functionsBefore = sql(
+        "select string_agg(p.oid::regprocedure::text, '|' order by 1) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind in ('f', 'p');",
+        db,
+      ).split("|");
+      const events = sql("select count(*) from public.audit_events;", db);
+      applyMigrationsTo(db, state.goliveTail);
+      for (const [name, from, to] of GO_REPLACED) {
+        const was = before[name];
+        assert.equal(was.source.split(from).length - 1, 1, `${name}: one anchor`);
+        assert.equal(
+          decoded(sourceOf(was.signature, db)),
+          was.source.replace(from, to),
+          name,
+        );
+        assert.equal(commentOf(was.signature, db), was.comment + GO_SENTENCE, name);
+        assert.equal(
+          sql(
+            `select pg_get_function_result(p.oid) || ':' || p.provolatile::text || ':' || p.prosecdef::text || ':' || coalesce(array_to_string(p.proconfig, ';'), '') || ':' || p.proowner::regrole::text || ':' || coalesce(array_to_string(p.proacl, ';'), '') from pg_proc p where p.oid = 'public.${was.signature}'::regprocedure;`,
+            db,
+          ),
+          was.attributes,
+          name,
+        );
+      }
+      const functionsAfter = sql(
+        "select string_agg(p.oid::regprocedure::text, '|' order by 1) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind in ('f', 'p');",
+        db,
+      ).split("|");
+      const had = new Set(functionsBefore);
+      assert.deepEqual(
+        functionsAfter
+          .filter((f) => !had.has(f))
+          .map((f) => f.replace(/^public\./, ""))
+          .sort(),
+        GO_ADDED,
+      );
+      for (const signature of GO_ADDED) {
+        const [config, definer] = sql(
+          `select coalesce(array_to_string(p.proconfig, ';'), '') || '|' || p.prosecdef::text from pg_proc p where p.oid = 'public.${signature}'::regprocedure;`,
+          db,
+        ).split("|");
+        assert.equal(config.split(";")[0], "search_path=pg_catalog, pg_temp", signature);
+        const api = GO_API.includes(signature);
+        assert.equal(definer, api ? "true" : "false", signature);
+        assert.equal(executors(signature, db), api ? "authenticated" : "", signature);
+        assert.match(commentOf(signature, db), /^DEV-001 release 6 \(pass 18a/);
+      }
+      assert.equal(
+        decoded(sourceOf("discovery_attorney_listable(uuid,uuid)", db)),
+        before.discovery_attorney_listed.source,
+      );
+      assert.equal(
+        sql(
+          "select relrowsecurity::text || ':' || (select count(*) from pg_policies where tablename = 'attorney_marketplace_listings')::text || ':' || coalesce((select string_agg(grantee || '.' || privilege_type, ',') from information_schema.role_table_grants where table_name = 'attorney_marketplace_listings' and grantee in ('anon', 'authenticated', 'service_role', 'PUBLIC')), '') from pg_class where oid = 'public.attorney_marketplace_listings'::regclass;",
+          db,
+        ),
+        "true:0:",
+      );
+      assert.equal(
+        sql(
+          `select coalesce(string_agg(attorney_id::text || ':' || listing_state, ','), '') from public.attorney_marketplace_listings;`,
+          db,
+        ),
+        `${world0.listed.profile}:live`,
+      );
+      assert.equal(
+        sql(
+          `select public.discovery_attorney_listed('${world0.listed.profile}', '${world0.listed.jurisdiction}')::text;`,
+          db,
+        ),
+        "true",
+        "the listed attorney stays listed",
+      );
+      assert.equal(sql("select count(*) from public.audit_events;", db), events);
+      return { replaced: GO_REPLACED.length, added: GO_ADDED.length };
+    },
+  );
+  world.gol = attorney("Gol Synthetic", "approved", { live: false });
+  enrol(world.gol);
+  world.nrd = attorney("Nrd Synthetic", "approved", { live: false });
+  enrol(world.nrd);
+  world.goApplicant = attorney("Gap Synthetic", "applicant");
+  enrol(world.goApplicant);
+  world.verifier = staffMember(["manage_attorney_verification"]);
+  factor(world.verifier);
+  enrol(world.verifier);
+  await check(
+    "G-2 an approved, enrolled, licensed, eligible, priced and available attorney who has not gone live is listed nowhere (discovery, the public profile, the presented set, the booking starts and the card read), and their readiness read answers not_live and ready, with the jurisdiction listable and none listed",
+    () => {
+      assert.deepEqual(listed(world.gol), {
+        listed: "false",
+        profile: "0",
+        presented: "0",
+        starts: "0",
+        cards: "0",
+      });
+      const read = JSON.parse(goRead(world.gol));
+      assert.equal(read.listing_state, "not_live");
+      assert.equal(read.listing_changed_at, null);
+      assert.equal(read.profile_state, "approved");
+      assert.equal(read.two_step_enrolled, true);
+      assert.equal(read.name_presentable, true);
+      assert.deepEqual(read.listable_jurisdictions, [world.A]);
+      assert.deepEqual(read.listed_jurisdictions, []);
+      assert.equal(read.current_offers, 1);
+      assert.equal(read.weekly_rules, 7);
+      assert.equal(read.ready, true);
+      assert.equal(goState(world.gol), "none");
+      return read;
+    },
+  );
+  await check(
+    "G-3 going live is refused until ready and below aal2: at aal1 (denied), for an applicant (denied), an unknown action (invalid), and while the attorney has no current offer or no active weekly rule (not_ready, with the readiness read naming each), each writing nothing; pausing before ever going live is unchanged",
+    () => {
+      const events = () =>
+        sql(
+          "select count(*) from public.audit_events where action_code = 'attorney_marketplace_listing_changed';",
+        );
+      const count = events();
+      assert.equal(goCall(world.gol, "go_live", "aal1"), "denied");
+      assert.equal(goCall(world.goApplicant, "go_live"), "denied");
+      assert.equal(goCall(world.gol, "launch"), "invalid");
+      assert.equal(goCall(world.gol, "pause"), "unchanged");
+      sql(
+        `update public.attorney_consultation_offers set withdrawn_at = now() where attorney_id = '${world.nrd.profile}' and withdrawn_at is null;`,
+      );
+      let read = JSON.parse(goRead(world.nrd));
+      assert.equal(read.current_offers, 0);
+      assert.equal(read.ready, false);
+      assert.equal(goCall(world.nrd, "go_live"), "not_ready");
+      sql(
+        `insert into public.attorney_consultation_offers (attorney_id, modality, duration_minutes, listed_price_minor, currency_code) values ('${world.nrd.profile}', ${lit(VIDEO)}, 45, 7000, 'XTS');
+         update public.availability_rules set active = false where attorney_id = '${world.nrd.profile}';`,
+      );
+      read = JSON.parse(goRead(world.nrd));
+      assert.equal(read.current_offers, 1);
+      assert.equal(read.weekly_rules, 0);
+      assert.equal(read.ready, false);
+      assert.equal(goCall(world.nrd, "go_live"), "not_ready");
+      assert.equal(goState(world.nrd), "none");
+      assert.equal(goState(world.gol), "none");
+      assert.equal(events(), count);
+      assert.equal(goRead(world.nrd, "aal1"), "none", "an enrolled account reads nothing at aal1");
+    },
+  );
+  await check(
+    "G-4 going live at aal2 once ready lists the attorney (live, one audit event with the state before and after), with no attorney session afterwards (anonymous reads), a referral to them is created, and going live again is unchanged",
+    () => {
+      assert.equal(goCall(world.gol, "go_live"), "live");
+      assert.equal(goState(world.gol), "live");
+      assert.equal(
+        sql(
+          `select actor_type || ':' || resource_type || ':' || resource_id::text || ':' || coalesce(before_snapshot ->> 'listing_state', 'null') || ':' || (after_snapshot ->> 'listing_state') from public.audit_events where action_code = 'attorney_marketplace_listing_changed' and actor_user_id = '${world.gol.user}';`,
+        ),
+        `attorney:attorney_profile:${world.gol.profile}:null:live`,
+      );
+      const now = listed(world.gol);
+      assert.equal(now.listed, "true");
+      assert.equal(now.profile, "1");
+      assert.equal(now.presented, "1");
+      assert.ok(Number(now.starts) > 0);
+      assert.equal(now.cards, "1");
+      const read = JSON.parse(goRead(world.gol));
+      assert.equal(read.listing_state, "live");
+      assert.deepEqual(read.listed_jurisdictions, [world.A]);
+      world.goClient = newClient();
+      assert.equal(
+        as(
+          "authenticated",
+          world.goClient.auth,
+          `select outcome from public.referral_create_filtered('${world.goClient.intake}', '${world.gol.profile}', '${world.A}', null, 'scheduled', 'any', 1, null, null, null);`,
+        ),
+        "created",
+      );
+      assert.equal(goCall(world.gol, "go_live"), "unchanged");
+      return now;
+    },
+  );
+  await check(
+    "G-5 pausing removes the listing at once (paused, audited) and a Request on a Referral made while live answers not_available (not_listed) and writes nothing; going live again lists the attorney again",
+    () => {
+      assert.equal(goCall(world.gol, "pause"), "paused");
+      assert.equal(goState(world.gol), "paused");
+      assert.deepEqual(listed(world.gol), {
+        listed: "false",
+        profile: "0",
+        presented: "0",
+        starts: "0",
+        cards: "0",
+      });
+      const referral = sql(
+        `select id from public.referrals where intake_id = '${world.goClient.intake}' and attorney_id = '${world.gol.profile}';`,
+      );
+      const counts = evidenceCounts();
+      assert.equal(
+        as(
+          "authenticated",
+          world.goClient.auth,
+          `select outcome || '|' || coalesce(problem, '') from public.request_create('${referral}', 'instant', ${lit(VIDEO)}, 30, null, null);`,
+        ),
+        "not_available|not_listed",
+      );
+      assert.deepEqual(evidenceCounts(), counts);
+      assert.equal(JSON.parse(goRead(world.gol)).listing_state, "paused");
+      assert.equal(goCall(world.gol, "go_live"), "live");
+      assert.equal(listed(world.gol).listed, "true");
+      assert.equal(
+        sql(
+          `select count(*) from public.audit_events where action_code = 'attorney_marketplace_listing_changed' and actor_user_id = '${world.gol.user}';`,
+        ),
+        "3",
+      );
+    },
+  );
+  await check(
+    "G-6 the staff reads: a global verifier at aal2 reads each attorney's state and the approved attorneys listed nowhere (the unready one, not the live one; by name text too); at aal1, without the capability, as an attorney or a client they answer nothing; anon and service_role cannot execute them",
+    () => {
+      // Each answer carries a prefix, so an empty answer is not read as the
+      // session lines' output.
+      const at = (account, statement, aal = "aal2") =>
+        as("authenticated", account.auth, statement, { aal }).replace(/^r:/, "");
+      const states = `select 'r:' || coalesce(string_agg(attorney_id::text || ':' || listing_state, ',' order by attorney_id), '') from public.staff_attorney_marketplace_listings(array['${world.gol.profile}', '${world.nrd.profile}']::uuid[]);`;
+      const expected = [
+        `${world.gol.profile}:live`,
+        `${world.nrd.profile}:not_live`,
+      ]
+        .sort()
+        .join(",");
+      assert.equal(at(world.verifier, states), expected);
+      const unlisted = (name) =>
+        `select 'r:' || coalesce(string_agg(attorney_id::text, ',' order by attorney_id), '') from public.staff_approved_unlisted_attorneys(${lit(name)});`;
+      const all = at(world.verifier, unlisted(null)).split(",");
+      assert.ok(all.includes(world.nrd.profile));
+      assert.ok(!all.includes(world.gol.profile));
+      assert.equal(at(world.verifier, unlisted("nrd synth")), world.nrd.profile);
+      assert.equal(at(world.verifier, states, "aal1"), "");
+      assert.equal(at(world.verifier, unlisted(null), "aal1"), "");
+      assert.equal(at(world.other, states), "");
+      assert.equal(at(world.gol, states), "");
+      assert.equal(at(world.goClient, unlisted(null)), "");
+      for (const role of ["anon", "service_role"]) {
+        assert.equal(as(role, null, states), "ERROR 42501", role);
+        assert.equal(as(role, null, unlisted(null)), "ERROR 42501", role);
+        assert.equal(
+          as(role, null, "select public.attorney_set_marketplace_listing('go_live');"),
+          "ERROR 42501",
+          role,
+        );
+        assert.equal(
+          as(role, null, "select count(*) from public.attorney_marketplace_activation();"),
+          "ERROR 42501",
+          role,
+        );
+      }
+    },
+  );
+  await check(
+    "G-7 the activation relation: no API role reads or writes it (authenticated and service_role 42501); for the owner a delete or truncate fails and a row keeps its attorney (55000)",
+    () => {
+      for (const role of ["authenticated", "service_role"]) {
+        assert.equal(
+          as(role, role === "authenticated" ? world.gol.auth : null, "select count(*) from public.attorney_marketplace_listings;"),
+          "ERROR 42501",
+          role,
+        );
+      }
+      assert.equal(
+        ownerError(
+          `delete from public.attorney_marketplace_listings where attorney_id = '${world.gol.profile}';`,
+        ),
+        "55000",
+      );
+      assert.equal(ownerError("truncate public.attorney_marketplace_listings;"), "55000");
+      assert.equal(
+        ownerError(
+          `update public.attorney_marketplace_listings set attorney_id = '${world.nrd.profile}' where attorney_id = '${world.gol.profile}';`,
+        ),
+        "55000",
+      );
+      assert.equal(goState(world.gol), "live");
+    },
+  );
+}
+
+// ---------------------------------------------------------------------------
 
 async function main() {
   try {
@@ -1974,6 +2643,7 @@ async function main() {
     await listingChecks();
     await backfillChecks();
     await optionChecks();
+    await goLiveChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;

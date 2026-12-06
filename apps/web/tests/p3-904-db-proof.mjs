@@ -795,11 +795,21 @@ const AREA_OFF = uid();
 let GRANTOR = null;
 const POLICY_A = uid();
 
+// DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration 20261213010000
+// as corrected after the security review of 98fd9f1): every synthetic account
+// here has enrolled a second factor, recorded once in users.mfa_enrolled_at
+// (where the database already has that column; under the recording flag its
+// guard requires), so an attorney's verified write records nothing more and
+// the audit trail each check counts is as before.
+const ENROLLED = (user) =>
+  `do $enrolled$ begin if exists (select 1 from pg_attribute where attrelid = 'public.users'::regclass and attname = 'mfa_enrolled_at' and not attisdropped) then perform set_config('rosuno.mfa_record', 'on', true); update public.users set mfa_enrolled_at = statement_timestamp() where id = '${user}'; end if; end $enrolled$;`;
+
 function newAccount(accountState = "active") {
   const auth = uid();
   const user = uid();
   sql(`insert into auth.users (id) values ('${auth}');
-       insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', '${accountState}');`);
+       insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', '${accountState}');
+       ${ENROLLED(user)}`);
   return { auth, user };
 }
 
