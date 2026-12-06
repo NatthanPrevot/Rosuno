@@ -391,8 +391,11 @@ test("P17A-3. every GET form is the shared AppForm (next/form, never prefetched,
   // account strip's). DEV-001 release 6 (pass 17c1) re-pin: and the staff
   // jurisdiction panel's Add all US states, and the credential option
   // lists' rename, up, down, retire or restore, add and one-click suggestion
-  // (seven more server-action submits).
-  assert.equal(shared, 144);
+  // (seven more server-action submits). DEV-001 release 6 (pass 18a)
+  // re-pin: and Go live and the studio's Remove photo; the profile editor's
+  // Save and the photo panel's Upload and Remove are gone with them (the
+  // studio saves through the section's Continue or its one Save changes).
+  assert.equal(shared, 143);
   assert.doesNotMatch(
     flat(read("app/client/requests/new/page.tsx")),
     /<ChoiceForm\b|type="submit"/,

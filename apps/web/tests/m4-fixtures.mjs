@@ -764,6 +764,51 @@ export function staffReadsFor(world, authId) {
         })),
       );
     },
+    // DEV-001 release 6 (pass 18a): the approved profiles listed nowhere and
+    // the activation state, for a global verifier only (the database's own
+    // rule); a synthetic world lists nobody unless a profile carries
+    // listed: true, and its activation state is listing_state (else
+    // not_live).
+    unlistedApproved: async (name) => {
+      world.calls.push("unlistedApproved");
+      if (!predicate(world, authId, null)) {
+        return rows([]);
+      }
+      return rows(
+        world.attorney_profiles
+          .filter(
+            (p) =>
+              p.profile_state === "approved" &&
+              p.listed !== true &&
+              !ownsAttorney(world, authId, p.id) &&
+              (name == null ||
+                (p.display_name ?? "")
+                  .toLowerCase()
+                  .includes(name.toLowerCase())),
+          )
+          .map((p) => ({
+            attorney_id: p.id,
+            display_name: p.display_name ?? null,
+            updated_at: p.updated_at,
+            listing_state: p.listing_state ?? "not_live",
+          })),
+      );
+    },
+    marketplaceListings: async (ids) => {
+      world.calls.push(`marketplaceListings:${ids.length}`);
+      if (!predicate(world, authId, null)) {
+        return rows([]);
+      }
+      return rows(
+        world.attorney_profiles
+          .filter((p) => ids.includes(p.id) && !ownsAttorney(world, authId, p.id))
+          .map((p) => ({
+            attorney_id: p.id,
+            listing_state: p.listing_state ?? "not_live",
+            listing_changed_at: null,
+          })),
+      );
+    },
     recordById: async (kind, id) => {
       const table = RECORD_TABLE[kind];
       return rows(

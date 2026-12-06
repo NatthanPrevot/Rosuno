@@ -387,39 +387,58 @@ const FACTS = Object.freeze({
 });
 
 test("15C-4. 'Name shown to clients' starts from the account's own name when none is saved (the applicant's to change, saved only with the form), the editor says it holds unsaved changes, and About you offers 'Save and continue'; a saved name is never replaced", async () => {
-  const { ProfileEditor } = await load("app/attorney/professional/forms.tsx", {
-    "./actions.ts": ACTIONS_STUB,
-  });
+  // DEV-001 release 6 (pass 18a) re-pin, equally strict: the name lives in
+  // Personal information (the studio shows it, never sends it), prefilled
+  // from the account's own name until one is saved, never replacing a saved
+  // name; About you (the profile studio) has no Save or "Save and
+  // continue" of its own: the section's Continue saves it.
+  const { PersonalDetailsForm } = await load(
+    "app/attorney/professional/forms.tsx",
+    { "./actions.ts": ACTIONS_STUB },
+  );
   const render = (props) =>
     renderToStaticMarkup(
-      createElement(ProfileEditor, {
+      createElement(PersonalDetailsForm, {
         displayName: "",
-        headline: "",
-        bio: "",
         yearsExperience: "",
-        yearsEditable: true,
-        facts: FACTS,
+        suggestedName: null,
         ...props,
       }),
     );
-  const prefilled = render({
-    suggestedName: "Synthetic Member",
-    continueHref: "/attorney/professional?step=review",
-  });
+  const prefilled = render({ suggestedName: "Synthetic Member" });
   assert.match(prefilled, /name="display_name"[^>]*value="Synthetic Member"/);
   assert.ok(prefilled.includes("From your account."));
-  assert.ok(prefilled.includes('data-unsaved="true"'));
-  assert.ok(prefilled.includes("Save and continue"));
-  assert.ok(prefilled.includes("Unsaved changes"));
-  // A saved name stays as saved; nothing to save, nothing marked.
   const saved = render({
     displayName: "Synthetic Attorney",
     suggestedName: "Synthetic Member",
   });
   assert.match(saved, /name="display_name"[^>]*value="Synthetic Attorney"/);
   assert.equal(saved.includes("Synthetic Member"), false);
-  assert.equal(saved.includes("data-unsaved"), false);
-  assert.equal(saved.includes("Save and continue"), false);
+  const { ProfileStudio } = await load(
+    "app/attorney/professional/profile-studio.tsx",
+    { "./actions.ts": ACTIONS_STUB },
+  );
+  const studio = renderToStaticMarkup(
+    createElement(ProfileStudio, {
+      mode: "application",
+      facts: FACTS,
+      displayName: "Synthetic Attorney",
+      yearsExperience: "7",
+      headline: "",
+      bio: "",
+      nameEditable: false,
+      detailsEditable: true,
+      photo: { status: "unavailable" },
+      practiceHref: "/attorney/professional?section=practice-areas",
+      personalHref: "/attorney/professional?section=personal",
+      testEnvironment: false,
+    }),
+  );
+  assert.equal(studio.includes("Save and continue"), false);
+  assert.equal(studio.includes("Save changes"), false);
+  assert.equal(studio.includes('name="display_name"'), false);
+  assert.ok(studio.includes("Saved when you continue."));
+  assert.ok(studio.includes("Synthetic Attorney · 7 years in practice"));
   // The wizard hands over the account's own name and email address from the
   // centralized standing, and shows the account on the review step.
   const page = codeOf(read("app/attorney/professional/page.tsx"));
@@ -441,7 +460,9 @@ test("15C-4. 'Name shown to clients' starts from the account's own name when non
     ),
   );
   assert.ok(page.includes("suggestedName={suggestedName}"));
-  assert.ok(page.includes("`${account.name} · ${account.email}`"));
+  // DEV-001 release 6 (pass 18a) re-pin: the account is shown in Personal
+  // information (the review summarises the sections only).
+  assert.ok(page.includes('{account?.email ?? "Can\'t be shown right now"}'));
   assert.ok(page.includes('<SectionAutosave scopeId="application-section" />'));
   assert.equal(page.includes("GuardedContinue"), false);
   assert.ok(
@@ -693,9 +714,11 @@ test("15C-6. a draft in a waitlisted jurisdiction is flagged before submission (
   // The steps warn before submission and offer no submit button meanwhile.
   const page = codeOf(read("app/attorney/professional/page.tsx"));
   assert.ok(page.includes("const waitlisted = waitlistedDraftsOf(areas);"));
+  // DEV-001 release 6 (pass 18a) re-pin: after the exact missing items, a
+  // waitlisted draft warns instead of the submit button.
   assert.ok(
     page.includes(
-      "{waitlisted.length > 0 ? (\n                <WaitlistWarning drafts={waitlisted} review />",
+      ") : waitlisted.length > 0 ? (\n              <WaitlistWarning drafts={waitlisted} review />",
     ),
   );
   const cards = codeOf(read("app/attorney/practice-areas/cards.tsx"));
@@ -715,64 +738,69 @@ test("15C-6. a draft in a waitlisted jurisdiction is flagged before submission (
   assert.ok(forms.includes("{sub.approvalRequired && !applicant ? ("));
 });
 
-test("15C-7. the status hub shows nothing as Locked to an applicant: weekly hours can be set now, fees open after approval with the plain reason", () => {
+test("15C-7. the status hub shows nothing as Locked to an applicant: weekly hours can be set now, fees open after approval with the plain reason", async () => {
+  // DEV-001 release 6 (pass 18a) re-pin, equally strict: the hub's
+  // checklist (one model for the applicant workspace and the Overview).
+  // Fees are "with Rosuno" only where the offer read itself answers no
+  // options for the stage, never by the page's own rule; weekly hours are
+  // always the attorney's, with their link; both are offered at every stage.
   const page = codeOf(read("app/attorney/application/page.tsx"));
-  // DEV-001 release 5 (pass 16b) re-pin: "Locked" appears only where the
-  // server's own answer refuses (the professional setup's details not
-  // editable at the stage; the offer read answering no options for the
-  // stage), never for weekly hours and never by the page's own rule.
-  assert.equal(page.match(/>Locked</g)?.length, 2);
-  assert.ok(
-    page.includes(
-      ") : ready.detailsEditable ? (\n        <ProfileEditor\n          host\n          prepare",
-    ),
-  );
-  assert.ok(
-    page.includes(
-      ') : offers.options === null ? (\n              <StatusPill tone="neutral">Locked</StatusPill>',
-    ),
-  );
-  // DEV-001 release 5 (owner decision register row 31): fees can be
-  // prepared before approval and are shown to nobody until the profile is
-  // listed; the card says exactly that and offers "Set fees" at every stage.
-  assert.equal(page.includes("Fees after approval"), false);
-  assert.equal(
-    page.includes("Fees can be set once Rosuno approves your application."),
-    false,
-  );
-  assert.ok(
-    page.includes(
-      "Available now: shown to clients only once you're approved and listed.",
-    ),
-  );
-  // DEV-001 release 5 (pass 16b): the setup card once approved; before
-  // that "Prepare your profile" offers fees at every stage the offer read
-  // answers.
-  assert.ok(
-    page.includes(
-      '!feesDone ? (\n                  <Action href="/attorney/offers">Set fees</Action>',
-    ),
-  );
-  assert.ok(
-    page.includes(
-      '<Action href="/attorney/offers">\n                {feesDone ? "Review" : "Set fees"}\n              </Action>',
-    ),
-  );
   assert.ok(page.includes("resolveAttorneyOffers(OFFER_SOURCES),"));
   assert.ok(
     page.includes("resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES),"),
   );
-  assert.ok(
-    page.includes(
-      '!hoursDone ? (\n                  <Action href="/attorney/schedule">Add hours</Action>',
-    ),
+  assert.ok(page.includes("checklistFromReads({"));
+  assert.equal(page.includes(">Locked<"), false);
+  assert.equal(page.includes("Fees after approval"), false);
+  const { feesFactOf } = await import("../src/presentation/activation-facts.ts");
+  assert.equal(feesFactOf(null), null);
+  assert.equal(feesFactOf({ status: "unavailable" }), null);
+  assert.equal(
+    feesFactOf({ status: "ready", options: null, current: [] }),
+    "locked",
   );
-  assert.ok(
-    page.includes(
-      '<Action href="/attorney/schedule">\n              {hoursDone ? "Review" : "Add hours"}\n            </Action>',
-    ),
+  assert.equal(
+    feesFactOf({ status: "ready", options: {}, current: [] }),
+    "not-set",
   );
+  assert.equal(
+    feesFactOf({ status: "ready", options: {}, current: [{}] }),
+    "set",
+  );
+  const { checklistOf } = await import("../src/application/activation-checklist.ts");
+  const facts = (overrides) => ({
+    stage: "under-review",
+    informationItems: [],
+    profileHref: "/attorney/professional?section=about",
+    photoHref: "/attorney/professional?section=about&tab=photo",
+    profile: { name: true, headline: true, bio: true },
+    photo: "published",
+    fees: "not-set",
+    hours: false,
+    twoStep: "on",
+    configuredPending: 0,
+    verification: null,
+    practiceAreas: null,
+    activation: null,
+    jurisdictionName: () => "Synthetic State",
+    ...overrides,
+  });
+  const item = (list, key) => list.items.find((entry) => entry.key === key);
+  const open = checklistOf(facts({}));
+  assert.deepEqual(
+    [item(open, "fees").group, item(open, "fees").href],
+    ["you", "/attorney/offers"],
+  );
+  assert.deepEqual(
+    [item(open, "hours").group, item(open, "hours").href],
+    ["you", "/attorney/schedule"],
+  );
+  const locked = checklistOf(facts({ fees: "locked" }));
+  assert.equal(item(locked, "fees").group, "rosuno");
+  assert.equal(item(locked, "fees").href, null);
+  assert.equal(item(locked, "hours").group, "you");
 });
+
 
 test("15C-8. the information request offers only what the applicant can act on today; staff see jurisdictions by name", () => {
   const asks = informationAsksOf([
@@ -843,7 +871,8 @@ test("15C-9. the public profile (page and dialog) and the profile editor's previ
   const screen = codeOf(
     read("app/(public)/attorneys/[attorney]/profile-screen.tsx"),
   );
-  const editor = codeOf(read("app/attorney/professional/forms.tsx"));
+  // DEV-001 release 6 (pass 18a) re-pin: the editor is the profile studio.
+  const editor = codeOf(read("app/attorney/professional/profile-studio.tsx"));
   // DEV-001 release 6 (pass 17b2) re-pin: the profile screen moved into the
   // app/(public) route group (its address unchanged), one directory deeper.
   for (const [source, from] of [

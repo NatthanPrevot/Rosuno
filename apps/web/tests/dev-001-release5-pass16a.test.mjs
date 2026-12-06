@@ -671,11 +671,17 @@ test("R5-7. under review the headline and biography are saved with the recorded 
     auditsOf(w, "attorney_profile_details_revised")[0].reason_code,
     "presentation_only",
   );
-  const forms = codeOf(read("app/attorney/professional/forms.tsx"));
-  assert.ok(forms.includes("props.nameEditable === false ? ("));
+  // DEV-001 release 6 (pass 18a) re-pin: the profile studio shows the name
+  // (never sends it unless it is the attorney's to change here) and, once
+  // sent, says it is kept as submitted.
+  const studio = codeOf(read("app/attorney/professional/profile-studio.tsx"));
+  assert.ok(studio.includes("{nameEditable ? ("));
   assert.ok(
-    forms.includes(
-      "Your name stays as submitted while Rosuno reviews your application.",
+    studio.includes("Kept as submitted while Rosuno reviews your application."),
+  );
+  assert.ok(
+    codeOf(read("app/attorney/professional/page.tsx")).includes(
+      'personalHref={view.editable ? sectionHref("personal") : null}',
     ),
   );
 });
@@ -802,14 +808,23 @@ test("R5-9. fees before approval: the offers page and the status hub say they ar
   assert.ok(
     offers.includes('<Alert tone="information" title="Prepare your fees now">'),
   );
+  // DEV-001 release 6 (pass 18a) re-pin, equally strict: the status hub's
+  // checklist offers fees and hours at every stage, says booking needs them,
+  // and keeps Talk Now optional until the attorney is live.
   const status = codeOf(read("app/attorney/application/page.tsx"));
-  assert.ok(status.includes('{approved ? "Off" : "Not available yet"}'));
+  assert.ok(status.includes("<ActivationPanel"));
+  const checklist = codeOf(read("src/application/activation-checklist.ts"));
+  assert.ok(checklist.includes('"Optional: available once you\'re live."'));
   assert.ok(
-    status.includes(
-      "Needs an approved application, verification, eligibility and setup.",
+    checklist.includes(
+      '"Fees and weekly hours are set: clients can book you once you\'re live."',
     ),
   );
-  assert.ok(status.includes('{approved ? "To do" : "Can be prepared now"}'));
+  assert.ok(
+    checklist.includes(
+      '"Not shown to clients: your application must be approved first."',
+    ),
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -1047,7 +1062,13 @@ test("R5-14. after approval a licence or policy staff haven't checked is marked 
       "{view.insurance .filter((record) => record.editable) .map((record) => ( <Disclosure key={record.id} summary={`Edit ${record.carrierName} · ${record.jurisdiction}`} > <InsuranceForm jurisdictions={view.jurisdictions} currencies={currencyOptions()} record={record} />",
     ),
   );
-  assert.ok(page.includes("{listingGapsOf(readiness).map((gap, index) => {"));
+  // DEV-001 release 6 (pass 18a) re-pin: the listing gaps (the paused fact
+  // among them) are worded by the activation facts from the readiness read.
+  assert.ok(
+    codeOf(read("src/presentation/activation-facts.ts")).includes(
+      "for (const gap of listingGapsOf(row)) {",
+    ),
+  );
   assert.doesNotMatch(page, /paused=\{/);
   assert.deepEqual(READINESS_COLUMNS.slice(0, 3), [
     "jurisdiction_id",

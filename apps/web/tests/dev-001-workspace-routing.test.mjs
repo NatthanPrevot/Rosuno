@@ -1298,18 +1298,21 @@ export const ATTORNEY_PROFESSIONAL_SOURCES = UNUSABLE;
 export const PRACTICE_AREA_SOURCES = UNUSABLE;
 export const OFFER_SOURCES = UNUSABLE;
 export const ATTORNEY_SCHEDULE_SOURCES = UNUSABLE;
-// DEV-001 release 5 (pass 16b): the photo, read for "Prepare your profile"
-// only once the professional setup answered (never here).
+// DEV-001 release 5 (pass 16b): the photo, read only once the professional
+// setup answered (never here).
 export const ATTORNEY_PHOTO_SOURCES = UNUSABLE;
+// DEV-001 release 6 (pass 18a): the activation read, unusable here (the
+// checklist then says listing can't be checked, and offers no Go live).
+export const ACTIVATION_SOURCES = Object.freeze({ port: async () => null });
 `,
 );
-// DEV-001 release 5 (pass 16b): the profile editor and photo panel of
-// "Prepare your profile" are drawn only once the professional setup answers,
-// which it never does here; the stand-ins say so if they ever are.
+// DEV-001 release 6 (pass 18a): Go live and Pause are offered only where
+// the activation read allows it, which it never does here; the stand-ins
+// say so if they ever are.
 statusWrite(
-  "professional-forms.mjs",
-  `export function ProfileEditor() { throw new Error("not reached"); }
-export function PhotoPanel() { throw new Error("not reached"); }
+  "activation-form.mjs",
+  `export function GoLiveForm() { throw new Error("not reached"); }
+export function PauseListingForm() { throw new Error("not reached"); }
 `,
 );
 statusWrite(
@@ -1346,6 +1349,24 @@ for (const [name, path] of [
     }),
   );
 }
+// DEV-001 release 6 (pass 18a): the activation panel, drawn for real.
+statusWrite(
+  "activation-panel.mjs",
+  relink(
+    transpile(
+      read("src/presentation/activation-panel.tsx"),
+      "src/presentation/activation-panel.tsx",
+    ),
+    {
+      "react/jsx-runtime": jsxRuntime,
+      "./design-system.tsx": statusTarget("design-system.mjs"),
+      "../application/activation-checklist.ts": new URL(
+        "src/application/activation-checklist.ts",
+        appRoot,
+      ).href,
+    },
+  ),
+);
 statusWrite(
   "local-time.mjs",
   relink(
@@ -1382,6 +1403,12 @@ statusWrite(
       "../../../src/application/consultation-offers.ts": real(
         "src/application/consultation-offers.ts",
       ),
+      "../../../src/application/information-request-items.ts": real(
+        "src/application/information-request-items.ts",
+      ),
+      "../../../src/application/marketplace-activation.ts": real(
+        "src/application/marketplace-activation.ts",
+      ),
       "../../../src/application/practice-areas.ts": real(
         "src/application/practice-areas.ts",
       ),
@@ -1398,6 +1425,8 @@ statusWrite(
         statusTarget("wiring.mjs"),
       "../../../src/infrastructure/professional/practice-area-adapter.ts":
         statusTarget("wiring.mjs"),
+      "../../../src/infrastructure/professional/marketplace-activation-adapter.ts":
+        statusTarget("wiring.mjs"),
       "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts":
         statusTarget("wiring.mjs"),
       "../../../src/presentation/applicant-frame.tsx": statusTarget(
@@ -1413,11 +1442,14 @@ statusWrite(
       "../../../src/presentation/practice-area-labels.ts": real(
         "src/presentation/practice-area-labels.ts",
       ),
-      "../../../src/presentation/preview-facts.ts": real(
-        "src/presentation/preview-facts.ts",
+      "../../../src/presentation/activation-facts.ts": real(
+        "src/presentation/activation-facts.ts",
+      ),
+      "../../../src/presentation/activation-panel.tsx": statusTarget(
+        "activation-panel.mjs",
       ),
       "../../account/gate.ts": statusTarget("gate.mjs"),
-      "../professional/forms.tsx": statusTarget("professional-forms.mjs"),
+      "../activation-form.tsx": statusTarget("activation-form.mjs"),
     },
   ),
 );
@@ -1456,7 +1488,8 @@ test("DWR-13. the application status page: each stage is a coherent attorney pag
     },
     under_review: {
       title: "Application under review",
-      primary: "/attorney/professional",
+      // DEV-001 release 6 (pass 18a) re-pin: the sent application's review.
+      primary: "/attorney/professional?section=review",
     },
     // DEV-001 pass 7 (O1): the approved application opens the Overview.
     approved: { title: "Application approved", primary: "/attorney/dashboard" },
@@ -1486,29 +1519,28 @@ test("DWR-13. the application status page: each stage is a coherent attorney pag
       state,
     );
     assert.equal(page.html.includes("w-app"), false, state);
-    // DEV-001 release 5 (pass 16b) re-pin: before approval the setup card
-    // is "Prepare your profile" (after the cards), and Talk Now is the
-    // fourth card; once approved, as before.
+    // DEV-001 release 6 (pass 18a) re-pin, equally strict: the activation
+    // panel first (its state, the listing and booking lines, the items by
+    // who acts), then the application's three cards; fees, hours and Talk
+    // Now are the panel's items.
     let at = -1;
-    for (const card of state === "approved"
-      ? [
-          "1 · Application",
-          "2 · Verification",
-          "3 · Practice areas",
-          "4 · Setup",
-          "5 · Talk Now",
-        ]
-      : [
-          "1 · Application",
-          "2 · Verification",
-          "3 · Practice areas",
-          "4 · Talk Now",
-          "Prepare your profile What clients will see once you&#x27;re listed",
-        ]) {
-      const next = page.text.indexOf(card);
+    for (const card of [
+      "Marketplace activation",
+      "Public listing",
+      "Consultation booking",
+      "From you",
+      "1 · Application",
+      "2 · Verification",
+      "3 · Practice areas",
+    ]) {
+      const next = page.text.indexOf(card, at + 1);
       assert.ok(next > at, `${state}: ${card}`);
       at = next;
     }
+    assert.ok(
+      page.html.includes('<h2 class="h4 rz-ap-detailsh">Your application</h2>'),
+      state,
+    );
     assert.ok(
       page.text.includes(
         "Your licences and insurance can&#x27;t be shown right now.",
@@ -1524,16 +1556,24 @@ test("DWR-13. the application status page: each stage is a coherent attorney pag
     // plainly that they open after approval.
     assert.equal(page.text.includes("Locked"), false, state);
     // DEV-001 release 5 (owner decision register row 31): fees can be
-    // prepared before approval (shown to nobody until listed): the setup
-    // card says so before approval, and offers "Set fees" at every stage.
-    // DEV-001 pass 16b re-pin: before approval in "Prepare your profile",
-    // which says it isn't shown to clients yet.
+    // prepared before approval and are offered at every stage. DEV-001
+    // release 6 (pass 18a) re-pin: the listing line says why nobody sees the
+    // profile before approval, and that listing can't be checked when the
+    // activation read can't be made.
     assert.equal(page.text.includes("Fees after approval"), false, state);
     assert.equal(
-      page.text.includes("Not shown to clients yet"),
+      page.text.includes(
+        "Not shown to clients: your application must be approved first.",
+      ),
       state !== "approved",
       state,
     );
+    assert.equal(
+      page.text.includes("Whether you can be listed can&#x27;t be checked right now."),
+      state === "approved",
+      state,
+    );
+    assert.equal(page.text.includes("Go live"), false, state);
     assert.ok(page.hrefs.includes("/attorney/offers"), state);
     assert.ok(page.hrefs.includes(expected.primary), state);
     assert.ok(
@@ -1561,13 +1601,19 @@ test("DWR-13. the application status page: each stage is a coherent attorney pag
   });
   assert.ok(info.html.startsWith(FRAME));
   assert.ok(info.text.includes("More information needed"));
-  assert.ok(info.text.includes("We need more information"));
+  // DEV-001 release 6 (pass 18a) re-pin: the panel's state, the latest
+  // request's item linked to the section it concerns (a licence: Licences &
+  // credentials), the messages as written (newest first) and one way to
+  // resubmit.
+  assert.ok(info.text.includes("Additional information required"));
+  assert.ok(info.text.includes("Open licence"));
+  assert.ok(info.hrefs.includes("/attorney/professional?section=credentials"));
   assert.ok(
     info.text.indexOf("Please add your licence number.") <
       info.text.indexOf("Older request."),
   );
-  assert.ok(info.hrefs.includes("/attorney/professional"));
-  assert.ok(info.text.includes("Update your application"));
+  assert.ok(info.hrefs.includes("/attorney/professional?section=review"));
+  assert.ok(info.text.includes("Review and resubmit"));
   // Suspended and removed: the attorney panel, no workspace navigation.
   for (const [state, title] of [
     ["suspended", "Attorney access suspended"],

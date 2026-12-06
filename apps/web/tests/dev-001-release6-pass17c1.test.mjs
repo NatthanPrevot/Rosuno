@@ -407,19 +407,19 @@ test("P17C1-3. only the single-factor pages' own changes pass for a never-enroll
     assert.doesNotMatch(code, /stepUpRefusal\("attorney"\)/, file);
   }
   {
+    // DEV-001 release 6 (pass 18a) re-pin (security review L2): the scope is
+    // opt-in (no scope by default); each of the ten preparation actions
+    // names it, and Talk Now (setInstantMode) names none, so it needs a
+    // verified factor.
     const code = flat(read("app/attorney/schedule/actions.ts"));
-    assert.ok(
-      code.includes(
-        "scope: typeof SINGLE_FACTOR_SCOPE | null = SINGLE_FACTOR_SCOPE,",
-      ),
-    );
+    assert.ok(code.includes("scope: typeof SINGLE_FACTOR_SCOPE | null = null,"));
     assert.ok(code.includes('stepUpRefusal("attorney", scope ?? undefined)'));
-    // Talk Now (setInstantMode) needs a verified factor.
     assert.match(
       code,
-      /export async function setInstantMode\([^)]*\)[^{]*\{ return gated\( \(\) => switchInstantMode\(ATTORNEY_SCHEDULE_SOURCES, formData\), null, \);/,
+      /export async function setInstantMode\([^)]*\)[^{]*\{ return gated\(\(\) => switchInstantMode\(ATTORNEY_SCHEDULE_SOURCES, formData\)\);/,
     );
-    assert.equal(code.match(/, null, \);/g)?.length, 1);
+    assert.equal(code.match(/, SINGLE_FACTOR_SCOPE, \);/g)?.length, 10);
+    assert.equal(code.match(/export async function /g)?.length, 11);
   }
   // Every other attorney action module keeps the full gate.
   for (const file of [
@@ -553,14 +553,18 @@ test("P17C1-5. setting up two-step sign-in is the applicant workspace's preparat
     stepUpTargetOf("/attorney/application", "attorney"),
     "/attorney/application",
   );
+  // DEV-001 release 6 (pass 18a) re-pin: the checklist's task, linked to
+  // the setup returning to the applicant workspace, done once on.
   const page = codeOf(read("app/attorney/application/page.tsx"));
+  assert.ok(page.includes("twoStep={await attorneyTwoStepState()}"));
+  const checklist = codeOf(read("src/application/activation-checklist.ts"));
   assert.ok(
-    page.includes(
-      'const TWO_STEP_SETUP = "/account/security?to=%2Fattorney%2Fapplication";',
+    checklist.includes(
+      'export const TWO_STEP_HREF = "/account/security?to=%2Fattorney%2Fapplication";',
     ),
   );
-  assert.ok(page.includes("twoStep={await attorneyTwoStepState()}"));
-  assert.ok(page.includes('title="Two-step sign-in"'));
+  assert.ok(checklist.includes('"Turn on two-step sign-in",'));
+  assert.ok(checklist.includes('[TWO_STEP_HREF, "Set up"],'));
   // No page sends the applicant to the authenticator setup at Start.
   const apply = flat(read("app/attorney/apply/page.tsx"));
   assert.doesNotMatch(apply, /\/account\/security/);
@@ -1053,13 +1057,16 @@ test("P17C1-14. option commands refuse without the capability, check every field
     ),
     { status: "unchanged" },
   );
+  // DEV-001 release 6 (pass 18a) re-pin (security review nit): restoring
+  // into a list of 50 active options answers rate_limited, said as "not
+  // possible in this state", as adding to a full list does.
   assert.deepEqual(
     await answered(
       { change: answer("rate_limited") },
       changeCredentialOption,
       change,
     ),
-    { status: "unconfirmed" },
+    { status: "refused", reason: "locked" },
   );
 });
 

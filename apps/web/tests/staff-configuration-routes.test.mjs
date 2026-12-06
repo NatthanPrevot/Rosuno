@@ -1430,6 +1430,8 @@ test("SR-9. D-4: the verification queue page links to its neighbouring pages (DE
       "/staff/verification",
       "/staff/verification?stage=applicant",
       "/staff/verification?stage=approved",
+      // DEV-001 release 6 (pass 18a): "Approved — not listed".
+      "/staff/verification?stage=unlisted",
       "/staff/verification?stage=suspended",
       "/staff/verification?page=2",
     ],

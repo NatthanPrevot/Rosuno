@@ -346,8 +346,9 @@ test("17B2-3. the card's focus line is the specializations the attorney holds in
     ],
   });
   assert.ok(preview.includes('title="Synthetic overtime"'));
+  // DEV-001 release 6 (pass 18a) re-pin: the editor is the profile studio.
   assert.ok(
-    flat(read("app/attorney/professional/forms.tsx")).includes(
+    flat(read("app/attorney/professional/profile-studio.tsx")).includes(
       "details={facts.details} focus={facts.focus ?? null} interactive={false}",
     ),
   );

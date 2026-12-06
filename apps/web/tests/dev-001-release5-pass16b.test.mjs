@@ -169,13 +169,17 @@ const FACTS = Object.freeze({
 // ---------------------------------------------------------------------------
 
 test("P16B-1. the application is five sections in the owner's order, opened by one strict query value (the earlier step values open the section that holds them), with the authenticator gate before them and not one of them", async () => {
+  // DEV-001 release 6 (pass 18a) re-pin: About you replaces Verification
+  // & documents (what configuration asks for a chosen area is drawn under
+  // it), whose query value still opens the practice areas.
   assert.deepEqual(APPLICATION_SECTIONS, [
     "personal",
     "credentials",
     "practice-areas",
-    "verification",
+    "about",
     "review",
   ]);
+  assert.equal(sectionOf("verification"), "practice-areas");
   assert.equal(SECTION_QUERY, "section");
   assert.equal(
     sectionHref("credentials"),
@@ -186,7 +190,7 @@ test("P16B-1. the application is five sections in the owner's order, opened by o
   }
   // Read strictly: anything else names nothing, and a section value (even
   // an unknown one) wins over the earlier step value.
-  for (const value of ["", "Personal", "about", ["review"], 1, null]) {
+  for (const value of ["", "Personal", "About", ["review"], 1, null]) {
     assert.equal(sectionOf(value), null, String(value));
   }
   assert.equal(sectionOf("elsewhere", "licences"), null);
@@ -195,7 +199,8 @@ test("P16B-1. the application is five sections in the owner's order, opened by o
   assert.equal(sectionOf(undefined, "insurance"), "credentials");
   assert.equal(sectionOf(undefined, "practice-areas"), "practice-areas");
   assert.equal(sectionOf(undefined, "review"), "review");
-  for (const legacy of ["about", "welcome", "security", "constructor", ""]) {
+  assert.equal(sectionOf(undefined, "about"), "about");
+  for (const legacy of ["welcome", "security", "constructor", ""]) {
     assert.equal(sectionOf(undefined, legacy), null, legacy);
   }
   assert.deepEqual(neighboursOf("personal"), {
@@ -203,7 +208,7 @@ test("P16B-1. the application is five sections in the owner's order, opened by o
     next: "credentials",
   });
   assert.deepEqual(neighboursOf("review"), {
-    previous: "verification",
+    previous: "about",
     next: null,
   });
   // The rail's labels. DEV-001 release 6 (pass 17c1) re-pin
@@ -214,7 +219,7 @@ test("P16B-1. the application is five sections in the owner's order, opened by o
     "Personal information",
     "Licences & credentials",
     "Practice areas & specializations",
-    "Verification & documents",
+    "About you",
     "Review & submit",
   ]);
   const before = frame.railBefore();
@@ -284,7 +289,7 @@ test("P16B-2. each section's state follows what the page read (done, to finish, 
     personal: "todo",
     credentials: "todo",
     "practice-areas": "todo",
-    verification: "todo",
+    about: "todo",
     review: "todo",
   });
   assert.equal(resumeSectionOf(empty, false), "personal");
@@ -315,16 +320,17 @@ test("P16B-2. each section's state follows what the page read (done, to finish, 
     sectionStatesOf({ ...chosen, practiceAreasRead: false })["practice-areas"],
     "todo",
   );
-  // Verification follows the practice areas: nothing to check until one is
-  // chosen; done when no draft lacks what its configuration asks (and when
-  // nothing is asked at all); a draft missing something is to finish.
-  assert.equal(sectionStatesOf(credentials).verification, "todo");
-  assert.equal(sectionStatesOf(chosen).verification, "done");
+  // DEV-001 release 6 (pass 18a) re-pin: what configuration asks is under
+  // each area, so a draft missing something keeps the practice areas to
+  // finish; About you is done with a headline and a biography, and, being
+  // recommended, is never where a visit resumes.
   const incomplete = sectionStatesOf({ ...chosen, incompleteDrafts: 2 });
-  assert.equal(incomplete.verification, "todo");
-  assert.equal(resumeSectionOf(incomplete, false), "verification");
-  // Everything done: the review opens; the review itself is never done
-  // before sending.
+  assert.equal(incomplete["practice-areas"], "todo");
+  assert.equal(resumeSectionOf(incomplete, false), "practice-areas");
+  assert.equal(sectionStatesOf(chosen).about, "todo");
+  assert.equal(sectionStatesOf({ ...chosen, aboutAdded: true }).about, "done");
+  // Everything required done: the review opens (About you still to add);
+  // the review itself is never done before sending.
   const all = sectionStatesOf(chosen);
   assert.equal(all.review, "todo");
   assert.equal(resumeSectionOf(all, false), "review");
@@ -733,38 +739,22 @@ test("P16B-6. each attorney lands where the owner's routing says: a new attorney
 // ---------------------------------------------------------------------------
 
 test("P16B-7. the applicant workspace's 'Prepare your profile': the real editor and preview for the headline and biography (the name and years shown, never sent), the photo, fees and hours as their own reads answer, locked only when the server refuses, and nothing said public", async () => {
+  // DEV-001 release 6 (pass 18a) re-pin, equally strict: preparation is the
+  // checklist (each task linked, completed from the reads) in the applicant
+  // workspace, and the profile is prepared in the application's About you
+  // (the profile studio, which shows the name and years, never sends them,
+  // and says once that nothing is shown to clients yet).
   const page = codeOf(read("app/attorney/application/page.tsx"));
-  // DEV-001 release 6 (pass 17c1) re-pin (DEC-20261201-MFA-ACTIVATION):
-  // and the account's two-step sign-in as the request's gate answered it.
-  assert.ok(
-    page.includes(
-      "{approved ? null : (\n        <PrepareProfile stage={stage} reads={reads} twoStep={twoStep} />\n      )}",
-    ),
-  );
-  assert.ok(page.includes('id="prepare"'));
-  assert.ok(
-    page.includes(
-      '<StatusPill tone="neutral">Not shown to clients yet</StatusPill>',
-    ),
-  );
-  assert.ok(page.includes("<ProfileEditor\n          host\n          prepare"));
-  assert.ok(
-    page.includes(
-      "<PhotoPanel name={ready.details.displayName} photo={photo} />",
-    ),
-  );
-  assert.ok(
-    page.includes(
-      ') : offers.options === null ? (\n              <StatusPill tone="neutral">Locked</StatusPill>',
-    ),
-  );
+  assert.ok(page.includes("<ActivationPanel\n        checklist={checklist}"));
+  assert.doesNotMatch(page, /<PrepareProfile\b|<ProfileEditor\b|<PhotoPanel\b/);
   assert.doesNotMatch(
     page,
     /\bis public\b|\bnow live\b|\bvisible to clients now\b/i,
   );
-  const { ProfileEditor } = await load("app/attorney/professional/forms.tsx", {
-    "./actions.ts": ACTIONS_STUB,
-  });
+  const { ProfileStudio } = await load(
+    "app/attorney/professional/profile-studio.tsx",
+    { "./actions.ts": ACTIONS_STUB },
+  );
   const facts = {
     attorneyId: id(3),
     jurisdiction: "Synthetic State A",
@@ -778,32 +768,32 @@ test("P16B-7. the applicant workspace's 'Prepare your profile': the real editor 
     managed: [],
   };
   const html = renderToStaticMarkup(
-    createElement(ProfileEditor, {
-      host: true,
-      prepare: true,
+    createElement(ProfileStudio, {
+      mode: "application",
+      facts,
       displayName: "Synthetic Attorney",
+      yearsExperience: "9",
       headline: "Synthetic headline",
       bio: "Synthetic biography",
-      yearsExperience: "9",
-      yearsEditable: true,
-      nameEditable: true,
-      facts,
+      nameEditable: false,
+      detailsEditable: true,
+      photo: { status: "unavailable" },
+      practiceHref: "/attorney/professional?section=practice-areas",
+      personalHref: null,
+      testEnvironment: false,
     }),
   );
-  assert.ok(html.includes('name="headline"'));
-  assert.ok(html.includes('name="bio"'));
-  assert.equal(html.includes('name="display_name"'), false);
-  assert.equal(html.includes('name="years_experience"'), false);
+  assert.ok(html.includes('id="studio-headline"'));
+  assert.ok(html.includes('id="studio-bio"'));
+  assert.equal(html.includes('id="studio-name"'), false);
   assert.ok(html.includes("Synthetic Attorney · 9 years in practice"));
-  assert.ok(html.includes("Not shown to clients yet"));
-  assert.ok(
-    html.includes("Not shown to clients until your profile is listed."),
-  );
+  assert.equal(html.match(/Not shown to clients yet/g)?.length, 1);
   // The preview is the real directory card and profile page.
-  const forms = codeOf(read("app/attorney/professional/forms.tsx"));
-  assert.ok(forms.includes("<AttorneyCard\n"));
-  assert.ok(forms.includes("<AttorneyProfile\n"));
+  const studio = codeOf(read("app/attorney/professional/profile-studio.tsx"));
+  assert.ok(studio.includes("<AttorneyCard\n"));
+  assert.ok(studio.includes("<AttorneyProfile\n"));
 });
+
 
 // ---------------------------------------------------------------------------
 // The staff review as one package

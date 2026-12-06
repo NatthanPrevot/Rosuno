@@ -348,37 +348,38 @@ test("P16E-2. the Overview's listing card: listed in each jurisdiction the readi
   // A read that could not answer is no answer.
   assert.equal(listingSummaryOf(null), null);
   assert.equal(listingSummaryOf({ status: "unavailable" }), null);
-  // The page: the card comes first, above the Overview grid, from the
-  // listings the page already read (once), with each gap's words and action.
+  // DEV-001 release 6 (pass 18a) re-pin, equally strict: the activation
+  // panel comes first, above the Overview grid, from the reads the page
+  // makes once; listed and listable jurisdictions, the waitlist and a paused
+  // jurisdiction are worded there (the latter only in the listing line,
+  // never as an action), and the links that said "see what's missing" open
+  // the panel.
   const page = codeOf(read("app/attorney/dashboard/page.tsx"));
-  const card = page.indexOf("<ListingStatus listings={listings} />");
+  const card = page.indexOf("<ActivationPanel\n");
   assert.ok(card > 0 && card < page.indexOf('<div className="w-ov">'));
-  assert.equal(page.match(/<ListingStatus\b/g).length, 1);
-  assert.equal(page.match(/resolveOwnListings\(/g).length, 1);
+  assert.equal(page.match(/<ActivationPanel\b/g).length, 1);
+  assert.equal(page.match(/resolveMarketplaceActivation\(/g).length, 1);
+  const checklist = codeOf(read("src/application/activation-checklist.ts"));
   for (const text of [
-    'id="dashboard-listing"',
-    'title="Your listing"',
-    '{listed ? "Shown to clients" : "Not shown to clients yet"}',
-    "const summary = listingSummaryOf(listings);",
-    "summary.listed.map((listing) => listing.jurisdiction),",
-    '"Not listed yet: what’s left"',
-    "Not listed yet in ${listing.jurisdiction}",
-    "What’s missing could not be checked right now.",
-    "Whether you&apos;re listed could not be checked right now.",
-    "View your public profile",
-    'href="/attorney/professional#add-claims"',
+    "{ ok: true, text: `Listed in ${names(listedNames)}.` }",
+    "text: `Eligible to be listed in ${names(listableNames)} once you go live.`,",
+    '"Whether you can be listed can\'t be checked right now."',
+    '"Listing paused: clients don\'t see you until you go live again."',
   ]) {
-    assert.ok(page.includes(text), text);
+    assert.ok(checklist.includes(text), text);
   }
-  // The links that said "see what's missing" open the card.
+  const panel = codeOf(read("src/presentation/activation-panel.tsx"));
+  assert.ok(panel.includes('id = "activation",'));
+  assert.ok(panel.includes("<dt>Public listing</dt>"));
+  assert.ok(panel.includes("<dt>Consultation booking</dt>"));
   assert.ok(
     read("app/attorney/presence.tsx").includes(
-      'href="/attorney/dashboard#dashboard-listing"',
+      'href="/attorney/dashboard#activation"',
     ),
   );
   assert.ok(
     read("app/attorney/compliance/page.tsx").includes(
-      'href="/attorney/dashboard#dashboard-listing"',
+      'href="/attorney/dashboard#activation"',
     ),
   );
   const css = read("app/styles/product-attorney.css");
@@ -387,10 +388,7 @@ test("P16E-2. the Overview's listing card: listed in each jurisdiction the readi
     css,
     /\.aw \.aw-page \{\n {2}display: flex;\n {2}flex-direction: column;\n {2}gap: 16px;\n\}/,
   );
-  assert.match(
-    css,
-    /\.aw \.aw-listing__head \{\n {2}display: flex;\n {2}flex-wrap: wrap;/,
-  );
+  assert.match(css, /\.rz\.rz-act \{\n {2}display: flex;\n {2}flex-direction: column;/);
   assert.doesNotMatch(page, /style=\{|dangerouslySetInnerHTML/);
 });
 
@@ -749,18 +747,13 @@ test("P16E-5. 'Add weekly hours' is done only with a weekly rule: a date's extra
   assert.equal(hasWeeklyHours([rule("one_time")]), false);
   assert.equal(hasWeeklyHours([rule("recurring")]), true);
   assert.equal(hasWeeklyHours([rule("one_time"), rule("recurring")]), true);
+  // DEV-001 release 6 (pass 18a) re-pin: the Overview and the applicant
+  // workspace hand the checklist weekly hours only (hasWeeklyHours), and the
+  // database's own readiness counts active weekly rules only.
   const dashboard = codeOf(read("app/attorney/dashboard/page.tsx"));
   assert.ok(
-    dashboard.includes("} else if (!hasWeeklyHours(schedule.rules)) {"),
-  );
-  assert.ok(
     dashboard.includes(
-      '"Without weekly hours, clients can schedule only on the dates you added hours for"',
-    ),
-  );
-  assert.ok(
-    codeOf(read("app/attorney/professional/page.tsx")).includes(
-      'done: schedule.status === "ready" && hasWeeklyHours(schedule.rules),',
+      'kept.schedule?.status === "ready"\n              ? hasWeeklyHours(kept.schedule.rules)\n              : null,',
     ),
   );
   const application = codeOf(read("app/attorney/application/page.tsx"));
@@ -768,7 +761,16 @@ test("P16E-5. 'Add weekly hours' is done only with a weekly rule: a date's extra
     application.match(
       /const hoursDone =\n {4}schedule !== null &&\n {4}schedule\.status === "ready" &&\n {4}hasWeeklyHours\(schedule\.rules\);/g,
     ).length,
-    2,
+    1,
+  );
+  assert.ok(
+    application.includes(
+      'hours: schedule === null || schedule.status !== "ready" ? null : hoursDone,',
+    ),
+  );
+  assert.match(
+    read("../../supabase/migrations/20261214010000_dev_001_marketplace_go_live.sql"),
+    /and r\.rule_kind = 'recurring'/,
   );
   for (const file of [
     "app/attorney/dashboard/page.tsx",
@@ -835,13 +837,14 @@ test("P16E-6. the Overview says Talk Now, lists as to-dos only what blocks booki
       '{"Next availability: "} <LocalTime at={availability.nextWindow.startsAt} style="day-time" />',
     ),
   );
-  assert.ok(
-    dashboard.includes(
-      "offers.options.configured &&\n    !offers.current.some((offer) => offer.permitted)",
-    ),
-  );
-  assert.ok(dashboard.includes('title: "Set your fees",'));
-  assert.equal(dashboard.match(/key: "fees",/g).length, 2);
+  // DEV-001 release 6 (pass 18a) re-pin: the only fee to-do is the
+  // checklist's (no current offer: what the database's Go live requires),
+  // once, beside its done and Rosuno-held forms.
+  const checklist = codeOf(read("src/application/activation-checklist.ts"));
+  assert.ok(checklist.includes('"Set your consultation fees",'));
+  assert.equal(checklist.match(/item\(\s*"fees",/g).length, 3);
+  assert.equal(checklist.match(/"fees",\s+"you",/g).length, 1);
+  assert.doesNotMatch(dashboard, /key: "fees"|To finish/);
 });
 
 // ---------------------------------------------------------------------------

@@ -151,16 +151,26 @@ test("R15A-3. a local date-and-time field posts the UTC minute the server alread
 // ---------------------------------------------------------------------------
 
 test("R15A-4. the queue's tabs and columns in plain words, a row's status (a returned application says so), and the wait", () => {
+  // DEV-001 release 6 (pass 18a) re-pin: and "Approved — not listed"
+  // (LIFECYCLE 1.7), right after Approved.
   assert.deepEqual(QUEUE_TAB_ORDER, [
     "all",
     "under_review",
     "applicant",
     "approved",
+    "unlisted",
     "suspended",
   ]);
   assert.deepEqual(
     QUEUE_TAB_ORDER.map((tab) => QUEUE_TAB_LABELS[tab]),
-    ["All", "Under review", "With the applicant", "Approved", "Suspended"],
+    [
+      "All",
+      "Under review",
+      "With the applicant",
+      "Approved",
+      "Approved — not listed",
+      "Suspended",
+    ],
   );
   assert.deepEqual(
     [...QUEUE_COLUMNS],
@@ -245,10 +255,13 @@ test("R15A-5. the queue answers each tab's count, each row's jurisdictions and p
     "all",
   );
   assert.equal(view.status, "ready");
+  // DEV-001 release 6 (pass 18a) re-pin: and the approved profiles listed
+  // nowhere (part of Approved, not added to All).
   assert.deepEqual(view.counts, {
     under_review: 1,
     applicant: 2,
     approved: 0,
+    unlisted: 0,
     suspended: 0,
     all: 3,
   });

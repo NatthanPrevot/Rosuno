@@ -35,38 +35,36 @@ const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 test("P11-1. the Overview's 'To finish' card: after the activity counts, and only once they are read (an approved attorney), the attorney's own offers and listing are read, each deciding access again; the rows name each permitted length without a fee, no weekly hours and (DEV-001 release 4) each fact the listing readiness read gives for a jurisdiction not listed, never a guess", () => {
   const code = codeOf(read("app/attorney/dashboard/page.tsx"));
+  // DEV-001 release 6 (pass 18a) re-pin, equally strict: after the activity
+  // counts, and only for an approved attorney, the offers, the professional
+  // setup, the listing readiness, the practice areas and the activation read
+  // (each deciding access again) build the activation panel, which replaces
+  // "To finish": only what the attorney controls is a to-do, with its words.
   const order = [
     "await resolveAttorneyDashboard(",
     "await resolveAttorneyActivity(",
     "resolveAttorneyOffers(OFFER_SOURCES),",
-    "resolveOwnListings(ATTORNEY_PROFESSIONAL_SOURCES, DISCOVERY_SOURCES),",
+    "resolveMarketplaceActivation(ACTIVATION_SOURCES),",
   ].map((step) => code.indexOf(step));
   assert.ok(
     order.every((at, n) => at > 0 && (n === 0 || at > order[n - 1])),
     String(order),
   );
   assert.equal(code.match(/resolveAttorneyOffers\(/g).length, 1);
-  assert.equal(code.match(/resolveOwnListings\(/g).length, 1);
+  assert.equal(code.match(/resolveListingReadiness\(/g).length, 1);
   assert.ok(
     code
       .replace(/\s+/g, " ")
       .includes(
-        'const [offers, listings] = activity.status === "ready" ? await Promise.all([',
+        'const [offers, setup, readiness, areas, activation] = activity.status === "ready" ? await Promise.all([',
       ),
   );
-  assert.ok(
-    code.includes('title={todos.length === 0 ? "Availability" : "To finish"}'),
-  );
-  // DEV-001 release 5 (pass 16e; hosted E2E D6) re-pin, equally strict:
-  // only what blocks booking is a to-do: no fee for any length (a length
-  // without a fee is optional), with its own words.
-  assert.ok(
-    code.includes(
-      'detail: "Clients can’t request a consultation until a length has a fee",',
-    ),
-  );
-  assert.ok(code.includes("!offers.current.some((offer) => offer.permitted)"));
-  assert.doesNotMatch(code, /No fee set for|request this length yet/);
+  assert.ok(code.includes('title="Availability"'));
+  assert.doesNotMatch(code, /To finish/);
+  const checklist = codeOf(read("src/application/activation-checklist.ts"));
+  assert.ok(checklist.includes('"Set your consultation fees",'));
+  assert.ok(checklist.includes('"Needed before clients can book you."'));
+  assert.doesNotMatch(checklist, /No fee set for|request this length yet/);
   // DEV-001 release 4: the listing facts, from the attorney's own listing
   // readiness read (the directory's own rule, now), never a recorded
   // determination (which listing does not use); the public profile read
@@ -806,7 +804,9 @@ test("P11-8. the small items: Recent updates from the notification read the dash
   const dashboard = codeOf(read("app/attorney/dashboard/page.tsx"));
   assert.ok(
     dashboard.includes(
-      'kept.notifications?.status === "ready"\n      ? kept.notifications.entries.slice(0, todos.length === 0 ? 6 : 4)\n      : null;',
+      // DEV-001 release 6 (pass 18a) re-pin: six (the design's count; the
+      // "To finish" card is gone).
+      'kept.notifications?.status === "ready"\n      ? kept.notifications.entries.slice(0, 6)\n      : null;',
     ),
   );
   assert.ok(dashboard.includes('title="Recent updates"'));
@@ -830,7 +830,8 @@ test("P11-8. the small items: Recent updates from the notification read the dash
   // public read's own (listed.view, from the same preview), and its card
   // has no booking links.
   const professional = codeOf(read("app/attorney/professional/page.tsx"));
-  const editor = codeOf(read("app/attorney/professional/forms.tsx"));
+  // DEV-001 release 6 (pass 18a) re-pin: the editor is the profile studio.
+  const editor = codeOf(read("app/attorney/professional/profile-studio.tsx"));
   // DEV-001 release 6 (pass 17b) re-pin: the shared card's actions are its
   // own (links to the profile's booking panel); in the preview it is inert
   // (interactive={false}: nothing is a link or a control).

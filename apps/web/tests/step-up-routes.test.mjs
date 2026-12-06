@@ -114,6 +114,8 @@ const GATED_ACTIONS = {
   "app/attorney/notifications/actions.ts": "attorney",
   // MVP-001 S11: the attorney's report of a problem.
   "app/attorney/complaints/actions.ts": "attorney",
+  // DEV-001 release 6 (pass 18a): the attorney's Go live and Pause.
+  "app/attorney/activation-actions.ts": "attorney",
   "app/staff/actions.ts": "staff",
   // MVP-001 S7: the finance workspace changes.
   "app/staff/finance/actions.ts": "staff",
@@ -429,17 +431,22 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
     const guard = `  const refusal = await ${call};\n  if (refusal !== null) {\n    return refusal;\n  }\n`;
     assert.equal(code.split(guard).length, 2, file);
     if (file === "app/attorney/schedule/actions.ts") {
+      // DEV-001 release 6 (pass 18a) re-pin (security review L2): the scope
+      // is opt-in; Talk Now names none, each of the ten preparation actions
+      // names it.
       assert.ok(
-        code.includes(
-          "  scope: typeof SINGLE_FACTOR_SCOPE | null = SINGLE_FACTOR_SCOPE,\n",
-        ),
+        code.includes("  scope: typeof SINGLE_FACTOR_SCOPE | null = null,\n"),
       );
       assert.ok(
         code.includes(
-          "  return gated(\n    () => switchInstantMode(ATTORNEY_SCHEDULE_SOURCES, formData),\n    null,\n  );",
+          "  return gated(() => switchInstantMode(ATTORNEY_SCHEDULE_SOURCES, formData));",
         ),
       );
-      assert.equal(code.match(/\bnull,\n {2}\);/g).length, 1, file);
+      assert.equal(
+        code.match(/ {4}SINGLE_FACTOR_SCOPE,\n {2}\);/g).length,
+        10,
+        file,
+      );
     }
     if (file in SINGLE_FACTOR_ACTIONS) {
       assert.ok(
@@ -456,6 +463,23 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
         after.startsWith(
           "  const state = await operation(STAFF_CONFIGURATION_SOURCES, formData);",
         ),
+        file,
+      );
+      continue;
+    }
+    // DEV-001 release 6 (pass 18a): Go live and Pause, one action, straight
+    // to its use case with the activation sources (no single-factor scope:
+    // a verified session only, which the database requires again).
+    if (file === "app/attorney/activation-actions.ts") {
+      assert.ok(
+        after.startsWith(
+          "  const state = await setMarketplaceListing(ACTIVATION_SOURCES, formData);",
+        ),
+        file,
+      );
+      assert.equal(
+        [...code.matchAll(/^export async function (\w+)\(/gm)].length,
+        1,
         file,
       );
       continue;
@@ -570,12 +594,13 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
                 : 6;
     const exported = [...code.matchAll(/^export async function (\w+)\(/gm)];
     assert.equal(exported.length, expected, file);
-    // DEV-001 release 6 (pass 17c1) re-pin: the schedule's Talk Now switch
-    // goes through the same helper with no single-factor scope (pinned
-    // above), written over three lines.
+    // DEV-001 release 6 (pass 18a) re-pin (security review L2): the
+    // schedule's ten preparation changes name the single-factor scope, each
+    // written over four lines, and its Talk Now switch names none, on one
+    // line (pinned above).
     assert.equal(
       code.match(/return gated\(\(\) =>/g).length,
-      file === "app/attorney/schedule/actions.ts" ? expected - 1 : expected,
+      file === "app/attorney/schedule/actions.ts" ? 1 : expected,
       file,
     );
     assert.equal(
@@ -810,6 +835,13 @@ export const ACCOUNT_STANDING_SOURCES = delegate;
 // DEV-001 release 5 (pass 16b): the practice-area reviews the staff record
 // decides in place (a stopped page reads none).
 export const STAFF_PRACTICE_AREA_SOURCES = delegate;
+// DEV-001 release 6 (pass 18a): the activation read and command, and
+// whether this is Staging or development (each asked only past the gate).
+export const ACTIVATION_SOURCES = delegate;
+export const isPreProductionEnvironment = () => {
+  wiring.touched.push("environment");
+  return false;
+};
 `;
 const NEXT_SERVER = `import { wiring } from "./wiring.mjs";
 export async function connection() { wiring.log.push("connection"); }
@@ -926,6 +958,11 @@ const WIRED = {
   // DEV-001 release 5 (pass 16b): the staff record's practice-area reviews
   // (a stopped page reads none of them).
   "src/infrastructure/staff/staff-practice-area-adapter.ts": "wiring.mjs",
+  // DEV-001 release 6 (pass 18a): the activation read and command, and the
+  // environment class (a stopped page or refused action asks none).
+  "src/infrastructure/professional/marketplace-activation-adapter.ts":
+    "wiring.mjs",
+  "src/infrastructure/environment/environment-configuration.ts": "wiring.mjs",
 };
 
 // Account pages and the real gate and account actions, over synthetic

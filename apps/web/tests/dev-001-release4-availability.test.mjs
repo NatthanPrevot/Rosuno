@@ -1244,15 +1244,21 @@ test("R4-AV-14. an approved attorney's Public profile keeps the live editor firs
   const approved = profile.slice(
     profile.indexOf('    <AttorneyWorkspace\n      section="profile"'),
   );
-  // DEV-001 release 5 (pass 16b) re-pin: the practice areas (where further
-  // areas are requested) come right after the listing, before the photo.
+  // DEV-001 release 6 (pass 18a) re-pin, equally strict: the profile
+  // studio first (the editor, its preview and the photo in one), then the
+  // practice areas and the records; listing and readiness are the
+  // Overview's activation panel (linked from the studio's card).
   const order = [
-    'title="Profile details"',
-    'title="Listing and what to finish"',
+    'title="Your public profile"',
+    "<ProfileStudio",
     'title="Practice areas"',
-    'title="Profile photo"',
     'title="Licences, insurance and your application"',
   ].map((step) => approved.indexOf(step));
+  assert.doesNotMatch(
+    approved,
+    /title="Listing and what to finish"|title="Profile photo"|<PhotoPanel/,
+  );
+  assert.ok(approved.includes('href="/attorney/dashboard#activation"'));
   assert.ok(
     order.every((at, n) => at > 0 && (n === 0 || at > order[n - 1])),
     String(order),

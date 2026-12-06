@@ -807,6 +807,9 @@ const P3003_APP = [
   "app/attorney/professional/credential-fields.tsx",
   "app/attorney/professional/forms.tsx",
   "app/attorney/professional/page.tsx",
+  // DEV-001 release 6 (pass 18a): the profile studio (a client module that
+  // reads no request input of its own).
+  "app/attorney/professional/profile-studio.tsx",
   "app/staff/verification/[attorney]/page.tsx",
   "app/staff/verification/actions.ts",
   "app/staff/verification/forms.tsx",
@@ -999,8 +1002,10 @@ function withoutQueuePageQuery(code) {
 // earlier step value, which opens the section that holds it), read strictly
 // by the sections' own reader against their fixed lists.
 const PROFESSIONAL_STEP_QUERY = Object.freeze([
-  "export default async function ProfessionalSetupPage({\n  searchParams,\n}: {\n  readonly searchParams: Promise<{\n    readonly section?: string | string[];\n    readonly step?: string | string[];\n  }>;\n}) {",
-  "const { section, step } = await searchParams;",
+  // DEV-001 release 6 (pass 18a) re-pin: and the studio tab, read strictly
+  // against STUDIO_TABS.
+  "export default async function ProfessionalSetupPage({\n  searchParams,\n}: {\n  readonly searchParams: Promise<{\n    readonly section?: string | string[];\n    readonly step?: string | string[];\n    readonly tab?: string | string[];\n  }>;\n}) {",
+  "const { section, step, tab: tabValue } = await searchParams;",
 ]);
 
 function withoutProfessionalStepQuery(code) {
@@ -1014,7 +1019,9 @@ function withoutProfessionalStepQuery(code) {
   const sections = codeOf(read("src/application/application-sections.ts"));
   assert.ok(
     sections.includes(
-      'if (\n    typeof section === "string" &&\n    (APPLICATION_SECTIONS as readonly string[]).includes(section)\n  ) {\n    return section as ApplicationSection;\n  }\n  if (section !== undefined) {\n    return null;\n  }\n  return typeof legacyStep === "string" &&\n    Object.hasOwn(LEGACY_STEPS, legacyStep)\n    ? LEGACY_STEPS[legacyStep]\n    : null;',
+      // DEV-001 release 6 (pass 18a) re-pin: and the retired section value,
+      // read against its own fixed table.
+      'if (\n    typeof section === "string" &&\n    (APPLICATION_SECTIONS as readonly string[]).includes(section)\n  ) {\n    return section as ApplicationSection;\n  }\n  if (typeof section === "string" && Object.hasOwn(LEGACY_SECTIONS, section)) {\n    return LEGACY_SECTIONS[section];\n  }\n  if (section !== undefined) {\n    return null;\n  }\n  return typeof legacyStep === "string" &&\n    Object.hasOwn(LEGACY_STEPS, legacyStep)\n    ? LEGACY_STEPS[legacyStep]\n    : null;',
     ),
   );
   return rest;
@@ -1023,11 +1030,11 @@ function withoutProfessionalStepQuery(code) {
 test("M4-I5. the new routes are exactly these files, server-rendered per request, unindexed, and read no request input of their own", () => {
   assert.deepEqual(
     filesIn("app/attorney/professional/"),
-    P3003_APP.slice(0, 4),
+    P3003_APP.slice(0, 5),
   );
   assert.deepEqual(
     filesIn("app/staff/"),
-    [...P3003_APP.slice(4), ...MVP001_STAFF_APP].sort(),
+    [...P3003_APP.slice(5), ...MVP001_STAFF_APP].sort(),
   );
   for (const file of P3003_APP.filter((f) => f.endsWith("page.tsx"))) {
     const code =

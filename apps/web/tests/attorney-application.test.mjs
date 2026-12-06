@@ -2910,8 +2910,9 @@ const BREADCRUMB = "";
 // DEV-001 release 6 (pass 17c1) re-pin: the five sections only (two-step
 // sign-in is no longer a gate before them, DEC-20261201-MFA-ACTIVATION), and
 // no rail footnote.
+// DEV-001 release 6 (pass 18a): About you replaces Verification & documents.
 const RAIL_TEXT =
-  "1 Personal information 2 Licences &amp; credentials 3 Practice areas &amp; specializations 4 Verification &amp; documents 5 Review &amp; submit";
+  "1 Personal information 2 Licences &amp; credentials 3 Practice areas &amp; specializations 4 About you 5 Review &amp; submit";
 const STEPS_TEXT = `${RAIL_TEXT} Before you start Your application All sections ${RAIL_TEXT} Before you start`;
 
 // DEV-001 pass 7 (PASS6-SPEC §4 row 31): the visitor's page sits inside the

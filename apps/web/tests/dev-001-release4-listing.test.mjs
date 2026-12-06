@@ -223,7 +223,18 @@ test("R4-L3. each gap is worded plainly with its next action: the licence by its
     missing.title,
     "Licence SYN-0007: the licensing authority’s status isn’t recorded yet",
   );
-  assert.equal(missing.href, "/contact");
+  // DEV-001 release 6 (pass 18a) re-pin (LIFECYCLE 1.6 item 1): a status
+  // only Rosuno can record is Rosuno's to do, never a support errand.
+  assert.equal(missing.href, null);
+  assert.equal(missing.action, null);
+  assert.match(missing.detail, /Nothing to do unless they ask/);
+  for (const reason of ["reported_status_not_qualifying", "something_else"]) {
+    assert.equal(
+      gapText({ kind: "license", reason, recordId: ID(7) }, context).href,
+      null,
+      reason,
+    );
+  }
   const expired = gapText(
     { kind: "license", reason: "license_expired", recordId: ID(8) },
     context,
@@ -311,18 +322,22 @@ test("R4-L4. the readiness use case: admitted as the professional setup admits, 
 
 test("R4-L5. the attorney side uses the readiness read: the dashboard's to-dos word each gap with its action and the area-filter line (never a recorded determination), the Talk Now readiness checks the listing, the public profile's listing card shows the gaps instead of the old wording, and the switch cannot be turned on (only off) while listed nowhere, asking the server through the step-up gate", () => {
   const dashboard = codeOf(read("app/attorney/dashboard/page.tsx"));
-  // DEV-001 release 5 (pass 16e; hosted E2E D2) re-pin, equally strict: the
-  // gaps of each jurisdiction not listed come from the same readiness read
-  // through the listing summary (notListedGapsOf, in listingSummaryOf), and
-  // the Overview's listing card words each with its action.
-  assert.ok(dashboard.includes("const summary = listingSummaryOf(listings);"));
+  // DEV-001 release 6 (pass 18a) re-pin, equally strict: the gaps of each
+  // jurisdiction not listable come from the same readiness read (the
+  // dashboard's own resolveListingReadiness) through the activation facts,
+  // which word each with gapText and split them by who acts.
   assert.ok(
-    codeOf(read("src/application/attorney-listing.ts")).includes(
-      "Object.freeze({ listing, gaps: notListedGapsOf(listing) }),",
+    dashboard.includes("resolveListingReadiness(ATTORNEY_PROFESSIONAL_SOURCES),"),
+  );
+  assert.ok(dashboard.includes("checklistFromReads({"));
+  const facts = codeOf(read("src/presentation/activation-facts.ts"));
+  assert.ok(facts.includes("for (const gap of listingGapsOf(row)) {"));
+  assert.ok(facts.includes("const text = gapText(gap, {"));
+  assert.ok(
+    facts.includes(
+      "text.href !== null &&\n        text.action !== null &&\n        text.href !== SUPPORT_HREF",
     ),
   );
-  assert.ok(dashboard.includes("const text = gapText(gap, {"));
-  assert.ok(dashboard.includes("detail: AREA_FILTER_NOTE,"));
   assert.doesNotMatch(
     dashboard,
     /recorded eligibility|notListedFactOf|No eligibility determination/,
@@ -341,7 +356,10 @@ test("R4-L5. the attorney side uses the readiness read: the dashboard's to-dos w
     professional,
     /Listing needs fees, weekly hours or Talk Now/,
   );
-  assert.ok(professional.includes("<ListingGaps"));
+  // DEV-001 release 6 (pass 18a) re-pin: the Public profile links to the
+  // Overview's activation panel instead of its own listing card.
+  assert.doesNotMatch(professional, /<ListingGaps/);
+  assert.ok(professional.includes('href="/attorney/dashboard#activation"'));
   // DEV-001 release 6 (pass 17a) re-pin: the listing status is asked
   // within the presence's one call per tick, through the same gate and the
   // same use case (resolveListingStatus), when the presence starts, with

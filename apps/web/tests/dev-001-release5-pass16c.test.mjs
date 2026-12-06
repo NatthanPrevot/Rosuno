@@ -825,9 +825,11 @@ test("P16C-8. the record opens with one line of what waits on staff and an index
   // still on file that can take evidence and have none, and the practice
   // areas the review's own rule still offers to ask more about (submitted
   // or under review).
+  // DEV-001 release 6 (pass 18a) re-pin (LIFECYCLE 1.4 item 1): and a
+  // licence whose evidence records no accepted status.
   assert.ok(
     record.includes(
-      "const toVerify = verifiable.filter(\n    (record) => record.canRecordFinding && record.evidence.length === 0,\n  );",
+      'const toVerify = verifiable.filter(\n    (record) =>\n      record.canRecordFinding &&\n      (record.evidence.length === 0 ||\n        (record.kind === "license" && record.status === null)),\n  );',
     ),
   );
   assert.ok(

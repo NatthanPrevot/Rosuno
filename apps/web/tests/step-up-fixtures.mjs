@@ -146,8 +146,9 @@ export function assuranceOf(world, authId, log = []) {
       return Object.freeze({
         kind: "assurance",
         currentLevel: account.level,
+        // DEV-001 release 6 (pass 18a): every verified factor counts.
         verifiedTotpFactors: account.factors.filter(
-          (f) => f.factorType === "totp" && f.status === "verified",
+          (f) => f.status === "verified",
         ).length,
       });
     },

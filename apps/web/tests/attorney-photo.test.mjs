@@ -864,6 +864,9 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
     "src/presentation/attorney-profile.tsx",
     "app/attorney/professional/page.tsx",
     "app/attorney/professional/forms.tsx",
+    // DEV-001 release 6 (pass 18a): the profile studio (its chosen photo is
+    // a canvas, never an image URL).
+    "app/attorney/professional/profile-studio.tsx",
     // DEV-001 release 4 (pass 15a): the staff record is drawn by
     // record.tsx (the queue's record panel and the record's own page).
     "app/staff/verification/record.tsx",
@@ -887,10 +890,9 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
   for (const file of [
     "src/presentation/attorney-card.tsx",
     "src/presentation/attorney-profile.tsx",
-    // DEV-001 release 5 (pass 16b): the attorney's own photo panel moved to
-    // the professional forms module, shared by the Public profile page and
-    // the applicant workspace's "Prepare your profile".
-    "app/attorney/professional/forms.tsx",
+    // DEV-001 release 6 (pass 18a) re-pin: the attorney's own photo is the
+    // profile studio's, shared by the Public profile and About you.
+    "app/attorney/professional/profile-studio.tsx",
     // DEV-001 release 4 (pass 15a): the staff record is drawn by
     // record.tsx (the queue's record panel and the record's own page).
     "app/staff/verification/record.tsx",
@@ -917,12 +919,31 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
       file,
     );
   }
-  const forms = codeOf(read("app/attorney/professional/forms.tsx"));
-  assert.ok(forms.includes('accept="image/png,image/jpeg,image/webp"'));
+  // DEV-001 release 6 (pass 18a) re-pin: the upload is the profile studio's
+  // (About you and the Public profile): PNG, JPEG and WebP only, checked
+  // before anything is sent, the configured acknowledgment confirmed (never
+  // an unresolved placeholder as consent), and the photo sent only through
+  // the existing upload action.
+  const studio = codeOf(read("app/attorney/professional/profile-studio.tsx"));
+  assert.ok(studio.includes('accept="image/png,image/jpeg,image/webp"'));
   assert.ok(
-    forms.includes(
-      '<Choice\n            type="checkbox"\n            name="acknowledged"\n            value="yes"\n            required\n            label={acknowledgment}\n          />',
+    studio.includes(
+      'const PHOTO_TYPES = ["image/png", "image/jpeg", "image/webp"];',
     ),
+  );
+  assert.ok(
+    studio.includes(
+      "const acknowledgmentText = ready?.configuration.acknowledgmentText ?? null;",
+    ),
+  );
+  assert.ok(
+    studio.includes(
+      "if (uploadBlocked || (acknowledgmentText !== null && !acknowledged)) {",
+    ),
+  );
+  assert.ok(studio.includes('form.set("acknowledged", "yes");'));
+  assert.ok(
+    studio.includes("const result = await uploadPhoto(INITIAL_PHOTO, form);"),
   );
   const professional = codeOf(read("app/attorney/professional/page.tsx"));
   assert.ok(
@@ -930,15 +951,12 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
       "resolveOwnPhoto(ATTORNEY_PHOTO_SOURCES, view.attorneyId)",
     ),
   );
-  // DEV-001 release 5 (pass 16b): through the shared photo panel, on the
-  // Public profile page and in the applicant workspace.
-  assert.ok(
-    forms.includes("acknowledgment={photo.configuration.acknowledgmentText}"),
-  );
-  assert.ok(professional.includes("<PhotoPanel\n"));
+  // Through the studio, on the Public profile page and in About you; the
+  // applicant workspace reads the photo for its checklist.
+  assert.equal(professional.match(/<ProfileStudio\n/g)?.length, 2);
   assert.ok(
     codeOf(read("app/attorney/application/page.tsx")).includes(
-      "<PhotoPanel name={ready.details.displayName} photo={photo} />",
+      "resolveOwnPhoto(ATTORNEY_PHOTO_SOURCES, setup.attorneyId)",
     ),
   );
   const staff = codeOf(read("app/staff/verification/record.tsx"));

@@ -3981,8 +3981,11 @@ const RPC_OCCURRENCES = Object.freeze({
   // MVP-001 S1: the staff adapter's second RPC is exactly the PS-A2
   // environment accessor, pinned by name below. DEV-001 release 5
   // (20261210050000): its third is exactly the application's account read,
-  // staff_attorney_account_identity, pinned by name below.
-  [STAFF_ADAPTER]: 3,
+  // staff_attorney_account_identity, pinned by name below. DEV-001 release
+  // 6 (pass 18a, 20261214010000): its fourth and fifth are exactly the
+  // approved-unlisted read and the activation-state read, pinned by name
+  // below.
+  [STAFF_ADAPTER]: 5,
   [REQUEST_WRITE_MODULE]: 2,
   [APPLICANT_ADAPTER]: 2,
   [CLIENT_INTAKE_ADAPTER]: CLIENT_INTAKE_RPCS.length,
@@ -4042,6 +4045,10 @@ const RPC_OCCURRENCES = Object.freeze({
   // enrolment record, asked only once a session is verified with a second
   // factor (account_record_mfa_enrolment; no argument).
   ["src/infrastructure/identity/enrolment-recorder.ts"]: 1,
+  // DEV-001 release 6 (pass 18a, 20261214010000): the attorney's own
+  // activation read and Go live / Pause command (no identity argument),
+  // pinned by name below.
+  ["src/infrastructure/professional/marketplace-activation-adapter.ts"]: 2,
 });
 
 // codes: app/ and src/ source paths mapped to their comment-free code.
@@ -4503,6 +4510,28 @@ function assertQuotaRpcContract(codes) {
       file === STAFF_ADAPTER ? 1 : 0,
       file,
     );
+    // DEV-001 release 6 (pass 18a): the staff adapter's two activation
+    // reads and the attorney's own activation read and command, each by
+    // name, once, and nowhere else.
+    for (const [name, owner] of [
+      ["staff_approved_unlisted_attorneys", STAFF_ADAPTER],
+      ["staff_attorney_marketplace_listings", STAFF_ADAPTER],
+      [
+        "attorney_marketplace_activation",
+        "src/infrastructure/professional/marketplace-activation-adapter.ts",
+      ],
+      [
+        "attorney_set_marketplace_listing",
+        "src/infrastructure/professional/marketplace-activation-adapter.ts",
+      ],
+    ]) {
+      assert.equal(
+        code.match(new RegExp(`client\\.rpc\\(\\s*"${name}"`, "g"))
+          ?.length ?? 0,
+        file === owner ? 1 : 0,
+        `${file}: ${name}`,
+      );
+    }
     // DEV-001 release 5: the staff adapter's account read, by name, once.
     assert.equal(
       code.match(/client\.rpc\("staff_attorney_account_identity", \{/g)

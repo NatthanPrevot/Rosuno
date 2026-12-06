@@ -412,6 +412,22 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
         );
         continue;
       }
+      // DEV-001 release 6 (pass 18a; decision register row 38): the
+      // Overview's activation panel offers Go live and Pause through their
+      // own client module (posting the gated activation action); the page
+      // itself still renders no form and offers no action of its own.
+      if (
+        file === "app/attorney/dashboard/page.tsx" &&
+        specifier === "../activation-form.tsx"
+      ) {
+        assert.ok(
+          source.includes(
+            '\nimport { GoLiveForm, PauseListingForm } from "../activation-form.tsx";\n',
+          ),
+          file,
+        );
+        continue;
+      }
       // DEV-001 release 4 (UX plan WP1 1.1): the Overview sends an attorney
       // who is not approved to the applicant hub, its one redirect, after
       // the gate and the activity read that says so.
