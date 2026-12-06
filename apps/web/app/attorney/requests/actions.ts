@@ -51,6 +51,7 @@ import {
   observeScheduleSession,
   type HeartbeatState,
 } from "../../../src/application/attorney-schedule.ts";
+import { scheduleReadPathDrains } from "../../../src/infrastructure/jobs/read-path-drain.ts";
 import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
 import { ATTORNEY_REQUEST_SOURCES } from "../../../src/infrastructure/requests/attorney-request-adapter.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
@@ -129,6 +130,12 @@ export type PresenceAnswer = {
 
 // Only these three values of what the browser sends are read, strictly.
 async function presenceAnswerOf(ask: unknown): Promise<PresenceAnswer> {
+  // DEV-001 release 6 (pass 18b): a stepped-up attorney's poll (this runs
+  // only after the gate) also schedules the general backlog of due jobs (a
+  // Talk Now expiry's release and notifications among them), drained after
+  // the answer, bounded and throttled per server process, so time-based work
+  // runs without a hosted scheduler.
+  await scheduleReadPathDrains();
   const fields =
     ask !== null && typeof ask === "object"
       ? (ask as Readonly<Record<string, unknown>>)

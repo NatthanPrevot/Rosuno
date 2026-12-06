@@ -11,14 +11,19 @@
 // is shown. The wording is fixed and neutral; nothing here states an
 // entitlement or a settlement. DEV-001: the owner's UI/UX design, the client
 // account's payment detail: the price rows, the payment history as the
-// ledger recorded it, and the design's gated receipt download.
+// ledger recorded it, and the design's gated receipt download. DEV-001
+// release 6 (pass 18b): the payment's status lines ("Under review",
+// "Refunded …", "Hold released") from authoritative state only.
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
-import { resolvePaymentReceipt } from "../../../../src/application/client-payments.ts";
+import {
+  resolvePaymentReceipt,
+  resolvePaymentReviewOpen,
+} from "../../../../src/application/client-payments.ts";
 import { getShellView } from "../../../../src/application/shell.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../../src/infrastructure/identity/server-session-source.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
@@ -38,6 +43,7 @@ import {
   moneyText,
   PAYMENT_STATE_LABELS,
   PAYMENT_STATUS_NOTE,
+  paymentStatusLines,
 } from "../../../../src/presentation/payment-labels.ts";
 import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../../sign-in/actions.ts";
@@ -153,6 +159,17 @@ export default async function PaymentReceiptPage({
   }
   const receipt = view.receipt;
   const state = PAYMENT_STATE_LABELS[receipt.state];
+  // DEV-001 release 6 (pass 18b): the status lines from authoritative state
+  // only (an open payment review, the recorded state and refunded amount).
+  const statusLines = paymentStatusLines({
+    state: receipt.state,
+    amountRefundedMinor: receipt.amountRefundedMinor,
+    currency: receipt.currency,
+    reviewOpen: await resolvePaymentReviewOpen(
+      CLIENT_PAYMENT_SOURCES,
+      receipt.id,
+    ),
+  });
   return (
     <SitePage session={shell.session} signOut={signOut}>
       <ClientAccount area="payments" heading="Payment receipt">
@@ -175,6 +192,15 @@ export default async function PaymentReceiptPage({
             </div>
             <ClientPill tone={state.tone}>{state.label}</ClientPill>
           </div>
+          {statusLines.length === 0 ? null : (
+            <div className="stack l-g4 l-mt8">
+              {statusLines.map((line) => (
+                <p className="sm" key={line}>
+                  {line}
+                </p>
+              ))}
+            </div>
+          )}
           <p className="sm muted l-mt8">{PAYMENT_STATUS_NOTE}</p>
           <div className="stack l-g2-mt16">
             <PriceRow label="Attorney's price">

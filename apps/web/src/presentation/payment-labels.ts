@@ -18,6 +18,8 @@ import type {
 import type { PaymentState } from "../application/payments.ts";
 import type { Tone } from "./design-system.tsx";
 
+import { moneyText } from "./request-labels.ts";
+
 export { moneyText, utcText } from "./request-labels.ts";
 
 export const PAYMENT_STATE_LABELS: Readonly<
@@ -56,6 +58,49 @@ export const PAYMENT_STEP_TEXT: Readonly<Record<PaymentStep, string>> =
 // confirmed.
 export const PAYMENT_STATUS_NOTE =
   "The payment status shown is the one Rosuno has recorded. If you have just returned from the payment page, this page updates on its own once Rosuno has the result.";
+
+// DEV-001 release 6 (pass 18b; AUDIT-journey-finance section 4 item 6): the
+// payment's status lines, from authoritative state only: an open payment
+// review (client_payment_review_open), the attempt's recorded state and its
+// recorded refunded amount. Each line states only what Rosuno has recorded;
+// none states or implies a refund entitlement, an outcome of a review or when
+// money moves (G-1 to G-4 stay unresolved).
+export type PaymentStatusInput = {
+  readonly state: PaymentState;
+  readonly amountRefundedMinor: number;
+  readonly currency: string | null;
+  // null: not known (the line is left out).
+  readonly reviewOpen: boolean | null;
+};
+
+export const PAYMENT_REVIEW_LINE =
+  "Under review. Rosuno is reviewing this payment; its status here changes only when the review is recorded.";
+export const HOLD_RELEASED_LINE =
+  "Hold released. The card authorization was released.";
+export const HOLD_RELEASING_LINE = "Hold being released.";
+export const REFUND_IN_PROGRESS_LINE = "Refund in progress.";
+
+export function paymentStatusLines(
+  input: PaymentStatusInput,
+): readonly string[] {
+  const lines: string[] = [];
+  if (input.reviewOpen === true) {
+    lines.push(PAYMENT_REVIEW_LINE);
+  }
+  if (input.amountRefundedMinor > 0 && input.currency !== null) {
+    lines.push(
+      `Refunded ${moneyText(input.amountRefundedMinor, input.currency)}.`,
+    );
+  }
+  if (input.state === "refund_pending") {
+    lines.push(REFUND_IN_PROGRESS_LINE);
+  } else if (input.state === "authorization_released") {
+    lines.push(HOLD_RELEASED_LINE);
+  } else if (input.state === "release_pending") {
+    lines.push(HOLD_RELEASING_LINE);
+  }
+  return Object.freeze(lines);
+}
 
 export const AUTHORIZE_LABEL = "Authorize payment";
 export const CONTINUE_LABEL = "Continue to payment";

@@ -27,6 +27,10 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import {
+  submitBookingMatter,
+  type BookingMatterState,
+} from "../../../src/application/booking-matter.ts";
+import {
   authorizeRequestPayment,
   type AuthorizeActionState,
 } from "../../../src/application/client-payments.ts";
@@ -38,9 +42,37 @@ import {
   type WithdrawActionState,
 } from "../../../src/application/consultation-request.ts";
 import { isUuid } from "../../../src/application/professional-records.ts";
+import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discovery-adapter.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 import { CLIENT_PAYMENT_SOURCES } from "../../../src/infrastructure/payments/payment-adapter.ts";
 import { REQUEST_SOURCES } from "../../../src/infrastructure/requests/consultation-request-adapter.ts";
+
+// DEV-001 release 6 (pass 18b; the owner's directive: the booking is one
+// cohesive flow, never a detour through the Legal matters area): the legal
+// matter answered inside the Review. The form posts the answers with the
+// booking's checked selection and choice; the booking matter use case checks
+// them, resumes the named draft or starts one, saves one revision, submits
+// it and records the selection, each through its existing use case and the
+// database's own function, and answers the Review of exactly the Referral
+// the database created (the state's destination, opened with the App
+// Router). Nothing the browser sends chooses an identity or a destination.
+export async function bookingMatterAction(
+  _previous: BookingMatterState,
+  formData: FormData,
+): Promise<BookingMatterState> {
+  const state = await submitBookingMatter(DISCOVERY_SOURCES, formData);
+  if (state.status === "unavailable" || state.status === "outcome-unknown") {
+    await logRequestEvent("warn", "consultation_request.action_not_completed", {
+      operation: "bookingMatter",
+      outcome: state.status,
+    });
+  }
+  if (state.status !== "idle" && state.status !== "malformed") {
+    revalidatePath("/client");
+    revalidatePath("/client/intakes");
+  }
+  return state;
+}
 
 // DEV-001 release 6 (pass 17a): a created Request whose payment step does
 // not open the provider's hosted page answers with the Request's own page as

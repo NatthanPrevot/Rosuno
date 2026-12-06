@@ -53,6 +53,10 @@ import {
 } from "../../../../src/presentation/booking-panel.tsx";
 import { Alert } from "../../../../src/presentation/design-system.tsx";
 import { continueBookingAction } from "./actions.ts";
+import {
+  LiveRefresh,
+  PRESENCE_REFRESH_SECONDS,
+} from "../../../../src/presentation/live-refresh.tsx";
 
 type QueryValue = string | string[] | undefined;
 
@@ -212,6 +216,10 @@ export async function ProfileScreen({
     );
   return (
     <>
+      {/* DEV-001 release 6 (pass 18b): "Available now" and Talk now follow
+          the server while the profile is open (one fresh server render every
+          30 seconds while the tab is visible; the panel keeps its choice). */}
+      <LiveRefresh seconds={PRESENCE_REFRESH_SECONDS} />
       {before === undefined ? null : before(name, directory)}
       <AttorneyProfile
         frame={frame}

@@ -20,6 +20,7 @@ import type {
   ReviewNotice,
   WithdrawActionState,
 } from "../application/consultation-request.ts";
+import type { BookingMatterState } from "../application/booking-matter.ts";
 import type { Tone } from "./design-system.tsx";
 
 export const REQUEST_STATE_LABELS: Readonly<
@@ -138,6 +139,23 @@ export function validityText(seconds: number): string {
   }
   const minutes = Math.floor(seconds / 60);
   return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+}
+
+// DEV-001 release 6 (pass 18b): a response window from the scheduling policy
+// (1 second to 30 days), in its largest exact unit.
+export function responseWindowText(seconds: number): string {
+  const unit = (count: number, name: string) =>
+    count === 1 ? `1 ${name}` : `${count} ${name}s`;
+  if (seconds % 86400 === 0) {
+    return unit(seconds / 86400, "day");
+  }
+  if (seconds % 3600 === 0) {
+    return unit(seconds / 3600, "hour");
+  }
+  if (seconds >= 60) {
+    return unit(Math.floor(seconds / 60), "minute");
+  }
+  return unit(seconds, "second");
 }
 
 export const REVIEW_NOTE =
@@ -453,5 +471,88 @@ export function noticeText(notice: ReviewNotice): string {
       return "This time could not be checked right now. Nothing has been sent. Please try again shortly.";
     case "price-changed":
       return `The price for this consultation changed from ${listPriceText(notice.from.minor, notice.from.currency)} to ${listPriceText(notice.to.minor, notice.to.currency)}. Nothing has been sent. Review the new price and choose again.`;
+  }
+}
+
+// DEV-001 release 6 (pass 18b): the legal matter answered inside the Review.
+export const BOOKING_MATTER_PREFILLED =
+  "The practice area and state are filled in from your booking. Change them if they don’t fit.";
+
+export const BOOKING_MATTER_INTRO =
+  "Answer a few questions about your legal matter. Your answers are saved as your legal matter, which you can review later under Legal matters.";
+
+export const BOOKING_MATTER_RESUMED =
+  "We kept the answers you started earlier. Check them and continue.";
+
+export function bookingMatterMessage(state: BookingMatterState): {
+  readonly tone: Tone;
+  readonly title: string;
+  readonly body: string;
+} | null {
+  switch (state.status) {
+    case "idle":
+    case "created":
+      return null;
+    case "invalid":
+      return {
+        tone: "error",
+        title: "Check your answers",
+        body: "Some answers are missing or could not be used. They are marked below.",
+      };
+    case "incomplete":
+      return {
+        tone: "error",
+        title: "Check your answers",
+        body: "Some required answers are missing. Answer every question that isn’t marked optional.",
+      };
+    case "rate-limited":
+      return {
+        tone: "warning",
+        title: "Please wait a moment",
+        body: "Too many legal matters were started or saved recently. Try again later.",
+      };
+    case "conflict":
+      return {
+        tone: "warning",
+        title: "Your legal matter changed",
+        body: "Your legal matter was changed somewhere else. The page now shows it as it is; check it and continue.",
+      };
+    case "attorney-not-available":
+      return {
+        tone: "warning",
+        title: "This attorney can’t be booked right now",
+        body: "Your legal matter is saved, but this attorney is not available for it now. Nothing has been sent.",
+      };
+    case "not-available":
+      return {
+        tone: "warning",
+        title: "Legal matters can’t be started right now",
+        body: "Nothing has been sent. Please try again later.",
+      };
+    case "sign-in-required":
+      return {
+        tone: "warning",
+        title: "Sign in again",
+        body: "Your session ended. Sign in again to continue.",
+      };
+    case "denied":
+      return {
+        tone: "error",
+        title: "Not available for this account",
+        body: "Requesting a consultation is available to signed-in client accounts.",
+      };
+    case "malformed":
+      return {
+        tone: "error",
+        title: "Choose again",
+        body: "Your booking choice could not be read. Go back to the attorney’s profile and choose again.",
+      };
+    case "outcome-unknown":
+    case "unavailable":
+      return {
+        tone: "error",
+        title: "Something went wrong",
+        body: "Your answers could not be saved right now. Nothing has been sent. Please try again.",
+      };
   }
 }

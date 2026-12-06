@@ -48,6 +48,7 @@ import {
   getShellView,
   type ShellView,
 } from "../../../../src/application/shell.ts";
+import { isUuid } from "../../../../src/application/professional-records.ts";
 import { CLIENT_COMMUNICATION_SOURCES } from "../../../../src/infrastructure/communications/communication-adapter.ts";
 import {
   CLIENT_OUTCOME_SOURCES,
@@ -55,6 +56,7 @@ import {
 } from "../../../../src/infrastructure/consultations/completion-adapter.ts";
 import { CLIENT_CONSULTATION_SOURCES } from "../../../../src/infrastructure/consultations/consultation-adapter.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../../src/infrastructure/identity/server-session-source.ts";
+import { scheduleReadPathDrains } from "../../../../src/infrastructure/jobs/read-path-drain.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
 import {
   ClientAccount,
@@ -462,6 +464,12 @@ export default async function ClientConsultationPage({
   );
   if (view.status === "not-found") {
     notFound();
+  }
+  // DEV-001 release 6 (pass 18b): the due jobs of this matter (and the
+  // general backlog), drained after the response, bounded and throttled, so
+  // an expiry's release and notifications run without a hosted scheduler.
+  if (view.status === "ready" && isUuid(consultation)) {
+    await scheduleReadPathDrains({ kind: "consultation", id: consultation });
   }
   if (view.status === "sign-in-required") {
     return (

@@ -16,11 +16,18 @@
 // own open legal matters, which records the selection as before
 // (createReferral, the database deciding afresh), and goes on to the
 // Review of that Referral with the same choice, where the database's quote
-// is shown and the request is sent. Nothing here writes.
+// is shown and the request is sent. DEV-001 release 6 (pass 18b): or, with
+// no open legal matter (or choosing a new one), answers the current question
+// set right here (resolveBookingMatterForm reads it; booking-matter.ts
+// writes it through the existing use cases). Nothing here writes.
 //
 // Every value is the request's own checked selection and choice
 // (sign-in-continuation.ts); a malformed one is not found. It never throws.
 
+import {
+  resolveBookingMatterForm,
+  type BookingMatterForm,
+} from "./client-intake.ts";
 import type { ReviewNotice } from "./consultation-request.ts";
 import {
   bookingStartOffered,
@@ -102,6 +109,11 @@ export type BookingReviewView =
       // The client's own open legal matters (newest page) to choose from.
       readonly intakes: readonly SelectableIntake[];
       readonly moreIntakes: boolean;
+      // DEV-001 release 6 (pass 18b): the inline legal-matter form (the
+      // current published question set, the newest draft resumed, the
+      // booking's practice area and jurisdiction filled in), read only for a
+      // choice without a notice; null otherwise.
+      readonly matter: BookingMatterForm | null;
     };
 
 const OPTION = /^([a-z][a-z0-9_]{1,31})-([1-9][0-9]{0,3})$/;
@@ -147,6 +159,7 @@ export async function resolveBookingReview(
       profile,
       intakes: chosen.intakes,
       moreIntakes: chosen.moreIntakes,
+      matter: null,
     };
     const shown = choice.price === null ? null : priceOf(choice.price);
     const match = choice.option === null ? null : OPTION.exec(choice.option);
@@ -218,6 +231,11 @@ export async function resolveBookingReview(
         }),
       );
     }
+    // DEV-001 release 6 (pass 18b): the legal matter is answered here.
+    const matter = await resolveBookingMatterForm(sources.clientIntake, {
+      practiceAreaId: selection.practiceAreaId,
+      jurisdictionId: selection.jurisdictionId,
+    });
     return Object.freeze({
       ...base,
       offer,
@@ -227,6 +245,7 @@ export async function resolveBookingReview(
         currency: offer.currency,
       }),
       notice: null,
+      matter,
     });
   } catch {
     return Object.freeze({ status: "unavailable" });

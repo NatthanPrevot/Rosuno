@@ -374,6 +374,16 @@ export function createRequestReads(
                 }),
               )
             : UNREADABLE_ROWS,
+        // DEV-001 release 6 (pass 18b): the response window a Request made
+        // now from the client's own Referral would get.
+        responseWindow: async (referralId: string) =>
+          isId(referralId)
+            ? observedRead("client_referral_response_window", deadlineMs, () =>
+                client.rpc("client_referral_response_window", {
+                  p_referral_id: referralId,
+                }),
+              )
+            : UNREADABLE_ROWS,
       },
       deadlineMs,
     );

@@ -250,6 +250,8 @@ export type RequestReads = {
   readonly decision: (requestId: string) => Promise<RowsResult>;
   // DEV-001 pass 3 (C-REQ-3): client_referral_matter(referral)
   readonly matter?: (referralId: string) => Promise<RowsResult>;
+  // DEV-001 release 6 (pass 18b): client_referral_response_window(referral)
+  readonly responseWindow?: (referralId: string) => Promise<RowsResult>;
 };
 
 export type CreateAnswer =
@@ -777,6 +779,69 @@ export async function resolveReviewMatter(
       return null;
     }
     return Object.freeze({ intakeId, practiceArea: area as string | null });
+  } catch {
+    return null;
+  }
+}
+
+// DEV-001 release 6 (pass 18b; AUDIT-journey-finance section 4 item 5): the
+// response window a Request made now from one of the client's own Referrals
+// would get (client_referral_response_window: the scheduling policy's
+// instant_ or scheduled_request_response_window_seconds for the Referral's
+// jurisdiction and path), read after the review under its own authorization,
+// for the Review's "held while the attorney reviews" line. Null whenever it
+// cannot be read, names another Referral or path, or no complete policy is
+// selected: the Review then keeps its marked placeholder. Never a default.
+// It never throws.
+export const RESPONSE_WINDOW_COLUMNS = Object.freeze([
+  "referral_id",
+  "request_path",
+  "response_window_seconds",
+]);
+
+// The database's own bounds for a response window (request_response_window:
+// 1 second to 30 days).
+const RESPONSE_WINDOW_MAXIMUM = 2_592_000;
+
+export async function resolveReviewResponseWindow(
+  sources: Pick<RequestSources, "session" | "clientIntake" | "reads">,
+  referralId: unknown,
+  path: RequestPath,
+): Promise<number | null> {
+  try {
+    if (!isUuid(referralId) || !isOneOf(REQUEST_PATHS, path)) {
+      return null;
+    }
+    const session = await resolveSession(sources.session);
+    if (session.status !== "authenticated") {
+      return null;
+    }
+    const client = await verifiedClientOf(sources.clientIntake);
+    if (!("clientId" in client)) {
+      return null;
+    }
+    const reads = await portFrom(sources.reads);
+    const responseWindow = reads?.responseWindow;
+    if (responseWindow === undefined) {
+      return null;
+    }
+    const rows = rowsOf(await attempt(() => responseWindow(referralId)));
+    if (rows === null || rows.length !== 1) {
+      return null;
+    }
+    const fields = readExact(rows[0], RESPONSE_WINDOW_COLUMNS);
+    const seconds = fields?.get("response_window_seconds");
+    if (
+      fields === null ||
+      fields.get("referral_id") !== referralId ||
+      fields.get("request_path") !== path ||
+      !Number.isSafeInteger(seconds) ||
+      (seconds as number) < 1 ||
+      (seconds as number) > RESPONSE_WINDOW_MAXIMUM
+    ) {
+      return null;
+    }
+    return seconds as number;
   } catch {
     return null;
   }

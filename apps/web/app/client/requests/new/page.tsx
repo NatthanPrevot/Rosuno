@@ -40,6 +40,17 @@
 // own values, from the booking continuation), where "Your legal matter" lets
 // the client choose one of their open matters (recording the selection) or
 // start one.
+//
+// DEV-001 release 6 (pass 18b; the owner's directive: "Do not send clients
+// into a separate legal-matter dashboard merely because a consultation
+// requires intake information"): starting one happens right here. With no
+// open legal matter, "Your legal matter" asks the current published
+// question set inline (a draft the client started is resumed, the booking's
+// practice area and state filled in); with open ones, the client picks one
+// or starts a new one in the same place. Saving it records the selection
+// and opens the Review of that Referral with exactly the same choice, where
+// the database's quote, the message and Send are. Opened without any
+// selection, the page sends the client to the directory.
 
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
@@ -54,6 +65,7 @@ import {
 import {
   optionValueOf,
   resolveReviewMatter,
+  resolveReviewResponseWindow,
   requestReviewQueryOf,
   resolveRequestReview,
   type ReviewNotice,
@@ -70,8 +82,9 @@ import {
   type ShellView,
 } from "../../../../src/application/shell.ts";
 import {
-  intakeContinuationQuery,
+  bookingChoiceQuery,
   priceKeyOf,
+  selectionFields,
   slotKeyOf,
   type PriceSnapshot,
 } from "../../../../src/application/sign-in-continuation.ts";
@@ -102,6 +115,8 @@ import {
 } from "../../../../src/presentation/local-time.tsx";
 import {
   ALREADY_REQUESTED,
+  BOOKING_MATTER_INTRO,
+  BOOKING_MATTER_RESUMED,
   durationText,
   modalityText,
   moneyText,
@@ -111,6 +126,7 @@ import {
   QUOTE_NOTE,
   quoteStatusText,
   REQUEST_PATH_LABELS,
+  responseWindowText,
   REVIEW_NOTE,
   SERVER_TIME_DECIDES_NOTE,
   validityText,
@@ -119,6 +135,7 @@ import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
 import { SelectionForm } from "../../../(public)/find-an-attorney/select/forms.tsx";
 import { signOut } from "../../../sign-in/actions.ts";
 import {
+  BookingMatterForm,
   ConfirmRequestForm,
   RequestDraft,
   RequestMessageField,
@@ -464,10 +481,12 @@ export default async function RequestReviewPage({
       notFound();
     }
     // DEV-001 (journey fixes, D1/L5): opened without a selection (the old
-    // "Help me find an attorney" address), the guided start is the Legal
-    // matters page.
+    // "Help me find an attorney" address). DEV-001 release 6 (pass 18b; the
+    // owner's directive: booking never detours through the Legal matters
+    // area): the start of a booking is the directory, where an attorney is
+    // chosen.
     if (values.attorney === undefined) {
-      redirect("/client/intakes");
+      redirect("/find-an-attorney");
     }
     return <ChoiceReview session={shell.session} values={values} />;
   }
@@ -534,7 +553,9 @@ export default async function RequestReviewPage({
   // Referral (the review is shown without it when it cannot be read); DEV-001
   // release 6: the attorney's public profile and photo for the summary and
   // the chooser.
-  const [matter, profileView, photos] = await Promise.all([
+  // DEV-001 release 6 (pass 18b): the response window a Request made now
+  // would get, from the scheduling policy (null: the marked placeholder).
+  const [matter, profileView, photos, responseWindow] = await Promise.all([
     resolveReviewMatter(REQUEST_SOURCES, view.referralId),
     view.booking === null
       ? Promise.resolve(null)
@@ -548,6 +569,7 @@ export default async function RequestReviewPage({
       : resolvePublicPhotoPaths(ATTORNEY_PHOTO_SOURCES, [
           view.booking.attorneyId,
         ]),
+    resolveReviewResponseWindow(REQUEST_SOURCES, view.referralId, view.path),
   ]);
   const profile = profileView?.status === "ready" ? profileView : null;
   const name =
@@ -777,12 +799,15 @@ export default async function RequestReviewPage({
                         <PayStepIcon />
                         <span className="xs subtle">
                           {view.path === "instant"
-                            ? `When you send, you go straight to payment. ${first === "the attorney" ? "The attorney" : first} sees your request once your payment is checked, and then has a few minutes to respond.`
+                            ? `When you send, you go straight to payment. ${first === "the attorney" ? "The attorney" : first} sees your request once your payment is checked, and then has ${responseWindow === null ? "a few minutes" : `up to ${responseWindowText(responseWindow)}`} to respond.`
                             : `When you send, you go straight to payment. The time you chose is held while ${first} reviews your request. It’s confirmed only if they accept.`}{" "}
-                          {view.path === "instant" ? null : (
+                          {view.path === "instant" ? null : responseWindow ===
+                            null ? (
                             <span className="ph">
                               [Hold period — per policy]
                             </span>
+                          ) : (
+                            `They have up to ${responseWindowText(responseWindow)} to respond.`
                           )}
                         </span>
                       </div>
@@ -832,6 +857,49 @@ export default async function RequestReviewPage({
         </div>
       </div>
     </SitePage>
+  );
+}
+
+type ReadyBookingReview = Extract<
+  Awaited<ReturnType<typeof resolveBookingReview>>,
+  { readonly status: "ready" }
+>;
+
+// DEV-001 release 6 (pass 18b; the owner's directive: "Do not send clients
+// into a separate legal-matter dashboard merely because a consultation
+// requires intake information"): the legal matter answered right here, from
+// the current published question set (a draft the client started is
+// resumed), with the booking's checked selection and choice carried as the
+// form's hidden fields; the Legal matters area stays for later management.
+function InlineMatter({ view }: { readonly view: ReadyBookingReview }) {
+  const matter = view.matter;
+  if (matter === null || matter.status !== "ready") {
+    return (
+      <p className="sm muted l-mt10">
+        {matter?.status === "not-available"
+          ? "Legal matters can’t be started right now. Nothing has been sent; please try again later."
+          : "Your legal matter can’t be shown right now. Nothing has been sent; please try again."}
+      </p>
+    );
+  }
+  const choiceFields = bookingChoiceQuery(view.choice).map((pair) => {
+    const [name, value] = pair.split("=");
+    return [name, value] as const;
+  });
+  return (
+    <div className="stack l-g10 l-mt10">
+      <p className="sm">
+        {matter.draft === null ? BOOKING_MATTER_INTRO : BOOKING_MATTER_RESUMED}
+      </p>
+      <BookingMatterForm
+        selectionFields={selectionFields(view.selection)}
+        choiceFields={choiceFields}
+        draft={matter.draft}
+        questions={matter.questions}
+        description={matter.description}
+        prefilled={matter.prefilled}
+      />
+    </div>
   );
 }
 
@@ -972,19 +1040,7 @@ async function ChoiceReview({
                     chosen next.
                   </p>
                 ) : view.intakes.length === 0 ? (
-                  <>
-                    <p className="sm l-mt10">
-                      You don’t have an open legal matter yet. Tell us a little
-                      about it first; you come back to this attorney as soon as
-                      it is submitted.
-                    </p>
-                    <AppLink
-                      className="btn btn-ink l-mt14"
-                      href={`/client/intakes?${intakeContinuationQuery(view.selection, view.choice)}`}
-                    >
-                      Start a legal matter
-                    </AppLink>
-                  </>
+                  <InlineMatter view={view} />
                 ) : (
                   <div className="l-mt14">
                     {view.moreIntakes ? (
@@ -998,6 +1054,14 @@ async function ChoiceReview({
                       intakes={view.intakes}
                       submitLabel="Continue with this legal matter"
                     />
+                    {view.matter?.status === "ready" ? (
+                      <details className="rz-rq-newmatter">
+                        <summary className="link sm">
+                          This is about something else: start a new legal matter
+                        </summary>
+                        <InlineMatter view={view} />
+                      </details>
+                    ) : null}
                   </div>
                 )}
               </section>
@@ -1022,8 +1086,8 @@ async function ChoiceReview({
                   </PriceRow>
                   <span className="xs subtle">
                     The Rosuno client fee, any other required fees and the total
-                    are calculated once you choose your legal matter, before
-                    anything is sent.
+                    are shown next, once your legal matter is saved, before
+                    anything is sent or paid.
                   </span>
                 </div>
               )}

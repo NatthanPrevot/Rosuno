@@ -177,6 +177,67 @@ html.rz-modal-open {
   height: 48px;
   font-size: 15px;
 }
+/* DEV-001 release 6 (pass 18b): the legal matter answered in the Review (the published questions, drawn by the
+   Intake page's renderer): the choices of one question as compact tiles in two columns, the states as a grid. */
+.rz .rz-rq-intake .rz-fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.rz .rz-rq-intake .rz-fieldset > legend,
+.rz .rz-rq-intake .rz-fieldset > .hint,
+.rz .rz-rq-intake .rz-fieldset > [role="alert"] {
+  grid-column: 1 / -1;
+}
+.rz .rz-rq-intake .rz-fieldset > legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.rz .rz-rq-intake .rz-choice {
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--page);
+  cursor: pointer;
+}
+.rz .rz-rq-intake .rz-choice:hover {
+  border-color: var(--line-3);
+}
+.rz .rz-rq-intake .rz-choice:has(input:checked) {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.rz .rz-rq-intake .rz-choice:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rz .rz-rq-matter-go {
+  min-width: 200px;
+  height: 46px;
+}
+.rz .rz-rq-newmatter {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.rz .rz-rq-newmatter > summary {
+  cursor: pointer;
+  list-style-position: inside;
+}
+@media (max-width: 560px) {
+  .rz .rz-rq-intake .rz-fieldset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rz .rz-rq-matter-go {
+    width: 100%;
+  }
+}
 /* The Review's own chooser: the booking panel in a framed box, at its own height. */
 .rz .pm2-r.rz-rq-chooser {
   margin-top: 20px;

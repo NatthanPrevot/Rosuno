@@ -330,6 +330,16 @@ export function createClientPaymentReads(
                 }),
               )
             : UNREADABLE_ROWS,
+        // DEV-001 release 6 (pass 18b): whether a payment review of the
+        // client's own attempt is open (the boolean only).
+        reviewOpen: async (paymentId: string) =>
+          isId(paymentId)
+            ? observedRead("client_payment_review_open", deadlineMs, () =>
+                client.rpc("client_payment_review_open", {
+                  p_payment_id: paymentId,
+                }),
+              )
+            : UNREADABLE_ROWS,
         checkout: async (paymentId: string) =>
           isId(paymentId)
             ? observedRead("client_payment_checkout", deadlineMs, () =>

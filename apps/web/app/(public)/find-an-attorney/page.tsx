@@ -59,6 +59,10 @@ import {
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../sign-in/actions.ts";
 import { siteSessionFor } from "../../site-session.ts";
+import {
+  LiveRefresh,
+  PRESENCE_REFRESH_SECONDS,
+} from "../../../src/presentation/live-refresh.tsx";
 
 export const metadata: Metadata = {
   title: "Find an attorney",
@@ -261,6 +265,10 @@ export default async function FindAnAttorneyPage({
       : chipsOf(context, area?.name ?? null, view.options?.currency ?? null);
   return (
     <SitePage session={session} signOut={signOut}>
+      {/* DEV-001 release 6 (pass 18b): "Available now" follows the server
+          while the list is open (one fresh server render every 30 seconds
+          while the tab is visible; presence itself is the database's). */}
+      <LiveRefresh seconds={PRESENCE_REFRESH_SECONDS} />
       <section className="wrap pg l-pt28 rz-section-end">
         <Breadcrumbs />
         <Heading />

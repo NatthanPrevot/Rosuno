@@ -33,6 +33,7 @@ import {
   resolveStaffDashboard,
   scheduleShown,
 } from "../../src/application/staff-dashboard.ts";
+import { scheduleReadPathDrains } from "../../src/infrastructure/jobs/read-path-drain.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../src/infrastructure/staff/staff-configuration-adapter.ts";
 import { STAFF_DASHBOARD_SOURCES } from "../../src/infrastructure/staff/staff-dashboard-adapter.ts";
 import {
@@ -80,6 +81,9 @@ export default async function StaffHomePage() {
   if (view.status !== "ready") {
     return refusalPage(view, "/staff", "Staff tools");
   }
+  // DEV-001 release 6 (pass 18b): the general backlog of due jobs, drained
+  // after the response, bounded and throttled.
+  await scheduleReadPathDrains();
   const surfaces = view.surfaces;
   const dashboard = await resolveStaffDashboard(
     STAFF_DASHBOARD_SOURCES,

@@ -55,6 +55,7 @@ import type { ReactNode } from "react";
 
 import {
   paymentCheckInFlight,
+  resolvePaymentReviewOpen,
   resolveRequestPayment,
 } from "../../../../src/application/client-payments.ts";
 import { CHECKOUT_RETURNED } from "../../../../src/application/payments.ts";
@@ -67,6 +68,7 @@ import {
   getShellView,
   type ShellView,
 } from "../../../../src/application/shell.ts";
+import { isUuid } from "../../../../src/application/professional-records.ts";
 import {
   Countdown,
   CountdownRing,
@@ -85,6 +87,7 @@ import {
   Timeline,
 } from "../../../../src/presentation/request-progress.tsx";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../../src/infrastructure/identity/server-session-source.ts";
+import { scheduleReadPathDrains } from "../../../../src/infrastructure/jobs/read-path-drain.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
 import { CLIENT_PAYMENT_SOURCES } from "../../../../src/infrastructure/payments/payment-adapter.ts";
 import { REQUEST_SOURCES } from "../../../../src/infrastructure/requests/consultation-request-adapter.ts";
@@ -116,6 +119,7 @@ import {
   AUTHORIZE_LABEL,
   CONTINUE_LABEL,
   PAYMENT_STATE_LABELS,
+  paymentStatusLines,
   PAYMENT_STATUS_NOTE,
   PAYMENT_STEP_TEXT,
 } from "../../../../src/presentation/payment-labels.ts";
@@ -217,6 +221,12 @@ export default async function RequestPage({
   if (view.status === "not-found") {
     notFound();
   }
+  // DEV-001 release 6 (pass 18b): the due jobs of this matter (and the
+  // general backlog), drained after the response, bounded and throttled, so
+  // an expiry's release and notifications run without a hosted scheduler.
+  if (view.status === "ready" && isUuid(request)) {
+    await scheduleReadPathDrains({ kind: "consultation_request", id: request });
+  }
   if (view.status === "sign-in-required") {
     return (
       <RequestFrame session={shell.session} title="Sign in to continue">
@@ -280,6 +290,20 @@ export default async function RequestPage({
   }
   const payment = paymentView.status === "ready" ? paymentView.payment : null;
   const latest = payment?.latest ?? null;
+  // DEV-001 release 6 (pass 18b): the latest attempt's status lines from
+  // authoritative state only (an open payment review, the attempt's
+  // recorded state and amounts).
+  const paymentLines =
+    latest === null
+      ? []
+      : paymentStatusLines({
+          ...latest,
+          currency: payment?.currency ?? null,
+          reviewOpen: await resolvePaymentReviewOpen(
+            CLIENT_PAYMENT_SOURCES,
+            latest.id,
+          ),
+        });
   const undecided = [
     "created",
     "payment_authorized",
@@ -590,6 +614,15 @@ export default async function RequestPage({
                   <Row label="Authorized">
                     <LocalTime at={latest.authorizedAt} style="day-time" />
                   </Row>
+                )}
+                {paymentLines.length === 0 ? null : (
+                  <div className="stack l-g4">
+                    {paymentLines.map((line) => (
+                      <p className="sm" key={line}>
+                        {line}
+                      </p>
+                    ))}
+                  </div>
                 )}
                 <div className="row l-g10-fwrwrap">
                   <AppLink

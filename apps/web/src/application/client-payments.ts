@@ -154,6 +154,8 @@ export type ClientPaymentReads = {
   readonly checkout: (paymentId: string) => Promise<RowsResult>;
   // deployment_environment_identity()
   readonly environmentIdentity: () => Promise<RowsResult>;
+  // DEV-001 release 6 (pass 18b): client_payment_review_open(payment)
+  readonly reviewOpen?: (paymentId: string) => Promise<RowsResult>;
 };
 
 export type AuthorizeAnswer =
@@ -697,6 +699,56 @@ export async function resolvePaymentReceipt(
       : Object.freeze({ status: "ready", receipt });
   } catch {
     return UNAVAILABLE;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Whether a payment review is open (DEV-001 release 6, pass 18b)
+// ---------------------------------------------------------------------------
+
+export const REVIEW_OPEN_COLUMNS = Object.freeze([
+  "payment_transaction_id",
+  "review_open",
+]);
+
+// Whether a cancellation or outcome payment review of one of the client's
+// own payment attempts is open (client_payment_review_open: the boolean
+// only, never the review itself). Null whenever it cannot be read or names
+// another attempt; the page then says nothing about a review. It never
+// throws.
+export async function resolvePaymentReviewOpen(
+  sources: ClientPaymentSources,
+  paymentId: unknown,
+): Promise<boolean | null> {
+  try {
+    if (!isUuid(paymentId)) {
+      return null;
+    }
+    const client = await verifiedClientOf(sources.clientIntake);
+    if (!("clientId" in client)) {
+      return null;
+    }
+    const reads = await portFrom(sources.reads);
+    const reviewOpen = reads?.reviewOpen;
+    if (reviewOpen === undefined) {
+      return null;
+    }
+    const rows = rowsOf(await attempt(() => reviewOpen(paymentId)));
+    if (rows === null || rows.length !== 1) {
+      return null;
+    }
+    const f = readExact(rows[0], REVIEW_OPEN_COLUMNS);
+    const open = f?.get("review_open");
+    if (
+      f === null ||
+      f.get("payment_transaction_id") !== paymentId ||
+      typeof open !== "boolean"
+    ) {
+      return null;
+    }
+    return open;
+  } catch {
+    return null;
   }
 }
 

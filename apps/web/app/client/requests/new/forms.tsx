@@ -37,6 +37,11 @@ import {
 } from "react";
 
 import {
+  INITIAL_BOOKING_MATTER_STATE,
+  type BookingMatterState,
+} from "../../../../src/application/booking-matter.ts";
+import type { QuestionView } from "../../../../src/application/client-intake.ts";
+import {
   INITIAL_REQUEST_STATE,
   messageLength,
   type RequestPath,
@@ -45,13 +50,19 @@ import {
   ActionDestination,
   Alert,
   FormSubmit,
+  TextAreaField,
 } from "../../../../src/presentation/design-system.tsx";
+import { keepEntries } from "../../../../src/presentation/form-entries.ts";
+import { IntakeQuestionField } from "../../../../src/presentation/intake-question-field.tsx";
 import {
+  BOOKING_MATTER_PREFILLED,
+  bookingMatterMessage,
   messageOverBy,
   NO_MESSAGE,
   requestMessage,
 } from "../../../../src/presentation/request-labels.ts";
 import {
+  bookingMatterAction,
   createRequestAction,
   type CreateRequestActionState,
 } from "../actions.ts";
@@ -197,6 +208,163 @@ export function ConfirmRequestForm({
         >
           <span>Send request</span>
         </FormSubmit>
+      </form>
+    </div>
+  );
+}
+
+// DEV-001 release 6 (pass 18b; the owner's directive: "Do not send clients
+// into a separate legal-matter dashboard merely because a consultation
+// requires intake information"): the Review's "Your legal matter" asks the
+// current published question set inline (the questions, choices and limits
+// come only from the published version the server rendered, drawn by the
+// Intake page's own renderer), with the booking's practice area and state
+// filled in while unanswered, and posts the answers with the booking's
+// checked selection and choice to the booking matter action. The server
+// checks the answers, resumes the named draft or starts one, saves,
+// submits, records the selection and answers the Review of exactly that
+// Referral with the same choice, which opens through the App Router. After a
+// legal matter exists, the state names it and its revision, so a retry
+// resumes it and never starts a second one. Every answer field keeps what
+// the client entered after a refused or failed submission.
+export function BookingMatterForm({
+  selectionFields,
+  choiceFields,
+  draft,
+  questions,
+  description,
+  prefilled,
+  submitLabel = "Save and continue",
+}: {
+  // The booking's checked selection and choice, as hidden fields.
+  readonly selectionFields: readonly (readonly [string, string])[];
+  readonly choiceFields: readonly (readonly [string, string])[];
+  readonly draft: {
+    readonly intakeId: string;
+    readonly latestRevision: number | null;
+  } | null;
+  readonly questions: readonly QuestionView[];
+  readonly description: {
+    readonly prompt: string;
+    readonly help: string | null;
+    readonly required: boolean;
+    readonly maxCharacters: number;
+    readonly value: string;
+  };
+  readonly prefilled: readonly string[];
+  readonly submitLabel?: string;
+}) {
+  const router = useRouter();
+  const [state, action, pending] = useActionState<BookingMatterState, FormData>(
+    bookingMatterAction,
+    INITIAL_BOOKING_MATTER_STATE,
+  );
+  const message = bookingMatterMessage(state);
+  // The legal matter to resume: the one the last answer named, else the
+  // page's draft.
+  const resume =
+    "draft" in state
+      ? state.draft === null
+        ? null
+        : { intakeId: state.draft.intakeId, revision: state.draft.revision }
+      : draft === null
+        ? null
+        : { intakeId: draft.intakeId, revision: draft.latestRevision };
+  // A legal matter was submitted but the selection was not recorded: the
+  // page again, where the open legal matter is offered.
+  useEffect(() => {
+    if (
+      state.status === "attorney-not-available" ||
+      state.status === "conflict"
+    ) {
+      router.refresh();
+    }
+  }, [state, router]);
+  const errorsOf = (field: string) =>
+    state.status === "invalid" ? state.fieldErrors[field] : undefined;
+  const answerFields = [
+    ...questions.map((question) => question.field),
+    "description",
+  ];
+  return (
+    <div className="stack l-g12 rz-rq-intake">
+      <ActionDestination
+        to={state.status === "created" ? state.destination : null}
+      />
+      {message === null ? null : (
+        <Alert
+          tone={message.tone}
+          title={message.title}
+          role={message.tone === "error" ? "alert" : "status"}
+        >
+          {message.body}
+        </Alert>
+      )}
+      {prefilled.length === 0 ? null : (
+        <p className="xs subtle">{BOOKING_MATTER_PREFILLED}</p>
+      )}
+      <form
+        action={action}
+        className="stack l-g16"
+        onReset={keepEntries(answerFields)}
+      >
+        {selectionFields.map(([name, value]) => (
+          <input key={name} type="hidden" name={name} value={value} />
+        ))}
+        {choiceFields.map(([name, value]) => (
+          <input key={name} type="hidden" name={name} value={value} />
+        ))}
+        <input type="hidden" name="intake" value={resume?.intakeId ?? ""} />
+        <input
+          type="hidden"
+          name="expected_revision"
+          value={
+            resume === null || resume.revision === null
+              ? ""
+              : String(resume.revision)
+          }
+        />
+        {questions.map((question) => (
+          <IntakeQuestionField
+            key={question.id}
+            question={question}
+            errors={errorsOf(question.field)}
+          />
+        ))}
+        <TextAreaField
+          id="booking-matter-description"
+          name="description"
+          label={
+            description.required
+              ? description.prompt
+              : `${description.prompt} (optional)`
+          }
+          hint={description.help ?? undefined}
+          errors={errorsOf("description")}
+          defaultValue={description.value}
+          maxLength={description.maxCharacters}
+          rows={4}
+        />
+        {state.status === "invalid" &&
+        state.fieldErrors.submit !== undefined ? (
+          <Alert tone="error" role="alert">
+            {state.fieldErrors.submit.join(" ")}
+          </Alert>
+        ) : null}
+        <div>
+          <FormSubmit
+            className="btn btn-ink rz-rq-matter-go"
+            disabled={pending || state.status === "created"}
+            pendingLabel={
+              <>
+                <span className="spin" aria-hidden="true" />
+                <span>Saving your answers…</span>
+              </>
+            }
+          >
+            <span>{submitLabel}</span>
+          </FormSubmit>
+        </div>
       </form>
     </div>
   );
