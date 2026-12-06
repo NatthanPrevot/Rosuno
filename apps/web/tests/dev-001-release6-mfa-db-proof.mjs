@@ -435,7 +435,9 @@ function applyMigrations() {
     if (file === MFA_MIGRATION) {
       assert.ok(row.decision_refs.includes(MFA_DECISION));
     }
-    assert.ok(typeof row.rollback_plan === "string" && row.rollback_plan !== "");
+    assert.ok(
+      typeof row.rollback_plan === "string" && row.rollback_plan !== "",
+    );
     registration[id] = assertRegisteredLifecycle(row);
     assert.ok(program.migration_refs.includes(id), `${id} is a Program ref`);
     previous = id;
@@ -459,7 +461,13 @@ function applyMigrations() {
   assertTailThenRegistered(files.slice(own + 3), [], GOLIVE_MIGRATION);
   report.migrations.registration = { lifecycle: registration };
   sql(ROLES, "postgres");
-  for (const db of [DB, BASE_DB, INVENTORY_DB, BACKFILL_DB, GOLIVE_BACKFILL_DB]) {
+  for (const db of [
+    DB,
+    BASE_DB,
+    INVENTORY_DB,
+    BACKFILL_DB,
+    GOLIVE_BACKFILL_DB,
+  ]) {
     sql(fixtureFor(db), "postgres");
   }
   report.migrations.notices = applyMigrationsTo(DB, files);
@@ -510,8 +518,7 @@ const PREP = "aal1 too, for a never-enrolled account (preparation scope).";
 const LISTED = "listed only with a recorded second factor.";
 const HELD = "client Holds and Bookings only at aal2.";
 
-const marked = (indent, reason, line) =>
-  `${indent}${TAG}${reason}\n${line}`;
+const marked = (indent, reason, line) => `${indent}${TAG}${reason}\n${line}`;
 
 const lockSub = (variable, change, scope, reason) => [
   `  ${variable} := public.lock_current_attorney_profile(${change});`,
@@ -621,31 +628,71 @@ const REPLACED = Object.freeze([
     [lockSub("v_profile", "true", "preparation", PREP)],
   ]),
   ...[
-    ["attorney_application_history", "      and public.current_session_aal2() is true"],
-    ["attorney_listing_readiness", "      and public.current_session_aal2() is true"],
-    ["attorney_practice_area_standing", "  if public.current_session_aal2() is not true then"],
-    ["attorney_profile_photo_status", "    and public.current_session_aal2() is true;"],
-    ["attorney_profile_photo_content", "  ) and public.current_session_aal2() is true"],
-    ["attorney_profile_photo_requirements", "  if public.current_session_aal2() is not true"],
-    ["attorney_consultation_offers", "      and public.current_session_aal2() is true"],
-    ["attorney_consultation_offer_options", "  if public.current_session_aal2() is not true then"],
-  ].map(([name, line]) => [name, "preparation", [aalSub(line, "preparation", PREP)]]),
+    [
+      "attorney_application_history",
+      "      and public.current_session_aal2() is true",
+    ],
+    [
+      "attorney_listing_readiness",
+      "      and public.current_session_aal2() is true",
+    ],
+    [
+      "attorney_practice_area_standing",
+      "  if public.current_session_aal2() is not true then",
+    ],
+    [
+      "attorney_profile_photo_status",
+      "    and public.current_session_aal2() is true;",
+    ],
+    [
+      "attorney_profile_photo_content",
+      "  ) and public.current_session_aal2() is true",
+    ],
+    [
+      "attorney_profile_photo_requirements",
+      "  if public.current_session_aal2() is not true",
+    ],
+    [
+      "attorney_consultation_offers",
+      "      and public.current_session_aal2() is true",
+    ],
+    [
+      "attorney_consultation_offer_options",
+      "  if public.current_session_aal2() is not true then",
+    ],
+  ].map(([name, line]) => [
+    name,
+    "preparation",
+    [aalSub(line, "preparation", PREP)],
+  ]),
   // Corrected in place (security review of 98fd9f1): at aal1 the calendar
   // answers no client Hold or Booking.
   [
     "attorney_schedule_calendar",
     "calendar",
     [
-      aalSub("      and public.current_session_aal2() is true", "preparation", PREP),
+      aalSub(
+        "      and public.current_session_aal2() is true",
+        "preparation",
+        PREP,
+      ),
       [
         "      and h.slot_start_at < span.hi and h.slot_end_at > span.lo\n",
         "      and h.slot_start_at < span.hi and h.slot_end_at > span.lo\n" +
-          marked("      ", HELD, "      and public.current_session_aal2() is true\n"),
+          marked(
+            "      ",
+            HELD,
+            "      and public.current_session_aal2() is true\n",
+          ),
       ],
       [
         "      and b.starts_at < span.hi and b.ends_at > span.lo\n  )",
         "      and b.starts_at < span.hi and b.ends_at > span.lo\n" +
-          marked("      ", HELD, "      and public.current_session_aal2() is true\n  )"),
+          marked(
+            "      ",
+            HELD,
+            "      and public.current_session_aal2() is true\n  )",
+          ),
       ],
     ],
   ],
@@ -685,7 +732,10 @@ const REPLACED = Object.freeze([
   ...[
     ["discovery_attorney_listed", "          and u.account_state = 'active'"],
     ["discovery_jurisdiction_listed", "        and u.account_state = 'active'"],
-    ["discovery_presented_set_filtered", "      and u.account_state = 'active'"],
+    [
+      "discovery_presented_set_filtered",
+      "      and u.account_state = 'active'",
+    ],
     ["public_attorney_profile", "    and u.account_state = 'active';"],
   ].map(([name, line]) => {
     const indent = /^\s*/.exec(line)[0];
@@ -866,7 +916,11 @@ async function migrationChecks() {
           );
           expected = expected.replace(before, after);
         }
-        assert.equal(decoded(sourceOf(signature, INVENTORY_DB)), expected, name);
+        assert.equal(
+          decoded(sourceOf(signature, INVENTORY_DB)),
+          expected,
+          name,
+        );
         const attributes = (db) =>
           sql(
             `select pg_get_function_result(p.oid) || ':' || p.provolatile::text || ':' || p.prosecdef::text || ':' || coalesce(array_to_string(p.proconfig, ';'), '') || ':' || p.proowner::regrole::text || ':' || coalesce(array_to_string(p.proacl, ';'), '') from pg_proc p where p.oid = 'public.${signature}'::regprocedure;`,
@@ -980,7 +1034,11 @@ async function migrationChecks() {
         assert.equal(config.split(";")[0], "search_path=pg_catalog, pg_temp");
         const api = API_FUNCTIONS.includes(signature);
         assert.equal(definer, api ? "true" : "false", signature);
-        assert.equal(executors(signature), api ? "authenticated" : "", signature);
+        assert.equal(
+          executors(signature),
+          api ? "authenticated" : "",
+          signature,
+        );
         assert.match(commentOf(signature, INVENTORY_DB), /^DEV-001 release 6/);
         assert.doesNotMatch(
           sql(
@@ -1239,7 +1297,8 @@ function evidenceCounts() {
 
 // The own pre-activation calls of one applicant, each as one request.
 function applicationCalls(lawyer, options = {}) {
-  const at = (statement) => as("authenticated", lawyer.auth, statement, options);
+  const at = (statement) =>
+    as("authenticated", lawyer.auth, statement, options);
   return {
     details: at(
       `select public.attorney_save_profile_details('applicant', ${lit(lawyer.name)}, 'Synthetic headline', 'Synthetic biography', 6);`,
@@ -1391,7 +1450,10 @@ async function assuranceChecks() {
         "created",
       );
       assert.equal(
-        at(world.una, "select count(*) from public.attorney_listing_readiness();"),
+        at(
+          world.una,
+          "select count(*) from public.attorney_listing_readiness();",
+        ),
         "1",
       );
       assert.equal(
@@ -1518,7 +1580,11 @@ async function assuranceChecks() {
         "denied",
       );
       assert.equal(
-        as("authenticated", null, "select public.account_record_mfa_enrolment();"),
+        as(
+          "authenticated",
+          null,
+          "select public.account_record_mfa_enrolment();",
+        ),
         "denied",
       );
       assert.equal(recorded(), "false");
@@ -1562,9 +1628,7 @@ async function assuranceChecks() {
           role,
         );
       }
-      sql(
-        `delete from auth.mfa_factors where user_id = '${world.rec.auth}';`,
-      );
+      sql(`delete from auth.mfa_factors where user_id = '${world.rec.auth}';`);
       assert.deepEqual(applicationCalls(world.rec), REFUSED);
     },
   );
@@ -1658,7 +1722,11 @@ async function assuranceChecks() {
         sql(
           `select count(*) from public.audit_events where actor_user_id = '${lawyer.user}' and action_code = 'account_mfa_enrolment_recorded';`,
         );
-      assert.equal(applicationCalls(lawyer).details, "applied", "aal1 never enrolled");
+      assert.equal(
+        applicationCalls(lawyer).details,
+        "applied",
+        "aal1 never enrolled",
+      );
       assert.equal(marker(), "false", "an aal1 write records nothing");
       factor(lawyer);
       assert.equal(marker(), "false");
@@ -1708,7 +1776,12 @@ async function assuranceChecks() {
         return id;
       };
       const abandon = (lawyer, id, aal = "aal1") =>
-        as("authenticated", lawyer.auth, `select public.resource_abandon_upload('${id}');`, { aal });
+        as(
+          "authenticated",
+          lawyer.auth,
+          `select public.resource_abandon_upload('${id}');`,
+          { aal },
+        );
       const fresh = attorney("Pnd Synthetic", "applicant");
       assert.equal(abandon(fresh, pending(fresh)), "rejected");
       const marked = attorney("Pnm Synthetic", "applicant");
@@ -1724,7 +1797,9 @@ async function assuranceChecks() {
           { aal },
         );
       const lawyer = attorney("Cal Synthetic", "approved");
-      const start = sql("select (date_trunc('hour', now()) + interval '2 days 10 hours')::text;");
+      const start = sql(
+        "select (date_trunc('hour', now()) + interval '2 days 10 hours')::text;",
+      );
       sql(
         `set session_replication_role = replica;
          insert into public.slot_holds (id, consultation_request_id, attorney_id, slot_start_at, slot_end_at, held_at, expires_at) values ('${uid()}', '${uid()}', '${lawyer.profile}', ${lit(start)}::timestamptz, ${lit(start)}::timestamptz + interval '30 minutes', now(), now() + interval '1 hour');
@@ -1889,7 +1964,10 @@ async function backfillChecks() {
          insert into public.audit_events (actor_user_id, actor_type, action_code, resource_type, resource_id, occurred_at) values ('${acted.user}', 'attorney', 'attorney_profile_details_revised', 'attorney_profile', '${uid()}', now() - interval '1 day'), ('${client.user}', 'client', 'intake_created', 'intake', '${uid()}', now() - interval '1 day');`,
         BACKFILL_DB,
       );
-      const events = sql("select count(*) from public.audit_events;", BACKFILL_DB);
+      const events = sql(
+        "select count(*) from public.audit_events;",
+        BACKFILL_DB,
+      );
       applyMigrationsTo(BACKFILL_DB, state.backfillTail);
       const marks = Object.fromEntries(
         Object.entries({ verified, unverified, acted, client, none }).map(
@@ -1949,7 +2027,10 @@ async function optionChecks() {
   await check(
     "C-1 nothing is seeded: both lists start empty for staff and applicants alike",
     () => {
-      assert.equal(sql("select count(*) from public.credential_type_options;"), "0");
+      assert.equal(
+        sql("select count(*) from public.credential_type_options;"),
+        "0",
+      );
       assert.equal(
         staffCall(
           world.config,
@@ -1982,7 +2063,10 @@ async function optionChecks() {
         "conflict",
       );
       assert.equal(createOption("license_type", " padded").outcome, "invalid");
-      assert.equal(createOption("license_type", "x".repeat(81)).outcome, "invalid");
+      assert.equal(
+        createOption("license_type", "x".repeat(81)).outcome,
+        "invalid",
+      );
       assert.equal(createOption("other_kind", "Synthetic").outcome, "invalid");
       assert.equal(events(), 4);
       assert.equal(
@@ -2006,7 +2090,12 @@ async function optionChecks() {
   await check(
     "C-3 staff rename an option, retire it (no longer offered to applicants, still listed for staff with its retirement) and restore it, at the version they saw (a stale version answers conflict, the same values unchanged, another option's label conflict), and move one up and down (trading positions; the first one up answers unchanged)",
     () => {
-      const change = (option, label, retired, version = optionVersion(option.id)) =>
+      const change = (
+        option,
+        label,
+        retired,
+        version = optionVersion(option.id),
+      ) =>
         staffCall(
           world.config,
           `select public.staff_change_credential_type_option('${option.id}', ${lit(version)}, ${lit(label)}, ${retired});`,
@@ -2028,7 +2117,10 @@ async function optionChecks() {
         change(world.phv, "Synthetic full admission", false),
         "conflict",
       );
-      assert.equal(change(world.inhouse, "Synthetic in-house", true), "applied");
+      assert.equal(
+        change(world.inhouse, "Synthetic in-house", true),
+        "applied",
+      );
       assert.equal(
         activeLabels(world.unv, "license_type"),
         "Synthetic full admission|Synthetic pro hac vice admission",
@@ -2040,7 +2132,10 @@ async function optionChecks() {
         ),
         "true",
       );
-      assert.equal(change(world.inhouse, "Synthetic in-house", false), "applied");
+      assert.equal(
+        change(world.inhouse, "Synthetic in-house", false),
+        "applied",
+      );
       const move = (option, direction) =>
         staffCall(
           world.config,
@@ -2091,7 +2186,12 @@ async function optionChecks() {
           aal,
         ),
       });
-      const refused = { create: "denied", change: "denied", move: "denied", read: "0" };
+      const refused = {
+        create: "denied",
+        change: "denied",
+        move: "denied",
+        read: "0",
+      };
       assert.deepEqual(attempts(world.other, "aal2"), refused);
       assert.deepEqual(attempts(world.config, "aal1"), refused);
       assert.deepEqual(attempts(world.enr, "aal2"), refused);
@@ -2104,7 +2204,11 @@ async function optionChecks() {
           `select public.staff_change_credential_type_option('${world.occ.id}', now(), 'Synthetic', false);`,
           `select public.staff_move_credential_type_option('${world.occ.id}', now(), 'up');`,
         ]) {
-          assert.equal(as(role, null, statement), "ERROR 42501", `${role} ${statement}`);
+          assert.equal(
+            as(role, null, statement),
+            "ERROR 42501",
+            `${role} ${statement}`,
+          );
         }
       }
       for (let index = 2; index <= 50; index += 1) {
@@ -2145,8 +2249,16 @@ async function optionChecks() {
         ),
         "55000",
       );
+      // DEV-001 release 6 (pass 18c) re-pin: the authenticator reset's
+      // record refers to its identity-check option, so a plain truncate is
+      // refused by that foreign key first (0A000); with cascade the guard
+      // trigger itself refuses it (55000) // DEV-001
       assert.equal(
         ownerError("truncate public.credential_type_options;"),
+        "0A000",
+      );
+      assert.equal(
+        ownerError("truncate public.credential_type_options cascade;"),
         "55000",
       );
       assert.equal(
@@ -2352,13 +2464,21 @@ async function goLiveChecks() {
       applyMigrationsTo(db, state.goliveTail);
       for (const [name, from, to] of GO_REPLACED) {
         const was = before[name];
-        assert.equal(was.source.split(from).length - 1, 1, `${name}: one anchor`);
+        assert.equal(
+          was.source.split(from).length - 1,
+          1,
+          `${name}: one anchor`,
+        );
         assert.equal(
           decoded(sourceOf(was.signature, db)),
           was.source.replace(from, to),
           name,
         );
-        assert.equal(commentOf(was.signature, db), was.comment + GO_SENTENCE, name);
+        assert.equal(
+          commentOf(was.signature, db),
+          was.comment + GO_SENTENCE,
+          name,
+        );
         assert.equal(
           sql(
             `select pg_get_function_result(p.oid) || ':' || p.provolatile::text || ':' || p.prosecdef::text || ':' || coalesce(array_to_string(p.proconfig, ';'), '') || ':' || p.proowner::regrole::text || ':' || coalesce(array_to_string(p.proacl, ';'), '') from pg_proc p where p.oid = 'public.${was.signature}'::regprocedure;`,
@@ -2385,10 +2505,18 @@ async function goLiveChecks() {
           `select coalesce(array_to_string(p.proconfig, ';'), '') || '|' || p.prosecdef::text from pg_proc p where p.oid = 'public.${signature}'::regprocedure;`,
           db,
         ).split("|");
-        assert.equal(config.split(";")[0], "search_path=pg_catalog, pg_temp", signature);
+        assert.equal(
+          config.split(";")[0],
+          "search_path=pg_catalog, pg_temp",
+          signature,
+        );
         const api = GO_API.includes(signature);
         assert.equal(definer, api ? "true" : "false", signature);
-        assert.equal(executors(signature, db), api ? "authenticated" : "", signature);
+        assert.equal(
+          executors(signature, db),
+          api ? "authenticated" : "",
+          signature,
+        );
         assert.match(commentOf(signature, db), /^DEV-001 release 6 \(pass 18a/);
       }
       assert.equal(
@@ -2417,7 +2545,10 @@ async function goLiveChecks() {
         "true",
         "the listed attorney stays listed",
       );
-      assert.equal(sql("select count(*) from public.audit_events;", db), events);
+      assert.equal(
+        sql("select count(*) from public.audit_events;", db),
+        events,
+      );
       return { replaced: GO_REPLACED.length, added: GO_ADDED.length };
     },
   );
@@ -2486,7 +2617,11 @@ async function goLiveChecks() {
       assert.equal(goState(world.nrd), "none");
       assert.equal(goState(world.gol), "none");
       assert.equal(events(), count);
-      assert.equal(goRead(world.nrd, "aal1"), "none", "an enrolled account reads nothing at aal1");
+      assert.equal(
+        goRead(world.nrd, "aal1"),
+        "none",
+        "an enrolled account reads nothing at aal1",
+      );
     },
   );
   await check(
@@ -2564,7 +2699,10 @@ async function goLiveChecks() {
       // Each answer carries a prefix, so an empty answer is not read as the
       // session lines' output.
       const at = (account, statement, aal = "aal2") =>
-        as("authenticated", account.auth, statement, { aal }).replace(/^r:/, "");
+        as("authenticated", account.auth, statement, { aal }).replace(
+          /^r:/,
+          "",
+        );
       const states = `select 'r:' || coalesce(string_agg(attorney_id::text || ':' || listing_state, ',' order by attorney_id), '') from public.staff_attorney_marketplace_listings(array['${world.gol.profile}', '${world.nrd.profile}']::uuid[]);`;
       const expected = [
         `${world.gol.profile}:live`,
@@ -2578,7 +2716,10 @@ async function goLiveChecks() {
       const all = at(world.verifier, unlisted(null)).split(",");
       assert.ok(all.includes(world.nrd.profile));
       assert.ok(!all.includes(world.gol.profile));
-      assert.equal(at(world.verifier, unlisted("nrd synth")), world.nrd.profile);
+      assert.equal(
+        at(world.verifier, unlisted("nrd synth")),
+        world.nrd.profile,
+      );
       assert.equal(at(world.verifier, states, "aal1"), "");
       assert.equal(at(world.verifier, unlisted(null), "aal1"), "");
       assert.equal(at(world.other, states), "");
@@ -2588,12 +2729,20 @@ async function goLiveChecks() {
         assert.equal(as(role, null, states), "ERROR 42501", role);
         assert.equal(as(role, null, unlisted(null)), "ERROR 42501", role);
         assert.equal(
-          as(role, null, "select public.attorney_set_marketplace_listing('go_live');"),
+          as(
+            role,
+            null,
+            "select public.attorney_set_marketplace_listing('go_live');",
+          ),
           "ERROR 42501",
           role,
         );
         assert.equal(
-          as(role, null, "select count(*) from public.attorney_marketplace_activation();"),
+          as(
+            role,
+            null,
+            "select count(*) from public.attorney_marketplace_activation();",
+          ),
           "ERROR 42501",
           role,
         );
@@ -2605,7 +2754,11 @@ async function goLiveChecks() {
     () => {
       for (const role of ["authenticated", "service_role"]) {
         assert.equal(
-          as(role, role === "authenticated" ? world.gol.auth : null, "select count(*) from public.attorney_marketplace_listings;"),
+          as(
+            role,
+            role === "authenticated" ? world.gol.auth : null,
+            "select count(*) from public.attorney_marketplace_listings;",
+          ),
           "ERROR 42501",
           role,
         );
@@ -2616,7 +2769,10 @@ async function goLiveChecks() {
         ),
         "55000",
       );
-      assert.equal(ownerError("truncate public.attorney_marketplace_listings;"), "55000");
+      assert.equal(
+        ownerError("truncate public.attorney_marketplace_listings;"),
+        "55000",
+      );
       assert.equal(
         ownerError(
           `update public.attorney_marketplace_listings set attorney_id = '${world.nrd.profile}' where attorney_id = '${world.gol.profile}';`,

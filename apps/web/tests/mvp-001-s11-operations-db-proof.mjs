@@ -3018,6 +3018,11 @@ const APPEARANCE_TRIGGERS = Object.freeze([
   "site_appearance_versions.site_appearance_versions_no_truncate",
 ]);
 const APPEARANCE_CAPABILITIES = Object.freeze(["manage_site_appearance"]);
+// DEV-001 release 6, pass 18c re-pin: the authenticator reset's capability
+// (20261216030000; granted to nobody), admitted exactly by name // DEV-001
+const RELEASE6_18C_CAPABILITIES = Object.freeze([
+  "reset_attorney_authenticator",
+]);
 // DEV-001 pass 5 re-pin: the catalog objects the later registered
 // practice-area migrations add (20261203010000 to 20261203030000), admitted
 // exactly by name as the site appearance objects are (their exact columns,
@@ -3151,13 +3156,20 @@ const RELEASE5_16D_TRIGGERS = Object.freeze([
 // 6, pass 18a re-pin: and 20261214010000 (the relation
 // attorney_marketplace_listings with its row type, primary key, checks and
 // guard and no-truncate triggers, no policy and no grant; checked exactly by
-// the same proof, G-1).
+// the same proof, G-1). DEV-001 release 6, pass 18c re-pin: and
+// 20261216030000 (the relation authenticator_resets with its row type,
+// primary key, checks, foreign keys, one index and guard and no-truncate
+// triggers, no policy and no grant; checked exactly by the pass 18c proof)
+// // DEV-001
 const RELEASE6_RELATIONS = Object.freeze([
   "attorney_marketplace_listings",
+  "authenticator_resets",
   "credential_type_options",
 ]);
 const RELEASE6_INDEXES = Object.freeze([
   "attorney_marketplace_listings_pkey",
+  "authenticator_resets_attorney_idx",
+  "authenticator_resets_pkey",
   "credential_type_options_pkey",
   "credential_type_options_label_idx",
   "credential_type_options_list_idx",
@@ -3167,6 +3179,8 @@ const RELEASE6_USER_COLUMNS = Object.freeze(["mfa_enrolled_at"]);
 const RELEASE6_TRIGGERS = Object.freeze([
   "attorney_marketplace_listings.attorney_marketplace_listings_guard",
   "attorney_marketplace_listings.attorney_marketplace_listings_no_truncate",
+  "authenticator_resets.authenticator_resets_guard",
+  "authenticator_resets.authenticator_resets_no_truncate",
   "credential_type_options.credential_type_options_guard",
   "credential_type_options.credential_type_options_no_truncate",
   "users.users_mfa_enrolment_guard",
@@ -3340,7 +3354,9 @@ async function opsMigrationChecks() {
           (c) =>
             !before.has(c) &&
             !PS_A6_CAPABILITIES.includes(c) &&
-            !APPEARANCE_CAPABILITIES.includes(c),
+            !APPEARANCE_CAPABILITIES.includes(c) &&
+            // DEV-001 release 6, pass 18c re-pin (asserted exactly below).
+            !RELEASE6_18C_CAPABILITIES.includes(c),
         ),
         [
           "manage_client_accounts",
@@ -3359,6 +3375,12 @@ async function opsMigrationChecks() {
       assert.deepEqual(
         catalog(PROD_DB).filter((c) => APPEARANCE_CAPABILITIES.includes(c)),
         [...APPEARANCE_CAPABILITIES],
+      );
+      // DEV-001 release 6, pass 18c re-pin: and exactly the one reset
+      // capability row // DEV-001
+      assert.deepEqual(
+        catalog(PROD_DB).filter((c) => RELEASE6_18C_CAPABILITIES.includes(c)),
+        [...RELEASE6_18C_CAPABILITIES],
       );
       assert.equal(
         sql("select count(*) from public.capability_grants;", PROD_DB),

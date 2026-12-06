@@ -670,7 +670,27 @@ async function prove() {
         and (prosrc ~* 'approval_status' or prosrc ~* 'm\\.status');`,
         DBS.stg,
       );
-      assert.equal(readers, "staff_jurisdiction_regulatory_modes");
+      // DEV-001 release 6, pass 18c re-pin: and the jurisdiction management
+      // read (20261216020000), which only displays each mode's approval
+      // status (one key of its document) and never filters on it (asserted
+      // below) // DEV-001
+      assert.equal(
+        readers,
+        "staff_jurisdiction_management,staff_jurisdiction_regulatory_modes",
+      );
+      const management = sql(
+        "select prosrc from pg_proc where proname = 'staff_jurisdiction_management';",
+        DBS.stg,
+      );
+      assert.deepEqual(management.match(/approval_status|m\.status/gi), [
+        "approval_status",
+        "approval_status",
+      ]);
+      assert.ok(
+        management.includes(
+          "'approval_status', m.approval_status, 'active_from', m.active_from",
+        ),
+      );
       const body = sql(
         "select prosrc from pg_proc where proname = 'staff_jurisdiction_regulatory_modes';",
         DBS.stg,

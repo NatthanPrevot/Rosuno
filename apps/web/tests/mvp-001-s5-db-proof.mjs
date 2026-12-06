@@ -1568,11 +1568,37 @@ async function discoveryChecks() {
         rows.filter((r) => r.filter_kind === "jurisdiction").map((r) => r.code),
         ["SYN_S5_A", "SYN_S5_B", "SYN_S5_D", "SYN_S5_M"],
       );
+      // DEV-001 release 6, pass 18c re-pin: the practice-area library the
+      // reference catalog migration (20261216010000) inserts active is
+      // listed too: exactly its areas and the two active synthetic ones (not
+      // the inactive one), in the function's own order (name, then code,
+      // collate "C") // DEV-001
+      const library = [
+        ...fs
+          .readFileSync(
+            path.join(
+              MIGRATIONS,
+              "20261216010000_dev_001_reference_catalogs.sql",
+            ),
+            "utf8",
+          )
+          .split("insert into public.practice_areas (code, name, active)")[1]
+          .split(") as v (code, name)")[0]
+          .matchAll(/\('([a-z_]+)', '((?:[^']|'')+)'\)/g),
+      ].map((m) => ({ code: m[1], name: m[2].replace(/''/g, "'") }));
+      assert.equal(library.length, 45);
+      const byte = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
       assert.deepEqual(
         rows
           .filter((r) => r.filter_kind === "practice_area")
           .map((r) => r.code),
-        ["SYN_S5_ONE", "SYN_S5_TWO"],
+        [
+          ...library,
+          { code: "SYN_S5_ONE", name: "Synthetic area SYN_S5_ONE" },
+          { code: "SYN_S5_TWO", name: "Synthetic area SYN_S5_TWO" },
+        ]
+          .sort((a, b) => byte(a.name, b.name) || byte(a.code, b.code))
+          .map((a) => a.code),
       );
       assert.deepEqual(filters("authenticated"), rows);
     },

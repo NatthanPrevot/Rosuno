@@ -98,6 +98,9 @@ const CAPABILITIES = Object.freeze([
   "manage_site_appearance",
   "manage_staff_capabilities",
   "moderate_reviews",
+  // DEV-001 release 6, pass 18c re-pin: the authenticator reset's
+  // capability (20261216030000; granted to nobody) // DEV-001
+  "reset_attorney_authenticator",
   "view_audit_events",
   "view_operations",
   "view_referral_operations",

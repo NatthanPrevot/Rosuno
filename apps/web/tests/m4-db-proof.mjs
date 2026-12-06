@@ -1481,6 +1481,12 @@ function probes() {
       assert.equal(
         definers,
         [
+          // DEV-001 release 6, pass 18c re-pin (20261216020000, 20261216030000):
+          // the reference catalogs' staff reads and audited rename and delete
+          // commands, the authenticator reset (reset_attorney_authenticator, aal2)
+          // and its read, and the attorney's own reset notice (authenticated);
+          // none writes an M4 relation // DEV-001
+          "account_authenticator_reset_notice:s",
           // DEV-001 release 6, pass 17c1 re-pin (DEC-20261201-MFA-ACTIVATION):
           // 20261213010000: the caller's own enrolment marker (authenticated,
           // aal2), which writes only users.mfa_enrolled_at and one audit
@@ -2013,6 +2019,9 @@ function probes() {
           // review staff (authenticated, aal2, global
           // manage_attorney_verification), stable, which writes nothing.
           "staff_attorney_account_identity:s",
+          // DEV-001 release 6, pass 18c re-pin (see
+          // account_authenticator_reset_notice above) // DEV-001
+          "staff_attorney_authenticator:s",
           // DEV-001 release 6 (pass 18a) re-pin (20261214010000): the attorneys'
           // activation states (authenticated, aal2, global
           // manage_attorney_verification), stable, which writes nothing.
@@ -2035,6 +2044,9 @@ function probes() {
           "staff_break_glass_grants_mine:s",
           "staff_break_glass_queue:s",
           "staff_cancel_job:v",
+          // DEV-001 release 6, pass 18c re-pin (see
+          // account_authenticator_reset_notice above) // DEV-001
+          "staff_catalog_references:s",
           // MVP-001 S11 pass 2 (20261127110000, 20261127120000): reinstatement and
           // removal (authenticated, aal2, global manage_attorney_verification), an
           // operation-specific write of attorney_profiles.profile_state with its
@@ -2100,6 +2112,10 @@ function probes() {
           // DEV-001 pass 5 (see attorney_profile_photo_content above).
           "staff_decide_profile_photo:v",
           "staff_define_launch_gate:v",
+          // DEV-001 release 6, pass 18c re-pin (see
+          // account_authenticator_reset_notice above) // DEV-001
+          "staff_delete_jurisdiction:v",
+          "staff_delete_practice_area:v",
           // DEV-001: website & appearance studio (20261130010000): the staff
           // appearance commands (authenticated, aal2, manage_site_appearance),
           // which write only the appearance relations and audit events; no M4
@@ -2122,12 +2138,18 @@ function probes() {
           "staff_finance_summary:s",
           "staff_grant_capability:v",
           "staff_grant_launch_authorization:v",
+          // DEV-001 release 6, pass 18c re-pin (see
+          // account_authenticator_reset_notice above) // DEV-001
+          "staff_jurisdiction_management:s",
           // MVP-001 S3 part 2 re-pin (20261119060000): the jurisdiction
           // assessment review reads, which write nothing.
           // MVP-001 S11 pass 2 (20261127130000, 20261127140000): jurisdiction names
           // for staff surfaces and the Regulatory Modes of a jurisdiction
           // (authenticated, aal2), which write nothing.
           "staff_jurisdiction_names:s",
+          // DEV-001 release 6, pass 18c re-pin (see
+          // account_authenticator_reset_notice above) // DEV-001
+          "staff_jurisdiction_overview:s",
           "staff_jurisdiction_regulatory_modes:s",
           "staff_jurisdiction_review_assessments:s",
           "staff_jurisdiction_review_intakes:s",
@@ -2168,6 +2190,10 @@ function probes() {
           // MVP-001 S11 pass 2 (20261127110000): policy version status changes
           // (authenticated, aal2, manage_policy_configuration), which writes nothing.
           "staff_policy_changes:s",
+          // DEV-001 release 6, pass 18c re-pin (see
+          // account_authenticator_reset_notice above) // DEV-001
+          "staff_practice_area_jurisdictions:s",
+          "staff_practice_area_library:s",
           // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
           "staff_practice_area_queue:s",
           "staff_practice_area_review:s",
@@ -2198,6 +2224,10 @@ function probes() {
           "staff_referral_counts:s",
           "staff_referrals:s",
           "staff_release_legal_hold:v",
+          // DEV-001 release 6, pass 18c re-pin (see
+          // account_authenticator_reset_notice above) // DEV-001
+          "staff_rename_practice_area:v",
+          "staff_rename_practice_area_subcategory:v",
           // MVP-001 S11 PS-A6 (see client_data_requests above).
           "staff_request_break_glass:v",
           // MVP-001 S7 re-pin (20261123020000): finance writes, as above.
@@ -2208,6 +2238,9 @@ function probes() {
           // manage_financial_operations), which writes only the payment
           // transition, a job and an audit event; no M4 relation.
           "staff_request_release:v",
+          // DEV-001 release 6, pass 18c re-pin (see
+          // account_authenticator_reset_notice above) // DEV-001
+          "staff_reset_attorney_authenticator:v",
           // DEV-001: website & appearance studio (20261130010000): the staff
           // appearance commands (authenticated, aal2, manage_site_appearance),
           // which write only the appearance relations and audit events; no M4
