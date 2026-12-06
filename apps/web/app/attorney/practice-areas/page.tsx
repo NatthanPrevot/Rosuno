@@ -28,6 +28,7 @@ import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import { resolvePracticeAreaOverview } from "../../../src/application/practice-areas.ts";
+import { isPreProductionEnvironment } from "../../../src/infrastructure/environment/environment-configuration.ts";
 import { PRACTICE_AREA_SOURCES } from "../../../src/infrastructure/professional/practice-area-adapter.ts";
 import {
   AttorneyGate,
@@ -210,7 +211,11 @@ export default async function PracticeAreasPage() {
         )}
       </Card>
       <Card id="practice-areas-mine-title" title="Your practice areas">
-        <PracticeAreaCards view={view} applicant={applicant} />
+        <PracticeAreaCards
+          view={view}
+          applicant={applicant}
+          testEnvironment={isPreProductionEnvironment()}
+        />
       </Card>
       <Card
         id="practice-areas-jurisdictions-title"

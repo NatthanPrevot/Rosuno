@@ -450,9 +450,12 @@ test("DTC-7. source pins: the panel's visibility, the page's step-up check, and 
       view.developmentTest !== null ? (`,
     ),
   );
+  // DEV-001 release 6 (pass 18e; owner decision #53): the panel is titled
+  // with the development test policies' wording; as strict.
+  assert.ok(page.includes("title={DEVELOPMENT_TEST_POLICIES}"));
   assert.ok(
-    page.includes(
-      'title="Development test configuration — test values, not policy"',
+    read("src/presentation/development-test-policy.ts").includes(
+      '"Development test policies — not regulatory requirements"',
     ),
   );
   const forms = read("app/staff/policies/forms.tsx");

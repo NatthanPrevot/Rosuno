@@ -41,6 +41,7 @@ import {
   AppLink,
   Disclosure,
 } from "../../../src/presentation/design-system.tsx";
+import { DEVELOPMENT_TEST_POLICIES } from "../../../src/presentation/development-test-policy.ts";
 import {
   ENVIRONMENT_LABELS,
   POLICY_STATUS_LABELS,
@@ -165,7 +166,7 @@ export default async function PolicyConfigurationPage({
               </option>
             ))}
             <option value={DEVELOPMENT_FILTER}>
-              Development configuration
+              Development test policies
             </option>
           </select>
         </label>
@@ -242,7 +243,7 @@ export default async function PolicyConfigurationPage({
           <BoundNotice complete={view.scopesComplete} noun="jurisdictions" />
           {view.developmentAllowed ? (
             <Alert tone="warning" title="Development or staging database">
-              {`This database is recorded as a ${view.environment} environment, so development configuration can be created here. It is never approved and is never selected in production.`}
+              {`This database is recorded as a ${view.environment} environment, so development test policies can be created here. A development test policy is not a regulatory requirement: it is never approved and is never selected in production.`}
             </Alert>
           ) : null}
           {view.policyTypes.length === 0 || view.scopes.length === 0 ? (
@@ -269,7 +270,7 @@ export default async function PolicyConfigurationPage({
       view.developmentTest !== null ? (
         <Panel
           id="policy-development-test-title"
-          title="Development test configuration — test values, not policy"
+          title={DEVELOPMENT_TEST_POLICIES}
         >
           <Alert tone="warning" title="Development-only test values">
             {`These versions only make ${view.environment} testing possible. They decide no product, legal, regulatory or production policy, are created as development configuration in your name, and are refused in production.`}

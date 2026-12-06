@@ -3985,3 +3985,14 @@
   flex-direction: column;
   gap: 4px;
 }
+
+/* DEV-001 release 6 (pass 18e): the test-configuration note above what
+   configuration asks for (Staging and development only). */
+.rz .rz-testnote,
+.rz-testnote {
+  margin: 0;
+}
+.rz .rz-testnote .rz-testmark,
+.rz-testnote .rz-testmark {
+  margin-left: 0;
+}

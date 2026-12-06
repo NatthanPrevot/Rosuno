@@ -341,3 +341,9 @@ html.rz-modal-open {
     padding: 16px 8px 32px;
   }
 }
+
+/* DEV-001 release 6 (pass 18e): the profile's policy placeholders wrap at
+   every width (they were clipped between 701 and 1000 px). */
+.rz .pm2 .ph {
+  white-space: normal;
+}

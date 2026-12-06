@@ -241,14 +241,14 @@ export function CreatePolicyForm(props: CreateProps) {
         {props.mode === "new" && props.developmentAllowed ? (
           <FieldGroup
             id={`${prefix}-development`}
-            legend="Development configuration"
-            hint="Only for development or staging databases. A development configuration is never approved, needs an effective start, and is fixed once created except for a single end, so its settings must be complete and valid."
+            legend="Development test policy"
+            hint="Only for development or staging databases. A development test policy is not a regulatory requirement: it is never approved, needs an effective start, and is fixed once created except for a single end, so its settings must be complete and valid."
           >
             <Choice
               type="checkbox"
               name="development_only"
               value="yes"
-              label="Create as development configuration (development or staging only)"
+              label="Create as a development test policy, not a regulatory requirement (development or staging only)"
               checked={development}
               onChange={(event) => setDevelopment(event.currentTarget.checked)}
             />

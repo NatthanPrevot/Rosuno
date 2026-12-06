@@ -46,6 +46,8 @@ import {
   READINESS_NOTES,
   relationWords,
 } from "../../src/presentation/catalog-labels.ts";
+import { Alert } from "../../src/presentation/design-system.tsx";
+import { DEVELOPMENT_TEST_POLICIES } from "../../src/presentation/development-test-policy.ts";
 import { LocalTime } from "../../src/presentation/local-time.tsx";
 import { parameterSummary } from "../../src/presentation/policy-parameter-summary.ts";
 import {
@@ -433,6 +435,16 @@ export function JurisdictionManagementPage({
     type,
     policy: policyOf(management, type, "jurisdiction"),
   }));
+  // DEV-001 release 6 (pass 18e; owner decision #53): the policies a
+  // development test version answers, told apart from decided ones.
+  const testPolicies = management.policies.filter(
+    (policy) =>
+      policy.outcome === "selected" && policy.developmentOnly === true,
+  );
+  const coreTests = core.filter(
+    ({ policy }) =>
+      policy?.outcome === "selected" && policy.developmentOnly === true,
+  ).length;
   const deletable =
     management.capabilities.configure &&
     j.state === "unsupported" &&
@@ -472,6 +484,11 @@ export function JurisdictionManagementPage({
             <Metric
               label="Core policies decided"
               value={`${overview.corePolicies} of ${CORE_POLICY_COUNT}`}
+              note={
+                coreTests === 0
+                  ? undefined
+                  : `${coreTests} by a development test policy (never in production)`
+              }
             />
             <Metric
               label="Required launch gates passed"
@@ -487,6 +504,11 @@ export function JurisdictionManagementPage({
               note={overview.listed ? "Listed in the directory" : undefined}
             />
           </Metrics>
+        )}
+        {testPolicies.length === 0 ? null : (
+          <Alert tone="warning" title={DEVELOPMENT_TEST_POLICIES} role="status">
+            {`${testPolicies.length === 1 ? "One policy here is" : `${testPolicies.length} policies here are`} answered by a development test version: a test value for this development or staging database, not a regulatory requirement. It never applies in production, and launching here for real needs approved versions.`}
+          </Alert>
         )}
 
         <Block title="Marketplace status" id="status">

@@ -279,6 +279,7 @@ export function PracticeAreaCards({
   applicant,
   readOnly = false,
   verificationHref = null,
+  testEnvironment = false,
 }: {
   readonly view: Ready;
   readonly applicant: boolean;
@@ -288,6 +289,9 @@ export function PracticeAreaCards({
   // a draft's card then holds its specializations and note only, and links
   // there for what configuration requires.
   readonly verificationHref?: string | null;
+  // DEV-001 release 6 (pass 18e): Staging or development (configuration's
+  // asks are marked as test configuration there).
+  readonly testEnvironment?: boolean;
 }) {
   const pairs = pairsOf(view);
   if (pairs.length === 0) {
@@ -422,6 +426,7 @@ export function PracticeAreaCards({
                   statementRequired={
                     request.requirements?.statementRequired ?? false
                   }
+                  testEnvironment={testEnvironment}
                 />
                 {request.origin === "supplemental" ? (
                   <SubmitRequestForm request={request.id} resubmit={false} />

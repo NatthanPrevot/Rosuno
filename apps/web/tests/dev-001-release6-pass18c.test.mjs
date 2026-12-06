@@ -304,7 +304,8 @@ test("P18C-2. a library area, an area's reference and the management document ar
       outcome: "selected",
       developmentOnly: true,
     }).label,
-    "Development test only",
+    // DEV-001 release 6 (pass 18e): owner decision #53's wording; as strict.
+    "Development test policy — not a regulatory requirement",
   );
   assert.equal(
     relationWords("licenses", "subcategory"),

@@ -14,6 +14,7 @@ import type {
   Readiness,
 } from "../application/staff-catalogs.ts";
 import { humanizeCode } from "./code-labels.ts";
+import { DEVELOPMENT_TEST_POLICY } from "./development-test-policy.ts";
 import type { Tone } from "./design-system.tsx";
 
 type Label = { readonly label: string; readonly tone: Tone };
@@ -55,8 +56,10 @@ export const READINESS_NOTES: Readonly<Record<Readiness, string>> =
 export function policyOutcomeLabel(policy: ManagedPolicy): Label {
   switch (policy.outcome) {
     case "selected":
+      // DEV-001 release 6 (pass 18e; owner decision #53): a development
+      // test version is never shown as decided.
       return policy.developmentOnly === true
-        ? { label: "Development test only", tone: "warning" }
+        ? { label: DEVELOPMENT_TEST_POLICY, tone: "warning" }
         : { label: "Decided", tone: "success" };
     case "no_applicable_policy":
       return { label: "Not decided", tone: "neutral" };
@@ -71,7 +74,7 @@ export function policyOutcomeNote(policy: ManagedPolicy): string {
   switch (policy.outcome) {
     case "selected":
       return policy.developmentOnly === true
-        ? "Only a development test version applies; it never applies in production."
+        ? "Only a development test version applies here. It is a test value for this development or staging database, not a regulatory requirement, and it never applies in production."
         : "An approved version applies.";
     case "no_applicable_policy":
       return "No approved version applies here yet.";

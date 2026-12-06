@@ -383,6 +383,10 @@ write(
       "../../../src/presentation/test-configuration.tsx": target(
         "test-configuration.mjs",
       ),
+      // DEV-001 release 6 (pass 18e): the development test policy wording.
+      "../../../src/presentation/development-test-policy.ts": real(
+        "src/presentation/development-test-policy.ts",
+      ),
       "./actions.ts": target("pa-actions.mjs"),
     },
   ),

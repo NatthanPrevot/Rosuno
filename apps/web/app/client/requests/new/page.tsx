@@ -89,6 +89,7 @@ import {
   type PriceSnapshot,
 } from "../../../../src/application/sign-in-continuation.ts";
 import { DISCOVERY_SOURCES } from "../../../../src/infrastructure/discovery/discovery-adapter.ts";
+import { isPreProductionEnvironment } from "../../../../src/infrastructure/environment/environment-configuration.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../../src/infrastructure/identity/server-session-source.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
 import { ATTORNEY_PHOTO_SOURCES } from "../../../../src/infrastructure/professional/attorney-photo-adapter.ts";
@@ -104,6 +105,7 @@ import {
 } from "../../../../src/presentation/booking-panel.tsx";
 import { ModalityIcon } from "../../../../src/presentation/client-account.tsx";
 import { firstNameOf } from "../../../../src/presentation/consultation-labels.ts";
+import { DEVELOPMENT_TEST_POLICY_NOTE } from "../../../../src/presentation/development-test-policy.ts";
 import {
   Alert,
   AppLink,
@@ -793,6 +795,16 @@ export default async function RequestReviewPage({
                       <span className="xs subtle">
                         <LocalZoneLabel named />. {SERVER_TIME_DECIDES_NOTE}
                       </span>
+                      {/* DEV-001 release 6 (pass 18e; owner decision #53):
+                          on Staging or in development the fees come from
+                          test configuration (never in Production). */}
+                      {isPreProductionEnvironment() ? (
+                        <span className="xs rz-testnote">
+                          <span className="tag rz-testmark">
+                            {DEVELOPMENT_TEST_POLICY_NOTE}
+                          </span>
+                        </span>
+                      ) : null}
                     </div>
                     <div className="stack l-g10-mt18-p14-r12-bgpaper">
                       <div className="row rz-rq-pay">

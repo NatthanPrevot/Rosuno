@@ -390,7 +390,11 @@ test("R4-PA5. the page and the wizard step: the catalog picker (tabs per jurisdi
   assert.doesNotMatch(page, /<Table\b|RequestRows|StartRequestForm/);
   assert.ok(page.includes("<CatalogPicker"));
   assert.ok(
-    page.includes("<PracticeAreaCards view={view} applicant={applicant} />"),
+    // DEV-001 release 6 (pass 18e): and whether this is a test environment
+    // (configuration's asks marked as test configuration); as strict.
+    page.includes(
+      "<PracticeAreaCards\n          view={view}\n          applicant={applicant}\n          testEnvironment={isPreProductionEnvironment()}\n        />",
+    ),
   );
   const professional = codeOf(read("app/attorney/professional/page.tsx"));
   // DEV-001 release 6 (pass 18a) re-pin: the application's section is the
@@ -400,7 +404,7 @@ test("R4-PA5. the page and the wizard step: the catalog picker (tabs per jurisdi
   assert.ok(professional.includes("<CatalogPicker"));
   assert.ok(
     professional.includes(
-      "<PracticeAreaCards\n              view={areas}\n              applicant={view.stage === \"applicant\"}\n              readOnly\n",
+      '<PracticeAreaCards\n              view={areas}\n              applicant={view.stage === "applicant"}\n              readOnly\n',
     ),
   );
   assert.ok(professional.includes(") : view.editable && areas.canRequest ? ("));

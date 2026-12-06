@@ -14,6 +14,7 @@ import type {
   PolicyRow,
 } from "../../../src/application/staff-configuration.ts";
 import { AppLink } from "../../../src/presentation/app-link.tsx";
+import { DEVELOPMENT_TEST_POLICY } from "../../../src/presentation/development-test-policy.ts";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import {
   parameterDiff,
@@ -64,7 +65,9 @@ export function Period({
 
 export function statusOf(row: PolicyRow) {
   return row.developmentOnly
-    ? { tone: "warning" as const, label: "Development configuration" }
+    ? // DEV-001 release 6 (pass 18e; owner decision #53): a development test
+      // version is never a regulatory requirement.
+      { tone: "warning" as const, label: DEVELOPMENT_TEST_POLICY }
     : POLICY_STATUS_LABELS[row.status];
 }
 

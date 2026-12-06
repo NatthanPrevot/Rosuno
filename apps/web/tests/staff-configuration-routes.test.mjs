@@ -1645,12 +1645,17 @@ test("SR-6. development configuration is offered and marked only where the datab
   assert.ok(
     development.text.includes("Database environment: Development database."),
   );
+  // DEV-001 release 6 (pass 18e): owner decision #53's wording; as strict.
   assert.ok(
     development.text.includes(
-      "Create as development configuration (development or staging only)",
+      "Create as a development test policy, not a regulatory requirement (development or staging only)",
     ),
   );
-  assert.ok(development.text.includes("Development configuration"));
+  assert.ok(
+    development.text.includes(
+      "Development test policy — not a regulatory requirement",
+    ),
+  );
   assert.ok(development.html.includes('name="development_only"'));
   production(w);
   const productionView = await render(
@@ -1664,7 +1669,12 @@ test("SR-6. development configuration is offered and marked only where the datab
   assert.ok(productionView.html.includes('name="policy_type"'));
   assert.ok(productionView.html.includes('name="parameters"'));
   // The existing development configuration row stays marked as such.
-  assert.ok(productionView.text.includes("Development configuration"));
+  // DEV-001 release 6 (pass 18e): owner decision #53's wording; as strict.
+  assert.ok(
+    productionView.text.includes(
+      "Development test policy — not a regulatory requirement",
+    ),
+  );
   w.deployment_environment = null;
   const unrecorded = await render(
     "app/staff/policies/page.tsx",

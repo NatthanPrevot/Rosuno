@@ -13,17 +13,28 @@
 // where the existing review, approval and lifecycle forms are. Nothing is
 // written on this page. The query values read, tab and page, only choose
 // the tab and the page; anything else shows Pending decisions, page 1.
+//
+// DEV-001 release 6 (pass 18e; owner decision #53): on a development or
+// staging database a fifth tab, Development tests, lists the development
+// test versions (never approved, never selected in production), each marked
+// "Development test policy — not a regulatory requirement"; they never
+// appear among the decisions or the approved configuration.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
 import {
+  DEVELOPMENT_FILTER,
   resolvePolicyWorkspace,
   type PolicyRow,
   type PolicyStatus,
 } from "../../../src/application/staff-configuration.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../../src/infrastructure/staff/staff-configuration-adapter.ts";
 import { Alert, AppLink } from "../../../src/presentation/design-system.tsx";
+import {
+  DEVELOPMENT_TEST_POLICIES,
+  DEVELOPMENT_TEST_POLICY,
+} from "../../../src/presentation/development-test-policy.ts";
 import {
   ENVIRONMENT_LABELS,
   POLICY_STATUS_LABELS,
@@ -62,6 +73,11 @@ const TABS = Object.freeze({
     label: "History",
     statuses: ["suspended", "retired"],
     empty: "No version has been suspended or retired yet.",
+  },
+  testing: {
+    label: "Development tests",
+    statuses: [],
+    empty: "No development test policy is recorded.",
   },
   diagnostics: {
     label: "Diagnostics",
@@ -129,12 +145,14 @@ export default async function ApprovalsCenterPage({
   await requireSteppedUp("staff", "/staff/approvals");
   const { tab: tabValue } = await searchParams;
   const tab = tabOf(tabValue);
-  const statuses: readonly PolicyStatus[] =
+  const statuses: readonly (PolicyStatus | typeof DEVELOPMENT_FILTER)[] =
     tab === "diagnostics"
       ? ["draft", "internal_review", "counsel_review", "approved", "active"]
-      : TABS[tab].statuses;
+      : tab === "testing"
+        ? [DEVELOPMENT_FILTER]
+        : TABS[tab].statuses;
   const views = await Promise.all(
-    (statuses.length === 0 ? ["draft" as const] : statuses).map(
+    statuses.map(
       async (status) =>
         [
           status,
@@ -154,7 +172,16 @@ export default async function ApprovalsCenterPage({
     view.status === "ready" ? [[status, view] as const] : [],
   );
   const first = ready[0][1];
-  const versions = ready.flatMap(([, view]) => view.versions);
+  // DEV-001 release 6 (pass 18e): development test versions are listed only
+  // on their own tab, and only where the database allows them.
+  const testing = tab === "testing" && first.developmentAllowed;
+  const versions =
+    tab === "testing" && !first.developmentAllowed
+      ? []
+      : ready.flatMap(([, view]) => view.versions);
+  const tabKeys = TAB_KEYS.filter(
+    (key) => key !== "testing" || first.developmentAllowed,
+  );
   const more = ready.some(([, view]) => view.pager.nextPage !== null);
   return (
     <StaffFrame
@@ -177,7 +204,7 @@ export default async function ApprovalsCenterPage({
       )}
       <TabLinks
         label="Approvals"
-        links={TAB_KEYS.map((key) => ({
+        links={tabKeys.map((key) => ({
           href: hrefOf(key),
           label: TABS[key].label,
         }))}
@@ -195,7 +222,7 @@ export default async function ApprovalsCenterPage({
                   : "Refused: the environment is not recorded or does not match",
               ],
               [
-                "Development configuration",
+                DEVELOPMENT_TEST_POLICIES,
                 first.developmentAllowed
                   ? "Allowed on this development or staging database (never approved, never used in production)"
                   : "Not allowed here",
@@ -203,7 +230,9 @@ export default async function ApprovalsCenterPage({
               ...ready.map(
                 ([status, view]) =>
                   [
-                    POLICY_STATUS_LABELS[status].label,
+                    status === DEVELOPMENT_FILTER
+                      ? DEVELOPMENT_TEST_POLICIES
+                      : POLICY_STATUS_LABELS[status].label,
                     `${view.versions.length}${view.pager.nextPage === null ? "" : "+"} version${view.versions.length === 1 && view.pager.nextPage === null ? "" : "s"} you can read`,
                   ] as const,
               ),
@@ -223,6 +252,15 @@ export default async function ApprovalsCenterPage({
         </Panel>
       ) : (
         <div className="st-pol-list">
+          {testing ? (
+            <Alert
+              tone="warning"
+              title={DEVELOPMENT_TEST_POLICIES}
+              role="status"
+            >
+              {`These versions are test values for this ${first.environment} database. Each is marked “${DEVELOPMENT_TEST_POLICY}”: it is never approved, never counts as a decision, and is never selected in production.`}
+            </Alert>
+          ) : null}
           <ListBox
             label={`${TABS[tab].label}, newest first`}
             columns={COLUMNS}

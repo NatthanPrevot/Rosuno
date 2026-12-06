@@ -69,7 +69,9 @@ export default async function PaymentsAndFeesPage({
       lead={
         <p>
           Only approved policy versions apply. A part with no approved version
-          says &ldquo;Not decided&rdquo;; nothing is assumed in its place.
+          says &ldquo;Not decided&rdquo;; nothing is assumed in its place. On a
+          development or staging database a development test policy may apply:
+          it is marked as such and is not a regulatory requirement.
         </p>
       }
       local

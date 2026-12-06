@@ -71,6 +71,7 @@ import {
   ConfiguredName,
   TestMarker,
 } from "../../../src/presentation/test-configuration.tsx";
+import { DEVELOPMENT_TEST_POLICY } from "../../../src/presentation/development-test-policy.ts";
 import {
   detachDocument,
   openDocument,
@@ -806,6 +807,19 @@ export function RequestDetailsForm({
       <Stack>
         <Outcome state={shown} />
         <input type="hidden" name="request" value={request} />
+        {/* DEV-001 release 6 (pass 18e; owner decision #53): on Staging or
+            in development what configuration asks for comes from test
+            configuration, never a regulatory requirement (attorneys can't
+            read which policy version applies; Production never shows it). */}
+        {testEnvironment &&
+        showRequirements &&
+        (statementRequired ||
+          questions.length > 0 ||
+          acknowledgments.length > 0) ? (
+          <p className="xs rz-testnote" role="note">
+            <TestMarker>{DEVELOPMENT_TEST_POLICY}</TestMarker>
+          </p>
+        ) : null}
         {fields === "specializations" ? null : statementField}
         {showRequirements
           ? questions.map((question) => (
