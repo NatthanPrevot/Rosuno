@@ -326,10 +326,7 @@ function TalkSwitch({
               {" "}
               {/* DEV-001 release 5 (pass 16e): what keeps the profile
                   unlisted is the Overview's listing card. */}
-              <AppLink
-                className="link"
-                href="/attorney/dashboard#dashboard-listing"
-              >
+              <AppLink className="link" href="/attorney/dashboard#activation">
                 See what’s missing
               </AppLink>
             </>

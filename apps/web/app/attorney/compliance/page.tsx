@@ -377,7 +377,7 @@ export default async function AttorneyCompliancePage() {
                     {"Clients can’t find you in the directory yet. "}
                     <AppLink
                       className="link"
-                      href="/attorney/dashboard#dashboard-listing"
+                      href="/attorney/dashboard#activation"
                     >
                       See what’s missing
                     </AppLink>

@@ -56,6 +56,24 @@
 // clients yet" and the section says clients see none of it until approval
 // and listing. The setup card is shown once approved, as before.
 
+// DEV-001 release 6, pass 18a (the owner's directive of 2026-12-01 on the
+// applicant workspace; decision register row 38, Go live; the adopted
+// amendment of DEC-20261201-MFA-ACTIVATION): the page's head is the
+// account-preparation checklist and marketplace activation panel
+// (ActivationPanel, the same one the approved attorney's Overview shows): the
+// state in words (in progress, under review, more information needed with
+// each requested item linked to the section it concerns, approved with
+// preparation left, preparation complete while the review continues, ready
+// to go live, live, paused), public listing and booking readiness each on
+// its own line, the items by who acts (From you with direct links, completed
+// from the reads; Waiting on Rosuno, never an attorney task; Done; Not
+// applicable), and, once every requirement is met, Go live (the database's
+// own readiness read decides it, and the command again). The profile is
+// prepared in the application's About you section (and the Public profile
+// after approval), so "Prepare your profile" and the setup and Talk Now
+// cards are gone; the review, verification and practice-area cards stay
+// below as the application's details.
+
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
@@ -72,6 +90,8 @@ import {
   resolveAttorneySchedule,
 } from "../../../src/application/attorney-schedule.ts";
 import { resolveAttorneyOffers } from "../../../src/application/consultation-offers.ts";
+import { informationItemsOf } from "../../../src/application/information-request-items.ts";
+import { resolveMarketplaceActivation } from "../../../src/application/marketplace-activation.ts";
 import type { ReadinessRecord } from "../../../src/application/listing-readiness.ts";
 import { resolvePracticeAreaOverview } from "../../../src/application/practice-areas.ts";
 import {
@@ -85,7 +105,10 @@ import { OFFER_SOURCES } from "../../../src/infrastructure/offers/consultation-o
 import { ATTORNEY_PHOTO_SOURCES } from "../../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
 import { PRACTICE_AREA_SOURCES } from "../../../src/infrastructure/professional/practice-area-adapter.ts";
+import { ACTIVATION_SOURCES } from "../../../src/infrastructure/professional/marketplace-activation-adapter.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
+import { checklistFromReads } from "../../../src/presentation/activation-facts.ts";
+import { ActivationPanel } from "../../../src/presentation/activation-panel.tsx";
 import {
   ApplicantFrame,
   RecordRow,
@@ -105,9 +128,8 @@ import {
   areaShownText,
   MEMBERSHIP_LABELS,
 } from "../../../src/presentation/practice-area-labels.ts";
-import { previewFactsOf } from "../../../src/presentation/preview-facts.ts";
 import { attorneyTwoStepState, requireSteppedUp } from "../../account/gate.ts";
-import { PhotoPanel, ProfileEditor } from "../professional/forms.tsx";
+import { GoLiveForm, PauseListingForm } from "../activation-form.tsx";
 
 export const metadata: Metadata = {
   title: "Attorney application status",
@@ -265,7 +287,6 @@ function Track({
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): the two-step sign-in
 // setup, returning here once it is done.
 type TwoStepState = "on" | "off" | "unknown";
-const TWO_STEP_SETUP = "/account/security?to=%2Fattorney%2Fapplication";
 
 function Action({
   href,
@@ -305,9 +326,11 @@ type StatusReads = {
   // DEV-001 release 4: the listing readiness (each licence's own live
   // verification state).
   readonly readiness: Awaited<ReturnType<typeof resolveListingReadiness>>;
-  // DEV-001 pass 16b: the attorney's own photo (Prepare your profile), or
-  // null when the professional setup could not be read.
+  // DEV-001 pass 16b: the attorney's own photo, or null when the
+  // professional setup could not be read.
   readonly photo: Awaited<ReturnType<typeof resolveOwnPhoto>> | null;
+  // DEV-001 release 6 (pass 18a): the marketplace activation read.
+  readonly activation: Awaited<ReturnType<typeof resolveMarketplaceActivation>>;
 };
 
 // The status cards' own reads, each deciding access again: the
@@ -323,15 +346,27 @@ async function statusReadsOf(stage: Stage): Promise<StatusReads> {
   ]);
   // DEV-001 pass 15c: the schedule at every stage (an applicant may set
   // weekly hours and time off). DEV-001 release 5: and the offers.
-  const [offers, schedule, photo] = await Promise.all([
+  // DEV-001 release 6 (pass 18a): the photo at every stage, and the
+  // marketplace activation read, for the checklist.
+  const [offers, schedule, photo, activation] = await Promise.all([
     resolveAttorneyOffers(OFFER_SOURCES),
     resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES),
-    // DEV-001 pass 16b: the photo, for Prepare your profile.
-    setup.status === "ready" && stage !== "approved"
+    setup.status === "ready"
       ? resolveOwnPhoto(ATTORNEY_PHOTO_SOURCES, setup.attorneyId)
       : Promise.resolve(null),
+    resolveMarketplaceActivation(ACTIVATION_SOURCES),
   ]);
-  return { setup, areas, history, offers, schedule, readiness, photo };
+  void stage;
+  return {
+    setup,
+    areas,
+    history,
+    offers,
+    schedule,
+    readiness,
+    photo,
+    activation,
+  };
 }
 
 // DEV-001 release 4: a licence's own live verification state (the listing
@@ -377,178 +412,6 @@ function licenceStateOf(record: ReadinessRecord | null): {
     default:
       return { text: "Not confirmed yet", verified: false };
   }
-}
-
-// DEV-001 pass 16b: "Prepare your profile": what clients will see once
-// the applicant is approved and listed, prepared now: the headline and
-// biography (the profile editor and its live preview of the real directory
-// card and profile page), the photo, fees and weekly hours. Each is offered
-// as its own read answers; one the server doesn't allow now is shown
-// locked, with why. Nothing here is shown to clients before approval and
-// listing, and the section says so.
-function PrepareProfile({
-  stage,
-  reads,
-  twoStep,
-}: {
-  readonly stage: Exclude<Stage, "approved">;
-  readonly reads: StatusReads;
-  // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): the account's two-step
-  // sign-in as this request's step-up gate answered it.
-  readonly twoStep: TwoStepState;
-}) {
-  const { setup, areas, offers, schedule, photo } = reads;
-  const ready = setup.status === "ready" ? setup : null;
-  const feesDone =
-    offers !== null && offers.status === "ready" && offers.current.length > 0;
-  // DEV-001 release 5 (pass 16e; hosted E2E D5): weekly hours, not a
-  // date's extra hours.
-  const hoursDone =
-    schedule !== null &&
-    schedule.status === "ready" &&
-    hasWeeklyHours(schedule.rules);
-  return (
-    <section
-      className="panel rz-prep"
-      id="prepare"
-      aria-labelledby="prepare-title"
-    >
-      <div className="row between rz-ap-track__head">
-        <span className="rz-ap-track__name">
-          <span className="xs subtle">Prepare your profile</span>
-          <h2 className="h4" id="prepare-title">
-            What clients will see once you&apos;re listed
-          </h2>
-        </span>
-        <StatusPill tone="neutral">Not shown to clients yet</StatusPill>
-      </div>
-      <p className="sm muted">
-        This isn&apos;t part of Rosuno&apos;s review, and nothing here is
-        public: clients see your profile only once Rosuno approves your
-        application and your profile is listed. Prepare it whenever you like.
-      </p>
-      <h3 className="h4 rz-prep__h">Headline and biography</h3>
-      {ready === null ? (
-        <p className="sm muted">Your profile can&apos;t be shown right now.</p>
-      ) : ready.detailsEditable ? (
-        <ProfileEditor
-          host
-          prepare
-          displayName={ready.details.displayName}
-          headline={ready.details.headline}
-          bio={ready.details.bio}
-          yearsExperience={ready.details.yearsExperience}
-          yearsEditable={ready.yearsEditable}
-          nameEditable={ready.nameEditable !== false}
-          facts={previewFactsOf(
-            ready,
-            areas,
-            photo ?? { status: "unavailable" },
-            null,
-          )}
-        />
-      ) : (
-        <ul className="rz-ap-recs">
-          <RecordRow
-            title="Headline and biography"
-            detail="They can't be changed at your application's current stage."
-            pill={<StatusPill tone="neutral">Locked</StatusPill>}
-          />
-        </ul>
-      )}
-      <h3 className="h4 rz-prep__h">Photo</h3>
-      {ready === null || photo === null ? (
-        <p className="sm muted">Your photo can&apos;t be shown right now.</p>
-      ) : (
-        <PhotoPanel name={ready.details.displayName} photo={photo} />
-      )}
-      <h3 className="h4 rz-prep__h">Fees, availability and sign-in</h3>
-      <ul className="rz-ap-recs">
-        {/* DEV-001 release 6 (pass 17c1; DEC-20261201-MFA-ACTIVATION): two-step
-            sign-in is an account-preparation task, needed before the profile
-            can be listed or a consultation taken. */}
-        <RecordRow
-          title="Two-step sign-in"
-          detail={
-            twoStep === "on"
-              ? "On: each sign-in is confirmed with a code from your authenticator app."
-              : "Needed before you can be listed or take consultations."
-          }
-          action={
-            twoStep === "on" ? undefined : (
-              <Action href={TWO_STEP_SETUP}>Set up two-step sign-in</Action>
-            )
-          }
-          pill={
-            twoStep === "on" ? (
-              <StatusPill tone="success">Done</StatusPill>
-            ) : (
-              <StatusPill tone="neutral">Not set up yet</StatusPill>
-            )
-          }
-        />
-        <RecordRow
-          title="Lengths and fees"
-          detail={
-            offers === null || offers.status !== "ready"
-              ? "Can't be checked right now."
-              : offers.options === null
-                ? "Rosuno doesn't offer fees at your application's stage yet."
-                : "Saved for you and shown to clients only once you're approved and listed."
-          }
-          action={
-            // Offered unless the offer read itself refuses fees at this
-            // stage (the fees page decides again).
-            offers !== null &&
-            offers.status === "ready" &&
-            offers.options === null ? undefined : (
-              <Action href="/attorney/offers">
-                {feesDone ? "Review" : "Set fees"}
-              </Action>
-            )
-          }
-          pill={
-            offers === null || offers.status !== "ready" ? (
-              <StatusPill tone="neutral">Can&apos;t be checked</StatusPill>
-            ) : offers.options === null ? (
-              <StatusPill tone="neutral">Locked</StatusPill>
-            ) : feesDone ? (
-              <StatusPill tone="success">Done</StatusPill>
-            ) : (
-              <StatusPill tone="neutral">Not set yet</StatusPill>
-            )
-          }
-        />
-        <RecordRow
-          title="Weekly hours and time off"
-          detail={
-            schedule === null || schedule.status !== "ready"
-              ? "Can't be checked right now."
-              : "When clients can request you once you're listed."
-          }
-          action={
-            <Action href="/attorney/schedule">
-              {hoursDone ? "Review" : "Add hours"}
-            </Action>
-          }
-          pill={
-            schedule === null || schedule.status !== "ready" ? (
-              <StatusPill tone="neutral">Can&apos;t be checked</StatusPill>
-            ) : hoursDone ? (
-              <StatusPill tone="success">Done</StatusPill>
-            ) : (
-              <StatusPill tone="neutral">Not set yet</StatusPill>
-            )
-          }
-        />
-      </ul>
-      <p className="xs subtle">
-        {stage === "under-review"
-          ? "Talk Now opens once you're approved and listed."
-          : "Your application continues in its own sections; this doesn't change it."}
-      </p>
-    </section>
-  );
 }
 
 function StatusPage({
@@ -616,6 +479,39 @@ function StatusPage({
           (r) => r.origin === "application" && r.state === "draft",
         )
       : [];
+  const checklist = checklistFromReads({
+    stage:
+      stage === "in-progress"
+        ? "draft"
+        : stage === "more-information"
+          ? "information-required"
+          : stage === "under-review"
+            ? "under-review"
+            : "approved",
+    setup,
+    rows: readiness.status === "ready" ? readiness.rows : null,
+    areas,
+    offers,
+    hours: schedule === null || schedule.status !== "ready" ? null : hoursDone,
+    photo: reads.photo,
+    twoStep,
+    activation: reads.activation,
+    informationItems:
+      stage === "more-information"
+        ? informationItemsOf(
+            requests,
+            (ready?.licenses ?? []).map((l) => ({
+              id: l.id,
+              jurisdiction: l.jurisdiction,
+            })),
+            (ready?.insurance ?? []).map((r) => ({
+              id: r.id,
+              jurisdiction: r.jurisdiction,
+            })),
+          )
+        : [],
+    configuredPending: drafts.filter((draft) => !draft.complete).length,
+  });
   return (
     <ApplicantFrame
       title={ATTORNEY_STANDING_LABELS[stage]}
@@ -643,34 +539,41 @@ function StatusPage({
           </li>
         ))}
       </ol>
-      {stage === "more-information" ? (
-        <section
-          className="panel rz-ap-info"
-          aria-labelledby="status-info-title"
-        >
-          <h2 className="sm l-fw600" id="status-info-title">
-            We need more information
-          </h2>
-          <p className="xs subtle">
-            Rosuno&apos;s review team asked for the following.{" "}
-            <span className="ph">[request wording — per review policy]</span>
-          </p>
-          <ul className="rz-ap-recs">
-            {requests.map((request) => (
-              <RecordRow
-                key={`${request.requestedAt}-${request.message}`}
-                title={request.message}
-                detail={<LocalTime at={request.requestedAt} />}
-              />
-            ))}
-          </ul>
-          <Cluster>
-            <ButtonLink variant="primary" href="/attorney/professional">
-              Update your application
-            </ButtonLink>
-          </Cluster>
-        </section>
-      ) : null}
+      {/* DEV-001 release 6 (pass 18a): the checklist and activation. */}
+      <ActivationPanel
+        checklist={checklist}
+        control={
+          stage === "more-information" ? (
+            <div className="rz-act__ask">
+              <details className="rz-act__msg">
+                <summary className="xs">
+                  Rosuno&apos;s message, as written
+                </summary>
+                {requests.map((request) => (
+                  <p
+                    key={`${request.requestedAt}-${request.message}`}
+                    className="rz-ap-ask xs"
+                  >
+                    <LocalTime at={request.requestedAt} style="date" />
+                    {`: ${request.message}`}
+                  </p>
+                ))}
+              </details>
+              <ButtonLink
+                variant="primary"
+                href="/attorney/professional?section=review"
+              >
+                Review and resubmit
+              </ButtonLink>
+            </div>
+          ) : checklist.canGoLive ? (
+            <GoLiveForm again={checklist.state === "paused"} />
+          ) : checklist.canPause ? (
+            <PauseListingForm />
+          ) : null
+        }
+      />
+      <h2 className="h4 rz-ap-detailsh">Your application</h2>
       <div className="rz-ap-tracks">
         <Track
           index={1}
@@ -934,119 +837,7 @@ function StatusPage({
             </>
           )}
         </Track>
-        {/* DEV-001 pass 16b: before approval fees and hours are prepared
-            in "Prepare your profile" below. */}
-        {approved ? (
-          <Track
-            index={4}
-            name="Setup"
-            title="Fees and weekly hours"
-            pill={
-              feesDone && hoursDone ? (
-                <StatusPill tone="success">Complete</StatusPill>
-              ) : (
-                <StatusPill tone={approved ? "warning" : "neutral"}>
-                  {approved ? "To do" : "Can be prepared now"}
-                </StatusPill>
-              )
-            }
-            note={
-              approved
-                ? "Clients can book once your fees are set; scheduled requests also need weekly hours."
-                : "You can set your fees, weekly hours and time off now. Clients see none of it until your application is approved and your profile is listed."
-            }
-          >
-            <RecordRow
-              title="Lengths and fees"
-              detail={
-                approved
-                  ? undefined
-                  : "Available now: shown to clients only once you're approved and listed."
-              }
-              action={
-                !feesDone ? (
-                  <Action href="/attorney/offers">Set fees</Action>
-                ) : undefined
-              }
-              pill={
-                offers === null || offers.status !== "ready" ? (
-                  <StatusPill tone="neutral">Can&apos;t be checked</StatusPill>
-                ) : feesDone ? (
-                  <StatusPill tone="success">Done</StatusPill>
-                ) : (
-                  <StatusPill tone={approved ? "warning" : "neutral"}>
-                    {approved ? "To do" : "Not set yet"}
-                  </StatusPill>
-                )
-              }
-            />
-            <RecordRow
-              title="Weekly hours"
-              detail={
-                approved
-                  ? undefined
-                  : "Available now: set your weekly hours and time off."
-              }
-              action={
-                !hoursDone ? (
-                  <Action href="/attorney/schedule">Add hours</Action>
-                ) : undefined
-              }
-              pill={
-                schedule === null || schedule.status !== "ready" ? (
-                  <StatusPill tone="neutral">Can&apos;t be checked</StatusPill>
-                ) : hoursDone ? (
-                  <StatusPill tone="success">Done</StatusPill>
-                ) : (
-                  <StatusPill tone={approved ? "warning" : "neutral"}>
-                    {approved ? "To do" : "Not set yet"}
-                  </StatusPill>
-                )
-              }
-            />
-          </Track>
-        ) : null}
-        <Track
-          index={approved ? 5 : 4}
-          name="Talk Now"
-          title="Taking requests right now"
-          wide={approved}
-          pill={
-            approved &&
-            schedule !== null &&
-            schedule.status === "ready" &&
-            schedule.instant?.on === true ? (
-              <StatusPill tone="success">On</StatusPill>
-            ) : (
-              <StatusPill tone="neutral">
-                {approved ? "Off" : "Not available yet"}
-              </StatusPill>
-            )
-          }
-          note="Talk Now is optional and turns off when you sign out."
-        >
-          <RecordRow
-            title={
-              approved
-                ? "Turn Talk Now on from your availability when you're ready to take requests."
-                : "Needs an approved application, verification, eligibility and setup."
-            }
-            action={
-              approved ? (
-                <Action href="/attorney/schedule">Open availability</Action>
-              ) : undefined
-            }
-            pill={
-              approved ? undefined : (
-                <StatusPill tone="neutral">Waiting</StatusPill>
-              )
-            }
-          />
-        </Track>
       </div>
-      {approved ? null : (
-        <PrepareProfile stage={stage} reads={reads} twoStep={twoStep} />
-      )}
       <div className="row between rz-ap-statusfoot">
         <p className="xs subtle">{SEPARATE_TRACKS}</p>
         {approved ? (
