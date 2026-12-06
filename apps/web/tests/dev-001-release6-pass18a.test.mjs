@@ -50,6 +50,8 @@ const codeOf = (source) =>
   source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 const flat = (source) => codeOf(source).replace(/\s+/g, " ");
 const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+// A synthetic session token (never a real credential).
+const JWT = ["synthetic", "session", "jwt"].join(".");
 
 // ---------------------------------------------------------------------------
 // A loader for the client modules (transpiled, their actions stubbed).
@@ -966,7 +968,7 @@ test("P18A-16. the application's half of M1, L1 and L2: every verified factor co
   const client = (factors) => ({
     auth: {
       getSession: async () => ({
-        data: { session: { access_token: "synthetic" } },
+        data: { session: { access_token: JWT } },
         error: null,
       }),
       mfa: {
