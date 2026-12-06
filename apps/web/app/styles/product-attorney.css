@@ -3641,6 +3641,17 @@
   cursor: pointer;
   list-style: none;
 }
+.rz details.rz-act__group > summary::-webkit-details-marker {
+  display: none;
+}
+.rz details.rz-act__group > summary::after {
+  content: " · Show";
+  color: var(--subtle);
+  font-weight: 400;
+}
+.rz details.rz-act__group[open] > summary::after {
+  content: " · Hide";
+}
 .rz .rz-act__list {
   list-style: none;
   margin: 0;
@@ -3818,7 +3829,7 @@
 .rz .rz-pstudio__tabs {
   align-self: flex-start;
   max-width: 100%;
-  overflow-x: auto;
+  flex-wrap: wrap;
 }
 .rz .rz-pstudio__tabs button {
   white-space: nowrap;
@@ -3929,7 +3940,14 @@
   background: var(--paper);
   flex-wrap: wrap;
 }
+.rz .rz-pstudio__bar .seg {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
 .rz .rz-pstudio__bar .seg button {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12.5px;
   white-space: nowrap;
 }
 .rz .rz-pstudio__stage {

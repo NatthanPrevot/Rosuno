@@ -187,6 +187,7 @@ import { resolveAttorneyProfile } from "../../../src/application/discovery.ts";
 import {
   applicationAreasFrom,
   resolvePracticeAreaOverview,
+  OPEN_REQUEST_STATES,
   resolvePracticeAreaRequest,
   waitlistedDraftsOf,
   type RequestSummary,
@@ -776,12 +777,20 @@ function ApplicationWizard({
     areas.status !== "ready"
       ? []
       : [
-          ...areas.memberships.map(
-            (m) => `${m.practiceArea} (${m.jurisdiction})`,
-          ),
-          ...applicationDrafts.map(
-            (r) => `${r.practiceArea} (${r.jurisdiction})`,
-          ),
+          ...new Set([
+            ...areas.memberships.map(
+              (m) => `${m.practiceArea} (${m.jurisdiction})`,
+            ),
+            // DEV-001 release 6 (pass 18a): once sent, the application's
+            // areas are submitted or under review, not drafts; they still count.
+            ...areas.requests
+              .filter(
+                (r) =>
+                  r.origin === "application" &&
+                  OPEN_REQUEST_STATES.includes(r.state),
+              )
+              .map((r) => `${r.practiceArea} (${r.jurisdiction})`),
+          ]),
         ];
   const missing: { readonly text: string; readonly href: string }[] = [
     ...(view.details.displayName.trim() === ""
@@ -912,7 +921,7 @@ function ApplicationWizard({
         submitted ? (
           <>
             Submitted for review. Meanwhile, prepare your{" "}
-            <AppLink className="link" href="/attorney/application#prepare">
+            <AppLink className="link" href="/attorney/application#activation">
               profile, fees and hours
             </AppLink>
             .
@@ -925,7 +934,11 @@ function ApplicationWizard({
       aside={submitted ? undefined : <AutosaveIndicator />}
     >
       <h2 className="h3">{APPLICATION_SECTION_LABELS[current]}</h2>
-      <p className="sm muted">{SECTION_LEADS[current]}</p>
+      <p className="sm muted">
+        {submitted && current === "review"
+          ? "What you sent to Rosuno, section by section."
+          : SECTION_LEADS[current]}
+      </p>
       {view.informationRequests.length > 0 ? (
         <Alert
           tone="warning"
