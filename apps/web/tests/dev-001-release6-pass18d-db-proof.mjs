@@ -67,16 +67,19 @@ const PREVIOUS_MIGRATION = "20261216030000_dev_001_authenticator_reset.sql";
 const CUTOFF = "20261217010000_dev_001_authenticator_recovery.sql";
 const CHOICES = "20261217020000_dev_001_open_marketplace_choices.sql";
 const REFUNDS = "20261217030000_dev_001_finance_refund_lifecycle.sql";
-const OWN_MIGRATIONS = Object.freeze([CUTOFF, CHOICES, REFUNDS]);
+const EARNINGS = "20261217040000_dev_001_attorney_consultation_payment.sql";
+const OWN_MIGRATIONS = Object.freeze([CUTOFF, CHOICES, REFUNDS, EARNINGS]);
 const OWN_SHA256 = Object.freeze({
   [CUTOFF]: "52240c1fdde90ae275308b5e8dd1752c9ea0683674fc2ae32a4538611251e480",
   [CHOICES]: "29bcfa63cb0992d8504d14687df4c083a2ea22b9bd36b2593cdcd2721e3e96db",
   [REFUNDS]: "cc75a71f24f08647ad09434555c4efde896a05ef45e6614d824ca79df0b40c10",
+  [EARNINGS]: "7861ebcb51739155ea62adc24177c33f98355c501827f4612811c6d9cf0aaa1e",
 });
 const OWN_SEQUENCES = Object.freeze({
   [CUTOFF]: 116,
   [CHOICES]: 117,
   [REFUNDS]: 118,
+  [EARNINGS]: 119,
 });
 const OWN_DECISIONS = Object.freeze({
   [CUTOFF]: [
@@ -86,13 +89,14 @@ const OWN_DECISIONS = Object.freeze({
   ],
   [CHOICES]: ["DEC-20261205-REFERENCE-CATALOGS"],
   [REFUNDS]: [],
+  [EARNINGS]: [],
 });
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
 const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
 
 const report = {
   proof:
-    "DEV-001 release 6 pass 18d reset session cutoff, open marketplace choices and finance refund reads, disposable local PostgreSQL proof",
+    "DEV-001 release 6 pass 18d reset session cutoff, open marketplace choices, finance refund reads and the attorney's consultation payment read, disposable local PostgreSQL proof",
   migrations: {},
   checks: [],
   cluster: {},
@@ -631,7 +635,7 @@ function migrate() {
   world.relationsAfter = relations();
   world.policiesAfter = policies();
   world.capabilitiesAfter = capabilities();
-  for (const file of files.slice(files.indexOf(REFUNDS) + 1)) {
+  for (const file of files.slice(files.indexOf(EARNINGS) + 1)) {
     applyFile(file);
   }
   report.migrations.applied = files.length;
@@ -721,6 +725,14 @@ const FUNCTION_SHAPES = Object.freeze({
     result:
       "TABLE(refund_request_id uuid, requested_at timestamp with time zone, amount_minor bigint, attorney_share_minor bigint, platform_fee_minor bigint, client_fee_minor bigint, other_required_fee_minor bigint, currency_code text, reason text, outcome text, decided_at timestamp with time zone)",
   },
+  "attorney_consultation_payment(uuid)": {
+    definer: true,
+    volatility: "s",
+    config: "search_path=pg_catalog, pg_temp",
+    executable: ["authenticated"],
+    result:
+      "TABLE(payment_transaction_id uuid, consultation_request_id uuid, payment_state text, captured_at timestamp with time zone, currency_code text, attributed_minor bigint, reversed_minor bigint, net_minor bigint)",
+  },
   "staff_finance_refunds(integer)": {
     definer: true,
     volatility: "s",
@@ -733,7 +745,7 @@ const FUNCTION_SHAPES = Object.freeze({
 
 async function migrationChecks() {
   await check(
-    "MIG-1 the three migrations follow 20261216030000 in order, are registered with their sequences, dependencies, decisions and the Program references, are byte-pinned by SHA-256 and apply unmodified on the full chain; current_session_aal2 and public_discovery_filters were replaced (their definitions changed)",
+    "MIG-1 the four migrations follow 20261216030000 in order, are registered with their sequences, dependencies, decisions and the Program references, are byte-pinned by SHA-256 and apply unmodified on the full chain; current_session_aal2 and public_discovery_filters were replaced (their definitions changed)",
     () => {
       for (const file of OWN_MIGRATIONS) {
         assert.equal(
@@ -1343,9 +1355,12 @@ async function choiceChecks() {
 // REF: the refund reads
 // ---------------------------------------------------------------------------
 
-function payment(stateName, captured, refunded) {
+function payment(stateName, captured, refunded, requestId = uid()) {
   const id = uid();
-  const ids = Array.from({ length: 11 }, () => `'${uid()}'`).join(", ");
+  // The fee calculation, the Request (as given) and the nine references.
+  const ids = Array.from({ length: 11 }, (_, n) =>
+    n === 1 ? `'${requestId}'` : `'${uid()}'`,
+  ).join(", ");
   plant(
     `insert into public.payment_transactions (id, fee_calculation_id, consultation_request_id, jurisdiction_id, regulatory_mode_id, referral_policy_version_id, payment_policy_version_id, fee_policy_version_id, payment_flow_policy_version_id, engagement_policy_version_id, cancellation_policy_version_id, refund_policy_version_id, state, amount_authorized_minor, amount_captured_minor, amount_refunded_minor, currency_code, provider_code, provider_payment_reference, authorized_at, captured_at)
      values ('${id}', ${ids}, '${stateName}', ${captured}, ${captured}, ${refunded}, 'USD', 'stripe', 'pi_syn_${id.slice(0, 8)}', now() - interval '3 days', now() - interval '3 days');`,
@@ -1561,6 +1576,151 @@ async function refundChecks() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// ATT: the attorney's consultation payment read
+// ---------------------------------------------------------------------------
+
+function plantConsultationOf(lawyer) {
+  const request = uid();
+  const consultation = uid();
+  const client = uid();
+  const policy = uid();
+  plant(
+    `insert into public.consultation_requests (id, intake_id, client_id, selected_attorney_id, referral_id, request_path, referral_policy_version_id, requested_modality, requested_duration_minutes, state, response_deadline_at, accepted_at, created_at)
+       values ('${request}', '${uid()}', '${client}', '${lawyer.profile}', '${uid()}', 'scheduled', '${policy}', 'synthetic_video', 30, 'accepted', null, now() - interval '2 days', now() - interval '3 days');
+     insert into public.consultations (id, consultation_request_id, client_id, attorney_id, request_path, referral_policy_version_id, modality, state, started_at, ended_at, created_at)
+       values ('${consultation}', '${request}', '${client}', '${lawyer.profile}', 'scheduled', '${policy}', 'synthetic_video', 'completed', now() - interval '1 day', now() - interval '1 day' + interval '30 minutes', now() - interval '2 days');`,
+  );
+  return { request, consultation };
+}
+
+// The attorney_share posting of a capture (credit) or of a refund (debit).
+function attorneyShare(paymentId, direction, amount) {
+  const [source, reason] =
+    direction === "credit"
+      ? ["capture", "payment_captured"]
+      : ["refund", "payment_refunded"];
+  plant(
+    `insert into public.ledger_entries (id, payment_transaction_id, entry_type, direction, amount_minor, currency_code, effective_at, source_reference, reason_code)
+     values ('${uid()}', '${paymentId}', 'attorney_share', '${direction}', ${amount}, 'USD', now() - interval '1 day', '${source}:${uid()}', '${reason}');`,
+  );
+}
+
+const consultationPaymentRows = (account, consultationId, aal = "aal2") =>
+  rowsAs(
+    "authenticated",
+    account.auth,
+    `select row_to_json(r)::text from public.attorney_consultation_payment(${lit(consultationId)}) r;`,
+    { aal },
+  ).map((line) => JSON.parse(line));
+
+async function earningsChecks() {
+  world.L = attorney("Synthetic Earnings Attorney");
+  factor(world.L);
+  world.other = attorney("Synthetic Other Attorney");
+  factor(world.other);
+  const paid = plantConsultationOf(world.L);
+  // An earlier attempt ended before authorization, then the collected one
+  // with its share and a partial reversal.
+  plant(
+    `insert into public.payment_transactions (id, fee_calculation_id, consultation_request_id, jurisdiction_id, regulatory_mode_id, referral_policy_version_id, payment_policy_version_id, fee_policy_version_id, payment_flow_policy_version_id, engagement_policy_version_id, cancellation_policy_version_id, refund_policy_version_id, state, amount_refunded_minor, currency_code, provider_code, created_at)
+     values ('${uid()}', ${Array.from({ length: 11 }, (_, n) => (n === 1 ? `'${paid.request}'` : `'${uid()}'`)).join(", ")}, 'cancelled', 0, 'USD', 'stripe', now() - interval '4 days');`,
+  );
+  world.PAID = payment("captured", 12000, 0, paid.request);
+  attorneyShare(world.PAID, "credit", 9000);
+  attorneyShare(world.PAID, "debit", 1500);
+  const unpaid = plantConsultationOf(world.L);
+  const bare = plantConsultationOf(world.L);
+  world.UNPOSTED = payment("captured", 8000, 0, unpaid.request);
+  await check(
+    "ATT-1 the attorney's own Consultation answers one row, its Request's newest payment attempt with its recorded state and the attorney_share credits, debits and net from the ledger (zero while nothing is posted); a Consultation with no payment answers nothing",
+    () => {
+      const rows = consultationPaymentRows(world.L, paid.consultation);
+      assert.equal(rows.length, 1);
+      assert.deepEqual(Object.keys(rows[0]), [
+        "payment_transaction_id",
+        "consultation_request_id",
+        "payment_state",
+        "captured_at",
+        "currency_code",
+        "attributed_minor",
+        "reversed_minor",
+        "net_minor",
+      ]);
+      assert.deepEqual(
+        [
+          rows[0].payment_transaction_id,
+          rows[0].consultation_request_id,
+          rows[0].payment_state,
+          rows[0].currency_code,
+          rows[0].attributed_minor,
+          rows[0].reversed_minor,
+          rows[0].net_minor,
+        ],
+        [world.PAID, paid.request, "captured", "USD", 9000, 1500, 7500],
+      );
+      assert.ok(Date.parse(rows[0].captured_at) > 0);
+      const unposted = consultationPaymentRows(world.L, unpaid.consultation);
+      assert.deepEqual(
+        unposted.map((r) => [
+          r.payment_transaction_id,
+          r.payment_state,
+          r.attributed_minor,
+          r.reversed_minor,
+          r.net_minor,
+        ]),
+        [[world.UNPOSTED, "captured", 0, 0, 0]],
+      );
+      assert.deepEqual(consultationPaymentRows(world.L, bare.consultation), []);
+      assert.deepEqual(consultationPaymentRows(world.L, uid()), []);
+      // It agrees with the attorney's earnings for the same payment.
+      const earnings = rowsAs(
+        "authenticated",
+        world.L.auth,
+        `select attributed_minor || '|' || reversed_minor || '|' || net_minor from public.attorney_payment_earnings() where payment_transaction_id = '${world.PAID}';`,
+        { aal: "aal2" },
+      );
+      assert.deepEqual(earnings, ["9000|1500|7500"]);
+    },
+  );
+  await check(
+    "ATT-2 nobody else reads it: the same attorney at aal1, another approved attorney, a suspended attorney, a finance staff member and a plain account answer no row; anon and service_role cannot execute it; nothing is written",
+    () => {
+      const suspended = attorney("Synthetic Suspended Attorney", "suspended");
+      factor(suspended);
+      const writes = () =>
+        sql(
+          "select (select count(*) from public.audit_events) || '|' || (select count(*) from public.ledger_entries) || '|' || (select count(*) from public.payment_transactions);",
+        );
+      const before = writes();
+      for (const [who, account, aal] of [
+        ["attorney at aal1", world.L, "aal1"],
+        ["another attorney", world.other, "aal2"],
+        ["suspended attorney", suspended, "aal2"],
+        ["finance staff", staffMember(["manage_financial_operations"]), "aal2"],
+        ["plain account", newAccount(), "aal2"],
+      ]) {
+        assert.deepEqual(
+          consultationPaymentRows(account, paid.consultation, aal),
+          [],
+          who,
+        );
+      }
+      assert.equal(writes(), before);
+      for (const role of ["anon", "service_role"]) {
+        assert.equal(
+          refusedAs(
+            role,
+            null,
+            `select * from public.attorney_consultation_payment('${paid.consultation}');`,
+          ),
+          "42501",
+        );
+      }
+    },
+  );
+}
+
 async function main() {
   try {
     startCluster();
@@ -1573,6 +1733,7 @@ async function main() {
     await cutoffChecks();
     await choiceChecks();
     await refundChecks();
+    await earningsChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;

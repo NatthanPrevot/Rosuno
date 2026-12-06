@@ -93,6 +93,12 @@ export const SUGGESTION_TYPES = Object.freeze([
   "potentially_relevant_jurisdictions",
 ] as const);
 export type SuggestionType = (typeof SUGGESTION_TYPES)[number];
+// DEV-001 release 6 (pass 18d): the client's matter form offers only the
+// jurisdictions open for booking (client_intake_jurisdictions); a saved
+// answer or suggestion naming another one stays valid and is named this way.
+export const JURISDICTION_NOT_OFFERED =
+  "A jurisdiction not open for booking now";
+
 // The most jurisdictions one suggestion names (the database's own bound).
 export const MAX_SUGGESTED_JURISDICTIONS = 10;
 // The post-submission changes a client may ask for (gate D-3).
@@ -1000,7 +1006,7 @@ function questionViews(
               value === NOT_SURE
                 ? q.notSureLabel
                 : (jurisdictions.find((j) => j.id === value)?.name ??
-                  "Unknown"),
+                  JURISDICTION_NOT_OFFERED),
             ),
           ),
         });
@@ -1164,7 +1170,7 @@ export async function resolveIntake(
             .map(
               (a) =>
                 catalogs.jurisdictions.find((j) => j.id === a.jurisdictionId)
-                  ?.name ?? "Unknown",
+                  ?.name ?? JURISDICTION_NOT_OFFERED,
             ),
         ),
       ]);
@@ -1247,7 +1253,8 @@ function suggestionViewOf(
         ]
       : record.jurisdictionIds.map(
           (id) =>
-            catalogs.jurisdictions.find((j) => j.id === id)?.name ?? "Unknown",
+            catalogs.jurisdictions.find((j) => j.id === id)?.name ??
+            JURISDICTION_NOT_OFFERED,
         );
   return Object.freeze({
     id: record.id,

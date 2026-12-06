@@ -92,7 +92,12 @@ export function filterMenus({
       label: "Practice area",
       choices: [any, ...practiceAreas],
       required: false,
-      hint: null,
+      // DEV-001 release 6 (pass 18d): the filter lists only areas with a
+      // listed attorney; with none, it says so.
+      hint:
+        practiceAreas.length === 0
+          ? "No practice area has a listed attorney yet."
+          : null,
     },
     {
       name: "jurisdiction",

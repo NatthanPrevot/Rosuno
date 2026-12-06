@@ -55,8 +55,21 @@ export function IntakeQuestionField({
     );
   }
   if (question.kind === "jurisdictions") {
+    // DEV-001 release 6 (pass 18d): only jurisdictions open for booking are
+    // offered; with none open, the field says so (Not sure stays a choice).
+    const none =
+      question.options.length === 0
+        ? "No jurisdiction is open for booking yet. You can choose “Not sure” for now."
+        : null;
     return (
-      <FieldGroup legend={label} hint={question.help ?? undefined}>
+      <FieldGroup
+        legend={label}
+        hint={
+          question.help === null && none === null
+            ? undefined
+            : [question.help, none].filter(Boolean).join(" ")
+        }
+      >
         {question.options.map((option) => (
           <Choice
             key={option.value}

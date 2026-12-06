@@ -1528,6 +1528,10 @@ function probes() {
           // nothing.
           "attorney_consultation_offer_options:s",
           "attorney_consultation_offers:s",
+          // DEV-001 release 6, pass 18d re-pin (20261217040000): the
+          // attorney's own consultation payment read (authenticated, aal2),
+          // stable, which writes nothing // DEV-001
+          "attorney_consultation_payment:s",
           "attorney_consultations:s",
           // MVP-001 S4 re-pin (20261120020000): the attorney's own schedule
           // functions (authenticated, aal2), which write only availability

@@ -42,9 +42,11 @@ import {
   earlyEndOffered,
 } from "../../../../src/application/consultation-outcomes.ts";
 import { resolveAttorneyConsultation } from "../../../../src/application/consultations.ts";
+import { resolveAttorneyConsultationPayment } from "../../../../src/application/client-payments.ts";
 import { ATTORNEY_COMMUNICATION_SOURCES } from "../../../../src/infrastructure/communications/communication-adapter.ts";
 import { ATTORNEY_CONSULTATION_SOURCES } from "../../../../src/infrastructure/consultations/consultation-adapter.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
+import { EARNINGS_SOURCES } from "../../../../src/infrastructure/payments/payment-adapter.ts";
 import {
   ATTORNEY_CLOSED_LIVE_NOTE,
   ATTORNEY_CLOSED_UNSTARTED_NOTE,
@@ -74,6 +76,10 @@ import {
   LocalTime,
   LocalZoneLabel,
 } from "../../../../src/presentation/local-time.tsx";
+import {
+  moneyText,
+  PAYMENT_STATE_LABELS,
+} from "../../../../src/presentation/payment-labels.ts";
 import { minutesBetween } from "../../../../src/presentation/timing.ts";
 import {
   byteSizeText,
@@ -371,6 +377,66 @@ const BACK = (
     </ButtonLink>
   </Cluster>
 );
+
+// DEV-001 release 6 (pass 18d): the payment of this Consultation's Request
+// as recorded (its state and the attorney_share ledger lines, exactly as on
+// the earnings page); nothing about a payout, balance or entitlement.
+function PaymentCard({
+  view,
+}: {
+  readonly view: Awaited<ReturnType<typeof resolveAttorneyConsultationPayment>>;
+}) {
+  const payment = view.status === "ready" ? view.payment : null;
+  return (
+    <Card id="attorney-consultation-payment" title="Payment">
+      {view.status !== "ready" ? (
+        <p className="sm muted">
+          The payment for this consultation can’t be shown here right now.
+        </p>
+      ) : payment === null ? (
+        <p className="sm muted">
+          No payment is recorded for this consultation.
+        </p>
+      ) : (
+        <Facts
+          items={[
+            ["Status", PAYMENT_STATE_LABELS[payment.state].label],
+            ...(payment.capturedAt === null
+              ? []
+              : ([
+                  [
+                    "Collected",
+                    <LocalTime
+                      key="collected"
+                      at={payment.capturedAt}
+                      style="day-time"
+                    />,
+                  ],
+                ] as const)),
+            [
+              "Your share recorded",
+              moneyText(payment.attributedMinor, payment.currency),
+            ],
+            ...(payment.reversedMinor === 0
+              ? []
+              : ([
+                  [
+                    "Reversed",
+                    moneyText(payment.reversedMinor, payment.currency),
+                  ],
+                ] as const)),
+            ["Net", moneyText(payment.netMinor, payment.currency)],
+          ]}
+        />
+      )}
+      <Cluster>
+        <ButtonLink variant="tertiary" href="/attorney/earnings">
+          View earnings
+        </ButtonLink>
+      </Cluster>
+    </Card>
+  );
+}
 
 export default async function AttorneyConsultationPage({
   params,
@@ -781,6 +847,12 @@ export default async function AttorneyConsultationPage({
         />
         <p className="xs subtle">{EVIDENCE_NOTE}</p>
       </Card>
+      <PaymentCard
+        view={await resolveAttorneyConsultationPayment(
+          EARNINGS_SOURCES,
+          record.id,
+        )}
+      />
       <CommunicationSection
         view={await resolveAttorneyCommunication(
           ATTORNEY_COMMUNICATION_SOURCES,

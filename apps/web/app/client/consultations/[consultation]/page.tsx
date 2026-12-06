@@ -39,6 +39,10 @@ import {
   type HistoryView,
 } from "../../../../src/application/consultation-communication.ts";
 import {
+  resolvePaymentReviewOpen,
+  resolveRequestPayment,
+} from "../../../../src/application/client-payments.ts";
+import {
   cancellable,
   resolveClientConsultationParties,
 } from "../../../../src/application/consultation-outcomes.ts";
@@ -58,6 +62,7 @@ import { CLIENT_CONSULTATION_SOURCES } from "../../../../src/infrastructure/cons
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../../src/infrastructure/identity/server-session-source.ts";
 import { scheduleReadPathDrains } from "../../../../src/infrastructure/jobs/read-path-drain.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
+import { CLIENT_PAYMENT_SOURCES } from "../../../../src/infrastructure/payments/payment-adapter.ts";
 import {
   ClientAccount,
   ClientGate,
@@ -141,6 +146,11 @@ import {
   LocalTime,
   LocalZoneLabel,
 } from "../../../../src/presentation/local-time.tsx";
+import {
+  moneyText,
+  PAYMENT_STATE_LABELS,
+  paymentStatusLines,
+} from "../../../../src/presentation/payment-labels.ts";
 import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../../sign-in/actions.ts";
 import { ReviewForm } from "../../reviews/forms.tsx";
@@ -568,6 +578,30 @@ export default async function ClientConsultationPage({
     view.serverNow >= Date.parse(record.bookingStart) + 5 * 60_000;
   const review =
     record.state === "completed" ? await reviewState(record.id) : null;
+  // DEV-001 release 6 (pass 18d): the payment of this Consultation's Request
+  // (the client's own payment read, as on the request page), its status lines
+  // from recorded state only and a link to the receipt; without the parties
+  // or the payment the section says the payment cannot be shown here.
+  const paymentView =
+    party === null
+      ? null
+      : await resolveRequestPayment(CLIENT_PAYMENT_SOURCES, party.requestId);
+  const payment =
+    paymentView !== null && paymentView.status === "ready"
+      ? paymentView.payment
+      : null;
+  const latestPayment = payment?.latest ?? null;
+  const paymentLines =
+    latestPayment === null
+      ? []
+      : paymentStatusLines({
+          ...latestPayment,
+          currency: payment?.currency ?? null,
+          reviewOpen: await resolvePaymentReviewOpen(
+            CLIENT_PAYMENT_SOURCES,
+            latestPayment.id,
+          ),
+        });
   return (
     <ConsultationFrame session={shell.session}>
       <LiveRefresh seconds={10} active={!ended} />
@@ -905,6 +939,52 @@ export default async function ClientConsultationPage({
           <Fact term="Reconnections">{String(record.reconnections)}</Fact>
         </dl>
         <p className="xs subtle l-mt10">{EVIDENCE_NOTE}</p>
+        <h3 className="cx-dl l-mt16">Payment</h3>
+        {latestPayment === null ? (
+          <p className="sm muted l-mt10">
+            {payment === null
+              ? "The payment for this consultation can’t be shown here right now."
+              : "No payment is recorded for this consultation."}
+          </p>
+        ) : (
+          <>
+            <dl className="cux-more l-mt10">
+              <Fact term="Status">
+                {PAYMENT_STATE_LABELS[latestPayment.state].label}
+              </Fact>
+              {payment === null ||
+              payment.totalMinor === null ||
+              payment.currency === null ? null : (
+                <Fact term="Total">
+                  {moneyText(payment.totalMinor, payment.currency)}
+                </Fact>
+              )}
+              {latestPayment.authorizedAt === null ? null : (
+                <Fact term="Authorized">
+                  <LocalTime at={latestPayment.authorizedAt} style="day-time" />
+                </Fact>
+              )}
+              {latestPayment.capturedAt === null ? null : (
+                <Fact term="Collected">
+                  <LocalTime at={latestPayment.capturedAt} style="day-time" />
+                </Fact>
+              )}
+            </dl>
+            {paymentLines.map((line) => (
+              <p className="sm l-mt10" key={line}>
+                {line}
+              </p>
+            ))}
+            <p className="l-mt10">
+              <AppLink
+                className="link sm"
+                href={`/client/payments/${latestPayment.id}`}
+              >
+                View payment receipt
+              </AppLink>
+            </p>
+          </>
+        )}
       </section>
       <section
         className="cx-card cx-pad rz-cx-panel l-mt12"

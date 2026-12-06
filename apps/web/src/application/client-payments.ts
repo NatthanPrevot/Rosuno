@@ -113,6 +113,19 @@ export const CHECKOUT_COLUMNS = Object.freeze([
   "consultation_request_id",
 ]);
 
+// DEV-001 release 6 (pass 18d): the payment of one of the attorney's own
+// Consultations (attorney_consultation_payment).
+export const CONSULTATION_PAYMENT_COLUMNS = Object.freeze([
+  "payment_transaction_id",
+  "consultation_request_id",
+  "payment_state",
+  "captured_at",
+  "currency_code",
+  "attributed_minor",
+  "reversed_minor",
+  "net_minor",
+]);
+
 export const EARNINGS_COLUMNS = Object.freeze([
   "payment_transaction_id",
   "consultation_request_id",
@@ -759,6 +772,11 @@ export async function resolvePaymentReviewOpen(
 export type EarningsReads = {
   // attorney_payment_earnings()
   readonly earnings: () => Promise<RowsResult>;
+  // DEV-001 release 6 (pass 18d): attorney_consultation_payment(consultation)
+  // (optional: a port without it reads nothing).
+  readonly consultationPayment?: (
+    consultationId: string,
+  ) => Promise<RowsResult>;
 };
 
 export type EarningsSources = {
@@ -883,6 +901,114 @@ export async function resolveAttorneyEarnings(
       lines,
       totals: Object.freeze(totals),
     });
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// DEV-001 release 6 (pass 18d): the payment of one of the attorney's own
+// Consultations (the attorney's consultation page)
+// ---------------------------------------------------------------------------
+
+export type ConsultationPayment = {
+  readonly paymentId: string;
+  readonly requestId: string;
+  readonly state: PaymentState;
+  readonly capturedAt: string | null;
+  readonly currency: string;
+  readonly attributedMinor: number;
+  readonly reversedMinor: number;
+  readonly netMinor: number;
+};
+
+export type ConsultationPaymentView =
+  | {
+      readonly status: "ready";
+      // null: no payment attempt is recorded for the Consultation's Request
+      // (or it is not the attorney's own).
+      readonly payment: ConsultationPayment | null;
+    }
+  | { readonly status: "sign-in-required" }
+  | { readonly status: "denied" }
+  | { readonly status: "unavailable" };
+
+export function readConsultationPayment(
+  row: unknown,
+): ConsultationPayment | null {
+  const f = readExact(row, CONSULTATION_PAYMENT_COLUMNS);
+  if (f === null) {
+    return null;
+  }
+  const paymentId = f.get("payment_transaction_id");
+  const requestId = f.get("consultation_request_id");
+  const state = f.get("payment_state");
+  const capturedAt = f.get("captured_at");
+  const currency = f.get("currency_code");
+  const attributed = f.get("attributed_minor");
+  const reversed = f.get("reversed_minor");
+  const net = f.get("net_minor");
+  if (
+    !isUuid(paymentId) ||
+    !isUuid(requestId) ||
+    !isOneOf(PAYMENT_STATES, state) ||
+    !nullableTime(capturedAt) ||
+    !isCurrencyCode(currency) ||
+    !isAmountMinor(attributed) ||
+    !isAmountMinor(reversed) ||
+    !Number.isSafeInteger(net) ||
+    net !== attributed - reversed
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    paymentId,
+    requestId,
+    state,
+    capturedAt: capturedAt as string | null,
+    currency,
+    attributedMinor: attributed,
+    reversedMinor: reversed,
+    netMinor: net as number,
+  });
+}
+
+// Reads the payment of one of the attorney's own Consultations for the
+// current request. It never throws; nothing is read without the attorney
+// principal or for a value that is not an id.
+export async function resolveAttorneyConsultationPayment(
+  sources: EarningsSources,
+  consultationId: unknown,
+): Promise<ConsultationPaymentView> {
+  try {
+    if (!isUuid(consultationId)) {
+      return UNAVAILABLE;
+    }
+    const access = await resolveAttorneyWorkspaceAccess({
+      session: sources.session,
+      attorney: sources.attorney,
+    });
+    if (access.status !== "granted") {
+      return access.status === "sign-in-required" || access.status === "denied"
+        ? Object.freeze({ status: access.status })
+        : UNAVAILABLE;
+    }
+    const reads = await portFrom(sources.reads);
+    const read = reads?.consultationPayment;
+    if (reads === null || read === undefined) {
+      return UNAVAILABLE;
+    }
+    const rows = rowsOf(await attempt(() => read(consultationId)));
+    if (rows === null || rows.length > 1) {
+      return UNAVAILABLE;
+    }
+    if (rows.length === 0) {
+      return Object.freeze({ status: "ready", payment: null });
+    }
+    const payment = readConsultationPayment(rows[0]);
+    return payment === null
+      ? UNAVAILABLE
+      : Object.freeze({ status: "ready", payment });
   } catch {
     return UNAVAILABLE;
   }

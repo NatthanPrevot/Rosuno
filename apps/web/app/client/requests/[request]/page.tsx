@@ -452,8 +452,23 @@ export default async function RequestPage({
       <div className="row l-g8">
         <ClientPill tone={state.tone}>{state.label}</ClientPill>
       </div>
+      {/* DEV-001 release 6 (pass 18d): while the attorney decides, the
+          heading says the request was sent and by when they respond. */}
       <h1 className="h2 l-fs34-mt16-mw640" id="request-title">
-        Your request
+        {undecided &&
+        respondBy !== null &&
+        view.displayState === "awaiting_attorney" ? (
+          <>
+            {`Sent — ${record.attorneyName ?? "the attorney"} will respond by `}
+            {record.path === "instant" ? (
+              <LocalTime at={respondBy} style="time" />
+            ) : (
+              <LocalTime at={respondBy} style="day-time" />
+            )}
+          </>
+        ) : (
+          "Your request"
+        )}
       </h1>
       {view.displayState === "expired" ? <Text>{EXPIRED_NOTE}</Text> : null}
       {payNow && record.responseDeadline !== null ? (

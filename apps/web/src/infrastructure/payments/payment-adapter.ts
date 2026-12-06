@@ -403,6 +403,17 @@ export function createEarningsReads(
           observedRead("attorney_payment_earnings", deadlineMs, () =>
             client.rpc("attorney_payment_earnings"),
           ),
+        // DEV-001 release 6 (pass 18d, 20261217040000): the payment of one of
+        // the attorney's own Consultations; a value that is not an id sends
+        // nothing.
+        consultationPayment: async (consultationId: string) =>
+          isId(consultationId)
+            ? observedRead("attorney_consultation_payment", deadlineMs, () =>
+                client.rpc("attorney_consultation_payment", {
+                  p_consultation_id: consultationId,
+                }),
+              )
+            : UNREADABLE_ROWS,
       },
       deadlineMs,
     );

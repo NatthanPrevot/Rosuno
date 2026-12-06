@@ -3964,6 +3964,9 @@ const PAYMENT_RPCS = Object.freeze([
   // requests and one page of every refund request for finance staff.
   "staff_finance_refund_requests",
   "staff_finance_refunds",
+  // DEV-001 release 6 pass 18d (20261217040000): the payment of one of the
+  // attorney's own Consultations, called the same way.
+  "attorney_consultation_payment",
 ]);
 const CAPABILITY_PREDICATE_RPC =
   'const result = await client.rpc("has_staff_capability", {\n                p_capability: capability,\n                p_jurisdiction: jurisdictionId,\n                p_any_jurisdiction: anyJurisdiction,\n              });';

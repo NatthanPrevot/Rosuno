@@ -1767,6 +1767,50 @@
   }
 }
 
+/* ---------- DEV-001 release 6 (pass 18d): a refund request's card on the payment record, the payment-review decision list and a staff notification area ---------- */
+.W.st .st-refund {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.W.st .st-refund + .st-refund {
+  margin-top: 10px;
+}
+.W.st .st-refund > .st-ptop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.W.st .st-decide {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding-left: 20px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.W.st .st-decide > li::marker {
+  color: var(--muted);
+  font-weight: 600;
+}
+.W.st .st-ntf-area {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.W.st .st-ntf-area + .st-ntf-area {
+  margin-top: 14px;
+}
+.W.st .st-ntf-area > .st-h3 {
+  margin: 0;
+}
+
 /* ---------- DEV-001: the website and appearance studio (/staff/appearance) ---------- */
 /* The studio keeps the owner's design whatever theme is published: its root sets every workspace token back to the
    owner's workspace value, and the three appearance hooks back to the guaranteed-invalid value (so every wrapped
