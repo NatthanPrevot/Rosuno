@@ -891,10 +891,7 @@ test("DWR-8. the attorney entry's registration records the hint 'attorney' on ac
     page,
     /<input\n\s+type="hidden"\n\s+name=\{REGISTRATION_PATH_FIELD\}\n\s+value=\{path\}\n\s+\/>/,
   );
-  assert.match(
-    page,
-    /const \[path, setPath\] = useState\(initialPath\);/,
-  );
+  assert.match(page, /const \[path, setPath\] = useState\(initialPath\);/);
   assert.match(
     page,
     /onClick=\{\(\) => setPath\(attorneyPath \? "client" : "attorney"\)\}/,
@@ -1569,11 +1566,17 @@ test("DWR-13. the application status page: each stage is a coherent attorney pag
       state,
     );
     assert.equal(
-      page.text.includes("Whether you can be listed can&#x27;t be checked right now."),
+      page.text.includes(
+        "Whether you can be listed can&#x27;t be checked right now.",
+      ),
       state === "approved",
       state,
     );
-    assert.equal(page.text.includes("Go live"), false, state);
+    // DEV-001 release 6 (pass 18a) re-pin: "Go live" is now the name of the
+    // last step of the status track; the Go live control itself is never
+    // offered while the activation read can't be made.
+    assert.equal(page.text.includes('value="go_live"'), false, state);
+    assert.equal(page.text.includes("Go live again"), false, state);
     assert.ok(page.hrefs.includes("/attorney/offers"), state);
     assert.ok(page.hrefs.includes(expected.primary), state);
     assert.ok(

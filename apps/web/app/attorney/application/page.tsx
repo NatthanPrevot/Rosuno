@@ -146,6 +146,9 @@ type LifeState = "done" | "cur" | "warn" | "next";
 function stepsOf(
   stage: Stage,
   setupDone: boolean,
+  // DEV-001 release 6 (pass 18a): the attorney is live (decision register
+  // row 38: going live is the attorney's own step).
+  live = false,
 ): readonly {
   readonly title: string;
   readonly detail: string;
@@ -187,15 +190,15 @@ function stepsOf(
       state: stage === "approved" ? "done" : "next",
     },
     {
-      title: "Setup",
-      detail: "Fees and weekly hours",
+      title: "Preparation",
+      detail: "Your profile, fees, hours and sign-in",
       state:
         stage === "approved" ? (setupDone ? "done" : "cur") : ("next" as const),
     },
     {
-      title: "Readiness",
-      detail: "Nothing goes live automatically",
-      state: "next",
+      title: "Go live",
+      detail: live ? "You're live" : "You go live yourself, once ready",
+      state: live ? "done" : setupDone && stage === "approved" ? "cur" : "next",
     },
   ];
 }
@@ -215,7 +218,7 @@ const SUBTITLES: Readonly<Record<Stage, string>> = Object.freeze({
   "under-review":
     "Your application is with Rosuno's review team. We'll email you at each step.",
   approved:
-    "Next: set your fees and weekly hours so clients can book you. You appear to clients once you're verified and eligible in a jurisdiction.",
+    "Finish preparing your account. Once every requirement is met, you go live yourself: nothing goes live automatically.",
 });
 
 const SEPARATE_TRACKS =
@@ -522,22 +525,24 @@ function StatusPage({
       bare
     >
       <ol className="life rz-ap-life" aria-label="Application progress">
-        {stepsOf(stage, feesDone && hoursDone).map((step, index) => (
-          <li
-            key={step.title}
-            className={step.state === "next" ? undefined : step.state}
-            aria-current={step.state === "cur" ? "step" : undefined}
-          >
-            <span className="ln" aria-hidden="true"></span>
-            <span className="sn" aria-hidden="true">
-              {MARKS[step.state] ?? index + 1}
-            </span>
-            <span className="stack">
-              <span className="sm l-fw600">{step.title}</span>
-              <span className="xs subtle">{step.detail}</span>
-            </span>
-          </li>
-        ))}
+        {stepsOf(stage, feesDone && hoursDone, checklist.state === "live").map(
+          (step, index) => (
+            <li
+              key={step.title}
+              className={step.state === "next" ? undefined : step.state}
+              aria-current={step.state === "cur" ? "step" : undefined}
+            >
+              <span className="ln" aria-hidden="true"></span>
+              <span className="sn" aria-hidden="true">
+                {MARKS[step.state] ?? index + 1}
+              </span>
+              <span className="stack">
+                <span className="sm l-fw600">{step.title}</span>
+                <span className="xs subtle">{step.detail}</span>
+              </span>
+            </li>
+          ),
+        )}
       </ol>
       {/* DEV-001 release 6 (pass 18a): the checklist and activation. */}
       <ActivationPanel
