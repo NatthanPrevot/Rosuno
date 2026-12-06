@@ -217,6 +217,7 @@ export function AttorneyProfile({
   titleId,
   booking,
   frame = booking === null ? "preview" : "page",
+  portrait = null,
 }: {
   readonly content: AttorneyProfileContent;
   // The caller's own title element (the page's h1, or the preview's).
@@ -227,6 +228,9 @@ export function AttorneyProfile({
   // DEV-001 release 6 (pass 17b): the dialog over a list, the page of a
   // direct link, or the editor's preview.
   readonly frame?: ProfileFrame;
+  // DEV-001 release 6 (pass 18a): the editor's preview of a photo chosen
+  // but not saved yet (a private canvas), in place of the portrait.
+  readonly portrait?: ReactNode;
 }) {
   const preview = booking === null;
   const name = content.name;
@@ -265,7 +269,9 @@ export function AttorneyProfile({
       <div className="pm2-l" id={frame === "modal" ? "pm-left" : undefined}>
         <div className="pm2-head">
           <div className="pm-portrait rz-portrait">
-            <AttorneyPortrait name={name} photoUrl={content.photoUrl} />
+            {portrait ?? (
+              <AttorneyPortrait name={name} photoUrl={content.photoUrl} />
+            )}
           </div>
           <div className="stack l-g0-minw0">
             <div className="row l-g8-fwrwrap rz-pf-pills">

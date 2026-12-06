@@ -137,6 +137,27 @@
 // named with why), each request is decided on its own, and approved areas
 // stay as they are.
 
+// DEV-001 release 6, pass 18a (the owner's directive of 2026-12-01): the
+// application's sections are Personal information, Licences & credentials,
+// Practice areas & specializations, About you and Review & submit.
+// - Practice areas: one searchable list of the areas Rosuno offers; ticking
+//   one saves it as a draft in every licensed state Rosuno is open in, its
+//   specializations open right under it and save as they are ticked, "Applies
+//   to" names those states once (and the others with why), and only what
+//   configuration asks for an area is drawn under it (no generic statement,
+//   no Add or per-card Save, no nested form; an unresolved placeholder is
+//   never consent; test configuration is marked on Staging and in
+//   development). "Verification & documents" is gone.
+// - About you: the profile studio (profile-studio.tsx) with the live preview
+//   of the canonical card and profile, saved by the section's Continue; the
+//   Public profile uses the same studio with one "Save changes".
+// - Review & submit: each section's summary with its state and Edit, the
+//   exact items still missing before Submit, and draft or submitted wording;
+//   after submitting the applicant lands in the applicant workspace.
+// - After approval the Public profile is the studio, the practice areas and
+//   the records link; "Listing and what to finish" moved to the activation
+//   panel on the Overview.
+
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
@@ -148,7 +169,6 @@ import {
 import {
   resolveApplicationHistory,
   resolveCredentialChoices,
-  resolveListingReadiness,
   resolveProfessionalSetup,
   type CredentialChoices,
   type ApplicationEvent,
@@ -163,11 +183,6 @@ import {
   sectionStatesOf,
   type ApplicationSection,
 } from "../../../src/application/application-sections.ts";
-import {
-  hasWeeklyHours,
-  resolveAttorneySchedule,
-} from "../../../src/application/attorney-schedule.ts";
-import { resolveAttorneyOffers } from "../../../src/application/consultation-offers.ts";
 import { resolveAttorneyProfile } from "../../../src/application/discovery.ts";
 import {
   applicationAreasFrom,
@@ -176,18 +191,12 @@ import {
   waitlistedDraftsOf,
   type RequestSummary,
 } from "../../../src/application/practice-areas.ts";
-import {
-  listingGapsOf,
-  type JurisdictionReadiness,
-} from "../../../src/application/listing-readiness.ts";
 import { resolveAccountStanding } from "../../../src/application/workspace-routing.ts";
 import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discovery-adapter.ts";
 import { ACCOUNT_STANDING_SOURCES } from "../../../src/infrastructure/identity/account-standing-source.ts";
-import { OFFER_SOURCES } from "../../../src/infrastructure/offers/consultation-offer-adapter.ts";
 import { ATTORNEY_PHOTO_SOURCES } from "../../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
 import { PRACTICE_AREA_SOURCES } from "../../../src/infrastructure/professional/practice-area-adapter.ts";
-import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
 import {
   APPLICATION_SECTION_LABELS,
   ApplicantFrame,
@@ -214,7 +223,6 @@ import {
   Text,
 } from "../../../src/presentation/design-system.tsx";
 import { DocumentTile } from "../../../src/presentation/document-tile.tsx";
-import { gapText } from "../../../src/presentation/listing-labels.ts";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import { previewFactsOf } from "../../../src/presentation/preview-facts.ts";
 import {
@@ -223,6 +231,8 @@ import {
 } from "../../../src/presentation/section-autosave.tsx";
 import { StickyDisclosure } from "../../../src/presentation/sticky-disclosure.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
+import { isPreProductionEnvironment } from "../../../src/infrastructure/environment/environment-configuration.ts";
+import { PracticeAreaSelector } from "../practice-areas/area-selector.tsx";
 import { PracticeAreaCards } from "../practice-areas/cards.tsx";
 import {
   CatalogPicker,
@@ -231,11 +241,14 @@ import {
   RequestDetailsForm,
 } from "../practice-areas/forms.tsx";
 import {
+  ProfileStudio,
+  STUDIO_TABS,
+  type StudioTab,
+} from "./profile-studio.tsx";
+import {
   InsuranceForm,
   LicenseForm,
   PersonalDetailsForm,
-  PhotoPanel,
-  ProfileEditor,
   SubmitApplicationForm,
   WithdrawClaimForm,
 } from "./forms.tsx";
@@ -319,10 +332,10 @@ const SECTION_LEADS: Readonly<Record<ApplicationSection, string>> =
     credentials:
       "Each bar admission you hold, and the professional liability insurance that covers your practice.",
     "practice-areas":
-      "The areas of law you'll offer consultations in, in each state where you're licensed. Choose freely: Rosuno reviews each one.",
-    verification:
-      "Only what Rosuno asks for the practice areas you chose: answers, acknowledgments and supporting documents.",
-    review: "Check what you've added, then send your application to Rosuno.",
+      "The areas of law you'll offer consultations in. Choose freely: each is saved as you tick it, and Rosuno reviews each one.",
+    about:
+      "What clients see once you're live: your headline, biography and photo, previewed as you write.",
+    review: "Check each section, then send your application to Rosuno.",
   });
 
 // A claim's state in plain words: added (before submission), waiting for
@@ -472,27 +485,6 @@ function FlaggedClaim({
   );
 }
 
-function HowReviewWorks() {
-  return (
-    <Disclosure summary="How review works">
-      <Text tone="muted">
-        Rosuno&apos;s review team checks your licences and insurance against
-        their sources and reviews your practice areas. If anything more is
-        needed, you&apos;ll see the request here and by email, and your
-        application comes back to you to update.
-      </Text>
-      <Text tone="muted">
-        Each of these is a separate step: approval of your application
-        isn&apos;t a verification, a checked licence isn&apos;t eligibility, and
-        nothing makes you visible to clients on its own. After approval you set
-        your fees and hours, and your profile is listed where your licence and
-        eligibility allow. Review timing isn&apos;t promised.{" "}
-        <span className="ph">[per review policy]</span>
-      </Text>
-    </Disclosure>
-  );
-}
-
 type Overview = Awaited<ReturnType<typeof resolvePracticeAreaOverview>>;
 type RequestView = Extract<
   Awaited<ReturnType<typeof resolvePracticeAreaRequest>>,
@@ -546,202 +538,131 @@ const DOCUMENT_STATE_WORDS: Readonly<Record<string, string>> = Object.freeze({
   unknown: "State not shown",
 });
 
-// DEV-001 pass 16b: the Verification & documents section: for each
-// application draft, only what its configuration asks for, and plainly
-// when nothing more is needed.
-function VerificationSection({
-  drafts,
-  requests,
-  overview,
+// DEV-001 release 6 (pass 18a): what configuration asks for one draft
+// (a required statement, the questions, the acknowledgments and the
+// supporting documents), drawn under its practice area only when it asks
+// for anything; the section's Continue saves the answers (no Save here).
+function DraftRequirements({
+  draft,
+  view,
   editable,
-  chosen,
-  submitted,
+  named,
+  testEnvironment,
 }: {
-  readonly drafts: readonly RequestSummary[];
-  readonly requests: ReadonlyMap<string, RequestView | null>;
-  readonly overview: Overview;
+  readonly draft: RequestSummary;
+  readonly view: RequestView | null;
   readonly editable: boolean;
-  readonly chosen: boolean;
-  readonly submitted: boolean;
+  // Several drafts of the area (one per state): each names its state.
+  readonly named: boolean;
+  readonly testEnvironment: boolean;
 }) {
-  const asking = drafts.filter(asksForAnything);
-  const plain = drafts.filter((draft) => !asksForAnything(draft));
+  const requirements = draft.requirements;
+  const missing = gapWords(view);
+  const complete = view === null ? draft.complete : view.gaps.length === 0;
   return (
-    <>
-      <Text size="small" tone="muted">
-        Rosuno checks your licences and insurance against their official sources
-        after you send your application; there&apos;s nothing to upload for them
-        here.{" "}
-        <span className="ph">
-          [verification method — per verification policy]
+    <div className="rz-pas__req">
+      <div className="row between">
+        <span className="xs subtle">
+          {named
+            ? `What Rosuno asks for this area · ${draft.jurisdiction}`
+            : "What Rosuno asks for this area"}
         </span>
-      </Text>
-      {overview.status !== "ready" ? (
-        <Text tone="muted">
-          What Rosuno asks for your practice areas can&apos;t be shown right
-          now.
-        </Text>
-      ) : drafts.length === 0 ? (
-        chosen || submitted ? (
-          <Alert
-            tone="information"
-            title="Nothing more is needed"
-            role="status"
-          >
-            There&apos;s nothing to add here for your application.
-          </Alert>
+        {complete ? (
+          <StatusPill tone="success">Complete</StatusPill>
         ) : (
-          <Alert tone="information" title="Choose your practice areas first">
-            Anything Rosuno asks for your practice areas appears here once
-            you&apos;ve chosen them.{" "}
-            <AppLink
-              className="link"
-              href={sectionHref("practice-areas")}
-              data-section-link=""
-            >
-              Choose your practice areas
-            </AppLink>
-          </Alert>
-        )
-      ) : asking.length === 0 ? (
-        <Alert tone="information" title="Nothing more is needed" role="status">
-          Rosuno doesn&apos;t ask for any answers, acknowledgments or documents
-          for the practice areas you chose.
-        </Alert>
-      ) : (
-        <ul className="rz-vf-list" aria-label="What Rosuno asks for">
-          {asking.map((draft) => {
-            const view = requests.get(draft.id) ?? null;
-            const missing = gapWords(view);
-            const complete =
-              view === null ? draft.complete : view.gaps.length === 0;
-            const requirements = draft.requirements;
-            const subcategories =
-              overview.status === "ready"
-                ? overview.subcategories.filter(
-                    (sub) => sub.practiceAreaId === draft.practiceAreaId,
-                  )
-                : [];
-            return (
-              <li key={draft.id} className="panel rz-vf-card">
-                <div className="row between rz-vf-head">
-                  <span className="rz-vf-name">
-                    <b className="sm">{draft.practiceArea}</b>
-                    <span className="xs muted">{draft.jurisdiction}</span>
-                  </span>
-                  {complete ? (
-                    <StatusPill tone="success">Complete</StatusPill>
-                  ) : (
-                    <StatusPill tone="warning">To finish</StatusPill>
-                  )}
-                </div>
-                {complete || missing.length === 0 ? null : (
-                  <p className="xs muted">{`Still needed: ${missing.join(", ")}.`}</p>
-                )}
-                {editable && hasDetailFields(draft) ? (
-                  <RequestDetailsForm
-                    idPrefix={`vf-${draft.id}`}
-                    request={draft.id}
-                    statement={draft.statement ?? ""}
-                    answers={draft.answers}
-                    questions={requirements?.questions ?? []}
-                    acknowledgments={requirements?.acknowledgments ?? []}
-                    acknowledged={draft.acknowledgedKeys}
-                    subcategories={subcategories}
-                    chosen={draft.subcategoryIds}
-                    statementRequired={requirements?.statementRequired ?? false}
-                    fields="requirements"
-                    autosave
-                  />
-                ) : null}
-                {requirements === null ||
-                requirements.documentsMax === 0 ? null : (
-                  <div className="rz-vf-docs">
-                    <p className="sm l-fw600">Supporting documents</p>
-                    <p className="xs muted">
-                      {requirements.documentsRequired
-                        ? `At least one is needed (up to ${requirements.documentsMax}). A PDF, PNG or JPEG file of at most 1 MB each.`
-                        : `Optional (up to ${requirements.documentsMax}). A PDF, PNG or JPEG file of at most 1 MB each.`}
-                    </p>
-                    {view === null ? (
-                      <p className="xs muted">
-                        Your documents can&apos;t be shown right now.{" "}
-                        <AppLink
-                          className="link"
-                          href={`/attorney/practice-areas/requests/${draft.id}`}
-                        >
-                          Open the request
-                        </AppLink>
-                      </p>
-                    ) : (
-                      <>
-                        {view.documents.length === 0 ? (
-                          <p className="xs subtle">No document added yet.</p>
-                        ) : (
-                          <ul className="rz-docs">
-                            {view.documents.map((document, index) => (
-                              <li key={document.resourceId}>
-                                <DocumentTile
-                                  name={`Document ${index + 1}`}
-                                  mimeType={document.mimeType}
-                                  byteSize={document.byteSize}
-                                  detail={
-                                    <>
-                                      {"Added "}
-                                      <LocalTime
-                                        at={document.createdAt}
-                                        style="date"
-                                      />
-                                    </>
-                                  }
-                                  state={
-                                    document.state ===
-                                    "available" ? undefined : (
-                                      <StatusPill tone="warning">
-                                        {DOCUMENT_STATE_WORDS[document.state]}
-                                      </StatusPill>
-                                    )
-                                  }
-                                  action={
-                                    document.state === "available" ? (
-                                      <DocumentOpenForm
-                                        resource={document.resourceId}
-                                      />
-                                    ) : undefined
-                                  }
-                                />
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                        {editable && view.canUpload ? (
-                          <DocumentUploadForm request={draft.id} />
-                        ) : null}
-                        {view.documents.length === 0 ? null : (
-                          <AppLink
-                            className="link xs"
-                            href={`/attorney/practice-areas/requests/${draft.id}`}
-                          >
-                            Remove or replace a document
-                          </AppLink>
-                        )}
-                      </>
-                    )}
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+          <StatusPill tone="warning">To finish</StatusPill>
+        )}
+      </div>
+      {complete || missing.length === 0 ? null : (
+        <p className="xs muted">{`Still needed: ${missing.join(", ")}.`}</p>
       )}
-      {plain.length === 0 || asking.length === 0 ? null : (
-        <p className="xs subtle">
-          {`Nothing more is needed for ${plain
-            .map((draft) => `${draft.practiceArea} (${draft.jurisdiction})`)
-            .join(", ")}.`}
-        </p>
+      {editable && hasDetailFields(draft) ? (
+        <RequestDetailsForm
+          idPrefix={`req-${draft.id}`}
+          request={draft.id}
+          statement={draft.statement ?? ""}
+          answers={draft.answers}
+          questions={requirements?.questions ?? []}
+          acknowledgments={requirements?.acknowledgments ?? []}
+          acknowledged={draft.acknowledgedKeys}
+          subcategories={[]}
+          chosen={draft.subcategoryIds}
+          statementRequired={requirements?.statementRequired ?? false}
+          fields="requirements"
+          autosave
+          submit={false}
+          testEnvironment={testEnvironment}
+        />
+      ) : null}
+      {requirements === null || requirements.documentsMax === 0 ? null : (
+        <div className="rz-vf-docs">
+          <p className="sm l-fw600">Supporting documents</p>
+          <p className="xs muted">
+            {requirements.documentsRequired
+              ? `At least one is needed (up to ${requirements.documentsMax}). A PDF, PNG or JPEG file of at most 1 MB each.`
+              : `Optional (up to ${requirements.documentsMax}). A PDF, PNG or JPEG file of at most 1 MB each.`}
+          </p>
+          {view === null ? (
+            <p className="xs muted">
+              Your documents can&apos;t be shown right now.{" "}
+              <AppLink
+                className="link"
+                href={`/attorney/practice-areas/requests/${draft.id}`}
+              >
+                Open the request
+              </AppLink>
+            </p>
+          ) : (
+            <>
+              {view.documents.length === 0 ? (
+                <p className="xs subtle">No document added yet.</p>
+              ) : (
+                <ul className="rz-docs">
+                  {view.documents.map((document, index) => (
+                    <li key={document.resourceId}>
+                      <DocumentTile
+                        name={`Document ${index + 1}`}
+                        mimeType={document.mimeType}
+                        byteSize={document.byteSize}
+                        detail={
+                          <>
+                            {"Added "}
+                            <LocalTime at={document.createdAt} style="date" />
+                          </>
+                        }
+                        state={
+                          document.state === "available" ? undefined : (
+                            <StatusPill tone="warning">
+                              {DOCUMENT_STATE_WORDS[document.state]}
+                            </StatusPill>
+                          )
+                        }
+                        action={
+                          document.state === "available" ? (
+                            <DocumentOpenForm resource={document.resourceId} />
+                          ) : undefined
+                        }
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {editable && view.canUpload ? (
+                <DocumentUploadForm request={draft.id} />
+              ) : null}
+              {view.documents.length === 0 ? null : (
+                <AppLink
+                  className="link xs"
+                  href={`/attorney/practice-areas/requests/${draft.id}`}
+                >
+                  Remove or replace a document
+                </AppLink>
+              )}
+            </>
+          )}
+        </div>
       )}
-    </>
+    </div>
   );
 }
 
@@ -758,6 +679,9 @@ function ApplicationWizard({
   account,
   requests,
   choices,
+  photo,
+  tab,
+  testEnvironment,
 }: {
   readonly view: ReadyView;
   readonly areas: Overview;
@@ -770,6 +694,12 @@ function ApplicationWizard({
   readonly requests: ReadonlyMap<string, RequestView | null>;
   // DEV-001 release 6 (pass 17c1): the configured credential options.
   readonly choices: CredentialChoices;
+  // DEV-001 release 6 (pass 18a): the attorney's own photo (About you), the
+  // studio tab the address names, and whether this is Staging or
+  // development (test configuration marked as such).
+  readonly photo: Awaited<ReturnType<typeof resolveOwnPhoto>>;
+  readonly tab: StudioTab;
+  readonly testEnvironment: boolean;
 }) {
   const submitted = view.stage !== "applicant";
   const areasReady = applicationAreasFrom(areas);
@@ -816,6 +746,8 @@ function ApplicationWizard({
       const read = requests.get(draft.id) ?? null;
       return read === null ? !draft.complete : read.gaps.length > 0;
     }).length,
+    aboutAdded:
+      view.details.headline.trim() !== "" && view.details.bio.trim() !== "",
   });
   const current = requested ?? resumeSectionOf(states, submitted);
   const sections: readonly SectionItem[] = APPLICATION_SECTIONS.map(
@@ -835,25 +767,137 @@ function ApplicationWizard({
     accountNames.lastName !== null
       ? `${accountNames.firstName} ${accountNames.lastName}`
       : (account?.name ?? null);
-  const verificationText =
+  // DEV-001 release 6 (pass 18a): the review's rows and what is missing.
+  const incomplete = applicationDrafts.filter((draft) => {
+    const read = requests.get(draft.id) ?? null;
+    return read === null ? !draft.complete : read.gaps.length > 0;
+  });
+  const chosenAreas =
     areas.status !== "ready"
-      ? "Can't be shown right now"
-      : applicationDrafts.length === 0
-        ? chosen
-          ? "Nothing more is needed"
-          : "After you choose your practice areas"
-        : applicationDrafts.every((draft) => !asksForAnything(draft))
-          ? "Nothing more is needed"
-          : states.verification === "done"
-            ? "Complete"
-            : `${
-                applicationDrafts.filter((draft) => {
-                  const read = requests.get(draft.id) ?? null;
-                  return read === null ? !draft.complete : read.gaps.length > 0;
-                }).length
-              } practice ${
-                applicationDrafts.length === 1 ? "area needs" : "areas need"
-              } details`;
+      ? []
+      : [
+          ...areas.memberships.map(
+            (m) => `${m.practiceArea} (${m.jurisdiction})`,
+          ),
+          ...applicationDrafts.map(
+            (r) => `${r.practiceArea} (${r.jurisdiction})`,
+          ),
+        ];
+  const missing: { readonly text: string; readonly href: string }[] = [
+    ...(view.details.displayName.trim() === ""
+      ? [
+          {
+            text: "Add the name shown to clients",
+            href: sectionHref("personal"),
+          },
+        ]
+      : []),
+    ...(activeLicences.length === 0
+      ? [{ text: "Add at least one licence", href: sectionHref("credentials") }]
+      : []),
+    ...([...view.licenses, ...view.insurance].some(
+      (c) => c.correctable === true,
+    )
+      ? [
+          {
+            text: "Correct or withdraw what Rosuno flagged",
+            href: sectionHref("credentials"),
+          },
+        ]
+      : []),
+    ...(areasReady.status === "none"
+      ? [
+          {
+            text: "Choose at least one practice area",
+            href: sectionHref("practice-areas"),
+          },
+        ]
+      : []),
+    ...incomplete.map((draft) => ({
+      text: `Finish what Rosuno asks for ${draft.practiceArea} (${draft.jurisdiction})`,
+      href: sectionHref("practice-areas"),
+    })),
+  ];
+  const stateOf = (
+    section: ApplicationSection,
+    optional = false,
+  ): {
+    readonly state: string;
+    readonly tone: "success" | "warning" | "neutral" | "error";
+  } =>
+    states[section] === "done"
+      ? { state: submitted ? "Sent" : "Complete", tone: "success" }
+      : states[section] === "attention"
+        ? { state: "Needs attention", tone: "error" }
+        : optional
+          ? { state: "Recommended", tone: "neutral" }
+          : { state: "To finish", tone: "warning" };
+  const summary: readonly {
+    readonly key: string;
+    readonly section: ApplicationSection;
+    readonly label: string;
+    readonly value: string;
+    readonly state: string;
+    readonly tone: "success" | "warning" | "neutral" | "error";
+  }[] = [
+    {
+      key: "personal",
+      section: "personal",
+      label: "Personal information",
+      value: [
+        view.details.displayName || "Name shown to clients not added",
+        view.details.yearsExperience === ""
+          ? "years in practice not added"
+          : `${view.details.yearsExperience} years in practice`,
+      ].join(" · "),
+      ...stateOf("personal"),
+    },
+    {
+      key: "credentials",
+      section: "credentials",
+      label: "Licences & credentials",
+      value: [
+        activeLicences.length === 0
+          ? "No licence added yet"
+          : activeLicences
+              .map((l) => `${l.jurisdiction} · ${l.licenseNumber}`)
+              .join("; "),
+        activePolicies.length === 0
+          ? "no insurance added"
+          : policyGroupsOf(activePolicies)
+              .map(
+                (group) =>
+                  `${group[0].carrierName} (${group.map((r) => r.jurisdiction).join(", ")})`,
+              )
+              .join("; "),
+      ].join(" · "),
+      ...(activeLicences.length > 0 && states.credentials !== "attention"
+        ? { state: submitted ? "Sent" : "Complete", tone: "success" as const }
+        : stateOf("credentials")),
+    },
+    {
+      key: "practice-areas",
+      section: "practice-areas",
+      label: "Practice areas & specializations",
+      value:
+        areas.status !== "ready"
+          ? "Can't be shown right now"
+          : chosenAreas.length === 0
+            ? "None chosen yet"
+            : chosenAreas.join("; "),
+      ...stateOf("practice-areas"),
+    },
+    {
+      key: "about",
+      section: "about",
+      label: "About you",
+      value:
+        view.details.headline.trim() === "" && view.details.bio.trim() === ""
+          ? "Headline and biography not added yet (recommended)"
+          : view.details.headline.trim() || "Biography added",
+      ...stateOf("about", true),
+    },
+  ];
   return (
     <ApplicantFrame
       title={submitted ? "Your submitted application" : "Your application"}
@@ -949,18 +993,6 @@ function ApplicationWizard({
               />
             </ul>
           )}
-          <p className="xs subtle rz-ap-prepnote">
-            Your photo, headline and biography aren&apos;t part of the
-            application. Prepare them in your workspace whenever you like;
-            clients see them only once you&apos;re approved and listed.{" "}
-            <AppLink
-              className="link"
-              href="/attorney/application#prepare"
-              data-section-link=""
-            >
-              Prepare your profile
-            </AppLink>
-          </p>
         </>
       ) : null}
       {current === "credentials" ? (
@@ -973,7 +1005,11 @@ function ApplicationWizard({
           {view.licenses.length === 0 ? null : (
             <ol className="rz-creds">
               {view.licenses.map((license, index) => (
-                <li className="rz-cred" key={license.id}>
+                <li
+                  className="rz-cred"
+                  key={license.id}
+                  id={`licence-${license.id}`}
+                >
                   <div className="row between rz-cred__head">
                     <span className="rz-cred__t">
                       <span className="xs subtle">{`Admission ${index + 1}`}</span>
@@ -1087,7 +1123,9 @@ function ApplicationWizard({
               </StickyDisclosure>
             )
           ) : null}
-          <h3 className="h4 rz-ap-subh">Professional liability insurance</h3>
+          <h3 className="h4 rz-ap-subh" id="insurance">
+            Professional liability insurance
+          </h3>
           <p className="sm muted">
             Add each policy once, for every state it covers.
           </p>
@@ -1206,11 +1244,6 @@ function ApplicationWizard({
       ) : null}
       {current === "practice-areas" ? (
         <>
-          <Text size="small" tone="muted">
-            Rosuno approves each practice area separately in each jurisdiction.
-            An approval lets you offer that area on Rosuno; it isn&apos;t a
-            licence or a specialist certification.
-          </Text>
           {areas.status !== "ready" ? (
             <Text tone="muted">
               Your practice areas can&apos;t be shown right now.{" "}
@@ -1218,212 +1251,235 @@ function ApplicationWizard({
                 Open your practice areas
               </AppLink>
             </Text>
-          ) : (
-            <>
-              {/* DEV-001 release 4 (UX plan WP2): the catalog picker right
-                  in the section, then one card per area and jurisdiction. */}
-              {view.editable && areas.canRequest ? (
-                areas.jurisdictions.length === 0 ? (
-                  <Alert tone="information" title="Add a licence first">
-                    You choose practice areas in each jurisdiction where you
-                    hold a licence, so add your licence first. Then every
-                    practice area Rosuno offers there is yours to choose.{" "}
-                    <AppLink
-                      className="link"
-                      href={sectionHref("credentials")}
-                      data-section-link=""
-                    >
-                      Add a licence
-                    </AppLink>
-                  </Alert>
-                ) : areas.practiceAreas.length === 0 ? (
-                  <Alert tone="information" title="Not available yet">
-                    Rosuno hasn&apos;t configured practice areas yet. Please
-                    come back later.
-                  </Alert>
-                ) : (
-                  <CatalogPicker
-                    jurisdictions={areas.jurisdictions.map((j) => ({
-                      value: j.id,
-                      label: j.name,
-                    }))}
-                    practiceAreas={areas.practiceAreas}
-                    subcategories={areas.subcategories}
-                    blocked={areas.startBlocked}
-                    applicant
-                    waitlisted={areas.jurisdictions
-                      .filter((j) => j.waitlist)
-                      .map((j) => j.id)}
-                  />
-                )
-              ) : null}
-              <h3 className="h4">Your practice areas</h3>
-              <PracticeAreaCards
-                view={areas}
-                applicant={view.stage === "applicant"}
-                readOnly={!view.editable}
-                verificationHref={sectionHref("verification")}
+          ) : view.editable && areas.canRequest ? (
+            areas.jurisdictions.length === 0 ? (
+              <Alert tone="information" title="Add a licence first">
+                You choose practice areas for the states where you hold a
+                licence, so add your licence first.{" "}
+                <AppLink
+                  className="link"
+                  href={sectionHref("credentials")}
+                  data-section-link=""
+                >
+                  Add a licence
+                </AppLink>
+              </Alert>
+            ) : areas.practiceAreas.length === 0 ? (
+              <Alert tone="information" title="Not available yet">
+                Rosuno hasn&apos;t set up practice areas yet. Please come back
+                later.
+              </Alert>
+            ) : (
+              <PracticeAreaSelector
+                areas={areas.practiceAreas}
+                subcategories={areas.subcategories}
+                jurisdictions={areas.jurisdictions.map((j) => ({
+                  id: j.id,
+                  name: j.name,
+                  status: j.waitlist
+                    ? ("waitlist" as const)
+                    : j.paused === true
+                      ? ("paused" as const)
+                      : ("open" as const),
+                }))}
+                drafts={applicationDrafts.map((draft) => ({
+                  id: draft.id,
+                  jurisdictionId: draft.jurisdictionId,
+                  practiceAreaId: draft.practiceAreaId,
+                  statement: draft.statement,
+                  answers: draft.answers,
+                  acknowledgedKeys: draft.acknowledgedKeys,
+                  subcategoryIds: draft.subcategoryIds,
+                }))}
+                held={[
+                  ...areas.memberships
+                    .filter(
+                      (m) =>
+                        m.status === "requested" || m.status === "authorised",
+                    )
+                    .map((m) => ({
+                      practiceAreaId: m.practiceAreaId,
+                      jurisdictionId: m.jurisdictionId,
+                      status: m.status,
+                    })),
+                  ...areas.requests
+                    .filter(
+                      (r) =>
+                        r.kind === "area" &&
+                        r.state !== "draft" &&
+                        r.state !== "withdrawn" &&
+                        r.state !== "denied",
+                    )
+                    .map((r) => ({
+                      practiceAreaId: r.practiceAreaId,
+                      jurisdictionId: r.jurisdictionId,
+                      status: r.state,
+                    })),
+                ]}
+                editable={view.editable}
+                testEnvironment={testEnvironment}
+                requirements={Object.fromEntries(
+                  [
+                    ...new Set(applicationDrafts.map((d) => d.practiceAreaId)),
+                  ].map((area) => {
+                    const asking = applicationDrafts.filter(
+                      (d) => d.practiceAreaId === area && asksForAnything(d),
+                    );
+                    return [
+                      area,
+                      asking.length === 0 ? null : (
+                        <>
+                          {asking.map((draft) => (
+                            <DraftRequirements
+                              key={draft.id}
+                              draft={draft}
+                              view={requests.get(draft.id) ?? null}
+                              editable={view.editable}
+                              named={
+                                applicationDrafts.filter(
+                                  (d) => d.practiceAreaId === area,
+                                ).length > 1
+                              }
+                              testEnvironment={testEnvironment}
+                            />
+                          ))}
+                        </>
+                      ),
+                    ];
+                  }),
+                )}
               />
-            </>
+            )
+          ) : (
+            <PracticeAreaCards
+              view={areas}
+              applicant={view.stage === "applicant"}
+              readOnly
+              verificationHref={sectionHref("practice-areas")}
+            />
           )}
           {waitlisted.length === 0 ? null : (
             <WaitlistWarning drafts={waitlisted} />
           )}
         </>
       ) : null}
-      {current === "verification" ? (
-        <VerificationSection
-          drafts={applicationDrafts}
-          requests={requests}
-          overview={areas}
-          editable={view.editable}
-          chosen={chosen}
-          submitted={submitted}
+      {current === "about" ? (
+        <ProfileStudio
+          mode={submitted ? "public" : "application"}
+          facts={{
+            ...previewFactsOf(view, areas, photo, null),
+            // Before approval the preview shows the areas being applied for.
+            practiceAreas:
+              areas.status === "ready"
+                ? [
+                    ...new Set([
+                      ...applicationDrafts.map((d) => d.practiceArea),
+                      ...areas.memberships
+                        .filter(
+                          (m) =>
+                            m.status === "requested" ||
+                            m.status === "authorised",
+                        )
+                        .map((m) => m.practiceArea),
+                    ]),
+                  ]
+                : [],
+            focus:
+              areas.status === "ready"
+                ? [
+                    ...new Map(
+                      applicationDrafts.map((d) => [
+                        d.practiceAreaId,
+                        {
+                          practiceArea: d.practiceArea,
+                          specializations: areas.subcategories
+                            .filter((sub) => d.subcategoryIds.includes(sub.id))
+                            .map((sub) => sub.name),
+                        },
+                      ]),
+                    ).values(),
+                  ]
+                : [],
+          }}
+          displayName={view.details.displayName}
+          yearsExperience={view.details.yearsExperience}
+          headline={view.details.headline}
+          bio={view.details.bio}
+          nameEditable={false}
+          detailsEditable={view.detailsEditable}
+          photo={photo}
+          practiceHref={sectionHref("practice-areas")}
+          personalHref={view.editable ? sectionHref("personal") : null}
+          testEnvironment={testEnvironment}
+          initialTab={tab}
         />
       ) : null}
       {current === "review" ? (
         <>
+          {/* DEV-001 release 6 (pass 18a): each section's summary with its
+              state and Edit; Submit once nothing required is missing, else
+              the exact items, each linked. */}
           <ul className="rz-ap-summary">
-            {account === null ? null : (
-              <li>
+            {summary.map((row) => (
+              <li key={row.key}>
                 <span className="rz-ap-summary__t">
-                  <span className="sm l-fw600">Your account</span>
-                  <span className="sm muted">
-                    {account.name === null
-                      ? account.email
-                      : `${account.name} · ${account.email}`}
+                  <span className="row rz-ap-summary__h">
+                    <span className="sm l-fw600">{row.label}</span>
+                    <StatusPill tone={row.tone}>{row.state}</StatusPill>
                   </span>
-                </span>
-                <AppLink className="link sm" href="/account">
-                  View
-                </AppLink>
-              </li>
-            )}
-            {(
-              [
-                [
-                  "personal",
-                  "Personal information",
-                  [
-                    view.details.displayName ||
-                      "Name shown to clients not added",
-                    view.details.yearsExperience === ""
-                      ? "years in practice not added"
-                      : `${view.details.yearsExperience} years in practice`,
-                  ].join(" · "),
-                ],
-                [
-                  "credentials",
-                  "Licences",
-                  activeLicences.length === 0
-                    ? "None added yet"
-                    : activeLicences
-                        .map((l) => `${l.jurisdiction} · ${l.licenseNumber}`)
-                        .join("; "),
-                ],
-                [
-                  "credentials",
-                  "Insurance",
-                  activePolicies.length === 0
-                    ? "None added yet"
-                    : policyGroupsOf(activePolicies)
-                        .map(
-                          (group) =>
-                            `${group[0].carrierName} (${group.map((r) => r.jurisdiction).join(", ")})`,
-                        )
-                        .join("; "),
-                ],
-                [
-                  "practice-areas",
-                  "Practice areas",
-                  areas.status !== "ready"
-                    ? "Can't be shown right now"
-                    : areas.memberships.length + applicationDrafts.length === 0
-                      ? "None chosen yet"
-                      : [
-                          ...areas.memberships.map(
-                            (m) => `${m.practiceArea} (${m.jurisdiction})`,
-                          ),
-                          ...applicationDrafts.map(
-                            (r) => `${r.practiceArea} (${r.jurisdiction})`,
-                          ),
-                        ].join("; "),
-                ],
-                ["verification", "Verification & documents", verificationText],
-              ] as const
-            ).map(([section, label, value]) => (
-              <li key={label}>
-                <span className="rz-ap-summary__t">
-                  <span className="sm l-fw600">{label}</span>
-                  <span className="sm muted">{value}</span>
+                  <span className="sm muted">{row.value}</span>
                 </span>
                 <AppLink
                   className="link sm"
-                  href={sectionHref(section)}
+                  href={sectionHref(row.section)}
                   data-section-link=""
                 >
-                  {view.editable ? "Edit" : "View"}
+                  {view.editable || row.section === "about" ? "Edit" : "View"}
                 </AppLink>
               </li>
             ))}
           </ul>
-          <HowReviewWorks />
           {submitted ? (
             <Alert tone="information" title="Submitted" role="status">
               Your application is with Rosuno&apos;s review team. Your licences,
               insurance and practice areas can&apos;t be changed while it&apos;s
               under review; your headline, biography, photo, fees and weekly
-              hours can, in your workspace. If anything more is needed,
-              you&apos;ll see it here and by email.
+              hours can. If anything more is needed, you&apos;ll see it in your
+              workspace and by email.
             </Alert>
           ) : null}
           {view.editable && view.canSubmit ? (
-            <>
-              {view.hasLicenseClaim ? null : (
-                <Alert tone="warning" title="No licence added yet">
-                  Rosuno checks every licence with the licensing authority.
-                  Without one, your application will most likely come back to
-                  you for more information.
-                </Alert>
-              )}
-              {waitlisted.length > 0 ? (
-                <WaitlistWarning drafts={waitlisted} review />
-              ) : areasReady.status === "incomplete" ? (
-                <Alert tone="warning" title="Finish your practice areas first">
-                  Complete these before you submit:{" "}
-                  {areasReady.drafts
-                    .map((d) => `${d.practiceArea} (${d.jurisdiction})`)
-                    .join(", ")}
-                  .{" "}
-                  <AppLink
-                    className="link"
-                    href={sectionHref("verification")}
-                    data-section-link=""
-                  >
-                    Finish them
-                  </AppLink>
-                </Alert>
-              ) : areasReady.status === "ready" ||
-                areasReady.status === "unavailable" ? (
-                // When the practice areas cannot be read here, submission
-                // stays possible: the database checks every draft again.
+            missing.length > 0 ? (
+              <Alert tone="warning" title="Before you submit" role="status">
+                <ul className="rz-ap-missing">
+                  {missing.map((item) => (
+                    <li key={item.text}>
+                      <AppLink
+                        className="link"
+                        href={item.href}
+                        data-section-link=""
+                      >
+                        {item.text}
+                      </AppLink>
+                    </li>
+                  ))}
+                </ul>
+              </Alert>
+            ) : waitlisted.length > 0 ? (
+              <WaitlistWarning drafts={waitlisted} review />
+            ) : (
+              <>
+                {activePolicies.length === 0 ? (
+                  <p className="xs subtle">
+                    No insurance added: Rosuno may ask for it where it&apos;s
+                    required.
+                  </p>
+                ) : null}
                 <SubmitApplicationForm
                   returned={view.informationRequests.length > 0}
                 />
-              ) : (
-                <Alert tone="information" title="Choose a practice area first">
-                  Your application needs at least one practice area.{" "}
-                  <AppLink
-                    className="link"
-                    href={sectionHref("practice-areas")}
-                    data-section-link=""
-                  >
-                    Choose your practice areas
-                  </AppLink>
-                  .
-                </Alert>
-              )}
-            </>
+              </>
+            )
           ) : null}
           {history.status === "ready" && history.events.length > 0 ? (
             <Disclosure summary="Application history">
@@ -1455,7 +1511,7 @@ function ApplicationWizard({
               href={sectionHref(next)}
               data-section-link=""
             >
-              {`Continue to ${APPLICATION_SECTION_LABELS[next].toLowerCase()}`}
+              Continue
             </ButtonLink>
           )
         }
@@ -1507,56 +1563,6 @@ function WaitlistWarning({
         ))}
       </ul>
     </Alert>
-  );
-}
-
-// DEV-001 release 4: what keeps the profile unlisted in one jurisdiction,
-// from the listing readiness read, each fact in plain words with its next
-// action; nothing is guessed when the read could not answer.
-// DEV-001 release 5: a paused jurisdiction (restricted or suspended) is the
-// read's own paused fact.
-function ListingGaps({
-  readiness,
-  jurisdiction,
-  licenseNumber,
-}: {
-  readonly readiness: JurisdictionReadiness | null;
-  readonly jurisdiction: string;
-  readonly licenseNumber: (id: string) => string | null;
-}) {
-  if (readiness === null) {
-    return (
-      <span className="xs muted">
-        What’s missing could not be checked right now.
-      </span>
-    );
-  }
-  return (
-    <ul className="aw-gaps">
-      {listingGapsOf(readiness).map((gap, index) => {
-        const text = gapText(gap, {
-          jurisdiction,
-          approved: true,
-          licenseNumber,
-        });
-        return (
-          <li key={index}>
-            <span className="xs">{text.title}</span>
-            <span className="xs muted">
-              {` ${text.detail}`}
-              {text.href === null || text.action === null ? null : (
-                <>
-                  {" "}
-                  <AppLink className="link" href={text.href}>
-                    {text.action}
-                  </AppLink>
-                </>
-              )}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
   );
 }
 
@@ -1644,6 +1650,7 @@ export default async function ProfessionalSetupPage({
   readonly searchParams: Promise<{
     readonly section?: string | string[];
     readonly step?: string | string[];
+    readonly tab?: string | string[];
   }>;
 }) {
   // Setup belongs to each request on the server; never prerender or cache it.
@@ -1720,8 +1727,14 @@ export default async function ProfessionalSetupPage({
   // standing, read through the request's own session). DEV-001 pass 16b:
   // the section the address names, read strictly, and each application
   // draft's own request read where its configuration takes documents.
+  // DEV-001 release 6 (pass 18a): the studio tab the address names, read
+  // strictly (anything else opens Basics), and whether this deployment is
+  // Staging or development.
+  const { section, step, tab: tabValue } = await searchParams;
+  const tab: StudioTab =
+    STUDIO_TABS.find((value) => value === tabValue) ?? "basics";
+  const testEnvironment = isPreProductionEnvironment();
   if (view.stage !== "approved") {
-    const { section, step } = await searchParams;
     const [standing, choices] = await Promise.all([
       resolveAccountStanding(ACCOUNT_STANDING_SOURCES),
       // DEV-001 release 6 (pass 17c1): the licence types and types of cover
@@ -1763,6 +1776,9 @@ export default async function ProfessionalSetupPage({
         }
         requests={requests}
         choices={choices}
+        photo={photo}
+        tab={tab}
+        testEnvironment={testEnvironment}
       />
     );
   }
@@ -1813,42 +1829,6 @@ export default async function ProfessionalSetupPage({
             ).get(view.attorneyId) ?? null,
         }
       : null;
-  // DEV-001 release 4: and the listing readiness (what keeps each
-  // jurisdiction unlisted, by the directory's own rule).
-  const [offers, schedule, readiness] = await Promise.all([
-    resolveAttorneyOffers(OFFER_SOURCES),
-    resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES),
-    resolveListingReadiness(ATTORNEY_PROFESSIONAL_SOURCES),
-  ]);
-  const readinessOf = (jurisdictionId: string) =>
-    readiness.status === "ready"
-      ? (readiness.rows.find((row) => row.jurisdictionId === jurisdictionId) ??
-        null)
-      : null;
-  const licenseNumber = (id: string) =>
-    view.licenses.find((license) => license.id === id)?.licenseNumber ?? null;
-  const toFinish = [
-    {
-      label: "Set your fees",
-      href: "/attorney/offers",
-      done: offers.status === "ready" && offers.current.length > 0,
-      known: offers.status === "ready",
-    },
-    // DEV-001 release 5 (pass 16e; hosted E2E D5): weekly hours, not a
-    // date's extra hours.
-    {
-      label: "Add weekly hours",
-      href: "/attorney/schedule",
-      done: schedule.status === "ready" && hasWeeklyHours(schedule.rules),
-      known: schedule.status === "ready",
-    },
-    {
-      label: "Turn on Talk Now (optional)",
-      href: "/attorney/schedule",
-      done: schedule.status === "ready" && schedule.instant?.on === true,
-      known: schedule.status === "ready",
-    },
-  ];
   return (
     <AttorneyWorkspace
       section="profile"
@@ -1862,23 +1842,26 @@ export default async function ProfessionalSetupPage({
         current: "/attorney/professional",
       }}
     >
-      <Card id="professional-details-title" title="Profile details">
+      {/* DEV-001 release 6 (pass 18a): the profile studio (the same one as
+          the application's About you), with one "Save changes"; listing
+          and readiness are on the Overview's activation panel. */}
+      <Card id="professional-details-title" title="Your public profile">
         {view.detailsEditable ? (
-          <>
-            {view.yearsEditable ? null : (
-              <Text tone="muted">
-                {`Your display name, headline, and biography can be updated. Years of experience (${view.details.yearsExperience || "not provided"}) was reviewed and stays as recorded.`}
-              </Text>
-            )}
-            <ProfileEditor
-              displayName={view.details.displayName}
-              headline={view.details.headline}
-              bio={view.details.bio}
-              yearsExperience={view.details.yearsExperience}
-              yearsEditable={view.yearsEditable}
-              facts={previewFactsOf(view, areas, photo, preview)}
-            />
-          </>
+          <ProfileStudio
+            mode="public"
+            facts={previewFactsOf(view, areas, photo, preview)}
+            displayName={view.details.displayName}
+            yearsExperience={view.details.yearsExperience}
+            headline={view.details.headline}
+            bio={view.details.bio}
+            nameEditable
+            detailsEditable
+            photo={photo}
+            practiceHref="/attorney/practice-areas"
+            personalHref={null}
+            testEnvironment={testEnvironment}
+            initialTab={tab}
+          />
         ) : (
           <Table id="profile-details" caption="Profile details">
             <tbody>
@@ -1901,71 +1884,14 @@ export default async function ProfessionalSetupPage({
             </tbody>
           </Table>
         )}
-      </Card>
-
-      <Card id="professional-listing-title" title="Listing and what to finish">
-        {listings.length === 0 ? (
-          <Text tone="muted">
-            No licence is recorded, so the profile is not listed anywhere.
-          </Text>
-        ) : (
-          <ul className="w-feed">
-            {listings.map((listing) => (
-              <li key={listing.jurisdictionId}>
-                <span
-                  className={listing.listed ? "w-fd ok" : "w-fd hold"}
-                  aria-hidden="true"
-                ></span>
-                <span className="col grow l-g0-minw0">
-                  <span className="sm">
-                    {listing.listed
-                      ? `Listed in ${listing.jurisdiction}`
-                      : `Not listed yet in ${listing.jurisdiction}`}
-                  </span>
-                  {listing.listed ? null : (
-                    <ListingGaps
-                      readiness={readinessOf(listing.jurisdictionId)}
-                      jurisdiction={listing.jurisdiction}
-                      licenseNumber={licenseNumber}
-                    />
-                  )}
-                </span>
-                {listing.listed ? (
-                  <AppLink
-                    className="link xs"
-                    href={`/attorneys/${view.attorneyId}?jurisdiction=${listing.jurisdictionId}`}
-                  >
-                    View your public profile
-                  </AppLink>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="lbl aw-perf-ledger">To finish</p>
-        <ul className="w-feed">
-          {toFinish.map((item) => (
-            <li key={item.label}>
-              <span
-                className={item.done ? "w-fd ok" : "w-fd hold"}
-                aria-hidden="true"
-              ></span>
-              <span className="col grow l-g0-minw0">
-                <span className="sm">{item.label}</span>
-                <span className="xs muted">
-                  {!item.known
-                    ? "Could not be checked right now"
-                    : item.done
-                      ? "Done"
-                      : "Not done yet"}
-                </span>
-              </span>
-              <AppLink className="link xs" href={item.href}>
-                {item.done ? "Review" : "Open"}
-              </AppLink>
-            </li>
-          ))}
-        </ul>
+        <p className="xs subtle">
+          Whether you&apos;re listed, and what&apos;s left before you can go
+          live, is on your{" "}
+          <AppLink className="link" href="/attorney/dashboard#activation">
+            Overview
+          </AppLink>
+          .
+        </p>
       </Card>
       {/* DEV-001 pass 16b: further practice areas are requested right here
           (the practice areas page links both ways). */}
@@ -2005,14 +1931,6 @@ export default async function ProfessionalSetupPage({
           </Text>
         )}
         <SupplementalAreas areas={areas} />
-      </Card>
-
-      <Card id="professional-photo-title" title="Profile photo">
-        <PhotoPanel
-          name={view.details.displayName}
-          photo={photo}
-          listed={listings.some((listing) => listing.listed)}
-        />
       </Card>
 
       {/* DEV-001 release 4 (pass 14b): the application history, where the

@@ -33,6 +33,8 @@
 // Unavailable information is omitted, never invented. Nothing writes an
 // inline style.
 
+import type { ReactNode } from "react";
+
 import {
   AttorneyCardChoice,
   type CardStatus,
@@ -104,6 +106,9 @@ type AttorneyCardProps = {
   readonly focus?: readonly AttorneyCardFocus[] | null;
   // false in the attorney's own preview: nothing is a link or a control.
   readonly interactive?: boolean;
+  // DEV-001 release 6 (pass 18a): the attorney's own preview draws a photo
+  // chosen but not saved yet (a private canvas) in place of the portrait.
+  readonly portrait?: ReactNode;
 };
 
 // The practice area a card names: the list's filtered legal issue when the
@@ -259,6 +264,7 @@ export function AttorneyCard({
   rating = null,
   focus = null,
   interactive = true,
+  portrait: chosen = null,
 }: AttorneyCardProps) {
   const area = cardAreaOf(entry.practiceAreas, filteredArea);
   const focusLine = cardFocusOf(area, focus ?? details?.focus ?? null);
@@ -266,7 +272,9 @@ export function AttorneyCard({
   const next = details?.nextWindowStart ?? null;
   const portrait = (
     <>
-      <AttorneyPortrait name={entry.displayName} photoUrl={photoUrl} />
+      {chosen ?? (
+        <AttorneyPortrait name={entry.displayName} photoUrl={photoUrl} />
+      )}
       {status === "now" ? (
         <span className="status now">
           <span className="dot" />

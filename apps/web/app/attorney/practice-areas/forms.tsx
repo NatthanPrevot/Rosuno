@@ -67,6 +67,11 @@ import {
   SubmittedNotice,
 } from "../../../src/presentation/submitted-notice.tsx";
 import {
+  acknowledgmentLabelOf,
+  ConfiguredName,
+  TestMarker,
+} from "../../../src/presentation/test-configuration.tsx";
+import {
   detachDocument,
   openDocument,
   saveRequest,
@@ -688,6 +693,8 @@ export function RequestDetailsForm({
   idPrefix = "pa",
   fields = "all",
   autosave = false,
+  testEnvironment = false,
+  submit = true,
 }: {
   // DEV-001 release 4: several of these forms can share a page (one per
   // practice area), each with its own field ids.
@@ -711,6 +718,13 @@ export function RequestDetailsForm({
   readonly fields?: "all" | "specializations" | "requirements";
   // DEV-001 pass 16b: saved when the applicant leaves the section.
   readonly autosave?: boolean;
+  // DEV-001 release 6 (pass 18a): Staging or development (test configuration
+  // is marked as such; a placeholder acknowledgment is a marked test
+  // acknowledgment there and "Not available yet" in Production).
+  readonly testEnvironment?: boolean;
+  // DEV-001 release 6 (pass 18a): false in the application's practice
+  // areas, where the section's Continue saves (no Save of its own).
+  readonly submit?: boolean;
 }) {
   const [state, formAction, pending] = useForm(saveRequest);
   const form = useRef<HTMLFormElement>(null);
@@ -800,9 +814,16 @@ export function RequestDetailsForm({
                 id={`${idPrefix}-answer-${question.key}`}
                 name={`answer.${question.key}`}
                 label={
-                  question.required
-                    ? question.label
-                    : `${question.label} (optional)`
+                  <>
+                    <ConfiguredName
+                      name={
+                        question.required
+                          ? question.label
+                          : `${question.label} (optional)`
+                      }
+                      testEnvironment={testEnvironment}
+                    />
+                  </>
                 }
                 hint={question.help ?? undefined}
                 rows={3}
@@ -857,16 +878,34 @@ export function RequestDetailsForm({
             id={`${idPrefix}-acknowledgments`}
             legend="Acknowledgments"
           >
-            {acknowledgments.map((a) => (
-              <Choice
-                key={a.key}
-                type="checkbox"
-                name={`ack.${a.key}`}
-                value="yes"
-                defaultChecked={acknowledged.includes(a.key)}
-                label={a.text}
-              />
-            ))}
+            {acknowledgments.map((a) => {
+              // DEV-001 release 6 (pass 18a): an unresolved placeholder is
+              // never presented as meaningful consent.
+              const label = acknowledgmentLabelOf(a.text, testEnvironment);
+              return label === null ? (
+                <p key={a.key} className="xs rz-pas__blocked" role="note">
+                  Not available yet: this acknowledgment&apos;s wording
+                  isn&apos;t final, so it can&apos;t be confirmed.
+                </p>
+              ) : (
+                <Choice
+                  key={a.key}
+                  type="checkbox"
+                  name={`ack.${a.key}`}
+                  value="yes"
+                  defaultChecked={acknowledged.includes(a.key)}
+                  label={
+                    label === a.text ? (
+                      label
+                    ) : (
+                      <>
+                        {label} <TestMarker>Staging test</TestMarker>
+                      </>
+                    )
+                  }
+                />
+              );
+            })}
           </FieldGroup>
         ) : (
           acknowledgments
@@ -880,14 +919,16 @@ export function RequestDetailsForm({
               />
             ))
         )}
-        <Cluster>
-          <SubmitButton
-            variant={fields === "all" ? "primary" : "secondary"}
-            disabled={pending}
-          >
-            Save
-          </SubmitButton>
-        </Cluster>
+        {submit ? (
+          <Cluster>
+            <SubmitButton
+              variant={fields === "all" ? "primary" : "secondary"}
+              disabled={pending}
+            >
+              Save
+            </SubmitButton>
+          </Cluster>
+        ) : null}
       </Stack>
     </form>
   );

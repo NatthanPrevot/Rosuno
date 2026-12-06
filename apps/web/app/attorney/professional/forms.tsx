@@ -58,21 +58,14 @@
 // workspace (headline and biography; the name and years are the
 // application's, shown, never sent); and the profile photo panel, shared by
 // the workspace and the Public profile.
+//
+// DEV-001 release 6 (pass 18a): the profile editor and the photo panel gave
+// way to the profile studio (profile-studio.tsx: one editor with the live
+// preview and the instant private photo preview, for About you and the
+// Public profile); and a sent application lands in the applicant workspace.
 
 import { useRouter } from "next/navigation";
-import {
-  useActionState,
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-} from "react";
-
-import type {
-  AttorneyPhotoActionState,
-  OwnPhotoView,
-  PhotoState,
-} from "../../../src/application/attorney-photo.ts";
+import { useActionState, useEffect, useRef, useState } from "react";
 
 import {
   INITIAL_PROFESSIONAL_STATE,
@@ -92,16 +85,10 @@ import {
   FieldGroup,
   SelectField,
   Stack,
-  Status,
   SubmitButton,
   Text,
-  TextAreaField,
   TextField,
-  type Tone,
 } from "../../../src/presentation/design-system.tsx";
-import { AttorneyCard } from "../../../src/presentation/attorney-card.tsx";
-import { AttorneyPortrait } from "../../../src/presentation/attorney-portrait.tsx";
-import { AttorneyProfile } from "../../../src/presentation/attorney-profile.tsx";
 import { ConfirmDialog } from "../../../src/presentation/confirm-dialog.tsx";
 import type { PreviewFacts } from "../../../src/presentation/preview-facts.ts";
 import {
@@ -117,12 +104,10 @@ import {
 } from "./credential-fields.tsx";
 import {
   correctClaim,
-  removePhoto,
   saveDetails,
   saveInsurance,
   saveLicense,
   submitForReview,
-  uploadPhoto,
 } from "./actions.ts";
 
 type Action = (
@@ -223,19 +208,6 @@ function useForm(action: Action) {
   return useActionState(action, INITIAL_PROFESSIONAL_STATE);
 }
 
-type DetailsProps = {
-  readonly displayName: string;
-  readonly headline: string;
-  readonly bio: string;
-  readonly yearsExperience: string;
-  // Years of experience is a reviewed claim: editable only before
-  // submission, and shown read-only afterwards.
-  readonly yearsEditable: boolean;
-  // DEV-001 release 5: false while the application is under review (the
-  // name stays as submitted; it is shown, not sent).
-  readonly nameEditable?: boolean;
-};
-
 // DEV-001 release 4: years of experience from a list, 0 to 60; a value
 // already on record outside that range stays chosen.
 const YEARS = Object.freeze(Array.from({ length: 61 }, (_, n) => String(n)));
@@ -243,340 +215,6 @@ const YEARS = Object.freeze(Array.from({ length: 61 }, (_, n) => String(n)));
 // DEV-001 release 4: what the preview shows besides the form's own values
 // (DEV-001 pass 16b: built in src/presentation/preview-facts.ts).
 export type { PreviewFacts };
-
-const PREVIEW_MODES = Object.freeze([
-  ["card", "Directory card"],
-  ["profile", "Profile page"],
-] as const);
-type PreviewMode = (typeof PREVIEW_MODES)[number][0];
-
-const trimmed = (value: string) => (value.trim() === "" ? null : value.trim());
-
-export function ProfileEditor({
-  facts,
-  host = false,
-  suggestedName = null,
-  continueHref = null,
-  prepare = false,
-  ...props
-}: DetailsProps & {
-  readonly facts: PreviewFacts;
-  // Outside the workspace (the application frame), the editor brings the
-  // workspace's own design root with it.
-  readonly host?: boolean;
-  // DEV-001 pass 15c: the account's own name, the starting value of the
-  // name shown to clients when none is saved yet.
-  readonly suggestedName?: string | null;
-  // DEV-001 pass 15c: the guided application's next step, for "Save and
-  // continue" (a fixed first-party path), or null.
-  readonly continueHref?: string | null;
-  // DEV-001 pass 16b: the applicant workspace's "Prepare your profile": the
-  // headline and biography only; the name and years in practice belong to
-  // the application and are shown, never sent (the server keeps a field the
-  // form doesn't carry as recorded).
-  readonly prepare?: boolean;
-}) {
-  const [state, formAction, pending] = useForm(saveDetails);
-  const suggested =
-    props.displayName.trim() === "" &&
-    suggestedName !== null &&
-    suggestedName.trim() !== ""
-      ? suggestedName.trim().slice(0, 120)
-      : null;
-  const [displayName, setDisplayName] = useState(
-    suggested ?? props.displayName,
-  );
-  // "Save and continue" asked for the next step once this save answers.
-  // DEV-001 release 6 (pass 17a): the next step opens with the App Router.
-  const router = useRouter();
-  const continuing = useRef(false);
-  useEffect(() => {
-    if (!continuing.current || pending) {
-      return;
-    }
-    continuing.current = false;
-    if (state.status === "saved" && continueHref !== null) {
-      router.push(continueHref);
-    }
-  }, [state, pending, continueHref, router]);
-  const [headline, setHeadline] = useState(props.headline);
-  const [bio, setBio] = useState(props.bio);
-  const [years, setYears] = useState(props.yearsExperience);
-  const [mode, setMode] = useState<PreviewMode>("card");
-  const choices =
-    props.yearsExperience !== "" && !YEARS.includes(props.yearsExperience)
-      ? [...YEARS, props.yearsExperience]
-      : YEARS;
-  const changed =
-    displayName !== props.displayName ||
-    headline !== props.headline ||
-    bio !== props.bio ||
-    years !== props.yearsExperience;
-  const name = trimmed(displayName) ?? "Your name";
-  const yearsShown = /^\d+$/.test(years) ? Number(years) : null;
-  const href = facts.profileHref ?? "#profile-editor-preview";
-  // DEV-001 release 5: under review the name is kept as submitted; it is
-  // shown here and not sent.
-  const nameField = prepare ? (
-    <div className="fld rz-pe-app">
-      <span className="fl">From your application</span>
-      <p className="sm">
-        {props.yearsEditable
-          ? `${props.displayName || "Name not added yet"} · ${
-              props.yearsExperience === ""
-                ? "years in practice not added"
-                : `${props.yearsExperience} ${props.yearsExperience === "1" ? "year" : "years"} in practice`
-            }`
-          : props.displayName || "Name not added yet"}
-      </p>
-      <p className="hint">
-        {props.nameEditable === false
-          ? "Your name and years in practice stay as submitted while Rosuno reviews your application."
-          : "Your name and years in practice are part of your application (Personal information)."}
-      </p>
-    </div>
-  ) : props.nameEditable === false ? (
-    <div className="fld">
-      <span className="fl">Name shown to clients</span>
-      <p className="sm">{props.displayName || "Not added"}</p>
-      <p className="hint">
-        Your name stays as submitted while Rosuno reviews your application.
-      </p>
-    </div>
-  ) : (
-    <TextField
-      id="details-display-name"
-      name="display_name"
-      label="Name shown to clients"
-      hint={
-        suggested !== null && displayName === suggested
-          ? "From your account. Change it if clients know you by another name."
-          : "Usually your full professional name."
-      }
-      value={displayName}
-      onChange={(event) => setDisplayName(event.currentTarget.value)}
-      maxLength={120}
-      autoComplete="name"
-      errors={errorsOf(state, "display_name")}
-    />
-  );
-  const editor = (
-    <div className="rz-pe">
-      <div className="rz-pe-grid">
-        <section className="rz-pe-edit" aria-label="Profile editor">
-          <div className="rz-pe-head">
-            <span className={facts.listed ? "pill ok" : "pill muted"}>
-              <i aria-hidden="true"></i>
-              {facts.listed
-                ? `Listed in ${facts.jurisdiction}`
-                : "Not shown to clients yet"}
-            </span>
-            {changed ? (
-              <span className="xs subtle" role="status">
-                Unsaved changes
-              </span>
-            ) : null}
-          </div>
-          <form action={formAction} data-unsaved={changed ? "true" : undefined}>
-            <Stack>
-              <Outcome state={state} />
-              {nameField}
-              <TextField
-                id="details-headline"
-                name="headline"
-                label="Professional headline"
-                hint={`One line that sums up how you help clients · ${headline.length} / 160`}
-                value={headline}
-                onChange={(event) => setHeadline(event.currentTarget.value)}
-                maxLength={160}
-                errors={errorsOf(state, "headline")}
-              />
-              <TextAreaField
-                id="details-bio"
-                name="bio"
-                label="About you"
-                hint={`Plain language helps clients. Avoid promising outcomes · ${bio.length} / 2000`}
-                value={bio}
-                onChange={(event) => setBio(event.currentTarget.value)}
-                maxLength={2000}
-                rows={7}
-                errors={errorsOf(state, "bio")}
-              />
-              {props.yearsEditable && !prepare ? (
-                <SelectField
-                  id="details-years"
-                  name="years_experience"
-                  label="Years in practice"
-                  value={years}
-                  onChange={(event) => setYears(event.currentTarget.value)}
-                  errors={errorsOf(state, "years_experience")}
-                >
-                  <option value="">Choose</option>
-                  {choices.map((n) => (
-                    <option key={n} value={n}>
-                      {n === "1" ? "1 year" : `${n} years`}
-                    </option>
-                  ))}
-                </SelectField>
-              ) : null}
-              <Cluster>
-                {continueHref === null ? null : (
-                  <Button
-                    variant="primary"
-                    type={changed ? "submit" : "button"}
-                    disabled={pending}
-                    onClick={() => {
-                      if (changed) {
-                        continuing.current = true;
-                      } else {
-                        router.push(continueHref);
-                      }
-                    }}
-                  >
-                    Save and continue
-                  </Button>
-                )}
-                <SubmitButton
-                  variant={continueHref === null ? "primary" : "secondary"}
-                  disabled={pending}
-                  onClick={() => {
-                    continuing.current = false;
-                  }}
-                >
-                  Save
-                </SubmitButton>
-                {changed ? (
-                  <Button
-                    variant="tertiary"
-                    type="button"
-                    onClick={() => {
-                      setDisplayName(props.displayName);
-                      setHeadline(props.headline);
-                      setBio(props.bio);
-                      setYears(props.yearsExperience);
-                    }}
-                  >
-                    Discard changes
-                  </Button>
-                ) : null}
-              </Cluster>
-            </Stack>
-          </form>
-          {facts.managed.length === 0 ? null : (
-            <div className="w-managed rz-pe-managed">
-              <div className="row between w-mgh">
-                <p className="lbl">Managed by Rosuno</p>
-                <span className="xs subtle">
-                  Changes go through verification
-                </span>
-              </div>
-              <dl className="w-kv">
-                {facts.managed.map(([label, value]) => (
-                  <div key={label}>
-                    <dt>{label}</dt>
-                    <dd>{value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          )}
-        </section>
-        <section
-          className="w-pframe rz-pe-prev"
-          aria-label="Client preview"
-          id="profile-editor-preview"
-        >
-          <div className="w-pbar">
-            <i></i>
-            <i></i>
-            <i></i>
-            <span className="w-purl">{`rosuno.com/attorneys/${facts.attorneyId.slice(0, 8)}`}</span>
-            <div className="seg w-segsm" role="group" aria-label="Preview">
-              {PREVIEW_MODES.map(([value, label]) => (
-                <button
-                  type="button"
-                  key={value}
-                  className={mode === value ? "on" : undefined}
-                  aria-pressed={mode === value}
-                  onClick={() => setMode(value)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="w-pstage rz-pe-stage">
-            {facts.listed ? null : (
-              <p className="w-note warn">
-                Not shown to clients until your profile is listed. This is how
-                it will look.
-              </p>
-            )}
-            {mode === "card" ? (
-              <div className="rz-pe-card">
-                <AttorneyCard
-                  entry={{
-                    attorneyId: facts.attorneyId,
-                    displayName: name,
-                    headline: trimmed(headline),
-                    yearsExperience: yearsShown,
-                    practiceAreas: facts.practiceAreas,
-                    availableNow: facts.availableNow,
-                    scheduledAvailability: facts.scheduledAvailability,
-                  }}
-                  jurisdictionName={facts.jurisdiction}
-                  profileHref={href}
-                  photoUrl={facts.photoUrl}
-                  details={facts.details}
-                  focus={facts.focus ?? null}
-                  interactive={false}
-                />
-              </div>
-            ) : (
-              // DEV-001 pass 15c: the public profile page's own component,
-              // with the values being typed and the page's public facts;
-              // nothing in it is a link or a control.
-              <div className="rz rz-pf-preview">
-                <AttorneyProfile
-                  titleId="profile-editor-preview-title"
-                  title={
-                    <h3
-                      className="h2 l-fs32-mt12 rz-pf-name"
-                      id="profile-editor-preview-title"
-                    >
-                      {name}
-                    </h3>
-                  }
-                  content={{
-                    name,
-                    headline: trimmed(headline),
-                    bio: trimmed(bio),
-                    yearsExperience: yearsShown,
-                    practiceAreas: facts.practiceAreas,
-                    areaDetails: facts.areaDetails ?? [],
-                    licensedIn: facts.licensedIn ?? [facts.jurisdiction],
-                    availableNow: facts.availableNow,
-                    nextOpening: facts.details?.nextWindowStart ?? null,
-                    offers: facts.details?.offers ?? [],
-                    photoUrl: facts.photoUrl,
-                    reviews: null,
-                  }}
-                  booking={null}
-                />
-              </div>
-            )}
-            <p className="xs muted rz-pe-caption">
-              {mode === "card"
-                ? "The directory and search results use this card. Updates as you type."
-                : "Your public profile page. Updates as you type."}
-            </p>
-          </div>
-        </section>
-      </div>
-    </div>
-  );
-  return host ? <div className="rzw W aw rz-pe-host">{editor}</div> : editor;
-}
 
 // DEV-001 pass 16b: the application's Personal information: the name shown
 // to clients (from the account's first and last name until one is saved,
@@ -1171,6 +809,14 @@ export function SubmitApplicationForm({
   readonly returned?: boolean;
 }) {
   const [state, formAction, pending] = useForm(submitForReview);
+  // DEV-001 release 6 (pass 18a): a sent application lands in the applicant
+  // workspace (its checklist and status), with the App Router.
+  const router = useRouter();
+  useEffect(() => {
+    if (state.status === "saved") {
+      router.push("/attorney/application");
+    }
+  }, [state, router]);
   return (
     <form action={formAction}>
       <Stack>
@@ -1189,278 +835,5 @@ export function SubmitApplicationForm({
         </Cluster>
       </Stack>
     </form>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// DEV-001 pass 5 (Feature 4): the profile photo
-// ---------------------------------------------------------------------------
-
-const INITIAL_PHOTO: AttorneyPhotoActionState = { status: "idle" };
-const PHOTO_TYPES = ["image/png", "image/jpeg", "image/webp"];
-const PHOTO_MAX_BYTES = 900_000;
-
-const IMAGE_MESSAGES: Readonly<Record<string, string>> = {
-  unsupported: "Use a PNG, JPEG or WebP image. SVG and GIF are not accepted.",
-  invalid: "This image could not be read. Try another PNG, JPEG or WebP file.",
-  too_large: "Use an image of at most 900 KB.",
-  dimensions: "Use an image at least 128 pixels wide and tall.",
-  animated: "Use a still image; animated images are not accepted.",
-};
-
-function PhotoOutcome({ state }: { readonly state: AttorneyPhotoActionState }) {
-  switch (state.status) {
-    case "saved":
-      return (
-        <Alert tone="success" title="Saved" role="status">
-          {state.change === "removed"
-            ? "Your profile photo is removed."
-            : "Your profile photo is saved."}
-        </Alert>
-      );
-    case "image":
-      return (
-        <Alert tone="error" title="Check the image" role="alert">
-          {IMAGE_MESSAGES[state.problem] ?? IMAGE_MESSAGES.invalid}
-        </Alert>
-      );
-    case "acknowledgment-required":
-      return (
-        <Alert tone="error" title="Confirm the statement" role="alert">
-          Confirm the statement above the upload before sending a photo.
-        </Alert>
-      );
-    case "not-offered":
-      return (
-        <Alert tone="warning" title="Not available" role="alert">
-          Profile photos are not available on Rosuno yet. Nothing was sent.
-        </Alert>
-      );
-    case "rate-limited":
-      return (
-        <Alert tone="warning" title="Try again later" role="alert">
-          Too many photos were sent today. Please try again tomorrow.
-        </Alert>
-      );
-    case "unconfirmed":
-      return (
-        <Alert
-          tone="error"
-          title="The change could not be confirmed"
-          role="alert"
-        >
-          Your change may or may not have been saved. Refresh the page to see
-          your current photo before trying again.
-        </Alert>
-      );
-    case "sign-in-required":
-      return (
-        <Alert tone="warning" title="Sign in again" role="alert">
-          Your session has ended. Sign in again to continue.
-        </Alert>
-      );
-    case "denied":
-      return (
-        <Alert tone="warning" title="Not available" role="alert">
-          This change is not available for this account.
-        </Alert>
-      );
-    case "unavailable":
-      return (
-        <Alert tone="error" title="Unavailable" role="alert">
-          This could not be completed right now. Please try again later.
-        </Alert>
-      );
-    case "step-up-required":
-      return (
-        <Alert tone="warning" title="Confirm your sign-in" role="alert">
-          Nothing was sent. This change needs a sign-in confirmed with a code
-          from your authenticator app. Reload this page to confirm it, then try
-          again.
-        </Alert>
-      );
-    default:
-      return null;
-  }
-}
-
-export function PhotoUploadForm({
-  acknowledgment,
-  replacing,
-}: {
-  // The configured statement to confirm, or null when none is configured.
-  readonly acknowledgment: string | null;
-  readonly replacing: boolean;
-}) {
-  const [state, formAction, pending] = useActionState(
-    uploadPhoto,
-    INITIAL_PHOTO,
-  );
-  const [problem, setProblem] = useState<string | null>(null);
-  // The type and size are checked before anything is sent; the server
-  // inspects the image again.
-  const check = (event: FormEvent<HTMLFormElement>) => {
-    const input = event.currentTarget.elements.namedItem("photo");
-    const file =
-      input instanceof HTMLInputElement ? (input.files?.[0] ?? null) : null;
-    const found =
-      file === null
-        ? "Choose an image first."
-        : !PHOTO_TYPES.includes(file.type)
-          ? IMAGE_MESSAGES.unsupported
-          : file.size < 1 || file.size > PHOTO_MAX_BYTES
-            ? IMAGE_MESSAGES.too_large
-            : null;
-    setProblem(found);
-    if (found !== null) {
-      event.preventDefault();
-    }
-  };
-  return (
-    <form action={formAction} onSubmit={check}>
-      <Stack>
-        <PhotoOutcome state={state} />
-        {problem === null ? null : (
-          <Alert tone="error" title="Check the image" role="alert">
-            {problem}
-          </Alert>
-        )}
-        <TextField
-          id="profile-photo-file"
-          name="photo"
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          label={replacing ? "Replace your photo" : "Upload a photo"}
-          hint="A PNG, JPEG or WebP image of at most 900 KB, at least 128 pixels wide and tall. Details stored in the file (such as location) are removed."
-          required
-        />
-        {acknowledgment === null ? null : (
-          <Choice
-            type="checkbox"
-            name="acknowledged"
-            value="yes"
-            required
-            label={acknowledgment}
-          />
-        )}
-        <Cluster>
-          <SubmitButton variant="primary" disabled={pending}>
-            {replacing ? "Replace photo" : "Upload photo"}
-          </SubmitButton>
-        </Cluster>
-      </Stack>
-    </form>
-  );
-}
-
-export function PhotoRemoveForm() {
-  const [state, formAction, pending] = useActionState(
-    removePhoto,
-    INITIAL_PHOTO,
-  );
-  return (
-    <form action={formAction}>
-      <Stack>
-        <PhotoOutcome state={state} />
-        <input type="hidden" name="intent" value="remove" />
-        <Cluster>
-          <SubmitButton variant="secondary" disabled={pending}>
-            Remove photo
-          </SubmitButton>
-        </Cluster>
-      </Stack>
-    </form>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// DEV-001 pass 16b: the profile photo panel (moved from the Public profile
-// page so the applicant workspace's "Prepare your profile" shows the same):
-// the attorney's own photo and its state, the upload with the configured
-// acknowledgment when uploads are offered, and removal.
-// ---------------------------------------------------------------------------
-
-const PHOTO_STATES: Readonly<
-  Record<PhotoState, { readonly tone: Tone; readonly label: string }>
-> = {
-  pending_review: { tone: "neutral", label: "Waiting for Rosuno review" },
-  published: { tone: "success", label: "Published" },
-  rejected: { tone: "warning", label: "Not approved" },
-};
-
-export function PhotoPanel({
-  name,
-  photo,
-  listed = false,
-}: {
-  readonly name: string;
-  readonly photo: OwnPhotoView;
-  // Whether the profile is listed anywhere (after approval); before that a
-  // published photo is said to show only once the profile is listed.
-  readonly listed?: boolean;
-}) {
-  if (photo.status !== "ready") {
-    return (
-      <Text tone="muted">
-        {photo.status === "unavailable"
-          ? "Your profile photo could not be read right now."
-          : "Profile photos are not available for this account."}
-      </Text>
-    );
-  }
-  return (
-    <>
-      <div className="row l-g14-mt12-fwrwrap">
-        <div className="rz-photo-preview">
-          <AttorneyPortrait name={name} photoUrl={photo.photo?.path ?? null} />
-        </div>
-        <Stack gap="tight">
-          {photo.photo === null ? (
-            <Text tone="muted">No profile photo yet.</Text>
-          ) : (
-            <Cluster>
-              <Status tone={PHOTO_STATES[photo.photo.state].tone}>
-                {PHOTO_STATES[photo.photo.state].label}
-              </Status>
-            </Cluster>
-          )}
-          {photo.photo?.state === "published" ? (
-            <Text size="small" tone="muted">
-              {listed
-                ? "Shown on your public profile and directory card wherever your profile is listed."
-                : "Shown on your public profile and directory card once your profile is listed."}
-            </Text>
-          ) : photo.photo?.state === "pending_review" ? (
-            <Text size="small" tone="muted">
-              Only you and Rosuno review staff can see it until it is approved.
-            </Text>
-          ) : photo.photo?.state === "rejected" ? (
-            <Text size="small" tone="muted">
-              It is not shown to anyone else. You can upload another photo.
-            </Text>
-          ) : null}
-        </Stack>
-      </div>
-      {photo.configuration.outcome !== "selected" ? (
-        <Text tone="muted">
-          Profile photos are not available on Rosuno yet. Your profile shows
-          your initials.
-        </Text>
-      ) : (
-        <>
-          {photo.configuration.reviewRequired ? (
-            <Text size="small" tone="muted">
-              Rosuno review staff check each photo before it is shown to anyone
-              else.
-            </Text>
-          ) : null}
-          <PhotoUploadForm
-            acknowledgment={photo.configuration.acknowledgmentText}
-            replacing={photo.photo !== null}
-          />
-        </>
-      )}
-      {photo.photo === null ? null : <PhotoRemoveForm />}
-    </>
   );
 }

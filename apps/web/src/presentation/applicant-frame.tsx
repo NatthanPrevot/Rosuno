@@ -62,7 +62,7 @@ export const APPLICATION_SECTION_LABELS = Object.freeze(
     ["personal", "Personal information"],
     ["credentials", "Licences & credentials"],
     ["practice-areas", "Practice areas & specializations"],
-    ["verification", "Verification & documents"],
+    ["about", "About you"],
     ["review", "Review & submit"],
   ]),
 ) as Readonly<Record<ApplicationSection, string>>;
@@ -100,7 +100,7 @@ export function railBefore(): ApplicationRail {
           "personal",
           "credentials",
           "practice-areas",
-          "verification",
+          "about",
           "review",
         ] as const
       ).map((section) =>
