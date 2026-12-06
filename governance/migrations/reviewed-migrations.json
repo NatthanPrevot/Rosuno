@@ -3054,6 +3054,100 @@
       "drift_check": "clean",
       "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the 20261121020000 body and comment of discovery_available_now (Available Now without the Talk Now exclusions) and drop client_referral_response_window and client_payment_review_open; they write nothing, so nothing recorded changes. This migration, every earlier migration and the migration history stay byte-identical.",
       "depends_on": ["20261214010000_dev_001_marketplace_go_live"]
+    },
+    {
+      "migration_id": "20261216010000_dev_001_reference_catalogs",
+      "migration_kind": "product",
+      "sequence": 113,
+      "artifact_path": "supabase/migrations/20261216010000_dev_001_reference_catalogs.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "FINANCIAL-PROVENANCE-PHYSICAL-CORRECTION-FP-1-LOCKED",
+        "PAYMENT-ENGAGEMENT-MATRIX-V0.2-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": [
+        "DEC-20261125-DEV-001-ENGINEERING-PROGRAM",
+        "DEC-20261205-REFERENCE-CATALOGS"
+      ],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: the migration only inserts reference rows (the 50 states and the District of Columbia as unsupported jurisdictions, the practice-area library and its specializations) where their codes are absent, and changes no existing row. A separately authorized, reviewed corrective migration may retire (deactivate) library areas or specializations, or delete a jurisdiction or practice area no row references through the audited staff deletes; specializations are never deleted (their own guard). This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261215010000_dev_001_booking_flow_reads"]
+    },
+    {
+      "migration_id": "20261216020000_dev_001_catalog_management",
+      "migration_kind": "product",
+      "sequence": 114,
+      "artifact_path": "supabase/migrations/20261216020000_dev_001_catalog_management.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "FINANCIAL-PROVENANCE-PHYSICAL-CORRECTION-FP-1-LOCKED",
+        "PAYMENT-ENGAGEMENT-MATRIX-V0.2-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": [
+        "DEC-20261125-DEV-001-ENGINEERING-PROGRAM",
+        "DEC-20261205-REFERENCE-CATALOGS"
+      ],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may drop staff_configures_jurisdiction, staff_policy_selection, staff_jurisdiction_overview, staff_jurisdiction_management, staff_practice_area_library, staff_practice_area_jurisdictions, staff_catalog_references, staff_rename_practice_area, staff_rename_practice_area_subcategory, staff_delete_practice_area and staff_delete_jurisdiction; renames and deletes recorded meanwhile stay recorded in the audit trail. This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261216010000_dev_001_reference_catalogs"]
+    },
+    {
+      "migration_id": "20261216030000_dev_001_authenticator_reset",
+      "migration_kind": "product",
+      "sequence": 115,
+      "artifact_path": "supabase/migrations/20261216030000_dev_001_authenticator_reset.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "FINANCIAL-PROVENANCE-PHYSICAL-CORRECTION-FP-1-LOCKED",
+        "PAYMENT-ENGAGEMENT-MATRIX-V0.2-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": [
+        "DEC-20261125-DEV-001-ENGINEERING-PROGRAM",
+        "DEC-20261201-MFA-ACTIVATION",
+        "DEC-20261205-AUTHENTICATOR-RESET"
+      ],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may drop staff_reset_attorney_authenticator, staff_attorney_authenticator and account_authenticator_reset_notice, restore the 20261213020000 bodies of credential_type_options, staff_credential_type_options and staff_create_credential_type_option and the two-kind list (after retiring any identity-verification method), and leave the capability row ungranted; the relation authenticator_resets, the resets recorded and their audit events stay as recorded, and no recorded enrolment marker is affected. This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261216020000_dev_001_catalog_management"]
     }
   ]
 }

@@ -2212,6 +2212,58 @@
         "Owner adoption message 2026-12-01: 'I formally adopt the amendment text and Decision Log entry contained in AUTHORITY-AMENDMENT-MFA-FOR-ADOPTION.md, dated December 1, 2026. Record the adoption under DEC-2026-12-01-MFA-ACTIVATION.' Adopted document sha256 cf5020afe7f184d7de6f9bc452d377260abac2985a8751d2fbf33ed08b27b316 (held by the owner; not committed, being authority text)."
       ],
       "expiry": null
+    },
+    {
+      "decision_id": "DEC-20261205-REFERENCE-CATALOGS",
+      "title": "Reference catalogs: the 50 US states and the District of Columbia, and a practice-area library, populated by migration without activation (owner direction of 2026-12-05)",
+      "status": "accepted",
+      "scope": "The DEV-001 program's reference data and its staff management: which jurisdictions and practice areas exist as catalog rows, and how staff search, edit, retire or delete them. Marketplace activation, practice-area authorisation, verification, policies, fees and Regulatory Modes are out of scope and unchanged.",
+      "decision": "All 50 US states and the District of Columbia are populated through the authorized implementation process (a migration), in the unsupported lifecycle state, with no initialization button. A comprehensive practice-area and specialization library is populated the same way. Staff search, add, edit, activate or deactivate areas and specializations, see availability by jurisdiction, delete an area or jurisdiction nothing references, and retire (deactivate, or for a jurisdiction move through the existing lifecycle) one that is referenced, with its dependencies shown first and its history kept. Each state has a staff management page showing marketplace status, practice areas, attorney requirements, payment architecture and platform fees, cancellation and refund rules, verification requirements and readiness, with 'Not decided' where nothing is configured. No jurisdiction is activated, no practice area is authorised and no business policy is adopted by this population.",
+      "rationale": "Owner direction of 2026-12-05: the owner should not have to add every state individually or construct the library; licences are independent of marketplace operation; the catalog is distinct from verification, approval and jurisdiction activation.",
+      "authority_refs": [
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "owner": "NatthanPrevot",
+      "reviewer": {
+        "identity": "Rosuno",
+        "status": "pending"
+      },
+      "created_at": "2026-12-06T17:41:00Z",
+      "updated_at": "2026-12-06T17:41:00Z",
+      "supersedes": [],
+      "impact": "Release 6 pass 18c: migration 20261216010000_dev_001_reference_catalogs inserts the 51 jurisdictions (USPS codes, unsupported) and 45 practice areas with their specializations (active means selectable in the catalog; listing still needs a per-attorney, per-jurisdiction authorisation), only where the code is absent; migration 20261216020000_dev_001_catalog_management adds the staff reads and the audited rename and delete commands; the staff 'Add all US states' action is removed. Proven in apps/web/tests/dev-001-release6-pass18c-db-proof.mjs.",
+      "evidence": [
+        "Owner direction 2026-12-05 (as relayed in the pass 18c session brief): 'Populate all 50 US states through the authorized implementation/deployment process.' 'I should not have to add every state individually or press an initialization button to populate them.' 'Do this work yourself. Do not merely provide an Add all button or expect me to construct the library.' 'Populate comprehensive reference catalogs without automatically activating jurisdictions, authorizing practice areas or adopting unapproved business policies.'"
+      ],
+      "expiry": null
+    },
+    {
+      "decision_id": "DEC-20261205-AUTHENTICATOR-RESET",
+      "title": "Staff-assisted lost-authenticator recovery for attorneys (owner decision #40, approved 2026-12-05; within DEC-20261201-MFA-ACTIVATION)",
+      "status": "accepted",
+      "scope": "How an attorney who has lost their second factor regains access in the DEV-001 program: who may reset the factors, what must be recorded, and how the reset stays non-bypassable. Self-service account recovery and staff session assurance are unchanged.",
+      "decision": "A staff-assisted lost-authenticator recovery workflow exists for attorneys. It is permissioned by a dedicated capability (reset_attorney_authenticator) the owner grants, requires the staff member's verified second factor (aal2), records the identity verification under approved policy (a method from a staff-configured list, the staff member's notes and the policy reference) and a reason, is audited, and removes the attorney's factors and sessions so the attorney must enrol and verify a new factor. It never clears the write-once enrolment marker (users.mfa_enrolled_at), so the account never returns to single-factor access: it is not an MFA bypass. Nobody can reset their own factors, and staff accounts are never reset through this path.",
+      "rationale": "Owner decision #40 (approved 2026-12-05): an attorney who loses an authenticator needs a recovery path that keeps DEC-20261201-MFA-ACTIVATION's rule that, once enrolled, a second factor remains required and cannot be bypassed by factor removal or recovery.",
+      "authority_refs": [
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "owner": "NatthanPrevot",
+      "reviewer": {
+        "identity": "Rosuno",
+        "status": "pending"
+      },
+      "created_at": "2026-12-06T17:41:00Z",
+      "updated_at": "2026-12-06T17:41:00Z",
+      "supersedes": [],
+      "impact": "Release 6 pass 18c: migration 20261216030000_dev_001_authenticator_reset adds the capability row (nothing granted), the identity-verification method list (nothing seeded), the never-changed reset record and staff_reset_attorney_authenticator (aal2, audited, marker kept), the reset page's read and the attorney's 'Set up your new authenticator' notice. Proven in apps/web/tests/dev-001-release6-pass18c-db-proof.mjs. The removal acts on the identity provider's own relations from the database and must be confirmed on Staging before use (it refuses, changing nothing, where those relations cannot be changed).",
+      "evidence": [
+        "Owner decision #40, approved 2026-12-05 (as relayed in the pass 18c session brief): 'staff-assisted lost-authenticator recovery workflow. It must be appropriately permissioned, identity-verified under approved policy, audited, and require secure replacement enrollment. It must not create an MFA bypass.'"
+      ],
+      "expiry": null
     }
   ]
 }
