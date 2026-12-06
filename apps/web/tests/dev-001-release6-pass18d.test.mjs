@@ -210,7 +210,12 @@ function checkSources(w, who, outcome = "created") {
   };
 }
 
-const PAST = "2026-12-01T09:30";
+// DEV-001 release 6 (pass 18e): a check is recorded only within the last 24
+// hours (migration 20261218010000), so the time that has passed is an hour
+// ago, and one 25 hours ago is refused below; as strict. // DEV-001
+const utcMinute = (ms) => new Date(ms).toISOString().slice(0, 16);
+const PAST = utcMinute(Date.now() - 60 * 60 * 1000);
+const STALE = utcMinute(Date.now() - 25 * 60 * 60 * 1000);
 const completeCheck = {
   attorney: ID(3),
   check_kind: "bar_record_phone_callback",
@@ -270,6 +275,8 @@ test("P18D-2. an identity check is recorded one at a time with its evidence: the
     ["contact_used", "x".repeat(321)],
     ["performed_at", "2999-01-01T00:00"],
     ["performed_at", "yesterday"],
+    // DEV-001 release 6 (pass 18e): older than 24 hours.
+    ["performed_at", STALE],
     ["outcome", "maybe"],
     ["notes", ""],
     ["notes", "x".repeat(2001)],

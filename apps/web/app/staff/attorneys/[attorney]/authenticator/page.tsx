@@ -25,8 +25,10 @@ import { connection } from "next/server";
 
 import {
   ALTERNATIVE_RECOVERY_UNAVAILABLE,
+  CHECK_FRESHNESS_MS,
   resolveAttorneyAuthenticator,
   type RecoveryCheck,
+  type ResetRecord,
 } from "../../../../../src/application/staff-catalogs.ts";
 import { STAFF_CATALOG_SOURCES } from "../../../../../src/infrastructure/staff/staff-catalogs-adapter.ts";
 import {
@@ -92,10 +94,14 @@ function utcText(at: string): string {
 }
 
 // The checks a reset may still name: succeeded, unused, and recorded after
-// the attorney's latest failed check (the database checks all of it again).
+// the attorney's latest failed check; DEV-001 release 6 (pass 18e): and
+// fresh (performed and recorded within the last 24 hours, and recorded after
+// the attorney's latest reset). The database checks all of it again.
 function usableChecks(
   checks: readonly RecoveryCheck[],
   kind: RecoveryCheck["kind"],
+  resets: readonly ResetRecord[],
+  now: number,
 ): readonly { readonly id: string; readonly label: string }[] {
   const lastFailure = checks
     .filter((check) => check.outcome === "failed")
@@ -103,13 +109,21 @@ function usableChecks(
       (latest, check) => Math.max(latest, Date.parse(check.recordedAt)),
       0,
     );
+  const lastReset = resets.reduce(
+    (latest, reset) => Math.max(latest, Date.parse(reset.at)),
+    0,
+  );
+  const fresh = now - CHECK_FRESHNESS_MS;
   return checks
     .filter(
       (check) =>
         check.kind === kind &&
         check.outcome === "succeeded" &&
         !check.used &&
-        Date.parse(check.recordedAt) > lastFailure,
+        Date.parse(check.recordedAt) > lastFailure &&
+        Date.parse(check.recordedAt) > lastReset &&
+        Date.parse(check.recordedAt) >= fresh &&
+        Date.parse(check.performedAt) >= fresh,
     )
     .map((check) => ({
       id: check.id,
@@ -152,10 +166,19 @@ export default async function AuthenticatorResetPage({
         : facts.factorCount === 0
           ? "The attorney has no authenticator to remove. At their next sign-in they are asked to set one up."
           : null;
-  const phoneChecks = usableChecks(facts.checks, "bar_record_phone_callback");
+  // Read once per request (the page is rendered for every request).
+  const now = Date.now();
+  const phoneChecks = usableChecks(
+    facts.checks,
+    "bar_record_phone_callback",
+    facts.resets,
+    now,
+  );
   const emailChecks = usableChecks(
     facts.checks,
     "bar_record_email_confirmation",
+    facts.resets,
+    now,
   );
   return (
     <RecordPanel

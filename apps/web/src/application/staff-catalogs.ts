@@ -92,6 +92,8 @@ export const RESET_AUTHENTICATOR_OUTCOMES = Object.freeze([
   "checks_required",
   "check_failed",
   "check_already_used",
+  // DEV-001 release 6 (pass 18e): a chosen check is no longer fresh.
+  "check_stale",
   "nothing_to_reset",
   "provider_unavailable",
 ]);
@@ -101,6 +103,8 @@ export const RECORD_CHECK_OUTCOMES = Object.freeze([
   "invalid",
   "denied",
   "alternative_policy_unavailable",
+  // DEV-001 release 6 (pass 18e): performed more than 24 hours ago.
+  "check_too_old",
   "not_found",
   "self_not_permitted",
   "staff_not_permitted",
@@ -117,6 +121,12 @@ export type RecoveryCheckKind = (typeof RECOVERY_CHECK_KINDS)[number];
 export const CHECK_SOURCE_MAX = 500;
 export const CHECK_CONTACT_MAX = 320;
 export const CHECK_NOTES_MAX = 2000;
+// DEV-001 release 6 (pass 18e; migration 20261218010000): an identity check
+// supports a reset only while fresh: performed and recorded within the last
+// 24 hours (an engineering default, AUTHENTICATOR_RECOVERY_CHECK_FRESHNESS in
+// the migration) and recorded after the attorney's latest reset. The
+// database decides again.
+export const CHECK_FRESHNESS_MS = 24 * 60 * 60 * 1000;
 // The alternative path's reason while no approved alternative-recovery
 // security policy exists (owner decision #52).
 export const ALTERNATIVE_RECOVERY_UNAVAILABLE =
@@ -1387,6 +1397,11 @@ export async function recordAuthenticatorRecoveryCheck(
     }
     if (performedAt === null || Date.parse(performedAt) > Date.now()) {
       errors.performed_at = "When it was performed: a time that has passed.";
+    } else if (Date.parse(performedAt) < Date.now() - CHECK_FRESHNESS_MS) {
+      // DEV-001 release 6 (pass 18e): only a check performed within the last
+      // 24 hours is recorded (the database refuses an older one).
+      errors.performed_at =
+        "When it was performed: within the last 24 hours. Perform the check again.";
     }
     if (!(outcome === "succeeded" || outcome === "failed")) {
       errors.outcome = "Choose whether the check succeeded.";

@@ -257,6 +257,7 @@ export function RecordRecoveryCheckForm({
           id={`${prefix}-performed`}
           name="performed_at"
           label={phone ? "When you called" : "When the confirmation arrived"}
+          hint="Within the last 24 hours: an older check can't support a reset."
           initial="now"
           required
           errors={errorsOf(state, "performed_at")}

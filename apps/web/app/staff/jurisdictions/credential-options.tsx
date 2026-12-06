@@ -254,14 +254,16 @@ function OptionList({
   );
 }
 
+// DEV-001 release 6 (pass 18e): the identity-verification method list is no
+// longer offered here. The reset requires both independently sourced checks
+// (owner decision #52, migration 20261217010000) and no longer reads the list;
+// its rows and their history stay recorded.
 export function CredentialOptionsPanel({
   licenseTypes,
   coverageTypes,
-  identityMethods,
 }: {
   readonly licenseTypes: readonly CredentialOptionRow[];
   readonly coverageTypes: readonly CredentialOptionRow[];
-  readonly identityMethods: readonly CredentialOptionRow[];
 }) {
   return (
     <section
@@ -269,7 +271,7 @@ export function CredentialOptionsPanel({
       aria-labelledby="credential-options-title"
     >
       <h2 className="st-h2" id="credential-options-title">
-        Licence, insurance and identity-check options
+        Licence and insurance options
       </h2>
       <p className="sm muted">
         What applicants choose from for a licence&apos;s type and an insurance
@@ -280,17 +282,6 @@ export function CredentialOptionsPanel({
       <div className="rz-credopts__grid">
         <OptionList kind="license_type" options={licenseTypes} />
         <OptionList kind="coverage_type" options={coverageTypes} />
-      </div>
-      <p className="sm muted">
-        The identity checks below are the approved ways staff confirm an
-        attorney&apos;s identity before resetting a lost authenticator. Add only
-        checks your approved policy names.
-      </p>
-      <div className="rz-credopts__grid">
-        <OptionList
-          kind="identity_verification_method"
-          options={identityMethods}
-        />
       </div>
     </section>
   );

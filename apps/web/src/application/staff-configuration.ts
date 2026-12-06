@@ -567,6 +567,9 @@ export const REFUSAL_REASONS = Object.freeze([
   "check_failed",
   "check_already_used",
   "alternative_policy_unavailable",
+  // DEV-001 release 6 (pass 18e): the checks' freshness.
+  "check_too_old",
+  "check_stale",
 ] as const);
 export type RefusalReason = (typeof REFUSAL_REASONS)[number];
 

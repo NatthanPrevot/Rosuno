@@ -528,6 +528,15 @@ const REASON_MESSAGES: Readonly<
     title: "Check already used",
     body: "Each identity check supports one reset only. Perform both checks again. Nothing was saved.",
   },
+  // DEV-001 release 6 (pass 18e).
+  check_too_old: {
+    title: "The check is too old",
+    body: "Only a check performed within the last 24 hours can be recorded. Perform the check again. Nothing was saved.",
+  },
+  check_stale: {
+    title: "A check is no longer fresh",
+    body: "Both checks must have been performed and recorded within the last 24 hours, and after the attorney's latest reset. Perform both checks again. Nothing was saved.",
+  },
   alternative_policy_unavailable: {
     title: "No alternative recovery is approved",
     body: "An alternative identity verification requires an approved alternative-recovery security policy, and none exists. Nothing was saved.",

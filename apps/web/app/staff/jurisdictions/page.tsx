@@ -141,7 +141,6 @@ export default async function JurisdictionsPage({
         <CredentialOptionsPanel
           licenseTypes={options.licenseTypes}
           coverageTypes={options.coverageTypes}
-          identityMethods={options.identityMethods}
         />
       ) : null}
     </StaffFrame>

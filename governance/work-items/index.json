@@ -2972,6 +2972,7 @@
         "Migration 20261217020000_dev_001_open_marketplace_choices: the public practice-area filter lists only areas with a listed, eligible attorney, and a client's matter jurisdictions only the jurisdictions open for booking (release 6, pass 18d; within DEC-20261205-REFERENCE-CATALOGS), proven in apps/web/tests/dev-001-release6-pass18d-db-proof.mjs.",
         "Migration 20261217030000_dev_001_finance_refund_lifecycle: the finance staff refund reads staff_finance_refund_requests and staff_finance_refunds (each refund request's recorded outcome: confirmed, refused, pending or unresolved; manage_financial_operations at aal2; reads only, no money path changed) (release 6, pass 18d), proven in apps/web/tests/dev-001-release6-pass18d-db-proof.mjs.",
         "Migration 20261217040000_dev_001_attorney_consultation_payment: the attorney's read attorney_consultation_payment (the newest payment attempt of one of the attorney's own Consultations, with its recorded state and the attorney_share ledger credits, debits and net exactly as attorney_payment_earnings; approved profile at aal2; a read only, no money path changed) for the attorney's consultation page (release 6, pass 18d), proven in apps/web/tests/dev-001-release6-pass18d-db-proof.mjs.",
+        "Migration 20261218010000_dev_001_recovery_freshness: the security review of the release-6 migrations (findings M1 and L1; release 6, pass 18e; within DEC-20261206-AUTHENTICATOR-RECOVERY-CHECKS and DEC-20261201-MFA-ACTIVATION): an authenticator recovery check performed more than 24 hours ago is refused when recorded (check_too_old), and a reset needs both checks performed and recorded within the last 24 hours and recorded after the attorney's latest earlier reset (check_stale), the 24 hours being the engineering default AUTHENTICATOR_RECOVERY_CHECK_FRESHNESS; the enrolment marker users.mfa_enrolled_at is backfilled, through its recording flag, for every account holding a verified factor or ever authenticated with an authenticator code (auth.mfa_amr_claims totp through auth.sessions), with no trigger on any auth relation, proven in apps/web/tests/dev-001-release6-pass18e-db-proof.mjs.",
         "Fact records allowed under a grant: this work item, its decision, unapplied register rows and readiness items."
       ],
       "out_of_scope": [
@@ -3067,7 +3068,8 @@
         "20261217010000_dev_001_authenticator_recovery",
         "20261217020000_dev_001_open_marketplace_choices",
         "20261217030000_dev_001_finance_refund_lifecycle",
-        "20261217040000_dev_001_attorney_consultation_payment"
+        "20261217040000_dev_001_attorney_consultation_payment",
+        "20261218010000_dev_001_recovery_freshness"
       ],
       "rollback_reference": "Forward-only: a defect is corrected by a further DEV-001 change, a migration by a separately authorized forward corrective migration. The owner revokes the program by setting DEV-001 or the activation to revoked on rosuno-grants.",
       "created_at": "2026-11-25T06:19:41Z",
