@@ -20,7 +20,6 @@ import { revalidatePath } from "next/cache";
 
 import {
   addAuthorityReference,
-  addMissingJurisdictions,
   cancelOperationalJob,
   changeCredentialOption,
   changeJurisdictionLifecycle,
@@ -52,7 +51,6 @@ import {
   type ConfigurationSources,
   type DevelopmentTestState,
 } from "../../src/application/staff-configuration.ts";
-import { US_STATES_AND_DC } from "../../src/presentation/code-labels.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../src/infrastructure/staff/staff-configuration-adapter.ts";
 import { logRequestEvent } from "../../src/infrastructure/observability/request-log.ts";
 import { stepUpRefusal } from "../account/gate.ts";
@@ -87,7 +85,7 @@ const PAGES: Readonly<Record<string, readonly string[]>> = Object.freeze({
     "/staff/launch",
     "/staff/launch/[jurisdiction]",
   ],
-  catalog: ["/staff/catalog"],
+  catalog: ["/staff/catalog", "/staff/catalog/[area]"],
   capabilities: ["/staff/capabilities", "/staff/capabilities/[member]"],
   intake: ["/staff/intake-configuration"],
   jobs: ["/staff/jobs"],
@@ -206,27 +204,8 @@ export async function createJurisdictionAction(
   );
 }
 
-// DEV-001 release 6 (pass 17c1): every missing state and the District of
-// Columbia, each through the one staff jurisdiction write (the factual list
-// is the presentation's; the use case checks it and the database decides
-// each creation).
-const addAllUsStates = (sources: ConfigurationSources, formData: unknown) =>
-  addMissingJurisdictions(
-    sources,
-    formData,
-    US_STATES_AND_DC.map((region) => ({
-      code: region.code,
-      name: region.name,
-      regionType: region.type,
-    })),
-  );
-
-export async function addAllUsStatesAction(
-  _previous: ConfigurationActionState,
-  formData: FormData,
-): Promise<ConfigurationActionState> {
-  return run("addAllUsStates", addAllUsStates, "jurisdictions", formData);
-}
+// DEV-001 release 6 (pass 18c): pass 17c1's "Add all US states" action is
+// removed; migration 20261216010000 inserts the states and DC.
 
 // DEV-001 release 6 (pass 17c1): the credential option lists (licence types
 // and types of cover), on the jurisdictions page.

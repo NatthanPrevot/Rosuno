@@ -49,12 +49,25 @@ export const SUGGESTED_CREDENTIAL_OPTIONS: Readonly<
     "Occurrence-based",
     "Tail/extended reporting",
   ]),
+  // DEV-001 pass 18c: no suggestion. How staff confirm an attorney's
+  // identity before an authenticator reset is approved policy (owner
+  // decision #40), so the list holds only what staff enter.
+  identity_verification_method: Object.freeze([]),
 });
 
 const LIST_TITLES: Readonly<Record<CredentialOptionKind, string>> =
   Object.freeze({
     license_type: "Licence types",
     coverage_type: "Types of insurance cover",
+    identity_verification_method: "Identity checks for an authenticator reset",
+  });
+
+const EMPTY_TEXT: Readonly<Record<CredentialOptionKind, string>> =
+  Object.freeze({
+    license_type: "No options yet: applicants describe it in their own words.",
+    coverage_type: "No options yet: applicants describe it in their own words.",
+    identity_verification_method:
+      "No approved identity checks yet: an authenticator cannot be reset until one is added.",
   });
 
 function OptionHidden({ option }: { readonly option: CredentialOptionRow }) {
@@ -222,9 +235,7 @@ function OptionList({
         {LIST_TITLES[kind]}
       </h3>
       {options.length === 0 ? (
-        <p className="sm muted">
-          No options yet: applicants describe it in their own words.
-        </p>
+        <p className="sm muted">{EMPTY_TEXT[kind]}</p>
       ) : (
         <ol className="rz-credopts__rows">
           {options.map((option, index) => (
@@ -246,9 +257,11 @@ function OptionList({
 export function CredentialOptionsPanel({
   licenseTypes,
   coverageTypes,
+  identityMethods,
 }: {
   readonly licenseTypes: readonly CredentialOptionRow[];
   readonly coverageTypes: readonly CredentialOptionRow[];
+  readonly identityMethods: readonly CredentialOptionRow[];
 }) {
   return (
     <section
@@ -256,7 +269,7 @@ export function CredentialOptionsPanel({
       aria-labelledby="credential-options-title"
     >
       <h2 className="st-h2" id="credential-options-title">
-        Licence and insurance options
+        Licence, insurance and identity-check options
       </h2>
       <p className="sm muted">
         What applicants choose from for a licence&apos;s type and an insurance
@@ -267,6 +280,17 @@ export function CredentialOptionsPanel({
       <div className="rz-credopts__grid">
         <OptionList kind="license_type" options={licenseTypes} />
         <OptionList kind="coverage_type" options={coverageTypes} />
+      </div>
+      <p className="sm muted">
+        The identity checks below are the approved ways staff confirm an
+        attorney&apos;s identity before resetting a lost authenticator. Add only
+        checks your approved policy names.
+      </p>
+      <div className="rz-credopts__grid">
+        <OptionList
+          kind="identity_verification_method"
+          options={identityMethods}
+        />
       </div>
     </section>
   );

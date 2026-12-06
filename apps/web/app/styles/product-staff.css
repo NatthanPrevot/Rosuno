@@ -1716,6 +1716,57 @@
   color: var(--hold, inherit);
 }
 
+/* ---------- DEV-001 release 6 (pass 18c): the reference catalogs' pages ---------- */
+/* A jurisdiction's and a practice area's own page use the page column's full width. */
+.W.st .st-cat-page > .st-recpage {
+  max-width: 1120px;
+}
+/* The page's own contents, as links to each section. */
+.W.st .st-cat-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 6px 0 4px;
+  font-size: 13px;
+}
+.W.st .st-cat-toc a {
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-decoration-color: var(--faint);
+  text-underline-offset: 3px;
+}
+.W.st .st-cat-toc a:hover {
+  color: var(--ink);
+}
+.W.st .st-cat-page .st-metrics {
+  margin-top: 12px;
+}
+.W.st .st-cat-page .st-items .st-kv {
+  margin-top: 8px;
+}
+/* The directory's and the library's cells wrap rather than cut a name. */
+.W.st .st-cat-list .st-cell .st-cv {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+/* A rename form keeps its field to a readable width. */
+.W.st .st-inline-form .fld {
+  max-width: 420px;
+}
+/* A stacked directory row shows its two status pills one above the other. */
+@media (max-width: 980px) {
+  .W.st .st-cat-list .st-row > .st-cell.pc {
+    grid-row: 1 !important;
+    align-self: start;
+    justify-self: end;
+  }
+  .W.st .st-cat-list .st-row > .st-cell.pc + .st-cell.pc {
+    grid-row: 2 !important;
+  }
+}
+
 /* ---------- DEV-001: the website and appearance studio (/staff/appearance) ---------- */
 /* The studio keeps the owner's design whatever theme is published: its root sets every workspace token back to the
    owner's workspace value, and the three appearance hooks back to the guaranteed-invalid value (so every wrapped

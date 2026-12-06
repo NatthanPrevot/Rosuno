@@ -13,16 +13,18 @@
 // words instead of disappearing. Codes are shown only under "Technical
 // details"; gate codes are shown by their own words (humanizeCode); dates
 // are in the viewer's own time.
+//
+// DEV-001 release 6 (pass 18c): the launch pages still draw the jurisdiction
+// table and record here; the jurisdiction directory, each jurisdiction's
+// management page, the practice-area library and each area's page are in
+// catalogs.tsx. The add panels (a territory or other jurisdiction, a new
+// practice area) stay here.
 
 import type {
   JurisdictionRow,
   JurisdictionView,
   LaunchView,
-  PracticeAreaPresentation,
-  PracticeAreaRow,
 } from "../../src/application/staff-configuration.ts";
-import type { Subcategory } from "../../src/application/practice-areas.ts";
-import { AppLink } from "../../src/presentation/app-link.tsx";
 import { humanizeCode } from "../../src/presentation/code-labels.ts";
 import { LocalTime } from "../../src/presentation/local-time.tsx";
 import {
@@ -48,15 +50,8 @@ import {
   PillCell,
   Steps,
 } from "../../src/presentation/staff-workspace.tsx";
+import { CreatePracticeAreaForm } from "./catalog/forms.tsx";
 import {
-  CreatePracticeAreaForm,
-  CreateSubcategoryForm,
-  PracticeAreaActivityForm,
-  PresentationForm,
-  SubcategoryChangeForm,
-} from "./catalog/forms.tsx";
-import {
-  AddAllUsStatesForm,
   CreateJurisdictionForm,
   LifecycleForm,
   ServiceAreaForm,
@@ -72,215 +67,9 @@ import {
 // Practice areas
 // ---------------------------------------------------------------------------
 
-const AREA_COLUMNS = [
-  "Practice area",
-  "Status",
-  "Focus items",
-  "Need approval",
-  "Home page text",
-] as const;
-
-type Subcategories = Readonly<Record<string, readonly Subcategory[]>> | null;
-type Presentations = Readonly<Record<string, PracticeAreaPresentation>> | null;
-
-export function PracticeAreaTable({
-  areas,
-  subcategories,
-  presentations,
-  selected,
-  hrefOf,
-  firstPage,
-}: {
-  readonly areas: readonly PracticeAreaRow[];
-  readonly subcategories: Subcategories;
-  readonly presentations: Presentations;
-  readonly selected: string | null;
-  readonly hrefOf: (areaId: string) => string;
-  readonly firstPage: boolean;
-}) {
-  return (
-    <ListBox label="Practice areas" columns={AREA_COLUMNS}>
-      {areas.length === 0 && firstPage ? (
-        <Empty title="There are no practice areas yet." />
-      ) : null}
-      {areas.map((area) => {
-        const subs = subcategories?.[area.id] ?? null;
-        const text = presentations?.[area.id] ?? null;
-        return (
-          <ListRow
-            key={area.id}
-            href={hrefOf(area.id)}
-            columns={5}
-            selected={area.id === selected}
-          >
-            <Cell label="Practice area" strong>
-              {area.name}
-            </Cell>
-            <PillCell label="Status" tone={area.active ? "success" : "neutral"}>
-              {area.active ? "Active" : "Inactive"}
-            </PillCell>
-            <Cell label="Focus items">
-              {subs === null ? "Not shown" : String(subs.length)}
-            </Cell>
-            <Cell label="Need approval">
-              {subs === null
-                ? "Not shown"
-                : String(subs.filter((s) => s.approvalRequired).length)}
-            </Cell>
-            <Cell label="Home page text">
-              {presentations === null
-                ? "Not shown"
-                : text === null ||
-                    (text.summary === null && text.examples.length === 0)
-                  ? "None yet"
-                  : text.examples.length === 0
-                    ? "Summary only"
-                    : `Summary and ${text.examples.length} ${
-                        text.examples.length === 1 ? "example" : "examples"
-                      }`}
-            </Cell>
-          </ListRow>
-        );
-      })}
-    </ListBox>
-  );
-}
-
-export function PracticeAreaRecord({
-  area,
-  subcategories,
-  presentation,
-  presentationsReadable,
-  closeHref,
-}: {
-  readonly area: PracticeAreaRow;
-  // Null when the subcategories could not be read.
-  readonly subcategories: readonly Subcategory[] | null;
-  readonly presentation: PracticeAreaPresentation | null;
-  readonly presentationsReadable: boolean;
-  readonly closeHref: string;
-}) {
-  return (
-    <RecordSide
-      titleId="marketplace-area-title"
-      title={area.name}
-      sub="Practice area in the catalog"
-      pills={[
-        area.active
-          ? { tone: "success", label: "Active" }
-          : { tone: "neutral", label: "Inactive" },
-      ]}
-      closeHref={closeHref}
-      closeLabel="Back to practice areas"
-    >
-      <Block title="In the catalog">
-        <KeyValues
-          items={[
-            ["Status", area.active ? "Active" : "Inactive"],
-            [
-              "Focus items",
-              subcategories === null
-                ? "Could not be shown right now"
-                : String(subcategories.length),
-            ],
-            ["Home page summary", presentation?.summary ?? "None yet"],
-          ]}
-        />
-        <div className="st-links">
-          <PracticeAreaActivityForm area={area.id} active={area.active} />
-          <AppLink
-            className="btn btn-quiet btn-sm"
-            href="/staff/verification/practice-areas"
-          >
-            Requests for practice areas
-          </AppLink>
-        </div>
-        <Note>
-          Each attorney&apos;s request to offer a practice area is decided in
-          Applications &amp; verification, per jurisdiction.
-        </Note>
-      </Block>
-      <Block title="Focus items (subcategories)">
-        {subcategories === null ? (
-          <Empty
-            title="Subcategories could not be shown right now."
-            note="Please try again later."
-            small
-          />
-        ) : subcategories.length === 0 ? (
-          <p className="st-emd">No focus item yet.</p>
-        ) : (
-          <ItemList label={`Focus items of ${area.name}`}>
-            {subcategories.map((sub) => (
-              <ItemRow
-                key={sub.id}
-                title={sub.name}
-                status={
-                  sub.active
-                    ? { tone: "success", label: "On" }
-                    : { tone: "neutral", label: "Off" }
-                }
-                detail={
-                  sub.approvalRequired
-                    ? "Approval required: choosing it needs a verification decision."
-                    : "No approval needed."
-                }
-              >
-                <div className="st-links">
-                  <SubcategoryChangeForm
-                    subcategory={sub.id}
-                    updatedAt={sub.updatedAt}
-                    active={sub.active}
-                    approvalRequired={sub.approvalRequired}
-                    change="active"
-                  />
-                  <SubcategoryChangeForm
-                    subcategory={sub.id}
-                    updatedAt={sub.updatedAt}
-                    active={sub.active}
-                    approvalRequired={sub.approvalRequired}
-                    change="approval"
-                  />
-                </div>
-              </ItemRow>
-            ))}
-          </ItemList>
-        )}
-        {subcategories === null ? null : (
-          <CreateSubcategoryForm area={area.id} />
-        )}
-      </Block>
-      <Block title="Home page text">
-        {presentationsReadable ? (
-          <PresentationForm
-            area={area.id}
-            summary={presentation?.summary ?? null}
-            examples={presentation?.examples ?? []}
-            updatedAt={presentation?.updatedAt ?? null}
-          />
-        ) : (
-          <Empty
-            title="Home page text could not be shown right now."
-            note="Please try again later."
-            small
-          />
-        )}
-      </Block>
-      <Block>
-        <TechnicalDetails
-          items={[
-            ["Practice area", area.id],
-            ["Code", area.code],
-            ...(subcategories ?? []).map(
-              (sub) => [`${sub.name} code`, sub.code] as const,
-            ),
-          ]}
-        />
-      </Block>
-    </RecordSide>
-  );
-}
-
+// DEV-001 release 6 (pass 18c): the practice areas' table and record panel
+// moved to the full-width library and each area's own page
+// (app/staff/catalogs.tsx); the new practice area's panel stays here.
 export function NewPracticeAreaPanel({
   closeHref,
 }: {
@@ -654,12 +443,9 @@ export function AddJurisdictionPanel({
           />
         )}
       </Block>
-      {/* DEV-001 release 6 (pass 17c1): every missing state at once. */}
-      {canCreate ? (
-        <Block title="All US states">
-          <AddAllUsStatesForm />
-        </Block>
-      ) : null}
+      {/* DEV-001 release 6 (pass 18c): the 50 states and the District of
+          Columbia are in the reference catalog from migration
+          20261216010000; this form is for anything else (a territory). */}
     </RecordSide>
   );
 }

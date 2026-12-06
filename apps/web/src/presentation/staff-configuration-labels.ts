@@ -349,6 +349,7 @@ export const CAPABILITY_LABELS: Readonly<Record<string, string>> =
     manage_site_appearance: "Edit and publish the website appearance",
     manage_staff_capabilities: "Grant and revoke staff capabilities",
     moderate_reviews: "Moderate reviews",
+    reset_attorney_authenticator: "Reset an attorney's lost authenticator",
     view_audit_events: "View the audit trail",
     view_operations: "View operations",
     view_referral_operations: "View referral operations",
@@ -480,6 +481,39 @@ const REASON_MESSAGES: Readonly<
   not_reviewable: {
     title: "Not open for review",
     body: "Only assessments of submitted or active Intakes that have not expired are reviewed. Nothing was saved.",
+  },
+  // DEV-001 release 6 (pass 18c).
+  referenced: {
+    title: "Still in use",
+    body: "Other records still refer to this one, so it was not deleted. Retire it instead: it stays with its history but is no longer offered. Nothing was saved.",
+  },
+  not_supported_state: {
+    title: "Only an unsupported jurisdiction can be deleted",
+    body: "Only an unsupported jurisdiction can be deleted. Nothing was saved.",
+  },
+  self_not_permitted: {
+    title: "Not your own account",
+    body: "Staff cannot reset their own authenticator. Another staff member must do it. Nothing was saved.",
+  },
+  staff_not_permitted: {
+    title: "Staff accounts are not reset here",
+    body: "This reset is only for attorney accounts; a staff member's authenticator is never reset through it. Nothing was saved.",
+  },
+  account_not_active: {
+    title: "Account not active",
+    body: "Only an active account can be reset. Nothing was saved.",
+  },
+  method_not_available: {
+    title: "Choose an available identity check",
+    body: "The identity check chosen is not on the current list. Reload the page and choose one. Nothing was saved.",
+  },
+  nothing_to_reset: {
+    title: "Nothing to reset",
+    body: "This account holds no authenticator, so there is nothing to remove. The attorney sets one up at their next sign-in. Nothing was saved.",
+  },
+  provider_unavailable: {
+    title: "Sign-in service unavailable",
+    body: "The sign-in service's authenticators could not be changed from here, so nothing was saved or recorded. Try again later.",
   },
 });
 

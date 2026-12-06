@@ -173,9 +173,9 @@ export const US_REGIONS: readonly UsRegion[] = Object.freeze(
 );
 
 // DEV-001 release 6 (pass 17c1): the fifty states and the District of
-// Columbia, in name order, for staff's one "Add all US states" action (each
-// missing one created as not supported through the staff jurisdiction
-// write; the territories stay one at a time).
+// Columbia, in name order. Pass 18c: the same list migration 20261216010000
+// inserts (the "Add all US states" action is removed; the test of pass 18c
+// compares the two); the territories stay added one at a time.
 export const US_STATES_AND_DC: readonly UsRegion[] = Object.freeze(
   US_REGIONS.filter((region) => region.type !== "Territory"),
 );

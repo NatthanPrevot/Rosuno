@@ -20,6 +20,11 @@
 // reference instead of its identifier (the full id under Technical
 // details), the links to the application in the review queue, and the
 // lifecycle actions as one row that confirms each change in a dialog.
+//
+// DEV-001 release 6 (pass 18c; owner decision #40): for holders of the
+// reset_attorney_authenticator grant, a link to the staff-assisted
+// lost-authenticator reset (/staff/attorneys/[attorney]/authenticator,
+// which checks everything again).
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -28,7 +33,9 @@ import {
   lifecycleIntentsFor,
   resolveAttorneyLifecycle,
 } from "../../../../src/application/administration-workspace.ts";
+import { authenticatorResetHeld } from "../../../../src/application/staff-catalogs.ts";
 import { ADMINISTRATION_SOURCES } from "../../../../src/infrastructure/staff/operations-adapter.ts";
+import { STAFF_CATALOG_SOURCES } from "../../../../src/infrastructure/staff/staff-catalogs-adapter.ts";
 import { Alert, AppLink } from "../../../../src/presentation/design-system.tsx";
 import {
   PROFILE_STAGE_LABELS,
@@ -92,6 +99,7 @@ export default async function AttorneyOperationsPage({
   }
   const stage = PROFILE_STAGE_LABELS[attorney.state];
   const intents = lifecycleIntentsFor(attorney.state);
+  const canReset = await authenticatorResetHeld(STAFF_CATALOG_SOURCES);
   return (
     <RecordPanel
       titleId="staff-configuration-title"
@@ -145,6 +153,23 @@ export default async function AttorneyOperationsPage({
       <Block title="Actions">
         <AttorneyLifecyclePanel attorney={attorney.id} intents={intents} />
       </Block>
+      {canReset ? (
+        <Block title="Sign-in security">
+          <p className="st-emd">
+            If the attorney has lost their authenticator, verify their identity
+            under the approved policy, then reset it; they set up a new one at
+            their next sign-in.
+          </p>
+          <div className="st-links">
+            <AppLink
+              className="btn btn-line btn-sm"
+              href={`/staff/attorneys/${attorney.id}/authenticator`}
+            >
+              Reset a lost authenticator
+            </AppLink>
+          </div>
+        </Block>
+      ) : null}
       <Block>
         <TechnicalDetails items={[["Attorney profile", attorney.id]]} />
       </Block>

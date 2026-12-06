@@ -26,12 +26,21 @@
 // reached from any other attorney page it says why the page needs it
 // (listing, consultations and the attorney workspace). Its words name no
 // staff rule. The forms, checks and destinations are unchanged.
+//
+// DEV-001 release 6 (pass 18c; owner decision #40): after a staff-assisted
+// lost-authenticator reset, an attorney's set-up says so ("Set up your new
+// authenticator", with when it was reset), from the database's answer for
+// the caller's own account (resetNoticeOf); without that answer the
+// ordinary set-up is shown. The forms, checks and destinations are
+// unchanged: the reset never lifts two-step sign-in.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
+import { resetNoticeOf } from "../../../src/application/authenticator-reset-notice.ts";
 import { resolveAccountSecurity } from "../../../src/application/totp-step-up.ts";
+import { AUTHENTICATOR_RESET_NOTICE_SOURCE } from "../../../src/infrastructure/identity/authenticator-reset-notice-adapter.ts";
 import { AUTHENTICATOR_SOURCES } from "../../../src/infrastructure/identity/authenticator-provider.ts";
 import { ApplicantFrame } from "../../../src/presentation/applicant-frame.tsx";
 import {
@@ -44,6 +53,7 @@ import {
   Surface,
   Text,
 } from "../../../src/presentation/design-system.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import { StaffSecurityFrame } from "../../../src/presentation/staff-security-frame.tsx";
 import { EnrollmentForms } from "./forms.tsx";
 
@@ -101,6 +111,25 @@ const APPLICATION_TARGETS: readonly string[] = Object.freeze([
   "/attorney/application",
 ]);
 
+// DEV-001 release 6 (pass 18c): the set-up after a staff-assisted reset.
+const RESET_TITLE = "Set up your new authenticator";
+
+function ResetNotice({ at }: { readonly at: string }) {
+  return (
+    <Alert
+      tone="information"
+      title="Your authenticator was reset"
+      role="status"
+    >
+      {"At your request, Rosuno support reset your authenticator on "}
+      <LocalTime at={at} style="day-time" />
+      {
+        ". Your previous authenticator no longer works and you were signed out everywhere. Set up a new one below to continue; two-step sign-in stays on for your account."
+      }
+    </Alert>
+  );
+}
+
 // The setup's own words: what it is and why, and what an authenticator app
 // is, with examples as a hint only. DEV-001 release 6: for an attorney, why
 // it is needed (activation and privileged work), never a staff rule.
@@ -135,16 +164,23 @@ export default async function AccountSecurityPage({
   const { to } = await searchParams;
   const view = await resolveAccountSecurity(AUTHENTICATOR_SOURCES, to);
   if (view.status === "set-up") {
+    // DEV-001 release 6 (pass 18c): whether staff reset this attorney's
+    // authenticator (null for anyone else, or when it cannot be read).
+    const resetAt =
+      view.kind === "attorney"
+        ? await resetNoticeOf(AUTHENTICATOR_RESET_NOTICE_SOURCE)
+        : null;
     // DEV-001 release 6 (pass 17c1): from the applicant's own pages, the
     // account-preparation task; it returns to the page that asked.
     if (view.kind === "attorney" && APPLICATION_TARGETS.includes(view.target)) {
       return (
         <ApplicantFrame
-          title="Set up two-step sign-in"
+          title={resetAt === null ? "Set up two-step sign-in" : RESET_TITLE}
           titleId="account-security-title"
           area={null}
           kicker="Account preparation"
         >
+          {resetAt === null ? null : <ResetNotice at={resetAt} />}
           <SetUpIntroduction attorney />
           <EnrollmentForms kind={view.kind} to={view.target} />
         </ApplicantFrame>
@@ -154,11 +190,14 @@ export default async function AccountSecurityPage({
       <SecurityFrame
         title={
           view.kind === "attorney"
-            ? "Set up two-step sign-in"
+            ? resetAt === null
+              ? "Set up two-step sign-in"
+              : RESET_TITLE
             : "Secure your account"
         }
         staff={view.kind === "staff"}
       >
+        {resetAt === null ? null : <ResetNotice at={resetAt} />}
         <SetUpIntroduction attorney={view.kind === "attorney"} />
         <EnrollmentForms kind={view.kind} to={view.target} />
       </SecurityFrame>

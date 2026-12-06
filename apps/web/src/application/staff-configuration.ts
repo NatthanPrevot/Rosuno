@@ -131,6 +131,9 @@ export const STAFF_CAPABILITIES = Object.freeze([
   // DEV-001: the website and appearance studio (catalogue code pending owner
   // confirmation A53).
   "manage_site_appearance",
+  // DEV-001 release 6 (pass 18c; owner decision #40): the staff-assisted
+  // lost-authenticator reset of an attorney's second factor.
+  "reset_attorney_authenticator",
 ] as const);
 export type StaffCapability = (typeof STAFF_CAPABILITIES)[number];
 
@@ -548,6 +551,16 @@ export const REFUSAL_REASONS = Object.freeze([
   // MVP-001 S3 part 2.
   "already_reviewed",
   "not_reviewable",
+  // DEV-001 release 6 (pass 18c): the catalog deletes and the authenticator
+  // reset.
+  "referenced",
+  "not_supported_state",
+  "self_not_permitted",
+  "staff_not_permitted",
+  "account_not_active",
+  "method_not_available",
+  "nothing_to_reset",
+  "provider_unavailable",
 ] as const);
 export type RefusalReason = (typeof REFUSAL_REASONS)[number];
 
@@ -3124,6 +3137,58 @@ export async function resolveCatalog(
   }
 }
 
+// DEV-001 release 6 (pass 18c; DEC-20261205-REFERENCE-CATALOGS): one
+// practice area's specializations and home page copy for its own page
+// (/staff/catalog/[area]), under the same global grant as the catalog. The
+// area's name, state and counts come from the library read
+// (staff-catalogs.ts); each part here is null when it could not be read.
+export type PracticeAreaParts =
+  | Refusal
+  | {
+      readonly status: "ready";
+      readonly subcategories: readonly Subcategory[] | null;
+      readonly presentation: PracticeAreaPresentation | null;
+      readonly presentationReadable: boolean;
+    };
+
+export async function resolvePracticeAreaParts(
+  sources: ConfigurationSources,
+  areaIdParam: unknown,
+): Promise<PracticeAreaParts> {
+  try {
+    if (!isUuid(areaIdParam)) {
+      return DENIED;
+    }
+    const context = await contextOf(sources);
+    if (!("userId" in context)) {
+      return context;
+    }
+    const refusal = await required(
+      context.reads,
+      "manage_jurisdiction_configuration",
+      null,
+    );
+    if (refusal !== null) {
+      return refusal;
+    }
+    const subcategories = await catalogSubcategories(context.reads, [
+      areaIdParam,
+    ]);
+    const presentations = await catalogPresentations(context.reads, [
+      areaIdParam,
+    ]);
+    return Object.freeze({
+      status: "ready",
+      subcategories:
+        subcategories === null ? null : (subcategories[areaIdParam] ?? []),
+      presentation: presentations?.[areaIdParam] ?? null,
+      presentationReadable: presentations !== null,
+    });
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Capability administration
 // ---------------------------------------------------------------------------
@@ -4940,111 +5005,11 @@ export async function createJurisdiction(
   });
 }
 
-// DEV-001 release 6 (pass 17c1; the owner's directive of 2026-12-01:
-// licences from all 50 states, independently of marketplace activation):
-// staff add, in one action, every region of a given factual list (the fifty
-// states and the District of Columbia) that the caller's jurisdictions don't
-// hold yet, by code, or by name ignoring case. Each is created through the
-// one staff jurisdiction write (staff_create_jurisdiction: not supported,
-// never live, audited, the database deciding each), in the list's order; no
-// seed and nothing else is changed. A region already present, or one another
-// session creates meanwhile (conflict), is left as it is, so the action can be
-// repeated. Recorded when at least one was created, unchanged when none was
-// missing; a write that fails stops the run with its own state, the earlier
-// ones staying created.
-export const ADD_MISSING_JURISDICTIONS_INTENT = Object.freeze({
-  field: "intent",
-  value: "add-missing-jurisdictions",
-} as const);
-
-export type JurisdictionEntry = {
-  readonly code: string;
-  readonly name: string;
-  readonly regionType: string;
-};
-
-// At most this many existing jurisdictions are read to decide what is
-// missing; with more, nothing is sent.
-const MISSING_JURISDICTIONS_READ = 200;
-
-export async function addMissingJurisdictions(
-  sources: ConfigurationSources,
-  formData: unknown,
-  entries: readonly JurisdictionEntry[],
-): Promise<ConfigurationActionState> {
-  return guarded(formData, async (form) => {
-    if (
-      form.getAll(ADD_MISSING_JURISDICTIONS_INTENT.field).length !== 1 ||
-      form.get(ADD_MISSING_JURISDICTIONS_INTENT.field) !==
-        ADD_MISSING_JURISDICTIONS_INTENT.value ||
-      !Array.isArray(entries) ||
-      entries.length === 0 ||
-      entries.length > 60 ||
-      !entries.every(
-        (entry) =>
-          /^[A-Z][A-Z0-9_]{1,31}$/.test(entry.code) &&
-          typeof entry.name === "string" &&
-          entry.name.trim() === entry.name &&
-          entry.name.length >= 1 &&
-          entry.name.length <= 120 &&
-          typeof entry.regionType === "string" &&
-          entry.regionType.length >= 1 &&
-          entry.regionType.length <= 40,
-      )
-    ) {
-      return UNAVAILABLE;
-    }
-    const context = await contextOf(sources);
-    if (!("userId" in context)) {
-      return context;
-    }
-    const refusal = await required(
-      context.reads,
-      "manage_jurisdiction_configuration",
-      null,
-    );
-    if (refusal !== null) {
-      return refusal;
-    }
-    const existing = listOf(
-      await attempt(() =>
-        context.reads.jurisdictions(0, MISSING_JURISDICTIONS_READ + 1),
-      ),
-      readJurisdiction,
-    );
-    if (existing === null || existing.length > MISSING_JURISDICTIONS_READ) {
-      return UNAVAILABLE;
-    }
-    const codes = new Set(existing.map((row) => row.code));
-    const names = new Set(existing.map((row) => row.name.toLowerCase()));
-    let created = 0;
-    for (const entry of entries) {
-      if (codes.has(entry.code) || names.has(entry.name.toLowerCase())) {
-        continue;
-      }
-      const state = await sent(
-        () =>
-          context.writes.createJurisdiction(
-            entry.code,
-            entry.name,
-            entry.regionType,
-          ),
-        CREATE_JURISDICTION_OUTCOMES,
-      );
-      if (state.status === "recorded") {
-        created += 1;
-        codes.add(entry.code);
-        names.add(entry.name.toLowerCase());
-        continue;
-      }
-      if (state.status === "refused" && state.reason === "conflict") {
-        continue;
-      }
-      return state;
-    }
-    return created > 0 ? RECORDED : UNCHANGED;
-  });
-}
+// DEV-001 release 6 (pass 18c; DEC-20261205-REFERENCE-CATALOGS): the fifty
+// states and the District of Columbia are inserted by migration
+// 20261216010000 (unsupported, never live); pass 17c1's "Add all US states"
+// action is removed. A single region (a territory) is still added through
+// createJurisdiction.
 
 // --- Credential option lists (DEV-001 release 6, pass 17c1) ---------------
 //
@@ -5061,6 +5026,10 @@ export async function addMissingJurisdictions(
 export const CREDENTIAL_OPTION_KINDS = Object.freeze([
   "license_type",
   "coverage_type",
+  // DEV-001 release 6 (pass 18c; owner decision #40, migration
+  // 20261216030000): the identity-verification methods staff record before
+  // an authenticator reset (a staff list; nothing seeded).
+  "identity_verification_method",
 ] as const);
 export type CredentialOptionKind = (typeof CREDENTIAL_OPTION_KINDS)[number];
 
@@ -5104,6 +5073,8 @@ export type CredentialOptionsView =
       readonly canManage: boolean;
       readonly licenseTypes: readonly CredentialOptionRow[];
       readonly coverageTypes: readonly CredentialOptionRow[];
+      // DEV-001 release 6 (pass 18c).
+      readonly identityMethods: readonly CredentialOptionRow[];
     };
 
 export async function resolveCredentialOptions(
@@ -5129,6 +5100,7 @@ export async function resolveCredentialOptions(
         canManage,
         licenseTypes: Object.freeze([]),
         coverageTypes: Object.freeze([]),
+        identityMethods: Object.freeze([]),
       });
     }
     const rows = listOf(
@@ -5136,8 +5108,8 @@ export async function resolveCredentialOptions(
       readCredentialOption,
     );
     // DEV-001 release 6 (pass 18a): 50 active and 200 options in all per
-    // list, so at most 400 rows.
-    if (rows === null || rows.length > 400) {
+    // list; pass 18c: three lists, so at most 600 rows.
+    if (rows === null || rows.length > 600) {
       return UNAVAILABLE;
     }
     return Object.freeze({
@@ -5148,6 +5120,9 @@ export async function resolveCredentialOptions(
       ),
       coverageTypes: Object.freeze(
         rows.filter((row) => row.kind === "coverage_type"),
+      ),
+      identityMethods: Object.freeze(
+        rows.filter((row) => row.kind === "identity_verification_method"),
       ),
     });
   } catch {
