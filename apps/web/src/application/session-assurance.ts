@@ -180,6 +180,18 @@ export type StepUpSources = {
   // DEV-001 release 6 (pass 18a, security review M1): asked on every
   // verified attorney gate pass while the account's marker reads as absent.
   readonly enrolment?: () => Promise<EnrolmentRecorder | null>;
+  // DEV-001 release 6 (pass 18d; owner decision #40): the database's answer
+  // whether this request's session was issued at or after the account's
+  // latest authenticator reset (account_session_reset_cutoff_met), asked on
+  // every verified attorney gate pass.
+  readonly resetCutoff?: () => Promise<ResetCutoffReader | null>;
+};
+
+// DEV-001 release 6 (pass 18d): the reset cutoff port. Its answer is exactly
+// true (met), false (the session predates the latest reset) or anything else
+// (unreadable).
+export type ResetCutoffReader = {
+  readonly met: () => Promise<unknown>;
 };
 
 // "principal": the account's active User holds these kinds, in the fixed
@@ -334,6 +346,26 @@ async function recordEnrolmentOf(sources: StepUpSources): Promise<void> {
   }
 }
 
+// DEV-001 release 6 (pass 18d; owner decision #40): whether the database
+// answers, for this request's own session, that it was issued before the
+// account's latest authenticator reset (exactly false from
+// account_session_reset_cutoff_met). An access token issued before a reset
+// still says aal2 until it expires; the database no longer treats it as
+// second-factor (current_session_aal2), and neither does the gate. An absent
+// port or an unreadable answer is not a refusal here: every database read
+// and change decides the same rule again.
+async function predatesReset(sources: StepUpSources): Promise<boolean> {
+  const source = sources.resetCutoff;
+  if (typeof source !== "function") {
+    return false;
+  }
+  const reader = await portFrom(source);
+  if (reader === null || typeof reader.met !== "function") {
+    return false;
+  }
+  return (await attempt(() => reader.met())) === false;
+}
+
 // ---------------------------------------------------------------------------
 // Gate
 // ---------------------------------------------------------------------------
@@ -408,6 +440,13 @@ export async function resolveStepUpGate(
     const assurance = await readSessionAssurance(sources.assurance);
     switch (assurance.status) {
       case "stepped-up":
+        // DEV-001 release 6 (pass 18d): a token issued before the account's
+        // latest authenticator reset is not a verified session: the
+        // attorney confirms a code again (or, with no factor left, sets up
+        // the new authenticator).
+        if (kind === "attorney" && (await predatesReset(sources))) {
+          return GATE_STEP_UP;
+        }
         // DEV-001 release 6 (pass 18a, security review M1): a verified
         // attorney session whose account's marker still reads as absent asks
         // the database to record it (best effort; the database also records

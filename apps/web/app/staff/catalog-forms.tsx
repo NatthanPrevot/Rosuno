@@ -22,14 +22,18 @@ import {
 } from "../../src/presentation/design-system.tsx";
 import { AppLink } from "../../src/presentation/app-link.tsx";
 import {
+  CHECK_CONTACT_MAX,
+  CHECK_NOTES_MAX,
+  CHECK_SOURCE_MAX,
   NAME_MAX,
-  RESET_NOTES_MAX,
   RESET_POLICY_MAX,
   RESET_REASON_MAX,
 } from "../../src/application/staff-catalogs.ts";
+import { LocalDateTimeField } from "../../src/presentation/local-datetime-field.tsx";
 import {
   deleteJurisdictionAction,
   deletePracticeAreaAction,
+  recordAuthenticatorRecoveryCheckAction,
   renamePracticeAreaAction,
   renameSubcategoryAction,
   resetAttorneyAuthenticatorAction,
@@ -203,17 +207,121 @@ export function DeleteJurisdictionForm({
   );
 }
 
-// The staff-assisted reset (owner decision #40): the approved identity check
-// staff used, what they checked, the policy reference followed and the
-// reason, each required, and the confirmation. The attorney's existing
-// authenticators and sessions are removed; the attorney must set up a new
-// authenticator at their next sign-in before anything that needs it.
-export function ResetAuthenticatorForm({
+// DEV-001 release 6 (pass 18d; owner decision #52): one of the two
+// independently sourced identity checks, recorded after it was performed
+// outside the platform: which check, the official bar record consulted, the
+// contact used, when, the outcome and notes. Each check is recorded once and
+// never changed.
+export function RecordRecoveryCheckForm({
   attorney,
-  methods,
+  kind,
 }: {
   readonly attorney: string;
-  readonly methods: readonly { readonly id: string; readonly label: string }[];
+  readonly kind: "bar_record_phone_callback" | "bar_record_email_confirmation";
+}) {
+  const [state, formAction, pending] = useConfigurationAction(
+    recordAuthenticatorRecoveryCheckAction,
+  );
+  const phone = kind === "bar_record_phone_callback";
+  const prefix = phone ? "phone-check" : "email-check";
+  return (
+    <form action={formAction}>
+      <Stack>
+        <Outcome state={state} />
+        <input type="hidden" name="attorney" value={attorney} />
+        <input type="hidden" name="check_kind" value={kind} />
+        <TextField
+          id={`${prefix}-source`}
+          name="contact_source"
+          label="Official bar record consulted"
+          hint="The state bar's public record you read the contact from: its name and page address or entry."
+          placeholder="State bar record and page address"
+          maxLength={CHECK_SOURCE_MAX}
+          required
+          errors={errorsOf(state, "contact_source")}
+        />
+        <TextField
+          id={`${prefix}-contact`}
+          name="contact_used"
+          type={phone ? "tel" : "email"}
+          label={
+            phone
+              ? "Phone number called (as listed in the bar record)"
+              : "Email address used (as listed in the bar record)"
+          }
+          maxLength={CHECK_CONTACT_MAX}
+          required
+          errors={errorsOf(state, "contact_used")}
+        />
+        <LocalDateTimeField
+          id={`${prefix}-performed`}
+          name="performed_at"
+          label={phone ? "When you called" : "When the confirmation arrived"}
+          initial="now"
+          required
+          errors={errorsOf(state, "performed_at")}
+        />
+        <SelectField
+          id={`${prefix}-outcome`}
+          name="outcome"
+          label="Outcome"
+          defaultValue=""
+          required
+          errors={errorsOf(state, "outcome")}
+        >
+          <option value="" disabled>
+            Choose the outcome
+          </option>
+          <option value="succeeded">
+            {phone
+              ? "Succeeded: the attorney answered and confirmed the request"
+              : "Succeeded: the attorney confirmed from the listed address"}
+          </option>
+          <option value="failed">Failed: not confirmed</option>
+        </SelectField>
+        <TextAreaField
+          id={`${prefix}-notes`}
+          name="notes"
+          label="Notes"
+          hint="What was said or confirmed. Do not paste document numbers or images."
+          rows={3}
+          maxLength={CHECK_NOTES_MAX}
+          required
+          errors={errorsOf(state, "notes")}
+        />
+        <Cluster>
+          <SubmitButton variant="secondary" disabled={pending}>
+            {phone
+              ? "Record the phone call-back"
+              : "Record the email confirmation"}
+          </SubmitButton>
+        </Cluster>
+      </Stack>
+    </form>
+  );
+}
+
+// The staff-assisted reset (owner decisions #40 and #52): the succeeded
+// phone call-back and the succeeded email confirmation it rests on (only
+// unused, succeeded checks are offered; the database checks again), the
+// policy reference followed and the reason, each required, and the
+// confirmation. The attorney's existing authenticators and sessions are
+// removed; the attorney must set up a new authenticator at their next
+// sign-in before anything that needs it.
+export function ResetAuthenticatorForm({
+  attorney,
+  phoneChecks,
+  emailChecks,
+}: {
+  readonly attorney: string;
+  readonly phoneChecks: readonly {
+    readonly id: string;
+    readonly label: string;
+  }[];
+  readonly emailChecks: readonly {
+    readonly id: string;
+    readonly label: string;
+  }[];
 }) {
   const [state, formAction, pending] = useConfigurationAction(
     resetAttorneyAuthenticatorAction,
@@ -227,33 +335,39 @@ export function ResetAuthenticatorForm({
         <Outcome state={state} />
         <input type="hidden" name="attorney" value={attorney} />
         <SelectField
-          id="reset-method"
-          name="method"
-          label="How you verified the attorney's identity"
-          hint="Only the identity checks your approved policy names are listed."
-          defaultValue=""
+          id="reset-phone-check"
+          name="phone_check"
+          label="Phone call-back to the bar record number"
+          defaultValue={phoneChecks.length === 1 ? phoneChecks[0].id : ""}
           required
-          errors={errorsOf(state, "method")}
+          errors={errorsOf(state, "phone_check")}
         >
           <option value="" disabled>
-            Choose the identity check used
+            Choose the succeeded call-back
           </option>
-          {methods.map((method) => (
-            <option key={method.id} value={method.id}>
-              {method.label}
+          {phoneChecks.map((check) => (
+            <option key={check.id} value={check.id}>
+              {check.label}
             </option>
           ))}
         </SelectField>
-        <TextAreaField
-          id="reset-notes"
-          name="verification_notes"
-          label="What you checked"
-          hint="For example which document or call confirmed the identity. Do not paste document numbers or images."
-          rows={3}
-          maxLength={RESET_NOTES_MAX}
+        <SelectField
+          id="reset-email-check"
+          name="email_check"
+          label="Confirmation through the bar record email address"
+          defaultValue={emailChecks.length === 1 ? emailChecks[0].id : ""}
           required
-          errors={errorsOf(state, "verification_notes")}
-        />
+          errors={errorsOf(state, "email_check")}
+        >
+          <option value="" disabled>
+            Choose the succeeded confirmation
+          </option>
+          {emailChecks.map((check) => (
+            <option key={check.id} value={check.id}>
+              {check.label}
+            </option>
+          ))}
+        </SelectField>
         <TextField
           id="reset-policy"
           name="policy_reference"

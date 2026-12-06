@@ -354,6 +354,8 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
       "deletePracticeAreaAction",
       "deleteJurisdictionAction",
       "resetAttorneyAuthenticatorAction",
+      // DEV-001 (release 6 pass 18d; owner decision #52): one identity check.
+      "recordAuthenticatorRecoveryCheckAction",
     ]);
     for (const name of exported) {
       const operation = name.replace(/Action$/, "");

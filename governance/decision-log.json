@@ -2264,6 +2264,33 @@
         "Owner decision #40, approved 2026-12-05 (as relayed in the pass 18c session brief): 'staff-assisted lost-authenticator recovery workflow. It must be appropriately permissioned, identity-verified under approved policy, audited, and require secure replacement enrollment. It must not create an MFA bypass.'"
       ],
       "expiry": null
+    },
+    {
+      "decision_id": "DEC-20261206-AUTHENTICATOR-RECOVERY-CHECKS",
+      "title": "Both independently sourced identity checks for staff-assisted authenticator recovery (owner decision #52, approved 2026-12-06; refines DEC-20261205-AUTHENTICATOR-RESET)",
+      "status": "accepted",
+      "scope": "The identity verification a staff-assisted lost-authenticator reset of an attorney requires in the DEV-001 program: which checks, what evidence, who may record them, and what happens when official contact information is unavailable. The reset's permission, its effect (factors removed, sessions ended, enrolment marker kept) and self-service recovery are unchanged.",
+      "decision": "A staff-assisted authenticator reset requires two independently sourced identity checks that both succeeded: a call-back to the attorney on the phone number listed in their official state bar record, and a confirmation received through the email address officially listed there. Each check is recorded once, never changed, with its evidence (the official record consulted, the contact used, when it was performed, its outcome and the staff member's notes), by a staff member holding reset_attorney_authenticator at aal2, and is audited; each reset names one succeeded check of each kind, a check is used by at most one reset, and a failed check of the attorney recorded after the named checks blocks the reset. A reset with one check, a failed check or no checks is refused in the database. An alternative verification process for an attorney whose official contact information is unavailable may only follow an approved security policy; none exists, so the alternative path is unavailable and refused. No weaker authentication bypass exists.",
+      "rationale": "Owner decision #52 (approved 2026-12-06): recovery of a lost authenticator must rest on independently sourced identity evidence, with restricted permissions and audit history, and must never become a weaker authentication bypass.",
+      "authority_refs": [
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "owner": "NatthanPrevot",
+      "reviewer": {
+        "identity": "Rosuno",
+        "status": "pending"
+      },
+      "created_at": "2026-12-06T19:36:00Z",
+      "updated_at": "2026-12-06T19:36:00Z",
+      "supersedes": [],
+      "impact": "Release 6 pass 18d: migration 20261217010000_dev_001_authenticator_recovery adds the never-changed record authenticator_recovery_checks, staff_record_authenticator_recovery_check and staff_reset_attorney_authenticator_checked (both checks required and succeeded, audited, marker kept), closes the earlier single-method staff_reset_attorney_authenticator (it now answers checks_required), lists the checks on the reset page's read with the alternative path marked unavailable ('Requires an approved alternative-recovery security policy'), and also refuses aal2 to an access token issued before the attorney's latest reset. Proven in apps/web/tests/dev-001-release6-pass18d-db-proof.mjs. An alternative-recovery security policy is a future owner decision.",
+      "evidence": [
+        "Owner decision #52, approved 2026-12-06 (as relayed in the pass 18d session): 'Approve both independently sourced identity checks for staff-assisted authenticator recovery: Call the attorney using the phone number listed in their official state bar record. Obtain confirmation through their officially listed email address. Require appropriate verification evidence, restricted administrative permissions and audit history. If official contact information is unavailable, preserve a secure alternative verification process subject to approved policy. Never allow a weaker authentication bypass.'",
+        "Owner decision #52, approved 2026-12-06 (as relayed in the pass 18d session): 'Both independently sourced identity checks must succeed for authenticator recovery. Any alternative recovery method must follow an approved security policy.'"
+      ],
+      "expiry": null
     }
   ]
 }

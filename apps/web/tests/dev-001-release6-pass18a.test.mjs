@@ -1014,7 +1014,9 @@ test("P18A-16. the application's half of M1, L1 and L2: every verified factor co
   );
   assert.ok(
     codeOf(read_("src/infrastructure/identity/authenticator-provider.ts")).includes(
-      "  enrolment: createEnrolmentRecorder(),\n});",
+      // DEV-001 (release 6 pass 18d): the reset cutoff port follows the
+      // enrolment recorder; both stay in the frozen trusted sources.
+      "  enrolment: createEnrolmentRecorder(),\n\n\n\n  resetCutoff: createResetCutoffReader(),\n});",
     ),
   );
   const schedule = flat(read_("app/attorney/schedule/actions.ts"));

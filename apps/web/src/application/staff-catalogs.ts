@@ -78,6 +78,9 @@ export const DELETE_JURISDICTION_OUTCOMES = Object.freeze([
   ...DELETE_AREA_OUTCOMES,
   "not_supported_state",
 ]);
+// DEV-001 release 6 (pass 18d; owner decision #52,
+// DEC-20261206-AUTHENTICATOR-RECOVERY-CHECKS): the reset names one succeeded
+// check of each kind (staff_reset_attorney_authenticator_checked).
 export const RESET_AUTHENTICATOR_OUTCOMES = Object.freeze([
   "created",
   "invalid",
@@ -86,10 +89,38 @@ export const RESET_AUTHENTICATOR_OUTCOMES = Object.freeze([
   "self_not_permitted",
   "staff_not_permitted",
   "account_not_active",
-  "method_not_available",
+  "checks_required",
+  "check_failed",
+  "check_already_used",
   "nothing_to_reset",
   "provider_unavailable",
 ]);
+// staff_record_authenticator_recovery_check's answers.
+export const RECORD_CHECK_OUTCOMES = Object.freeze([
+  "created",
+  "invalid",
+  "denied",
+  "alternative_policy_unavailable",
+  "not_found",
+  "self_not_permitted",
+  "staff_not_permitted",
+  "account_not_active",
+]);
+
+// The two independently sourced identity checks (owner decision #52), as the
+// database names them.
+export const RECOVERY_CHECK_KINDS = Object.freeze([
+  "bar_record_phone_callback",
+  "bar_record_email_confirmation",
+] as const);
+export type RecoveryCheckKind = (typeof RECOVERY_CHECK_KINDS)[number];
+export const CHECK_SOURCE_MAX = 500;
+export const CHECK_CONTACT_MAX = 320;
+export const CHECK_NOTES_MAX = 2000;
+// The alternative path's reason while no approved alternative-recovery
+// security policy exists (owner decision #52).
+export const ALTERNATIVE_RECOVERY_UNAVAILABLE =
+  "Requires an approved alternative-recovery security policy";
 
 // The database's own bounds (staff_jurisdiction_overview: 200;
 // staff_practice_area_library: 500; staff_practice_area_jurisdictions: 200).
@@ -97,7 +128,6 @@ export const OVERVIEW_BOUND = 200;
 export const LIBRARY_BOUND = 500;
 export const AREA_JURISDICTIONS_BOUND = 200;
 export const NAME_MAX = 120;
-export const RESET_NOTES_MAX = 2000;
 export const RESET_POLICY_MAX = 300;
 export const RESET_REASON_MAX = 2000;
 
@@ -146,10 +176,21 @@ export type CatalogWrites = {
   ) => Promise<CallAnswer>;
   readonly deletePracticeArea: (areaId: string) => Promise<CallAnswer>;
   readonly deleteJurisdiction: (jurisdictionId: string) => Promise<CallAnswer>;
+  // staff_record_authenticator_recovery_check (pass 18d)
+  readonly recordRecoveryCheck: (
+    attorneyId: string,
+    kind: RecoveryCheckKind,
+    contactSource: string,
+    contactUsed: string,
+    performedAt: string,
+    outcome: "succeeded" | "failed",
+    notes: string,
+  ) => Promise<CallAnswer>;
+  // staff_reset_attorney_authenticator_checked (pass 18d)
   readonly resetAuthenticator: (
     attorneyId: string,
-    methodId: string,
-    notes: string,
+    phoneCheckId: string,
+    emailCheckId: string,
     policyReference: string,
     reason: string,
   ) => Promise<CallAnswer>;
@@ -704,6 +745,20 @@ export type ResetRecord = {
   readonly factorsRemoved: number;
 };
 
+// A recorded identity check (owner decision #52); the staff member's notes
+// are never read back.
+export type RecoveryCheck = {
+  readonly id: string;
+  readonly kind: RecoveryCheckKind;
+  readonly outcome: "succeeded" | "failed";
+  readonly performedAt: string;
+  readonly recordedAt: string;
+  readonly source: string;
+  readonly contact: string;
+  readonly byYou: boolean;
+  readonly used: boolean;
+};
+
 export type AttorneyAuthenticator = {
   readonly attorneyId: string;
   readonly displayName: string | null;
@@ -716,10 +771,10 @@ export type AttorneyAuthenticator = {
   readonly isSelf: boolean;
   readonly isStaff: boolean;
   readonly resets: readonly ResetRecord[];
-  readonly methods: readonly {
-    readonly id: string;
-    readonly label: string;
-  }[];
+  readonly checks: readonly RecoveryCheck[];
+  // Always false until an approved alternative-recovery security policy
+  // exists.
+  readonly alternativeAvailable: boolean;
 };
 
 function readResetRecord(value: unknown): ResetRecord | null {
@@ -753,13 +808,46 @@ function readResetRecord(value: unknown): ResetRecord | null {
   return Object.freeze(record) as ResetRecord;
 }
 
-function readMethod(
-  value: unknown,
-): { readonly id: string; readonly label: string } | null {
-  const f = readExact(value, ["option_id", "label"]);
-  const id = f?.get("option_id");
-  const label = f?.get("label");
-  return isUuid(id) && isText(label, 80) ? Object.freeze({ id, label }) : null;
+function readRecoveryCheck(value: unknown): RecoveryCheck | null {
+  const f = readExact(value, [
+    "check_id",
+    "kind",
+    "outcome",
+    "performed_at",
+    "recorded_at",
+    "source",
+    "contact",
+    "by_you",
+    "used",
+  ]);
+  if (f === null) {
+    return null;
+  }
+  const check = {
+    id: f.get("check_id"),
+    kind: f.get("kind"),
+    outcome: f.get("outcome"),
+    performedAt: f.get("performed_at"),
+    recordedAt: f.get("recorded_at"),
+    source: f.get("source"),
+    contact: f.get("contact"),
+    byYou: f.get("by_you"),
+    used: f.get("used"),
+  };
+  if (
+    !isUuid(check.id) ||
+    !(RECOVERY_CHECK_KINDS as readonly unknown[]).includes(check.kind) ||
+    !(check.outcome === "succeeded" || check.outcome === "failed") ||
+    !isTimestamp(check.performedAt) ||
+    !isTimestamp(check.recordedAt) ||
+    !isText(check.source, CHECK_SOURCE_MAX) ||
+    !isText(check.contact, CHECK_CONTACT_MAX) ||
+    typeof check.byYou !== "boolean" ||
+    typeof check.used !== "boolean"
+  ) {
+    return null;
+  }
+  return Object.freeze(check) as RecoveryCheck;
 }
 
 export function readAttorneyAuthenticator(
@@ -777,7 +865,8 @@ export function readAttorneyAuthenticator(
     "is_self",
     "is_staff",
     "resets",
-    "methods",
+    "checks",
+    "alternative_available",
   ]);
   if (f === null) {
     return null;
@@ -786,7 +875,7 @@ export function readAttorneyAuthenticator(
   const hasVerified = f.get("has_verified_factor");
   const factorCount = f.get("factor_count");
   const resets = f.get("resets");
-  const methods = f.get("methods");
+  const checks = f.get("checks");
   if (
     f.get("attorney_id") !== attorneyId ||
     !(displayName === null || isText(displayName, 200)) ||
@@ -799,14 +888,15 @@ export function readAttorneyAuthenticator(
     typeof f.get("is_staff") !== "boolean" ||
     !Array.isArray(resets) ||
     resets.length > 20 ||
-    !Array.isArray(methods) ||
-    methods.length > 50
+    !Array.isArray(checks) ||
+    checks.length > 20 ||
+    f.get("alternative_available") !== false
   ) {
     return null;
   }
   const readResets = readRows(resets, readResetRecord);
-  const readMethods = readRows(methods, readMethod);
-  if (readResets === null || readMethods === null) {
+  const readChecks = readRows(checks, readRecoveryCheck);
+  if (readResets === null || readChecks === null) {
     return null;
   }
   return Object.freeze({
@@ -820,7 +910,8 @@ export function readAttorneyAuthenticator(
     isSelf: f.get("is_self") as boolean,
     isStaff: f.get("is_staff") as boolean,
     resets: readResets,
-    methods: readMethods,
+    checks: readChecks,
+    alternativeAvailable: false,
   });
 }
 
@@ -1243,9 +1334,96 @@ export async function deleteJurisdiction(
   });
 }
 
-// The reset: the attorney, the identity-verification method chosen, the
-// staff member's verification notes, the policy reference followed and the
-// reason, each required, and an explicit confirmation.
+// A UTC minute the local date-and-time field posts ("YYYY-MM-DDTHH:MM"), as
+// an instant, or null when malformed.
+const UTC_MINUTE = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):([0-5]\d)$/;
+
+function utcInstantOf(value: string | null): string | null {
+  const match = value === null ? null : UTC_MINUTE.exec(value);
+  if (match === null) {
+    return null;
+  }
+  const at = new Date(`${value}:00.000Z`);
+  return Number.isNaN(at.getTime()) ||
+    at.getUTCDate() !== Number(match[3]) ||
+    at.getUTCMonth() + 1 !== Number(match[2])
+    ? null
+    : at.toISOString();
+}
+
+// DEV-001 release 6 (pass 18d; owner decision #52): one identity check as
+// performed outside the platform: its kind (one of the two independently
+// sourced checks; the alternative path is unavailable without an approved
+// alternative-recovery security policy), the official record consulted,
+// the contact used, when it was performed (not in the future), its outcome
+// and the staff member's notes, each required.
+export async function recordAuthenticatorRecoveryCheck(
+  sources: CatalogSources,
+  formData: unknown,
+): Promise<ConfigurationActionState> {
+  return command(sources, RESET_CAPABILITY, formData, (form) => {
+    const attorneyId = single(form, "attorney");
+    if (!isUuid(attorneyId)) {
+      return UNAVAILABLE;
+    }
+    const kind = single(form, "check_kind");
+    const source = (single(form, "contact_source") ?? "").trim();
+    const contact = (single(form, "contact_used") ?? "").trim();
+    const performedAt = utcInstantOf(single(form, "performed_at"));
+    const outcome = single(form, "outcome");
+    const notes = (single(form, "notes") ?? "").trim();
+    const errors: Record<string, string> = {};
+    const knownKind = (RECOVERY_CHECK_KINDS as readonly unknown[]).includes(
+      kind,
+    );
+    if (!knownKind) {
+      errors.check_kind = "Choose which identity check you performed.";
+    }
+    if (!textWithin(source, CHECK_SOURCE_MAX)) {
+      errors.contact_source = `Official record consulted: 1 to ${CHECK_SOURCE_MAX} characters.`;
+    }
+    if (!textWithin(contact, CHECK_CONTACT_MAX)) {
+      errors.contact_used = `Contact used: 1 to ${CHECK_CONTACT_MAX} characters.`;
+    }
+    if (performedAt === null || Date.parse(performedAt) > Date.now()) {
+      errors.performed_at = "When it was performed: a time that has passed.";
+    }
+    if (!(outcome === "succeeded" || outcome === "failed")) {
+      errors.outcome = "Choose whether the check succeeded.";
+    }
+    if (!textWithin(notes, CHECK_NOTES_MAX)) {
+      errors.notes = `Notes: 1 to ${CHECK_NOTES_MAX} characters.`;
+    }
+    if (
+      Object.keys(errors).length > 0 ||
+      !knownKind ||
+      performedAt === null ||
+      !(outcome === "succeeded" || outcome === "failed")
+    ) {
+      return invalidFields(errors);
+    }
+    return (writes) =>
+      answered(
+        () =>
+          writes.recordRecoveryCheck(
+            attorneyId,
+            kind as RecoveryCheckKind,
+            source,
+            contact,
+            performedAt,
+            outcome,
+            notes,
+          ),
+        RECORD_CHECK_OUTCOMES,
+      );
+  });
+}
+
+// The reset (owner decision #52): the attorney, the succeeded phone
+// call-back and the succeeded email confirmation it rests on, the policy
+// reference followed and the reason, each required, and an explicit
+// confirmation. The database refuses one check, a failed check or a used
+// check.
 export async function resetAttorneyAuthenticator(
   sources: CatalogSources,
   formData: unknown,
@@ -1255,16 +1433,18 @@ export async function resetAttorneyAuthenticator(
     if (!isUuid(attorneyId)) {
       return UNAVAILABLE;
     }
-    const method = single(form, "method");
-    const notes = (single(form, "verification_notes") ?? "").trim();
+    const phone = single(form, "phone_check");
+    const email = single(form, "email_check");
     const policy = (single(form, "policy_reference") ?? "").trim();
     const reason = (single(form, "reason") ?? "").trim();
     const errors: Record<string, string> = {};
-    if (!isUuid(method)) {
-      errors.method = "Choose how the attorney's identity was verified.";
+    if (!isUuid(phone)) {
+      errors.phone_check =
+        "Choose the succeeded call-back to the official bar record phone number.";
     }
-    if (!textWithin(notes, RESET_NOTES_MAX)) {
-      errors.verification_notes = `Verification notes: 1 to ${RESET_NOTES_MAX} characters.`;
+    if (!isUuid(email)) {
+      errors.email_check =
+        "Choose the succeeded confirmation through the official bar record email address.";
     }
     if (!textWithin(policy, RESET_POLICY_MAX)) {
       errors.policy_reference = `Policy reference: 1 to ${RESET_POLICY_MAX} characters.`;
@@ -1276,13 +1456,13 @@ export async function resetAttorneyAuthenticator(
       errors.confirm =
         "Confirm that the attorney must set up a new authenticator.";
     }
-    if (Object.keys(errors).length > 0 || !isUuid(method)) {
+    if (Object.keys(errors).length > 0 || !isUuid(phone) || !isUuid(email)) {
       return invalidFields(errors);
     }
     return (writes) =>
       answered(
         () =>
-          writes.resetAuthenticator(attorneyId, method, notes, policy, reason),
+          writes.resetAuthenticator(attorneyId, phone, email, policy, reason),
         RESET_AUTHENTICATOR_OUTCOMES,
       );
   });

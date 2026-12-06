@@ -20,6 +20,7 @@ import {
   deleteJurisdiction,
   deletePracticeArea,
   renamePracticeArea,
+  recordAuthenticatorRecoveryCheck,
   renameSubcategory,
   resetAttorneyAuthenticator,
   type CatalogSources,
@@ -120,6 +121,20 @@ export async function resetAttorneyAuthenticatorAction(
   return run(
     "resetAttorneyAuthenticator",
     resetAttorneyAuthenticator,
+    "attorneys",
+    formData,
+  );
+}
+
+// DEV-001 release 6 (pass 18d; owner decision #52): one identity check of
+// the two a reset needs.
+export async function recordAuthenticatorRecoveryCheckAction(
+  _previous: ConfigurationActionState,
+  formData: FormData,
+): Promise<ConfigurationActionState> {
+  return run(
+    "recordAuthenticatorRecoveryCheck",
+    recordAuthenticatorRecoveryCheck,
     "attorneys",
     formData,
   );

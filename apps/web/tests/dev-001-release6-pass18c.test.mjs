@@ -160,7 +160,23 @@ const authenticatorDocument = (overrides = {}) => ({
   is_self: false,
   is_staff: false,
   resets: [],
-  methods: [{ option_id: ID(4), label: "Synthetic video call" }],
+  // DEV-001 (release 6 pass 18d; owner decision #52): the reset page's read
+  // lists the recorded identity checks and the alternative path's state in
+  // place of the method list.
+  checks: [
+    {
+      check_id: ID(4),
+      kind: "bar_record_phone_callback",
+      outcome: "succeeded",
+      performed_at: AT,
+      recorded_at: AT,
+      source: "Synthetic state bar record",
+      contact: "+1 555 0100",
+      by_you: true,
+      used: false,
+    },
+  ],
+  alternative_available: false,
   ...overrides,
 });
 
@@ -299,9 +315,21 @@ test("P18C-2. a library area, an area's reference and the management document ar
 test("P18C-3. the reset page's facts are read strictly for the attorney named", () => {
   const facts = readAttorneyAuthenticator(authenticatorDocument(), ID(3));
   assert.ok(facts !== null);
-  assert.deepEqual(facts.methods, [
-    { id: ID(4), label: "Synthetic video call" },
+  // DEV-001 (release 6 pass 18d): the checks in place of the methods.
+  assert.deepEqual(facts.checks, [
+    {
+      id: ID(4),
+      kind: "bar_record_phone_callback",
+      outcome: "succeeded",
+      performedAt: AT,
+      recordedAt: AT,
+      source: "Synthetic state bar record",
+      contact: "+1 555 0100",
+      byYou: true,
+      used: false,
+    },
   ]);
+  assert.equal(facts.alternativeAvailable, false);
   assert.equal(readAttorneyAuthenticator(authenticatorDocument(), ID(9)), null);
   assert.ok(
     readAttorneyAuthenticator(
@@ -312,7 +340,14 @@ test("P18C-3. the reset page's facts are read strictly for the attorney named", 
   for (const bad of [
     { factor_count: -1 },
     { is_self: "no" },
-    { methods: [{ option_id: "x", label: "Call" }] },
+    // DEV-001 (release 6 pass 18d): a malformed check, an unknown kind, an
+    // unknown outcome, notes read back, or an alternative path offered.
+    { checks: [{ ...authenticatorDocument().checks[0], check_id: "x" }] },
+    { checks: [{ ...authenticatorDocument().checks[0], kind: "sms_code" }] },
+    { checks: [{ ...authenticatorDocument().checks[0], outcome: "maybe" }] },
+    { checks: [{ ...authenticatorDocument().checks[0], notes: "n" }] },
+    { alternative_available: true },
+    { methods: [] },
     {
       resets: [
         {
@@ -660,12 +695,15 @@ test("P18C-6. each catalog command checks its form, then the capability, then se
   assert.equal(DELETE_AREA_OUTCOMES.includes("not_supported_state"), false);
 });
 
-test("P18C-7. the reset needs the method, what was checked, the policy reference, a reason and the confirmation, and only its own capability", async () => {
+// DEV-001 (release 6 pass 18d; owner decision #52): the reset names the
+// succeeded phone call-back and email confirmation in place of one method
+// and its notes; the checks' own form is proven in pass 18d's tests.
+test("P18C-7. the reset needs both identity checks, the policy reference, a reason and the confirmation, and only its own capability", async () => {
   const { w, admin, plain } = catalogWorld();
   const complete = {
     attorney: ID(3),
-    method: ID(4),
-    verification_notes: " Video call against the licence photo ",
+    phone_check: ID(4),
+    email_check: ID(6),
     policy_reference: "Synthetic policy §2",
     reason: "Lost phone",
     confirm: "reset",
@@ -679,7 +717,7 @@ test("P18C-7. the reset needs the method, what was checked, the policy reference
         "resetAuthenticator",
         ID(3),
         ID(4),
-        "Video call against the licence photo",
+        ID(6),
         "Synthetic policy §2",
         "Lost phone",
       ],
@@ -694,16 +732,17 @@ test("P18C-7. the reset needs the method, what was checked, the policy reference
     assert.equal(state.status, "invalid");
     assert.deepEqual(Object.keys(state.fieldErrors).sort(), [
       "confirm",
-      "method",
+      "email_check",
+      "phone_check",
       "policy_reference",
       "reason",
-      "verification_notes",
     ]);
     for (const [field, value] of [
       ["confirm", "delete"],
       ["policy_reference", "   "],
-      ["verification_notes", "x".repeat(2001)],
-      ["method", "video"],
+      ["reason", "x".repeat(2001)],
+      ["phone_check", "video"],
+      ["email_check", ""],
     ]) {
       const other = await resetAttorneyAuthenticator(
         sources,
@@ -802,7 +841,8 @@ test("P18C-9. the adapters call each staff function with its named arguments onl
   const client = {
     rpc: async (name, args) => {
       log.push(args === undefined ? [name] : [name, args]);
-      if (name === "staff_reset_attorney_authenticator") {
+      // DEV-001 (release 6 pass 18d): the checked reset.
+      if (name === "staff_reset_attorney_authenticator_checked") {
         return {
           data: [{ outcome: "created", reset_id: ID(8) }],
           error: null,
@@ -853,7 +893,7 @@ test("P18C-9. the adapters call each staff function with its named arguments onl
   await writes.deletePracticeArea(ID(2));
   await writes.deleteJurisdiction(ID(1));
   assert.deepEqual(
-    await writes.resetAuthenticator(ID(3), ID(4), "Notes", "Policy", "Reason"),
+    await writes.resetAuthenticator(ID(3), ID(4), ID(6), "Policy", "Reason"),
     { kind: "answer", outcome: "created", value: ID(8) },
   );
   assert.deepEqual(log, [
@@ -878,11 +918,11 @@ test("P18C-9. the adapters call each staff function with its named arguments onl
     ["staff_delete_practice_area", { p_practice_area_id: ID(2) }],
     ["staff_delete_jurisdiction", { p_jurisdiction_id: ID(1) }],
     [
-      "staff_reset_attorney_authenticator",
+      "staff_reset_attorney_authenticator_checked",
       {
         p_attorney_id: ID(3),
-        p_method_option_id: ID(4),
-        p_verification_notes: "Notes",
+        p_phone_check_id: ID(4),
+        p_email_check_id: ID(6),
         p_policy_reference: "Policy",
         p_reason: "Reason",
       },
@@ -933,9 +973,17 @@ test("P18C-10. the pages use the shared parts: no inline style, no raw markup, a
     );
   }
   const forms = codeOf(read("app/staff/catalog-forms.tsx"));
+  // DEV-001 (release 6 pass 18d; owner decision #52): the two checks' fields
+  // in place of the method and its notes.
   for (const field of [
-    'name="method"',
-    'name="verification_notes"',
+    'name="phone_check"',
+    'name="email_check"',
+    'name="check_kind"',
+    'name="contact_source"',
+    'name="contact_used"',
+    'name="performed_at"',
+    'name="outcome"',
+    'name="notes"',
     'name="policy_reference"',
     'name="reason"',
     'name="confirm"',
@@ -949,7 +997,9 @@ test("P18C-10. the pages use the shared parts: no inline style, no raw markup, a
     read("app/staff/attorneys/[attorney]/authenticator/page.tsx"),
   );
   assert.ok(reset.includes("It never turns two-step sign-in off."));
-  assert.ok(reset.includes("{RESET_METHOD_NONE}"));
+  // DEV-001 (release 6 pass 18d): the alternative path's reason in place of
+  // the empty method list's.
+  assert.ok(reset.includes("{ALTERNATIVE_RECOVERY_UNAVAILABLE}."));
   const security = codeOf(read("app/account/security/page.tsx"));
   assert.ok(
     security.includes('const RESET_TITLE = "Set up your new authenticator";'),

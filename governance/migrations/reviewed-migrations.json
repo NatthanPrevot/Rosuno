@@ -3148,6 +3148,98 @@
       "drift_check": "clean",
       "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may drop staff_reset_attorney_authenticator, staff_attorney_authenticator and account_authenticator_reset_notice, restore the 20261213020000 bodies of credential_type_options, staff_credential_type_options and staff_create_credential_type_option and the two-kind list (after retiring any identity-verification method), and leave the capability row ungranted; the relation authenticator_resets, the resets recorded and their audit events stay as recorded, and no recorded enrolment marker is affected. This migration, every earlier migration and the migration history stay byte-identical.",
       "depends_on": ["20261216020000_dev_001_catalog_management"]
+    },
+    {
+      "migration_id": "20261217010000_dev_001_authenticator_recovery",
+      "migration_kind": "product",
+      "sequence": 116,
+      "artifact_path": "supabase/migrations/20261217010000_dev_001_authenticator_recovery.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "FINANCIAL-PROVENANCE-PHYSICAL-CORRECTION-FP-1-LOCKED",
+        "PAYMENT-ENGAGEMENT-MATRIX-V0.2-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": [
+        "DEC-20261125-DEV-001-ENGINEERING-PROGRAM",
+        "DEC-20261201-MFA-ACTIVATION",
+        "DEC-20261205-AUTHENTICATOR-RESET",
+        "DEC-20261206-AUTHENTICATOR-RECOVERY-CHECKS"
+      ],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the 20261118030000 body of current_session_aal2 (without the reset cutoff), drop session_predates_authenticator_reset, account_session_reset_cutoff_met, staff_record_authenticator_recovery_check and staff_reset_attorney_authenticator_checked, and restore the 20261216030000 bodies of staff_reset_attorney_authenticator and staff_attorney_authenticator; the relation authenticator_recovery_checks, the checks recorded, the reset columns phone_check_id and email_check_id and their audit events stay as recorded (a restored single-method reset would need an approved decision that replaces owner decision #52). This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261216030000_dev_001_authenticator_reset"]
+    },
+    {
+      "migration_id": "20261217020000_dev_001_open_marketplace_choices",
+      "migration_kind": "product",
+      "sequence": 117,
+      "artifact_path": "supabase/migrations/20261217020000_dev_001_open_marketplace_choices.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "FINANCIAL-PROVENANCE-PHYSICAL-CORRECTION-FP-1-LOCKED",
+        "PAYMENT-ENGAGEMENT-MATRIX-V0.2-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": [
+        "DEC-20261125-DEV-001-ENGINEERING-PROGRAM",
+        "DEC-20261205-REFERENCE-CATALOGS"
+      ],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the 20261121020000 body of public_discovery_filters and the 20261115140653 body (search_path of 20261127160000) of client_intake_jurisdictions; nothing is recorded by this migration. This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261217010000_dev_001_authenticator_recovery"]
+    },
+    {
+      "migration_id": "20261217030000_dev_001_finance_refund_lifecycle",
+      "migration_kind": "product",
+      "sequence": 118,
+      "artifact_path": "supabase/migrations/20261217030000_dev_001_finance_refund_lifecycle.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "FINANCIAL-PROVENANCE-PHYSICAL-CORRECTION-FP-1-LOCKED",
+        "PAYMENT-ENGAGEMENT-MATRIX-V0.2-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may drop the reads staff_finance_refund_requests and staff_finance_refunds; nothing is recorded by this migration and no money path is changed. This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261217020000_dev_001_open_marketplace_choices"]
     }
   ]
 }

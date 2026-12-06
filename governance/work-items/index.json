@@ -2968,6 +2968,9 @@
         "Migration 20261216010000_dev_001_reference_catalogs: the owner-directed reference catalogs (release 6, pass 18c; DEC-20261205-REFERENCE-CATALOGS): the 50 US states and the District of Columbia inserted as unsupported jurisdictions (USPS codes) and a practice-area library of 45 areas with their specializations inserted active (selectable in the catalog only: listing under an area still needs a per-attorney, per-jurisdiction authorisation), each only where its code is absent (existing rows unchanged, a re-run inserts nothing); no lifecycle change, launch authorization, gate, Regulatory Mode, policy, fee, authorisation, home page copy or audit row is written, with its disposable-database proof apps/web/tests/dev-001-release6-pass18c-db-proof.mjs.",
         "Migration 20261216020000_dev_001_catalog_management: the staff management of the reference catalogs (release 6, pass 18c; DEC-20261205-REFERENCE-CATALOGS): the reads staff_jurisdiction_overview, staff_jurisdiction_management (the selector's outcome per applicable policy, values only for manage_policy_configuration holders), staff_practice_area_library, staff_practice_area_jurisdictions and staff_catalog_references (the dependency summary), and the audited commands staff_rename_practice_area, staff_rename_practice_area_subcategory, staff_delete_practice_area and staff_delete_jurisdiction (only when nothing references the row; a referenced row is retired instead through the existing deactivation or lifecycle change), each security definer at aal2 under the jurisdiction configuration capabilities, proven in apps/web/tests/dev-001-release6-pass18c-db-proof.mjs.",
         "Migration 20261216030000_dev_001_authenticator_reset: the staff-assisted lost-authenticator reset (release 6, pass 18c; owner decision #40, DEC-20261205-AUTHENTICATOR-RESET, within DEC-20261201-MFA-ACTIVATION): the capability reset_attorney_authenticator (granted only by the owner's capability administration), a staff-configured identity-verification method list (nothing seeded), the never-changed record authenticator_resets, staff_reset_attorney_authenticator (aal2; method, notes, policy reference and reason required; never the caller's own or a staff account; removes the attorney's factors and ends their sessions; audited; users.mfa_enrolled_at kept, so only a newly enrolled and verified factor restores access), staff_attorney_authenticator and account_authenticator_reset_notice, proven in apps/web/tests/dev-001-release6-pass18c-db-proof.mjs.",
+        "Migration 20261217010000_dev_001_authenticator_recovery: staff-assisted authenticator recovery with both independently sourced identity checks (release 6, pass 18d; owner decision #52, DEC-20261206-AUTHENTICATOR-RECOVERY-CHECKS, refining DEC-20261205-AUTHENTICATOR-RESET): the never-changed record authenticator_recovery_checks (a call-back to the phone number in the official state bar record and a confirmation through the officially listed email address, each with its evidence, recorded by a holder of reset_attorney_authenticator at aal2 and audited), staff_reset_attorney_authenticator_checked (both checks named, succeeded, unused and not followed by a failed check; otherwise refused), the earlier single-method reset closed, the alternative path unavailable without an approved alternative-recovery security policy, and the session cutoff (current_session_aal2 refuses an access token issued before the attorney's latest reset; account_session_reset_cutoff_met for the application gate), proven in apps/web/tests/dev-001-release6-pass18d-db-proof.mjs.",
+        "Migration 20261217020000_dev_001_open_marketplace_choices: the public practice-area filter lists only areas with a listed, eligible attorney, and a client's matter jurisdictions only the jurisdictions open for booking (release 6, pass 18d; within DEC-20261205-REFERENCE-CATALOGS), proven in apps/web/tests/dev-001-release6-pass18d-db-proof.mjs.",
+        "Migration 20261217030000_dev_001_finance_refund_lifecycle: the finance staff refund reads staff_finance_refund_requests and staff_finance_refunds (each refund request's recorded outcome: confirmed, refused, pending or unresolved; manage_financial_operations at aal2; reads only, no money path changed) (release 6, pass 18d), proven in apps/web/tests/dev-001-release6-pass18d-db-proof.mjs.",
         "Fact records allowed under a grant: this work item, its decision, unapplied register rows and readiness items."
       ],
       "out_of_scope": [
@@ -2996,7 +2999,8 @@
         "DEC-20261125-DEV-001-ENGINEERING-PROGRAM",
         "DEC-20261201-MFA-ACTIVATION",
         "DEC-20261205-REFERENCE-CATALOGS",
-        "DEC-20261205-AUTHENTICATOR-RESET"
+        "DEC-20261205-AUTHENTICATOR-RESET",
+        "DEC-20261206-AUTHENTICATOR-RECOVERY-CHECKS"
       ],
       "dependencies": ["WI-P2-927-GOVERNANCE-MODERNIZATION-CONTROL"],
       "acceptance_criteria": [
@@ -3058,7 +3062,10 @@
         "20261215010000_dev_001_booking_flow_reads",
         "20261216010000_dev_001_reference_catalogs",
         "20261216020000_dev_001_catalog_management",
-        "20261216030000_dev_001_authenticator_reset"
+        "20261216030000_dev_001_authenticator_reset",
+        "20261217010000_dev_001_authenticator_recovery",
+        "20261217020000_dev_001_open_marketplace_choices",
+        "20261217030000_dev_001_finance_refund_lifecycle"
       ],
       "rollback_reference": "Forward-only: a defect is corrected by a further DEV-001 change, a migration by a separately authorized forward corrective migration. The owner revokes the program by setting DEV-001 or the activation to revoked on rosuno-grants.",
       "created_at": "2026-11-25T06:19:41Z",

@@ -561,6 +561,12 @@ export const REFUSAL_REASONS = Object.freeze([
   "method_not_available",
   "nothing_to_reset",
   "provider_unavailable",
+  // DEV-001 release 6 (pass 18d; owner decision #52): the two identity
+  // checks.
+  "checks_required",
+  "check_failed",
+  "check_already_used",
+  "alternative_policy_unavailable",
 ] as const);
 export type RefusalReason = (typeof REFUSAL_REASONS)[number];
 

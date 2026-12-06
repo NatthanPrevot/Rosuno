@@ -1,13 +1,18 @@
 // The staff-assisted lost-authenticator reset of one attorney (DEV-001
-// release 6, pass 18c; owner decision #40, DEC-20261205-AUTHENTICATOR-RESET).
+// release 6, pass 18c; owner decision #40, DEC-20261205-AUTHENTICATOR-RESET;
+// pass 18d: owner decision #52, DEC-20261206-AUTHENTICATOR-RECOVERY-CHECKS).
 //
 // Rendered on the server for every request. The step-up gate comes first
 // (aal2); access then needs the global reset_attorney_authenticator grant
 // (the database decides again, and the read answers nothing for anyone
-// else). The page shows whether the attorney has an authenticator, the
-// previous resets, and the form: the approved identity check staff used
-// (only the checks staff configured under Jurisdictions are offered), what
-// they checked, the policy reference and the reason, with a confirmation.
+// else). The page shows whether the attorney has an authenticator, the two
+// independently sourced identity checks (a call-back to the phone number in
+// the official state bar record, and a confirmation through the email
+// address officially listed there), each recorded with its evidence, the
+// alternative path (unavailable until an approved alternative-recovery
+// security policy exists), the previous resets, and the reset form, offered
+// only once both checks succeeded: the two checks, the policy reference and
+// the reason, with a confirmation.
 // The reset removes the attorney's authenticators and sessions and records
 // all of it; the account's enrolment marker is kept, so the attorney must
 // set up a new authenticator before anything that needs two-step sign-in
@@ -18,10 +23,16 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
-import { resolveAttorneyAuthenticator } from "../../../../../src/application/staff-catalogs.ts";
+import {
+  ALTERNATIVE_RECOVERY_UNAVAILABLE,
+  resolveAttorneyAuthenticator,
+  type RecoveryCheck,
+} from "../../../../../src/application/staff-catalogs.ts";
 import { STAFF_CATALOG_SOURCES } from "../../../../../src/infrastructure/staff/staff-catalogs-adapter.ts";
-import { RESET_METHOD_NONE } from "../../../../../src/presentation/catalog-labels.ts";
-import { Alert } from "../../../../../src/presentation/design-system.tsx";
+import {
+  Alert,
+  Button,
+} from "../../../../../src/presentation/design-system.tsx";
 import {
   LocalTime,
   LocalZoneLabel,
@@ -39,7 +50,10 @@ import {
   RecordPanel,
 } from "../../../../../src/presentation/staff-workspace.tsx";
 import { requireSteppedUp } from "../../../../account/gate.ts";
-import { ResetAuthenticatorForm } from "../../../catalog-forms.tsx";
+import {
+  RecordRecoveryCheckForm,
+  ResetAuthenticatorForm,
+} from "../../../catalog-forms.tsx";
 import { refusalPage } from "../../../frame.tsx";
 
 export const metadata: Metadata = {
@@ -60,6 +74,47 @@ function authenticatorText(
   return hasVerifiedFactor
     ? `Set up (${factorCount} ${factorCount === 1 ? "authenticator" : "authenticators"})`
     : "Set-up started but not finished";
+}
+
+const CHECK_NAMES = Object.freeze({
+  bar_record_phone_callback: "Phone call-back to the bar record number",
+  bar_record_email_confirmation: "Confirmation through the bar record email",
+});
+
+// A choice's text: the select cannot show the viewer's own time zone, so it
+// names UTC.
+function utcText(at: string): string {
+  return `${new Intl.DateTimeFormat("en-US", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "UTC",
+  }).format(new Date(at))} UTC`;
+}
+
+// The checks a reset may still name: succeeded, unused, and recorded after
+// the attorney's latest failed check (the database checks all of it again).
+function usableChecks(
+  checks: readonly RecoveryCheck[],
+  kind: RecoveryCheck["kind"],
+): readonly { readonly id: string; readonly label: string }[] {
+  const lastFailure = checks
+    .filter((check) => check.outcome === "failed")
+    .reduce(
+      (latest, check) => Math.max(latest, Date.parse(check.recordedAt)),
+      0,
+    );
+  return checks
+    .filter(
+      (check) =>
+        check.kind === kind &&
+        check.outcome === "succeeded" &&
+        !check.used &&
+        Date.parse(check.recordedAt) > lastFailure,
+    )
+    .map((check) => ({
+      id: check.id,
+      label: `${check.contact} · ${utcText(check.performedAt)}${check.byYou ? " · by you" : ""}`,
+    }));
 }
 
 export default async function AuthenticatorResetPage({
@@ -97,6 +152,11 @@ export default async function AuthenticatorResetPage({
         : facts.factorCount === 0
           ? "The attorney has no authenticator to remove. At their next sign-in they are asked to set one up."
           : null;
+  const phoneChecks = usableChecks(facts.checks, "bar_record_phone_callback");
+  const emailChecks = usableChecks(
+    facts.checks,
+    "bar_record_email_confirmation",
+  );
   return (
     <RecordPanel
       titleId="staff-configuration-title"
@@ -115,11 +175,14 @@ export default async function AuthenticatorResetPage({
       <Block title="Before you start">
         <Note>
           Use this only when the attorney has lost access to their authenticator
-          app. Verify their identity first, using one of the approved identity
-          checks, outside the platform. The reset signs the attorney out
-          everywhere and removes their authenticators; they keep their account
-          and must set up a new authenticator before they can use anything that
-          needs two-step sign-in. It never turns two-step sign-in off.
+          app. A reset needs two independent identity checks that both
+          succeeded: call the attorney back on the phone number listed in their
+          official state bar record, and get their confirmation through the
+          email address officially listed there. Record each check below. The
+          reset signs the attorney out everywhere and removes their
+          authenticators; they keep their account and must set up a new
+          authenticator before they can use anything that needs two-step
+          sign-in. It never turns two-step sign-in off.
         </Note>
       </Block>
       <Block title="Sign-in security">
@@ -143,24 +206,119 @@ export default async function AuthenticatorResetPage({
           ]}
         />
       </Block>
-      <Block title="Reset">
-        {blocked !== null ? (
+      {blocked !== null ? (
+        <Block title="Reset">
           <Alert tone="information" title="No reset is offered" role="status">
             {blocked}
           </Alert>
-        ) : facts.methods.length === 0 ? (
-          <Alert
-            tone="warning"
-            title="No approved identity check"
-            role="status"
-          >
-            {RESET_METHOD_NONE}
-          </Alert>
+        </Block>
+      ) : (
+        <>
+          <Block title="Check 1 · Phone call-back">
+            <Note>
+              Find the phone number in the attorney&apos;s official state bar
+              record (not a number they gave you), call them, and confirm the
+              request with them.
+            </Note>
+            {phoneChecks.length > 0 ? (
+              <Alert tone="success" title="Call-back recorded" role="status">
+                A succeeded call-back is ready for the reset. Record another
+                only if you performed one again.
+              </Alert>
+            ) : null}
+            <RecordRecoveryCheckForm
+              attorney={facts.attorneyId}
+              kind="bar_record_phone_callback"
+            />
+          </Block>
+          <Block title="Check 2 · Email confirmation">
+            <Note>
+              Write to the email address listed in the official state bar record
+              (not an address they gave you) and record the attorney&apos;s
+              confirmation from it.
+            </Note>
+            {emailChecks.length > 0 ? (
+              <Alert tone="success" title="Confirmation recorded" role="status">
+                A succeeded confirmation is ready for the reset. Record another
+                only if you performed one again.
+              </Alert>
+            ) : null}
+            <RecordRecoveryCheckForm
+              attorney={facts.attorneyId}
+              kind="bar_record_email_confirmation"
+            />
+          </Block>
+          <Block title="Alternative verification">
+            <Note>
+              When official contact information is unavailable, an alternative
+              identity verification may only follow an approved security policy.
+            </Note>
+            <Button
+              variant="secondary"
+              disabled
+              aria-describedby="alternative-recovery-reason"
+            >
+              Use an alternative verification
+            </Button>
+            <p className="st-emd" id="alternative-recovery-reason">
+              {ALTERNATIVE_RECOVERY_UNAVAILABLE}.
+            </p>
+          </Block>
+          <Block title="Reset">
+            {phoneChecks.length === 0 || emailChecks.length === 0 ? (
+              <>
+                <Button
+                  variant="primary"
+                  disabled
+                  aria-describedby="reset-disabled-reason"
+                >
+                  Reset the authenticator
+                </Button>
+                <p className="st-emd" id="reset-disabled-reason">
+                  {phoneChecks.length === 0 && emailChecks.length === 0
+                    ? "Record a succeeded phone call-back and a succeeded email confirmation first."
+                    : phoneChecks.length === 0
+                      ? "Record a succeeded phone call-back first."
+                      : "Record a succeeded email confirmation first."}
+                </p>
+              </>
+            ) : (
+              <ResetAuthenticatorForm
+                attorney={facts.attorneyId}
+                phoneChecks={phoneChecks}
+                emailChecks={emailChecks}
+              />
+            )}
+          </Block>
+        </>
+      )}
+      <Block title="Identity checks recorded">
+        {facts.checks.length === 0 ? (
+          <p className="st-emd">
+            No identity check is recorded for this attorney.
+          </p>
         ) : (
-          <ResetAuthenticatorForm
-            attorney={facts.attorneyId}
-            methods={facts.methods}
-          />
+          <ItemList label="Identity checks recorded">
+            {facts.checks.map((check) => (
+              <ItemRow
+                key={check.id}
+                title={CHECK_NAMES[check.kind]}
+                status={
+                  check.outcome === "succeeded"
+                    ? { tone: "success", label: "Succeeded" }
+                    : { tone: "error", label: "Failed" }
+                }
+                detail={
+                  <>
+                    <LocalTime at={check.performedAt} /> · {check.contact} ·{" "}
+                    {check.source}
+                    {check.used ? " · used for a reset" : ""}
+                    {check.byYou ? " · by you" : ""}
+                  </>
+                }
+              />
+            ))}
+          </ItemList>
         )}
       </Block>
       <Block title="Previous resets">
@@ -172,7 +330,7 @@ export default async function AuthenticatorResetPage({
               <ItemRow
                 key={reset.id}
                 title={<LocalTime at={reset.at} />}
-                detail={`Identity check: ${reset.method} · ${reset.factorsRemoved} ${
+                detail={`Identity verification: ${reset.method} · ${reset.factorsRemoved} ${
                   reset.factorsRemoved === 1
                     ? "authenticator removed"
                     : "authenticators removed"
@@ -190,6 +348,9 @@ export default async function AuthenticatorResetPage({
             ["Account state", facts.accountState],
             ...facts.resets.map(
               (reset) => [`Reset ${reset.at}`, reset.id] as const,
+            ),
+            ...facts.checks.map(
+              (check) => [`Check ${check.recordedAt}`, check.id] as const,
             ),
           ]}
         />

@@ -515,6 +515,23 @@ const REASON_MESSAGES: Readonly<
     title: "Sign-in service unavailable",
     body: "The sign-in service's authenticators could not be changed from here, so nothing was saved or recorded. Try again later.",
   },
+  // DEV-001 release 6 (pass 18d; owner decision #52).
+  checks_required: {
+    title: "Both identity checks are needed",
+    body: "A reset needs a succeeded call-back to the phone number in the official bar record and a succeeded confirmation through the officially listed email address, both for this attorney. Nothing was saved.",
+  },
+  check_failed: {
+    title: "An identity check failed",
+    body: "A chosen check failed, or a check of this attorney failed after the ones chosen. Perform both checks again before a reset. Nothing was saved.",
+  },
+  check_already_used: {
+    title: "Check already used",
+    body: "Each identity check supports one reset only. Perform both checks again. Nothing was saved.",
+  },
+  alternative_policy_unavailable: {
+    title: "No alternative recovery is approved",
+    body: "An alternative identity verification requires an approved alternative-recovery security policy, and none exists. Nothing was saved.",
+  },
 });
 
 export type OutcomeMessage = {

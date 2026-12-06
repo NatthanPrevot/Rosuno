@@ -4050,6 +4050,10 @@ const RPC_OCCURRENCES = Object.freeze({
   // enrolment record, asked only once a session is verified with a second
   // factor (account_record_mfa_enrolment; no argument).
   ["src/infrastructure/identity/enrolment-recorder.ts"]: 1,
+  // DEV-001 release 6 (pass 18d, 20261217010000): the reset cutoff read,
+  // asked only once a session is verified with a second factor
+  // (account_session_reset_cutoff_met; no argument).
+  ["src/infrastructure/identity/reset-cutoff-source.ts"]: 1,
   // DEV-001 release 6 (pass 18a, 20261214010000): the attorney's own
   // activation read and Go live / Pause command (no identity argument),
   // pinned by name below.

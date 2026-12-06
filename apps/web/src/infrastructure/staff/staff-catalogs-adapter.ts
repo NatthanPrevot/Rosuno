@@ -1,6 +1,7 @@
 // Server-only adapter of the reference catalogs' staff management and the
 // authenticator reset (DEV-001 release 6, pass 18c; migrations
-// 20261216020000 and 20261216030000).
+// 20261216020000 and 20261216030000; pass 18d, 20261217010000: the reset
+// rests on two recorded identity checks, owner decision #52).
 //
 // Builds, for one request, the ports of src/application/staff-catalogs.ts:
 // each read and each command is one staff function called through the
@@ -23,9 +24,11 @@ import {
   DELETE_AREA_OUTCOMES,
   DELETE_JURISDICTION_OUTCOMES,
   RENAME_AREA_OUTCOMES,
+  RECORD_CHECK_OUTCOMES,
   RENAME_SUBCATEGORY_OUTCOMES,
   RESET_AUTHENTICATOR_OUTCOMES,
   REFERENCE_KINDS,
+  type RecoveryCheckKind,
   type CatalogReads,
   type CatalogSources,
   type CatalogWrites,
@@ -178,19 +181,46 @@ export function createCatalogWrites(
             }),
           (result) => textAnswerOf(result, DELETE_JURISDICTION_OUTCOMES),
         ),
+      // DEV-001 release 6 (pass 18d; owner decision #52): one identity
+      // check, then the reset that names both.
+      recordRecoveryCheck: (
+        attorneyId: string,
+        kind: RecoveryCheckKind,
+        contactSource: string,
+        contactUsed: string,
+        performedAt: string,
+        outcome: "succeeded" | "failed",
+        notes: string,
+      ) =>
+        isTimestamp(performedAt)
+          ? call(
+              () =>
+                client.rpc("staff_record_authenticator_recovery_check", {
+                  p_attorney_id: attorneyId,
+                  p_check_kind: kind,
+                  p_contact_source: contactSource,
+                  p_contact_used: contactUsed,
+                  p_performed_at: performedAt,
+                  p_outcome: outcome,
+                  p_notes: notes,
+                }),
+              (result) =>
+                rowAnswerOf(result, RECORD_CHECK_OUTCOMES, "check_id"),
+            )
+          : Promise.resolve(UNKNOWN),
       resetAuthenticator: (
         attorneyId: string,
-        methodId: string,
-        notes: string,
+        phoneCheckId: string,
+        emailCheckId: string,
         policyReference: string,
         reason: string,
       ) =>
         call(
           () =>
-            client.rpc("staff_reset_attorney_authenticator", {
+            client.rpc("staff_reset_attorney_authenticator_checked", {
               p_attorney_id: attorneyId,
-              p_method_option_id: methodId,
-              p_verification_notes: notes,
+              p_phone_check_id: phoneCheckId,
+              p_email_check_id: emailCheckId,
               p_policy_reference: policyReference,
               p_reason: reason,
             }),

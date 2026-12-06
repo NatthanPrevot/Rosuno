@@ -57,6 +57,7 @@ import {
   type RequestClientSource,
 } from "../professional/professional-request-client.ts";
 import { createEnrolmentRecorder } from "./enrolment-recorder.ts";
+import { createResetCutoffReader } from "./reset-cutoff-source.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "./server-session-source.ts";
 
 const CALL_FAILED = "auth_mfa.call_failed";
@@ -479,6 +480,10 @@ export const STEP_UP_SOURCES: StepUpSources = Object.freeze({
   // talks to Auth only), asked on every verified attorney gate pass while
   // the marker is absent.
   enrolment: createEnrolmentRecorder(),
+  // DEV-001 release 6 (pass 18d; owner decision #40): the database's reset
+  // cutoff for this request's session (its own adapter), asked on every
+  // verified attorney gate pass.
+  resetCutoff: createResetCutoffReader(),
 });
 
 // The trusted wiring of the authenticator setup and step-up for one request.
