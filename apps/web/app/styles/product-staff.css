@@ -172,11 +172,12 @@
 }
 
 /* ---------- the record on its own page: the design's record panel, in the page column ---------- */
+/* DEV-001 release 6 pass 18f (RECONCILE 13-2): the record's own page uses the workspace's full width. */
 .W.st .st-recpage {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  max-width: 760px;
+  max-width: none;
   min-width: 0;
 }
 .W.st .st-det.st-det-page {
@@ -343,6 +344,19 @@
   margin-top: 2px;
   font-size: 12.5px;
   color: var(--muted);
+}
+
+/* DEV-001 release 6 pass 18f (RECONCILE 13-5): a plain checklist: the step in words (never cut off), its Done / Not yet, and "Go to it" on its own line where it is not done. */
+.W.st .st-checks .st-checklabel {
+  overflow-wrap: break-word;
+}
+.W.st .st-checks .st-checkgo {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 12.5px;
+}
+.W.st .st-checks .st-checknote + .st-checkgo {
+  margin-top: 0;
 }
 .W.st .st-recreasons {
   margin: 6px 0 0;
@@ -1221,6 +1235,37 @@
 }
 .W.st .st-pol-list .st-row {
   align-items: start;
+}
+/* DEV-001 release 6 pass 18f: a stacked policy row puts its (long) status under its values, so the scope keeps the row's width. */
+@media (max-width: 980px) {
+  .W.st .st-pol-list .st-row > .st-cell.pc {
+    grid-column: 1 !important;
+    grid-row: auto !important;
+    justify-self: start;
+    margin-top: 4px;
+  }
+}
+/* DEV-001 release 6 pass 18f (RECONCILE 18-1): one group per policy type, its counts by status beside its name. */
+.W.st .st-pol-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.W.st .st-pol-gh {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 8px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.W.st .st-pol-gc {
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--muted);
 }
 /* The version page: the difference against the superseded version. */
 .W.st .st-pol-diff {

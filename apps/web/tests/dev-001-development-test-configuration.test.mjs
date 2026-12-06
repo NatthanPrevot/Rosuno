@@ -422,9 +422,42 @@ test("DTC-6. the workspace offers the panel only to a global holder on developme
     regulatoryModeLabel:
       "Development configuration (not a regulatory approval) (DEV_SYN_DEV)",
   });
+  // DEV-001 release 6 (pass 18f; RECONCILE 17-6): the versions still to
+  // create, by the creation's own type, scope and label check; none left
+  // offers no panel // DEV-001
+  assert.equal(view.developmentTestMissing, DEVELOPMENT_TEST_DEFINITIONS.length);
+  const [first] = DEVELOPMENT_TEST_DEFINITIONS;
+  addPolicyVersion(s.world, {
+    policy_type_code: first.policyTypeCode,
+    jurisdiction_id: s.j,
+    version_label: first.versionLabel,
+    development_only: true,
+    effective_from: stamp(s.world.now - 1000),
+  });
+  assert.equal(
+    (await resolvePolicyWorkspace(sourcesOf(s, s.admin))).developmentTestMissing,
+    DEVELOPMENT_TEST_DEFINITIONS.length - 1,
+  );
+  for (const d of DEVELOPMENT_TEST_DEFINITIONS.slice(1)) {
+    addPolicyVersion(s.world, {
+      policy_type_code: d.policyTypeCode,
+      jurisdiction_id: d.scope === "global" ? null : s.j,
+      version_label: d.versionLabel,
+      development_only: true,
+      effective_from: stamp(s.world.now - 1000),
+    });
+  }
+  const complete = await resolvePolicyWorkspace(sourcesOf(s, s.admin));
+  assert.equal(complete.developmentTestMissing, 0);
+  assert.notEqual(complete.developmentTest, null);
   assert.equal(
     (await resolvePolicyWorkspace(sourcesOf(s, s.scoped))).developmentTest,
     null,
+  );
+  assert.equal(
+    (await resolvePolicyWorkspace(sourcesOf(s, s.scoped)))
+      .developmentTestMissing,
+    0,
   );
   production(s.world);
   assert.equal(
@@ -443,11 +476,15 @@ test("DTC-7. source pins: the panel's visibility, the page's step-up check, and 
   const page = read("app/staff/policies/page.tsx");
   // DEV-001 pass 7: naming the page's own route.
   assert.ok(page.includes(`\n${stepUpGateOf("app/staff/policies/page.tsx")}`));
+  // DEV-001 release 6 (pass 18f; RECONCILE 17-6) re-pin: and only while
+  // a test version is still missing (the creation skips what exists); as
+  // strict // DEV-001
   assert.ok(
     page.includes(
       `{view.canChange &&
       view.developmentAllowed &&
-      view.developmentTest !== null ? (`,
+      view.developmentTest !== null &&
+      view.developmentTestMissing > 0 ? (`,
     ),
   );
   // DEV-001 release 6 (pass 18e; owner decision #53): the panel is titled

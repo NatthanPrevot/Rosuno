@@ -1402,7 +1402,7 @@ export async function createStaffVerificationProvisioning(
       rowsResultOf(
         await admin
           .from("audit_events")
-          .select("occurred_at, action_code, after_snapshot")
+          .select("occurred_at, action_code, before_snapshot, after_snapshot")
           .eq("resource_type", "attorney_profile")
           .eq("resource_id", attorneyId)
           .order("occurred_at", { ascending: false })

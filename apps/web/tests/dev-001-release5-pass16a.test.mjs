@@ -626,7 +626,11 @@ test("R5-6. the professional setup marks what the applicant may correct, keeps a
     ]).includes("Correct or withdraw your insurance · State A"),
   );
   const record = codeOf(read("app/staff/verification/record.tsx"));
-  assert.ok(record.includes("claims={verifiable.map((record) => ({"));
+  // DEV-001 (pass 18f): the evidence form sits beside each claim still on
+  // file (a withdrawn claim takes none), naming only that claim.
+  assert.ok(record.includes("{findingsOpen && !withdrawn(record) ? ("));
+  assert.equal(record.match(/claims=\{\[evidenceClaimOf\(record\)\]\}/g).length, 1);
+  assert.equal(record.match(/<EvidenceForm\b/g).length, 1);
 });
 
 // ---------------------------------------------------------------------------

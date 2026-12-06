@@ -97,11 +97,10 @@ export default async function AccountPage() {
           temporary: try again in a moment.
         </Alert>
         <Cluster>
+          {/* DEV-001 release 6 pass 18f (RECONCILE T5): no home-return
+              link. */}
           <ButtonLink variant="primary" href="/workspace">
             Try again
-          </ButtonLink>
-          <ButtonLink variant="tertiary" href="/">
-            Return to the home page
           </ButtonLink>
         </Cluster>
       </AccountFrame>

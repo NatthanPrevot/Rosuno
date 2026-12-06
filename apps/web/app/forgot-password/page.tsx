@@ -85,11 +85,10 @@ export default function ForgotPasswordPage() {
                 <SubmitButton variant="primary" disabled={pending}>
                   Request recovery link
                 </SubmitButton>
+                {/* DEV-001 release 6 pass 18f (RECONCILE T5): back to sign
+                    in only, no home-return link. */}
                 <ButtonLink variant="secondary" href="/sign-in">
                   Return to sign in
-                </ButtonLink>
-                <ButtonLink variant="tertiary" href="/">
-                  Return to the home page
                 </ButtonLink>
               </Cluster>
             </Stack>

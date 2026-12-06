@@ -1161,7 +1161,9 @@ test("S2-R7. the security page shows one fixed state per principal and assurance
   );
   const denied = await render(page, sourcesFor(w, client.authId), query());
   assert.ok(denied.text.includes("Sign-in security not available"));
-  assert.deepEqual(denied.hrefs, ["/"]);
+  // DEV-001 release 6 (pass 18f; RECONCILE T5) re-pin: no home-return link
+  // (the header's own navigation leaves the page); as strict // DEV-001
+  assert.deepEqual(denied.hrefs, []);
   const anonymous = await render(page, sourcesFor(w, null), query());
   assert.ok(anonymous.text.includes("Sign in to continue"));
   assert.deepEqual(anonymous.hrefs, ["/sign-in"]);

@@ -2864,6 +2864,24 @@ test("SR-18. the list's filters narrow the caller's own rows by type, scope and 
   assert.deepEqual(ids(await list(scoped, { type: "fee" })), [feeA.id]);
   const view = await list(admin, { type: "fee" });
   assert.ok(view.html.includes('<option value="fee" selected="">Fee</option>'));
+  // DEV-001 release 6 (pass 18f; RECONCILE 17-4, 18-1, 18-2): one group per
+  // type with its counts by status, each row led by its scope in words
+  // ("All jurisdictions" or the jurisdiction's name) // DEV-001
+  assert.ok(
+    view.html.includes(
+      '<h2 class="st-pol-gh">Fee<span class="st-pol-gc">2 Draft</span></h2>',
+    ),
+  );
+  assert.equal(view.html.match(/class="st-pol-gh"/g).length, 1);
+  assert.match(view.html, /data-k="Scope"><span class="st-cv" title="All jurisdictions">All jurisdictions<\/span>/);
+  assert.equal(view.text.includes("(no jurisdiction)"), false);
+  const all = await list(admin, {});
+  assert.ok(
+    all.text.includes(
+      "4 versions, newest first in each type: 2 Draft · 1 Approved · 1 development test.",
+    ),
+  );
+  assert.equal(all.html.match(/class="st-pol-gh"/g).length, 2);
   assert.ok(view.hrefs.includes("/staff/policies"));
 });
 

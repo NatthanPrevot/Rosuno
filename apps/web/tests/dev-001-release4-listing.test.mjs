@@ -432,9 +432,11 @@ test("R4-L6. the staff record follows the directory's own rule: the licence line
   );
   assert.ok(page.includes("id={`finding-${record.id}`}"));
   assert.ok(page.includes("titleOf={titleOf}"));
+  // DEV-001 (pass 18f): the statuses ride on each record's own evidence
+  // form, from the same policy assessment.
   assert.ok(
     page.includes(
-      "? (assessmentOf(record.jurisdictionId)?.licenceStatuses ??\n                    null)",
+      "? (assessmentOf(record.jurisdictionId)?.licenceStatuses ?? null)",
     ),
   );
   const forms = codeOf(read("app/staff/verification/forms.tsx"));

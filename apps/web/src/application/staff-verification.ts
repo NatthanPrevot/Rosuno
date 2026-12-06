@@ -1018,6 +1018,20 @@ type Submission = {
   readonly returned: boolean;
 };
 
+// One row of a profile's audit history. DEV-001 release 6 pass 18f: with
+// its before snapshot where the read carries it (the row holds exactly these
+// columns either way).
+function readHistoryRow(row: unknown): ReadonlyMap<string, unknown> | null {
+  return (
+    readExact(row, [
+      "occurred_at",
+      "action_code",
+      "before_snapshot",
+      "after_snapshot",
+    ]) ?? readExact(row, ["occurred_at", "action_code", "after_snapshot"])
+  );
+}
+
 // The latest submission in one profile's audit history, and whether review
 // staff asked for more information after it; null when the history is not
 // readable.
@@ -1026,7 +1040,7 @@ export function submissionOf(rows: readonly unknown[]): Submission | null {
   let submittedAt: string | null = null;
   let requested: number | null = null;
   for (const row of rows) {
-    const f = readExact(row, ["occurred_at", "action_code", "after_snapshot"]);
+    const f = readHistoryRow(row);
     const at = f?.get("occurred_at");
     const action = f?.get("action_code");
     if (
@@ -1412,7 +1426,8 @@ function recordDetails(
           ["License type", shown(r.licenseType)],
           ["Effective from", shown(r.effectiveFrom)],
           ["Effective until", shown(r.effectiveUntil)],
-          ["Source-observed status", r.reportedStatus ?? "Not yet observed"],
+          // DEV-001 release 6 pass 18f (RECONCILE 14-4): plain wording.
+          ["Status at the source", r.reportedStatus ?? "Not checked yet"],
         ] as const,
       };
     }
@@ -1658,13 +1673,72 @@ async function gatingProfileOf(
 
 // Each audit row is written in the same transaction as the change it
 // records, so every label names a change that happened.
+// DEV-001 release 6 pass 18f (RECONCILE 14-2): each event says what it
+// changed: the labels name the change, a profile-details revision names the
+// fields whose values differ between the event's before and after snapshots,
+// and an action without a label of its own is named from its code rather
+// than as an unnamed "recorded change".
 const HISTORY_LABELS: Readonly<Record<string, string>> = Object.freeze({
   [AUDIT_ACTIONS.applicationSubmitted]: "Application submitted for review",
   [AUDIT_ACTIONS.profileStateChanged]: "Profile stage changed by review staff",
   [AUDIT_ACTIONS.informationRequested]: "Additional information requested",
-  [AUDIT_ACTIONS.profileDetailsRevised]:
-    "Profile details revised by the applicant",
+  [AUDIT_ACTIONS.profileDetailsRevised]: "Applicant edited their profile",
+  [AUDIT_ACTIONS.claimRecorded]: "Applicant added a licence or insurance claim",
+  [AUDIT_ACTIONS.claimRevised]:
+    "Applicant corrected a licence or insurance claim",
+  [AUDIT_ACTIONS.eligibilityRecorded]: "Eligibility determination recorded",
+  [AUDIT_ACTIONS.evidenceRecorded]: "Verification evidence recorded",
+  [AUDIT_ACTIONS.practiceAreaDecided]: "Practice-area decision recorded",
+  [AUDIT_ACTIONS.practiceAreaRequestChanged]: "Practice-area request changed",
 });
+
+// The profile fields a details revision records, in words.
+const PROFILE_FIELD_WORDS: readonly (readonly [string, string])[] = [
+  ["display_name", "name"],
+  ["headline", "headline"],
+  ["bio", "biography"],
+  ["years_experience", "years of experience"],
+];
+
+// An action code in words, for an action with no label of its own.
+function actionWords(code: string): string {
+  const words = code.replace(/[._]+/g, " ").trim();
+  return words === ""
+    ? "Change recorded"
+    : `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+}
+
+// The fields of a details revision whose values differ, in words, or null
+// when the snapshots don't say.
+function changedFieldsOf(before: unknown, after: unknown): string | null {
+  if (
+    before === null ||
+    after === null ||
+    typeof before !== "object" ||
+    typeof after !== "object" ||
+    Array.isArray(before) ||
+    Array.isArray(after)
+  ) {
+    return null;
+  }
+  const own = (value: object, key: string) => {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    return descriptor !== undefined && "value" in descriptor
+      ? JSON.stringify(descriptor.value ?? null)
+      : undefined;
+  };
+  const changed = PROFILE_FIELD_WORDS.filter(([key]) => {
+    const a = own(before, key);
+    const b = own(after, key);
+    return a !== undefined && b !== undefined && a !== b;
+  }).map(([, words]) => words);
+  if (changed.length === 0) {
+    return null;
+  }
+  return changed.length === 1
+    ? `Changed: ${changed[0]}`
+    : `Changed: ${changed.slice(0, -1).join(", ")} and ${changed.at(-1)}`;
+}
 
 // One own string field of a snapshot object, or undefined.
 function snapshotText(snapshot: unknown, key: string): string | undefined {
@@ -1688,7 +1762,7 @@ function snapshotText(snapshot: unknown, key: string): string | undefined {
 function historyOf(rows: readonly unknown[]): readonly HistoryView[] | null {
   const views: { at: number; view: HistoryView }[] = [];
   for (const row of rows) {
-    const f = readExact(row, ["occurred_at", "action_code", "after_snapshot"]);
+    const f = readHistoryRow(row);
     const at = f?.get("occurred_at");
     const action = f?.get("action_code");
     if (
@@ -1708,10 +1782,15 @@ function historyOf(rows: readonly unknown[]): readonly HistoryView[] | null {
       action === AUDIT_ACTIONS.profileStateChanged &&
       state === "removed" &&
       typeof message === "string";
+    const changed =
+      action === AUDIT_ACTIONS.profileDetailsRevised
+        ? changedFieldsOf(f.get("before_snapshot") ?? null, after)
+        : null;
     const detail = [
       typeof state === "string"
         ? `Stage: ${STAGE_WORDS[state] ?? "Recorded"}`
         : "",
+      changed ?? "",
       typeof message === "string" ? `Message: ${message}` : "",
     ];
     views.push({
@@ -1720,7 +1799,7 @@ function historyOf(rows: readonly unknown[]): readonly HistoryView[] | null {
         occurredAt: at,
         action: declined
           ? "Application declined by review staff"
-          : (HISTORY_LABELS[action] ?? "Recorded change"),
+          : (HISTORY_LABELS[action] ?? actionWords(action)),
         detail: detail.filter((part) => part !== "").join(". "),
       }),
     });

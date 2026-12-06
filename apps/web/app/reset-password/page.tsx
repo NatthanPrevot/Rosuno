@@ -150,9 +150,8 @@ export default function ResetPasswordPage({
                     Request a new link
                   </ButtonLink>
                 )}
-                <ButtonLink variant="tertiary" href="/">
-                  Return to the home page
-                </ButtonLink>
+                {/* DEV-001 release 6 pass 18f (RECONCILE T5): no
+                    home-return link. */}
               </Cluster>
             ) : (
               <form action={formAction}>
@@ -181,12 +180,11 @@ export default function ResetPasswordPage({
                     errors={fieldErrors.confirm_password}
                   />
                   <Cluster>
+                    {/* DEV-001 release 6 pass 18f (RECONCILE T5): no
+                        home-return link. */}
                     <SubmitButton variant="primary" disabled={pending}>
                       Change password
                     </SubmitButton>
-                    <ButtonLink variant="tertiary" href="/">
-                      Return to the home page
-                    </ButtonLink>
                   </Cluster>
                 </Stack>
               </form>

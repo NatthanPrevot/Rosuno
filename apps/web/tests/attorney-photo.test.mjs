@@ -961,7 +961,12 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
   );
   const staff = codeOf(read("app/staff/verification/record.tsx"));
   assert.ok(staff.includes('photo.photo.state === "pending_review" ? ('));
-  assert.equal(staff.match(/<PhotoReviewForm\b/g).length, 2);
+  // DEV-001 (pass 18f): one review form, Approve and Reject in one group
+  // (each submit sends its own decision).
+  assert.equal(staff.match(/<PhotoReviewForm\b/g).length, 1);
+  const photoForms = codeOf(read("app/staff/verification/forms.tsx"));
+  assert.ok(photoForms.includes('name="decision"\n            value="publish"'));
+  assert.ok(photoForms.includes('name="decision"\n            value="reject"'));
   // The application module is provider-neutral.
   for (const specifier of importsOf(
     read("src/application/attorney-photo.ts"),

@@ -1152,15 +1152,21 @@ test("M4-R4. the staff queue and review render only within the reviewer's scope,
   // DEV-001 release 4 (pass 15a): the status block in plain words, and the
   // assessment still shown, never recorded.
   assert.ok(review.text.includes("Status Application Under review"));
+  // DEV-001 (pass 18f): said once, under "How this record works".
   assert.ok(
     review.text.includes(
-      "Worked out now from the current records, evidence and the approved policy, and never stored by viewing it.",
+      "Eligibility is worked out now from the current records, evidence and the approved policy, and never stored by viewing it.",
     ),
   );
   // Under review is a definite "not eligible" on the profile factor, while
   // the policy-dependent factors stay on hold rather than assumed.
   // DEV-001 release 4 (pass 15a): a jurisdiction by its name only.
-  assert.ok(review.text.includes("Synthetic SYN_A Not eligible As of"));
+  // DEV-001 (pass 18f): the result, then the factors in one line, then the
+  // time it was worked out.
+  assert.match(
+    review.text,
+    /Synthetic SYN_A Not eligible \d+ of \d+ required factors? met( · \d+ not determined)? · as of /,
+  );
   assert.equal(review.text.includes("(SYN_A)"), false);
   assert.ok(
     review.text.includes(

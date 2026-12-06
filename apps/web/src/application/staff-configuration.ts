@@ -1978,6 +1978,10 @@ export type PolicyWorkspaceView =
       // staging environment that matches this deployment, where exactly one
       // development regulatory mode exists; null otherwise.
       readonly developmentTest: DevelopmentTestTarget | null;
+      // DEV-001 release 6 pass 18f (RECONCILE 17-6): how many of the fixed
+      // development test versions are not yet present (0 when none is
+      // offered), so the panel is shown only while it can still create one.
+      readonly developmentTestMissing: number;
       // DEV-001 release 4 (pass 15b): the filters as chosen and what they
       // offer (every readable type and scope), and the catalog's practice
       // areas the caller's session reads (null when unreadable).
@@ -2053,7 +2057,8 @@ async function regulatoryModesOf(
   return Object.freeze(modes);
 }
 
-const GLOBAL_SCOPE_LABEL = "All jurisdictions (no jurisdiction)";
+// DEV-001 release 6 pass 18f (RECONCILE 17-4): the scope in plain words.
+const GLOBAL_SCOPE_LABEL = "All jurisdictions";
 
 // The form value naming the jurisdiction-free scope. A scope is always
 // chosen explicitly: an empty choice is refused, never read as global.
@@ -2284,10 +2289,19 @@ export async function resolvePolicyWorkspace(
       }
     }
     const environment = await environmentOf(sources, reads);
-    const developmentTest =
+    const developmentTarget =
       global && developmentAllowedIn(environment)
         ? await developmentTestTargetOf(reads, jurisdictions)
         : null;
+    // DEV-001 release 6 pass 18f (RECONCILE 17-6): the versions the creation
+    // would still make (its own idempotency check); an unreadable list
+    // offers nothing (fails closed, as the target does).
+    const developmentTestMissing =
+      developmentTarget === null
+        ? null
+        : await missingDevelopmentTestCount(reads, developmentTarget);
+    const developmentTest =
+      developmentTestMissing === null ? null : developmentTarget;
     const typeNames = new Map(types.items.map((t) => [t.code, t.name]));
     const jurisdictionNames = new Map(
       jurisdictions.items.map((j) => [j.id, jurisdictionLabel(j)]),
@@ -2309,6 +2323,7 @@ export async function resolvePolicyWorkspace(
       scopesComplete: jurisdictions.complete,
       regulatoryModes: Object.freeze(regulatoryModes),
       developmentTest,
+      developmentTestMissing: developmentTestMissing ?? 0,
       filter: filter.chosen,
       filterTypes: Object.freeze(
         types.items.map((t) => option(t.code, t.name)),
@@ -4539,6 +4554,29 @@ async function existingVersionKeys(
     }
   }
   return keys;
+}
+
+// DEV-001 release 6 pass 18f (RECONCILE 17-6): how many fixed definitions
+// the creation would still make for this target (the same keys its
+// idempotency check reads), or null when the versions are unreadable.
+async function missingDevelopmentTestCount(
+  reads: ConfigurationReads,
+  target: DevelopmentTestTarget,
+): Promise<number | null> {
+  const existing = await existingVersionKeys(reads);
+  if (existing === null) {
+    return null;
+  }
+  return DEVELOPMENT_TEST_DEFINITIONS.filter(
+    (definition) =>
+      !existing.has(
+        versionKey(
+          definition.policyTypeCode,
+          definition.scope === "global" ? null : target.jurisdictionId,
+          definition.versionLabel,
+        ),
+      ),
+  ).length;
 }
 
 function developmentTestResult(

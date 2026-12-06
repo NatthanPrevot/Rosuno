@@ -2325,7 +2325,9 @@ test("29. the recovery page renders only: the code goes only into its own hidden
     [
       ...new Set([...code.matchAll(/\bhref="([^"]*)"/g)].map((m) => m[1])),
     ].sort(),
-    ["/", "/forgot-password", "/sign-in"],
+    // DEV-001 release 6 (pass 18f; RECONCILE T5) re-pin: no home-return
+    // link; as strict // DEV-001
+    ["/forgot-password", "/sign-in"],
   );
   // State is read only to choose a fixed message or the field messages.
   assert.deepEqual(
@@ -2478,7 +2480,9 @@ test("30. the request page is an accessible design-system form whose copy never 
     [
       ...new Set([...code.matchAll(/\bhref="([^"]*)"/g)].map((m) => m[1])),
     ].sort(),
-    ["/", "/sign-in"],
+    // DEV-001 release 6 (pass 18f; RECONCILE T5) re-pin: back to sign in
+    // only, no home-return link; as strict // DEV-001
+    ["/sign-in"],
   );
   assert.doesNotMatch(
     code,

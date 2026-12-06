@@ -81,7 +81,9 @@ const PLAIN_ANCHORS = Object.freeze({
   "app/(public)/page.tsx": 1,
   "app/attorney/professional/page.tsx": 1,
   "app/attorney/schedule/forms.tsx": 1,
-  "app/staff/verification/record.tsx": 4,
+  // DEV-001 (pass 18f): the decision bar's two jump links are gone (their
+  // sections keep the actions); the two claim hashes remain.
+  "app/staff/verification/record.tsx": 2,
   "src/presentation/attorney-profile.tsx": 1,
   // A same-origin image route opened in a new window.
   "src/presentation/document-tile.tsx": 1,
@@ -440,7 +442,10 @@ test("P17A-3. every GET form is the shared AppForm (next/form, never prefetched,
   // authenticator reset are four more server-action submits // DEV-001
   // DEV-001 release 6 (pass 18d) re-pin: and the identity check's Record the
   // check (RecordRecoveryCheckForm), one more server-action submit // DEV-001
-  assert.equal(shared, 148);
+  // DEV-001 release 6 (pass 18f) re-pin: the photo decision is one form
+  // with Approve and Reject side by side (two submits in one group, where
+  // one submit was drawn twice), one more server-action submit // DEV-001
+  assert.equal(shared, 149);
   assert.doesNotMatch(
     flat(read("app/client/requests/new/page.tsx")),
     /<ChoiceForm\b|type="submit"/,
