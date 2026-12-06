@@ -1672,6 +1672,10 @@ function probes() {
           // and receipt reads (authenticated only), which write nothing.
           "client_payment_checkout:s",
           "client_payment_receipt:s",
+          // DEV-001 release 6, pass 18b (20261215010000): whether a payment
+          // review of the client's own payment attempt is open (authenticated
+          // only; stable), which writes nothing.
+          "client_payment_review_open:s",
           // MVP-001 S11 pass 2B (see attorney_compliance_records above).
           "client_payments:s",
           // DEV-001 release 6, pass 17b (20261212010000): the client's own
@@ -1683,6 +1687,11 @@ function probes() {
           // area (authenticated; client_request_review's authorization;
           // stable), which writes nothing.
           "client_referral_matter:s",
+          // DEV-001 release 6, pass 18b (20261215010000): the response window
+          // of the client's own Referral (authenticated only;
+          // client_request_review's authorization; stable), which writes
+          // nothing.
+          "client_referral_response_window:s",
           // MVP-001 S5 re-pin (20261121030000): the client's own attempt
           // list (authenticated only), which writes nothing.
           "client_referrals:s",
