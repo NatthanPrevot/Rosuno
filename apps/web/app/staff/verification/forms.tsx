@@ -299,18 +299,29 @@ function LicenceStatusField({
     );
   }
   const qualifies = statuses.qualifying.includes(chosen);
+  // DEV-001 release 6 (pass 18a; LIFECYCLE 1.4 item 3): nothing is chosen
+  // at first, so staff choose a status (or "No status stated") themselves;
+  // the form posts the chosen status, or empty for "No status stated".
   return (
     <>
+      <input
+        type="hidden"
+        name="observed_status"
+        value={chosen === NO_STATUS ? "" : chosen}
+      />
       <SelectField
         id={`${prefix}-observed`}
-        name="observed_status"
         label="Resulting status"
         hint="The status the source states, from the eligibility policy's lists. Choose “No status stated” only if the source stated none."
         value={chosen}
         onChange={(event) => setChosen(event.currentTarget.value)}
+        required
         errors={errorsOf(state, "observed_status")}
       >
-        <option value="">No status stated by the source</option>
+        <option value="" disabled>
+          Choose the resulting status
+        </option>
+        <option value={NO_STATUS}>No status stated by the source</option>
         <optgroup label="Qualifies for listing">
           {statuses.qualifying.map((status) => (
             <option key={status} value={status}>
@@ -328,7 +339,7 @@ function LicenceStatusField({
           </optgroup>
         )}
       </SelectField>
-      {qualifies ? (
+      {chosen === "" ? null : qualifies ? (
         <p className="st-note">
           This status qualifies the licence for listing once the rest of the
           assessment is met.
@@ -341,6 +352,10 @@ function LicenceStatusField({
     </>
   );
 }
+
+// DEV-001 release 6 (pass 18a): the select's own value for "No status
+// stated" (never a policy status: those are lowercase codes).
+const NO_STATUS = "No status stated";
 
 // DEV-001 release 4 (pass 15a): a discipline record's resulting status,
 // from the eligibility policy's own lists when one applies (as stated by

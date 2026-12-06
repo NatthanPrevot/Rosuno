@@ -352,11 +352,25 @@ export default async function StaffVerificationQueuePage({
                   />
                 ) : null}
                 {view.entries.map((entry) => {
-                  const status = queueStatusOf(
-                    entry.stage,
-                    entry.returned,
-                    entry.submittedAt,
-                  );
+                  // DEV-001 release 6 (pass 18a): on "Approved — not
+                  // listed", why: the attorney hasn't gone live (or paused),
+                  // or Rosuno's checks aren't met (open the record's "What
+                  // remains before listing").
+                  const status =
+                    entry.notListed === "not-live"
+                      ? { label: "Not live yet", tone: "neutral" as const }
+                      : entry.notListed === "paused"
+                        ? { label: "Listing paused", tone: "neutral" as const }
+                        : entry.notListed === "checks"
+                          ? {
+                              label: "Checks not met",
+                              tone: "warning" as const,
+                            }
+                          : queueStatusOf(
+                              entry.stage,
+                              entry.returned,
+                              entry.submittedAt,
+                            );
                   const waiting =
                     entry.waitingSince === null
                       ? null

@@ -222,16 +222,22 @@ export function DecisionBar({
   id,
   label,
   actions,
+  notice = null,
 }: {
   readonly id: string;
   readonly label: string;
   readonly actions: readonly DecisionAction[];
+  // DEV-001 release 6 (pass 18a; LIFECYCLE 1.7): a prompt beside the
+  // decisions (approving doesn't list the attorney: record the licence
+  // check).
+  readonly notice?: ReactNode;
 }) {
   const blocked = actions.filter(
     (action) => action.offered === null && action.reason !== null,
   );
   return (
     <div className="st-decbar" role="group" aria-label={label}>
+      {notice === null ? null : <p className="st-decnote">{notice}</p>}
       <div className="st-decbtns">
         {actions.map((action) =>
           action.offered !== null ? (

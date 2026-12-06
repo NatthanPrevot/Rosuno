@@ -86,7 +86,11 @@ import {
   resolveStaffPracticeAreaReview,
   reviewActionsOf,
 } from "../../../src/application/staff-practice-areas.ts";
-import type { StaffReviewView } from "../../../src/application/staff-verification.ts";
+import {
+  resolveStaffListingState,
+  type StaffReviewView,
+} from "../../../src/application/staff-verification.ts";
+import { STAFF_VERIFICATION_SOURCES } from "../../../src/infrastructure/staff/staff-verification-adapter.ts";
 import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discovery-adapter.ts";
 import { ATTORNEY_PHOTO_SOURCES } from "../../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import { STAFF_PRACTICE_AREA_SOURCES } from "../../../src/infrastructure/staff/staff-practice-area-adapter.ts";
@@ -237,6 +241,9 @@ export type ApplicationRecordData = {
   // practice-area review's read, which decides its scope again), or null
   // when it could not be read here.
   readonly areaReviews?: ReadonlyMap<string, AreaReview | null>;
+  // DEV-001 release 6 (pass 18a): the attorney's own Go live state, or null
+  // when it could not be read (a global verifier reads it).
+  readonly listingState?: "not_live" | "live" | "paused" | null;
 };
 
 type AreaReview = Extract<
@@ -290,7 +297,14 @@ export async function applicationRecordData(
         }),
     ),
   );
-  return { photo, listedNow, areaReviews };
+  const listingState =
+    view.profile === null
+      ? null
+      : await resolveStaffListingState(
+          STAFF_VERIFICATION_SOURCES,
+          view.attorneyId,
+        );
+  return { photo, listedNow, areaReviews, listingState };
 }
 
 // DEV-001 pass 16b: one practice area's request as submitted, compactly.
@@ -405,6 +419,41 @@ export function ApplicationRecord({
 }) {
   const profile = view.profile;
   const { photo, listedNow } = data;
+  const listingState = data.listingState ?? null;
+  // DEV-001 release 6 (pass 18a; LIFECYCLE 1.7): approving never lists an
+  // attorney on its own; while no licence is verified, say so beside
+  // Approve, linked to the licence's finding form.
+  const licenceVerified = view.assessments.some(
+    (entry) =>
+      entry.assessment.factors.find((f) => f.factor === "license")?.outcome ===
+      "pass",
+  );
+  const unverifiedLicence =
+    view.records.find(
+      (record) =>
+        record.kind === "license" &&
+        record.canRecordFinding &&
+        (record.evidence.length === 0 || record.status === null),
+    ) ?? null;
+  const approvalNotice =
+    profile !== null &&
+    profile.transitions.includes("approve") &&
+    !licenceVerified ? (
+      <>
+        {"Approving doesn't list the attorney: "}
+        <AppLink
+          className="st-link"
+          href={
+            unverifiedLicence === null
+              ? "#staff-review-evidence"
+              : `#finding-${unverifiedLicence.id}`
+          }
+        >
+          record the licence check
+        </AppLink>
+        {" with a qualifying resulting status."}
+      </>
+    ) : null;
   // DEV-001 pass 16b: the practice-area reviews read in place, and whether
   // an item can be flagged into an information request (only while the
   // application can be returned for more information).
@@ -480,8 +529,13 @@ export function ApplicationRecord({
   // states in which the review's own rule still offers to ask for more
   // information; one whose information was requested waits on the
   // attorney), and the application's own decision while it is under review.
+  // DEV-001 release 6 (pass 18a; LIFECYCLE 1.4 item 1): a licence whose
+  // evidence records no accepted status still waits on staff.
   const toVerify = verifiable.filter(
-    (record) => record.canRecordFinding && record.evidence.length === 0,
+    (record) =>
+      record.canRecordFinding &&
+      (record.evidence.length === 0 ||
+        (record.kind === "license" && record.status === null)),
   );
   const toDecide = areas.filter((record) => {
     const review = areaReviews.get(record.id) ?? null;
@@ -709,6 +763,19 @@ export function ApplicationRecord({
                 href: "#staff-review-records",
                 note: discipline.note,
               },
+              // DEV-001 release 6 (pass 18a; decision register row 38): the
+              // attorney's own Go live, once every requirement is met.
+              {
+                label: "Attorney has gone live (their own choice)",
+                done: listingState === null ? null : listingState === "live",
+                href: "#staff-review-listing",
+                note:
+                  listingState === "paused"
+                    ? "Paused by the attorney."
+                    : listingState === "not_live"
+                      ? "Not yet: the attorney goes live from their Overview once every requirement is met."
+                      : null,
+              },
               {
                 label:
                   "Practice area authorised (needed for practice-area filters only)",
@@ -769,10 +836,11 @@ export function ApplicationRecord({
           Listing follows the current assessment, never a recorded
           determination: the attorney is listed in a jurisdiction once its
           assessment is eligible, the jurisdiction isn&apos;t on the waitlist,
-          restricted or suspended, and their public name can be shown. Recording
-          a determination keeps a dated record only. Offers and hours are set by
-          the attorney; they decide what clients can book, not whether the
-          profile is listed.
+          restricted or suspended, their public name can be shown, their
+          two-step sign-in is recorded and they have gone live. Recording a
+          determination keeps a dated record only. Offers and hours are set by
+          the attorney: they are needed to go live and decide what clients can
+          book.
         </p>
       </Block>
       {profile === null ? (
@@ -1072,7 +1140,7 @@ export function ApplicationRecord({
               hint:
                 toVerify.length === 0
                   ? "Every record on file has evidence"
-                  : `${toVerify.length} ${toVerify.length === 1 ? "record" : "records"} without evidence yet`,
+                  : `${toVerify.length} ${toVerify.length === 1 ? "record" : "records"} to verify`,
             }}
             claims={verifiable.map((record) => ({
               kind: record.kind,
@@ -1420,6 +1488,7 @@ export function ApplicationRecord({
       id="staff-review-decisions"
       label="Decisions on this application"
       actions={actions}
+      notice={approvalNotice}
     />
   );
   const title =
