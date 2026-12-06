@@ -50,6 +50,8 @@ import {
   paymentStatusLines,
 } from "../src/presentation/payment-labels.ts";
 import {
+  BOOKING_MATTER_PREFILLED,
+  bookingMatterPrefilledText,
   moneyText,
   responseWindowText,
 } from "../src/presentation/request-labels.ts";
@@ -266,6 +268,11 @@ test("P18B-1. the Review's inline legal matter: the current question set with th
   assert.equal(form.status, "ready");
   assert.equal(form.draft, null);
   assert.deepEqual(form.prefilled, ["practice_area", "jurisdictions"]);
+  // The note names only what the booking filled in.
+  assert.equal(bookingMatterPrefilledText(form.prefilled), BOOKING_MATTER_PREFILLED);
+  assert.match(bookingMatterPrefilledText(["practice_area"]), /^The practice area is filled in/);
+  assert.match(bookingMatterPrefilledText(["jurisdictions"]), /^The state is filled in/);
+  assert.equal(bookingMatterPrefilledText([]), null);
   assert.deepEqual(
     form.questions.map((q) => q.id),
     V1.questions.map((q) => q.id),

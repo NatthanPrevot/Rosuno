@@ -478,6 +478,21 @@ export function noticeText(notice: ReviewNotice): string {
 export const BOOKING_MATTER_PREFILLED =
   "The practice area and state are filled in from your booking. Change them if they don’t fit.";
 
+// Which answers the booking filled in, in words (only those it did fill).
+export function bookingMatterPrefilledText(
+  prefilled: readonly string[],
+): string | null {
+  const area = prefilled.includes("practice_area");
+  const place = prefilled.includes("jurisdictions");
+  return area && place
+    ? BOOKING_MATTER_PREFILLED
+    : area
+      ? "The practice area is filled in from your booking. Change it if it doesn’t fit."
+      : place
+        ? "The state is filled in from your booking. Change it if it doesn’t fit."
+        : null;
+}
+
 export const BOOKING_MATTER_INTRO =
   "Answer a few questions about your legal matter. Your answers are saved as your legal matter, which you can review later under Legal matters.";
 

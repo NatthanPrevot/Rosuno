@@ -1252,6 +1252,10 @@ body:has(.rz-nav-pending, form[data-busy], button[data-busy])::before {
   padding: 6px;
   border-top: 1px solid var(--line);
 }
+/* Inside the site header too (whose forms are inline): the sign-out row spans the menu. */
+.rz .rz-am .rz-am__out {
+  display: block;
+}
 .rz .rz-am__item {
   display: flex;
   align-items: center;

@@ -55,7 +55,7 @@ import {
 import { keepEntries } from "../../../../src/presentation/form-entries.ts";
 import { IntakeQuestionField } from "../../../../src/presentation/intake-question-field.tsx";
 import {
-  BOOKING_MATTER_PREFILLED,
+  bookingMatterPrefilledText,
   bookingMatterMessage,
   messageOverBy,
   NO_MESSAGE,
@@ -255,6 +255,7 @@ export function BookingMatterForm({
   readonly submitLabel?: string;
 }) {
   const router = useRouter();
+  const prefilledText = bookingMatterPrefilledText(prefilled);
   const [state, action, pending] = useActionState<BookingMatterState, FormData>(
     bookingMatterAction,
     INITIAL_BOOKING_MATTER_STATE,
@@ -300,8 +301,8 @@ export function BookingMatterForm({
           {message.body}
         </Alert>
       )}
-      {prefilled.length === 0 ? null : (
-        <p className="xs subtle">{BOOKING_MATTER_PREFILLED}</p>
+      {prefilledText === null ? null : (
+        <p className="xs subtle">{prefilledText}</p>
       )}
       <form
         action={action}
