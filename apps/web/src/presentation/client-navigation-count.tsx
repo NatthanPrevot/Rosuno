@@ -28,10 +28,16 @@ export function ClientPendingCount({
   );
 }
 
+// DEV-001 release 6 pass 18e: the chip shows the number, as the design's
+// `.cx-ct` does, and keeps the word for assistive technology, so "My
+// consultations" is no longer cut short in the navigation.
 export function PendingChip() {
   const pending = useContext(PendingCount);
   return pending === null ? null : (
-    <span className="cx-ct">{`${pending} pending`}</span>
+    <span className="cx-ct">
+      {pending}
+      <span className="cx-ct__word"> pending</span>
+    </span>
   );
 }
 

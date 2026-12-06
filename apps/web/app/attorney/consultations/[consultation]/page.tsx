@@ -96,6 +96,7 @@ import {
   HISTORY_UNAVAILABLE,
   MESSAGES_HEADING,
   MESSAGES_NOTE,
+  MESSAGING_OPEN_UNTIL,
   messagingNote,
   NO_DOCUMENTS,
   NO_MESSAGES,
@@ -238,13 +239,26 @@ function CommunicationSection({
   }
   // DEV-001: the messages as the design's conversation, then the shared
   // documents, each in its own card.
-  const note = messagingNote(view.messaging, view.closesAt, utcText);
+  // DEV-001 release 6 pass 18e: the closing time in the viewer's time zone.
+  const until =
+    view.messaging === "open" && view.closesAt !== null ? view.closesAt : null;
+  const note =
+    until === null
+      ? messagingNote(view.messaging, view.closesAt, utcText)
+      : null;
   const open = view.messaging === "open";
   return (
     <>
       <Card id={`${prefix}-messages-title`} title={MESSAGES_HEADING}>
         <Text tone="muted">{MESSAGES_NOTE}</Text>
-        {note === null ? null : <p className="w-mwin xs">{note}</p>}
+        {until !== null ? (
+          <p className="w-mwin xs">
+            {`${MESSAGING_OPEN_UNTIL} `}
+            <LocalTime at={until} style="day-time" />.
+          </p>
+        ) : note === null ? null : (
+          <p className="w-mwin xs">{note}</p>
+        )}
         {view.olderMessagesNotShown ? (
           <Text tone="muted">{OLDER_MESSAGES_NOTE}</Text>
         ) : null}

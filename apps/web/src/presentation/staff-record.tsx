@@ -51,6 +51,7 @@ export function RecordSide({
   reference,
   closeHref,
   closeLabel,
+  fullHref,
   footer,
   children,
 }: {
@@ -65,6 +66,9 @@ export function RecordSide({
   // The list's own address without the record.
   readonly closeHref: string;
   readonly closeLabel: string;
+  // DEV-001 release 6 pass 18e (RECONCILE 13-3): the record's own full page,
+  // when it has one.
+  readonly fullHref?: string;
   readonly footer?: ReactNode;
   readonly children: ReactNode;
 }) {
@@ -124,6 +128,13 @@ export function RecordSide({
           {title}
         </h2>
         {sub === undefined ? null : <p className="st-dsub">{sub}</p>}
+        {fullHref === undefined ? null : (
+          <p className="st-dsub">
+            <AppLink className="st-link" href={fullHref}>
+              Open the full record
+            </AppLink>
+          </p>
+        )}
         {children}
         {footer === undefined ? null : footer}
       </section>

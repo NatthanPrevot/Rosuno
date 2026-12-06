@@ -287,10 +287,15 @@ test("P10-6. 'N pending' beside My consultations: the client layout's one open-r
         createElement("nav", null, createElement(PendingChip)),
       ),
     );
-  assert.equal(render("2"), '<nav><span class="cx-ct">2 pending</span></nav>');
+  // DEV-001 release 6 pass 18e: the number shown, the word kept for
+  // assistive technology (the same text, the same count).
+  assert.equal(
+    render("2"),
+    '<nav><span class="cx-ct">2<span class="cx-ct__word"> pending</span></span></nav>',
+  );
   assert.equal(
     render("25+"),
-    '<nav><span class="cx-ct">25+ pending</span></nav>',
+    '<nav><span class="cx-ct">25+<span class="cx-ct__word"> pending</span></span></nav>',
   );
   assert.equal(render(null), "<nav></nav>");
   assert.equal(

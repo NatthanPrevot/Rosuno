@@ -184,6 +184,7 @@ export default async function PolicyVersionPage({
           jurisdictionScoped={v.jurisdictionScoped}
           parameters={v.parameters}
           areas={view.areas}
+          developmentOnly={v.developmentOnly}
         />
         <TechnicalDetails
           items={[

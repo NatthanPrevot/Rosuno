@@ -289,11 +289,9 @@ function ChosenArea({
           Remove
         </button>
       </div>
-      {subcategories.length === 0 ? (
-        <p className="xs subtle">
-          No specializations are listed for this area.
-        </p>
-      ) : (
+      {/* DEV-001 release 6 pass 18e (RECONCILE 08-2): an area without
+          specializations shows none, with no note saying so. */}
+      {subcategories.length === 0 ? null : (
         <div className="fld">
           <span className="fl">
             Specializations{" "}

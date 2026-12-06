@@ -347,3 +347,16 @@ html.rz-modal-open {
 .rz .pm2 .ph {
   white-space: normal;
 }
+
+/* DEV-001 release 6 (pass 18e): on a phone the booking panel's sticky summary
+   wraps instead of cutting "Choose how you'd like to talk" short, and
+   Continue keeps a narrower minimum width (over the layout utilities,
+   which are !important). */
+@media (max-width: 520px) {
+  .rz .pm2-rf .stack > span {
+    white-space: normal !important;
+  }
+  .rz .pm2-rf .l-minw176 {
+    min-width: 120px !important;
+  }
+}

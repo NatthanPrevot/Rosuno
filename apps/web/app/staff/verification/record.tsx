@@ -1504,6 +1504,7 @@ export function ApplicationRecord({
         reference={<RecordReference id={view.attorneyId} />}
         closeHref={closeHref}
         closeLabel="Back to the queue"
+        fullHref={`/staff/verification/${view.attorneyId}`}
         footer={footer}
       >
         {blocks}

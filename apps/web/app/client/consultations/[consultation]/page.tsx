@@ -119,6 +119,7 @@ import {
   HISTORY_UNAVAILABLE,
   MESSAGES_HEADING,
   MESSAGES_NOTE,
+  MESSAGING_OPEN_UNTIL,
   messagingNote,
   NO_DOCUMENTS,
   NO_MESSAGES,
@@ -265,7 +266,13 @@ function CommunicationSection({
       </Alert>
     );
   }
-  const note = messagingNote(view.messaging, view.closesAt, utcText);
+  // DEV-001 release 6 pass 18e: the closing time in the viewer's time zone.
+  const until =
+    view.messaging === "open" && view.closesAt !== null ? view.closesAt : null;
+  const note =
+    until === null
+      ? messagingNote(view.messaging, view.closesAt, utcText)
+      : null;
   const open = view.messaging === "open";
   return (
     <Stack>
@@ -273,7 +280,14 @@ function CommunicationSection({
         {MESSAGES_HEADING}
       </Heading>
       <Text tone="muted">{MESSAGES_NOTE}</Text>
-      {note === null ? null : <Text>{note}</Text>}
+      {until !== null ? (
+        <Text>
+          {`${MESSAGING_OPEN_UNTIL} `}
+          <LocalTime at={until} style="day-time" />.
+        </Text>
+      ) : note === null ? null : (
+        <Text>{note}</Text>
+      )}
       {view.olderMessagesNotShown ? (
         <Text tone="muted">{OLDER_MESSAGES_NOTE}</Text>
       ) : null}

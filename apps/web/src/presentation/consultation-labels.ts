@@ -82,8 +82,10 @@ export const COMPLETION_LABELS: Readonly<Record<string, string>> =
     normal: "Completed by the attorney",
   });
 
+// DEV-001 release 6 pass 18e: the times on these pages are shown in the
+// viewer's own time zone (LocalTime), so the note no longer says UTC.
 export const WORKSPACE_NOTE =
-  "Times are shown in UTC and come from the server. The consultation room opens at the time shown and is never recorded.";
+  "Times are shown in your own time zone and come from the server. The consultation room opens at the time shown and is never recorded.";
 // DEV-001: the page refreshes itself while the client waits (the design's
 // "This page updates on its own").
 export const CLIENT_WAITING_NOTE =

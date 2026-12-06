@@ -1299,6 +1299,16 @@
 .cx .cx-ni {
   white-space: nowrap;
 }
+/* DEV-001 release 6 pass 18e: the pending chip's word, for assistive
+   technology only. */
+.cx .cx-ni .cx-ct__word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
 .cx .cx-ni > span:not(.cx-ct) {
   min-width: 0;
   overflow: hidden;

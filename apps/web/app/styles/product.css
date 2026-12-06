@@ -691,6 +691,14 @@
 .rz .rz-table-region {
   max-width: 100%;
 }
+/* DEV-001 release 6 pass 18e: on a wide screen a short word in a table cell
+   ("Shared") is no longer split across lines; a long value still wraps at the
+   cell's edge, and the region still scrolls sideways if it must. */
+@media (min-width: 1024px) {
+  .rz .rz-table td {
+    overflow-wrap: break-word;
+  }
+}
 
 /* DEV-001 (hosted E2E D13): a signed-in area's account strip already offers Account and Sign out; the site header
    does not repeat them there. */
