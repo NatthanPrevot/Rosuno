@@ -1450,7 +1450,7 @@ test("F17. the reset's check choices name their time in the viewer's zone (UTC, 
   assert.doesNotMatch(reset, /check\.label/);
   const message = replacementLinkMessage(
     "attorney@example.test",
-    "https://rosuno.example/account/authenticator/replace?token=synthetic",
+    "https://rosuno.example/account/authenticator/replace?token=example",
     "2026-12-10T10:00:00Z",
   );
   for (const body of [message.text, message.html]) {
