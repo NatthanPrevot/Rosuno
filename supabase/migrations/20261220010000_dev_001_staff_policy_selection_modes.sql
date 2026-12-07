@@ -26,7 +26,9 @@
 --   development-only version, and nothing selects in an unrecorded or mismatched environment.
 -- - staff_jurisdiction_management(p_jurisdiction_id): the body of 20261216020000 byte-for-byte, except that the
 --   bookability entry is answered with scope platform (its readable flag follows the platform capability, as the
---   platform fee does). The overview (staff_jurisdiction_overview, unchanged) counts the six core policies through
+--   platform fee does), and that the payment policy (jurisdiction scope, resolved for the active Regulatory Mode like
+--   the payment flow) is listed right after the payment flow: every booking's payment selects it, and the page did not
+--   show it. The overview (staff_jurisdiction_overview, unchanged) counts the six core policies through
 --   staff_policy_selection and so follows the runtime resolution with no change of its own.
 --
 -- No relation, column, constraint, index, trigger, policy, type, capability code, seed or default is added or changed,
@@ -107,10 +109,13 @@ begin
     from (
       values
         ('eligibility', false, 1), ('fee', false, 2), ('fee', true, 3), ('payment_flow', false, 4),
-        ('scheduling', false, 5), ('bookability', true, 6), ('referral', false, 7), ('cancellation', false, 8),
-        ('refund', false, 9), ('practice_area_request', false, 10), ('practice_area_request', true, 11),
-        ('profile_photo', true, 12), ('complaint', false, 13), ('engagement', false, 14)
-    ) as x (type_code, platform, n) -- DEV-001 release 6 staging fixes: bookability is platform-wide (n = 6)
+        ('payment', false, 5), ('scheduling', false, 6), ('bookability', true, 7), ('referral', false, 8),
+        ('cancellation', false, 9), ('refund', false, 10), ('practice_area_request', false, 11),
+        ('practice_area_request', true, 12), ('profile_photo', true, 13), ('complaint', false, 14),
+        ('engagement', false, 15)
+    ) as x (type_code, platform, n)
+    -- DEV-001 release 6 staging fixes: bookability is platform-wide (n = 7); the payment policy every booking's
+    -- payment selects for the active Regulatory Mode is listed after the payment flow (n = 5)
     order by x.n
   loop
     select s.outcome, s.policy_version_id into v_selection
@@ -226,4 +231,4 @@ comment on function public.staff_policy_selection(text, uuid) is
 comment on function public.staff_jurisdiction_overview() is
   'DEV-001 release 6: per jurisdiction the caller configures (at most 200, by name): lifecycle, licensed and approved attorneys, listed now, required and passed launch gates, active launch authorization, core policies selected now (of six) and Regulatory Modes assigned now. Persists nothing. DEV-001 release 6 staging fixes: the core policies are counted as the marketplace resolves them (staff_policy_selection: the payment flow for the active Regulatory Mode, bookability platform-wide).';
 comment on function public.staff_jurisdiction_management(uuid) is
-  'DEV-001 release 6: one jurisdiction''s management facts (overview, capabilities, Regulatory Modes, the selector''s outcome per applicable policy with the version''s values for manage_policy_configuration holders only, practice areas with authorised attorneys and requests) as jsonb; null for anyone else. Persists nothing. DEV-001 release 6 staging fixes: each policy resolved as the marketplace does (staff_policy_selection), and bookability answered with scope platform.';
+  'DEV-001 release 6: one jurisdiction''s management facts (overview, capabilities, Regulatory Modes, the selector''s outcome per applicable policy with the version''s values for manage_policy_configuration holders only, practice areas with authorised attorneys and requests) as jsonb; null for anyone else. Persists nothing. DEV-001 release 6 staging fixes: each policy resolved as the marketplace does (staff_policy_selection), bookability answered with scope platform, and the payment policy listed after the payment flow.';

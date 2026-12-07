@@ -24,6 +24,7 @@ export const POLICY_TYPE_WORDS: Readonly<Record<ManagedPolicyType, string>> =
     eligibility: "Attorney eligibility",
     fee: "Platform fees",
     payment_flow: "Payment architecture",
+    payment: "Payment terms",
     scheduling: "Scheduling",
     bookability: "Who can be booked",
     referral: "Referrals",

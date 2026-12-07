@@ -343,6 +343,10 @@ export function JurisdictionPaymentsAndFees({
           />
           <PolicyItem
             management={management}
+            policy={policyOf(management, "payment", "jurisdiction")}
+          />
+          <PolicyItem
+            management={management}
             policy={policyOf(management, "fee", "jurisdiction")}
           />
           <PolicyItem
@@ -717,6 +721,10 @@ export function JurisdictionManagementPage({
             <PolicyItem
               management={management}
               policy={policyOf(management, "payment_flow", "jurisdiction")}
+            />
+            <PolicyItem
+              management={management}
+              policy={policyOf(management, "payment", "jurisdiction")}
             />
             <PolicyItem
               management={management}

@@ -84,7 +84,7 @@ const MIGRATIONS = path.join(REPOSITORY_ROOT, "supabase/migrations");
 const PREVIOUS_MIGRATION = "20261219020000_dev_001_public_read_rate_limits.sql";
 const OWN = "20261220010000_dev_001_staff_policy_selection_modes.sql";
 const OWN_SHA256 =
-  "e77799d7deaf4906d3c65b03a1c3c130ec22d7ee2f3f918e984356685a223a47";
+  "4e5cd942f397bdb6807514403e59efda49739401c1f70e22dc516c1a40db9238";
 const OWN_SEQUENCE = 123;
 const OWN_DECISIONS = Object.freeze(["DEC-20261205-REFERENCE-CATALOGS"]);
 // H1: the batched staff scope reads.
@@ -133,6 +133,9 @@ const POLICY_ORDER = Object.freeze([
   "fee:jurisdiction",
   "fee:platform",
   "payment_flow:jurisdiction",
+  // The payment policy every booking's payment selects (listed since the
+  // payment policy row fix of this pass).
+  "payment:jurisdiction",
   "scheduling:jurisdiction",
   "bookability:platform",
   "referral:jurisdiction",
@@ -602,7 +605,13 @@ function seed() {
   for (const type of ["eligibility", "fee", "scheduling", "referral"]) {
     world.v[type] = version(type, world.AZ, null);
   }
-  for (const type of ["payment_flow", "engagement", "cancellation", "refund"]) {
+  for (const type of [
+    "payment_flow",
+    "payment",
+    "engagement",
+    "cancellation",
+    "refund",
+  ]) {
     world.v[type] = version(type, world.AZ, world.modeAZ);
   }
   // Bookability: the jurisdiction-neutral version every runtime reader uses,
@@ -727,7 +736,7 @@ async function checks() {
     },
   );
   await check(
-    "SEL-1 after it, Arizona's mode-bound policies are answered for its one active Regulatory Mode (the mode payment_regulatory_mode resolves), bookability is the platform-wide version with scope platform, every other policy is as before, and the overview counts 6 of 6",
+    "SEL-1 after it, Arizona's mode-bound policies (the payment flow, the payment policy now listed right after it, engagement, cancellation and refund) are answered for its one active Regulatory Mode (the mode payment_regulatory_mode resolves), bookability is the platform-wide version with scope platform, every other policy is as before, and the overview counts 6 of 6",
     () => {
       assert.equal(runtimeMode(world.AZ), `selected|${world.modeAZ}`);
       const doc = management(world.staff, world.AZ);
@@ -738,6 +747,7 @@ async function checks() {
       const after = outcomes(doc);
       for (const type of [
         "payment_flow",
+        "payment",
         "engagement",
         "cancellation",
         "refund",
@@ -781,6 +791,7 @@ async function checks() {
       const ut = outcomes(management(world.staff, world.UT));
       for (const type of [
         "payment_flow",
+        "payment",
         "engagement",
         "cancellation",
         "refund",

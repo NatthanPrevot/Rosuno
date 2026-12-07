@@ -174,7 +174,7 @@ test("D2. the jurisdiction page reads and counts Who can be booked as the platfo
   const migration = read(
     "../../supabase/migrations/20261220010000_dev_001_staff_policy_selection_modes.sql",
   );
-  assert.ok(migration.includes("('bookability', true, 6)"));
+  assert.ok(migration.includes("('bookability', true, 7)"));
   assert.ok(
     migration.includes("public.payment_regulatory_mode(p_jurisdiction, v_now)"),
   );
@@ -1239,5 +1239,45 @@ test("Recorded. a recorded refund request, review item resolution, and jurisdict
   assert.match(items, /useActionState\(\s*announcedResolve,/);
   assert.ok(
     read("app/staff/review-item-list.tsx").includes("<RecordedNotice />"),
+  );
+});
+
+// --- Payment policy row ------------------------------------------------------
+
+test("Payment policy row. the jurisdiction page lists the payment policy (jurisdiction scope, resolved for the active Regulatory Mode) right after the payment flow, in both payment sections, and reads it as a managed type", () => {
+  const migration = read(
+    "../../supabase/migrations/20261220010000_dev_001_staff_policy_selection_modes.sql",
+  );
+  assert.ok(
+    migration.includes(
+      "('payment_flow', false, 4),\n        ('payment', false, 5),",
+    ),
+  );
+  assert.ok(
+    migration.includes(
+      "p_type in ('payment_flow', 'payment', 'engagement', 'cancellation', 'refund')",
+    ),
+  );
+  const page = read("app/staff/catalogs.tsx");
+  const flow = 'policy={policyOf(management, "payment_flow", "jurisdiction")}';
+  const payment = 'policy={policyOf(management, "payment", "jurisdiction")}';
+  assert.equal(page.split(payment).length, 3);
+  let at = page.indexOf(flow);
+  while (at >= 0) {
+    const next = page.indexOf("<PolicyItem", at);
+    assert.ok(page.indexOf(payment, at) > next, "after the payment flow");
+    assert.ok(
+      page.indexOf(payment, at) < page.indexOf("<PolicyItem", next + 1),
+    );
+    at = page.indexOf(flow, at + 1);
+  }
+  const catalogs = read("src/application/staff-catalogs.ts");
+  assert.match(
+    catalogs,
+    /"payment_flow",\n(?: {2}\/\/[^\n]*\n)* {2}"payment",\n/,
+  );
+  assert.match(
+    read("src/presentation/catalog-labels.ts"),
+    /payment: "Payment terms",/,
   );
 });

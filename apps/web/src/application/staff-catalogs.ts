@@ -609,6 +609,9 @@ export const MANAGED_POLICY_TYPES = Object.freeze([
   "eligibility",
   "fee",
   "payment_flow",
+  // DEV-001 release 6 staging fixes: the payment policy every booking's
+  // payment selects for the active Regulatory Mode.
+  "payment",
   "scheduling",
   "bookability",
   "referral",
