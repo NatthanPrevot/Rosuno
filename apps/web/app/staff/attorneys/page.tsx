@@ -70,7 +70,7 @@ export default async function AttorneysPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff", "/staff/attorneys");
+  await requireSteppedUp("staff", "/staff/attorneys", null, searchParams);
   const { section, page, q } = await searchParams;
   const workspace = await resolveComplianceWorkspace(
     ADMINISTRATION_SOURCES,

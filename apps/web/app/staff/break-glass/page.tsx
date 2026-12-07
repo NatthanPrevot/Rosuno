@@ -95,7 +95,7 @@ export default async function BreakGlassPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff", "/staff/break-glass");
+  await requireSteppedUp("staff", "/staff/break-glass", null, searchParams);
   const { state, page } = await searchParams;
   const view = await resolveBreakGlassWorkspace(
     BREAK_GLASS_SOURCES,

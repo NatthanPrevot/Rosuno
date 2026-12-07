@@ -39,6 +39,9 @@
 //   longer exists; the account read reports that as signed out, so the
 //   security page sends the user to sign in (and back there, where the
 //   recovery step is shown) instead of "Sign-in security unavailable".
+// - Step-up return (L5): a stopped page's query travels with its checked
+//   path (stepUpQueryOf, stepUpTargetOf; tests/step-up.test.mjs S2-A4b and
+//   S2-A5), so /attorney/schedule?section=preview is returned to as asked.
 // - D5: the staff authenticator-reset page names an attorney without a
 //   profile name by their account email (as the account strip does).
 
@@ -58,6 +61,10 @@ import {
   matterOf,
 } from "../src/application/job-worker.ts";
 import { staffSearchOf } from "../src/application/administration-workspace.ts";
+import {
+  stepUpPathOf,
+  stepUpQueryOf,
+} from "../src/application/session-assurance.ts";
 import {
   confirmedAccountOf,
   SIGN_IN_REQUIRED,
@@ -868,4 +875,19 @@ test("D5. the authenticator-reset page names the attorney by profile name, else 
   );
   assert.equal(code.includes("facts.displayName ??"), true);
   assert.equal(code.match(/facts\.displayName/g).length, 1);
+});
+
+// --- Step-up return with the query (L5) -----------------------------------
+
+test("L5. the schedule's preview section is returned to with its query after a step-up; the schedule page hands its query values to the gate", () => {
+  const path = `/attorney/schedule${stepUpQueryOf({ section: "preview" })}`;
+  assert.equal(
+    stepUpPathOf({ status: "step-up-required" }, "attorney", path),
+    "/account/step-up?to=%2Fattorney%2Fschedule%3Fsection%3Dpreview",
+  );
+  assert.ok(
+    read("app/attorney/schedule/page.tsx").includes(
+      'await requireSteppedUp("attorney", "/attorney/schedule", null, searchParams);',
+    ),
+  );
 });

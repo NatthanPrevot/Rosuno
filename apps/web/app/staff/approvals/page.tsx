@@ -142,7 +142,7 @@ export default async function ApprovalsCenterPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff", "/staff/approvals");
+  await requireSteppedUp("staff", "/staff/approvals", null, searchParams);
   const { tab: tabValue } = await searchParams;
   const tab = tabOf(tabValue);
   const statuses: readonly (PolicyStatus | typeof DEVELOPMENT_FILTER)[] =

@@ -17,6 +17,7 @@ import {
   routePathOf,
   stepUpPathOf,
   stepUpRefusalOf,
+  stepUpQueryOf,
   stepUpTargetOf,
 } from "../src/application/session-assurance.ts";
 import {
@@ -451,7 +452,19 @@ test("S2-A5. the return destination is one of two fixed workspaces chosen among 
     "/staff/verification",
     "/client",
     "/attorney/",
-    "/attorney?x=1",
+    // DEV-001 release 6 staging fixes (L5) re-pin: a canonical query now
+    // returns with its page (checked below); anything else still names none
+    // // DEV-001
+    "/attorney?x=1#top",
+    "/attorney?",
+    "/attorney?X=1",
+    "/attorney?x=a b",
+    "/attorney?next=https://elsewhere.invalid",
+    "/attorney?x=1?y=2",
+    "/attorney/offers?1=a",
+    `/attorney?${Array.from({ length: 9 }, (_, i) => `k${i}=v`).join("&")}`,
+    `/attorney?x=${"v".repeat(201)}`,
+    "/attorney?x=%0A",
     "/attorney#top",
     "/attorney/../staff",
     "/attorney/%2e%2e/staff",
@@ -483,6 +496,26 @@ test("S2-A5. the return destination is one of two fixed workspaces chosen among 
   assert.equal(
     stepUpDestinationOf("/attorney/offers", "attorney", ["attorney"]),
     "/attorney/offers",
+  );
+  // DEV-001 release 6 staging fixes (L5): with its canonical query, the page
+  // is returned to as it was asked for.
+  assert.equal(stepUpTargetOf("/attorney?x=1", "attorney"), "/attorney?x=1");
+  assert.equal(
+    stepUpDestinationOf(
+      ["/attorney/schedule?section=preview"],
+      "attorney",
+      ["attorney"],
+    ),
+    "/attorney/schedule?section=preview",
+  );
+  assert.equal(
+    stepUpTargetOf("/staff/clients?q=a+b&page=2", "staff"),
+    "/staff/clients?q=a+b&page=2",
+  );
+  assert.equal(requestedKindOf("/staff/clients?q=a+b"), "staff");
+  assert.equal(
+    stepUpTargetOf("/attorney?x=%2F%2Felsewhere.invalid", "attorney"),
+    "/attorney?x=%2F%2Felsewhere.invalid",
   );
 });
 
@@ -535,7 +568,10 @@ test("S2-A4b. (DEV-001 pass 7, hosted E2E D2 residual) a stopped page that names
     "",
     "/attorney/offers",
     "/staff/../attorney",
-    "/staff/finance?x=1",
+    // DEV-001 release 6 staging fixes (L5) re-pin: a canonical query
+    // returns with its page (below); a non-canonical one never // DEV-001
+    "/staff/finance?x=1#x",
+    "/staff/finance?x=//elsewhere.invalid",
     "/staff/finance#x",
     "//elsewhere.invalid/staff",
     "https://elsewhere.invalid/staff",
@@ -550,6 +586,33 @@ test("S2-A4b. (DEV-001 pass 7, hosted E2E D2 residual) a stopped page that names
       "/account/step-up?to=staff",
       JSON.stringify(hostile),
     );
+  }
+  // DEV-001 release 6 staging fixes (L5): the query travels percent-encoded.
+  assert.equal(
+    stepUpPathOf(step, "staff", "/staff/finance?x=1"),
+    "/account/step-up?to=%2Fstaff%2Ffinance%3Fx%3D1",
+  );
+  assert.equal(stepUpQueryOf(undefined), "");
+  assert.equal(stepUpQueryOf({}), "");
+  assert.equal(
+    stepUpQueryOf({ section: "preview", page: undefined }),
+    "?section=preview",
+  );
+  assert.equal(
+    stepUpQueryOf({ q: "a b/c?d#e", tag: ["x", "y"] }),
+    "?q=a+b%2Fc%3Fd%23e&tag=x&tag=y",
+  );
+  for (const hostile of [
+    { Section: "preview" },
+    { section: 1 },
+    { section: ["a", 2] },
+    { x: "v".repeat(201) },
+    { x: "a\u0000b" },
+    Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`k${i}`, "v"])),
+    "section=preview",
+    ["section"],
+  ]) {
+    assert.equal(stepUpQueryOf(hostile), null, JSON.stringify(hostile));
   }
   // An unknown kind is served as staff, and only a staff path returns.
   assert.equal(

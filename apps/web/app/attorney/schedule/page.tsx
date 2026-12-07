@@ -681,7 +681,7 @@ export default async function AttorneySchedulePage({
 }) {
   // The schedule belongs to each request on the server; never prerender it.
   await connection();
-  await requireSteppedUp("attorney", "/attorney/schedule");
+  await requireSteppedUp("attorney", "/attorney/schedule", null, searchParams);
   const asked = await searchParams;
   const view = await resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES);
   if (view.status === "sign-in-required") {

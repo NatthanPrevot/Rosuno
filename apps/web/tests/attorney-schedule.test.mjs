@@ -786,7 +786,9 @@ test("S4-A11. the page is server-rendered per request behind the step-up gate, n
     pageCode,
     /\bparams\b|headers\(|cookies\(|client_id|intake/i,
   );
-  assert.equal(pageCode.match(/\bsearchParams\b/g).length, 3);
+  // DEV-001 release 6 staging fixes (L5) re-pin: and once more where the
+  // page hands its query values to the step-up gate // DEV-001
+  assert.equal(pageCode.match(/\bsearchParams\b/g).length, 4);
   assert.ok(pageCode.includes("  const asked = await searchParams;\n"));
   assert.ok(
     pageCode.indexOf("const asked = await searchParams;") >

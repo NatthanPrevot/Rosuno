@@ -549,7 +549,9 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
       // DEV-001 release 4 (pass 14b) re-pin: the Calendar reads its own two
       // query values (the view and the date shown), once, each checked
       // strictly; the week value it hands the week read is its own.
-      assert.equal(queries, 3, file);
+      // DEV-001 release 6 staging fixes (L5) re-pin: and once more where
+      // the page hands its query values to the step-up gate // DEV-001
+      assert.equal(queries, 4, file);
       assert.ok(
         code.includes(
           "const { view: askedView, date: askedDate } = await searchParams;",
@@ -559,7 +561,9 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
       assert.ok(code.includes("const mode = viewOf(askedView);"), file);
     } else if (file === "app/attorney/dashboard/page.tsx") {
       // DEV-001 pass 11 (A-UP-3): the dashboard reads only the period value.
-      assert.equal(queries, 3, file);
+      // DEV-001 release 6 staging fixes (L5) re-pin: and once more where
+      // the page hands its query values to the step-up gate // DEV-001
+      assert.equal(queries, 4, file);
       assert.ok(
         code.includes("const { period: chosen } = await searchParams;"),
         file,

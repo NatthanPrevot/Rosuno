@@ -54,7 +54,7 @@ export default async function LegalHoldsPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff", "/staff/legal-holds");
+  await requireSteppedUp("staff", "/staff/legal-holds", null, searchParams);
   const { status, page } = await searchParams;
   const view = await resolveLegalHolds(LEGAL_HOLD_SOURCES, status, page);
   if (view.status !== "ready") {

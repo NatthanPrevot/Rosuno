@@ -802,9 +802,12 @@ test("S2-R5. the gate and the account actions read no request input and return o
   // DEV-001 release 6 (pass 17c1) re-pin: and the page's own route pattern,
   // against which a never-enrolled attorney account's single-factor pages
   // are matched (SINGLE_FACTOR_ROUTES).
+  // DEV-001 release 6 staging fixes (L5) re-pin: with the page's own query
+  // values in their checked canonical form (stepUpQueryOf), checked again
+  // with the path by stepUpPathOf // DEV-001
   assert.match(
     gate,
-    /const path = stepUpPathOf\(\n {4}await gateOfThisRender\(kind\),\n {4}kind,\n {4}routePathOf\(route, await routeValues\),\n {4}route,\n {2}\);/,
+    /const path = stepUpPathOf\(\n {4}await gateOfThisRender\(kind\),\n {4}kind,\n {4}returnPathOf\(\n {6}routePathOf\(route, \(await routeValues\) \?\? undefined\),\n {6}stepUpQueryOf\(await query\),\n {4}\),\n {4}route,\n {2}\);/,
   );
   // DEV-001 pass 7: the layout's question redirects nowhere.
   assert.match(

@@ -97,7 +97,12 @@ export default async function ReconciliationExceptionsPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff", "/staff/finance/exceptions");
+  await requireSteppedUp(
+    "staff",
+    "/staff/finance/exceptions",
+    null,
+    searchParams,
+  );
   const { status, page } = await searchParams;
   const view = await resolveFinanceExceptions(FINANCE_SOURCES, status, page);
   if (view.status !== "ready") {

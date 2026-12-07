@@ -53,7 +53,7 @@ export default async function ReviewModerationPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff", "/staff/reviews");
+  await requireSteppedUp("staff", "/staff/reviews", null, searchParams);
   const { state, page } = await searchParams;
   const view = await resolveModerationQueue(MODERATION_SOURCES, state, page);
   if (view.status !== "ready") {

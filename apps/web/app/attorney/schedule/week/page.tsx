@@ -311,7 +311,12 @@ export default async function AttorneyWeekPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("attorney", "/attorney/schedule/week");
+  await requireSteppedUp(
+    "attorney",
+    "/attorney/schedule/week",
+    null,
+    searchParams,
+  );
   const { view: askedView, date: askedDate } = await searchParams;
   const mode = viewOf(askedView);
   // DEV-001 pass 11: the zone the schedule is shown in (UTC when unread).

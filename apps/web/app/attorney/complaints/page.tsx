@@ -83,7 +83,12 @@ export default async function AttorneyComplaintsPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("attorney", "/attorney/complaints");
+  await requireSteppedUp(
+    "attorney",
+    "/attorney/complaints",
+    null,
+    searchParams,
+  );
   const { consultation } = await searchParams;
   const view = await resolveAttorneyComplaints(ATTORNEY_COMPLAINT_SOURCES);
   if (view.status === "sign-in-required") {

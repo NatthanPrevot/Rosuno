@@ -41,7 +41,7 @@ export default async function PaymentsAndFeesPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff", "/staff/finance/fees");
+  await requireSteppedUp("staff", "/staff/finance/fees", null, searchParams);
   const directory = await resolveJurisdictionDirectory(STAFF_CATALOG_SOURCES);
   if (directory.status !== "ready") {
     return refusalPage(directory, "/staff/finance/fees", "Payments & fees");

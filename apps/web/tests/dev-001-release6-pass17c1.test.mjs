@@ -363,7 +363,8 @@ test("P17C1-2. a never-enrolled attorney opens exactly the single-factor pages, 
   // The gate hands the page's route to the path decision.
   assert.ok(
     flat(read("app/account/gate.ts")).includes(
-      "const path = stepUpPathOf( await gateOfThisRender(kind), kind, routePathOf(route, await routeValues), route, );",
+      // DEV-001 release 6 staging fixes (L5) re-pin: with the page's query.
+      "const path = stepUpPathOf( await gateOfThisRender(kind), kind, returnPathOf( routePathOf(route, (await routeValues) ?? undefined), stepUpQueryOf(await query), ), route, );",
     ),
   );
 });

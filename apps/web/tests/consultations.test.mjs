@@ -857,6 +857,11 @@ test("S9-7. the routes: server pages that opt out of prerendering (the attorney 
     ];
     let scanned = code;
     if (page.endsWith("/[consultation]/page.tsx")) {
+      // DEV-001 release 6 staging fixes (L5): the gate call (pinned below)
+      // hands the query values on; it is taken out before the scan.
+      if (page.startsWith("app/attorney/")) {
+        scanned = scanned.replace(stepUpGateOf(page), "");
+      }
       for (const snippet of HISTORY_READ) {
         assert.equal(scanned.split(snippet).length, 2, `${page}: ${snippet}`);
         scanned = scanned.replace(snippet, "");

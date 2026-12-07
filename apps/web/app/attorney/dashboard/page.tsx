@@ -482,7 +482,7 @@ export default async function AttorneyDashboardPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("attorney", "/attorney/dashboard");
+  await requireSteppedUp("attorney", "/attorney/dashboard", null, searchParams);
   const { period: chosen } = await searchParams;
   const choice = activityChoiceOf(chosen);
   const kept: Kept = {};

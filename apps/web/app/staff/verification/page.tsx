@@ -171,7 +171,7 @@ export default async function StaffVerificationQueuePage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff", "/staff/verification");
+  await requireSteppedUp("staff", "/staff/verification", null, searchParams);
   const { page, stage, q, record } = await searchParams;
   const view = await resolveStaffQueue(
     STAFF_VERIFICATION_SOURCES,

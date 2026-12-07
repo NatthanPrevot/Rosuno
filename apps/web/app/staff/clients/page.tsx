@@ -67,7 +67,7 @@ export default async function ClientAccountsPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff", "/staff/clients");
+  await requireSteppedUp("staff", "/staff/clients", null, searchParams);
   const { state, page, q } = await searchParams;
   const view = await resolveClients(ADMINISTRATION_SOURCES, state, page, q);
   if (view.status !== "ready") {

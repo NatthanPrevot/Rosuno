@@ -468,6 +468,7 @@ export default async function AttorneyConsultationPage({
     "attorney",
     "/attorney/consultations/[consultation]",
     params,
+    searchParams,
   );
   const { consultation } = await params;
   const { history } = await searchParams;

@@ -619,7 +619,10 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
     assert.match(code, /robots: \{ index: false, follow: false \},/, file);
     assert.ok(code.indexOf("await connection();") > 0, file);
     assert.ok(
-      code.indexOf('await requireSteppedUp("staff", "/staff/finance/fees");') >
+      // DEV-001 release 6 staging fixes (L5) re-pin: with its query values.
+      code.indexOf(
+        'await requireSteppedUp("staff", "/staff/finance/fees", null, searchParams);',
+      ) >
         code.indexOf("await connection();"),
       file,
     );
@@ -630,7 +633,9 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
       file,
     );
     assert.match(code, CATALOG_IMPORT, file);
-    assert.equal(code.match(/\bsearchParams\b/g)?.length, 3, file);
+    // DEV-001 release 6 staging fixes (L5) re-pin: and once more where the
+    // page hands its query values to the step-up gate // DEV-001
+    assert.equal(code.match(/\bsearchParams\b/g)?.length, 4, file);
     const flat = code.replace(/\s+/g, " ");
     assert.ok(flat.includes("const { jurisdiction } = await searchParams;"));
     assert.ok(
@@ -690,7 +695,9 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
   {
     const file = "app/staff/catalog/page.tsx";
     const code = codeOf(read(file));
-    assert.equal(code.match(/\bsearchParams\b/g)?.length, 3, file);
+    // DEV-001 release 6 staging fixes (L5) re-pin: and once more where the
+    // page hands its query values to the step-up gate // DEV-001
+    assert.equal(code.match(/\bsearchParams\b/g)?.length, 4, file);
     assert.ok(
       code.includes(
         "readonly searchParams: Promise<{\n    readonly q?: Query;\n    readonly status?: Query;\n    readonly area?: Query;\n  }>;",
@@ -721,7 +728,9 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
   {
     const file = "app/staff/jurisdictions/page.tsx";
     const code = codeOf(read(file));
-    assert.equal(code.match(/\bsearchParams\b/g)?.length, 3, file);
+    // DEV-001 release 6 staging fixes (L5) re-pin: and once more where the
+    // page hands its query values to the step-up gate // DEV-001
+    assert.equal(code.match(/\bsearchParams\b/g)?.length, 4, file);
     assert.ok(
       code.includes(
         "readonly searchParams: Promise<{\n    readonly q?: Query;\n    readonly status?: Query;\n    readonly readiness?: Query;\n    readonly add?: Query;\n  }>;",
@@ -768,7 +777,9 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
   {
     const file = "app/staff/policies/page.tsx";
     const code = codeOf(read(file));
-    assert.equal(code.match(/\bsearchParams\b/g)?.length, 3, file);
+    // DEV-001 release 6 staging fixes (L5) re-pin: and once more where the
+    // page hands its query values to the step-up gate // DEV-001
+    assert.equal(code.match(/\bsearchParams\b/g)?.length, 4, file);
     assert.ok(
       code.includes(
         "readonly searchParams: Promise<{\n    readonly page?: Query;\n    readonly type?: Query;\n    readonly scope?: Query;\n    readonly status?: Query;\n  }>;",
@@ -811,7 +822,9 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
   }
   for (const [file, resolver] of Object.entries(LIST_PAGES)) {
     const code = codeOf(read(file));
-    assert.equal(code.match(/\bsearchParams\b/g)?.length, 3, file);
+    // DEV-001 release 6 staging fixes (L5) re-pin: and once more where the
+    // page hands its query values to the step-up gate // DEV-001
+    assert.equal(code.match(/\bsearchParams\b/g)?.length, 4, file);
     assert.ok(
       code.includes(
         "readonly searchParams: Promise<{ readonly page?: string | string[] }>;",
@@ -832,7 +845,9 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
   // page, in exactly these three places, and hands both unread to its use
   // case, which checks them.
   const jobs = codeOf(read("app/staff/jobs/page.tsx"));
-  assert.equal(jobs.match(/\bsearchParams\b/g)?.length, 3);
+  // DEV-001 release 6 staging fixes (L5) re-pin: and once more where the
+  // page hands its query values to the step-up gate // DEV-001
+  assert.equal(jobs.match(/\bsearchParams\b/g)?.length, 4);
   assert.ok(
     jobs.includes(
       "readonly searchParams: Promise<{\n    readonly state?: string | string[];\n    readonly page?: string | string[];\n  }>;",
@@ -848,7 +863,9 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
   // page, in exactly these three places, and hands both unread to its use
   // case, which checks them; it shows no client identity or intake content.
   const review = codeOf(read("app/staff/jurisdiction-review/page.tsx"));
-  assert.equal(review.match(/\bsearchParams\b/g)?.length, 3);
+  // DEV-001 release 6 staging fixes (L5) re-pin: and once more where the
+  // page hands its query values to the step-up gate // DEV-001
+  assert.equal(review.match(/\bsearchParams\b/g)?.length, 4);
   assert.ok(
     review.includes(
       "readonly searchParams: Promise<{\n    readonly group?: string | string[];\n    readonly page?: string | string[];\n  }>;",
@@ -2649,7 +2666,9 @@ test("SR-14. DEV-001: the Attorneys list shows the attorney records only to hold
       "  const { section, page, q } = await searchParams;\n  const workspace = await resolveComplianceWorkspace(\n    ADMINISTRATION_SOURCES,\n    STAGES.some((stage) => stage === section) ? section : undefined,\n    page,\n    q,\n  );",
     ),
   );
-  assert.equal(code.match(/\bsearchParams\b/g).length, 3);
+  // DEV-001 release 6 staging fixes (L5) re-pin: and once more where the
+  // page hands its query values to the step-up gate // DEV-001
+  assert.equal(code.match(/\bsearchParams\b/g).length, 4);
   assert.equal(code.match(/await /g).length, 4);
   assert.doesNotMatch(code, /\bparams\b|STAFF_CONFIGURATION_SOURCES/);
 });
