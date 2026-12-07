@@ -3673,6 +3673,10 @@ const REQUEST_RPCS = Object.freeze([
   // same way.
   "client_referral_deadline_preview",
   "client_request_response_preview",
+  // DEV-001 release 6 staging fixes (P4 4.6, 20261221020000): the zone of
+  // the attorney of the client's own Request or Referral, called the same
+  // way.
+  "client_counterpart_time_zone",
 ]);
 // MVP-001 S6 PS-A3: the consultation offer adapter calls the database's own
 // two offer reads (the attorney's options and offer list), the two offer
@@ -3709,6 +3713,9 @@ const ATTORNEY_REQUEST_RPCS = Object.freeze([
   "attorney_decline_request",
   // DEV-001 pass 9 (20261207010000): the attorney's resolved Requests.
   "attorney_requests_resolved",
+  // DEV-001 release 6 staging fixes (P4 4.6, 20261221020000): the zone of
+  // the client of a Request offered to the attorney.
+  "attorney_counterpart_time_zone",
 ]);
 // MVP-001 S9: the consultation adapter calls the database's own three
 // Consultation reads (the client's, the attorney's and the attorney's list),

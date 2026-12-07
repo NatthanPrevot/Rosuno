@@ -1111,3 +1111,152 @@ test("P4-16. the submitted draft is read strictly (exact keys and shapes, 1 to 1
   );
   assert.equal(DRAFT_CHANGE_LABELS.hours_saved, "Change weekly hours");
 });
+
+test("P4-17. the dual-zone line: the viewer's time '(your time)', then the other person's time 'for {first}' only when its label differs, with their weekday when their date differs; the server and first render show the UTC text alone", async () => {
+  const { readFileSync, mkdtempSync, writeFileSync, rmSync } =
+    await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { pathToFileURL } = await import("node:url");
+  const ts = (await import("typescript")).default;
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const directory = mkdtempSync(join(tmpdir(), "rosuno-dev-001-p4-dual-"));
+  try {
+    const transpiled = (source, name, targets) => {
+      const output = ts.transpileModule(
+        readFileSync(new URL(`../${source}`, import.meta.url), "utf8"),
+        {
+          fileName: `${name}.tsx`,
+          reportDiagnostics: true,
+          compilerOptions: {
+            jsx: ts.JsxEmit.ReactJSX,
+            module: ts.ModuleKind.ESNext,
+            target: ts.ScriptTarget.ES2022,
+            verbatimModuleSyntax: true,
+          },
+        },
+      );
+      assert.equal(output.diagnostics?.length ?? 0, 0, source);
+      const code = output.outputText.replace(
+        /(\bfrom\s+|\bimport\s+)"([^"]+)"/g,
+        (_m, keyword, specifier) => {
+          assert.ok(Object.hasOwn(targets, specifier), specifier);
+          return `${keyword}"${targets[specifier]}"`;
+        },
+      );
+      const file = join(directory, `${name}.mjs`);
+      writeFileSync(file, code);
+      return pathToFileURL(file).href;
+    };
+    const react = import.meta.resolve("react");
+    const jsxRuntime = import.meta.resolve("react/jsx-runtime");
+    const localTimeUrl = transpiled(
+      "src/presentation/local-time.tsx",
+      "local-time",
+      { react, "react/jsx-runtime": jsxRuntime },
+    );
+    const dual = await import(
+      transpiled("src/presentation/dual-zone.tsx", "dual-zone", {
+        react,
+        "react/jsx-runtime": jsxRuntime,
+        "./local-time.tsx": localTimeUrl,
+      })
+    );
+    const { counterpartPartText, dualZoneText, DualZoneTime, CounterpartTime } =
+      dual;
+    const at = "2026-12-04T17:30:00Z";
+    // Same label: no second part.
+    assert.equal(
+      counterpartPartText(at, "America/New_York", "America/New_York", "Maya"),
+      null,
+    );
+    assert.equal(
+      counterpartPartText(at, "America/New_York", "America/Toronto", "Maya"),
+      null,
+    );
+    assert.equal(
+      dualZoneText(at, "slot", "America/New_York", "America/New_York", "Maya"),
+      "Fri, Dec 4 · 12:30 PM EST (your time)",
+    );
+    // A different label.
+    assert.equal(
+      counterpartPartText(
+        at,
+        "America/New_York",
+        "America/Los_Angeles",
+        "Maya",
+      ),
+      "9:30 AM for Maya",
+    );
+    assert.equal(
+      dualZoneText(
+        at,
+        "slot",
+        "America/New_York",
+        "America/Los_Angeles",
+        "Maya",
+      ),
+      "Fri, Dec 4 · 12:30 PM EST (your time) · 9:30 AM for Maya",
+    );
+    // A different date: the other person's short weekday first.
+    assert.equal(
+      counterpartPartText(
+        "2026-12-04T00:15:00Z",
+        "America/Los_Angeles",
+        "Asia/Tokyo",
+        "Maya",
+      ),
+      "Fri 9:15 AM for Maya",
+    );
+    // America/Phoenix (no daylight time) and America/Denver across the US
+    // change on 2027-03-14: the same label before, an hour apart after.
+    assert.equal(
+      counterpartPartText(
+        "2027-03-13T19:00:00Z",
+        "America/Denver",
+        "America/Phoenix",
+        "Maya",
+      ),
+      null,
+    );
+    assert.equal(
+      counterpartPartText(
+        "2027-03-15T19:00:00Z",
+        "America/Denver",
+        "America/Phoenix",
+        "Maya",
+      ),
+      "12:00 PM for Maya",
+    );
+    // No zone, a zone that cannot be used, or no instant: no second part.
+    assert.equal(counterpartPartText(at, "UTC", null, "Maya"), null);
+    assert.equal(counterpartPartText(at, "UTC", "Not/AZone", "Maya"), null);
+    assert.equal(
+      counterpartPartText("later", "UTC", "Asia/Tokyo", "Maya"),
+      null,
+    );
+    // The server's (and the first) render: the UTC text alone.
+    const ssr = renderToStaticMarkup(
+      createElement(DualZoneTime, {
+        at,
+        otherZone: "America/Los_Angeles",
+        otherName: "Maya",
+        style: "slot",
+      }),
+    );
+    assert.equal(ssr, `<time dateTime="${at}">Fri, Dec 4 · 5:30 PM UTC</time>`);
+    assert.equal(
+      renderToStaticMarkup(
+        createElement(CounterpartTime, {
+          at,
+          otherZone: "America/Los_Angeles",
+          otherName: "the client",
+        }),
+      ),
+      "",
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

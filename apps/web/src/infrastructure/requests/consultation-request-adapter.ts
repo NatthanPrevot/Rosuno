@@ -36,6 +36,7 @@ import {
   messageLength,
   REQUEST_PATHS,
   WITHDRAW_OUTCOMES,
+  type CounterpartTarget,
   type CreateAnswer,
   type QuoteInput,
   type RequestInput,
@@ -408,6 +409,20 @@ export function createRequestReads(
                 }),
               )
             : UNREADABLE_ROWS,
+        // DEV-001 release 6 staging fixes (P4, 4.6): the zone of the
+        // attorney of the client's own Request or Referral.
+        counterpartZone: async (target: CounterpartTarget) => {
+          const requestId = "requestId" in target ? target.requestId : null;
+          const referralId = "referralId" in target ? target.referralId : null;
+          return isId(requestId ?? referralId)
+            ? observedRead("client_counterpart_time_zone", deadlineMs, () =>
+                client.rpc("client_counterpart_time_zone", {
+                  p_request_id: requestId,
+                  p_referral_id: referralId,
+                }),
+              )
+            : UNREADABLE_ROWS;
+        },
       },
       deadlineMs,
     );

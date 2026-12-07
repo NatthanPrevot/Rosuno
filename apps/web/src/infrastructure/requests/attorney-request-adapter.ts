@@ -273,6 +273,16 @@ export function createAttorneyRequestReads(
           observedRead("deployment_environment_identity", deadlineMs, () =>
             client.rpc("deployment_environment_identity"),
           ),
+        // DEV-001 release 6 staging fixes (P4, 4.6): the zone of the client
+        // of a Request offered to the attorney.
+        counterpartZone: (requestId: string) =>
+          isRequestId(requestId)
+            ? observedRead("attorney_counterpart_time_zone", deadlineMs, () =>
+                client.rpc("attorney_counterpart_time_zone", {
+                  p_request_id: requestId,
+                }),
+              )
+            : Promise.resolve(UNREADABLE_ROWS),
       },
       deadlineMs,
     );

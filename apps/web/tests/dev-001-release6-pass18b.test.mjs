@@ -28,6 +28,7 @@ import {
 } from "../src/application/client-intake.ts";
 import { resolvePaymentReviewOpen } from "../src/application/client-payments.ts";
 import {
+  resolveCounterpartZone,
   resolveDeadlinePreview,
   resolveRequestResponsePreview,
   resolveReviewResponseWindow,
@@ -896,6 +897,72 @@ test("P18B-5b. the Review's timing: the response window, the reservation (or non
       "`${payWithin}; then they have up to ${responseWindowText(responseWindow)} to respond`",
     ),
   );
+});
+
+// DEV-001 release 6 staging fixes (P4 4.6): the zone of the attorney of the
+// client's own Request or Referral, read strictly (one row, one known zone),
+// for the dual-zone line; null otherwise, and never for another target.
+test("P18B-5d. the dual-zone line's attorney zone is read for the client's own Request or Referral, strictly; anything else is no zone", async () => {
+  const REQUEST = ID(905);
+  const calls = [];
+  const zoneSources = (answerRows, subject = ACCOUNT) => {
+    const { sources } = intakeSources({ subject });
+    return {
+      session: sources.session,
+      clientIntake: sources,
+      reads: async () => ({
+        counterpartZone: async (target) => {
+          calls.push(target);
+          return answerRows;
+        },
+      }),
+    };
+  };
+  const zone = (name) => rows([{ timezone_name: name }]);
+  assert.equal(
+    await resolveCounterpartZone(zoneSources(zone("America/Denver")), {
+      requestId: REQUEST,
+    }),
+    "America/Denver",
+  );
+  assert.equal(
+    await resolveCounterpartZone(zoneSources(zone("Asia/Tokyo")), {
+      referralId: REFERRAL,
+    }),
+    "Asia/Tokyo",
+  );
+  assert.deepEqual(calls, [{ requestId: REQUEST }, { referralId: REFERRAL }]);
+  for (const answerRows of [
+    rows([]),
+    zone(null),
+    zone("Not/AZone"),
+    zone(""),
+    rows([{ timezone_name: "UTC" }, { timezone_name: "UTC" }]),
+    rows([{ timezone_name: "UTC", extra: 1 }]),
+    { kind: "unreadable" },
+  ]) {
+    assert.equal(
+      await resolveCounterpartZone(zoneSources(answerRows), {
+        requestId: REQUEST,
+      }),
+      null,
+      JSON.stringify(answerRows),
+    );
+  }
+  calls.length = 0;
+  assert.equal(
+    await resolveCounterpartZone(zoneSources(zone("UTC")), {
+      requestId: "not-an-id",
+    }),
+    null,
+  );
+  assert.equal(
+    await resolveCounterpartZone(zoneSources(zone("UTC"), null), {
+      requestId: REQUEST,
+    }),
+    null,
+  );
+  assert.deepEqual(calls, []);
 });
 
 test("P18B-6. the payment status lines come from recorded state only: an open review, the recorded refunded amount and the attempt's state; nothing implies an entitlement", async () => {

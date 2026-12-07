@@ -907,9 +907,11 @@ test("P10-CI1. each listed Intake carries its latest version's practice area nam
   const read = (path) =>
     readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
   const list = read("app/client/intakes/page.tsx");
+  // DEV-001 release 6 staging fixes (P4 4.7) re-pin: the start date in the
+  // viewer's own zone.
   assert.ok(
     list.includes(
-      "{intake.practiceArea ??\n                          `Legal matter started ${dateText(intake.createdAt)}`}",
+      '{intake.practiceArea ?? (\n                          <>\n                            {"Legal matter started "}\n                            <LocalTime\n                              at={intake.createdAt}\n                              style="short-date"\n                            />',
     ),
   );
   const select = read("app/(public)/find-an-attorney/select/forms.tsx");

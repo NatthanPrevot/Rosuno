@@ -48,6 +48,7 @@ import {
   timeRemainingAtEndOf,
 } from "../../../../src/application/consultation-outcomes.ts";
 import { resolveClientConsultation } from "../../../../src/application/consultations.ts";
+import { resolveCounterpartZone } from "../../../../src/application/consultation-request.ts";
 import { resolveClientReviews } from "../../../../src/application/reviews.ts";
 import {
   getShellView,
@@ -64,6 +65,7 @@ import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../../src/infrastructure/i
 import { scheduleReadPathDrains } from "../../../../src/infrastructure/jobs/read-path-drain.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
 import { CLIENT_PAYMENT_SOURCES } from "../../../../src/infrastructure/payments/payment-adapter.ts";
+import { REQUEST_SOURCES } from "../../../../src/infrastructure/requests/consultation-request-adapter.ts";
 import {
   ClientAccount,
   ClientGate,
@@ -103,6 +105,7 @@ import {
   WORKSPACE_NOTE,
 } from "../../../../src/presentation/consultation-labels.ts";
 import { DeadlinePanel } from "../../../../src/presentation/deadline-panel.tsx";
+import { DualZoneTime } from "../../../../src/presentation/dual-zone.tsx";
 import {
   IN_CALL_WARNINGS,
   minutesBetween,
@@ -604,6 +607,14 @@ export default async function ClientConsultationPage({
     party === null
       ? null
       : await resolveRequestPayment(CLIENT_PAYMENT_SOURCES, party.requestId);
+  // DEV-001 release 6 staging fixes (P4, 4.6): the attorney's zone for the
+  // dual-zone time (null: the viewer's time alone).
+  const attorneyZone =
+    party === null || record.bookingStart === null
+      ? null
+      : await resolveCounterpartZone(REQUEST_SOURCES, {
+          requestId: party.requestId,
+        });
   const payment =
     paymentView !== null && paymentView.status === "ready"
       ? paymentView.payment
@@ -635,7 +646,12 @@ export default async function ClientConsultationPage({
                 {record.bookingStart === null ? (
                   PATH_LABELS[record.path]
                 ) : (
-                  <LocalTime at={record.bookingStart} style="datetime" />
+                  <DualZoneTime
+                    at={record.bookingStart}
+                    otherZone={attorneyZone}
+                    otherName={first ?? "the attorney"}
+                    style="datetime"
+                  />
                 )}
               </h2>
               {attorneyName === null && practiceArea === null ? null : (

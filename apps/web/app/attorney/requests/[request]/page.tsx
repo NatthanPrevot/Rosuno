@@ -43,7 +43,10 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
-import { resolveAttorneyRequest } from "../../../../src/application/attorney-requests.ts";
+import {
+  resolveAttorneyCounterpartZone,
+  resolveAttorneyRequest,
+} from "../../../../src/application/attorney-requests.ts";
 import {
   resolveScheduleZone,
   type CalendarEntry,
@@ -93,6 +96,7 @@ import {
   ServerCountdown,
 } from "../../../../src/presentation/countdown.tsx";
 import { LiveRefresh } from "../../../../src/presentation/live-refresh.tsx";
+import { CounterpartTime } from "../../../../src/presentation/dual-zone.tsx";
 import { LocalTime } from "../../../../src/presentation/local-time.tsx";
 import { requireSteppedUp } from "../../../account/gate.ts";
 import { DecisionPanel } from "./forms.tsx";
@@ -225,6 +229,16 @@ export default async function AttorneyRequestPage({
     record.path === "scheduled" && record.slotStart !== null
       ? await yourDayOf(record.slotStart)
       : null;
+  // DEV-001 release 6 staging fixes (P4, 4.6; the client's stored display
+  // zone): the client's zone for the "{time} for the client" line (null:
+  // the attorney's time alone).
+  const clientZone =
+    record.slotStart === null
+      ? null
+      : await resolveAttorneyCounterpartZone(
+          ATTORNEY_REQUEST_SOURCES,
+          record.id,
+        );
   // DEV-001 pass 3 (T0-1): the server's clock reading for the countdowns.
   const serverNow = ATTORNEY_CONSULTATION_SOURCES.clock();
   return (
@@ -334,6 +348,11 @@ export default async function AttorneyRequestPage({
                         <LocalTime at={record.slotStart} style="day-time" />
                         {" to "}
                         <LocalTime at={record.slotEnd} style="time" />
+                        <CounterpartTime
+                          at={record.slotStart}
+                          otherZone={clientZone}
+                          otherName="the client"
+                        />
                       </span>,
                     ],
                   ] as const)),

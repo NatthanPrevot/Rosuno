@@ -30,7 +30,7 @@ import {
   type AttorneyPrincipalSource,
   type AttorneyWorkspaceStage,
 } from "./attorney-access.ts";
-import type { CallAnswer } from "./attorney-schedule.ts";
+import { isTimeZone, type CallAnswer } from "./attorney-schedule.ts";
 import {
   bindEnvironment,
   type EnvironmentConfiguration,
@@ -207,6 +207,9 @@ export type AttorneyRequestReads = {
   readonly request: (requestId: string) => Promise<RowsResult>;
   // deployment_environment_identity()
   readonly environmentIdentity: () => Promise<RowsResult>;
+  // DEV-001 release 6 staging fixes (P4, 4.6):
+  // attorney_counterpart_time_zone(p_request_id)
+  readonly counterpartZone?: (requestId: string) => Promise<RowsResult>;
 };
 
 // Request-scoped write port: each call is one database function run for the
@@ -745,6 +748,39 @@ export async function resolveIncomingRequests(
 
 // One Request offered to the attorney. Another attorney's, an unknown and a
 // malformed id answer alike: not found.
+// DEV-001 release 6 staging fixes (P4, 4.6; the owner's decision to store
+// the client's display zone): the zone of the client of a Request offered to
+// the attorney (attorney_counterpart_time_zone), for the attorney's
+// "{time} for the client" line. Null whenever it cannot be read, is not one
+// zone or the Request is not offered to the attorney. Display only; it never
+// throws.
+export async function resolveAttorneyCounterpartZone(
+  sources: Pick<AttorneyRequestSources, "session" | "attorney" | "reads">,
+  requestId: unknown,
+): Promise<string | null> {
+  try {
+    if (!isUuid(requestId)) {
+      return null;
+    }
+    if ((await admitted(sources)) !== "granted") {
+      return null;
+    }
+    const reads = await portFrom(sources.reads);
+    const counterpartZone = reads?.counterpartZone;
+    if (counterpartZone === undefined) {
+      return null;
+    }
+    const rows = rowsOf(await attempt(() => counterpartZone(requestId)));
+    if (rows === null || rows.length !== 1) {
+      return null;
+    }
+    const zone = readExact(rows[0], ["timezone_name"])?.get("timezone_name");
+    return isTimeZone(zone) ? zone : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function resolveAttorneyRequest(
   sources: Pick<AttorneyRequestSources, "session" | "attorney" | "reads">,
   requestId: unknown,

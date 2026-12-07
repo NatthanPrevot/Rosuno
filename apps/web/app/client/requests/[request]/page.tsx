@@ -64,6 +64,7 @@ import {
   resolveConsultationRequest,
   resolveRequestDecision,
   resolveRequestResponsePreview,
+  resolveCounterpartZone,
 } from "../../../../src/application/consultation-request.ts";
 import {
   getShellView,
@@ -76,6 +77,7 @@ import {
 } from "../../../../src/presentation/countdown.tsx";
 import { LiveRefresh } from "../../../../src/presentation/live-refresh.tsx";
 import { firstNameOf } from "../../../../src/presentation/consultation-labels.ts";
+import { DualZoneTime } from "../../../../src/presentation/dual-zone.tsx";
 import { DeadlinePanel } from "../../../../src/presentation/deadline-panel.tsx";
 import { NavigateWhenReady } from "../../../../src/presentation/navigate-when-ready.tsx";
 import { CLIENT_CONSULTATION_SOURCES } from "../../../../src/infrastructure/consultations/consultation-adapter.ts";
@@ -397,6 +399,12 @@ export default async function RequestPage({
                 responsePreview.preSlotSeconds * 1000,
             ).toISOString()
           : null));
+  // DEV-001 release 6 staging fixes (P4, 4.6): the attorney's zone for the
+  // dual-zone time (null: the viewer's time alone).
+  const attorneyZone =
+    record.slotStart === null
+      ? null
+      : await resolveCounterpartZone(REQUEST_SOURCES, { requestId: record.id });
   const paymentPhase =
     (paymentFirst &&
       (view.displayState === "created" || view.displayState === "slot_held")) ||
@@ -418,7 +426,12 @@ export default async function RequestPage({
         </Row>
         {record.slotStart === null || record.slotEnd === null ? null : (
           <Row label="Time">
-            <LocalTime at={record.slotStart} style="datetime" />
+            <DualZoneTime
+              at={record.slotStart}
+              otherZone={attorneyZone}
+              otherName={first ?? "the attorney"}
+              style="datetime"
+            />
           </Row>
         )}
         <Row label="Requested">

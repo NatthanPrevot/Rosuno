@@ -171,7 +171,12 @@ test("P10-3. the Review page's date is a real calendar date or nothing; the Revi
   }
   const review = codeOf(read("app/client/requests/new/page.tsx"));
   assert.doesNotMatch(review, /SlotCalendar|slotStarts|initialDay/);
-  assert.ok(review.includes('<LocalTime at={slotStart} style="slot" />'));
+  // DEV-001 release 6 staging fixes (P4 4.6) re-pin: the chosen start as
+  // the dual-zone line ("(your time) · … for {first}").
+  assert.match(
+    review,
+    /<DualZoneTime\s+at=\{slotStart\}\s+otherZone=\{attorneyZone\}\s+otherName=\{attorneyFirst\}\s+style="slot"\s+\/>/,
+  );
   // The confirmation never carries the date.
   assert.doesNotMatch(
     codeOf(read("app/client/requests/new/forms.tsx")),

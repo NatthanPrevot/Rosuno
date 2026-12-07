@@ -66,6 +66,7 @@ import {
   readRows,
 } from "./professional-records.ts";
 import { resolveSession, type ServerSessionSource } from "./session.ts";
+import { isTimeZone } from "./attorney-schedule.ts";
 
 export { REQUEST_PATHS, type RequestPath } from "./discovery.ts";
 
@@ -288,7 +289,14 @@ export type RequestReads = {
   // DEV-001 release 6 staging fixes (P4):
   // client_request_response_preview(request)
   readonly responsePreview?: (requestId: string) => Promise<RowsResult>;
+  // DEV-001 release 6 staging fixes (P4, 4.6):
+  // client_counterpart_time_zone(request, referral), exactly one given
+  readonly counterpartZone?: (target: CounterpartTarget) => Promise<RowsResult>;
 };
+
+// The client's own Request or Referral whose attorney's zone is read.
+export type CounterpartTarget =
+  { readonly requestId: string } | { readonly referralId: string };
 
 export type CreateAnswer =
   | {
@@ -1070,6 +1078,45 @@ export async function resolveRequestResponsePreview(
       preSlotSeconds,
       modelSLatest: latest === null ? null : new Date(latest).toISOString(),
     });
+  } catch {
+    return null;
+  }
+}
+
+// DEV-001 release 6 staging fixes (P4, 4.6; the dual-zone line): the
+// effective time zone of the attorney of the client's own Request or
+// Referral (client_counterpart_time_zone), for the "(your time) · … for
+// {first}" line. Null whenever it cannot be read, is not one zone or names
+// no attorney. Display only; it never throws.
+export async function resolveCounterpartZone(
+  sources: Pick<RequestSources, "session" | "clientIntake" | "reads">,
+  target: CounterpartTarget,
+): Promise<string | null> {
+  try {
+    const id = "requestId" in target ? target.requestId : target.referralId;
+    if (!isUuid(id)) {
+      return null;
+    }
+    const session = await resolveSession(sources.session);
+    if (session.status !== "authenticated") {
+      return null;
+    }
+    const client = await verifiedClientOf(sources.clientIntake);
+    if (!("clientId" in client)) {
+      return null;
+    }
+    const reads = await portFrom(sources.reads);
+    const counterpartZone = reads?.counterpartZone;
+    if (counterpartZone === undefined) {
+      return null;
+    }
+    const rows = rowsOf(await attempt(() => counterpartZone(target)));
+    if (rows === null || rows.length !== 1) {
+      return null;
+    }
+    const fields = readExact(rows[0], ["timezone_name"]);
+    const zone = fields?.get("timezone_name");
+    return isTimeZone(zone) ? zone : null;
   } catch {
     return null;
   }

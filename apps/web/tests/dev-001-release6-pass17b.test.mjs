@@ -586,7 +586,12 @@ test("17B-4. the card, the panel, the profile and the Review share one set of fo
     /price: listPriceText\(offer\.listedPriceMinor, offer\.currency\)/,
   );
   const review = codeOf(read("app/client/requests/new/page.tsx"));
-  assert.match(review, /<LocalTime at=\{slotStart\} style="slot" \/>/);
+  // DEV-001 release 6 staging fixes (P4 4.6) re-pin: the same "slot"
+  // formatter, through the dual-zone line.
+  assert.match(
+    review,
+    /<DualZoneTime\s+at=\{slotStart\}\s+otherZone=\{attorneyZone\}\s+otherName=\{attorneyFirst\}\s+style="slot"\s+\/>/,
+  );
   assert.match(review, /<LocalZoneLabel named \/>/);
   for (const [file, code] of [
     ["attorney-card.tsx", card],

@@ -65,6 +65,7 @@ import {
 } from "../../../../src/application/booking-review.ts";
 import {
   optionValueOf,
+  resolveCounterpartZone,
   resolveDeadlinePreview,
   resolveReviewMatter,
   resolveReviewTiming,
@@ -109,6 +110,7 @@ import {
 } from "../../../../src/presentation/booking-panel.tsx";
 import { ModalityIcon } from "../../../../src/presentation/client-account.tsx";
 import { firstNameOf } from "../../../../src/presentation/consultation-labels.ts";
+import { DualZoneTime } from "../../../../src/presentation/dual-zone.tsx";
 import { DEVELOPMENT_TEST_POLICY_NOTE } from "../../../../src/presentation/development-test-policy.ts";
 import {
   Alert,
@@ -347,11 +349,17 @@ function ChoiceFacts({
   durationMinutes,
   modality,
   slotStart,
+  attorneyZone,
+  attorneyFirst,
 }: {
   readonly path: PanelTab;
   readonly durationMinutes: number | null;
   readonly modality: string | null;
   readonly slotStart: string | null;
+  // DEV-001 release 6 staging fixes (P4, 4.6): the attorney's zone and first
+  // name for the dual-zone line (null zone: the viewer's time alone).
+  readonly attorneyZone: string | null;
+  readonly attorneyFirst: string;
 }) {
   return (
     <div className="m4-g4 l-dgrid-colsrp4-mm0-1fr-g16-mt20-pt1-94ceda">
@@ -377,7 +385,12 @@ function ChoiceFacts({
         ) : slotStart === null ? (
           "Not chosen yet"
         ) : (
-          <LocalTime at={slotStart} style="slot" />
+          <DualZoneTime
+            at={slotStart}
+            otherZone={attorneyZone}
+            otherName={attorneyFirst}
+            style="slot"
+          />
         )}
       </Fact>
     </div>
@@ -546,25 +559,37 @@ export default async function RequestReviewPage({
   // unpaid reservation and the scheduled pre-slot interval.
   // DEV-001 release 6 staging fixes (P4, Model S): the latest deadline a
   // Request sent now for the chosen start can get (null: not configured).
-  const [matter, profileView, photos, timing, preview] = await Promise.all([
-    resolveReviewMatter(REQUEST_SOURCES, view.referralId),
-    view.booking === null
-      ? Promise.resolve(null)
-      : resolveAttorneyProfile(
-          DISCOVERY_SOURCES,
-          view.booking.attorneyId,
-          view.booking.jurisdictionId,
-        ),
-    view.booking === null
-      ? Promise.resolve(new Map<string, string>())
-      : resolvePublicPhotoPaths(ATTORNEY_PHOTO_SOURCES, [
-          view.booking.attorneyId,
-        ]),
-    resolveReviewTiming(REQUEST_SOURCES, view.referralId, view.path),
-    view.path === "scheduled" && view.slotStart !== null
-      ? resolveDeadlinePreview(REQUEST_SOURCES, view.referralId, view.slotStart)
-      : Promise.resolve(null),
-  ]);
+  // DEV-001 release 6 staging fixes (P4, 4.6): the attorney's zone for the
+  // dual-zone line (null: the viewer's time alone).
+  const [matter, profileView, photos, timing, preview, attorneyZone] =
+    await Promise.all([
+      resolveReviewMatter(REQUEST_SOURCES, view.referralId),
+      view.booking === null
+        ? Promise.resolve(null)
+        : resolveAttorneyProfile(
+            DISCOVERY_SOURCES,
+            view.booking.attorneyId,
+            view.booking.jurisdictionId,
+          ),
+      view.booking === null
+        ? Promise.resolve(new Map<string, string>())
+        : resolvePublicPhotoPaths(ATTORNEY_PHOTO_SOURCES, [
+            view.booking.attorneyId,
+          ]),
+      resolveReviewTiming(REQUEST_SOURCES, view.referralId, view.path),
+      view.path === "scheduled" && view.slotStart !== null
+        ? resolveDeadlinePreview(
+            REQUEST_SOURCES,
+            view.referralId,
+            view.slotStart,
+          )
+        : Promise.resolve(null),
+      view.path === "scheduled" && view.slotStart !== null
+        ? resolveCounterpartZone(REQUEST_SOURCES, {
+            referralId: view.referralId,
+          })
+        : Promise.resolve(null),
+    ]);
   const modelSLatest =
     preview?.outcome === "offered" ? (preview.latest ?? null) : null;
   const responseWindow = timing?.responseWindowSeconds ?? null;
@@ -714,6 +739,8 @@ export default async function RequestReviewPage({
                     }
                     modality={option?.modality ?? askedOption?.modality ?? null}
                     slotStart={view.slotStart}
+                    attorneyZone={attorneyZone}
+                    attorneyFirst={first}
                   />
                   <p className="xs subtle l-mt14">
                     {view.path === "scheduled" ? (
@@ -1111,6 +1138,8 @@ async function ChoiceReview({
                   durationMinutes={offer?.durationMinutes ?? null}
                   modality={offer?.modality ?? null}
                   slotStart={view.slotStart}
+                  attorneyZone={null}
+                  attorneyFirst={firstNameOf(name) ?? "the attorney"}
                 />
                 <p className="xs subtle l-mt14">
                   {path === "scheduled" ? (
