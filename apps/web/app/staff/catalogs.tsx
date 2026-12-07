@@ -422,18 +422,22 @@ export function JurisdictionManagementPage({
   const j = management.jurisdiction;
   const overview = management.overview;
   const readiness = overview === null ? null : readinessOf(overview);
+  // Release 6 staging fixes: each core policy as the marketplace resolves
+  // it (the database answers mode-bound policies for the jurisdiction's
+  // active regulatory mode); "Who can be booked" is platform-wide, because
+  // the marketplace applies only the version for all jurisdictions.
   const core = (
     [
-      "eligibility",
-      "fee",
-      "payment_flow",
-      "scheduling",
-      "bookability",
-      "referral",
+      ["eligibility", "jurisdiction"],
+      ["fee", "jurisdiction"],
+      ["payment_flow", "jurisdiction"],
+      ["scheduling", "jurisdiction"],
+      ["bookability", "platform"],
+      ["referral", "jurisdiction"],
     ] as const
-  ).map((type) => ({
+  ).map(([type, scope]) => ({
     type,
-    policy: policyOf(management, type, "jurisdiction"),
+    policy: policyOf(management, type, scope),
   }));
   // DEV-001 release 6 (pass 18e; owner decision #53): the policies a
   // development test version answers, told apart from decided ones.
@@ -690,7 +694,7 @@ export function JurisdictionManagementPage({
             />
             <PolicyItem
               management={management}
-              policy={policyOf(management, "bookability", "jurisdiction")}
+              policy={policyOf(management, "bookability", "platform")}
             />
             <PolicyItem
               management={management}
