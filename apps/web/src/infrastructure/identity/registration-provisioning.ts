@@ -1075,7 +1075,9 @@ export async function createAuthenticationAbusePort(
 // reported as done that the database did not answer. The database derives
 // every other value (lease, attempts, backoff, escalation, audit) itself.
 // DEV-001 pass 5: and the fourth, the scoped claim of one matter
-// (job_claim_for_matter), read exactly as job_claim's answer.
+// (job_claim_for_matter), read exactly as job_claim's answer. DEV-001
+// release 6 staging fixes (M3): a scope naming a job type is claimed with
+// job_claim_for_matter_of_type (20261220040000), read the same way.
 const JOB_CALL_DEADLINE_MS = 10_000;
 
 export async function createJobWorkerPort(
@@ -1117,6 +1119,24 @@ export async function createJobWorkerPort(
         !isJobScope(scope)
       ) {
         return UNKNOWN_CLAIM;
+      }
+      const jobType = scope.jobType;
+      if (jobType !== undefined) {
+        try {
+          const { data, error } = await admin
+            .rpc("job_claim_for_matter_of_type", {
+              p_worker: workerId,
+              p_lease_seconds: leaseSeconds,
+              p_limit: limit,
+              p_scope_type: scope.kind,
+              p_scope_id: scope.id,
+              p_job_type: jobType,
+            })
+            .abortSignal(AbortSignal.timeout(JOB_CALL_DEADLINE_MS));
+          return error === null ? claimAnswerOf(data, limit) : UNKNOWN_CLAIM;
+        } catch {
+          return UNKNOWN_CLAIM;
+        }
       }
       try {
         const { data, error } = await admin

@@ -61,6 +61,7 @@ import {
   type JobDrainResult,
   type JobHandler,
   type JobHandlers,
+  matterOf,
   type JobScope,
   type JobWorkerPort,
 } from "../../application/job-worker.ts";
@@ -73,7 +74,10 @@ import { MEDIA_JOB_HANDLERS } from "../media/media-jobs.ts";
 import { NOTIFICATION_JOB_HANDLERS } from "../notifications/notification-jobs.ts";
 import { logRequestEvent } from "../observability/request-log.ts";
 import { PAYMENT_JOB_HANDLERS } from "../payments/payment-jobs.ts";
-import { scheduleJobDrainAfterCommit } from "./after-commit.ts";
+import {
+  scheduleJobDrainAfterCommit,
+  type AfterResponse,
+} from "./after-commit.ts";
 
 // The production handler registry: job type -> handler. It was empty in S2;
 // MVP-001 S7 registers exactly the five payment job types (payment.checkout,
@@ -296,10 +300,16 @@ export async function drainOperationalJobs(
 // DEV-001 pass 5: with the action's matter, only that matter's own due jobs
 // are claimed (awaited, so they run before the answer), and one general
 // after-commit drain is scheduled for the rest of the backlog.
+// DEV-001 release 6 staging fixes (M3): with a scope naming a job type, only
+// that matter's jobs of that type run inline, and the after-response drain
+// runs the rest of the matter's due jobs first (runDueJobsAfterResponse).
 export async function runDueJobsInline(
   scope?: JobScope,
   wiring: JobWorkerWiring = JOB_WORKER_WIRING,
-  afterCommit: () => Promise<unknown> = () => scheduleJobDrainAfterCommit(),
+  afterCommit: () => Promise<unknown> = () =>
+    scope?.jobType === undefined
+      ? scheduleJobDrainAfterCommit()
+      : runDueJobsAfterResponse(matterOf(scope), wiring),
 ): Promise<OperationalDrainResult> {
   const result = await drainOperationalJobs(
     INLINE_BOUNDS,
@@ -315,6 +325,30 @@ export async function runDueJobsInline(
     }
   }
   return result;
+}
+
+// DEV-001 release 6 staging fixes (M3): runs a matter's due jobs after the
+// response instead of before it, for an action that does not wait for them
+// (a new Request's notifications, while the client goes on to the payment
+// page): after the response, one inline-bounded drain of that matter's own
+// jobs, then the general after-commit drain. Each job keeps its claim, lease,
+// idempotency key, retries and escalation; what does not run then stays
+// queued for the next run or the worker route. It answers whether the drain
+// was scheduled and never throws.
+export async function runDueJobsAfterResponse(
+  scope: JobScope,
+  wiring: JobWorkerWiring = JOB_WORKER_WIRING,
+  schedule?: AfterResponse,
+): Promise<boolean> {
+  return scheduleJobDrainAfterCommit(schedule, async (bounds) => {
+    await drainOperationalJobs(
+      INLINE_BOUNDS,
+      wiring,
+      INLINE_TIMING,
+      matterOf(scope),
+    );
+    return drainOperationalJobs(bounds, wiring);
+  });
 }
 
 // One answer of the worker route: an HTTP status and a body of fixed words

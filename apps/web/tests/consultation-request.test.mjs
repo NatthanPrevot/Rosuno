@@ -1541,7 +1541,10 @@ test("S6-11. the request routes are exactly the review page, the request page, t
   assert.equal(codeOf(actions).match(/export async function \w+\(/g).length, 4); // DEV-001
   for (const call of [
     "const state = await submitBookingMatter(DISCOVERY_SOURCES, formData);", // DEV-001
-    "const state = await createConsultationRequest(REQUEST_SOURCES, formData);",
+    // DEV-001 release 6 staging fixes (M3) re-pin: the creation's production
+    // sources are the booking's (the same sources, its jobs run right after
+    // the response instead of before the payment step).
+    "const state = await createConsultationRequest(\n    BOOKING_REQUEST_SOURCES,\n    formData,\n  );",
     "const state = await withdrawConsultationRequest(REQUEST_SOURCES, formData);",
     "const state = await authorizeRequestPayment(CLIENT_PAYMENT_SOURCES, formData);",
     'if (state.status === "redirect") {\n    redirect(state.url);\n  }',

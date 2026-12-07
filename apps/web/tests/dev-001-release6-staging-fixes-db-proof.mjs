@@ -81,6 +81,11 @@ const DEADLINE = "20261220030000_dev_001_scheduled_response_deadline.sql";
 const DEADLINE_SHA256 =
   "d7c83d7c3f1ec19d0498f5c61e417a8fde4338fbce36ca0b16bc2d41007862d0";
 const DEADLINE_SEQUENCE = 125;
+// M3: the payment step's claim of one job type.
+const TYPED = "20261220040000_dev_001_matter_job_claim_of_type.sql";
+const TYPED_SHA256 =
+  "28fb1bd703a2eb6b73a382edc8521d889f4fe676860cdbd44ac24b2f4e72e9e1";
+const TYPED_SEQUENCE = 126;
 const BOOKING_DB = "rosuno_dev001_release6_staging_fixes_booking";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
 const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
@@ -1074,7 +1079,14 @@ function migrateBooking(files, own) {
   };
   booking.notices = applyFile(DEADLINE, BOOKING_DB);
   for (const file of files.slice(files.indexOf(DEADLINE) + 1)) {
-    applyFile(file, BOOKING_DB);
+    const notices = applyFile(file, BOOKING_DB);
+    if (file === TYPED) {
+      booking.typed = {
+        notices,
+        registration: checkLaterRegistration(files, TYPED, TYPED_SEQUENCE),
+        sha256: sha256(fs.readFileSync(path.join(MIGRATIONS, TYPED))),
+      };
+    }
   }
   booking.registration = checkLaterRegistration(
     files,
@@ -1421,6 +1433,189 @@ async function batchedChecks() {
   );
 }
 
+// --- M3: the claim of one matter's jobs of one type --------------------------
+
+// One email Notification about a Request (to its own synthetic recipient),
+// planted by the owner (triggers bypassed) as the S10 outbox writes it, with
+// one job of the given type.
+function plantMatterJob(request, jobType) {
+  const notification = uid();
+  const recipient = bookingAccount().user;
+  B(
+    `set session_replication_role = replica;
+     insert into public.notifications (id, recipient_user_id, notification_type, source_event_type, source_event_id, channel, state)
+       values ('${notification}', '${recipient}', 'request_awaiting_decision', 'consultation_request.awaiting_attorney', '${request}', 'email', 'pending');
+     set session_replication_role = origin;`,
+  );
+  return B(
+    `select public.job_enqueue(${lit(jobType)}, 'notification', '${notification}', clock_timestamp(), 8);`,
+  );
+}
+
+const WORKER = "synthetic-m3-worker";
+
+// The claim as the worker credential (committed): the claimed job ids.
+function typedClaim(request, jobType, limit = 10) {
+  const line = as(
+    "service_role",
+    null,
+    `select coalesce(json_agg(x.job_id order by x.job_id), '[]'::json)::text from public.job_claim_for_matter_of_type(${lit(WORKER)}, 60, ${limit}, 'consultation_request', ${lit(request)}, ${lit(jobType)}) as x;`,
+    { db: BOOKING_DB, commit: true },
+  );
+  return JSON.parse(line);
+}
+
+function matterClaim(request) {
+  const line = as(
+    "service_role",
+    null,
+    `select coalesce(json_agg(x.job_id order by x.job_id), '[]'::json)::text from public.job_claim_for_matter(${lit(WORKER)}, 60, 50, 'consultation_request', ${lit(request)}) as x;`,
+    { db: BOOKING_DB, commit: true },
+  );
+  return JSON.parse(line);
+}
+
+const jobState = (id) =>
+  B(
+    `select state || '|' || attempt_count || '|' || coalesce(locked_by, '') from public.operational_jobs where id = '${id}';`,
+  );
+
+async function typedClaimChecks() {
+  await check(
+    "MIG-4 the matter job claim of one type follows migration 125, its bytes are the pinned bytes, it is registered (sequence 126, depending on 125, the Program work item and decision, a valid lifecycle) and it applies without notices",
+    () => {
+      assert.ok(booking.typed, `${TYPED} was applied`);
+      assert.equal(booking.typed.sha256, TYPED_SHA256);
+      assert.equal(booking.typed.registration.sequence, TYPED_SEQUENCE);
+      assert.deepEqual(booking.typed.notices, []);
+      return booking.typed.registration;
+    },
+  );
+  await check(
+    "CAT-4 job_claim_for_matter_of_type is volatile, security definer, owned by postgres, with the pinned search_path and 3 second lock timeout, executable by service_role only, and its body is job_claim_for_matter's with exactly two additions: the job type bound and the job type condition",
+    () => {
+      const row = JSON.parse(
+        B(
+          `select json_build_object(
+             'volatile', p.provolatile, 'definer', p.prosecdef, 'owner', pg_get_userbyid(p.proowner),
+             'config', p.proconfig, 'src', p.prosrc,
+             'matter', (select m.prosrc from pg_proc m where m.oid = 'public.job_claim_for_matter(text,integer,integer,text,uuid)'::regprocedure),
+             'service_role', has_function_privilege('service_role', p.oid, 'execute'),
+             'authenticated', has_function_privilege('authenticated', p.oid, 'execute'),
+             'anon', has_function_privilege('anon', p.oid, 'execute'),
+             'public', exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0 and a.privilege_type = 'EXECUTE'))::text
+           from pg_proc p where p.oid = 'public.job_claim_for_matter_of_type(text,integer,integer,text,uuid,text)'::regprocedure;`,
+        ),
+      );
+      assert.equal(row.volatile, "v");
+      assert.equal(row.definer, true);
+      assert.equal(row.owner, "postgres");
+      assert.deepEqual(row.config, [
+        "search_path=pg_catalog, pg_temp",
+        "lock_timeout=3s",
+      ]);
+      assert.equal(row.service_role, true);
+      assert.equal(row.authenticated, false);
+      assert.equal(row.anon, false);
+      assert.equal(row.public, false);
+      const additions = [
+        "\n     or p_job_type is null\n     or p_job_type collate \"C\" !~ '^[a-z][a-z0-9_.]{2,63}$'",
+        "\n      and j.job_type = p_job_type",
+      ];
+      let body = row.src;
+      for (const addition of additions) {
+        assert.equal(body.split(addition).length, 2, addition);
+        body = body.replace(addition, "");
+      }
+      assert.equal(body, row.matter);
+    },
+  );
+  await check(
+    "CLAIM-1 the payment step's claim takes only its Request's job of the named type: the Request's earlier notification jobs and another Request's job of the same type stay pending and untouched; the matter claim then takes the notifications and never the job already leased",
+    () => {
+      const request = booking.requests.after.S.id;
+      const other = booking.requests.after.H.id;
+      const notes = [
+        plantMatterJob(request, "notification.deliver"),
+        plantMatterJob(request, "notification.deliver"),
+      ];
+      const checkout = plantMatterJob(request, "synthetic.checkout");
+      const elsewhere = plantMatterJob(other, "synthetic.checkout");
+      assert.deepEqual(typedClaim(request, "synthetic.checkout"), [checkout]);
+      assert.equal(jobState(checkout), `running|1|${WORKER}`);
+      for (const id of [...notes, elsewhere]) {
+        assert.equal(jobState(id), "pending|0|", id);
+      }
+      // Nothing more of that type is due for the Request.
+      assert.deepEqual(typedClaim(request, "synthetic.checkout"), []);
+      assert.deepEqual(typedClaim(request, "synthetic.unknown"), []);
+      const rest = matterClaim(request);
+      for (const id of notes) {
+        assert.ok(rest.includes(id), id);
+      }
+      assert.ok(!rest.includes(checkout));
+      assert.ok(!rest.includes(elsewhere));
+      assert.equal(jobState(elsewhere), "pending|0|");
+      return { checkout, notes: notes.length, matterClaimed: rest.length };
+    },
+  );
+  await check(
+    "CLAIM-2 a job type that is null or outside the operational job format raises 22023 like every other invalid argument, and an unknown Request answers no row",
+    () => {
+      const request = booking.requests.after.S.id;
+      for (const jobType of [
+        null,
+        "",
+        "Payment.checkout",
+        "pc",
+        "payment checkout",
+        `p${"a".repeat(64)}`,
+      ]) {
+        assert.equal(
+          as(
+            "service_role",
+            null,
+            `select count(*) from public.job_claim_for_matter_of_type(${lit(WORKER)}, 60, 5, 'consultation_request', ${lit(request)}, ${lit(jobType)});`,
+            { db: BOOKING_DB },
+          ),
+          "ERROR 22023",
+          String(jobType),
+        );
+      }
+      assert.equal(
+        as(
+          "service_role",
+          null,
+          `select count(*) from public.job_claim_for_matter_of_type('bad worker', 60, 5, 'consultation_request', ${lit(request)}, 'synthetic.checkout');`,
+          { db: BOOKING_DB },
+        ),
+        "ERROR 22023",
+      );
+      assert.equal(
+        as(
+          "service_role",
+          null,
+          `select count(*) from public.job_claim_for_matter_of_type(${lit(WORKER)}, 60, 5, 'consultation_request', ${lit(uid())}, 'synthetic.checkout');`,
+          { db: BOOKING_DB },
+        ),
+        "0",
+      );
+    },
+  );
+  await check(
+    "SEC-3 a signed-in user and an anonymous caller cannot claim jobs with it (42501)",
+    () => {
+      const request = booking.requests.after.S.id;
+      const statement = `select count(*) from public.job_claim_for_matter_of_type(${lit(WORKER)}, 60, 5, 'consultation_request', ${lit(request)}, 'synthetic.checkout');`;
+      assert.equal(
+        as("authenticated", uid(), statement, { db: BOOKING_DB }),
+        "ERROR 42501",
+      );
+      assert.equal(as("anon", null, statement, { db: BOOKING_DB }), "ERROR 42501");
+    },
+  );
+}
+
 async function main() {
   try {
     startCluster();
@@ -1431,6 +1626,7 @@ async function main() {
     await checks();
     await batchedChecks();
     await deadlineChecks();
+    await typedClaimChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;

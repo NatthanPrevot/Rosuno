@@ -1860,6 +1860,10 @@ function probes() {
           // DEV-001 pass 5 (20261203040000): the scoped worker claim of one
           // matter (service_role only), which writes no M4 relation.
           "job_claim_for_matter:v",
+          // DEV-001 release 6 staging fixes, M3 (20261220040000): the scoped
+          // worker claim of one matter's jobs of one type (service_role
+          // only), which writes no M4 relation.
+          "job_claim_for_matter_of_type:v",
           "job_complete:v",
           "job_fail:v",
           // DEV-001 release 5, pass 16d (20261211010000): the licence triggers
@@ -2093,6 +2097,10 @@ function probes() {
           "staff_break_glass_grants_mine:s",
           "staff_break_glass_queue:s",
           "staff_cancel_job:v",
+          // DEV-001 release 6 staging fixes, H1 (20261220020000): the batched
+          // staff scope reads (authenticated, aal2 through has_staff_capability;
+          // stable), which write nothing.
+          "staff_capability_jurisdictions:s",
           // DEV-001 release 6, pass 18c re-pin (see
           // account_authenticator_reset_notice above) // DEV-001
           "staff_catalog_references:s",
@@ -2208,6 +2216,10 @@ function probes() {
           "staff_jurisdiction_regulatory_modes:s",
           "staff_jurisdiction_review_assessments:s",
           "staff_jurisdiction_review_intakes:s",
+          // DEV-001 release 6 staging fixes, H1 (20261220020000): the Regulatory
+          // Modes of many jurisdictions (authenticated, aal2,
+          // manage_policy_configuration; stable), which writes nothing.
+          "staff_jurisdictions_regulatory_modes:s",
           // MVP-001 S11 (20261127050000): the Legal Hold list (authenticated,
           // aal2, manage_legal_holds), which writes nothing.
           "staff_legal_holds:s",

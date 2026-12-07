@@ -24,6 +24,11 @@
 //   is contained by its nav item (no sideways overflow at 390 px), the
 //   client workspace's placeholders wrap (768 px), and the staff client
 //   list shows its creation time in full (1440 px).
+// - M3: the booking's "Send request" runs only the payment step's checkout
+//   job before it answers; the new Request's other jobs (its notifications)
+//   run after the response, in the matter's own after-response drain, so the
+//   client never waits for them; job_claim_for_matter_of_type is proven by
+//   tests/dev-001-release6-staging-fixes-db-proof.mjs.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -34,8 +39,17 @@ import {
   localToday,
   replaceWeeklyHours,
 } from "../src/application/attorney-schedule.ts";
+import {
+  isJobScope,
+  JOB_DONE,
+  matterOf,
+} from "../src/application/job-worker.ts";
 import { resolvePolicyWorkspace } from "../src/application/staff-configuration.ts";
 import { resolveStaffQueue } from "../src/application/staff-verification.ts";
+import {
+  runDueJobsAfterResponse,
+  runDueJobsInline,
+} from "../src/infrastructure/jobs/job-worker-adapter.ts";
 import {
   policyOutcomeLabel,
   policyOutcomeNote,
@@ -485,4 +499,240 @@ test("L8. the staff client list shows its creation time in full", () => {
   const page = read("app/staff/clients/page.tsx");
   assert.ok(page.includes('<div className="st-clients">'));
   assert.ok(page.includes('<Cell label="Created">'));
+});
+
+// --- M3 ----------------------------------------------------------------------
+
+const REQ = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const jobId = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+// The database's claim protocol in memory: job_claim, job_claim_for_matter
+// and job_claim_for_matter_of_type (the matter's jobs of one type).
+function matterJobs() {
+  const clock = { now: Date.parse("2026-12-07T12:00:00Z") };
+  const jobs = [];
+  const claims = [];
+  const enqueue = (jobType) => {
+    const job = {
+      id: jobId(jobs.length + 1),
+      jobType,
+      state: "pending",
+      availableAt: clock.now,
+      attempt: 0,
+      lockedBy: null,
+    };
+    jobs.push(job);
+    clock.now += 1;
+    return job;
+  };
+  const claimWhere = (workerId, leaseSeconds, limit, belongs) => {
+    const claimed = jobs
+      .filter((j) => j.state === "pending" && j.availableAt <= clock.now)
+      .filter(belongs)
+      .slice(0, limit);
+    for (const job of claimed) {
+      job.state = "running";
+      job.lockedBy = workerId;
+      job.attempt += 1;
+    }
+    return {
+      kind: "claimed",
+      jobs: claimed.map((job) => ({
+        jobId: job.id,
+        jobType: job.jobType,
+        subjectType: "synthetic_subject",
+        subjectId: job.id,
+        attempt: job.attempt,
+        maxAttempts: 8,
+      })),
+    };
+  };
+  const port = {
+    claim: async (w, l, n) => {
+      claims.push("general");
+      return claimWhere(w, l, n, () => true);
+    },
+    claimScoped: async (w, l, n, scope) => {
+      claims.push(scope.jobType ?? "matter");
+      return claimWhere(
+        w,
+        l,
+        n,
+        (job) =>
+          scope.id === REQ &&
+          (scope.jobType === undefined || job.jobType === scope.jobType),
+      );
+    },
+    complete: async (id, w) => {
+      const job = jobs.find((j) => j.id === id);
+      if (job?.state !== "running" || job.lockedBy !== w) {
+        return "not_running";
+      }
+      job.state = "completed";
+      return "completed";
+    },
+    fail: async () => "retry_scheduled",
+  };
+  return { clock, jobs, claims, enqueue, port };
+}
+
+const quietly = async (run) => {
+  const write = process.stdout.write;
+  process.stdout.write = () => true;
+  try {
+    return await run();
+  } finally {
+    process.stdout.write = write;
+  }
+};
+
+test("M3. the payment step runs only its checkout job inline; the earlier notifications are never waited for, and the after-response drain of the matter runs them", async () => {
+  const store = matterJobs();
+  const notified = [];
+  const handlers = new Map([
+    [
+      "notification.deliver",
+      async (job) => {
+        notified.push(job.idempotencyKey);
+        return JOB_DONE;
+      },
+    ],
+    ["payment.checkout", async () => JOB_DONE],
+  ]);
+  const notes = [
+    store.enqueue("notification.deliver"),
+    store.enqueue("notification.deliver"),
+  ];
+  const checkout = store.enqueue("payment.checkout");
+  const wiring = {
+    port: async () => store.port,
+    handlers,
+    clock: () => store.clock.now,
+    workerId: () => "synthetic-worker:m3",
+  };
+  const scheduled = [];
+  const inline = await quietly(() =>
+    runDueJobsInline(
+      { kind: "consultation_request", id: REQ, jobType: "payment.checkout" },
+      wiring,
+      async () => {
+        scheduled.push("after-response");
+      },
+    ),
+  );
+  assert.equal(inline.claimed, 1);
+  assert.equal(inline.completed, 1);
+  assert.equal(checkout.state, "completed");
+  assert.deepEqual(notified, []);
+  for (const note of notes) {
+    assert.equal(note.state, "pending");
+    assert.equal(note.attempt, 0);
+  }
+  assert.deepEqual(scheduled, ["after-response"]);
+  // After the response: the matter's own jobs first, then the general drain.
+  let task = null;
+  assert.equal(
+    await runDueJobsAfterResponse(
+      { kind: "consultation_request", id: REQ, jobType: "payment.checkout" },
+      wiring,
+      (run) => {
+        task = run;
+      },
+    ),
+    true,
+  );
+  assert.equal(typeof task, "function");
+  store.claims.length = 0;
+  await quietly(() => task());
+  assert.equal(store.claims[0], "matter");
+  assert.equal(store.claims.at(-1), "general");
+  assert.deepEqual(
+    notes.map((note) => note.state),
+    ["completed", "completed"],
+  );
+  assert.equal(notified.length, 2);
+  // A schedule that refuses never throws and loses nothing.
+  assert.equal(
+    await runDueJobsAfterResponse(
+      { kind: "consultation_request", id: REQ },
+      wiring,
+      () => {
+        throw new Error("synthetic schedule refusal");
+      },
+    ),
+    false,
+  );
+});
+
+test("M3. a scope may name one job type of the operational job format; matterOf drops it", () => {
+  assert.equal(isJobScope({ kind: "consultation_request", id: REQ }), true);
+  assert.equal(
+    isJobScope({
+      kind: "consultation_request",
+      id: REQ,
+      jobType: "payment.checkout",
+    }),
+    true,
+  );
+  for (const jobType of [
+    "",
+    "Payment.checkout",
+    "x",
+    "payment checkout",
+    7,
+    null,
+    "p".repeat(65),
+  ]) {
+    assert.equal(
+      isJobScope({ kind: "consultation_request", id: REQ, jobType }),
+      false,
+      String(jobType),
+    );
+  }
+  assert.equal(
+    isJobScope({
+      kind: "consultation_request",
+      id: REQ,
+      extra: "payment.checkout",
+    }),
+    false,
+  );
+  assert.deepEqual(
+    matterOf({ kind: "consultation", id: REQ, jobType: "payment.checkout" }),
+    { kind: "consultation", id: REQ },
+  );
+});
+
+test("M3. Send request defers the new Request's own jobs to after the response, and the payment step waits only for its checkout job", () => {
+  const requests = read(
+    "src/infrastructure/requests/consultation-request-adapter.ts",
+  );
+  assert.match(
+    requests,
+    /export const BOOKING_REQUEST_SOURCES: RequestSources = Object\.freeze\(\{\n\s+\.\.\.REQUEST_SOURCES,\n\s+drain: async \(scope\) => \{\n\s+await runDueJobsAfterResponse\(scope\);/,
+  );
+  const actions = read("app/client/requests/actions.ts");
+  assert.match(
+    actions,
+    /const state = await createConsultationRequest\(\n\s+BOOKING_REQUEST_SOURCES,\n\s+formData,\n\s+\);/,
+  );
+  // The withdrawal still runs its jobs inline.
+  assert.match(
+    actions,
+    /await withdrawConsultationRequest\(REQUEST_SOURCES, formData\)/,
+  );
+  const payments = read("src/application/client-payments.ts");
+  assert.match(
+    payments,
+    /export const CHECKOUT_JOB_TYPE = "payment\.checkout";/,
+  );
+  assert.match(
+    payments,
+    /await sources\.drain\(\{\n\s+kind: "consultation_request",\n\s+id: requestId,\n\s+jobType: CHECKOUT_JOB_TYPE,\n\s+\}\);/,
+  );
+  const adapter = read("src/infrastructure/jobs/job-worker-adapter.ts");
+  assert.match(
+    adapter,
+    /scope\?\.jobType === undefined\n\s+\? scheduleJobDrainAfterCommit\(\)\n\s+: runDueJobsAfterResponse\(matterOf\(scope\), wiring\)/,
+  );
 });

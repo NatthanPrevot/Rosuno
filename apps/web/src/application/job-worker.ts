@@ -155,10 +155,13 @@ export type ClaimAnswer =
   | { readonly kind: "unknown" };
 
 // DEV-001 pass 5: the matter a server action changed, whose own due jobs an
-// inline drain claims.
+// inline drain claims. DEV-001 release 6 staging fixes (M3): optionally only
+// that matter's jobs of one type (the job the action itself waits for); the
+// matter's other jobs are then left to the after-response drain.
 export type JobScope = {
   readonly kind: "consultation_request" | "consultation";
   readonly id: string;
+  readonly jobType?: string;
 };
 
 export const JOB_SCOPE_KINDS = Object.freeze([
@@ -167,12 +170,24 @@ export const JOB_SCOPE_KINDS = Object.freeze([
 ] as const);
 
 export function isJobScope(value: unknown): value is JobScope {
-  const fields = readExact(value, ["kind", "id"]);
+  const fields =
+    readExact(value, ["kind", "id"]) ??
+    readExact(value, ["kind", "id", "jobType"]);
+  if (fields === null) {
+    return false;
+  }
+  const jobType = fields.get("jobType");
   return (
-    fields !== null &&
     (JOB_SCOPE_KINDS as readonly unknown[]).includes(fields.get("kind")) &&
-    isUuid(fields.get("id"))
+    isUuid(fields.get("id")) &&
+    (!fields.has("jobType") ||
+      (typeof jobType === "string" && JOB_TYPE.test(jobType)))
   );
+}
+
+// The matter of a scope, without its job type.
+export function matterOf(scope: JobScope): JobScope {
+  return Object.freeze({ kind: scope.kind, id: scope.id });
 }
 
 export const UNKNOWN_CLAIM: ClaimAnswer = Object.freeze({ kind: "unknown" });

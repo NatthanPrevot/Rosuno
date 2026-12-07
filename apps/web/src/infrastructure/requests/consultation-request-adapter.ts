@@ -53,7 +53,10 @@ import {
 import { CLIENT_INTAKE_SOURCES } from "../client/client-intake-adapter.ts";
 import { readEnvironmentConfiguration } from "../environment/environment-configuration.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../identity/server-session-source.ts";
-import { runDueJobsInline } from "../jobs/job-worker-adapter.ts";
+import {
+  runDueJobsAfterResponse,
+  runDueJobsInline,
+} from "../jobs/job-worker-adapter.ts";
 import { errorFieldsOf, type LogFields } from "../observability/log.ts";
 import { logRequestEvent } from "../observability/request-log.ts";
 import {
@@ -450,5 +453,16 @@ export const REQUEST_SOURCES: RequestSources = Object.freeze({
   // run inline at once.
   drain: async (scope) => {
     await runDueJobsInline(scope);
+  },
+});
+
+// DEV-001 release 6 staging fixes (M3): the booking's "Send request", which
+// goes straight on to the payment step: the new Request's own jobs (its
+// notifications) run right after the response instead of before it, so the
+// client never waits for them before the payment page.
+export const BOOKING_REQUEST_SOURCES: RequestSources = Object.freeze({
+  ...REQUEST_SOURCES,
+  drain: async (scope) => {
+    await runDueJobsAfterResponse(scope);
   },
 });

@@ -45,7 +45,10 @@ import { isUuid } from "../../../src/application/professional-records.ts";
 import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discovery-adapter.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 import { CLIENT_PAYMENT_SOURCES } from "../../../src/infrastructure/payments/payment-adapter.ts";
-import { REQUEST_SOURCES } from "../../../src/infrastructure/requests/consultation-request-adapter.ts";
+import {
+  BOOKING_REQUEST_SOURCES,
+  REQUEST_SOURCES,
+} from "../../../src/infrastructure/requests/consultation-request-adapter.ts";
 
 // DEV-001 release 6 (pass 18b; the owner's directive: the booking is one
 // cohesive flow, never a detour through the Legal matters area): the legal
@@ -87,7 +90,13 @@ export async function createRequestAction(
   _previous: CreateRequestActionState,
   formData: FormData,
 ): Promise<CreateRequestActionState> {
-  const state = await createConsultationRequest(REQUEST_SOURCES, formData);
+  // DEV-001 release 6 staging fixes (M3): the new Request's own jobs (its
+  // notifications) run right after the response, not before the payment
+  // step; the payment step runs only its checkout job inline.
+  const state = await createConsultationRequest(
+    BOOKING_REQUEST_SOURCES,
+    formData,
+  );
   if (state.status === "unavailable" || state.status === "outcome-unknown") {
     await logRequestEvent("warn", "consultation_request.action_not_completed", {
       operation: "createRequest",

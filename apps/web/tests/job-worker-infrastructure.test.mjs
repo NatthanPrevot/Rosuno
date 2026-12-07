@@ -395,6 +395,71 @@ test("J-I2b. the scoped claim is job_claim_for_matter with exactly its named arg
   assert.equal(factory.calls.length, before);
 });
 
+// DEV-001 release 6 staging fixes (M3): a scope naming one job type is
+// claimed with job_claim_for_matter_of_type, with exactly its named
+// arguments and a deadline, read as job_claim's answer; a malformed job type
+// is never sent.
+test("J-I2c. a scope naming a job type is claimed with job_claim_for_matter_of_type with exactly its named arguments and a deadline; a malformed job type is never sent", async () => {
+  const answers = [];
+  const factory = recordingFactory(() => answers.shift());
+  const port = await createJobWorkerPort(localEnvironment(), factory.create);
+  const row = {
+    job_id: ID(1),
+    job_type: "payment.checkout",
+    subject_type: "payment_transaction",
+    subject_id: ID(2),
+    attempt: 1,
+    max_attempts: 5,
+  };
+  answers.push({ data: [row], error: null });
+  assert.deepEqual(
+    await port.claimScoped("synthetic-worker", 120, 10, {
+      kind: "consultation_request",
+      id: ID(7),
+      jobType: "payment.checkout",
+    }),
+    claimAnswerOf([row], 10),
+  );
+  assert.deepEqual(
+    factory.calls.map(({ name, args }) => [name, args]),
+    [
+      [
+        "job_claim_for_matter_of_type",
+        {
+          p_worker: "synthetic-worker",
+          p_lease_seconds: 120,
+          p_limit: 10,
+          p_scope_type: "consultation_request",
+          p_scope_id: ID(7),
+          p_job_type: "payment.checkout",
+        },
+      ],
+    ],
+  );
+  assert.ok(factory.calls[0].signal instanceof AbortSignal);
+  answers.push({ data: [row], error: { code: "42501" } });
+  assert.deepEqual(
+    await port.claimScoped("synthetic-worker", 120, 10, {
+      kind: "consultation_request",
+      id: ID(7),
+      jobType: "payment.checkout",
+    }),
+    UNKNOWN_CLAIM,
+  );
+  const before = factory.calls.length;
+  for (const jobType of ["", "Payment", "payment checkout", null, 3]) {
+    assert.deepEqual(
+      await port.claimScoped("synthetic-worker", 120, 10, {
+        kind: "consultation_request",
+        id: ID(7),
+        jobType,
+      }),
+      UNKNOWN_CLAIM,
+    );
+  }
+  assert.equal(factory.calls.length, before);
+});
+
 // ---------------------------------------------------------------------------
 // The worker adapter
 // ---------------------------------------------------------------------------

@@ -590,6 +590,10 @@ async function checkoutStateOf(
     : Object.freeze({ status: "redirect", url });
 }
 
+// The one job the payment step waits for: the provider checkout session
+// (payment_enqueue('payment.checkout', ...), MVP-001 S7).
+export const CHECKOUT_JOB_TYPE = "payment.checkout";
+
 // Starts (or continues) the payment attempt of one of the client's own
 // Requests and answers where the client goes next: the provider's hosted
 // page, or a fixed outcome. Payments must be configured and the environment
@@ -642,8 +646,15 @@ export async function authorizeRequestPayment(
         if (answer.paymentId === null) {
           return AUTHORIZE_STATE("outcome-unknown");
         }
+        // DEV-001 release 6 staging fixes (M3): only the checkout job runs
+        // before the answer; the Request's other jobs (its notifications)
+        // run after the response.
         try {
-          await sources.drain({ kind: "consultation_request", id: requestId });
+          await sources.drain({
+            kind: "consultation_request",
+            id: requestId,
+            jobType: CHECKOUT_JOB_TYPE,
+          });
         } catch {
           // The checkout job stays pending until the next worker run.
         }

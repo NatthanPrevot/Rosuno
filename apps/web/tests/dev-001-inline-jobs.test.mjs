@@ -411,9 +411,13 @@ test("INL-7. the time-sensitive actions run the inline run through their adapter
     "src/infrastructure/payments/payment-adapter.ts",
   ]) {
     const source = read(path);
+    // DEV-001 release 6 staging fixes (M3): the consultation request adapter
+    // also imports the after-response run, for the booking's Send request.
     assert.match(
       source,
-      /^import \{ runDueJobsInline \} from "\.\.\/jobs\/job-worker-adapter\.ts";$/m,
+      path === "src/infrastructure/requests/consultation-request-adapter.ts"
+        ? /^import \{\n {2}runDueJobsAfterResponse,\n {2}runDueJobsInline,\n\} from "\.\.\/jobs\/job-worker-adapter\.ts";$/m
+        : /^import \{ runDueJobsInline \} from "\.\.\/jobs\/job-worker-adapter\.ts";$/m,
       path,
     );
     // DEV-001 pass 5: each adapter passes the action's matter through.
@@ -449,10 +453,12 @@ test("INL-7. the time-sensitive actions run the inline run through their adapter
     /await sources\.drain\?\.\(\{ kind: "consultation_request", id: requestId \}\);/,
   );
   // DEV-001 pass 5: the payment authorization and the Consultation actions
-  // pass their own Request or Consultation.
+  // pass their own Request or Consultation. DEV-001 release 6 staging fixes
+  // (M3): the payment authorization passes its Request and the one job type
+  // it waits for (the checkout job).
   assert.match(
     read("src/application/client-payments.ts"),
-    /await sources\.drain\(\{ kind: "consultation_request", id: requestId \}\);/,
+    /await sources\.drain\(\{\n\s+kind: "consultation_request",\n\s+id: requestId,\n\s+jobType: CHECKOUT_JOB_TYPE,\n\s+\}\);/,
   );
   assert.equal(
     read("src/application/consultations.ts").match(

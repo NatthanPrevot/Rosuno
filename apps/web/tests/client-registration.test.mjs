@@ -3474,6 +3474,10 @@ const JOB_WORKER_RPCS = Object.freeze({
     'await admin\n          .rpc("job_claim", {\n            p_worker: workerId,\n            p_lease_seconds: leaseSeconds,\n            p_limit: limit,\n          })\n          .abortSignal(AbortSignal.timeout(JOB_CALL_DEADLINE_MS));',
   job_claim_for_matter:
     'await admin\n          .rpc("job_claim_for_matter", {\n            p_worker: workerId,\n            p_lease_seconds: leaseSeconds,\n            p_limit: limit,\n            p_scope_type: scope.kind,\n            p_scope_id: scope.id,\n          })\n          .abortSignal(AbortSignal.timeout(JOB_CALL_DEADLINE_MS));',
+  // DEV-001 release 6 staging fixes (M3, 20261220040000): the scoped claim
+  // of one matter's jobs of one type, on the same terms.
+  job_claim_for_matter_of_type:
+    'await admin\n            .rpc("job_claim_for_matter_of_type", {\n              p_worker: workerId,\n              p_lease_seconds: leaseSeconds,\n              p_limit: limit,\n              p_scope_type: scope.kind,\n              p_scope_id: scope.id,\n              p_job_type: jobType,\n            })\n            .abortSignal(AbortSignal.timeout(JOB_CALL_DEADLINE_MS));',
   job_complete:
     'await admin\n          .rpc("job_complete", {\n            p_job_id: jobId,\n            p_worker: workerId,\n          })\n          .abortSignal(AbortSignal.timeout(JOB_CALL_DEADLINE_MS));',
   job_fail:
@@ -4850,7 +4854,9 @@ function assertQuotaRpcContract(codes) {
     [...worker.matchAll(/^ {4}(\w+): async /gm)].map((match) => match[1]),
     ["claim", "claimScoped", "complete", "fail"],
   );
-  assert.equal(worker.match(/\.rpc\(/g).length, 4);
+  // DEV-001 release 6 staging fixes (M3): the scoped claim makes one of two
+  // calls, by whether the scope names a job type.
+  assert.equal(worker.match(/\.rpc\(/g).length, 5);
   assert.doesNotMatch(
     worker,
     /\.from\(|\.insert\(|\.update\(|\.upsert\(|\.delete\(|auth\.admin|job_enqueue|job_cancel_for_subject|operational_jobs|return admin\b|admin[,;)]|process\.env|\.\.\./,
