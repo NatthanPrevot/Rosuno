@@ -84,7 +84,7 @@ import {
   JOIN_OPENS_LABEL,
   joinOpensSub,
   LATE_JOIN_TITLE,
-  MEDIA_STATE_LABELS,
+  roomStateText,
   modalityText,
   NOT_OPEN_NOTE,
   OVERRUN_LABEL,
@@ -930,7 +930,7 @@ export default async function ClientConsultationPage({
           )}
           {record.mediaState === null ? null : (
             <Fact term="Consultation room">
-              {MEDIA_STATE_LABELS[record.mediaState]}
+              {roomStateText(record.mediaState, phase)}
             </Fact>
           )}
         </dl>

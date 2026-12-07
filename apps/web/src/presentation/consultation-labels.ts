@@ -12,6 +12,7 @@
 import type {
   CommandActionState,
   CommandOutcome,
+  ConsultationPhase,
   DisplayState,
   JoinActionState,
   JoinOutcome,
@@ -70,6 +71,24 @@ export const MEDIA_STATE_LABELS: Readonly<Record<MediaRoomState, string>> =
     closing: "Closing",
     closed: "Closed",
   });
+
+// DEV-001 release 6 staging fixes (F19): the room's state as the details
+// show it. Once the window has closed or the consultation has ended, the room
+// takes no one in, so a room still recorded as being prepared or open (its
+// close is recorded after the provider confirms it) reads Closed, as the
+// page's own note says; closing and closed read as recorded.
+export function roomStateText(
+  state: MediaRoomState,
+  phase: ConsultationPhase,
+): string {
+  const over =
+    phase === "closed_live" ||
+    phase === "closed_unstarted" ||
+    phase === "ended";
+  return over && (state === "pending" || state === "open")
+    ? MEDIA_STATE_LABELS.closed
+    : MEDIA_STATE_LABELS[state];
+}
 
 export const PATH_LABELS: Readonly<Record<"instant" | "scheduled", string>> =
   Object.freeze({

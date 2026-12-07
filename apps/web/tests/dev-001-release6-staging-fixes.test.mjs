@@ -94,6 +94,7 @@ import {
 import { createRequestAccountSource } from "../src/infrastructure/professional/professional-request-client.ts";
 import { createDiscoveryReads } from "../src/infrastructure/discovery/discovery-adapter.ts";
 import { requestMessage } from "../src/presentation/request-labels.ts";
+import { roomStateText } from "../src/presentation/consultation-labels.ts";
 import { resolvePolicyWorkspace } from "../src/application/staff-configuration.ts";
 import { createAdministrationReads } from "../src/infrastructure/staff/operations-adapter.ts";
 import { resolveStaffQueue } from "../src/application/staff-verification.ts";
@@ -1147,4 +1148,30 @@ test("F13. the Talk Now alert offers no decision once the Request no longer wait
   assert.ok(
     presence.includes('{phase.kind === "declined" || ended !== null ? ('),
   );
+});
+
+// --- F19 ---------------------------------------------------------------------
+
+test("F19. once the window has closed or the consultation has ended, the details say the room is Closed, as the page's note does; before that they read as recorded", () => {
+  for (const phase of ["closed_live", "closed_unstarted", "ended"]) {
+    assert.equal(roomStateText("open", phase), "Closed", phase);
+    assert.equal(roomStateText("pending", phase), "Closed", phase);
+    assert.equal(roomStateText("closing", phase), "Closing", phase);
+    assert.equal(roomStateText("closed", phase), "Closed", phase);
+  }
+  for (const phase of ["before_open", "waiting", "live", "overrun"]) {
+    assert.equal(roomStateText("open", phase), "Open", phase);
+    assert.equal(roomStateText("pending", phase), "Being prepared", phase);
+  }
+  for (const page of [
+    "app/client/consultations/[consultation]/page.tsx",
+    "app/attorney/consultations/[consultation]/page.tsx",
+  ]) {
+    const source = read(page);
+    assert.match(
+      source,
+      /roomStateText\(record\.mediaState, (?:view\.)?phase\)/,
+    );
+    assert.doesNotMatch(source, /MEDIA_STATE_LABELS\[/);
+  }
 });

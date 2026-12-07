@@ -61,7 +61,7 @@ import {
   EVIDENCE_NOTE,
   JOIN_OPENS_LABEL,
   joinOpensSub,
-  MEDIA_STATE_LABELS,
+  roomStateText,
   modalityText,
   NOT_OPEN_NOTE,
   OVERRUN_LABEL,
@@ -797,7 +797,10 @@ export default async function AttorneyConsultationPage({
             ...(record.mediaState === null
               ? []
               : ([
-                  ["Consultation room", MEDIA_STATE_LABELS[record.mediaState]],
+                  [
+                    "Consultation room",
+                    roomStateText(record.mediaState, view.phase),
+                  ],
                 ] as const)),
           ]}
         />
