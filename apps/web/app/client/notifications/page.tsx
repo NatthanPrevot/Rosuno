@@ -44,7 +44,7 @@ import {
   CENTER_TITLE,
   EMAIL_STATE_LABELS,
   NO_NOTIFICATIONS,
-  NOTIFICATION_LABELS,
+  notificationLabelFor,
   OPEN_NOTIFICATION_LABEL,
 } from "../../../src/presentation/communication-labels.ts";
 import {
@@ -97,7 +97,7 @@ function CenterTable({
               {entry.critical ? (
                 <Status tone="warning">Important</Status>
               ) : null}{" "}
-              {NOTIFICATION_LABELS[entry.type]}
+              {notificationLabelFor(entry.type, "client")}
             </td>
             <td>
               <LocalTime at={entry.createdAt} style="datetime" />

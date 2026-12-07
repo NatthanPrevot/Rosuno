@@ -90,6 +90,12 @@ export const NOTIFICATION_TYPES = Object.freeze([
   // reminder (client and attorney) and the payment review notice (client).
   "consultation_reminder",
   "payment_review_opened",
+  // DEV-001 release 6 staging fixes (P2, 20261222050000): a reference-model
+  // Talk Now became joinable (both), its review case opened (both) and its
+  // paid time started without the client connected (the client).
+  "consultation_joinable",
+  "consultation_flagged",
+  "consultation_started",
 ] as const);
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -364,6 +370,20 @@ export const EMAIL_TEMPLATES: Readonly<
   payment_review_opened: {
     subject: "Payment review opened",
     line: "We'll review your payment and let you know.",
+  },
+  // DEV-001 release 6 staging fixes (P2): link-only, no time left and no
+  // finding (CR-02; A-10: the reference's neutral sentence).
+  consultation_joinable: {
+    subject: "Your consultation can be joined now",
+    line: "You can join your consultation now.",
+  },
+  consultation_flagged: {
+    subject: "An update about your consultation",
+    line: "Rosuno has flagged this consultation for review.",
+  },
+  consultation_started: {
+    subject: "Your consultation has started",
+    line: "Your consultation has started — join now.",
   },
 });
 

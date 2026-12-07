@@ -67,7 +67,7 @@ import {
   dayText,
   monthDayText,
 } from "../../src/presentation/client-account.tsx";
-import { NOTIFICATION_LABELS } from "../../src/presentation/communication-labels.ts";
+import { notificationLabelFor } from "../../src/presentation/communication-labels.ts";
 import {
   CLIENT_STATE_LABELS,
   durationText,
@@ -193,7 +193,7 @@ function NextConsultation({
 }
 
 function ActivityItem({ entry }: { readonly entry: CenterEntry }) {
-  const label = NOTIFICATION_LABELS[entry.type];
+  const label = notificationLabelFor(entry.type, "client");
   const attention =
     entry.acknowledgementRequired && entry.state !== "acknowledged";
   const text = (

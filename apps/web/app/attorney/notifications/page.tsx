@@ -76,7 +76,7 @@ import {
   CENTER_TITLE,
   EMAIL_STATE_LABELS,
   NO_NOTIFICATIONS,
-  NOTIFICATION_LABELS,
+  notificationLabelFor,
   OPEN_NOTIFICATION_LABEL,
 } from "../../../src/presentation/communication-labels.ts";
 import {
@@ -147,7 +147,7 @@ function CenterRows({
                   <Pill tone="warning">Important</Pill>{" "}
                 </>
               ) : null}
-              {NOTIFICATION_LABELS[entry.type]}
+              {notificationLabelFor(entry.type, "attorney")}
             </p>
             <p className="xs subtle">
               {"Received "}

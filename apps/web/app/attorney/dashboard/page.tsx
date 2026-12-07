@@ -204,7 +204,7 @@ import {
   unacknowledgedText,
 } from "../../../src/presentation/workspace-labels.ts";
 import { respondByOf } from "../../../src/presentation/request-labels.ts";
-import { NOTIFICATION_LABELS } from "../../../src/presentation/communication-labels.ts";
+import { notificationLabelFor } from "../../../src/presentation/communication-labels.ts";
 import { LiveRefresh } from "../../../src/presentation/live-refresh.tsx";
 // DEV-001 pass 10 (PASS3 T0-3): the queue's and "Coming up" rows' date
 // badges and times in the viewer's zone.
@@ -810,11 +810,11 @@ export default async function AttorneyDashboardPage({
                   <span className="col grow l-g0-minw0">
                     {entry.linkPath === null ? (
                       <span className="sm ell">
-                        {NOTIFICATION_LABELS[entry.type]}
+                        {notificationLabelFor(entry.type, "attorney")}
                       </span>
                     ) : (
                       <AppLink className="sm ell link" href={entry.linkPath}>
-                        {NOTIFICATION_LABELS[entry.type]}
+                        {notificationLabelFor(entry.type, "attorney")}
                       </AppLink>
                     )}
                   </span>

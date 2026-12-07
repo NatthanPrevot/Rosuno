@@ -353,7 +353,27 @@ export const NOTIFICATION_LABELS: Readonly<Record<NotificationType, string>> =
     // consultation shows the time) and the payment review notice.
     consultation_reminder: "Your consultation is coming up",
     payment_review_opened: "We're reviewing your payment",
+    // DEV-001 release 6 staging fixes (P2): the participant notices (P2 spec
+    // section 5; no time left in any notice).
+    consultation_joinable: "Your consultation can be joined now",
+    consultation_flagged: "Rosuno has flagged this consultation for review.",
+    consultation_started: "Your consultation has started — join now.",
   });
+
+// DEV-001 release 6 staging fixes (P2, spec section 5): the role's own line
+// where the notice differs by recipient (the Talk Now joining notice); the
+// shared label otherwise.
+export function notificationLabelFor(
+  type: NotificationType,
+  role: "client" | "attorney",
+): string {
+  if (type === "consultation_joinable") {
+    return role === "client"
+      ? "Your attorney accepted — join now."
+      : "Your 2-minute joining window has started.";
+  }
+  return NOTIFICATION_LABELS[type];
+}
 
 export const EMAIL_STATE_LABELS: Readonly<Record<EmailState, string>> =
   Object.freeze({
