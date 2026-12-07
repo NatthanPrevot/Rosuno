@@ -204,6 +204,44 @@ test("S5-P0. the site chrome holds only fixed first-party links, labels and the 
   }
 });
 
+// DEV-001 release 6 staging fixes (L4): signed in, the footer follows the
+// header: no account-confirmation link, and "Sign in" becomes the workspace
+// (a staff member's "Admin"); every other link is unchanged.
+test("S5-P0b. signed in, the footer offers the workspace in place of account confirmation and sign-in", async () => {
+  const module = await import(local("site-chrome.mjs"));
+  const hrefs = (session) =>
+    [
+      ...renderToStaticMarkup(module.SiteFooter({ session })).matchAll(
+        /href="([^"]*)"/g,
+      ),
+    ].map((m) => m[1]);
+  const signedOut = hrefs("anonymous");
+  assert.deepEqual(signedOut, CHROME_FOOTER_HREFS);
+  for (const [session, workspace] of [
+    ["authenticated", "/workspace"],
+    ["staff", "/staff"],
+  ]) {
+    assert.deepEqual(
+      hrefs(session),
+      signedOut
+        .filter((href) => href !== "/auth/confirm")
+        .map((href) => (href === "/sign-in" ? workspace : href)),
+      session,
+    );
+  }
+  const text = renderToStaticMarkup(
+    module.SiteFooter({ session: "authenticated" }),
+  );
+  assert.ok(text.includes(">Your workspace<"));
+  assert.equal(text.includes("Finish account confirmation"), false);
+  assert.equal(text.includes(">Sign in<"), false);
+  assert.ok(
+    renderToStaticMarkup(module.SiteFooter({ session: "staff" })).includes(
+      ">Admin<",
+    ),
+  );
+});
+
 const SIDE_TEXT = `Rosuno ${NAVIGATION_TEXT}`;
 
 function assertContentPage(page, title, label) {
@@ -340,12 +378,31 @@ function assertApprovedPage(page, rules, label) {
   const words = textOf(
     own
       .replace(/<span class="ph">[^<]*<\/span>/g, " ")
-      .replace(/<span class="num rz-pp-num[^"]*" aria-hidden="true">[1-5]<\/span>/g, " "),
+      .replace(
+        /<span class="num rz-pp-num[^"]*" aria-hidden="true">[1-5]<\/span>/g,
+        " ",
+      ),
   );
-  assert.doesNotMatch(words, SAMPLE_CONTENT, `${label}: ${words.match(SAMPLE_CONTENT)?.[0]}`);
-  assert.doesNotMatch(words, UNSUPPORTED_CLAIMS, `${label}: ${words.match(UNSUPPORTED_CLAIMS)?.[0]}`);
-  assert.doesNotMatch(words, LEGAL_STATEMENTS, `${label}: ${words.match(LEGAL_STATEMENTS)?.[0]}`);
-  assert.doesNotMatch(page.html, /\sstyle=|<img\b(?![^>]*src="\/images\/illustrations\/)/, label);
+  assert.doesNotMatch(
+    words,
+    SAMPLE_CONTENT,
+    `${label}: ${words.match(SAMPLE_CONTENT)?.[0]}`,
+  );
+  assert.doesNotMatch(
+    words,
+    UNSUPPORTED_CLAIMS,
+    `${label}: ${words.match(UNSUPPORTED_CLAIMS)?.[0]}`,
+  );
+  assert.doesNotMatch(
+    words,
+    LEGAL_STATEMENTS,
+    `${label}: ${words.match(LEGAL_STATEMENTS)?.[0]}`,
+  );
+  assert.doesNotMatch(
+    page.html,
+    /\sstyle=|<img\b(?![^>]*src="\/images\/illustrations\/)/,
+    label,
+  );
   assert.deepEqual(page.metadata, { title: rules.title }, label);
 }
 
@@ -399,7 +456,11 @@ test("S5-P1. the counsel's public pages render only the site chrome, the site-pa
   ]) {
     for (const item of list) {
       const words = `${item.title} ${item.text}`;
-      for (const rule of [SAMPLE_CONTENT, UNSUPPORTED_CLAIMS, LEGAL_STATEMENTS]) {
+      for (const rule of [
+        SAMPLE_CONTENT,
+        UNSUPPORTED_CLAIMS,
+        LEGAL_STATEMENTS,
+      ]) {
         assert.doesNotMatch(words, rule, words);
       }
     }
