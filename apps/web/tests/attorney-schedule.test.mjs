@@ -10,6 +10,7 @@ import { test } from "node:test";
 
 import {
   CALENDAR_DAYS,
+  CALENDAR_READ_DAYS,
   createAvailabilityRule,
   createBlackout,
   deactivateAvailabilityRule,
@@ -237,11 +238,14 @@ test("S4-A1. an admitted attorney sees the calendar for the next days, the activ
   });
   assert.deepEqual(calls, [
     ["principal", SUBJECT],
-    ["calendar", "2026-11-17", CALENDAR_DAYS],
+    // Release 6 staging fixes: from the day before the UTC date to the day
+    // after the span, cut to the span from the attorney's own date.
+    ["calendar", "2026-11-16", CALENDAR_READ_DAYS],
     ["activeRules"],
     ["blackoutsEndingAfter", "2026-11-17T12:00:00.000Z"],
     ["instantStatus"],
   ]);
+  assert.equal(CALENDAR_READ_DAYS, CALENDAR_DAYS + 2);
 });
 
 test("S4-A2. nothing is read without the attorney principal, and anything unreadable or malformed is unavailable rather than guessed", async () => {

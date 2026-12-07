@@ -63,6 +63,9 @@
 // - F17: the authenticator-reset page's check choices name their time in
 //   the viewer's zone, as the page says; the replacement-link email names
 //   the expiry's zone in full.
+// - Calendar date: the schedule's calendar (the dashboard's open times and
+//   Blackouts over the next 14 days) starts on the attorney's own date, as
+//   D3 does for a rule's first date, not on the UTC date.
 // - F12: the staff member page makes its reads in two rounds after the
 //   caller's own checks, not five one after another.
 
@@ -72,9 +75,12 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
+  CALENDAR_DAYS,
+  CALENDAR_READ_DAYS,
   createAvailabilityRule,
   localToday,
   replaceWeeklyHours,
+  resolveAttorneySchedule,
 } from "../src/application/attorney-schedule.ts";
 import {
   isJobScope,
@@ -1454,4 +1460,98 @@ test("F17. the reset's check choices name their time in the viewer's zone (UTC, 
       ),
     );
   }
+});
+
+test("Calendar date. on a December 6 evening in Arizona the schedule's calendar starts on December 6, the attorney's date: that evening's open times are in it and the span ends 14 local days later", async () => {
+  const window = (id, date, startUtc, endUtc) => ({
+    entry_kind: "window",
+    entry_id: id,
+    starts_at: startUtc,
+    ends_at: endUtc,
+    timezone_name: "America/Phoenix",
+    local_date: date,
+    entry_state: "available",
+    reason_code: null,
+  });
+  const other = (kind, id, startUtc, endUtc, state) => ({
+    entry_kind: kind,
+    entry_id: id,
+    starts_at: startUtc,
+    ends_at: endUtc,
+    timezone_name: null,
+    local_date: null,
+    entry_state: state,
+    reason_code: null,
+  });
+  const id = (n) => `11111111-1111-4111-8111-${String(n).padStart(12, "0")}`;
+  const read = [
+    // December 5 in Arizona: before the attorney's today.
+    window(id(1), "2026-12-05", "2026-12-06T01:00:00Z", "2026-12-06T02:00:00Z"),
+    // This evening, 9 to 10 PM in Arizona (already December 7 in UTC).
+    window(id(2), "2026-12-06", "2026-12-07T04:00:00Z", "2026-12-07T05:00:00Z"),
+    // The span's last local day, and the day after it.
+    window(id(3), "2026-12-19", "2026-12-19T16:00:00Z", "2026-12-19T17:00:00Z"),
+    window(id(4), "2026-12-20", "2026-12-20T16:00:00Z", "2026-12-20T17:00:00Z"),
+    // A Blackout ended before the database's span, and a Booking tonight.
+    other(
+      "blackout",
+      id(5),
+      "2026-12-03T16:00:00Z",
+      "2026-12-04T16:00:00Z",
+      "started",
+    ),
+    other(
+      "booking",
+      id(6),
+      "2026-12-07T04:00:00Z",
+      "2026-12-07T04:30:00Z",
+      "confirmed",
+    ),
+  ];
+  const calls = [];
+  const sources = Object.freeze({
+    session: { currentSubject: async () => SUBJECT },
+    attorney: {
+      contextsOf: async () => ["attorney"],
+      principalOf: async () => ({ contexts: ["attorney"], stage: "approved" }),
+    },
+    reads: async () => ({
+      calendar: async (from, days) => {
+        calls.push([from, days]);
+        return { kind: "rows", rows: read };
+      },
+      activeRules: async () => ({
+        kind: "rows",
+        rows: [
+          {
+            id: RULE,
+            rule_kind: "recurring",
+            timezone_name: "America/Phoenix",
+            weekday: 7,
+            specific_date: null,
+            local_start_time: "21:00:00",
+            local_end_time: "22:00:00",
+            effective_from: "2026-11-01",
+            effective_until: null,
+            created_at: "2026-11-01T10:00:00+00:00",
+          },
+        ],
+      }),
+      blackoutsEndingAfter: async () => ({ kind: "rows", rows: [] }),
+      instantStatus: async () => ({ kind: "rows", rows: [] }),
+    }),
+    writes: async () => ({}),
+    clock: () => EVENING_IN_ARIZONA,
+  });
+  const view = await resolveAttorneySchedule(sources);
+  assert.equal(view.status, "ready");
+  assert.equal(view.today, "2026-12-07");
+  assert.equal(view.localToday, "2026-12-06");
+  // One read, from the day before the UTC date, covering every zone's span.
+  assert.deepEqual(calls, [["2026-12-06", CALENDAR_DAYS + 2]]);
+  assert.equal(CALENDAR_READ_DAYS, 16);
+  assert.deepEqual(
+    view.calendar.map((entry) => entry.id),
+    [id(2), id(3), id(6)],
+  );
 });

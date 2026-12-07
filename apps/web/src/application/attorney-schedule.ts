@@ -80,6 +80,10 @@ export const INSTANT_STATUS_COLUMNS = Object.freeze([
 // The calendar span shown (local days from today) and the list bounds (the
 // database's own abuse bounds).
 export const CALENDAR_DAYS = 14;
+// Release 6 staging fixes: the calendar read covers the day before the UTC
+// date to the day after the span, so the span from today's date in any zone
+// (one day either side of the UTC date) lies inside it.
+export const CALENDAR_READ_DAYS = CALENDAR_DAYS + 2;
 export const MAX_RULES = 200;
 export const MAX_BLACKOUTS = 500;
 
@@ -528,7 +532,7 @@ export async function resolveAttorneySchedule(
     const today = new Date(now).toISOString().slice(0, 10);
     const [calendarRows, ruleRows, blackoutRows, instantRows] = (
       await Promise.all([
-        attempt(() => reads.calendar(today, CALENDAR_DAYS)),
+        attempt(() => reads.calendar(addDays(today, -1), CALENDAR_READ_DAYS)),
         attempt(() => reads.activeRules()),
         attempt(() => reads.blackoutsEndingAfter(new Date(now).toISOString())),
         attempt(() => reads.instantStatus()),
@@ -558,14 +562,17 @@ export async function resolveAttorneySchedule(
     }
     const ruleViews = rules as RuleView[];
     const displayZone = displayZoneOf(ruleViews);
+    const local = localToday(now, displayZone);
     return Object.freeze({
       status: "ready",
       stage: access.stage,
       today,
       displayZone,
       now,
-      localToday: zonedDateOf(now, displayZone) ?? today,
-      calendar: Object.freeze(calendar as CalendarEntry[]),
+      localToday: local,
+      calendar: Object.freeze(
+        calendarSpanOf(calendar as CalendarEntry[], local),
+      ),
       rules: Object.freeze(ruleViews),
       blackouts: Object.freeze(blackouts as BlackoutView[]),
       instant,
@@ -573,6 +580,28 @@ export async function resolveAttorneySchedule(
   } catch {
     return UNAVAILABLE;
   }
+}
+
+// Release 6 staging fixes: the calendar's span starts on today's date in the
+// attorney's zone (localToday, as D3 does for a rule's first date), never on
+// the UTC date, so an evening's own open times in a zone behind UTC are in
+// it. Open times are kept by their local date (from that date, CALENDAR_DAYS
+// days); Blackouts, Holds and Bookings by the span the database itself uses
+// for a read from that date (from the day before to the day after the span).
+export function calendarSpanOf(
+  entries: readonly CalendarEntry[],
+  from: string,
+): readonly CalendarEntry[] {
+  const until = addDays(from, CALENDAR_DAYS);
+  const lo = Date.parse(`${addDays(from, -1)}T00:00:00Z`);
+  const hi = Date.parse(`${addDays(until, 1)}T00:00:00Z`);
+  return entries.filter((entry) =>
+    entry.kind === "window"
+      ? entry.localDate !== null &&
+        entry.localDate >= from &&
+        entry.localDate < until
+      : Date.parse(entry.startsAt) < hi && Date.parse(entry.endsAt) > lo,
+  );
 }
 
 // DEV-001 pass 11 (PASS3 N-A3): the zone the schedule is shown in, read alone
