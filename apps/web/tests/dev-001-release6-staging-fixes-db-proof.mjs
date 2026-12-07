@@ -56,6 +56,13 @@
 // (staff_request_refund) and the provider confirms it: the client is
 // notified once, in-app and by email, linking the payment record; a
 // requested refund notifies no one and a replayed confirmation adds nothing.
+//
+// F6 (migration 20261220100000_dev_001_attorney_time_zone): in the same
+// copy, the attorney records a preferred time zone for their own profile
+// only (the browser's zone saved once, never replacing a chosen one; a zone
+// pg_timezone_names does not know refused), audited, with availability rules
+// untouched; a client, anon, a direct table write and single-factor
+// assurance are refused.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -124,6 +131,10 @@ const MATCH = "20261220090000_dev_001_booking_matter_match.sql";
 const MATCH_SHA256 =
   "fa7c5ffbe08566090e8d02c1b7f79ba94ffe62ec200d36041a0ebd0de5c4b26c";
 const MATCH_SEQUENCE = 131;
+const ZONE = "20261220100000_dev_001_attorney_time_zone.sql";
+const ZONE_SHA256 =
+  "8cab783db5f2699331b94b32c04281859622e4eabe2546e40ef193518c9fba7b";
+const ZONE_SEQUENCE = 132;
 const BOOKING_DB = "rosuno_dev001_release6_staging_fixes_booking";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
 const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
@@ -1299,6 +1310,13 @@ function migrateBooking(files, own) {
       ).split("|")[0];
     }
     const notices = applyFile(file, BOOKING_DB);
+    if (file === ZONE) {
+      booking.zone = {
+        notices,
+        registration: checkLaterRegistration(files, ZONE, ZONE_SEQUENCE),
+        sha256: sha256(fs.readFileSync(path.join(MIGRATIONS, ZONE))),
+      };
+    }
     if (file === MATCH) {
       booking.match = {
         notices,
@@ -2777,6 +2795,225 @@ async function matchChecks() {
   );
 }
 
+// --- F6: the attorney's preferred time zone ------------------------------------
+
+// The booking attorney's own request (aal2, session A); committed when asked.
+const zoneOf = (session = booking.sessionA) =>
+  asAttorney(
+    session,
+    "select coalesce((select coalesce(timezone_name, '<none>') from public.attorney_time_zone()), '<no row>');",
+  );
+const setZone = (zone, onlyIfUnset, session = booking.sessionA) =>
+  asAttorney(
+    session,
+    `select outcome from public.attorney_set_time_zone(${zone === null ? "null" : lit(zone)}, ${onlyIfUnset === null ? "null" : onlyIfUnset});`,
+    true,
+  );
+
+async function zoneChecks() {
+  await check(
+    "MIG-10 the time-zone migration follows migration 131, its bytes are the pinned bytes, it is registered (sequence 132, depending on 131, the Program work item and decision, a valid lifecycle) and it applies without notices",
+    () => {
+      const own = booking.zone;
+      assert.ok(own, `${ZONE} was applied`);
+      assert.equal(own.sha256, ZONE_SHA256);
+      assert.equal(own.registration.sequence, ZONE_SEQUENCE);
+      assert.deepEqual(own.notices, []);
+      return own.registration;
+    },
+  );
+  await check(
+    "TZ-1 an attorney with no preference reads none; the browser's zone saved automatically (only if unset) is recorded once and never replaces a preference; a chosen zone replaces it, the same zone again is unchanged, and each change is audited with the zone before and after; availability rules keep their own zone",
+    () => {
+      const rulesBefore = B(
+        `select string_agg(distinct timezone_name, ',') from public.availability_rules where attorney_id = '${booking.attorney}';`,
+      );
+      const auditOf = () =>
+        B(
+          `select count(*) || ':' || coalesce(string_agg(coalesce(before_snapshot ->> 'timezone_name', '-') || '>' || (after_snapshot ->> 'timezone_name') || '/' || (after_snapshot ->> 'automatic'), ',' order by occurred_at), '') from public.audit_events where action_code = 'attorney_time_zone.set' and resource_id = '${booking.attorney}';`,
+        );
+      const steps = {
+        none: zoneOf(),
+        automatic: setZone("America/Denver", true),
+        afterAutomatic: zoneOf(),
+        automaticAgain: setZone("America/Phoenix", true),
+        keptPreference: zoneOf(),
+        chosen: setZone("America/Phoenix", false),
+        afterChosen: zoneOf(),
+        same: setZone("America/Phoenix", false),
+      };
+      assert.deepEqual(steps, {
+        none: "<none>",
+        automatic: "applied",
+        afterAutomatic: "America/Denver",
+        automaticAgain: "unchanged",
+        keptPreference: "America/Denver",
+        chosen: "applied",
+        afterChosen: "America/Phoenix",
+        same: "unchanged",
+      });
+      assert.equal(
+        auditOf(),
+        "2:->America/Denver/true,America/Denver>America/Phoenix/false",
+      );
+      assert.equal(
+        B(
+          `select string_agg(distinct timezone_name, ',') from public.availability_rules where attorney_id = '${booking.attorney}';`,
+        ),
+        rulesBefore,
+      );
+      return steps;
+    },
+  );
+  await check(
+    "TZ-2 a zone that is not a pg_timezone_names name is invalid and records nothing: an unknown name, a fixed offset, an abbreviation, surrounding space, empty, over 64 characters, null, or a missing only-if-unset flag",
+    () => {
+      const refused = {};
+      for (const zone of [
+        "Mars/Olympus",
+        "+07:00",
+        "UTC+7",
+        " America/Denver",
+        "",
+        "A".repeat(65),
+        null,
+      ]) {
+        refused[String(zone).slice(0, 16)] = setZone(zone, false);
+      }
+      refused.flag = setZone("America/Denver", null);
+      for (const [zone, outcome] of Object.entries(refused)) {
+        assert.equal(outcome, "invalid", zone);
+      }
+      assert.equal(zoneOf(), "America/Phoenix");
+      return refused;
+    },
+  );
+  await check(
+    "TZ-3 no one sets or reads another attorney's preference: the functions take no attorney id and act on the caller's own profile only; a client is denied and reads no row; anon and service_role cannot execute them; no API role can read or write the table directly; both functions are security definer with the pinned search_path; at single-factor assurance an enrolled attorney is denied",
+    () => {
+      const other = bookingAccount();
+      const otherProfile = uid();
+      B(
+        `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${otherProfile}', '${other.user}', 'approved', 'Noa Synthetic', 3);
+         insert into public.attorney_time_zones (attorney_id, timezone_name) values ('${otherProfile}', 'America/New_York');`,
+      );
+      const client = bookingClient(booking.area);
+      const asClient = (statement) =>
+        as("authenticated", client.auth, statement, {
+          db: BOOKING_DB,
+          aal: "aal2",
+          commit: true,
+        });
+      const answers = {
+        clientSet: asClient(
+          "select outcome from public.attorney_set_time_zone('America/Chicago', false);",
+        ),
+        clientRead: asClient(
+          "select count(*) from public.attorney_time_zone();",
+        ),
+        ownAfterOther: setZone("America/Chicago", false),
+        directRead: as(
+          "authenticated",
+          booking.attorneyAccount.auth,
+          "select count(*) from public.attorney_time_zones;",
+          { db: BOOKING_DB, aal: "aal2" },
+        ),
+        directUpdate: as(
+          "authenticated",
+          booking.attorneyAccount.auth,
+          `update public.attorney_time_zones set timezone_name = 'UTC' where attorney_id = '${otherProfile}';`,
+          { db: BOOKING_DB, aal: "aal2" },
+        ),
+        directInsert: as(
+          "authenticated",
+          client.auth,
+          `insert into public.attorney_time_zones (attorney_id, timezone_name) values ('${otherProfile}', 'UTC');`,
+          { db: BOOKING_DB, aal: "aal2" },
+        ),
+        aal1: as(
+          "authenticated",
+          booking.attorneyAccount.auth,
+          "select outcome from public.attorney_set_time_zone('America/Denver', false);",
+          { db: BOOKING_DB, aal: "aal1", commit: true },
+        ),
+      };
+      assert.deepEqual(answers, {
+        clientSet: "denied",
+        clientRead: "0",
+        ownAfterOther: "applied",
+        directRead: "ERROR 42501",
+        directUpdate: "ERROR 42501",
+        directInsert: "ERROR 42501",
+        aal1: "denied",
+      });
+      assert.equal(
+        B(
+          `select timezone_name from public.attorney_time_zones where attorney_id = '${otherProfile}';`,
+        ),
+        "America/New_York",
+      );
+      assert.equal(zoneOf(), "America/Chicago");
+      const privileges = B(
+        `select string_agg(r || ':' || has_function_privilege(r, f, 'execute'), ',' order by f, r)
+         from unnest(array['authenticated', 'anon', 'service_role']) as r,
+              unnest(array['public.attorney_set_time_zone(text, boolean)', 'public.attorney_time_zone()']) as f;`,
+      );
+      assert.equal(
+        privileges,
+        "anon:false,authenticated:true,service_role:false,anon:false,authenticated:true,service_role:false",
+      );
+      const table = B(
+        `select bool_or(has_table_privilege(r, 'public.attorney_time_zones', 'select, insert, update, delete'))::text from unnest(array['authenticated', 'anon', 'service_role']) as r;`,
+      );
+      assert.equal(table, "false");
+      const settings = B(
+        `select string_agg(p.proname || ':' || p.prosecdef || ':' || array_to_string(p.proconfig, ';'), ',' order by p.proname) from pg_proc as p where p.pronamespace = 'public'::regnamespace and p.proname in ('attorney_set_time_zone', 'attorney_time_zone');`,
+      );
+      assert.match(
+        settings,
+        /^attorney_set_time_zone:true:search_path=pg_catalog, pg_temp;lock_timeout=3s,attorney_time_zone:true:search_path=pg_catalog, pg_temp$/,
+      );
+      return answers;
+    },
+  );
+  await check(
+    "TZ-4 daylight saving time: every window is expanded from its rule's own IANA zone (scheduling_local_instant, never a fixed offset): a weekly 9:00 rule in America/Denver stays 9:00 local on both sides of 2027-03-14 and 2027-11-07 (16:00 then 15:00 UTC in March, 15:00 then 16:00 UTC in November), an all-day window lasts 23 and 25 hours on those days (no hour duplicated or missing), and America/Phoenix (no daylight saving) stays 16:00 UTC throughout",
+    () => {
+      const zoned = (zone) => {
+        const account = bookingAccount();
+        const profile = uid();
+        B(
+          `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${account.user}', 'approved', 'Dst Synthetic', 2);
+           insert into public.availability_rules (attorney_id, rule_kind, timezone_name, weekday, local_start_time, local_end_time, effective_from, active)
+             values ('${profile}', 'recurring', '${zone}', 6, '09:00', '10:00', '2027-03-01', true), ('${profile}', 'recurring', '${zone}', 7, '09:00', '10:00', '2027-03-01', true);
+           insert into public.availability_rules (attorney_id, rule_kind, timezone_name, specific_date, local_start_time, local_end_time, active)
+             values ('${profile}', 'one_time', '${zone}', '2027-03-14', '00:00', '24:00', true), ('${profile}', 'one_time', '${zone}', '2027-11-07', '00:00', '24:00', true);`,
+        );
+        return profile;
+      };
+      const windows = (profile, from, to) =>
+        B(
+          `select string_agg(to_char(local_date, 'MM-DD') || ' ' || to_char(window_start at time zone 'UTC', 'HH24:MI') || '+' || extract(epoch from window_end - window_start)::integer / 3600 || 'h', ',' order by window_start) from public.scheduling_expand_availability('${profile}', '${from}', '${to}');`,
+        );
+      const denver = zoned("America/Denver");
+      const phoenix = zoned("America/Phoenix");
+      const result = {
+        denverMarch: windows(denver, "2027-03-13", "2027-03-14"),
+        denverNovember: windows(denver, "2027-11-06", "2027-11-07"),
+        phoenixMarch: windows(phoenix, "2027-03-13", "2027-03-14"),
+        phoenixNovember: windows(phoenix, "2027-11-06", "2027-11-07"),
+      };
+      assert.deepEqual(result, {
+        denverMarch: "03-13 16:00+1h,03-14 07:00+23h,03-14 15:00+1h",
+        denverNovember: "11-06 15:00+1h,11-07 06:00+25h,11-07 16:00+1h",
+        phoenixMarch: "03-13 16:00+1h,03-14 07:00+24h,03-14 16:00+1h",
+        phoenixNovember: "11-06 16:00+1h,11-07 07:00+24h,11-07 16:00+1h",
+      });
+      return result;
+    },
+  );
+}
+
 async function main() {
   try {
     startCluster();
@@ -2793,6 +3030,7 @@ async function main() {
     await refundChecks();
     await notifyChecks();
     await matchChecks();
+    await zoneChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;
