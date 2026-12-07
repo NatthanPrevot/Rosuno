@@ -228,6 +228,9 @@ export const CLIENT_PARTY_COLUMNS = Object.freeze([
   "intake_id",
   "attorney_display_name",
   "practice_area_name",
+  // DEV-001 release 6 staging fixes (P2): the selected attorney's profile id
+  // (their public profile, for "Pick a new time").
+  "attorney_profile_id",
 ]);
 
 export const STALE_COLUMNS = Object.freeze([
@@ -575,6 +578,9 @@ export type ConsultationParty = {
   // The client's own practice area answer (their latest revision of the
   // Intake); null when it names none.
   readonly practiceArea: string | null;
+  // DEV-001 release 6 staging fixes (P2): the selected attorney's profile id,
+  // whose public profile books a new time with the same attorney.
+  readonly attorneyProfileId: string;
 };
 
 function readParty(row: unknown): ConsultationParty | null {
@@ -587,10 +593,12 @@ function readParty(row: unknown): ConsultationParty | null {
   const intakeId = f.get("intake_id");
   const name = f.get("attorney_display_name");
   const area = f.get("practice_area_name");
+  const attorneyProfileId = f.get("attorney_profile_id");
   if (
     !isUuid(consultationId) ||
     !isUuid(requestId) ||
     !isUuid(intakeId) ||
+    !isUuid(attorneyProfileId) ||
     !(
       name === null ||
       (typeof name === "string" && name.trim() !== "" && name.length <= 200)
@@ -605,6 +613,7 @@ function readParty(row: unknown): ConsultationParty | null {
     intakeId,
     attorneyName: name as string | null,
     practiceArea: area as string | null,
+    attorneyProfileId,
   });
 }
 

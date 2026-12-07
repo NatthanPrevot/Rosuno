@@ -362,17 +362,31 @@ export const NOTIFICATION_LABELS: Readonly<Record<NotificationType, string>> =
 
 // DEV-001 release 6 staging fixes (P2, spec section 5): the role's own line
 // where the notice differs by recipient (the Talk Now joining notice); the
-// shared label otherwise.
+// shared label otherwise. The client's line names the attorney ("{attorney}
+// accepted — join now.") when the client's parties read names them; no
+// attorney read names the client, so the attorney's lines stay neutral.
 export function notificationLabelFor(
   type: NotificationType,
   role: "client" | "attorney",
+  attorney: string | null = null,
 ): string {
   if (type === "consultation_joinable") {
     return role === "client"
-      ? "Your attorney accepted — join now."
+      ? `${attorney ?? "Your attorney"} accepted — join now.`
       : "Your 2-minute joining window has started.";
   }
   return NOTIFICATION_LABELS[type];
+}
+
+const CLIENT_CONSULTATION_LINK =
+  /^\/client\/consultations\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+// The Consultation a client notice links to (its own consultation page), or
+// null.
+export function consultationOfLink(linkPath: string | null): string | null {
+  const match =
+    linkPath === null ? null : CLIENT_CONSULTATION_LINK.exec(linkPath);
+  return match === null ? null : match[1];
 }
 
 export const EMAIL_STATE_LABELS: Readonly<Record<EmailState, string>> =

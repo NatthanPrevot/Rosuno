@@ -69,10 +69,14 @@ import {
   dayText,
   monthDayText,
 } from "../../src/presentation/client-account.tsx";
-import { notificationLabelFor } from "../../src/presentation/communication-labels.ts";
+import {
+  consultationOfLink,
+  notificationLabelFor,
+} from "../../src/presentation/communication-labels.ts";
 import {
   CLIENT_STATE_LABELS,
   durationText,
+  firstNameOf,
   modalityText,
   PATH_LABELS,
 } from "../../src/presentation/consultation-labels.ts";
@@ -210,8 +214,16 @@ function NextConsultation({
   );
 }
 
-function ActivityItem({ entry }: { readonly entry: CenterEntry }) {
-  const label = notificationLabelFor(entry.type, "client");
+function ActivityItem({
+  entry,
+  attorney,
+}: {
+  readonly entry: CenterEntry;
+  // The linked Consultation's attorney's first name, when the parties read
+  // names them.
+  readonly attorney: string | null;
+}) {
+  const label = notificationLabelFor(entry.type, "client", attorney);
   const attention =
     entry.acknowledgementRequired && entry.state !== "acknowledged";
   const text = (
@@ -330,11 +342,19 @@ export default async function ClientWorkspacePage() {
     open.length === 0;
   const pendingCard = requests.status !== "ready" || open.length > 0;
   // DEV-001: the next consultation's attorney and practice area, read only
-  // when the card is shown.
+  // when the card is shown (DEV-001 release 6 staging fixes, P2: or when a
+  // recent joining notice names its attorney).
   const parties =
-    focus === null
+    focus === null &&
+    !activity.some((entry) => entry.type === "consultation_joinable")
       ? null
       : await resolveClientConsultationParties(CLIENT_OUTCOME_SOURCES);
+  const attorneyOf = (entry: CenterEntry): string | null => {
+    const id = consultationOfLink(entry.linkPath);
+    return id === null || parties === null || parties.status !== "ready"
+      ? null
+      : firstNameOf(parties.parties.get(id)?.attorneyName ?? null);
+  };
   const party =
     focus !== null && parties !== null && parties.status === "ready"
       ? (parties.parties.get(focus.id) ?? null)
@@ -456,7 +476,11 @@ export default async function ClientWorkspacePage() {
                 ) : (
                   <div className="cx-list2">
                     {activity.map((entry) => (
-                      <ActivityItem key={entry.id} entry={entry} />
+                      <ActivityItem
+                        key={entry.id}
+                        entry={entry}
+                        attorney={attorneyOf(entry)}
+                      />
                     ))}
                   </div>
                 )}

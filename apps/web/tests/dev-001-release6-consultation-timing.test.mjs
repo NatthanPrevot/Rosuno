@@ -23,12 +23,20 @@ import {
   settleTiming,
   timingArgumentsOf,
 } from "../src/application/consultation-timing.ts";
+import {
+  CLIENT_PARTY_COLUMNS,
+  resolveClientConsultationParties,
+} from "../src/application/consultation-outcomes.ts";
 import { DEVELOPMENT_TEST_DEFINITIONS } from "../src/application/development-test-configuration.ts";
 import {
   CONSULTATION_TIMING_KEYS,
   parameterProblems,
   parametersApprovable,
 } from "../src/application/policy-parameter-schemas.ts";
+import {
+  consultationOfLink,
+  notificationLabelFor,
+} from "../src/presentation/communication-labels.ts";
 import {
   JOIN_WARNING_30,
   JOIN_WARNING_60,
@@ -1210,4 +1218,160 @@ test("T-13. the pages: the reference model renders the room stage (no Start, the
     /<ConsultationPresence\b/,
   );
   assert.match(attorneyForms, /<ConsultationPresence\b/);
+});
+
+// The client's parties read (client_consultation_parties) with the selected
+// attorney's profile id, behind the house client admission.
+const P_SUBJECT = "6f1c2d3e-4a5b-4c6d-8e7f-901234567890";
+const P_USER = "11111111-1111-4111-8111-111111111111";
+const P_CLIENT = "22222222-2222-4222-8222-222222222222";
+const pRows = (list) => ({ kind: "rows", rows: list });
+const P_ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+function partiesWorld(answer) {
+  const clientIntake = {
+    session: { currentSubject: async () => P_SUBJECT },
+    contexts: { contextsOf: async () => ["client"] },
+    account: {
+      currentAccount: async () => ({
+        kind: "user",
+        id: P_SUBJECT,
+        emailConfirmedAt: "2026-11-01T00:00:00Z",
+      }),
+    },
+    reads: async () => ({
+      usersOf: async (a) =>
+        pRows(
+          a === P_SUBJECT
+            ? [{ id: P_USER, auth_user_id: P_SUBJECT, account_state: "active" }]
+            : [],
+        ),
+      clientProfilesOf: async (u) =>
+        pRows(u === P_USER ? [{ id: P_CLIENT, user_id: P_USER }] : []),
+    }),
+    writes: async () => ({}),
+  };
+  return {
+    clientIntake,
+    reads: async () => ({ clientParties: async () => answer }),
+  };
+}
+const partyRow = (overrides = {}) => ({
+  consultation_id: P_ID(1),
+  consultation_request_id: P_ID(2),
+  intake_id: P_ID(3),
+  attorney_display_name: "Jane Doe",
+  practice_area_name: "Synthetic area",
+  attorney_profile_id: P_ID(4),
+  ...overrides,
+});
+
+test("T-14. the client's parties read answers the selected attorney's profile id (exactly six columns; a missing or malformed id is unavailable), and the client page's Pick a new time opens that attorney's public profile on its Schedule tab while Find another attorney opens the directory", async () => {
+  assert.deepEqual(Object.keys(partyRow()), [...CLIENT_PARTY_COLUMNS]);
+  const ready = await resolveClientConsultationParties(
+    partiesWorld(pRows([partyRow()])),
+  );
+  assert.equal(ready.status, "ready");
+  assert.deepEqual(ready.parties.get(P_ID(1)), {
+    consultationId: P_ID(1),
+    requestId: P_ID(2),
+    intakeId: P_ID(3),
+    attorneyName: "Jane Doe",
+    practiceArea: "Synthetic area",
+    attorneyProfileId: P_ID(4),
+  });
+  for (const row of [
+    partyRow({ attorney_profile_id: null }),
+    partyRow({ attorney_profile_id: "not-a-uuid" }),
+    (() => {
+      const { attorney_profile_id: _omitted, ...rest } = partyRow();
+      return rest;
+    })(),
+    { ...partyRow(), extra: true },
+  ]) {
+    assert.equal(
+      (await resolveClientConsultationParties(partiesWorld(pRows([row]))))
+        .status,
+      "unavailable",
+      JSON.stringify(row),
+    );
+  }
+  const clientPage = read("app/client/consultations/[consultation]/page.tsx");
+  assert.match(
+    clientPage,
+    /pick:\s*party === null\s*\?\s*"\/find-an-attorney"\s*:\s*`\/attorneys\/\$\{party\.attorneyProfileId\}\?book=scheduled`,\s*find: "\/find-an-attorney",/,
+  );
+  // The migration answers it from the Request's selected attorney.
+  const migration = readFileSync(
+    new URL(
+      "../../../supabase/migrations/20261222060000_dev_001_p2_consultation_timing_corrections.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(migration, /attorney_profile_id uuid\n\)/);
+  assert.match(
+    migration,
+    /\n {4}r\.selected_attorney_id\n {2}from public\.users as u/,
+  );
+});
+
+test("T-15. the client's joining notice names the attorney where the client's parties read names them (\"{attorney} accepted — join now.\"), neutral otherwise; the attorney's line never names the client (no attorney read exposes the client's name); a notice's Consultation is read only from its own client consultation link", () => {
+  assert.equal(
+    notificationLabelFor("consultation_joinable", "client", "Jane"),
+    "Jane accepted — join now.",
+  );
+  assert.equal(
+    notificationLabelFor("consultation_joinable", "client"),
+    "Your attorney accepted — join now.",
+  );
+  assert.equal(
+    notificationLabelFor("consultation_joinable", "attorney", "Jane"),
+    "Your 2-minute joining window has started.",
+  );
+  assert.equal(
+    notificationLabelFor("consultation_flagged", "client", "Jane"),
+    "Rosuno has flagged this consultation for review.",
+  );
+  assert.equal(consultationOfLink(`/client/consultations/${P_ID(1)}`), P_ID(1));
+  for (const link of [
+    null,
+    `/attorney/consultations/${P_ID(1)}`,
+    `/client/consultations/${P_ID(1)}/x`,
+    "/client/consultations/not-an-id",
+    "/client/payments",
+  ]) {
+    assert.equal(consultationOfLink(link), null, String(link));
+  }
+  for (const page of [
+    "app/client/notifications/page.tsx",
+    "app/client/page.tsx",
+  ]) {
+    const source = read(page);
+    assert.match(source, /consultationOfLink\(/, page);
+    assert.match(source, /entry\.type === "consultation_joinable"/, page);
+  }
+});
+
+test("T-16. when the timing read is unavailable, both pages say so and still offer Join (through the reference join, the database deciding the model) while the Consultation is ready or live; neither hides the room silently", () => {
+  for (const page of [
+    "app/client/consultations/[consultation]/page.tsx",
+    "app/attorney/consultations/[consultation]/page.tsx",
+  ]) {
+    const source = read(page);
+    assert.match(
+      source,
+      /The consultation’s timing can’t be shown right now\. You can still\s+join below; please refresh the page in a moment for the latest\./,
+      page,
+    );
+    assert.match(
+      source,
+      /timingRead\.status === "unavailable" \? \([\s\S]*?joinable=\{record\.state === "ready" \|\| record\.state === "live"\}[\s\S]*?reference=\{\{ knownProposal: null, endControl: null \}\}/,
+      page,
+    );
+    assert.doesNotMatch(
+      source,
+      /timingRead\.status === "unavailable" \? null : \(/,
+      page,
+    );
+  }
 });

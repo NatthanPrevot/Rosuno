@@ -648,7 +648,8 @@ export default async function ClientConsultationPage({
   // (consultation_timing_view). A Consultation without a timing row is the
   // legacy model and is shown exactly as before; with one, the room stage,
   // the one deadline and the End controls follow the reference model. When
-  // the timing cannot be read the room is not offered (joining needs it).
+  // the timing cannot be read a message says so and Join stays offered (the
+  // database decides the model at the join).
   const timingRead = await resolveTiming(CLIENT_TIMING_SOURCES, record.id);
   const timing = timingRead.status === "reference" ? timingRead.view : null;
   const legacy = timingRead.status === "legacy";
@@ -758,8 +759,8 @@ export default async function ClientConsultationPage({
         </div>
         {timingRead.status === "unavailable" ? (
           <Alert tone="warning" title="Not available right now" role="status">
-            The consultation room can’t be shown right now. Please refresh the
-            page in a moment.
+            The consultation’s timing can’t be shown right now. You can still
+            join below; please refresh the page in a moment for the latest.
           </Alert>
         ) : null}
         {copy === null ? null : (
@@ -769,7 +770,13 @@ export default async function ClientConsultationPage({
             consultationId={record.id}
             action={clientTimingAction}
             links={{
-              pick: "/find-an-attorney",
+              // "Pick a new time" books again with the same attorney (their
+              // public profile's Schedule tab); "Find another attorney" opens
+              // the directory.
+              pick:
+                party === null
+                  ? "/find-an-attorney"
+                  : `/attorneys/${party.attorneyProfileId}?book=scheduled`,
               find: "/find-an-attorney",
               tell: complaintHref,
             }}
@@ -1013,7 +1020,19 @@ export default async function ClientConsultationPage({
           </div>
         ) : null}
         <p className="xs subtle">{WORKSPACE_NOTE}</p>
-        {timingRead.status === "unavailable" ? null : (
+        {timingRead.status === "unavailable" ? (
+          // The timing read failed: Join is still offered while the
+          // Consultation is ready or live, through the reference join (the
+          // database decides: a legacy Consultation proceeds to the S9 media
+          // access, a reference one records presence first), so a valid
+          // consultation is never blocked without a message.
+          <JoinPanel
+            consultationId={record.id}
+            joinable={record.state === "ready" || record.state === "live"}
+            room={room}
+            reference={{ knownProposal: null, endControl: null }}
+          />
+        ) : (
           <JoinPanel
             consultationId={record.id}
             joinable={copy === null ? view.joinable : copy.joinable}

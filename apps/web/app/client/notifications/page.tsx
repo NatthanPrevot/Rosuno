@@ -27,9 +27,11 @@ import {
   resolveClientNotifications,
   type CenterEntry,
 } from "../../../src/application/notification-center.ts";
+import { resolveClientConsultationParties } from "../../../src/application/consultation-outcomes.ts";
 import { resolveNotificationPreferences } from "../../../src/application/preferences.ts";
 import { getShellView } from "../../../src/application/shell.ts";
 import { CLIENT_CENTER_SOURCES } from "../../../src/infrastructure/communications/communication-adapter.ts";
+import { CLIENT_OUTCOME_SOURCES } from "../../../src/infrastructure/consultations/completion-adapter.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../src/infrastructure/identity/server-session-source.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 import { PREFERENCE_SOURCES } from "../../../src/infrastructure/workspaces/preference-adapter.ts";
@@ -42,6 +44,7 @@ import {
 import {
   CENTER_INTRO,
   CENTER_TITLE,
+  consultationOfLink,
   EMAIL_STATE_LABELS,
   NO_NOTIFICATIONS,
   notificationLabelFor,
@@ -56,6 +59,7 @@ import {
   Table,
   Text,
 } from "../../../src/presentation/design-system.tsx";
+import { firstNameOf } from "../../../src/presentation/consultation-labels.ts";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import { PreferenceSwitch } from "../../../src/presentation/preference-forms.tsx";
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
@@ -71,9 +75,13 @@ export const metadata: Metadata = {
 function CenterTable({
   entries,
   prefix,
+  attorneys,
 }: {
   readonly entries: readonly CenterEntry[];
   readonly prefix: string;
+  // DEV-001 release 6 staging fixes (P2): the attorney's first name by
+  // Consultation id, for the joining notice.
+  readonly attorneys: ReadonlyMap<string, string>;
 }) {
   if (entries.length === 0) {
     return <Text tone="muted">{NO_NOTIFICATIONS}</Text>;
@@ -97,7 +105,11 @@ function CenterTable({
               {entry.critical ? (
                 <Status tone="warning">Important</Status>
               ) : null}{" "}
-              {notificationLabelFor(entry.type, "client")}
+              {notificationLabelFor(
+                entry.type,
+                "client",
+                attorneys.get(consultationOfLink(entry.linkPath) ?? "") ?? null,
+              )}
             </td>
             <td>
               <LocalTime at={entry.createdAt} style="datetime" />
@@ -183,6 +195,23 @@ export default async function ClientNotificationsPage() {
     );
   }
   const preferences = await resolveNotificationPreferences(PREFERENCE_SOURCES);
+  // DEV-001 release 6 staging fixes (P2, spec section 5): a joining notice
+  // names its attorney ("{attorney} accepted — join now."); the client's
+  // parties read is asked only when one is listed.
+  const parties = view.entries.some(
+    (entry) => entry.type === "consultation_joinable",
+  )
+    ? await resolveClientConsultationParties(CLIENT_OUTCOME_SOURCES)
+    : null;
+  const attorneys = new Map<string, string>();
+  if (parties !== null && parties.status === "ready") {
+    for (const [id, party] of parties.parties) {
+      const first = firstNameOf(party.attorneyName);
+      if (first !== null) {
+        attorneys.set(id, first);
+      }
+    }
+  }
   return (
     <SitePage session={shell.session} signOut={signOut}>
       <ClientAccount area="settings" heading="Settings">
@@ -192,7 +221,11 @@ export default async function ClientNotificationsPage() {
               {CENTER_TITLE}
             </h2>
             <Text tone="muted">{CENTER_INTRO}</Text>
-            <CenterTable entries={view.entries} prefix="client" />
+            <CenterTable
+              entries={view.entries}
+              prefix="client"
+              attorneys={attorneys}
+            />
             <MarkShownRead
               notificationIds={view.entries.map((entry) => entry.id)}
             />

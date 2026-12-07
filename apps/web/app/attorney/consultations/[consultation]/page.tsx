@@ -549,7 +549,8 @@ export default async function AttorneyConsultationPage({
   const remaining = timeRemainingAtEndOf(record);
   // DEV-001 release 6 staging fixes (P2): the reference consultation timing;
   // without a timing row the legacy model is shown exactly as before. When it
-  // cannot be read the room is not offered.
+  // cannot be read a message says so and Join stays offered (the database
+  // decides the model at the join).
   const timingRead = await resolveTiming(ATTORNEY_TIMING_SOURCES, record.id);
   const timing = timingRead.status === "reference" ? timingRead.view : null;
   const legacy = timingRead.status === "legacy";
@@ -754,8 +755,8 @@ export default async function AttorneyConsultationPage({
         {ended ? <p className="w-note info">{ENDED_NOTE}</p> : null}
         {timingRead.status === "unavailable" ? (
           <Alert tone="warning" title="Not available right now" role="status">
-            The consultation room can’t be shown right now. Please refresh the
-            page in a moment.
+            The consultation’s timing can’t be shown right now. You can still
+            join below; please refresh the page in a moment for the latest.
           </Alert>
         ) : null}
         {copy === null || copy.phase === "ended" ? null : (
@@ -939,7 +940,22 @@ export default async function AttorneyConsultationPage({
                 ] as const)),
           ]}
         />
-        {timingRead.status === "unavailable" ? null : (
+        {timingRead.status === "unavailable" ? (
+          // The timing read failed: Join is still offered while the
+          // Consultation is ready or live, through the reference join (the
+          // database decides the model), with the S9 Start as the S9 read
+          // offers it (a reference Consultation answers automatic_start) and
+          // the early end below, so a valid consultation is never blocked
+          // without a message.
+          <RoomCommandPanel
+            consultationId={record.id}
+            joinable={record.state === "ready" || record.state === "live"}
+            startable={view.startable}
+            endable={false}
+            room={roomFacts}
+            reference={{ knownProposal: null, endControl: null }}
+          />
+        ) : (
           <RoomCommandPanel
             consultationId={record.id}
             joinable={copy === null ? view.joinable : copy.joinable}
