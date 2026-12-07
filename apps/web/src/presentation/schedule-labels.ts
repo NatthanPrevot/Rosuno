@@ -13,6 +13,7 @@
 import type {
   EntryKind,
   ScheduleOutcome,
+  TalkNowState,
 } from "../application/attorney-schedule.ts";
 import type { Tone } from "./design-system.tsx";
 
@@ -177,6 +178,46 @@ export const OUTCOME_MESSAGES: Readonly<
     body: "Clients can request only times you can answer in time.",
   },
 });
+
+// DEV-001 release 6 staging fixes (P4; the design's Talk Now switch, ATT
+// CD-C1…C3): why Talk Now is paused while it is on, from the derived state,
+// with times shown in the given zone; null when it is not paused.
+export function talkNowPausedText(
+  state: TalkNowState | null,
+  stateUntil: string | null,
+  nextProtectedStart: string | null,
+  clock: (instant: string) => string,
+): string | null {
+  switch (state) {
+    case "no_fit":
+      return nextProtectedStart === null
+        ? "Paused · no time for a full consultation before your next appointment"
+        : `Paused · no time for a full consultation before your ${clock(nextProtectedStart)} appointment`;
+    case "recovery":
+      return stateUntil === null
+        ? "Paused · recovery time"
+        : `Paused · recovery time until ${clock(stateUntil)}`;
+    case "busy":
+      return "Paused · in a consultation";
+    case "away":
+      return "Paused · connection lost — clients can’t see you as available";
+    default:
+      return null;
+  }
+}
+
+// The status labels of the derived Talk Now state (ATT TNL).
+export const TALK_NOW_STATE_LABELS: Readonly<Record<TalkNowState, string>> =
+  Object.freeze({
+    offline: "Offline",
+    away: "Away (connection lost)",
+    busy: "Busy — in a consultation",
+    recovery: "Recovery time",
+    schedule_only: "Scheduled only — not ready for Talk Now",
+    instant_off: "Talk Now off",
+    no_fit: "On — no full consultation fits before the next booking",
+    available_now: "Available now",
+  });
 
 // The 15-minute steps of the availability tool's time choices (DEV-001
 // release 6 staging fixes, P4: every start grid is reachable; until then 30

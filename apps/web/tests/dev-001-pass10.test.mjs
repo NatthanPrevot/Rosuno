@@ -148,8 +148,11 @@ test("P10-2. the booking panel's Continue posts exactly the selection's own fiel
     ),
   );
   assert.doesNotMatch(code, /SELECTION_PATH|request_create|referral_create/);
-  // The hold's own placeholder stays.
-  assert.ok(code.includes("[Hold period — per policy]"));
+  // DEV-001 release 6 staging fixes (P4): the hold period comes from the
+  // jurisdiction's policy (public_jurisdiction_hold_period), with an honest
+  // "per policy" line when unset; the placeholder is gone.
+  assert.ok(!code.includes("[Hold period — per policy]"));
+  assert.ok(code.includes("{holdPeriodText(holdPeriod)}"));
 });
 
 test("P10-3. the Review page's date is a real calendar date or nothing; the Review draws no calendar and offers no start time: it shows exactly the start chosen", () => {

@@ -75,7 +75,25 @@ export const INSTANT_STATUS_COLUMNS = Object.freeze([
   "session_expires_at",
   "presence_configured",
   "other_sessions_on",
+  // DEV-001 release 6 staging fixes (P4, 20261221040000): the derived Talk
+  // Now state, its end where known and the next protected start.
+  "talk_now_state",
+  "state_until",
+  "next_protected_start",
 ]);
+
+// The derived Talk Now states (20261221040000), in precedence order.
+export const TALK_NOW_STATES = Object.freeze([
+  "offline",
+  "away",
+  "busy",
+  "recovery",
+  "schedule_only",
+  "instant_off",
+  "no_fit",
+  "available_now",
+] as const);
+export type TalkNowState = (typeof TALK_NOW_STATES)[number];
 
 // The calendar span shown (local days from today) and the list bounds (the
 // database's own abuse bounds).
@@ -388,6 +406,11 @@ export type BlackoutView = {
 
 export type InstantView = {
   readonly on: boolean;
+  // DEV-001 release 6 staging fixes (P4): the derived Talk Now state (null
+  // when the database reports none), its end and the next protected start.
+  readonly state: TalkNowState | null;
+  readonly stateUntil: string | null;
+  readonly nextProtectedStart: string | null;
   // The server's own deadline for Instant mode, when it is on.
   readonly expiresAt: string | null;
   readonly sessionActive: boolean;
@@ -563,6 +586,16 @@ function readInstant(rows: readonly unknown[]): InstantView | null | undefined {
   const sessionExpires = fields.get("session_expires_at");
   const configured = fields.get("presence_configured");
   const others = fields.get("other_sessions_on");
+  const state = fields.get("talk_now_state");
+  const stateUntil = fields.get("state_until");
+  const next = fields.get("next_protected_start");
+  if (
+    (state !== null && !isOneOf(TALK_NOW_STATES, state)) ||
+    (stateUntil !== null && !isTimestamp(stateUntil)) ||
+    (next !== null && !isTimestamp(next))
+  ) {
+    return undefined;
+  }
   if (
     typeof on !== "boolean" ||
     typeof sessionActive !== "boolean" ||
@@ -581,6 +614,9 @@ function readInstant(rows: readonly unknown[]): InstantView | null | undefined {
     sessionActive,
     configured,
     otherSessionsOn: others as number,
+    state: state as TalkNowState | null,
+    stateUntil: stateUntil as string | null,
+    nextProtectedStart: next as string | null,
   });
 }
 

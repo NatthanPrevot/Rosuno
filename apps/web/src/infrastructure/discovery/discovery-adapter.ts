@@ -350,6 +350,25 @@ export function createDiscoveryReads(
                 }),
               )
             : UNREADABLE_ROWS,
+        // DEV-001 release 6 staging fixes (P4): the Talk Now lengths and the
+        // jurisdiction's hold period (anon; durations and booleans only).
+        talkNowLengths: async (attorneyId: string, jurisdictionId: string) =>
+          isId(attorneyId) && isId(jurisdictionId)
+            ? observedRead("public_attorney_talk_now_lengths", deadlineMs, () =>
+                client.rpc("public_attorney_talk_now_lengths", {
+                  p_attorney_id: attorneyId,
+                  p_jurisdiction_id: jurisdictionId,
+                }),
+              )
+            : UNREADABLE_ROWS,
+        holdPeriod: async (jurisdictionId: string) =>
+          isId(jurisdictionId)
+            ? observedRead("public_jurisdiction_hold_period", deadlineMs, () =>
+                client.rpc("public_jurisdiction_hold_period", {
+                  p_jurisdiction_id: jurisdictionId,
+                }),
+              )
+            : UNREADABLE_ROWS,
         profile: async (attorneyId: string, jurisdictionId: string | null) =>
           isId(attorneyId) && isOptionalId(jurisdictionId)
             ? observedRead("public_attorney_profile", deadlineMs, () =>

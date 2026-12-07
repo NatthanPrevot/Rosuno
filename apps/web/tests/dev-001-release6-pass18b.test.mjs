@@ -657,7 +657,14 @@ test("P18B-5. the Review's hold period is the policy's response window (in words
   assert.equal(responseWindowText(90), "1 minute");
   assert.equal(responseWindowText(45), "45 seconds");
   const page = flat(read("app/client/requests/new/page.tsx"));
-  assert.ok(page.includes("[Hold period — per policy]"));
+  // DEV-001 release 6 staging fixes (P4): the placeholder is gone; an honest
+  // "per policy" line shows when the window cannot be read.
+  assert.ok(!page.includes("[Hold period — per policy]"));
+  assert.ok(
+    page.includes(
+      "How long they have to respond is set by Rosuno’s policy; you’ll see the exact time once you send.",
+    ),
+  );
   assert.ok(
     page.includes(
       // DEV-001 release 6 staging fixes: the same read, with the

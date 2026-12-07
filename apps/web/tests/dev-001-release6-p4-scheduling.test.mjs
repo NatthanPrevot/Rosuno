@@ -579,3 +579,45 @@ test("P4-10. the calendar reads a Talk Now consultation and the preparation and 
     assert.ok(list.includes(`"${code}"`), code);
   }
 });
+
+test("P4-11. the Talk Now switch says why it is paused (ATT CD-C1…C3) and the status labels; the booking panel's hold period comes from the policy, with an honest per-policy line", async () => {
+  const { talkNowPausedText, TALK_NOW_STATE_LABELS } = await import(
+    "../src/presentation/schedule-labels.ts"
+  );
+  const { TALK_NOW_STATES } = await import(
+    "../src/application/attorney-schedule.ts"
+  );
+  const clock = (at) => `<${at}>`;
+  assert.equal(
+    talkNowPausedText("no_fit", null, "2026-12-10T10:00:00Z", clock),
+    "Paused · no time for a full consultation before your <2026-12-10T10:00:00Z> appointment",
+  );
+  assert.equal(
+    talkNowPausedText("recovery", "2026-12-10T10:40:00Z", null, clock),
+    "Paused · recovery time until <2026-12-10T10:40:00Z>",
+  );
+  assert.equal(
+    talkNowPausedText("busy", null, null, clock),
+    "Paused · in a consultation",
+  );
+  assert.equal(
+    talkNowPausedText("away", null, null, clock),
+    "Paused · connection lost — clients can’t see you as available",
+  );
+  for (const state of ["available_now", "instant_off", "offline", null]) {
+    assert.equal(talkNowPausedText(state, null, null, clock), null);
+  }
+  assert.deepEqual(Object.keys(TALK_NOW_STATE_LABELS), [...TALK_NOW_STATES]);
+  const fs = await import("node:fs");
+  const panel = fs.readFileSync(
+    new URL("../src/presentation/booking-panel.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.ok(!panel.includes("[Hold period — per policy]"));
+  assert.ok(
+    panel.includes(
+      "How long the time is held is set by Rosuno’s policy for this jurisdiction.",
+    ),
+  );
+  assert.ok(panel.includes("then ${respond}."));
+});

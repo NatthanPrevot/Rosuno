@@ -577,7 +577,8 @@ test("17B-4. the card, the panel, the profile and the Review share one set of fo
   );
   assert.match(
     flat(panel),
-    /import \{ lengthPriceText, listPriceText, modalityText, \} from "\.\/request-labels\.ts";/,
+    // DEV-001 release 6 staging fixes (P4): also the hold period's words.
+    /import \{ lengthPriceText, listPriceText, modalityText, responseWindowText, \} from "\.\/request-labels\.ts";/,
   );
   const profile = codeOf(read("src/presentation/attorney-profile.tsx"));
   assert.match(

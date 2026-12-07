@@ -2829,11 +2829,19 @@ async function publicChecks() {
           "public_attorney_practice_areas(uuid,uuid)",
           "public_attorney_profile(uuid,uuid)",
           "public_attorney_reviews(uuid)",
+          // DEV-001 release 6 staging fixes (P4) re-pin: and exactly the public
+          // Talk Now lengths read of the later registered Talk Now fit migration
+          // (20261221040000).
+          "public_attorney_talk_now_lengths(uuid,uuid)",
           "public_directory_card_details(uuid,uuid[])",
           // DEV-001 release 6 (pass 17b) re-pin (see above).
           "public_directory_card_ratings(uuid,uuid[])",
           "public_discovery_filters()",
           "public_discovery_offer_options(uuid)",
+          // DEV-001 release 6 staging fixes (P4) re-pin: and exactly the public
+          // hold period read of the later registered Talk Now fit migration
+          // (20261221040000).
+          "public_jurisdiction_hold_period(uuid)",
           // DEV-001 pass 7 re-pin: and exactly the public read of the
           // practice-area presentations migration (20261205020000).
           "public_practice_area_presentations()",

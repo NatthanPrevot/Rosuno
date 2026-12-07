@@ -3811,6 +3811,34 @@
       "drift_check": "clean",
       "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the earlier bodies of scheduling_slot_problem, decision_slot_problem, scheduling_offered_windows, booking_slot_starts, request_slot_starts and attorney_schedule_calendar and drop the four added functions; nothing is stored. This migration, every earlier migration and the migration history stay byte-identical.",
       "depends_on": ["20261221020000_dev_001_p4_attorney_scheduling_settings"]
+    },
+    {
+      "migration_id": "20261221040000_dev_001_p4_talk_now_fit_and_state",
+      "migration_kind": "product",
+      "sequence": 140,
+      "artifact_path": "supabase/migrations/20261221040000_dev_001_p4_talk_now_fit_and_state.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the earlier bodies of discovery_available_now, scheduling_evaluate_bookability and consultation_timing, recreate attorney_instant_status with its six columns and drop the six added functions; nothing is stored. This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": [
+        "20261221030000_dev_001_p4_protected_intervals_buffers_grid"
+      ]
     }
   ]
 }

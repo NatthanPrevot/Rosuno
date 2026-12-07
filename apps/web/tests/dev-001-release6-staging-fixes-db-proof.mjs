@@ -203,6 +203,14 @@ const P4_MIGRATIONS = Object.freeze([
     sha256: "533319656d8ca3358180e172c0d76fc69577aa6ac727d885e44e725a985624e8",
     sequence: 139,
   },
+  {
+    key: "fit",
+    id: "MIG-P4-4",
+    what: "Talk Now fit and state",
+    file: "20261221040000_dev_001_p4_talk_now_fit_and_state.sql",
+    sha256: "043c59c4a433f8a6cf3ea803082f59598a3b35346a56bb7a824b3ba0a5df2022",
+    sequence: 140,
+  },
 ]);
 const BOOKING_DB = "rosuno_dev001_release6_staging_fixes_booking";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
@@ -4350,6 +4358,10 @@ const LEGACY_FUNCTIONS = Object.freeze([
   "booking_slot_starts",
   "request_slot_starts",
   "attorney_schedule_calendar",
+  // Step 4 (20261221040000).
+  "discovery_available_now",
+  "consultation_timing",
+  "attorney_instant_status",
 ]);
 
 function legacySnapshot() {
@@ -5316,6 +5328,251 @@ async function p4GridChecks() {
   );
 }
 
+// P4 step 4: the Talk Now fit and the derived state.
+const talkStateOf = (attorney, jurisdiction) =>
+  JSON.parse(
+    B(
+      `select json_build_object('state', t.state, 'until', t.until_at, 'next', t.next_protected_start, 'fitting', t.fitting_minutes)::text from public.talk_now_state('${attorney}', '${jurisdiction}') as t;`,
+    ),
+  );
+const factorsOf = (request) =>
+  JSON.parse(
+    B(
+      `select coalesce(json_agg(f order by e.evaluated_at, e.id, x.n), '[]')::text from public.bookability_evaluations as e cross join lateral jsonb_array_elements(e.constraint_results) with ordinality as x(f, n) where e.context_type = 'consultation_request' and e.context_id = '${request}';`,
+    ),
+  );
+const lengthsOf = (attorney, jurisdiction) =>
+  as(
+    "anon",
+    null,
+    `select coalesce(json_agg(json_build_array(l.duration_minutes, l.fits_now, l.schedulable) order by l.duration_minutes), '[]')::text from public.public_attorney_talk_now_lengths('${attorney}', '${jurisdiction}') as l;`,
+    { db: BOOKING_DB },
+  );
+const FIT_KEYS = Object.freeze({
+  consultation_overrun_seconds: CORR_GRACE,
+  recovery_buffer_seconds: 600,
+  capture_verification_seconds: 600,
+});
+const INSTANT_STATUS_COLUMNS =
+  "instant_on, intent_expires_at, session_active, session_expires_at, presence_configured, other_sessions_on";
+
+async function p4FitChecks() {
+  await check(
+    "FIT-P4-1 with no buffer and no capture verification configured the fit never applies: Available Now, the Talk Now Request and its Bookability factors, the accepted Talk Now's window and the six existing columns of the attorney's Instant status are exactly as before, although a Booking starts in 40 minutes",
+    () => {
+      const j = corrJurisdiction("SYN_P4_FIT_OFF", {
+        consultation_overrun_seconds: CORR_GRACE,
+      });
+      const attorney = corrAttorney("Synthetic P4 Fit Off", [j]);
+      corrBooking(attorney, j, corrSlot(40));
+      assert.equal(
+        B(
+          `select public.discovery_available_now('${attorney.profile}')::text || '|' || legacy.discovery_available_now('${attorney.profile}')::text;`,
+        ),
+        "true|true",
+      );
+      const status = (schema) =>
+        asCorrAttorney(
+          attorney,
+          `select row(${INSTANT_STATUS_COLUMNS})::text from ${schema}.attorney_instant_status();`,
+        );
+      assert.equal(status("public"), status("legacy"));
+      const talk = corrTalkNow(attorney, j);
+      assert.ok(
+        factorsOf(talk.id).every((f) => f.factor !== "instant_fit"),
+        "no instant_fit factor",
+      );
+      const timing = (schema) =>
+        B(
+          `select row(t.outcome, t.opens_at, t.closes_at)::text from ${schema}.consultation_timing('${talk.consultation}', clock_timestamp()) as t;`,
+        );
+      assert.equal(timing("public"), timing("legacy"));
+      return { state: talkStateOf(attorney.profile, j).state };
+    },
+  );
+  await check(
+    "FIT-P4-2 where recovery and the capture verification are configured, a Booking 40 minutes away leaves no time for a full Talk Now (reservation + response + verification + length + recovery): the state is no_fit until it, Available Now is false (legacy true), a Talk Now Request is refused not_available (no_length_fits), and the public lengths say not available now but schedulable",
+    () => {
+      const j = corrJurisdiction("SYN_P4_FIT_NEAR", FIT_KEYS);
+      const attorney = corrAttorney("Synthetic P4 Fit Near", [j]);
+      const slot = corrSlot(40);
+      corrBooking(attorney, j, slot);
+      const next = B(
+        `select public.scheduling_next_protected_start('${attorney.profile}', clock_timestamp());`,
+      );
+      assert.equal(Date.parse(next), Date.parse(slot));
+      assert.equal(
+        B(
+          `select public.scheduling_talk_now_fits('${attorney.profile}', '${j}', clock_timestamp(), 30, 'display')::text || '|' || public.scheduling_talk_now_fits('${attorney.profile}', '${j}', clock_timestamp(), 30, 'acceptance')::text;`,
+        ),
+        "false|false",
+      );
+      const listed =
+        B(
+          `select public.discovery_attorney_listed('${attorney.profile}', '${j}');`,
+        ) === "t";
+      assert.equal(listed, true, "the synthetic attorney is listed");
+      const state = talkStateOf(attorney.profile, j);
+      assert.equal(state.state, listed ? "no_fit" : "schedule_only");
+      if (listed) {
+        assert.equal(Date.parse(state.until), Date.parse(slot));
+        assert.deepEqual(state.fitting, []);
+        assert.deepEqual(JSON.parse(lengthsOf(attorney.profile, j)), [
+          [30, false, true],
+          [60, false, true],
+        ]);
+      }
+      assert.equal(
+        B(
+          `select public.discovery_available_now('${attorney.profile}')::text || '|' || legacy.discovery_available_now('${attorney.profile}')::text;`,
+        ),
+        "false|true",
+      );
+      assert.equal(
+        corrLine(bookingClient(booking.area), attorney, j, "instant"),
+        "not_available||no_length_fits",
+      );
+      const status = asCorrAttorney(
+        attorney,
+        `select coalesce(talk_now_state, '') from public.attorney_instant_status();`,
+      );
+      assert.equal(status, listed ? "no_fit" : "schedule_only");
+      return { listed, state: state.state };
+    },
+  );
+  await check(
+    "FIT-P4-3 with the next Booking far enough the Talk Now fits: available_now with both lengths, the Request's instant_fit factor passes at send, authorization and acceptance, the attorney is busy while it is open, and a Hold placed right after the Talk Now's protected time closes its window at the Hold's start less the length and the recovery (earlier than before)",
+    () => {
+      const j = corrJurisdiction("SYN_P4_FIT_FAR", FIT_KEYS);
+      const attorney = corrAttorney("Synthetic P4 Fit Far", [j]);
+      corrBooking(attorney, j, dayInSlot(600));
+      const listed =
+        B(
+          `select public.discovery_attorney_listed('${attorney.profile}', '${j}');`,
+        ) === "t";
+      assert.equal(listed, true, "the synthetic attorney is listed");
+      const state = talkStateOf(attorney.profile, j);
+      assert.equal(state.state, listed ? "available_now" : "schedule_only");
+      if (listed) {
+        assert.deepEqual(state.fitting, [30, 60]);
+        assert.deepEqual(JSON.parse(lengthsOf(attorney.profile, j)), [
+          [30, true, true],
+          [60, true, true],
+        ]);
+      }
+      assert.equal(
+        B(
+          `select public.discovery_available_now('${attorney.profile}');`,
+        ),
+        "t",
+      );
+      const r = corrRequest(attorney, j, "instant");
+      assert.equal(talkStateOf(attorney.profile, j).state, "busy");
+      corrAuthorize(r);
+      const accepted = corrAccept(r);
+      assert.equal(accepted.outcome, "accepted", accepted.line);
+      const fits = factorsOf(r.id).filter((f) => f.factor === "instant_fit");
+      assert.deepEqual(
+        fits.map((f) => [f.stage, f.passed, f.reason]),
+        [
+          ["send", true, "fits"],
+          ["authorization", true, "fits"],
+          ["acceptance", true, "fits"],
+        ],
+      );
+      const consultation = protectedOf(attorney.profile).find(
+        (row) => row.source === accepted.consultation,
+      );
+      assert.ok(consultation, "the Talk Now is protected");
+      const holdAt = new Date(
+        Math.ceil(Date.parse(consultation.to) / 60000) * 60000,
+      ).toISOString();
+      const held = corrRequest(attorney, j, "scheduled", { slot: holdAt });
+      assert.equal(held.state, "slot_held");
+      const timing = (schema) =>
+        JSON.parse(
+          B(
+            `select json_build_object('closes', t.closes_at)::text from ${schema}.consultation_timing('${accepted.consultation}', clock_timestamp()) as t;`,
+          ),
+        );
+      const cut = Date.parse(holdAt) - (30 * 60 + 600) * 1000;
+      assert.equal(Date.parse(timing("public").closes), cut);
+      assert.ok(Date.parse(timing("legacy").closes) > cut);
+      return { listed };
+    },
+  );
+  await check(
+    "FIT-P4-4 the two public reads are counted first by the public read rate limit, executable by anon and authenticated only, and answer durations only: the jurisdiction's hold period is the scheduled response window and its reservation (here the window), an unknown jurisdiction and attorney answer no row; the five internal functions are executable by no API role",
+    () => {
+      const j = corrJurisdiction("SYN_P4_HOLD_READ", {});
+      const attorney = corrAttorney("Synthetic P4 Hold Read", [j]);
+      const listedJurisdiction =
+        B(`select public.discovery_jurisdiction_listed('${j}');`) === "t";
+      assert.equal(listedJurisdiction, true);
+      const period = as(
+        "anon",
+        null,
+        `select coalesce(string_agg(coalesce(response_window_seconds::text, '-') || '|' || coalesce(payment_reservation_seconds::text, '-'), ','), '') from public.public_jurisdiction_hold_period('${j}');`,
+        { db: BOOKING_DB },
+      );
+      assert.equal(
+        period,
+        listedJurisdiction
+          ? `${SCHEDULED_WINDOW_SECONDS}|${SCHEDULED_WINDOW_SECONDS}`
+          : "",
+      );
+      assert.equal(
+        as(
+          "anon",
+          null,
+          `select count(*) from public.public_jurisdiction_hold_period('${uid()}');`,
+          { db: BOOKING_DB },
+        ),
+        "0",
+      );
+      assert.equal(lengthsOf(uid(), j), "[]");
+      for (const [signature, roles] of [
+        ["public_attorney_talk_now_lengths(uuid,uuid)", "anon,authenticated"],
+        ["public_jurisdiction_hold_period(uuid)", "anon,authenticated"],
+        ["scheduling_next_protected_start(uuid,timestamptz)", ""],
+        [
+          "scheduling_talk_now_fits(uuid,uuid,timestamptz,integer,text)",
+          "",
+        ],
+        ["scheduling_priced_durations(uuid,uuid,timestamptz)", ""],
+        ["scheduling_talk_now_any_fit(uuid)", ""],
+        ["talk_now_state(uuid,uuid)", ""],
+        ["attorney_instant_status()", "authenticated"],
+      ]) {
+        assert.equal(
+          B(
+            `select coalesce(string_agg(r, ',' order by r), '') from unnest(array['anon','authenticated','service_role']) as r where has_function_privilege(r, 'public.${signature}', 'execute');`,
+          ),
+          roles,
+          signature,
+        );
+      }
+      for (const name of [
+        "public_attorney_talk_now_lengths",
+        "public_jurisdiction_hold_period",
+      ]) {
+        const body = B(
+          `select prosrc from pg_proc where proname = '${name}' and pronamespace = 'public'::regnamespace;`,
+        );
+        const lines = body
+          .split("\n")
+          .map((line) => line.trim())
+          .filter((line) => line !== "");
+        assert.equal(
+          lines[lines.indexOf("begin") + 1],
+          `perform public.public_read_admit('${name}'); -- DEV-001 release 6 staging fixes P4`,
+        );
+      }
+      return { listedJurisdiction, attorney: attorney.name };
+    },
+  );
+}
+
 async function main() {
   try {
     startCluster();
@@ -5338,6 +5595,7 @@ async function main() {
     await p4KeyChecks();
     await p4SettingsChecks();
     await p4GridChecks();
+    await p4FitChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;

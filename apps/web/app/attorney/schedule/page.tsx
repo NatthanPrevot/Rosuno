@@ -57,6 +57,7 @@ import {
 } from "../../../src/application/attorney-schedule.ts";
 import { isDate } from "../../../src/application/professional-records.ts";
 import {
+  zonedClockText,
   zonedDateOf,
   zonedWallOf,
 } from "../../../src/application/zone-clock.ts";
@@ -101,6 +102,7 @@ import {
   clockLabelOf,
   minutesOf,
   rangeLabelOf,
+  talkNowPausedText,
   WEEKDAY_LABELS,
 } from "../../../src/presentation/schedule-labels.ts";
 import { TalkNowDesktopAlerts } from "../../../src/presentation/talk-now-alerts.ts";
@@ -176,10 +178,22 @@ function monthHref(month: string): string {
 function TalkNowCard({
   instant,
   approved,
+  zone,
 }: {
   readonly instant: InstantView | null;
   readonly approved: boolean;
+  readonly zone: string;
 }) {
+  // DEV-001 release 6 staging fixes (P4): why Talk Now is paused while on.
+  const paused =
+    instant !== null && instant.on
+      ? talkNowPausedText(
+          instant.state,
+          instant.stateUntil,
+          instant.nextProtectedStart,
+          (at) => zonedClockText(at, zone),
+        )
+      : null;
   return (
     <section
       className="w-box w-card2 aw-talkcard"
@@ -207,6 +221,11 @@ function TalkNowCard({
               "On · stays on while a signed-in Rosuno workspace is connected."
             : "Off · turn it on with the Talk Now switch at the top of the sidebar."}
       </p>
+      {paused === null ? null : (
+        <p className="sm b" role="status">
+          {paused}
+        </p>
+      )}
       {instant !== null && instant.otherSessionsOn > 0 ? (
         <p className="xs muted">
           {`Talk Now is also on in ${instant.otherSessionsOn === 1 ? "another signed-in session" : `${instant.otherSessionsOn} other signed-in sessions`}. Turning it off here turns it off there too.`}
@@ -1158,6 +1177,7 @@ export default async function AttorneySchedulePage({
             <TalkNowCard
               instant={view.instant}
               approved={view.stage === "approved"}
+              zone={view.displayZone}
             />
           </div>
         )}

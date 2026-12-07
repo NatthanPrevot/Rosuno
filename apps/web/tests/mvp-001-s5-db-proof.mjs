@@ -1352,6 +1352,10 @@ async function inventoryChecks() {
         // (20261203030000; inventoried by the DEV-001 practice-area proof).
         "public_attorney_practice_areas(uuid, uuid)",
         "public_attorney_reviews(uuid)",
+        // DEV-001 release 6 staging fixes (P4) re-pin: and exactly the public
+        // Talk Now lengths read of the later registered Talk Now fit migration
+        // (20261221040000).
+        "public_attorney_talk_now_lengths(uuid,uuid)",
         "public_site_appearance()",
         "public_site_appearance_asset(text)",
         // DEV-001 pass 6 re-pin: and exactly the three public reads of the
@@ -1360,6 +1364,10 @@ async function inventoryChecks() {
         "public_attorney_directory_filtered(uuid, uuid, text, integer, text, integer, bigint)",
         "public_directory_card_details(uuid, uuid[])",
         "public_discovery_offer_options(uuid)",
+        // DEV-001 release 6 staging fixes (P4) re-pin: and exactly the public
+        // hold period read of the later registered Talk Now fit migration
+        // (20261221040000).
+        "public_jurisdiction_hold_period(uuid)",
         // DEV-001 pass 7 re-pin: and exactly the public read of the later
         // registered practice-area presentations migration (20261205020000;
         // inventoried by the DEV-001 practice-area presentations proof).

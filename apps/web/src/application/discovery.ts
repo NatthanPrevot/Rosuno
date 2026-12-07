@@ -213,6 +213,14 @@ export type DiscoveryReads = {
     attorneyIds: readonly string[],
   ) => Promise<RowsResult>;
   readonly bookingStarts?: (input: BookingStartsInput) => Promise<RowsResult>;
+  // DEV-001 release 6 staging fixes (P4): per length, whether Talk Now fits
+  // now and whether a start is bookable (public_attorney_talk_now_lengths),
+  // and the jurisdiction's hold period (public_jurisdiction_hold_period).
+  readonly talkNowLengths?: (
+    attorneyId: string,
+    jurisdictionId: string,
+  ) => Promise<RowsResult>;
+  readonly holdPeriod?: (jurisdictionId: string) => Promise<RowsResult>;
   // public_attorney_profile(...)
   readonly profile: (
     attorneyId: string,
@@ -1412,7 +1420,98 @@ export type ProfileView =
       // read, so the panel never offers to schedule then).
       readonly options: OfferOptions | null;
       readonly nextStart: string | null;
+      // DEV-001 release 6 staging fixes (P4): for a chosen jurisdiction, the
+      // Talk Now lengths and the hold period (null when not readable: the
+      // panel then shows today's choices and an honest "per policy" line).
+      readonly talkLengths: readonly TalkLength[] | null;
+      readonly holdPeriod: HoldPeriod | null;
     };
+
+export type TalkLength = {
+  readonly minutes: number;
+  readonly fitsNow: boolean;
+  readonly schedulable: boolean;
+};
+
+export type HoldPeriod = {
+  readonly responseWindowSeconds: number | null;
+  readonly reservationSeconds: number | null;
+};
+
+const MAX_TALK_LENGTHS = 50;
+
+function readTalkLength(row: unknown): TalkLength | null {
+  const fields = readExact(row, [
+    "duration_minutes",
+    "fits_now",
+    "schedulable",
+  ]);
+  const minutes = fields?.get("duration_minutes");
+  const fitsNow = fields?.get("fits_now");
+  const schedulable = fields?.get("schedulable");
+  return Number.isSafeInteger(minutes) &&
+    (minutes as number) >= 1 &&
+    (minutes as number) <= 1440 &&
+    typeof fitsNow === "boolean" &&
+    typeof schedulable === "boolean"
+    ? Object.freeze({ minutes: minutes as number, fitsNow, schedulable })
+    : null;
+}
+
+const holdSeconds = (value: unknown): number | null | undefined =>
+  value === null
+    ? null
+    : Number.isSafeInteger(value) &&
+        (value as number) >= 1 &&
+        (value as number) <= 2592000
+      ? (value as number)
+      : undefined;
+
+async function talkLengthsOf(
+  reads: DiscoveryReads,
+  attorneyId: string,
+  jurisdictionId: string,
+): Promise<readonly TalkLength[] | null> {
+  const read = reads.talkNowLengths;
+  if (read === undefined) {
+    return null;
+  }
+  const rows = rowsOf(await attempt(() => read(attorneyId, jurisdictionId)));
+  if (rows === null || rows.length > MAX_TALK_LENGTHS) {
+    return null;
+  }
+  const lengths = readRows(rows, readTalkLength);
+  return lengths === null ||
+    new Set(lengths.map((l) => l.minutes)).size !== lengths.length
+    ? null
+    : Object.freeze(lengths);
+}
+
+async function holdPeriodOf(
+  reads: DiscoveryReads,
+  jurisdictionId: string,
+): Promise<HoldPeriod | null> {
+  const read = reads.holdPeriod;
+  if (read === undefined) {
+    return null;
+  }
+  const rows = rowsOf(await attempt(() => read(jurisdictionId)));
+  if (rows === null || rows.length !== 1) {
+    return null;
+  }
+  const fields = readExact(rows[0], [
+    "response_window_seconds",
+    "payment_reservation_seconds",
+  ]);
+  const response = holdSeconds(fields?.get("response_window_seconds"));
+  const reservation = holdSeconds(fields?.get("payment_reservation_seconds"));
+  return fields === null || response === undefined || reservation === undefined
+    ? null
+    : Object.freeze({
+        responseWindowSeconds: response,
+        reservationSeconds: reservation,
+      });
+}
 
 export type AreaDetail = {
   readonly name: string;
@@ -1532,12 +1631,18 @@ export async function resolveAttorneyProfile(
     // the attorney's first bookable start there (the card's own read).
     let options: OfferOptions | null = null;
     let nextStart: string | null = null;
+    let talkLengths: readonly TalkLength[] | null = null;
+    let holdPeriod: HoldPeriod | null = null;
     if (jurisdictionId !== null) {
       options = await offerOptionsOf(reads, jurisdictionId);
       nextStart =
         (await cardDetailsOf(reads, jurisdictionId, [attorneyId])).get(
           attorneyId,
         )?.nextWindowStart ?? null;
+      [talkLengths, holdPeriod] = await Promise.all([
+        talkLengthsOf(reads, attorneyId, jurisdictionId),
+        holdPeriodOf(reads, jurisdictionId),
+      ]);
     }
     return Object.freeze({
       status: "ready",
@@ -1547,6 +1652,8 @@ export async function resolveAttorneyProfile(
       areaDetails,
       options,
       nextStart,
+      talkLengths,
+      holdPeriod,
     });
   } catch {
     return UNAVAILABLE_VIEW;

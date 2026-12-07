@@ -102,6 +102,9 @@ function statusRow(overrides = {}) {
     session_expires_at: "2026-11-17T13:00:00+00:00",
     presence_configured: true,
     other_sessions_on: 0,
+    talk_now_state: null,
+    state_until: null,
+    next_protected_start: null,
     ...overrides,
   };
 }
@@ -235,6 +238,9 @@ test("S4-A1. an admitted attorney sees the calendar for the next days, the activ
     sessionActive: true,
     configured: true,
     otherSessionsOn: 0,
+    state: null,
+    stateUntil: null,
+    nextProtectedStart: null,
   });
   assert.deepEqual(calls, [
     ["principal", SUBJECT],
@@ -625,6 +631,9 @@ test("S4-A9. the heartbeat only asks the server to observe the session and then 
       sessionActive: true,
       configured: true,
       otherSessionsOn: 0,
+      state: null,
+      stateUntil: null,
+      nextProtectedStart: null,
     },
   });
   assert.deepEqual(observed.calls, [

@@ -2022,6 +2022,10 @@ function probes() {
           // published reviews (anon and authenticated), which writes nothing.
           // DEV-001 pass 18g (see attorney_profile_photo_content above).
           "public_attorney_reviews:v",
+          // DEV-001 release 6 staging fixes, P4 (20261221040000): the booking panel's Talk Now
+          // lengths and the jurisdiction's hold period (anon and authenticated; durations and
+          // booleans only; write only the public read rate limit's counters); no M4 relation.
+          "public_attorney_talk_now_lengths:v",
           // DEV-001 pass 18g (see attorney_profile_photo_content above).
           "public_directory_card_details:v",
           // DEV-001 release 6, pass 17b (see public_attorney_booking_starts).
@@ -2031,6 +2035,10 @@ function probes() {
           "public_discovery_filters:v",
           // DEV-001 pass 18g (see attorney_profile_photo_content above).
           "public_discovery_offer_options:v",
+          // DEV-001 release 6 staging fixes, P4 (20261221040000): the booking panel's Talk Now
+          // lengths and the jurisdiction's hold period (anon and authenticated; durations and
+          // booleans only; write only the public read rate limit's counters); no M4 relation.
+          "public_jurisdiction_hold_period:v",
           // DEV-001 pass 7 (20261205020000): the public read of the practice
           // areas' home page copy (anon and authenticated), stable, which
           // writes nothing.

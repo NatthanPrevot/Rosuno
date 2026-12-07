@@ -3627,6 +3627,10 @@ const DISCOVERY_RPCS = Object.freeze([
   // DEV-001 release 6 staging fixes (D-B): which of the client's own open
   // legal matters an attorney can be booked for.
   "client_booking_matter_matches",
+  // DEV-001 release 6 staging fixes (P4): the booking panel's Talk Now
+  // lengths and the jurisdiction's hold period (anon, durations only).
+  "public_attorney_talk_now_lengths",
+  "public_jurisdiction_hold_period",
 ]);
 // MVP-001 S6: the consultation request adapter calls the database's own six
 // request reads (review, options, slot starts, quote preview, the client's

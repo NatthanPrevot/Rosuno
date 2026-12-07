@@ -184,6 +184,8 @@ export async function ProfileScreen({
         talkNow={talkNow}
         schedule={schedule}
         nextOpening={view.nextStart}
+        talkLengths={view.talkLengths}
+        holdPeriod={view.holdPeriod}
         initial={panelInitialOf(query)}
         continuation={{
           kind: "action",

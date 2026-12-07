@@ -858,9 +858,9 @@ export default async function RequestReviewPage({
                             : `When you send, you go straight to payment. The time you chose is held while ${first} reviews your request. It’s confirmed only if they accept.`}{" "}
                           {view.path === "instant" ? null : responseWindow ===
                             null ? (
-                            <span className="ph">
-                              [Hold period — per policy]
-                            </span>
+                            // DEV-001 release 6 staging fixes (P4): an honest
+                            // line when the window cannot be read.
+                            "How long they have to respond is set by Rosuno’s policy; you’ll see the exact time once you send."
                           ) : (
                             // DEV-001 release 6 staging fixes (M1): the
                             // held time ends sooner when the time starts

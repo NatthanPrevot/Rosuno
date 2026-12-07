@@ -45,6 +45,7 @@ import {
   lengthPriceText,
   listPriceText,
   modalityText,
+  responseWindowText,
 } from "./request-labels.ts";
 
 export type PanelOffer = {
@@ -55,6 +56,23 @@ export type PanelOffer = {
 };
 
 export type PanelTab = "instant" | "scheduled";
+
+// DEV-001 release 6 staging fixes (P4; public_attorney_talk_now_lengths):
+// per length, whether Talk Now can be requested for it now and whether a
+// start can be booked for it (durations and booleans only).
+export type PanelTalkLength = {
+  readonly minutes: number;
+  readonly fitsNow: boolean;
+  readonly schedulable: boolean;
+};
+
+// DEV-001 release 6 staging fixes (P4; public_jurisdiction_hold_period): the
+// jurisdiction's scheduled response window and payment reservation, or null
+// when not configured.
+export type PanelHoldPeriod = {
+  readonly responseWindowSeconds: number | null;
+  readonly reservationSeconds: number | null;
+};
 
 // The choice the panel opens with (the address's own checked values).
 export type PanelInitial = {
@@ -411,6 +429,19 @@ function useViewerZone(): {
   return state;
 }
 
+// DEV-001 release 6 staging fixes (P4; the batch-1 hold-period gap): how
+// long the attorney has to respond to a held time, from the jurisdiction's
+// policy, or an honest "per policy" line when it is not configured or read.
+export function holdPeriodText(period: PanelHoldPeriod | null): string {
+  if (period === null || period.responseWindowSeconds === null) {
+    return "How long the time is held is set by Rosuno’s policy for this jurisdiction.";
+  }
+  const respond = `they have up to ${responseWindowText(period.responseWindowSeconds)} to respond`;
+  return period.reservationSeconds === null
+    ? `Once you send, ${respond}.`
+    : `Once you send, complete payment within ${responseWindowText(period.reservationSeconds)}; then ${respond}.`;
+}
+
 export function BookingPanel({
   name,
   attorneyId,
@@ -425,6 +456,8 @@ export function BookingPanel({
   continuation,
   syncAddress,
   footerNote = null,
+  talkLengths = null,
+  holdPeriod = null,
 }: {
   // The attorney's display name, as recorded (pass 15c).
   readonly name: string;
@@ -447,6 +480,10 @@ export function BookingPanel({
   readonly syncAddress: boolean;
   // A line above the footer's summary (the Review's chooser).
   readonly footerNote?: ReactNode;
+  // DEV-001 release 6 staging fixes (P4): the Talk Now lengths (null when
+  // not read) and the hold period (null when not read).
+  readonly talkLengths?: readonly PanelTalkLength[] | null;
+  readonly holdPeriod?: PanelHoldPeriod | null;
 }) {
   const router = useRouter();
   const { zone, label: zoneLabel, ready: zoneReady } = useViewerZone();
@@ -788,15 +825,51 @@ export function BookingPanel({
       currency: offer.currency,
     }));
     const value = lengthPriceText(prices);
-    const off = all.length === 0;
+    // DEV-001 release 6 staging fixes (P4; PROF T5 B1/B2): on Talk Now, a
+    // length that doesn't fit now is "Schedule" when a time can be booked
+    // for it (choosing it opens Schedule with the length kept), otherwise
+    // "Not available now".
+    const talk =
+      isTalk && talkLengths !== null
+        ? talkLengths.find((entry) => entry.minutes === minutes)
+        : undefined;
+    const later =
+      all.length > 0 &&
+      talk !== undefined &&
+      !talk.fitsNow &&
+      talk.schedulable &&
+      schedule;
+    const off =
+      all.length === 0 || (talk !== undefined && !talk.fitsNow && !later);
     return {
       minutes,
       label: `${minutes} min`,
-      value: off ? "Not offered" : (value ?? ""),
+      value:
+        all.length === 0
+          ? "Not offered"
+          : later
+            ? "Schedule"
+            : off
+              ? "Not available now"
+              : (value ?? ""),
       off,
-      on: !off && minutes === length,
+      later,
+      on: !off && !later && minutes === length,
     };
   });
+  // The Talk Now note (PROF:346): which lengths are available now.
+  const fitting = chips.filter(
+    (chip) => isTalk && talkLengths !== null && !chip.off && !chip.later,
+  );
+  const laterChip = chips.find((chip) => chip.later) ?? null;
+  const talkNote =
+    !isTalk || talkLengths === null || fitting.length === chips.length
+      ? null
+      : fitting.length === 0
+        ? `${name} isn’t available right now. Schedule a time instead.`
+        : laterChip !== null
+          ? `${fitting.map((chip) => chip.minutes).join(" or ")} minutes available now. Schedule ${laterChip.minutes} minutes for later.`
+          : null;
   const lengthPrice =
     chosen !== null
       ? listPriceText(chosen.listedPriceMinor, chosen.currency)
@@ -1172,7 +1245,12 @@ export function BookingPanel({
                   }
                   aria-checked={chip.on}
                   aria-disabled={chip.off}
-                  onClick={() => pickLength(chip.minutes)}
+                  onClick={() => {
+                    if (chip.later) {
+                      setTab("scheduled");
+                    }
+                    pickLength(chip.minutes);
+                  }}
                 >
                   <span className="tx">
                     <span className="dl">{chip.label}</span>
@@ -1184,6 +1262,11 @@ export function BookingPanel({
                 </button>
               ))}
             </div>
+            {talkNote === null ? null : (
+              <p className="xs subtle l-mt14" role="status">
+                {talkNote}
+              </p>
+            )}
             <p
               className={
                 err && missing === "mod"
@@ -1383,7 +1466,7 @@ export function BookingPanel({
                 )}
                 <p className="xs subtle l-mt14">
                   {`The time you choose is held while ${name} reviews your request. It’s confirmed only if they accept.`}{" "}
-                  <span className="ph">[Hold period — per policy]</span>
+                  {holdPeriodText(holdPeriod)}
                 </p>
               </>
             )}
