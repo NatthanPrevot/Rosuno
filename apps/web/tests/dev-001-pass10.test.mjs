@@ -110,8 +110,13 @@ test("P10-1. the booking panel groups the answered start times by the viewer's d
   assert.ok(
     code.includes("const key = dayKeyOf(Date.parse(item.start), zone);"),
   );
-  // One radio button per start, the chosen one .on.
-  assert.ok(code.includes('className={start === slot ? "slot on" : "slot"}'));
+  // One radio button per start, the chosen one .on. DEV-001 release 6
+  // staging fixes (owner direction 2026-12-07) re-pin: a start whose
+  // attorney time differs also carries .rz-bp-dz (its second line).
+  assert.match(
+    code,
+    /className=\{\[\n\s+"slot",\n\s+start === slot \? "on" : "",\n\s+slotOthers\[index\] === null \? "" : "rz-bp-dz",\n\s+\]\n\s+\.filter\(Boolean\)\n\s+\.join\(" "\)\}/,
+  );
   assert.ok(code.includes('role="radio"'));
   assert.ok(code.includes("aria-checked={start === slot}"));
   // The dates are the reference's day buttons.

@@ -487,6 +487,8 @@ function discovery(overrides = {}) {
         practice_areas: [],
         available_now: false,
         upcoming_windows: [],
+        // DEV-001 release 6 staging fixes re-pin: the scheduling zone.
+        scheduling_timezone_name: null,
       },
     ],
     createAnswer: answer("created", REFERRAL),

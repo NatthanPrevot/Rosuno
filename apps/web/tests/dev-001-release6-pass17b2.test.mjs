@@ -120,12 +120,23 @@ const portraitUrl = transpiled(
   "attorney-portrait",
   { "react/jsx-runtime": jsxRuntime },
 );
+// DEV-001 release 6 staging fixes (owner direction 2026-12-07): the dual-zone
+// line the card shows the next opening with, linked as written.
+const dualZoneUrl = transpiled("src/presentation/dual-zone.tsx", "dual-zone", {
+  react,
+  "react/jsx-runtime": jsxRuntime,
+  "./local-time.tsx": localTimeUrl,
+});
 const card = await import(
   transpiled("src/presentation/attorney-card.tsx", "attorney-card", {
     "./attorney-card-choice.tsx": choiceUrl,
     "./attorney-portrait.tsx": portraitUrl,
     "./app-link.tsx": appLink,
+    "./consultation-labels.ts": source(
+      "src/presentation/consultation-labels.ts",
+    ),
     "./discovery-labels.ts": source("src/presentation/discovery-labels.ts"),
+    "./dual-zone.tsx": dualZoneUrl,
     "./local-time.tsx": localTimeUrl,
     // DEV-001 release 6 (pass 18g; owner decision #56) re-pin: the focus
     // line's label and note // DEV-001

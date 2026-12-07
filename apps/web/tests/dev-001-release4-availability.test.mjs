@@ -1144,6 +1144,11 @@ test("R4-AV-12. the Client preview is the public profile's own booking panel (Sc
       if (s === "./local-time.tsx") {
         return `${k}"${pathToFileURL(join(directory, "local.mjs")).href}"`;
       }
+      // DEV-001 release 6 staging fixes (owner direction 2026-12-07): the
+      // dual-zone line the panel shows the attorney's time with.
+      if (s === "./dual-zone.tsx") {
+        return `${k}"${pathToFileURL(join(directory, "dual.mjs")).href}"`;
+      }
       if (s === "./request-labels.ts") {
         return `${k}"${new URL("src/presentation/request-labels.ts", appRoot).href}"`;
       }
@@ -1156,6 +1161,10 @@ test("R4-AV-12. the Client preview is the public profile's own booking panel (Sc
   writeFileSync(
     join(directory, "local.mjs"),
     transpile("src/presentation/local-time.tsx", "local"),
+  );
+  writeFileSync(
+    join(directory, "dual.mjs"),
+    transpile("src/presentation/dual-zone.tsx", "dual"),
   );
   writeFileSync(
     join(directory, "booking.mjs"),

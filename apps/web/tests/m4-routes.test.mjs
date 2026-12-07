@@ -256,6 +256,12 @@ write(
       "./completion-labels.ts": real("src/presentation/completion-labels.ts"),
       "./discovery-labels.ts": real("src/presentation/discovery-labels.ts"),
       "./local-time.tsx": target("local-time.mjs"),
+      // DEV-001 release 6 staging fixes (owner direction 2026-12-07): the
+      // next opening in the attorney's own scheduling zone as well.
+      "./consultation-labels.ts": real(
+        "src/presentation/consultation-labels.ts",
+      ),
+      "./dual-zone.tsx": target("dual-zone.mjs"),
       "./practice-area-labels.ts": real(
         "src/presentation/practice-area-labels.ts",
       ),
@@ -291,6 +297,17 @@ write(
     "react/jsx-runtime": jsxRuntime,
   }),
 );
+// DEV-001 release 6 staging fixes (owner direction 2026-12-07): the
+// dual-zone line the card and profile show the next opening with, linked as
+// written.
+write(
+  "dual-zone.mjs",
+  relink(transpile(read("src/presentation/dual-zone.tsx"), "dual-zone.tsx"), {
+    react,
+    "react/jsx-runtime": jsxRuntime,
+    "./local-time.tsx": target("local-time.mjs"),
+  }),
+);
 // DEV-001 release 6 (pass 17b) re-pin: the card's length choice and actions
 // (the reference's radio group and its two actions), linked as written.
 write(
@@ -314,6 +331,12 @@ write(
       "./attorney-portrait.tsx": target("attorney-portrait.mjs"),
       "./discovery-labels.ts": real("src/presentation/discovery-labels.ts"),
       "./local-time.tsx": target("local-time.mjs"),
+      // DEV-001 release 6 staging fixes (owner direction 2026-12-07): the
+      // next opening in the attorney's own scheduling zone as well.
+      "./consultation-labels.ts": real(
+        "src/presentation/consultation-labels.ts",
+      ),
+      "./dual-zone.tsx": target("dual-zone.mjs"),
       // DEV-001 release 6 (pass 18g; owner decision #56) re-pin: the focus
       // line's label and note // DEV-001
       "./practice-area-labels.ts": real(

@@ -452,6 +452,7 @@ function ReviewChooser({
         talkNow={talkNow}
         schedule={schedule}
         nextOpening={profile.nextStart}
+        attorneyZone={profile.profile.schedulingZone}
         initial={{
           tab: path,
           length: initial.length,
@@ -739,7 +740,9 @@ export default async function RequestReviewPage({
                     }
                     modality={option?.modality ?? askedOption?.modality ?? null}
                     slotStart={view.slotStart}
-                    attorneyZone={attorneyZone}
+                    attorneyZone={
+                      attorneyZone ?? profile?.profile.schedulingZone ?? null
+                    }
                     attorneyFirst={first}
                   />
                   <p className="xs subtle l-mt14">
@@ -1138,7 +1141,7 @@ async function ChoiceReview({
                   durationMinutes={offer?.durationMinutes ?? null}
                   modality={offer?.modality ?? null}
                   slotStart={view.slotStart}
-                  attorneyZone={null}
+                  attorneyZone={view.profile.profile.schedulingZone}
                   attorneyFirst={firstNameOf(name) ?? "the attorney"}
                 />
                 <p className="xs subtle l-mt14">

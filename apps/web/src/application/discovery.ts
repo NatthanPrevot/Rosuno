@@ -57,6 +57,7 @@ import {
   readExact,
   readRows,
 } from "./professional-records.ts";
+import { isTimeZone } from "./attorney-schedule.ts";
 import { resolveSession, type ServerSessionSource } from "./session.ts";
 import {
   AVAILABILITY_FILTERS,
@@ -120,6 +121,9 @@ export const PROFILE_COLUMNS = Object.freeze([
   "practice_areas",
   "available_now",
   "upcoming_windows",
+  // DEV-001 release 6 staging fixes (owner direction 2026-12-07): the
+  // attorney's scheduling zone name only.
+  "scheduling_timezone_name",
 ]);
 // MVP-001 S6 PS-A3: public_attorney_offers.
 export const PUBLIC_OFFER_COLUMNS = Object.freeze([
@@ -431,7 +435,24 @@ export type AttorneyProfile = {
   readonly practiceAreas: readonly string[];
   readonly availableNow: boolean;
   readonly windows: readonly OfferedWindow[];
+  // DEV-001 release 6 staging fixes (owner direction 2026-12-07: show the
+  // attorney's scheduling time zone to clients): the IANA name of the
+  // attorney's scheduling zone, for the client's dual-zone line; null when
+  // none is set or it is not a zone this runtime can use. Display only.
+  readonly schedulingZone: string | null;
 };
+
+// The scheduling zone a public read answers: null or text (anything else is
+// a malformed row); text that is not a usable zone is shown as no zone.
+function readSchedulingZone(value: unknown): string | null | undefined {
+  if (value === null) {
+    return null;
+  }
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  return isTimeZone(value) ? value : null;
+}
 
 function readProfileRow(row: unknown): AttorneyProfile | null {
   const fields = readExact(row, PROFILE_COLUMNS);
@@ -447,6 +468,7 @@ function readProfileRow(row: unknown): AttorneyProfile | null {
   const areas = fields.get("practice_areas");
   const now = fields.get("available_now");
   const windows = fields.get("upcoming_windows");
+  const zone = readSchedulingZone(fields.get("scheduling_timezone_name"));
   if (
     !isUuid(attorneyId) ||
     !isText(displayName, 200) ||
@@ -459,7 +481,8 @@ function readProfileRow(row: unknown): AttorneyProfile | null {
     !isNameList(areas, 200) ||
     typeof now !== "boolean" ||
     !Array.isArray(windows) ||
-    windows.length > MAX_PROFILE_WINDOWS
+    windows.length > MAX_PROFILE_WINDOWS ||
+    zone === undefined
   ) {
     return null;
   }
@@ -478,6 +501,7 @@ function readProfileRow(row: unknown): AttorneyProfile | null {
     practiceAreas: Object.freeze([...areas]),
     availableNow: now,
     windows: offered,
+    schedulingZone: zone,
   });
 }
 
@@ -628,6 +652,10 @@ export type CardDetails = {
   // now, the Talk Now lengths (public_attorney_talk_now_lengths); null when
   // not available now or not read.
   readonly talkLengths?: readonly TalkLength[] | null;
+  // DEV-001 release 6 staging fixes (owner direction 2026-12-07): the
+  // attorney's scheduling zone name (the card's next opening for the
+  // attorney); null when none. Display only.
+  readonly schedulingZone?: string | null;
 };
 
 export type CardFocus = {
@@ -661,6 +689,8 @@ export const CARD_DETAIL_COLUMNS = Object.freeze([
   "offers",
   // DEV-001 release 6 (pass 17b2).
   "focus",
+  // DEV-001 release 6 staging fixes (owner direction 2026-12-07).
+  "scheduling_timezone_name",
 ]);
 
 // The most practice areas a card's focus holds (the database's own bound),
@@ -772,7 +802,9 @@ function readCardDetails(
   const next = fields?.get("next_window_start");
   const offers = fields?.get("offers");
   const focus = fields?.get("focus");
+  const zone = readSchedulingZone(fields?.get("scheduling_timezone_name"));
   if (
+    zone === undefined ||
     !isUuid(attorneyId) ||
     !(next === null || isTimestamp(next)) ||
     !Array.isArray(offers) ||
@@ -795,6 +827,7 @@ function readCardDetails(
     nextWindowStart: next,
     offers: Object.freeze(read as CardOffer[]),
     focus: Object.freeze(areas as CardFocus[]),
+    schedulingZone: zone,
   });
 }
 
@@ -909,6 +942,7 @@ async function cardDetailsOf(
         nextWindowStart: d.nextWindowStart,
         offers: d.offers,
         focus: d.focus,
+        schedulingZone: d.schedulingZone,
       }),
     ]),
   );

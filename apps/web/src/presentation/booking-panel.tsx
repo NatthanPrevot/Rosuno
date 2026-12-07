@@ -40,6 +40,7 @@ import {
 } from "react";
 
 import { ActionDestination, FormSubmit } from "./app-link.tsx";
+import { counterpartPartText, dualZoneText } from "./dual-zone.tsx";
 import { zonedText, zoneLabelText } from "./local-time.tsx";
 import {
   lengthPriceText,
@@ -458,6 +459,7 @@ export function BookingPanel({
   footerNote = null,
   talkLengths = null,
   holdPeriod = null,
+  attorneyZone = null,
 }: {
   // The attorney's display name, as recorded (pass 15c).
   readonly name: string;
@@ -484,9 +486,19 @@ export function BookingPanel({
   // not read) and the hold period (null when not read).
   readonly talkLengths?: readonly PanelTalkLength[] | null;
   readonly holdPeriod?: PanelHoldPeriod | null;
+  // DEV-001 release 6 staging fixes (owner direction 2026-12-07): the
+  // attorney's scheduling zone (the public reads' scheduling_timezone_name);
+  // when it differs from the viewer's at a time, the next opening, each open
+  // time and the chosen time also show the attorney's time ("… for
+  // {name}"); null (unknown) or the same zone shows the viewer's time alone,
+  // as before. Display only.
+  readonly attorneyZone?: string | null;
 }) {
   const router = useRouter();
   const { zone, label: zoneLabel, ready: zoneReady } = useViewerZone();
+  // The attorney's zone once the viewer's own is known (the server and the
+  // first render show UTC alone).
+  const otherZone = zoneReady ? attorneyZone : null;
   const offered = (minutes: number, modality: string | null) =>
     offers.filter(
       (offer) =>
@@ -914,7 +926,10 @@ export function BookingPanel({
         : "Each type happens in your browser.";
 
   const typeName = type === null ? null : modalityText(type);
-  const slotText = slot === null ? null : zonedText(slot, "slot-plain", zone);
+  const slotText =
+    slot === null
+      ? null
+      : dualZoneText(slot, "slot-plain", zone, otherZone, name, "with-other");
   const sumMain =
     tab === ""
       ? talkNow || schedule
@@ -990,6 +1005,11 @@ export function BookingPanel({
   })();
   const monthIndex = month === null ? 0 : months.indexOf(month);
   const slotLabels = clockTextsOf(daySlots, zone);
+  // DEV-001 release 6 staging fixes (owner direction 2026-12-07): each open
+  // time's attorney time ("12:30 PM for {name}"), null when the zones match.
+  const slotOthers = daySlots.map((start) =>
+    counterpartPartText(start, zone, otherZone, name),
+  );
 
   const form = (
     <div className="pm2-rf">
@@ -1166,7 +1186,7 @@ export function BookingPanel({
                         <span className="xs subtle" suppressHydrationWarning>
                           {nextOpening === null
                             ? "Choose one of the open times"
-                            : `Next opening · ${zonedText(nextOpening, "slot", zone)}`}
+                            : `Next opening · ${dualZoneText(nextOpening, "slot", zone, otherZone, name, "with-other")}`}
                         </span>
                       </span>
                       <ChevronIcon />
@@ -1444,7 +1464,13 @@ export function BookingPanel({
                             type="button"
                             role="radio"
                             key={start}
-                            className={start === slot ? "slot on" : "slot"}
+                            className={[
+                              "slot",
+                              start === slot ? "on" : "",
+                              slotOthers[index] === null ? "" : "rz-bp-dz",
+                            ]
+                              .filter(Boolean)
+                              .join(" ")}
                             aria-checked={start === slot}
                             onClick={() => {
                               setErr(false);
@@ -1453,6 +1479,11 @@ export function BookingPanel({
                             }}
                           >
                             <time dateTime={start}>{slotLabels[index]}</time>
+                            {slotOthers[index] === null ? null : (
+                              <span className="rz-bp-dzo">
+                                {slotOthers[index]}
+                              </span>
+                            )}
                           </button>
                         ))}
                       </div>

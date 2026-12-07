@@ -185,6 +185,7 @@ export async function ProfileScreen({
         schedule={schedule}
         nextOpening={view.nextStart}
         talkLengths={view.talkLengths}
+        attorneyZone={profile.schedulingZone}
         holdPeriod={view.holdPeriod}
         initial={panelInitialOf(query)}
         continuation={{
@@ -237,6 +238,7 @@ export async function ProfileScreen({
           licensedIn: profile.jurisdictions.map((j) => j.name),
           availableNow: profile.availableNow,
           nextOpening: view.nextStart,
+          schedulingZone: profile.schedulingZone,
           offers,
           photoUrl: photos.get(attorney) ?? null,
           reviews,

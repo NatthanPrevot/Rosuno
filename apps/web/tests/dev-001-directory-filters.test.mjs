@@ -90,6 +90,9 @@ function harness({
           specializations: ["Synthetic deposits", "Synthetic repairs"],
         },
       ],
+      // DEV-001 release 6 staging fixes (owner direction 2026-12-07) re-pin:
+      // the card read's scheduling zone column.
+      scheduling_timezone_name: "America/Denver",
     })),
 } = {}) {
   const calls = [];
@@ -230,14 +233,41 @@ test("DFL-2. each listed attorney's card facts come from one batched read, read 
         specializations: ["Synthetic deposits", "Synthetic repairs"],
       },
     ],
+    // DEV-001 release 6 staging fixes re-pin: the scheduling zone.
+    schedulingZone: "America/Denver",
   });
+  // DEV-001 release 6 staging fixes: no zone (null) and a name this runtime
+  // cannot use are both no zone; the card facts stay.
+  for (const [zone, expected] of [
+    [null, null],
+    ["Mars/Olympus_Mons", null],
+  ]) {
+    const plainZone = await resolveDirectory(
+      harness({
+        directory: two,
+        details: (ids) =>
+          ids.map((a) => ({
+            attorney_id: a,
+            next_window_start: null,
+            offers: [],
+            focus: [],
+            scheduling_timezone_name: zone,
+          })),
+      }).sources,
+      query({}),
+    );
+    assert.equal(plainZone.details.size, 2);
+    assert.equal(plainZone.details.get(id(501)).schedulingZone, expected);
+  }
   // DEV-001 release 6 (pass 17b2) re-pin: every broken answer below also
   // carries the focus column, so each is broken for its own reason; and a
   // missing focus column or a malformed focus breaks the answer too.
+  // DEV-001 release 6 staging fixes re-pin: each also carries the zone
+  // column; a missing zone column or a zone that is not text breaks it too.
   for (const details of [
     null,
     () => [
-      { attorney_id: id(999), next_window_start: null, offers: [], focus: [] },
+      { attorney_id: id(999), next_window_start: null, offers: [], focus: [], scheduling_timezone_name: null },
     ],
     (ids) =>
       ids.map((a) => ({
@@ -245,6 +275,7 @@ test("DFL-2. each listed attorney's card facts come from one batched read, read 
         next_window_start: "soon",
         offers: [],
         focus: [],
+        scheduling_timezone_name: null,
       })),
     (ids) =>
       ids.map((a) => ({
@@ -252,9 +283,49 @@ test("DFL-2. each listed attorney's card facts come from one batched read, read 
         next_window_start: null,
         offers: [{ modality: VIDEO }],
         focus: [],
+        scheduling_timezone_name: null,
       })),
     (ids) =>
       [...ids, ids[0]].map((a) => ({
+        attorney_id: a,
+        next_window_start: null,
+        offers: [],
+        focus: [],
+        scheduling_timezone_name: null,
+      })),
+    (ids) =>
+      ids.map((a) => ({
+        attorney_id: a,
+        next_window_start: null,
+        offers: [],
+        scheduling_timezone_name: null,
+      })),
+    (ids) =>
+      ids.map((a) => ({
+        attorney_id: a,
+        next_window_start: null,
+        offers: [],
+        focus: [{ practice_area: "Synthetic Housing" }],
+        scheduling_timezone_name: null,
+      })),
+    (ids) =>
+      ids.map((a) => ({
+        attorney_id: a,
+        next_window_start: null,
+        offers: [],
+        focus: [{ practice_area: " ", specializations: [] }],
+        scheduling_timezone_name: null,
+      })),
+    (ids) =>
+      ids.map((a) => ({
+        attorney_id: a,
+        next_window_start: null,
+        offers: [],
+        focus: [{ practice_area: "Synthetic Housing", specializations: [""] }],
+        scheduling_timezone_name: null,
+      })),
+    (ids) =>
+      ids.map((a) => ({
         attorney_id: a,
         next_window_start: null,
         offers: [],
@@ -265,27 +336,8 @@ test("DFL-2. each listed attorney's card facts come from one batched read, read 
         attorney_id: a,
         next_window_start: null,
         offers: [],
-      })),
-    (ids) =>
-      ids.map((a) => ({
-        attorney_id: a,
-        next_window_start: null,
-        offers: [],
-        focus: [{ practice_area: "Synthetic Housing" }],
-      })),
-    (ids) =>
-      ids.map((a) => ({
-        attorney_id: a,
-        next_window_start: null,
-        offers: [],
-        focus: [{ practice_area: " ", specializations: [] }],
-      })),
-    (ids) =>
-      ids.map((a) => ({
-        attorney_id: a,
-        next_window_start: null,
-        offers: [],
-        focus: [{ practice_area: "Synthetic Housing", specializations: [""] }],
+        focus: [],
+        scheduling_timezone_name: 7,
       })),
   ]) {
     const broken = await resolveDirectory(

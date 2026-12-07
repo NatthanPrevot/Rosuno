@@ -126,6 +126,9 @@ function profileRow(overrides = {}) {
         ends_at: "2026-11-20T00:00:00+00:00",
       },
     ],
+    // DEV-001 release 6 staging fixes (owner direction 2026-12-07) re-pin:
+    // the attorney's scheduling zone name.
+    scheduling_timezone_name: "America/Denver",
     ...overrides,
   };
 }
@@ -740,6 +743,22 @@ test("S5-6. a profile shows only the allowlisted fields; a malformed, unknown or
       endsAt: "2026-11-20T00:00:00+00:00",
     },
   ]);
+  // DEV-001 release 6 staging fixes: the scheduling zone name only (null
+  // when none; a name this runtime cannot use is no zone).
+  assert.equal(view.profile.schedulingZone, "America/Denver");
+  for (const [zone, expected] of [
+    [null, null],
+    ["Mars/Olympus_Mons", null],
+  ]) {
+    const zoned = await resolveAttorneyProfile(
+      harness({ profile: [profileRow({ scheduling_timezone_name: zone })] })
+        .sources,
+      ATTORNEY,
+      J_A,
+    );
+    assert.equal(zoned.status, "ready");
+    assert.equal(zoned.profile.schedulingZone, expected);
+  }
   // MVP-001 S6 PS-A3: then the public offers for the same choice.
   assert.deepEqual(calls, [
     ["profile", ATTORNEY, J_A],
@@ -792,6 +811,16 @@ test("S5-6. a profile shows only the allowlisted fields; a malformed, unknown or
       }),
     ],
     [profileRow(), profileRow()],
+    // DEV-001 release 6 staging fixes: a zone that is not text, or no zone
+    // column, is an unexpected row.
+    [profileRow({ scheduling_timezone_name: 7 })],
+    [
+      Object.fromEntries(
+        Object.entries(profileRow()).filter(
+          ([key]) => key !== "scheduling_timezone_name",
+        ),
+      ),
+    ],
   ]) {
     assert.deepEqual(
       await resolveAttorneyProfile(harness({ profile }).sources, ATTORNEY, J_A),
@@ -808,6 +837,7 @@ test("S5-6. a profile shows only the allowlisted fields; a malformed, unknown or
     "practice_areas",
     "available_now",
     "upcoming_windows",
+    "scheduling_timezone_name",
   ]);
 });
 

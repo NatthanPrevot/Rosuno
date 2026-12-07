@@ -51,6 +51,8 @@ import {
   PROFILE_STATE_CHOICE_NOTE,
   PROFILE_STATE_CHOICE_TITLE,
 } from "./discovery-labels.ts";
+import { firstNameOf } from "./consultation-labels.ts";
+import { DualZoneTime } from "./dual-zone.tsx";
 import { LocalTime } from "./local-time.tsx";
 import {
   FOCUS_AREAS_LABEL,
@@ -96,6 +98,11 @@ export type AttorneyProfileContent = {
   readonly availableNow: boolean;
   // DEV-001 release 6 (pass 17b): the first bookable start, or null.
   readonly nextOpening: string | null;
+  // DEV-001 release 6 staging fixes (owner direction 2026-12-07): the
+  // attorney's scheduling zone (the next opening also in the attorney's time
+  // when it differs from the viewer's); null or absent: the viewer's time
+  // alone, as before.
+  readonly schedulingZone?: string | null;
   readonly offers: readonly ProfileOffer[];
   readonly photoUrl: string | null;
   readonly reviews: ProfileReviews | null;
@@ -259,7 +266,13 @@ export function AttorneyProfile({
   const schedule = content.nextOpening !== null && (preview || offersAny);
   const nextOpening =
     content.nextOpening === null ? null : (
-      <LocalTime at={content.nextOpening} style="slot" />
+      <DualZoneTime
+        at={content.nextOpening}
+        otherZone={content.schedulingZone ?? null}
+        otherName={firstNameOf(name) ?? name}
+        style="slot"
+        ownLabel="with-other"
+      />
     );
   return (
     <div

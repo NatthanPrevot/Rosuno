@@ -41,7 +41,9 @@ import {
 } from "./attorney-card-choice.tsx";
 import { AttorneyPortrait } from "./attorney-portrait.tsx";
 import { AppLink } from "./app-link.tsx";
+import { firstNameOf } from "./consultation-labels.ts";
 import { AVAILABLE_NOW } from "./discovery-labels.ts";
+import { CounterpartTime } from "./dual-zone.tsx";
 import { LocalTime } from "./local-time.tsx";
 import { FOCUS_AREAS_LABEL, FOCUS_AREAS_NOTE } from "./practice-area-labels.ts";
 import { lengthPriceText, modalityText } from "./request-labels.ts";
@@ -63,6 +65,11 @@ export type AttorneyCardDetails = {
   // read for an attorney available now): per length, whether it fits a Talk
   // Now now and whether a start can be scheduled; null when not read.
   readonly talkLengths?: readonly AttorneyCardTalkLength[] | null;
+  // DEV-001 release 6 staging fixes (owner direction 2026-12-07): the
+  // attorney's scheduling zone name (public_directory_card_details); the
+  // next opening is also shown in the attorney's time when it differs from
+  // the viewer's. Null or absent: the viewer's time alone, as before.
+  readonly schedulingZone?: string | null;
 };
 
 export type AttorneyCardTalkLength = {
@@ -423,6 +430,17 @@ export function AttorneyCard({
               </span>
             </span>
           )}
+          {/* DEV-001 release 6 staging fixes (owner direction 2026-12-07):
+              the next opening in the attorney's own time, only when their
+              scheduling zone differs from the viewer's at that time. */}
+          {status === "schedule" && next !== null ? (
+            <CounterpartTime
+              at={next}
+              otherZone={details?.schedulingZone ?? null}
+              otherName={firstNameOf(entry.displayName) ?? entry.displayName}
+              item={{ className: "i", prefix: "Next opening · " }}
+            />
+          ) : null}
           <span className="i">
             <svg
               width="15"
