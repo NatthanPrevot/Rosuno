@@ -5072,16 +5072,20 @@ async function p4GridChecks() {
         consultation_overrun_seconds: CORR_GRACE,
       });
       const attorney = corrAttorney("Synthetic P4 Legacy", [j]);
-      const booked = corrBooking(attorney, j, corrSlot(150));
-      const held = corrRequest(attorney, j, "scheduled", {
-        slot: corrSlot(330),
-      });
-      const blackout = corrSlot(500);
+      // Starts that never cross midnight UTC (the synthetic rules are daily
+      // windows), the Hold at least three hours after the Booking.
+      const bookedSlot = dayInSlot(150);
+      const booked = corrBooking(attorney, j, bookedSlot);
+      const heldSlot = dayInSlot(
+        (Date.parse(bookedSlot) - Date.now()) / 60000 + 180,
+      );
+      const held = corrRequest(attorney, j, "scheduled", { slot: heldSlot });
+      const blackout = plus(heldSlot, 180);
       B(
         `insert into public.blackouts (attorney_id, starts_at, ends_at, reason_code) values ('${attorney.profile}', ${lit(blackout)}, ${lit(plus(blackout, 45))}, 'synthetic');`,
       );
       let compared = 0;
-      for (let minute = 13; minute < 720; minute += 7) {
+      for (let minute = 13; minute < 1080; minute += 7) {
         const start = corrSlot(minute);
         for (const length of [30, 60]) {
           assert.equal(
@@ -5340,7 +5344,11 @@ async function p4GridChecks() {
       assert.equal(Date.parse(row.from), Date.parse(slot) - 600000);
       assert.equal(row.to, row.ends_at);
       // Where the policy does not offer it, the policy value applies.
-      const narrowSlot = dayInSlot(480);
+      // At least three hours after the first start, whatever the time of day
+      // (dayInSlot only moves a start later).
+      const narrowSlot = dayInSlot(
+        (Date.parse(slot) - Date.now()) / 60000 + 180,
+      );
       const narrowBooked = corrBooking(attorney, narrow, narrowSlot);
       const narrowId = B(
         `select id from public.bookings where consultation_id = '${narrowBooked.consultation}';`,
@@ -6109,7 +6117,7 @@ async function p4NoticeChecks() {
     const b = corrBooking(
       attorney,
       reminderJurisdiction,
-      corrSlot(60 * 24 * 3),
+      dayInSlot(60 * 24 * 3),
     );
     b.booking = B(
       `select id from public.bookings where consultation_id = '${b.consultation}' and status = 'confirmed';`,
@@ -6282,7 +6290,7 @@ async function p4NoticeChecks() {
     () => {
       const attorney = corrAttorney("Lapse Attorney", [reminderJurisdiction]);
       const r = corrRequest(attorney, reminderJurisdiction, "scheduled", {
-        slot: corrSlot(60 * 24 * 3),
+        slot: dayInSlot(60 * 24 * 3),
       });
       const created = asCorrClient(
         r.client,
@@ -6334,7 +6342,7 @@ async function p4NoticeChecks() {
         capture_verification_seconds: 600,
       });
       const attorney = corrAttorney("Capture Attorney", [verification]);
-      const b = corrBooking(attorney, verification, corrSlot(60 * 24 * 3));
+      const b = corrBooking(attorney, verification, dayInSlot(60 * 24 * 3));
       const unset = reminder("Capture Unset Attorney");
       const paymentOf = (r) =>
         B(
@@ -6580,9 +6588,9 @@ async function p4PublishChecks() {
     "PUB-P4-3 the preview lists the attorney's own confirmed Bookings and held Requests awaiting the attorney that the set would newly place outside the hours or inside time off (no client name), nothing for a set that leaves them covered, and nothing for anyone else",
     () => {
       const attorney = corrAttorney("Publish Attorney Three", [jurisdiction]);
-      const slot = corrSlot(60 * 24 * 3);
+      const slot = dayInSlot(60 * 24 * 3);
       const booked = corrBooking(attorney, jurisdiction, slot);
-      const heldSlot = plus(slot, 120);
+      const heldSlot = dayInSlot((Date.parse(slot) - Date.now()) / 60000 + 120);
       const held = corrRequest(attorney, jurisdiction, "scheduled", {
         slot: heldSlot,
       });
