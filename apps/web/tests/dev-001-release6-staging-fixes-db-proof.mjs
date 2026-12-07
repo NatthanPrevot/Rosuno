@@ -133,7 +133,7 @@ const MATCH_SHA256 =
 const MATCH_SEQUENCE = 131;
 const ZONE = "20261220100000_dev_001_attorney_time_zone.sql";
 const ZONE_SHA256 =
-  "8cab783db5f2699331b94b32c04281859622e4eabe2546e40ef193518c9fba7b";
+  "708a4a188a84e5561e069d0947a024e72f3574b38709f63af57638cb0f0f2cf4";
 const ZONE_SEQUENCE = 132;
 const BOOKING_DB = "rosuno_dev001_release6_staging_fixes_booking";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
@@ -2806,7 +2806,7 @@ const zoneOf = (session = booking.sessionA) =>
 const setZone = (zone, onlyIfUnset, session = booking.sessionA) =>
   asAttorney(
     session,
-    `select outcome from public.attorney_set_time_zone(${zone === null ? "null" : lit(zone)}, ${onlyIfUnset === null ? "null" : onlyIfUnset});`,
+    `select public.attorney_set_time_zone(${zone === null ? "null" : lit(zone)}, ${onlyIfUnset === null ? "null" : onlyIfUnset});`,
     true,
   );
 
@@ -2906,7 +2906,7 @@ async function zoneChecks() {
         });
       const answers = {
         clientSet: asClient(
-          "select outcome from public.attorney_set_time_zone('America/Chicago', false);",
+          "select public.attorney_set_time_zone('America/Chicago', false);",
         ),
         clientRead: asClient(
           "select count(*) from public.attorney_time_zone();",
@@ -2933,7 +2933,7 @@ async function zoneChecks() {
         aal1: as(
           "authenticated",
           booking.attorneyAccount.auth,
-          "select outcome from public.attorney_set_time_zone('America/Denver', false);",
+          "select public.attorney_set_time_zone('America/Denver', false);",
           { db: BOOKING_DB, aal: "aal1", commit: true },
         ),
       };

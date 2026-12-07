@@ -11,9 +11,9 @@
 --    with no policy, and no API role holds any privilege on it: it is read and written only through the two functions
 --    below. Its own table, so a preference never touches the Attorney Profile row (its updated_at orders the staff
 --    lists). No row means no preference.
--- 2. public.attorney_set_time_zone(p_timezone_name, p_only_if_unset) (language plpgsql, volatile, security definer
---    with the pinned search_path pg_catalog, pg_temp, executable by authenticated only): the caller's own Attorney
---    Profile, under the same lock and assurance as the attorney's own availability rules
+-- 2. public.attorney_set_time_zone(p_timezone_name, p_only_if_unset) returns text (language plpgsql, volatile,
+--    security definer with the pinned search_path pg_catalog, pg_temp, executable by authenticated only): the
+--    caller's own Attorney Profile, under the same lock and assurance as the attorney's own availability rules
 --    (lock_current_attorney_profile_preactivation(true, 'preparation'): aal2, or aal1 for a never-enrolled account in
 --    the preparation stages; a suspended or removed profile is denied), records the preferred zone. The zone must be a
 --    name pg_timezone_names knows (IANA names such as America/Denver; never a fixed offset), 1 to 64 characters,
@@ -44,7 +44,7 @@ alter table public.attorney_time_zones enable row level security;
 revoke all on table public.attorney_time_zones from public, anon, authenticated, service_role;
 
 create function public.attorney_set_time_zone(p_timezone_name text, p_only_if_unset boolean)
-returns table (outcome text)
+returns text
 language plpgsql
 volatile
 security definer
@@ -61,20 +61,17 @@ begin
      or not exists (
        select 1 from pg_catalog.pg_timezone_names as z where z.name = p_timezone_name
      ) then
-    return query select 'invalid'::text;
-    return;
+    return 'invalid';
   end if;
   v_profile := public.lock_current_attorney_profile_preactivation(true, 'preparation');
   if v_profile.id is null or v_profile.profile_state in ('suspended', 'removed') then
-    return query select 'denied'::text;
-    return;
+    return 'denied';
   end if;
   select z.timezone_name into v_before
   from public.attorney_time_zones as z
   where z.attorney_id = v_profile.id;
   if v_before is not null and (p_only_if_unset or v_before = p_timezone_name) then
-    return query select 'unchanged'::text;
-    return;
+    return 'unchanged';
   end if;
   insert into public.attorney_time_zones (attorney_id, timezone_name, updated_at)
   values (v_profile.id, p_timezone_name, clock_timestamp())
@@ -87,7 +84,7 @@ begin
     jsonb_build_object('timezone_name', p_timezone_name, 'automatic', p_only_if_unset),
     null
   );
-  return query select 'applied'::text;
+  return 'applied';
 end;
 $function$;
 
