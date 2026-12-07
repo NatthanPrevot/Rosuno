@@ -282,9 +282,11 @@ export default async function AttorneyRequestPage({
                 <span className="col grow l-g1">
                   {/* DEV-001 pass 3 (N-A5, section 1.2): the held time and
                       its countdown on the server's clock. */}
+                  {/* DEV-001 release 6 staging fixes (CORRECTIONS-SPEC
+                      item 8): the attorney's own deadline. */}
                   <span className="sm b">
-                    Held until <LocalTime at={respondBy} style="day-time" /> ·
-                    not booked yet
+                    Respond by <LocalTime at={respondBy} style="day-time" /> ·
+                    not booked until you accept
                   </span>
                   <span className="xs">
                     <ServerCountdown

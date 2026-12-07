@@ -137,9 +137,11 @@ function RequestRow({ entry }: { readonly entry: QueueEntry }) {
             </>
           ) : (
             <>
-              {/* DEV-001 pass 3 (N-A5): the held time, not booked yet. */}
-              Held until <LocalTime at={respondBy} style="day-time" /> · not
-              booked yet
+              {/* DEV-001 pass 3 (N-A5): the held time, not booked yet;
+                  DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 8):
+                  named as the attorney's deadline. */}
+              Respond by <LocalTime at={respondBy} style="day-time" /> · not
+              booked until you accept
             </>
           )}
         </span>

@@ -110,6 +110,9 @@ export const QUEUE_COLUMNS = Object.freeze([
   "decide_by",
   "expired_due",
   "created_at",
+  // DEV-001 release 6 staging fixes (20261220110000, CORRECTIONS-SPEC item
+  // 7): the instant the Request reached the attorney.
+  "offered_at",
 ]);
 
 export const DETAIL_COLUMNS = Object.freeze([
@@ -133,6 +136,7 @@ export const DETAIL_COLUMNS = Object.freeze([
   "consultation_state",
   "booking_starts_at",
   "booking_ends_at",
+  "offered_at",
 ]);
 
 // The database's own fixed outcomes.
@@ -262,6 +266,11 @@ export type QueueEntry = {
   // recorded yet).
   readonly expiredDue: boolean;
   readonly createdAt: string;
+  // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 7): the instant
+  // the Request reached the attorney (the payment confirmation, or the
+  // creation when the payment comes at acceptance), never before its
+  // creation: the attorney's countdown runs from it.
+  readonly offeredAt: string;
 };
 
 export type RequestDetail = QueueEntry & {
@@ -340,6 +349,7 @@ function entryOf(fields: ReadonlyMap<string, unknown>): QueueEntry | null {
   const decideBy = fields.get("decide_by");
   const expiredDue = fields.get("expired_due");
   const createdAt = fields.get("created_at");
+  const offeredAt = fields.get("offered_at");
   if (
     !isUuid(id) ||
     !isOneOf(ATTORNEY_REQUEST_PATHS, path) ||
@@ -355,7 +365,9 @@ function entryOf(fields: ReadonlyMap<string, unknown>): QueueEntry | null {
     !nullableTime(deadline) ||
     !nullableTime(decideBy) ||
     typeof expiredDue !== "boolean" ||
-    !isTimestamp(createdAt)
+    !isTimestamp(createdAt) ||
+    !isTimestamp(offeredAt) ||
+    Date.parse(offeredAt) < Date.parse(createdAt)
   ) {
     return null;
   }
@@ -373,6 +385,7 @@ function entryOf(fields: ReadonlyMap<string, unknown>): QueueEntry | null {
     decideBy,
     expiredDue,
     createdAt,
+    offeredAt,
   };
 }
 
@@ -615,6 +628,7 @@ export type IncomingEntry = Pick<
   | "slotStart"
   | "decideBy"
   | "createdAt"
+  | "offeredAt"
 >;
 
 // One Request the alert follows after the attorney decided it there: its
@@ -718,6 +732,7 @@ export async function resolveIncomingRequests(
               slotStart: entry.slotStart,
               decideBy: entry.decideBy,
               createdAt: entry.createdAt,
+              offeredAt: entry.offeredAt,
             }),
           ),
       ),

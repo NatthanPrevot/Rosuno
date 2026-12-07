@@ -69,6 +69,7 @@ const INTAKE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const T0 = "2026-11-20T10:00:00+00:00";
 const T1 = "2026-11-20T10:30:00+00:00";
 const NOW = "2026-11-18T10:00:00+00:00";
+const OFFERED = "2026-11-18T10:03:00+00:00";
 
 const rows = (list) => ({ kind: "rows", rows: list });
 const UNREADABLE = Object.freeze({ kind: "unreadable" });
@@ -89,6 +90,9 @@ function queueRow(overrides = {}) {
     decide_by: "2026-11-18T10:15:00+00:00",
     expired_due: false,
     created_at: NOW,
+    // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 7): the instant
+    // the Request reached the attorney (its payment confirmation).
+    offered_at: OFFERED,
     ...overrides,
   };
 }
@@ -264,6 +268,10 @@ test("S8-APP-1. the queue shows exactly the database's own Requests awaiting the
     rows([queueRow({ request_path: "instant" })]),
     rows([queueRow({ expired_due: "no" })]),
     rows([queueRow({ decide_by: "soon" })]),
+    // DEV-001 release 6 staging fixes: the offer instant is required and
+    // never before the creation.
+    rows([queueRow({ offered_at: null })]),
+    rows([queueRow({ offered_at: "2026-11-18T09:59:59+00:00" })]),
     rows([queueRow(), queueRow()]),
     rows(
       Array.from({ length: MAX_QUEUE + 1 }, (_, i) =>
@@ -313,6 +321,7 @@ test("S8-APP-1b. the presence's incoming read answers the admitted stage; before
       slotStart: null,
       decideBy: "2026-11-18T10:15:00+00:00",
       createdAt: NOW,
+      offeredAt: OFFERED,
     },
   ]);
   for (const entry of view.entries) {

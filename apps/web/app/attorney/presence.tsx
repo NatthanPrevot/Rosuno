@@ -399,7 +399,9 @@ function TalkAlert({
   const [phase, setPhase] = useState<AlertPhase>({ kind: "open" });
   const [minimized, setMinimized] = useState(false);
   const decideBy = entry.decideBy === null ? NaN : Date.parse(entry.decideBy);
-  const window = decideBy - Date.parse(entry.createdAt);
+  // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 7): the ring
+  // spans from the instant the Request reached the attorney.
+  const window = decideBy - Date.parse(entry.offeredAt);
   const remaining = now === null ? NaN : decideBy - now;
   const timer = Number.isFinite(remaining) ? remainingText(remaining) : "—";
   const watched =

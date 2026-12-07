@@ -302,7 +302,9 @@ function QueueRow({
   const window =
     entry.decideBy === null
       ? NaN
-      : Date.parse(entry.decideBy) - Date.parse(entry.createdAt);
+      : // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 7): from
+        // the instant the Request reached the attorney.
+        Date.parse(entry.decideBy) - Date.parse(entry.offeredAt);
   const remaining =
     entry.decideBy === null || now === null
       ? NaN
@@ -337,9 +339,11 @@ function QueueRow({
           </span>
         ) : (
           <span className="xs w-qmeta">
-            {/* DEV-001 pass 3 (N-A5): the held time, not booked yet. */}
-            Held until <LocalTime at={respondBy} style="day-time" /> · not
-            booked yet
+            {/* DEV-001 pass 3 (N-A5): the held time, not booked yet;
+                DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 8):
+                named as the attorney's deadline. */}
+            Respond by <LocalTime at={respondBy} style="day-time" /> · not
+            booked until you accept
           </span>
         )}
       </div>

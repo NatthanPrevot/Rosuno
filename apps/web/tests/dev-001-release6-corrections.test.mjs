@@ -10,6 +10,15 @@
 // - Item 17: a normal completion reads "Completed on time"; an early end
 //   shows the time that remained (display only).
 // - Item 18: the reference rescheduling gate text.
+// - Items 3, 4, 9 and 12: the new refusals at Send are worded (the client's
+//   own unpaid Request or open Talk Now linked; the overlap; payments
+//   unavailable after the new Request was withdrawn).
+// - Item 6: a Request that never reached the attorney is "not sent" (the
+//   decision's not_sent), and the payment lines never claim a hold that was
+//   not recorded.
+// - Items 5, 7, 8 and 13: the two phases' copy, the attorney's ring from the
+//   offer instant, "Respond by … · not booked until you accept" and the
+//   booking period instead of a fixed 14 days.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -21,6 +30,27 @@ import {
   timeRemainingAtEndOf,
 } from "../src/application/consultation-outcomes.ts";
 import { END_OUTCOMES } from "../src/application/consultations.ts";
+import {
+  CREATE_OUTCOMES,
+  ENDED_REASONS,
+} from "../src/application/consultation-request.ts";
+import {
+  NO_AUTHORIZATION_LINE,
+  paymentStatusLines,
+  RELEASE_UNCONFIRMED_LINE,
+  HOLD_RELEASING_LINE,
+} from "../src/presentation/payment-labels.ts";
+import {
+  NOT_SENT_LABEL,
+  NOT_SENT_PAID_NOTE,
+  NOT_SENT_UNPAID_NOTE,
+  requestMessage,
+} from "../src/presentation/request-labels.ts";
+import {
+  AVAILABILITY_LABELS,
+  NO_WINDOWS,
+  WINDOWS_NOTE,
+} from "../src/presentation/discovery-labels.ts";
 import {
   CANCEL_MESSAGES,
   OUTCOME_LABELS,
@@ -160,4 +190,112 @@ test("CORR-18. the rescheduling gate says what the reference says and decides no
     RESCHEDULE_PLACEHOLDER,
     "[Rescheduling and cancellation rules — open item #20]",
   );
+});
+
+const REQUEST = "00000000-0000-4000-8000-000000000123";
+
+test("CORR-3/4/9/12. the new refusals at Send are worded; the client's own unpaid Request or open Talk Now is linked", () => {
+  assert.ok(CREATE_OUTCOMES.includes("payment_pending"));
+  assert.ok(CREATE_OUTCOMES.includes("talk_now_open"));
+  for (const status of ["payment-pending", "talk-now-open"]) {
+    const message = requestMessage({ status, requestId: REQUEST });
+    assert.equal(message.tone, "warning");
+    assert.match(message.body, /Nothing was sent\.$/);
+    assert.deepEqual(message.link, {
+      href: `/client/requests/${REQUEST}`,
+      label: "Open that request",
+    });
+  }
+  const overlap = requestMessage({ status: "client-overlap" });
+  assert.match(overlap.body, /Choose another time\.$/);
+  assert.equal(overlap.link, undefined);
+  const payments = requestMessage({ status: "payments-unavailable" });
+  assert.equal(payments.title, "Payments are temporarily unavailable");
+  assert.match(payments.body, /^Try again shortly\./);
+  const forms = read("app/client/requests/new/forms.tsx");
+  assert.match(
+    forms,
+    /<AppLink href=\{message\.link\.href\}>\{message\.link\.label\}<\/AppLink>/,
+  );
+});
+
+test("CORR-6. not sent is its own ending; the payment lines never say a hold was released or approved when no authorization was recorded", () => {
+  assert.ok(ENDED_REASONS.includes("not_sent"));
+  assert.equal(NOT_SENT_LABEL.label, "Not sent");
+  assert.equal(
+    NOT_SENT_UNPAID_NOTE,
+    "We couldn’t confirm your payment, so the request wasn’t sent. If a hold appears, we’ll release it and let you know.",
+  );
+  assert.match(NOT_SENT_PAID_NOTE, /wasn’t sent/);
+  const base = {
+    amountRefundedMinor: 0,
+    currency: "usd",
+    reviewOpen: false,
+  };
+  assert.deepEqual(
+    paymentStatusLines({
+      ...base,
+      state: "release_pending",
+      authorizedAt: null,
+    }),
+    [RELEASE_UNCONFIRMED_LINE],
+  );
+  assert.deepEqual(
+    paymentStatusLines({
+      ...base,
+      state: "release_pending",
+      authorizedAt: "2027-03-01T15:00:00Z",
+    }),
+    [HOLD_RELEASING_LINE],
+  );
+  assert.deepEqual(paymentStatusLines({ ...base, state: "release_pending" }), [
+    HOLD_RELEASING_LINE,
+  ]);
+  assert.deepEqual(
+    paymentStatusLines({ ...base, state: "cancelled", authorizedAt: null }),
+    [NO_AUTHORIZATION_LINE],
+  );
+  assert.deepEqual(paymentStatusLines({ ...base, state: "cancelled" }), []);
+  const page = read("app/client/requests/[request]/page.tsx");
+  assert.match(page, /const notSent = decision\?\.endedReason === "not_sent";/);
+  // The timeline of a Request not sent never says the attorney didn't
+  // respond, and leaves out "Request sent to the attorney".
+  assert.match(
+    page,
+    /notSent\s*\?\s*\{\s*title: "Your request wasn’t sent",\s*at: null,\s*note: authorized \? "Not sent" : "Payment not completed",\s*\}\s*: decision\?\.endedReason === "expired"/,
+  );
+  assert.match(page, /\.\.\.\(notSent\s*\?\s*\[\]/);
+});
+
+test("CORR-5/7/8/13. the two phases, the ring from the offer instant, the attorney's own deadline and the booking period", () => {
+  const request = read("app/client/requests/[request]/page.tsx");
+  assert.match(
+    request,
+    /label=\{paymentPhase \? "Complete payment by" : "Response deadline"\}/,
+  );
+  assert.doesNotMatch(request, /They must respond by/);
+  for (const file of [
+    "app/attorney/dashboard/page.tsx",
+    "app/attorney/presence.tsx",
+  ]) {
+    assert.match(read(file), /Date\.parse\(entry\.offeredAt\)/, file);
+    assert.doesNotMatch(read(file), /- Date\.parse\(entry\.createdAt\)/, file);
+  }
+  for (const file of [
+    "app/attorney/dashboard/page.tsx",
+    "app/attorney/requests/page.tsx",
+    "app/attorney/requests/[request]/page.tsx",
+  ]) {
+    assert.match(read(file), /Respond by <LocalTime/, file);
+    assert.match(read(file), /not\s+booked\s+until\s+you\s+accept/, file);
+    assert.doesNotMatch(read(file), /Held until/, file);
+  }
+  for (const text of [
+    AVAILABILITY_LABELS.scheduled,
+    NO_WINDOWS,
+    WINDOWS_NOTE,
+  ]) {
+    assert.match(text, /within the booking period/);
+    assert.doesNotMatch(text, /14/);
+  }
 });
