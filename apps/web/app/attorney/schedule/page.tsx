@@ -255,7 +255,9 @@ function ClientTimes({ listings }: { readonly listings: OwnListingsView }) {
             {windows.length === 0 ? (
               <div className="w-cvr none">
                 <span className="sm b">No open times</span>
-                <span className="sm">Next 14 days</span>
+                {/* DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item
+                    13): the booking horizon, configured per jurisdiction. */}
+                <span className="sm">Within the booking period</span>
               </div>
             ) : (
               windows.map((window) => (
@@ -907,8 +909,9 @@ export default async function AttorneySchedulePage({
               </div>
               <p className="xs muted">
                 Open hours minus time off, consultations and held requests: the
-                first open times your public profile shows in the next 14 days,
-                in your browser&rsquo;s time zone.
+                first open times your public profile shows within the booking
+                period (how far ahead clients can book), in your browser&rsquo;s
+                time zone.
               </p>
               <ClientTimes listings={listings as OwnListingsView} />
             </section>

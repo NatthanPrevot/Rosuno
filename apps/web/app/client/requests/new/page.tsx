@@ -66,7 +66,7 @@ import {
 import {
   optionValueOf,
   resolveReviewMatter,
-  resolveReviewResponseWindow,
+  resolveReviewTiming,
   requestReviewQueryOf,
   resolveRequestReview,
   type ReviewNotice,
@@ -562,8 +562,10 @@ export default async function RequestReviewPage({
   // release 6: the attorney's public profile and photo for the summary and
   // the chooser.
   // DEV-001 release 6 (pass 18b): the response window a Request made now
-  // would get, from the scheduling policy (null: the marked placeholder).
-  const [matter, profileView, photos, responseWindow] = await Promise.all([
+  // would get, from the scheduling policy (null: the marked placeholder);
+  // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 5): with the
+  // unpaid reservation and the scheduled pre-slot interval.
+  const [matter, profileView, photos, timing] = await Promise.all([
     resolveReviewMatter(REQUEST_SOURCES, view.referralId),
     view.booking === null
       ? Promise.resolve(null)
@@ -577,8 +579,27 @@ export default async function RequestReviewPage({
       : resolvePublicPhotoPaths(ATTORNEY_PHOTO_SOURCES, [
           view.booking.attorneyId,
         ]),
-    resolveReviewResponseWindow(REQUEST_SOURCES, view.referralId, view.path),
+    resolveReviewTiming(REQUEST_SOURCES, view.referralId, view.path),
   ]);
+  const responseWindow = timing?.responseWindowSeconds ?? null;
+  const reservation = timing?.reservationSeconds ?? null;
+  // The latest the scheduled attorney's window can end: the chosen start
+  // less the pre-slot interval (the database also bounds it by the window,
+  // the Hold window and the quote).
+  const respondByLatest =
+    view.path === "scheduled" &&
+    view.slotStart !== null &&
+    timing !== null &&
+    timing.preSlotSeconds !== null &&
+    Number.isFinite(Date.parse(view.slotStart))
+      ? new Date(
+          Date.parse(view.slotStart) - timing.preSlotSeconds * 1000,
+        ).toISOString()
+      : null;
+  const payWithin =
+    reservation === null
+      ? null
+      : `Complete payment within ${responseWindowText(reservation)}`;
   const profile = profileView?.status === "ready" ? profileView : null;
   const name =
     view.attorneyName ?? profile?.profile.displayName ?? "The attorney";
@@ -855,7 +876,7 @@ export default async function RequestReviewPage({
                         <PayStepIcon />
                         <span className="xs subtle">
                           {view.path === "instant"
-                            ? `When you send, you go straight to payment. ${first === "the attorney" ? "The attorney" : first} sees your request once your payment is checked, and then has ${responseWindow === null ? "a few minutes" : `up to ${responseWindowText(responseWindow)}`} to respond.`
+                            ? `When you send, you go straight to payment.${payWithin === null ? "" : ` ${payWithin}.`} ${first === "the attorney" ? "The attorney" : first} sees your request once your payment is checked, and then has ${responseWindow === null ? "a few minutes" : `up to ${responseWindowText(responseWindow)}`} to respond.`
                             : `When you send, you go straight to payment. The time you chose is held while ${first} reviews your request. It’s confirmed only if they accept.`}{" "}
                           {view.path === "instant" ? null : responseWindow ===
                             null ? (
@@ -865,8 +886,27 @@ export default async function RequestReviewPage({
                           ) : (
                             // DEV-001 release 6 staging fixes (M1): the
                             // held time ends sooner when the time starts
-                            // first, and that is the deadline shown.
-                            `They have up to ${responseWindowText(responseWindow)} to respond, or until shortly before your time if that comes first. You’ll see the exact time once you send.`
+                            // first, and that is the deadline shown;
+                            // CORRECTIONS-SPEC item 5: the payment comes
+                            // first, then the attorney's window.
+                            <>
+                              {payWithin === null
+                                ? `They have up to ${responseWindowText(responseWindow)} to respond`
+                                : `${payWithin}; then they have up to ${responseWindowText(responseWindow)} to respond`}
+                              {respondByLatest === null ? (
+                                ", or until shortly before your time if that comes first."
+                              ) : (
+                                <>
+                                  {", ending no later than "}
+                                  <LocalTime
+                                    at={respondByLatest}
+                                    style="day-time"
+                                  />
+                                  .
+                                </>
+                              )}{" "}
+                              You’ll see the exact time once you send.
+                            </>
                           )}
                         </span>
                       </div>

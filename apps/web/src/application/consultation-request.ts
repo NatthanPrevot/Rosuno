@@ -183,6 +183,11 @@ export const CREATE_OUTCOMES = Object.freeze([
   "message_too_long",
   "cap_reached",
   "too_late",
+  // DEV-001 release 6 staging fixes (20261220110000, CORRECTIONS-SPEC items
+  // 3 and 4): the client already has an unpaid Request, or an open Talk Now;
+  // the answer names that Request.
+  "payment_pending",
+  "talk_now_open",
 ] as const);
 export const WITHDRAW_OUTCOMES = Object.freeze([
   "withdrawn",
@@ -199,7 +204,15 @@ const SLOT_PROBLEMS = Object.freeze([
   "blackout",
   "booking_conflict",
   "hold_conflict",
+  // DEV-001 release 6 staging fixes (20261220120000, CORRECTIONS-SPEC item
+  // 11): the attorney's running or accepted Talk Now covers the time.
+  "consultation_conflict",
 ]);
+
+// DEV-001 release 6 staging fixes (20261220110000, CORRECTIONS-SPEC item
+// 12): the time overlaps one of the client's own confirmed Bookings or held
+// times.
+const CLIENT_OVERLAP_PROBLEM = "client_overlap";
 
 // DEV-001 release 6 staging fixes (D-B): the problem request_create reports
 // for a legal matter outside the attorney's approved practice areas there.
@@ -797,21 +810,46 @@ export async function resolveReviewMatter(
 // cannot be read, names another Referral or path, or no complete policy is
 // selected: the Review then keeps its marked placeholder. Never a default.
 // It never throws.
+// DEV-001 release 6 staging fixes (CORRECTIONS-SPEC items 1 and 5): the read
+// also answers the unpaid reservation (when the Referral's payment flow
+// authorizes before the attorney decision: the path's reservation key, or the
+// response window when that is unset; otherwise null) and the scheduled
+// pre-slot interval (null on the instant path or when unset), for the
+// Review's "Complete payment within" and "ending no later than" lines. Each
+// is read strictly: a value out of its bounds refuses the whole read.
 export const RESPONSE_WINDOW_COLUMNS = Object.freeze([
   "referral_id",
   "request_path",
   "response_window_seconds",
+  "payment_reservation_seconds",
+  "hold_pre_slot_interval_seconds",
 ]);
 
-// The database's own bounds for a response window (request_response_window:
-// 1 second to 30 days).
+// The database's own bounds for a response window and a reservation
+// (request_response_window, scheduling_optional_parameter: 1 second to 30
+// days) and for the pre-slot interval (policy_parameters_approvable: 0 to 30
+// days).
 const RESPONSE_WINDOW_MAXIMUM = 2_592_000;
 
-export async function resolveReviewResponseWindow(
+export type ReviewTiming = {
+  readonly responseWindowSeconds: number;
+  readonly reservationSeconds: number | null;
+  readonly preSlotSeconds: number | null;
+};
+
+function boundedSeconds(value: unknown, minimum: number): number | null {
+  return Number.isSafeInteger(value) &&
+    (value as number) >= minimum &&
+    (value as number) <= RESPONSE_WINDOW_MAXIMUM
+    ? (value as number)
+    : null;
+}
+
+export async function resolveReviewTiming(
   sources: Pick<RequestSources, "session" | "clientIntake" | "reads">,
   referralId: unknown,
   path: RequestPath,
-): Promise<number | null> {
+): Promise<ReviewTiming | null> {
   try {
     if (!isUuid(referralId) || !isOneOf(REQUEST_PATHS, path)) {
       return null;
@@ -834,21 +872,46 @@ export async function resolveReviewResponseWindow(
       return null;
     }
     const fields = readExact(rows[0], RESPONSE_WINDOW_COLUMNS);
-    const seconds = fields?.get("response_window_seconds");
     if (
       fields === null ||
       fields.get("referral_id") !== referralId ||
-      fields.get("request_path") !== path ||
-      !Number.isSafeInteger(seconds) ||
-      (seconds as number) < 1 ||
-      (seconds as number) > RESPONSE_WINDOW_MAXIMUM
+      fields.get("request_path") !== path
     ) {
       return null;
     }
-    return seconds as number;
+    const seconds = boundedSeconds(fields.get("response_window_seconds"), 1);
+    const reservation = fields.get("payment_reservation_seconds");
+    const preSlot = fields.get("hold_pre_slot_interval_seconds");
+    const reservationSeconds =
+      reservation === null ? null : boundedSeconds(reservation, 1);
+    const preSlotSeconds = preSlot === null ? null : boundedSeconds(preSlot, 0);
+    if (
+      seconds === null ||
+      (reservation !== null && reservationSeconds === null) ||
+      (preSlot !== null && preSlotSeconds === null) ||
+      (path === "instant" && preSlot !== null)
+    ) {
+      return null;
+    }
+    return Object.freeze({
+      responseWindowSeconds: seconds,
+      reservationSeconds,
+      preSlotSeconds,
+    });
   } catch {
     return null;
   }
+}
+
+export async function resolveReviewResponseWindow(
+  sources: Pick<RequestSources, "session" | "clientIntake" | "reads">,
+  referralId: unknown,
+  path: RequestPath,
+): Promise<number | null> {
+  return (
+    (await resolveReviewTiming(sources, referralId, path))
+      ?.responseWindowSeconds ?? null
+  );
 }
 
 export function requestPathFor(requestId: string): string {
@@ -1085,6 +1148,14 @@ export type RequestActionState =
   | { readonly status: "message-not-permitted" }
   | { readonly status: "message-too-long" }
   | { readonly status: "cap-reached" }
+  // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC items 3, 4, 9 and 12):
+  // the client's own unpaid Request or open Talk Now (named, so the copy
+  // links to it), an overlap with the client's own time, and payments that
+  // could not open at Send (the new Request was withdrawn).
+  | { readonly status: "payment-pending"; readonly requestId: string }
+  | { readonly status: "talk-now-open"; readonly requestId: string }
+  | { readonly status: "client-overlap" }
+  | { readonly status: "payments-unavailable" }
   | { readonly status: "outcome-unknown" }
   | { readonly status: "sign-in-required" }
   | { readonly status: "denied" }
@@ -1094,7 +1165,10 @@ export const INITIAL_REQUEST_STATE: RequestActionState = Object.freeze({
   status: "idle",
 });
 
-type PlainStatus = Exclude<RequestActionState["status"], "created">;
+type PlainStatus = Exclude<
+  RequestActionState["status"],
+  "created" | "payment-pending" | "talk-now-open"
+>;
 
 const STATE = (status: PlainStatus) =>
   Object.freeze({ status }) as RequestActionState;
@@ -1342,7 +1416,20 @@ export async function createConsultationRequest(
           ? STATE("slot-unavailable")
           : answer.problem === MATTER_MISMATCH_PROBLEM
             ? STATE("matter-mismatch")
-            : STATE("not-available");
+            : answer.problem === CLIENT_OVERLAP_PROBLEM
+              ? STATE("client-overlap")
+              : STATE("not-available");
+      case "payment_pending":
+      case "talk_now_open":
+        return isUuid(answer.requestId)
+          ? Object.freeze({
+              status:
+                answer.outcome === "payment_pending"
+                  ? "payment-pending"
+                  : "talk-now-open",
+              requestId: answer.requestId,
+            })
+          : STATE("outcome-unknown");
       case "too_late":
         return STATE("slot-unavailable");
       case "price_unavailable":
@@ -1539,13 +1626,18 @@ export const DECISION_COLUMNS = Object.freeze([
 ]);
 
 // How a Request ended, for the client: declined by the attorney, expired at
-// its server deadline, withdrawn by the client, or could not go ahead (the
-// attorney could not take it at the decision point; PM row 38).
+// its server deadline, withdrawn by the client, could not go ahead (the
+// attorney could not take it at the decision point; PM row 38) or not sent
+// (it expired before it reached the attorney).
 export const ENDED_REASONS = Object.freeze([
   "declined",
   "expired",
   "withdrawn",
   "could_not_proceed",
+  // DEV-001 release 6 staging fixes (20261220110000, CORRECTIONS-SPEC item
+  // 6): an expired Request that never reached the attorney (its payment was
+  // not confirmed in time, or it was ended not sent at the confirmation).
+  "not_sent",
 ] as const);
 export type EndedReason = (typeof ENDED_REASONS)[number];
 

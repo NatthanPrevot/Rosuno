@@ -137,6 +137,35 @@ export async function createRequestAction(
     if (next.status === "redirect") {
       redirect(next.url);
     }
+    // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 9): payments
+    // could not open at Send (the provider or the payment configuration is
+    // unavailable): the new Request, which never reached the attorney, is
+    // withdrawn through the client's own withdrawal and the client is told
+    // to try again shortly. When the withdrawal is not confirmed the
+    // Request's own page opens as before.
+    if (
+      next.status === "payments-unavailable" ||
+      next.status === "configuration-unavailable"
+    ) {
+      const withdrawal = new FormData();
+      withdrawal.set("request", state.requestId);
+      const withdrawn = await withdrawConsultationRequest(
+        REQUEST_SOURCES,
+        withdrawal,
+      );
+      if (withdrawn.status === "withdrawn" || withdrawn.status === "expired") {
+        revalidatePath(requestPathFor(state.requestId));
+        return Object.freeze({ status: "payments-unavailable" });
+      }
+      await logRequestEvent(
+        "warn",
+        "consultation_request.action_not_completed",
+        {
+          operation: "withdrawUnpayableRequest",
+          outcome: withdrawn.status,
+        },
+      );
+    }
     return Object.freeze({
       ...state,
       destination: requestPathFor(state.requestId),

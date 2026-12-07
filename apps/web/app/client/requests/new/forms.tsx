@@ -49,6 +49,7 @@ import {
 import {
   ActionDestination,
   Alert,
+  AppLink,
   FormSubmit,
   TextAreaField,
 } from "../../../../src/presentation/design-system.tsx";
@@ -182,6 +183,12 @@ export function ConfirmRequestForm({
           role={message.tone === "error" ? "alert" : "status"}
         >
           {message.body}
+          {message.link === undefined ? null : (
+            <>
+              {" "}
+              <AppLink href={message.link.href}>{message.link.label}</AppLink>
+            </>
+          )}
         </Alert>
       )}
       <form action={action} id={FORM_ID}>

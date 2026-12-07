@@ -107,6 +107,9 @@ import {
   durationText,
   EXPIRED_NOTE,
   modalityText,
+  NOT_SENT_LABEL,
+  NOT_SENT_PAID_NOTE,
+  NOT_SENT_UNPAID_NOTE,
   moneyText,
   REQUEST_PATH_LABELS,
   REQUEST_STATE_LABELS,
@@ -273,10 +276,15 @@ export default async function RequestPage({
   }
   const decision =
     decisionView.status === "ready" ? decisionView.decision : null;
+  // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 6): a Request
+  // that never reached the attorney is "not sent".
+  const notSent = decision?.endedReason === "not_sent";
   const state =
     decision?.endedReason === "could_not_proceed"
       ? COULD_NOT_PROCEED_LABEL
-      : REQUEST_STATE_LABELS[view.displayState];
+      : notSent
+        ? NOT_SENT_LABEL
+        : REQUEST_STATE_LABELS[view.displayState];
   const amounts = record.amounts;
   const paymentView = await resolveRequestPayment(
     CLIENT_PAYMENT_SOURCES,
@@ -362,6 +370,15 @@ export default async function RequestPage({
       (decision === null ||
         decision.decidedAt === null ||
         Date.parse(latest.createdAt) < Date.parse(decision.decidedAt)));
+  // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC items 5 and 6): the
+  // stored deadline is the payment's until the payment is checked (the
+  // attorney's window starts then), and a Request not sent without an
+  // authorization never left that phase.
+  const authorized = latest !== null && latest.authorizedAt !== null;
+  const paymentPhase =
+    (paymentFirst &&
+      (view.displayState === "created" || view.displayState === "slot_held")) ||
+    (notSent && !authorized);
   const aside = (
     <aside className="panel l-p22-24" aria-labelledby="request-attorney">
       <p className="lbl-sm">Request</p>
@@ -386,7 +403,9 @@ export default async function RequestPage({
           <LocalTime at={record.createdAt} style="day-time" />
         </Row>
         {record.responseDeadline === null ? null : (
-          <Row label="Response deadline">
+          <Row
+            label={paymentPhase ? "Complete payment by" : "Response deadline"}
+          >
             <LocalTime at={record.responseDeadline} style="day-time" />
           </Row>
         )}
@@ -470,7 +489,11 @@ export default async function RequestPage({
           "Your request"
         )}
       </h1>
-      {view.displayState === "expired" ? <Text>{EXPIRED_NOTE}</Text> : null}
+      {notSent ? (
+        <Text>{authorized ? NOT_SENT_PAID_NOTE : NOT_SENT_UNPAID_NOTE}</Text>
+      ) : view.displayState === "expired" ? (
+        <Text>{EXPIRED_NOTE}</Text>
+      ) : null}
       {payNow && record.responseDeadline !== null ? (
         <DeadlinePanel
           id="pay-now"
@@ -490,8 +513,14 @@ export default async function RequestPage({
               </>
             ) : (
               <>
-                {`${first ?? "The attorney"} sees your request only after your payment is checked. They must respond by `}
-                <LocalTime at={record.responseDeadline} style="day-time" />.
+                {/* DEV-001 release 6 staging fixes (CORRECTIONS-SPEC
+                    item 5): two phases; the attorney's window starts when
+                    the payment is checked, so its end is not known yet. */}
+                {`${first ?? "The attorney"} sees your request only after your payment is checked. Complete payment by `}
+                <LocalTime at={record.responseDeadline} style="day-time" />
+                {
+                  "; then they have their response time, ending before your consultation time. You’ll see the exact deadline once your payment is checked."
+                }
               </>
             )
           }
@@ -678,10 +707,16 @@ export default async function RequestPage({
                   title: "Payment authorization recorded",
                   at: latest?.authorizedAt ?? null,
                 },
-                {
-                  title: "Request sent to the attorney",
-                  at: latest?.authorizedAt ?? null,
-                },
+                // DEV-001 release 6 staging fixes (F16, CORRECTIONS-SPEC
+                // item 6): a Request not sent never reached the attorney.
+                ...(notSent
+                  ? []
+                  : [
+                      {
+                        title: "Request sent to the attorney",
+                        at: latest?.authorizedAt ?? null,
+                      },
+                    ]),
               ]
             : [
                 { title: "Request sent", at: record.createdAt },
@@ -695,34 +730,43 @@ export default async function RequestPage({
                     ]),
               ]),
           // DEV-001 release 6 staging fixes (F16): a Request that ended
-          // without a decision says how it ended, never "Not yet".
-          decision?.endedReason === "expired"
+          // without a decision says how it ended, never "Not yet"; one that
+          // never reached the attorney (an unpaid lapse, or ended not sent
+          // at the payment check) says it was not sent, never that the
+          // attorney didn't respond.
+          notSent
             ? {
-                title: "The attorney didn’t respond in time",
+                title: "Your request wasn’t sent",
                 at: null,
-                note: "The request expired",
+                note: authorized ? "Not sent" : "Payment not completed",
               }
-            : decision?.endedReason === "withdrawn"
+            : decision?.endedReason === "expired"
               ? {
-                  title: "You withdrew the request",
+                  title: "The attorney didn’t respond in time",
                   at: null,
-                  note: "Withdrawn",
+                  note: "The request expired",
                 }
-              : decision?.endedReason === "could_not_proceed"
+              : decision?.endedReason === "withdrawn"
                 ? {
-                    title: "The request couldn’t go ahead",
+                    title: "You withdrew the request",
                     at: null,
-                    note: "Ended",
+                    note: "Withdrawn",
                   }
-                : {
-                    title:
-                      decision?.endedReason === "declined"
-                        ? "The attorney declined"
-                        : accepted
-                          ? "The attorney accepted"
-                          : "The attorney responds",
-                    at: decision?.decidedAt ?? null,
-                  },
+                : decision?.endedReason === "could_not_proceed"
+                  ? {
+                      title: "The request couldn’t go ahead",
+                      at: null,
+                      note: "Ended",
+                    }
+                  : {
+                      title:
+                        decision?.endedReason === "declined"
+                          ? "The attorney declined"
+                          : accepted
+                            ? "The attorney accepted"
+                            : "The attorney responds",
+                      at: decision?.decidedAt ?? null,
+                    },
           ...(accepted && decision.bookingStart !== null
             ? [{ title: "Consultation time", at: decision.bookingStart }]
             : []),

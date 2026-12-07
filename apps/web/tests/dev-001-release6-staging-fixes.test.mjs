@@ -562,12 +562,17 @@ test("M1. request_create caps a scheduled Request's deadline at its Hold's expir
       "and new.response_deadline_at < old.response_deadline_at then",
     ),
   );
+  // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 5) re-pin: the
+  // same upper bound, now its own clause; with the pre-slot interval known
+  // the Review names the latest end ("ending no later than").
   const review = read("app/client/requests/new/page.tsx");
   assert.ok(
     review.includes(
-      "to respond, or until shortly before your time if that comes first. You’ll see the exact time once you send.",
+      '", or until shortly before your time if that comes first."',
     ),
   );
+  assert.ok(review.includes('{", ending no later than "}'));
+  assert.ok(review.includes("You’ll see the exact time once you send."));
 });
 
 // --- M2, L6, L8 --------------------------------------------------------------

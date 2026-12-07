@@ -27,7 +27,10 @@ import {
   resolveBookingMatterForm,
 } from "../src/application/client-intake.ts";
 import { resolvePaymentReviewOpen } from "../src/application/client-payments.ts";
-import { resolveReviewResponseWindow } from "../src/application/consultation-request.ts";
+import {
+  resolveReviewResponseWindow,
+  resolveReviewTiming,
+} from "../src/application/consultation-request.ts";
 import {
   bookingChoiceFrom,
   selectionFields,
@@ -598,6 +601,10 @@ test("P18B-5. the Review's hold period is the policy's response window (in words
         referral_id: referral,
         request_path: path,
         response_window_seconds: seconds,
+        // DEV-001 release 6 staging fixes: the read's two further columns
+        // (tests/dev-001-release6-corrections.test.mjs CORR-5 reads them).
+        payment_reservation_seconds: null,
+        hold_pre_slot_interval_seconds: null,
       },
     ]);
   assert.equal(
@@ -653,7 +660,106 @@ test("P18B-5. the Review's hold period is the policy's response window (in words
   assert.ok(page.includes("[Hold period — per policy]"));
   assert.ok(
     page.includes(
-      "resolveReviewResponseWindow(REQUEST_SOURCES, view.referralId, view.path)",
+      // DEV-001 release 6 staging fixes: the same read, with the
+      // reservation and the pre-slot interval.
+      "resolveReviewTiming(REQUEST_SOURCES, view.referralId, view.path)",
+    ),
+  );
+});
+
+// DEV-001 release 6 staging fixes (CORRECTIONS-SPEC items 1 and 5): the
+// same read also answers the unpaid reservation and the scheduled pre-slot
+// interval, each strictly.
+test("P18B-5b. the Review's timing: the response window, the reservation (or none) and the scheduled pre-slot interval (or none), read strictly", async () => {
+  const row = (reservation, preSlot, path = "scheduled", seconds = 3600) =>
+    rows([
+      {
+        referral_id: REFERRAL,
+        request_path: path,
+        response_window_seconds: seconds,
+        payment_reservation_seconds: reservation,
+        hold_pre_slot_interval_seconds: preSlot,
+      },
+    ]);
+  assert.deepEqual(
+    await resolveReviewTiming(
+      windowSources(row(900, 600)),
+      REFERRAL,
+      "scheduled",
+    ),
+    {
+      responseWindowSeconds: 3600,
+      reservationSeconds: 900,
+      preSlotSeconds: 600,
+    },
+  );
+  assert.deepEqual(
+    await resolveReviewTiming(
+      windowSources(row(null, 0)),
+      REFERRAL,
+      "scheduled",
+    ),
+    {
+      responseWindowSeconds: 3600,
+      reservationSeconds: null,
+      preSlotSeconds: 0,
+    },
+  );
+  assert.deepEqual(
+    await resolveReviewTiming(
+      windowSources(row(300, null, "instant", 300)),
+      REFERRAL,
+      "instant",
+    ),
+    {
+      responseWindowSeconds: 300,
+      reservationSeconds: 300,
+      preSlotSeconds: null,
+    },
+  );
+  for (const [answerRows, path] of [
+    [row(0, 600), "scheduled"],
+    [row(2_592_001, 600), "scheduled"],
+    [row(1.5, 600), "scheduled"],
+    [row("900", 600), "scheduled"],
+    [row(900, -1), "scheduled"],
+    [row(900, 2_592_001), "scheduled"],
+    [row(300, 0, "instant", 300), "instant"],
+    [row(900, 600, "scheduled", null), "scheduled"],
+    [
+      rows([
+        {
+          referral_id: REFERRAL,
+          request_path: "scheduled",
+          response_window_seconds: 3600,
+        },
+      ]),
+      "scheduled",
+    ],
+  ]) {
+    assert.equal(
+      await resolveReviewTiming(windowSources(answerRows), REFERRAL, path),
+      null,
+      JSON.stringify(answerRows),
+    );
+  }
+  assert.equal(
+    await resolveReviewResponseWindow(
+      windowSources(row(900, 600)),
+      REFERRAL,
+      "scheduled",
+    ),
+    3600,
+  );
+  const page = flat(read("app/client/requests/new/page.tsx"));
+  assert.ok(
+    page.includes(
+      "`Complete payment within ${responseWindowText(reservation)}`",
+    ),
+  );
+  assert.ok(
+    page.includes(
+      "`${payWithin}; then they have up to ${responseWindowText(responseWindow)} to respond`",
     ),
   );
 });

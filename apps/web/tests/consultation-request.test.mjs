@@ -872,6 +872,15 @@ test("S6-5. confirming a request checks every field once, the verified client, e
     [answer("modality_not_permitted"), "option-unavailable"],
     [answer("policy_unavailable"), "configuration-unavailable"],
     [answer("cap_reached"), "cap-reached"],
+    // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC items 3, 4, 11 and
+    // 12): the client's own overlap, the attorney's Talk Now covering the
+    // time, and the refusals naming the client's own Request (an unnamed or
+    // malformed one is unknown).
+    [answer("not_available", "client_overlap"), "client-overlap"],
+    [answer("not_available", "consultation_conflict"), "slot-unavailable"],
+    [answer("payment_pending"), "outcome-unknown"],
+    [{ ...answer("payment_pending"), requestId: "x" }, "outcome-unknown"],
+    [answer("talk_now_open"), "outcome-unknown"],
     [answer("created"), "outcome-unknown"],
     [{ ...answer("created"), requestId: "x" }, "outcome-unknown"],
     [answer("priced"), "outcome-unknown"],
@@ -885,6 +894,18 @@ test("S6-5. confirming a request checks every field once, the verified client, e
       ),
       { status },
       JSON.stringify(createAnswer),
+    );
+  }
+  for (const [outcome, status] of [
+    ["payment_pending", "payment-pending"],
+    ["talk_now_open", "talk-now-open"],
+  ]) {
+    const named = harness({
+      createAnswer: { ...answer(outcome), requestId: OTHER_REFERRAL },
+    });
+    assert.deepEqual(
+      await createConsultationRequest(named.sources, form(valid)),
+      { status, requestId: OTHER_REFERRAL },
     );
   }
   // Malformed or repeated fields are refused before anything is read.
@@ -1556,7 +1577,14 @@ test("S6-11. the request routes are exactly the review page, the request page, t
     // returned with the Request's own page as its destination (the form
     // opens it with the App Router) instead of a redirect to it; the
     // provider's hosted page (another origin) stays a redirect.
-    'if (next.status === "redirect") {\n      redirect(next.url);\n    }\n    return Object.freeze({\n      ...state,\n      destination: requestPathFor(state.requestId),\n    });',
+    // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 9) re-pin:
+    // between the two, payments that could not open withdraw the new
+    // Request through the client's own withdrawal (its id only) and answer
+    // payments-unavailable.
+    'if (next.status === "redirect") {\n      redirect(next.url);\n    }',
+    'withdrawal.set("request", state.requestId);\n      const withdrawn = await withdrawConsultationRequest(\n        REQUEST_SOURCES,\n        withdrawal,\n      );',
+    'return Object.freeze({ status: "payments-unavailable" });',
+    "return Object.freeze({\n      ...state,\n      destination: requestPathFor(state.requestId),\n    });",
   ]) {
     assert.ok(codeOf(actions).includes(call), call);
   }

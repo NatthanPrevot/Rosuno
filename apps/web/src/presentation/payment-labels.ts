@@ -71,6 +71,10 @@ export type PaymentStatusInput = {
   readonly currency: string | null;
   // null: not known (the line is left out).
   readonly reviewOpen: boolean | null;
+  // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 6): the recorded
+  // authorization instant; null when no authorization was recorded (the
+  // release lines then never say a hold was released). Left out: unknown.
+  readonly authorizedAt?: string | null;
 };
 
 export const PAYMENT_REVIEW_LINE =
@@ -78,6 +82,11 @@ export const PAYMENT_REVIEW_LINE =
 export const HOLD_RELEASED_LINE =
   "Hold released. The card authorization was released.";
 export const HOLD_RELEASING_LINE = "Hold being released.";
+// DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 6; the reference
+// MAIN:799, SPEC:318): honest lines when no authorization was recorded.
+export const RELEASE_UNCONFIRMED_LINE =
+  "We couldn’t confirm your payment’s status with your bank yet; if a hold was placed, we’ll release it and let you know.";
+export const NO_AUTHORIZATION_LINE = "No authorization was approved.";
 export const REFUND_IN_PROGRESS_LINE = "Refund in progress.";
 
 export function paymentStatusLines(
@@ -97,7 +106,13 @@ export function paymentStatusLines(
   } else if (input.state === "authorization_released") {
     lines.push(HOLD_RELEASED_LINE);
   } else if (input.state === "release_pending") {
-    lines.push(HOLD_RELEASING_LINE);
+    lines.push(
+      input.authorizedAt === null
+        ? RELEASE_UNCONFIRMED_LINE
+        : HOLD_RELEASING_LINE,
+    );
+  } else if (input.state === "cancelled" && input.authorizedAt === null) {
+    lines.push(NO_AUTHORIZATION_LINE);
   }
   return Object.freeze(lines);
 }

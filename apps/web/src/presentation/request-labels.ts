@@ -214,6 +214,20 @@ export const YOUR_MESSAGE = "Your message";
 export const EXPIRED_NOTE =
   "This request has expired. Its price cannot be used again. To try again, select an attorney again from your legal matter.";
 
+// DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 6; the reference
+// MAIN:804): a Request that ended before it reached the attorney is "not
+// sent", never "expired" as if the attorney had not responded. Unpaid: the
+// payment was not confirmed in time; paid: the attorney could no longer take
+// it in time when the payment was confirmed (its authorization is released).
+export const NOT_SENT_LABEL: {
+  readonly label: string;
+  readonly tone: Tone;
+} = Object.freeze({ label: "Not sent", tone: "warning" });
+export const NOT_SENT_UNPAID_NOTE =
+  "We couldn’t confirm your payment, so the request wasn’t sent. If a hold appears, we’ll release it and let you know.";
+export const NOT_SENT_PAID_NOTE =
+  "The attorney could no longer take your request in time when your payment was confirmed, so it wasn’t sent. We’re releasing the hold on your payment and will let you know.";
+
 // MVP-001 S8: the attorney's decision as the client sees it. No attorney
 // contact detail is shown; after a decline Rosuno names no other attorney.
 export const COULD_NOT_PROCEED_LABEL: {
@@ -274,6 +288,9 @@ export function requestMessage(state: RequestActionState): {
   readonly tone: Tone;
   readonly title: string;
   readonly body: string;
+  // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC items 3 and 4): the
+  // client's own Request the refusal names.
+  readonly link?: { readonly href: string; readonly label: string };
 } | null {
   switch (state.status) {
     case "idle":
@@ -369,6 +386,44 @@ export function requestMessage(state: RequestActionState): {
         tone: "warning",
         title: "This attorney cannot take another request now",
         body: "This attorney has the most pending requests allowed. Nothing was requested. Try again later.",
+      };
+    // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 3): one unpaid
+    // reservation per client.
+    case "payment-pending":
+      return {
+        tone: "warning",
+        title: "You have a request waiting for payment",
+        body: "Finish paying for that request or withdraw it before you send another. Nothing was sent.",
+        link: {
+          href: `/client/requests/${state.requestId}`,
+          label: "Open that request",
+        },
+      };
+    // CORRECTIONS-SPEC item 4: one open Talk Now per client.
+    case "talk-now-open":
+      return {
+        tone: "warning",
+        title: "You already have a Talk Now request open",
+        body: "You can have one Talk Now request or consultation at a time. Nothing was sent.",
+        link: {
+          href: `/client/requests/${state.requestId}`,
+          label: "Open that request",
+        },
+      };
+    // CORRECTIONS-SPEC item 12: the client's own time overlaps.
+    case "client-overlap":
+      return {
+        tone: "warning",
+        title: "You already have something booked at this time",
+        body: "This time overlaps a consultation you have booked or a time held for another of your requests. Nothing was sent. Choose another time.",
+      };
+    // CORRECTIONS-SPEC item 9: the payment step could not open at Send; the
+    // new Request was withdrawn.
+    case "payments-unavailable":
+      return {
+        tone: "warning",
+        title: "Payments are temporarily unavailable",
+        body: "Try again shortly. Nothing was sent.",
       };
     case "outcome-unknown":
       return {
