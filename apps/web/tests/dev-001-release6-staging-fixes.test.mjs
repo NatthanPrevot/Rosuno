@@ -1077,3 +1077,21 @@ test("F16. a Request that expired, was withdrawn or could not go ahead says so i
     assert.ok(page.indexOf(title, at) > at, reason);
   }
 });
+
+// --- F14 ---------------------------------------------------------------------
+
+test("F14. the Overview's large consultation time wraps up to 1100 px, so it never widens the page beside the photo and the actions", () => {
+  const css = read("app/styles/client.css");
+  const at = css.indexOf("@media (max-width: 1100px) {");
+  assert.ok(at >= 0);
+  const block = css.slice(at, css.indexOf("\n}\n", at));
+  assert.match(
+    block,
+    /\.cx \.cx-next \.cx-when \.nw \{\n {4}white-space: normal;\n {2}\}/,
+  );
+  assert.ok(
+    read("app/client/page.tsx").includes(
+      '<p className="cx-when">\n            <span className="nw">',
+    ),
+  );
+});
