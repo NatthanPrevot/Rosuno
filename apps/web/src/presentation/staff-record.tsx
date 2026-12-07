@@ -18,6 +18,7 @@ import type { ReactNode } from "react";
 import { AppLink } from "./app-link.tsx";
 import type { Tone } from "./design-system.tsx";
 import { Pill } from "./staff-workspace.tsx";
+import { StrokeIcon } from "./stroke-icon.tsx";
 
 // The list and, when one is selected, the record beside it.
 export function RecordSplit({
@@ -82,19 +83,11 @@ export function RecordSide({
       ></AppLink>
       <section className="st-det st-det-side" aria-labelledby={titleId}>
         <AppLink className="st-link st-back st-dback" href={closeHref}>
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
+          <StrokeIcon
+            size={14}
             strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="m15 6-6 6 6 6" />
-          </svg>
+            shapes={[{ d: "m15 6-6 6 6 6" }]}
+          />
           {closeLabel}
         </AppLink>
         <div className="st-dh">
@@ -110,18 +103,12 @@ export function RecordSide({
             <span className="st-dref">{reference}</span>
           )}
           <AppLink className="st-x" href={closeHref} aria-label={closeLabel}>
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
+            <StrokeIcon
+              size={16}
               strokeWidth="2"
-              strokeLinecap="round"
-              aria-hidden="true"
-            >
-              <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
+              join={false}
+              shapes={[{ d: "M6 6l12 12M18 6L6 18" }]}
+            />
           </AppLink>
         </div>
         <h2 className="st-dt" id={titleId}>

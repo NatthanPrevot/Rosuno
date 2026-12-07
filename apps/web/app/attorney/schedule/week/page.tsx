@@ -85,6 +85,7 @@ import {
 import { WeekNowLine } from "../../../../src/presentation/week-now-line.tsx";
 import { NO_ENTRIES } from "../../../../src/presentation/workspace-labels.ts";
 import { requireSteppedUp } from "../../../account/gate.ts";
+import { StrokeIcon } from "../../../../src/presentation/stroke-icon.tsx";
 
 export const metadata: Metadata = {
   title: "Calendar",
@@ -180,19 +181,11 @@ function GateFrame({ children }: { readonly children: ReactNode }) {
 
 function Chevron({ back }: { readonly back: boolean }) {
   return (
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
+    <StrokeIcon
+      size={15}
       strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d={back ? "M15 6l-6 6 6 6" : "M9 6l6 6-6 6"} />
-    </svg>
+      shapes={[{ d: back ? "M15 6l-6 6 6 6" : "M9 6l6 6-6 6" }]}
+    />
   );
 }
 

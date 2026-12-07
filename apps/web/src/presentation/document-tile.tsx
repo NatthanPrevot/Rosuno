@@ -20,6 +20,7 @@
 // its own. The image is still loaded once, from the same address.
 
 import type { ReactNode } from "react";
+import { StrokeIcon } from "./stroke-icon.tsx";
 
 export const PREVIEW_IMAGE_TYPES = Object.freeze([
   "image/png",
@@ -77,21 +78,15 @@ export function documentPreviewOf(document: {
 
 function FileGlyph({ pdf }: { readonly pdf: boolean }) {
   return (
-    <svg
-      width="22"
-      height="22"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
+    <StrokeIcon
+      size={22}
       strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M6 3h8l4 4v14H6z" />
-      <path d="M14 3v4h4" />
-      {pdf ? <path d="M9 13h6M9 16.5h6" /> : <path d="M9 15l2-2 2 2 2-3" />}
-    </svg>
+      shapes={[
+        { d: "M6 3h8l4 4v14H6z" },
+        { d: "M14 3v4h4" },
+        { d: pdf ? "M9 13h6M9 16.5h6" : "M9 15l2-2 2 2 2-3" },
+      ]}
+    />
   );
 }
 

@@ -111,6 +111,7 @@ import {
   ZoneProvider,
   type WeeklyRow,
 } from "./forms.tsx";
+import { StrokeIcon } from "../../../src/presentation/stroke-icon.tsx";
 
 export const metadata: Metadata = {
   title: "Availability & pricing",
@@ -451,19 +452,11 @@ function MonthCell({
 
 function Chevron({ back }: { readonly back: boolean }) {
   return (
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
+    <StrokeIcon
+      size={15}
       strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d={back ? "M15 6l-6 6 6 6" : "M9 6l6 6-6 6"} />
-    </svg>
+      shapes={[{ d: back ? "M15 6l-6 6 6 6" : "M9 6l6 6-6 6" }]}
+    />
   );
 }
 
@@ -636,20 +629,12 @@ function WhyRows({
   return (
     <details className="aw-why">
       <summary className="w-disc xs">
-        <svg
+        <StrokeIcon
           className="w-chev"
-          width="13"
-          height="13"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
+          size={13}
           strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M6 9l6 6 6-6" />
-        </svg>
+          shapes={[{ d: "M6 9l6 6 6-6" }]}
+        />
         Why these hours?
       </summary>
       <div className="w-why">

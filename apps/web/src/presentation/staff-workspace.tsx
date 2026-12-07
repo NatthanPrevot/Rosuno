@@ -21,6 +21,7 @@ import type { ReactNode } from "react";
 import type { StaffSurface } from "../application/staff-configuration.ts";
 import { AppLink } from "./app-link.tsx";
 import type { Tone } from "./design-system.tsx";
+import { StrokeIcon } from "./stroke-icon.tsx";
 
 // ---------------------------------------------------------------------------
 // Destinations
@@ -477,21 +478,7 @@ export function destinationOfPath(path: string): StaffDestination | null {
 }
 
 function Glyph({ path }: { readonly path: string }) {
-  return (
-    <svg
-      width="17"
-      height="17"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d={path} />
-    </svg>
-  );
+  return <StrokeIcon size={17} strokeWidth="1.8" shapes={[{ d: path }]} />;
 }
 
 // The sidebar's grouped destinations: only those the caller holds, the
@@ -616,18 +603,14 @@ export function StaffShell({
               <div className="st-whow">
                 <AppLink className="st-who" href="/account/security">
                   <span className="st-av" aria-hidden="true">
-                    <svg
-                      width="15"
-                      height="15"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
+                    <StrokeIcon
+                      size={15}
                       strokeWidth="1.9"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M7 11V8a5 5 0 0 1 10 0v3M5.5 11h13v9.5h-13z" />
-                    </svg>
+                      hidden={false}
+                      shapes={[
+                        { d: "M7 11V8a5 5 0 0 1 10 0v3M5.5 11h13v9.5h-13z" },
+                      ]}
+                    />
                   </span>
                   <span className="st-whot">
                     <b>Account security</b>
@@ -1111,19 +1094,11 @@ export function RecordPanel({
   return (
     <div className="st-recpage">
       <AppLink className="st-link st-back" href={back.href}>
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
+        <StrokeIcon
+          size={14}
           strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="m15 6-6 6 6 6" />
-        </svg>
+          shapes={[{ d: "m15 6-6 6 6 6" }]}
+        />
         {back.label}
       </AppLink>
       <section className="st-det st-det-page" aria-labelledby={titleId}>
@@ -1308,19 +1283,13 @@ export function NotAvailableYet({
           <div className="st-actb">
             {what.map((label) => (
               <span key={label} className="st-act">
-                <svg
-                  width="12"
-                  height="12"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
+                <StrokeIcon
+                  size={12}
                   strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M7 11V8a5 5 0 0 1 10 0v3M5.5 11h13v9.5h-13z" />
-                </svg>
+                  shapes={[
+                    { d: "M7 11V8a5 5 0 0 1 10 0v3M5.5 11h13v9.5h-13z" },
+                  ]}
+                />
                 {label}
               </span>
             ))}

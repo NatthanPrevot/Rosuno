@@ -35,6 +35,7 @@ import type {
 } from "../application/participant-workspaces.ts";
 import { AppLink, ShellFrame } from "./app-link.tsx";
 import type { Tone } from "./design-system.tsx";
+import { StrokeIcon, type StrokeShape } from "./stroke-icon.tsx";
 
 export type AttorneySection =
   | "dashboard"
@@ -208,46 +209,33 @@ export const SETTINGS_PAGES: readonly AttorneyPageLink[] = Object.freeze([
 ]);
 
 // The design's section glyphs (outline, 24 by 24, current color).
+// DEV-001 release 6 staging fixes (r6fix-2): drawn by StrokeIcon, so no part
+// of the glyph is streamed on its own (no inline style the policy blocks).
+const SECTION_SHAPES: Readonly<
+  Record<AttorneySection, readonly StrokeShape[]>
+> = Object.freeze({
+  dashboard: [{ d: "M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z" }],
+  requests: [{ d: "M4 13l2-8h12l2 8M4 13v6h16v-6M4 13h5l1 2h4l1-2h5" }],
+  calendar: [{ d: "M4 5h16v15H4zM4 10h16M9 3v4M15 3v4" }],
+  consultations: [{ d: "M5 4h11l3 3v13H5zM9 10h6M9 14h6" }],
+  messages: [{ d: "M4 5h16v11H8l-4 4z" }],
+  availability: [{ d: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2" }],
+  profile: [{ d: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21a8 8 0 0 1 16 0" }],
+  earnings: [{ d: "M4 19h16M7 16V9M12 16V5M17 16v-4" }],
+  compliance: [
+    { d: "M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6zM9 12l2 2 4-4" },
+  ],
+  settings: [
+    { d: "M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12" },
+    { cx: 16, cy: 7, r: 2 },
+    { cx: 10, cy: 12, r: 2 },
+    { cx: 18, cy: 17, r: 2 },
+  ],
+});
+
 function SectionIcon({ section }: { readonly section: AttorneySection }) {
   return (
-    <svg
-      width="17"
-      height="17"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {section === "dashboard" ? (
-        <path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z" />
-      ) : section === "requests" ? (
-        <path d="M4 13l2-8h12l2 8M4 13v6h16v-6M4 13h5l1 2h4l1-2h5" />
-      ) : section === "calendar" ? (
-        <path d="M4 5h16v15H4zM4 10h16M9 3v4M15 3v4" />
-      ) : section === "consultations" ? (
-        <path d="M5 4h11l3 3v13H5zM9 10h6M9 14h6" />
-      ) : section === "messages" ? (
-        <path d="M4 5h16v11H8l-4 4z" />
-      ) : section === "availability" ? (
-        <path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2" />
-      ) : section === "profile" ? (
-        <path d="M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21a8 8 0 0 1 16 0" />
-      ) : section === "earnings" ? (
-        <path d="M4 19h16M7 16V9M12 16V5M17 16v-4" />
-      ) : section === "compliance" ? (
-        <path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6zM9 12l2 2 4-4" />
-      ) : (
-        <>
-          <path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12" />
-          <circle cx="16" cy="7" r="2" />
-          <circle cx="10" cy="12" r="2" />
-          <circle cx="18" cy="17" r="2" />
-        </>
-      )}
-    </svg>
+    <StrokeIcon size={17} strokeWidth="1.7" shapes={SECTION_SHAPES[section]} />
   );
 }
 
@@ -881,27 +869,25 @@ export function ModalityTile({
       className={`ini${urgent ? " u" : ""}${large ? " w-ini-lg" : ""}`}
       aria-hidden="true"
     >
-      <svg
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
+      <StrokeIcon
+        size={16}
         strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        {audio ? (
-          <path d="M5.6 3.5h2.9l1.6 4.1-2.1 1.3a11.2 11.2 0 0 0 7.1 7.1l1.3-2.1 4.1 1.6v2.9a2 2 0 0 1-2.2 2A16.6 16.6 0 0 1 3.6 5.7a2 2 0 0 1 2-2.2z" />
-        ) : video ? (
-          <>
-            <rect x="3" y="6" width="13" height="12" rx="2.5" />
-            <path d="m16 10 5-3v10l-5-3" />
-          </>
-        ) : (
-          <circle cx="12" cy="12" r="4" />
-        )}
-      </svg>
+        hidden={false}
+        shapes={
+          audio
+            ? [
+                {
+                  d: "M5.6 3.5h2.9l1.6 4.1-2.1 1.3a11.2 11.2 0 0 0 7.1 7.1l1.3-2.1 4.1 1.6v2.9a2 2 0 0 1-2.2 2A16.6 16.6 0 0 1 3.6 5.7a2 2 0 0 1 2-2.2z",
+                },
+              ]
+            : video
+              ? [
+                  { x: 3, y: 6, width: 13, height: 12, rx: 2.5 },
+                  { d: "m16 10 5-3v10l-5-3" },
+                ]
+              : [{ cx: 12, cy: 12, r: 4 }]
+        }
+      />
     </span>
   );
 }
@@ -909,20 +895,12 @@ export function ModalityTile({
 // The design's chevron on a row that opens its own page.
 export function RowChevron() {
   return (
-    <svg
+    <StrokeIcon
       className="w-chev aw-go"
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
+      size={16}
       strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="m9 6 6 6-6 6" />
-    </svg>
+      shapes={[{ d: "m9 6 6 6-6 6" }]}
+    />
   );
 }
 
@@ -1211,20 +1189,12 @@ export function ExpandGroup({
           {note === undefined ? null : <span className="xs muted">{note}</span>}
         </span>
         {summary}
-        <svg
+        <StrokeIcon
           className="w-chev"
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
+          size={16}
           strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M6 9.5l6 6 6-6" />
-        </svg>
+          shapes={[{ d: "M6 9.5l6 6 6-6" }]}
+        />
       </summary>
       <div className="w-crib">{children}</div>
     </details>

@@ -148,6 +148,7 @@ import {
   RequestDraft,
   RequestMessageField,
 } from "./forms.tsx";
+import { StrokeIcon } from "../../../../src/presentation/stroke-icon.tsx";
 
 export const metadata: Metadata = {
   title: "Request a consultation",
@@ -268,58 +269,35 @@ function PriceRow({
 
 function BackIcon() {
   return (
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
+    <StrokeIcon
+      size={15}
       strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M19 12H5M11 6l-6 6 6 6" />
-    </svg>
+      shapes={[{ d: "M19 12H5M11 6l-6 6 6 6" }]}
+    />
   );
 }
 
 function AlertIcon() {
   return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
+    <StrokeIcon
+      size={16}
       strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 8v5M12 16h.01" />
-    </svg>
+      shapes={[{ cx: 12, cy: 12, r: 9 }, { d: "M12 8v5M12 16h.01" }]}
+    />
   );
 }
 
 function PayStepIcon() {
   return (
-    <svg
+    <StrokeIcon
       className="rz-rq-payicon"
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
+      size={15}
       strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="3" y="6" width="18" height="13" rx="2.5" />
-      <path d="M3 10h18" />
-    </svg>
+      shapes={[
+        { x: 3, y: 6, width: 18, height: 13, rx: 2.5 },
+        { d: "M3 10h18" },
+      ]}
+    />
   );
 }
 

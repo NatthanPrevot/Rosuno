@@ -36,7 +36,7 @@ import { createClientPrincipalSource } from "../src/infrastructure/identity/clie
 import { createSupabaseServerSessionSource } from "../src/infrastructure/identity/server-session-source.ts";
 // DEV-001 pass 7: each page names its own route to the step-up gate.
 import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
-import { writeAppLink } from "./app-link-fixture.mjs";
+import { writeAppLink, writeStrokeIcon } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 
@@ -1292,6 +1292,9 @@ async function buildPageHarness() {
   write("gate.mjs", GATE_STUB);
   // DEV-001 release 6 (pass 17a): the first-party link, linked as written.
   const appLink = writeAppLink(directory);
+  // DEV-001 release 6 staging fixes (r6fix-2): the line icon, linked as
+  // written.
+  const strokeIcon = writeStrokeIcon(directory);
   write(
     "design-system.mjs",
     relink(
@@ -1307,7 +1310,11 @@ async function buildPageHarness() {
         read("src/presentation/attorney-workspace.tsx"),
         "attorney-workspace.tsx",
       ),
-      { "react/jsx-runtime": jsxRuntime, "./app-link.tsx": appLink },
+      {
+        "react/jsx-runtime": jsxRuntime,
+        "./app-link.tsx": appLink,
+        "./stroke-icon.tsx": strokeIcon,
+      },
     ),
   );
   write(

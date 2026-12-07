@@ -39,7 +39,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 
-import { appLinkNavigation, writeAppLink } from "./app-link-fixture.mjs";
+import {
+  appLinkNavigation,
+  writeAppLink,
+  writeStrokeIcon,
+} from "./app-link-fixture.mjs";
 import {
   bookingChoiceFrom,
   intakeChoiceOf,
@@ -94,6 +98,9 @@ const react = import.meta.resolve("react");
 const jsxRuntime = import.meta.resolve("react/jsx-runtime");
 const appLink = writeAppLink(directory);
 const navigation = appLinkNavigation(directory);
+// DEV-001 release 6 staging fixes (r6fix-2): the line icon, linked as
+// written.
+const strokeIcon = writeStrokeIcon(directory);
 const source = (path) => new URL(path, appRoot).href;
 const localTimeUrl = transpiled(
   "src/presentation/local-time.tsx",
@@ -143,6 +150,7 @@ const accountUrl = transpiled(
     "./client-navigation-count.tsx": countUrl,
     "./local-time.tsx": localTimeUrl,
     "./request-labels.ts": source("src/presentation/request-labels.ts"),
+    "./stroke-icon.tsx": strokeIcon,
     "react/jsx-runtime": jsxRuntime,
   },
 );

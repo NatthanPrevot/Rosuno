@@ -84,7 +84,7 @@ import * as privacyLabels from "../src/presentation/privacy-labels.ts";
 import * as labels from "../src/presentation/workspace-labels.ts";
 // DEV-001 pass 7: each page names its own route to the step-up gate.
 import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
-import { writeAppLink } from "./app-link-fixture.mjs";
+import { writeAppLink, writeStrokeIcon } from "./app-link-fixture.mjs";
 import { withoutLoadingBoundaries } from "./loading-boundaries.mjs";
 
 const appRoot = new URL("../", import.meta.url);
@@ -1966,6 +1966,8 @@ test("S11C-18 (DEV-001) the owner's UI/UX design's workspace reads on the pages:
   // pending chip, whose count only the client layout's open-requests read
   // provides.
   // DEV-001 release 6 (pass 17a): and the interface's one first-party link.
+  // DEV-001 release 6 staging fixes (r6fix-2): and the line icon (display
+  // only: fixed shapes).
   assert.deepEqual(importsOf(accountSource), [
     "react",
     "../application/participant-workspaces.ts",
@@ -1974,6 +1976,7 @@ test("S11C-18 (DEV-001) the owner's UI/UX design's workspace reads on the pages:
     "./design-system.tsx",
     "./local-time.tsx",
     "./request-labels.ts",
+    "./stroke-icon.tsx",
   ]);
   assert.match(
     account,
@@ -2246,12 +2249,18 @@ test("S11C-19 (DEV-001) rendered: the client's open Requests read through the us
       // DEV-001 release 6 (pass 17a): the first-party link, linked as
       // written (./app-link-fixture.mjs).
       "./app-link.tsx": writeAppLink(renderDirectory),
+      // DEV-001 release 6 staging fixes (r6fix-2): the line icon, linked as
+      // written.
+      "./stroke-icon.tsx": writeStrokeIcon(renderDirectory),
     },
   );
   const shell = await presentationModule(
     "src/presentation/attorney-workspace.tsx",
     // DEV-001 release 6 (pass 17a): and the first-party link.
-    { "./app-link.tsx": writeAppLink(renderDirectory) },
+    {
+      "./app-link.tsx": writeAppLink(renderDirectory),
+      "./stroke-icon.tsx": writeStrokeIcon(renderDirectory),
+    },
   );
   assert.deepEqual(Object.keys(requestRow()), [...CLIENT_REQUEST_COLUMNS]);
 

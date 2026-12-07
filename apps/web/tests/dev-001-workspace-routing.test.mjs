@@ -48,7 +48,7 @@ import {
 import { createAccountStandingReads } from "../src/infrastructure/identity/account-standing-source.ts";
 // DEV-001 pass 7: each page names its own route to the step-up gate.
 import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
-import { writeAppLink } from "./app-link-fixture.mjs";
+import { writeAppLink, writeStrokeIcon } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 
@@ -1374,16 +1374,24 @@ export async function attorneyTwoStepState() {
 );
 // DEV-001 release 6 (pass 17a): and the first-party link they render.
 const statusAppLink = writeAppLink(statusDirectory);
-for (const [name, path] of [
-  ["design-system.mjs", "src/presentation/design-system.tsx"],
-  ["attorney-workspace.mjs", "src/presentation/attorney-workspace.tsx"],
-  ["applicant-frame.mjs", "src/presentation/applicant-frame.tsx"],
+// DEV-001 release 6 staging fixes (r6fix-2): and the line icon the attorney
+// workspace draws.
+const statusStrokeIcon = writeStrokeIcon(statusDirectory);
+for (const [name, path, more] of [
+  ["design-system.mjs", "src/presentation/design-system.tsx", {}],
+  [
+    "attorney-workspace.mjs",
+    "src/presentation/attorney-workspace.tsx",
+    { "./stroke-icon.tsx": statusStrokeIcon },
+  ],
+  ["applicant-frame.mjs", "src/presentation/applicant-frame.tsx", {}],
 ]) {
   statusWrite(
     name,
     relink(transpile(read(path), path), {
       "react/jsx-runtime": jsxRuntime,
       "./app-link.tsx": statusAppLink,
+      ...more,
     }),
   );
 }

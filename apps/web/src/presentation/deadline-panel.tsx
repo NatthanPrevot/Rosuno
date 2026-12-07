@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 
 import { ServerCountdown, type CountdownFormat } from "./countdown.tsx";
 import { LocalTime } from "./local-time.tsx";
+import { StrokeIcon } from "./stroke-icon.tsx";
 
 export type DeadlineTone = "info" | "late" | "act";
 
@@ -97,19 +98,11 @@ export function DeadlinePanel({
       )}
       {flag === undefined || flag === null ? null : (
         <p className="cux-dl-flag">
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
+          <StrokeIcon
+            size={14}
             strokeWidth="1.9"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M5 21V4.5M5 4.5h11l-2 4 2 4H5" />
-          </svg>
+            shapes={[{ d: "M5 21V4.5M5 4.5h11l-2 4 2 4H5" }]}
+          />
           <span>{flag}</span>
         </p>
       )}

@@ -31,7 +31,11 @@ import {
   createWorld,
   staffSources,
 } from "./m4-fixtures.mjs";
-import { appLinkNavigation, writeAppLink } from "./app-link-fixture.mjs";
+import {
+  appLinkNavigation,
+  writeAppLink,
+  writeStrokeIcon,
+} from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -129,6 +133,9 @@ write("staff-gate.mjs", gateFor("staff"));
 // DEV-001 release 6 (pass 17a): the interface's first-party link, linked as
 // written (./app-link-fixture.mjs).
 const appLink = writeAppLink(directory);
+// DEV-001 release 6 staging fixes (r6fix-2): the line icon, linked as
+// written.
+const strokeIcon = writeStrokeIcon(directory);
 write(
   "design-system.mjs",
   relink(transpile(read("src/presentation/design-system.tsx"), "design.tsx"), {
@@ -232,7 +239,7 @@ write(
   "document-tile.mjs",
   relink(
     transpile(read("src/presentation/document-tile.tsx"), "document-tile.tsx"),
-    { "react/jsx-runtime": jsxRuntime },
+    { "react/jsx-runtime": jsxRuntime, "./stroke-icon.tsx": strokeIcon },
   ),
 );
 write(
@@ -335,7 +342,11 @@ write(
       read("src/presentation/attorney-workspace.tsx"),
       "attorney-workspace.tsx",
     ),
-    { "react/jsx-runtime": jsxRuntime, "./app-link.tsx": appLink },
+    {
+      "react/jsx-runtime": jsxRuntime,
+      "./app-link.tsx": appLink,
+      "./stroke-icon.tsx": strokeIcon,
+    },
   ),
 );
 // DEV-001 release 4 (UX plan WP2): the practice areas forms and cards, with
@@ -598,7 +609,11 @@ write(
       read("src/presentation/staff-workspace.tsx"),
       "staff-workspace.tsx",
     ),
-    { "react/jsx-runtime": jsxRuntime, "./app-link.tsx": appLink },
+    {
+      "react/jsx-runtime": jsxRuntime,
+      "./app-link.tsx": appLink,
+      "./stroke-icon.tsx": strokeIcon,
+    },
   ),
 );
 // DEV-001 release 4 (pass 15a): the shared presentation the staff record
@@ -651,6 +666,7 @@ write(
       "react/jsx-runtime": jsxRuntime,
       "./app-link.tsx": appLink,
       "./staff-workspace.tsx": target("staff-workspace.mjs"),
+      "./stroke-icon.tsx": strokeIcon,
     },
   ),
 );
@@ -803,6 +819,7 @@ write(
     "../../../src/presentation/local-time.tsx": target("local-time.mjs"),
     "../../account/gate.ts": target("staff-gate.mjs"),
     "./record.tsx": target("staff-record-panel.mjs"),
+    "../../../src/presentation/stroke-icon.tsx": strokeIcon,
   }),
 );
 write(
