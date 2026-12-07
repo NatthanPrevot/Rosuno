@@ -624,6 +624,10 @@ export type CardDetails = {
   // offered in the jurisdiction, each with the specializations held (the
   // card's focus line), by name; empty when none.
   readonly focus: readonly CardFocus[];
+  // DEV-001 release 6 staging fixes (P4 4.3): for an attorney available
+  // now, the Talk Now lengths (public_attorney_talk_now_lengths); null when
+  // not available now or not read.
+  readonly talkLengths?: readonly TalkLength[] | null;
 };
 
 export type CardFocus = {
@@ -908,6 +912,43 @@ async function cardDetailsOf(
       }),
     ]),
   );
+}
+
+// DEV-001 release 6 staging fixes (P4 4.3): the card facts of each attorney
+// available now with their Talk Now lengths (one public read each, in
+// parallel); a length read that fails leaves that card's lengths unread
+// (null), never invented.
+async function withTalkLengths(
+  reads: DiscoveryReads,
+  jurisdictionId: string,
+  entries: readonly {
+    readonly attorneyId: string;
+    readonly availableNow: boolean;
+  }[],
+  details: ReadonlyMap<string, CardDetails>,
+): Promise<ReadonlyMap<string, CardDetails>> {
+  const now = entries.filter(
+    (entry) => entry.availableNow && details.has(entry.attorneyId),
+  );
+  if (now.length === 0 || reads.talkNowLengths === undefined) {
+    return details;
+  }
+  const read = await Promise.all(
+    now.map((entry) =>
+      talkLengthsOf(reads, entry.attorneyId, jurisdictionId).catch(() => null),
+    ),
+  );
+  const merged = new Map(details);
+  now.forEach((entry, index) => {
+    const card = details.get(entry.attorneyId);
+    if (card !== undefined) {
+      merged.set(
+        entry.attorneyId,
+        Object.freeze({ ...card, talkLengths: read[index] }),
+      );
+    }
+  });
+  return merged;
 }
 
 function readCardRating(
@@ -1344,10 +1385,15 @@ export async function resolveDirectory(
         nextPage: more ? query.page + 1 : null,
       }),
       options,
-      details: await cardDetailsOf(
+      details: await withTalkLengths(
         reads,
         jurisdictionId,
-        entries.map((entry) => entry.attorneyId),
+        entries,
+        await cardDetailsOf(
+          reads,
+          jurisdictionId,
+          entries.map((entry) => entry.attorneyId),
+        ),
       ),
       ratings: await cardRatingsOf(
         reads,
