@@ -201,6 +201,10 @@ const SLOT_PROBLEMS = Object.freeze([
   "hold_conflict",
 ]);
 
+// DEV-001 release 6 staging fixes (D-B): the problem request_create reports
+// for a legal matter outside the attorney's approved practice areas there.
+const MATTER_MISMATCH_PROBLEM = "practice_area_mismatch";
+
 // The most options and attempts the database answers. DEV-001 release 6
 // (pass 17b; hosted E2E r119 D1): the Review no longer lists the first 20
 // start times of request_slot_starts; it checks exactly the start chosen.
@@ -1072,6 +1076,9 @@ export type RequestActionState =
   // is no longer the price; nothing was sent.
   | { readonly status: "price-changed" }
   | { readonly status: "not-available" }
+  // DEV-001 release 6 staging fixes (D-B): the legal matter is not in a
+  // practice area the attorney is approved for here; nothing was sent.
+  | { readonly status: "matter-mismatch" }
   | { readonly status: "option-unavailable" }
   | { readonly status: "pricing-unavailable" }
   | { readonly status: "configuration-unavailable" }
@@ -1333,7 +1340,9 @@ export async function createConsultationRequest(
       case "not_available":
         return answer.problem !== null && SLOT_PROBLEMS.includes(answer.problem)
           ? STATE("slot-unavailable")
-          : STATE("not-available");
+          : answer.problem === MATTER_MISMATCH_PROBLEM
+            ? STATE("matter-mismatch")
+            : STATE("not-available");
       case "too_late":
         return STATE("slot-unavailable");
       case "price_unavailable":

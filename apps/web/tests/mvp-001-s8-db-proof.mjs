@@ -71,6 +71,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSql } from "./booking-matter-fixture.mjs";
 
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
@@ -904,6 +905,7 @@ function ownerReferral({ client, lawyer, jurisdiction, requestPath }) {
   sql(
     `begin;
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${client.intake}', '${lawyer.profile}', '${jurisdiction}', ${ordinal}, 'client_selected');
+     ${bookingMatterSql(client.intake, lawyer.profile, jurisdiction)}
      insert into public.eligibility_evaluations (id, attorney_id, jurisdiction_id, context_type, context_id, evaluated_at, policy_references, result, factor_results, evidence_references, as_of) values ('${evaluation}', '${lawyer.profile}', '${jurisdiction}', 'jurisdiction', null, now(), '[]'::jsonb, 'eligible', '[]'::jsonb, '{}'::jsonb, now());
      insert into public.referral_eligible_pool_entries (referral_id, attorney_id, eligibility_evaluation_id, eligible_as_of) values ('${referral}', '${lawyer.profile}', '${evaluation}', now());
      insert into public.referral_presentations (referral_id, attorney_id, display_position, client_filter_context, narrowing_actor, shown_at) values ('${referral}', '${lawyer.profile}', 1, null, 'platform', now());
@@ -3439,6 +3441,7 @@ function prodAwaitingRequest(jurisdiction) {
      insert into public.intakes (id, client_id, state) values ('${intake}', '${clientProfile}', 'submitted');
      begin;
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${intake}', '${prod.attorney.profile}', '${jurisdiction.id}', 1, 'client_selected');
+     ${bookingMatterSql(intake, prod.attorney.profile, jurisdiction.id)}
      insert into public.eligibility_evaluations (id, attorney_id, jurisdiction_id, context_type, context_id, evaluated_at, policy_references, result, factor_results, evidence_references, as_of) values ('${evaluation}', '${prod.attorney.profile}', '${jurisdiction.id}', 'jurisdiction', null, now(), '[]'::jsonb, 'eligible', '[]'::jsonb, '{}'::jsonb, now());
      insert into public.referral_eligible_pool_entries (referral_id, attorney_id, eligibility_evaluation_id, eligible_as_of) values ('${referral}', '${prod.attorney.profile}', '${evaluation}', now());
      insert into public.referral_presentations (referral_id, attorney_id, display_position, client_filter_context, narrowing_actor, shown_at) values ('${referral}', '${prod.attorney.profile}', 1, null, 'platform', now());

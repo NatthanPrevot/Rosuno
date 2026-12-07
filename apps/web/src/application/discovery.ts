@@ -234,6 +234,15 @@ export type DiscoveryReads = {
   readonly areaPresentations?: () => Promise<RowsResult>;
   // client_referrals(intake), the caller's own Intake only.
   readonly clientReferrals: (intakeId: string) => Promise<RowsResult>;
+  // DEV-001 release 6 staging fixes (D-B, the owner's decision: a booking
+  // needs a matching legal matter): client_booking_matter_matches(...), which
+  // of the caller's own open legal matters (1 to 50) are in a practice area
+  // the attorney is approved for in the jurisdiction now.
+  readonly bookingMatters?: (
+    attorneyId: string,
+    jurisdictionId: string,
+    intakeIds: readonly string[],
+  ) => Promise<RowsResult>;
   // deployment_environment_identity()
   readonly environmentIdentity: () => Promise<RowsResult>;
 };
@@ -1585,7 +1594,14 @@ export type SelectionView =
       // DEV-001 pass 10: the booking panel's choice, carried to Review.
       readonly choice: BookingChoice;
       readonly attorneyName: string;
+      // DEV-001 release 6 staging fixes (D-B): the client's open legal
+      // matters that can be booked with this attorney here (every open
+      // matter shown when that cannot be read: matterMatch "unknown"; the
+      // database refuses a matter that does not match either way), and how
+      // many open matters were left out because they do not match.
       readonly intakes: readonly SelectableIntake[];
+      readonly matterMatch: "known" | "unknown";
+      readonly unmatchedIntakes: number;
       // Whether the client has more Intakes than the newest page shown.
       readonly moreIntakes: boolean;
       // The directory page the selection came from.
@@ -1754,18 +1770,66 @@ export async function resolveSelection(
           practiceArea: intake.practiceArea,
         }),
       );
+    // DEV-001 release 6 staging fixes (D-B): only a matter in a practice
+    // area the attorney is approved for in this jurisdiction is offered.
+    const matching = await matchingIntakesOf(
+      reads,
+      selection,
+      intakes.map((intake) => intake.id),
+    );
+    const offered =
+      matching === null
+        ? intakes
+        : intakes.filter((intake) => matching.has(intake.id));
     return Object.freeze({
       status: "ready",
       selection,
       choice,
       attorneyName: profile.displayName,
-      intakes: Object.freeze(intakes),
+      intakes: Object.freeze(offered),
+      matterMatch: matching === null ? "unknown" : "known",
+      unmatchedIntakes: intakes.length - offered.length,
       moreIntakes: workspace.olderPage !== null,
       backHref: directoryPathFor(selection),
     });
   } catch {
     return UNAVAILABLE_VIEW;
   }
+}
+
+// DEV-001 release 6 staging fixes (D-B): the ids, among the given open
+// legal matters, that the database says can be booked with the selection's
+// attorney in its jurisdiction; null when that cannot be read (no port, a
+// failed read, or an answer naming any other id).
+async function matchingIntakesOf(
+  reads: DiscoveryReads,
+  selection: Selection,
+  intakeIds: readonly string[],
+): Promise<ReadonlySet<string> | null> {
+  if (intakeIds.length === 0) {
+    return new Set();
+  }
+  const read = reads.bookingMatters;
+  if (read === undefined) {
+    return null;
+  }
+  const rows = rowsOf(
+    await attempt(() =>
+      read(selection.attorneyId, selection.jurisdictionId, intakeIds),
+    ),
+  );
+  if (rows === null) {
+    return null;
+  }
+  const matching = new Set<string>();
+  for (const row of rows) {
+    const id = readExact(row, ["intake_id"])?.get("intake_id");
+    if (typeof id !== "string" || !intakeIds.includes(id)) {
+      return null;
+    }
+    matching.add(id);
+  }
+  return matching;
 }
 
 function refusalView(

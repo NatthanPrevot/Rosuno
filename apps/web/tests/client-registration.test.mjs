@@ -3614,6 +3614,9 @@ const DISCOVERY_RPCS = Object.freeze([
   // panel's start times (also the Review's, through this adapter's port).
   "public_directory_card_ratings",
   "public_attorney_booking_starts",
+  // DEV-001 release 6 staging fixes (D-B): which of the client's own open
+  // legal matters an attorney can be booked for.
+  "client_booking_matter_matches",
 ]);
 // MVP-001 S6: the consultation request adapter calls the database's own six
 // request reads (review, options, slot starts, quote preview, the client's

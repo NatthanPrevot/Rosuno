@@ -392,6 +392,27 @@ export function createDiscoveryReads(
                 }),
               )
             : UNREADABLE_ROWS,
+        // DEV-001 release 6 staging fixes (D-B): which of the caller's own
+        // open legal matters can be booked with the attorney there.
+        bookingMatters: async (
+          attorneyId: string,
+          jurisdictionId: string,
+          intakeIds: readonly string[],
+        ) =>
+          isId(attorneyId) &&
+          isId(jurisdictionId) &&
+          intakeIds.length >= 1 &&
+          intakeIds.length <= 50 &&
+          intakeIds.every(isId) &&
+          new Set(intakeIds).size === intakeIds.length
+            ? observedRead("client_booking_matter_matches", deadlineMs, () =>
+                client.rpc("client_booking_matter_matches", {
+                  p_attorney_id: attorneyId,
+                  p_jurisdiction_id: jurisdictionId,
+                  p_intake_ids: [...intakeIds],
+                }),
+              )
+            : UNREADABLE_ROWS,
         environmentIdentity: () =>
           observedRead("deployment_environment_identity", deadlineMs, () =>
             client.rpc("deployment_environment_identity"),

@@ -120,6 +120,10 @@ const NOTIFY = "20261220080000_dev_001_refund_notification.sql";
 const NOTIFY_SHA256 =
   "29d9b488554e76a801681582c508c3b6a14e9f14cdec81a7692930e96639f7eb";
 const NOTIFY_SEQUENCE = 130;
+const MATCH = "20261220090000_dev_001_booking_matter_match.sql";
+const MATCH_SHA256 =
+  "fa7c5ffbe08566090e8d02c1b7f79ba94ffe62ec200d36041a0ebd0de5c4b26c";
+const MATCH_SEQUENCE = 131;
 const BOOKING_DB = "rosuno_dev001_release6_staging_fixes_booking";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
 const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
@@ -1042,6 +1046,20 @@ function seedBooking() {
        values ('${profile}', '${session}', now(), now() + interval '2 hours');
      insert into public.attorney_consultation_offers (attorney_id, modality, duration_minutes, listed_price_minor, currency_code) values ('${profile}', 'synthetic_video', 30, 5000, 'XTS');`,
   );
+  // D-B: the attorney is approved for one practice area in both
+  // jurisdictions; another area is offered on Rosuno, not by this attorney.
+  booking.area = uid();
+  booking.otherArea = uid();
+  booking.questionSet = uid();
+  B(
+    `insert into public.practice_areas (id, code, name, active) values ('${booking.area}', 'SYN_DB_MATCH', 'Synthetic matched area', true), ('${booking.otherArea}', 'SYN_DB_OTHER', 'Synthetic other area', true);
+     insert into public.intake_question_sets (id, version_key, definition, published_at) values ('${booking.questionSet}', 'synthetic-db-v1', '{"schema": "synthetic"}'::jsonb, now() - interval '2 days');`,
+  );
+  for (const jurisdiction of Object.values(booking.J)) {
+    B(
+      `insert into public.practice_area_authorisations (attorney_id, jurisdiction_id, practice_area_id, status, requested_at, decided_at, effective_from) values ('${profile}', '${jurisdiction}', '${booking.area}', 'authorised', now() - interval '2 days', now() - interval '1 day', now() - interval '1 day');`,
+    );
+  }
   booking.attorney = profile;
   // Talk Now: the attorney's account and the session that turned it on.
   booking.attorneyAccount = account;
@@ -1081,8 +1099,10 @@ function soonSlot(offsetMinutes = 0) {
   return new Date(booking.base + offsetMinutes * 60000).toISOString();
 }
 
-// A real Request through request_create by a new client (committed).
-function bookingRequest(key, requestPath, slot = null) {
+// D-B: a new client with one submitted legal matter whose one saved version
+// names the practice area given (null: "not sure"; undefined: no saved
+// version at all).
+function bookingClient(area) {
   const account = bookingAccount();
   const client = uid();
   const intake = uid();
@@ -1090,17 +1110,32 @@ function bookingRequest(key, requestPath, slot = null) {
     `insert into public.client_profiles (id, user_id) values ('${client}', '${account.user}');
      insert into public.intakes (id, client_id, state) values ('${intake}', '${client}', 'submitted');`,
   );
-  const referral = bookingReferral(
-    { ...account, client, intake },
-    booking.J[key],
-    requestPath,
-  );
-  const line = as(
+  if (area !== undefined) {
+    B(
+      `insert into public.intake_revisions (intake_id, revision_number, question_set_id, practice_area_id, description, structured_answers)
+         values ('${intake}', 1, '${booking.questionSet}', ${lit(area)}, 'Synthetic description', '{}'::jsonb);`,
+    );
+  }
+  return { ...account, client, intake };
+}
+
+// request_create by the client for a new Referral (committed): its line.
+function requestLine(client, key, requestPath, slot = null) {
+  const referral = bookingReferral(client, booking.J[key], requestPath);
+  return as(
     "authenticated",
-    account.auth,
+    client.auth,
     `select outcome || '|' || coalesce(request_id::text, '') || '|' || coalesce(problem, '') from public.request_create(${lit(referral)}, ${lit(requestPath)}, 'synthetic_video', 30, ${slot === null ? "null" : `${lit(slot)}::timestamptz`}, null::text);`,
     { db: BOOKING_DB, commit: true },
   );
+}
+
+// A real Request through request_create by a new client (committed), with a
+// legal matter in the attorney's approved practice area.
+function bookingRequest(key, requestPath, slot = null) {
+  const client = bookingClient(booking.area);
+  const account = { auth: client.auth, user: client.user };
+  const line = requestLine(client, key, requestPath, slot);
   const [outcome, request] = line.split("|");
   assert.equal(outcome, "created", `request_create: ${line}`);
   return bookedBy(
@@ -1242,7 +1277,24 @@ function migrateBooking(files, own) {
         exceptions: exceptionsOfPayment(p),
       };
     }
+    if (file === MATCH) {
+      // D-B before the migration (the defect): a legal matter in a practice
+      // area the attorney is not approved for is booked.
+      booking.matchBefore = requestLine(
+        bookingClient(booking.otherArea),
+        "S",
+        "scheduled",
+        soonSlot(480),
+      ).split("|")[0];
+    }
     const notices = applyFile(file, BOOKING_DB);
+    if (file === MATCH) {
+      booking.match = {
+        notices,
+        registration: checkLaterRegistration(files, MATCH, MATCH_SEQUENCE),
+        sha256: sha256(fs.readFileSync(path.join(MIGRATIONS, MATCH))),
+      };
+    }
     if (file === NOTIFY) {
       booking.notify = {
         notices,
@@ -2411,13 +2463,26 @@ const refundNotices = (p) =>
 
 async function notifyChecks() {
   await check(
-    "MIG-8 the refund notification migration follows migration 129, its bytes are the pinned bytes, it is registered (sequence 130, depending on 129, the Program work item and decision, a valid lifecycle) and it applies without notices",
+    "MIG-8 the refund notification migration follows migration 129, its bytes are the pinned bytes, it is registered (sequence 130, depending on 129, the Program work item and decision, a valid lifecycle) and it applies without notices; notifications_type_v5_check replaces v4 and admits exactly the listed types, refund_confirmed among them",
     () => {
       const own = booking.notify;
       assert.ok(own, `${NOTIFY} was applied`);
       assert.equal(own.sha256, NOTIFY_SHA256);
       assert.equal(own.registration.sequence, NOTIFY_SEQUENCE);
       assert.deepEqual(own.notices, []);
+      // The v5 check replaces v4 and admits exactly the listed types.
+      const checks = B(
+        "select string_agg(conname, ',' order by conname) from pg_constraint where conrelid = 'public.notifications'::regclass and conname like 'notifications_type_v%_check';",
+      );
+      assert.equal(checks, "notifications_type_v5_check");
+      const admitted = B(
+        "select string_agg(t, ',' order by t) from unnest(public.notification_types()) as t where position(quote_literal(t) in (select pg_get_constraintdef(oid) from pg_constraint where conname = 'notifications_type_v5_check')) > 0;",
+      );
+      const listed = B(
+        "select string_agg(t, ',' order by t) from unnest(public.notification_types()) as t;",
+      );
+      assert.equal(admitted, listed);
+      assert.ok(listed.split(",").includes("refund_confirmed"));
       return own.registration;
     },
   );
@@ -2530,6 +2595,177 @@ async function notifyChecks() {
   );
 }
 
+// --- D-B: a booking needs a matching legal matter ---------------------------
+
+// A further saved version of the client's legal matter, naming the area.
+function reviseMatter(client, number, area) {
+  B(
+    `insert into public.intake_revisions (intake_id, revision_number, question_set_id, practice_area_id, description, structured_answers)
+       values ('${client.intake}', ${number}, '${booking.questionSet}', ${lit(area)}, 'Synthetic description ${number}', '{}'::jsonb);`,
+  );
+}
+
+const requestsOfIntake = (client) =>
+  B(
+    `select count(*) from public.consultation_requests where intake_id = '${client.intake}';`,
+  );
+
+const referralsOfIntake = (client) =>
+  B(
+    `select count(*) from public.referrals where intake_id = '${client.intake}';`,
+  );
+
+function referralLine(client, key, fn = "referral_create_filtered") {
+  const extra = fn === "referral_create_filtered" ? ", null, null, null" : "";
+  return as(
+    "authenticated",
+    client.auth,
+    `select outcome || '|' || coalesce(referral_id::text, '') from public.${fn}('${client.intake}', '${booking.attorney}', '${booking.J[key]}', null, 'scheduled', 'any', 1${extra});`,
+    { db: BOOKING_DB, commit: true },
+  );
+}
+
+async function matchChecks() {
+  await check(
+    "MIG-9 the booking matter migration follows migration 130, its bytes are the pinned bytes, it is registered (sequence 131, depending on 130, the Program work item and decision, a valid lifecycle) and it applies without notices; before it, a legal matter in a practice area the attorney is not approved for was booked (the defect)",
+    () => {
+      const own = booking.match;
+      assert.ok(own, `${MATCH} was applied`);
+      assert.equal(own.sha256, MATCH_SHA256);
+      assert.equal(own.registration.sequence, MATCH_SEQUENCE);
+      assert.deepEqual(own.notices, []);
+      assert.equal(booking.matchBefore, "created");
+      return { ...own.registration, before: booking.matchBefore };
+    },
+  );
+  await check(
+    "MAT-1 request_create refuses, with not_available and the problem practice_area_mismatch and nothing written, a legal matter whose latest saved version names a practice area the attorney is not approved for in the jurisdiction, names none (not sure), or that has no saved version, including one whose earlier version matched",
+    () => {
+      const other = bookingClient(booking.otherArea);
+      const unsure = bookingClient(null);
+      const unsaved = bookingClient(undefined);
+      const moved = bookingClient(booking.area);
+      reviseMatter(moved, 2, booking.otherArea);
+      const lines = {
+        other: requestLine(other, "S", "instant"),
+        unsure: requestLine(unsure, "H", "instant"),
+        unsaved: requestLine(unsaved, "S", "scheduled", soonSlot(600)),
+        moved: requestLine(moved, "H", "scheduled", soonSlot(660)),
+      };
+      for (const [name, line] of Object.entries(lines)) {
+        assert.equal(line, "not_available||practice_area_mismatch", name);
+      }
+      for (const client of [other, unsure, unsaved, moved]) {
+        assert.equal(requestsOfIntake(client), "0");
+      }
+      assert.equal(
+        B(
+          `select count(*) from public.slot_holds as h join public.consultation_requests as r on r.id = h.consultation_request_id where r.intake_id in ('${unsaved.intake}', '${moved.intake}');`,
+        ),
+        "0",
+      );
+      return lines;
+    },
+  );
+  await check(
+    "MAT-2 request_create accepts a legal matter whose latest saved version names a practice area the attorney is approved for in the jurisdiction, including one whose earlier version did not match; every Request created after the migration (scheduled and Talk Now) had a matching matter",
+    () => {
+      const matched = bookingClient(booking.area);
+      const corrected = bookingClient(booking.otherArea);
+      reviseMatter(corrected, 2, booking.area);
+      const lines = {
+        matched: requestLine(matched, "S", "scheduled", soonSlot(720)).split(
+          "|",
+        )[0],
+        corrected: requestLine(
+          corrected,
+          "H",
+          "scheduled",
+          soonSlot(540),
+        ).split("|")[0],
+      };
+      assert.deepEqual(lines, { matched: "created", corrected: "created" });
+      assert.equal(requestsOfIntake(matched), "1");
+      assert.equal(requestsOfIntake(corrected), "1");
+      for (const request of Object.values(booking.requests.after)) {
+        assert.ok(request.id, "created after the migration");
+      }
+      return lines;
+    },
+  );
+  await check(
+    "MAT-3 referral_create_filtered and the legacy referral_create refuse, with not_available and no Referral written, a legal matter that does not match the attorney in the jurisdiction, and record one that does",
+    () => {
+      const other = bookingClient(booking.otherArea);
+      const unsure = bookingClient(null);
+      const matched = bookingClient(booking.area);
+      const refused = {
+        filtered: referralLine(other, "S"),
+        legacy: referralLine(other, "S", "referral_create"),
+        unsure: referralLine(unsure, "H"),
+      };
+      assert.deepEqual(refused, {
+        filtered: "not_available|",
+        legacy: "not_available|",
+        unsure: "not_available|",
+      });
+      assert.equal(referralsOfIntake(other), "0");
+      assert.equal(referralsOfIntake(unsure), "0");
+      const accepted = referralLine(matched, "S");
+      assert.match(accepted, /^created\|[0-9a-f-]{36}$/);
+      assert.equal(referralsOfIntake(matched), "1");
+      return { refused, accepted: accepted.split("|")[0] };
+    },
+  );
+  await check(
+    "MAT-4 client_booking_matter_matches answers, of the given ids (1 to 50), only the calling client's own open legal matters that match the attorney in the jurisdiction now; nothing for another client's, a closed or draft matter, an empty or oversized list, or anon; booking_matter_matches is executable by no API role",
+    () => {
+      const client = bookingClient(booking.area);
+      const second = uid();
+      const closed = uid();
+      const draft = uid();
+      const mismatched = uid();
+      B(
+        `insert into public.intakes (id, client_id, state) values ('${second}', '${client.client}', 'active'), ('${draft}', '${client.client}', 'draft'), ('${mismatched}', '${client.client}', 'submitted');
+         insert into public.intakes (id, client_id, state, closed_at) values ('${closed}', '${client.client}', 'closed', now());
+         insert into public.intake_revisions (intake_id, revision_number, question_set_id, practice_area_id, description, structured_answers) values
+           ('${second}', 1, '${booking.questionSet}', '${booking.area}', 'Synthetic', '{}'::jsonb),
+           ('${closed}', 1, '${booking.questionSet}', '${booking.area}', 'Synthetic', '{}'::jsonb),
+           ('${draft}', 1, '${booking.questionSet}', '${booking.area}', 'Synthetic', '{}'::jsonb),
+           ('${mismatched}', 1, '${booking.questionSet}', '${booking.otherArea}', 'Synthetic', '{}'::jsonb);`,
+      );
+      const stranger = bookingClient(booking.area);
+      const ids = [
+        client.intake,
+        second,
+        closed,
+        draft,
+        mismatched,
+        stranger.intake,
+      ];
+      const array = `array[${ids.map((id) => `'${id}'`).join(", ")}]::uuid[]`;
+      const ask = (who, list, key = "S") =>
+        as(
+          "authenticated",
+          who.auth,
+          `select count(*) || ':' || coalesce(string_agg(intake_id::text, ',' order by intake_id), '') from public.client_booking_matter_matches('${booking.attorney}', '${booking.J[key]}', ${list});`,
+          { db: BOOKING_DB },
+        );
+      const answered = ask(client, array);
+      assert.equal(answered, `2:${[client.intake, second].sort().join(",")}`);
+      assert.equal(ask(stranger, array), `1:${stranger.intake}`);
+      assert.equal(ask(client, "array[]::uuid[]"), "0:");
+      const oversized = `array[${Array.from({ length: 51 }, (_, k) => (k === 0 ? `'${client.intake}'` : `'${uid()}'`)).join(", ")}]::uuid[]`;
+      assert.equal(ask(client, oversized), "0:");
+      const grants = B(
+        `select has_function_privilege('authenticated', 'public.client_booking_matter_matches(uuid, uuid, uuid[])', 'execute') || '|' || has_function_privilege('anon', 'public.client_booking_matter_matches(uuid, uuid, uuid[])', 'execute') || '|' || has_function_privilege('service_role', 'public.client_booking_matter_matches(uuid, uuid, uuid[])', 'execute') || '|' || has_function_privilege('authenticated', 'public.booking_matter_matches(uuid, uuid, uuid, timestamptz)', 'execute') || '|' || has_function_privilege('anon', 'public.booking_matter_matches(uuid, uuid, uuid, timestamptz)', 'execute') || '|' || has_function_privilege('service_role', 'public.booking_matter_matches(uuid, uuid, uuid, timestamptz)', 'execute');`,
+      );
+      assert.equal(grants, "true|false|false|false|false|false");
+      return { answered: answered.split(":")[0], grants };
+    },
+  );
+}
+
 async function main() {
   try {
     startCluster();
@@ -2545,6 +2781,7 @@ async function main() {
     await talkChecks();
     await refundChecks();
     await notifyChecks();
+    await matchChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;

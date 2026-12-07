@@ -61,6 +61,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSql } from "./booking-matter-fixture.mjs";
 
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
@@ -773,6 +774,7 @@ function ownerReferral({ client, lawyer: who, jurisdiction, requestPath }) {
   sql(
     `begin;
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${client.intake}', '${who.profile}', '${jurisdiction}', ${ordinal}, 'client_selected');
+     ${bookingMatterSql(client.intake, who.profile, jurisdiction)}
      insert into public.eligibility_evaluations (id, attorney_id, jurisdiction_id, context_type, context_id, evaluated_at, policy_references, result, factor_results, evidence_references, as_of) values ('${evaluation}', '${who.profile}', '${jurisdiction}', 'jurisdiction', null, now(), '[]'::jsonb, 'eligible', '[]'::jsonb, '{}'::jsonb, now());
      insert into public.referral_eligible_pool_entries (referral_id, attorney_id, eligibility_evaluation_id, eligible_as_of) values ('${referral}', '${who.profile}', '${evaluation}', now());
      insert into public.referral_presentations (referral_id, attorney_id, display_position, client_filter_context, narrowing_actor, shown_at) values ('${referral}', '${who.profile}', 1, null, 'platform', now());
@@ -1538,10 +1540,6 @@ async function e2Checks() {
       const older = practiceArea("Synthetic area older");
       const latest = practiceArea("Synthetic area latest");
       const inactive = practiceArea("Synthetic area inactive", false);
-      revision(k.intake, 1, older);
-      revision(k.intake, 2, latest);
-      revision(k2.intake, 1, null);
-      revision(k3.intake, 1, inactive);
       const first = acceptedConsultation({
         key: "S",
         who: world.ann,
@@ -1557,6 +1555,13 @@ async function e2Checks() {
         who: world.ann,
         client: k3,
       });
+      // DEV-001 release 6 staging fixes (D-B): each matter was booked with
+      // its first version in a practice area the attorney is approved for
+      // (booking-matter-fixture.mjs); the versions read here are saved after.
+      revision(k.intake, 2, older);
+      revision(k.intake, 3, latest);
+      revision(k2.intake, 2, null);
+      revision(k3.intake, 2, inactive);
       assert.equal(clientCancel(second).outcome, "cancelled");
       const rows = rowsJson(k, E2_SQL, AAL1);
       assert.equal(
@@ -1663,10 +1668,14 @@ async function e2Checks() {
         otherRows.map((r) => r.consultation_id),
         [other.consultation],
       );
+      // DEV-001 release 6 staging fixes (D-B): a Request needs a saved
+      // version in a practice area the attorney is approved for, so the other
+      // client's matter names that area, from its own latest version (a
+      // version naming none reads null: E2-1).
       assert.equal(
         otherRows[0].practice_area_name,
-        null,
-        "an Intake without a revision names no area",
+        "Synthetic booking matter",
+        "the other client's own latest version names its area",
       );
       assert.ok(!otherRows.some((r) => own.has(r.consultation_id)));
       const suspended = acceptedConsultation({

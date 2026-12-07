@@ -1667,6 +1667,10 @@ function probes() {
           // authorization (authenticated only), which writes only the payment
           // attempt, an operational job and audit events; no M4 relation.
           "client_authorize_payment:v",
+          // DEV-001 release 6 staging fixes (D-B, 20261220090000): which of
+          // the client's own open legal matters match an attorney
+          // (authenticated), stable, which writes nothing.
+          "client_booking_matter_matches:s",
           // P5-001 re-pin: the client intake and configuration-publication
           // functions, which write no M4 relation.
           "client_close_intake:v",

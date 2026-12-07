@@ -61,6 +61,7 @@ import { resolvePublicPhotoPaths } from "../../../../src/application/attorney-ph
 import {
   panelPathOf,
   resolveBookingReview,
+  reviewSelectionPathOf,
 } from "../../../../src/application/booking-review.ts";
 import {
   optionValueOf,
@@ -82,9 +83,11 @@ import {
   type ShellView,
 } from "../../../../src/application/shell.ts";
 import {
+  bookingChoiceFrom,
   bookingChoiceQuery,
   priceKeyOf,
   selectionFields,
+  selectionFrom,
   slotKeyOf,
   type PriceSnapshot,
 } from "../../../../src/application/sign-in-continuation.ts";
@@ -120,6 +123,9 @@ import {
   BOOKING_MATTER_INTRO,
   BOOKING_MATTER_RESUMED,
   durationText,
+  MATTER_MISMATCH_TITLE,
+  matterMatchesOnlyText,
+  matterMismatchText,
   modalityText,
   moneyText,
   noticeText,
@@ -596,6 +602,39 @@ export default async function RequestReviewPage({
     view.booking === null
       ? null
       : `/attorneys/${view.booking.attorneyId}?jurisdiction=${view.booking.jurisdictionId}`;
+  // DEV-001 release 6 staging fixes (D-B): "Change" opens the Review of this
+  // same choice, where the client picks another of their legal matters that
+  // this attorney handles here, or starts a new one (null without a complete
+  // choice).
+  const changeSelection =
+    view.booking === null
+      ? null
+      : selectionFrom({
+          attorney: view.booking.attorneyId,
+          jurisdiction: view.booking.jurisdictionId,
+          availability: "any",
+          page: "1",
+          path: view.path,
+        });
+  const changeChoice =
+    option === null
+      ? null
+      : bookingChoiceFrom({
+          option: optionValueOf(option),
+          slot:
+            view.slotStart === null
+              ? undefined
+              : (slotKeyOf(view.slotStart) ?? undefined),
+          price:
+            view.price === null
+              ? undefined
+              : (priceKeyOf(view.price.minor, view.price.currency) ??
+                undefined),
+        });
+  const changeMatterHref =
+    changeSelection === null || changeChoice === null
+      ? null
+      : reviewSelectionPathOf(changeSelection, changeChoice);
   const askedOption =
     query.option !== null && query.option !== "invalid" ? query.option : null;
   return (
@@ -720,13 +759,18 @@ export default async function RequestReviewPage({
                           </span>
                         </div>
                       </div>
-                      <p className="l-mt10">
+                      <p className="row l-g10 l-mt10">
                         <AppLink
                           className="link sm"
                           href={`/client/intakes/${matter.intakeId}`}
                         >
                           See what you told us
                         </AppLink>
+                        {changeMatterHref === null ? null : (
+                          <AppLink className="link sm" href={changeMatterHref}>
+                            Change legal matter
+                          </AppLink>
+                        )}
                       </p>
                     </>
                   )}
@@ -1055,13 +1099,27 @@ async function ChoiceReview({
                     chosen next.
                   </p>
                 ) : view.intakes.length === 0 ? (
-                  <InlineMatter view={view} />
+                  <>
+                    {/* DEV-001 release 6 staging fixes (D-B): open matters,
+                        none in a practice area this attorney handles here. */}
+                    {view.unmatchedIntakes > 0 ? (
+                      <div className="l-mt14">
+                        <Alert tone="warning" title={MATTER_MISMATCH_TITLE}>
+                          {matterMismatchText(name)}
+                        </Alert>
+                      </div>
+                    ) : null}
+                    <InlineMatter view={view} />
+                  </>
                 ) : (
                   <div className="l-mt14">
                     {view.moreIntakes ? (
                       <p className="xs subtle">
                         Your newest legal matters are shown.
                       </p>
+                    ) : null}
+                    {view.unmatchedIntakes > 0 ? (
+                      <p className="xs subtle">{matterMatchesOnlyText(name)}</p>
                     ) : null}
                     <SelectionForm
                       selection={view.selection}

@@ -59,6 +59,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSqlIfIds } from "./booking-matter-fixture.mjs";
 
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
@@ -898,6 +899,15 @@ const CREATE = ({
   `select outcome || '|' || coalesce(referral_id::text, '') from public.referral_create(${lit(intake)}, ${lit(lawyer)}, ${lit(jurisdiction)}, ${lit(area)}, ${lit(requestPath)}, ${lit(availability)}, ${page === null ? "null" : page});`;
 
 function create(client, options) {
+  // DEV-001 release 6 staging fixes (D-B): a legal matter in a practice area
+  // the attorney is approved for there (booking-matter-fixture.mjs).
+  sql(
+    bookingMatterSqlIfIds(
+      options.intake,
+      options.attorney,
+      options.jurisdiction,
+    ),
+  );
   const line = asClient(client, CREATE(options));
   const [outcome, referral] = line.split("|");
   return { outcome, referral: referral || null, line };
@@ -2622,6 +2632,10 @@ async function concurrencyChecks() {
         );
         return s;
       };
+      // DEV-001 release 6 staging fixes (D-B): a legal matter in a practice
+      // area both attorneys are approved for there.
+      sql(bookingMatterSqlIfIds(client.intake, world.adam.profile, world.J.A));
+      sql(bookingMatterSqlIfIds(client.intake, world.mia.profile, world.J.A));
       const first = await open("first");
       const second = await open("second");
       const one = await first.ok(

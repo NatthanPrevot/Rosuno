@@ -674,9 +674,26 @@ async function prove() {
       // read (20261216020000), which only displays each mode's approval
       // status (one key of its document) and never filters on it (asserted
       // below) // DEV-001
+      // DEV-001 release 6 staging fixes re-pin (H1, 20261220020000): and the
+      // batched read of the same rows for several jurisdictions, which only
+      // returns each mode's status and approval status and never filters on
+      // them (asserted below).
       assert.equal(
         readers,
-        "staff_jurisdiction_management,staff_jurisdiction_regulatory_modes",
+        "staff_jurisdiction_management,staff_jurisdiction_regulatory_modes,staff_jurisdictions_regulatory_modes",
+      );
+      const batched = sql(
+        "select prosrc from pg_proc where proname = 'staff_jurisdictions_regulatory_modes';",
+        DBS.stg,
+      );
+      const conditions = batched
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => /^(where|and|or|on)\b/i.test(line));
+      assert.ok(conditions.length >= 3);
+      assert.ok(
+        conditions.every((line) => !/approval_status|\bstatus\b/i.test(line)),
+        "no condition reads a status",
       );
       const management = sql(
         "select prosrc from pg_proc where proname = 'staff_jurisdiction_management';",

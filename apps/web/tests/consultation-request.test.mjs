@@ -862,6 +862,8 @@ test("S6-5. confirming a request checks every field once, the verified client, e
     [answer("not_available", "blackout"), "slot-unavailable"],
     [answer("not_available", "intent_off"), "not-available"],
     [answer("not_available", "not_eligible"), "not-available"],
+    // DEV-001 release 6 staging fixes (D-B).
+    [answer("not_available", "practice_area_mismatch"), "matter-mismatch"],
     [answer("not_available"), "not-available"],
     [answer("too_late"), "slot-unavailable"],
     [answer("price_unavailable"), "pricing-unavailable"],
@@ -1474,7 +1476,7 @@ test("S6-11. the request routes are exactly the review page, the request page, t
   // rebuilt from checked values).
   assert.ok(
     review.includes(
-      'const query = requestReviewQueryOf(values);\n  if (query.referralId === null) {\n    if (values.referral !== undefined) {\n      notFound();\n    }',
+      "const query = requestReviewQueryOf(values);\n  if (query.referralId === null) {\n    if (values.referral !== undefined) {\n      notFound();\n    }",
     ),
   );
   // DEV-001 release 6 (pass 18b) re-pin (the owner's direction: the booking
@@ -1508,9 +1510,7 @@ test("S6-11. the request routes are exactly the review page, the request page, t
   );
   assert.equal(review.match(/<BookingPanel\b/g)?.length, 1);
   assert.ok(
-    review.includes(
-      'continuation={{ kind: "review", referralId, path }}',
-    ),
+    review.includes('continuation={{ kind: "review", referralId, path }}'),
   );
   assert.ok(review.includes("syncAddress={false}"));
   assert.match(
@@ -1578,7 +1578,19 @@ test("S6-11. the request routes are exactly the review page, the request page, t
   // the selection, the choice and the questions by their checked names).
   assert.deepEqual(
     [...codeOf(confirm).matchAll(/\bname="([^"]+)"/g)].map((m) => m[1]),
-    ["message", "referral", "path", "modality", "duration", "slot", "price", "total", "intake", "expected_revision", "description"], // DEV-001
+    [
+      "message",
+      "referral",
+      "path",
+      "modality",
+      "duration",
+      "slot",
+      "price",
+      "total",
+      "intake",
+      "expected_revision",
+      "description",
+    ], // DEV-001
   );
   assert.ok(codeOf(confirm).includes("form={FORM_ID}"));
   assert.ok(codeOf(confirm).includes("<form action={action} id={FORM_ID}>"));

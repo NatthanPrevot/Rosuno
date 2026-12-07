@@ -327,6 +327,13 @@ export function requestMessage(state: RequestActionState): {
         title: "This attorney cannot be requested right now",
         body: "This attorney is not currently available for what you chose. Nothing was requested.",
       };
+    // DEV-001 release 6 staging fixes (D-B).
+    case "matter-mismatch":
+      return {
+        tone: "warning",
+        title: "This legal matter doesn’t match this attorney",
+        body: "The attorney isn’t approved for the practice area of this legal matter in this state. Nothing was requested. Change your legal matter, or choose another attorney.",
+      };
     case "option-unavailable":
       return {
         tone: "warning",
@@ -472,6 +479,18 @@ export function noticeText(notice: ReviewNotice): string {
     case "price-changed":
       return `The price for this consultation changed from ${listPriceText(notice.from.minor, notice.from.currency)} to ${listPriceText(notice.to.minor, notice.to.currency)}. Nothing has been sent. Review the new price and choose again.`;
   }
+}
+
+// DEV-001 release 6 staging fixes (D-B, the owner's decision: a booking
+// needs a legal matter in one of the attorney's approved practice areas in
+// the booking's state).
+export const MATTER_MISMATCH_TITLE =
+  "Your open legal matters don’t match this attorney";
+export function matterMismatchText(attorneyName: string): string {
+  return `${attorneyName} isn’t approved for the practice area of any of your open legal matters in this state. Nothing has been sent. Start a new legal matter below, or go back and choose an attorney who handles your matter.`;
+}
+export function matterMatchesOnlyText(attorneyName: string): string {
+  return `Only your legal matters in a practice area ${attorneyName} handles in this state are shown.`;
 }
 
 // DEV-001 release 6 (pass 18b): the legal matter answered inside the Review.

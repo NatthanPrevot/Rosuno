@@ -76,6 +76,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSql } from "./booking-matter-fixture.mjs";
 
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
@@ -921,6 +922,7 @@ function ownerReferral({ client, lawyer, jurisdiction, requestPath }) {
   sql(
     `begin;
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${client.intake}', '${lawyer.profile}', '${jurisdiction}', ${ordinal}, 'client_selected');
+     ${bookingMatterSql(client.intake, lawyer.profile, jurisdiction)}
      insert into public.eligibility_evaluations (id, attorney_id, jurisdiction_id, context_type, context_id, evaluated_at, policy_references, result, factor_results, evidence_references, as_of) values ('${evaluation}', '${lawyer.profile}', '${jurisdiction}', 'jurisdiction', null, now(), '[]'::jsonb, 'eligible', '[]'::jsonb, '{}'::jsonb, now());
      insert into public.referral_eligible_pool_entries (referral_id, attorney_id, eligibility_evaluation_id, eligible_as_of) values ('${referral}', '${lawyer.profile}', '${evaluation}', now());
      insert into public.referral_presentations (referral_id, attorney_id, display_position, client_filter_context, narrowing_actor, shown_at) values ('${referral}', '${lawyer.profile}', 1, null, 'platform', now());
@@ -1757,6 +1759,7 @@ function prodReadyConsultation(jurisdiction, state = "ready") {
      insert into public.intakes (id, client_id, state) values ('${ids.intake}', '${ids.clientProfile}', 'submitted');
      insert into public.policy_versions (id, policy_type_code, jurisdiction_id, version_label, parameters, status, effective_from, development_only) values ('${ids.referralPolicy}', 'referral', '${jurisdiction.id}', 'synthetic-planted-referral-${ids.referralPolicy.slice(0, 8)}', '{}'::jsonb, 'draft', now() - interval '1 day', false);
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${ids.referral}', '${ids.intake}', '${ids.attorneyProfile}', '${jurisdiction.id}', 1, 'client_selected');
+     ${bookingMatterSql(ids.intake, ids.attorneyProfile, jurisdiction.id)}
      insert into public.consultation_requests (id, intake_id, client_id, selected_attorney_id, referral_id, request_path, referral_policy_version_id, requested_modality, requested_duration_minutes, state, response_deadline_at, accepted_at)
        values ('${ids.request}', '${ids.intake}', '${ids.clientProfile}', '${ids.attorneyProfile}', '${ids.referral}', 'instant', '${ids.referralPolicy}', 'synthetic_video', 30, 'accepted', now() + interval '1 hour', now());
      insert into public.consultations (id, consultation_request_id, client_id, attorney_id, request_path, referral_policy_version_id, modality, state, started_at)
@@ -2764,7 +2767,7 @@ async function migrationChecks() {
         "0",
       );
       const constraints = sql(
-        "select string_agg(conrelid::regclass::text || '.' || conname, ',' order by conrelid::regclass::text, conname) from pg_constraint where connamespace = 'public'::regnamespace and (conrelid = 'public.reviews'::regclass or conname in ('legal_holds_reason_v1_check', 'legal_holds_status_v1_check', 'notifications_type_v1_check', 'notifications_type_v2_check', 'notifications_type_v3_check', 'notifications_type_v4_check') or (conrelid = 'public.complaint_cases'::regclass and conname like '%_v1_check'));",
+        "select string_agg(conrelid::regclass::text || '.' || conname, ',' order by conrelid::regclass::text, conname) from pg_constraint where connamespace = 'public'::regnamespace and (conrelid = 'public.reviews'::regclass or conname in ('legal_holds_reason_v1_check', 'legal_holds_status_v1_check', 'notifications_type_v1_check', 'notifications_type_v2_check', 'notifications_type_v3_check', 'notifications_type_v4_check', 'notifications_type_v5_check') or (conrelid = 'public.complaint_cases'::regclass and conname like '%_v1_check'));",
       );
       assert.equal(
         constraints,
@@ -2785,8 +2788,12 @@ async function migrationChecks() {
           // pass 7 re-pin: the later registered application notifications
           // migration (20261205010000) replaces it by the v4 one (every v3
           // pair and four more; checked exactly by the DEV-001 application
-          // notifications proof).
-          "notifications.notifications_type_v4_check",
+          // notifications proof). DEV-001 release 6 staging fixes re-pin
+          // (F18): the later registered refund notification migration
+          // (20261220080000) replaces it by the v5 one (every listed type and
+          // refund_confirmed; checked by the DEV-001 release 6 staging fixes
+          // proof, MIG-8).
+          "notifications.notifications_type_v5_check",
           "reviews.reviews_client_id_fkey",
           "reviews.reviews_consultation_id_fkey",
           "reviews.reviews_consultation_id_key",
@@ -7140,8 +7147,10 @@ async function notificationChecks() {
         // (20261203020000) adds exactly three attorney practice-area types.
         // DEV-001 pass 7 re-pin: the application notifications migration
         // (20261205010000) adds exactly four more (the withdrawal and the
-        // three application types).
-        ["t", "f", "f", "18"],
+        // three application types). DEV-001 release 6 staging fixes re-pin
+        // (F18): the refund notification migration (20261220080000) adds
+        // refund_confirmed.
+        ["t", "f", "f", "19"],
       );
       return observed;
     },

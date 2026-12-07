@@ -60,6 +60,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSql } from "./booking-matter-fixture.mjs";
 
 const BIN = "/usr/lib/postgresql/16/bin";
 const PORT = 54434;
@@ -1867,6 +1868,9 @@ async function listingChecks() {
   await check(
     "L-2 the unenrolled attorney cannot be booked: a client's Referral to them is refused and leaves no Referral, and a Request on a Referral made otherwise (planted) answers not_available (not_listed) and writes nothing (no Request, Hold, evaluation or audit event); Talk Now's switch and presence stay refused at aal1",
     () => {
+      // DEV-001 release 6 staging fixes (D-B): a matching legal matter, so
+      // only the missing second factor refuses.
+      sql(bookingMatterSql(world.client.intake, world.una.profile, world.A));
       const before = evidenceCounts();
       const referral = as(
         "authenticated",
@@ -1881,6 +1885,7 @@ async function listingChecks() {
       sql(
         `set session_replication_role = replica;
          insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${planted}', '${world.client.intake}', '${world.una.profile}', '${world.A}', 90, 'client_selected');
+         ${bookingMatterSql(world.client.intake, world.una.profile, world.A)}
          reset session_replication_role;`,
       );
       const counts = evidenceCounts();
@@ -1924,6 +1929,8 @@ async function listingChecks() {
       assert.equal(una.profile, "1");
       assert.equal(una.presented, "1");
       const other = newClient();
+      // DEV-001 release 6 staging fixes (D-B): a matching legal matter.
+      sql(bookingMatterSql(other.intake, world.una.profile, world.A));
       assert.equal(
         as(
           "authenticated",
@@ -2645,6 +2652,8 @@ async function goLiveChecks() {
       assert.equal(read.listing_state, "live");
       assert.deepEqual(read.listed_jurisdictions, [world.A]);
       world.goClient = newClient();
+      // DEV-001 release 6 staging fixes (D-B): a matching legal matter.
+      sql(bookingMatterSql(world.goClient.intake, world.gol.profile, world.A));
       assert.equal(
         as(
           "authenticated",

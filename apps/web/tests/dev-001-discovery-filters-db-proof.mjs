@@ -46,6 +46,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSqlIfIds } from "./booking-matter-fixture.mjs";
 
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
@@ -855,10 +856,25 @@ function offerOptions(jurisdiction, role = "anon", options = {}) {
   );
 }
 
+// DEV-001 release 6 staging fixes (D-B): the legal matter is in a practice
+// area the attorney is approved for there (booking-matter-fixture.mjs).
+// It answers nothing, so each statement below is built after it.
+const matched = (client, lawyer, extra) => {
+  sql(
+    bookingMatterSqlIfIds(
+      client.intake,
+      lawyer.profile,
+      extra.jurisdiction ?? world.A,
+    ),
+  );
+};
+
 const FILTERED = (client, lawyer, r, extra = {}) =>
+  matched(client, lawyer, extra) ??
   `select outcome || '|' || coalesce(referral_id::text, '') from public.referral_create_filtered(${lit(client.intake)}, ${lit(lawyer.profile)}, ${lit(extra.jurisdiction ?? world.A)}, ${lit(extra.area ?? null)}, ${lit(extra.path ?? "scheduled")}, ${lit(extra.availability ?? "any")}, ${extra.page ?? 1}, ${REFINEMENTS(r)});`;
 
 const UNFILTERED = (client, lawyer, extra = {}) =>
+  matched(client, lawyer, extra) ??
   `select outcome || '|' || coalesce(referral_id::text, '') from public.referral_create(${lit(client.intake)}, ${lit(lawyer.profile)}, ${lit(extra.jurisdiction ?? world.A)}, ${lit(extra.area ?? null)}, ${lit(extra.path ?? "scheduled")}, ${lit(extra.availability ?? "any")}, ${extra.page ?? 1});`;
 
 function select(client, statement) {

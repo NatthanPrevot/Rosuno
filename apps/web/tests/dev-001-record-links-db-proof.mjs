@@ -44,6 +44,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSql } from "./booking-matter-fixture.mjs";
 
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
@@ -648,7 +649,7 @@ function newClient() {
   return { ...account, client, intake };
 }
 
-function ownerReferral({ client, jurisdiction, requestPath }) {
+function ownerReferral({ client, jurisdiction, requestPath, matter = true }) {
   const referral = uid();
   const evaluation = uid();
   const ordinal = (world.ordinals.get(client.intake) ?? 0) + 1;
@@ -662,6 +663,7 @@ function ownerReferral({ client, jurisdiction, requestPath }) {
   sql(
     `begin;
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${client.intake}', '${lawyer.profile}', '${jurisdiction}', ${ordinal}, 'client_selected');
+     ${matter ? bookingMatterSql(client.intake, lawyer.profile, jurisdiction) : ""}
      insert into public.eligibility_evaluations (id, attorney_id, jurisdiction_id, context_type, context_id, evaluated_at, policy_references, result, factor_results, evidence_references, as_of) values ('${evaluation}', '${lawyer.profile}', '${jurisdiction}', 'jurisdiction', null, now(), '[]'::jsonb, 'eligible', '[]'::jsonb, '{}'::jsonb, now());
      insert into public.referral_eligible_pool_entries (referral_id, attorney_id, eligibility_evaluation_id, eligible_as_of) values ('${referral}', '${lawyer.profile}', '${evaluation}', now());
      insert into public.referral_presentations (referral_id, attorney_id, display_position, client_filter_context, narrowing_actor, shown_at) values ('${referral}', '${lawyer.profile}', 1, null, 'platform', now());
@@ -942,8 +944,11 @@ async function matterChecks() {
       const s = newRequest("A");
       const older = practiceArea("Synthetic area older");
       const latest = practiceArea("Synthetic area latest");
-      revision(s.client.intake, 1, older);
-      revision(s.client.intake, 2, latest);
+      // DEV-001 release 6 staging fixes (D-B): the matter was booked with its
+      // first version in a practice area the attorney is approved for
+      // (booking-matter-fixture.mjs); the versions read here are saved after.
+      revision(s.client.intake, 2, older);
+      revision(s.client.intake, 3, latest);
       assert.deepEqual(JSON.parse(matterAs(s.client, s.referral)), [
         {
           referral_id: s.referral,
@@ -952,7 +957,7 @@ async function matterChecks() {
         },
       ]);
       const plain = newRequest("A");
-      revision(plain.client.intake, 1, null);
+      revision(plain.client.intake, 2, null);
       assert.deepEqual(JSON.parse(matterAs(plain.client, plain.referral)), [
         {
           referral_id: plain.referral,
@@ -960,11 +965,19 @@ async function matterChecks() {
           practice_area_name: null,
         },
       ]);
-      const none = newRequest("A");
-      assert.deepEqual(JSON.parse(matterAs(none.client, none.referral)), [
+      // DEV-001 release 6 staging fixes (D-B): a Referral whose legal
+      // matter has no saved version (no Request can be made from one now).
+      const noneClient = newClient();
+      const noneReferral = ownerReferral({
+        client: noneClient,
+        jurisdiction: world.J.A,
+        requestPath: "instant",
+        matter: false,
+      });
+      assert.deepEqual(JSON.parse(matterAs(noneClient, noneReferral)), [
         {
-          referral_id: none.referral,
-          intake_id: none.client.intake,
+          referral_id: noneReferral,
+          intake_id: noneClient.intake,
           practice_area_name: null,
         },
       ]);

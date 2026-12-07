@@ -82,6 +82,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSql } from "./booking-matter-fixture.mjs";
 
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
@@ -991,6 +992,7 @@ function ownerReferral({
   sql(
     `begin;
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${intake}', '${lawyer.profile}', '${jurisdiction}', ${ordinal}, 'client_selected');
+     ${bookingMatterSql(intake, lawyer.profile, jurisdiction)}
      insert into public.eligibility_evaluations (id, attorney_id, jurisdiction_id, context_type, context_id, evaluated_at, policy_references, result, factor_results, evidence_references, as_of) values ('${evaluation}', '${lawyer.profile}', '${jurisdiction}', 'jurisdiction', null, now(), '[]'::jsonb, 'eligible', '[]'::jsonb, '{}'::jsonb, now());
      insert into public.referral_eligible_pool_entries (referral_id, attorney_id, eligibility_evaluation_id, eligible_as_of) values ('${referral}', '${lawyer.profile}', '${evaluation}', now());
      insert into public.referral_presentations (referral_id, attorney_id, display_position, client_filter_context, narrowing_actor, shown_at) values ('${referral}', '${lawyer.profile}', 1, ${context}, ${area === null ? "'platform'" : "'client'"}, now());
@@ -2625,6 +2627,15 @@ const REFERRAL_CREATE = ({
   `select outcome || '|' || coalesce(referral_id::text, '') from public.referral_create(${lit(intake)}, ${lit(lawyer.profile)}, ${lit(jurisdiction)}, ${lit(area)}, ${lit(requestPath)}, 'any', 1);`;
 
 function referralCreate(client, options) {
+  // DEV-001 release 6 staging fixes (D-B): a legal matter in a practice area
+  // the attorney is approved for there (booking-matter-fixture.mjs).
+  sql(
+    bookingMatterSql(
+      options.intake,
+      options.lawyer.profile,
+      options.jurisdiction,
+    ),
+  );
   const [outcome, referral] = asClient(client, REFERRAL_CREATE(options)).split(
     "|",
   );
@@ -2853,7 +2864,18 @@ async function requestChecks() {
       world.req2 = { client, referral, request: made.request, slot: first };
       const evidence = evidenceOf(made.request);
       assert.equal(evidence.request.state, "slot_held");
-      assert.equal(evidence.request.window_seconds, 3600);
+      // DEV-001 release 6 staging fixes re-pin (M1, 20261220030000): a
+      // scheduled Request's response deadline is its Hold's expiry (the
+      // earliest of the response window, the time before the slot, the Hold
+      // window and the quote's validity), never the full 3600-second window
+      // past it; the Hold's own expiry is pinned below.
+      assert.ok(evidence.request.window_seconds <= 3600);
+      assert.equal(
+        sql(
+          `select (r.response_deadline_at = h.expires_at)::text from public.consultation_requests as r join public.slot_holds as h on h.consultation_request_id = r.id where r.id = '${made.request}';`,
+        ),
+        "true",
+      );
       // MVP-001 S6 PS-A3: the recorded duration is the offer's, the Hold's.
       assert.equal(evidence.request.requested_duration_minutes, 60);
       assert.deepEqual(
@@ -3707,7 +3729,7 @@ async function expiryChecks() {
     },
   );
   await check(
-    "EXP-2 a Hold that reaches its own deadline expires its Request: the client's withdrawal evaluates expiry first and answers expired; the Hold ends expired (S4) and the Request's audit reason is hold_expired",
+    "EXP-2 a Hold that reaches its own deadline expires its Request: the client's withdrawal evaluates expiry first and answers expired; the Hold ends expired (S4) and the Request's audit reason is response_deadline_reached (DEV-001 release 6 staging fixes, M1: the Request's response deadline is its Hold's expiry, the same instant)",
     async () => {
       const holdCase = scenario({
         jurisdiction: world.J.H,
@@ -3733,7 +3755,10 @@ async function expiryChecks() {
         evidence.audit.map((a) => [a.action, a.reason]),
         [
           ["consultation_request.created", null],
-          ["consultation_request.expired", "hold_expired"],
+          // DEV-001 release 6 staging fixes re-pin (M1, 20261220030000): the
+          // Request's response deadline is its Hold's expiry, so the deadline
+          // is what the expiry records.
+          ["consultation_request.expired", "response_deadline_reached"],
         ],
       );
       assert.equal(
@@ -4261,7 +4286,9 @@ async function auditChecks() {
           "select string_agg(distinct action_code || ':' || actor_type || ':' || coalesce(reason_code, '') || ':' || (select string_agg(k, ',' order by k) from jsonb_object_keys(after_snapshot) k) || ':' || (select string_agg(k, ',' order by k) from jsonb_object_keys(before_snapshot) k), ';' order by action_code || ':' || actor_type || ':' || coalesce(reason_code, '') || ':' || (select string_agg(k, ',' order by k) from jsonb_object_keys(after_snapshot) k) || ':' || (select string_agg(k, ',' order by k) from jsonb_object_keys(before_snapshot) k)) from public.audit_events where action_code in ('consultation_request.withdrawn', 'consultation_request.expired');",
         ),
         [
-          "consultation_request.expired:system:hold_expired:hold_ended,hold_id,state:state",
+          // DEV-001 release 6 staging fixes re-pin (M1, 20261220030000): no
+          // scheduled Request outlives its Hold any more (its response
+          // deadline is the Hold's expiry), so none expires as hold_expired.
           "consultation_request.expired:system:quote_expired:hold_ended,hold_id,state:state",
           "consultation_request.expired:system:response_deadline_reached:hold_ended,hold_id,state:state",
           "consultation_request.withdrawn:client:client_withdrawal:hold_ended,hold_id,state:state",

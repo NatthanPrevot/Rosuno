@@ -48,6 +48,14 @@
 //   by the DB proof's NOT-1 and NOT-2).
 // - D5: the staff authenticator-reset page names an attorney without a
 //   profile name by their account email (as the account strip does).
+// - D-B (the owner's decision of 2026-12-07: require a match): a booking's
+//   legal matter must be in a practice area the attorney is approved for in
+//   the jurisdiction; the database refuses anything else
+//   (20261220090000_dev_001_booking_matter_match, proven by the DB proof's
+//   MAT-1 to MAT-4); the selection offers only matching open matters, the
+//   sign-in continuation never attaches one that does not match
+//   (tests/dev-001-release5-pass16e.test.mjs P16E-4), and the review lets
+//   the client change the legal matter.
 
 import { AuthApiError, AuthSessionMissingError } from "@supabase/supabase-js";
 import assert from "node:assert/strict";
@@ -80,6 +88,8 @@ import {
   refundLineOf,
 } from "../src/application/notifications.ts";
 import { createRequestAccountSource } from "../src/infrastructure/professional/professional-request-client.ts";
+import { createDiscoveryReads } from "../src/infrastructure/discovery/discovery-adapter.ts";
+import { requestMessage } from "../src/presentation/request-labels.ts";
 import { resolvePolicyWorkspace } from "../src/application/staff-configuration.ts";
 import { createAdministrationReads } from "../src/infrastructure/staff/operations-adapter.ts";
 import { resolveStaffQueue } from "../src/application/staff-verification.ts";
@@ -974,4 +984,64 @@ test("F18. a refund email states the amount, currency and scope and links only t
   }
   assert.equal(refundEmailDetailsOf([]), null);
   assert.equal(refundEmailDetailsOf(null), null);
+});
+
+// --- D-B ---------------------------------------------------------------------
+
+const DB_ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+test("D-B. the adapter asks which open legal matters match in one literal call, and refuses ids it would never send before anything is sent", async () => {
+  const log = [];
+  const client = {
+    rpc: async (name, args) => {
+      log.push([name, args]);
+      return { data: [{ intake_id: DB_ID(3) }], error: null };
+    },
+  };
+  const reads = await createDiscoveryReads(async () => client)();
+  const answer = await reads.bookingMatters(DB_ID(1), DB_ID(2), [
+    DB_ID(3),
+    DB_ID(4),
+  ]);
+  assert.deepEqual(log, [
+    [
+      "client_booking_matter_matches",
+      {
+        p_attorney_id: DB_ID(1),
+        p_jurisdiction_id: DB_ID(2),
+        p_intake_ids: [DB_ID(3), DB_ID(4)],
+      },
+    ],
+  ]);
+  assert.equal(answer.kind, "rows");
+  log.length = 0;
+  for (const [attorney, jurisdiction, ids] of [
+    ["x", DB_ID(2), [DB_ID(3)]],
+    [DB_ID(1), "x", [DB_ID(3)]],
+    [DB_ID(1), DB_ID(2), []],
+    [DB_ID(1), DB_ID(2), ["x"]],
+    [DB_ID(1), DB_ID(2), [DB_ID(3), DB_ID(3)]],
+    [DB_ID(1), DB_ID(2), Array.from({ length: 51 }, (_, n) => DB_ID(100 + n))],
+  ]) {
+    assert.equal(
+      (await reads.bookingMatters(attorney, jurisdiction, ids)).kind,
+      "unreadable",
+    );
+  }
+  assert.deepEqual(log, []);
+});
+
+test("D-B. a refused mismatch says nothing was sent and how to go on; the selection page says when no open matter matches and offers a new one, and the review links back to change the matter", () => {
+  const message = requestMessage({ status: "matter-mismatch" });
+  assert.equal(message.tone, "warning");
+  assert.match(message.body, /Nothing was requested/);
+  assert.match(message.body, /Change your legal matter/);
+  const page = read("app/client/requests/new/page.tsx");
+  assert.match(page, /matterMismatchText\(/);
+  assert.match(page, /matterMatchesOnlyText\(/);
+  assert.match(page, /Change legal matter/);
+  assert.match(page, /reviewSelectionPathOf\(/);
+  const continuation = read("src/application/booking-continuation.ts");
+  assert.match(continuation, /matterMatch !== "known"|matterMatch === "known"/);
+  assert.match(continuation, /unmatchedIntakes/);
 });
