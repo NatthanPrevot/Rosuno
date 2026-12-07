@@ -40,6 +40,16 @@
 // before, the deadline outlives the Hold (the defect); after, it is exactly
 // the Hold's expiry, the instant (Talk Now) deadline is unchanged, and the
 // integrity guard still refuses any other change of a deadline.
+//
+// D-A (migration 20261220070000_dev_001_released_authorization_refund): in
+// the same booking copy, a scheduled Request's payment is authorized through
+// the real paths (client_authorize_payment, the provider's authorization
+// event), the client withdraws and the provider's own refund record of the
+// cancelled authorization arrives (payment_record_provider_event): before
+// the migration a critical unexpected_provider_refund exception opens (the
+// defect); after, it is consistent (no_effect, no exception), while an
+// unrequested refund of a captured charge, or larger than the released
+// authorization, still opens the critical exception.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -96,6 +106,10 @@ const SEARCH = "20261220060000_dev_001_staff_directory_search.sql";
 const SEARCH_SHA256 =
   "360c3f7369ff015c71518b444db33fa881b6e5569eead0c8d7300260d76c7190";
 const SEARCH_SEQUENCE = 128;
+const REFUND = "20261220070000_dev_001_released_authorization_refund.sql";
+const REFUND_SHA256 =
+  "1b11fe746a2e80d3da17f719a346007ca7fe525d1bd2446aa5266e07f3dc4cfc";
+const REFUND_SEQUENCE = 129;
 const BOOKING_DB = "rosuno_dev001_release6_staging_fixes_booking";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
 const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
@@ -1079,13 +1093,112 @@ function bookingRequest(key, requestPath, slot = null) {
   );
   const [outcome, request] = line.split("|");
   assert.equal(outcome, "created", `request_create: ${line}`);
-  return JSON.parse(
+  return bookedBy(
+    account,
     B(
       `select json_build_object('id', r.id, 'state', r.state, 'created_at', r.created_at, 'response_deadline_at', r.response_deadline_at, 'hold_expires_at', h.expires_at, 'slot', ${slot === null ? "null" : `${lit(slot)}::timestamptz`})::text
        from public.consultation_requests as r left join public.slot_holds as h on h.consultation_request_id = r.id where r.id = '${request}';`,
     ),
   );
 }
+
+// D-A: the Request's row with the client account that made it (not
+// enumerable, so the row compares as before).
+function bookedBy(account, row) {
+  const request = JSON.parse(row);
+  Object.defineProperty(request, "account", { value: account });
+  return request;
+}
+
+// --- D-A: provider refunds of a released authorization ----------------------
+
+const payRef = () => `pi_syn${uid().replaceAll("-", "").slice(0, 20)}`;
+
+// The webhook route: one authenticated provider event in the booking world.
+function bookingEvent(eventType, observation) {
+  booking.events = (booking.events ?? 0) + 1;
+  const id = `evt_synthetic_da_${booking.events}_${uid().slice(0, 8)}`;
+  const line = as(
+    "service_role",
+    null,
+    `select outcome || '|' || coalesce(processing_state, '') from public.payment_record_provider_event('stripe', ${lit(id)}, ${lit(eventType)}, now(), ${lit(`sha256:${sha256(id)}`)}, ${lit(observation)}::jsonb);`,
+    { db: BOOKING_DB, commit: true },
+  );
+  const [outcome, processing] = line.split("|");
+  return { outcome, processing, line };
+}
+
+// A scheduled Request whose payment the provider authorized (the client's
+// authorization, then the provider's authorization event).
+function authorizedBooking(offsetMinutes) {
+  const request = bookingRequest("S", "scheduled", soonSlot(offsetMinutes));
+  const created = as(
+    "authenticated",
+    request.account.auth,
+    `select outcome || '|' || coalesce(payment_transaction_id::text, '') from public.client_authorize_payment(${lit(request.id)});`,
+    { db: BOOKING_DB, commit: true },
+  );
+  const [outcome, payment] = created.split("|");
+  assert.equal(outcome, "created", `client_authorize_payment: ${created}`);
+  const reference = payRef();
+  const total = Number(
+    B(
+      `select total_client_amount_minor from public.fee_calculations where consultation_request_id = '${request.id}';`,
+    ),
+  );
+  const authorized = bookingEvent("payment_intent.amount_capturable_updated", {
+    kind: "authorization_confirmed",
+    payment_transaction_id: payment,
+    payment_reference: reference,
+    amount_minor: total,
+    currency_code: "XTS",
+  });
+  assert.equal(authorized.processing, "applied", authorized.line);
+  return { request, payment, reference, total };
+}
+
+// The client withdraws the Request: Rosuno releases the authorization
+// (release_pending), and the provider confirms the cancellation.
+function releasedBooking(offsetMinutes, { confirmed = true } = {}) {
+  const p = authorizedBooking(offsetMinutes);
+  const withdrawn = as(
+    "authenticated",
+    p.request.account.auth,
+    `select outcome from public.request_withdraw(${lit(p.request.id)});`,
+    { db: BOOKING_DB, commit: true },
+  );
+  assert.equal(withdrawn, "withdrawn", `request_withdraw: ${withdrawn}`);
+  if (confirmed) {
+    const released = bookingEvent("payment_intent.canceled", {
+      kind: "authorization_released",
+      payment_reference: p.reference,
+    });
+    assert.equal(released.processing, "applied", released.line);
+  }
+  return p;
+}
+
+// The provider's own refund record for a cancelled authorization: no Rosuno
+// refund request in its metadata.
+const providerRefund = (p, eventType = "refund.created", amount = p.total) =>
+  bookingEvent(eventType, {
+    kind: "refund_observed",
+    payment_reference: p.reference,
+    refund_reference: `re_syn${uid().replaceAll("-", "").slice(0, 20)}`,
+    amount_minor: amount,
+    currency_code: "XTS",
+    provider_status: "succeeded",
+  });
+
+const paymentState = (p) =>
+  B(`select state from public.payment_transactions where id = '${p.payment}';`);
+
+const exceptionsOfPayment = (p) =>
+  JSON.parse(
+    B(
+      `select coalesce(json_agg(json_build_array(exception_type, severity) order by detected_at, id), '[]'::json)::text from public.reconciliation_exceptions where canonical_id = '${p.payment}';`,
+    ),
+  );
 
 function migrateBooking(files, own) {
   for (const file of files.slice(own, files.indexOf(DEADLINE))) {
@@ -1109,7 +1222,24 @@ function migrateBooking(files, own) {
       booking.talkBefore = talkStatus(booking.sessionB);
       booking.presenceBefore = presence();
     }
+    if (file === REFUND) {
+      // D-A before the migration (the defect): a released authorization's
+      // provider refund opens a critical exception.
+      const p = releasedBooking(120);
+      booking.refundBefore = {
+        refund: providerRefund(p),
+        state: paymentState(p),
+        exceptions: exceptionsOfPayment(p),
+      };
+    }
     const notices = applyFile(file, BOOKING_DB);
+    if (file === REFUND) {
+      booking.refund = {
+        notices,
+        registration: checkLaterRegistration(files, REFUND, REFUND_SEQUENCE),
+        sha256: sha256(fs.readFileSync(path.join(MIGRATIONS, REFUND))),
+      };
+    }
     if (file === TALK) {
       booking.talk = {
         notices,
@@ -2114,6 +2244,102 @@ async function searchChecks() {
   );
 }
 
+async function refundChecks() {
+  await check(
+    "MIG-7 the released-authorization refund migration follows migration 128, its bytes are the pinned bytes, it is registered (sequence 129, depending on 128, the Program work item and decision, a valid lifecycle) and it applies without notices",
+    () => {
+      const own = booking.refund;
+      assert.ok(own, `${REFUND} was applied`);
+      assert.equal(own.sha256, REFUND_SHA256);
+      assert.equal(own.registration.sequence, REFUND_SEQUENCE);
+      assert.deepEqual(own.notices, []);
+      return own.registration;
+    },
+  );
+  await check(
+    "DEF-4 before the migration (the defect): the provider's refund record for an authorization Rosuno released after the client withdrew is recorded as a contradiction with a critical unexpected_provider_refund exception",
+    () => {
+      const before = booking.refundBefore;
+      assert.equal(
+        before.refund.processing,
+        "contradiction",
+        before.refund.line,
+      );
+      assert.equal(before.state, "authorization_released");
+      assert.deepEqual(before.exceptions, [
+        ["unexpected_provider_refund", "critical"],
+      ]);
+      return before;
+    },
+  );
+  await check(
+    "REF-1 a released authorization's provider refund (refund.created, refund.updated and charge.refund.updated, after or before the provider confirms the cancellation) is consistent: no_effect, the payment unchanged, no exception",
+    () => {
+      const confirmed = releasedBooking(180);
+      const pending = releasedBooking(240, { confirmed: false });
+      assert.equal(paymentState(pending), "release_pending");
+      const answers = [
+        providerRefund(confirmed, "refund.created"),
+        providerRefund(confirmed, "refund.updated"),
+        providerRefund(confirmed, "charge.refund.updated"),
+        providerRefund(pending, "refund.created"),
+      ].map((event) => [event.outcome, event.processing]);
+      assert.deepEqual(answers, [
+        ["recorded", "no_effect"],
+        ["recorded", "no_effect"],
+        ["recorded", "no_effect"],
+        ["recorded", "no_effect"],
+      ]);
+      assert.equal(paymentState(confirmed), "authorization_released");
+      assert.equal(paymentState(pending), "release_pending");
+      assert.deepEqual(exceptionsOfPayment(confirmed), []);
+      assert.deepEqual(exceptionsOfPayment(pending), []);
+      return { answers };
+    },
+  );
+  await check(
+    "REF-2 an unrequested refund of a captured charge still opens the critical unexpected_provider_refund exception (contradiction, nothing refunded); a refund larger than the released authorization is still a contradiction",
+    () => {
+      const p = authorizedBooking(300);
+      assert.equal(
+        B(`select public.payment_request_capture('${p.payment}');`),
+        "capture_requested",
+      );
+      const captured = bookingEvent("payment_intent.succeeded", {
+        kind: "capture_confirmed",
+        payment_reference: p.reference,
+        amount_minor: p.total,
+        currency_code: "XTS",
+      });
+      assert.equal(captured.processing, "applied", captured.line);
+      assert.equal(paymentState(p), "captured");
+      const refund = providerRefund(p, "refund.created", 200);
+      assert.equal(refund.processing, "contradiction", refund.line);
+      assert.equal(paymentState(p), "captured");
+      assert.equal(
+        B(
+          `select amount_refunded_minor from public.payment_transactions where id = '${p.payment}';`,
+        ),
+        "0",
+      );
+      assert.deepEqual(exceptionsOfPayment(p), [
+        ["unexpected_provider_refund", "critical"],
+      ]);
+      const released = releasedBooking(360);
+      const larger = providerRefund(
+        released,
+        "refund.created",
+        released.total + 1,
+      );
+      assert.equal(larger.processing, "contradiction", larger.line);
+      assert.deepEqual(exceptionsOfPayment(released), [
+        ["unexpected_provider_refund", "critical"],
+      ]);
+      return { captured: refund.processing, larger: larger.processing };
+    },
+  );
+}
+
 async function main() {
   try {
     startCluster();
@@ -2127,6 +2353,7 @@ async function main() {
     await deadlineChecks();
     await typedClaimChecks();
     await talkChecks();
+    await refundChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;
