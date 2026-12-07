@@ -110,6 +110,11 @@ export function checkDeadline(deadlineMs: number): void {
 }
 
 const UNREADABLE_ACCOUNT: AccountRead = Object.freeze({ kind: "unreadable" });
+// DEV-001 release 6 staging fixes (D4): the provider's own answer that the
+// session the token names no longer exists (its client reports it as an
+// AuthSessionMissingError and drops the stored session).
+const SIGNED_OUT_ACCOUNT: AccountRead = Object.freeze({ kind: "signed-out" });
+const SESSION_MISSING = "AuthSessionMissingError";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -129,6 +134,9 @@ export function createRequestAccountSource(
       return UNREADABLE_ACCOUNT;
     }
     const { data, error } = await client.auth.getUser();
+    if (isRecord(error) && error.name === SESSION_MISSING) {
+      return SIGNED_OUT_ACCOUNT;
+    }
     if (error !== null || !isRecord(data?.user)) {
       return UNREADABLE_ACCOUNT;
     }

@@ -34,7 +34,13 @@
 //   (staff_clients_search, staff_profile_stage_search), with the search text
 //   trimmed and bounded and the pages carrying it; the functions (gates,
 //   literal matching, refusals) are proven by the same DB proof.
+// - D4: after a staff-assisted authenticator reset ended every session, an
+//   old session's token still verifies but the provider says its session no
+//   longer exists; the account read reports that as signed out, so the
+//   security page sends the user to sign in (and back there, where the
+//   recovery step is shown) instead of "Sign-in security unavailable".
 
+import { AuthApiError, AuthSessionMissingError } from "@supabase/supabase-js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -50,6 +56,12 @@ import {
   matterOf,
 } from "../src/application/job-worker.ts";
 import { staffSearchOf } from "../src/application/administration-workspace.ts";
+import {
+  confirmedAccountOf,
+  SIGN_IN_REQUIRED,
+  UNAVAILABLE,
+} from "../src/application/professional-identity.ts";
+import { createRequestAccountSource } from "../src/infrastructure/professional/professional-request-client.ts";
 import { resolvePolicyWorkspace } from "../src/application/staff-configuration.ts";
 import { createAdministrationReads } from "../src/infrastructure/staff/operations-adapter.ts";
 import { resolveStaffQueue } from "../src/application/staff-verification.ts";
@@ -805,4 +817,32 @@ test("Staff search. the client and attorney pages pass the query to the use case
   assert.match(attorneys, /\n {4}page,\n {4}q,\n {2}\);/);
   assert.match(attorneys, /new URLSearchParams\(\{ q: search \}\)/);
   assert.doesNotMatch(attorneys, /\.filter\(/);
+});
+
+// --- D4 ----------------------------------------------------------------------
+
+test("D4. a token whose session the provider no longer has is signed out, never unavailable; any other account error stays unreadable", async () => {
+  const subject = "00000000-0000-4000-8000-0000000000d4";
+  const clientAnswering = (answer) => async () => ({
+    auth: { getUser: async () => answer },
+  });
+  const ended = createRequestAccountSource(
+    clientAnswering({
+      data: { user: null },
+      error: new AuthSessionMissingError(),
+    }),
+    50,
+  );
+  assert.deepEqual(await ended.currentAccount(), { kind: "signed-out" });
+  const failing = createRequestAccountSource(
+    clientAnswering({
+      data: { user: null },
+      error: new AuthApiError("unavailable", 503, "unexpected_failure"),
+    }),
+    50,
+  );
+  assert.deepEqual(await failing.currentAccount(), { kind: "unreadable" });
+  const session = { currentSubject: async () => subject };
+  assert.equal(await confirmedAccountOf(session, ended), SIGN_IN_REQUIRED);
+  assert.equal(await confirmedAccountOf(session, failing), UNAVAILABLE);
 });

@@ -197,7 +197,9 @@ test("S2-R1. the account routes are exactly these files: two server pages, two c
         // DEV-001 pass 7: or the security view's code confirmation page,
         // which the application builds by the same checked rule
         // (stepUpPathOf over stepUpTargetOf; step-up.test S2-A4).
-        /^(?:"\/sign-in"|"\/"|\{ACCOUNT_PAGES\[view\.kind\]\.(?:stepUp|security)\}|\{STEP_UP_DESTINATIONS\[view\.kind\]\}|\{view\.destination\}|\{view\.stepUp\})$/,
+        // DEV-001 release 6 staging fixes (D4): or the sign-in page that
+        // continues to this page (a fixed address).
+        /^(?:"\/sign-in"|"\/sign-in\?continuation=%2Faccount%2Fsecurity"|"\/"|\{ACCOUNT_PAGES\[view\.kind\]\.(?:stepUp|security)\}|\{STEP_UP_DESTINATIONS\[view\.kind\]\}|\{view\.destination\}|\{view\.stepUp\})$/,
         `${file}: ${href[1]}`,
       );
     }
@@ -1250,7 +1252,25 @@ test("S2-R7. the security page shows one fixed state per principal and assurance
   assert.deepEqual(denied.hrefs, []);
   const anonymous = await render(page, sourcesFor(w, null), query());
   assert.ok(anonymous.text.includes("Sign in to continue"));
-  assert.deepEqual(anonymous.hrefs, ["/sign-in"]);
+  // DEV-001 release 6 staging fixes (D4) re-pin: signing in continues to
+  // this page (a fixed address) // DEV-001
+  assert.deepEqual(anonymous.hrefs, [
+    "/sign-in?continuation=%2Faccount%2Fsecurity",
+  ]);
+  // D4: a session ended by a reset (the token still verifies, the provider
+  // says its session no longer exists) is signed out, not unavailable.
+  const ended = await render(
+    page,
+    sourcesFor(w, fresh.authId, {
+      sources: {
+        account: { currentAccount: async () => ({ kind: "signed-out" }) },
+      },
+    }),
+    query(),
+  );
+  assert.ok(ended.text.includes("Sign in to continue"));
+  assert.equal(ended.text.includes("Sign-in security unavailable"), false);
+  assert.deepEqual(ended.hrefs, ["/sign-in?continuation=%2Faccount%2Fsecurity"]);
   const unavailable = await render(
     page,
     sourcesFor(w, fresh.authId, {
