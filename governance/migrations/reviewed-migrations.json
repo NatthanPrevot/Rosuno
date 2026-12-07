@@ -3759,6 +3759,32 @@
       "drift_check": "clean",
       "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the earlier body of policy_parameters_approvable and drop policy_whole_number_set_valid, scheduling_response_hours_valid, scheduling_model_policy and notification_reminder_offsets; nothing is stored. This migration, every earlier migration and the migration history stay byte-identical.",
       "depends_on": ["20261220140000_dev_001_retest_corrections"]
+    },
+    {
+      "migration_id": "20261221020000_dev_001_p4_attorney_scheduling_settings",
+      "migration_kind": "product",
+      "sequence": 138,
+      "artifact_path": "supabase/migrations/20261221020000_dev_001_p4_attorney_scheduling_settings.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may drop the added functions and the four relations attorney_scheduling_settings, attorney_response_hours, client_time_zones and notification_preferences (their rows are personal settings, recorded nowhere else). This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261221010000_dev_001_p4_scheduling_policy_keys"]
     }
   ]
 }

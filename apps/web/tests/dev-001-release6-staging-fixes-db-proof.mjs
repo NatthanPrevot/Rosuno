@@ -187,6 +187,14 @@ const P4_MIGRATIONS = Object.freeze([
     sha256: "0c7ba89797be929b446258720b6b4cc1d12e33f154f775b2bacedd95bd9bf366",
     sequence: 137,
   },
+  {
+    key: "settings",
+    id: "MIG-P4-2",
+    what: "attorney scheduling settings, client time zones and notification preferences",
+    file: "20261221020000_dev_001_p4_attorney_scheduling_settings.sql",
+    sha256: "d9b1a12a62759e071462bbce22cbb29629b3331a343aaa19a54e77a8dcd8cffe",
+    sequence: 138,
+  },
 ]);
 const BOOKING_DB = "rosuno_dev001_release6_staging_fixes_booking";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
@@ -4570,6 +4578,349 @@ async function p4KeyChecks() {
   );
 }
 
+// The P4 relations: row level security on, no policy, no API privilege.
+const P4_RELATIONS = Object.freeze([
+  "attorney_scheduling_settings",
+  "attorney_response_hours",
+  "client_time_zones",
+  "notification_preferences",
+]);
+
+const settingsOf = (attorney) =>
+  asCorrAttorney(
+    attorney,
+    "select coalesce(row_to_json(s)::text, '<no row>') from public.attorney_scheduling_settings() as s;",
+  );
+
+async function p4SettingsChecks() {
+  await check(
+    "SET-P4-1 the four P4 relations have row level security on, no policy, and no API role holds any privilege on them",
+    () => {
+      for (const relation of P4_RELATIONS) {
+        assert.equal(
+          B(
+            `select relrowsecurity::text || ':' || (select count(*) from pg_policies where schemaname = 'public' and tablename = '${relation}') from pg_class where oid = 'public.${relation}'::regclass;`,
+          ),
+          "true:0",
+          relation,
+        );
+        for (const role of ["anon", "authenticated", "service_role"]) {
+          for (const privilege of ["select", "insert", "update", "delete"]) {
+            assert.equal(
+              B(
+                `select has_table_privilege('${role}', 'public.${relation}', '${privilege}');`,
+              ),
+              "f",
+              `${role} ${privilege} ${relation}`,
+            );
+          }
+        }
+      }
+      for (const fn of [
+        "attorney_effective_zone(uuid)",
+        "client_effective_zone(uuid)",
+        "attorney_response_hours_json(uuid)",
+        "scheduling_attorney_policy(uuid, uuid, timestamptz)",
+        "notification_email_wanted(uuid, text)",
+      ]) {
+        for (const role of ["anon", "authenticated", "service_role"]) {
+          assert.equal(
+            B(
+              `select has_function_privilege('${role}', 'public.${fn}', 'execute');`,
+            ),
+            "f",
+            `${role} ${fn}`,
+          );
+        }
+      }
+      for (const fn of [
+        "attorney_set_scheduling_settings(integer, integer, integer)",
+        "attorney_confirm_response_hours(jsonb)",
+        "attorney_scheduling_settings()",
+        "attorney_scheduling_policy()",
+        "client_set_time_zone(text, boolean)",
+        "client_time_zone()",
+        "notification_set_preference(text, boolean)",
+        "notification_preferences()",
+        "client_counterpart_time_zone(uuid, uuid)",
+        "attorney_counterpart_time_zone(uuid)",
+      ]) {
+        assert.equal(
+          B(
+            `select has_function_privilege('anon', 'public.${fn}', 'execute')::text || has_function_privilege('authenticated', 'public.${fn}', 'execute')::text || (select prosecdef::text || array_to_string(proconfig, ',') from pg_proc where oid = 'public.${fn}'::regprocedure);`,
+          ),
+          fn.startsWith("attorney_set") ||
+            fn.startsWith("attorney_confirm") ||
+            fn.startsWith("client_set") ||
+            fn.startsWith("notification_set")
+            ? "falsetruetruesearch_path=pg_catalog, pg_temp,lock_timeout=3s"
+            : "falsetruetruesearch_path=pg_catalog, pg_temp",
+          fn,
+        );
+      }
+      return { relations: P4_RELATIONS };
+    },
+  );
+  await check(
+    "SET-P4-2 the attorney's own settings: a choice outside a licensed jurisdiction's options is not_offered, an offered one applies (audited) and is effective only while the policy offers it, null returns to the policy value; a client, anon and another attorney cannot set or read them",
+    () => {
+      const attorney = corrAttorney("Synthetic P4 Settings", [corr.P4F]);
+      corr.settingsAttorney = attorney;
+      const set = (prep, rec, notice) =>
+        asCorrAttorney(
+          attorney,
+          `select public.attorney_set_scheduling_settings(${prep}, ${rec}, ${notice});`,
+        );
+      assert.equal(
+        settingsOf(attorney),
+        `{"preparation_buffer_seconds":null,"recovery_buffer_seconds":null,"minimum_notice_seconds":null,"response_hours_confirmed_at":null,"response_hours":{},"timezone_name":"UTC"}`,
+      );
+      assert.equal(set(120, "null", "null"), "not_offered");
+      assert.equal(set("null", 900, "null"), "not_offered");
+      assert.equal(set("null", "null", 7200), "not_offered");
+      assert.equal(set(4000, "null", "null"), "invalid");
+      assert.equal(set("null", "null", "null"), "unchanged");
+      assert.equal(set(0, 300, 3600), "applied");
+      assert.equal(set(0, 300, 3600), "unchanged");
+      const effective = JSON.parse(
+        B(
+          `select row_to_json(a)::text from public.scheduling_attorney_policy('${attorney.profile}', '${corr.P4F}', now()) as a;`,
+        ),
+      );
+      assert.equal(effective.prep_s, 0);
+      assert.equal(effective.rec_s, 300);
+      assert.equal(effective.notice_s, 3600);
+      assert.equal(effective.policy_prep_s, 300);
+      assert.equal(effective.policy_rec_s, 600);
+      assert.equal(effective.fit_enabled, true);
+      // Another jurisdiction (no option set) uses its own policy values.
+      const other = JSON.parse(
+        B(
+          `select row_to_json(a)::text from public.scheduling_attorney_policy('${attorney.profile}', '${corr.R}', now()) as a;`,
+        ),
+      );
+      assert.equal(other.prep_s, null);
+      assert.equal(other.rec_s, null);
+      assert.equal(other.notice_s, 600);
+      assert.equal(other.fit_enabled, false);
+      const audits = B(
+        `select count(*) || ':' || string_agg(after_snapshot::text, ',') from public.audit_events where action_code = 'attorney_scheduling_settings.set' and resource_id = '${attorney.profile}';`,
+      );
+      assert.equal(
+        audits,
+        `1:{"minimum_notice_seconds": 3600, "recovery_buffer_seconds": 300, "preparation_buffer_seconds": 0}`,
+      );
+      assert.equal(set("null", "null", "null"), "applied");
+      const client = bookingClient();
+      assert.equal(
+        asCorrClient(
+          client,
+          "select public.attorney_set_scheduling_settings(0, 300, 3600);",
+        ),
+        "denied",
+      );
+      assert.equal(
+        asCorrClient(
+          client,
+          "select count(*) from public.attorney_scheduling_settings();",
+        ),
+        "0",
+      );
+      assert.equal(
+        as(
+          "anon",
+          null,
+          "select public.attorney_set_scheduling_settings(0, 300, 3600);",
+          { db: BOOKING_DB },
+        ),
+        "ERROR 42501",
+      );
+      return {
+        effective: [effective.prep_s, effective.rec_s, effective.notice_s],
+      };
+    },
+  );
+  await check(
+    "SET-P4-3 response hours: confirmed atomically in the policy shape (audited), an empty confirmation is explicitly empty, a malformed one is refused and changes nothing; receiving follows the confirmation and a span",
+    () => {
+      const attorney = corr.settingsAttorney;
+      const confirm = (spans) =>
+        asCorrAttorney(
+          attorney,
+          `select public.attorney_confirm_response_hours(${lit(spans)}::jsonb);`,
+        );
+      const policy = () =>
+        JSON.parse(
+          B(
+            `select row_to_json(a)::text from public.scheduling_attorney_policy('${attorney.profile}', '${corr.P4F}', now()) as a;`,
+          ),
+        );
+      assert.equal(policy().hours_confirmed, false);
+      assert.equal(policy().receiving, false);
+      const week = {
+        mon: [
+          ["08:00", "12:00"],
+          ["13:00", "24:00"],
+        ],
+        fri: [["09:30", "17:45"]],
+      };
+      assert.equal(confirm(week), "applied");
+      assert.deepEqual(JSON.parse(settingsOf(attorney)).response_hours, week);
+      assert.equal(policy().receiving, true);
+      assert.deepEqual(policy().attorney_hours, week);
+      assert.equal(confirm({ mon: [["12:00", "08:00"]] }), "invalid");
+      assert.deepEqual(JSON.parse(settingsOf(attorney)).response_hours, week);
+      assert.equal(confirm({}), "applied");
+      assert.deepEqual(JSON.parse(settingsOf(attorney)).response_hours, {});
+      assert.equal(policy().hours_confirmed, true);
+      assert.equal(policy().receiving, false);
+      assert.equal(
+        B(
+          `select count(*) from public.audit_events where action_code = 'attorney_response_hours.confirmed' and resource_id = '${attorney.profile}';`,
+        ),
+        "2",
+      );
+      assert.equal(confirm(week), "applied");
+      return { confirmed: true };
+    },
+  );
+  await check(
+    "SET-P4-4 the client's time zone: the browser's zone is saved once (only if unset), the client may change it (audited), an unknown zone is invalid, an attorney without a client profile is denied; the attorney sees an offered Request's client zone and the client their attorney's",
+    () => {
+      const client = bookingClient(booking.area);
+      const setZone = (zone, onlyIfUnset) =>
+        asCorrClient(
+          client,
+          `select public.client_set_time_zone(${lit(zone)}, ${onlyIfUnset});`,
+        );
+      const zone = () =>
+        asCorrClient(
+          client,
+          "select coalesce((select coalesce(timezone_name, '<none>') from public.client_time_zone()), '<no row>');",
+        );
+      assert.equal(zone(), "<none>");
+      assert.equal(setZone("Mars/Olympus", true), "invalid");
+      assert.equal(setZone("America/Denver", true), "applied");
+      assert.equal(setZone("America/Chicago", true), "unchanged");
+      assert.equal(zone(), "America/Denver");
+      assert.equal(setZone("America/Chicago", false), "applied");
+      assert.equal(setZone("America/Chicago", false), "unchanged");
+      assert.equal(
+        B(
+          `select count(*) from public.audit_events where action_code = 'client_time_zone.set' and resource_id = '${client.client}';`,
+        ),
+        "2",
+      );
+      assert.equal(
+        asCorrAttorney(
+          corr.settingsAttorney,
+          "select public.client_set_time_zone('America/Denver', false);",
+        ),
+        "denied",
+      );
+      const attorney = corrAttorney("Synthetic P4 Zone", [corr.R]);
+      B(
+        `insert into public.attorney_time_zones (attorney_id, timezone_name) values ('${attorney.profile}', 'America/Phoenix');`,
+      );
+      const r = corrRequest(attorney, corr.R, "scheduled", {
+        client,
+        slot: corrSlot(600),
+      });
+      corrAuthorize(r);
+      assert.equal(
+        asCorrClient(
+          client,
+          `select timezone_name from public.client_counterpart_time_zone('${r.id}', null);`,
+        ),
+        "America/Phoenix",
+      );
+      assert.equal(
+        asCorrClient(
+          client,
+          `select count(*) from public.client_counterpart_time_zone('${r.id}', '${uid()}');`,
+        ),
+        "0",
+      );
+      const stranger = bookingClient();
+      assert.equal(
+        asCorrClient(
+          stranger,
+          `select count(*) from public.client_counterpart_time_zone('${r.id}', null);`,
+        ),
+        "0",
+      );
+      assert.equal(
+        asCorrAttorney(
+          attorney,
+          `select timezone_name from public.attorney_counterpart_time_zone('${r.id}');`,
+        ),
+        "America/Chicago",
+      );
+      assert.equal(
+        asCorrAttorney(
+          corr.settingsAttorney,
+          `select count(*) from public.attorney_counterpart_time_zone('${r.id}');`,
+        ),
+        "0",
+      );
+      return { client: zone() };
+    },
+  );
+  await check(
+    "SET-P4-5 notification preferences: enabled with no row, the person may turn reminders off and on (audited), an unknown code is invalid; only a reminder email the person turned off is unwanted, every other type always wanted",
+    () => {
+      const client = bookingClient();
+      const prefs = () =>
+        asCorrClient(
+          client,
+          "select string_agg(preference_code || '=' || enabled, ',') from public.notification_preferences();",
+        );
+      const setPref = (code, enabled) =>
+        asCorrClient(
+          client,
+          `select public.notification_set_preference(${lit(code)}, ${enabled});`,
+        );
+      const wanted = (type) =>
+        B(
+          `select public.notification_email_wanted('${client.user}', ${lit(type)});`,
+        );
+      assert.equal(prefs(), "consultation_reminders=true");
+      assert.equal(wanted("consultation_reminder"), "t");
+      assert.equal(setPref("marketing", false), "invalid");
+      assert.equal(setPref("consultation_reminders", true), "unchanged");
+      assert.equal(setPref("consultation_reminders", false), "applied");
+      assert.equal(prefs(), "consultation_reminders=false");
+      assert.equal(wanted("consultation_reminder"), "f");
+      for (const type of [
+        "request_accepted",
+        "payment_failed",
+        "consultation_cancelled",
+        "request_received",
+      ]) {
+        assert.equal(wanted(type), "t", type);
+      }
+      assert.equal(setPref("consultation_reminders", true), "applied");
+      assert.equal(wanted("consultation_reminder"), "t");
+      assert.equal(
+        B(
+          `select count(*) from public.audit_events where action_code = 'notification_preference.set' and resource_id = '${client.user}';`,
+        ),
+        "2",
+      );
+      assert.equal(
+        as(
+          "anon",
+          null,
+          "select public.notification_set_preference('consultation_reminders', false);",
+          { db: BOOKING_DB },
+        ),
+        "ERROR 42501",
+      );
+      return { preferences: prefs() };
+    },
+  );
+}
+
 async function main() {
   try {
     startCluster();
@@ -4590,6 +4941,7 @@ async function main() {
     await correctionChecks();
     await retestChecks();
     await p4KeyChecks();
+    await p4SettingsChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;

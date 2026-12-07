@@ -225,3 +225,280 @@ test("P4-6. the non-blocking warnings (RA C6)", () => {
   assert.deepEqual(schedulingPolicyWarnings({}), []);
   assert.deepEqual(schedulingPolicyWarnings(null), []);
 });
+
+// ---------------------------------------------------------------------------
+// The attorney's own booking settings and response hours, the client's time
+// zone and the notification preferences (P4-M8, no longer gated): the strict
+// readers and the fixed outcomes. Synthetic rows only.
+// ---------------------------------------------------------------------------
+
+const JURISDICTION = "00000000-0000-4000-8000-0000000000a1";
+const OTHER = "00000000-0000-4000-8000-0000000000a2";
+const rowsOf = (rows) => ({ kind: "rows", rows });
+const settingsRow = (overrides = {}) => ({
+  preparation_buffer_seconds: null,
+  recovery_buffer_seconds: null,
+  minimum_notice_seconds: null,
+  response_hours_confirmed_at: null,
+  response_hours: {},
+  timezone_name: "America/New_York",
+  ...overrides,
+});
+const policyRow = (overrides = {}) => ({
+  jurisdiction_id: JURISDICTION,
+  jurisdiction_name: "Synthetic State",
+  outcome: "selected",
+  preparation_buffer_seconds: 300,
+  recovery_buffer_seconds: 300,
+  minimum_notice_seconds: 2700,
+  policy_preparation_buffer_seconds: 300,
+  policy_recovery_buffer_seconds: 300,
+  policy_minimum_notice_seconds: 2700,
+  preparation_options: [0, 300, 600],
+  recovery_options: [300, 600],
+  notice_options: [1800, 3600, 7200],
+  booking_horizon_days: 14,
+  start_grid_minutes: 15,
+  suggested_response_hours: { mon: [["08:00", "20:00"]] },
+  response_hours_apply: true,
+  receiving: false,
+  ...overrides,
+});
+const scheduleSources = (settings, policy) => ({
+  reads: async () => ({
+    schedulingSettings: async () => settings,
+    schedulingPolicy: async () => policy,
+  }),
+});
+
+test("P4-7. the attorney's settings page is read strictly; each setting offers only the choices every selected jurisdiction offers (notice never below Rosuno's)", async () => {
+  const { resolveSchedulingSettings, settingChoiceOf, weeklySpansOf } =
+    await import("../src/application/attorney-schedule.ts");
+  const page = await resolveSchedulingSettings(
+    scheduleSources(rowsOf([settingsRow()]), rowsOf([policyRow()])),
+  );
+  assert.equal(page.status, "ready");
+  assert.equal(page.settings.confirmedAt, null);
+  assert.deepEqual(page.jurisdictions[0].suggestedHours, {
+    mon: [["08:00", "20:00"]],
+  });
+  assert.deepEqual(settingChoiceOf(page, "preparation"), {
+    current: null,
+    policyValues: [300],
+    options: [0, 300, 600],
+  });
+  // The notice choices below Rosuno's minimum notice are not offered.
+  assert.deepEqual(settingChoiceOf(page, "notice").options, [3600, 7200]);
+  // Two selected jurisdictions: only the shared choices; one without a
+  // choice makes the setting Rosuno's (read only).
+  const two = await resolveSchedulingSettings(
+    scheduleSources(
+      rowsOf([settingsRow({ preparation_buffer_seconds: 600 })]),
+      rowsOf([
+        policyRow(),
+        policyRow({
+          jurisdiction_id: OTHER,
+          preparation_options: [300, 600, 900],
+          recovery_options: null,
+        }),
+      ]),
+    ),
+  );
+  assert.deepEqual(settingChoiceOf(two, "preparation"), {
+    current: 600,
+    policyValues: [300],
+    options: [300, 600],
+  });
+  assert.equal(settingChoiceOf(two, "recovery").options, null);
+  // A jurisdiction not selected offers nothing and decides nothing.
+  const unselected = await resolveSchedulingSettings(
+    scheduleSources(
+      rowsOf([settingsRow()]),
+      rowsOf([policyRow({ outcome: "not_configured" })]),
+    ),
+  );
+  assert.equal(settingChoiceOf(unselected, "preparation").options, null);
+  // Anything that does not add up is unavailable.
+  for (const [settings, policy] of [
+    [rowsOf([]), rowsOf([policyRow()])],
+    [rowsOf([settingsRow(), settingsRow()]), rowsOf([policyRow()])],
+    [rowsOf([settingsRow({ recovery_buffer_seconds: -1 })]), rowsOf([])],
+    [rowsOf([settingsRow({ response_hours: [] })]), rowsOf([])],
+    [rowsOf([settingsRow()]), rowsOf([policyRow({ preparation_options: "x" })])],
+    [rowsOf([settingsRow()]), rowsOf([policyRow({ extra: 1 })])],
+    [{ kind: "unreadable" }, rowsOf([])],
+  ]) {
+    assert.equal(
+      (await resolveSchedulingSettings(scheduleSources(settings, policy)))
+        .status,
+      "unavailable",
+    );
+  }
+  // The weekly shape matches the database's check.
+  assert.deepEqual(weeklySpansOf({}), {});
+  assert.equal(weeklySpansOf({ mon: [["09:00", "08:00"]] }), null);
+  assert.equal(weeklySpansOf({ holiday: [] }), null);
+  assert.deepEqual(weeklySpansOf({ fri: [["20:00", "24:00"]] }), {
+    fri: [["20:00", "24:00"]],
+  });
+});
+
+const preferencePort = (overrides = {}) => {
+  const calls = [];
+  return {
+    calls,
+    sources: {
+      port: async () => ({
+        clientZone: async () => rowsOf([{ timezone_name: null }]),
+        setClientZone: async (zone, onlyIfUnset) => {
+          calls.push(["zone", zone, onlyIfUnset]);
+          return "applied";
+        },
+        notificationPreferences: async () =>
+          rowsOf([{ preference_code: "consultation_reminders", enabled: true }]),
+        setNotificationPreference: async (code, enabled) => {
+          calls.push(["preference", code, enabled]);
+          return "applied";
+        },
+        ...overrides,
+      }),
+    },
+  };
+};
+
+test("P4-8. the client's time zone: none recorded, recorded, or unknown; the browser's zone is sent once with the automatic flag; an unknown zone is never sent", async () => {
+  const { resolveClientZone, chooseClientZone } = await import(
+    "../src/application/preferences.ts"
+  );
+  assert.deepEqual(await resolveClientZone(preferencePort().sources), {
+    status: "none",
+  });
+  assert.deepEqual(
+    await resolveClientZone(
+      preferencePort({
+        clientZone: async () => rowsOf([{ timezone_name: "Europe/Paris" }]),
+      }).sources,
+    ),
+    { status: "set", zone: "Europe/Paris" },
+  );
+  for (const answer of [
+    rowsOf([]),
+    rowsOf([{ timezone_name: "Not/AZone" }]),
+    rowsOf([{ timezone_name: null, extra: 1 }]),
+    { kind: "unreadable" },
+  ]) {
+    assert.deepEqual(
+      await resolveClientZone(
+        preferencePort({ clientZone: async () => answer }).sources,
+      ),
+      { status: "unknown" },
+    );
+  }
+  const form = (entries) => {
+    const f = new FormData();
+    for (const [k, v] of entries) f.append(k, v);
+    return f;
+  };
+  const port = preferencePort();
+  assert.deepEqual(
+    await chooseClientZone(
+      port.sources,
+      form([
+        ["timezone", "America/Chicago"],
+        ["automatic", "on"],
+      ]),
+    ),
+    { status: "saved" },
+  );
+  assert.deepEqual(
+    await chooseClientZone(port.sources, form([["timezone", "Asia/Tokyo"]])),
+    { status: "saved" },
+  );
+  for (const bad of [
+    form([["timezone", "Not/AZone"]]),
+    form([]),
+    form([
+      ["timezone", "UTC"],
+      ["timezone", "UTC"],
+    ]),
+  ]) {
+    assert.deepEqual(await chooseClientZone(port.sources, bad), {
+      status: "invalid",
+    });
+  }
+  assert.deepEqual(port.calls, [
+    ["zone", "America/Chicago", true],
+    ["zone", "Asia/Tokyo", false],
+  ]);
+  for (const [answer, status] of [
+    ["unchanged", "unchanged"],
+    ["denied", "denied"],
+    ["invalid", "invalid"],
+    ["surprise", "unavailable"],
+    [undefined, "unavailable"],
+  ]) {
+    assert.deepEqual(
+      await chooseClientZone(
+        preferencePort({ setClientZone: async () => answer }).sources,
+        form([["timezone", "UTC"]]),
+      ),
+      { status },
+    );
+  }
+});
+
+test("P4-9. notification preferences: reminders on unless turned off, read strictly; the switch sends only on or off for the reminder email", async () => {
+  const { resolveNotificationPreferences, setReminderPreference } =
+    await import("../src/application/preferences.ts");
+  assert.deepEqual(
+    await resolveNotificationPreferences(preferencePort().sources),
+    { status: "ready", reminders: true },
+  );
+  assert.deepEqual(
+    await resolveNotificationPreferences(
+      preferencePort({
+        notificationPreferences: async () =>
+          rowsOf([
+            { preference_code: "consultation_reminders", enabled: false },
+          ]),
+      }).sources,
+    ),
+    { status: "ready", reminders: false },
+  );
+  for (const answer of [
+    rowsOf([]),
+    rowsOf([{ preference_code: "news", enabled: true }]),
+    rowsOf([{ preference_code: "consultation_reminders", enabled: "yes" }]),
+    { kind: "unreadable" },
+  ]) {
+    assert.deepEqual(
+      await resolveNotificationPreferences(
+        preferencePort({ notificationPreferences: async () => answer })
+          .sources,
+      ),
+      { status: "unavailable" },
+    );
+  }
+  const port = preferencePort();
+  const form = (value) => {
+    const f = new FormData();
+    if (value !== null) f.set("enabled", value);
+    return f;
+  };
+  assert.deepEqual(await setReminderPreference(port.sources, form("off")), {
+    status: "saved",
+  });
+  assert.deepEqual(await setReminderPreference(port.sources, form("on")), {
+    status: "saved",
+  });
+  assert.deepEqual(await setReminderPreference(port.sources, form("yes")), {
+    status: "invalid",
+  });
+  assert.deepEqual(await setReminderPreference(port.sources, form(null)), {
+    status: "invalid",
+  });
+  assert.deepEqual(port.calls, [
+    ["preference", "consultation_reminders", false],
+    ["preference", "consultation_reminders", true],
+  ]);
+});

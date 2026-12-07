@@ -10,7 +10,8 @@
 // (the database decides again and audits it). Next.js accepts this only as a
 // POST request and applies its Server Action origin checks. The previous
 // state comes back from the browser and is never read. DEV-001 pass 8: and
-// the mark-read action below.
+// the mark-read action below. DEV-001 release 6 staging fixes (P4): and the
+// Reminders preference (the consultation reminder email, on or off).
 
 import { revalidatePath } from "next/cache";
 
@@ -19,7 +20,12 @@ import {
   markClientNotificationsRead,
   type AcknowledgeActionState,
 } from "../../../src/application/notification-center.ts";
+import {
+  setReminderPreference,
+  type PreferenceActionState,
+} from "../../../src/application/preferences.ts";
 import { CLIENT_CENTER_SOURCES } from "../../../src/infrastructure/communications/communication-adapter.ts";
+import { PREFERENCE_SOURCES } from "../../../src/infrastructure/workspaces/preference-adapter.ts";
 
 export async function acknowledgeNotificationAction(
   _previous: AcknowledgeActionState,
@@ -44,4 +50,18 @@ export async function markShownNotificationsReadAction(
   notificationIds: readonly string[],
 ): Promise<void> {
   await markClientNotificationsRead(CLIENT_CENTER_SOURCES, notificationIds);
+}
+
+// DEV-001 release 6 staging fixes (P4): the client's Reminders preference.
+// Only "on" or "off" is handed over; the database derives the person,
+// records the choice and audits it. Essential notifications are unaffected.
+export async function setRemindersAction(
+  _previous: PreferenceActionState,
+  formData: FormData,
+): Promise<PreferenceActionState> {
+  const state = await setReminderPreference(PREFERENCE_SOURCES, formData);
+  if (state.status === "saved") {
+    revalidatePath("/client/notifications");
+  }
+  return state;
 }

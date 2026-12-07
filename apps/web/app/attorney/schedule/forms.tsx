@@ -46,6 +46,8 @@ import {
   INITIAL_SCHEDULE_STATE,
   type ScheduleActionState,
   type ScheduleOutcome,
+  type SettingChoice,
+  type WeeklySpans,
 } from "../../../src/application/attorney-schedule.ts";
 import { zoneShortName } from "../../../src/application/zone-clock.ts";
 import {
@@ -70,11 +72,13 @@ import {
 import {
   addAvailabilityRule,
   addTimeOff,
+  confirmOwnResponseHours,
   copyToWeekdays,
   deleteBlackout,
   endAvailabilityRule,
   moveToZone,
   replaceWeeklyRule,
+  saveBookingSettings,
   setHoursOnDate,
   setInstantMode,
   setPreferredZone,
@@ -1179,6 +1183,264 @@ export function InstantForm({
       >
         {on ? "Turn Talk Now off" : "Turn Talk Now on"}
       </FormSubmit>
+    </form>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// DEV-001 release 6 staging fixes (P4; Attorney.dc.html Response hours): the
+// attorney's own response hours and booking settings
+// ---------------------------------------------------------------------------
+
+const RESPONSE_DAYS: readonly (readonly [string, string])[] = Object.freeze([
+  ["mon", "Monday"],
+  ["tue", "Tuesday"],
+  ["wed", "Wednesday"],
+  ["thu", "Thursday"],
+  ["fri", "Friday"],
+  ["sat", "Saturday"],
+  ["sun", "Sunday"],
+]);
+
+type EditableSpans = Record<string, (readonly [string, string])[]>;
+
+function copySpans(spans: WeeklySpans | null): EditableSpans {
+  const out: EditableSpans = {};
+  for (const [day] of RESPONSE_DAYS) {
+    out[day] = [...(spans?.[day] ?? [])];
+  }
+  return out;
+}
+
+function nextSpan(spans: readonly (readonly [string, string])[]) {
+  const last = spans[spans.length - 1]?.[1] ?? "08:00";
+  const start = last >= "23:00" ? "23:00" : last;
+  const at = TIME_STEPS.indexOf(start);
+  const end = TIME_STEPS[Math.min(at + 2, TIME_STEPS.length - 1)] ?? "24:00";
+  return [start, end] as const;
+}
+
+export function ResponseHoursForm({
+  initial,
+  confirmed,
+}: {
+  // The attorney's confirmed hours, else the suggestion (prefilled).
+  readonly initial: WeeklySpans | null;
+  readonly confirmed: boolean;
+}) {
+  const [state, formAction, pending] = useForm(confirmOwnResponseHours);
+  const [spans, setSpans] = useState<EditableSpans>(() => copySpans(initial));
+  const setDay = (day: string, next: (readonly [string, string])[]) =>
+    setSpans((current) => ({ ...current, [day]: next }));
+  const value: Record<string, (readonly [string, string])[]> = {};
+  for (const [day] of RESPONSE_DAYS) {
+    if ((spans[day] ?? []).length > 0) {
+      value[day] = spans[day];
+    }
+  }
+  return (
+    <form action={formAction} className="aw-rsp-form">
+      <input
+        type="hidden"
+        name="response_hours"
+        value={JSON.stringify(value)}
+      />
+      <div className="aw-rsp-days">
+        {RESPONSE_DAYS.map(([day, label]) => {
+          const list = spans[day] ?? [];
+          return (
+            <div className="aw-rsp-day row" key={day}>
+              <span className="sm b aw-rsp-dname">{label}</span>
+              {list.length === 0 ? (
+                <span className="xs muted">Unavailable</span>
+              ) : null}
+              {list.map((span, index) => (
+                <span className="aw-rsp-span row" key={`${day}-${index}`}>
+                  <TimeSelect
+                    name={`${day}-${index}-start`}
+                    label={`${label} span ${index + 1} start`}
+                    value={span[0]}
+                    onChange={(start) =>
+                      setDay(
+                        day,
+                        list.map((entry, i) =>
+                          i === index ? ([start, entry[1]] as const) : entry,
+                        ),
+                      )
+                    }
+                  />
+                  <span className="xs muted">to</span>
+                  <TimeSelect
+                    name={`${day}-${index}-end`}
+                    label={`${label} span ${index + 1} end`}
+                    value={span[1]}
+                    ends
+                    onChange={(end) =>
+                      setDay(
+                        day,
+                        list.map((entry, i) =>
+                          i === index ? ([entry[0], end] as const) : entry,
+                        ),
+                      )
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="link xs w-danger"
+                    aria-label={`Remove ${label} span ${index + 1}`}
+                    onClick={() =>
+                      setDay(
+                        day,
+                        list.filter((_, i) => i !== index),
+                      )
+                    }
+                  >
+                    Remove
+                  </button>
+                </span>
+              ))}
+              {list.length < 4 ? (
+                <button
+                  type="button"
+                  className="link xs"
+                  onClick={() => setDay(day, [...list, nextSpan(list)])}
+                >
+                  {list.length === 0 ? "Add hours" : "Add more"}
+                </button>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+      <p className="xs muted">
+        With no response hours, you won&rsquo;t receive scheduled requests. Talk
+        Now isn&rsquo;t affected.
+      </p>
+      <Outcome state={state} />
+      <FormSubmit className="btn btn-ink btn-sm" disabled={pending}>
+        {pending
+          ? "Saving…"
+          : confirmed
+            ? "Save response hours"
+            : "Confirm response hours"}
+      </FormSubmit>
+    </form>
+  );
+}
+
+function durationLabel(seconds: number): string {
+  if (seconds === 0) {
+    return "None";
+  }
+  if (seconds % 86400 === 0) {
+    const days = seconds / 86400;
+    return `${days} ${days === 1 ? "day" : "days"}`;
+  }
+  if (seconds % 3600 === 0) {
+    const hours = seconds / 3600;
+    return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+  }
+  const minutes = Math.round(seconds / 60);
+  return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+}
+
+export function settingValueText(choice: SettingChoice): string {
+  const values = choice.policyValues.filter(
+    (value): value is number => value !== null,
+  );
+  if (values.length === 0) {
+    return "None";
+  }
+  return values.map(durationLabel).join(" or ");
+}
+
+const SETTING_ROWS: readonly {
+  readonly kind: "preparation" | "recovery" | "notice";
+  readonly title: string;
+  readonly note: string | null;
+}[] = Object.freeze([
+  {
+    kind: "preparation",
+    title: "Preparation before each consultation",
+    note: "Clients can’t book into this time.",
+  },
+  {
+    kind: "recovery",
+    title: "Recovery after each consultation",
+    note: null,
+  },
+  {
+    kind: "notice",
+    title: "Minimum notice",
+    note: "How close to the start a client can request a time.",
+  },
+]);
+
+export function BookingSettingsForm({
+  choices,
+  horizon,
+}: {
+  readonly choices: Readonly<
+    Record<"preparation" | "recovery" | "notice", SettingChoice>
+  >;
+  readonly horizon: string;
+}) {
+  const [state, formAction, pending] = useForm(saveBookingSettings);
+  const editable = SETTING_ROWS.some(
+    (row) => choices[row.kind].options !== null,
+  );
+  return (
+    <form action={formAction} className="aw-rsp-setform">
+      {SETTING_ROWS.map((row) => {
+        const choice = choices[row.kind];
+        return (
+          <div className="set-row" key={row.kind}>
+            <div>
+              <p className="sm b">{row.title}</p>
+              {row.note === null ? null : (
+                <p className="xs muted">{row.note}</p>
+              )}
+            </div>
+            {choice.options === null ? (
+              <>
+                <input type="hidden" name={row.kind} value="policy" />
+                <span className="sm">{settingValueText(choice)}</span>
+              </>
+            ) : (
+              <select
+                className="selx"
+                name={row.kind}
+                aria-label={row.title}
+                defaultValue={
+                  choice.current !== null &&
+                  choice.options.includes(choice.current)
+                    ? String(choice.current)
+                    : "policy"
+                }
+              >
+                <option value="policy">{`Rosuno’s setting (${settingValueText(choice)})`}</option>
+                {choice.options.map((value) => (
+                  <option key={value} value={String(value)}>
+                    {durationLabel(value)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        );
+      })}
+      <div className="set-row">
+        <div>
+          <p className="sm b">How far ahead clients can book</p>
+        </div>
+        <span className="sm">{horizon}</span>
+      </div>
+      <Outcome state={state} />
+      {editable ? (
+        <FormSubmit className="btn btn-line btn-sm" disabled={pending}>
+          {pending ? "Saving…" : "Save booking settings"}
+        </FormSubmit>
+      ) : null}
     </form>
   );
 }

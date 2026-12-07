@@ -149,6 +149,27 @@ export const OUTCOME_MESSAGES: Readonly<
     title: "Already your time zone",
     body: "Nothing changed.",
   },
+  // DEV-001 release 6 staging fixes (P4).
+  settings_saved: {
+    tone: "success",
+    title: "Booking settings saved",
+    body: "New requests follow them. Existing consultations and held requests keep their times.",
+  },
+  settings_unchanged: {
+    tone: "information",
+    title: "Already your settings",
+    body: "Nothing changed.",
+  },
+  settings_not_offered: {
+    tone: "warning",
+    title: "That choice isn't offered",
+    body: "One of these times isn't offered in every place you're licensed. Choose another, or keep Rosuno's setting.",
+  },
+  response_hours_confirmed: {
+    tone: "success",
+    title: "Response hours confirmed",
+    body: "Clients can request only times you can answer in time.",
+  },
 });
 
 // The 30-minute steps of the availability tool's time choices, as "HH:MM"

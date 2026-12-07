@@ -1059,24 +1059,31 @@ test("R4-AV-10. no new page or form writes an inline style or raw HTML; the mont
   assert.ok(forms.includes("TIME_STEPS"));
 });
 
-test("R4-AV-11. Response hours shows the design's card with its 'Not available yet' state and the scheduling placeholder (owner decision A19): no value, select or default is offered; Offerings & fees never shows a client fee or total (A8)", () => {
+// DEV-001 release 6 staging fixes (P4) re-pin: Response hours is no longer
+// the placeholder; it shows the attorney's own response hours and booking
+// settings, each a choice among the options Rosuno's scheduling policy offers
+// (no value or default of its own), with Rosuno's value where none is offered.
+test("R4-AV-11. Response hours shows the attorney's own response hours and booking settings, read from the database with no value or default of its own; Offerings & fees never shows a client fee or total (A8)", () => {
   const page = codeOf(read("app/attorney/schedule/page.tsx"));
   const response = page.slice(
     page.indexOf('section === "response" ? ('),
     page.indexOf(') : section === "preview" ? ('),
   );
-  assert.ok(response.includes("<NotAvailableYet"));
+  assert.ok(response.includes("<ResponseSection page={settingsPage} />"));
   assert.ok(
-    response.includes(
-      'placeholder="[Response hours, preparation and recovery time, minimum notice and booking horizon — per scheduling policy]"',
+    page.includes(
+      "? await resolveSchedulingSettings(ATTORNEY_SCHEDULE_SOURCES)",
     ),
   );
-  assert.equal(
-    response.match(/<span className="ph">\[— per scheduling policy\]<\/span>/g)
-      .length,
-    1,
+  const section = page.slice(
+    page.indexOf("function ResponseSection("),
+    page.indexOf("export default async function AttorneySchedulePage("),
   );
-  assert.doesNotMatch(response, /<select|<input|min\b|days"|hours"/);
+  assert.ok(section.includes("<ResponseHoursForm"));
+  assert.ok(section.includes("<BookingSettingsForm"));
+  assert.doesNotMatch(section, /per scheduling policy|<NotAvailableYet/);
+  assert.doesNotMatch(section, /<select|<input/);
+  assert.doesNotMatch(section, /\b(300|600|900|1800|3600|86400)\b/);
   for (const file of [
     "app/attorney/offers/page.tsx",
     "app/attorney/offers/forms.tsx",

@@ -2990,6 +2990,7 @@
         "Migration 20261220130000_dev_001_consultation_corrections: release 6 staging fixes (reconciliation corrections 14 to 16): consultation_end refuses before the nominal end (early; consultation_end_early records it), consultation_cancel refuses a scheduled Consultation from its booked start (start_passed), a Talk Now window closes at the attorney's next confirmed Booking (consultation_timing) and consultation_start refuses a Talk Now whose duration would overlap a Booking (window_passed); proven in apps/web/tests/dev-001-release6-staging-fixes-db-proof.mjs.",
         "Migration 20261220140000_dev_001_retest_corrections: release 6 staging fixes (the local retest r6fix-2): staff_attorney_authenticator also answers the account's current email for the reset page's title and Attorney row (display only; account_email stays the settled recovery contact), and payment_apply_observation opens one unexpected_provider_refund exception per provider refund (a later event or a replay of a refund already recorded answers no_effect); proven in apps/web/tests/dev-001-release6-staging-fixes-db-proof.mjs.",
         "Migration 20261221010000_dev_001_p4_scheduling_policy_keys: release 6 staging fixes, phase P4 step 1: the scheduling model's optional policy keys (buffers, start grid, capture verification, response hours, the Model S values, the attorney option sets, the reminder offsets), their typed reader and their approval validation with two hard cross-field rules; no timing value, default or seed.",
+        "Migration 20261221020000_dev_001_p4_attorney_scheduling_settings: release 6 staging fixes, phase P4 step 2: the attorney's own scheduling settings (preparation, recovery, minimum notice within the policy's options), their response hours with the confirmed state, the client's time zone and notification preferences: four owner-only relations (row level security, no API privilege), audited definer commands, own-row reads and internal effective-value helpers.",
         "Fact records allowed under a grant: this work item, its decision, unapplied register rows and readiness items."
       ],
       "out_of_scope": [
@@ -3104,7 +3105,8 @@
         "20261220120000_dev_001_scheduling_corrections",
         "20261220130000_dev_001_consultation_corrections",
         "20261220140000_dev_001_retest_corrections",
-        "20261221010000_dev_001_p4_scheduling_policy_keys"
+        "20261221010000_dev_001_p4_scheduling_policy_keys",
+        "20261221020000_dev_001_p4_attorney_scheduling_settings"
       ],
       "rollback_reference": "Forward-only: a defect is corrected by a further DEV-001 change, a migration by a separately authorized forward corrective migration. The owner revokes the program by setting DEV-001 or the activation to revoked on rosuno-grants.",
       "created_at": "2026-11-25T06:19:41Z",

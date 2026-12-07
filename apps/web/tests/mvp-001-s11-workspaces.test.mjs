@@ -396,6 +396,20 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
         );
         continue;
       }
+      // DEV-001 release 6 staging fixes (P4): My profile also renders its
+      // own client module's time zone chooser, which posts only the chosen
+      // zone to the client's own time zone action (the page itself still
+      // renders no form and offers no action of its own).
+      if (
+        file === "app/client/settings/page.tsx" &&
+        specifier === "./forms.tsx"
+      ) {
+        assert.ok(
+          source.includes('\nimport { ClientZoneForm } from "./forms.tsx";\n'),
+          file,
+        );
+        continue;
+      }
       // DEV-001 (journey fixes): the Overview's Talk Now rows offer the
       // request page's own decision forms (InlineDecision, posting the
       // existing gated accept and decline actions); the page itself still
@@ -592,6 +606,10 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
           // DEV-001 pass 10: Account security's "Send reset link" form
           // (it posts to the existing recovery action; no action here).
           "app/client/settings/security/forms.tsx",
+          // DEV-001 release 6 staging fixes (P4): My profile's time zone
+          // chooser and the client's own time zone actions.
+          "app/client/settings/actions.ts",
+          "app/client/settings/forms.tsx",
           "app/attorney/consultations/actions.ts",
           "app/attorney/consultations/page.tsx",
           "app/attorney/schedule/actions.ts",

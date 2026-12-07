@@ -18,6 +18,7 @@ import { revalidatePath } from "next/cache";
 import {
   chooseTimeZone,
   closeWeekday,
+  confirmResponseHours,
   copyWeeklyHours,
   createAvailabilityRule,
   createBlackout,
@@ -26,6 +27,7 @@ import {
   moveScheduleZone,
   removeBlackout,
   replaceWeeklyHours,
+  saveSchedulingSettings,
   setDateHours,
   switchInstantMode,
   type ScheduleActionState,
@@ -203,3 +205,25 @@ export async function saveBrowserZone(
 // one jurisdiction, for the Talk Now switch) are asked by the workspace
 // presence's one call per tick (presenceTick, ../requests/actions.ts),
 // through the same gate and the same use cases.
+
+// DEV-001 release 6 staging fixes (P4): the attorney's own booking settings
+// and response hours (account preparation, as the weekly hours are).
+export async function saveBookingSettings(
+  _previous: ScheduleActionState,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  return gated(
+    () => saveSchedulingSettings(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
+}
+
+export async function confirmOwnResponseHours(
+  _previous: ScheduleActionState,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  return gated(
+    () => confirmResponseHours(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
+}

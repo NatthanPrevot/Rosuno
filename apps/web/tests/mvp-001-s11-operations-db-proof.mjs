@@ -3242,6 +3242,11 @@ const RELEASE5_16D_TRIGGERS = Object.freeze([
 // // DEV-001
 const RELEASE6_RELATIONS = Object.freeze([
   "attorney_marketplace_listings",
+  // DEV-001 release 6 staging fixes, P4 (20261221020000): the attorney's own
+  // scheduling settings and response hours, the client's time zone and
+  // notification preferences (no trigger, no policy, no API grant).
+  "attorney_response_hours",
+  "attorney_scheduling_settings",
   // DEV-001 release 6 staging fixes (20261220100000): the attorney's
   // preferred time zone (no trigger, no policy, no API grant).
   "attorney_time_zones",
@@ -3249,12 +3254,17 @@ const RELEASE6_RELATIONS = Object.freeze([
   "authenticator_recovery_checks",
   "authenticator_replacement_grants",
   "authenticator_resets",
+  "client_time_zones",
   "credential_type_options",
+  "notification_preferences",
   "public_read_rate_windows",
   "public_read_site_keys",
 ]);
 const RELEASE6_INDEXES = Object.freeze([
   "attorney_marketplace_listings_pkey",
+  "attorney_response_hours_attorney_idx",
+  "attorney_response_hours_pkey",
+  "attorney_scheduling_settings_pkey",
   "attorney_time_zones_pkey",
   "authenticator_email_challenges_attorney_idx",
   "authenticator_email_challenges_pkey",
@@ -3270,10 +3280,12 @@ const RELEASE6_INDEXES = Object.freeze([
   "authenticator_resets_phone_check_key",
   "authenticator_resets_pkey",
   "authenticator_resets_reissues_key",
+  "client_time_zones_pkey",
   "credential_type_options_pkey",
   "credential_type_options_label_idx",
   "credential_type_options_list_idx",
   "credential_type_options_position_key",
+  "notification_preferences_pkey",
   "public_read_rate_windows_pkey",
   "public_read_rate_windows_window_idx",
   "public_read_site_keys_pkey",

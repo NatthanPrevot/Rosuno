@@ -47,9 +47,13 @@ import {
   localToday,
   resolveAttorneySchedule,
   resolveScheduleCalendar,
+  resolveSchedulingSettings,
+  settingChoiceOf,
   type CalendarEntry,
   type InstantView,
   type RuleView,
+  type SchedulingSettingsPage,
+  type WeeklySpans,
 } from "../../../src/application/attorney-schedule.ts";
 import { isDate } from "../../../src/application/professional-records.ts";
 import {
@@ -102,9 +106,11 @@ import {
 import { TalkNowDesktopAlerts } from "../../../src/presentation/talk-now-alerts.ts";
 import { requireSteppedUp } from "../../account/gate.ts";
 import {
+  BookingSettingsForm,
   DateEditor,
   EndRuleForm,
   RemoveBlackoutForm,
+  ResponseHoursForm,
   WeeklyHours,
   ZoneClock,
   ZonePicker,
@@ -653,6 +659,134 @@ function WhyRows({
   );
 }
 
+// DEV-001 release 6 staging fixes (P4; Attorney.dc.html Response hours): the
+// attorney's own response hours (with their confirmed state) and booking
+// settings, each a choice among the options Rosuno's scheduling policy offers
+// in every place the attorney is licensed; without options, Rosuno's value is
+// shown as it applies.
+function hoursSummary(spans: WeeklySpans): string {
+  const days = [
+    ["mon", "Mon"],
+    ["tue", "Tue"],
+    ["wed", "Wed"],
+    ["thu", "Thu"],
+    ["fri", "Fri"],
+    ["sat", "Sat"],
+    ["sun", "Sun"],
+  ] as const;
+  const listed = days.filter(([key]) => (spans[key] ?? []).length > 0);
+  if (listed.length === 0) {
+    return "no response hours";
+  }
+  return listed
+    .map(
+      ([key, label]) =>
+        `${label} ${(spans[key] ?? [])
+          .map(([from, until]) =>
+            rangeLabelOf(minutesOf(from) ?? 0, minutesOf(until) ?? 1440),
+          )
+          .join(", ")}`,
+    )
+    .join("; ");
+}
+
+function ResponseSection({
+  page,
+}: {
+  readonly page: SchedulingSettingsPage | null;
+}) {
+  if (page === null || page.status !== "ready") {
+    return (
+      <div className="w-wrap-s aw-rsp">
+        <section className="w-box w-card2" aria-labelledby="h-rsp">
+          <div className="w-ch">
+            <h2 className="w-h2" id="h-rsp">
+              Response hours
+            </h2>
+          </div>
+          <Alert tone="error" title="Couldn’t be read" role="alert">
+            Your response hours and booking settings couldn&rsquo;t be read
+            right now. Please try again later.
+          </Alert>
+        </section>
+      </div>
+    );
+  }
+  const applying = page.jurisdictions.filter((j) => j.selected && j.hoursApply);
+  const suggestion =
+    applying.find((j) => j.suggestedHours !== null)?.suggestedHours ?? null;
+  const confirmed = page.settings.confirmedAt !== null;
+  const receiving = applying.some((j) => j.receiving === true);
+  const horizons = [
+    ...new Set(
+      page.jurisdictions
+        .filter((j) => j.selected)
+        .map((j) => j.horizonDays ?? 14),
+    ),
+  ];
+  return (
+    <div className="w-wrap-s aw-rsp">
+      <section className="w-box w-card2" aria-labelledby="h-rsp">
+        <div className="w-ch">
+          <h2 className="w-h2" id="h-rsp">
+            Response hours
+          </h2>
+        </div>
+        <p className="xs muted">
+          When you&rsquo;ll answer scheduled requests. Clients can only request
+          times you can answer in time.
+        </p>
+        {applying.length === 0 ? (
+          <p className="xs muted" role="status">
+            Rosuno gives you a fixed time to answer each scheduled request where
+            you&rsquo;re licensed, so your response hours don&rsquo;t limit
+            which times clients can request yet.
+          </p>
+        ) : confirmed && receiving ? (
+          <p className="sm b aw-rsp-state" role="status">
+            Confirmed · you&rsquo;re receiving scheduled requests
+          </p>
+        ) : (
+          <Alert tone="warning" title="Review and confirm" role="status">
+            {confirmed
+              ? "With no response hours, you won’t receive scheduled requests. Talk Now isn’t affected."
+              : "Confirm your response hours to start receiving scheduled requests."}
+          </Alert>
+        )}
+        {!confirmed && suggestion !== null ? (
+          <p className="xs muted">
+            {`We’ve suggested ${hoursSummary(suggestion)}. Change them to fit your week.`}
+          </p>
+        ) : null}
+        <ResponseHoursForm
+          initial={confirmed ? page.settings.responseHours : suggestion}
+          confirmed={confirmed}
+        />
+        {page.settings.zone === null ? null : (
+          <p className="xs subtle">
+            {`In your time zone (${page.settings.zone.replaceAll("_", " ")}).`}
+          </p>
+        )}
+      </section>
+      <section
+        className="w-box w-card2 aw-rsp-set"
+        aria-label="Booking settings"
+      >
+        <BookingSettingsForm
+          choices={{
+            preparation: settingChoiceOf(page, "preparation"),
+            recovery: settingChoiceOf(page, "recovery"),
+            notice: settingChoiceOf(page, "notice"),
+          }}
+          horizon={horizons
+            .map((days) => `${days} ${days === 1 ? "day" : "days"}`)
+            .join(" or ")}
+        />
+      </section>
+    </div>
+  );
+}
+
 export default async function AttorneySchedulePage({
   searchParams,
 }: {
@@ -744,6 +878,12 @@ export default async function AttorneySchedulePage({
         : `${month}-01`;
   // DEV-001 pass 11 (A-AVL-2): what the public profile offers clients, read
   // after the schedule (each deciding access again); the Client preview only.
+  // DEV-001 release 6 staging fixes (P4): the attorney's own response hours
+  // and booking settings, read for their section only.
+  const settingsPage =
+    section === "response"
+      ? await resolveSchedulingSettings(ATTORNEY_SCHEDULE_SOURCES)
+      : null;
   const listings =
     section === "preview"
       ? await resolveOwnListings(
@@ -838,48 +978,7 @@ export default async function AttorneySchedulePage({
         applicant={view.stage === "approved" ? null : "/attorney/application"}
       >
         {section === "response" ? (
-          <div className="w-wrap-s aw-rsp">
-            <section className="w-box w-card2" aria-labelledby="h-rsp">
-              <div className="w-ch">
-                <h2 className="w-h2" id="h-rsp">
-                  Response hours
-                </h2>
-              </div>
-              <p className="xs muted">
-                When you&rsquo;ll answer scheduled requests. Clients can only
-                request times you can answer in time.
-              </p>
-              <NotAvailableYet
-                reason="Rosuno hasn’t decided how response hours and booking settings work, so they can’t be set yet."
-                placeholder="[Response hours, preparation and recovery time, minimum notice and booking horizon — per scheduling policy]"
-              />
-            </section>
-            <section
-              className="w-box w-card2 aw-rsp-set"
-              aria-label="Booking settings"
-            >
-              {[
-                [
-                  "Preparation before each consultation",
-                  "Clients can’t book into this time.",
-                ],
-                ["Recovery after each consultation", null],
-                [
-                  "Minimum notice",
-                  "How close to the start a client can request a time.",
-                ],
-                ["How far ahead clients can book", null],
-              ].map(([title, note]) => (
-                <div className="set-row" key={title}>
-                  <div>
-                    <p className="sm b">{title}</p>
-                    {note === null ? null : <p className="xs muted">{note}</p>}
-                  </div>
-                  <span className="ph">[— per scheduling policy]</span>
-                </div>
-              ))}
-            </section>
-          </div>
+          <ResponseSection page={settingsPage} />
         ) : section === "preview" ? (
           <div className="w-pvw aw-pvw">
             <ClientChooser listings={listings as OwnListingsView} />

@@ -100,6 +100,12 @@ export type AttorneyScheduleReads = {
   // DEV-001 release 6 staging fixes (F6): the attorney's own preferred time
   // zone (attorney_time_zone: one row, null when none is recorded).
   readonly timeZone: () => Promise<RowsResult>;
+  // DEV-001 release 6 staging fixes (P4): the attorney's own scheduling
+  // settings (attorney_scheduling_settings: one row) and, per licensed
+  // jurisdiction, the values, options and suggestion that apply
+  // (attorney_scheduling_policy).
+  readonly schedulingSettings: () => Promise<RowsResult>;
+  readonly schedulingPolicy: () => Promise<RowsResult>;
 };
 
 // One database function's answer as the API reported it: one of its fixed
@@ -176,6 +182,20 @@ export const TIME_ZONE_OUTCOMES = Object.freeze([
   "invalid",
   "denied",
 ]);
+// DEV-001 release 6 staging fixes (P4): attorney_set_scheduling_settings's and
+// attorney_confirm_response_hours's outcomes.
+export const SCHEDULING_SETTINGS_OUTCOMES = Object.freeze([
+  "applied",
+  "unchanged",
+  "invalid",
+  "not_offered",
+  "denied",
+]);
+export const CONFIRM_HOURS_OUTCOMES = Object.freeze([
+  "applied",
+  "invalid",
+  "denied",
+]);
 
 // Request-scoped write port: each call is one database function run for the
 // request's own authenticated session. None takes an actor, User or profile.
@@ -192,6 +212,17 @@ export type AttorneyScheduleWrites = {
   readonly setTimeZone: (
     zone: string,
     onlyIfUnset: boolean,
+  ) => Promise<CallAnswer>;
+  // DEV-001 release 6 staging fixes (P4): the attorney's own preparation,
+  // recovery and minimum notice (null: Rosuno's setting), and their response
+  // hours confirmed (the policy's weekly shape; an empty object: none).
+  readonly setSchedulingSettings: (
+    preparation: number | null,
+    recovery: number | null,
+    notice: number | null,
+  ) => Promise<CallAnswer>;
+  readonly confirmResponseHours: (
+    spans: Readonly<Record<string, readonly (readonly [string, string])[]>>,
   ) => Promise<CallAnswer>;
 };
 
@@ -727,6 +758,12 @@ export const SCHEDULE_OUTCOMES = Object.freeze([
   // DEV-001 release 6 staging fixes (F6): the preferred time zone.
   "zone_preference_saved",
   "zone_preference_unchanged",
+  // DEV-001 release 6 staging fixes (P4): the booking settings and the
+  // response hours.
+  "settings_saved",
+  "settings_unchanged",
+  "settings_not_offered",
+  "response_hours_confirmed",
 ] as const);
 export type ScheduleOutcome = (typeof SCHEDULE_OUTCOMES)[number];
 
@@ -1890,4 +1927,442 @@ export async function observeScheduleSession(
   } catch {
     return HEARTBEAT_UNAVAILABLE;
   }
+}
+
+// ---------------------------------------------------------------------------
+// DEV-001 release 6 staging fixes (P4): the attorney's own scheduling settings
+// (preparation, recovery, minimum notice, response hours). Every value is the
+// attorney's choice among the options the jurisdiction's scheduling policy
+// offers; none is held here.
+// ---------------------------------------------------------------------------
+
+export type WeeklySpans = Readonly<
+  Record<string, readonly (readonly [string, string])[]>
+>;
+
+export type SchedulingSettingsView = {
+  readonly preparation: number | null;
+  readonly recovery: number | null;
+  readonly notice: number | null;
+  readonly confirmedAt: string | null;
+  readonly responseHours: WeeklySpans;
+  readonly zone: string | null;
+};
+
+export type SchedulingJurisdictionView = {
+  readonly id: string;
+  readonly name: string;
+  readonly selected: boolean;
+  readonly preparation: number | null;
+  readonly recovery: number | null;
+  readonly notice: number | null;
+  readonly policyPreparation: number | null;
+  readonly policyRecovery: number | null;
+  readonly policyNotice: number | null;
+  readonly preparationOptions: readonly number[] | null;
+  readonly recoveryOptions: readonly number[] | null;
+  readonly noticeOptions: readonly number[] | null;
+  readonly horizonDays: number | null;
+  readonly gridMinutes: number | null;
+  readonly suggestedHours: WeeklySpans | null;
+  // Whether the response-hours model applies here (Model S).
+  readonly hoursApply: boolean;
+  readonly receiving: boolean | null;
+};
+
+export type SchedulingSettingsPage =
+  | {
+      readonly status: "ready";
+      readonly settings: SchedulingSettingsView;
+      readonly jurisdictions: readonly SchedulingJurisdictionView[];
+    }
+  | { readonly status: "unavailable" };
+
+const SETTINGS_COLUMNS = Object.freeze([
+  "preparation_buffer_seconds",
+  "recovery_buffer_seconds",
+  "minimum_notice_seconds",
+  "response_hours_confirmed_at",
+  "response_hours",
+  "timezone_name",
+]);
+const POLICY_COLUMNS = Object.freeze([
+  "jurisdiction_id",
+  "jurisdiction_name",
+  "outcome",
+  "preparation_buffer_seconds",
+  "recovery_buffer_seconds",
+  "minimum_notice_seconds",
+  "policy_preparation_buffer_seconds",
+  "policy_recovery_buffer_seconds",
+  "policy_minimum_notice_seconds",
+  "preparation_options",
+  "recovery_options",
+  "notice_options",
+  "booking_horizon_days",
+  "start_grid_minutes",
+  "suggested_response_hours",
+  "response_hours_apply",
+  "receiving",
+]);
+
+const SPAN_TIME = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
+const WEEK_KEYS = Object.freeze([
+  "mon",
+  "tue",
+  "wed",
+  "thu",
+  "fri",
+  "sat",
+  "sun",
+]);
+
+function secondsOrNull(value: unknown): number | null | undefined {
+  if (value === null) {
+    return null;
+  }
+  return typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    value <= 31536000
+    ? value
+    : undefined;
+}
+
+function optionsOrNull(value: unknown): readonly number[] | null | undefined {
+  if (value === null) {
+    return null;
+  }
+  if (!Array.isArray(value) || value.length > 10) {
+    return undefined;
+  }
+  const list = value.map(secondsOrNull);
+  return list.every((entry) => typeof entry === "number")
+    ? Object.freeze(list as number[])
+    : undefined;
+}
+
+// A weekly schedule in the policy's shape (days mon..sun, each at most four
+// ordered, non-overlapping "HH:MM" spans, an end up to "24:00"), or null.
+export function weeklySpansOf(value: unknown): WeeklySpans | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const out: Record<string, readonly (readonly [string, string])[]> = {};
+  for (const [day, spans] of Object.entries(value)) {
+    if (!WEEK_KEYS.includes(day) || !Array.isArray(spans) || spans.length > 4) {
+      return null;
+    }
+    let previous = "";
+    const list: (readonly [string, string])[] = [];
+    for (const span of spans) {
+      if (
+        !Array.isArray(span) ||
+        span.length !== 2 ||
+        typeof span[0] !== "string" ||
+        typeof span[1] !== "string" ||
+        !SPAN_TIME.test(span[0]) ||
+        !(SPAN_TIME.test(span[1]) || span[1] === "24:00") ||
+        span[0] >= span[1] ||
+        span[0] < previous
+      ) {
+        return null;
+      }
+      previous = span[1];
+      list.push(Object.freeze([span[0], span[1]] as const));
+    }
+    if (list.length > 0) {
+      out[day] = Object.freeze(list);
+    }
+  }
+  return Object.freeze(out);
+}
+
+function readSettings(row: unknown): SchedulingSettingsView | null {
+  const fields = readExact(row, SETTINGS_COLUMNS);
+  if (fields === null) {
+    return null;
+  }
+  const preparation = secondsOrNull(fields.get("preparation_buffer_seconds"));
+  const recovery = secondsOrNull(fields.get("recovery_buffer_seconds"));
+  const notice = secondsOrNull(fields.get("minimum_notice_seconds"));
+  const confirmed = fields.get("response_hours_confirmed_at");
+  const hours = weeklySpansOf(fields.get("response_hours"));
+  const zone = fields.get("timezone_name");
+  if (
+    preparation === undefined ||
+    recovery === undefined ||
+    notice === undefined ||
+    !(confirmed === null || isTimestamp(confirmed)) ||
+    hours === null ||
+    !(zone === null || isTimeZone(zone))
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    preparation,
+    recovery,
+    notice,
+    confirmedAt: confirmed as string | null,
+    responseHours: hours,
+    zone: zone as string | null,
+  });
+}
+
+function readPolicy(row: unknown): SchedulingJurisdictionView | null {
+  const fields = readExact(row, POLICY_COLUMNS);
+  if (fields === null) {
+    return null;
+  }
+  const id = fields.get("jurisdiction_id");
+  const name = fields.get("jurisdiction_name");
+  const outcome = fields.get("outcome");
+  const numbers = [
+    "preparation_buffer_seconds",
+    "recovery_buffer_seconds",
+    "minimum_notice_seconds",
+    "policy_preparation_buffer_seconds",
+    "policy_recovery_buffer_seconds",
+    "policy_minimum_notice_seconds",
+    "booking_horizon_days",
+    "start_grid_minutes",
+  ].map((key) => secondsOrNull(fields.get(key)));
+  const options = [
+    "preparation_options",
+    "recovery_options",
+    "notice_options",
+  ].map((key) => optionsOrNull(fields.get(key)));
+  const suggested = fields.get("suggested_response_hours");
+  const suggestedHours = suggested === null ? null : weeklySpansOf(suggested);
+  const apply = fields.get("response_hours_apply");
+  const receiving = fields.get("receiving");
+  if (
+    !isUuid(id) ||
+    typeof name !== "string" ||
+    !(outcome === null || typeof outcome === "string") ||
+    numbers.includes(undefined) ||
+    options.includes(undefined) ||
+    (suggested !== null && suggestedHours === null) ||
+    !(apply === null || typeof apply === "boolean") ||
+    !(receiving === null || typeof receiving === "boolean")
+  ) {
+    return null;
+  }
+  const [
+    prep,
+    rec,
+    notice,
+    policyPrep,
+    policyRec,
+    policyNotice,
+    horizon,
+    grid,
+  ] = numbers as (number | null)[];
+  const [prepOptions, recOptions, noticeOptions] = options as (
+    readonly number[] | null
+  )[];
+  return Object.freeze({
+    id,
+    name,
+    selected: outcome === "selected",
+    preparation: prep,
+    recovery: rec,
+    notice,
+    policyPreparation: policyPrep,
+    policyRecovery: policyRec,
+    policyNotice,
+    preparationOptions: prepOptions,
+    recoveryOptions: recOptions,
+    noticeOptions,
+    horizonDays: horizon,
+    gridMinutes: grid,
+    suggestedHours,
+    hoursApply: apply === true,
+    receiving: receiving as boolean | null,
+  });
+}
+
+export async function resolveSchedulingSettings(
+  sources: AttorneyScheduleSources,
+): Promise<SchedulingSettingsPage> {
+  const unavailable = Object.freeze({ status: "unavailable" } as const);
+  try {
+    const reads = await portFrom(sources.reads);
+    if (reads === null) {
+      return unavailable;
+    }
+    const [settingsAnswer, policyAnswer] = await Promise.all([
+      attempt(() => reads.schedulingSettings()),
+      attempt(() => reads.schedulingPolicy()),
+    ]);
+    const settingsRows = rowsOf(settingsAnswer);
+    const policyRows = rowsOf(policyAnswer);
+    if (
+      settingsRows === null ||
+      settingsRows.length !== 1 ||
+      policyRows === null
+    ) {
+      return unavailable;
+    }
+    const settings = readSettings(settingsRows[0]);
+    const jurisdictions = policyRows.map(readPolicy);
+    if (settings === null || jurisdictions.includes(null)) {
+      return unavailable;
+    }
+    return Object.freeze({
+      status: "ready",
+      settings,
+      jurisdictions: Object.freeze(
+        jurisdictions as SchedulingJurisdictionView[],
+      ),
+    });
+  } catch {
+    return unavailable;
+  }
+}
+
+export type SettingKind = "preparation" | "recovery" | "notice";
+
+// One booking setting as the page offers it: the attorney's current choice
+// (null: Rosuno's setting), Rosuno's value in each selected jurisdiction,
+// and the choices every selected jurisdiction offers (null: no choice).
+export type SettingChoice = {
+  readonly current: number | null;
+  readonly policyValues: readonly (number | null)[];
+  readonly options: readonly number[] | null;
+};
+
+export function settingChoiceOf(
+  page: Extract<SchedulingSettingsPage, { status: "ready" }>,
+  kind: SettingKind,
+): SettingChoice {
+  const selected = page.jurisdictions.filter((j) => j.selected);
+  const policy = (j: SchedulingJurisdictionView) =>
+    kind === "preparation"
+      ? j.policyPreparation
+      : kind === "recovery"
+        ? j.policyRecovery
+        : j.policyNotice;
+  const optionsOf = (j: SchedulingJurisdictionView) =>
+    kind === "preparation"
+      ? j.preparationOptions
+      : kind === "recovery"
+        ? j.recoveryOptions
+        : j.noticeOptions;
+  let options: number[] | null = null;
+  for (const j of selected) {
+    const own = optionsOf(j);
+    if (own === null) {
+      options = null;
+      break;
+    }
+    const allowed =
+      kind === "notice"
+        ? own.filter((value) => value >= (j.policyNotice ?? 0))
+        : own;
+    options =
+      options === null
+        ? [...allowed]
+        : options.filter((value) => allowed.includes(value));
+  }
+  return Object.freeze({
+    current:
+      kind === "preparation"
+        ? page.settings.preparation
+        : kind === "recovery"
+          ? page.settings.recovery
+          : page.settings.notice,
+    policyValues: Object.freeze([...new Set(selected.map(policy))]),
+    options:
+      selected.length === 0 || options === null || options.length === 0
+        ? null
+        : Object.freeze([...options].sort((a, b) => a - b)),
+  });
+}
+
+const SETTING_FIELDS: Readonly<Record<SettingKind, string>> = Object.freeze({
+  preparation: "preparation",
+  recovery: "recovery",
+  notice: "notice",
+});
+
+function settingField(
+  fields: ReadonlyMap<string, string>,
+  kind: SettingKind,
+): number | null | undefined {
+  const raw = fields.get(SETTING_FIELDS[kind]);
+  if (raw === undefined || raw === "" || raw === "policy") {
+    return null;
+  }
+  if (!/^\d{1,8}$/.test(raw)) {
+    return undefined;
+  }
+  const value = Number(raw);
+  return value <= 31536000 ? value : undefined;
+}
+
+const SETTINGS_INVALID = invalid({
+  submit: ["Choose one of the listed times for each setting."],
+});
+
+export async function saveSchedulingSettings(
+  sources: AttorneyScheduleSources,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  const fields = readFormFields(formData);
+  const preparation = settingField(fields, "preparation");
+  const recovery = settingField(fields, "recovery");
+  const notice = settingField(fields, "notice");
+  if (
+    preparation === undefined ||
+    recovery === undefined ||
+    notice === undefined
+  ) {
+    return SETTINGS_INVALID;
+  }
+  return withWrites(sources, async (writes) =>
+    settle(
+      await attempt(() =>
+        writes.setSchedulingSettings(preparation, recovery, notice),
+      ),
+      {
+        applied: outcomeState("settings_saved"),
+        unchanged: outcomeState("settings_unchanged"),
+        not_offered: outcomeState("settings_not_offered"),
+        invalid: SETTINGS_INVALID,
+      },
+    ),
+  );
+}
+
+const HOURS_INVALID = invalid({
+  submit: [
+    "Each day can have up to four spans, each starting before it ends, in order and not overlapping.",
+  ],
+});
+
+export async function confirmResponseHours(
+  sources: AttorneyScheduleSources,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  const raw = formData.get("response_hours");
+  if (typeof raw !== "string" || raw.length > 4000) {
+    return HOURS_INVALID;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return HOURS_INVALID;
+  }
+  const spans = weeklySpansOf(parsed);
+  if (spans === null) {
+    return HOURS_INVALID;
+  }
+  return withWrites(sources, async (writes) =>
+    settle(await attempt(() => writes.confirmResponseHours(spans)), {
+      applied: outcomeState("response_hours_confirmed"),
+      invalid: HOURS_INVALID,
+    }),
+  );
 }

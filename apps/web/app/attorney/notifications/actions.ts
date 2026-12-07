@@ -11,7 +11,8 @@
 // to acknowledge one of the attorney's own in-app Notifications that requires
 // it (aal2; the database decides again and audits it). Next.js accepts this
 // only as a POST request and applies its Server Action origin checks.
-// DEV-001 pass 8: and the mark-read action below.
+// DEV-001 pass 8: and the mark-read action below. DEV-001 release 6 staging
+// fixes (P4): and the reminder email preference.
 
 import { revalidatePath } from "next/cache";
 
@@ -21,14 +22,21 @@ import {
   type AcknowledgeActionState,
   type MarkReadState,
 } from "../../../src/application/notification-center.ts";
+import {
+  setReminderPreference,
+  type PreferenceActionState,
+} from "../../../src/application/preferences.ts";
 import type { StepUpRequired } from "../../../src/application/session-assurance.ts";
 import { ATTORNEY_CENTER_SOURCES } from "../../../src/infrastructure/communications/communication-adapter.ts";
+import { PREFERENCE_SOURCES } from "../../../src/infrastructure/workspaces/preference-adapter.ts";
 import { stepUpRefusal } from "../../account/gate.ts";
 
 type Refusal = Exclude<Awaited<ReturnType<typeof stepUpRefusal>>, null>;
 
 // DEV-001 pass 8: one guarded helper for both actions (the acknowledgement
 // and the mark-read); only an acknowledgement revalidates the center.
+// DEV-001 release 6 staging fixes (P4): and the reminder email preference,
+// which revalidates it once saved.
 async function gated<State extends { readonly status: string }>(
   operation: () => Promise<State>,
 ): Promise<State | Refusal> {
@@ -38,8 +46,9 @@ async function gated<State extends { readonly status: string }>(
   }
   const state = await operation();
   if (
-    state.status === "outcome" &&
-    (state as { readonly outcome?: unknown }).outcome === "acknowledged"
+    (state.status === "outcome" &&
+      (state as { readonly outcome?: unknown }).outcome === "acknowledged") ||
+    state.status === "saved"
   ) {
     revalidatePath("/attorney/notifications");
   }
@@ -67,4 +76,15 @@ export async function markShownNotificationsReadAction(
   return gated(() =>
     markAttorneyNotificationsRead(ATTORNEY_CENTER_SOURCES, notificationIds),
   );
+}
+
+// DEV-001 release 6 staging fixes (P4): the attorney's reminder email
+// preference (on or off), behind the same step-up gate. The database derives
+// the person, records the choice and audits it; new requests and every other
+// essential notification are always sent.
+export async function setReminderEmailAction(
+  _previous: PreferenceActionState,
+  formData: FormData,
+): Promise<PreferenceActionState | Refusal> {
+  return gated(() => setReminderPreference(PREFERENCE_SOURCES, formData));
 }

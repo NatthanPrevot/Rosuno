@@ -528,7 +528,9 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       // DEV-001 release 6 (pass 18a) re-pin (security review L2): the scope
       // is opt-in; Talk Now names none, each of the ten preparation actions
       // names it. DEV-001 release 6 staging fixes (F6): and the two
-      // preferred time zone actions (twelve).
+      // preferred time zone actions (twelve). DEV-001 release 6 staging
+      // fixes (P4): and the booking settings and the response hours
+      // confirmation (fourteen).
       assert.ok(
         code.includes("  scope: typeof SINGLE_FACTOR_SCOPE | null = null,\n"),
       );
@@ -539,7 +541,7 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       );
       assert.equal(
         code.match(/ {4}SINGLE_FACTOR_SCOPE,\n {2}\);/g).length,
-        12,
+        14,
         file,
       );
     }
@@ -689,8 +691,9 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       // presenceTick in app/attorney/requests/actions.ts).
       // DEV-001 release 6 staging fixes (F6): and the preferred time zone,
       // chosen or the browser's saved once (two more), through the same
-      // guarded helper.
-      "app/attorney/schedule/actions.ts": 13,
+      // guarded helper. DEV-001 release 6 staging fixes (P4): and the
+      // booking settings and the response hours confirmation (two more).
+      "app/attorney/schedule/actions.ts": 15,
       // DEV-001 release 4 (pass 14b): the offers' two changes and "Publish
       // changes" (one plan of the same two writes).
       "app/attorney/offers/actions.ts": 3,
@@ -715,7 +718,9 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
               ? 10
               : notifications
                 ? // DEV-001 pass 8: and marking the shown ones read.
-                  2
+                  // DEV-001 release 6 staging fixes (P4): and the reminder
+                  // email preference.
+                  3
                 : 6;
     const exported = [...code.matchAll(/^export async function (\w+)\(/gm)];
     assert.equal(exported.length, expected, file);

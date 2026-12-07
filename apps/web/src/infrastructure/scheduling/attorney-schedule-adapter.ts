@@ -23,6 +23,7 @@
 
 import {
   BLACKOUT_COLUMNS,
+  CONFIRM_HOURS_OUTCOMES,
   CREATE_BLACKOUT_OUTCOMES,
   CREATE_RULE_OUTCOMES,
   DEACTIVATE_RULE_OUTCOMES,
@@ -32,6 +33,7 @@ import {
   MAX_RULES,
   REMOVE_BLACKOUT_OUTCOMES,
   RULE_COLUMNS,
+  SCHEDULING_SETTINGS_OUTCOMES,
   TIME_ZONE_OUTCOMES,
   TOUCH_OUTCOMES,
   type AttorneyScheduleReads,
@@ -298,6 +300,16 @@ export function createAttorneyScheduleReads(
           observedRead("attorney_time_zone", deadlineMs, () =>
             client.rpc("attorney_time_zone"),
           ),
+        // DEV-001 release 6 staging fixes (P4): the attorney's own scheduling
+        // settings and the jurisdictions' values and options.
+        schedulingSettings: () =>
+          observedRead("attorney_scheduling_settings", deadlineMs, () =>
+            client.rpc("attorney_scheduling_settings"),
+          ),
+        schedulingPolicy: () =>
+          observedRead("attorney_scheduling_policy", deadlineMs, () =>
+            client.rpc("attorney_scheduling_policy"),
+          ),
       },
       deadlineMs,
     );
@@ -396,6 +408,33 @@ export function createAttorneyScheduleWrites(
               p_only_if_unset: onlyIfUnset,
             }),
           (result) => textAnswerOf(result, TIME_ZONE_OUTCOMES),
+        ),
+      // DEV-001 release 6 staging fixes (P4).
+      setSchedulingSettings: (
+        preparation: number | null,
+        recovery: number | null,
+        notice: number | null,
+      ) =>
+        observedWrite(
+          "attorney_set_scheduling_settings",
+          deadlineMs,
+          () =>
+            client.rpc("attorney_set_scheduling_settings", {
+              p_preparation_buffer_seconds: preparation,
+              p_recovery_buffer_seconds: recovery,
+              p_minimum_notice_seconds: notice,
+            }),
+          (result) => textAnswerOf(result, SCHEDULING_SETTINGS_OUTCOMES),
+        ),
+      confirmResponseHours: (spans) =>
+        observedWrite(
+          "attorney_confirm_response_hours",
+          deadlineMs,
+          () =>
+            client.rpc("attorney_confirm_response_hours", {
+              p_spans: spans,
+            }),
+          (result) => textAnswerOf(result, CONFIRM_HOURS_OUTCOMES),
         ),
     } satisfies AttorneyScheduleWrites);
   };

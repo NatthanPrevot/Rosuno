@@ -3588,6 +3588,12 @@ const SCHEDULE_RPCS = Object.freeze([
   // zone, read and recorded through the schedule adapter only.
   "attorney_time_zone",
   "attorney_set_time_zone",
+  // DEV-001 release 6 staging fixes (P4): the attorney's own booking settings
+  // and response hours, read and recorded through the schedule adapter only.
+  "attorney_scheduling_settings",
+  "attorney_scheduling_policy",
+  "attorney_set_scheduling_settings",
+  "attorney_confirm_response_hours",
 ]);
 // MVP-001 S5: the discovery adapter calls the database's own three public
 // discovery reads, the client's attempt list, the referral function and the
@@ -4095,6 +4101,11 @@ const RPC_OCCURRENCES = Object.freeze({
   // activation read and Go live / Pause command (no identity argument),
   // pinned by name below.
   ["src/infrastructure/professional/marketplace-activation-adapter.ts"]: 2,
+  // DEV-001 release 6 staging fixes (P4, 20261221020000): the person's own
+  // preferences, the client's time zone read and command and the
+  // notification preference read and command (no identity argument), pinned
+  // by name below.
+  ["src/infrastructure/workspaces/preference-adapter.ts"]: 4,
   // DEV-001 release 6 (pass 18c; 20261216020000 and 20261216030000): the
   // reference catalogs' six staff reads and five staff commands, each one
   // named call with only its named arguments (no actor) // DEV-001
@@ -4593,11 +4604,35 @@ function assertQuotaRpcContract(codes) {
         "attorney_set_marketplace_listing",
         "src/infrastructure/professional/marketplace-activation-adapter.ts",
       ],
+      // DEV-001 release 6 staging fixes (P4): the person's own preferences.
+      ...[
+        "client_time_zone",
+        "client_set_time_zone",
+        "notification_preferences",
+        "notification_set_preference",
+      ].map((name) => [
+        name,
+        "src/infrastructure/workspaces/preference-adapter.ts",
+      ]),
     ]) {
       assert.equal(
         code.match(new RegExp(`client\\.rpc\\(\\s*"${name}"`, "g"))?.length ??
           0,
         file === owner ? 1 : 0,
+        `${file}: ${name}`,
+      );
+    }
+    // DEV-001 release 6 staging fixes (P4): and no other file names any of
+    // the four preference functions.
+    for (const name of [
+      "client_time_zone",
+      "client_set_time_zone",
+      "notification_preferences",
+      "notification_set_preference",
+    ]) {
+      assert.equal(
+        code.match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0,
+        file === "src/infrastructure/workspaces/preference-adapter.ts" ? 1 : 0,
         `${file}: ${name}`,
       );
     }
