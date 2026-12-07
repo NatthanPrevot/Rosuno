@@ -321,6 +321,261 @@ export const HAND_CASES = Object.freeze([
     },
     false,
   ),
+  // DEV-001 release 6 staging fixes (P4, 20261221010000): the scheduling
+  // model's optional keys and two hard cross-field rules.
+  editCase(
+    "scheduling: no P4 key at all",
+    "scheduling",
+    (p) => {
+      for (const key of Object.keys(p)) {
+        if (
+          /^(preparation|recovery|start_grid|capture|scheduled_response_hours|model_s|attorney_)/.test(
+            key,
+          )
+        ) {
+          delete p[key];
+        }
+      }
+    },
+    true,
+  ),
+  editCase(
+    "scheduling: zero buffers",
+    "scheduling",
+    (p) => {
+      p.preparation_buffer_seconds = 0;
+      p.recovery_buffer_seconds = 0;
+    },
+    true,
+  ),
+  editCase(
+    "scheduling: a buffer over an hour",
+    "scheduling",
+    (p) => {
+      p.recovery_buffer_seconds = 3601;
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: a 30-minute grid",
+    "scheduling",
+    (p) => {
+      p.start_grid_minutes = 30;
+    },
+    true,
+  ),
+  editCase(
+    "scheduling: a 20-minute grid",
+    "scheduling",
+    (p) => {
+      p.start_grid_minutes = 20;
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: a capture verification under a minute",
+    "scheduling",
+    (p) => {
+      p.capture_verification_seconds = 59;
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: response hours with an empty day and a day to midnight",
+    "scheduling",
+    (p) => {
+      p.scheduled_response_hours = {
+        mon: [
+          ["08:00", "12:00"],
+          ["13:00", "24:00"],
+        ],
+        sun: [],
+      };
+    },
+    true,
+  ),
+  editCase(
+    "scheduling: response hours overlapping",
+    "scheduling",
+    (p) => {
+      p.scheduled_response_hours = {
+        mon: [
+          ["08:00", "12:00"],
+          ["11:00", "14:00"],
+        ],
+      };
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: response hours ending before they start",
+    "scheduling",
+    (p) => {
+      p.scheduled_response_hours = { tue: [["20:00", "08:00"]] };
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: response hours with five spans",
+    "scheduling",
+    (p) => {
+      p.scheduled_response_hours = {
+        wed: [
+          ["01:00", "02:00"],
+          ["03:00", "04:00"],
+          ["05:00", "06:00"],
+          ["07:00", "08:00"],
+          ["09:00", "10:00"],
+        ],
+      };
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: response hours on an unknown day",
+    "scheduling",
+    (p) => {
+      p.scheduled_response_hours = { monday: [["08:00", "20:00"]] };
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: response hours with no day",
+    "scheduling",
+    (p) => {
+      p.scheduled_response_hours = {};
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: response hours at 24:30",
+    "scheduling",
+    (p) => {
+      p.scheduled_response_hours = { thu: [["08:00", "24:30"]] };
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: a partial Model S group",
+    "scheduling",
+    (p) => {
+      delete p.model_s_overnight_floor_seconds;
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: Model S without a minimum response time",
+    "scheduling",
+    (p) => {
+      delete p.scheduled_minimum_response_seconds;
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: no Model S, with a minimum response time",
+    "scheduling",
+    (p) => {
+      for (const key of [
+        "scheduled_response_hours",
+        "model_s_target_share_percent",
+        "model_s_overnight_floor_seconds",
+        "model_s_overnight_working_cap_seconds",
+      ]) {
+        delete p[key];
+      }
+    },
+    true,
+  ),
+  editCase(
+    "scheduling: a share of 0 percent",
+    "scheduling",
+    (p) => {
+      p.model_s_target_share_percent = 0;
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: an overnight working cap under a minute",
+    "scheduling",
+    (p) => {
+      p.model_s_overnight_working_cap_seconds = 59;
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: time kept before a hold longer than the notice",
+    "scheduling",
+    (p) => {
+      p.hold_pre_slot_interval_seconds = 2701;
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: time kept before a hold equal to the notice",
+    "scheduling",
+    (p) => {
+      p.hold_pre_slot_interval_seconds = 2700;
+    },
+    true,
+  ),
+  editCase(
+    "scheduling: an attorney option listed twice",
+    "scheduling",
+    (p) => {
+      p.attorney_recovery_buffer_options_seconds = [300, 300];
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: no attorney option",
+    "scheduling",
+    (p) => {
+      p.attorney_preparation_buffer_options_seconds = [];
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: eleven attorney notice options",
+    "scheduling",
+    (p) => {
+      p.attorney_minimum_notice_options_seconds = [
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+      ];
+    },
+    false,
+  ),
+  editCase(
+    "notification: no reminders",
+    "notification",
+    (p) => {
+      delete p.consultation_reminder_offsets_seconds;
+    },
+    true,
+  ),
+  editCase(
+    "notification: a reminder under a minute",
+    "notification",
+    (p) => {
+      p.consultation_reminder_offsets_seconds = [59];
+    },
+    false,
+  ),
+  editCase(
+    "notification: five reminders",
+    "notification",
+    (p) => {
+      p.consultation_reminder_offsets_seconds = [60, 120, 180, 240, 300];
+    },
+    false,
+  ),
+  editCase(
+    "notification: a reminder over a week",
+    "notification",
+    (p) => {
+      p.consultation_reminder_offsets_seconds = [604801];
+    },
+    false,
+  ),
   // Bookability.
   editCase(
     "bookability: no presence window",

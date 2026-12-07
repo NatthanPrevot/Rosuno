@@ -27,7 +27,10 @@ import { connection } from "next/server";
 
 import { resolvePolicyVersion } from "../../../../src/application/staff-configuration.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../../../src/infrastructure/staff/staff-configuration-adapter.ts";
-import { parametersApprovable } from "../../../../src/application/policy-parameter-schemas.ts";
+import {
+  parametersApprovable,
+  schedulingPolicyWarnings,
+} from "../../../../src/application/policy-parameter-schemas.ts";
 import {
   Alert,
   AppLink,
@@ -97,6 +100,9 @@ export default async function PolicyVersionPage({
     v.jurisdictionScoped,
     v.parameters,
   );
+  // DEV-001 release 6 staging fixes (P4, RA C6): non-blocking warnings.
+  const warnings =
+    v.typeCode === "scheduling" ? schedulingPolicyWarnings(v.parameters) : [];
   return (
     <RecordPanel
       titleId="staff-configuration-title"
@@ -186,6 +192,15 @@ export default async function PolicyVersionPage({
           areas={view.areas}
           developmentOnly={v.developmentOnly}
         />
+        {warnings.length === 0 ? null : (
+          <Alert tone="information" title="Worth checking" role="status">
+            <ul>
+              {warnings.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </Alert>
+        )}
         <TechnicalDetails
           items={[
             ["Version", v.id],

@@ -135,7 +135,17 @@ test("DTC-1. the definitions are exactly the runbook's thirteen and the two pass
   const byKey = Object.fromEntries(
     DEVELOPMENT_TEST_DEFINITIONS.map((d) => [d.key, d.parameters]),
   );
-  assert.equal(byKey.scheduling.minimum_notice_seconds, 1800);
+  // DEV-001 release 6 staging fixes (P4): the scheduling model's reference
+  // values (development only): 45 minutes of notice, buffers, Model S.
+  assert.equal(byKey.scheduling.minimum_notice_seconds, 2700);
+  assert.equal(byKey.scheduling.preparation_buffer_seconds, 300);
+  assert.equal(byKey.scheduling.start_grid_minutes, 15);
+  assert.equal(byKey.scheduling.scheduled_request_response_window_seconds, 86400);
+  assert.equal(byKey.fee.quote_validity_seconds, 87300);
+  assert.deepEqual(
+    byKey.notification.consultation_reminder_offsets_seconds,
+    [86400, 900],
+  );
   // DEV-001 pass 5: 180 seconds, so a background tab slowed to about one
   // heartbeat a minute survives one late beat (development value only).
   assert.equal(byKey.bookability.presence_window_seconds, 180);

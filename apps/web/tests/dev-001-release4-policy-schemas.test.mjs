@@ -69,10 +69,11 @@ function latestDefinition(name) {
 test("PS-1. every policy type the database checks before approval has a descriptor for each scope it checks, and no other type has one", () => {
   const latest = latestDefinition("policy_parameters_approvable");
   // DEV-001 release 6 staging fixes: replaced forward by 20261220110000 (the
-  // scheduling branch's four optional keys).
+  // scheduling branch's four optional keys), then by 20261221010000 (P4: the
+  // scheduling model's keys and the reminder offsets).
   assert.equal(
     latest.file,
-    "20261220110000_dev_001_booking_payment_lifecycle.sql",
+    "20261221010000_dev_001_p4_scheduling_policy_keys.sql",
   );
   const checked = [
     ...latest.body.matchAll(/^\s{4}when '([a-z_]+)' then/gm),
@@ -281,7 +282,9 @@ test("PS-7. the summary says only what the stored values say, with the descripto
   );
   assert.equal(row("Platform fee"), "10%, no minimum, no maximum");
   assert.equal(row("Currency"), "USD");
-  assert.equal(row("A price quote stays valid for"), "1 hour");
+  // DEV-001 release 6 staging fixes (P4): the development quote validity
+  // covers the scheduled payment time plus the response ceiling (87300 s).
+  assert.equal(row("A price quote stays valid for"), "1,455 minutes");
   assert.equal(row("Lowest price an attorney may list"), "$10.00");
   assert.deepEqual(fee.problems, []);
   const options = parameterSummary(

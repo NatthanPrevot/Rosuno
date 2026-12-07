@@ -47,14 +47,20 @@ import {
   percentFromBasisPoints,
   REQUEST_KEY,
   REQUEST_LIMITS,
+  schedulingPolicyWarnings,
   secondsFrom,
+  QUARTER_HOURS,
+  spansOf,
   valueAt,
+  WEEKDAY_KEYS,
+  weeklyWithDay,
   wholeFromText,
   type DurationUnit,
   type FieldNode,
   type Parsed,
   type Path,
   type Problem,
+  type Span,
 } from "../../../src/application/policy-parameter-schemas.ts";
 import {
   codeFromName,
@@ -515,6 +521,44 @@ function IntegerControl({ node, path, container }: NodeProps<"integer">) {
   const messages = problemsAt(editor.problems, here);
   const set = (v: number | typeof REMOVE) => editor.update(here, v);
   const seconds = node.unit === "seconds";
+  if (node.choices !== undefined) {
+    // DEV-001 release 6 staging fixes (P4): a setting with a fixed set of
+    // values is a choice ("Not set" when optional).
+    const known = node.choices.includes(stored as number);
+    return (
+      <Frame
+        id={`${id}-v`}
+        label={node.label}
+        hint={node.hint}
+        messages={messages}
+      >
+        <select
+          id={`${id}-v`}
+          className={messages.length > 0 ? "selx bad" : "selx"}
+          value={present && typeof stored === "number" ? String(stored) : ""}
+          onChange={(event) =>
+            set(
+              event.currentTarget.value === ""
+                ? REMOVE
+                : Number(event.currentTarget.value),
+            )
+          }
+        >
+          <option value="">
+            {node.presence === "optional" ? "Not set" : "Choose…"}
+          </option>
+          {node.choices.map((choice) => (
+            <option key={choice} value={String(choice)}>
+              {`${choice} ${node.unit}`}
+            </option>
+          ))}
+          {present && typeof stored === "number" && !known ? (
+            <option value={String(stored)}>{`${stored} (not accepted)`}</option>
+          ) : null}
+        </select>
+      </Frame>
+    );
+  }
   const entry = (bad: boolean) =>
     seconds ? (
       <DurationEntry
@@ -1141,7 +1185,11 @@ function NumbersControl({ node, path, container }: NodeProps<"numbers">) {
     <Tokens
       id={id}
       label={node.label}
-      hint={`Each ${node.itemMin} to ${node.itemMax.toLocaleString("en-US")} ${node.unit}. At least one.`}
+      hint={`${node.hint === undefined ? "" : `${node.hint} `}Each ${node.itemMin} to ${node.itemMax.toLocaleString("en-US")} ${node.unit}. ${
+        node.presence === "optional"
+          ? `Up to ${node.maxItems ?? "any number"}; none listed is Not set.`
+          : "At least one."
+      }`}
       tokens={list.map((n) => ({
         key: String(n),
         text:
@@ -1172,14 +1220,141 @@ function NumbersControl({ node, path, container }: NodeProps<"numbers">) {
         );
         return null;
       }}
-      onRemove={(index) =>
+      onRemove={(index) => {
+        const next = list.filter((_, i) => i !== index);
         editor.update(
           here,
-          list.filter((_, i) => i !== index),
-        )
-      }
+          next.length === 0 && node.presence === "optional" ? REMOVE : next,
+        );
+      }}
       messages={problemsAt(editor.problems, here)}
     />
+  );
+}
+
+// DEV-001 release 6 staging fixes (P4): a weekly schedule of local spans
+// (the response hours; the attorney schedule's editor shape): seven rows,
+// Monday to Sunday, each "Unavailable" or up to four "{start} to {end}"
+// spans, in 15-minute steps. A day left unavailable is not stored; with no
+// day at all the setting is Not set.
+const WEEKDAY_NAMES: Readonly<Record<string, string>> = Object.freeze({
+  mon: "Monday",
+  tue: "Tuesday",
+  wed: "Wednesday",
+  thu: "Thursday",
+  fri: "Friday",
+  sat: "Saturday",
+  sun: "Sunday",
+});
+
+function WeeklySpansControl({
+  node,
+  path,
+  container,
+}: NodeProps<"weekly_spans">) {
+  const editor = useEditor();
+  const here = [...path, node.key];
+  const id = `${editor.idPrefix}-${keyOf(here)}`;
+  const value = container[node.key];
+  const setDay = (day: string, spans: readonly Span[]) => {
+    const next = weeklyWithDay(value, day, spans);
+    editor.update(here, next === null ? REMOVE : next);
+  };
+  const time = (
+    day: string,
+    spans: readonly Span[],
+    index: number,
+    side: 0 | 1,
+  ) => (
+    <select
+      className="selx"
+      aria-label={`${WEEKDAY_NAMES[day]} span ${index + 1} ${side === 0 ? "start" : "end"}`}
+      value={spans[index]?.[side] ?? ""}
+      onChange={(event) =>
+        setDay(
+          day,
+          spans.map((span, i) =>
+            i !== index
+              ? span
+              : side === 0
+                ? ([event.currentTarget.value, span[1]] as const)
+                : ([span[0], event.currentTarget.value] as const),
+          ),
+        )
+      }
+    >
+      {(side === 0 ? QUARTER_HOURS.slice(0, -1) : QUARTER_HOURS.slice(1)).map(
+        (t) => (
+          <option key={t} value={t}>
+            {t}
+          </option>
+        ),
+      )}
+    </select>
+  );
+  return (
+    <Frame
+      id={id}
+      label={node.label}
+      hint={node.hint}
+      messages={problemsAt(editor.problems, here)}
+      group
+    >
+      <div className="st-pe-fields">
+        {WEEKDAY_KEYS.map((day) => {
+          const spans = spansOf(value, day);
+          return (
+            <div key={day} className="st-pe-line">
+              <strong>{WEEKDAY_NAMES[day]}</strong>{" "}
+              {spans.length === 0 ? <span>Unavailable</span> : null}
+              {spans.map((_, index) => (
+                <span key={index} className="st-pe-add">
+                  {time(day, spans, index, 0)} to {time(day, spans, index, 1)}
+                  <button
+                    type="button"
+                    className="st-pe-x"
+                    aria-label={`Remove ${WEEKDAY_NAMES[day]} span ${index + 1}`}
+                    onClick={() =>
+                      setDay(
+                        day,
+                        spans.filter((__, i) => i !== index),
+                      )
+                    }
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+              {spans.length < 4 ? (
+                <button
+                  type="button"
+                  className="st-link"
+                  onClick={() => {
+                    const last = spans[spans.length - 1]?.[1] ?? "08:00";
+                    const start = last >= "23:45" ? "23:00" : last;
+                    const startIndex = QUARTER_HOURS.indexOf(start);
+                    const end =
+                      QUARTER_HOURS[Math.min(startIndex + 4, 96)] ?? "24:00";
+                    setDay(day, [...spans, [start, end] as const]);
+                  }}
+                >
+                  Add a span
+                </button>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+      {isPlainRecord(value) ? (
+        <button
+          type="button"
+          className="st-link st-pe-clear"
+          onClick={() => editor.update(here, REMOVE)}
+        >
+          Clear the response hours (Not set)
+        </button>
+      ) : null}
+    </Frame>
   );
 }
 
@@ -1314,6 +1489,10 @@ function NodeControl({
       return <MultiControl node={node} path={path} container={container} />;
     case "numbers":
       return <NumbersControl node={node} path={path} container={container} />;
+    case "weekly_spans":
+      return (
+        <WeeklySpansControl node={node} path={path} container={container} />
+      );
     case "group":
       return <GroupControl node={node} path={path} container={container} />;
     case "requests":
@@ -1938,6 +2117,10 @@ export function ParameterEditor({
   const others = schema === null ? [] : otherKeys(schema, value);
   const extras = problems.filter((p) => p.kind === "extra");
   const notReady = problems.filter((p) => p.kind !== "extra");
+  // DEV-001 release 6 staging fixes (P4, RA C6): accepted combinations
+  // that hide or shorten something (never blocking).
+  const warnings =
+    typeCode === "scheduling" ? schedulingPolicyWarnings(value) : [];
   return (
     <EditorContext.Provider value={editor}>
       <div className="st-pe" data-type={typeCode}>
@@ -1994,6 +2177,15 @@ export function ParameterEditor({
             </ul>
           </div>
         ) : null}
+        {warnings.length === 0 ? null : (
+          <Alert tone="information" title="Worth checking" role="status">
+            <ul>
+              {warnings.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </Alert>
+        )}
         {extras.length === 0 ? null : (
           <Alert
             tone="warning"

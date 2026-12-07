@@ -2789,7 +2789,9 @@ test("SR-16. a new version's editor starts with nothing chosen: no amount, no li
     for (const [select] of html.matchAll(/<select\b[\s\S]*?<\/select>/g)) {
       const chosen = select.match(/<option[^>]*selected=""[^>]*>([^<]*)</);
       if (chosen !== null && !select.includes('aria-label="Unit"')) {
-        assert.match(chosen[1], /^Choose/, `${type}: ${chosen[1]}`);
+        // DEV-001 release 6 staging fixes (P4): an optional choice (the start
+        // grid) starts unchosen as "Not set".
+        assert.match(chosen[1], /^(Choose|Not set$)/, `${type}: ${chosen[1]}`);
       }
     }
     assert.equal(

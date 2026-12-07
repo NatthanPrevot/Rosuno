@@ -1,0 +1,227 @@
+// DEV-001 release 6 staging fixes, phase P4 (the complete scheduling model):
+// pure unit tests. Every value is synthetic test data; nothing here is a
+// product, legal or payment value (the policy values are configuration,
+// unset by default).
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { DEVELOPMENT_TEST_DEFINITIONS } from "../src/application/development-test-configuration.ts";
+import {
+  MODEL_S_KEYS,
+  parameterProblems,
+  parametersApprovable,
+  QUARTER_HOURS,
+  schedulingPolicyWarnings,
+  spansOf,
+  WEEKDAY_KEYS,
+  weeklySpansValid,
+  weeklyWithDay,
+} from "../src/application/policy-parameter-schemas.ts";
+import {
+  parameterDiff,
+  parameterSummary,
+  weeklySpansText,
+} from "../src/presentation/policy-parameter-summary.ts";
+
+const scheduling = () =>
+  JSON.parse(
+    JSON.stringify(
+      DEVELOPMENT_TEST_DEFINITIONS.find((d) => d.key === "scheduling")
+        .parameters,
+    ),
+  );
+
+test("P4-1. the scheduling schema accepts every P4 key and refuses malformed values; unset is not 0", () => {
+  const p = scheduling();
+  assert.equal(parametersApprovable("scheduling", true, p), true);
+  for (const [key, bad] of [
+    ["preparation_buffer_seconds", 3601],
+    ["recovery_buffer_seconds", -1],
+    ["start_grid_minutes", 20],
+    ["start_grid_minutes", 45],
+    ["capture_verification_seconds", 59],
+    ["model_s_target_share_percent", 0],
+    ["model_s_overnight_floor_seconds", 86401],
+    ["model_s_overnight_working_cap_seconds", 59],
+    ["attorney_preparation_buffer_options_seconds", []],
+    ["attorney_recovery_buffer_options_seconds", [600, 600]],
+    ["scheduled_response_hours", { mon: [["09:00", "08:00"]] }],
+  ]) {
+    const q = scheduling();
+    q[key] = bad;
+    assert.equal(parametersApprovable("scheduling", true, q), false, key);
+  }
+  for (const grid of [15, 30, 60]) {
+    const q = scheduling();
+    q.start_grid_minutes = grid;
+    assert.equal(parametersApprovable("scheduling", true, q), true, grid);
+  }
+  // Every P4 key removed: today's version, still approvable.
+  const bare = scheduling();
+  for (const key of Object.keys(bare)) {
+    if (
+      /^(preparation|recovery|start_grid|capture|scheduled_response_hours|model_s|attorney_)/.test(
+        key,
+      )
+    ) {
+      delete bare[key];
+    }
+  }
+  assert.equal(parametersApprovable("scheduling", true, bare), true);
+});
+
+test("P4-2. the order rule (kept time no longer than the notice) and the Model S all-or-nothing rule", () => {
+  const p = scheduling();
+  p.hold_pre_slot_interval_seconds = p.minimum_notice_seconds + 1;
+  assert.deepEqual(
+    parameterProblems("scheduling", true, p).map((x) => x.message),
+    [
+      "The time kept before a held time can't be longer than the minimum notice.",
+    ],
+  );
+  for (const key of [...MODEL_S_KEYS, "scheduled_minimum_response_seconds"]) {
+    const q = scheduling();
+    delete q[key];
+    const messages = parameterProblems("scheduling", true, q).map(
+      (x) => x.message,
+    );
+    assert.ok(
+      messages.includes("Response hours need every Model S value."),
+      key,
+    );
+  }
+  // Without the group, the minimum response time alone is fine (CS 2).
+  const q = scheduling();
+  for (const key of MODEL_S_KEYS) delete q[key];
+  assert.equal(parametersApprovable("scheduling", true, q), true);
+});
+
+test("P4-3. the weekly schedule shape matches the database's check", () => {
+  assert.equal(weeklySpansValid({ mon: [["08:00", "20:00"]] }), true);
+  assert.equal(weeklySpansValid({ sun: [] }), true);
+  assert.equal(
+    weeklySpansValid({
+      tue: [
+        ["00:00", "01:00"],
+        ["01:00", "24:00"],
+      ],
+    }),
+    true,
+  );
+  for (const bad of [
+    {},
+    [],
+    null,
+    { mon: [["08:00", "08:00"]] },
+    { mon: [["8:00", "20:00"]] },
+    { mon: [["08:00", "24:01"]] },
+    { mon: [["24:00", "24:00"]] },
+    {
+      mon: [
+        ["10:00", "12:00"],
+        ["09:00", "09:30"],
+      ],
+    },
+    { mon: [["08:00", "20:00", "21:00"]] },
+    { mon: "08:00-20:00" },
+    { holiday: [] },
+    {
+      fri: [
+        ["01:00", "02:00"],
+        ["03:00", "04:00"],
+        ["05:00", "06:00"],
+        ["07:00", "08:00"],
+        ["09:00", "10:00"],
+      ],
+    },
+  ]) {
+    assert.equal(weeklySpansValid(bad), false, JSON.stringify(bad));
+  }
+});
+
+test("P4-4. the weekly-spans editor round-trips: a day set, replaced and cleared, in weekday order; no day left is Not set", () => {
+  assert.equal(QUARTER_HOURS.length, 97);
+  assert.equal(QUARTER_HOURS[1], "00:15");
+  assert.equal(QUARTER_HOURS[96], "24:00");
+  let v = weeklyWithDay(null, "fri", [["08:00", "20:00"]]);
+  v = weeklyWithDay(v, "mon", [
+    ["08:00", "12:00"],
+    ["13:00", "17:00"],
+  ]);
+  assert.deepEqual(Object.keys(v), ["mon", "fri"]);
+  assert.deepEqual(spansOf(v, "mon"), [
+    ["08:00", "12:00"],
+    ["13:00", "17:00"],
+  ]);
+  assert.equal(weeklySpansValid(v), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(v)), v);
+  v = weeklyWithDay(v, "fri", []);
+  assert.deepEqual(Object.keys(v), ["mon"]);
+  assert.equal(weeklyWithDay(v, "mon", []), null);
+  assert.deepEqual(WEEKDAY_KEYS, [
+    "mon",
+    "tue",
+    "wed",
+    "thu",
+    "fri",
+    "sat",
+    "sun",
+  ]);
+});
+
+test("P4-5. the summary and the diff show the response hours as one setting in words", () => {
+  const p = scheduling();
+  assert.equal(
+    weeklySpansText(p.scheduled_response_hours),
+    "Mon 08:00 to 20:00; Tue 08:00 to 20:00; Wed 08:00 to 20:00; Thu 08:00 to 20:00; Fri 08:00 to 20:00; Sat Unavailable; Sun Unavailable",
+  );
+  const summary = parameterSummary("scheduling", true, p);
+  const row = (label) => summary.rows.find((r) => r.label === label)?.value;
+  assert.match(row("Response hours"), /^Mon 08:00 to 20:00;/);
+  assert.equal(row("Start times every"), "15 minutes");
+  assert.equal(row("Preparation before each consultation"), "5 minutes");
+  assert.equal(
+    row("Preparation an attorney may choose"),
+    "0 seconds, 5 minutes and 10 minutes",
+  );
+  const q = scheduling();
+  q.scheduled_response_hours = {
+    ...q.scheduled_response_hours,
+    sat: [["10:00", "14:00"]],
+  };
+  const diff = parameterDiff("scheduling", true, p, q);
+  assert.equal(diff.length, 1);
+  assert.equal(diff[0].label, "Response hours");
+  assert.match(diff[0].after, /Sat 10:00 to 14:00/);
+  const notification = parameterSummary(
+    "notification",
+    false,
+    DEVELOPMENT_TEST_DEFINITIONS.find((d) => d.key === "notification")
+      .parameters,
+  );
+  assert.equal(
+    notification.rows.find(
+      (r) => r.label === "Reminders before a scheduled consultation",
+    )?.value,
+    "1 day and 15 minutes",
+  );
+});
+
+test("P4-6. the non-blocking warnings (RA C6)", () => {
+  assert.deepEqual(schedulingPolicyWarnings(scheduling(), 87300), []);
+  const short = schedulingPolicyWarnings(scheduling(), 3600);
+  assert.equal(short.length, 1);
+  assert.match(short[0], /quote stays valid for less/);
+  const join = scheduling();
+  join.consultation_join_window_seconds = 1200;
+  assert.match(schedulingPolicyWarnings(join)[0], /Joining opens earlier/);
+  const notice = scheduling();
+  notice.minimum_notice_seconds = 1800;
+  assert.match(
+    schedulingPolicyWarnings(notice)[0],
+    /near-term start times will be hidden/,
+  );
+  assert.deepEqual(schedulingPolicyWarnings({}), []);
+  assert.deepEqual(schedulingPolicyWarnings(null), []);
+});

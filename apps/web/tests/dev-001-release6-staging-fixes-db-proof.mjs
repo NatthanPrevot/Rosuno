@@ -176,6 +176,18 @@ const RETEST = "20261220140000_dev_001_retest_corrections.sql";
 const RETEST_SHA256 =
   "b0d0deca2feaaa541420629d8c4825b7d3cd069692605a7531fc2f83f3ce33cf";
 const RETEST_SEQUENCE = 136;
+// DEV-001 release 6 staging fixes, phase P4 (the complete scheduling model):
+// each migration's bytes and register sequence, in order.
+const P4_MIGRATIONS = Object.freeze([
+  {
+    key: "keys",
+    id: "MIG-P4-1",
+    what: "scheduling policy keys",
+    file: "20261221010000_dev_001_p4_scheduling_policy_keys.sql",
+    sha256: "0c7ba89797be929b446258720b6b4cc1d12e33f154f775b2bacedd95bd9bf366",
+    sequence: 137,
+  },
+]);
 const BOOKING_DB = "rosuno_dev001_release6_staging_fixes_booking";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
 const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
@@ -969,7 +981,7 @@ async function checks() {
 // ---------------------------------------------------------------------------
 
 const B = (script) => sql(script, BOOKING_DB);
-const booking = { ordinals: new Map(), requests: {} };
+const booking = { ordinals: new Map(), requests: {}, p4: {} };
 
 function bookingAccount() {
   const auth = uid();
@@ -1366,7 +1378,20 @@ function migrateBooking(files, own) {
         soonSlot(480),
       ).split("|")[0];
     }
+    const p4 = P4_MIGRATIONS.find((m) => m.file === file);
+    if (p4 === P4_MIGRATIONS[0]) {
+      // P4: today's (pre-P4) definitions, kept to compare against with every
+      // P4 key unset.
+      legacySnapshot();
+    }
     const notices = applyFile(file, BOOKING_DB);
+    if (p4 !== undefined) {
+      booking.p4[p4.key] = {
+        notices,
+        registration: checkLaterRegistration(files, file, p4.sequence),
+        sha256: sha256(fs.readFileSync(path.join(MIGRATIONS, file))),
+      };
+    }
     if (file === ZONE) {
       booking.zone = {
         notices,
@@ -4291,6 +4316,260 @@ async function retestChecks() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// DEV-001 release 6 staging fixes, phase P4: the complete scheduling model
+// (migrations 20261221010000 onward), in the booking copy after every
+// migration. Every value is a synthetic development value.
+// ---------------------------------------------------------------------------
+
+// The functions P4 replaces, copied before the first P4 migration into the
+// schema "legacy" (their calls to each other rewritten to the copies), so
+// the proof compares today's answers with the replaced ones, every P4 key
+// unset.
+const LEGACY_FUNCTIONS = Object.freeze([]);
+
+function legacySnapshot() {
+  B("create schema legacy;");
+  if (LEGACY_FUNCTIONS.length === 0) {
+    return;
+  }
+  const definitions = B(
+    `select string_agg(pg_get_functiondef(p.oid), E'\n;\n' order by p.proname, p.oid)
+     from pg_proc as p join pg_namespace as n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.proname = any (${lit(`{${LEGACY_FUNCTIONS.join(",")}}`)}::text[]);`,
+  );
+  let copied = definitions.replace(
+    /CREATE OR REPLACE FUNCTION public\./g,
+    "CREATE OR REPLACE FUNCTION legacy.",
+  );
+  for (const name of LEGACY_FUNCTIONS) {
+    copied = copied.replace(
+      new RegExp(`public\\.${name}\\(`, "g"),
+      `legacy.${name}(`,
+    );
+  }
+  B(`${copied};`);
+}
+
+// The scheduling model's policy as read (one jurisdiction, now).
+const modelPolicy = (jurisdiction) =>
+  JSON.parse(
+    B(
+      `select row_to_json(m)::text from public.scheduling_model_policy('${jurisdiction}', now()) as m;`,
+    ),
+  );
+
+// Every P4 scheduling key at its reference value (spec section 7; synthetic
+// development values here).
+const P4_FULL = Object.freeze({
+  preparation_buffer_seconds: 300,
+  recovery_buffer_seconds: 600,
+  start_grid_minutes: 15,
+  capture_verification_seconds: 600,
+  scheduled_response_hours: {
+    mon: [["08:00", "20:00"]],
+    tue: [["08:00", "20:00"]],
+    wed: [["08:00", "20:00"]],
+    thu: [["08:00", "20:00"]],
+    fri: [["08:00", "20:00"]],
+  },
+  model_s_target_share_percent: 50,
+  model_s_overnight_floor_seconds: 43200,
+  model_s_overnight_working_cap_seconds: 3600,
+  scheduled_minimum_response_seconds: 600,
+  attorney_preparation_buffer_options_seconds: [600, 0, 300],
+  attorney_recovery_buffer_options_seconds: [300, 600],
+  attorney_minimum_notice_options_seconds: [2700, 3600],
+});
+
+async function p4KeyChecks() {
+  for (const m of P4_MIGRATIONS) {
+    await check(
+      `${m.id} the P4 ${m.what} migration follows its predecessor, its bytes are the pinned bytes, it is registered (sequence ${m.sequence}, the Program work item and decision, a valid lifecycle) and it applies without notices`,
+      () => {
+        const applied = booking.p4[m.key];
+        assert.ok(applied, `${m.file} was applied`);
+        assert.equal(applied.sha256, m.sha256);
+        assert.equal(applied.registration.sequence, m.sequence);
+        assert.deepEqual(applied.notices, []);
+        return applied.registration;
+      },
+    );
+  }
+  await check(
+    "CFG-P4-1 with no P4 key the scheduling model reads as today: selected, every P4 value null, Model S and the fit disabled, the existing values typed",
+    () => {
+      const read = modelPolicy(corr.R);
+      assert.equal(read.outcome, "selected");
+      for (const key of [
+        "prep_s",
+        "rec_s",
+        "grid_min",
+        "verification_s",
+        "response_hours",
+        "share_pct",
+        "overnight_floor_s",
+        "overnight_cap_s",
+        "prep_options",
+        "rec_options",
+        "notice_options",
+        "minimum_response_s",
+        "horizon_days",
+      ]) {
+        assert.equal(read[key], null, key);
+      }
+      assert.equal(read.model_s_enabled, false);
+      assert.equal(read.fit_enabled, false);
+      assert.equal(read.pre_slot_s, PRE_SLOT_SECONDS);
+      assert.equal(read.notice_s, 600);
+      assert.equal(read.scheduled_ceiling_s, SCHEDULED_WINDOW_SECONDS);
+      assert.equal(read.instant_window_s, INSTANT_WINDOW_SECONDS);
+      assert.equal(read.scheduled_reservation_s, CORR_SCHEDULED_RESERVATION);
+      assert.equal(read.instant_reservation_s, CORR_INSTANT_RESERVATION);
+      assert.equal(read.grace_s, 0);
+      assert.equal(read.join_window_s, 600);
+      return read;
+    },
+  );
+  await check(
+    "CFG-P4-2 every P4 key set: each read typed (option sets ordered), Model S and the fit enabled",
+    () => {
+      corr.P4F = corrJurisdiction("SYN_P4_FULL", P4_FULL);
+      const read = modelPolicy(corr.P4F);
+      assert.equal(read.outcome, "selected");
+      assert.equal(read.prep_s, 300);
+      assert.equal(read.rec_s, 600);
+      assert.equal(read.grid_min, 15);
+      assert.equal(read.verification_s, 600);
+      assert.deepEqual(read.response_hours, P4_FULL.scheduled_response_hours);
+      assert.equal(read.share_pct, 50);
+      assert.equal(read.overnight_floor_s, 43200);
+      assert.equal(read.overnight_cap_s, 3600);
+      assert.deepEqual(read.prep_options, [0, 300, 600]);
+      assert.deepEqual(read.rec_options, [300, 600]);
+      assert.deepEqual(read.notice_options, [2700, 3600]);
+      assert.equal(read.minimum_response_s, 600);
+      assert.equal(read.model_s_enabled, true);
+      assert.equal(read.fit_enabled, true);
+      return { model_s_enabled: true, fit_enabled: true };
+    },
+  );
+  await check(
+    "CFG-P4-3 a present malformed key, a partial Model S group, or Model S without the minimum response time reads policy_incomplete (never as unset); a buffer alone enables the fit only",
+    () => {
+      const outcomes = {};
+      for (const [code, extra] of [
+        ["SYN_P4_GRID", { start_grid_minutes: 20 }],
+        ["SYN_P4_PREP", { preparation_buffer_seconds: "300" }],
+        ["SYN_P4_HOURS", { scheduled_response_hours: { mon: [], xyz: [] } }],
+        [
+          "SYN_P4_PART",
+          {
+            ...P4_FULL,
+            model_s_overnight_floor_seconds: undefined,
+          },
+        ],
+        [
+          "SYN_P4_NOMIN",
+          { ...P4_FULL, scheduled_minimum_response_seconds: undefined },
+        ],
+        [
+          "SYN_P4_OPTS",
+          { attorney_recovery_buffer_options_seconds: [300, 300] },
+        ],
+      ]) {
+        const read = modelPolicy(
+          corrJurisdiction(code, JSON.parse(JSON.stringify(extra))),
+        );
+        outcomes[code] = read.outcome;
+        assert.equal(read.outcome, "policy_incomplete", code);
+        assert.equal(read.model_s_enabled, false, code);
+        assert.equal(read.fit_enabled, false, code);
+      }
+      const buffer = modelPolicy(
+        corrJurisdiction("SYN_P4_BUF", { recovery_buffer_seconds: 600 }),
+      );
+      assert.equal(buffer.outcome, "selected");
+      assert.equal(buffer.fit_enabled, true);
+      assert.equal(buffer.model_s_enabled, false);
+      return outcomes;
+    },
+  );
+  await check(
+    "CFG-P4-4 the reminder offsets: none without a notification version, largest first when set, none when malformed; neither reader nor validator is executable by a request role",
+    () => {
+      const offsets = (value) =>
+        B(
+          `begin;
+           ${value === undefined ? "" : `insert into public.policy_versions (id, policy_type_code, jurisdiction_id, regulatory_mode_id, version_label, parameters, status, effective_from, development_only) values ('${uid()}', 'notification', null, null, 'synthetic-p4-notification', ${lit({ critical_notification_types: [], acknowledgement_required_types: [], consultation_reminder_offsets_seconds: value })}::jsonb, 'draft', now() - interval '1 hour', true);`}
+           select public.notification_reminder_offsets(now())::text;
+           rollback;`,
+        )
+          .split("\n")
+          .filter((line) => line.startsWith("{"))[0];
+      assert.equal(offsets(undefined), "{}");
+      assert.equal(offsets([900, 86400]), "{86400,900}");
+      assert.equal(offsets([900, 900]), "{}");
+      assert.equal(offsets([30]), "{}");
+      for (const fn of [
+        "scheduling_model_policy(uuid, timestamptz)",
+        "notification_reminder_offsets(timestamptz)",
+        "policy_whole_number_set_valid(jsonb, numeric, numeric, integer)",
+        "scheduling_response_hours_valid(jsonb)",
+      ]) {
+        for (const role of ["anon", "authenticated", "service_role"]) {
+          assert.equal(
+            B(
+              `select has_function_privilege('${role}', 'public.${fn}', 'execute');`,
+            ),
+            "f",
+            `${role} ${fn}`,
+          );
+        }
+      }
+      return { set: offsets([900, 86400]) };
+    },
+  );
+  await check(
+    "CFG-P4-5 approval: every P4 key is validated; the kept time longer than the notice and a partial Model S group are refused; a full version is approvable",
+    () => {
+      const approvable = (parameters) =>
+        B(
+          `select public.policy_parameters_approvable('scheduling', '${corr.R}', ${lit(parameters)}::jsonb);`,
+        );
+      const base = { ...CORR_SCHEDULING, ...P4_FULL };
+      assert.equal(approvable(base), "t");
+      assert.equal(approvable(CORR_SCHEDULING), "t");
+      for (const [key, bad] of [
+        ["start_grid_minutes", 45],
+        ["start_grid_minutes", "x"],
+        ["preparation_buffer_seconds", 3601],
+        ["capture_verification_seconds", 30],
+        ["scheduled_response_hours", { mon: [["09:00", "08:00"]] }],
+        ["model_s_target_share_percent", 101],
+        ["attorney_minimum_notice_options_seconds", []],
+        ["hold_pre_slot_interval_seconds", 601],
+        ["hold_pre_slot_interval_seconds", "x"],
+      ]) {
+        assert.equal(approvable({ ...base, [key]: bad }), "f", key);
+      }
+      const partial = { ...base };
+      delete partial.model_s_target_share_percent;
+      assert.equal(approvable(partial), "f");
+      const noMinimum = { ...base };
+      delete noMinimum.scheduled_minimum_response_seconds;
+      assert.equal(approvable(noMinimum), "f");
+      assert.equal(
+        B(
+          `select public.policy_parameters_approvable('notification', null, ${lit({ critical_notification_types: ["request_accepted"], acknowledgement_required_types: ["consultation_ready"], consultation_reminder_offsets_seconds: [86400, 900] })}::jsonb);`,
+        ),
+        "t",
+      );
+      return { refused: 11 };
+    },
+  );
+}
+
 async function main() {
   try {
     startCluster();
@@ -4310,6 +4589,7 @@ async function main() {
     await zoneChecks();
     await correctionChecks();
     await retestChecks();
+    await p4KeyChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;
