@@ -56,6 +56,8 @@
 //   sign-in continuation never attaches one that does not match
 //   (tests/dev-001-release5-pass16e.test.mjs P16E-4), and the review lets
 //   the client change the legal matter.
+// - F5: a legal matter created in the booking's selection step goes on to
+//   the review; the step is not drawn again asking which matter it is for.
 
 import { AuthApiError, AuthSessionMissingError } from "@supabase/supabase-js";
 import assert from "node:assert/strict";
@@ -1044,4 +1046,17 @@ test("D-B. a refused mismatch says nothing was sent and how to go on; the select
   const continuation = read("src/application/booking-continuation.ts");
   assert.match(continuation, /matterMatch !== "known"|matterMatch === "known"/);
   assert.match(continuation, /unmatchedIntakes/);
+});
+
+// --- F5 ----------------------------------------------------------------------
+
+test("F5. a recorded selection is not answered with the selection page drawn again: the action revalidates only when nothing was recorded", () => {
+  const action = read("app/client/requests/actions.ts");
+  const start = action.indexOf("export async function bookingMatterAction(");
+  assert.ok(start >= 0);
+  const body = action.slice(start, action.indexOf("\n}\n", start));
+  assert.match(body, /state\.status !== "created"/);
+  const guard = body.indexOf('state.status !== "created"');
+  const revalidate = body.indexOf("revalidatePath(");
+  assert.ok(guard >= 0 && revalidate > guard);
 });

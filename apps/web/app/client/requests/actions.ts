@@ -70,7 +70,18 @@ export async function bookingMatterAction(
       outcome: state.status,
     });
   }
-  if (state.status !== "idle" && state.status !== "malformed") {
+  // DEV-001 release 6 staging fixes (F5): a recorded selection opens its
+  // Review from the form (the state's destination). Revalidating here made
+  // the action answer with this page drawn again, where the new legal matter
+  // now stood in the list of open matters: the form was drawn anew without
+  // the state, so the client was asked "Which legal matter is this for?"
+  // about the matter they had just answered. The Review and the account
+  // pages are dynamic and read afresh when opened.
+  if (
+    state.status !== "idle" &&
+    state.status !== "malformed" &&
+    state.status !== "created"
+  ) {
     revalidatePath("/client");
     revalidatePath("/client/intakes");
   }
