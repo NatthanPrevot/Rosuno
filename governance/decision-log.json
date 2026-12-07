@@ -2320,6 +2320,31 @@
         "Owner decision #57, approved 2026-12-06 (as relayed in the pass 18g session brief): 'Implement automatic rate limiting to protect against abusive requests without negatively affecting ordinary browsing, instant filters or booking. Protect the actual exposed anonymous read paths, including direct database API access where applicable, rather than merely protecting website routes. No routine manual configuration should be required from me.'"
       ],
       "expiry": null
+    },
+    {
+      "decision_id": "DEC-20261207-DEV-001-PROGRAM-RELATIONS-AND-SCHEDULING-SYSTEM",
+      "title": "DEV-001 program relations under capability E and the complete per-attorney scheduling system (owner direction, 2026-12-07)",
+      "status": "accepted",
+      "scope": "In the DEV-001 program: how ordinary schema evolution, including new program relations, is authorized on the standing-grant route, and the owner's direction that the release 6 staging-fixes corrective work implement the complete per-attorney scheduling settings, client time-zone preferences and notification preferences. Branch commits only; no Staging application, release, production or provider effect.",
+      "decision": "Fact record of the owner's direction of 2026-12-07 (session) and of the Builder's determination it confirmed, by citation only. Under Governance Modernization v1.1 section 7.1, with capability E active and grant DEV-001 (effect schema), ordinary schema evolution within the grant's scope, including new program relations, needs no Physical Specification amendment, per-change Packet or per-change Decision Log entry; the per-change process of DL-ENG-1 R9 is superseded for DEV-001 ordinary engineering, and superseded procedural requirements are not reopened. Program relations added on this branch: attorney_time_zones (20261220100000), and attorney_scheduling_settings, attorney_response_hours, client_time_zones and notification_preferences (20261221020000). The owner also directed that this corrective work implement the attorney's own scheduling settings, response hours with their confirmed state (not confirmed means not receiving scheduled requests), client time zones and notification preferences, with critical and transactional notifications always sent and the jurisdiction policy used only where the attorney's own setting is unset.",
+      "rationale": "The owner directed that the adopted Governance Modernization v1.1 and the active DEV-001 grant be applied so that ordinary schema evolution within DEV-001 needs no individual Physical Specification amendment or repeated owner approval, and confirmed on 2026-12-07 that section 7.1 retires the amendment prerequisite for ordinary model changes. One program decision records this once instead of a record per change, while the substantive safeguards and migration traceability stay in force.",
+      "authority_refs": ["GOVERNANCE-MODERNIZATION-V1.1"],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "owner": "NatthanPrevot",
+      "reviewer": {
+        "identity": "Rosuno",
+        "status": "pending"
+      },
+      "created_at": "2026-12-07T17:51:52Z",
+      "updated_at": "2026-12-07T17:51:52Z",
+      "supersedes": [],
+      "impact": "Safeguards retained: forward-only migrations with register rows, the program work item and decision for traceability, and the disposable-database proofs; RLS on every new relation with owner-only rows and no API table privileges; every mutation through a security definer command with a pinned search_path, an actor check and an audit event; G-1 to G-5 and the CA-* items stay configuration, with no default or seed; counsel-gated money outcomes stay at staff review; required CI, the trusted guard and designated human approval before the owner merges. Persistent-environment operations (Staging application under the owner's delegation) and production operations still need separate owner authorization; nothing here applies or releases anything.",
+      "evidence": [
+        "Owner direction, 2026-12-07 (session): apply the adopted Governance Modernization v1.1 and the active DEV-001 grant to ordinary schema evolution, and implement the complete per-attorney scheduling settings, client time-zone preferences and notification preferences in this corrective work.",
+        "Owner confirmation, 2026-12-07 (session): Governance Modernization v1.1 section 7.1 covers ordinary model changes within the grant's scope; no separate Physical Specification amendment is required.",
+        "Capability E activation and grant DEV-001 on the owner branch rosuno-grants (read by the trusted guard on this branch)."
+      ],
+      "expiry": null
     }
   ]
 }
