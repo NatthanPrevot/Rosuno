@@ -213,9 +213,11 @@ export default async function AuthenticatorResetPage({
   );
   const challenge = facts.emailChallenge;
   // DEV-001 release 6 staging fixes (D5): an attorney who has not named
-  // their profile yet is shown by their account email, as the account strip
-  // does, never as "No name recorded".
-  const attorneyName = facts.displayName ?? facts.accountEmail;
+  // their profile yet is shown by their account's current email, as the
+  // account strip does, never as "No name recorded" (r6fix-2: the settled
+  // recovery contact is empty for 30 days after a change, so it is not used
+  // to name them; it stays the only address an email code goes to).
+  const attorneyName = facts.displayName ?? facts.accountCurrentEmail;
   return (
     <RecordPanel
       titleId="staff-configuration-title"

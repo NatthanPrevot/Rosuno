@@ -952,13 +952,19 @@ test("D4. a token whose session the provider no longer has is signed out, never 
 
 // --- D5 ----------------------------------------------------------------------
 
-test("D5. the authenticator-reset page names the attorney by profile name, else account email, in its title and its Attorney row", () => {
+// r6fix-2 (D5 incomplete): the name falls back to the account's current
+// email (a field of its own, 20261220140000), not the settled recovery
+// contact, which stays empty for 30 days after a change and stays the only
+// address an email code goes to.
+test("D5. the authenticator-reset page names the attorney by profile name, else the account's current email, in its title and its Attorney row; the email code still goes to the settled contact", () => {
   const code = read("app/staff/attorneys/[attorney]/authenticator/page.tsx");
   assert.ok(
     code.includes(
-      "const attorneyName = facts.displayName ?? facts.accountEmail;",
+      "const attorneyName = facts.displayName ?? facts.accountCurrentEmail;",
     ),
   );
+  assert.equal(code.match(/facts\.accountCurrentEmail/g).length, 1);
+  assert.ok(code.includes("accountEmail={facts.accountEmail}"));
   assert.ok(
     code.includes(
       'title={`Reset the authenticator of ${attorneyName ?? "this attorney"}`}',
