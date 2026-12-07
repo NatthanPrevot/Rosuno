@@ -190,19 +190,14 @@ function TalkNowCard({
         )}
       </div>
       <p className="sm aw-talk-now">
-        {instant === null ? (
-          "Talk Now’s status couldn’t be read. Reload the page to try again."
-        ) : instant.on && instant.expiresAt !== null ? (
-          <>
-            {
-              "On · stays on while a signed-in Rosuno workspace is connected (checked until "
-            }
-            <LocalTime at={instant.expiresAt} style="time" />
-            {")"}
-          </>
-        ) : (
-          "Off · turn it on with the Talk Now switch at the top of the sidebar."
-        )}
+        {instant === null
+          ? "Talk Now’s status couldn’t be read. Reload the page to try again."
+          : instant.on && instant.expiresAt !== null
+            ? // DEV-001 release 6 staging fixes (F9): no clock time. The lease's
+              // expiry moves forward while a workspace is connected, so a time
+              // drawn once went stale on a page left open.
+              "On · stays on while a signed-in Rosuno workspace is connected."
+            : "Off · turn it on with the Talk Now switch at the top of the sidebar."}
       </p>
       {instant !== null && instant.otherSessionsOn > 0 ? (
         <p className="xs muted">

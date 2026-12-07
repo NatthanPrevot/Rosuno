@@ -1095,3 +1095,16 @@ test("F14. the Overview's large consultation time wraps up to 1100 px, so it nev
     ),
   );
 });
+
+// --- F9 ----------------------------------------------------------------------
+
+test("F9. the Talk Now card says it stays on while a workspace is connected, with no clock time that goes stale", () => {
+  const page = read("app/attorney/schedule/page.tsx");
+  assert.ok(
+    page.includes(
+      '"On · stays on while a signed-in Rosuno workspace is connected."',
+    ),
+  );
+  assert.doesNotMatch(page, /checked until/);
+  assert.doesNotMatch(page, /<LocalTime at=\{instant\.expiresAt\}/);
+});
