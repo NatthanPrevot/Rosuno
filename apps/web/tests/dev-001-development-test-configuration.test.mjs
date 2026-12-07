@@ -425,7 +425,10 @@ test("DTC-6. the workspace offers the panel only to a global holder on developme
   // DEV-001 release 6 (pass 18f; RECONCILE 17-6): the versions still to
   // create, by the creation's own type, scope and label check; none left
   // offers no panel // DEV-001
-  assert.equal(view.developmentTestMissing, DEVELOPMENT_TEST_DEFINITIONS.length);
+  assert.equal(
+    view.developmentTestMissing,
+    DEVELOPMENT_TEST_DEFINITIONS.length,
+  );
   const [first] = DEVELOPMENT_TEST_DEFINITIONS;
   addPolicyVersion(s.world, {
     policy_type_code: first.policyTypeCode,
@@ -435,7 +438,8 @@ test("DTC-6. the workspace offers the panel only to a global holder on developme
     effective_from: stamp(s.world.now - 1000),
   });
   assert.equal(
-    (await resolvePolicyWorkspace(sourcesOf(s, s.admin))).developmentTestMissing,
+    (await resolvePolicyWorkspace(sourcesOf(s, s.admin)))
+      .developmentTestMissing,
     DEVELOPMENT_TEST_DEFINITIONS.length - 1,
   );
   for (const d of DEVELOPMENT_TEST_DEFINITIONS.slice(1)) {
@@ -558,5 +562,41 @@ test("DTC-8. sign-in without a continuation goes to the workspace route, which d
   assert.doesNotMatch(
     code,
     /searchParams|params|headers\(|cookies\(|process\.env|\.rpc\(|\.insert\(|\.update\(|grantCapability|createPolicy/,
+  );
+});
+
+// DEV-001 release 6 staging fixes (F7): Who can be booked is read
+// platform-wide only, so a version scoped to a jurisdiction is refused
+// before anything is sent, and the form offers only the global scope for it.
+test("F7. a Who can be booked version is created only with the global scope; a jurisdiction scope is refused before anything is written", async () => {
+  const s = setup();
+  if (!s.world.policy_types.some((t) => t.code === "bookability")) {
+    addPolicyType(s.world, "bookability");
+  }
+  const fields = {
+    policy_type: "bookability",
+    regulatory_mode: "",
+    version_label: "synthetic-bookability",
+    parameters: JSON.stringify({ schema: "synthetic" }),
+    effective_from: "2026-11-17T12:00:00",
+    effective_until: "",
+    development_only: "yes",
+  };
+  s.world.writes.length = 0;
+  const refused = await createPolicyVersion(
+    sourcesOf(s, s.admin),
+    form({ ...fields, scope: s.j }),
+  );
+  assert.equal(refused.status, "invalid");
+  assert.match(refused.fieldErrors.scope[0], /platform-wide only/);
+  assert.equal(s.world.writes.length, 0);
+  const forms = read("app/staff/policies/forms.tsx");
+  assert.match(
+    forms,
+    /type === PLATFORM_ONLY_POLICY_TYPE\s*\? props\.scopes\.filter\(\(option\) => option\.value === GLOBAL_SCOPE\)/,
+  );
+  assert.match(
+    forms,
+    /if \(chosen === PLATFORM_ONLY_POLICY_TYPE\) \{\s*setScope\(GLOBAL_SCOPE\);/,
   );
 });

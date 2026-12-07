@@ -2184,6 +2184,9 @@ const GLOBAL_SCOPE_LABEL = "All jurisdictions";
 // The form value naming the jurisdiction-free scope. A scope is always
 // chosen explicitly: an empty choice is refused, never read as global.
 export const GLOBAL_SCOPE = "global";
+// DEV-001 release 6 staging fixes (F7): the one policy type the marketplace
+// reads only platform-wide.
+export const PLATFORM_ONLY_POLICY_TYPE = "bookability";
 
 function developmentAllowedIn(environment: EnvironmentBinding): boolean {
   return environment === "development" || environment === "staging";
@@ -4498,6 +4501,17 @@ export async function createPolicyVersion(
         "must be chosen from the list.",
       );
       scope = scopeField(collected, form);
+      // DEV-001 release 6 staging fixes (F7): the marketplace applies only
+      // the platform-wide "Who can be booked" version (scheduling_policy
+      // ('bookability', null, ...)), so a jurisdiction's own version would
+      // never apply; it is refused before anything is sent.
+      if (typeCode === PLATFORM_ONLY_POLICY_TYPE && typeof scope === "string") {
+        fail(
+          collected,
+          "scope",
+          "Who can be booked applies platform-wide only. Choose the global scope.",
+        );
+      }
     }
     const label = requiredText(
       collected,
