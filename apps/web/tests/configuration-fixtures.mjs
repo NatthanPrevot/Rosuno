@@ -853,6 +853,50 @@ export function configurationReadsFor(world, authId) {
           : [],
       ),
     ),
+    // DEV-001 release 6 staging fixes (H1): the same rows for many
+    // jurisdictions at once, each with its jurisdiction id, and of many
+    // jurisdictions those the caller holds a capability for.
+    regulatoryModesOfMany: call("regulatoryModesOfMany", async (ids) =>
+      rows(
+        [...new Set(ids)]
+          .sort(compare)
+          .filter((jurisdictionId) =>
+            holdsFor(
+              world,
+              authId,
+              "manage_policy_configuration",
+              jurisdictionId,
+              false,
+            ),
+          )
+          .flatMap((jurisdictionId) =>
+            (world.regulatory_modes ?? [])
+              .filter((m) => m.jurisdiction_id === jurisdictionId)
+              .map((m) => ({
+                jurisdiction_id: jurisdictionId,
+                regulatory_mode_id: m.id,
+                code: m.code,
+                name: m.name,
+                status: m.status,
+                active_from: m.active_from,
+                active_until: m.active_until,
+                approval_status: m.approval_status,
+              })),
+          ),
+      ),
+    ),
+    capabilityJurisdictions: call(
+      "capabilityJurisdictions",
+      async (capability, ids) =>
+        rows(
+          [...new Set(ids)]
+            .sort(compare)
+            .filter((jurisdictionId) =>
+              holdsFor(world, authId, capability, jurisdictionId, false),
+            )
+            .map((jurisdiction_id) => ({ jurisdiction_id })),
+        ),
+    ),
   };
 }
 

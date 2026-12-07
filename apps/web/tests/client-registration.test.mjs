@@ -3443,6 +3443,9 @@ const CONFIGURATION_RPCS = Object.freeze([
   "staff_jurisdiction_review_assessments",
   // MVP-001 S11 D2: the read of a jurisdiction's Regulatory Modes.
   "staff_jurisdiction_regulatory_modes",
+  // DEV-001 release 6 staging fixes (H1, 20261220020000): the same read for
+  // many jurisdictions at once.
+  "staff_jurisdictions_regulatory_modes",
   // DEV-001 (20261201010000): the staff member identity read of the
   // capability administration pages.
   "staff_member_identities",
@@ -4000,13 +4003,17 @@ const RPC_OCCURRENCES = Object.freeze({
   // staff_attorney_account_identity, pinned by name below. DEV-001 release
   // 6 (pass 18a, 20261214010000): its fourth and fifth are exactly the
   // approved-unlisted read and the activation-state read, pinned by name
-  // below.
-  [STAFF_ADAPTER]: 5,
+  // below. DEV-001 release 6 staging fixes (H1, 20261220020000): its sixth
+  // is exactly the batched scope read, staff_capability_jurisdictions,
+  // pinned by name below.
+  [STAFF_ADAPTER]: 6,
   [REQUEST_WRITE_MODULE]: 2,
   [APPLICANT_ADAPTER]: 2,
   [CLIENT_INTAKE_ADAPTER]: CLIENT_INTAKE_RPCS.length,
-  // The configuration functions and predicate, plus the environment accessor.
-  [CONFIGURATION_ADAPTER]: CONFIGURATION_RPCS.length + 1,
+  // The configuration functions and predicate, plus the environment accessor
+  // and (DEV-001 release 6 staging fixes, H1) the batched scope read
+  // staff_capability_jurisdictions, pinned by name below.
+  [CONFIGURATION_ADAPTER]: CONFIGURATION_RPCS.length + 2,
   // MVP-001 S3: the five resource functions.
   [PROTECTED_RESOURCE_ADAPTER]: PROTECTED_RESOURCE_RPCS.length,
   // MVP-001 S4: the nine schedule functions.
@@ -4575,6 +4582,19 @@ function assertQuotaRpcContract(codes) {
         `${file}: ${name}`,
       );
     }
+    // DEV-001 release 6 staging fixes (H1): the batched scope read, by
+    // name, once in each of the two staff adapters, and nowhere else.
+    assert.equal(
+      code.match(/client\.rpc\("staff_capability_jurisdictions", \{/g)
+        ?.length ?? 0,
+      file === STAFF_ADAPTER || file === CONFIGURATION_ADAPTER ? 1 : 0,
+      file,
+    );
+    assert.equal(
+      code.match(/staff_capability_jurisdictions/g)?.length ?? 0,
+      file === STAFF_ADAPTER || file === CONFIGURATION_ADAPTER ? 1 : 0,
+      file,
+    );
     // DEV-001 release 5: the staff adapter's account read, by name, once.
     assert.equal(
       code.match(/client\.rpc\("staff_attorney_account_identity", \{/g)

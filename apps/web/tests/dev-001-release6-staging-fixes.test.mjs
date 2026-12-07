@@ -10,6 +10,12 @@
 //   Arizona was stored as starting the next day).
 // D1 (a server module taking a value from a "use client" module) is guarded
 // by tests/dev-001-client-boundary.test.mjs.
+// - H1: the staff policy pages (/staff/policies and every /staff/approvals
+//   tab) and the verification pages read every jurisdiction's Regulatory
+//   Modes and scope in one batched read each, so the number of database
+//   calls no longer grows with the number of jurisdictions, and the
+//   capability answer is asked once per render; the two batched functions
+//   are proven by tests/dev-001-release6-staging-fixes-db-proof.mjs.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -20,10 +26,15 @@ import {
   localToday,
   replaceWeeklyHours,
 } from "../src/application/attorney-schedule.ts";
+import { resolvePolicyWorkspace } from "../src/application/staff-configuration.ts";
+import { resolveStaffQueue } from "../src/application/staff-verification.ts";
 import {
   policyOutcomeLabel,
   policyOutcomeNote,
 } from "../src/presentation/catalog-labels.ts";
+
+import * as configuration from "./configuration-fixtures.mjs";
+import * as verification from "./m4-fixtures.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -219,4 +230,177 @@ test("D3. replacing a weekday's hours carries a first date already past to the a
   assert.equal(calls[0][0], "createRule");
   assert.equal(calls[0][1].effectiveFrom, "2026-12-06");
   assert.deepEqual(calls[1], ["deactivateRule", RULE]);
+});
+
+// --- H1 ----------------------------------------------------------------------
+
+// A staging world with n jurisdictions, each with one Regulatory Mode (the
+// first a development mode), a global and a jurisdiction-scoped policy
+// holder.
+function policyWorld(n) {
+  const world = configuration.createWorld();
+  world.deployment_environment = {
+    environment_class: "staging",
+    project_ref: configuration.PROJECT_REF,
+  };
+  configuration.addPolicyType(world, "eligibility");
+  world.regulatory_modes = [];
+  const ids = [];
+  for (let i = 1; i <= n; i += 1) {
+    const id = configuration.addJurisdiction(world, i, `SYN_${i}`);
+    ids.push(id);
+    world.regulatory_modes.push({
+      id: configuration.idOf(7, i),
+      jurisdiction_id: id,
+      code: i === 1 ? "DEV_SYN_1" : `MODE_${i}`,
+      name: `Synthetic mode ${i}`,
+      status: i === 1 ? "development_configuration" : "synthetic",
+      active_from: configuration.stamp(world.now - 86_400_000),
+      active_until: null,
+      approval_status: i === 1 ? "development_configuration" : "synthetic",
+    });
+  }
+  const admin = configuration.addStaff(world, 10);
+  configuration.grant(world, admin.userId, "manage_policy_configuration");
+  const scoped = configuration.addStaff(world, 11);
+  for (const id of ids.slice(0, 3)) {
+    configuration.grant(world, scoped.userId, "manage_policy_configuration", {
+      jurisdiction_id: id,
+    });
+  }
+  return { world, ids, admin, scoped };
+}
+
+async function workspaceCalls(n, who) {
+  const s = policyWorld(n);
+  s.world.calls.length = 0;
+  const view = await resolvePolicyWorkspace(
+    configuration.configurationSources(s.world, s[who].authId),
+  );
+  return { s, view, calls: [...s.world.calls] };
+}
+
+test("H1. the policy workspace makes the same number of reads for 3 and for 60 jurisdictions, with no per-jurisdiction mode or capability call", async () => {
+  for (const who of ["admin", "scoped"]) {
+    const small = await workspaceCalls(3, who);
+    const large = await workspaceCalls(60, who);
+    assert.equal(small.view.status, "ready", who);
+    assert.equal(large.view.status, "ready", who);
+    assert.equal(large.calls.length, small.calls.length, who);
+    assert.equal(
+      large.calls.filter((c) => c.startsWith("reads.regulatoryModesOf:"))
+        .length,
+      0,
+      who,
+    );
+    assert.equal(
+      large.calls.filter((c) => c.startsWith("reads.regulatoryModesOfMany:"))
+        .length,
+      1,
+      who,
+    );
+    // Only the global and any-scope questions; never one per jurisdiction.
+    assert.ok(
+      large.calls
+        .filter((c) => c.startsWith("scope:"))
+        .every((c) => c.includes(":null:")),
+      who,
+    );
+    assert.equal(
+      large.calls.filter((c) => c.startsWith("reads.capabilityJurisdictions:"))
+        .length,
+      who === "scoped" ? 1 : 0,
+      who,
+    );
+  }
+});
+
+test("H1. the batched reads answer what the per-jurisdiction reads answered: scopes, modes and the one development target", async () => {
+  const admin = await workspaceCalls(60, "admin");
+  assert.equal(admin.view.scopes.length, 61);
+  assert.equal(admin.view.regulatoryModes.length, 60);
+  assert.equal(admin.view.developmentTest.jurisdictionId, admin.s.ids[0]);
+  assert.equal(
+    admin.view.developmentTest.regulatoryModeLabel,
+    "Synthetic mode 1 (DEV_SYN_1)",
+  );
+  const scoped = await workspaceCalls(60, "scoped");
+  assert.deepEqual(
+    scoped.view.scopes.map((o) => o.value),
+    scoped.s.ids.slice(0, 3),
+  );
+  assert.deepEqual(
+    scoped.view.regulatoryModes.map((o) => o.value),
+    [1, 2, 3].map((i) => configuration.idOf(7, i)),
+  );
+  // A failed scope read refuses the page (fails closed), and a failed mode
+  // read offers no mode and no development target.
+  const failing = policyWorld(5);
+  failing.world.failures.add("reads.capabilityJurisdictions");
+  assert.equal(
+    (
+      await resolvePolicyWorkspace(
+        configuration.configurationSources(
+          failing.world,
+          failing.scoped.authId,
+        ),
+      )
+    ).status,
+    "unavailable",
+  );
+  const noModes = policyWorld(5);
+  noModes.world.failures.add("reads.regulatoryModesOfMany");
+  const view = await resolvePolicyWorkspace(
+    configuration.configurationSources(noModes.world, noModes.admin.authId),
+  );
+  assert.equal(view.status, "ready");
+  assert.deepEqual(view.regulatoryModes, []);
+  assert.equal(view.developmentTest, null);
+});
+
+test("H1. the verification queue asks a jurisdiction-scoped reviewer's scope in one read, whatever the number of jurisdictions", async () => {
+  const counts = [];
+  for (const n of [2, 60]) {
+    const world = verification.createWorld();
+    const ids = [];
+    for (let i = 1; i <= n; i += 1) {
+      ids.push(verification.addJurisdiction(world, i, `SYN_${i}`));
+    }
+    const scoped = verification.addStaff(world, 31);
+    verification.addGrant(world, scoped.userId, { jurisdiction_id: ids[0] });
+    world.calls.length = 0;
+    const view = await resolveStaffQueue(
+      verification.staffSources(world, scoped.authId),
+    );
+    assert.equal(view.status, "ready", String(n));
+    assert.deepEqual(
+      world.calls.filter((c) => c.startsWith("scope")),
+      ["scope:null", `scopes:${n}`],
+    );
+    counts.push(world.calls.length);
+  }
+  assert.equal(counts[0], counts[1]);
+});
+
+test("H1. the staff configuration sources answer each capability question once per render (React's request-scoped cache) and the batched reads are single calls", () => {
+  const adapter = read(
+    "src/infrastructure/staff/staff-configuration-adapter.ts",
+  );
+  assert.ok(adapter.includes('import { cache } from "react";'));
+  assert.ok(
+    adapter.includes(
+      "reads: createRenderMemoizedReads(createConfigurationReads()),",
+    ),
+  );
+  assert.ok(adapter.includes("const holdsOfThisRender = cache("));
+  assert.ok(
+    adapter.includes('client.rpc("staff_jurisdictions_regulatory_modes", {'),
+  );
+  assert.ok(adapter.includes('client.rpc("staff_capability_jurisdictions", {'));
+  const application = read("src/application/staff-configuration.ts");
+  // No loop over the jurisdictions awaits a read.
+  assert.doesNotMatch(
+    application,
+    /for \(const j of jurisdictions\.items\) \{\n[^}]*await /,
+  );
 });

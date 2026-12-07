@@ -20,6 +20,16 @@
 // functions' security settings, that nothing else (the launch gate) reads the
 // helper, and, in a copy of the database recorded as production, that the
 // helper never selects a development-only version.
+//
+// H1 (migration 20261220020000_dev_001_staff_batched_scope_reads): the staff
+// policy, approvals and verification pages asked each jurisdiction's
+// Regulatory Modes and a scoped staff member's scope one call per
+// jurisdiction (about 600 calls a page with 52 jurisdictions). The proof
+// checks that the two batched reads answer exactly what the per-jurisdiction
+// functions answer for each jurisdiction, for a global and a
+// jurisdiction-scoped holder, and nothing for a caller without the
+// capability, at aal1 or for a non-staff account, with the same security
+// settings.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -51,6 +61,11 @@ const OWN_SHA256 =
   "e77799d7deaf4906d3c65b03a1c3c130ec22d7ee2f3f918e984356685a223a47";
 const OWN_SEQUENCE = 123;
 const OWN_DECISIONS = Object.freeze(["DEC-20261205-REFERENCE-CATALOGS"]);
+// H1: the batched staff scope reads.
+const BATCHED = "20261220020000_dev_001_staff_batched_scope_reads.sql";
+const BATCHED_SHA256 =
+  "bd535e99c9f36bfd298f7597f8a10bb7889ed8a93b1bbbbbcd2a3e578f714a3c";
+const BATCHED_SEQUENCE = 124;
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
 const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
 
@@ -401,6 +416,40 @@ function checkRegistration(files) {
   };
 }
 
+// A later migration of this pass: its place, identity, sequence, dependency,
+// Program references and a valid lifecycle.
+function checkLaterRegistration(files, file, sequence) {
+  const read = (name) =>
+    JSON.parse(fs.readFileSync(path.join(REPOSITORY_ROOT, name), "utf8"));
+  const registered = read(
+    "governance/migrations/reviewed-migrations.json",
+  ).migrations;
+  const program = read("governance/work-items/index.json").work_items.find(
+    (item) => item.work_item_id === PROGRAM_WORK_ITEM,
+  );
+  const at = files.indexOf(file);
+  assert.ok(at > 0, `${file} is present`);
+  const previous = files[at - 1].replace(/\.sql$/, "");
+  const id = file.replace(/\.sql$/, "");
+  const row = registered.find(
+    (m) => m.artifact_path === `supabase/migrations/${file}`,
+  );
+  assert.ok(row, `${file} is registered`);
+  assert.equal(row.migration_id, id);
+  assert.equal(row.migration_kind, "product");
+  assert.equal(row.sequence, sequence);
+  assert.equal(
+    row.sequence,
+    registered.find((m) => m.migration_id === previous).sequence + 1,
+  );
+  assert.deepEqual(row.depends_on, [previous]);
+  assert.ok(row.work_item_refs.includes(PROGRAM_WORK_ITEM));
+  assert.ok(row.decision_refs.includes(PROGRAM_DECISION));
+  assert.ok(typeof row.rollback_plan === "string" && row.rollback_plan);
+  assert.ok(program.migration_refs.includes(id), `${id} is a Program ref`);
+  return { sequence: row.sequence, lifecycle: assertRegisteredLifecycle(row) };
+}
+
 // ---------------------------------------------------------------------------
 // Checks
 // ---------------------------------------------------------------------------
@@ -559,7 +608,14 @@ function migrate() {
   };
   report.migrations.notices = applyFile(OWN);
   for (const file of files.slice(own + 1)) {
-    applyFile(file);
+    const notices = applyFile(file);
+    if (file === BATCHED) {
+      report.migrations.batched = {
+        registration: checkLaterRegistration(files, BATCHED, BATCHED_SEQUENCE),
+        sha256: sha256(fs.readFileSync(path.join(MIGRATIONS, BATCHED))),
+        notices,
+      };
+    }
   }
   report.migrations.applied = files.length;
 }
@@ -775,6 +831,241 @@ async function checks() {
   );
 }
 
+// H1: a jurisdiction-scoped holder of one capability.
+function scopedStaffMember(capability, jurisdiction) {
+  const account = newAccount();
+  sql(
+    `insert into public.staff_profiles (user_id, staff_state) values ('${account.user}', 'active');
+     insert into public.capability_grants (id, user_id, capability_code, granted_by_user_id, jurisdiction_id, granted_at, expires_at, revoked_at)
+     values ('${uid()}', '${account.user}', ${lit(capability)}, '${account.user}', '${jurisdiction}', now() - interval '1 day', null, null);`,
+  );
+  return account;
+}
+
+const idArray = (ids) =>
+  `array[${ids.map((id) => `'${id}'::uuid`).join(", ")}]::uuid[]`;
+
+// The rows as one JSON text (empty: []).
+const rowsAs = (account, statement, aal = "aal2") =>
+  JSON.parse(
+    as(
+      "authenticated",
+      account.auth,
+      `select coalesce(json_agg(x)::jsonb::text, '[]') from (${statement}) as x;`,
+      { aal },
+    ),
+  );
+
+async function batchedChecks() {
+  await check(
+    "MIG-2 the batched scope reads migration follows migration 123, its bytes are the pinned bytes, it is registered (sequence 124, depending on 123, the Program work item and decision, a valid lifecycle) and it applies without notices",
+    () => {
+      const batched = report.migrations.batched;
+      assert.ok(batched, `${BATCHED} was applied`);
+      assert.equal(batched.sha256, BATCHED_SHA256);
+      assert.equal(batched.registration.sequence, BATCHED_SEQUENCE);
+      assert.deepEqual(batched.notices, []);
+      return batched.registration;
+    },
+  );
+  const all = [world.AZ, world.NM, world.UT];
+  const perJurisdiction = (account, ids, aal = "aal2") =>
+    ids.flatMap((id) =>
+      rowsAs(
+        account,
+        `select '${id}'::uuid as jurisdiction_id, m.* from public.staff_jurisdiction_regulatory_modes('${id}') as m`,
+        aal,
+      ),
+    );
+  const batchedModes = (account, ids, aal = "aal2") =>
+    rowsAs(
+      account,
+      `select * from public.staff_jurisdictions_regulatory_modes(${idArray(ids)})`,
+      aal,
+    );
+  // Code-unit order, as the database's C collation orders them.
+  const keyOf = (r) => [r.jurisdiction_id, r.code, r.regulatory_mode_id];
+  const sortRows = (rows) =>
+    [...rows].sort((a, b) => {
+      const [x, y] = [keyOf(a), keyOf(b)];
+      const at = x.findIndex((value, i) => value !== y[i]);
+      return at < 0 ? 0 : x[at] < y[at] ? -1 : 1;
+    });
+  await check(
+    "BATCH-1 staff_jurisdictions_regulatory_modes answers, for many jurisdictions in one call, exactly the rows staff_jurisdiction_regulatory_modes answers for each (with the jurisdiction id): every listed jurisdiction for a global holder, only its own jurisdiction for a jurisdiction-scoped holder, nothing for a holder of another capability, at aal1, for a non-staff account, or for a null, empty, oversized or null-holding array",
+    () => {
+      const global = batchedModes(world.staff, all);
+      assert.deepEqual(global, sortRows(perJurisdiction(world.staff, all)));
+      // Arizona one mode, New Mexico none, Utah two.
+      assert.equal(global.length, 3);
+      const scoped = scopedStaffMember("manage_policy_configuration", world.AZ);
+      const own = batchedModes(scoped, all);
+      assert.deepEqual(own, sortRows(perJurisdiction(scoped, all)));
+      assert.deepEqual(
+        own.map((r) => r.jurisdiction_id),
+        [world.AZ],
+      );
+      assert.deepEqual(batchedModes(world.config, all), []);
+      assert.deepEqual(perJurisdiction(world.config, all), []);
+      assert.deepEqual(batchedModes(world.staff, all, "aal1"), []);
+      assert.deepEqual(batchedModes(newAccount(), all), []);
+      for (const argument of [
+        "null::uuid[]",
+        "array[]::uuid[]",
+        `array[${lit(world.AZ)}::uuid, null]::uuid[]`,
+        "(select array_agg(gen_random_uuid()) from generate_series(1, 1001))",
+      ]) {
+        assert.equal(
+          as(
+            "authenticated",
+            world.staff.auth,
+            `select count(*) from public.staff_jurisdictions_regulatory_modes(${argument});`,
+            { aal: "aal2" },
+          ),
+          "0",
+          argument,
+        );
+      }
+      // A duplicate answers once.
+      assert.deepEqual(batchedModes(world.staff, [world.AZ, world.AZ]), [
+        ...global.filter((r) => r.jurisdiction_id === world.AZ),
+      ]);
+    },
+  );
+  const held = (account, capability, ids, aal = "aal2") =>
+    rowsAs(
+      account,
+      `select jurisdiction_id from public.staff_capability_jurisdictions(${lit(capability)}, ${idArray(ids)})`,
+      aal,
+    ).map((r) => r.jurisdiction_id);
+  const one = (account, statement) =>
+    as("authenticated", account.auth, `select ${statement};`, {
+      aal: "aal2",
+    });
+  await check(
+    "BATCH-2 staff_capability_jurisdictions answers, of many jurisdictions in one call, exactly those has_staff_capability (and, for manage_attorney_verification, has_manage_attorney_verification_scope) answers true for one at a time: all for a global grant, its own for a jurisdiction-scoped grant, none for another capability, at aal1, for a non-staff account or a bad array",
+    () => {
+      const sorted = [...all].sort();
+      const scoped = scopedStaffMember("manage_policy_configuration", world.NM);
+      const verifier = scopedStaffMember(
+        "manage_attorney_verification",
+        world.UT,
+      );
+      for (const [account, capability, expected] of [
+        [world.staff, "manage_policy_configuration", sorted],
+        [world.staff, "manage_jurisdiction_configuration", sorted],
+        [world.config, "manage_policy_configuration", []],
+        [scoped, "manage_policy_configuration", [world.NM]],
+        [scoped, "manage_jurisdiction_configuration", []],
+        [verifier, "manage_attorney_verification", [world.UT]],
+        [world.staff, "manage_attorney_verification", []],
+      ]) {
+        assert.deepEqual(held(account, capability, all), expected, capability);
+        assert.deepEqual(
+          all
+            .filter(
+              (id) =>
+                one(
+                  account,
+                  `public.has_staff_capability(${lit(capability)}, '${id}', false)`,
+                ) === "t",
+            )
+            .sort(),
+          expected,
+          capability,
+        );
+      }
+      assert.deepEqual(
+        all
+          .filter(
+            (id) =>
+              one(
+                verifier,
+                `public.has_manage_attorney_verification_scope('${id}', false)`,
+              ) === "t",
+          )
+          .sort(),
+        [world.UT],
+      );
+      assert.deepEqual(
+        held(world.staff, "manage_policy_configuration", all, "aal1"),
+        [],
+      );
+      assert.deepEqual(
+        held(newAccount(), "manage_policy_configuration", all),
+        [],
+      );
+      for (const argument of [
+        "null::uuid[]",
+        "array[]::uuid[]",
+        `array[${lit(world.AZ)}::uuid, null]::uuid[]`,
+        "(select array_agg(gen_random_uuid()) from generate_series(1, 1001))",
+      ]) {
+        assert.equal(
+          one(
+            world.staff,
+            `count(*) from public.staff_capability_jurisdictions('manage_policy_configuration', ${argument})`,
+          ),
+          "0",
+          argument,
+        );
+      }
+      assert.equal(
+        one(
+          world.staff,
+          `count(*) from public.staff_capability_jurisdictions(null, ${idArray(all)})`,
+        ),
+        "0",
+      );
+    },
+  );
+  await check(
+    "SEC-2 both batched reads are security definer, stable, with the pinned search_path, owned by postgres and executable by authenticated only (anon, service_role and public hold nothing), exactly as staff_jurisdiction_regulatory_modes",
+    () => {
+      const attrs = (fn) =>
+        sql(
+          `select prosecdef::text || ':' || provolatile::text || ':' || array_to_string(proconfig, ';') || ':' || proowner::regrole::text || ':' || coalesce(array_to_string(proacl, ';'), '') from pg_proc where oid = 'public.${fn}'::regprocedure;`,
+        );
+      const expected =
+        "true:s:search_path=pg_catalog, pg_temp:postgres:postgres=X/postgres;authenticated=X/postgres";
+      assert.equal(
+        attrs("staff_jurisdiction_regulatory_modes(uuid)"),
+        expected,
+      );
+      assert.equal(
+        attrs("staff_jurisdictions_regulatory_modes(uuid[])"),
+        expected,
+      );
+      assert.equal(
+        attrs("staff_capability_jurisdictions(text, uuid[])"),
+        expected,
+      );
+      for (const role of ["anon", "service_role"]) {
+        for (const fn of [
+          "staff_jurisdictions_regulatory_modes(uuid[])",
+          "staff_capability_jurisdictions(text, uuid[])",
+        ]) {
+          assert.equal(
+            sql(
+              `select has_function_privilege('${role}', 'public.${fn}', 'execute');`,
+            ),
+            "f",
+            `${role} ${fn}`,
+          );
+        }
+      }
+      assert.equal(
+        as(
+          "anon",
+          null,
+          `select count(*) from public.staff_capability_jurisdictions('manage_policy_configuration', ${idArray(all)});`,
+        ),
+        "ERROR 42501",
+      );
+    },
+  );
+}
+
 async function main() {
   try {
     startCluster();
@@ -783,6 +1074,7 @@ async function main() {
       "select environment_class from public.deployment_environment;",
     );
     await checks();
+    await batchedChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;
