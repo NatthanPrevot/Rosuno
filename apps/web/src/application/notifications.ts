@@ -86,6 +86,10 @@ export const NOTIFICATION_TYPES = Object.freeze([
   // DEV-001 release 6 staging fixes (F18, 20261220080000): the client's
   // confirmed refund.
   "refund_confirmed",
+  // DEV-001 release 6 staging fixes (P4, 20261221060000): the consultation
+  // reminder (client and attorney) and the payment review notice (client).
+  "consultation_reminder",
+  "payment_review_opened",
 ] as const);
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -350,7 +354,73 @@ export const EMAIL_TEMPLATES: Readonly<
     subject: "Your refund was confirmed",
     line: "A refund of your consultation payment was confirmed.",
   },
+  // DEV-001 release 6 staging fixes (P4): the line without the reminder's
+  // lead time (reminderLineOf adds it when it is read at send time), and the
+  // payment review notice (no amount, no reason).
+  consultation_reminder: {
+    subject: "Your consultation is coming up",
+    line: "Your consultation is coming up.",
+  },
+  payment_review_opened: {
+    subject: "Payment review opened",
+    line: "We'll review your payment and let you know.",
+  },
 });
+
+// DEV-001 release 6 staging fixes (P4): a consultation reminder's details as
+// the worker reads them at send time (notification_reminder_email): the
+// reminder's lead time in seconds and the recipient's own consultation page.
+export type ReminderEmailDetails = {
+  readonly leadSeconds: number;
+  readonly consultationPath: string;
+};
+
+const CONSULTATION_PATH =
+  /^\/(?:client|attorney)\/consultations\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// notification_reminder_email's rows read strictly: the one row's details,
+// "stale" when there is no row (the Booking is no longer confirmed or has
+// started: the reminder is not sent), or null when unreadable.
+export function reminderEmailDetailsOf(
+  rows: readonly unknown[] | null,
+): ReminderEmailDetails | "stale" | null {
+  if (rows === null || rows.length > 1) {
+    return null;
+  }
+  if (rows.length === 0) {
+    return "stale";
+  }
+  const fields = readExact(rows[0], ["lead_seconds", "consultation_path"]);
+  const lead = fields?.get("lead_seconds");
+  const path = fields?.get("consultation_path");
+  if (
+    typeof lead !== "number" ||
+    !Number.isSafeInteger(lead) ||
+    lead < 60 ||
+    typeof path !== "string" ||
+    !CONSULTATION_PATH.test(path)
+  ) {
+    return null;
+  }
+  return Object.freeze({ leadSeconds: lead, consultationPath: path });
+}
+
+// The reminder's lead time in whole days, hours or minutes.
+export function reminderLeadOf(seconds: number): string {
+  const unit = (n: number, word: string) =>
+    `${n} ${word}${n === 1 ? "" : "s"}`;
+  if (seconds % 86400 === 0) {
+    return unit(seconds / 86400, "day");
+  }
+  if (seconds % 3600 === 0) {
+    return unit(seconds / 3600, "hour");
+  }
+  return unit(Math.max(1, Math.round(seconds / 60)), "minute");
+}
+
+export function reminderLineOf(details: ReminderEmailDetails): string {
+  return `Your consultation starts in about ${reminderLeadOf(details.leadSeconds)}.`;
+}
 
 // DEV-001 release 6 staging fixes (F18): a confirmed refund's details as the
 // worker reads them at send time (notification_refund_email): the amount in
@@ -441,20 +511,31 @@ export function emailMessageOf(
     readonly details: RefundEmailDetails;
     readonly url: string;
   } | null = null,
+  // DEV-001 release 6 staging fixes (P4): a consultation reminder's lead
+  // time and the URL of the recipient's own consultation page (the email's
+  // one link then).
+  reminder: {
+    readonly details: ReminderEmailDetails;
+    readonly url: string;
+  } | null = null,
 ): EmailMessage {
   const template = EMAIL_TEMPLATES[type];
-  const line =
-    refund !== null && type === "refund_confirmed"
-      ? refundLineOf(refund.details)
+  const isRefund = refund !== null && type === "refund_confirmed";
+  const isReminder = reminder !== null && type === "consultation_reminder";
+  const line = isRefund
+    ? refundLineOf(refund.details)
+    : isReminder
+      ? reminderLineOf(reminder.details)
       : template.line;
-  const link =
-    refund !== null && type === "refund_confirmed" ? refund.url : centerUrl;
+  const link = isRefund ? refund.url : isReminder ? reminder.url : centerUrl;
   const text = [
     line,
     "",
-    refund !== null && type === "refund_confirmed"
+    isRefund
       ? "Sign in to Rosuno to see your payment record:"
-      : "Sign in to Rosuno to see it in your notifications:",
+      : isReminder
+        ? "Sign in to Rosuno to see your consultation:"
+        : "Sign in to Rosuno to see it in your notifications:",
     link,
     "",
     "This message contains no details of your matter. You receive it because you have a Rosuno account.",
@@ -463,9 +544,11 @@ export function emailMessageOf(
     "<!doctype html>",
     '<html lang="en"><body>',
     `<p>${line}</p>`,
-    refund !== null && type === "refund_confirmed"
+    isRefund
       ? `<p><a href="${link}">Open your payment record</a></p>`
-      : `<p><a href="${link}">Open your notifications</a></p>`,
+      : isReminder
+        ? `<p><a href="${link}">Open your consultation</a></p>`
+        : `<p><a href="${link}">Open your notifications</a></p>`,
     "<p>This message contains no details of your matter. You receive it because you have a Rosuno account.</p>",
     "</body></html>",
   ].join("");
@@ -546,6 +629,12 @@ export type NotificationRecorder = {
   // its rows, or null when unreadable (optional: without it a refund email
   // carries the fixed line and the center link).
   readonly refundEmail?: (jobId: string) => Promise<readonly unknown[] | null>;
+  // DEV-001 release 6 staging fixes (P4): notification_reminder_email
+  // (p_job_id): its rows, or null when unreadable (optional: without it a
+  // reminder email carries the fixed line and the center link).
+  readonly reminderEmail?: (
+    jobId: string,
+  ) => Promise<readonly unknown[] | null>;
   // notification_record_provider_event(...).
   readonly recordEvent: (
     event: NotificationEvent,
@@ -836,10 +925,35 @@ function deliverHandler(wiring: NotificationJobWiring): JobHandler {
       }
       refund = { details, url };
     }
+    // DEV-001 release 6 staging fixes (P4): a reminder's lead time, read at
+    // send time; unreadable details retry the job, and a reminder whose
+    // Booking is no longer confirmed or has started is not sent.
+    let reminder: { details: ReminderEmailDetails; url: string } | null = null;
+    if (context.type === "consultation_reminder" && recorder.reminderEmail) {
+      const details = reminderEmailDetailsOf(
+        await recorder.reminderEmail(job.jobId),
+      );
+      if (details === "stale") {
+        return recorded(recorder, job, wiring.providerCode, {
+          result: "not_sent",
+          failureCode: "invalid_request",
+        });
+      }
+      if (details === null) {
+        return retry();
+      }
+      reminder = { details, url: `${origin}${details.consultationPath}` };
+    }
     let result: unknown;
     try {
       result = await provider.send(
-        emailMessageOf(context.type, context.address, centerUrl, refund),
+        emailMessageOf(
+          context.type,
+          context.address,
+          centerUrl,
+          refund,
+          reminder,
+        ),
         emailIdempotencyKeyOf(context.notificationId),
       );
     } catch {

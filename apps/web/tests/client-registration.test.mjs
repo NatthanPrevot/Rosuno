@@ -3535,6 +3535,10 @@ const NOTIFICATION_RECORDING_RPCS = Object.freeze({
   // details, read at send time like the address // DEV-001
   notification_refund_email:
     'await admin\n          .rpc("notification_refund_email", { p_job_id: jobId })\n          .abortSignal(AbortSignal.timeout(NOTIFICATION_CALL_DEADLINE_MS));',
+  // DEV-001 release 6 staging fixes (P4): a consultation reminder's lead time
+  // and consultation page, read at send time the same way // DEV-001
+  notification_reminder_email:
+    'await admin\n          .rpc("notification_reminder_email", { p_job_id: jobId })\n          .abortSignal(AbortSignal.timeout(NOTIFICATION_CALL_DEADLINE_MS));',
   notification_record_attempt:
     'await admin\n          .rpc("notification_record_attempt", {\n            p_job_id: jobId,\n            p_provider_code: providerCode,\n            p_result: attempt.result,\n            p_provider_reference:\n              attempt.result === "accepted" ? attempt.reference : null,\n            p_failure_code:\n              attempt.result === "accepted" ? null : attempt.failureCode,\n          })\n          .abortSignal(AbortSignal.timeout(NOTIFICATION_CALL_DEADLINE_MS));',
   notification_record_provider_event:
@@ -5116,14 +5120,22 @@ function assertQuotaRpcContract(codes) {
   // details (notification_refund_email), the same literal form // DEV-001
   assert.deepEqual(
     [...notification.matchAll(/^ {4}(\w+): async /gm)].map((match) => match[1]),
-    ["jobContext", "refundEmail", "recordAttempt", "recordEvent"],
+    // DEV-001 release 6 staging fixes (P4) re-pin: and the reminder email
+    // details (notification_reminder_email), the same literal form // DEV-001
+    [
+      "jobContext",
+      "refundEmail",
+      "reminderEmail",
+      "recordAttempt",
+      "recordEvent",
+    ],
   );
-  assert.equal(notification.match(/\.rpc\(/g).length, 4);
+  assert.equal(notification.match(/\.rpc\(/g).length, 5);
   assert.equal(
     notification.match(
       /\.abortSignal\(AbortSignal\.timeout\(NOTIFICATION_CALL_DEADLINE_MS\)\)/g,
     ).length,
-    4,
+    5,
   );
   assert.match(
     provisioning,

@@ -1975,7 +1975,15 @@ function probes() {
           // DEV-001 release 6 staging fixes (F18, 20261220080000): a refund
           // email's details for the worker (service_role only), stable.
           "notification_refund_email:s",
+          // DEV-001 release 6 staging fixes, P4 (20261221060000): a consultation reminder
+          // email's lead time and consultation page for the worker (service_role only),
+          // stable; no M4 relation.
+          "notification_reminder_email:s",
           "notification_request_events:v",
+          // DEV-001 release 6 staging fixes, P4 (20261221060000): the payment review notice
+          // trigger function (executable by no API role), which writes only Notifications
+          // and their delivery jobs through notification_emit; no M4 relation.
+          "notification_review_opened:v",
           // DEV-001 release 6 staging fixes, P4 (20261221020000): the attorney's own
           // scheduling settings, the client's time zone and notification preferences
           // (authenticated; writes change only the four P4 relations and audit

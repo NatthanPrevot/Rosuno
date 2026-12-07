@@ -786,6 +786,24 @@ export async function createNotificationRecorder(
         return null;
       }
     },
+    // DEV-001 release 6 staging fixes (P4): a consultation reminder's lead
+    // time and consultation page (notification_reminder_email), read at
+    // send time; handed only to the job handler, never logged.
+    reminderEmail: async (jobId) => {
+      if (!isUuid(jobId)) {
+        return null;
+      }
+      try {
+        const { data, error } = await admin
+          .rpc("notification_reminder_email", { p_job_id: jobId })
+          .abortSignal(AbortSignal.timeout(NOTIFICATION_CALL_DEADLINE_MS));
+        return error === null && Array.isArray(data)
+          ? Object.freeze(data.slice())
+          : null;
+      } catch {
+        return null;
+      }
+    },
     recordAttempt: async (jobId, providerCode, attempt) => {
       if (
         !isUuid(jobId) ||

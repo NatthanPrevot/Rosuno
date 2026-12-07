@@ -146,6 +146,8 @@ const REFUND_SHA256 =
   "3fc51b6538a2afe6272535f34f9074c8a35f9e5332cd1665d0e74a66b256c15e";
 const REFUND_SEQUENCE = 129;
 const NOTIFY = "20261220080000_dev_001_refund_notification.sql";
+// The latest notification type check (P4 step 6, 20261221060000).
+const LATEST_NOTIFICATION_TYPE_CHECK = "notifications_type_v6_check";
 const NOTIFY_SHA256 =
   "520621e75150e53d9666a9c7402cdf306e8bd7116b19b2a7f615155c526d8df5";
 const NOTIFY_SEQUENCE = 130;
@@ -218,6 +220,14 @@ const P4_MIGRATIONS = Object.freeze([
     file: "20261221050000_dev_001_p4_model_s.sql",
     sha256: "8d0acea727431e28aa442c15c340fcfc252867b79dfced3744d4ef1cef135275",
     sequence: 141,
+  },
+  {
+    key: "notices",
+    id: "MIG-P4-6",
+    what: "reminders, the payment review notice and the payment review safeguards",
+    file: "20261221060000_dev_001_p4_reminders_and_payment_review.sql",
+    sha256: "dc93f5699521b3b6196f586babedd742568dfe4b59aaad6fcff0da4c68c7da83",
+    sequence: 142,
   },
 ]);
 const BOOKING_DB = "rosuno_dev001_release6_staging_fixes_booking";
@@ -2682,13 +2692,19 @@ async function notifyChecks() {
       assert.equal(own.sha256, NOTIFY_SHA256);
       assert.equal(own.registration.sequence, NOTIFY_SEQUENCE);
       assert.deepEqual(own.notices, []);
-      // The v5 check replaces v4 and admits exactly the listed types.
+      // The v5 check replaced v4 and admitted exactly the listed types; P4
+      // step 6 (20261221060000, NT-P4-1) replaced it with v6, which keeps
+      // every v5 pair and admits exactly the listed types.
+      assert.match(
+        fs.readFileSync(path.join(MIGRATIONS, NOTIFY), "utf8"),
+        /drop constraint notifications_type_v4_check,\n\s+add constraint notifications_type_v5_check/,
+      );
       const checks = B(
         "select string_agg(conname, ',' order by conname) from pg_constraint where conrelid = 'public.notifications'::regclass and conname like 'notifications_type_v%_check';",
       );
-      assert.equal(checks, "notifications_type_v5_check");
+      assert.equal(checks, LATEST_NOTIFICATION_TYPE_CHECK);
       const admitted = B(
-        "select string_agg(t, ',' order by t) from unnest(public.notification_types()) as t where position(quote_literal(t) in (select pg_get_constraintdef(oid) from pg_constraint where conname = 'notifications_type_v5_check')) > 0;",
+        `select string_agg(t, ',' order by t) from unnest(public.notification_types()) as t where position(quote_literal(t) in (select pg_get_constraintdef(oid) from pg_constraint where conname = '${LATEST_NOTIFICATION_TYPE_CHECK}')) > 0;`,
       );
       const listed = B(
         "select string_agg(t, ',' order by t) from unnest(public.notification_types()) as t;",
@@ -4983,7 +4999,10 @@ function assertSamePairs(legacy, current, label) {
   assert.equal(current.length, legacy.length, `${label}: count`);
   legacy.forEach(([a, b], index) => {
     const [c, d] = current[index];
-    assert.ok(Math.abs(a - c) < 2000 && Math.abs(b - d) < 2000, `${label} #${index}`);
+    assert.ok(
+      Math.abs(a - c) < 2000 && Math.abs(b - d) < 2000,
+      `${label} #${index}`,
+    );
   });
 }
 
@@ -5131,7 +5150,10 @@ async function p4GridChecks() {
         assert.notEqual(row.kind, "recovery");
       }
       corr.legacyAttorney = attorney;
-      return { slotAnswersCompared: compared, reviewStarts: legacyReview.length };
+      return {
+        slotAnswersCompared: compared,
+        reviewStarts: legacyReview.length,
+      };
     },
   );
   await check(
@@ -5273,9 +5295,7 @@ async function p4GridChecks() {
       const offsetStarts = startsOf("public", offset.profile, hourly, 30);
       assert.ok(offsetStarts.length > 50);
       assert.ok(
-        offsetStarts.every(
-          ([start]) => new Date(start).getUTCMinutes() === 30,
-        ),
+        offsetStarts.every(([start]) => new Date(start).getUTCMinutes() === 30),
       );
       assert.equal(
         B(
@@ -5319,8 +5339,7 @@ async function p4GridChecks() {
       );
       assert.equal(
         Date.parse(
-          protectedOf(attorney.profile).find((r) => r.source === narrowId)
-            .from,
+          protectedOf(attorney.profile).find((r) => r.source === narrowId).from,
         ),
         Date.parse(narrowSlot) - 300000,
       );
@@ -5476,9 +5495,7 @@ async function p4FitChecks() {
         ]);
       }
       assert.equal(
-        B(
-          `select public.discovery_available_now('${attorney.profile}');`,
-        ),
+        B(`select public.discovery_available_now('${attorney.profile}');`),
         "t",
       );
       const r = corrRequest(attorney, j, "instant");
@@ -5550,10 +5567,7 @@ async function p4FitChecks() {
         ["public_attorney_talk_now_lengths(uuid,uuid)", "anon,authenticated"],
         ["public_jurisdiction_hold_period(uuid)", "anon,authenticated"],
         ["scheduling_next_protected_start(uuid,timestamptz)", ""],
-        [
-          "scheduling_talk_now_fits(uuid,uuid,timestamptz,integer,text)",
-          "",
-        ],
+        ["scheduling_talk_now_fits(uuid,uuid,timestamptz,integer,text)", ""],
         ["scheduling_priced_durations(uuid,uuid,timestamptz)", ""],
         ["scheduling_talk_now_any_fit(uuid)", ""],
         ["talk_now_state(uuid,uuid)", ""],
@@ -5629,7 +5643,15 @@ function modelS(t, s, { prep = 0, pre, ceiling, minimum, share, floor, cap }) {
   const r = t + Math.min(T, cap) * 1000;
   const K = Math.min(E, Math.max(K0, r));
   const target = Math.min(T, (K - t) / 1000);
-  return { outcome: "offered", X, E, U, T, K, D: ceilMinute(t + target * 1000) };
+  return {
+    outcome: "offered",
+    X,
+    E,
+    U,
+    T,
+    K,
+    D: ceilMinute(t + target * 1000),
+  };
 }
 
 const MS_MODEL = Object.freeze({
@@ -5736,8 +5758,14 @@ async function p4ModelSChecks() {
       // (two working hours) is reached 17 seconds into Tuesday's first hour.
       const offered = compute(0, 3600);
       assert.equal(offered.outcome, "offered");
-      assert.equal(Date.parse(offered.deadline), Date.parse("2026-12-08T14:01:00Z"));
-      assert.equal(Date.parse(offered.cutoff), Date.parse("2026-12-08T20:00:00Z"));
+      assert.equal(
+        Date.parse(offered.deadline),
+        Date.parse("2026-12-08T14:01:00Z"),
+      );
+      assert.equal(
+        Date.parse(offered.cutoff),
+        Date.parse("2026-12-08T20:00:00Z"),
+      );
       assert.equal(offered.working_seconds, 25183);
       assert.deepEqual(
         [
@@ -5804,7 +5832,10 @@ async function p4ModelSChecks() {
       const legacy = msStartsOf("legacy", attorney.profile, j);
       assert.ok(legacy.length > 0);
       const slot = legacy[legacy.length - 1];
-      assert.equal(slotProblemOf("public", attorney.profile, j, slot), "not_receiving");
+      assert.equal(
+        slotProblemOf("public", attorney.profile, j, slot),
+        "not_receiving",
+      );
       const client = bookingClient(booking.area);
       assert.equal(
         corrLine(client, attorney, j, "scheduled", { slot }),
@@ -5815,7 +5846,10 @@ async function p4ModelSChecks() {
       assert.equal(previewOf(other, referral, slot), "not_receiving|");
       assert.equal(confirmHoursOf(attorney, {}), "applied");
       assert.deepEqual(msStartsOf("public", attorney.profile, j), []);
-      assert.equal(slotProblemOf("public", attorney.profile, j, slot), "not_receiving");
+      assert.equal(
+        slotProblemOf("public", attorney.profile, j, slot),
+        "not_receiving",
+      );
       assert.equal(previewOf(other, referral, slot), "not_receiving|");
       return { legacy: legacy.length };
     },
@@ -5826,13 +5860,21 @@ async function p4ModelSChecks() {
       const j = corrJurisdiction("SYN_P4_MS_LATER", MS_KEYS);
       const attorney = corrAttorney("Synthetic P4 Model S Later", [j]);
       const later = WEEKDAYS[new Date(Date.now() + 3 * 86400000).getUTCDay()];
-      assert.equal(confirmHoursOf(attorney, { [later]: [["00:00", "24:00"]] }), "applied");
+      assert.equal(
+        confirmHoursOf(attorney, { [later]: [["00:00", "24:00"]] }),
+        "applied",
+      );
       assert.deepEqual(msStartsOf("public", attorney.profile, j), []);
       const legacy = msStartsOf("legacy", attorney.profile, j);
       const slot = legacy[legacy.length - 1];
-      assert.equal(slotProblemOf("public", attorney.profile, j, slot), "not_offered");
       assert.equal(
-        corrLine(bookingClient(booking.area), attorney, j, "scheduled", { slot }),
+        slotProblemOf("public", attorney.profile, j, slot),
+        "not_offered",
+      );
+      assert.equal(
+        corrLine(bookingClient(booking.area), attorney, j, "scheduled", {
+          slot,
+        }),
         "not_available||not_offered",
       );
       return { weekday: later };
@@ -5862,7 +5904,11 @@ async function p4ModelSChecks() {
       const slot = msStart(attorney, j, 5);
       const client = bookingClient(booking.area);
       const referral = corrReferral(client, attorney, j, "scheduled");
-      const [previewOutcome, previewLatest] = previewOf(client, referral, slot).split("|");
+      const [previewOutcome, previewLatest] = previewOf(
+        client,
+        referral,
+        slot,
+      ).split("|");
       assert.equal(previewOutcome, "offered");
       assert.equal(previewOf(bookingClient(booking.area), referral, slot), "");
       const created = asCorrClient(
@@ -5893,7 +5939,11 @@ async function p4ModelSChecks() {
       const [audit] = auditsOf(r.id, "consultation_request.payment_authorized");
       const snapshot = audit.after.model_s;
       assert.ok(snapshot, "the audit records model_s");
-      const expected = modelS(Date.parse(snapshot.t), Date.parse(slot), MS_MODEL);
+      const expected = modelS(
+        Date.parse(snapshot.t),
+        Date.parse(slot),
+        MS_MODEL,
+      );
       assert.equal(expected.outcome, "offered");
       assert.deepEqual(
         ["X", "E", "K", "D"].map((key) => Date.parse(snapshot[key])),
@@ -5904,8 +5954,13 @@ async function p4ModelSChecks() {
       assert.equal(Date.parse(after.hold_expires_at), expected.D);
       assert.ok(expected.D <= expected.X);
       assert.ok(expected.X <= Date.parse(slot) - PRE_SLOT_SECONDS * 1000);
-      assert.ok(expected.D <= Date.parse(snapshot.t) + SCHEDULED_WINDOW_SECONDS * 1000);
-      assert.ok(expected.D <= Date.parse(previewLatest), "no later than the preview");
+      assert.ok(
+        expected.D <= Date.parse(snapshot.t) + SCHEDULED_WINDOW_SECONDS * 1000,
+      );
+      assert.ok(
+        expected.D <= Date.parse(previewLatest),
+        "no later than the preview",
+      );
       assert.ok(
         expected.D <= Date.parse(requestLatest),
         "no later than the request page's preview",
@@ -5923,7 +5978,9 @@ async function p4ModelSChecks() {
       const j = corrJurisdiction("SYN_P4_MS_STOP", MS_KEYS);
       const attorney = corrAttorney("Synthetic P4 Model S Stop", [j]);
       assert.equal(confirmHoursOf(attorney, ALL_DAY), "applied");
-      const r = corrRequest(attorney, j, "scheduled", { slot: msStart(attorney, j, 5) });
+      const r = corrRequest(attorney, j, "scheduled", {
+        slot: msStart(attorney, j, 5),
+      });
       assert.equal(confirmHoursOf(attorney, {}), "applied");
       corrAuthorize(r);
       const after = corrRow(r.id);
@@ -5955,8 +6012,13 @@ async function p4ModelSChecks() {
       assert.equal(Date.parse(r.hold_expires_at), deadline);
       const low = modelS(before, Date.parse(slot), MS_MODEL).D;
       const high = modelS(after, Date.parse(slot), MS_MODEL).D;
-      assert.ok(deadline >= low && deadline <= high, `${low} <= ${deadline} <= ${high}`);
-      assert.ok(deadline <= Date.parse(r.created_at) + SCHEDULED_WINDOW_SECONDS * 1000);
+      assert.ok(
+        deadline >= low && deadline <= high,
+        `${low} <= ${deadline} <= ${high}`,
+      );
+      assert.ok(
+        deadline <= Date.parse(r.created_at) + SCHEDULED_WINDOW_SECONDS * 1000,
+      );
       return { deadline: r.response_deadline_at };
     },
   );
@@ -5968,8 +6030,14 @@ async function p4ModelSChecks() {
         ["client_request_response_preview(uuid)", "authenticated"],
         ["scheduling_weekly_spans(jsonb,text,timestamptz,timestamptz)", ""],
         ["scheduling_response_spans(uuid,uuid,timestamptz,timestamptz)", ""],
-        ["scheduling_working_spans(uuid,uuid,timestamptz,timestamptz,uuid)", ""],
-        ["scheduling_working_seconds(tstzmultirange,timestamptz,timestamptz)", ""],
+        [
+          "scheduling_working_spans(uuid,uuid,timestamptz,timestamptz,uuid)",
+          "",
+        ],
+        [
+          "scheduling_working_seconds(tstzmultirange,timestamptz,timestamptz)",
+          "",
+        ],
         ["scheduling_working_reach(tstzmultirange,timestamptz,bigint)", ""],
         [
           "scheduling_model_s_compute(tstzmultirange,timestamptz,timestamptz,integer,integer,integer,integer,integer,integer,integer)",
@@ -6000,6 +6068,339 @@ async function p4ModelSChecks() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// P4 step 6 (20261221060000): consultation reminders, the payment review
+// notice and the two payment review safeguards (C4, C7). The global
+// notification version is inserted only inside rolled-back transactions (the
+// other checks keep the notification configuration they saw).
+// ---------------------------------------------------------------------------
+
+const NOTIFICATION_VERSION = (offsets) =>
+  `insert into public.policy_versions (id, policy_type_code, jurisdiction_id, regulatory_mode_id, version_label, parameters, status, effective_from, development_only) values ('${uid()}', 'notification', null, null, 'synthetic-p4-reminders', ${lit({ critical_notification_types: [], acknowledgement_required_types: [], consultation_reminder_offsets_seconds: offsets })}::jsonb, 'draft', now() - interval '1 hour', true);`;
+
+// The answer of the last statement of a rolled-back owner transaction (its
+// lines start with "=").
+const rolledBack = (statements) =>
+  B(`begin;\n${statements}\nrollback;`)
+    .split("\n")
+    .filter((line) => line.startsWith("="))
+    .map((line) => line.slice(1));
+
+const ntBookingPlant = (b, startMinutes, createdAgo) =>
+  `set session_replication_role = replica;
+   update public.bookings set starts_at = now() + interval '${startMinutes} minutes', ends_at = now() + interval '${startMinutes + 30} minutes', created_at = now() - interval '${createdAgo}' where consultation_id = '${b.consultation}';
+   set session_replication_role = origin;`;
+
+const ntNotices = (sourceId, type) =>
+  `select '=' || coalesce(json_agg(json_build_object('user', n.recipient_user_id, 'channel', n.channel, 'source', n.source_event_type, 'role', public.notification_recipient_role(n), 'link', public.notification_link_path(n)) order by n.channel, n.recipient_user_id), '[]'::json)::text from public.notifications as n where n.source_event_id = ${sourceId} and n.notification_type = '${type}';`;
+
+async function p4NoticeChecks() {
+  const reminderJurisdiction = corrJurisdiction("SYN_P4_REM", {});
+  const reminder = (name) => {
+    const attorney = corrAttorney(name, [reminderJurisdiction]);
+    const b = corrBooking(
+      attorney,
+      reminderJurisdiction,
+      corrSlot(60 * 24 * 3),
+    );
+    b.booking = B(
+      `select id from public.bookings where consultation_id = '${b.consultation}' and status = 'confirmed';`,
+    );
+    return b;
+  };
+  await check(
+    "NT-P4-1 the vocabulary: the type check is v6 with the two new pairs only (a reminder's source names its offset; the review notice's source is the opened review item) and notification_types lists both",
+    () => {
+      assert.equal(
+        B(
+          `select string_agg(conname, ',' order by conname) from pg_constraint where conrelid = 'public.notifications'::regclass and conname like 'notifications_type_v%';`,
+        ),
+        "notifications_type_v6_check",
+      );
+      const types = JSON.parse(
+        B(`select to_json(public.notification_types())::text;`),
+      );
+      assert.ok(types.includes("consultation_reminder"));
+      assert.ok(types.includes("payment_review_opened"));
+      const user = bookingAccount().user;
+      const insert = (type, source) =>
+        sqlstateOf(
+          psql(
+            `insert into public.notifications (recipient_user_id, notification_type, source_event_type, source_event_id, channel, state, critical, ack_required, sent_at, delivered_at, created_at) values ('${user}', '${type}', '${source}', '${uid()}', 'in_app', 'delivered', false, false, now(), now(), now());`,
+            BOOKING_DB,
+          ).stderr,
+        );
+      assert.equal(
+        insert("consultation_reminder", "booking.reminder.900"),
+        null,
+      );
+      assert.equal(
+        insert("consultation_reminder", "booking.reminder.x"),
+        "23514",
+      );
+      assert.equal(
+        insert("consultation_reminder", "booking.confirmed"),
+        "23514",
+      );
+      assert.equal(
+        insert("payment_review_opened", "reconciliation_exception.opened"),
+        null,
+      );
+      assert.equal(
+        insert("payment_review_opened", "payment_refund.full"),
+        "23514",
+      );
+      return { types: types.length };
+    },
+  );
+  await check(
+    "NT-P4-2 reminders: with no offsets configured nothing is sent (the sweep answers emitted 0); with offsets, only the most specific due offset is sent once to the client and the attorney (in-app and email, linking to each one's consultation page, audited), never for a Booking made after that offset, and a missed larger offset is never sent later",
+    () => {
+      const b = reminder("Reminder Attorney One");
+      const plant = ntBookingPlant(b, 20, "2 days");
+      assert.deepEqual(
+        rolledBack(
+          `${plant}
+           select '=' || public.consultation_reminder_sweep()::text;
+           ${ntNotices(`'${b.booking}'`, "consultation_reminder")}`,
+        ),
+        ['{"emitted": 0}', "[]"],
+      );
+      const [first, second, notices, audits] = rolledBack(
+        `${plant}
+         ${NOTIFICATION_VERSION([86400, 1800])}
+         select '=' || public.consultation_reminder_sweep()::text;
+         select '=' || public.consultation_reminder_sweep()::text;
+         ${ntNotices(`'${b.booking}'`, "consultation_reminder")}
+         select '=' || count(*) from public.audit_events where action_code = 'consultation_reminder.emitted' and resource_id = '${b.booking}' and (after_snapshot ->> 'offset_seconds')::integer = 1800;`,
+      );
+      assert.ok(JSON.parse(first).emitted >= 1, first);
+      assert.equal(JSON.parse(second).emitted, 0, second);
+      const rows = JSON.parse(notices);
+      assert.equal(rows.length, 4, notices);
+      const client = B(
+        `select user_id from public.client_profiles where id = (select client_id from public.consultations where id = '${b.consultation}');`,
+      );
+      for (const row of rows) {
+        assert.equal(row.source, "booking.reminder.1800");
+        const role = row.user === client ? "client" : "attorney";
+        assert.equal(row.role, role);
+        assert.equal(row.link, `/${role}/consultations/${b.consultation}`);
+      }
+      assert.equal(audits, "1");
+      // Made 5 minutes before a start 20 minutes away: the due offset
+      // (1800) was already past when it was made.
+      assert.deepEqual(
+        rolledBack(
+          `${ntBookingPlant(b, 20, "5 minutes")}
+           ${NOTIFICATION_VERSION([86400, 1800])}
+           select '=' || public.consultation_reminder_sweep()::text;
+           ${ntNotices(`'${b.booking}'`, "consultation_reminder")}`,
+        )[1],
+        "[]",
+      );
+      return { first: JSON.parse(first), notices: rows.length };
+    },
+  );
+  await check(
+    "NT-P4-3 the recipient's choice: a client who turned reminders off gets the in-app reminder only (no email); the worker read answers the offset and the consultation page for a running delivery job of a reminder email while the Booking is confirmed and not started, and nothing otherwise",
+    () => {
+      const b = reminder("Reminder Attorney Two");
+      const [notices, read, cancelled] = rolledBack(
+        `${ntBookingPlant(b, 20, "2 days")}
+         ${NOTIFICATION_VERSION([1800])}
+         insert into public.notification_preferences (user_id, preference_code, enabled, updated_at)
+           select c.user_id, 'consultation_reminders', false, now() from public.client_profiles as c where c.user_id = '${b.client.user}'
+           on conflict (user_id, preference_code) do update set enabled = false;
+         select public.consultation_reminder_sweep();
+         ${ntNotices(`'${b.booking}'`, "consultation_reminder")}
+         set session_replication_role = replica;
+         update public.operational_jobs as j set state = 'running', locked_at = now(), locked_by = 'synthetic-worker', attempt_count = 1
+           from public.notifications as n where n.id = j.subject_id and n.source_event_id = '${b.booking}' and n.channel = 'email';
+         set session_replication_role = origin;
+         select '=' || coalesce(json_agg(json_build_object('lead', e.lead_seconds, 'path', e.consultation_path))::text, '[]')
+           from public.operational_jobs as j join public.notifications as n on n.id = j.subject_id, public.notification_reminder_email(j.id) as e
+           where n.source_event_id = '${b.booking}' and n.channel = 'email';
+         set session_replication_role = replica;
+         update public.bookings set status = 'cancelled', cancelled_at = now() where id = '${b.booking}';
+         set session_replication_role = origin;
+         select '=' || count(*) from public.operational_jobs as j join public.notifications as n on n.id = j.subject_id, public.notification_reminder_email(j.id) as e
+           where n.source_event_id = '${b.booking}' and n.channel = 'email';`,
+      );
+      const rows = JSON.parse(notices);
+      const channels = rows.map((r) => `${r.role}:${r.channel}`).sort();
+      assert.deepEqual(channels, [
+        "attorney:email",
+        "attorney:in_app",
+        "client:in_app",
+      ]);
+      assert.deepEqual(JSON.parse(read), [
+        { lead: 1800, path: `/attorney/consultations/${b.consultation}` },
+      ]);
+      assert.equal(cancelled, "0");
+      return { channels };
+    },
+  );
+  await check(
+    "NT-P4-4 the payment review notice (H-6): a new review item of the four review types notifies the payment's client (in-app and email, linking to the client's own payment record); a reused open item and any other type notify nobody; the attorney is never notified",
+    () => {
+      const b = reminder("Review Attorney");
+      const payment = B(
+        `select id from public.payment_transactions where consultation_request_id = '${b.id}';`,
+      );
+      const [notices, reused, other] = rolledBack(
+        `select public.payment_open_exception('payment_transaction', '${payment}', '${payment}', 'capture_failed', 'high', '{}'::jsonb);
+         select public.payment_open_exception('payment_transaction', '${payment}', '${payment}', 'capture_failed', 'high', '{}'::jsonb);
+         ${ntNotices(`(select id from public.reconciliation_exceptions where canonical_id = '${payment}' and exception_type = 'capture_failed')`, "payment_review_opened")}
+         select '=' || count(*) from public.notifications where notification_type = 'payment_review_opened' and source_event_id in (select id from public.reconciliation_exceptions where canonical_id = '${payment}');
+         select public.payment_open_exception('payment_transaction', '${payment}', '${payment}', 'reconciliation_mismatch', 'high', '{}'::jsonb);
+         select '=' || count(*) from public.notifications where notification_type = 'payment_review_opened' and source_event_id in (select id from public.reconciliation_exceptions where canonical_id = '${payment}');`,
+      );
+      const rows = JSON.parse(notices);
+      assert.deepEqual(
+        rows.map((r) => [r.user, r.channel, r.role, r.link]),
+        [
+          [b.client.user, "email", "client", `/client/payments/${payment}`],
+          [b.client.user, "in_app", "client", `/client/payments/${payment}`],
+        ],
+      );
+      assert.equal(reused, "2");
+      assert.equal(other, "2");
+      return { notices: rows.length };
+    },
+  );
+  await check(
+    "NT-P4-5 C4: an authorization confirmed for a payment already being released without one is recorded as before and opens the review item authorization_after_lapse (high) once; no client notice",
+    () => {
+      const attorney = corrAttorney("Lapse Attorney", [reminderJurisdiction]);
+      const r = corrRequest(attorney, reminderJurisdiction, "scheduled", {
+        slot: corrSlot(60 * 24 * 3),
+      });
+      const created = asCorrClient(
+        r.client,
+        `select outcome || '|' || coalesce(payment_transaction_id::text, '') from public.client_authorize_payment(${lit(r.id)});`,
+      );
+      const [outcome, payment] = created.split("|");
+      assert.equal(outcome, "created", created);
+      corrPlant(
+        `update public.payment_transactions set state = 'release_pending' where id = '${payment}';`,
+      );
+      const total = Number(
+        B(
+          `select total_client_amount_minor from public.fee_calculations where consultation_request_id = '${r.id}';`,
+        ),
+      );
+      const event = bookingEvent("payment_intent.amount_capturable_updated", {
+        kind: "authorization_confirmed",
+        payment_transaction_id: payment,
+        payment_reference: payRef(),
+        amount_minor: total,
+        currency_code: "XTS",
+      });
+      assert.equal(event.processing, "applied", event.line);
+      assert.equal(
+        B(
+          `select state || '|' || (authorized_at is not null) from public.payment_transactions where id = '${payment}';`,
+        ),
+        "release_pending|true",
+      );
+      assert.equal(
+        B(
+          `select string_agg(exception_type || ':' || severity || ':' || status, ',') from public.reconciliation_exceptions where canonical_id = '${payment}';`,
+        ),
+        "authorization_after_lapse:high:open",
+      );
+      assert.equal(
+        B(
+          `select count(*) from public.notifications where notification_type = 'payment_review_opened' and recipient_user_id = '${r.client.user}';`,
+        ),
+        "0",
+      );
+      return { payment };
+    },
+  );
+  await check(
+    "NT-P4-6 C7: a payment in capture_pending past capture_verification_seconds after its capture request opens capture_verification_overdue (high) once, with the Request, the Consultation, the request instant and the bound, and the client is told; without the key nothing is opened",
+    () => {
+      const verification = corrJurisdiction("SYN_P4_C7", {
+        capture_verification_seconds: 600,
+      });
+      const attorney = corrAttorney("Capture Attorney", [verification]);
+      const b = corrBooking(attorney, verification, corrSlot(60 * 24 * 3));
+      const unset = reminder("Capture Unset Attorney");
+      const paymentOf = (r) =>
+        B(
+          `select id from public.payment_transactions where consultation_request_id = '${r.id}';`,
+        );
+      const payment = paymentOf(b);
+      const other = paymentOf(unset);
+      assert.equal(
+        B(
+          `select string_agg(state, ',' order by id) from public.payment_transactions where id in ('${payment}', '${other}');`,
+        ),
+        "capture_pending,capture_pending",
+      );
+      const sweep = () =>
+        JSON.parse(B(`select public.capture_verification_sweep()::text;`))
+          .opened;
+      const overdue = (p) =>
+        B(
+          `select count(*) from public.reconciliation_exceptions where canonical_id = '${p}' and exception_type = 'capture_verification_overdue';`,
+        );
+      sweep();
+      assert.equal(overdue(payment), "0");
+      corrPlant(
+        `update public.audit_events set occurred_at = occurred_at - interval '11 minutes' where resource_id in ('${payment}', '${other}') and action_code = 'payment.capture_requested';`,
+      );
+      assert.ok(sweep() >= 1);
+      assert.equal(sweep(), 0);
+      assert.equal(overdue(payment), "1");
+      assert.equal(overdue(other), "0");
+      const evidence = JSON.parse(
+        B(
+          `select evidence_reference::text from public.reconciliation_exceptions where canonical_id = '${payment}' and exception_type = 'capture_verification_overdue';`,
+        ),
+      );
+      assert.equal(evidence.consultation_request_id, b.id);
+      assert.equal(evidence.consultation_id, b.consultation);
+      assert.ok(evidence.capture_requested_at && evidence.bound);
+      assert.equal(
+        B(
+          `select count(*) from public.notifications where notification_type = 'payment_review_opened' and recipient_user_id = '${b.client.user}';`,
+        ),
+        "2",
+      );
+      return { evidence };
+    },
+  );
+  await check(
+    "NT-P4-7 privileges: the two sweeps and the trigger function are executable by no API role and the worker read by service_role only; the trigger fires after insert on reconciliation_exceptions for the four review types",
+    () => {
+      for (const [signature, roles] of [
+        ["consultation_reminder_sweep()", ""],
+        ["capture_verification_sweep()", ""],
+        ["notification_review_opened()", ""],
+        ["notification_reminder_email(uuid)", "service_role"],
+      ]) {
+        assert.equal(
+          B(
+            `select coalesce(string_agg(r, ',' order by r), '') from unnest(array['anon','authenticated','service_role']) as r where has_function_privilege(r, 'public.${signature}', 'execute');`,
+          ),
+          roles,
+          signature,
+        );
+      }
+      assert.match(
+        B(
+          `select pg_get_triggerdef(oid) from pg_trigger where tgname = 'reconciliation_exceptions_review_notification';`,
+        ),
+        /AFTER INSERT ON public\.reconciliation_exceptions FOR EACH ROW WHEN .*cancellation_payment_review.*outcome_payment_review.*capture_failed.*capture_verification_overdue.* EXECUTE FUNCTION (?:public\.)?notification_review_opened\(\)$/,
+      );
+      return { functions: 4 };
+    },
+  );
+}
+
 async function main() {
   try {
     startCluster();
@@ -6024,6 +6425,7 @@ async function main() {
     await p4GridChecks();
     await p4FitChecks();
     await p4ModelSChecks();
+    await p4NoticeChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;

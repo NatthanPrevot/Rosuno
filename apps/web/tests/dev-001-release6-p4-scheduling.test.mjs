@@ -324,7 +324,10 @@ test("P4-7. the attorney's settings page is read strictly; each setting offers o
     [rowsOf([settingsRow(), settingsRow()]), rowsOf([policyRow()])],
     [rowsOf([settingsRow({ recovery_buffer_seconds: -1 })]), rowsOf([])],
     [rowsOf([settingsRow({ response_hours: [] })]), rowsOf([])],
-    [rowsOf([settingsRow()]), rowsOf([policyRow({ preparation_options: "x" })])],
+    [
+      rowsOf([settingsRow()]),
+      rowsOf([policyRow({ preparation_options: "x" })]),
+    ],
     [rowsOf([settingsRow()]), rowsOf([policyRow({ extra: 1 })])],
     [{ kind: "unreadable" }, rowsOf([])],
   ]) {
@@ -355,7 +358,9 @@ const preferencePort = (overrides = {}) => {
           return "applied";
         },
         notificationPreferences: async () =>
-          rowsOf([{ preference_code: "consultation_reminders", enabled: true }]),
+          rowsOf([
+            { preference_code: "consultation_reminders", enabled: true },
+          ]),
         setNotificationPreference: async (code, enabled) => {
           calls.push(["preference", code, enabled]);
           return "applied";
@@ -367,9 +372,8 @@ const preferencePort = (overrides = {}) => {
 };
 
 test("P4-8. the client's time zone: none recorded, recorded, or unknown; the browser's zone is sent once with the automatic flag; an unknown zone is never sent", async () => {
-  const { resolveClientZone, chooseClientZone } = await import(
-    "../src/application/preferences.ts"
-  );
+  const { resolveClientZone, chooseClientZone } =
+    await import("../src/application/preferences.ts");
   assert.deepEqual(await resolveClientZone(preferencePort().sources), {
     status: "none",
   });
@@ -473,8 +477,7 @@ test("P4-9. notification preferences: reminders on unless turned off, read stric
   ]) {
     assert.deepEqual(
       await resolveNotificationPreferences(
-        preferencePort({ notificationPreferences: async () => answer })
-          .sources,
+        preferencePort({ notificationPreferences: async () => answer }).sources,
       ),
       { status: "unavailable" },
     );
@@ -504,14 +507,13 @@ test("P4-9. notification preferences: reminders on unless turned off, read stric
 });
 
 test("P4-10. the calendar reads a Talk Now consultation and the preparation and recovery bands; bands are shown, never counted as booked; 15-minute time choices; the new slot problems use the existing copy", async () => {
-  const { readCalendarEntry, ENTRY_KINDS } = await import(
-    "../src/application/attorney-schedule.ts"
-  );
-  const { dayPlanOf } = await import("../src/presentation/availability-plan.ts");
+  const { readCalendarEntry, ENTRY_KINDS } =
+    await import("../src/application/attorney-schedule.ts");
+  const { dayPlanOf } =
+    await import("../src/presentation/availability-plan.ts");
   const { weekGridOf } = await import("../src/presentation/week-grid.ts");
-  const { ENTRY_LABELS, TIME_STEPS } = await import(
-    "../src/presentation/schedule-labels.ts"
-  );
+  const { ENTRY_LABELS, TIME_STEPS } =
+    await import("../src/presentation/schedule-labels.ts");
   const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   const row = (kind, n, s, e, state) => ({
     entry_kind: kind,
@@ -528,17 +530,47 @@ test("P4-10. the calendar reads a Talk Now consultation and the preparation and 
     assert.equal(typeof ENTRY_LABELS[kind], "string");
   }
   const rows = [
-    row("preparation", 1, "2026-12-10T09:55:00Z", "2026-12-10T10:00:00Z", "buffer"),
-    row("booking", 1, "2026-12-10T10:00:00Z", "2026-12-10T10:30:00Z", "confirmed"),
-    row("recovery", 1, "2026-12-10T10:30:00Z", "2026-12-10T10:40:00Z", "buffer"),
-    row("consultation", 2, "2026-12-10T12:00:00Z", "2026-12-10T12:30:00Z", "talk_now"),
+    row(
+      "preparation",
+      1,
+      "2026-12-10T09:55:00Z",
+      "2026-12-10T10:00:00Z",
+      "buffer",
+    ),
+    row(
+      "booking",
+      1,
+      "2026-12-10T10:00:00Z",
+      "2026-12-10T10:30:00Z",
+      "confirmed",
+    ),
+    row(
+      "recovery",
+      1,
+      "2026-12-10T10:30:00Z",
+      "2026-12-10T10:40:00Z",
+      "buffer",
+    ),
+    row(
+      "consultation",
+      2,
+      "2026-12-10T12:00:00Z",
+      "2026-12-10T12:30:00Z",
+      "talk_now",
+    ),
   ];
   const entries = rows.map(readCalendarEntry);
   assert.ok(entries.every((entry) => entry !== null));
   // An empty or reversed band is never read.
   assert.equal(
     readCalendarEntry(
-      row("recovery", 3, "2026-12-10T10:40:00Z", "2026-12-10T10:40:00Z", "buffer"),
+      row(
+        "recovery",
+        3,
+        "2026-12-10T10:40:00Z",
+        "2026-12-10T10:40:00Z",
+        "buffer",
+      ),
     ),
     null,
   );
@@ -558,10 +590,12 @@ test("P4-10. the calendar reads a Talk Now consultation and the preparation and 
     ],
   );
   const grid = weekGridOf(["2026-12-10"], entries, "UTC");
-  assert.deepEqual(
-    grid[0].blocks.map((b) => b.kind).sort(),
-    ["booking", "consultation", "preparation", "recovery"],
-  );
+  assert.deepEqual(grid[0].blocks.map((b) => b.kind).sort(), [
+    "booking",
+    "consultation",
+    "preparation",
+    "recovery",
+  ]);
   // Each block's key is unique although a band shares its commitment's id.
   assert.equal(new Set(grid[0].blocks.map((b) => b.key)).size, 4);
   assert.equal(TIME_STEPS.length, 97);
@@ -581,12 +615,10 @@ test("P4-10. the calendar reads a Talk Now consultation and the preparation and 
 });
 
 test("P4-11. the Talk Now switch says why it is paused (ATT CD-C1…C3) and the status labels; the booking panel's hold period comes from the policy, with an honest per-policy line", async () => {
-  const { talkNowPausedText, TALK_NOW_STATE_LABELS } = await import(
-    "../src/presentation/schedule-labels.ts"
-  );
-  const { TALK_NOW_STATES } = await import(
-    "../src/application/attorney-schedule.ts"
-  );
+  const { talkNowPausedText, TALK_NOW_STATE_LABELS } =
+    await import("../src/presentation/schedule-labels.ts");
+  const { TALK_NOW_STATES } =
+    await import("../src/application/attorney-schedule.ts");
   const clock = (at) => `<${at}>`;
   assert.equal(
     talkNowPausedText("no_fit", null, "2026-12-10T10:00:00Z", clock),
@@ -623,9 +655,8 @@ test("P4-11. the Talk Now switch says why it is paused (ATT CD-C1…C3) and the 
 });
 
 test("P4-12. a Talk Now length that no longer fits is refused in the reference's words (PROF); nothing was sent", async () => {
-  const { requestMessage } = await import(
-    "../src/presentation/request-labels.ts"
-  );
+  const { requestMessage } =
+    await import("../src/presentation/request-labels.ts");
   assert.deepEqual(
     requestMessage({ status: "length-unavailable", durationMinutes: 30 }),
     {
@@ -645,4 +676,181 @@ test("P4-12. a Talk Now length that no longer fits is refused in the reference's
       'if (answer.problem === LENGTH_FIT_PROBLEM && path === "instant") {',
     ),
   );
+});
+
+test("P4-13. a consultation reminder email states its lead time and links only the recipient's own consultation; the payment review notice is the fixed form; the worker read is strict (no row: the reminder is stale)", async () => {
+  const {
+    emailMessageOf,
+    EMAIL_TEMPLATES,
+    reminderEmailDetailsOf,
+    reminderLeadOf,
+  } = await import("../src/application/notifications.ts");
+  const { NOTIFICATION_LABELS } =
+    await import("../src/presentation/communication-labels.ts");
+  const consultation = "00000000-0000-4000-8000-0000000000c1";
+  const details = reminderEmailDetailsOf([
+    {
+      lead_seconds: 86400,
+      consultation_path: `/client/consultations/${consultation}`,
+    },
+  ]);
+  assert.deepEqual(details, {
+    leadSeconds: 86400,
+    consultationPath: `/client/consultations/${consultation}`,
+  });
+  assert.equal(reminderLeadOf(86400), "1 day");
+  assert.equal(reminderLeadOf(172800), "2 days");
+  assert.equal(reminderLeadOf(3600), "1 hour");
+  assert.equal(reminderLeadOf(900), "15 minutes");
+  assert.equal(reminderLeadOf(60), "1 minute");
+  const url = `https://rosuno.example/client/consultations/${consultation}`;
+  const email = emailMessageOf(
+    "consultation_reminder",
+    "client@example.invalid",
+    "https://rosuno.example/client/notifications",
+    null,
+    { details, url },
+  );
+  assert.equal(email.subject, "Your consultation is coming up");
+  assert.ok(
+    email.text.startsWith("Your consultation starts in about 1 day.\n"),
+  );
+  assert.ok(email.text.includes(url));
+  assert.equal(email.text.includes("/client/notifications"), false);
+  assert.deepEqual(
+    [...email.html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]),
+    [url],
+  );
+  // Without the details (no reader): the fixed line and the center link.
+  const fixed = emailMessageOf(
+    "consultation_reminder",
+    "client@example.invalid",
+    "https://rosuno.example/client/notifications",
+  );
+  assert.ok(
+    fixed.text.startsWith(`${EMAIL_TEMPLATES.consultation_reminder.line}\n`),
+  );
+  const review = emailMessageOf(
+    "payment_review_opened",
+    "client@example.invalid",
+    "https://rosuno.example/client/notifications",
+  );
+  assert.equal(review.subject, "Payment review opened");
+  assert.ok(
+    review.text.startsWith("We'll review your payment and let you know.\n"),
+  );
+  assert.equal(
+    NOTIFICATION_LABELS.consultation_reminder,
+    "Your consultation is coming up",
+  );
+  assert.equal(
+    NOTIFICATION_LABELS.payment_review_opened,
+    "We're reviewing your payment",
+  );
+  assert.equal(reminderEmailDetailsOf([]), "stale");
+  assert.equal(reminderEmailDetailsOf(null), null);
+  for (const row of [
+    {
+      lead_seconds: 30,
+      consultation_path: `/client/consultations/${consultation}`,
+    },
+    {
+      lead_seconds: 900.5,
+      consultation_path: `/client/consultations/${consultation}`,
+    },
+    { lead_seconds: 900, consultation_path: "https://elsewhere.invalid/x" },
+    {
+      lead_seconds: 900,
+      consultation_path: `/staff/consultations/${consultation}`,
+    },
+    {
+      lead_seconds: 900,
+      consultation_path: `/client/consultations/${consultation}`,
+      extra: 1,
+    },
+  ]) {
+    assert.equal(reminderEmailDetailsOf([row]), null, JSON.stringify(row));
+  }
+});
+
+test("P4-14. the delivery job sends a reminder with its lead time to the consultation page, records a stale reminder as not sent (invalid_request) without calling the provider, and retries when the details are unreadable", async () => {
+  const { createNotificationJobHandlers } =
+    await import("../src/application/notifications.ts");
+  const { JOB_DONE } = await import("../src/application/job-worker.ts");
+  const consultation = "00000000-0000-4000-8000-0000000000c2";
+  const job = {
+    jobId: "00000000-0000-4000-8000-0000000000c3",
+    jobType: "notification.deliver",
+    subjectType: "notification",
+    subjectId: "00000000-0000-4000-8000-0000000000c4",
+    attempt: 1,
+    maxAttempts: 8,
+    idempotencyKey: "rosuno-job-00000000-0000-4000-8000-0000000000c3",
+    signal: new AbortController().signal,
+  };
+  const run = async (reminderRows) => {
+    const sent = [];
+    const attempts = [];
+    const handler = createNotificationJobHandlers({
+      providerCode: "synthetic_mail",
+      provider: async () => ({
+        providerCode: "synthetic_mail",
+        send: async (message) => {
+          sent.push(message);
+          return { kind: "accepted", reference: "synthetic-reference-1" };
+        },
+      }),
+      recorder: async () => ({
+        jobContext: async () => [
+          {
+            outcome: "act",
+            notification_id: job.subjectId,
+            notification_type: "consultation_reminder",
+            center_path: "/attorney/notifications",
+            recipient_address: "synthetic.person@synthetic.invalid",
+          },
+        ],
+        reminderEmail: async () => reminderRows,
+        recordAttempt: async (_job, _provider, attempt) => {
+          attempts.push(attempt);
+          return "sent";
+        },
+        recordEvent: async () => "invalid",
+      }),
+      origin: () => "http://127.0.0.1:3000",
+    }).get("notification.deliver");
+    let done;
+    try {
+      done = await handler(job);
+    } catch (error) {
+      done = error?.name ?? "error";
+    }
+    return { done, sent, attempts };
+  };
+  const ok = await run([
+    {
+      lead_seconds: 3600,
+      consultation_path: `/attorney/consultations/${consultation}`,
+    },
+  ]);
+  assert.equal(ok.done, JOB_DONE);
+  assert.equal(ok.sent.length, 1);
+  assert.ok(
+    ok.sent[0].text.startsWith("Your consultation starts in about 1 hour.\n"),
+  );
+  assert.ok(
+    ok.sent[0].text.includes(
+      `http://127.0.0.1:3000/attorney/consultations/${consultation}`,
+    ),
+  );
+  const stale = await run([]);
+  assert.equal(stale.done, JOB_DONE);
+  assert.deepEqual(stale.sent, []);
+  assert.deepEqual(stale.attempts, [
+    { result: "not_sent", failureCode: "invalid_request" },
+  ]);
+  const unreadable = await run(null);
+  assert.equal(unreadable.done, "NotificationJobRetry");
+  assert.deepEqual(unreadable.sent, []);
+  assert.deepEqual(unreadable.attempts, []);
 });

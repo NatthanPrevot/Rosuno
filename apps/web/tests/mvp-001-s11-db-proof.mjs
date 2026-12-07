@@ -2790,7 +2790,7 @@ async function migrationChecks() {
         "0",
       );
       const constraints = sql(
-        "select string_agg(conrelid::regclass::text || '.' || conname, ',' order by conrelid::regclass::text, conname) from pg_constraint where connamespace = 'public'::regnamespace and (conrelid = 'public.reviews'::regclass or conname in ('legal_holds_reason_v1_check', 'legal_holds_status_v1_check', 'notifications_type_v1_check', 'notifications_type_v2_check', 'notifications_type_v3_check', 'notifications_type_v4_check', 'notifications_type_v5_check') or (conrelid = 'public.complaint_cases'::regclass and conname like '%_v1_check'));",
+        "select string_agg(conrelid::regclass::text || '.' || conname, ',' order by conrelid::regclass::text, conname) from pg_constraint where connamespace = 'public'::regnamespace and (conrelid = 'public.reviews'::regclass or conname in ('legal_holds_reason_v1_check', 'legal_holds_status_v1_check', 'notifications_type_v1_check', 'notifications_type_v2_check', 'notifications_type_v3_check', 'notifications_type_v4_check', 'notifications_type_v5_check', 'notifications_type_v6_check') or (conrelid = 'public.complaint_cases'::regclass and conname like '%_v1_check'));",
       );
       assert.equal(
         constraints,
@@ -2815,8 +2815,11 @@ async function migrationChecks() {
           // (F18): the later registered refund notification migration
           // (20261220080000) replaces it by the v5 one (every listed type and
           // refund_confirmed; checked by the DEV-001 release 6 staging fixes
-          // proof, MIG-8).
-          "notifications.notifications_type_v5_check",
+          // proof, MIG-8). DEV-001 release 6 staging fixes re-pin (P4): the
+          // later registered reminders migration (20261221060000) replaces it
+          // by the v6 one (every v5 pair, consultation_reminder and
+          // payment_review_opened; checked by the same proof, NT-P4-1).
+          "notifications.notifications_type_v6_check",
           "reviews.reviews_client_id_fkey",
           "reviews.reviews_consultation_id_fkey",
           "reviews.reviews_consultation_id_key",
@@ -7195,8 +7198,10 @@ async function notificationChecks() {
         // (20261205010000) adds exactly four more (the withdrawal and the
         // three application types). DEV-001 release 6 staging fixes re-pin
         // (F18): the refund notification migration (20261220080000) adds
-        // refund_confirmed.
-        ["t", "f", "f", "19"],
+        // refund_confirmed. DEV-001 release 6 staging fixes re-pin (P4): the
+        // reminders migration (20261221060000) adds consultation_reminder
+        // and payment_review_opened.
+        ["t", "f", "f", "21"],
       );
       return observed;
     },

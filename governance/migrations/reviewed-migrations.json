@@ -3865,6 +3865,32 @@
       "drift_check": "clean",
       "rollback_plan": "Forward-only: a separately authorized corrective migration may restore the earlier bodies of scheduling_slot_problem, booking_slot_starts, request_create and payment_advance_request and drop the ten added functions; nothing is stored.",
       "depends_on": ["20261221040000_dev_001_p4_talk_now_fit_and_state"]
+    },
+    {
+      "migration_id": "20261221060000_dev_001_p4_reminders_and_payment_review",
+      "migration_kind": "product",
+      "sequence": 142,
+      "artifact_path": "supabase/migrations/20261221060000_dev_001_p4_reminders_and_payment_review.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Forward-only: a separately authorized corrective migration may restore the earlier bodies of notification_types, notification_consultation_of, notification_recipient_role, notification_link_path, notification_emit and payment_apply_observation, drop the review notice trigger, the two pg_cron jobs and the four added functions, and restore the v5 notification type check once no Notification of the two new types exists; review items and Notifications already created are kept.",
+      "depends_on": ["20261221050000_dev_001_p4_model_s"]
     }
   ]
 }

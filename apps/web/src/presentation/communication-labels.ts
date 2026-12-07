@@ -349,6 +349,10 @@ export const NOTIFICATION_LABELS: Readonly<Record<NotificationType, string>> =
     // DEV-001 release 6 staging fixes (F18): the linked payment record shows
     // the amount.
     refund_confirmed: "Your refund was confirmed",
+    // DEV-001 release 6 staging fixes (P4): the reminder (the linked
+    // consultation shows the time) and the payment review notice.
+    consultation_reminder: "Your consultation is coming up",
+    payment_review_opened: "We're reviewing your payment",
   });
 
 export const EMAIL_STATE_LABELS: Readonly<Record<EmailState, string>> =

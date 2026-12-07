@@ -1153,6 +1153,11 @@ async function migrationChecks() {
           // DEV-001 release 6 staging fixes (F18,
           // 20261220080000_dev_001_refund_notification): appended later.
           "refund_confirmed",
+          // DEV-001 release 6 staging fixes (P4,
+          // 20261221060000_dev_001_p4_reminders_and_payment_review): appended
+          // later.
+          "consultation_reminder",
+          "payment_review_opened",
         ].join(","),
       );
       return detail;
