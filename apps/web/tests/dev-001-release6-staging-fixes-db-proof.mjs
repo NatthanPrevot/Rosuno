@@ -76,6 +76,15 @@
 // payment confirmation, client overlap, offered_at, not_sent, a Talk Now
 // blocking scheduled time (not its overrun), a Talk Now window closing at the
 // next Booking, no cancellation after the booked start, and the early end.
+//
+// The local retest r6fix-2 (migration 20261220140000): the staff
+// authenticator-reset document also answers the account's current email
+// (display only; the settled recovery contact and its 30-day rule unchanged),
+// and one refund the provider reports that Rosuno did not request opens one
+// unexpected_provider_refund exception whatever number of its events arrive
+// (before the migration, three; a replay adds nothing). For the email the
+// fixture's minimal auth.users gains the identity provider's email columns
+// and auth.identities (the shape the pass 18g proof uses) in this copy only.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -162,6 +171,11 @@ const CONS = "20261220130000_dev_001_consultation_corrections.sql";
 const CONS_SHA256 =
   "d79098d56a486ee983da1dc6d4a74550e4af86cfcbd84f13a234ce2c5e3f9ac1";
 const CONS_SEQUENCE = 135;
+// The local retest r6fix-2 (batch 1).
+const RETEST = "20261220140000_dev_001_retest_corrections.sql";
+const RETEST_SHA256 =
+  "b0d0deca2feaaa541420629d8c4825b7d3cd069692605a7531fc2f83f3ce33cf";
+const RETEST_SEQUENCE = 136;
 const BOOKING_DB = "rosuno_dev001_release6_staging_fixes_booking";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
 const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
@@ -1222,7 +1236,7 @@ function bookingEvent(eventType, observation) {
     { db: BOOKING_DB, commit: true },
   );
   const [outcome, processing] = line.split("|");
-  return { outcome, processing, line };
+  return { id, outcome, processing, line };
 }
 
 // A scheduled Request whose payment the provider authorized (the client's
@@ -1337,6 +1351,11 @@ function migrateBooking(files, own) {
         exceptions: exceptionsOfPayment(p),
       };
     }
+    if (file === RETEST) {
+      // r6fix-2 before the migration (the defect): one unrequested refund
+      // reported by three provider events opens three exceptions.
+      booking.duplicateBefore = repeatedRefund(capturedBooking(780));
+    }
     if (file === MATCH) {
       // D-B before the migration (the defect): a legal matter in a practice
       // area the attorney is not approved for is booked.
@@ -1387,6 +1406,7 @@ function migrateBooking(files, own) {
       ["life", LIFE, LIFE_SEQUENCE],
       ["sched", SCHED, SCHED_SEQUENCE],
       ["cons", CONS, CONS_SEQUENCE],
+      ["retest", RETEST, RETEST_SEQUENCE],
     ]) {
       if (file === own) {
         booking[name] = {
@@ -4065,6 +4085,212 @@ const soonestHoldSlot = (request) =>
     `select slot_start_at::text from public.slot_holds where consultation_request_id = '${request}' order by created_at desc limit 1;`,
   );
 
+// --- r6fix-2: the retest corrections (20261220140000) ------------------------
+
+// One refund Rosuno did not request, reported by the provider's three events
+// (one refund reference), then the first event replayed: the answers and the
+// payment's exceptions.
+function repeatedRefund(p) {
+  const reference = `re_syn${uid().replaceAll("-", "").slice(0, 20)}`;
+  const observation = {
+    kind: "refund_observed",
+    payment_reference: p.reference,
+    refund_reference: reference,
+    amount_minor: 200,
+    currency_code: "XTS",
+    provider_status: "succeeded",
+    amount_received_minor: p.total,
+  };
+  const events = ["refund.created", "refund.updated", "charge.refund.updated"];
+  const answers = events.map((type) => bookingEvent(type, observation));
+  const replayed = as(
+    "service_role",
+    null,
+    `select outcome || '|' || coalesce(processing_state, '') from public.payment_record_provider_event('stripe', ${lit(answers[0].id)}, 'refund.created', now(), ${lit(`sha256:${sha256(answers[0].id)}`)}, ${lit(observation)}::jsonb);`,
+    { db: BOOKING_DB, commit: true },
+  );
+  return {
+    reference,
+    answers: answers.map((event) => event.processing),
+    replayed,
+    exceptions: exceptionsOfPayment(p),
+    refunded: B(
+      `select amount_refunded_minor from public.payment_transactions where id = '${p.payment}';`,
+    ),
+  };
+}
+
+// The identity provider's email columns and identities, in this copy only.
+function emailIdentities() {
+  if (booking.identities) {
+    return;
+  }
+  B(
+    `alter table auth.users
+       add column email text,
+       add column email_confirmed_at timestamptz,
+       add column email_change text default '',
+       add column email_change_sent_at timestamptz,
+       add column phone text,
+       add column phone_confirmed_at timestamptz,
+       add column phone_change text default '',
+       add column phone_change_sent_at timestamptz;
+     create table auth.identities (
+       id uuid primary key default gen_random_uuid(),
+       provider_id text not null,
+       user_id uuid not null references auth.users (id) on delete cascade,
+       identity_data jsonb not null,
+       provider text not null,
+       created_at timestamptz default now(),
+       updated_at timestamptz default now(),
+       unique (provider_id, provider)
+     );`,
+  );
+  booking.identities = true;
+}
+
+// An attorney without a profile name whose account email was confirmed (and
+// its identity last updated) `ago` ago.
+function namelessAttorney(email, ago) {
+  emailIdentities();
+  const account = bookingAccount();
+  const profile = uid();
+  B(
+    `update auth.users set email = ${lit(email)}, email_confirmed_at = now() - interval '${ago}' where id = '${account.auth}';
+     insert into auth.identities (provider_id, user_id, identity_data, provider, created_at, updated_at)
+       values ('${account.auth}', '${account.auth}', ${lit(JSON.stringify({ sub: account.auth, email }))}, 'email', now() - interval '40 days', now() - interval '${ago}');
+     insert into public.attorney_profiles (id, user_id, profile_state, display_name) values ('${profile}', '${account.user}', 'approved', null);`,
+  );
+  return { account, profile, email };
+}
+
+function resetStaff(capabilities) {
+  const account = bookingAccount();
+  B(
+    `insert into public.staff_profiles (user_id, staff_state) values ('${account.user}', 'active');
+     ${capabilities
+       .map(
+         (capability) =>
+           `insert into public.capability_grants (id, user_id, capability_code, granted_by_user_id, jurisdiction_id, granted_at, expires_at, revoked_at) values ('${uid()}', '${account.user}', ${lit(capability)}, '${account.user}', null, now() - interval '1 day', null, null);`,
+       )
+       .join("\n")}`,
+  );
+  return account;
+}
+
+const authenticatorDocument = (staff, attorney, aal = "aal2") =>
+  as(
+    "authenticated",
+    staff.auth,
+    `select case when d is null then 'null' else jsonb_build_object('name', d -> 'display_name', 'current', d -> 'account_current_email', 'settled', d -> 'account_email')::text end from public.staff_attorney_authenticator('${attorney.profile}') as d;`,
+    { db: BOOKING_DB, aal },
+  );
+
+async function retestChecks() {
+  await check(
+    `MIG-14 the retest corrections migration follows migration 135, its bytes are the pinned bytes, it is registered (sequence ${RETEST_SEQUENCE}, depending on 135, the Program work item and decision, a valid lifecycle) and it applies without notices`,
+    () => {
+      const applied = booking.retest;
+      assert.ok(applied, "retest was applied");
+      assert.equal(applied.sha256, RETEST_SHA256);
+      assert.equal(applied.registration.sequence, RETEST_SEQUENCE);
+      assert.deepEqual(applied.notices, []);
+      return applied.registration;
+    },
+  );
+  await check(
+    "D5-2 the authenticator-reset document answers the account's current email for an attorney without a profile name, as a field of its own: an email changed 2 days ago is the current email while the settled recovery contact stays empty (its 30-day rule unchanged); a settled email is both; the document (and the email) is still answered to a reset_attorney_authenticator holder at aal2 only",
+    () => {
+      const recent = namelessAttorney(
+        "synthetic-recent@example.invalid",
+        "2 days",
+      );
+      const settled = namelessAttorney(
+        "synthetic-settled@example.invalid",
+        "40 days",
+      );
+      const holder = resetStaff(["reset_attorney_authenticator"]);
+      const other = resetStaff(["manage_financial_operations"]);
+      const read = (staff, attorney, aal) =>
+        JSON.parse(authenticatorDocument(staff, attorney, aal));
+      assert.deepEqual(read(holder, recent), {
+        name: null,
+        current: recent.email,
+        settled: null,
+      });
+      assert.deepEqual(read(holder, settled), {
+        name: null,
+        current: settled.email,
+        settled: settled.email,
+      });
+      assert.equal(read(holder, recent, "aal1"), null);
+      assert.equal(read(other, recent), null);
+      assert.equal(
+        as(
+          "authenticated",
+          recent.account.auth,
+          `select coalesce(public.staff_attorney_authenticator('${recent.profile}')::text, 'null');`,
+          { db: BOOKING_DB, aal: "aal2" },
+        ),
+        "null",
+      );
+      assert.equal(
+        as(
+          "anon",
+          null,
+          `select public.staff_attorney_authenticator('${recent.profile}');`,
+          { db: BOOKING_DB },
+        ),
+        "ERROR 42501",
+      );
+      return { recent: read(holder, recent), settled: read(holder, settled) };
+    },
+  );
+  await check(
+    "REF-4 one refund Rosuno did not request opens one critical unexpected_provider_refund exception: before the migration its three provider events (refund.created, refund.updated, charge.refund.updated) opened three; now the first answers contradiction, the later events no_effect and a replay adds nothing; another unrequested refund of the same payment still opens its own; nothing is refunded",
+    () => {
+      assert.deepEqual(booking.duplicateBefore.answers, [
+        "contradiction",
+        "contradiction",
+        "contradiction",
+      ]);
+      assert.deepEqual(booking.duplicateBefore.exceptions, [
+        ["unexpected_provider_refund", "critical"],
+        ["unexpected_provider_refund", "critical"],
+        ["unexpected_provider_refund", "critical"],
+      ]);
+      const p = capturedBooking(840);
+      const once = repeatedRefund(p);
+      assert.deepEqual(once.answers, [
+        "contradiction",
+        "no_effect",
+        "no_effect",
+      ]);
+      assert.equal(once.replayed.split("|")[0], "duplicate", once.replayed);
+      assert.deepEqual(once.exceptions, [
+        ["unexpected_provider_refund", "critical"],
+      ]);
+      assert.equal(once.refunded, "0");
+      assert.equal(paymentState(p), "captured");
+      const again = repeatedRefund(p);
+      assert.deepEqual(again.answers, [
+        "contradiction",
+        "no_effect",
+        "no_effect",
+      ]);
+      assert.deepEqual(again.exceptions, [
+        ["unexpected_provider_refund", "critical"],
+        ["unexpected_provider_refund", "critical"],
+      ]);
+      return {
+        before: booking.duplicateBefore.answers,
+        after: once.answers,
+        replayed: once.replayed,
+      };
+    },
+  );
+}
+
 async function main() {
   try {
     startCluster();
@@ -4083,6 +4309,7 @@ async function main() {
     await matchChecks();
     await zoneChecks();
     await correctionChecks();
+    await retestChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;
