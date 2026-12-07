@@ -3362,7 +3362,7 @@
       "applied_environment": "none",
       "non_production_validation": true,
       "drift_check": "clean",
-      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the sixteen public read functions from their latest defining migrations (stable, without the limiter) and drop public_read_admit, public_read_site_key, public_read_rate_windows and public_read_site_keys; nothing else depends on them. This migration, every earlier migration and the migration history stay byte-identical.",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the sixteen public read functions from their latest defining migrations (stable, without the limiter) and drop public_read_admit, public_read_rate_windows_prune, public_read_site_key, public_read_rate_windows and public_read_site_keys; nothing else depends on them. This migration, every earlier migration and the migration history stay byte-identical.",
       "depends_on": ["20261219010000_dev_001_recovery_channels"]
     }
   ]

@@ -550,11 +550,11 @@ const REASON_MESSAGES: Readonly<
   },
   account_phone_unavailable: {
     title: "No settled verified phone on the account",
-    body: "The account has no verified phone number unchanged for the last 30 days. Call the number in the official bar record instead. Nothing was saved.",
+    body: "The account has no phone number confirmed and unchanged for 30 days. Call the number in the official bar record instead. Nothing was saved.",
   },
   account_email_unavailable: {
     title: "No settled confirmed email on the account",
-    body: "The account email is not confirmed or was changed in the last 30 days. Send the code to the email listed in the official bar record instead. Nothing was saved.",
+    body: "The account email has not been confirmed and unchanged for 30 days. Send the code to the email listed in the official bar record instead. Nothing was saved.",
   },
   rate_limited: {
     title: "Too many codes for this attorney",

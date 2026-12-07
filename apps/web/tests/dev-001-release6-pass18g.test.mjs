@@ -24,7 +24,10 @@ import { createHash, createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { createFixedWindowLimiter } from "../src/application/request-rate-limit.ts";
+import {
+  addressRateKeyOf,
+  createFixedWindowLimiter,
+} from "../src/application/request-rate-limit.ts";
 import {
   beginReplacement,
   confirmReplacement,
@@ -139,7 +142,7 @@ test("P18G-1. the fixed-window limiter admits the limit per key per window, then
   assert.equal(limiter.admit("a").admitted, false);
 });
 
-test("P18G-2. the limiter holds at most maxKeys keys: ended windows go first, then the earliest key", () => {
+test("P18G-2. the limiter holds at most maxKeys windows in two generations: a generation whose windows have all ended goes first, and when the newer one fills the older is dropped whole, with constant work per request (DEV-001 pass 18h)", () => {
   let now = 0;
   const limiter = createFixedWindowLimiter({
     limit: 1,
@@ -161,11 +164,69 @@ test("P18G-2. the limiter holds at most maxKeys keys: ended windows go first, th
   for (const key of ["a", "b", "c", "d"]) {
     assert.equal(limiter.admit(key).admitted, true, key);
   }
-  // No Map deletion anywhere (the repository-wide rule).
-  assert.doesNotMatch(
-    codeOf(read("src/application/request-rate-limit.ts")),
-    /\.delete\(/,
+  // DEV-001 pass 18h: a flood of distinct keys never holds more than
+  // maxKeys windows, and open windows of the newer generation keep counting.
+  let clock = 0;
+  const bounded = createFixedWindowLimiter({
+    limit: 2,
+    windowMs: 60_000,
+    maxKeys: 1000,
+    now: () => clock,
+  });
+  for (let i = 0; i < 50_000; i += 1) {
+    assert.equal(bounded.admit(`k${i}`).admitted, true);
+    assert.ok(bounded.heldWindows() <= 1000);
+  }
+  assert.equal(bounded.admit("k49999").admitted, true);
+  assert.equal(bounded.admit("k49999").admitted, false);
+  // A generation older than a whole window is dropped at once (all its
+  // windows have ended): nothing is lost, and memory falls back.
+  clock = 60_000;
+  assert.equal(bounded.admit("k49999").admitted, true);
+  clock = 120_000;
+  assert.equal(bounded.admit("fresh").admitted, true);
+  assert.equal(bounded.heldWindows(), 2);
+  const code = codeOf(read("src/application/request-rate-limit.ts"));
+  // No scan of the held windows on any path: no loop over a Map, no
+  // rebuilding filter.
+  const limiterCode = code.slice(
+    code.indexOf("export function createFixedWindowLimiter("),
+    code.indexOf("const IPV4 ="),
   );
+  assert.doesNotMatch(
+    limiterCode,
+    /\bfor\s*\(|\.forEach\(|\.entries\(|\.keys\(|\.values\(|\bwhile\s*\(/,
+  );
+  // No Map deletion anywhere (the repository-wide rule).
+  assert.doesNotMatch(code, /\.delete\(/);
+});
+
+test("P18G-2b. a client address is counted under its key: IPv4 as it is, IPv6 by its /64 prefix, an IPv4-mapped IPv6 address as its IPv4 address (DEV-001 pass 18h)", () => {
+  for (const [address, key] of [
+    ["192.0.2.44", "192.0.2.44"],
+    ["2001:db8::44", "2001:db8:0:0::/64"],
+    ["2001:DB8:0:0:ffff:1:2:3", "2001:db8:0:0::/64"],
+    ["2001:db8:0:1::7", "2001:db8:0:1::/64"],
+    ["2001:db8:85a3:8d3:1319:8a2e:370:7348", "2001:db8:85a3:8d3::/64"],
+    ["::1", "0:0:0:0::/64"],
+    ["::ffff:192.0.2.9", "192.0.2.9"],
+    ["::ffff:c000:209", "192.0.2.9"],
+  ]) {
+    assert.equal(addressRateKeyOf(address), key, address);
+  }
+  // Two addresses of one /64 share a key; neighbouring /64s do not.
+  assert.equal(
+    addressRateKeyOf("2001:db8:1:2:aaaa::1"),
+    addressRateKeyOf("2001:db8:1:2:bbbb::2"),
+  );
+  assert.notEqual(
+    addressRateKeyOf("2001:db8:1:2::1"),
+    addressRateKeyOf("2001:db8:1:3::1"),
+  );
+  // Text that is not an address literal is still counted, under itself.
+  for (const text of ["1::2::3", "1:2:3:4:5:6:7:8:9", "abc"]) {
+    assert.equal(addressRateKeyOf(text), text);
+  }
 });
 
 const EDGE = "34.117.33.233, 35.191.17.81,35.253.99.231";
@@ -215,6 +276,25 @@ test("P18G-3. the page limit counts only the directory, the selection page, a pr
   assert.equal(limit(requestFor("/find-an-attorney")), null);
   assert.equal(limit(requestFor("/find-an-attorney/select/")), null);
   assert.deepEqual(admitted, ["192.0.2.44", "192.0.2.44"]);
+  {
+    // DEV-001 pass 18h: an IPv6 visitor is counted by its /64 prefix.
+    const keys = [];
+    const v6 = createPublicPageLimit({
+      admit: (key) => {
+        keys.push(key);
+        return { admitted: true };
+      },
+    });
+    assert.equal(
+      v6(requestFor("/find-an-attorney", `2001:db8:7:8::1, ${EDGE}`)),
+      null,
+    );
+    assert.equal(
+      v6(requestFor("/find-an-attorney", `2001:db8:7:8:ffff::2, ${EDGE}`)),
+      null,
+    );
+    assert.deepEqual(keys, ["2001:db8:7:8::/64", "2001:db8:7:8::/64"]);
+  }
   const page = limit(requestFor(`/attorneys/${ID(1)}`));
   assert.equal(page.status, 429);
   assert.equal(page.headers.get("retry-after"), "42");
@@ -234,7 +314,7 @@ test("P18G-3. the page limit counts only the directory, the selection page, a pr
 // Owner decision #57: the public read headers and the site key port
 // ---------------------------------------------------------------------------
 
-test("P18G-4. the public read headers carry the database's site key and the visitor's keyed digest, never the address; the key is held for ten minutes and a failed read is retried after a minute", async () => {
+test("P18G-4. the public read headers carry the database's site key and the visitor's keyed digest of the counted address key (IPv6 by /64), never the address; the key is held for ten minutes, a failed re-read keeps the key held, and a failed first read is retried after five seconds (DEV-001 pass 18h)", async () => {
   let now = 0;
   let reads = 0;
   let key = SITE_KEY;
@@ -260,38 +340,61 @@ test("P18G-4. the public read headers carry the database's site key and the visi
   assert.equal(reads, 1);
   assert.ok(Object.isFrozen(first));
   assert.doesNotMatch(JSON.stringify(first), /192\.0\.2\.44/);
-  // No trusted address: the key only (the database then does not count it).
+  // No trusted address: the key only (the database then counts it in its
+  // one server bucket).
   address = null;
   assert.deepEqual(await headers(), { "x-rosuno-site-key": SITE_KEY });
   // Held for SITE_KEY_TTL_MS.
   assert.equal(SITE_KEY_TTL_MS, 600_000);
-  assert.equal(FAILED_READ_TTL_MS, 60_000);
+  assert.equal(FAILED_READ_TTL_MS, 5_000);
   now = SITE_KEY_TTL_MS - 1;
   await headers();
   assert.equal(reads, 1);
+  // A failed re-read keeps the key already held (it never changes) and is
+  // retried after FAILED_READ_TTL_MS: the site is never collapsed into the
+  // server's own address.
   now = SITE_KEY_TTL_MS;
   key = "not a key";
-  assert.deepEqual(await headers(), {});
+  assert.deepEqual(await headers(), { "x-rosuno-site-key": SITE_KEY });
   assert.equal(reads, 2);
   now += FAILED_READ_TTL_MS - 1;
-  assert.deepEqual(await headers(), {});
+  assert.deepEqual(await headers(), { "x-rosuno-site-key": SITE_KEY });
   assert.equal(reads, 2);
   now += 1;
   key = SITE_KEY;
+  // IPv6: the digest of the /64 key, the same for the whole /64.
   address = "2001:db8::44";
+  const v6 = (await headers())["x-rosuno-visitor"];
   assert.equal(
-    (await headers())["x-rosuno-visitor"],
-    visitorDigestOf(SITE_KEY, "2001:db8::44"),
+    v6,
+    createHmac("sha256", SITE_KEY).update("2001:db8:0:0::/64").digest("hex"),
   );
+  assert.equal(v6, visitorDigestOf(SITE_KEY, "2001:db8:0:0:9:9:9:9"));
   assert.equal(reads, 3);
-  // A throwing source sends nothing.
-  const throwing = createPublicReadHeaders({
+  // Before any key was ever read, a failure sends nothing and is retried
+  // after five seconds, not a minute.
+  let clock = 0;
+  let attempts = 0;
+  let answer = null;
+  const cold = createPublicReadHeaders({
     readSiteKey: async () => {
-      throw new Error("synthetic");
+      attempts += 1;
+      if (answer === null) {
+        throw new Error("synthetic");
+      }
+      return answer;
     },
     visitorAddress: async () => "192.0.2.44",
+    now: () => clock,
   });
-  assert.deepEqual(await throwing(), {});
+  assert.deepEqual(await cold(), {});
+  clock = FAILED_READ_TTL_MS - 1;
+  assert.deepEqual(await cold(), {});
+  assert.equal(attempts, 1);
+  clock = FAILED_READ_TTL_MS;
+  answer = SITE_KEY;
+  assert.deepEqual(await cold(), first);
+  assert.equal(attempts, 2);
 });
 
 const PROJECT_REF = "syntheticprojectrefa";
@@ -1430,6 +1533,128 @@ test("P18G-21. the public read limit wraps exactly the sixteen public reads, eac
   );
   assert.match(sql, /errcode = 'PT429'/);
   assert.doesNotMatch(sql, /\bdelete from public\.public_read_site_keys\b/);
+  // DEV-001 pass 18h: the limiter's own contract.
+  const admit = sql.slice(
+    sql.indexOf("create function public.public_read_admit(p_read text)"),
+    sql.indexOf("create function public.public_read_site_key()"),
+  );
+  const code = admit.replace(/--.*$/gm, "");
+  // Each request counts in its own backend's row; the source is the sum.
+  assert.match(
+    code,
+    /insert into public\.public_read_rate_windows as w \(bucket, window_start, shard, hits\)\n {2}values \(v_bucket, v_window, pg_catalog\.pg_backend_pid\(\), 1\)\n {2}on conflict \(bucket, window_start, shard\) do update/,
+  );
+  assert.match(code, /select coalesce\(sum\(w\.hits\), 0\) into v_hits/);
+  // The address is cf-connecting-ip only, IPv6 by /64; never x-forwarded-for.
+  assert.doesNotMatch(code, /x-forwarded-for/);
+  assert.match(code, /v_headers ->> 'cf-connecting-ip'/);
+  assert.match(code, /network\(set_masklen\(v_ip, 64\)\)::text/);
+  // A missing address shares one high-limit fallback bucket; the site key
+  // without a visitor value is counted in one high-limit server bucket.
+  assert.match(
+    code,
+    /v_class := 'fallback';\n {6}v_key := 'unknown';\n {6}v_limit := c_fallback_limit;/,
+  );
+  assert.match(
+    code,
+    /v_class := 'server';\n {6}v_key := 'site';\n {6}v_limit := c_server_limit;/,
+  );
+  assert.doesNotMatch(code, /\breturn;\n\s*end if;\n\s*v_class := 'visitor'/);
+  // Pruning: off the hot path, after the limit check, at random.
+  assert.doesNotMatch(code, /\bdelete\b/);
+  assert.ok(
+    code.indexOf("if pg_catalog.random() < c_prune_chance then") >
+      code.indexOf("errcode = 'PT429'"),
+  );
+  const prune = sql.slice(
+    sql.indexOf("create function public.public_read_rate_windows_prune()"),
+    sql.indexOf("create function public.public_read_admit(p_read text)"),
+  );
+  assert.match(prune, /pg_catalog\.pg_try_advisory_xact_lock\(/);
+  assert.match(prune, /limit c_batch\n {4}for update skip locked/);
+  assert.doesNotMatch(
+    prune,
+    /pg_advisory_xact_lock\(|pg_advisory_lock\(|\block table\b/,
+  );
+  assert.match(
+    sql,
+    /revoke all on function public\.public_read_rate_windows_prune\(\) from public, anon, authenticated, service_role;\n/,
+  );
+  assert.doesNotMatch(
+    sql,
+    /grant execute on function public\.public_read_rate_windows_prune/,
+  );
+  assert.doesNotMatch(sql, /\bcron\./);
+});
+
+test("P18G-21b. the recovery migration's corrections: the account email needs a confirmation older than 30 days and a settled email identity; the email code check locks the account before the challenge; after a redeemed replacement a factor created after the redemption counts (DEV-001 pass 18h)", () => {
+  const sql = readRepository(
+    "supabase/migrations/20261219010000_dev_001_recovery_channels.sql",
+  );
+  const contact = sql.slice(
+    sql.indexOf("create function public.account_recovery_contact("),
+    sql.indexOf(
+      "create function public.session_meets_authenticator_recovery()",
+    ),
+  );
+  assert.match(
+    contact,
+    /and u\.email_confirmed_at < clock_timestamp\(\) - \$2\n/,
+  );
+  assert.doesNotMatch(contact, /email_confirmed_at <= clock_timestamp\(\)\n/);
+  assert.match(
+    contact,
+    /from auth\.identities as i\n\s+where i\.user_id = \$1\n\s+and i\.provider = ''email''/,
+  );
+  assert.match(contact, /and i\.updated_at < clock_timestamp\(\) - \$3/);
+  assert.match(
+    contact,
+    /if v_identities is distinct from 1 or v_settled is distinct from 1 then\n\s+return null;/,
+  );
+  const verify = sql.slice(
+    sql.indexOf(
+      "create function public.staff_verify_authenticator_email_code(",
+    ),
+    sql.indexOf(
+      "-- staff_record_authenticator_recovery_check (latest: 20261218010000): closed.",
+    ),
+  );
+  const userLock = verify.indexOf(
+    "from public.users as u\n  where u.id = v_attorney_user\n  for update;",
+  );
+  const challengeLock = verify.indexOf(
+    "and c.attorney_user_id = v_attorney_user\n  for update;",
+  );
+  assert.ok(
+    userLock > 0 && challengeLock > userLock,
+    `${userLock} ${challengeLock}`,
+  );
+  assert.equal(verify.match(/\bfor (?:update|share)\b/g).length, 2);
+  const begin = sql.slice(
+    sql.indexOf(
+      "create function public.staff_begin_authenticator_email_check(",
+    ),
+    sql.indexOf("create function public.authenticator_email_challenge_arm("),
+  );
+  assert.ok(
+    begin.indexOf("for update;") <
+      begin.indexOf("update public.authenticator_email_challenges"),
+  );
+  const meets = sql.slice(
+    sql.indexOf(
+      "create function public.session_meets_authenticator_recovery()",
+    ),
+    sql.indexOf("-- current_session_aal2 (latest: 20261217010000)."),
+  );
+  assert.match(
+    meets,
+    /f\.status::text = ''verified'' and \(f\.id = \$3 or f\.created_at > \$4\)/,
+  );
+  assert.match(meets, /using v_factor, v_sub, v_approved, v_redeemed;/);
+  assert.match(
+    meets,
+    /public\.session_predates_authenticator_reset\(\) is not false then\n\s+return false;/,
+  );
 });
 
 test("P18G-22. the recovery arms run for service_role alone; every function names no actor and fixes its search path", () => {

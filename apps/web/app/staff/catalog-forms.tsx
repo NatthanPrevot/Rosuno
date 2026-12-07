@@ -326,8 +326,8 @@ export function PhoneCheckForm({
 }
 
 // DEV-001 release 6 (pass 18g; owner decision #54): the automated
-// single-use email code, sent by Rosuno to the account's confirmed email
-// (unchanged for 30 days) or to the email listed in the official bar record
+// single-use email code, sent by Rosuno to the account's email (confirmed
+// and unchanged for 30 days; pass 18h) or to the email listed in the official bar record
 // (the address and the record reference). Staff never see the code.
 export function EmailCodeStartForm({
   attorney,
@@ -364,7 +364,7 @@ export function EmailCodeStartForm({
           </option>
           <option value="account_email" disabled={accountEmail === null}>
             {accountEmail === null
-              ? "The account email (not confirmed, or changed in the last 30 days)"
+              ? "The account email (not confirmed and unchanged for 30 days)"
               : `The account email (${accountEmail})`}
           </option>
           <option value="bar_record_email">

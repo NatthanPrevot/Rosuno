@@ -365,6 +365,15 @@ async function recordEnrolmentOf(sources: StepUpSources): Promise<void> {
 // second-factor (current_session_aal2), and neither does the gate. An absent
 // port or an unreadable answer is not a refusal here: every database read
 // and change decides the same rule again.
+//
+// DEV-001 release 6 (pass 18g, corrected in pass 18h; owner decision #55):
+// the same answer also carries the reset's recovery. While the latest
+// reset's replacement link is unredeemed, no session counts (the gate then
+// sends the attorney to the set-up page, replacementPending). Once it is
+// redeemed, a session verified with the approved authenticator or with one
+// set up after the redemption counts again (an attorney may later add or
+// rotate an authenticator with the trust of an account never reset); a
+// token issued before the reset never does.
 async function predatesReset(sources: StepUpSources): Promise<boolean> {
   const source = sources.resetCutoff;
   if (typeof source !== "function") {

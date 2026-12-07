@@ -1796,7 +1796,7 @@ function createdIdOf(answer: unknown): string | null {
 }
 
 // The automated single-use email code (owner decision #54): to the
-// attorney's confirmed Rosuno account email (unchanged for 30 days; the
+// attorney's Rosuno account email (confirmed and unchanged for 30 days; the
 // database reads it) or to the email listed in the official bar record (the
 // address and the record reference, each required). The database opens the
 // challenge for the caller's own session; the server then generates the

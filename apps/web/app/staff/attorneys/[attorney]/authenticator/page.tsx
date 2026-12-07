@@ -301,9 +301,9 @@ export default async function AuthenticatorResetPage({
           <Block title="Check 2 · Email code">
             <Note>
               Rosuno emails the attorney a single-use 8-digit code (valid 15
-              minutes) at their confirmed account email or at the email in their
-              official state bar record. Ask them to read it back to you; you
-              never see it.
+              minutes) at their account email (confirmed and unchanged for 30
+              days) or at the email in their official state bar record. Ask them
+              to read it back to you; you never see it.
             </Note>
             {emailChecks.length > 0 ? (
               <Alert tone="success" title="Email code checked" role="status">

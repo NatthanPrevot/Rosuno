@@ -8,7 +8,8 @@
 // its start times (/attorneys/<id>/starts), every method, per visitor
 // address as the trusted ingress establishes it (the fourth
 // X-Forwarded-For entry from the right on the Replit edge; never a header
-// the visitor chooses). PUBLIC_PAGE_LIMIT requests a minute (an engineering
+// the visitor chooses), an IPv6 address by its /64 prefix (DEV-001 release
+// 6 pass 18h: addressRateKeyOf). PUBLIC_PAGE_LIMIT requests a minute (an engineering
 // default, far above a person's browsing: each instant filter, calendar move
 // or profile is one request, and links prefetch only on intent) in this
 // server process's memory; photos, stylesheets and every other path are not
@@ -20,6 +21,7 @@
 // visitors out. Nothing is logged or stored.
 
 import {
+  addressRateKeyOf,
   createFixedWindowLimiter,
   type RateLimiter,
 } from "../../application/request-rate-limit.ts";
@@ -59,7 +61,7 @@ export function createPublicPageLimit(limiter: RateLimiter) {
     if (address === null) {
       return null;
     }
-    const decision = limiter.admit(address);
+    const decision = limiter.admit(addressRateKeyOf(address));
     if (decision.admitted) {
       return null;
     }

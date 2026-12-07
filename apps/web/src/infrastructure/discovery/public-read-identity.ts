@@ -6,22 +6,30 @@
 //
 // x-rosuno-site-key is the database's own random site key, read through the
 // privileged site key port (public_read_site_key, service_role only) and
-// held in this process's memory for SITE_KEY_TTL_MS (a failed read is
-// retried after FAILED_READ_TTL_MS). x-rosuno-visitor is the HMAC-SHA-256,
-// keyed by the site key, of the visitor's address as the trusted ingress
-// establishes it (never a header the visitor chooses), so the address itself
-// never leaves the server. Without the site key nothing is sent (the
-// database then counts the server's own address, its direct-caller rule);
-// with the key but no trusted address only the key is sent, and the
-// database does not count that request (the website's own page limit has
-// already applied). Neither value is logged, stored, or sent to a browser.
+// held in this process's memory, re-read every SITE_KEY_TTL_MS.
+// x-rosuno-visitor is the HMAC-SHA-256, keyed by the site key, of the
+// visitor's counted address key (addressRateKeyOf: an IPv4 address as it is,
+// an IPv6 address by its /64 prefix) as the trusted ingress establishes it
+// (never a header the visitor chooses), so the address itself never leaves
+// the server. With the key but no trusted address only the key is sent, and
+// the database counts that request in its one server bucket (a high limit;
+// the website's own page limit has already applied).
+//
+// DEV-001 release 6 pass 18h: a failed key read never collapses the site
+// into one bucket for long. The key is generated once inside the database
+// and never changes, so a failed re-read keeps the key already held; only
+// before any key was ever read does a failure leave the headers empty (the
+// database then counts the server's own address under its direct-caller
+// rule), and the read is retried after FAILED_READ_TTL_MS (five seconds),
+// not a minute. Neither value is logged, stored, or sent to a browser.
 
 import { createHmac } from "node:crypto";
 
+import { addressRateKeyOf } from "../../application/request-rate-limit.ts";
 import { trustedClientAddress } from "../identity/trusted-ingress.ts";
 
 export const SITE_KEY_TTL_MS = 10 * 60_000;
-export const FAILED_READ_TTL_MS = 60_000;
+export const FAILED_READ_TTL_MS = 5_000;
 
 const SITE_KEY = /^[0-9a-f]{64}$/;
 
@@ -35,8 +43,11 @@ type Sources = {
 
 const NONE: PublicReadHeaders = Object.freeze({});
 
+// The visitor value of one trusted address: the HMAC of its counted key.
 export function visitorDigestOf(siteKey: string, address: string): string {
-  return createHmac("sha256", siteKey).update(address, "utf8").digest("hex");
+  return createHmac("sha256", siteKey)
+    .update(addressRateKeyOf(address), "utf8")
+    .digest("hex");
 }
 
 export function createPublicReadHeaders(sources: Sources) {
@@ -58,10 +69,13 @@ export function createPublicReadHeaders(sources: Sources) {
         } catch {
           key = null;
         }
-        cached = {
-          key,
-          until: now() + (key === null ? FAILED_READ_TTL_MS : SITE_KEY_TTL_MS),
-        };
+        // A failed re-read keeps the key already held (it never changes)
+        // and is retried soon.
+        cached =
+          key === null
+            ? { key: cached?.key ?? null, until: now() + FAILED_READ_TTL_MS }
+            : { key, until: now() + SITE_KEY_TTL_MS };
+        key = cached.key;
         pending = null;
         return key;
       })();

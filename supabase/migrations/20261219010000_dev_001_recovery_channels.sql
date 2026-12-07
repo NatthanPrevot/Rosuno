@@ -16,8 +16,10 @@
 --   Any other source, or a typed number without a bar record reference, is invalid.
 -- - Email. The staff-asserted email confirmation is replaced by an automated, system-verified, single-use code:
 --   staff_begin_authenticator_email_check opens a challenge to the attorney's Rosuno account email (only when the
---   identity provider confirmed it and no change was requested in the last 30 days: AUTHENTICATOR_RECOVERY_CONTACT_SETTLED,
---   an engineering default) or to the official bar-listed email address with the bar record's reference;
+--   identity provider confirmed it more than 30 days ago, no change is pending or was requested in the last 30 days,
+--   and its email identity names the same address and was not created or updated in the last 30 days:
+--   AUTHENTICATOR_RECOVERY_CONTACT_SETTLED, an engineering default; see account_recovery_contact) or to the official
+--   bar-listed email address with the bar record's reference;
 --   authenticator_email_challenge_arm (service_role only: the server, never a staff session) stores only the SHA-256
 --   of the code the server generated (bound to the challenge id), with a 15-minute expiry
 --   (AUTHENTICATOR_EMAIL_CODE_LIFETIME) and answers the destination once, so the server sends the code at once and
@@ -46,11 +48,13 @@
 -- and removes every other factor.
 -- - public.session_meets_authenticator_recovery() (internal): true with no reset; otherwise only when the token was
 --   issued at or after the latest reset (session_predates_authenticator_reset, unchanged) and the latest reset's grant
---   was redeemed and the session's own factor is that approved factor (still verified). current_session_aal2 (every
---   second-factor gate: attorney_assurance_met, lock_current_attorney_profile, every attorney and staff function) and
---   account_session_reset_cutoff_met (the application's gate) are replaced forward to use it. A password-only session,
---   a factor enrolled outside the link and an expired or unredeemed grant therefore never give second-factor
---   privileges; the enrolment marker is kept, so single-factor access never returns.
+--   was redeemed, and then only for a session verified with a verified factor that is the approved one or was created
+--   after the redemption (the attorney may later add or rotate an authenticator, with the trust of an account never
+--   reset). current_session_aal2 (every second-factor gate: attorney_assurance_met, lock_current_attorney_profile,
+--   every attorney and staff function) and account_session_reset_cutoff_met (the application's gate) are replaced
+--   forward to use it. A password-only session, a factor enrolled outside the link and an expired or unredeemed grant
+--   therefore never give second-factor privileges while the reset is open; the enrolment marker is kept, so
+--   single-factor access never returns.
 -- - A reset after an unredeemed replacement (the grant expired, or the link was never used) is allowed even when the
 --   account holds no factor: authenticator_resets gains reissues_reset_id, and its factor count check becomes
 --   "at least one factor removed, or a re-issue of the latest unredeemed reset" (each reset re-issued at most once).
@@ -269,9 +273,16 @@ revoke all on table public.authenticator_replacement_grants from public, anon, a
 -- ---------------------------------------------------------------------------
 
 -- The account's own recovery contact on one channel ('email' or 'phone'), as the identity provider holds it, only
--- when it is verified and settled: the email confirmed with no change requested in the last 30 days, the phone
--- confirmed at least 30 days ago with no change requested in the last 30 days. Null otherwise, and whenever the
--- identity provider's relation cannot be read (fails closed).
+-- when it is verified and settled (AUTHENTICATOR_RECOVERY_CONTACT_SETTLED, 30 days):
+-- - the email: confirmed more than 30 days ago (auth.users.email_confirmed_at), no change pending (email_change empty)
+--   and none requested in the last 30 days (email_change_sent_at, which the identity provider keeps after a change is
+--   confirmed), and exactly one email identity (auth.identities, provider 'email') naming the same address, created
+--   and last updated more than 30 days ago (the identity provider rewrites that identity when the address changes,
+--   including a change made through its administration interface, which sets no email_change_sent_at). This is
+--   deliberately conservative: if the identity provider also refreshes the identity's updated_at at sign-in, a
+--   recently signed-in account's email is not offered and the official bar-listed email is used instead;
+-- - the phone: confirmed more than 30 days ago with no change pending or requested in the last 30 days.
+-- Null otherwise, and whenever the identity provider's relations cannot be read (fails closed).
 create function public.account_recovery_contact(p_auth_user_id uuid, p_channel text)
 returns text
 language plpgsql
@@ -283,6 +294,8 @@ declare
   -- AUTHENTICATOR_RECOVERY_CONTACT_SETTLED (engineering default).
   c_settled constant interval := interval '30 days';
   v_address text;
+  v_identities integer;
+  v_settled integer;
 begin
   if p_auth_user_id is null or p_channel is null then
     return null;
@@ -293,11 +306,29 @@ begin
        where u.id = $1
          and u.email is not null
          and u.email_confirmed_at is not null
-         and u.email_confirmed_at <= clock_timestamp()
+         and u.email_confirmed_at < clock_timestamp() - $2
          and coalesce(u.email_change, '''') = ''''
          and (u.email_change_sent_at is null or u.email_change_sent_at < clock_timestamp() - $2)'
       into v_address
       using p_auth_user_id, c_settled;
+    if v_address is null then
+      return null;
+    end if;
+    execute
+      'select count(*)::integer,
+              count(*) filter (
+                where lower(i.identity_data ->> ''email'') = lower($2)
+                  and i.created_at < clock_timestamp() - $3
+                  and i.updated_at < clock_timestamp() - $3
+              )::integer
+       from auth.identities as i
+       where i.user_id = $1
+         and i.provider = ''email'''
+      into v_identities, v_settled
+      using p_auth_user_id, v_address, c_settled;
+    if v_identities is distinct from 1 or v_settled is distinct from 1 then
+      return null;
+    end if;
   elsif p_channel = 'phone' then
     execute
       'select u.phone from auth.users as u
@@ -322,10 +353,17 @@ exception
 end;
 $function$;
 
--- Whether the request's session meets the account's authenticator recovery: true with no subject or no reset; with a
--- reset, only when the token was issued at or after the latest reset, the latest reset's replacement grant was
--- redeemed, and the session's own factor (auth.sessions.factor_id of the JWT session_id) is the approved factor and
--- is still verified. Anything unreadable is false.
+-- Whether the request's session meets the account's authenticator recovery: true with no subject or no reset. With a
+-- reset, the token must have been issued at or after the latest reset (session_predates_authenticator_reset), and:
+-- - while the latest reset's replacement grant is not redeemed (pending, expired or superseded, or a reset without a
+--   grant, which only a reset recorded before this migration could be and which no persistent environment holds),
+--   no session counts: a new authorized recovery is needed;
+-- - once it is redeemed, the session's own factor (auth.sessions.factor_id of the JWT session_id) must be verified
+--   and be either the approved factor or one created after the redemption (an authenticator the attorney later adds
+--   or rotates to, which the identity provider lets only a verified session add while a verified factor exists): the
+--   same trust as an account that was never reset. A factor that predates the redemption never counts (redemption
+--   removed every other factor).
+-- Anything unreadable is false.
 create function public.session_meets_authenticator_recovery()
 returns boolean
 language plpgsql
@@ -339,6 +377,7 @@ declare
   v_sub uuid;
   v_reset uuid;
   v_approved uuid;
+  v_redeemed timestamptz;
   v_session uuid;
   v_factor uuid;
   v_verified boolean;
@@ -375,11 +414,13 @@ begin
   if public.session_predates_authenticator_reset() is not false then
     return false;
   end if;
-  select g.approved_factor_id into v_approved
+  select g.approved_factor_id, g.consumed_at into v_approved, v_redeemed
   from public.authenticator_replacement_grants as g
   where g.reset_id = v_reset
     and g.consumed_at is not null;
-  if v_approved is null or jsonb_typeof(v_claims -> 'session_id') is distinct from 'string' then
+  if v_approved is null
+     or v_redeemed is null
+     or jsonb_typeof(v_claims -> 'session_id') is distinct from 'string' then
     return false;
   end if;
   begin
@@ -387,14 +428,17 @@ begin
     execute 'select s.factor_id from auth.sessions as s where s.id = $1 and s.user_id = $2'
       into v_factor
       using v_session, v_sub;
-    execute 'select exists (select 1 from auth.mfa_factors as f where f.id = $1 and f.user_id = $2 and f.status::text = ''verified'')'
+    if v_factor is null then
+      return false;
+    end if;
+    execute 'select exists (select 1 from auth.mfa_factors as f where f.id = $1 and f.user_id = $2 and f.status::text = ''verified'' and (f.id = $3 or f.created_at > $4))'
       into v_verified
-      using v_approved, v_sub;
+      using v_factor, v_sub, v_approved, v_redeemed;
   exception
     when others then
       return false;
   end;
-  return v_factor is not null and v_factor = v_approved and v_verified is true;
+  return v_verified is true;
 end;
 $function$;
 
@@ -428,8 +472,8 @@ begin
   if (v_claims ->> 'aal') is distinct from 'aal2' then
     return false;
   end if;
-  -- DEV-001 release 6 pass 18g (decision #55): after a reset, only a session verified with the factor approved through
-  -- the reset's replacement link (and issued after the reset) is second-factor.
+  -- DEV-001 release 6 pass 18g (decision #55): after a reset, only once its replacement link is redeemed, and only a
+  -- session issued after the reset and verified with the approved factor or a factor created after the redemption.
   return public.session_meets_authenticator_recovery() is true;
 end;
 $function$;
@@ -453,7 +497,7 @@ begin
      ) then
     return null;
   end if;
-  -- DEV-001 release 6 pass 18g (decision #55): and the session's factor is the approved replacement.
+  -- DEV-001 release 6 pass 18g (decision #55): and the reset's recovery (session_meets_authenticator_recovery).
   return public.session_meets_authenticator_recovery() is true;
 end;
 $function$;
@@ -552,7 +596,7 @@ begin
       return query select 'account_phone_unavailable'::text, null::uuid;
       return;
     end if;
-    v_source := 'Phone number verified on the Rosuno account (no change in the last 30 days)';
+    v_source := 'Phone number verified on the Rosuno account (confirmed and unchanged for 30 days)';
   else
     v_contact := btrim(p_phone);
     v_source := p_bar_record_reference;
@@ -771,6 +815,7 @@ declare
   c_attempts constant integer := 5;
   v_staff uuid;
   v_challenge public.authenticator_email_challenges;
+  v_attorney_user uuid;
   v_user public.users;
   v_now text;
   v_source text;
@@ -785,18 +830,28 @@ begin
     return query select 'denied'::text, null::uuid;
     return;
   end if;
-  select c.* into v_challenge
+  -- The account's row is locked before the challenge, the order staff_begin_authenticator_email_check and the reset
+  -- take, so no two recovery commands wait on each other in opposite orders (a challenge's account never changes).
+  select c.attorney_user_id into v_attorney_user
   from public.authenticator_email_challenges as c
-  where c.id = p_challenge_id
-  for update;
+  where c.id = p_challenge_id;
   if not found then
     return query select 'not_found'::text, null::uuid;
     return;
   end if;
   select u.* into v_user
   from public.users as u
-  where u.id = v_challenge.attorney_user_id
-  for share;
+  where u.id = v_attorney_user
+  for update;
+  select c.* into v_challenge
+  from public.authenticator_email_challenges as c
+  where c.id = p_challenge_id
+    and c.attorney_user_id = v_attorney_user
+  for update;
+  if not found or v_user.id is null then
+    return query select 'not_found'::text, null::uuid;
+    return;
+  end if;
   if v_user.id = v_staff then
     return query select 'self_not_permitted'::text, null::uuid;
     return;
@@ -844,7 +899,7 @@ begin
         outcome, notes, source_type, email_challenge_id
       ) values (
         v_challenge.attorney_id, v_challenge.attorney_user_id, v_staff, 'email_code',
-        coalesce(v_challenge.source_reference, 'Rosuno account email address (confirmed, no change in the last 30 days)'),
+        coalesce(v_challenge.source_reference, 'Rosuno account email address (confirmed and unchanged for 30 days)'),
         v_challenge.destination_address, clock_timestamp(), 'failed',
         'Automated single-use email code: too many wrong codes were entered.',
         v_challenge.destination_kind, v_challenge.id
@@ -886,7 +941,7 @@ begin
   set verified_at = clock_timestamp()
   where c.id = v_challenge.id;
   v_source := coalesce(
-    v_challenge.source_reference, 'Rosuno account email address (confirmed, no change in the last 30 days)'
+    v_challenge.source_reference, 'Rosuno account email address (confirmed and unchanged for 30 days)'
   );
   insert into public.authenticator_recovery_checks (
     attorney_id, attorney_user_id, staff_user_id, check_kind, contact_source, contact_used, performed_at,
@@ -1100,7 +1155,9 @@ begin
     return;
   end if;
   -- DEV-001 release 6 pass 18g (decision #55): the latest earlier reset whose replacement was never redeemed (expired,
-  -- never sent or never used) may be re-issued, even with no factor left to remove.
+  -- never sent or never used) may be re-issued, even with no factor left to remove. (Once it is redeemed, an account
+  -- left with no factor needs no recovery: an authenticator it sets up afterwards counts as for any account, so the
+  -- answer stays nothing_to_reset.)
   if v_previous is not null then
     v_unredeemed := not exists (
       select 1 from public.authenticator_replacement_grants as g
@@ -1661,13 +1718,13 @@ comment on function public.authenticator_email_challenges_guard() is
 comment on function public.authenticator_replacement_grants_guard() is
   'DEV-001 release 6 pass 18g (trigger, every role): a replacement-enrolment grant is never deleted or truncated, and is only armed, redeemed or superseded, each once.';
 comment on function public.account_recovery_contact(uuid, text) is
-  'DEV-001 release 6 pass 18g (internal): the account''s identity-provider email or phone when verified and settled (no change requested in the last 30 days; a phone confirmed at least 30 days ago); null otherwise or when unreadable. Executable by no API role.';
+  'DEV-001 release 6 pass 18g (internal): the account''s identity-provider email or phone when verified and settled: confirmed more than 30 days ago with no change pending or requested in the last 30 days, and for the email exactly one email identity naming the same address, created and last updated more than 30 days ago; null otherwise or when unreadable. Executable by no API role.';
 comment on function public.session_meets_authenticator_recovery() is
-  'DEV-001 release 6 pass 18g (internal; owner decision #55): true with no reset; after a reset only for a token issued after it whose session (auth.sessions.factor_id of the JWT session_id) was verified with the factor approved through the reset''s redeemed replacement link. Executable by no API role.';
+  'DEV-001 release 6 pass 18g (internal; owner decision #55): true with no reset; after a reset only for a token issued after it, never while the latest reset''s replacement link is unredeemed, and once it is redeemed only for a session (auth.sessions.factor_id of the JWT session_id) verified with a verified factor that is the approved one or was created after the redemption. Executable by no API role.';
 comment on function public.current_session_aal2() is
-  'Internal: true only when the request JWT claims are a JSON object with "aal" exactly "aal2" (Supabase Auth MFA). Missing or malformed claims are false. Executable by no API role. DEV-001 release 6 pass 18d: and false for a token issued before the account''s latest authenticator reset (session_predates_authenticator_reset). DEV-001 release 6 pass 18g: and, after a reset, false unless the session was verified with the factor approved through the reset''s replacement link (session_meets_authenticator_recovery).';
+  'Internal: true only when the request JWT claims are a JSON object with "aal" exactly "aal2" (Supabase Auth MFA). Missing or malformed claims are false. Executable by no API role. DEV-001 release 6 pass 18d: and false for a token issued before the account''s latest authenticator reset (session_predates_authenticator_reset). DEV-001 release 6 pass 18g: and, after a reset, false until its replacement link is redeemed, then unless the session was verified with the approved factor or a factor created after the redemption (session_meets_authenticator_recovery).';
 comment on function public.account_session_reset_cutoff_met() is
-  'DEV-001 release 6 pass 18d (authenticated): for the caller''s own active account, whether the request''s session was issued at or after the account''s latest authenticator reset (true with no reset); null with no subject or no active account. Persists nothing. DEV-001 release 6 pass 18g: and whether the session was verified with the factor approved through the reset''s replacement link.';
+  'DEV-001 release 6 pass 18d (authenticated): for the caller''s own active account, whether the request''s session was issued at or after the account''s latest authenticator reset (true with no reset); null with no subject or no active account. Persists nothing. DEV-001 release 6 pass 18g: and, after a reset, whether its replacement link was redeemed and the session was verified with the approved factor or a factor created after the redemption.';
 comment on function public.staff_record_authenticator_phone_check(uuid, text, text, text, timestamptz, text, text) is
   'DEV-001 release 6 pass 18g (owner decision #54; reset_attorney_authenticator, global grant, aal2): records one telephone call-back with its source type: bar_record (the number and the bar record reference) or account_verified_phone (the account''s identity-provider phone, verified at least 30 days ago with no recent change; nothing typed); performed within the last 24 hours; audited. Outcomes: created, invalid, denied, check_too_old, not_found, self_not_permitted, staff_not_permitted, account_not_active, account_phone_unavailable.';
 comment on function public.staff_begin_authenticator_email_check(uuid, text, text, text) is

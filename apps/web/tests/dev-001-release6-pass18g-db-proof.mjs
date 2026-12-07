@@ -7,7 +7,15 @@
 // second-factor only when verified with the factor approved through that
 // grant) and 20261219020000_dev_001_public_read_rate_limits (the anonymous
 // public reads are counted per source in one-minute windows and refused over
-// the limit with SQLSTATE PT429). Explicitly invoked only:
+// the limit with SQLSTATE PT429). DEV-001 release 6 pass 18h: both
+// migrations corrected before any application (the counters never serialize
+// one source's concurrent requests and are pruned off the request path
+// without waiting; the direct caller is cf-connecting-ip only, an IPv6
+// address by its /64, with a shared high-limit fallback; the website server
+// without a visitor value is counted in its own bucket; the account email
+// needs a confirmation older than 30 days and a settled email identity; a
+// factor added after a redeemed replacement counts; the email code check
+// locks the account before the challenge). Explicitly invoked only:
 //
 //   node apps/web/tests/dev-001-release6-pass18g-db-proof.mjs
 //
@@ -19,8 +27,9 @@
 // owned by an unprivileged account (never root), and starts it with TCP
 // disabled and a private Unix-domain socket (port 54439). The roles anon,
 // authenticated, and service_role (BYPASSRLS), the synthetic auth schema
-// (auth.users with the identity provider's email and phone columns, an
-// auth.uid() that reads request.jwt.claim.sub, and auth.mfa_factors,
+// (auth.users with the identity provider's email and phone columns,
+// auth.identities with its email identity, an auth.uid() that reads
+// request.jwt.claim.sub, and auth.mfa_factors,
 // auth.sessions (with the provider's factor_id) and auth.mfa_amr_claims shaped
 // as the identity provider's own), the hosted platform's default privileges,
 // and a no-op public.rls_auto_enable() are synthetic objects of this cluster
@@ -40,7 +49,7 @@
 // The JSON report goes to stdout; exit 0 means PASS, 1 FAIL, 2 cleanup
 // failure.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -71,8 +80,8 @@ const LIMITS = "20261219020000_dev_001_public_read_rate_limits.sql";
 const OWN_MIGRATIONS = Object.freeze([CHANNELS, LIMITS]);
 const OWN_SHA256 = Object.freeze({
   [CHANNELS]:
-    "96f0c29b96cccdbf569fed34b97ff6f3198eb3a6a280cfb5eb8126dece9dc4fb",
-  [LIMITS]: "a99f0225000ee1c0fb80156f1e7dd5abf2ce1b034113dfe48950f7d4c26eefb2",
+    "631ca238032f37081d3cf24a4e2fe9023b389d04071cec23d077e683d725186a",
+  [LIMITS]: "2e31966fe2e63374c2911df4a0cebd13c717312d7c76d1ab0cceb902a3197864",
 });
 const OWN_SEQUENCES = Object.freeze({
   [CHANNELS]: 121,
@@ -313,6 +322,17 @@ create table auth.users (
   phone_change text default '',
   phone_change_sent_at timestamptz
 );
+create table auth.identities (
+  id uuid primary key default gen_random_uuid(),
+  provider_id text not null,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  identity_data jsonb not null,
+  provider text not null,
+  last_sign_in_at timestamptz,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now(),
+  unique (provider_id, provider)
+);
 create function auth.uid() returns uuid language sql stable
   as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 create type auth.factor_type as enum ('totp', 'webauthn', 'phone');
@@ -420,9 +440,17 @@ function startCluster() {
   report.cluster = { ...settings, postmaster_uid: identity.uid };
 }
 
+// The psql sessions held open by the concurrency checks (ended at teardown
+// if a check failed before ending them).
+const openSessions = new Set();
+
 function teardown() {
   if (state === null) {
     return true;
+  }
+  for (const child of openSessions) {
+    child.stdin.destroy();
+    child.kill("SIGKILL");
   }
   if (state.started) {
     run("pg_ctl", [
@@ -575,11 +603,14 @@ async function check(name, body) {
 const world = {};
 let accounts = 0;
 
-// An account; its email is confirmed 40 days ago unless told otherwise, and
-// a phone number is on it only when given (confirmed `phoneAgo` ago).
+// An account; its email is confirmed 40 days ago unless told otherwise, with
+// the identity provider's email identity for it (created and last updated
+// `identityAgo` ago; none when null), and a phone number is on it only when
+// given (confirmed `phoneAgo` ago).
 function newAccount({
   enrolled = true,
   emailAgo = "40 days",
+  identityAgo = "40 days",
   phone = null,
   phoneAgo = "40 days",
 } = {}) {
@@ -590,6 +621,7 @@ function newAccount({
   sql(
     `insert into auth.users (id, email, email_confirmed_at, phone, phone_confirmed_at)
        values ('${auth}', ${lit(email)}, ${emailAgo === null ? "null" : `now() - interval '${emailAgo}'`}, ${lit(phone)}, ${phone === null ? "null" : `now() - interval '${phoneAgo}'`});
+     ${identityAgo === null ? "" : `insert into auth.identities (provider_id, user_id, identity_data, provider, created_at, updated_at) values ('${auth}', '${auth}', ${lit(JSON.stringify({ sub: auth, email }))}, 'email', now() - interval '${identityAgo}', now() - interval '${identityAgo}');`}
      insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', 'active');
      ${enrolled ? ENROLLED(user) : ""}`,
   );
@@ -731,7 +763,7 @@ async function migrationChecks() {
     },
   );
   await check(
-    "MIG-2 the four new tables have row security on and no privilege for public, anon, authenticated or service_role; the counters are unlogged and hold only a bucket digest, a window and a count; the email-code and grant tables carry their row guard and truncate guard (a truncate of the grants is refused with 55000)",
+    "MIG-2 the four new tables have row security on and no privilege for public, anon, authenticated or service_role; the counters are unlogged and hold only a bucket digest, a window, a backend shard and a count; the email-code and grant tables carry their row guard and truncate guard (a truncate of the grants is refused with 55000)",
     () => {
       for (const table of [
         "authenticator_email_challenges",
@@ -758,7 +790,7 @@ async function migrationChecks() {
         sql(
           "select string_agg(attname, ',' order by attnum) from pg_attribute where attrelid = 'public.public_read_rate_windows'::regclass and attnum > 0 and not attisdropped;",
         ),
-        "bucket,window_start,hits",
+        "bucket,window_start,shard,hits",
       );
       for (const table of [
         "authenticator_email_challenges",
@@ -867,7 +899,7 @@ async function migrationChecks() {
     },
   );
   await check(
-    "MIG-4 the sixteen anonymous public reads are each counted first (perform public.public_read_admit('<name>')) and now volatile; signature, result, owner, security definer, search_path and privileges are unchanged; public_read_admit is security invoker and executable by no API role; public_read_site_key is executable by service_role only and the site key is generated inside the database (64 hex characters)",
+    "MIG-4 the sixteen anonymous public reads are each counted first (perform public.public_read_admit('<name>')) and now volatile; signature, result, owner, security definer, search_path and privileges are unchanged; public_read_admit and public_read_rate_windows_prune are security invoker and executable by no API role; public_read_site_key is executable by service_role only and the site key is generated inside the database (64 hex characters)",
     () => {
       assert.deepEqual(
         Object.keys(world.readsAfter).sort(),
@@ -910,6 +942,22 @@ async function migrationChecks() {
         false,
       );
       assert.equal(admit.public, false);
+      // DEV-001 pass 18h: the pruning is internal as well.
+      const prune = routineShape("public_read_rate_windows_prune()");
+      assert.equal(prune.definer, false);
+      assert.equal(prune.volatility, "v");
+      assert.equal(
+        prune.authenticated || prune.anon || prune.service_role || prune.public,
+        false,
+      );
+      assert.equal(
+        refusedAs(
+          "anon",
+          null,
+          "select public.public_read_rate_windows_prune();",
+        ),
+        "42501",
+      );
       const key = routineShape("public_read_site_key()");
       assert.equal(key.definer, true);
       assert.equal(key.service_role, true);
@@ -1277,6 +1325,72 @@ async function recoveryCheckChecks() {
     },
   );
   await check(
+    "EM-8 (pass 18h) the account email is offered only when confirmed more than 30 days ago, with no change pending or requested in the last 30 days, and with exactly one email identity naming it that was created and last updated more than 30 days ago; otherwise account_email_unavailable (the staff read shows no account email) and the bar-listed email is used; a settled account at 31 days is accepted",
+    () => {
+      const unavailable = (lawyer) => {
+        assert.equal(beginEmail(lawyer)[0], "account_email_unavailable");
+        assert.equal(
+          asStaff(
+            `select coalesce(public.staff_attorney_authenticator(${lit(lawyer.profile)}) ->> 'account_email', 'none');`,
+          ),
+          "none",
+        );
+      };
+      unavailable(
+        attorney("Synthetic Recently Confirmed Attorney", {
+          emailAgo: "10 days",
+        }),
+      );
+      unavailable(
+        attorney("Synthetic Just Confirmed Attorney", { emailAgo: "29 days" }),
+      );
+      unavailable(
+        attorney("Synthetic Unconfirmed Attorney", { emailAgo: null }),
+      );
+      unavailable(
+        attorney("Synthetic Updated Identity Attorney", {
+          identityAgo: "5 days",
+        }),
+      );
+      unavailable(
+        attorney("Synthetic No Identity Attorney", { identityAgo: null }),
+      );
+      const pending = attorney("Synthetic Pending Change Attorney");
+      sql(
+        `update auth.users set email_change = 'next@example.invalid' where id = '${pending.auth}';`,
+      );
+      unavailable(pending);
+      // An administrative change: the address and its identity rewritten,
+      // with no email_change_sent_at.
+      const relabelled = attorney("Synthetic Relabelled Email Attorney");
+      sql(
+        `update auth.identities set identity_data = jsonb_set(identity_data, '{email}', '"other@example.invalid"') where user_id = '${relabelled.auth}';`,
+      );
+      unavailable(relabelled);
+      const twice = attorney("Synthetic Two Identities Attorney");
+      sql(
+        `insert into auth.identities (provider_id, user_id, identity_data, provider, created_at, updated_at) values ('second-${twice.auth}', '${twice.auth}', ${lit(JSON.stringify({ email: twice.email }))}, 'email', now() - interval '40 days', now() - interval '40 days');`,
+      );
+      unavailable(twice);
+      const settled = attorney("Synthetic Settled Email Attorney", {
+        emailAgo: "31 days",
+        identityAgo: "31 days",
+      });
+      assert.equal(
+        asStaff(
+          `select public.staff_attorney_authenticator(${lit(settled.profile)}) ->> 'account_email';`,
+        ),
+        settled.email,
+      );
+      const [created, challenge] = beginEmail(settled);
+      assert.equal(created, "created");
+      assert.deepEqual(armEmail(challenge, codeHashOf(challenge, "1")), [
+        "armed",
+        settled.email,
+      ]);
+    },
+  );
+  await check(
     "EM-7 the earlier single-method recording is closed: staff_record_authenticator_recovery_check answers superseded (alternative_policy_unavailable for the alternative path) and records nothing",
     () => {
       const lawyer = world.emailLawyer;
@@ -1582,7 +1696,7 @@ async function replacementChecks() {
     },
   );
   await check(
-    "RP-5 the link redeemed makes the new factor work: the factor set up through the link verifies the session, redeeming records it as the approved factor, consumes the grant once and removes any other factor; that session now meets aal2 (the gated write succeeds), while a session verified with any other factor still does not",
+    "RP-5 the link redeemed makes the new factor work: the factor set up through the link verifies the session, redeeming records it as the approved factor, consumes the grant once and removes any other factor; that session now meets aal2 (the gated write succeeds), while a session verified with a factor that predates the redemption (other than the approved one) still does not",
     () => {
       const iat = iatAfter(world.Areset);
       const approved = factor(world.A);
@@ -1612,7 +1726,13 @@ async function replacementChecks() {
       );
       assert.equal(sessionAal2(world.A, options), "t");
       assert.equal(aal2Probe(world.A, options), "already_recorded");
+      // DEV-001 pass 18h: a verified factor the provider still held from
+      // before the redemption (planted with an earlier creation time) never
+      // counts.
       const strayFactor = factor(world.A);
+      sql(
+        `update auth.mfa_factors set created_at = (select consumed_at - interval '1 second' from public.authenticator_replacement_grants where reset_id = '${world.Areset}') where id = '${strayFactor}';`,
+      );
       const straySession = authSession(world.A, "aal2", strayFactor);
       assert.equal(
         sessionAal2(world.A, { aal: "aal2", iat, session: straySession }),
@@ -1743,6 +1863,135 @@ async function replacementChecks() {
       assert.equal(aal2Probe(lawyer, { aal: "aal1" }), "denied");
     },
   );
+  await check(
+    "RP-10 (pass 18h) the binding lasts for the reset window only: before redemption an aal2 session with a factor set up outside the link gets nothing; after redemption the attorney may rotate to a new authenticator (a verified factor created after the redemption), whose session meets aal2 and reads the reset cutoff as met, and with every factor removed may set up a new one (the reset then answers nothing_to_reset, no recovery needed); an unverified new factor, and a token issued before the reset, still get nothing",
+    () => {
+      const lawyer = attorney("Synthetic Rotating Attorney");
+      factor(lawyer);
+      const { reset, linkToken } = recover(lawyer);
+      const iat = iatAfter(reset);
+      // Before redemption: a factor set up outside the link is ignored.
+      const early = factor(lawyer);
+      const earlySession = authSession(lawyer, "aal2", early);
+      assert.equal(
+        aal2Probe(lawyer, { aal: "aal2", iat, session: earlySession }),
+        "denied",
+      );
+      assert.equal(
+        asLawyer(lawyer, "select public.account_session_reset_cutoff_met();", {
+          aal: "aal2",
+          iat,
+          session: earlySession,
+        }),
+        "f",
+      );
+      assert.equal(
+        linkCall(lawyer, "account_replacement_enrolment_begin", linkToken, {
+          aal: "aal1",
+          iat,
+        }),
+        "ready",
+      );
+      const approved = factor(lawyer);
+      const approvedSession = authSession(lawyer, "aal2", approved);
+      assert.equal(
+        linkCall(lawyer, "account_redeem_replacement_enrolment", linkToken, {
+          aal: "aal2",
+          iat,
+          session: approvedSession,
+        }),
+        "redeemed",
+      );
+      // After redemption: rotation to a new authenticator.
+      const rotated = factor(lawyer);
+      const rotatedSession = authSession(lawyer, "aal2", rotated);
+      const rotatedOptions = { aal: "aal2", iat, session: rotatedSession };
+      assert.equal(sessionAal2(lawyer, rotatedOptions), "t");
+      assert.equal(aal2Probe(lawyer, rotatedOptions), "already_recorded");
+      assert.equal(
+        asLawyer(
+          lawyer,
+          "select public.account_session_reset_cutoff_met();",
+          rotatedOptions,
+        ),
+        "t",
+      );
+      sql(`delete from auth.mfa_factors where id = '${approved}';`);
+      assert.equal(sessionAal2(lawyer, rotatedOptions), "t");
+      // A token issued before the reset never counts.
+      assert.equal(
+        sessionAal2(lawyer, { ...rotatedOptions, iat: iat - 3600 }),
+        "f",
+      );
+      // An unverified new factor does not count.
+      const unverified = factor(lawyer, "unverified");
+      assert.equal(
+        sessionAal2(lawyer, {
+          aal: "aal2",
+          iat,
+          session: authSession(lawyer, "aal2", unverified),
+        }),
+        "f",
+      );
+      // Every factor removed: no recovery is needed (nothing_to_reset), and a
+      // newly set-up authenticator counts.
+      sql(`delete from auth.mfa_factors where user_id = '${lawyer.auth}';`);
+      const [, phone] = recordPhone(lawyer);
+      const email = emailCheck(lawyer);
+      assert.equal(resetChecked(lawyer, phone, email)[0], "nothing_to_reset");
+      const renewed = factor(lawyer);
+      assert.equal(
+        sessionAal2(lawyer, {
+          aal: "aal2",
+          iat,
+          session: authSession(lawyer, "aal2", renewed),
+        }),
+        "t",
+      );
+      assert.equal(
+        asLawyer(
+          lawyer,
+          "select count(*) from public.account_authenticator_replacement();",
+        ),
+        "0",
+      );
+    },
+  );
+  await check(
+    "RP-11 (pass 18h) an unredeemed or expired replacement keeps the binding and a new recovery is possible with no factor: while the latest reset's link is expired, a new verified factor gets nothing and staff can recover again even though the account holds no factor (a re-issue)",
+    () => {
+      const lawyer = attorney("Synthetic Lapsed Link Attorney");
+      factor(lawyer);
+      const { reset } = recover(lawyer);
+      backdate(
+        "authenticator_replacement_grants",
+        `reset_id = '${reset}'`,
+        "created_at = now() - interval '73 hours', expires_at = now() - interval '1 hour'",
+      );
+      const iat = iatAfter(reset);
+      const later = factor(lawyer);
+      assert.equal(
+        sessionAal2(lawyer, {
+          aal: "aal2",
+          iat,
+          session: authSession(lawyer, "aal2", later),
+        }),
+        "f",
+      );
+      sql(`delete from auth.mfa_factors where user_id = '${lawyer.auth}';`);
+      assert.equal(factorCount(lawyer), "0");
+      const [, phone] = recordPhone(lawyer);
+      const email = emailCheck(lawyer);
+      const [outcome, reissue] = resetChecked(lawyer, phone, email);
+      assert.equal(outcome, "created");
+      assert.equal(
+        sql(
+          `select factors_removed || ':' || (reissues_reset_id = '${reset}') from public.authenticator_resets where id = '${reissue}';`,
+        ),
+        "0:true",
+      );
+    },
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1758,22 +2007,44 @@ function freshMinute(margin = 40) {
   );
 }
 
+const bucketOf = (klass, key) =>
+  `sha256(convert_to(${lit(`${klass}:${key}`)}, 'UTF8'))`;
+
+const CURRENT_WINDOW =
+  "date_bin(interval '1 minute', clock_timestamp(), timestamptz '2000-01-01 00:00:00+00')";
+
+// The source's count in the current window: the sum of its backends' rows.
 const bucketHits = (klass, key) =>
   sql(
-    `select coalesce(sum(hits), 0) from public.public_read_rate_windows where bucket = sha256(convert_to(${lit(`${klass}:${key}`)}, 'UTF8'));`,
+    `select coalesce(sum(hits), 0) from public.public_read_rate_windows where bucket = ${bucketOf(klass, key)} and window_start = ${CURRENT_WINDOW};`,
   );
 
 const windowRows = () =>
   sql("select count(*) from public.public_read_rate_windows;");
 
-// Plants the hits already counted for a source in the current window.
+// Plants the hits already counted for a source in the current window (in a
+// shard no backend uses: process id 0).
 function plantHits(klass, key, hits) {
   sql(
-    `insert into public.public_read_rate_windows (bucket, window_start, hits)
-     values (sha256(convert_to(${lit(`${klass}:${key}`)}, 'UTF8')), date_bin(interval '1 minute', clock_timestamp(), timestamptz '2000-01-01 00:00:00+00'), ${hits})
-     on conflict (bucket, window_start) do update set hits = excluded.hits;`,
+    `insert into public.public_read_rate_windows (bucket, window_start, shard, hits)
+     values (${bucketOf(klass, key)}, ${CURRENT_WINDOW}, 0, ${hits})
+     on conflict (bucket, window_start, shard) do update set hits = excluded.hits;`,
   );
 }
+
+// Plants `count` counter rows of a window that ended `minutes` ago.
+function plantStale(key, count, minutes = 10) {
+  sql(
+    `insert into public.public_read_rate_windows (bucket, window_start, shard, hits)
+     select ${bucketOf("direct", key)}, ${CURRENT_WINDOW} - interval '${minutes} minutes', g, 1
+     from generate_series(1, ${count}) as g;`,
+  );
+}
+
+const staleRows = (key) =>
+  sql(
+    `select count(*) from public.public_read_rate_windows where bucket = ${bucketOf("direct", key)};`,
+  );
 
 const visitor = () => randomBytes(32).toString("hex");
 
@@ -1790,6 +2061,88 @@ function burst(count, role, headers) {
   return psql(`${lines.join("\n")}\n`);
 }
 
+// One psql session kept open (asynchronously): its statements run as they
+// arrive and its transaction stays open until finish() sends the tail.
+function openSession(name, lines) {
+  const child = spawn(path.join(BIN, "psql"), psqlArgs(DB), {
+    env: childEnvironment(),
+    cwd: state.tmp,
+    stdio: ["pipe", "pipe", "pipe"],
+    ...state.identity.spawn,
+  });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.on("data", (chunk) => {
+    stdout += chunk;
+  });
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk;
+  });
+  openSessions.add(child);
+  const done = new Promise((resolve) => {
+    child.on("close", (status) => {
+      openSessions.delete(child);
+      resolve({ status, stdout, stderr });
+    });
+  });
+  child.stdin.write(
+    [
+      `set application_name = ${lit(name)};`,
+      ...lines,
+      `select ${lit(`${name} ready`)};`,
+      "",
+    ].join("\n"),
+  );
+  return {
+    done,
+    finish: (tail = "commit;") => {
+      child.stdin.end(`${tail}\n`);
+      return done;
+    },
+  };
+}
+
+const pause = (ms) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+// Waits until the named session has run everything sent and sits idle in its
+// open transaction; answers its backend process id.
+async function readySession(name) {
+  for (let i = 0; i < 400; i += 1) {
+    const row = sql(
+      `select pid || '|' || state || '|' || query from pg_stat_activity where application_name = ${lit(name)};`,
+    );
+    const [pid, status, query] = row.split("|");
+    if (
+      status === "idle in transaction" &&
+      query?.replace(/;\s*$/, "") === `select ${lit(`${name} ready`)}`
+    ) {
+      return pid;
+    }
+    await pause(50);
+  }
+  throw new Error(`session ${name} never became ready`);
+}
+
+// A request that must not wait on any lock longer than 300 ms: a lock wait
+// would end it with SQLSTATE 55P03 instead.
+function impatientRequest(role, headers, statement = READ) {
+  const startedAt = Date.now();
+  const result = psql(
+    [
+      "begin;",
+      "set local lock_timeout = '300ms';",
+      ...sessionLines(role, null, { headers }),
+      statement,
+      "commit;",
+      "",
+    ].join("\n"),
+  );
+  return { ...result, ms: Date.now() - startedAt };
+}
+
 async function rateLimitChecks() {
   world.siteKey = as(
     "service_role",
@@ -1798,11 +2151,11 @@ async function rateLimitChecks() {
     { claims: { role: "service_role" } },
   );
   await check(
-    "RL-1 a burst over the limit is refused at the database: from one client address, 600 public reads in a minute are accepted and the 601st is refused with SQLSTATE PT429 (HTTP 429), the message to wait a minute and the hint public_read_rate_limit; another address is unaffected; cf-connecting-ip is preferred to x-forwarded-for",
+    "RL-1 a burst over the limit is refused at the database: from one client address (cf-connecting-ip), 600 public reads in a minute are accepted and the 601st is refused with SQLSTATE PT429 (HTTP 429), the message to wait a minute and the hint public_read_rate_limit; another address is unaffected; a spoofed x-forwarded-for changes nothing (the burst address is still refused, and nothing is counted under the claimed address)",
     () => {
       freshMinute(30);
       const address = "198.51.100.7";
-      const headers = { "x-forwarded-for": `${address}, 10.0.0.1` };
+      const headers = { "cf-connecting-ip": address };
       const accepted = burst(600, "anon", headers);
       assert.equal(accepted.status, 0, accepted.stderr);
       assert.equal(bucketHits("direct", address), "600");
@@ -1821,58 +2174,50 @@ async function rateLimitChecks() {
         ),
       );
       assert.equal(bucketHits("direct", address), "600");
+      // A spoofed x-forwarded-for (leftmost entry chosen by the client) is
+      // never read.
       assert.equal(
-        as("anon", null, READ, {
-          headers: { "x-forwarded-for": "198.51.100.8" },
-        }),
-        "0",
-      );
-      assert.equal(
-        as("anon", null, READ, {
+        refusedAs("anon", null, READ, {
           headers: {
-            "cf-connecting-ip": "203.0.113.9",
-            "x-forwarded-for": address,
+            "cf-connecting-ip": address,
+            "x-forwarded-for": "203.0.113.200, 10.0.0.1",
           },
         }),
+        "PT429",
+      );
+      assert.equal(bucketHits("direct", "203.0.113.200"), "0");
+      assert.equal(
+        as("anon", null, READ, {
+          headers: { "cf-connecting-ip": "198.51.100.8" },
+        }),
         "0",
       );
-      assert.equal(bucketHits("direct", "203.0.113.9"), "1");
+      assert.equal(bucketHits("direct", "198.51.100.8"), "1");
       world.burstAddress = address;
       return { accepted: 600, refused_sqlstate: "PT429" };
     },
   );
   await check(
-    "RL-2 the window resets: once the counted minute has passed (the counter moved one minute back), the same address is accepted again and counted from 1; counters older than five minutes are removed by the first request of a new window",
+    "RL-2 the window resets: once the counted minute has passed (the counter moved one minute back), the same address is accepted again and counted from 1",
     () => {
-      const headers = { "x-forwarded-for": world.burstAddress };
+      const headers = { "cf-connecting-ip": world.burstAddress };
       sql(
-        `update public.public_read_rate_windows set window_start = window_start - interval '1 minute' where bucket = sha256(convert_to(${lit(`direct:${world.burstAddress}`)}, 'UTF8'));`,
+        `update public.public_read_rate_windows set window_start = window_start - interval '1 minute' where bucket = ${bucketOf("direct", world.burstAddress)};`,
       );
       assert.equal(as("anon", null, READ, { headers }), "0");
       assert.equal(
         sql(
-          `select string_agg(hits::text, ',' order by window_start) from public.public_read_rate_windows where bucket = sha256(convert_to(${lit(`direct:${world.burstAddress}`)}, 'UTF8'));`,
+          `select string_agg(total::text, ',' order by window_start) from (select window_start, sum(hits) as total from public.public_read_rate_windows where bucket = ${bucketOf("direct", world.burstAddress)} group by window_start) as t;`,
         ),
         "600,1",
       );
-      sql(
-        `insert into public.public_read_rate_windows (bucket, window_start, hits) values (sha256(convert_to('direct:stale', 'UTF8')), date_bin(interval '1 minute', clock_timestamp(), timestamptz '2000-01-01 00:00:00+00') - interval '10 minutes', 3);`,
-      );
-      assert.equal(bucketHits("direct", "stale"), "3");
-      assert.equal(
-        as("anon", null, READ, {
-          headers: { "x-forwarded-for": "198.51.100.77" },
-        }),
-        "0",
-      );
-      assert.equal(bucketHits("direct", "stale"), "0");
     },
   );
   await check(
     "RL-3 a normal pattern is accepted and counted once per request: several reads in one transaction count once; a visitor browsing 25 pages is accepted",
     () => {
       freshMinute();
-      const headers = { "x-forwarded-for": "198.51.100.20" };
+      const headers = { "cf-connecting-ip": "198.51.100.20" };
       assert.equal(
         as(
           "anon",
@@ -1884,48 +2229,51 @@ async function rateLimitChecks() {
       );
       assert.equal(bucketHits("direct", "198.51.100.20"), "1");
       const browsing = burst(25, "anon", {
-        "x-forwarded-for": "198.51.100.21",
+        "cf-connecting-ip": "198.51.100.21",
       });
       assert.equal(browsing.status, 0, browsing.stderr);
       assert.equal(bucketHits("direct", "198.51.100.21"), "25");
     },
   );
   await check(
-    "RL-4 the website server's own reads are limited per visitor, not per hosting address: with the site key and a visitor digest the read counts in that visitor's bucket (1200 a minute) and nothing for the server's address; the site key without a visitor digest is not counted; a wrong site key counts as a direct client; a visitor over 1200 is refused while another visitor is accepted",
+    "RL-4 the website server's own reads are limited per visitor, not per hosting address: with the site key and a visitor digest the read counts in that visitor's bucket (1200 a minute) and nothing for the server's address; the site key without a visitor digest (or with a malformed one) is counted in the one server bucket (30000 a minute), never left uncounted; a wrong site key counts as a direct client; a visitor over 1200 is refused while another visitor is accepted; the server bucket over 30000 is refused",
     () => {
       freshMinute();
       const server = "35.191.17.81";
       const one = visitor();
-      const before = windowRows();
       assert.equal(
         as("anon", null, READ, {
           headers: {
             "x-rosuno-site-key": world.siteKey,
             "x-rosuno-visitor": one,
-            "x-forwarded-for": server,
+            "cf-connecting-ip": server,
           },
         }),
         "0",
       );
       assert.equal(bucketHits("visitor", one), "1");
       assert.equal(bucketHits("direct", server), "0");
-      assert.equal(
-        as("anon", null, READ, {
-          headers: {
-            "x-rosuno-site-key": world.siteKey,
-            "x-forwarded-for": server,
-          },
-        }),
-        "0",
-      );
-      assert.equal(windowRows(), String(Number(before) + 1));
+      const serverBefore = Number(bucketHits("server", "site"));
+      for (const extra of [{}, { "x-rosuno-visitor": "not-a-digest" }]) {
+        assert.equal(
+          as("anon", null, READ, {
+            headers: {
+              "x-rosuno-site-key": world.siteKey,
+              "cf-connecting-ip": server,
+              ...extra,
+            },
+          }),
+          "0",
+        );
+      }
+      assert.equal(bucketHits("server", "site"), String(serverBefore + 2));
       assert.equal(bucketHits("direct", server), "0");
       assert.equal(
         as("anon", null, READ, {
           headers: {
             "x-rosuno-site-key": "0".repeat(64),
             "x-rosuno-visitor": one,
-            "x-forwarded-for": server,
+            "cf-connecting-ip": server,
           },
         }),
         "0",
@@ -1937,7 +2285,7 @@ async function rateLimitChecks() {
         headers: {
           "x-rosuno-site-key": world.siteKey,
           "x-rosuno-visitor": busy,
-          "x-forwarded-for": server,
+          "cf-connecting-ip": server,
         },
       });
       assert.equal(sqlstateOf(over.stderr), "PT429");
@@ -1947,10 +2295,21 @@ async function rateLimitChecks() {
           headers: {
             "x-rosuno-site-key": world.siteKey,
             "x-rosuno-visitor": visitor(),
-            "x-forwarded-for": server,
+            "cf-connecting-ip": server,
           },
         }),
         "0",
+      );
+      plantHits("server", "site", 30000);
+      const serverOver = requestAs("anon", null, READ, {
+        headers: { "x-rosuno-site-key": world.siteKey },
+      });
+      assert.equal(sqlstateOf(serverOver.stderr), "PT429");
+      assert.ok(
+        serverOver.stderr.includes("limited to 30000 requests a minute"),
+      );
+      sql(
+        `delete from public.public_read_rate_windows where bucket = ${bucketOf("server", "site")};`,
       );
     },
   );
@@ -1959,7 +2318,7 @@ async function rateLimitChecks() {
     () => {
       freshMinute();
       const member = newAccount();
-      const headers = { "x-forwarded-for": "198.51.100.30" };
+      const headers = { "cf-connecting-ip": "198.51.100.30" };
       const first = requestAs("authenticated", member.auth, READ, { headers });
       assert.equal(first.status, 0, first.stderr);
       assert.equal(bucketHits("account", member.auth), "1");
@@ -2000,6 +2359,197 @@ async function rateLimitChecks() {
         ),
         "0",
       );
+    },
+  );
+  await check(
+    "RL-7 (pass 18h) the direct caller is cf-connecting-ip only: IPv4 per address; IPv6 by its /64 prefix (two addresses of one /64 share one count, the next /64 has its own); an IPv4-mapped IPv6 address counts as its IPv4 address; without a well-formed cf-connecting-ip (absent, malformed, a network, or only x-forwarded-for) the request counts in one shared fallback bucket limited to 12000 a minute, so an address-keyed client is never affected by it",
+    () => {
+      freshMinute();
+      const v6 = (address) =>
+        as("anon", null, READ, { headers: { "cf-connecting-ip": address } });
+      assert.equal(v6("2001:db8:1:2:aaaa::1"), "0");
+      assert.equal(v6("2001:DB8:1:2:bbbb:cccc:dddd:2"), "0");
+      assert.equal(v6("2001:db8:1:3::1"), "0");
+      assert.equal(bucketHits("direct", "2001:db8:1:2::/64"), "2");
+      assert.equal(bucketHits("direct", "2001:db8:1:3::/64"), "1");
+      assert.equal(bucketHits("direct", "2001:db8:1:2:aaaa::1"), "0");
+      plantHits("direct", "2001:db8:5:6::/64", 600);
+      assert.equal(
+        refusedAs("anon", null, READ, {
+          headers: { "cf-connecting-ip": "2001:db8:5:6:1234::99" },
+        }),
+        "PT429",
+      );
+      assert.equal(v6("2001:db8:5:7::99"), "0");
+      assert.equal(v6("::ffff:198.51.100.90"), "0");
+      assert.equal(bucketHits("direct", "198.51.100.90"), "1");
+      const fallbackBefore = Number(bucketHits("fallback", "unknown"));
+      for (const headers of [
+        {},
+        { "x-forwarded-for": "198.51.100.91" },
+        { "cf-connecting-ip": "not an address" },
+        { "cf-connecting-ip": "198.51.100.0/24" },
+        { "cf-connecting-ip": "999.1.1.1" },
+        { "cf-connecting-ip": "" },
+      ]) {
+        assert.equal(
+          as("anon", null, READ, { headers }),
+          "0",
+          JSON.stringify(headers),
+        );
+      }
+      assert.equal(
+        bucketHits("fallback", "unknown"),
+        String(fallbackBefore + 6),
+      );
+      assert.equal(bucketHits("direct", "198.51.100.91"), "0");
+      plantHits("fallback", "unknown", 12000);
+      const over = requestAs("anon", null, READ, {
+        headers: { "x-forwarded-for": "198.51.100.92" },
+      });
+      assert.equal(sqlstateOf(over.stderr), "PT429");
+      assert.ok(over.stderr.includes("limited to 12000 requests a minute"));
+      assert.equal(v6("198.51.100.93"), "0");
+      sql(
+        `delete from public.public_read_rate_windows where bucket = ${bucketOf("fallback", "unknown")};`,
+      );
+    },
+  );
+  await check(
+    "RL-8 (pass 18h) counting never serializes one source's concurrent requests: while one request of a source holds its counter row in an open transaction (the read still running), a second request of the same source (same cf-connecting-ip, as parallel reads or NAT neighbours) completes under a 300 ms lock timeout, though counting into the held row itself waits (55P03 after 300 ms); both are counted once the first commits; five parallel requests of one source that each stay open 1.5 s after counting, each under a 1 s lock timeout, all succeed and are all counted",
+    async () => {
+      freshMinute(35);
+      const address = "198.51.100.40";
+      const headers = { "cf-connecting-ip": address };
+      const holder = openSession("rl8-holder", [
+        "begin;",
+        ...sessionLines("anon", null, { headers }),
+        READ,
+      ]);
+      const pid = await readySession("rl8-holder");
+      // The holder's own counter row is held until it ends: counting into
+      // the same row (as a single shared counter row would make every
+      // request of the source do) waits, and here gives up after 300 ms.
+      assert.equal(
+        refused(
+          `set local lock_timeout = '300ms'; insert into public.public_read_rate_windows as w (bucket, window_start, shard, hits) values (${bucketOf("direct", address)}, ${CURRENT_WINDOW}, ${Number(pid)}, 1) on conflict (bucket, window_start, shard) do update set hits = w.hits + 1;`,
+        ),
+        "55P03",
+      );
+      const second = impatientRequest("anon", headers);
+      assert.equal(second.status, 0, second.stderr);
+      assert.equal(bucketHits("direct", address), "1");
+      const held = await holder.finish();
+      assert.equal(held.status, 0, held.stderr);
+      assert.equal(bucketHits("direct", address), "2");
+      // Five parallel requests of one visitor through the website server.
+      const parallelVisitor = visitor();
+      const parallelHeaders = {
+        "x-rosuno-site-key": world.siteKey,
+        "x-rosuno-visitor": parallelVisitor,
+        "cf-connecting-ip": "35.191.17.81",
+      };
+      const startedAt = Date.now();
+      const sessions = [0, 1, 2, 3, 4].map((n) =>
+        openSession(`rl8-parallel-${n}`, [
+          "begin;",
+          "set local lock_timeout = '1s';",
+          ...sessionLines("anon", null, { headers: parallelHeaders }),
+          READ,
+          "select pg_sleep(1.5);",
+        ]),
+      );
+      const results = await Promise.all(sessions.map((x) => x.finish()));
+      const elapsed = Date.now() - startedAt;
+      for (const result of results) {
+        assert.equal(result.status, 0, result.stderr);
+      }
+      assert.equal(bucketHits("visitor", parallelVisitor), "5");
+      return { second_request_ms: second.ms, five_parallel_ms: elapsed };
+    },
+  );
+  await check(
+    "RL-9 (pass 18h) pruning old windows never waits and never blocks a request: it removes at most 1000 rows of windows that ended more than five minutes ago per call (1500 planted: 1000, then 500, then 0), never a current or recent window; while another transaction prunes, a prune answers 0 at once and a public read completes under a 300 ms lock timeout; a stale row held by another transaction is skipped, not waited for",
+    async () => {
+      freshMinute(35);
+      sql("delete from public.public_read_rate_windows;");
+      plantStale("stale-batch", 1500);
+      plantStale("recent", 3, 3);
+      plantHits("direct", "current", 5);
+      const prune = () =>
+        sql("select public.public_read_rate_windows_prune();");
+      // Another transaction is pruning (holding the advisory lock and the
+      // rows it took).
+      const pruner = openSession("rl9-pruner", [
+        "begin;",
+        "select public.public_read_rate_windows_prune();",
+      ]);
+      await readySession("rl9-pruner");
+      const waitless = impatientRequest(
+        "postgres",
+        undefined,
+        "select public.public_read_rate_windows_prune();",
+      );
+      assert.equal(waitless.status, 0, waitless.stderr);
+      assert.equal(waitless.stdout.trim().split("\n").pop(), "0");
+      const read = impatientRequest("anon", {
+        "cf-connecting-ip": "198.51.100.50",
+      });
+      assert.equal(read.status, 0, read.stderr);
+      const ended = await pruner.finish("rollback;");
+      assert.equal(ended.status, 0, ended.stderr);
+      assert.equal(staleRows("stale-batch"), "1500");
+      assert.equal(prune(), "1000");
+      assert.equal(prune(), "500");
+      assert.equal(prune(), "0");
+      assert.equal(staleRows("stale-batch"), "0");
+      assert.equal(staleRows("recent"), "3");
+      assert.equal(bucketHits("direct", "current"), "5");
+      // A stale row another transaction holds is skipped.
+      plantStale("stale-held", 3);
+      const locker = openSession("rl9-locker", [
+        "begin;",
+        `select count(*) from (select 1 from public.public_read_rate_windows where bucket = ${bucketOf("direct", "stale-held")} and shard = 1 for update) as held;`,
+      ]);
+      await readySession("rl9-locker");
+      const skipping = impatientRequest(
+        "postgres",
+        undefined,
+        "select public.public_read_rate_windows_prune();",
+      );
+      assert.equal(skipping.status, 0, skipping.stderr);
+      assert.equal(skipping.stdout.trim().split("\n").pop(), "2");
+      const unlocked = await locker.finish();
+      assert.equal(unlocked.status, 0, unlocked.stderr);
+      assert.equal(prune(), "1");
+      return {
+        prune_while_pruning_ms: waitless.ms,
+        read_while_pruning_ms: read.ms,
+      };
+    },
+  );
+  await check(
+    "RL-10 (pass 18h) pruning runs automatically, with no schedule or manual step: about 1 in 50 admitted requests prunes, so 1000 ordinary public reads (each from its own address) remove every planted stale window",
+    () => {
+      freshMinute(30);
+      plantStale("stale-auto", 50);
+      assert.equal(staleRows("stale-auto"), "50");
+      const lines = [];
+      for (let i = 0; i < 1000; i += 1) {
+        lines.push(
+          "begin;",
+          ...sessionLines("anon", null, {
+            headers: {
+              "cf-connecting-ip": `198.18.${Math.floor(i / 250)}.${i % 250}`,
+            },
+          }),
+          READ,
+          "commit;",
+        );
+      }
+      const result = psql(`${lines.join("\n")}\n`);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(staleRows("stale-auto"), "0");
     },
   );
 }
