@@ -1101,6 +1101,15 @@ export async function createAvailabilityRule(
   if (!("ok" in read)) {
     return read;
   }
+  // DEV-001 release 6 staging fixes (P4, F12): in the editor, "Add hours"
+  // and "Add extra hours" are draft changes too (nothing is sent until the
+  // set is published).
+  if (isDraft(formData)) {
+    return draftState(
+      [{ kind: "create-rule", input: read.input }],
+      "rule_created",
+    );
+  }
   return withWrites(sources, async (writes) =>
     settle(await attempt(() => writes.createRule(read.input)), {
       created: outcomeState("rule_created"),
@@ -1122,6 +1131,11 @@ export async function deactivateAvailabilityRule(
   const ruleId = idFrom(formData, "rule");
   if (ruleId === null) {
     return outcomeState("not_found");
+  }
+  // DEV-001 release 6 staging fixes (P4, F12): a single removal in the
+  // editor is a draft change.
+  if (isDraft(formData)) {
+    return draftState([{ kind: "end-rule", ruleId }], "rule_deactivated");
   }
   return withWrites(sources, async (writes) =>
     settle(await attempt(() => writes.deactivateRule(ruleId)), {
@@ -1156,6 +1170,14 @@ export async function removeBlackout(
   const blackoutId = idFrom(formData, "blackout");
   if (blackoutId === null) {
     return outcomeState("not_found");
+  }
+  // DEV-001 release 6 staging fixes (P4, F12): a single removal in the
+  // editor is a draft change.
+  if (isDraft(formData)) {
+    return draftState(
+      [{ kind: "remove-blackout", blackoutId }],
+      "blackout_removed",
+    );
   }
   return withWrites(sources, async (writes) =>
     settle(await attempt(() => writes.removeBlackout(blackoutId)), {
@@ -1427,7 +1449,8 @@ async function activeRulesOf(
 type Step =
   | { readonly kind: "create-rule"; readonly input: RuleInput }
   | { readonly kind: "end-rule"; readonly ruleId: string }
-  | { readonly kind: "create-blackout"; readonly input: BlackoutInput };
+  | { readonly kind: "create-blackout"; readonly input: BlackoutInput }
+  | { readonly kind: "remove-blackout"; readonly blackoutId: string };
 
 const STEP_ANSWERS: Readonly<
   Record<Step["kind"], Readonly<Record<string, ScheduleActionState>>>
@@ -1448,6 +1471,11 @@ const STEP_ANSWERS: Readonly<
     rate_limited: outcomeState("rate_limited"),
     invalid: REJECTED_BY_DATABASE,
   },
+  "remove-blackout": {
+    removed: outcomeState("blackout_removed"),
+    not_removable: outcomeState("blackout_not_removable"),
+    not_found: outcomeState("not_found"),
+  },
 });
 
 const STEP_DONE: Readonly<Record<Step["kind"], readonly string[]>> =
@@ -1455,6 +1483,7 @@ const STEP_DONE: Readonly<Record<Step["kind"], readonly string[]>> =
     "create-rule": ["rule_created"],
     "end-rule": ["rule_deactivated", "rule_already_inactive"],
     "create-blackout": ["blackout_created"],
+    "remove-blackout": ["blackout_removed"],
   });
 
 // DEV-001 release 6 staging fixes (P4, F12): a step as a publish set
@@ -1475,6 +1504,11 @@ export function operationOf(step: Step): PublishOperation {
       });
     case "end-rule":
       return Object.freeze({ op: "end_rule", rule_id: step.ruleId });
+    case "remove-blackout":
+      return Object.freeze({
+        op: "remove_blackout",
+        blackout_id: step.blackoutId,
+      });
     default:
       return Object.freeze({
         op: "add_blackout",
@@ -1493,10 +1527,7 @@ const OPERATION_REFUSALS: Readonly<
   add_rule: STEP_ANSWERS["create-rule"],
   end_rule: STEP_ANSWERS["end-rule"],
   add_blackout: STEP_ANSWERS["create-blackout"],
-  remove_blackout: {
-    not_removable: outcomeState("blackout_not_removable"),
-    not_found: outcomeState("not_found"),
-  },
+  remove_blackout: STEP_ANSWERS["remove-blackout"],
   set_zone: { invalid: REJECTED_BY_DATABASE },
 });
 
@@ -1581,7 +1612,9 @@ async function runSteps(
         ? writes.createRule(step.input)
         : step.kind === "end-rule"
           ? writes.deactivateRule(step.ruleId)
-          : writes.createBlackout(step.input),
+          : step.kind === "remove-blackout"
+            ? writes.removeBlackout(step.blackoutId)
+            : writes.createBlackout(step.input),
     );
     const state = settle(answer, STEP_ANSWERS[step.kind]);
     const ok =

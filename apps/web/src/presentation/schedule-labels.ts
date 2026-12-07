@@ -195,6 +195,10 @@ export const DRAFT_CHANGE_LABELS: Readonly<Record<string, string>> =
     date_hours_set: "Set hours on a date",
     time_off_added: "Add time off",
     zone_changed: "Move your hours to your time zone",
+    // DEV-001 release 6 staging fixes (P4, F12): the single changes.
+    rule_created: "Add hours",
+    rule_deactivated: "Remove hours",
+    blackout_removed: "Remove time off",
   });
 
 export function unpublishedBadgeText(count: number): string {

@@ -403,10 +403,13 @@ test("P11-3. fees: one card per length the platform permits (DEV-001 release 4, 
 });
 
 test("P11-4. schedule (DEV-001 release 4, pass 14b): weekly hours are added from each weekday's own '+' (the inline editor's form: the weekly kind, the weekday and the attorney's time zone as hidden fields, posting the existing rule action), and a date's extra hours from the date editor (the single-date kind as a hidden field, posting the same action); what each form posts is a valid rule for the existing parser", async () => {
-  const page = codeOf(read("app/attorney/schedule/page.tsx"));
+  // DEV-001 release 6 staging fixes re-pin (P4, F12): the Hours section is
+  // drawn by hours.tsx (the draft shows in place), and adding hours is a
+  // draft change of the same action.
+  const page = codeOf(read("app/attorney/schedule/hours.tsx"));
   const forms = codeOf(read("app/attorney/schedule/forms.tsx"));
   assert.doesNotMatch(
-    page + forms,
+    codeOf(read("app/attorney/schedule/page.tsx")) + page + forms,
     /\bRuleForm\b|WeeklyHoursForm|SpecificDateForm/,
   );
   assert.equal(page.match(/<WeeklyHours rows=\{weeklyRows\} \/>/g).length, 1);
@@ -415,7 +418,7 @@ test("P11-4. schedule (DEV-001 release 4, pass 14b): weekly hours are added from
     forms.indexOf("function AddHours("),
     forms.indexOf("function TurnOff("),
   );
-  assert.ok(add.includes("useForm(addAvailabilityRule)"));
+  assert.ok(add.includes("useDraftForm(addAvailabilityRule)"));
   assert.ok(
     add.includes('<input type="hidden" name="kind" value="recurring" />'),
   );
@@ -433,7 +436,7 @@ test("P11-4. schedule (DEV-001 release 4, pass 14b): weekly hours are added from
     forms.indexOf("export function DateEditor("),
     forms.indexOf("function DateRemovals("),
   );
-  assert.ok(editor.includes("useForm(addAvailabilityRule)"));
+  assert.ok(editor.includes("useDraftForm(addAvailabilityRule)"));
   assert.ok(
     editor.includes('<input type="hidden" name="kind" value="one_time" />'),
   );

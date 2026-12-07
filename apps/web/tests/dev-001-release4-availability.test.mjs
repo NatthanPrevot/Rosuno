@@ -1000,6 +1000,7 @@ test("R4-AV-9. publishing makes the planned writes in order (sets before withdra
 const FILES = [
   "app/attorney/schedule/page.tsx",
   "app/attorney/schedule/forms.tsx",
+  "app/attorney/schedule/hours.tsx",
   "app/attorney/schedule/week/page.tsx",
   "app/attorney/offers/page.tsx",
   "app/attorney/offers/forms.tsx",
@@ -1014,10 +1015,16 @@ test("R4-AV-10. no new page or form writes an inline style or raw HTML; the mont
     // (LocalTime's own "style" prop names a text format, never a style.)
     assert.doesNotMatch(code, /\bstyle=\{|dangerouslySetInnerHTML/, file);
   }
-  const page = codeOf(read("app/attorney/schedule/page.tsx"));
+  // DEV-001 release 6 staging fixes re-pin (P4, F12): the month calendar and
+  // the date editor are drawn by hours.tsx (the draft shows in place).
+  const page = codeOf(read("app/attorney/schedule/hours.tsx"));
   const forms = codeOf(read("app/attorney/schedule/forms.tsx"));
   const labels = codeOf(read("src/presentation/schedule-labels.ts"));
-  for (const source of [page, forms]) {
+  for (const source of [
+    codeOf(read("app/attorney/schedule/page.tsx")),
+    page,
+    forms,
+  ]) {
     assert.doesNotMatch(
       source,
       /\bBlackout\b|Instant mode|server deadline|Server check|\(UTC\)|formatUtc\(/,
@@ -1040,7 +1047,7 @@ test("R4-AV-10. no new page or form writes an inline style or raw HTML; the mont
   // The date editor is the selected date's own (?date=), full width on a
   // phone (the stylesheet's one column puts it right after the calendar).
   assert.ok(page.includes('id="date-editor"'));
-  assert.ok(page.includes("<DateEditor\n                key={selected}"));
+  assert.ok(page.includes("<DateEditor\n          key={selected}"));
   const css = read("app/styles/product-attorney.css");
   assert.match(
     css,

@@ -104,10 +104,11 @@ function useForm(action: Action) {
 }
 
 // ---------------------------------------------------------------------------
-// DEV-001 release 6 staging fixes (P4, F12): the draft. The composed changes
-// (weekly hours, a weekday turned off, "Copy to Mon–Fri", a date's hours,
-// time off, moving the hours to a time zone) are computed by the server and
-// kept here, unsent, until "Publish changes" sends them as one set.
+// DEV-001 release 6 staging fixes (P4, F12): the draft. Every change in the
+// editor (weekly hours, hours added to a weekday, a weekday turned off,
+// "Copy to Mon–Fri", a date's hours, extra hours on a date, time off, a
+// single removal, moving the hours to a time zone) is computed by the server
+// and kept here, unsent, until "Publish changes" sends them as one set.
 // ---------------------------------------------------------------------------
 
 type DraftEntry = {
@@ -165,6 +166,13 @@ function useDraftForm(action: Action) {
     }
   }, [form, add]);
   return form;
+}
+
+// The draft's operations in order (the calendar shows them laid over the
+// schedule).
+export function useDraftOperations(): readonly PublishOperation[] {
+  const { entries } = useContext(DraftContext);
+  return useMemo(() => entries.flatMap((entry) => entry.operations), [entries]);
 }
 
 function DraftField() {
@@ -867,7 +875,7 @@ function ChipEditor({
   const range = useRange(chip.from, chip.until);
   const [saved, save, saving] = useDraftForm(replaceWeeklyRule);
   const [copied, copy, copying] = useDraftForm(copyToWeekdays);
-  const [removed, remove, removing] = useForm(endAvailabilityRule);
+  const [removed, remove, removing] = useDraftForm(endAvailabilityRule);
   useSettled(saved, onSettled);
   useSettled(copied, onSettled);
   useSettled(removed, onSettled);
@@ -915,6 +923,7 @@ function ChipEditor({
       </form>
       <form action={remove}>
         <input type="hidden" name="rule" value={chip.id} />
+        <DraftField />
         <FormSubmit className="link xs w-danger" disabled={busy}>
           {removing ? "Removing…" : "Remove"}
         </FormSubmit>
@@ -945,7 +954,7 @@ function AddHours({
     from,
     last === undefined ? 1020 : Math.min(from + 120, 1440),
   );
-  const [state, formAction, pending] = useForm(addAvailabilityRule);
+  const [state, formAction, pending] = useDraftForm(addAvailabilityRule);
   useSettled(state, onSettled);
   return (
     <form
@@ -959,6 +968,7 @@ function AddHours({
       <input type="hidden" name="timezone" value={zone} />
       <input type="hidden" name="effective_from" value="" />
       <input type="hidden" name="effective_until" value="" />
+      <DraftField />
       <TimeSelect
         name="start_time"
         label="Start time"
@@ -1068,7 +1078,7 @@ export function DateEditor({
   const lastEnd = plan.open[plan.open.length - 1]?.[1] ?? 1020;
   const range = useRange(first, lastEnd > first ? lastEnd : first + 480);
   const [setState, setAction, setting] = useDraftForm(setHoursOnDate);
-  const [extraState, extraAction, adding] = useForm(addAvailabilityRule);
+  const [extraState, extraAction, adding] = useDraftForm(addAvailabilityRule);
   const [offState, offAction, offing] = useDraftForm(addTimeOff);
   const from = minutesOf(range.start) ?? 0;
   const until = minutesOf(range.end) ?? 0;
@@ -1123,7 +1133,7 @@ export function DateEditor({
         <p className="xs muted">{hint}</p>
         <input type="hidden" name="date" value={date} />
         <input type="hidden" name="timezone" value={zone} />
-        {task === "extra" ? null : <DraftField />}
+        <DraftField />
         {task === "extra" ? (
           <input type="hidden" name="kind" value="one_time" />
         ) : null}
@@ -1228,7 +1238,7 @@ function DateRemovals({
 }
 
 // ---------------------------------------------------------------------------
-// Single removals (the existing actions)
+// Single removals (draft changes: the existing actions compute them)
 // ---------------------------------------------------------------------------
 
 export function EndRuleForm({
@@ -1238,10 +1248,11 @@ export function EndRuleForm({
   readonly ruleId: string;
   readonly label?: string;
 }) {
-  const [state, formAction, pending] = useForm(endAvailabilityRule);
+  const [state, formAction, pending] = useDraftForm(endAvailabilityRule);
   return (
     <form action={formAction} className="aw-rmform">
       <input type="hidden" name="rule" value={ruleId} />
+      <DraftField />
       <FormSubmit className="link xs w-danger" disabled={pending}>
         {pending ? "Removing…" : label}
       </FormSubmit>
@@ -1257,10 +1268,11 @@ export function RemoveBlackoutForm({
   readonly blackoutId: string;
   readonly label?: string;
 }) {
-  const [state, formAction, pending] = useForm(deleteBlackout);
+  const [state, formAction, pending] = useDraftForm(deleteBlackout);
   return (
     <form action={formAction} className="aw-rmform">
       <input type="hidden" name="blackout" value={blackoutId} />
+      <DraftField />
       <FormSubmit className="link xs w-danger" disabled={pending}>
         {pending ? "Removing…" : label}
       </FormSubmit>
