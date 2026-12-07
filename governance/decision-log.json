@@ -2336,13 +2336,14 @@
         "status": "pending"
       },
       "created_at": "2026-12-07T17:51:52Z",
-      "updated_at": "2026-12-07T17:51:52Z",
+      "updated_at": "2026-12-07T23:38:59Z",
       "supersedes": [],
       "impact": "Safeguards retained: forward-only migrations with register rows, the program work item and decision for traceability, and the disposable-database proofs; RLS on every new relation with owner-only rows and no API table privileges; every mutation through a security definer command with a pinned search_path, an actor check and an audit event; G-1 to G-5 and the CA-* items stay configuration, with no default or seed; counsel-gated money outcomes stay at staff review; required CI, the trusted guard and designated human approval before the owner merges. Persistent-environment operations (Staging application under the owner's delegation) and production operations still need separate owner authorization; nothing here applies or releases anything.",
       "evidence": [
         "Owner direction, 2026-12-07 (session): apply the adopted Governance Modernization v1.1 and the active DEV-001 grant to ordinary schema evolution, and implement the complete per-attorney scheduling settings, client time-zone preferences and notification preferences in this corrective work.",
         "Owner confirmation, 2026-12-07 (session): Governance Modernization v1.1 section 7.1 covers ordinary model changes within the grant's scope; no separate Physical Specification amendment is required.",
-        "Capability E activation and grant DEV-001 on the owner branch rosuno-grants (read by the trusted guard on this branch)."
+        "Capability E activation and grant DEV-001 on the owner branch rosuno-grants (read by the trusted guard on this branch).",
+        "Owner direction, 2026-12-07 (session): show the attorney's scheduling time zone to clients; the scheduling zone only, no private location (implemented by migration 20261223010000_dev_001_attorney_scheduling_zone_public)."
       ],
       "expiry": null
     }

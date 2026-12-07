@@ -4110,6 +4110,63 @@
       "depends_on": [
         "20261222050000_dev_001_p2_consultation_timing_reads_notifications"
       ]
+    },
+    {
+      "migration_id": "20261223010000_dev_001_attorney_scheduling_zone_public",
+      "migration_kind": "product",
+      "sequence": 151,
+      "artifact_path": "supabase/migrations/20261223010000_dev_001_attorney_scheduling_zone_public.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": [
+        "DEC-20261125-DEV-001-ENGINEERING-PROGRAM",
+        "DEC-20261207-DEV-001-PROGRAM-RELATIONS-AND-SCHEDULING-SYSTEM"
+      ],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Forward-only: a separately authorized corrective migration may drop and create public_attorney_profile and public_directory_card_details again without the scheduling_timezone_name column (their bodies otherwise unchanged, privileges anon and authenticated restored and comments restored).",
+      "depends_on": [
+        "20261222060000_dev_001_p2_consultation_timing_corrections"
+      ]
+    },
+    {
+      "migration_id": "20261223020000_dev_001_availability_repeated_hour_first_occurrence",
+      "migration_kind": "product",
+      "sequence": 152,
+      "artifact_path": "supabase/migrations/20261223020000_dev_001_availability_repeated_hour_first_occurrence.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Forward-only: a separately authorized corrective migration may restore the earlier bodies and comments of scheduling_expand_availability (scheduling_local_instant for the local start and end), consultation_availability_windows (its own expansion through consultation_local_instant_first) and scheduling_set_rule_windows (scheduling_local_instant), and the earlier comment of consultation_local_instant_first.",
+      "depends_on": ["20261223010000_dev_001_attorney_scheduling_zone_public"]
     }
   ]
 }
