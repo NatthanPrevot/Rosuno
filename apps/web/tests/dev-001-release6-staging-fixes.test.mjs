@@ -1321,3 +1321,19 @@ test("L1. a profile opened with no jurisdiction for an attorney listed in severa
     /preview \|\| !booking\.jurisdictionKnown \? null : \(\s*<span className="pill muted">\s*Not taking requests right now/,
   );
 });
+
+// --- L2 ----------------------------------------------------------------------
+
+test("L2. the booking panel chooses the only way to talk offered (Talk now or Schedule) and the only consultation type offered from the start, and still says why an asked-for way is not available", () => {
+  const panel = read("src/presentation/booking-panel.tsx");
+  assert.match(
+    panel,
+    /: talkNow && !schedule\s*\? "instant"\s*: schedule && !talkNow\s*\? "scheduled"\s*: "";/,
+  );
+  assert.match(
+    panel,
+    /new Set\(offers\.map\(\(offer\) => offer\.modality\)\)\.size === 1/,
+  );
+  assert.match(panel, /\? initial\.type\s*: onlyType,/);
+  assert.ok(panel.includes("{blocked !== null && tab !== initial.tab ? ("));
+});

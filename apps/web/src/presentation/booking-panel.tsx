@@ -456,12 +456,23 @@ export function BookingPanel({
         offer.durationMinutes === minutes &&
         (modality === null || offer.modality === modality),
     );
+  // DEV-001 release 6 staging fixes (L2): when only one way to talk is
+  // offered (Talk now or Schedule a time), it is chosen from the start, and
+  // when the attorney offers one consultation type, that type is.
   const firstTab: PanelTab | "" =
     initial.tab === "instant" && talkNow
       ? "instant"
       : initial.tab === "scheduled" && schedule
         ? "scheduled"
-        : "";
+        : talkNow && !schedule
+          ? "instant"
+          : schedule && !talkNow
+            ? "scheduled"
+            : "";
+  const onlyType =
+    new Set(offers.map((offer) => offer.modality)).size === 1
+      ? (offers[0]?.modality ?? null)
+      : null;
   const [tab, setTabState] = useState<PanelTab | "">(firstTab);
   const [blocked] = useState(
     initial.tab === "instant" && !talkNow
@@ -483,7 +494,7 @@ export function BookingPanel({
           (initial.length === null || offer.durationMinutes === initial.length),
       )
       ? initial.type
-      : null,
+      : onlyType,
   );
   const [day, setDay] = useState<string | null>(
     initial.date !== null && DAY_KEY.test(initial.date) ? initial.date : null,
@@ -1038,7 +1049,7 @@ export function BookingPanel({
         role="tabpanel"
         aria-labelledby={tab === "" ? undefined : `pm-tab-${tab}`}
       >
-        {blocked !== null && tab === "" ? (
+        {blocked !== null && tab !== initial.tab ? (
           <div className="pm-note rz-bp-note" role="status">
             <InfoIcon />
             <span className="l-f1">{blocked}</span>
