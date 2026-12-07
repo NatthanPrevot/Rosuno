@@ -132,7 +132,9 @@ test("R4-PE1. the editor holds the form's own values and posts the same fields t
     ),
   );
   assert.ok(
-    forms.includes('if (nameEditable) {\n          form.set("display_name", name);'),
+    forms.includes(
+      'if (nameEditable) {\n          form.set("display_name", name);',
+    ),
   );
   assert.ok(forms.includes('form.set("headline", headline);'));
   assert.ok(forms.includes('form.set("bio", bio);'));
@@ -143,7 +145,10 @@ test("R4-PE1. the editor holds the form's own values and posts the same fields t
   assert.ok(forms.includes("yearsExperience: years,"));
   assert.ok(forms.includes("interactive={false}"));
   assert.doesNotMatch(forms, /talkNowHref|scheduleHref|selectionPath/);
-  assert.doesNotMatch(forms, /style=\{|dangerouslySetInnerHTML|<img\b|createObjectURL|data:image/);
+  assert.doesNotMatch(
+    forms,
+    /style=\{|dangerouslySetInnerHTML|<img\b|createObjectURL|data:image/,
+  );
   // No internal address and no fake browser bar.
   assert.doesNotMatch(forms, /w-purl|rosuno\.com\/attorneys/);
 });

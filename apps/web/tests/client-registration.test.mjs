@@ -3598,6 +3598,10 @@ const SCHEDULE_RPCS = Object.freeze([
   "attorney_scheduling_policy",
   "attorney_set_scheduling_settings",
   "attorney_confirm_response_hours",
+  // DEV-001 release 6 staging fixes (P4, F12): the availability publish set
+  // and its preview, through the schedule adapter only.
+  "attorney_availability_impacts",
+  "attorney_publish_availability_set",
 ]);
 // MVP-001 S5: the discovery adapter calls the database's own three public
 // discovery reads, the client's attempt list, the referral function and the

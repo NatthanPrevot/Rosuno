@@ -327,7 +327,9 @@ test("R4-L5. the attorney side uses the readiness read: the dashboard's to-dos w
   // dashboard's own resolveListingReadiness) through the activation facts,
   // which word each with gapText and split them by who acts.
   assert.ok(
-    dashboard.includes("resolveListingReadiness(ATTORNEY_PROFESSIONAL_SOURCES),"),
+    dashboard.includes(
+      "resolveListingReadiness(ATTORNEY_PROFESSIONAL_SOURCES),",
+    ),
   );
   assert.ok(dashboard.includes("checklistFromReads({"));
   const facts = codeOf(read("src/presentation/activation-facts.ts"));

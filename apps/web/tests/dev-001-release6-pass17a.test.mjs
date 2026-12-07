@@ -465,7 +465,9 @@ test("P17A-3. every GET form is the shared AppForm (next/form, never prefetched,
   // DEV-001 release 6 staging fixes (P4) re-pin: the Response hours page's
   // Confirm response hours and Save booking settings (two more), and the
   // preference forms' switch and time zone Save (two more) // DEV-001
-  assert.equal(shared, 158);
+  // DEV-001 release 6 staging fixes (P4, F12) re-pin: the publish dialog's
+  // Publish changes (one more) // DEV-001
+  assert.equal(shared, 159);
   assert.doesNotMatch(
     flat(read("app/client/requests/new/page.tsx")),
     /<ChoiceForm\b|type="submit"/,

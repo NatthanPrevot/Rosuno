@@ -530,7 +530,8 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       // names it. DEV-001 release 6 staging fixes (F6): and the two
       // preferred time zone actions (twelve). DEV-001 release 6 staging
       // fixes (P4): and the booking settings and the response hours
-      // confirmation (fourteen).
+      // confirmation (fourteen). DEV-001 release 6 staging fixes (P4, F12):
+      // and the draft's preview and publication (sixteen).
       assert.ok(
         code.includes("  scope: typeof SINGLE_FACTOR_SCOPE | null = null,\n"),
       );
@@ -541,7 +542,7 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       );
       assert.equal(
         code.match(/ {4}SINGLE_FACTOR_SCOPE,\n {2}\);/g).length,
-        14,
+        16,
         file,
       );
     }
@@ -693,7 +694,9 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       // chosen or the browser's saved once (two more), through the same
       // guarded helper. DEV-001 release 6 staging fixes (P4): and the
       // booking settings and the response hours confirmation (two more).
-      "app/attorney/schedule/actions.ts": 15,
+      // DEV-001 release 6 staging fixes (P4, F12): and the draft's preview
+      // and publication as one set (two more).
+      "app/attorney/schedule/actions.ts": 17,
       // DEV-001 release 4 (pass 14b): the offers' two changes and "Publish
       // changes" (one plan of the same two writes).
       "app/attorney/offers/actions.ts": 3,

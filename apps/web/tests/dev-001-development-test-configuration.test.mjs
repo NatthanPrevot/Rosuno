@@ -140,7 +140,10 @@ test("DTC-1. the definitions are exactly the runbook's thirteen and the two pass
   assert.equal(byKey.scheduling.minimum_notice_seconds, 2700);
   assert.equal(byKey.scheduling.preparation_buffer_seconds, 300);
   assert.equal(byKey.scheduling.start_grid_minutes, 15);
-  assert.equal(byKey.scheduling.scheduled_request_response_window_seconds, 86400);
+  assert.equal(
+    byKey.scheduling.scheduled_request_response_window_seconds,
+    86400,
+  );
   assert.equal(byKey.fee.quote_validity_seconds, 87300);
   assert.deepEqual(
     byKey.notification.consultation_reminder_offsets_seconds,

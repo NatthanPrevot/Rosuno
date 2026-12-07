@@ -1174,7 +1174,13 @@ test("R4-AV-12. the Client preview is the public profile's own booking panel (Sc
     talkNow: false,
     schedule: true,
     nextOpening: "2026-12-03T14:00:00.000Z",
-    initial: { tab: "scheduled", length: null, type: null, date: null, slot: null },
+    initial: {
+      tab: "scheduled",
+      length: null,
+      type: null,
+      date: null,
+      slot: null,
+    },
     syncAddress: false,
   };
   const preview = renderToStaticMarkup(

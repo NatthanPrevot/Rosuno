@@ -30,7 +30,10 @@ import {
   END_SESSION_OUTCOMES,
   INSTANT_OUTCOMES,
   MAX_BLACKOUTS,
+  MAX_PUBLISH_OPERATIONS,
   MAX_RULES,
+  PUBLISH_SET_OUTCOMES,
+  type PublishOperation,
   REMOVE_BLACKOUT_OUTCOMES,
   RULE_COLUMNS,
   SCHEDULING_SETTINGS_OUTCOMES,
@@ -310,6 +313,17 @@ export function createAttorneyScheduleReads(
           observedRead("attorney_scheduling_policy", deadlineMs, () =>
             client.rpc("attorney_scheduling_policy"),
           ),
+        // DEV-001 release 6 staging fixes (P4, F12): the publish preview.
+        availabilityImpacts: async (operations: readonly PublishOperation[]) =>
+          Array.isArray(operations) &&
+          operations.length >= 1 &&
+          operations.length <= MAX_PUBLISH_OPERATIONS
+            ? observedRead("attorney_availability_impacts", deadlineMs, () =>
+                client.rpc("attorney_availability_impacts", {
+                  p_changes: operations,
+                }),
+              )
+            : UNREADABLE_ROWS,
       },
       deadlineMs,
     );
@@ -435,6 +449,17 @@ export function createAttorneyScheduleWrites(
               p_spans: spans,
             }),
           (result) => textAnswerOf(result, CONFIRM_HOURS_OUTCOMES),
+        ),
+      // DEV-001 release 6 staging fixes (P4, F12): the set in one call.
+      publishSet: (operations: readonly PublishOperation[]) =>
+        observedWrite(
+          "attorney_publish_availability_set",
+          deadlineMs,
+          () =>
+            client.rpc("attorney_publish_availability_set", {
+              p_changes: operations,
+            }),
+          (result) => rowAnswerOf(result, PUBLISH_SET_OUTCOMES, "refusal"),
         ),
     } satisfies AttorneyScheduleWrites);
   };

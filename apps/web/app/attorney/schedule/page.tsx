@@ -115,6 +115,7 @@ import {
   ResponseHoursForm,
   WeeklyHours,
   ZoneClock,
+  PublishBar,
   ZonePicker,
   ZoneProvider,
   type WeeklyRow,
@@ -1146,6 +1147,7 @@ export default async function AttorneySchedulePage({
                 extras={extras}
               />
             </aside>
+            <PublishBar />
             <section
               className="w-box w-card2 aw-weekly"
               aria-labelledby="weekly-title"

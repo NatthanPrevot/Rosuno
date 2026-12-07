@@ -622,8 +622,7 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
       // DEV-001 release 6 staging fixes (L5) re-pin: with its query values.
       code.indexOf(
         'await requireSteppedUp("staff", "/staff/finance/fees", null, searchParams);',
-      ) >
-        code.indexOf("await connection();"),
+      ) > code.indexOf("await connection();"),
       file,
     );
     assert.doesNotMatch(code, FORBIDDEN_IN_PAGES, file);

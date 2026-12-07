@@ -25,11 +25,14 @@ import {
   createTimeOff,
   deactivateAvailabilityRule,
   moveScheduleZone,
+  previewAvailabilityImpacts,
+  publishAvailability,
   removeBlackout,
   replaceWeeklyHours,
   saveSchedulingSettings,
   setDateHours,
   switchInstantMode,
+  type ImpactsState,
   type ScheduleActionState,
 } from "../../../src/application/attorney-schedule.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
@@ -224,6 +227,29 @@ export async function confirmOwnResponseHours(
 ): Promise<ScheduleActionState> {
   return gated(
     () => confirmResponseHours(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
+}
+
+// DEV-001 release 6 staging fixes (P4, F12): the draft's overlaps (a read)
+// and its publication as one set (account preparation, as the weekly hours
+// are).
+export async function previewChanges(
+  _previous: ImpactsState | Refusal,
+  formData: FormData,
+): Promise<ImpactsState | Refusal> {
+  return gated(
+    () => previewAvailabilityImpacts(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
+}
+
+export async function publishChanges(
+  _previous: ScheduleActionState,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  return gated(
+    () => publishAvailability(ATTORNEY_SCHEDULE_SOURCES, formData),
     SINGLE_FACTOR_SCOPE,
   );
 }

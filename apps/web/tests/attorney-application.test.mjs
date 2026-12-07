@@ -2952,9 +2952,7 @@ function assertFrame(html, title, name, stepped = false) {
     name,
   );
   assert.ok(
-    textOf(html).startsWith(
-      stepped ? `${title} ${STEPS_TEXT} ` : `${title} `,
-    ),
+    textOf(html).startsWith(stepped ? `${title} ${STEPS_TEXT} ` : `${title} `),
     name,
   );
   // No applicant navigation before an application exists.

@@ -854,3 +854,260 @@ test("P4-14. the delivery job sends a reminder with its lead time to the consult
   assert.deepEqual(unreadable.sent, []);
   assert.deepEqual(unreadable.attempts, []);
 });
+
+// --- P4 step 7: the availability publish set (F12) ---------------------------
+
+const P4_ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const P4_SUBJECT = "6f1c2d3e-4a5b-4c6d-8e7f-901234567890";
+const P4_NOW = Date.parse("2026-12-02T15:15:00Z");
+
+function p4World({ publish = null, impacts = null } = {}) {
+  const calls = [];
+  const rule = {
+    id: P4_ID(701),
+    rule_kind: "recurring",
+    timezone_name: "America/New_York",
+    weekday: 3,
+    specific_date: null,
+    local_start_time: "09:00:00",
+    local_end_time: "17:00:00",
+    effective_from: "2026-11-01",
+    effective_until: null,
+    created_at: "2026-11-01T00:00:00Z",
+  };
+  const sources = Object.freeze({
+    session: { currentSubject: async () => P4_SUBJECT },
+    attorney: {
+      contextsOf: async () => ["attorney"],
+      principalOf: async () => ({ contexts: ["attorney"], stage: "approved" }),
+    },
+    reads: async () => ({
+      calendar: async () => ({ kind: "rows", rows: [] }),
+      activeRules: async () => ({ kind: "rows", rows: [rule] }),
+      blackoutsEndingAfter: async () => ({ kind: "rows", rows: [] }),
+      instantStatus: async () => ({ kind: "rows", rows: [] }),
+      ...(impacts === null
+        ? {}
+        : {
+            availabilityImpacts: async (operations) => {
+              calls.push(["impacts", operations]);
+              return { kind: "rows", rows: impacts };
+            },
+          }),
+    }),
+    writes: async () => ({
+      createRule: async (input) => {
+        calls.push(["createRule", input]);
+        return { kind: "answer", outcome: "created", value: P4_ID(999) };
+      },
+      deactivateRule: async (id) => {
+        calls.push(["deactivateRule", id]);
+        return { kind: "answer", outcome: "deactivated", value: null };
+      },
+      createBlackout: async (input) => {
+        calls.push(["createBlackout", input]);
+        return { kind: "answer", outcome: "created", value: P4_ID(998) };
+      },
+      removeBlackout: async () => ({
+        kind: "answer",
+        outcome: "removed",
+        value: null,
+      }),
+      setInstant: async () => ({ kind: "unreadable" }),
+      touchSession: async () => ({ kind: "unreadable" }),
+      ...(publish === null
+        ? {}
+        : {
+            publishSet: async (operations) => {
+              calls.push(["publishSet", operations]);
+              return publish;
+            },
+          }),
+    }),
+    clock: () => P4_NOW,
+  });
+  return { sources, calls };
+}
+
+const p4Form = (entries) => {
+  const data = new FormData();
+  for (const [key, value] of Object.entries(entries)) {
+    data.append(key, value);
+  }
+  return data;
+};
+
+test("P4-15. a composed change is one set when the port offers it (all or nothing: a refusal is the refused change's own answer, never 'partly_saved'); as a draft it is computed and returned, nothing sent", async () => {
+  const { replaceWeeklyHours } =
+    await import("../src/application/attorney-schedule.ts");
+  const fields = {
+    rule: P4_ID(701),
+    weekday: "3",
+    timezone: "America/New_York",
+    start_time: "10:00",
+    end_time: "14:30",
+  };
+  const applied = p4World({
+    publish: { kind: "answer", outcome: "applied", value: null },
+  });
+  assert.deepEqual(await replaceWeeklyHours(applied.sources, p4Form(fields)), {
+    status: "outcome",
+    outcome: "hours_saved",
+  });
+  assert.deepEqual(
+    applied.calls.map(([name]) => name),
+    ["publishSet"],
+  );
+  assert.deepEqual(applied.calls[0][1], [
+    {
+      op: "add_rule",
+      rule_kind: "recurring",
+      timezone_name: "America/New_York",
+      weekday: 3,
+      specific_date: null,
+      local_start_time: "10:00",
+      local_end_time: "14:30",
+      effective_from: "2026-12-02",
+      effective_until: null,
+    },
+    { op: "end_rule", rule_id: P4_ID(701) },
+  ]);
+  const refused = p4World({
+    publish: { kind: "answer", outcome: "refused", value: "1:not_found" },
+  });
+  assert.deepEqual(await replaceWeeklyHours(refused.sources, p4Form(fields)), {
+    status: "outcome",
+    outcome: "not_found",
+  });
+  const limited = p4World({
+    publish: { kind: "answer", outcome: "refused", value: "0:rate_limited" },
+  });
+  assert.deepEqual(await replaceWeeklyHours(limited.sources, p4Form(fields)), {
+    status: "outcome",
+    outcome: "rate_limited",
+  });
+  const garbled = p4World({
+    publish: { kind: "answer", outcome: "refused", value: "9:not_found" },
+  });
+  assert.equal(
+    (await replaceWeeklyHours(garbled.sources, p4Form(fields))).status,
+    "unconfirmed",
+  );
+  const draft = p4World({
+    publish: { kind: "answer", outcome: "applied", value: null },
+  });
+  const kept = await replaceWeeklyHours(
+    draft.sources,
+    p4Form({ ...fields, draft: "on" }),
+  );
+  assert.equal(kept.status, "draft");
+  assert.equal(kept.outcome, "hours_saved");
+  assert.equal(kept.operations.length, 2);
+  assert.deepEqual(
+    draft.calls.filter(([name]) => name !== "activeRules"),
+    [],
+  );
+});
+
+test("P4-16. the submitted draft is read strictly (exact keys and shapes, 1 to 100 operations) before one publish call; the preview reads the overlaps strictly with no client name; the dialog's words are the reference's", async () => {
+  const {
+    previewAvailabilityImpacts,
+    publishAvailability,
+    publishOperationsOf,
+  } = await import("../src/application/attorney-schedule.ts");
+  const {
+    DRAFT_CHANGE_LABELS,
+    impactLineText,
+    PUBLISH_DIALOG_TITLE,
+    PUBLISH_NEVER_MOVED,
+    unpublishedBadgeText,
+  } = await import("../src/presentation/schedule-labels.ts");
+  const good = [
+    { op: "end_rule", rule_id: P4_ID(701) },
+    {
+      op: "add_blackout",
+      starts_at: "2026-12-10T10:00:00.000Z",
+      ends_at: "2026-12-10T12:00:00.000Z",
+      reason_code: null,
+    },
+    { op: "remove_blackout", blackout_id: P4_ID(702) },
+    { op: "set_zone", timezone_name: "Europe/Paris" },
+  ];
+  const ops = (value) =>
+    publishOperationsOf(p4Form({ operations: JSON.stringify(value) }));
+  assert.deepEqual(ops(good), good);
+  for (const bad of [
+    [],
+    [{ op: "end_rule", rule_id: "x" }],
+    [{ op: "end_rule", rule_id: P4_ID(1), extra: 1 }],
+    [{ op: "drop_table" }],
+    [{ ...good[1], reason_code: "x" }],
+    [{ ...good[1], starts_at: "tomorrow" }],
+    [{ op: "set_zone", timezone_name: "Not/AZone" }],
+    Array.from({ length: 101 }, () => good[0]),
+    { op: "end_rule", rule_id: P4_ID(1) },
+  ]) {
+    assert.equal(ops(bad), null, JSON.stringify(bad).slice(0, 80));
+  }
+  assert.equal(publishOperationsOf(p4Form({ operations: "{" })), null);
+  const world = p4World({
+    publish: { kind: "answer", outcome: "applied", value: null },
+    impacts: [
+      {
+        kind: "booking",
+        starts_at: "2026-12-09T15:00:00+00:00",
+        client_first_name: null,
+      },
+    ],
+  });
+  const body = p4Form({ operations: JSON.stringify(good) });
+  assert.deepEqual(await publishAvailability(world.sources, body), {
+    status: "outcome",
+    outcome: "changes_published",
+  });
+  assert.deepEqual(
+    world.calls.filter(([name]) => name === "publishSet"),
+    [["publishSet", good]],
+  );
+  assert.deepEqual(await previewAvailabilityImpacts(world.sources, body), {
+    status: "impacts",
+    impacts: [{ kind: "booking", startsAt: "2026-12-09T15:00:00+00:00" }],
+  });
+  const named = p4World({
+    impacts: [
+      {
+        kind: "booking",
+        starts_at: "2026-12-09T15:00:00+00:00",
+        client_first_name: "Synthetic",
+      },
+    ],
+  });
+  assert.equal(
+    (await previewAvailabilityImpacts(named.sources, body)).status,
+    "unavailable",
+  );
+  assert.equal(
+    (await publishAvailability(world.sources, p4Form({ operations: "[]" })))
+      .status,
+    "invalid",
+  );
+  assert.equal(unpublishedBadgeText(1), "1 unpublished change");
+  assert.equal(unpublishedBadgeText(3), "3 unpublished changes");
+  assert.equal(
+    PUBLISH_DIALOG_TITLE,
+    "Publish availability changes? They apply to new requests.",
+  );
+  assert.equal(
+    PUBLISH_NEVER_MOVED,
+    "Existing consultations and held requests are never cancelled or moved by these changes.",
+  );
+  assert.equal(
+    impactLineText("booking", "Wed, Dec 9, 10:00 AM"),
+    "A client · Wed, Dec 9, 10:00 AM falls outside the new hours — it stays booked.",
+  );
+  assert.equal(
+    impactLineText("held_request", "Wed, Dec 9, 10:00 AM"),
+    "A client · Wed, Dec 9, 10:00 AM is a request waiting for your answer — you won’t be able to accept it.",
+  );
+  assert.equal(DRAFT_CHANGE_LABELS.hours_saved, "Change weekly hours");
+});

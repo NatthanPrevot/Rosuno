@@ -2641,12 +2641,15 @@ test("32. recovery adds exactly two routes, no route handler, and leaves signup 
     ],
   );
   // DEV-001 release 6 (pass 17b) re-pin.
-  assert.deepEqual(importsOf(read("app/(public)/attorneys/[attorney]/starts/route.ts")), [
-    // DEV-001 release 6 (pass 17b2) re-pin: one directory deeper.
-    "../../../../../src/application/discovery.ts",
-    "../../../../../src/infrastructure/discovery/discovery-adapter.ts",
-    "../../../../../src/infrastructure/observability/request-log.ts",
-  ]);
+  assert.deepEqual(
+    importsOf(read("app/(public)/attorneys/[attorney]/starts/route.ts")),
+    [
+      // DEV-001 release 6 (pass 17b2) re-pin: one directory deeper.
+      "../../../../../src/application/discovery.ts",
+      "../../../../../src/infrastructure/discovery/discovery-adapter.ts",
+      "../../../../../src/infrastructure/observability/request-log.ts",
+    ],
+  );
   // DEV-001 release 5, pass 16c.
   assert.deepEqual(
     importsOf(

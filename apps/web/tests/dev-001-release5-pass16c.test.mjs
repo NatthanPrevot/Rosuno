@@ -950,7 +950,9 @@ test("P16C-9. 'Record verification evidence' and 'Add a discipline record' are e
   // one "Not available yet" note (automated and AI-assisted checks) stays
   // once in "Other checks", whether findings are open or not.
   assert.equal(record.match(/<NotAvailableYet\b/g).length, 1);
-  assert.ok(record.includes('what={["Run an automated check", "Use AI assistance"]}'));
+  assert.ok(
+    record.includes('what={["Run an automated check", "Use AI assistance"]}'),
+  );
 });
 
 // ---------------------------------------------------------------------------

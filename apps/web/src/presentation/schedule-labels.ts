@@ -177,7 +177,45 @@ export const OUTCOME_MESSAGES: Readonly<
     title: "Response hours confirmed",
     body: "Clients can request only times you can answer in time.",
   },
+  // DEV-001 release 6 staging fixes (P4, F12).
+  changes_published: {
+    tone: "success",
+    title: "Changes published",
+    body: "They apply to new requests. Existing consultations and held requests are never cancelled or moved by these changes.",
+  },
 });
+
+// DEV-001 release 6 staging fixes (P4, F12; ATT publish dialog): the draft's
+// change list, one line per composed change kept as a draft.
+export const DRAFT_CHANGE_LABELS: Readonly<Record<string, string>> =
+  Object.freeze({
+    hours_saved: "Change weekly hours",
+    hours_copied: "Copy hours to Monday–Friday",
+    day_closed: "Turn off a day of the week",
+    date_hours_set: "Set hours on a date",
+    time_off_added: "Add time off",
+    zone_changed: "Move your hours to your time zone",
+  });
+
+export function unpublishedBadgeText(count: number): string {
+  return `${count} unpublished change${count === 1 ? "" : "s"}`;
+}
+
+export const PUBLISH_DIALOG_TITLE =
+  "Publish availability changes? They apply to new requests.";
+export const PUBLISH_NEVER_MOVED =
+  "Existing consultations and held requests are never cancelled or moved by these changes.";
+
+// One overlap line of the publish dialog ("{client}" is "A client": no
+// attorney read shows a client's name).
+export function impactLineText(
+  kind: "booking" | "held_request",
+  when: string,
+): string {
+  return kind === "booking"
+    ? `A client · ${when} falls outside the new hours — it stays booked.`
+    : `A client · ${when} is a request waiting for your answer — you won’t be able to accept it.`;
+}
 
 // DEV-001 release 6 staging fixes (P4; the design's Talk Now switch, ATT
 // CD-C1…C3): why Talk Now is paused while it is on, from the derived state,

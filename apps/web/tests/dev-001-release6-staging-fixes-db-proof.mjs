@@ -229,6 +229,14 @@ const P4_MIGRATIONS = Object.freeze([
     sha256: "dc93f5699521b3b6196f586babedd742568dfe4b59aaad6fcff0da4c68c7da83",
     sequence: 142,
   },
+  {
+    key: "publish",
+    id: "MIG-P4-7",
+    what: "the availability publish set",
+    file: "20261221070000_dev_001_p4_availability_publish_set.sql",
+    sha256: "61078fae660d2d740f8ab829f9d978c271eebe43a056da368081a87fd416df63",
+    sequence: 143,
+  },
 ]);
 const BOOKING_DB = "rosuno_dev001_release6_staging_fixes_booking";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
@@ -6401,6 +6409,263 @@ async function p4NoticeChecks() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// P4 step 7 (20261221070000): the availability publish set and its preview.
+// ---------------------------------------------------------------------------
+
+const publishOf = (attorney, changes) =>
+  asCorrAttorney(
+    attorney,
+    `select outcome || '|' || coalesce(replace(refusal, ':', '|'), '|') from public.attorney_publish_availability_set(${lit(changes)}::jsonb);`,
+  );
+
+const impactsOf = (attorney, changes) =>
+  JSON.parse(
+    asCorrAttorney(
+      attorney,
+      `select coalesce(json_agg(json_build_object('kind', kind, 'starts_at', starts_at, 'name', client_first_name) order by starts_at, kind), '[]'::json)::text from public.attorney_availability_impacts(${lit(changes)}::jsonb);`,
+    ),
+  );
+
+const rulesOf = (attorney) =>
+  B(
+    `select coalesce(string_agg(id::text, ',' order by weekday, id), '') from public.availability_rules where attorney_id = '${attorney.profile}' and active;`,
+  )
+    .split(",")
+    .filter(Boolean);
+
+async function p4PublishChecks() {
+  const jurisdiction = corrJurisdiction("SYN_P4_PUB", {});
+  const future = (days) =>
+    new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+  await check(
+    "PUB-P4-1 a publish set applies every operation in order through the single commands (their audit events) under one audit event availability.publish_set naming each operation",
+    () => {
+      const attorney = corrAttorney("Publish Attorney One", [jurisdiction]);
+      const before = rulesOf(attorney);
+      const set = [
+        {
+          op: "add_rule",
+          rule_kind: "one_time",
+          timezone_name: "America/New_York",
+          specific_date: future(20),
+          local_start_time: "09:15",
+          local_end_time: "10:45",
+        },
+        { op: "end_rule", rule_id: before[0] },
+        {
+          op: "add_blackout",
+          starts_at: `${future(30)}T10:00:00Z`,
+          ends_at: `${future(30)}T12:00:00Z`,
+          reason_code: null,
+        },
+        { op: "set_zone", timezone_name: "Europe/Paris" },
+      ];
+      assert.equal(publishOf(attorney, set), "applied||");
+      const after = rulesOf(attorney);
+      assert.equal(after.length, before.length);
+      assert.equal(after.includes(before[0]), false);
+      assert.equal(
+        B(
+          `select count(*) from public.blackouts where attorney_id = '${attorney.profile}';`,
+        ),
+        "1",
+      );
+      assert.equal(
+        B(
+          `select timezone_name from public.attorney_time_zones where attorney_id = '${attorney.profile}';`,
+        ),
+        "Europe/Paris",
+      );
+      const audits = auditsOf(attorney.profile, "availability.publish_set");
+      assert.equal(audits.length, 1);
+      assert.deepEqual(
+        audits[0].after.operations.map((o) => [o.index, o.op]),
+        [
+          [0, "add_rule"],
+          [1, "end_rule"],
+          [2, "add_blackout"],
+          [3, "set_zone"],
+        ],
+      );
+      assert.equal(audits[0].after.operations[1].id, before[0]);
+      assert.equal(
+        auditsOf(before[0], "availability_rule.deactivated").length,
+        1,
+      );
+      return { operations: audits[0].after.operations.length };
+    },
+  );
+  await check(
+    "PUB-P4-2 a set whose fifth operation is refused applies nothing (refused, its index and the command's outcome); a malformed operation is refused as invalid; an empty, oversized or non-array set is invalid; a client is denied and anon cannot call it",
+    () => {
+      const attorney = corrAttorney("Publish Attorney Two", [jurisdiction]);
+      const rules = rulesOf(attorney);
+      const audits = () =>
+        B(
+          `select count(*) from public.audit_events where actor_user_id = '${attorney.user}' and action_code in ('availability_rule.created', 'availability_rule.deactivated', 'blackout.created', 'availability.publish_set', 'attorney_time_zone.set');`,
+        );
+      const quiet = audits();
+      const blackout = {
+        op: "add_blackout",
+        starts_at: `${future(10)}T10:00:00Z`,
+        ends_at: `${future(10)}T11:00:00Z`,
+        reason_code: null,
+      };
+      assert.equal(
+        publishOf(attorney, [
+          { op: "end_rule", rule_id: rules[0] },
+          { op: "end_rule", rule_id: rules[1] },
+          blackout,
+          { op: "set_zone", timezone_name: "Asia/Tokyo" },
+          { op: "remove_blackout", blackout_id: uid() },
+        ]),
+        "refused|4|not_found",
+      );
+      assert.deepEqual(rulesOf(attorney), rules);
+      assert.equal(
+        B(
+          `select count(*) from public.blackouts where attorney_id = '${attorney.profile}';`,
+        ) +
+          "|" +
+          B(
+            `select count(*) from public.attorney_time_zones where attorney_id = '${attorney.profile}';`,
+          ),
+        "0|0",
+      );
+      assert.equal(audits(), quiet);
+      assert.equal(
+        publishOf(attorney, [{ op: "add_rule", weekday: "x" }]),
+        "refused|0|invalid",
+      );
+      assert.equal(
+        publishOf(attorney, [blackout, { op: "unknown" }]),
+        "refused|1|invalid",
+      );
+      assert.equal(
+        publishOf(attorney, [blackout, { op: "end_rule", rule_id: "x" }]),
+        "refused|1|invalid",
+      );
+      assert.equal(publishOf(attorney, []), "invalid||");
+      assert.equal(publishOf(attorney, { op: "set_zone" }), "invalid||");
+      assert.equal(
+        publishOf(
+          attorney,
+          Array.from({ length: 101 }, () => blackout),
+        ),
+        "invalid||",
+      );
+      assert.equal(audits(), quiet);
+      const client = bookingClient(booking.area);
+      assert.equal(
+        asCorrClient(
+          client,
+          `select outcome from public.attorney_publish_availability_set(${lit([blackout])}::jsonb);`,
+        ),
+        "denied",
+      );
+      assert.equal(
+        as(
+          "anon",
+          null,
+          `select outcome from public.attorney_publish_availability_set(${lit([blackout])}::jsonb);`,
+          { db: BOOKING_DB },
+        ),
+        "ERROR 42501",
+      );
+      return { refused: 4 };
+    },
+  );
+  await check(
+    "PUB-P4-3 the preview lists the attorney's own confirmed Bookings and held Requests awaiting the attorney that the set would newly place outside the hours or inside time off (no client name), nothing for a set that leaves them covered, and nothing for anyone else",
+    () => {
+      const attorney = corrAttorney("Publish Attorney Three", [jurisdiction]);
+      const slot = corrSlot(60 * 24 * 3);
+      const booked = corrBooking(attorney, jurisdiction, slot);
+      const heldSlot = plus(slot, 120);
+      const held = corrRequest(attorney, jurisdiction, "scheduled", {
+        slot: heldSlot,
+      });
+      corrAuthorize(held);
+      assert.equal(corrRow(held.id).state, "awaiting_attorney");
+      const all = rulesOf(attorney).map((id) => ({
+        op: "end_rule",
+        rule_id: id,
+      }));
+      const listed = impactsOf(attorney, all);
+      assert.deepEqual(
+        listed.map((i) => [i.kind, Date.parse(i.starts_at), i.name]),
+        [
+          ["booking", Date.parse(slot), null],
+          ["held_request", Date.parse(heldSlot), null],
+        ],
+      );
+      // Ending every rule but adding back an all-day rule on each date keeps
+      // both covered.
+      const dayRule = (at) => ({
+        op: "add_rule",
+        rule_kind: "one_time",
+        timezone_name: "UTC",
+        specific_date: at.slice(0, 10),
+        local_start_time: "00:00",
+        local_end_time: "24:00",
+      });
+      assert.deepEqual(
+        impactsOf(attorney, [...all, dayRule(slot), dayRule(heldSlot)]),
+        [],
+      );
+      assert.deepEqual(
+        impactsOf(attorney, [
+          {
+            op: "add_blackout",
+            starts_at: plus(slot, -5),
+            ends_at: plus(slot, 5),
+            reason_code: null,
+          },
+        ]).map((i) => i.kind),
+        ["booking"],
+      );
+      assert.deepEqual(
+        impactsOf(attorney, [{ op: "set_zone", timezone_name: "UTC" }]),
+        [],
+      );
+      assert.deepEqual(
+        impactsOf(attorney, [{ op: "end_rule", rule_id: "x" }]),
+        [],
+      );
+      const other = corrAttorney("Publish Attorney Four", [jurisdiction]);
+      assert.deepEqual(impactsOf(other, all), []);
+      assert.equal(
+        asCorrClient(
+          booked.client,
+          `select count(*) from public.attorney_availability_impacts(${lit(all)}::jsonb);`,
+        ),
+        "0",
+      );
+      return { listed: listed.length };
+    },
+  );
+  await check(
+    "PUB-P4-4 privileges: the publish set and the preview are executable by authenticated only, the set's window helper by no API role",
+    () => {
+      for (const [signature, roles] of [
+        ["attorney_publish_availability_set(jsonb)", "authenticated"],
+        ["attorney_availability_impacts(jsonb)", "authenticated"],
+        ["scheduling_set_rule_windows(jsonb,date,date)", ""],
+      ]) {
+        assert.equal(
+          B(
+            `select coalesce(string_agg(r, ',' order by r), '') from unnest(array['anon','authenticated','service_role']) as r where has_function_privilege(r, 'public.${signature}', 'execute');`,
+          ),
+          roles,
+          signature,
+        );
+      }
+      return { functions: 3 };
+    },
+  );
+}
+
 async function main() {
   try {
     startCluster();
@@ -6426,6 +6691,7 @@ async function main() {
     await p4FitChecks();
     await p4ModelSChecks();
     await p4NoticeChecks();
+    await p4PublishChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;

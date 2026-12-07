@@ -796,7 +796,9 @@ test("P18B-5c. the Model S previews: the Review's latest deadline for the chosen
       "resolveRequestResponsePreview(REQUEST_SOURCES, record.id)",
     ),
   );
-  assert.ok(status.includes("and we ask your bank to release the payment hold"));
+  assert.ok(
+    status.includes("and we ask your bank to release the payment hold"),
+  );
 });
 
 // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC items 1 and 5): the

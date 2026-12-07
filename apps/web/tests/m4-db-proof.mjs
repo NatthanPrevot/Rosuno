@@ -1523,6 +1523,11 @@ function probes() {
           // DEV-001 pass 11 (20261208030000): the attorney's own application
           // history (authenticated, aal2), stable, which writes nothing.
           "attorney_application_history:s",
+          // DEV-001 release 6 staging fixes, P4 (20261221070000): the attorney's
+          // availability publish set (authenticated), which writes only through the
+          // single availability commands, and its preview (authenticated), stable,
+          // which writes nothing; no M4 relation.
+          "attorney_availability_impacts:s",
           "attorney_change_practice_area_request:v",
           // MVP-001 S11 pass 2B (20261127170000): the participants' own
           // workspace reads (authenticated; the attorney reads at aal2), which
@@ -1593,6 +1598,11 @@ function probes() {
           "attorney_profile_photo_content:v",
           "attorney_profile_photo_requirements:s",
           "attorney_profile_photo_status:s",
+          // DEV-001 release 6 staging fixes, P4 (20261221070000): the attorney's
+          // availability publish set (authenticated), which writes only through the
+          // single availability commands, and its preview (authenticated), stable,
+          // which writes nothing; no M4 relation.
+          "attorney_publish_availability_set:v",
           // MVP-001 S11 pass 2 (20261127110000): the rejoin detection triggers,
           // which write only Reconciliation Exceptions and audit events; no M4
           // relation.

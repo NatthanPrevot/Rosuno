@@ -501,11 +501,9 @@ test("S2-A5. the return destination is one of two fixed workspaces chosen among 
   // is returned to as it was asked for.
   assert.equal(stepUpTargetOf("/attorney?x=1", "attorney"), "/attorney?x=1");
   assert.equal(
-    stepUpDestinationOf(
-      ["/attorney/schedule?section=preview"],
+    stepUpDestinationOf(["/attorney/schedule?section=preview"], "attorney", [
       "attorney",
-      ["attorney"],
-    ),
+    ]),
     "/attorney/schedule?section=preview",
   );
   assert.equal(
