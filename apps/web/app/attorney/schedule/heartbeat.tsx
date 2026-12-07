@@ -68,7 +68,7 @@ export function describeHeartbeat(
         text: `On until ${zonedText(
           state.instant.expiresAt ?? "",
           "time",
-        )} · renews while this tab stays connected.`,
+        )} · renews while a signed-in Rosuno workspace stays connected.`,
         signIn: false,
       };
     case "no-session":

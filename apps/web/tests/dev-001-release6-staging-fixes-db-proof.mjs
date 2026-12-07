@@ -86,6 +86,11 @@ const TYPED = "20261220040000_dev_001_matter_job_claim_of_type.sql";
 const TYPED_SHA256 =
   "28fb1bd703a2eb6b73a382edc8521d889f4fe676860cdbd44ac24b2f4e72e9e1";
 const TYPED_SEQUENCE = 126;
+// Talk Now as one attorney-level state.
+const TALK = "20261220050000_dev_001_attorney_level_talk_now.sql";
+const TALK_SHA256 =
+  "9ac70a92cb1054525f0356a349658a277c206304cdbd245699adec7a5cf9c0ef";
+const TALK_SEQUENCE = 127;
 const BOOKING_DB = "rosuno_dev001_release6_staging_fixes_booking";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
 const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
@@ -201,12 +206,12 @@ function lit(value) {
   return `'${text.replaceAll("'", "''")}'`;
 }
 
-function sessionLines(role, sub, { aal = "aal1" } = {}) {
+function sessionLines(role, sub, { aal = "aal1", claims = {} } = {}) {
   const lines = [`set local role ${role};`];
   if (sub !== null) {
     lines.push(
       `select set_config('request.jwt.claim.sub', ${lit(sub)}, true) is not null;`,
-      `select set_config('request.jwt.claims', ${lit(JSON.stringify({ sub, role, aal }))}, true) is not null;`,
+      `select set_config('request.jwt.claims', ${lit(JSON.stringify({ sub, role, aal, ...claims }))}, true) is not null;`,
     );
   }
   return lines;
@@ -1002,6 +1007,9 @@ function seedBooking() {
      insert into public.attorney_consultation_offers (attorney_id, modality, duration_minutes, listed_price_minor, currency_code) values ('${profile}', 'synthetic_video', 30, 5000, 'XTS');`,
   );
   booking.attorney = profile;
+  // Talk Now: the attorney's account and the session that turned it on.
+  booking.attorneyAccount = account;
+  booking.sessionA = session;
 }
 
 function bookingReferral(client, jurisdiction, requestPath) {
@@ -1079,7 +1087,24 @@ function migrateBooking(files, own) {
   };
   booking.notices = applyFile(DEADLINE, BOOKING_DB);
   for (const file of files.slice(files.indexOf(DEADLINE) + 1)) {
+    if (file === TALK) {
+      // The attorney signed in a second time (session B); Talk Now was
+      // turned on in session A.
+      booking.sessionB = uid();
+      B(
+        `insert into public.application_sessions (id, user_id, auth_session_reference, started_at, expires_at) values ('${booking.sessionB}', '${booking.attorneyAccount.user}', '${sha256(booking.sessionB)}', now() - interval '10 minutes', now() + interval '3 hours');`,
+      );
+      booking.talkBefore = talkStatus(booking.sessionB);
+      booking.presenceBefore = presence();
+    }
     const notices = applyFile(file, BOOKING_DB);
+    if (file === TALK) {
+      booking.talk = {
+        notices,
+        registration: checkLaterRegistration(files, TALK, TALK_SEQUENCE),
+        sha256: sha256(fs.readFileSync(path.join(MIGRATIONS, TALK))),
+      };
+    }
     if (file === TYPED) {
       booking.typed = {
         notices,
@@ -1616,6 +1641,191 @@ async function typedClaimChecks() {
   );
 }
 
+// --- Talk Now as one attorney-level state ------------------------------------
+
+// The attorney's request in one of their sessions (aal2, that provider
+// session's session_id and exp claims).
+function asAttorney(session, statement, commit = false) {
+  return as("authenticated", booking.attorneyAccount.auth, statement, {
+    db: BOOKING_DB,
+    aal: "aal2",
+    claims: {
+      session_id: session,
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    },
+    commit,
+  });
+}
+
+function talkStatus(session) {
+  return JSON.parse(
+    asAttorney(
+      session,
+      "select coalesce((select row_to_json(x)::text from public.attorney_instant_status() as x), 'null');",
+    ),
+  );
+}
+
+const presence = () =>
+  B(
+    `select observed::text || '|' || reason from public.scheduling_presence('${booking.attorney}');`,
+  );
+
+// The owner moves an intent's lease (triggers bypassed: the integrity trigger
+// lets an expiry only move forward) to simulate time passing.
+function leaseIn(session, seconds) {
+  B(
+    `set session_replication_role = replica;
+     update public.instant_availability_intents set expires_at = clock_timestamp() + make_interval(secs => ${seconds}) where application_session_id = '${session}';
+     set session_replication_role = origin;`,
+  );
+}
+
+const leaseOf = (session) =>
+  Number(
+    B(
+      `select extract(epoch from expires_at - clock_timestamp())::integer from public.instant_availability_intents where application_session_id = '${session}';`,
+    ),
+  );
+
+async function talkChecks() {
+  await check(
+    "MIG-5 the attorney-level Talk Now migration follows migration 126, its bytes are the pinned bytes, it is registered (sequence 127, depending on 126, the Program work item and decision, a valid lifecycle) and it applies without notices",
+    () => {
+      assert.ok(booking.talk, `${TALK} was applied`);
+      assert.equal(booking.talk.sha256, TALK_SHA256);
+      assert.equal(booking.talk.registration.sequence, TALK_SEQUENCE);
+      assert.deepEqual(booking.talk.notices, []);
+      return booking.talk.registration;
+    },
+  );
+  await check(
+    "DEF-3 before the migration (the defect): with Talk Now turned on in session A, the directory's presence is observed but session B's status reads off (only A counted as another session)",
+    () => {
+      assert.equal(booking.presenceBefore, "true|presence_observed");
+      assert.equal(booking.talkBefore.instant_on, false);
+      assert.equal(booking.talkBefore.other_sessions_on, 1);
+      assert.equal(booking.talkBefore.session_active, true);
+    },
+  );
+  await check(
+    "TN-1 after it, every signed-in session reads the one state the directory reads: session B and session A both read on, with the latest live expiry, while presence is observed",
+    () => {
+      leaseIn(booking.sessionA, 3600);
+      assert.equal(presence(), "true|presence_observed");
+      const fromB = talkStatus(booking.sessionB);
+      assert.equal(fromB.instant_on, true);
+      assert.ok(fromB.intent_expires_at);
+      assert.equal(fromB.other_sessions_on, 1);
+      const fromA = talkStatus(booking.sessionA);
+      assert.equal(fromA.instant_on, true);
+      assert.equal(fromA.other_sessions_on, 0);
+      assert.equal(fromA.intent_expires_at, fromB.intent_expires_at);
+    },
+  );
+  await check(
+    "TN-2 a heartbeat from session B keeps the attorney's Talk Now alive: A's lease, about to lapse, moves forward to the presence window (600 s), never past A's own session expiry",
+    () => {
+      leaseIn(booking.sessionA, 30);
+      assert.ok(leaseOf(booking.sessionA) <= 30);
+      assert.equal(
+        asAttorney(
+          booking.sessionB,
+          "select public.scheduling_touch_session();",
+          true,
+        ),
+        "observed",
+      );
+      const lease = leaseOf(booking.sessionA);
+      assert.ok(lease > 550 && lease <= 600, String(lease));
+      assert.equal(talkStatus(booking.sessionB).instant_on, true);
+    },
+  );
+  await check(
+    "TN-3 expiry: when no session was heard from within the window the lease lapses, a later heartbeat never revives it, and every session and the directory read off",
+    () => {
+      leaseIn(booking.sessionA, -1);
+      assert.equal(
+        asAttorney(
+          booking.sessionB,
+          "select public.scheduling_touch_session();",
+          true,
+        ),
+        "observed",
+      );
+      assert.ok(leaseOf(booking.sessionA) < 0, "the lapsed lease stays lapsed");
+      assert.equal(presence(), "false|presence_not_observed");
+      assert.equal(talkStatus(booking.sessionB).instant_on, false);
+      assert.equal(talkStatus(booking.sessionA).instant_on, false);
+    },
+  );
+  await check(
+    "TN-4 any session turns it off: turned on in session A, turned off from session B, every intent is revoked, and both sessions and the directory read off",
+    () => {
+      assert.equal(
+        asAttorney(
+          booking.sessionA,
+          "select public.attorney_set_instant_intent(true);",
+          true,
+        ),
+        "enabled",
+      );
+      assert.equal(talkStatus(booking.sessionB).instant_on, true);
+      assert.equal(presence(), "true|presence_observed");
+      assert.equal(
+        asAttorney(
+          booking.sessionB,
+          "select public.attorney_set_instant_intent(false);",
+          true,
+        ),
+        "disabled",
+      );
+      assert.equal(
+        B(
+          `select count(*) from public.instant_availability_intents where attorney_id = '${booking.attorney}' and revoked_at is null;`,
+        ),
+        "0",
+      );
+      assert.equal(talkStatus(booking.sessionA).instant_on, false);
+      assert.equal(talkStatus(booking.sessionB).instant_on, false);
+      assert.equal(presence(), "false|presence_not_observed");
+    },
+  );
+  await check(
+    "TN-5 an ended session's intent is never renewed by another session's heartbeat, and the two functions keep their grants: the renewal executable by no API role, the status by authenticated only (security definer)",
+    () => {
+      assert.equal(
+        asAttorney(
+          booking.sessionA,
+          "select public.attorney_set_instant_intent(true);",
+          true,
+        ),
+        "enabled",
+      );
+      leaseIn(booking.sessionA, 30);
+      B(
+        `update public.application_sessions set ended_at = clock_timestamp() where id = '${booking.sessionA}';`,
+      );
+      asAttorney(
+        booking.sessionB,
+        "select public.scheduling_touch_session();",
+        true,
+      );
+      assert.ok(leaseOf(booking.sessionA) <= 30);
+      assert.equal(talkStatus(booking.sessionB).instant_on, false);
+      const grants = JSON.parse(
+        B(
+          `select json_build_object(
+             'renew', (select json_build_array(has_function_privilege('anon', p.oid, 'execute'), has_function_privilege('authenticated', p.oid, 'execute'), has_function_privilege('service_role', p.oid, 'execute'), p.prosecdef) from pg_proc p where p.oid = 'public.scheduling_renew_instant_lease(uuid,timestamptz)'::regprocedure),
+             'status', (select json_build_array(has_function_privilege('anon', p.oid, 'execute'), has_function_privilege('authenticated', p.oid, 'execute'), has_function_privilege('service_role', p.oid, 'execute'), p.prosecdef) from pg_proc p where p.oid = 'public.attorney_instant_status()'::regprocedure))::text;`,
+        ),
+      );
+      assert.deepEqual(grants.renew, [false, false, false, false]);
+      assert.deepEqual(grants.status, [false, true, false, true]);
+    },
+  );
+}
+
 async function main() {
   try {
     startCluster();
@@ -1627,6 +1837,7 @@ async function main() {
     await batchedChecks();
     await deadlineChecks();
     await typedClaimChecks();
+    await talkChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;

@@ -194,7 +194,9 @@ function TalkNowCard({
           "Talk Now’s status couldn’t be read. Reload the page to try again."
         ) : instant.on && instant.expiresAt !== null ? (
           <>
-            {"On · stays on while this tab is connected (checked until "}
+            {
+              "On · stays on while a signed-in Rosuno workspace is connected (checked until "
+            }
             <LocalTime at={instant.expiresAt} style="time" />
             {")"}
           </>
@@ -216,10 +218,11 @@ function TalkNowCard({
         </p>
       ) : null}
       <p className="xs muted">
-        Talk Now stays on while a Rosuno workspace tab is open and connected,
-        even in the background. It turns off shortly after Rosuno stops hearing
-        from this browser, and when you sign out. It is always off when you sign
-        in again.
+        Talk Now is one setting for your account: every signed-in session shows
+        it, and turning it off in any of them turns it off everywhere. It stays
+        on while a Rosuno workspace tab is open and connected, even in the
+        background, and turns off shortly after Rosuno stops hearing from all of
+        them. Signing out turns off what that session turned on.
       </p>
       <TalkNowDesktopAlerts />
     </section>

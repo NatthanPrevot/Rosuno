@@ -226,7 +226,7 @@ test("TNA-7. the server check line says when Rosuno cannot reach this browser an
   );
   assert.match(
     describe,
-    /text: `On until \$\{zonedText\(\s*state\.instant\.expiresAt \?\? "",\s*"time",\s*\)\} · renews while this tab stays connected\.`,/,
+    /text: `On until \$\{zonedText\(\s*state\.instant\.expiresAt \?\? "",\s*"time",\s*\)\} · renews while a signed-in Rosuno workspace stays connected\.`,/,
   );
   assert.match(
     describe,
@@ -242,7 +242,9 @@ test("TNA-7. the server check line says when Rosuno cannot reach this browser an
   const page = read("app/attorney/schedule/page.tsx").replace(/\s+/g, " ");
   assert.ok(
     page.includes(
-      "Talk Now stays on while a Rosuno workspace tab is open and connected, even in the background. It turns off shortly after Rosuno stops hearing from this browser, and when you sign out. It is always off when you sign in again.",
+      // DEV-001 release 6 staging fixes re-pin (the owner's decision of
+      // 2026-12-07): Talk Now is one attorney-level state.
+      "Talk Now is one setting for your account: every signed-in session shows it, and turning it off in any of them turns it off everywhere. It stays on while a Rosuno workspace tab is open and connected, even in the background, and turns off shortly after Rosuno stops hearing from all of them. Signing out turns off what that session turned on.",
     ),
   );
 });

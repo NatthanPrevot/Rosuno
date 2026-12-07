@@ -3473,6 +3473,32 @@
       "drift_check": "clean",
       "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may drop job_claim_for_matter_of_type; the web application then claims the payment step's jobs with job_claim_for_matter as before. No data depends on it. This migration, every earlier migration and the migration history stay byte-identical.",
       "depends_on": ["20261220030000_dev_001_scheduled_response_deadline"]
+    },
+    {
+      "migration_id": "20261220050000_dev_001_attorney_level_talk_now",
+      "migration_kind": "product",
+      "sequence": 127,
+      "artifact_path": "supabase/migrations/20261220050000_dev_001_attorney_level_talk_now.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the 20261120020000 bodies of scheduling_renew_instant_lease and attorney_instant_status; intents renewed in between keep a lease that never outlives their own session. This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261220040000_dev_001_matter_job_claim_of_type"]
     }
   ]
 }

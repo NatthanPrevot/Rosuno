@@ -2979,6 +2979,7 @@
         "Migration 20261220020000_dev_001_staff_batched_scope_reads: release 6 staging fixes (H1): two batched staff reads so the staff policy, approvals and verification pages ask once for every listed jurisdiction instead of once per jurisdiction (about 600 calls per page with 52 jurisdictions on hosted Staging): staff_jurisdictions_regulatory_modes (the rows of staff_jurisdiction_regulatory_modes for 1 to 1000 given jurisdictions, each behind the same manage_policy_configuration gate at aal2) and staff_capability_jurisdictions (of 1 to 1000 given jurisdictions, those has_staff_capability answers true for the caller); stable security definer reads with the pinned search_path, executable by authenticated only, nothing written, proven in apps/web/tests/dev-001-release6-staging-fixes-db-proof.mjs.",
         "Migration 20261220030000_dev_001_scheduled_response_deadline: release 6 staging fixes (M1): a scheduled Request's response deadline is its Hold's expiry (request_create sets it, when the Hold is taken, to the earlier of the stored deadline and the Hold's expiry; consultation_request_integrity allows that one move, created -> slot_held, earlier and exactly to the Request's own unreleased Hold's expiry), so the deadline the client and attorney see is the instant that ends the Request; the instant (Talk Now) path unchanged, proven in apps/web/tests/dev-001-release6-staging-fixes-db-proof.mjs.",
         "Migration 20261220040000_dev_001_matter_job_claim_of_type: release 6 staging fixes (M3): job_claim_for_matter_of_type, job_claim_for_matter restricted to one job type (service_role only, the same bounds, scope, lease, attempt and escalation body), so the booking's Send request runs only the payment step's checkout job before it answers and the new Request's notifications run right after the response, proven in apps/web/tests/dev-001-release6-staging-fixes-db-proof.mjs.",
+        "Migration 20261220050000_dev_001_attorney_level_talk_now: release 6 staging fixes (the owner's decision of 2026-12-07, Talk Now): one attorney-level state: a heartbeat from any live session of the attorney renews every live Instant intent of that attorney (each bounded by its own session's expiry and the presence window; an expired or revoked intent stays off), and attorney_instant_status answers instant_on and its expiry for the attorney (scheduling_presence's predicate), so every signed-in session shows what the directory reads and any session turns it off; proven in apps/web/tests/dev-001-release6-staging-fixes-db-proof.mjs.",
         "Fact records allowed under a grant: this work item, its decision, unapplied register rows and readiness items."
       ],
       "out_of_scope": [
@@ -3082,7 +3083,8 @@
         "20261220010000_dev_001_staff_policy_selection_modes",
         "20261220020000_dev_001_staff_batched_scope_reads",
         "20261220030000_dev_001_scheduled_response_deadline",
-        "20261220040000_dev_001_matter_job_claim_of_type"
+        "20261220040000_dev_001_matter_job_claim_of_type",
+        "20261220050000_dev_001_attorney_level_talk_now"
       ],
       "rollback_reference": "Forward-only: a defect is corrected by a further DEV-001 change, a migration by a separately authorized forward corrective migration. The owner revokes the program by setting DEV-001 or the activation to revoked on rosuno-grants.",
       "created_at": "2026-11-25T06:19:41Z",

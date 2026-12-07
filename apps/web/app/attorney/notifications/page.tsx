@@ -236,7 +236,7 @@ async function TalkNowReadiness() {
         : "Talk Now isn\u2019t configured for your profile yet.",
     ],
     [
-      "Talk Now is on in this session",
+      "Talk Now is on",
       scheduleReady === null
         ? null
         : approved === true && (scheduleReady.instant?.on ?? false),

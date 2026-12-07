@@ -2060,7 +2060,7 @@ async function instantChecks() {
     },
   );
   await check(
-    "IN-4 Instant intent is bound to its application session: a new session starts with Instant mode off; sign-out (scheduling_end_session) ends the session and revokes its intent, audited; the ended session can no longer be touched or enabled; the next sign-in starts off; disabling revokes every intent of the attorney; a session past its token expiry carries no intent",
+    "IN-4 Instant intent is bound to its application session: a new session holds no intent of its own (DEV-001 release 6: it reads the attorney-level state); sign-out (scheduling_end_session) ends the session and revokes its intent, audited; the ended session can no longer be touched or enabled; the next sign-in starts off; disabling revokes every intent of the attorney; a session past its token expiry carries no intent",
     async () => {
       closePolicy(world.presenceShort);
       world.presenceLong = policy("bookability", null, {
@@ -2082,7 +2082,11 @@ async function instantChecks() {
       const s2 = newSession(3600);
       assert.equal(asAttorney(attorney, TOUCH, { session: s2 }), "observed");
       status = instantStatus(attorney, s2);
-      assert.equal(status.instant_on, false);
+      // DEV-001 release 6 staging fixes re-pin (the owner's decision of
+      // 2026-12-07, 20261220050000): Talk Now is one attorney-level state, so
+      // the second session reads the attorney's Instant mode (on, from s1)
+      // instead of its own; s2 itself still holds no intent.
+      assert.equal(status.instant_on, true);
       assert.equal(status.other_sessions_on, 1);
       assert.equal(asAttorney(attorney, END_SESSION, { session: s1 }), "ended");
       const ended = sessionRow(s1);
