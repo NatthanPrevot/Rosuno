@@ -241,11 +241,8 @@ import {
   DocumentUploadForm,
   RequestDetailsForm,
 } from "../practice-areas/forms.tsx";
-import {
-  ProfileStudio,
-  STUDIO_TABS,
-  type StudioTab,
-} from "./profile-studio.tsx";
+import { ProfileStudio } from "./profile-studio.tsx";
+import { STUDIO_TABS, type StudioTab } from "./studio-tabs.ts";
 import {
   InsuranceForm,
   LicenseForm,

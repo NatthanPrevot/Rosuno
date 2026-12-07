@@ -462,6 +462,8 @@ write(
         "test-configuration.mjs",
       ),
       "./actions.ts": target("actions.mjs"),
+      // Release 6 staging fixes: the studio's tabs, a plain shared module.
+      "./studio-tabs.ts": real("app/attorney/professional/studio-tabs.ts"),
     },
   ),
 );
@@ -516,6 +518,9 @@ write(
     // Staging or development; the listing and "To finish" reads moved to
     // the Overview's activation panel.
     "./profile-studio.tsx": target("profile-studio.mjs"),
+    // Release 6 staging fixes: the page reads the studio's tabs from the
+    // plain shared module, never from the "use client" studio.
+    "./studio-tabs.ts": real("app/attorney/professional/studio-tabs.ts"),
     "../practice-areas/area-selector.tsx": target("area-selector.mjs"),
     "../../../src/infrastructure/environment/environment-configuration.ts":
       target("wiring.mjs"),

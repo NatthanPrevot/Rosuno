@@ -810,6 +810,9 @@ const P3003_APP = [
   // DEV-001 release 6 (pass 18a): the profile studio (a client module that
   // reads no request input of its own).
   "app/attorney/professional/profile-studio.tsx",
+  // Release 6 staging fixes: the studio's tabs, a plain module (no
+  // directive) shared by the page and the studio.
+  "app/attorney/professional/studio-tabs.ts",
   "app/staff/verification/[attorney]/page.tsx",
   "app/staff/verification/actions.ts",
   "app/staff/verification/forms.tsx",
@@ -1051,12 +1054,22 @@ function withoutProfessionalStepQuery(code) {
 test("M4-I5. the new routes are exactly these files, server-rendered per request, unindexed, and read no request input of their own", () => {
   assert.deepEqual(
     filesIn("app/attorney/professional/"),
-    P3003_APP.slice(0, 5),
+    P3003_APP.slice(0, 6),
   );
   assert.deepEqual(
     filesIn("app/staff/"),
-    [...P3003_APP.slice(5), ...MVP001_STAFF_APP].sort(),
+    [...P3003_APP.slice(6), ...MVP001_STAFF_APP].sort(),
   );
+  // Release 6 staging fixes: the shared tabs module is plain data, neither
+  // a client nor a server-action module, and reads no request input.
+  {
+    const tabs = read("app/attorney/professional/studio-tabs.ts");
+    assert.doesNotMatch(tabs, /["']use (?:client|server)["']/);
+    assert.doesNotMatch(
+      codeOf(tabs),
+      /\bimport\b|searchParams|headers\(|cookies\(|process\.env|\bconsole\b/,
+    );
+  }
   for (const file of P3003_APP.filter((f) => f.endsWith("page.tsx"))) {
     const code =
       file === "app/staff/verification/page.tsx"

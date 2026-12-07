@@ -10,6 +10,14 @@
 // one fresh server render.
 export const REFRESH_EVENT = "rosuno:refresh";
 
+// DEV-001 release 6 (pass 18b): how often the public directory and profile
+// draw "Available now" afresh while open. A UI cadence, never policy: the
+// database decides presence (its window is configuration) on every render.
+// Kept here, in a plain module, because the directory and profile are server
+// components: a value imported from the "use client" live-refresh module
+// would reach them only as a client reference (release 6 staging fixes).
+export const PRESENCE_REFRESH_SECONDS = 30;
+
 // The in-call warnings: at exactly 5:00 and 1:00 before the scheduled end.
 export const IN_CALL_WARNINGS: readonly number[] = Object.freeze([300, 60]);
 

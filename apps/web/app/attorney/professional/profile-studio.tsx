@@ -55,13 +55,7 @@ import {
   TestMarker,
 } from "../../../src/presentation/test-configuration.tsx";
 import { removePhoto, saveDetails, uploadPhoto } from "./actions.ts";
-
-export const STUDIO_TABS = Object.freeze([
-  "basics",
-  "practice",
-  "photo",
-] as const);
-export type StudioTab = (typeof STUDIO_TABS)[number];
+import { STUDIO_TABS, type StudioTab } from "./studio-tabs.ts";
 
 const TAB_LABELS: Readonly<Record<StudioTab, string>> = Object.freeze({
   basics: "Basics",

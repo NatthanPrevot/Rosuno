@@ -53,10 +53,8 @@ import {
 } from "../../../../src/presentation/booking-panel.tsx";
 import { Alert } from "../../../../src/presentation/design-system.tsx";
 import { continueBookingAction } from "./actions.ts";
-import {
-  LiveRefresh,
-  PRESENCE_REFRESH_SECONDS,
-} from "../../../../src/presentation/live-refresh.tsx";
+import { LiveRefresh } from "../../../../src/presentation/live-refresh.tsx";
+import { PRESENCE_REFRESH_SECONDS } from "../../../../src/presentation/timing.ts";
 
 type QueryValue = string | string[] | undefined;
 

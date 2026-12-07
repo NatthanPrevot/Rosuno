@@ -19,11 +19,6 @@ import { REFRESH_EVENT } from "./timing.ts";
 // The shortest interval allowed: a page never asks more often than this.
 export const LIVE_REFRESH_MIN_SECONDS = 5;
 
-// DEV-001 release 6 (pass 18b): how often the public directory and profile
-// draw "Available now" afresh while open. A UI cadence, never policy: the
-// database decides presence (its window is configuration) on every render.
-export const PRESENCE_REFRESH_SECONDS = 30;
-
 export function LiveRefresh({
   seconds,
   active = true,
