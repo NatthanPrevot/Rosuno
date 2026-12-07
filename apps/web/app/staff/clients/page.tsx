@@ -147,40 +147,44 @@ export default async function ClientAccountsPage({
           {`${clients.length} of the ${view.clients.length} accounts on this page match.`}
         </p>
       )}
-      <ListBox label="Client accounts, newest first" columns={COLUMNS}>
-        {clients.length === 0 ? (
-          <Empty
-            title={
-              view.pager.page === 1
-                ? "There are no client accounts in this list."
-                : "There are no client accounts on this page."
-            }
-          />
-        ) : (
-          clients.map((client) => {
-            const label = ACCOUNT_STATE_LABELS[client.state];
-            return (
-              <ListRow
-                key={client.id}
-                href={`/staff/clients/${client.id}`}
-                columns={5}
-              >
-                <Cell label="Client" strong>
-                  {client.displayName ?? "No name recorded"}
-                </Cell>
-                <Cell label="Created">
-                  <LocalTime at={client.createdAt} />
-                </Cell>
-                <Cell label="Requests">{client.requests}</Cell>
-                <Cell label="Consultations">{client.consultations}</Cell>
-                <PillCell label="State" tone={label.tone}>
-                  {label.label}
-                </PillCell>
-              </ListRow>
-            );
-          })
-        )}
-      </ListBox>
+      {/* DEV-001 release 6 staging fixes (L8): the list's own class, so its
+          creation time shows in full. */}
+      <div className="st-clients">
+        <ListBox label="Client accounts, newest first" columns={COLUMNS}>
+          {clients.length === 0 ? (
+            <Empty
+              title={
+                view.pager.page === 1
+                  ? "There are no client accounts in this list."
+                  : "There are no client accounts on this page."
+              }
+            />
+          ) : (
+            clients.map((client) => {
+              const label = ACCOUNT_STATE_LABELS[client.state];
+              return (
+                <ListRow
+                  key={client.id}
+                  href={`/staff/clients/${client.id}`}
+                  columns={5}
+                >
+                  <Cell label="Client" strong>
+                    {client.displayName ?? "No name recorded"}
+                  </Cell>
+                  <Cell label="Created">
+                    <LocalTime at={client.createdAt} />
+                  </Cell>
+                  <Cell label="Requests">{client.requests}</Cell>
+                  <Cell label="Consultations">{client.consultations}</Cell>
+                  <PillCell label="State" tone={label.tone}>
+                    {label.label}
+                  </PillCell>
+                </ListRow>
+              );
+            })
+          )}
+        </ListBox>
+      </div>
       {view.pager.page === 1 && !view.pager.hasNext ? null : (
         <PagerRow
           note={`Page ${view.pager.page} of this list.`}

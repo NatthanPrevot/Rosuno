@@ -20,6 +20,10 @@
 //   instant that ends it), proven on a disposable database by the same
 //   proof; the review no longer promises the whole window when the held
 //   time starts sooner.
+// - M2, L6 and L8 (layout): the client nav's visually hidden "pending" word
+//   is contained by its nav item (no sideways overflow at 390 px), the
+//   client workspace's placeholders wrap (768 px), and the staff client
+//   list shows its creation time in full (1440 px).
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -433,4 +437,52 @@ test("M1. request_create caps a scheduled Request's deadline at its Hold's expir
       "to respond, or until shortly before your time if that comes first. You’ll see the exact time once you send.",
     ),
   );
+});
+
+// --- M2, L6, L8 --------------------------------------------------------------
+
+// The declarations of every top-level rule with exactly this selector.
+function ruleOf(css, selector) {
+  const declarations = [];
+  let at = css.indexOf(`\n${selector} {`);
+  assert.ok(at >= 0, selector);
+  while (at >= 0) {
+    const body = css.slice(css.indexOf("{", at) + 1, css.indexOf("}", at));
+    declarations.push(
+      ...body
+        .split(";")
+        .map((d) => d.trim())
+        .filter(Boolean),
+    );
+    at = css.indexOf(`\n${selector} {`, at + 1);
+  }
+  return declarations;
+}
+
+test("M2. the visually hidden pending word has a positioned ancestor inside the scrolling client nav (the nav item), so it never widens the page", () => {
+  const css = read("app/styles/client.css");
+  assert.ok(
+    ruleOf(css, ".cx .cx-ni .cx-ct__word").includes("position: absolute"),
+  );
+  assert.ok(ruleOf(css, ".cx .cx-ni").includes("position: relative"));
+  const count = read("src/presentation/client-navigation-count.tsx");
+  assert.ok(count.includes('<span className="cx-ct__word"> pending</span>'));
+});
+
+test("L6. a marked placeholder in the client workspace wraps at every width", () => {
+  const rule = ruleOf(read("app/styles/client.css"), ".cx .ph");
+  assert.ok(rule.includes("white-space: normal"));
+  assert.ok(rule.includes("overflow-wrap: anywhere"));
+});
+
+test("L8. the staff client list shows its creation time in full", () => {
+  const rule = ruleOf(
+    read("app/styles/product-staff.css"),
+    '.W.st .st-clients .st-cell[data-k="Created"] .st-cv',
+  );
+  assert.ok(rule.includes("white-space: normal"));
+  assert.ok(rule.includes("text-overflow: clip"));
+  const page = read("app/staff/clients/page.tsx");
+  assert.ok(page.includes('<div className="st-clients">'));
+  assert.ok(page.includes('<Cell label="Created">'));
 });
