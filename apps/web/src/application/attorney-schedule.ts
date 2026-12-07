@@ -863,9 +863,13 @@ export async function createAvailabilityRule(
   sources: AttorneyScheduleSources,
   formData: FormData,
 ): Promise<ScheduleActionState> {
+  // Release 6 staging fixes: a weekly rule with no first date starts today
+  // in the rule's own time zone (the attorney's), never on the UTC date: an
+  // evening rule in Arizona otherwise started the next day.
+  const zone = field(readFormFields(formData), "timezone");
   const read = readRuleForm(
     formData,
-    new Date(sources.clock()).toISOString().slice(0, 10),
+    localToday(sources.clock(), isTimeZone(zone) ? zone : null),
   );
   if (!("ok" in read)) {
     return read;
@@ -1223,8 +1227,17 @@ function weeklyInput(
   return "ok" in read ? read.input : read;
 }
 
-function todayOf(sources: AttorneyScheduleSources): string {
-  return new Date(sources.clock()).toISOString().slice(0, 10);
+// Release 6 staging fixes: "today" for a rule is the date in the time zone
+// the rule is kept in (the attorney's), never the UTC date; the UTC date only
+// when no usable zone is known. The database accepts a first date from the
+// day before the UTC date, so every zone's local date is accepted.
+export function localToday(now: number, zone: string | null): string {
+  const local = zone === null ? null : zonedDateOf(now, zone);
+  return local ?? new Date(now).toISOString().slice(0, 10);
+}
+
+function todayOf(sources: AttorneyScheduleSources, zone: string): string {
+  return localToday(sources.clock(), zone);
 }
 
 // The first date a re-created weekly rule takes: its own when still ahead,
@@ -1271,7 +1284,7 @@ export async function replaceWeeklyHours(
   if (timezone === null) {
     return NO_ZONE;
   }
-  const today = todayOf(sources);
+  const today = todayOf(sources, timezone);
   return withPorts(sources, async (writes, reads) => {
     const rules = await activeRulesOf(reads);
     if (rules === null) {
@@ -1360,7 +1373,7 @@ export async function copyWeeklyHours(
   if (timezone === null) {
     return NO_ZONE;
   }
-  const today = todayOf(sources);
+  const today = todayOf(sources, timezone);
   return withPorts(sources, async (writes, reads) => {
     const rules = await activeRulesOf(reads);
     if (rules === null) {
@@ -1436,7 +1449,7 @@ export async function setDateHours(
   const startTime = field(fields, "start_time") ?? "";
   const endTime = field(fields, "end_time") ?? "";
   const now = sources.clock();
-  const today = new Date(now).toISOString().slice(0, 10);
+  const today = localToday(now, timezone);
   const read = readRuleForm(
     formOf({
       kind: "one_time",
@@ -1605,7 +1618,7 @@ export async function moveScheduleZone(
   if (timezone === null) {
     return NO_ZONE;
   }
-  const today = todayOf(sources);
+  const today = todayOf(sources, timezone);
   return withPorts(sources, async (writes, reads) => {
     const rules = await activeRulesOf(reads);
     if (rules === null) {
