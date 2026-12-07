@@ -185,6 +185,17 @@ export type StepUpSources = {
   // latest authenticator reset (account_session_reset_cutoff_met), asked on
   // every verified attorney gate pass.
   readonly resetCutoff?: () => Promise<ResetCutoffReader | null>;
+  // DEV-001 release 6 (pass 18g; owner decision #55): the caller's own
+  // pending replacement link (account_authenticator_replacement), asked only
+  // when an attorney session does not count as second-factor after a reset.
+  readonly replacement?: () => Promise<ReplacementReader | null>;
+};
+
+// DEV-001 release 6 (pass 18g): the replacement port. Its answer is the
+// database's rows: exactly one row while the latest reset's replacement is
+// not redeemed, none otherwise.
+export type ReplacementReader = {
+  readonly pending: () => Promise<unknown>;
 };
 
 // DEV-001 release 6 (pass 18d): the reset cutoff port. Its answer is exactly
@@ -366,6 +377,26 @@ async function predatesReset(sources: StepUpSources): Promise<boolean> {
   return (await attempt(() => reader.met())) === false;
 }
 
+// DEV-001 release 6 (pass 18g; owner decision #55): whether the database
+// answers that the latest reset's replacement link is not yet redeemed
+// (exactly one row of account_authenticator_replacement). After a reset only
+// an authenticator set up through that link counts: confirming a code from
+// any other cannot help, so the attorney is sent to the set-up page, which
+// says where the link is. An absent port or an unreadable answer is not
+// pending (the code confirmation, as before).
+async function replacementPending(sources: StepUpSources): Promise<boolean> {
+  const source = sources.replacement;
+  if (typeof source !== "function") {
+    return false;
+  }
+  const reader = await portFrom(source);
+  if (reader === null || typeof reader.pending !== "function") {
+    return false;
+  }
+  const rows = await attempt(() => reader.pending());
+  return Array.isArray(rows) && rows.length === 1;
+}
+
 // ---------------------------------------------------------------------------
 // Gate
 // ---------------------------------------------------------------------------
@@ -445,7 +476,11 @@ export async function resolveStepUpGate(
         // attorney confirms a code again (or, with no factor left, sets up
         // the new authenticator).
         if (kind === "attorney" && (await predatesReset(sources))) {
-          return GATE_STEP_UP;
+          // DEV-001 release 6 (pass 18g): or, while the replacement link is
+          // not redeemed, the set-up page that says where the link is.
+          return (await replacementPending(sources))
+            ? GATE_ENROLLMENT
+            : GATE_STEP_UP;
         }
         // DEV-001 release 6 (pass 18a, security review M1): a verified
         // attorney session whose account's marker still reads as absent asks
@@ -456,7 +491,12 @@ export async function resolveStepUpGate(
         }
         return PASS;
       case "step-up-required":
-        return GATE_STEP_UP;
+        // DEV-001 release 6 (pass 18g): a factor set up outside a pending
+        // replacement link never counts; the set-up page says where the
+        // link is.
+        return kind === "attorney" && (await replacementPending(sources))
+          ? GATE_ENROLLMENT
+          : GATE_STEP_UP;
       case "enrollment-required":
         // DEV-001 release 6: an attorney who is not staff (in any state)
         // and whose account never enrolled a second factor.

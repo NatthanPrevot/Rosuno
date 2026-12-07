@@ -570,6 +570,22 @@ export const REFUSAL_REASONS = Object.freeze([
   // DEV-001 release 6 (pass 18e): the checks' freshness.
   "check_too_old",
   "check_stale",
+  // DEV-001 release 6 (pass 18g; owner decisions #54 and #55): the phone
+  // check's source, the automated email code and the replacement link.
+  "superseded",
+  "account_phone_unavailable",
+  "account_email_unavailable",
+  "rate_limited",
+  "code_already_used",
+  "code_void",
+  "code_not_sent",
+  "code_expired",
+  "wrong_code",
+  "too_many_attempts",
+  "contact_changed",
+  "email_not_configured",
+  "code_not_delivered",
+  "replacement_not_delivered",
 ] as const);
 export type RefusalReason = (typeof REFUSAL_REASONS)[number];
 

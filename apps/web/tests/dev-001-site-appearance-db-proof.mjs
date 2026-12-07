@@ -134,7 +134,9 @@ const FUNCTIONS = Object.freeze({
     args: "",
     result:
       "TABLE(version_id uuid, version_number integer, theme_key text, configuration jsonb, configuration_sha256 text, published_at timestamp with time zone)",
-    volatility: "s",
+    // DEV-001 (release 6 pass 18g, owner decision #57): volatile, counted
+    // first by the public read rate limit.
+    volatility: "v",
     language: "sql",
     definer: true,
     config: DEFINER_CONFIG,
@@ -143,7 +145,9 @@ const FUNCTIONS = Object.freeze({
   "public_site_appearance_asset(text)": {
     args: "p_sha256 text",
     result: "TABLE(media_type text, content_base64 text, byte_size integer)",
-    volatility: "s",
+    // DEV-001 (release 6 pass 18g, owner decision #57): volatile, counted
+    // first by the public read rate limit.
+    volatility: "v",
     language: "sql",
     definer: true,
     config: DEFINER_CONFIG,

@@ -286,6 +286,9 @@ test("5. correlation ids are fresh version 4 UUIDs, and the proxy always replace
     "next/server",
     // The reviewed Staging access gate design (P2-925, DEV-001).
     "./src/infrastructure/environment/staging-access-gate.ts",
+    // DEV-001 release 6 pass 18g (owner decision #57): the public page
+    // limit // DEV-001
+    "./src/infrastructure/discovery/public-page-limit.ts",
     "./src/infrastructure/identity/supabase-server.ts",
     "./src/infrastructure/observability/log.ts",
   ]);
@@ -293,10 +296,13 @@ test("5. correlation ids are fresh version 4 UUIDs, and the proxy always replace
   // it, and the same id is returned on the response, a gate refusal
   // included. Nothing reads the browser's own value. Updated for the
   // reviewed Staging access gate design (P2-925, DEV-001): the gate runs
-  // after the id is set and before the session refresh.
+  // after the id is set and before the session refresh. DEV-001 release 6
+  // pass 18g re-pin (owner decision #57): an admitted request is counted by
+  // the public page limit, whose 429 also carries the id, before the
+  // session refresh // DEV-001
   assert.ok(
     proxy.includes(
-      '  const correlationId = newCorrelationId();\n  request.headers.set(CORRELATION_HEADER, correlationId);\n  const access = await stagingAccessGate(request);\n  const response =\n    access.kind === "refused"\n      ? access.response\n      : await refreshSupabaseSession(request);\n  if (access.kind !== "ungated") {\n    markGatedResponse(response);\n  }\n  response.headers.set(CORRELATION_HEADER, correlationId);\n  return response;\n',
+      '  const correlationId = newCorrelationId();\n  request.headers.set(CORRELATION_HEADER, correlationId);\n  const access = await stagingAccessGate(request);\n  const response =\n    access.kind === "refused"\n      ? access.response\n      : (limitPublicPage(request) ?? (await refreshSupabaseSession(request)));\n  if (access.kind !== "ungated") {\n    markGatedResponse(response);\n  }\n  response.headers.set(CORRELATION_HEADER, correlationId);\n  return response;\n',
     ),
   );
   assert.equal(proxy.match(/newCorrelationId\(\)/g).length, 1);

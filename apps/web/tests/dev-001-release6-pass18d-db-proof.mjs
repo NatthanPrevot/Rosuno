@@ -73,7 +73,8 @@ const OWN_SHA256 = Object.freeze({
   [CUTOFF]: "52240c1fdde90ae275308b5e8dd1752c9ea0683674fc2ae32a4538611251e480",
   [CHOICES]: "29bcfa63cb0992d8504d14687df4c083a2ea22b9bd36b2593cdcd2721e3e96db",
   [REFUNDS]: "cc75a71f24f08647ad09434555c4efde896a05ef45e6614d824ca79df0b40c10",
-  [EARNINGS]: "7861ebcb51739155ea62adc24177c33f98355c501827f4612811c6d9cf0aaa1e",
+  [EARNINGS]:
+    "7861ebcb51739155ea62adc24177c33f98355c501827f4612811c6d9cf0aaa1e",
 });
 const OWN_SEQUENCES = Object.freeze({
   [CUTOFF]: 116,
@@ -91,6 +92,11 @@ const OWN_DECISIONS = Object.freeze({
   [REFUNDS]: [],
   [EARNINGS]: [],
 });
+// DEV-001 (release 6 pass 18g): the first migration applied only after this
+// proof's own checks (applyLater). Owner decisions #54 and #55
+// (20261219010000) replace the single-method recording and the reset these
+// checks exercise, and #57 (20261219020000) makes the public reads volatile.
+const CHANNELS = "20261219010000_dev_001_recovery_channels.sql";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
 const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
 
@@ -635,10 +641,39 @@ function migrate() {
   world.relationsAfter = relations();
   world.policiesAfter = policies();
   world.capabilitiesAfter = capabilities();
-  for (const file of files.slice(files.indexOf(EARNINGS) + 1)) {
+  // DEV-001 (release 6 pass 18g): the later migrations before 20261219010000
+  // here; that one and every later one in applyLater.
+  assert.ok(files.indexOf(CHANNELS) > files.indexOf(EARNINGS));
+  for (const file of files.slice(
+    files.indexOf(EARNINGS) + 1,
+    files.indexOf(CHANNELS),
+  )) {
     applyFile(file);
   }
-  report.migrations.applied = files.length;
+  world.files = files;
+}
+
+// DEV-001 (release 6 pass 18g): every migration from 20261219010000 on,
+// applied after this proof's own checks.
+function applyLater() {
+  for (const file of world.files.slice(world.files.indexOf(CHANNELS))) {
+    applyFile(file);
+  }
+  report.migrations.applied = world.files.length;
+}
+
+async function laterChecks() {
+  await check(
+    "LATER-1 (DEV-001 release 6 pass 18g) every later registered migration, from 20261219010000 on, applies unmodified after this proof's own checks; the two-channel recovery it introduces is proven by the pass 18g proof",
+    () => {
+      assert.equal(
+        sql(
+          "select count(*) from pg_proc where proname in ('staff_record_authenticator_phone_check', 'public_read_admit') and pronamespace = 'public'::regnamespace;",
+        ),
+        "2",
+      );
+    },
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1734,6 +1769,9 @@ async function main() {
     await choiceChecks();
     await refundChecks();
     await earningsChecks();
+    // DEV-001 (release 6 pass 18g): the later migrations, then their check.
+    applyLater();
+    await laterChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;

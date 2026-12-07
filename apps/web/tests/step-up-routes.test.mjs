@@ -61,6 +61,11 @@ function filesIn(directory) {
 // signed-in areas' layouts draw); none of them is a step-up surface.
 const ACCOUNT_FILES = [
   "app/account/actions.ts",
+  // DEV-001 release 6 pass 18g (owner decision #55): the replacement
+  // authenticator link's page, client forms and server actions // DEV-001
+  "app/account/authenticator/replace/actions.ts",
+  "app/account/authenticator/replace/forms.tsx",
+  "app/account/authenticator/replace/page.tsx",
   "app/account/gate.ts",
   "app/account/layout.tsx",
   "app/account/page.tsx",
@@ -200,12 +205,78 @@ test("S2-R1. the account routes are exactly these files: two server pages, two c
   for (const file of [
     "app/account/security/forms.tsx",
     "app/account/step-up/forms.tsx",
+    // DEV-001 release 6 pass 18g // DEV-001
+    "app/account/authenticator/replace/forms.tsx",
   ]) {
     const source = read(file);
     assert.match(source, /^"use client";\n/, file);
     assert.ok(
       importsOf(source).every((s) => !/infrastructure|gate\.ts/.test(s)),
       file,
+    );
+  }
+  // DEV-001 release 6 pass 18g (owner decision #55): the replacement link's
+  // page is a server page rendered per request, unindexed and sending no
+  // referrer (the token is in its address); it opts out of prerendering
+  // first, reads only the one query value (the token), and links only to
+  // fixed addresses. Its actions are one server module that hands the form
+  // to the application boundary and reads nothing else // DEV-001
+  {
+    const source = read("app/account/authenticator/replace/page.tsx");
+    const code = codeOf(source);
+    assert.doesNotMatch(source, /["']use (?:client|server)["']/);
+    assert.match(code, /robots: \{ index: false, follow: false \},/);
+    assert.match(code, /referrer: "no-referrer",/);
+    assert.ok(
+      code.includes(
+        "  await connection();\n  const { token } = await searchParams;\n",
+      ),
+    );
+    assert.ok(
+      code.includes(
+        "readonly searchParams: Promise<{ readonly token?: string | string[] }>;",
+      ),
+    );
+    assert.equal(code.match(/\bsearchParams\b/g).length, 3);
+    assert.doesNotMatch(
+      code,
+      /\bparams\b|headers\(|cookies\(|process\.env|\bconsole\b|redirect|\.from\(|\.rpc\(|getUser|getSession|\.mfa\b/,
+    );
+    assert.deepEqual(
+      [
+        ...new Set(
+          [...code.matchAll(/href=("[^"]*"|\{[^}]*\})/g)].map((m) => m[1]),
+        ),
+      ],
+      ['"/attorney/dashboard"', '"/sign-in"'],
+    );
+    const actions = read("app/account/authenticator/replace/actions.ts");
+    assert.match(actions, /^"use server";\n/);
+    assert.deepEqual(
+      [...codeOf(actions).matchAll(/^export async function (\w+)\(/gm)].map(
+        (m) => m[1],
+      ),
+      [
+        "beginReplacementAction",
+        "confirmReplacementAction",
+        "finishReplacementAction",
+      ],
+    );
+    for (const [action, useCase] of [
+      ["beginReplacementAction", "beginReplacement"],
+      ["confirmReplacementAction", "confirmReplacement"],
+      ["finishReplacementAction", "finishReplacement"],
+    ]) {
+      assert.ok(
+        codeOf(actions).includes(
+          `  return ${useCase}(REPLACEMENT_SOURCES, formData);\n`,
+        ),
+        action,
+      );
+    }
+    assert.doesNotMatch(
+      codeOf(actions),
+      /_previous\.|process\.env|\bconsole\b|headers\(|cookies\(|redirect\(/,
     );
   }
 });
@@ -502,10 +573,14 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       // DEV-001 release 6 (pass 18d) re-pin: and the identity check's
       // record action (recordAuthenticatorRecoveryCheckAction), the same way:
       // six actions, each through the runner // DEV-001
-      assert.equal(exported.length, 6, file);
+      // DEV-001 release 6 (pass 18g) re-pin: the phone check record, the
+      // email code start and the email code check in place of the one
+      // identity check record: eight actions, each through the runner
+      // // DEV-001
+      assert.equal(exported.length, 8, file);
       assert.equal(
         code.replace(/\s+/g, " ").match(/ return run\( ?"/g).length,
-        6,
+        8,
         file,
       );
       assert.doesNotMatch(code, /return (?!run|refusal|state)\w/, file);
@@ -893,6 +968,15 @@ export const AUTHENTICATOR_RESET_NOTICE_SOURCE = async () => {
   wiring.touched.push("reset_notice");
   return wiring.resetNotice ?? null;
 };
+// DEV-001 release 6 (pass 18g; owner decision #55): the attorney's own
+// pending replacement link, asked only on an attorney's security page; it
+// answers what the test gives (none by default) // DEV-001
+export const REPLACEMENT_SOURCES = Object.freeze({
+  port: async () => {
+    wiring.touched.push("replacement");
+    return Object.freeze({ pending: async () => wiring.replacement ?? [] });
+  },
+});
 `;
 const NEXT_SERVER = `import { wiring } from "./wiring.mjs";
 export async function connection() { wiring.log.push("connection"); }

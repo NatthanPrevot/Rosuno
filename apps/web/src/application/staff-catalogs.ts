@@ -47,6 +47,7 @@ import {
   type ConfigurationActionState,
   type ConfigurationSources,
   type LifecycleState,
+  type RefusalReason,
   type StaffCapability,
 } from "./staff-configuration.ts";
 
@@ -109,6 +110,54 @@ export const RECORD_CHECK_OUTCOMES = Object.freeze([
   "self_not_permitted",
   "staff_not_permitted",
   "account_not_active",
+  // DEV-001 release 6 (pass 18g; owner decision #54): the function is closed;
+  // the phone check and the automated email code replace it.
+  "superseded",
+]);
+// DEV-001 release 6 (pass 18g; owner decision #54,
+// DEC-20261206-RECOVERY-CHANNELS-AND-PUBLIC-READ-LIMITS): the phone
+// call-back recorded with its source type
+// (staff_record_authenticator_phone_check).
+export const PHONE_CHECK_OUTCOMES = Object.freeze([
+  "created",
+  "invalid",
+  "denied",
+  "check_too_old",
+  "not_found",
+  "self_not_permitted",
+  "staff_not_permitted",
+  "account_not_active",
+  "account_phone_unavailable",
+]);
+// The automated single-use email code: opening it
+// (staff_begin_authenticator_email_check) and checking the code the
+// attorney reads back (staff_verify_authenticator_email_code).
+export const BEGIN_EMAIL_CHECK_OUTCOMES = Object.freeze([
+  "created",
+  "invalid",
+  "denied",
+  "not_found",
+  "self_not_permitted",
+  "staff_not_permitted",
+  "account_not_active",
+  "rate_limited",
+  "account_email_unavailable",
+]);
+export const VERIFY_EMAIL_CODE_OUTCOMES = Object.freeze([
+  "created",
+  "invalid",
+  "denied",
+  "not_found",
+  "self_not_permitted",
+  "staff_not_permitted",
+  "account_not_active",
+  "code_already_used",
+  "code_void",
+  "code_not_sent",
+  "code_expired",
+  "wrong_code",
+  "too_many_attempts",
+  "contact_changed",
 ]);
 
 // The two independently sourced identity checks (owner decision #52), as the
@@ -118,6 +167,34 @@ export const RECOVERY_CHECK_KINDS = Object.freeze([
   "bar_record_email_confirmation",
 ] as const);
 export type RecoveryCheckKind = (typeof RECOVERY_CHECK_KINDS)[number];
+// DEV-001 release 6 (pass 18g; owner decision #54): the kinds a recorded
+// check may read back as: the two above and the automated email code.
+export const RECORDED_CHECK_KINDS = Object.freeze([
+  ...RECOVERY_CHECK_KINDS,
+  "email_code",
+] as const);
+export type RecordedCheckKind = (typeof RECORDED_CHECK_KINDS)[number];
+// Where a check's contact came from (null for the checks recorded before).
+export const PHONE_SOURCE_TYPES = Object.freeze([
+  "bar_record",
+  "account_verified_phone",
+] as const);
+export type PhoneSourceType = (typeof PHONE_SOURCE_TYPES)[number];
+export const EMAIL_DESTINATION_KINDS = Object.freeze([
+  "account_email",
+  "bar_record_email",
+] as const);
+export type EmailDestinationKind = (typeof EMAIL_DESTINATION_KINDS)[number];
+export const CHECK_SOURCE_TYPES = Object.freeze([
+  ...PHONE_SOURCE_TYPES,
+  ...EMAIL_DESTINATION_KINDS,
+] as const);
+// The email code: 8 digits, 15 minutes, at most 5 tries (the database's own
+// engineering defaults; it decides again).
+export const EMAIL_CODE_LENGTH = 8;
+export const EMAIL_CODE_ATTEMPTS = 5;
+export const EMAIL_ADDRESS_MAX = 320;
+export const PHONE_MAX = 32;
 export const CHECK_SOURCE_MAX = 500;
 export const CHECK_CONTACT_MAX = 320;
 export const CHECK_NOTES_MAX = 2000;
@@ -196,6 +273,28 @@ export type CatalogWrites = {
     outcome: "succeeded" | "failed",
     notes: string,
   ) => Promise<CallAnswer>;
+  // DEV-001 release 6 (pass 18g): staff_record_authenticator_phone_check
+  readonly recordPhoneCheck: (
+    attorneyId: string,
+    sourceType: PhoneSourceType,
+    barRecordReference: string | null,
+    phone: string | null,
+    performedAt: string,
+    outcome: "succeeded" | "failed",
+    notes: string,
+  ) => Promise<CallAnswer>;
+  // staff_begin_authenticator_email_check (pass 18g)
+  readonly beginEmailCheck: (
+    attorneyId: string,
+    destinationKind: EmailDestinationKind,
+    barEmail: string | null,
+    barRecordReference: string | null,
+  ) => Promise<CallAnswer>;
+  // staff_verify_authenticator_email_code (pass 18g)
+  readonly verifyEmailCode: (
+    challengeId: string,
+    code: string,
+  ) => Promise<CallAnswer>;
   // staff_reset_attorney_authenticator_checked (pass 18d)
   readonly resetAuthenticator: (
     attorneyId: string,
@@ -206,10 +305,30 @@ export type CatalogWrites = {
   ) => Promise<CallAnswer>;
 };
 
+// DEV-001 release 6 (pass 18g; owner decisions #54 and #55): the server's
+// delivery of the email code and the replacement link. Each generates its
+// secret on the server, has the database store only its hash (a privileged
+// call the staff session cannot make) and emails it at once to the address
+// the database answers; the secret is never stored, logged or returned.
+export const DELIVERY_OUTCOMES = Object.freeze([
+  "sent",
+  "not_armable",
+  "contact_changed",
+  "not_delivered",
+] as const);
+export type DeliveryOutcome = (typeof DELIVERY_OUTCOMES)[number];
+
+export type RecoveryDelivery = {
+  readonly sendEmailCode: (challengeId: string) => Promise<DeliveryOutcome>;
+  readonly sendReplacementLink: (resetId: string) => Promise<DeliveryOutcome>;
+};
+
 export type CatalogSources = {
   readonly staff: ConfigurationSources;
   readonly reads: () => Promise<CatalogReads | null>;
   readonly writes: () => Promise<CatalogWrites | null>;
+  // Null when email delivery is not configured.
+  readonly delivery?: () => Promise<RecoveryDelivery | null>;
 };
 
 export const REFERENCE_KINDS = Object.freeze([
@@ -756,10 +875,10 @@ export type ResetRecord = {
 };
 
 // A recorded identity check (owner decision #52); the staff member's notes
-// are never read back.
+// are never read back. DEV-001 release 6 (pass 18g): with its source type.
 export type RecoveryCheck = {
   readonly id: string;
-  readonly kind: RecoveryCheckKind;
+  readonly kind: RecordedCheckKind;
   readonly outcome: "succeeded" | "failed";
   readonly performedAt: string;
   readonly recordedAt: string;
@@ -767,6 +886,35 @@ export type RecoveryCheck = {
   readonly contact: string;
   readonly byYou: boolean;
   readonly used: boolean;
+  readonly sourceType: (typeof CHECK_SOURCE_TYPES)[number] | null;
+};
+
+// DEV-001 release 6 (pass 18g): the open email code (never the code).
+export type EmailChallenge = {
+  readonly id: string;
+  readonly destinationKind: EmailDestinationKind;
+  readonly destination: string;
+  readonly sent: boolean;
+  readonly expiresAt: string | null;
+  readonly attempts: number;
+  readonly byYou: boolean;
+};
+
+export const REPLACEMENT_STATES = Object.freeze([
+  "completed",
+  "superseded",
+  "not_sent",
+  "expired",
+  "sent",
+] as const);
+
+// DEV-001 release 6 (pass 18g; owner decision #55): the latest replacement
+// enrolment.
+export type ReplacementGrant = {
+  readonly resetId: string;
+  readonly state: (typeof REPLACEMENT_STATES)[number];
+  readonly expiresAt: string;
+  readonly completedAt: string | null;
 };
 
 export type AttorneyAuthenticator = {
@@ -785,6 +933,13 @@ export type AttorneyAuthenticator = {
   // Always false until an approved alternative-recovery security policy
   // exists.
   readonly alternativeAvailable: boolean;
+  // DEV-001 release 6 (pass 18g): the account's settled email and phone
+  // (null when not verified, recently changed, or unreadable), the open
+  // email code, and the latest replacement enrolment.
+  readonly accountEmail: string | null;
+  readonly accountPhone: string | null;
+  readonly emailChallenge: EmailChallenge | null;
+  readonly replacement: ReplacementGrant | null;
 };
 
 function readResetRecord(value: unknown): ResetRecord | null {
@@ -810,8 +965,9 @@ function readResetRecord(value: unknown): ResetRecord | null {
     !isTimestamp(record.at) ||
     !isText(record.method, 80) ||
     typeof record.byYou !== "boolean" ||
-    !isCount(record.factorsRemoved) ||
-    record.factorsRemoved < 1
+    // DEV-001 release 6 (pass 18g; owner decision #55): a reset that
+    // re-issues an unredeemed replacement may remove none.
+    !isCount(record.factorsRemoved)
   ) {
     return null;
   }
@@ -829,6 +985,7 @@ function readRecoveryCheck(value: unknown): RecoveryCheck | null {
     "contact",
     "by_you",
     "used",
+    "source_type",
   ]);
   if (f === null) {
     return null;
@@ -843,10 +1000,19 @@ function readRecoveryCheck(value: unknown): RecoveryCheck | null {
     contact: f.get("contact"),
     byYou: f.get("by_you"),
     used: f.get("used"),
+    sourceType: f.get("source_type"),
   };
   if (
     !isUuid(check.id) ||
-    !(RECOVERY_CHECK_KINDS as readonly unknown[]).includes(check.kind) ||
+    !(RECORDED_CHECK_KINDS as readonly unknown[]).includes(check.kind) ||
+    !(
+      check.sourceType === null ||
+      (check.kind === "bar_record_phone_callback" &&
+        isOneOf(PHONE_SOURCE_TYPES, check.sourceType)) ||
+      (check.kind === "email_code" &&
+        isOneOf(EMAIL_DESTINATION_KINDS, check.sourceType))
+    ) ||
+    (check.kind === "email_code" && check.sourceType === null) ||
     !(check.outcome === "succeeded" || check.outcome === "failed") ||
     !isTimestamp(check.performedAt) ||
     !isTimestamp(check.recordedAt) ||
@@ -858,6 +1024,74 @@ function readRecoveryCheck(value: unknown): RecoveryCheck | null {
     return null;
   }
   return Object.freeze(check) as RecoveryCheck;
+}
+
+function readEmailChallenge(value: unknown): EmailChallenge | null {
+  const f = readExact(value, [
+    "challenge_id",
+    "destination_kind",
+    "destination",
+    "sent",
+    "expires_at",
+    "attempts",
+    "by_you",
+  ]);
+  if (f === null) {
+    return null;
+  }
+  const challenge = {
+    id: f.get("challenge_id"),
+    destinationKind: f.get("destination_kind"),
+    destination: f.get("destination"),
+    sent: f.get("sent"),
+    expiresAt: f.get("expires_at"),
+    attempts: f.get("attempts"),
+    byYou: f.get("by_you"),
+  };
+  if (
+    !isUuid(challenge.id) ||
+    !isOneOf(EMAIL_DESTINATION_KINDS, challenge.destinationKind) ||
+    !isText(challenge.destination, EMAIL_ADDRESS_MAX) ||
+    typeof challenge.sent !== "boolean" ||
+    !(challenge.sent
+      ? isTimestamp(challenge.expiresAt)
+      : challenge.expiresAt === null) ||
+    !isCount(challenge.attempts) ||
+    challenge.attempts >= EMAIL_CODE_ATTEMPTS ||
+    typeof challenge.byYou !== "boolean"
+  ) {
+    return null;
+  }
+  return Object.freeze(challenge) as EmailChallenge;
+}
+
+function readReplacement(value: unknown): ReplacementGrant | null {
+  const f = readExact(value, [
+    "reset_id",
+    "state",
+    "expires_at",
+    "completed_at",
+  ]);
+  if (f === null) {
+    return null;
+  }
+  const grant = {
+    resetId: f.get("reset_id"),
+    state: f.get("state"),
+    expiresAt: f.get("expires_at"),
+    completedAt: f.get("completed_at"),
+  };
+  if (
+    !isUuid(grant.resetId) ||
+    !isOneOf(REPLACEMENT_STATES, grant.state) ||
+    !isTimestamp(grant.expiresAt) ||
+    !(grant.state === "completed"
+      ? isTimestamp(grant.completedAt)
+      : grant.completedAt === null)
+  ) {
+    return null;
+  }
+  return Object.freeze(grant) as ReplacementGrant;
 }
 
 export function readAttorneyAuthenticator(
@@ -877,8 +1111,28 @@ export function readAttorneyAuthenticator(
     "resets",
     "checks",
     "alternative_available",
+    "account_email",
+    "account_phone",
+    "email_challenge",
+    "replacement",
   ]);
   if (f === null) {
+    return null;
+  }
+  const accountEmail = f.get("account_email");
+  const accountPhone = f.get("account_phone");
+  const challengeValue = f.get("email_challenge");
+  const replacementValue = f.get("replacement");
+  const emailChallenge =
+    challengeValue === null ? null : readEmailChallenge(challengeValue);
+  const replacement =
+    replacementValue === null ? null : readReplacement(replacementValue);
+  if (
+    !(accountEmail === null || isText(accountEmail, EMAIL_ADDRESS_MAX)) ||
+    !(accountPhone === null || isText(accountPhone, PHONE_MAX)) ||
+    (challengeValue !== null && emailChallenge === null) ||
+    (replacementValue !== null && replacement === null)
+  ) {
     return null;
   }
   const displayName = f.get("display_name");
@@ -922,6 +1176,10 @@ export function readAttorneyAuthenticator(
     resets: readResets,
     checks: readChecks,
     alternativeAvailable: false,
+    accountEmail: accountEmail as string | null,
+    accountPhone: accountPhone as string | null,
+    emailChallenge,
+    replacement,
   });
 }
 
@@ -1434,11 +1692,213 @@ export async function recordAuthenticatorRecoveryCheck(
   });
 }
 
-// The reset (owner decision #52): the attorney, the succeeded phone
-// call-back and the succeeded email confirmation it rests on, the policy
+// DEV-001 release 6 (pass 18g; owner decision #54,
+// DEC-20261206-RECOVERY-CHANNELS-AND-PUBLIC-READ-LIMITS): the phone
+// call-back, recorded with where the number came from: the official bar
+// record (the reference consulted and the number called, each required) or
+// the phone number verified on the Rosuno account (nothing typed: the
+// database reads it, settled for 30 days); when it was performed (within the
+// last 24 hours), its outcome and notes. The SMS provider is deferred, so
+// the call-back stays with staff.
+export async function recordAuthenticatorPhoneCheck(
+  sources: CatalogSources,
+  formData: unknown,
+): Promise<ConfigurationActionState> {
+  return command(sources, RESET_CAPABILITY, formData, (form) => {
+    const attorneyId = single(form, "attorney");
+    if (!isUuid(attorneyId)) {
+      return UNAVAILABLE;
+    }
+    const sourceType = single(form, "source_type");
+    const reference = (single(form, "bar_record_reference") ?? "").trim();
+    const phone = (single(form, "phone") ?? "").trim();
+    const performedAt = utcInstantOf(single(form, "performed_at"));
+    const outcome = single(form, "outcome");
+    const notes = (single(form, "notes") ?? "").trim();
+    const errors: Record<string, string> = {};
+    const known = isOneOf(PHONE_SOURCE_TYPES, sourceType);
+    if (!known) {
+      errors.source_type = "Choose where the phone number came from.";
+    }
+    if (sourceType === "bar_record") {
+      if (!textWithin(reference, CHECK_SOURCE_MAX)) {
+        errors.bar_record_reference = `Bar record reference: 1 to ${CHECK_SOURCE_MAX} characters.`;
+      }
+      if (
+        !/^\+?[0-9][0-9 ().-]{5,30}[0-9]$/.test(phone) ||
+        phone.replace(/[^0-9]/g, "").length < 7 ||
+        phone.replace(/[^0-9]/g, "").length > 15
+      ) {
+        errors.phone = "Phone number called: as listed in the bar record.";
+      }
+    }
+    if (performedAt === null || Date.parse(performedAt) > Date.now()) {
+      errors.performed_at = "When you called: a time that has passed.";
+    } else if (Date.parse(performedAt) < Date.now() - CHECK_FRESHNESS_MS) {
+      errors.performed_at =
+        "When you called: within the last 24 hours. Perform the check again.";
+    }
+    if (!(outcome === "succeeded" || outcome === "failed")) {
+      errors.outcome = "Choose whether the call-back succeeded.";
+    }
+    if (!textWithin(notes, CHECK_NOTES_MAX)) {
+      errors.notes = `Notes: 1 to ${CHECK_NOTES_MAX} characters.`;
+    }
+    if (
+      Object.keys(errors).length > 0 ||
+      !known ||
+      performedAt === null ||
+      !(outcome === "succeeded" || outcome === "failed")
+    ) {
+      return invalidFields(errors);
+    }
+    const barRecord = sourceType === "bar_record";
+    return (writes) =>
+      answered(
+        () =>
+          writes.recordPhoneCheck(
+            attorneyId,
+            sourceType,
+            barRecord ? reference : null,
+            barRecord ? phone : null,
+            performedAt,
+            outcome,
+            notes,
+          ),
+        PHONE_CHECK_OUTCOMES,
+      );
+  });
+}
+
+// The email address rule the database applies to a bar-listed address.
+const EMAIL_ADDRESS =
+  /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
+
+const refusedWith = (reason: RefusalReason): ConfigurationActionState =>
+  Object.freeze({ status: "refused", reason });
+
+// The delivery port, or null when email is not configured.
+async function deliveryOf(
+  sources: CatalogSources,
+): Promise<RecoveryDelivery | null> {
+  return typeof sources.delivery === "function"
+    ? portFrom(sources.delivery)
+    : null;
+}
+
+function createdIdOf(answer: unknown): string | null {
+  const fields = readExact(answer, ["kind", "outcome", "value"]);
+  return fields?.get("kind") === "answer" &&
+    fields.get("outcome") === "created" &&
+    isUuid(fields.get("value"))
+    ? (fields.get("value") as string)
+    : null;
+}
+
+// The automated single-use email code (owner decision #54): to the
+// attorney's confirmed Rosuno account email (unchanged for 30 days; the
+// database reads it) or to the email listed in the official bar record (the
+// address and the record reference, each required). The database opens the
+// challenge for the caller's own session; the server then generates the
+// code, has the database store only its hash and emails it at once. Staff
+// never see the code: the attorney reads it back to them.
+export async function beginAuthenticatorEmailCheck(
+  sources: CatalogSources,
+  formData: unknown,
+): Promise<ConfigurationActionState> {
+  return command(sources, RESET_CAPABILITY, formData, (form) => {
+    const attorneyId = single(form, "attorney");
+    if (!isUuid(attorneyId)) {
+      return UNAVAILABLE;
+    }
+    const kind = single(form, "destination_kind");
+    const email = (single(form, "bar_email") ?? "").trim();
+    const reference = (single(form, "bar_record_reference") ?? "").trim();
+    const errors: Record<string, string> = {};
+    const known = isOneOf(EMAIL_DESTINATION_KINDS, kind);
+    if (!known) {
+      errors.destination_kind = "Choose where to send the code.";
+    }
+    if (kind === "bar_record_email") {
+      if (
+        email.length < 3 ||
+        email.length > EMAIL_ADDRESS_MAX ||
+        !EMAIL_ADDRESS.test(email)
+      ) {
+        errors.bar_email = "Email address: as listed in the bar record.";
+      }
+      if (!textWithin(reference, CHECK_SOURCE_MAX)) {
+        errors.bar_record_reference = `Bar record reference: 1 to ${CHECK_SOURCE_MAX} characters.`;
+      }
+    }
+    if (Object.keys(errors).length > 0 || !known) {
+      return invalidFields(errors);
+    }
+    const barRecord = kind === "bar_record_email";
+    return async (writes) => {
+      const delivery = await deliveryOf(sources);
+      if (delivery === null) {
+        return refusedWith("email_not_configured");
+      }
+      const answer = await attempt(() =>
+        writes.beginEmailCheck(
+          attorneyId,
+          kind,
+          barRecord ? email : null,
+          barRecord ? reference : null,
+        ),
+      );
+      const challengeId = createdIdOf(answer);
+      if (challengeId === null) {
+        return stateOfAnswer(answer, BEGIN_EMAIL_CHECK_OUTCOMES);
+      }
+      const sent = await attempt(() => delivery.sendEmailCode(challengeId));
+      switch (sent) {
+        case "sent":
+          return stateOfAnswer(answer, BEGIN_EMAIL_CHECK_OUTCOMES);
+        case "contact_changed":
+          return refusedWith("contact_changed");
+        default:
+          return refusedWith("code_not_delivered");
+      }
+    };
+  });
+}
+
+// The code the attorney reads back: 8 digits for the open challenge.
+export async function verifyAuthenticatorEmailCode(
+  sources: CatalogSources,
+  formData: unknown,
+): Promise<ConfigurationActionState> {
+  return command(sources, RESET_CAPABILITY, formData, (form) => {
+    const challengeId = single(form, "challenge");
+    if (!isUuid(challengeId)) {
+      return UNAVAILABLE;
+    }
+    const code = (single(form, "code") ?? "").replace(/[\s-]/g, "");
+    if (!new RegExp(`^[0-9]{${EMAIL_CODE_LENGTH}}$`).test(code)) {
+      return invalidField(
+        "code",
+        `Code: the ${EMAIL_CODE_LENGTH} digits the attorney reads from the email.`,
+      );
+    }
+    return (writes) =>
+      answered(
+        () => writes.verifyEmailCode(challengeId, code),
+        VERIFY_EMAIL_CODE_OUTCOMES,
+      );
+  });
+}
+
+// The reset (owner decisions #52, #54 and #55): the attorney, the succeeded
+// phone call-back and the succeeded email code it rests on, the policy
 // reference followed and the reason, each required, and an explicit
 // confirmation. The database refuses one check, a failed check or a used
-// check.
+// check. Once it answers the new reset, the server generates the
+// replacement link's token, has the database store only its hash and emails
+// the link to the address the email check proved (72 hours, single use).
+// Email must be configured first, so a reset is never made that cannot send
+// its link.
 export async function resetAttorneyAuthenticator(
   sources: CatalogSources,
   formData: unknown,
@@ -1454,12 +1914,10 @@ export async function resetAttorneyAuthenticator(
     const reason = (single(form, "reason") ?? "").trim();
     const errors: Record<string, string> = {};
     if (!isUuid(phone)) {
-      errors.phone_check =
-        "Choose the succeeded call-back to the official bar record phone number.";
+      errors.phone_check = "Choose the succeeded phone call-back.";
     }
     if (!isUuid(email)) {
-      errors.email_check =
-        "Choose the succeeded confirmation through the official bar record email address.";
+      errors.email_check = "Choose the succeeded email code check.";
     }
     if (!textWithin(policy, RESET_POLICY_MAX)) {
       errors.policy_reference = `Policy reference: 1 to ${RESET_POLICY_MAX} characters.`;
@@ -1474,12 +1932,23 @@ export async function resetAttorneyAuthenticator(
     if (Object.keys(errors).length > 0 || !isUuid(phone) || !isUuid(email)) {
       return invalidFields(errors);
     }
-    return (writes) =>
-      answered(
-        () =>
-          writes.resetAuthenticator(attorneyId, phone, email, policy, reason),
-        RESET_AUTHENTICATOR_OUTCOMES,
+    return async (writes) => {
+      const delivery = await deliveryOf(sources);
+      if (delivery === null) {
+        return refusedWith("email_not_configured");
+      }
+      const answer = await attempt(() =>
+        writes.resetAuthenticator(attorneyId, phone, email, policy, reason),
       );
+      const resetId = createdIdOf(answer);
+      if (resetId === null) {
+        return stateOfAnswer(answer, RESET_AUTHENTICATOR_OUTCOMES);
+      }
+      const sent = await attempt(() => delivery.sendReplacementLink(resetId));
+      return sent === "sent"
+        ? stateOfAnswer(answer, RESET_AUTHENTICATOR_OUTCOMES)
+        : refusedWith("replacement_not_delivered");
+    };
   });
 }
 

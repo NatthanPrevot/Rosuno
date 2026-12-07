@@ -33,15 +33,31 @@
 // the caller's own account (resetNoticeOf); without that answer the
 // ordinary set-up is shown. The forms, checks and destinations are
 // unchanged: the reset never lifts two-step sign-in.
+//
+// DEV-001 release 6 (pass 18g; owner decision #55,
+// DEC-20261206-RECOVERY-CHANNELS-AND-PUBLIC-READ-LIMITS): while the latest
+// reset's replacement link is not redeemed, an attorney's page shows where
+// the new authenticator is set up (the single-use link emailed to them, with
+// its expiry) or, once the link has expired or was never sent, that a new
+// recovery with Rosuno support is needed; no set-up form is offered here,
+// because only an authenticator set up through the link counts. Without
+// that answer the page is as before (the database decides again).
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import { resetNoticeOf } from "../../../src/application/authenticator-reset-notice.ts";
+import {
+  readPendingReplacement,
+  type PendingReplacement,
+} from "../../../src/application/authenticator-replacement.ts";
 import { resolveAccountSecurity } from "../../../src/application/totp-step-up.ts";
 import { AUTHENTICATOR_RESET_NOTICE_SOURCE } from "../../../src/infrastructure/identity/authenticator-reset-notice-adapter.ts";
-import { AUTHENTICATOR_SOURCES } from "../../../src/infrastructure/identity/authenticator-provider.ts";
+import {
+  AUTHENTICATOR_SOURCES,
+  REPLACEMENT_SOURCES,
+} from "../../../src/infrastructure/identity/authenticator-provider.ts";
 import { ApplicantFrame } from "../../../src/presentation/applicant-frame.tsx";
 import {
   Alert,
@@ -130,6 +146,51 @@ function ResetNotice({ at }: { readonly at: string }) {
   );
 }
 
+// DEV-001 release 6 (pass 18g): the replacement link's state.
+function ReplacementPending({
+  pending,
+}: {
+  readonly pending: PendingReplacement;
+}) {
+  if (pending.linkState === "sent" && pending.linkExpiresAt !== null) {
+    return (
+      <>
+        <Alert
+          tone="information"
+          title="Your authenticator was reset"
+          role="status"
+        >
+          {"At your request, Rosuno support reset your authenticator on "}
+          <LocalTime at={pending.resetAt} style="day-time" />
+          {
+            " and signed you out everywhere. We emailed you a single-use link to set up your new authenticator app. Open it while signed in; it expires "
+          }
+          <LocalTime at={pending.linkExpiresAt} style="day-time" />
+          {"."}
+        </Alert>
+        <Text tone="muted">
+          Only an authenticator app set up through that link works for two-step
+          sign-in. Can&apos;t find the email? Check your spam folder, or contact
+          Rosuno support.
+        </Text>
+      </>
+    );
+  }
+  return (
+    <Alert
+      tone="warning"
+      title="Your replacement link is no longer valid"
+      role="status"
+    >
+      {"Rosuno support reset your authenticator on "}
+      <LocalTime at={pending.resetAt} style="day-time" />
+      {
+        ", but the link to set up a new one has expired or could not be sent. Contact Rosuno support: they will verify your identity again and send you a new link. Two-step sign-in stays on for your account."
+      }
+    </Alert>
+  );
+}
+
 // The setup's own words: what it is and why, and what an authenticator app
 // is, with examples as a hint only. DEV-001 release 6: for an attorney, why
 // it is needed (activation and privileged work), never a staff rule.
@@ -163,6 +224,24 @@ export default async function AccountSecurityPage({
   await connection();
   const { to } = await searchParams;
   const view = await resolveAccountSecurity(AUTHENTICATOR_SOURCES, to);
+  // DEV-001 release 6 (pass 18g; owner decision #55): while the latest
+  // reset's replacement link is not redeemed (null: none; undefined:
+  // unreadable, then the page is as before).
+  if (
+    (view.status === "set-up" ||
+      view.status === "step-up-required" ||
+      view.status === "protected") &&
+    view.kind === "attorney"
+  ) {
+    const pending = await readPendingReplacement(REPLACEMENT_SOURCES.port);
+    if (pending !== null && pending !== undefined) {
+      return (
+        <SecurityFrame title={RESET_TITLE}>
+          <ReplacementPending pending={pending} />
+        </SecurityFrame>
+      );
+    }
+  }
   if (view.status === "set-up") {
     // DEV-001 release 6 (pass 18c): whether staff reset this attorney's
     // authenticator (null for anyone else, or when it cannot be read).

@@ -174,9 +174,19 @@ const authenticatorDocument = (overrides = {}) => ({
       contact: "+1 555 0100",
       by_you: true,
       used: false,
+      // DEV-001 (release 6 pass 18g; owner decision #54): where the contact
+      // came from // DEV-001
+      source_type: "bar_record",
     },
   ],
   alternative_available: false,
+  // DEV-001 (release 6 pass 18g; owner decisions #54 and #55): the account's
+  // own contact details, the open email check and the latest replacement
+  // link // DEV-001
+  account_email: "attorney@example.test",
+  account_phone: null,
+  email_challenge: null,
+  replacement: null,
   ...overrides,
 });
 
@@ -328,9 +338,15 @@ test("P18C-3. the reset page's facts are read strictly for the attorney named", 
       contact: "+1 555 0100",
       byYou: true,
       used: false,
+      sourceType: "bar_record",
     },
   ]);
   assert.equal(facts.alternativeAvailable, false);
+  // DEV-001 (release 6 pass 18g) // DEV-001
+  assert.equal(facts.accountEmail, "attorney@example.test");
+  assert.equal(facts.accountPhone, null);
+  assert.equal(facts.emailChallenge, null);
+  assert.equal(facts.replacement, null);
   assert.equal(readAttorneyAuthenticator(authenticatorDocument(), ID(9)), null);
   assert.ok(
     readAttorneyAuthenticator(
@@ -349,6 +365,48 @@ test("P18C-3. the reset page's facts are read strictly for the attorney named", 
     { checks: [{ ...authenticatorDocument().checks[0], notes: "n" }] },
     { alternative_available: true },
     { methods: [] },
+    // DEV-001 (release 6 pass 18g): an unknown source type, an email check
+    // with none, a malformed email check or replacement, an exhausted email
+    // check, or a missing contact field // DEV-001
+    {
+      checks: [
+        { ...authenticatorDocument().checks[0], source_type: "phone_book" },
+      ],
+    },
+    {
+      checks: [
+        {
+          ...authenticatorDocument().checks[0],
+          kind: "email_code",
+          source_type: null,
+        },
+      ],
+    },
+    { email_challenge: { challenge_id: ID(6) } },
+    {
+      email_challenge: {
+        challenge_id: ID(6),
+        destination_kind: "account_email",
+        destination: "attorney@example.test",
+        sent: true,
+        expires_at: AT,
+        attempts: 5,
+        by_you: true,
+      },
+    },
+    {
+      replacement: {
+        reset_id: ID(5),
+        state: "completed",
+        expires_at: AT,
+        completed_at: null,
+      },
+    },
+    { account_phone: 5 },
+    // DEV-001 (release 6 pass 18g; owner decision #55) re-pin: a reset that
+    // re-issues an unredeemed replacement link removes no factor, so zero is
+    // now a valid count; a negative or fractional count is still refused
+    // // DEV-001
     {
       resets: [
         {
@@ -356,7 +414,18 @@ test("P18C-3. the reset page's facts are read strictly for the attorney named", 
           at: AT,
           method: "Call",
           by_you: false,
-          factors_removed: 0,
+          factors_removed: -1,
+        },
+      ],
+    },
+    {
+      resets: [
+        {
+          reset_id: ID(5),
+          at: AT,
+          method: "Call",
+          by_you: false,
+          factors_removed: 0.5,
         },
       ],
     },
@@ -488,12 +557,28 @@ function recordingSources(w, who, answers = {}) {
     resetAuthenticator: answer("resetAuthenticator", "created", ID(8)),
     ...answers.writes,
   };
+  // DEV-001 (release 6 pass 18g; owner decisions #54 and #55): the
+  // recovery emails' delivery, recorded like the calls // DEV-001
+  const delivery =
+    answers.delivery === null
+      ? undefined
+      : async () => ({
+          sendEmailCode: async (id) => {
+            calls.push(["sendEmailCode", id]);
+            return answers.delivery?.sendEmailCode ?? "sent";
+          },
+          sendReplacementLink: async (id) => {
+            calls.push(["sendReplacementLink", id]);
+            return answers.delivery?.sendReplacementLink ?? "sent";
+          },
+        });
   return {
     calls,
     sources: {
       staff: configurationSources(w, who.authId),
       reads: async () => reads,
       writes: async () => writes,
+      ...(delivery === undefined ? {} : { delivery }),
     },
   };
 }
@@ -713,6 +798,8 @@ test("P18C-7. the reset needs both identity checks, the policy reference, a reas
     const { sources, calls } = recordingSources(w, admin);
     const state = await resetAttorneyAuthenticator(sources, form(complete));
     assert.equal(state.status, "recorded");
+    // DEV-001 (release 6 pass 18g; owner decision #55) re-pin: the created
+    // reset's replacement link is then emailed, once // DEV-001
     assert.deepEqual(calls, [
       [
         "resetAuthenticator",
@@ -722,7 +809,30 @@ test("P18C-7. the reset needs both identity checks, the policy reference, a reas
         "Synthetic policy §2",
         "Lost phone",
       ],
+      ["sendReplacementLink", ID(8)],
     ]);
+  }
+  {
+    // DEV-001 (release 6 pass 18g): without email delivery nothing is reset;
+    // a link that could not be sent is its own refusal // DEV-001
+    const unconfigured = recordingSources(w, admin, { delivery: null });
+    const refused = await resetAttorneyAuthenticator(
+      unconfigured.sources,
+      form(complete),
+    );
+    assert.equal(refused.status, "refused");
+    assert.equal(refused.reason, "email_not_configured");
+    assert.deepEqual(unconfigured.calls, []);
+    const undelivered = recordingSources(w, admin, {
+      delivery: { sendReplacementLink: "not_delivered" },
+    });
+    const notSent = await resetAttorneyAuthenticator(
+      undelivered.sources,
+      form(complete),
+    );
+    assert.equal(notSent.status, "refused");
+    assert.equal(notSent.reason, "replacement_not_delivered");
+    assert.deepEqual(undelivered.calls.at(-1), ["sendReplacementLink", ID(8)]);
   }
   {
     const { sources, calls } = recordingSources(w, admin);
@@ -976,12 +1086,20 @@ test("P18C-10. the pages use the shared parts: no inline style, no raw markup, a
   const forms = codeOf(read("app/staff/catalog-forms.tsx"));
   // DEV-001 (release 6 pass 18d; owner decision #52): the two checks' fields
   // in place of the method and its notes.
+  // DEV-001 (release 6 pass 18g; owner decision #54) re-pin: the phone
+  // call-back's source type, bar record reference and number, and the email
+  // code check's destination, bar email, challenge and code, in place of the
+  // check kind and the free-text contact fields // DEV-001
   for (const field of [
     'name="phone_check"',
     'name="email_check"',
-    'name="check_kind"',
-    'name="contact_source"',
-    'name="contact_used"',
+    'name="source_type"',
+    'name="bar_record_reference"',
+    'name="phone"',
+    'name="destination_kind"',
+    'name="bar_email"',
+    'name="challenge"',
+    'name="code"',
     'name="performed_at"',
     'name="outcome"',
     'name="notes"',

@@ -360,8 +360,12 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
       "deletePracticeAreaAction",
       "deleteJurisdictionAction",
       "resetAttorneyAuthenticatorAction",
-      // DEV-001 (release 6 pass 18d; owner decision #52): one identity check.
-      "recordAuthenticatorRecoveryCheckAction",
+      // DEV-001 (release 6 pass 18g; owner decision #54) re-pin: the phone
+      // call-back's record, the email code's start and its check, in place
+      // of the one free-form identity check // DEV-001
+      "recordAuthenticatorPhoneCheckAction",
+      "beginAuthenticatorEmailCheckAction",
+      "verifyAuthenticatorEmailCodeAction",
     ]);
     for (const name of exported) {
       const operation = name.replace(/Action$/, "");
@@ -2873,7 +2877,10 @@ test("SR-18. the list's filters narrow the caller's own rows by type, scope and 
     ),
   );
   assert.equal(view.html.match(/class="st-pol-gh"/g).length, 1);
-  assert.match(view.html, /data-k="Scope"><span class="st-cv" title="All jurisdictions">All jurisdictions<\/span>/);
+  assert.match(
+    view.html,
+    /data-k="Scope"><span class="st-cv" title="All jurisdictions">All jurisdictions<\/span>/,
+  );
   assert.equal(view.text.includes("(no jurisdiction)"), false);
   const all = await list(admin, {});
   assert.ok(

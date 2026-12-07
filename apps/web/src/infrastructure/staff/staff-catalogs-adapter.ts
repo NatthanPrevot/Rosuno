@@ -1,7 +1,10 @@
 // Server-only adapter of the reference catalogs' staff management and the
 // authenticator reset (DEV-001 release 6, pass 18c; migrations
 // 20261216020000 and 20261216030000; pass 18d, 20261217010000: the reset
-// rests on two recorded identity checks, owner decision #52).
+// rests on two recorded identity checks, owner decision #52; pass 18g,
+// 20261219010000: the phone call-back with its source type and the automated
+// email code, owner decision #54, and the replacement link's delivery, owner
+// decision #55).
 //
 // Builds, for one request, the ports of src/application/staff-catalogs.ts:
 // each read and each command is one staff function called through the
@@ -21,13 +24,18 @@ import {
   type RowsResult,
 } from "../../application/professional-identity.ts";
 import {
+  BEGIN_EMAIL_CHECK_OUTCOMES,
   DELETE_AREA_OUTCOMES,
   DELETE_JURISDICTION_OUTCOMES,
   RENAME_AREA_OUTCOMES,
   RECORD_CHECK_OUTCOMES,
   RENAME_SUBCATEGORY_OUTCOMES,
   RESET_AUTHENTICATOR_OUTCOMES,
+  PHONE_CHECK_OUTCOMES,
   REFERENCE_KINDS,
+  VERIFY_EMAIL_CODE_OUTCOMES,
+  type EmailDestinationKind,
+  type PhoneSourceType,
   type RecoveryCheckKind,
   type CatalogReads,
   type CatalogSources,
@@ -41,6 +49,7 @@ import {
   createDefaultRequestClient,
   type RequestClientSource,
 } from "../professional/professional-request-client.ts";
+import { createRecoveryDelivery } from "./recovery-delivery.ts";
 import {
   rowAnswerOf,
   STAFF_CONFIGURATION_SOURCES,
@@ -208,6 +217,62 @@ export function createCatalogWrites(
                 rowAnswerOf(result, RECORD_CHECK_OUTCOMES, "check_id"),
             )
           : Promise.resolve(UNKNOWN),
+      // DEV-001 release 6 (pass 18g; owner decision #54): the phone
+      // call-back with its source type, and the automated email code
+      // (opened here; the server's delivery arms and sends it).
+      recordPhoneCheck: (
+        attorneyId: string,
+        sourceType: PhoneSourceType,
+        barRecordReference: string | null,
+        phone: string | null,
+        performedAt: string,
+        outcome: "succeeded" | "failed",
+        notes: string,
+      ) =>
+        isTimestamp(performedAt)
+          ? call(
+              () =>
+                client.rpc("staff_record_authenticator_phone_check", {
+                  p_attorney_id: attorneyId,
+                  p_source_type: sourceType,
+                  p_bar_record_reference: barRecordReference,
+                  p_phone: phone,
+                  p_performed_at: performedAt,
+                  p_outcome: outcome,
+                  p_notes: notes,
+                }),
+              (result) => rowAnswerOf(result, PHONE_CHECK_OUTCOMES, "check_id"),
+            )
+          : Promise.resolve(UNKNOWN),
+      beginEmailCheck: (
+        attorneyId: string,
+        destinationKind: EmailDestinationKind,
+        barEmail: string | null,
+        barRecordReference: string | null,
+      ) =>
+        call(
+          () =>
+            client.rpc("staff_begin_authenticator_email_check", {
+              p_attorney_id: attorneyId,
+              p_destination_kind: destinationKind,
+              p_bar_email: barEmail,
+              p_bar_record_reference: barRecordReference,
+            }),
+          (result) =>
+            rowAnswerOf(result, BEGIN_EMAIL_CHECK_OUTCOMES, "challenge_id"),
+        ),
+      verifyEmailCode: (challengeId: string, code: string) =>
+        isUuid(challengeId)
+          ? call(
+              () =>
+                client.rpc("staff_verify_authenticator_email_code", {
+                  p_challenge_id: challengeId,
+                  p_code: code,
+                }),
+              (result) =>
+                rowAnswerOf(result, VERIFY_EMAIL_CODE_OUTCOMES, "check_id"),
+            )
+          : Promise.resolve(UNKNOWN),
       resetAuthenticator: (
         attorneyId: string,
         phoneCheckId: string,
@@ -236,4 +301,7 @@ export const STAFF_CATALOG_SOURCES: CatalogSources = Object.freeze({
   staff: STAFF_CONFIGURATION_SOURCES,
   reads: createCatalogReads(),
   writes: createCatalogWrites(),
+  // DEV-001 release 6 (pass 18g): the email code's and the replacement
+  // link's delivery.
+  delivery: createRecoveryDelivery(),
 });

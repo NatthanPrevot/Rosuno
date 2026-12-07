@@ -1382,7 +1382,7 @@ async function inventoryChecks() {
     },
   );
   await check(
-    "PRIV-3 function inventory: the three public reads are stable security definer functions with search_path pinned, executable by anon and authenticated only, with exactly their allowlisted result columns; referral_create and client_referrals are security definer, executable by authenticated only (lock_timeout on the write); every internal building block and guard is executable by no API role nor a PUBLIC-only role, with search_path pinned; every function S5 comments as its own is listed",
+    "PRIV-3 function inventory: the three public reads are security definer functions (volatile since DEV-001 pass 18g: counted by the public read rate limit) with search_path pinned, executable by anon and authenticated only, with exactly their allowlisted result columns; referral_create and client_referrals are security definer, executable by authenticated only (lock_timeout on the write); every internal building block and guard is executable by no API role nor a PUBLIC-only role, with search_path pinned; every function S5 comments as its own is listed",
     () => {
       sql("create role s5_probe nologin;");
       for (const [signature, result] of Object.entries(PUBLIC_FUNCTIONS)) {
@@ -1390,7 +1390,9 @@ async function inventoryChecks() {
           sql(
             `select prosecdef::text || '|' || provolatile::text || '|' || array_to_string(proconfig, ';') || '|' || pg_get_userbyid(proowner) || '|' || pg_get_function_result(oid) from pg_proc where oid = 'public.${signature}'::regprocedure;`,
           ),
-          `true|s|search_path=pg_catalog, pg_temp|postgres|${result}`,
+          // DEV-001 (release 6 pass 18g, owner decision #57): volatile, each
+          // counted first by the public read rate limit.
+          `true|v|search_path=pg_catalog, pg_temp|postgres|${result}`,
           signature,
         );
         for (const [role, allowed] of [
@@ -1830,7 +1832,7 @@ async function discoveryChecks() {
     },
   );
   await check(
-    "PUB-8 directory renders persist nothing (TA section 55): the public reads are stable, and no evaluation, Referral, presentation or audit row is written by any of them",
+    "PUB-8 directory renders persist nothing (TA section 55): the public reads are volatile only to count the request in the public read rate limit (DEV-001 pass 18g), and no evaluation, Referral, presentation or audit row is written by any of them",
     () => {
       const before = evidenceCounts();
       filters();
@@ -1844,7 +1846,10 @@ async function discoveryChecks() {
           sql(
             `select provolatile from pg_proc where oid = 'public.${signature}'::regprocedure;`,
           ),
-          "s",
+          // DEV-001 (release 6 pass 18g, owner decision #57): volatile only to
+          // count the request in the public read rate limit, whose counters
+          // are none of the rows above.
+          "v",
         );
       }
     },

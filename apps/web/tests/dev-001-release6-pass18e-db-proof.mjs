@@ -75,6 +75,11 @@ const OWN_DECISIONS = Object.freeze({
     "DEC-20261206-AUTHENTICATOR-RECOVERY-CHECKS",
   ],
 });
+// DEV-001 (release 6 pass 18g): the first migration applied only after this
+// proof's own checks (applyLater). Owner decisions #54 and #55
+// (20261219010000) replace the single-method recording and the reset these
+// checks exercise, and #57 (20261219020000) makes the public reads volatile.
+const CHANNELS = "20261219010000_dev_001_recovery_channels.sql";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
 const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
 
@@ -638,10 +643,36 @@ function migrate() {
   world.routinesAfter = routines();
   world.triggersAfter = triggers();
   world.policiesAfter = sql("select count(*) from pg_policies;");
-  for (const file of files.slice(first + 1)) {
+  // DEV-001 (release 6 pass 18g): the later migrations before 20261219010000
+  // here; that one and every later one in applyLater.
+  assert.ok(files.indexOf(CHANNELS) > first);
+  for (const file of files.slice(first + 1, files.indexOf(CHANNELS))) {
     applyFile(file);
   }
-  report.migrations.applied = files.length;
+  world.files = files;
+}
+
+// DEV-001 (release 6 pass 18g): every migration from 20261219010000 on,
+// applied after this proof's own checks.
+function applyLater() {
+  for (const file of world.files.slice(world.files.indexOf(CHANNELS))) {
+    applyFile(file);
+  }
+  report.migrations.applied = world.files.length;
+}
+
+async function laterChecks() {
+  await check(
+    "LATER-1 (DEV-001 release 6 pass 18g) every later registered migration, from 20261219010000 on, applies unmodified after this proof's own checks; the two-channel recovery it introduces is proven by the pass 18g proof",
+    () => {
+      assert.equal(
+        sql(
+          "select count(*) from pg_proc where proname in ('staff_record_authenticator_phone_check', 'public_read_admit') and pronamespace = 'public'::regnamespace;",
+        ),
+        "2",
+      );
+    },
+  );
 }
 
 const markerOf = (account) =>
@@ -996,6 +1027,9 @@ async function main() {
     await migrationChecks();
     await backfillChecks();
     await freshnessChecks();
+    // DEV-001 (release 6 pass 18g): the later migrations, then their check.
+    applyLater();
+    await laterChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;

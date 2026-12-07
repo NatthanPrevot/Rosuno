@@ -69,6 +69,9 @@ const PLAIN_ANCHORS = Object.freeze({
   "app/not-found.tsx": 3,
   // The authenticator's otpauth: URI.
   "app/account/security/forms.tsx": 1,
+  // DEV-001 release 6 pass 18g: the replacement authenticator's otpauth:
+  // URI (owner decision #55) // DEV-001
+  "app/account/authenticator/replace/forms.tsx": 1,
   // Signed download addresses on the storage origin.
   "app/attorney/consultations/[consultation]/forms.tsx": 1,
   "app/client/consultations/[consultation]/forms.tsx": 1,
@@ -115,6 +118,16 @@ test("P17A-1. no first-party page link is a plain anchor: every <a> left is one 
   assert.match(
     read("src/presentation/attorney-profile.tsx"),
     /href="#pm-reviews"/,
+  );
+  // DEV-001 release 6 pass 18g: the replacement link's one anchor is the
+  // setup's otpauth: URI // DEV-001
+  assert.deepEqual(
+    [
+      ...codeOf(read("app/account/authenticator/replace/forms.tsx")).matchAll(
+        /<a\b[^>]*href=\{([^}]+)\}/g,
+      ),
+    ].map((m) => m[1]),
+    ["setup.uri"],
   );
   for (const file of [
     "app/error.tsx",
@@ -445,7 +458,11 @@ test("P17A-3. every GET form is the shared AppForm (next/form, never prefetched,
   // DEV-001 release 6 (pass 18f) re-pin: the photo decision is one form
   // with Approve and Reject side by side (two submits in one group, where
   // one submit was drawn twice), one more server-action submit // DEV-001
-  assert.equal(shared, 149);
+  // DEV-001 release 6 (pass 18g) re-pin: Record the check is replaced by
+  // the phone check's Record, the email check's Send the code and Check the
+  // code (two more), and the replacement link's Set up, Confirm code and
+  // Finish (three more) // DEV-001
+  assert.equal(shared, 154);
   assert.doesNotMatch(
     flat(read("app/client/requests/new/page.tsx")),
     /<ChoiceForm\b|type="submit"/,

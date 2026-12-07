@@ -17,12 +17,14 @@
 import { revalidatePath } from "next/cache";
 
 import {
+  beginAuthenticatorEmailCheck,
   deleteJurisdiction,
   deletePracticeArea,
   renamePracticeArea,
-  recordAuthenticatorRecoveryCheck,
+  recordAuthenticatorPhoneCheck,
   renameSubcategory,
   resetAttorneyAuthenticator,
+  verifyAuthenticatorEmailCode,
   type CatalogSources,
 } from "../../src/application/staff-catalogs.ts";
 import type { ConfigurationActionState } from "../../src/application/staff-configuration.ts";
@@ -126,15 +128,40 @@ export async function resetAttorneyAuthenticatorAction(
   );
 }
 
-// DEV-001 release 6 (pass 18d; owner decision #52): one identity check of
-// the two a reset needs.
-export async function recordAuthenticatorRecoveryCheckAction(
+// DEV-001 release 6 (pass 18g; owner decision #54): the phone call-back
+// with its source type, then the automated single-use email code (started,
+// then checked); they replace the pass 18d single identity-check record.
+export async function recordAuthenticatorPhoneCheckAction(
   _previous: ConfigurationActionState,
   formData: FormData,
 ): Promise<ConfigurationActionState> {
   return run(
-    "recordAuthenticatorRecoveryCheck",
-    recordAuthenticatorRecoveryCheck,
+    "recordAuthenticatorPhoneCheck",
+    recordAuthenticatorPhoneCheck,
+    "attorneys",
+    formData,
+  );
+}
+
+export async function beginAuthenticatorEmailCheckAction(
+  _previous: ConfigurationActionState,
+  formData: FormData,
+): Promise<ConfigurationActionState> {
+  return run(
+    "beginAuthenticatorEmailCheck",
+    beginAuthenticatorEmailCheck,
+    "attorneys",
+    formData,
+  );
+}
+
+export async function verifyAuthenticatorEmailCodeAction(
+  _previous: ConfigurationActionState,
+  formData: FormData,
+): Promise<ConfigurationActionState> {
+  return run(
+    "verifyAuthenticatorEmailCode",
+    verifyAuthenticatorEmailCode,
     "attorneys",
     formData,
   );

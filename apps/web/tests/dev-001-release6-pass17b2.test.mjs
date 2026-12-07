@@ -95,10 +95,14 @@ const jsxRuntime = import.meta.resolve("react/jsx-runtime");
 const appLink = writeAppLink(directory);
 const navigation = appLinkNavigation(directory);
 const source = (path) => new URL(path, appRoot).href;
-const localTimeUrl = transpiled("src/presentation/local-time.tsx", "local-time", {
-  react,
-  "react/jsx-runtime": jsxRuntime,
-});
+const localTimeUrl = transpiled(
+  "src/presentation/local-time.tsx",
+  "local-time",
+  {
+    react,
+    "react/jsx-runtime": jsxRuntime,
+  },
+);
 const choiceUrl = transpiled(
   "src/presentation/attorney-card-choice.tsx",
   "attorney-card-choice",
@@ -116,6 +120,11 @@ const card = await import(
     "./app-link.tsx": appLink,
     "./discovery-labels.ts": source("src/presentation/discovery-labels.ts"),
     "./local-time.tsx": localTimeUrl,
+    // DEV-001 release 6 (pass 18g; owner decision #56) re-pin: the focus
+    // line's label and note // DEV-001
+    "./practice-area-labels.ts": source(
+      "src/presentation/practice-area-labels.ts",
+    ),
     "./request-labels.ts": source("src/presentation/request-labels.ts"),
     "react/jsx-runtime": jsxRuntime,
   })
@@ -138,10 +147,14 @@ const accountUrl = transpiled(
   },
 );
 const account = await import(accountUrl);
-const chromeUrl = transpiled("src/presentation/site-chrome.tsx", "site-chrome", {
-  "./app-link.tsx": appLink,
-  "react/jsx-runtime": jsxRuntime,
-});
+const chromeUrl = transpiled(
+  "src/presentation/site-chrome.tsx",
+  "site-chrome",
+  {
+    "./app-link.tsx": appLink,
+    "react/jsx-runtime": jsxRuntime,
+  },
+);
 const chrome = await import(chromeUrl);
 const shell = await import(
   transpiled("src/presentation/client-shell.tsx", "client-shell", {
@@ -220,7 +233,9 @@ test("17B2-1. the bookable starts apply request creation's own refusals that do 
       "p_slot_start - make_interval(secs => (v_parameters ->> 'hold_pre_slot_interval_seconds')::bigint),",
     ),
   );
-  assert.ok(hold.includes(">= (v_parameters ->> 'pending_hold_cap')::bigint then"));
+  assert.ok(
+    hold.includes(">= (v_parameters ->> 'pending_hold_cap')::bigint then"),
+  );
   // The public read and the first start (card, directory) both use them.
   assert.ok(
     bodyOf("create function public.public_attorney_booking_starts(").includes(
@@ -281,10 +296,21 @@ test("17B2-2. the directory's scheduled availability is a bookable start (discov
   const proof = read("tests/dev-001-release6-db-proof.mjs");
   const digest = createHash("sha256").update(migration).digest("hex");
   assert.ok(proof.includes(`"${digest}"`), digest);
-  for (const name of ['"RC-1 ', '"RC-2 ', '"RC-3 ', '"RC-4 ', '"RC-5 ', '"CARD-3 ']) {
+  for (const name of [
+    '"RC-1 ',
+    '"RC-2 ',
+    '"RC-3 ',
+    '"RC-4 ',
+    '"RC-5 ',
+    '"CARD-3 ',
+  ]) {
     assert.ok(proof.includes(name), name);
   }
-  assert.ok(proof.includes("function verdicts(client, referral, modality, duration, starts)"));
+  assert.ok(
+    proof.includes(
+      "function verdicts(client, referral, modality, duration, starts)",
+    ),
+  );
   assert.ok(proof.includes('"rollback;",'));
 });
 
@@ -326,11 +352,15 @@ test("17B2-3. the card's focus line is the specializations the attorney holds in
       }),
     );
   const html = render({});
+  // DEV-001 release 6 (pass 18g; owner decision #56) re-pin: the focus line
+  // is labelled as focus areas the attorney chose, never a certification,
+  // with the same specializations in the same order // DEV-001
   assert.ok(
     html.includes(
-      '<p class="area">Synthetic Employment</p><p class="spec" title="Synthetic wages · Synthetic severance">Synthetic wages · Synthetic severance</p>',
+      '<p class="area">Synthetic Employment</p><p class="spec" title="Focus areas: Synthetic wages · Synthetic severance. Focus areas are chosen by the attorney. They are not verified certifications.">Focus areas: Synthetic wages · Synthetic severance</p>',
     ),
   );
+  assert.doesNotMatch(html, /certified|verified speciali[sz]/i);
   assert.doesNotMatch(html, /synthetic headline/i);
   const housing = render({ filteredArea: "Synthetic Housing" });
   assert.ok(housing.includes('<p class="area">Synthetic Housing</p>'));
@@ -345,7 +375,12 @@ test("17B2-3. the card's focus line is the specializations the attorney holds in
       },
     ],
   });
-  assert.ok(preview.includes('title="Synthetic overtime"'));
+  // DEV-001 release 6 (pass 18g) re-pin: labelled the same way // DEV-001
+  assert.ok(
+    preview.includes(
+      'title="Focus areas: Synthetic overtime. Focus areas are chosen by the attorney. They are not verified certifications."',
+    ),
+  );
   // DEV-001 release 6 (pass 18a) re-pin: the editor is the profile studio.
   assert.ok(
     flat(read("app/attorney/professional/profile-studio.tsx")).includes(
@@ -398,7 +433,13 @@ test("17B2-4. the legal-matter continuation carries the exact choice (option, st
     { option: "synthetic_video-30", price: "75.00-usd" },
     { option: ["synthetic_video-30", "synthetic_audio-60"] },
   ]) {
-    const value = { ...values, option: undefined, slot: undefined, price: undefined, ...broken };
+    const value = {
+      ...values,
+      option: undefined,
+      slot: undefined,
+      price: undefined,
+      ...broken,
+    };
     assert.equal(intakeContinuationOf(value), null, JSON.stringify(broken));
     assert.equal(intakeChoiceOf(value), null, JSON.stringify(broken));
   }
@@ -432,7 +473,7 @@ test("17B2-5. every step of that route keeps the choice: the Review's 'Start a l
   );
   assert.ok(
     review.includes(
-      "const choiceFields = bookingChoiceQuery(view.choice).map((pair) => { const [name, value] = pair.split(\"=\"); return [name, value] as const; });",
+      'const choiceFields = bookingChoiceQuery(view.choice).map((pair) => { const [name, value] = pair.split("="); return [name, value] as const; });',
     ),
   );
   const matterForm = flat(read("app/client/requests/new/forms.tsx"));
@@ -494,7 +535,11 @@ test("17B2-5. every step of that route keeps the choice: the Review's 'Start a l
 
 test("17B2-6. the directory's filters apply at once through the App Router (a radio change submits the AppForm, whose address is the filters' own) and the Search button is drawn only without script; the home page's legal-issue buttons each submit at once", () => {
   const filters = codeOf(read("src/presentation/directory-filters.tsx"));
-  assert.ok(filters.includes('<AppForm\n      ref={form}\n      action="/find-an-attorney"'));
+  assert.ok(
+    filters.includes(
+      '<AppForm\n      ref={form}\n      action="/find-an-attorney"',
+    ),
+  );
   assert.ok(filters.includes("event.currentTarget.requestSubmit();"));
   assert.equal(filters.match(/type="submit"/g).length, 1);
   assert.match(
@@ -502,7 +547,9 @@ test("17B2-6. the directory's filters apply at once through the App Router (a ra
     /<noscript>\s*<button className="btn btn-ink btn-sm" type="submit">\s*Search\s*<\/button>\s*<\/noscript>/,
   );
   const home = codeOf(read("src/presentation/home-available.tsx"));
-  assert.ok(home.includes('<AppForm action="/#available" className="rz-seg-scroll">'));
+  assert.ok(
+    home.includes('<AppForm action="/#available" className="rz-seg-scroll">'),
+  );
   assert.ok(home.includes('type="submit"\n              name="practice_area"'));
 });
 
@@ -579,7 +626,11 @@ test("17B2-8. the public pages live in the app/(public) route group, whose layou
     "/terms",
   ]);
   for (const file of PUBLIC_PAGES) {
-    assert.equal(existsSync(new URL(file.replace("(public)/", ""), appRoot)), false, file);
+    assert.equal(
+      existsSync(new URL(file.replace("(public)/", ""), appRoot)),
+      false,
+      file,
+    );
   }
   for (const route of [
     "app/(public)/attorneys/[attorney]/starts/route.ts",
@@ -602,14 +653,14 @@ test("17B2-8. the public pages live in the app/(public) route group, whose layou
     // answers the same session siteSessionFor does); the bell streams in on
     // its own.
     "const account = await siteAccountFor(shell);",
-    "<PublicShell session={account.session} signOut={signOut} account={ account.menu === null ? null : ( <AccountMenu view={account.menu} signOut={signOut} /> ) } bell={ account.bell === null ? null : ( <Suspense fallback={null}> {account.bell === \"client\" ? ( <ClientBell /> ) : ( <AttorneyBell variant=\"header\" /> )} </Suspense> ) } > {children} </PublicShell>",
+    '<PublicShell session={account.session} signOut={signOut} account={ account.menu === null ? null : ( <AccountMenu view={account.menu} signOut={signOut} /> ) } bell={ account.bell === null ? null : ( <Suspense fallback={null}> {account.bell === "client" ? ( <ClientBell /> ) : ( <AttorneyBell variant="header" /> )} </Suspense> ) } > {children} </PublicShell>',
   ]) {
     assert.ok(layout.includes(fragment), fragment);
   }
   const siteSession = flat(read("app/site-session.ts"));
   assert.ok(
     siteSession.includes(
-      "if (shell.session !== \"authenticated\") { return Object.freeze({ session: \"anonymous\", menu: null, bell: null }); } const standing = await resolveAccountStanding(ACCOUNT_STANDING_SOURCES); const session = siteSessionOf(standing);",
+      'if (shell.session !== "authenticated") { return Object.freeze({ session: "anonymous", menu: null, bell: null }); } const standing = await resolveAccountStanding(ACCOUNT_STANDING_SOURCES); const session = siteSessionOf(standing);',
     ),
   );
   assert.doesNotMatch(
@@ -650,11 +701,14 @@ test("17B2-10. the client workspace header (Main.dc.html, CX-01): for the admitt
     name: "Synthetic Client Person",
     detail: "client@example.invalid",
   });
-  assert.deepEqual(account.clientAccountViewOf(null, "client@example.invalid"), {
-    initials: "C",
-    name: "client@example.invalid",
-    detail: "Client account",
-  });
+  assert.deepEqual(
+    account.clientAccountViewOf(null, "client@example.invalid"),
+    {
+      initials: "C",
+      name: "client@example.invalid",
+      detail: "Client account",
+    },
+  );
   const signOut = async () => {};
   const render = (props) =>
     renderToStaticMarkup(
@@ -668,7 +722,11 @@ test("17B2-10. the client workspace header (Main.dc.html, CX-01): for the admitt
             signOut,
             navigation: true,
             account: view,
-            bell: createElement("a", { className: "cx-bell", href: "/client/notifications" }, "bell"),
+            bell: createElement(
+              "a",
+              { className: "cx-bell", href: "/client/notifications" },
+              "bell",
+            ),
             ...props,
           },
           createElement("section", null, "Synthetic page"),
@@ -690,7 +748,10 @@ test("17B2-10. the client workspace header (Main.dc.html, CX-01): for the admitt
   assert.doesNotMatch(html, /rz-acct/);
   // Not admitted: the signed-in defaults, no client controls.
   const other = render({ navigation: false });
-  const otherHeader = other.slice(other.indexOf("<header"), other.indexOf("</header>"));
+  const otherHeader = other.slice(
+    other.indexOf("<header"),
+    other.indexOf("</header>"),
+  );
   assert.ok(otherHeader.includes(">Your workspace</a>"));
   assert.doesNotMatch(otherHeader, /My consultations|rz-hdr-ini/);
   // The layout: no strip; the standing read only for the admitted client.
@@ -704,7 +765,10 @@ test("17B2-10. the client workspace header (Main.dc.html, CX-01): for the admitt
     ),
   );
   assert.equal(layout.match(/resolveAccountStanding\(/g).length, 1);
-  assert.doesNotMatch(layout, /redirect\(|requireSteppedUp|searchParams|cookies\(|headers\(/);
+  assert.doesNotMatch(
+    layout,
+    /redirect\(|requireSteppedUp|searchParams|cookies\(|headers\(/,
+  );
   // DEV-001 release 6 (pass 18b): with the layout's account avatar menu, the
   // menu takes the place of the initials link and the sign-out form, after
   // the bell; the pending count is unchanged.
@@ -729,7 +793,10 @@ test("17B2-11. the account block heads the client navigation (Client.dc.html cx-
     "client@example.invalid",
   );
   const html = renderToStaticMarkup(
-    createElement(account.ClientNavigation, { area: "overview", account: view }),
+    createElement(account.ClientNavigation, {
+      area: "overview",
+      account: view,
+    }),
   );
   assert.ok(
     html.startsWith(
@@ -753,11 +820,16 @@ test("17B2-11. the account block heads the client navigation (Client.dc.html cx-
 // ---------------------------------------------------------------------------
 
 test("17B2-12. the footer keeps 'Help & FAQ': the Help page now holds the reference's questions and answers (decision register row 37)", async () => {
-  const help = chrome.SITE_FOOTER.find((column) => column.heading === "Rosuno")
-    .links.find((link) => link.href === "/help");
+  const help = chrome.SITE_FOOTER.find(
+    (column) => column.heading === "Rosuno",
+  ).links.find((link) => link.href === "/help");
   assert.equal(help.label, "Help & FAQ");
   const pages = codeOf(read("src/presentation/public-pages.tsx"));
-  assert.ok(pages.includes("<HelpTopics categories={HELP_CATEGORIES} topics={HELP_TOPICS} />"));
+  assert.ok(
+    pages.includes(
+      "<HelpTopics categories={HELP_CATEGORIES} topics={HELP_TOPICS} />",
+    ),
+  );
   assert.ok((pages.match(/question: "/g) ?? []).length >= 8);
   assert.ok(
     read("app/(public)/help/page.tsx").includes("return <HelpContent />;"),

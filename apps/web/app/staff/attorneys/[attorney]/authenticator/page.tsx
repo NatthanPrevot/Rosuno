@@ -19,6 +19,17 @@
 // (never an MFA bypass). Staff cannot reset their own or another staff
 // member's authenticator. The one route value read, attorney, only names
 // the profile.
+//
+// DEV-001 release 6 (pass 18g; owner decisions #54 and #55,
+// DEC-20261206-RECOVERY-CHANNELS-AND-PUBLIC-READ-LIMITS): one administrator
+// completes the recovery with two checks: a phone call-back (the SMS
+// provider is deferred) to the number in the official bar record or the
+// account's verified phone, recorded with its source type, and an automated
+// single-use email code Rosuno sends to the account's confirmed email or the
+// bar-listed email, which the attorney reads back (staff never see it). The
+// reset then emails a single-use replacement link (72 hours) to the address
+// the email check proved; the page shows its state. A reset whose link was
+// never used may be re-issued after both checks again.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -53,7 +64,9 @@ import {
 } from "../../../../../src/presentation/staff-workspace.tsx";
 import { requireSteppedUp } from "../../../../account/gate.ts";
 import {
-  RecordRecoveryCheckForm,
+  EmailCodeStartForm,
+  EmailCodeVerifyForm,
+  PhoneCheckForm,
   ResetAuthenticatorForm,
 } from "../../../catalog-forms.tsx";
 import { refusalPage } from "../../../frame.tsx";
@@ -79,8 +92,26 @@ function authenticatorText(
 }
 
 const CHECK_NAMES = Object.freeze({
-  bar_record_phone_callback: "Phone call-back to the bar record number",
+  bar_record_phone_callback: "Phone call-back",
   bar_record_email_confirmation: "Confirmation through the bar record email",
+  // DEV-001 release 6 (pass 18g).
+  email_code: "Automated email code",
+});
+
+// DEV-001 release 6 (pass 18g): where a check's contact came from.
+const SOURCE_NAMES = Object.freeze({
+  bar_record: "bar record number",
+  account_verified_phone: "verified account phone",
+  account_email: "account email",
+  bar_record_email: "bar record email",
+});
+
+const REPLACEMENT_NAMES = Object.freeze({
+  completed: "Set up through the link",
+  superseded: "Replaced by a later reset",
+  not_sent: "Not sent: a new recovery is needed",
+  expired: "Expired unused: a new recovery is needed",
+  sent: "Sent, not used yet",
 });
 
 // A choice's text: the select cannot show the viewer's own time zone, so it
@@ -96,10 +127,12 @@ function utcText(at: string): string {
 // The checks a reset may still name: succeeded, unused, and recorded after
 // the attorney's latest failed check; DEV-001 release 6 (pass 18e): and
 // fresh (performed and recorded within the last 24 hours, and recorded after
-// the attorney's latest reset). The database checks all of it again.
+// the attorney's latest reset); DEV-001 release 6 (pass 18g): a phone
+// call-back recorded with its source type, or an automated email code. The
+// database checks all of it again.
 function usableChecks(
   checks: readonly RecoveryCheck[],
-  kind: RecoveryCheck["kind"],
+  kind: "bar_record_phone_callback" | "email_code",
   resets: readonly ResetRecord[],
   now: number,
 ): readonly { readonly id: string; readonly label: string }[] {
@@ -118,6 +151,7 @@ function usableChecks(
     .filter(
       (check) =>
         check.kind === kind &&
+        check.sourceType !== null &&
         check.outcome === "succeeded" &&
         !check.used &&
         Date.parse(check.recordedAt) > lastFailure &&
@@ -163,9 +197,13 @@ export default async function AuthenticatorResetPage({
       ? "This account belongs to a staff member. Staff authenticators are not reset here."
       : facts.accountState !== "active"
         ? "The account is not active, so its authenticator is not reset."
-        : facts.factorCount === 0
+        : facts.factorCount === 0 &&
+            (facts.replacement === null ||
+              facts.replacement.state === "completed")
           ? "The attorney has no authenticator to remove. At their next sign-in they are asked to set one up."
-          : null;
+          : facts.replacement?.state === "sent"
+            ? "A replacement link was emailed and is still valid. The attorney sets up the new authenticator through it; a new reset would end it."
+            : null;
   // Read once per request (the page is rendered for every request).
   const now = Date.now();
   const phoneChecks = usableChecks(
@@ -176,10 +214,11 @@ export default async function AuthenticatorResetPage({
   );
   const emailChecks = usableChecks(
     facts.checks,
-    "bar_record_email_confirmation",
+    "email_code",
     facts.resets,
     now,
   );
+  const challenge = facts.emailChallenge;
   return (
     <RecordPanel
       titleId="staff-configuration-title"
@@ -198,14 +237,13 @@ export default async function AuthenticatorResetPage({
       <Block title="Before you start">
         <Note>
           Use this only when the attorney has lost access to their authenticator
-          app. A reset needs two independent identity checks that both
-          succeeded: call the attorney back on the phone number listed in their
-          official state bar record, and get their confirmation through the
-          email address officially listed there. Record each check below. The
-          reset signs the attorney out everywhere and removes their
-          authenticators; they keep their account and must set up a new
-          authenticator before they can use anything that needs two-step
-          sign-in. It never turns two-step sign-in off.
+          app. A reset needs two identity checks that both succeeded: call the
+          attorney back on the phone number in their official state bar record
+          or the phone verified on their account, and have Rosuno email them a
+          single-use code they read back to you. The reset signs the attorney
+          out everywhere, removes their authenticators and emails them a
+          single-use link (valid 72 hours) to set up a new authenticator; only
+          that one counts. It never turns two-step sign-in off.
         </Note>
       </Block>
       <Block title="Sign-in security">
@@ -226,6 +264,12 @@ export default async function AuthenticatorResetPage({
                 ? "Required (set up before; stays required after a reset)"
                 : "Not set up yet",
             ],
+            [
+              "Replacement link",
+              facts.replacement === null
+                ? "None"
+                : REPLACEMENT_NAMES[facts.replacement.state],
+            ],
           ]}
         />
       </Block>
@@ -239,9 +283,9 @@ export default async function AuthenticatorResetPage({
         <>
           <Block title="Check 1 · Phone call-back">
             <Note>
-              Find the phone number in the attorney&apos;s official state bar
-              record (not a number they gave you), call them, and confirm the
-              request with them.
+              Call the attorney on the number in their official state bar record
+              (not a number they gave you) or on the phone verified on their
+              account, and confirm the request with them.
             </Note>
             {phoneChecks.length > 0 ? (
               <Alert tone="success" title="Call-back recorded" role="status">
@@ -249,26 +293,40 @@ export default async function AuthenticatorResetPage({
                 only if you performed one again.
               </Alert>
             ) : null}
-            <RecordRecoveryCheckForm
+            <PhoneCheckForm
               attorney={facts.attorneyId}
-              kind="bar_record_phone_callback"
+              accountPhone={facts.accountPhone}
             />
           </Block>
-          <Block title="Check 2 · Email confirmation">
+          <Block title="Check 2 · Email code">
             <Note>
-              Write to the email address listed in the official state bar record
-              (not an address they gave you) and record the attorney&apos;s
-              confirmation from it.
+              Rosuno emails the attorney a single-use 8-digit code (valid 15
+              minutes) at their confirmed account email or at the email in their
+              official state bar record. Ask them to read it back to you; you
+              never see it.
             </Note>
             {emailChecks.length > 0 ? (
-              <Alert tone="success" title="Confirmation recorded" role="status">
-                A succeeded confirmation is ready for the reset. Record another
-                only if you performed one again.
+              <Alert tone="success" title="Email code checked" role="status">
+                A succeeded email code check is ready for the reset.
               </Alert>
             ) : null}
-            <RecordRecoveryCheckForm
+            {challenge !== null && challenge.sent ? (
+              <>
+                <p className="st-emd">
+                  Code sent to {challenge.destination} · expires{" "}
+                  {challenge.expiresAt === null ? null : (
+                    <LocalTime at={challenge.expiresAt} />
+                  )}{" "}
+                  · {challenge.attempts} of 5 tries used
+                  {challenge.byYou ? " · by you" : ""}
+                </p>
+                <EmailCodeVerifyForm challenge={challenge.id} />
+              </>
+            ) : null}
+            <EmailCodeStartForm
               attorney={facts.attorneyId}
-              kind="bar_record_email_confirmation"
+              accountEmail={facts.accountEmail}
+              restart={challenge !== null}
             />
           </Block>
           <Block title="Alternative verification">
@@ -299,10 +357,10 @@ export default async function AuthenticatorResetPage({
                 </Button>
                 <p className="st-emd" id="reset-disabled-reason">
                   {phoneChecks.length === 0 && emailChecks.length === 0
-                    ? "Record a succeeded phone call-back and a succeeded email confirmation first."
+                    ? "Record a succeeded phone call-back and check an email code first."
                     : phoneChecks.length === 0
                       ? "Record a succeeded phone call-back first."
-                      : "Record a succeeded email confirmation first."}
+                      : "Check an email code first."}
                 </p>
               </>
             ) : (
@@ -334,7 +392,9 @@ export default async function AuthenticatorResetPage({
                 detail={
                   <>
                     <LocalTime at={check.performedAt} /> · {check.contact} ·{" "}
-                    {check.source}
+                    {check.sourceType === null
+                      ? check.source
+                      : `${SOURCE_NAMES[check.sourceType]} · ${check.source}`}
                     {check.used ? " · used for a reset" : ""}
                     {check.byYou ? " · by you" : ""}
                   </>

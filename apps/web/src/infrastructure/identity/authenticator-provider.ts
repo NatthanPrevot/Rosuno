@@ -56,6 +56,8 @@ import {
   createRequestAccountSource,
   type RequestClientSource,
 } from "../professional/professional-request-client.ts";
+import type { ReplacementSources } from "../../application/authenticator-replacement.ts";
+import { createReplacementPort } from "./authenticator-replacement-adapter.ts";
 import { createEnrolmentRecorder } from "./enrolment-recorder.ts";
 import { createResetCutoffReader } from "./reset-cutoff-source.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "./server-session-source.ts";
@@ -469,6 +471,10 @@ export function createStepUpPrincipalReads(
   };
 }
 
+// DEV-001 release 6 (pass 18g): one replacement port for the gate and the
+// replacement page.
+const REPLACEMENT_PORT = createReplacementPort();
+
 // The trusted wiring of the step-up gate for one request.
 export const STEP_UP_SOURCES: StepUpSources = Object.freeze({
   session: SUPABASE_SERVER_SESSION_SOURCE,
@@ -484,10 +490,21 @@ export const STEP_UP_SOURCES: StepUpSources = Object.freeze({
   // cutoff for this request's session (its own adapter), asked on every
   // verified attorney gate pass.
   resetCutoff: createResetCutoffReader(),
+  // DEV-001 release 6 (pass 18g; owner decision #55): the caller's own
+  // pending replacement link (its own adapter), asked only when the session
+  // does not count as second-factor after a reset.
+  replacement: REPLACEMENT_PORT,
 });
 
 // The trusted wiring of the authenticator setup and step-up for one request.
 export const AUTHENTICATOR_SOURCES: AuthenticatorSources = Object.freeze({
   ...STEP_UP_SOURCES,
   factors: createAuthenticatorFactors(),
+});
+
+// DEV-001 release 6 (pass 18g): the trusted wiring of the replacement link
+// page for one request.
+export const REPLACEMENT_SOURCES: ReplacementSources = Object.freeze({
+  authenticator: AUTHENTICATOR_SOURCES,
+  port: REPLACEMENT_PORT,
 });

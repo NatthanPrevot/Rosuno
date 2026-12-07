@@ -11,6 +11,8 @@
 // the dependency summary shows nothing refers to the record, and the
 // database checks that again.
 
+import { useState } from "react";
+
 import {
   Choice,
   Cluster,
@@ -22,21 +24,25 @@ import {
 } from "../../src/presentation/design-system.tsx";
 import { AppLink } from "../../src/presentation/app-link.tsx";
 import {
-  CHECK_CONTACT_MAX,
   CHECK_NOTES_MAX,
   CHECK_SOURCE_MAX,
+  EMAIL_ADDRESS_MAX,
+  EMAIL_CODE_LENGTH,
   NAME_MAX,
+  PHONE_MAX,
   RESET_POLICY_MAX,
   RESET_REASON_MAX,
 } from "../../src/application/staff-catalogs.ts";
 import { LocalDateTimeField } from "../../src/presentation/local-datetime-field.tsx";
 import {
+  beginAuthenticatorEmailCheckAction,
   deleteJurisdictionAction,
   deletePracticeAreaAction,
-  recordAuthenticatorRecoveryCheckAction,
+  recordAuthenticatorPhoneCheckAction,
   renamePracticeAreaAction,
   renameSubcategoryAction,
   resetAttorneyAuthenticatorAction,
+  verifyAuthenticatorEmailCodeAction,
 } from "./catalog-actions.ts";
 import { errorsOf, Outcome, useConfigurationAction } from "./outcome.tsx";
 
@@ -207,63 +213,84 @@ export function DeleteJurisdictionForm({
   );
 }
 
-// DEV-001 release 6 (pass 18d; owner decision #52): one of the two
-// independently sourced identity checks, recorded after it was performed
-// outside the platform: which check, the official bar record consulted, the
-// contact used, when, the outcome and notes. Each check is recorded once and
-// never changed.
-export function RecordRecoveryCheckForm({
+// DEV-001 release 6 (pass 18g; owner decision #54): the phone call-back,
+// recorded once it was performed outside the platform, with where the
+// number came from: the official bar record (its reference and the number
+// called) or the phone number verified on the Rosuno account (nothing typed:
+// the database reads it, and refuses when it is not verified and settled
+// for 30 days); when, the outcome and notes. Recorded once, never changed.
+export function PhoneCheckForm({
   attorney,
-  kind,
+  accountPhone,
 }: {
   readonly attorney: string;
-  readonly kind: "bar_record_phone_callback" | "bar_record_email_confirmation";
+  readonly accountPhone: string | null;
 }) {
   const [state, formAction, pending] = useConfigurationAction(
-    recordAuthenticatorRecoveryCheckAction,
+    recordAuthenticatorPhoneCheckAction,
   );
-  const phone = kind === "bar_record_phone_callback";
-  const prefix = phone ? "phone-check" : "email-check";
+  const [source, setSource] = useState("");
   return (
     <form action={formAction}>
       <Stack>
         <Outcome state={state} />
         <input type="hidden" name="attorney" value={attorney} />
-        <input type="hidden" name="check_kind" value={kind} />
-        <TextField
-          id={`${prefix}-source`}
-          name="contact_source"
-          label="Official bar record consulted"
-          hint="The state bar's public record you read the contact from: its name and page address or entry."
-          placeholder="State bar record and page address"
-          maxLength={CHECK_SOURCE_MAX}
+        <SelectField
+          id="phone-check-source"
+          name="source_type"
+          label="Where the number came from"
+          value={source}
+          onChange={(event) => setSource(event.currentTarget.value)}
           required
-          errors={errorsOf(state, "contact_source")}
-        />
-        <TextField
-          id={`${prefix}-contact`}
-          name="contact_used"
-          type={phone ? "tel" : "email"}
-          label={
-            phone
-              ? "Phone number called (as listed in the bar record)"
-              : "Email address used (as listed in the bar record)"
-          }
-          maxLength={CHECK_CONTACT_MAX}
-          required
-          errors={errorsOf(state, "contact_used")}
-        />
+          errors={errorsOf(state, "source_type")}
+        >
+          <option value="" disabled>
+            Choose the source
+          </option>
+          <option value="bar_record">The official state bar record</option>
+          <option
+            value="account_verified_phone"
+            disabled={accountPhone === null}
+          >
+            {accountPhone === null
+              ? "The verified phone on the account (none settled)"
+              : `The verified phone on the account (${accountPhone})`}
+          </option>
+        </SelectField>
+        {source === "bar_record" ? (
+          <>
+            <TextField
+              id="phone-check-reference"
+              name="bar_record_reference"
+              label="Bar record reference"
+              hint="The state bar's public record you read the number from: its name and page address or entry."
+              placeholder="State bar record and page address"
+              maxLength={CHECK_SOURCE_MAX}
+              required
+              errors={errorsOf(state, "bar_record_reference")}
+            />
+            <TextField
+              id="phone-check-phone"
+              name="phone"
+              type="tel"
+              label="Phone number called (as listed in the bar record)"
+              maxLength={PHONE_MAX}
+              required
+              errors={errorsOf(state, "phone")}
+            />
+          </>
+        ) : null}
         <LocalDateTimeField
-          id={`${prefix}-performed`}
+          id="phone-check-performed"
           name="performed_at"
-          label={phone ? "When you called" : "When the confirmation arrived"}
+          label="When you called"
           hint="Within the last 24 hours: an older check can't support a reset."
           initial="now"
           required
           errors={errorsOf(state, "performed_at")}
         />
         <SelectField
-          id={`${prefix}-outcome`}
+          id="phone-check-outcome"
           name="outcome"
           label="Outcome"
           defaultValue=""
@@ -274,14 +301,12 @@ export function RecordRecoveryCheckForm({
             Choose the outcome
           </option>
           <option value="succeeded">
-            {phone
-              ? "Succeeded: the attorney answered and confirmed the request"
-              : "Succeeded: the attorney confirmed from the listed address"}
+            Succeeded: the attorney answered and confirmed the request
           </option>
           <option value="failed">Failed: not confirmed</option>
         </SelectField>
         <TextAreaField
-          id={`${prefix}-notes`}
+          id="phone-check-notes"
           name="notes"
           label="Notes"
           hint="What was said or confirmed. Do not paste document numbers or images."
@@ -292,9 +317,7 @@ export function RecordRecoveryCheckForm({
         />
         <Cluster>
           <SubmitButton variant="secondary" disabled={pending}>
-            {phone
-              ? "Record the phone call-back"
-              : "Record the email confirmation"}
+            Record the phone call-back
           </SubmitButton>
         </Cluster>
       </Stack>
@@ -302,13 +325,130 @@ export function RecordRecoveryCheckForm({
   );
 }
 
-// The staff-assisted reset (owner decisions #40 and #52): the succeeded
-// phone call-back and the succeeded email confirmation it rests on (only
+// DEV-001 release 6 (pass 18g; owner decision #54): the automated
+// single-use email code, sent by Rosuno to the account's confirmed email
+// (unchanged for 30 days) or to the email listed in the official bar record
+// (the address and the record reference). Staff never see the code.
+export function EmailCodeStartForm({
+  attorney,
+  accountEmail,
+  restart,
+}: {
+  readonly attorney: string;
+  readonly accountEmail: string | null;
+  // Whether a code is already open (starting again ends it).
+  readonly restart: boolean;
+}) {
+  const [state, formAction, pending] = useConfigurationAction(
+    beginAuthenticatorEmailCheckAction,
+  );
+  const [kind, setKind] = useState(
+    accountEmail === null ? "bar_record_email" : "",
+  );
+  return (
+    <form action={formAction}>
+      <Stack>
+        <Outcome state={state} />
+        <input type="hidden" name="attorney" value={attorney} />
+        <SelectField
+          id="email-code-destination"
+          name="destination_kind"
+          label="Send the code to"
+          value={kind}
+          onChange={(event) => setKind(event.currentTarget.value)}
+          required
+          errors={errorsOf(state, "destination_kind")}
+        >
+          <option value="" disabled>
+            Choose the address
+          </option>
+          <option value="account_email" disabled={accountEmail === null}>
+            {accountEmail === null
+              ? "The account email (not confirmed, or changed in the last 30 days)"
+              : `The account email (${accountEmail})`}
+          </option>
+          <option value="bar_record_email">
+            The email listed in the official bar record
+          </option>
+        </SelectField>
+        {kind === "bar_record_email" ? (
+          <>
+            <TextField
+              id="email-code-address"
+              name="bar_email"
+              type="email"
+              label="Email address (as listed in the bar record)"
+              maxLength={EMAIL_ADDRESS_MAX}
+              required
+              errors={errorsOf(state, "bar_email")}
+            />
+            <TextField
+              id="email-code-reference"
+              name="bar_record_reference"
+              label="Bar record reference"
+              hint="The state bar's public record you read the address from: its name and page address or entry."
+              placeholder="State bar record and page address"
+              maxLength={CHECK_SOURCE_MAX}
+              required
+              errors={errorsOf(state, "bar_record_reference")}
+            />
+          </>
+        ) : null}
+        <Cluster>
+          <SubmitButton variant="secondary" disabled={pending}>
+            {restart ? "Send a new code" : "Send the code"}
+          </SubmitButton>
+        </Cluster>
+      </Stack>
+    </form>
+  );
+}
+
+// The code the attorney reads back from the email: 8 digits, at most 5
+// tries, within 15 minutes; a correct code records the succeeded email
+// check.
+export function EmailCodeVerifyForm({
+  challenge,
+}: {
+  readonly challenge: string;
+}) {
+  const [state, formAction, pending] = useConfigurationAction(
+    verifyAuthenticatorEmailCodeAction,
+  );
+  return (
+    <form action={formAction}>
+      <Stack>
+        <Outcome state={state} />
+        <input type="hidden" name="challenge" value={challenge} />
+        <TextField
+          id="email-code-code"
+          name="code"
+          label="Code the attorney reads to you"
+          hint={`The ${EMAIL_CODE_LENGTH} digits in the newest email from Rosuno.`}
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={EMAIL_CODE_LENGTH + 2}
+          required
+          errors={errorsOf(state, "code")}
+        />
+        <Cluster>
+          <SubmitButton variant="primary" disabled={pending}>
+            Check the code
+          </SubmitButton>
+        </Cluster>
+      </Stack>
+    </form>
+  );
+}
+
+// The staff-assisted reset (owner decisions #40, #52, #54 and #55): the
+// succeeded phone call-back and the succeeded email code it rests on (only
 // unused, succeeded checks are offered; the database checks again), the
 // policy reference followed and the reason, each required, and the
 // confirmation. The attorney's existing authenticators and sessions are
-// removed; the attorney must set up a new authenticator at their next
-// sign-in before anything that needs it.
+// removed, and Rosuno emails a single-use replacement link (72 hours) to the
+// address the email check proved; only an authenticator set up through it
+// counts.
 export function ResetAuthenticatorForm({
   attorney,
   phoneChecks,
@@ -338,7 +478,7 @@ export function ResetAuthenticatorForm({
         <SelectField
           id="reset-phone-check"
           name="phone_check"
-          label="Phone call-back to the bar record number"
+          label="Phone call-back"
           defaultValue={phoneChecks.length === 1 ? phoneChecks[0].id : ""}
           required
           errors={errorsOf(state, "phone_check")}
@@ -355,13 +495,13 @@ export function ResetAuthenticatorForm({
         <SelectField
           id="reset-email-check"
           name="email_check"
-          label="Confirmation through the bar record email address"
+          label="Email code check"
           defaultValue={emailChecks.length === 1 ? emailChecks[0].id : ""}
           required
           errors={errorsOf(state, "email_check")}
         >
           <option value="" disabled>
-            Choose the succeeded confirmation
+            Choose the succeeded email code check
           </option>
           {emailChecks.map((check) => (
             <option key={check.id} value={check.id}>
@@ -394,8 +534,8 @@ export function ResetAuthenticatorForm({
           name="confirm"
           value="reset"
           required
-          label="Remove this attorney's authenticators and sign them out everywhere"
-          hint="They keep their account and must set up a new authenticator before they can use anything that needs two-step sign-in."
+          label="Remove this attorney's authenticators, sign them out everywhere and email a replacement link"
+          hint="They keep their account. Only an authenticator set up through the emailed link (single use, 72 hours) counts for two-step sign-in."
         />
         {errorsOf(state, "confirm") === undefined ? null : (
           <p className="err">

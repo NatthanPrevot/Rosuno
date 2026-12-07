@@ -178,7 +178,10 @@ const group = (list, name) =>
   list.items.filter((entry) => entry.group === name).map((entry) => entry.key);
 
 test("P18A-1. the workspace's states: in progress, more information (each item linked), under review, preparation complete awaiting review, approved with tasks left, ready to go live, live and paused, each in words", () => {
-  assert.equal(checklistOf(facts({ stage: "draft", activation: null })).state, "draft");
+  assert.equal(
+    checklistOf(facts({ stage: "draft", activation: null })).state,
+    "draft",
+  );
   const asked = checklistOf(
     facts({
       stage: "information-required",
@@ -217,14 +220,25 @@ test("P18A-1. the workspace's states: in progress, more information (each item l
   assert.equal(go.canGoLive, true);
   assert.equal(go.canPause, false);
   const live = checklistOf(
-    facts({ activation: ready({ listingState: "live", listed: [ID(1)], changedAt: "2026-12-05T10:00:00Z" }) }),
+    facts({
+      activation: ready({
+        listingState: "live",
+        listed: [ID(1)],
+        changedAt: "2026-12-05T10:00:00Z",
+      }),
+    }),
   );
   assert.equal(live.state, "live");
   assert.equal(live.canGoLive, false);
   assert.equal(live.canPause, true);
   assert.equal(live.listing.text, "Listed in Synthetic State A.");
   const paused = checklistOf(
-    facts({ activation: ready({ listingState: "paused", changedAt: "2026-12-05T10:00:00Z" }) }),
+    facts({
+      activation: ready({
+        listingState: "paused",
+        changedAt: "2026-12-05T10:00:00Z",
+      }),
+    }),
   );
   assert.equal(paused.state, "paused");
   assert.equal(paused.canGoLive, true);
@@ -312,19 +326,38 @@ test("P18A-4. hosted E2E r119: an approved practice area Rosuno no longer offers
     status: "ready",
     practiceAreas: [{ value: ID(5), label: "Offered area" }],
     memberships: [
-      { status: "authorised", practiceAreaId: ID(5), practiceArea: "Offered area" },
-      { status: "authorised", practiceAreaId: ID(6), practiceArea: "Retired area" },
-      { status: "requested", practiceAreaId: ID(5), practiceArea: "Offered area" },
+      {
+        status: "authorised",
+        practiceAreaId: ID(5),
+        practiceArea: "Offered area",
+      },
+      {
+        status: "authorised",
+        practiceAreaId: ID(6),
+        practiceArea: "Retired area",
+      },
+      {
+        status: "requested",
+        practiceAreaId: ID(5),
+        practiceArea: "Offered area",
+      },
     ],
   };
   const areas = practiceAreaFactsOf(overview);
-  assert.deepEqual(areas, { pending: 1, approved: 2, retired: ["Retired area"] });
+  assert.deepEqual(areas, {
+    pending: 1,
+    approved: 2,
+    retired: ["Retired area"],
+  });
   assert.equal(practiceAreaFactsOf({ status: "unavailable" }), null);
   const list = checklistOf(facts({ practiceAreas: areas }));
   const retired = list.items.find((entry) => entry.key === "areas-retired");
   assert.equal(retired.group, "na");
   assert.equal(retired.title, "Retired area is no longer offered");
-  assert.match(retired.detail, /no longer offers this practice area in its catalog/);
+  assert.match(
+    retired.detail,
+    /no longer offers this practice area in its catalog/,
+  );
   // The Overview has no "To finish" card any more; availability is its
   // own card.
   const dashboard = codeOf(read("app/attorney/dashboard/page.tsx"));
@@ -353,9 +386,20 @@ test("P18A-5. the facts from the reads: the listing readiness gaps split by who 
           factor: "license",
           outcome: "undetermined",
           reason: "no_evidence",
-          records: [{ id: ID(7), outcome: "undetermined", reason: "no_source_observation" }],
+          records: [
+            {
+              id: ID(7),
+              outcome: "undetermined",
+              reason: "no_source_observation",
+            },
+          ],
         },
-        { factor: "insurance", outcome: "not_required", reason: null, records: [] },
+        {
+          factor: "insurance",
+          outcome: "not_required",
+          reason: null,
+          records: [],
+        },
       ]),
       row(
         [
@@ -363,7 +407,9 @@ test("P18A-5. the facts from the reads: the listing readiness gaps split by who 
             factor: "license",
             outcome: "fail",
             reason: "license_expired",
-            records: [{ id: ID(8), outcome: "fail", reason: "license_expired" }],
+            records: [
+              { id: ID(8), outcome: "fail", reason: "license_expired" },
+            ],
           },
         ],
         { jurisdictionId: ID(2) },
@@ -393,7 +439,10 @@ test("P18A-5. the facts from the reads: the listing readiness gaps split by who 
     [],
   );
   assert.equal(verificationFactsOf(null, {}), null);
-  assert.equal(feesFactOf({ status: "ready", options: null, current: [] }), "locked");
+  assert.equal(
+    feesFactOf({ status: "ready", options: null, current: [] }),
+    "locked",
+  );
   assert.equal(photoFactOf(null), null);
   assert.equal(
     photoFactOf({
@@ -574,7 +623,12 @@ test("P18A-8. a request for more information becomes its items, each linked to t
   );
   assert.deepEqual(
     informationItemsOf(
-      [{ requestedAt: "2026-12-03T10:00:00Z", message: "Please update your photo." }],
+      [
+        {
+          requestedAt: "2026-12-03T10:00:00Z",
+          message: "Please update your photo.",
+        },
+      ],
       [],
       [],
     ).map((item) => [item.text, item.href]),
@@ -626,7 +680,9 @@ test("P18A-9. an unresolved placeholder is never consent: a marked test acknowle
   // The requirement form and the studio use it.
   const forms = codeOf(read("app/attorney/practice-areas/forms.tsx"));
   assert.ok(
-    forms.includes("const label = acknowledgmentLabelOf(a.text, testEnvironment);"),
+    forms.includes(
+      "const label = acknowledgmentLabelOf(a.text, testEnvironment);",
+    ),
   );
   assert.doesNotMatch(forms, /label=\{a\.text\}/);
   const studio = codeOf(read("app/attorney/professional/profile-studio.tsx"));
@@ -698,7 +754,10 @@ test("P18A-10. practice areas: one searchable list, a chosen area's specializati
     html,
     /<input type="checkbox"[^>]*disabled=""[^>]*\/><span class="sm">Synthetic Open<\/span>/,
   );
-  assert.match(html, /<input type="checkbox"[^>]*checked=""[^>]*\/><span class="sm">Synthetic Open<\/span>/);
+  assert.match(
+    html,
+    /<input type="checkbox"[^>]*checked=""[^>]*\/><span class="sm">Synthetic Open<\/span>/,
+  );
   assert.ok(html.includes("<b>Synthetic Waitlist</b>: not open on Rosuno yet"));
   assert.ok(html.includes('placeholder="Search practice areas"'));
   // The chosen area opens its specializations, ticked as saved; the other
@@ -708,13 +767,19 @@ test("P18A-10. practice areas: one searchable list, a chosen area's specializati
   assert.ok(html.includes("Test configuration"));
   assert.doesNotMatch(html, /<form|type="submit"|>Add |>Save</);
   const code = codeOf(read("app/attorney/practice-areas/area-selector.tsx"));
-  assert.ok(code.includes("await startRequests(INITIAL_PRACTICE_AREA_STATE, form)"));
-  assert.ok(code.includes("await withdrawRequest(INITIAL_PRACTICE_AREA_STATE, form);"));
-  assert.ok(code.includes("await saveRequest(INITIAL_PRACTICE_AREA_STATE, form)"));
+  assert.ok(
+    code.includes("await startRequests(INITIAL_PRACTICE_AREA_STATE, form)"),
+  );
+  assert.ok(
+    code.includes("await withdrawRequest(INITIAL_PRACTICE_AREA_STATE, form);"),
+  );
+  assert.ok(
+    code.includes("await saveRequest(INITIAL_PRACTICE_AREA_STATE, form)"),
+  );
   // The draft's saved statement, answers and acknowledgments go with a
   // specialization's save unchanged.
   assert.ok(code.includes('form.set("statement", draft.statement ?? "");'));
-  assert.ok(code.includes("form.set(`ack.${key}`, \"yes\");"));
+  assert.ok(code.includes('form.set(`ack.${key}`, "yes");'));
   // The application's section uses it and draws what configuration asks
   // under each area; the old Verification & documents section is gone.
   const page = codeOf(read("app/attorney/professional/page.tsx"));
@@ -738,7 +803,12 @@ const STUDIO_FACTS = Object.freeze({
   photoUrl: null,
   listed: false,
   managed: [],
-  focus: [{ practiceArea: "Synthetic Family", specializations: ["Synthetic custody"] }],
+  focus: [
+    {
+      practiceArea: "Synthetic Family",
+      specializations: ["Synthetic custody"],
+    },
+  ],
 });
 
 test("P18A-11. the profile studio: Basics, Practice and Photo; one primary action (the section's Continue in the application, one Save changes on the Public profile); the canonical card and profile previewed from the form's values; a chosen photo drawn privately on a canvas; said once that it isn't shown to clients", async () => {
@@ -781,7 +851,10 @@ test("P18A-11. the profile studio: Basics, Practice and Photo; one primary actio
   }
   assert.equal(application.includes("Save changes"), false);
   assert.equal(application.match(/Not shown to clients yet/g)?.length, 1);
-  assert.doesNotMatch(application, /rosuno\.com|w-purl|Listed in|No availability shown/);
+  assert.doesNotMatch(
+    application,
+    /rosuno\.com|w-purl|Listed in|No availability shown/,
+  );
   assert.ok(application.includes("Synthetic headline"));
   const publicPage = renderToStaticMarkup(
     createElement(ProfileStudio, {
@@ -797,7 +870,10 @@ test("P18A-11. the profile studio: Basics, Practice and Photo; one primary actio
   assert.ok(code.includes("const decoded = await createImageBitmap(chosen);"));
   assert.ok(code.includes("context.drawImage("));
   assert.ok(code.includes("<canvas\n"));
-  assert.doesNotMatch(code, /createObjectURL|FileReader|data:image|blob:|<img\b|style=\{/);
+  assert.doesNotMatch(
+    code,
+    /createObjectURL|FileReader|data:image|blob:|<img\b|style=\{/,
+  );
   // The upload goes on save, after the details, through the existing action.
   const save = code.indexOf("const save = async (): Promise<boolean> => {");
   assert.ok(
@@ -836,7 +912,7 @@ test("P18A-12. the review: each section summarised with its state and Edit, the 
   }
   assert.ok(
     page.includes(
-      "missing.length > 0 ? (\n              <Alert tone=\"warning\" title=\"Before you submit\" role=\"status\">",
+      'missing.length > 0 ? (\n              <Alert tone="warning" title="Before you submit" role="status">',
     ),
   );
   const forms = codeOf(read("app/attorney/professional/forms.tsx"));
@@ -851,14 +927,18 @@ test("P18A-12. the review: each section summarised with its state and Edit, the 
 // Staff
 // ---------------------------------------------------------------------------
 
-test("P18A-13. staff: an \"Approved — not listed\" tab lists the approved profiles listed nowhere (the database's read), each with why; the Approve prompt and the empty status selector; a licence without an accepted status still waits on staff", async () => {
+test('P18A-13. staff: an "Approved — not listed" tab lists the approved profiles listed nowhere (the database\'s read), each with why; the Approve prompt and the empty status selector; a licence without an accepted status still waits on staff', async () => {
   const w = createWorld();
   const profileOf = (attorney) =>
     w.attorney_profiles.find((p) => p.id === attorney.attorneyId);
-  const live = addAttorney(w, 10, "approved", { display_name: "Synthetic Live" });
+  const live = addAttorney(w, 10, "approved", {
+    display_name: "Synthetic Live",
+  });
   profileOf(live).listed = true;
   addAttorney(w, 11, "approved", { display_name: "Synthetic Idle" });
-  const paused = addAttorney(w, 12, "approved", { display_name: "Synthetic Paused" });
+  const paused = addAttorney(w, 12, "approved", {
+    display_name: "Synthetic Paused",
+  });
   profileOf(paused).listing_state = "paused";
   const reviewer = addStaff(w, 30);
   addGrant(w, reviewer.userId);
@@ -879,18 +959,22 @@ test("P18A-13. staff: an \"Approved — not listed\" tab lists the approved prof
   assert.equal(view.counts.unlisted, 2);
   assert.equal(view.counts.approved, 3);
   const page = codeOf(read("app/staff/verification/page.tsx"));
-  assert.ok(page.includes('{ label: "Not live yet", tone: "neutral" as const }'));
+  assert.ok(
+    page.includes('{ label: "Not live yet", tone: "neutral" as const }'),
+  );
   const record = codeOf(read("app/staff/verification/record.tsx"));
   assert.ok(record.includes("record the licence check"));
   assert.ok(record.includes("notice={approvalNotice}"));
-  assert.ok(record.includes('label: "Attorney has gone live (their own choice)",'));
+  assert.ok(
+    record.includes('label: "Attorney has gone live (their own choice)",'),
+  );
   const forms = codeOf(read("app/staff/verification/forms.tsx"));
   assert.ok(
     forms.includes(
       '<option value="" disabled>\n          Choose the resulting status\n        </option>',
     ),
   );
-  assert.ok(forms.includes("value={chosen === NO_STATUS ? \"\" : chosen}"));
+  assert.ok(forms.includes('value={chosen === NO_STATUS ? "" : chosen}'));
 });
 
 // ---------------------------------------------------------------------------
@@ -901,16 +985,22 @@ test("P18A-14. the go-live migration: listing and requests only while live (five
   const sql = repo(
     "supabase/migrations/20261214010000_dev_001_marketplace_go_live.sql",
   );
-  assert.ok(sql.split("\n", 3).join("\n").includes("owner decision register row 38"));
+  assert.ok(
+    sql.split("\n", 3).join("\n").includes("owner decision register row 38"),
+  );
   assert.equal(
     sql.match(/^\s*and public\.attorney_marketplace_live\(p\.id\);?$/gm).length,
     5,
   );
   assert.equal(
-    sql.match(/-- DEV-001 release 6 \(pass 18a, owner decision register row 38\): /g).length,
+    sql.match(
+      /-- DEV-001 release 6 \(pass 18a, owner decision register row 38\): /g,
+    ).length,
     5,
   );
-  assert.ok(sql.includes("v_profile := public.lock_current_attorney_profile(true);"));
+  assert.ok(
+    sql.includes("v_profile := public.lock_current_attorney_profile(true);"),
+  );
   assert.ok(sql.includes("'attorney_marketplace_listing_changed'"));
   assert.ok(
     sql.includes(
@@ -923,7 +1013,10 @@ test("P18A-14. the go-live migration: listing and requests only while live (five
     ),
   );
   assert.ok(sql.includes("and r.rule_kind = 'recurring'"));
-  assert.doesNotMatch(sql, /grant (?:select|insert|update|delete)[^;]*attorney_marketplace_listings/i);
+  assert.doesNotMatch(
+    sql,
+    /grant (?:select|insert|update|delete)[^;]*attorney_marketplace_listings/i,
+  );
 });
 
 test("P18A-15. the in-place corrections of 20261213010000 (security review M1, L3 and the nits) and 20261213020000 (the active-option bound)", () => {
@@ -931,8 +1024,16 @@ test("P18A-15. the in-place corrections of 20261213010000 (security review M1, L
     "supabase/migrations/20261213010000_dev_001_attorney_mfa_activation.sql",
   );
   // M1: the database records the marker at an attorney's verified write.
-  assert.ok(mfa.includes("create or replace function public.lock_current_attorney_profile(for_change boolean)"));
-  assert.ok(mfa.includes("perform public.account_record_mfa_enrolment_of(v_user, false);"));
+  assert.ok(
+    mfa.includes(
+      "create or replace function public.lock_current_attorney_profile(for_change boolean)",
+    ),
+  );
+  assert.ok(
+    mfa.includes(
+      "perform public.account_record_mfa_enrolment_of(v_user, false);",
+    ),
+  );
   assert.ok(mfa.includes("for no key update skip locked;"));
   // L3: the marker is written only under its recording flag.
   assert.ok(
@@ -941,11 +1042,15 @@ test("P18A-15. the in-place corrections of 20261213010000 (security review M1, L
     ),
   );
   assert.equal(
-    mfa.match(/perform pg_catalog\.set_config\('rosuno\.mfa_record', 'on', true\);/g).length,
+    mfa.match(
+      /perform pg_catalog\.set_config\('rosuno\.mfa_record', 'on', true\);/g,
+    ).length,
     2,
   );
   // The nits.
-  assert.ok(mfa.includes("-- resource_abandon_upload (latest: 20261203020000)."));
+  assert.ok(
+    mfa.includes("-- resource_abandon_upload (latest: 20261203020000)."),
+  );
   assert.equal(
     mfa.match(/client Holds and Bookings only at aal2\./g).length,
     2,
@@ -958,13 +1063,16 @@ test("P18A-15. the in-place corrections of 20261213010000 (security review M1, L
       "where o.option_kind = p_kind and o.retired_at is null) >= 50",
     ),
   );
-  assert.ok(options.includes("    return 'rate_limited';\n  end if;\n  v_retired_at := case"));
+  assert.ok(
+    options.includes(
+      "    return 'rate_limited';\n  end if;\n  v_retired_at := case",
+    ),
+  );
 });
 
 test("P18A-16. the application's half of M1, L1 and L2: every verified factor counts (fail closed, as the database counts); a verified attorney gate pass asks the database to record the enrolment while the marker reads absent; the schedule's scope is opt-in", async () => {
-  const { createSessionAssuranceSource } = await import(
-    "../src/infrastructure/identity/authenticator-provider.ts"
-  );
+  const { createSessionAssuranceSource } =
+    await import("../src/infrastructure/identity/authenticator-provider.ts");
   const client = (factors) => ({
     auth: {
       getSession: async () => ({
@@ -981,7 +1089,10 @@ test("P18A-16. the application's half of M1, L1 and L2: every verified factor co
     },
   });
   const read = (factors) =>
-    createSessionAssuranceSource(async () => client(factors), 200).currentAssurance();
+    createSessionAssuranceSource(
+      async () => client(factors),
+      200,
+    ).currentAssurance();
   assert.deepEqual(
     await read({
       all: [{ id: ID(1), factor_type: "webauthn", status: "verified" }],
@@ -1013,14 +1124,20 @@ test("P18A-16. the application's half of M1, L1 and L2: every verified factor co
     ),
   );
   assert.ok(
-    codeOf(read_("src/infrastructure/identity/authenticator-provider.ts")).includes(
+    codeOf(
+      read_("src/infrastructure/identity/authenticator-provider.ts"),
+    ).includes(
       // DEV-001 (release 6 pass 18d): the reset cutoff port follows the
       // enrolment recorder; both stay in the frozen trusted sources.
-      "  enrolment: createEnrolmentRecorder(),\n\n\n\n  resetCutoff: createResetCutoffReader(),\n});",
+      // DEV-001 (release 6 pass 18g) re-pin: then the pending replacement
+      // link's port, the same frozen trusted sources // DEV-001
+      "  enrolment: createEnrolmentRecorder(),\n\n\n\n  resetCutoff: createResetCutoffReader(),\n\n\n\n  replacement: REPLACEMENT_PORT,\n});",
     ),
   );
   const schedule = flat(read_("app/attorney/schedule/actions.ts"));
-  assert.ok(schedule.includes("scope: typeof SINGLE_FACTOR_SCOPE | null = null,"));
+  assert.ok(
+    schedule.includes("scope: typeof SINGLE_FACTOR_SCOPE | null = null,"),
+  );
 });
 
 function read_(path) {

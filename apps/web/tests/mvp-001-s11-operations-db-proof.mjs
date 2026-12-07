@@ -3184,31 +3184,60 @@ const RELEASE5_16D_TRIGGERS = Object.freeze([
 // type, primary key, checks, foreign keys, one index and guard and
 // no-truncate triggers, no policy and no grant, and the two unique check
 // indexes of authenticator_resets; checked by the pass 18d proof) // DEV-001
+// DEV-001 release 6, pass 18g re-pin: and 20261219010000 (owner decisions
+// #54 and #55: the relations authenticator_email_challenges and
+// authenticator_replacement_grants with their row types, primary keys,
+// checks, foreign keys, indexes and guard and no-truncate triggers, no policy
+// and no grant, and the new columns, checks and unique indexes of
+// authenticator_recovery_checks and authenticator_resets) and 20261219020000
+// (owner decision #57: the relations public_read_rate_windows and
+// public_read_site_keys with their row types, primary keys, checks and one
+// index, no policy and no grant); each checked exactly by the pass 18g proof
+// // DEV-001
 const RELEASE6_RELATIONS = Object.freeze([
   "attorney_marketplace_listings",
+  "authenticator_email_challenges",
   "authenticator_recovery_checks",
+  "authenticator_replacement_grants",
   "authenticator_resets",
   "credential_type_options",
+  "public_read_rate_windows",
+  "public_read_site_keys",
 ]);
 const RELEASE6_INDEXES = Object.freeze([
   "attorney_marketplace_listings_pkey",
+  "authenticator_email_challenges_attorney_idx",
+  "authenticator_email_challenges_pkey",
   "authenticator_recovery_checks_attorney_idx",
+  "authenticator_recovery_checks_challenge_key",
   "authenticator_recovery_checks_pkey",
+  "authenticator_replacement_grants_attorney_idx",
+  "authenticator_replacement_grants_pkey",
+  "authenticator_replacement_grants_reset_id_key",
+  "authenticator_replacement_grants_token_key",
   "authenticator_resets_attorney_idx",
   "authenticator_resets_email_check_key",
   "authenticator_resets_phone_check_key",
   "authenticator_resets_pkey",
+  "authenticator_resets_reissues_key",
   "credential_type_options_pkey",
   "credential_type_options_label_idx",
   "credential_type_options_list_idx",
   "credential_type_options_position_key",
+  "public_read_rate_windows_pkey",
+  "public_read_rate_windows_window_idx",
+  "public_read_site_keys_pkey",
 ]);
 const RELEASE6_USER_COLUMNS = Object.freeze(["mfa_enrolled_at"]);
 const RELEASE6_TRIGGERS = Object.freeze([
   "attorney_marketplace_listings.attorney_marketplace_listings_guard",
   "attorney_marketplace_listings.attorney_marketplace_listings_no_truncate",
+  "authenticator_email_challenges.authenticator_email_challenges_guard",
+  "authenticator_email_challenges.authenticator_email_challenges_no_truncate",
   "authenticator_recovery_checks.authenticator_recovery_checks_guard",
   "authenticator_recovery_checks.authenticator_recovery_checks_no_truncate",
+  "authenticator_replacement_grants.authenticator_replacement_grants_guard",
+  "authenticator_replacement_grants.authenticator_replacement_grants_no_truncate",
   "authenticator_resets.authenticator_resets_guard",
   "authenticator_resets.authenticator_resets_no_truncate",
   "credential_type_options.credential_type_options_guard",

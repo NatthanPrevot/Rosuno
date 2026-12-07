@@ -2973,6 +2973,8 @@
         "Migration 20261217030000_dev_001_finance_refund_lifecycle: the finance staff refund reads staff_finance_refund_requests and staff_finance_refunds (each refund request's recorded outcome: confirmed, refused, pending or unresolved; manage_financial_operations at aal2; reads only, no money path changed) (release 6, pass 18d), proven in apps/web/tests/dev-001-release6-pass18d-db-proof.mjs.",
         "Migration 20261217040000_dev_001_attorney_consultation_payment: the attorney's read attorney_consultation_payment (the newest payment attempt of one of the attorney's own Consultations, with its recorded state and the attorney_share ledger credits, debits and net exactly as attorney_payment_earnings; approved profile at aal2; a read only, no money path changed) for the attorney's consultation page (release 6, pass 18d), proven in apps/web/tests/dev-001-release6-pass18d-db-proof.mjs.",
         "Migration 20261218010000_dev_001_recovery_freshness: the security review of the release-6 migrations (findings M1 and L1; release 6, pass 18e; within DEC-20261206-AUTHENTICATOR-RECOVERY-CHECKS and DEC-20261201-MFA-ACTIVATION): an authenticator recovery check performed more than 24 hours ago is refused when recorded (check_too_old), and a reset needs both checks performed and recorded within the last 24 hours and recorded after the attorney's latest earlier reset (check_stale), the 24 hours being the engineering default AUTHENTICATOR_RECOVERY_CHECK_FRESHNESS; the enrolment marker users.mfa_enrolled_at is backfilled, through its recording flag, for every account holding a verified factor or ever authenticated with an authenticator code (auth.mfa_amr_claims totp through auth.sessions), with no trigger on any auth relation, proven in apps/web/tests/dev-001-release6-pass18e-db-proof.mjs.",
+        "Migration 20261219010000_dev_001_recovery_channels: the authenticator recovery's verification channels and the replacement enrolment bound to the reset (release 6, pass 18g; owner decisions #54 and #55, DEC-20261206-RECOVERY-CHANNELS-AND-PUBLIC-READ-LIMITS): the phone call-back recorded with its independently established source (the official bar record with its reference, or the phone verified on the account), the automated single-use 8-digit email code (to the confirmed account email unchanged for 30 days, or the bar-listed email with its reference; only its hash stored; 15 minutes, 5 attempts, single use; at most 5 an hour per attorney), the staff-asserted check closed (superseded), the reset's single-use 72-hour replacement grant armed by the server with the token's hash, its status, start and redemption for the attorney's own account, and current_session_aal2 requiring, after a reset, the session's factor to be the one approved by redeeming the grant, proven in apps/web/tests/dev-001-release6-pass18g-db-proof.mjs.",
+        "Migration 20261219020000_dev_001_public_read_rate_limits: automatic rate limiting of the sixteen anonymous public read functions (release 6, pass 18g; owner decision #57, DEC-20261206-RECOVERY-CHANNELS-AND-PUBLIC-READ-LIMITS): each counts its caller per minute first (public_read_admit: 1200 a minute per signed-in account or per website visitor digest keyed by the database's own site key, 600 a minute per direct caller address; over the limit SQLSTATE PT429, HTTP 429) in an unlogged window table cleaned automatically and closed to every API role, proven in apps/web/tests/dev-001-release6-pass18g-db-proof.mjs.",
         "Fact records allowed under a grant: this work item, its decision, unapplied register rows and readiness items."
       ],
       "out_of_scope": [
@@ -3002,7 +3004,8 @@
         "DEC-20261201-MFA-ACTIVATION",
         "DEC-20261205-REFERENCE-CATALOGS",
         "DEC-20261205-AUTHENTICATOR-RESET",
-        "DEC-20261206-AUTHENTICATOR-RECOVERY-CHECKS"
+        "DEC-20261206-AUTHENTICATOR-RECOVERY-CHECKS",
+        "DEC-20261206-RECOVERY-CHANNELS-AND-PUBLIC-READ-LIMITS"
       ],
       "dependencies": ["WI-P2-927-GOVERNANCE-MODERNIZATION-CONTROL"],
       "acceptance_criteria": [
@@ -3069,7 +3072,9 @@
         "20261217020000_dev_001_open_marketplace_choices",
         "20261217030000_dev_001_finance_refund_lifecycle",
         "20261217040000_dev_001_attorney_consultation_payment",
-        "20261218010000_dev_001_recovery_freshness"
+        "20261218010000_dev_001_recovery_freshness",
+        "20261219010000_dev_001_recovery_channels",
+        "20261219020000_dev_001_public_read_rate_limits"
       ],
       "rollback_reference": "Forward-only: a defect is corrected by a further DEV-001 change, a migration by a separately authorized forward corrective migration. The owner revokes the program by setting DEV-001 or the activation to revoked on rosuno-grants.",
       "created_at": "2026-11-25T06:19:41Z",

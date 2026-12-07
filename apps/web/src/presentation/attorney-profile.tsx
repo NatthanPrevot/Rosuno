@@ -50,7 +50,11 @@ import {
   PROFILE_JURISDICTION_NOTE,
 } from "./discovery-labels.ts";
 import { LocalTime } from "./local-time.tsx";
-import { PUBLIC_AREAS_NOTE } from "./practice-area-labels.ts";
+import {
+  FOCUS_AREAS_LABEL,
+  FOCUS_AREAS_NOTE,
+  PUBLIC_AREAS_NOTE,
+} from "./practice-area-labels.ts";
 import { ProfileBio } from "./profile-bio.tsx";
 import { listPriceText, modalityText } from "./request-labels.ts";
 
@@ -363,7 +367,7 @@ export function AttorneyProfile({
         {content.practiceAreas.length === 0 ? null : (
           <section className="pm2-sec" aria-labelledby={`${titleId}-areas`}>
             <h2 className="lbl-sm" id={`${titleId}-areas`}>
-              Practice areas and focus
+              Practice areas and focus areas
             </h2>
             {content.areaDetails.length === 0 ? (
               <div className="row l-g6-mt10-fwrwrap">
@@ -382,6 +386,11 @@ export function AttorneyProfile({
                   <span className={index === 0 ? "tag rz-pf-area" : "tag"}>
                     {detail.name}
                   </span>
+                  {/* DEV-001 release 6 (pass 18g; owner decision #56): the
+                      specializations are focus areas the attorney chose. */}
+                  {detail.subcategories.length === 0 ? null : (
+                    <span className="xs subtle">{FOCUS_AREAS_LABEL}:</span>
+                  )}
                   {detail.subcategories.map((sub) => (
                     <span className="tag" key={sub}>
                       {sub}
@@ -391,6 +400,11 @@ export function AttorneyProfile({
               ))
             )}
             <p className="xs subtle l-mt8">{PUBLIC_AREAS_NOTE}</p>
+            {content.areaDetails.some(
+              (detail) => detail.subcategories.length > 0,
+            ) ? (
+              <p className="xs subtle l-mt4">{FOCUS_AREAS_NOTE}</p>
+            ) : null}
           </section>
         )}
         <section className="pm2-sec" aria-labelledby={`${titleId}-licensing`}>

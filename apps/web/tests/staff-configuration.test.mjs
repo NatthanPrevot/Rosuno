@@ -892,10 +892,31 @@ test("SC-8. every database outcome maps to its fixed state, and an outcome outsi
 });
 
 test("SC-9. every refusal reason and action state has its own fixed message", () => {
+  // DEV-001 release 6 pass 18g re-pin (owner decisions #54 and #55): four
+  // refusals follow a change the database did make, and each says exactly
+  // what was kept instead of "nothing was saved": a wrong email code's try
+  // is counted, the fifth wrong try records the check as failed, an email
+  // code that could not be sent still counts toward the hourly limit, and a
+  // reset whose link could not be sent stays made. Every other refusal still
+  // says nothing was saved // DEV-001
+  const KEPT = Object.freeze({
+    wrong_code: /^This wrong try was counted\./,
+    too_many_attempts: /recorded as failed/,
+    code_not_delivered: /still counts toward the 5 codes an hour/,
+    replacement_not_delivered: /^The authenticator was reset\b/,
+  });
+  for (const reason of Object.keys(KEPT)) {
+    assert.ok(REFUSAL_REASONS.includes(reason), reason);
+  }
   for (const reason of REFUSAL_REASONS) {
     const message = outcomeMessage({ status: "refused", reason });
     assert.ok(message.title && message.body, reason);
-    assert.match(message.body, /Nothing was saved|nothing was saved/, reason);
+    if (Object.hasOwn(KEPT, reason)) {
+      assert.match(message.body, KEPT[reason], reason);
+      assert.doesNotMatch(message.body, /nothing was saved/i, reason);
+    } else {
+      assert.match(message.body, /Nothing was saved|nothing was saved/, reason);
+    }
   }
   const titles = new Set(
     REFUSAL_REASONS.map(

@@ -2930,7 +2930,7 @@ async function migrationChecks() {
   );
 
   await check(
-    "PRIV-2 function privileges: every S11 command and read is security definer, pins its search_path and is executable by authenticated only (the volatile commands also bound their lock waits), except the one public read, executable by anon and authenticated; every internal, guard and trigger function is executable by no API role; anon executes nothing else S11 adds; service_role executes nothing S11 adds",
+    "PRIV-2 function privileges: every S11 command and read is security definer, pins its search_path and is executable by authenticated only (the volatile commands also bound their lock waits), except the one public read, executable by anon and authenticated (volatile since DEV-001 pass 18g, counted by the public read rate limit); every internal, guard and trigger function is executable by no API role; anon executes nothing else S11 adds; service_role executes nothing S11 adds",
     () => {
       const detail = {};
       for (const signature of S11_AUTHENTICATED_API) {
@@ -2948,7 +2948,13 @@ async function migrationChecks() {
         ).split("|");
         assert.equal(definer, "true", signature);
         assert.match(config, /search_path=pg_catalog, pg_temp/, signature);
-        if (volatility === "v") {
+        if (S11_PUBLIC_API.includes(signature)) {
+          // DEV-001 (release 6 pass 18g, owner decision #57): the public read
+          // is volatile, counting the request first in the public read rate
+          // limit, and pins exactly its search_path.
+          assert.equal(volatility, "v", signature);
+          assert.equal(config, "search_path=pg_catalog, pg_temp", signature);
+        } else if (volatility === "v") {
           assert.match(config, /lock_timeout=3s/, signature);
         }
         detail[signature] = `${volatility}:${config}`;

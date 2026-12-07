@@ -894,9 +894,16 @@ test("G-12. source contract: the gate runs after the correlation id and before t
   assert.ok(correlation > 0 && correlation < gate && gate < refresh);
   assert.equal(proxy.match(/stagingAccessGate\(/g).length, 1);
   assert.equal(proxy.match(/refreshSupabaseSession\(/g).length, 1);
+  // DEV-001 release 6 pass 18g re-pin (owner decision #57): a request the
+  // gate admits is counted by the public page limit before the session
+  // refresh; a gate refusal is never counted, and a limited response on a
+  // gated path is marked like any other // DEV-001
+  const limit = proxy.indexOf("limitPublicPage(request)");
+  assert.ok(gate < limit && limit < refresh);
+  assert.equal(proxy.match(/limitPublicPage\(/g).length, 1);
   assert.ok(
     proxy.includes(
-      '  const response =\n    access.kind === "refused"\n      ? access.response\n      : await refreshSupabaseSession(request);\n  if (access.kind !== "ungated") {\n    markGatedResponse(response);\n  }\n',
+      '  const response =\n    access.kind === "refused"\n      ? access.response\n      : (limitPublicPage(request) ?? (await refreshSupabaseSession(request)));\n  if (access.kind !== "ungated") {\n    markGatedResponse(response);\n  }\n',
     ),
   );
   assert.ok(

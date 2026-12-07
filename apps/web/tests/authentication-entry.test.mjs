@@ -2700,9 +2700,13 @@ test("21. the request model runs the real adapter's cookie methods and the serve
       )[0]
       .replace(/\s+/g, " ");
   assert.equal(cookieMethods(serverClient.toString()), cookieMethods(adapter));
+  // DEV-001 release 6 pass 18g re-pin (owner decision #57): the client also
+  // sends the public read headers (the database's site key and the
+  // visitor's digest, never the address) and nothing else; the cookie
+  // methods are unchanged // DEV-001
   assert.match(
     adapter,
-    /const cookieStore = await cookies\(\);\n\n {2}return createServerClient\(configuration\.url, configuration\.publishableKey, \{\n {4}cookies: \{\n {6}getAll\(\) \{/,
+    /const cookieStore = await cookies\(\);\n(?: {2}\/\/ .*\n){3} {2}const \{ publicReadHeaders \} =\n {4}await import\("\.\.\/discovery\/public-read-identity\.ts"\);\n {2}const headers = \{ \.\.\.\(await publicReadHeaders\(\)\) \};\n\n {2}return createServerClient\(configuration\.url, configuration\.publishableKey, \{\n {4}global: \{ headers \},\n {4}cookies: \{\n {6}getAll\(\) \{/,
   );
   // The trusted boundary the server actions use initializes a new client
   // for every read.

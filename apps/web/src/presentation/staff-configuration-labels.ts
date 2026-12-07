@@ -518,7 +518,9 @@ const REASON_MESSAGES: Readonly<
   // DEV-001 release 6 (pass 18d; owner decision #52).
   checks_required: {
     title: "Both identity checks are needed",
-    body: "A reset needs a succeeded call-back to the phone number in the official bar record and a succeeded confirmation through the officially listed email address, both for this attorney. Nothing was saved.",
+    // DEV-001 release 6 (pass 18g; owner decision #54): the phone call-back
+    // with its source and the automated email code.
+    body: "A reset needs a succeeded phone call-back (to the bar record number or the account's verified phone) and a succeeded automated email code, both for this attorney. Nothing was saved.",
   },
   check_failed: {
     title: "An identity check failed",
@@ -540,6 +542,63 @@ const REASON_MESSAGES: Readonly<
   alternative_policy_unavailable: {
     title: "No alternative recovery is approved",
     body: "An alternative identity verification requires an approved alternative-recovery security policy, and none exists. Nothing was saved.",
+  },
+  // DEV-001 release 6 (pass 18g; owner decisions #54 and #55).
+  superseded: {
+    title: "Record the checks with the current steps",
+    body: "Identity checks are now a phone call-back with its source and an automated email code. Reload the page and use those steps. Nothing was saved.",
+  },
+  account_phone_unavailable: {
+    title: "No settled verified phone on the account",
+    body: "The account has no verified phone number unchanged for the last 30 days. Call the number in the official bar record instead. Nothing was saved.",
+  },
+  account_email_unavailable: {
+    title: "No settled confirmed email on the account",
+    body: "The account email is not confirmed or was changed in the last 30 days. Send the code to the email listed in the official bar record instead. Nothing was saved.",
+  },
+  rate_limited: {
+    title: "Too many codes for this attorney",
+    body: "At most 5 email codes are sent for one attorney in an hour. Wait, then start again. Nothing was saved.",
+  },
+  code_already_used: {
+    title: "Code already used",
+    body: "This email code was already checked. Start a new code if another check is needed. Nothing was saved.",
+  },
+  code_void: {
+    title: "This code is no longer open",
+    body: "A newer code was started, too many wrong codes were entered, or a reset ended it. Start a new code. Nothing was saved.",
+  },
+  code_not_sent: {
+    title: "The code was never sent",
+    body: "Rosuno could not send this code. Start a new code. Nothing was saved.",
+  },
+  code_expired: {
+    title: "The code has expired",
+    body: "An email code is valid for 15 minutes. Start a new code. Nothing was saved.",
+  },
+  wrong_code: {
+    title: "That code is not right",
+    body: "This wrong try was counted. Ask the attorney to read the 8-digit code from the newest Rosuno email again. After 5 wrong tries the code stops working and the check is recorded as failed.",
+  },
+  too_many_attempts: {
+    title: "Too many wrong codes",
+    body: "The code stopped working and the email check was recorded as failed. A reset now needs both checks performed again.",
+  },
+  contact_changed: {
+    title: "The account email changed",
+    body: "The account email changed after the code was started, so the code was ended. Start again, or use the email in the official bar record. Nothing was saved.",
+  },
+  email_not_configured: {
+    title: "Email sending is not set up",
+    body: "Rosuno cannot send email from this environment, so no code or replacement link can be sent. Nothing was saved.",
+  },
+  code_not_delivered: {
+    title: "The code could not be sent",
+    body: "The email with the code could not be sent, so the code was ended unused; it still counts toward the 5 codes an hour. Start a new code in a moment.",
+  },
+  replacement_not_delivered: {
+    title: "Reset made, but the link was not sent",
+    body: "The authenticator was reset and the attorney was signed out everywhere, but the email with the replacement link could not be sent. Perform both identity checks again and reset again to send a new link.",
   },
 });
 

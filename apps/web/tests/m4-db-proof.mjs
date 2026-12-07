@@ -1481,6 +1481,13 @@ function probes() {
       assert.equal(
         definers,
         [
+          // DEV-001 release 6, pass 18g re-pin (20261219010000; owner
+          // decisions #54 and #55): the attorney's replacement link reads and
+          // commands (authenticated) and the website server's arming of the
+          // email code and the link (service_role), which write only the
+          // recovery checks, email codes, replacement grants, auth factors and
+          // audit events; no M4 relation // DEV-001
+          "account_authenticator_replacement:s",
           // DEV-001 release 6, pass 18c re-pin (20261216020000, 20261216030000):
           // the reference catalogs' staff reads and audited rename and delete
           // commands, the authenticator reset (reset_attorney_authenticator, aal2)
@@ -1492,6 +1499,9 @@ function probes() {
           // aal2), which writes only users.mfa_enrolled_at and one audit
           // event; no M4 relation.
           "account_record_mfa_enrolment:v",
+          "account_redeem_replacement_enrolment:v",
+          "account_replacement_enrolment_begin:v",
+          "account_replacement_enrolment_status:s",
           // DEV-001 release 6, pass 18d re-pin (20261217010000; owner
           // decision #52): the attorney's own reset cutoff read
           // (authenticated), stable, which writes nothing // DEV-001
@@ -1566,7 +1576,11 @@ function probes() {
           // DEV-001 pass 5 (20261203050000): the attorney profile photo functions
           // (authenticated; the content and digest reads anon too), which write
           // only attorney_profile_photos and audit events; no M4 relation.
-          "attorney_profile_photo_content:s",
+          // DEV-001 release 6, pass 18g re-pin (20261219020000; owner
+          // decision #57): the sixteen anonymous public reads are volatile,
+          // counting each request first in the public read rate limit's
+          // counters (public_read_rate_windows); no M4 relation // DEV-001
+          "attorney_profile_photo_content:v",
           "attorney_profile_photo_requirements:s",
           "attorney_profile_photo_status:s",
           // MVP-001 S11 pass 2 (20261127110000): the rejoin detection triggers,
@@ -1639,6 +1653,9 @@ function probes() {
           "authentication_abuse_record_success:v",
           "authentication_abuse_report_unavailable:v",
           "authentication_abuse_reserve:v",
+          // DEV-001 pass 18g (see account_authenticator_replacement above).
+          "authenticator_email_challenge_arm:v",
+          "authenticator_replacement_grant_arm:v",
           // MVP-001 S1 re-pin (20261117030000): the staff read predicates for
           // the configuration row policies, which write nothing.
           "capability_admin_may_read_user:s",
@@ -1911,39 +1928,58 @@ function probes() {
           // DEV-001 release 6, pass 17b (20261212010000): the public
           // booking start times and the directory card's rating (anon and
           // authenticated), stable, which write nothing.
-          "public_attorney_booking_starts:s",
-          "public_attorney_directory:s",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_attorney_booking_starts:v",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_attorney_directory:v",
           // DEV-001 pass 6 (20261204010000): the directory with the client's
           // offer refinements and the two public reads of the menus' choices
           // and the cards' offers (anon and authenticated), stable, which
           // write nothing.
-          "public_attorney_directory_filtered:s",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_attorney_directory_filtered:v",
           // MVP-001 S6 PS-A3 re-pin (20261122040000): the public offer read
           // (anon and authenticated), stable, which writes nothing.
-          "public_attorney_offers:s",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_attorney_offers:v",
           // DEV-001 pass 5 (see attorney_profile_photo_content above).
-          "public_attorney_photo_digests:s",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_attorney_photo_digests:v",
           // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
-          "public_attorney_practice_areas:s",
-          "public_attorney_profile:s",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_attorney_practice_areas:v",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_attorney_profile:v",
           // MVP-001 S11 (20261127040000): the public read of a listed attorney's
           // published reviews (anon and authenticated), which writes nothing.
-          "public_attorney_reviews:s",
-          "public_directory_card_details:s",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_attorney_reviews:v",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_directory_card_details:v",
           // DEV-001 release 6, pass 17b (see public_attorney_booking_starts).
-          "public_directory_card_ratings:s",
-          "public_discovery_filters:s",
-          "public_discovery_offer_options:s",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_directory_card_ratings:v",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_discovery_filters:v",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_discovery_offer_options:v",
           // DEV-001 pass 7 (20261205020000): the public read of the practice
           // areas' home page copy (anon and authenticated), stable, which
           // writes nothing.
-          "public_practice_area_presentations:s",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_practice_area_presentations:v",
+          // DEV-001 release 6, pass 18g re-pin (20261219020000): the website
+          // server's site key read (service_role), stable, which writes
+          // nothing // DEV-001
+          "public_read_site_key:s",
           // DEV-001: website & appearance studio (20261130010000): the public
           // reads of the published appearance (anon, authenticated; stable)
           // and the staff appearance reads (authenticated, aal2,
           // manage_site_appearance; stable), which write nothing.
-          "public_site_appearance:s",
-          "public_site_appearance_asset:s",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_site_appearance:v",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_site_appearance_asset:v",
           // MVP-001 S5 re-pin (20261121030000): the client's selection
           // (authenticated only), which writes Referral evidence, audit
           // events and, of the M4 relations, only appends decision-point
@@ -2046,6 +2082,11 @@ function probes() {
           "staff_attorney_profile_photo:s",
           "staff_audit_event:v",
           "staff_audit_events:v",
+          // DEV-001 release 6, pass 18g re-pin (20261219010000; owner
+          // decision #54): the staff recovery checks (authenticated, aal2,
+          // reset_attorney_authenticator), which write only the recovery
+          // checks, email codes and audit events; no M4 relation // DEV-001
+          "staff_begin_authenticator_email_check:v",
           // MVP-001 S11 PS-A6 (see client_data_requests above).
           "staff_break_glass_consultation:v",
           "staff_break_glass_grant:s",
@@ -2219,6 +2260,8 @@ function probes() {
           "staff_publish_site_appearance:v",
           // DEV-001 pass 6 (see staff_dashboard_schedule above).
           "staff_queue_counts:s",
+          // DEV-001 pass 18g (see staff_begin_authenticator_email_check above).
+          "staff_record_authenticator_phone_check:v",
           // MVP-001 S11 (20261127020000): staff outcome recording (authenticated,
           // aal2, manage_consultation_operations), which writes only the
           // Consultation, payment transitions through the S7 release path,
@@ -2336,6 +2379,8 @@ function probes() {
           // which write only the appearance relations and audit events; no M4
           // relation.
           "staff_upload_site_appearance_asset:v",
+          // DEV-001 pass 18g (see staff_begin_authenticator_email_check above).
+          "staff_verify_authenticator_email_code:v",
         ].join(","),
       );
       assert.equal(

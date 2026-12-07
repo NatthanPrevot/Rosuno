@@ -307,6 +307,11 @@ write(
       "./attorney-portrait.tsx": target("attorney-portrait.mjs"),
       "./discovery-labels.ts": real("src/presentation/discovery-labels.ts"),
       "./local-time.tsx": target("local-time.mjs"),
+      // DEV-001 release 6 (pass 18g; owner decision #56) re-pin: the focus
+      // line's label and note // DEV-001
+      "./practice-area-labels.ts": real(
+        "src/presentation/practice-area-labels.ts",
+      ),
       "./request-labels.ts": real("src/presentation/request-labels.ts"),
     },
   ),

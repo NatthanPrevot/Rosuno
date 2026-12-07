@@ -43,6 +43,7 @@ import { AttorneyPortrait } from "./attorney-portrait.tsx";
 import { AppLink } from "./app-link.tsx";
 import { AVAILABLE_NOW } from "./discovery-labels.ts";
 import { LocalTime } from "./local-time.tsx";
+import { FOCUS_AREAS_LABEL, FOCUS_AREAS_NOTE } from "./practice-area-labels.ts";
 import { lengthPriceText, modalityText } from "./request-labels.ts";
 
 // DEV-001 pass 6: one listed attorney's public offers and next opening
@@ -334,9 +335,14 @@ export function AttorneyCard({
           )}
         </h3>
         {area === null ? null : <p className="area">{area}</p>}
+        {/* DEV-001 release 6 (pass 18g; owner decision #56): focus areas
+            the attorney chose, never a verified certification. */}
         {focusLine === null ? null : (
-          <p className="spec" title={focusLine}>
-            {focusLine}
+          <p
+            className="spec"
+            title={`${FOCUS_AREAS_LABEL}: ${focusLine}. ${FOCUS_AREAS_NOTE}`}
+          >
+            {`${FOCUS_AREAS_LABEL}: ${focusLine}`}
           </p>
         )}
         <div className="info">

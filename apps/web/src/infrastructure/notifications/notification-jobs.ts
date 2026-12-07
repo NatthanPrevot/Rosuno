@@ -48,6 +48,19 @@ export function emailWebhookConfigured(
   return readResendWebhookSecret(environment) !== null;
 }
 
+// DEV-001 release 6 pass 18g (owner decisions #54 and #55): the same email
+// adapter and site origin for the lost-authenticator recovery's two
+// transactional emails (the email code and the replacement link), so the
+// recovery delivery names no provider and replacing the provider still
+// touches only this wiring.
+export function createTransactionalEmailProvider() {
+  return createResendEmailProvider();
+}
+
+export function transactionalEmailOrigin(): string | null {
+  return readSiteOrigin();
+}
+
 export const NOTIFICATION_JOB_HANDLERS = createNotificationJobHandlers(
   Object.freeze({
     providerCode: RESEND_PROVIDER_CODE,

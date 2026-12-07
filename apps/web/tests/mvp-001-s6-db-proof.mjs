@@ -1470,8 +1470,10 @@ const ATTORNEY_FUNCTIONS = Object.freeze({
     "s|search_path=pg_catalog, pg_temp|TABLE(options_configured boolean, permitted_durations_minutes integer[], permitted_modalities text[], allowed_currencies text[])",
 });
 const PUBLIC_FUNCTIONS = Object.freeze({
+  // DEV-001 (release 6 pass 18g, owner decision #57): volatile, counted
+  // first by the public read rate limit.
   "public_attorney_offers(uuid, uuid)":
-    "s|search_path=pg_catalog, pg_temp|TABLE(modality text, duration_minutes integer, listed_price_minor bigint, currency_code text)",
+    "v|search_path=pg_catalog, pg_temp|TABLE(modality text, duration_minutes integer, listed_price_minor bigint, currency_code text)",
 });
 
 // The P1 deferred consistency checks S6 makes security definer, and the S4
@@ -1703,7 +1705,7 @@ async function inventoryChecks() {
     },
   );
   await check(
-    "PRIV-3 function inventory: the eight client functions and (MVP-001 S6 PS-A3) the four attorney offer functions are security definer, owned by the owner role, search_path pinned (lock_timeout on the writes), executable by authenticated only, with exactly their result columns; the PS-A3 public offer read is stable security definer, executable by anon and authenticated only; the five-argument request_create no longer exists; every internal building block and guard is executable by no API role nor a PUBLIC-only role, search_path pinned, security invoker except the two deferred evidence checks; the two P1 deferred consistency checks are now security definer with search_path pinned and executable by no API role; the replaced S4 hold function stays security invoker and internal; every function S6 comments as its own is listed",
+    "PRIV-3 function inventory: the eight client functions and (MVP-001 S6 PS-A3) the four attorney offer functions are security definer, owned by the owner role, search_path pinned (lock_timeout on the writes), executable by authenticated only, with exactly their result columns; the PS-A3 public offer read is security definer (volatile since DEV-001 pass 18g: counted by the public read rate limit), executable by anon and authenticated only; the five-argument request_create no longer exists; every internal building block and guard is executable by no API role nor a PUBLIC-only role, search_path pinned, security invoker except the two deferred evidence checks; the two P1 deferred consistency checks are now security definer with search_path pinned and executable by no API role; the replaced S4 hold function stays security invoker and internal; every function S6 comments as its own is listed",
     () => {
       sql("create role s6_probe nologin;");
       assert.equal(

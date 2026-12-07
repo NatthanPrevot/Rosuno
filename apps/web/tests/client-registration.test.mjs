@@ -3989,7 +3989,11 @@ const RPC_OCCURRENCES = Object.freeze({
     Object.keys(NOTIFICATION_RECORDING_RPCS).length +
     // The reviewed Staging access gate design (P2-925, DEV-001): the one
     // deployment identity call.
-    1,
+    1 +
+    // DEV-001 release 6 pass 18g: the public read site key call and the two
+    // recovery arm calls (authenticator_email_challenge_arm,
+    // authenticator_replacement_grant_arm) // DEV-001
+    3,
   // MVP-001 S1: the staff adapter's second RPC is exactly the PS-A2
   // environment accessor, pinned by name below. DEV-001 release 5
   // (20261210050000): its third is exactly the application's account read,
@@ -4072,10 +4076,22 @@ const RPC_OCCURRENCES = Object.freeze({
   // record command (staff_record_authenticator_recovery_check); the reset now
   // calls staff_reset_attorney_authenticator_checked in place of the earlier
   // single-method reset, so twelve named calls in all // DEV-001
-  ["src/infrastructure/staff/staff-catalogs-adapter.ts"]: 12,
+  // DEV-001 release 6 (pass 18g, 20261219010000): plus the phone check
+  // record, the email check start and the email code check
+  // (staff_record_authenticator_phone_check,
+  // staff_begin_authenticator_email_check,
+  // staff_verify_authenticator_email_code), fifteen in all // DEV-001
+  ["src/infrastructure/staff/staff-catalogs-adapter.ts"]: 15,
   // and the attorney's own authenticator-reset notice (no argument; the
   // database derives the caller) // DEV-001
   ["src/infrastructure/identity/authenticator-reset-notice-adapter.ts"]: 1,
+  // DEV-001 release 6 (pass 18g, 20261219010000): the attorney's own
+  // replacement link reads and commands, each with only the link's token or
+  // no argument (account_replacement_enrolment_status,
+  // account_replacement_enrolment_begin,
+  // account_redeem_replacement_enrolment,
+  // account_authenticator_replacement) // DEV-001
+  ["src/infrastructure/identity/authenticator-replacement-adapter.ts"]: 4,
 });
 
 // codes: app/ and src/ source paths mapped to their comment-free code.
@@ -4681,16 +4697,18 @@ function assertQuotaRpcContract(codes) {
   // with the notification recording port; the reviewed Staging access gate
   // design, P2-925 under DEV-001: thirteen with the deployment identity port)
   // and one publishable client (the confirmation request), each built only
-  // from the verified binding.
+  // from the verified binding. DEV-001 release 6 pass 18g: fifteen
+  // privileged clients with the public read site key port and the recovery
+  // arm port // DEV-001
   assert.equal(
     provisioning.match(
       /\bcreate\(binding\.url, binding\.adminKey, clientOptions\(\)\)/g,
     ).length,
-    13,
+    15,
   );
-  assert.equal(provisioning.match(/\bcreate\(/g).length, 14);
+  assert.equal(provisioning.match(/\bcreate\(/g).length, 16);
   assert.equal(provisioning.match(/\bbinding\.publishableKey\b/g).length, 1);
-  assert.equal(provisioning.match(/\bbinding\.adminKey\b/g).length, 13);
+  assert.equal(provisioning.match(/\bbinding\.adminKey\b/g).length, 15);
   // The reviewed Staging access gate design (P2-925, DEV-001): the deployment
   // identity port is built like the other ports, the verified binding first
   // and then its one cookie-free privileged client, never returned; it sits
@@ -4730,6 +4748,70 @@ function assertQuotaRpcContract(codes) {
     identity,
     /\.from\(|\.storage\b|\.insert\(|\.update\(|\.upsert\(|\.delete\(|auth\.admin|deployment_environment\b|record_deployment_environment|return admin\b|admin[,;)]|process\.env|\.\.\./,
   );
+  // DEV-001 release 6 pass 18g (owner decisions #54, #55 and #57): the
+  // public read site key port and the recovery arm port are built like the
+  // other ports, the verified binding first and then one cookie-free
+  // privileged client each, never returned; they sit in their own sections
+  // after the quota decision helpers and before the quota decision itself,
+  // which stays last, offer exactly their reads and arms, make exactly their literal
+  // calls under their deadlines, send only the checked uuid and hash, and
+  // read or write no table, Auth account or storage and call nothing else.
+  const siteKeyStart = provisioning.indexOf(
+    "export async function createPublicReadSiteKeyPort(",
+  );
+  const armStart = provisioning.indexOf(
+    "export async function createRecoveryArmPort(",
+  );
+  const quotaDecisionStart = provisioning.indexOf(
+    "export async function decideQuotaRpc(",
+  );
+  assert.ok(
+    provisioning.indexOf("function isMaximum(") < siteKeyStart &&
+      siteKeyStart < armStart &&
+      armStart < quotaDecisionStart,
+  );
+  const siteKey = provisioning.slice(siteKeyStart, armStart);
+  assert.match(
+    siteKey,
+    /\): Promise<\{ readonly read: \(\) => Promise<string \| null> \} \| null> \{\n {2}const binding = readProjectBinding\(environment\);\n {2}if \(binding === null\) \{\n {4}return null;\n {2}\}\n {2}const admin = create\(binding\.url, binding\.adminKey, clientOptions\(\)\);\n {2}return Object\.freeze\(\{\n {4}read: async \(\) => \{\n/,
+  );
+  assert.equal(siteKey.match(/\.rpc\(/g).length, 1);
+  assert.match(
+    siteKey,
+    /\.rpc\("public_read_site_key"\)\n {10}\.abortSignal\(AbortSignal\.timeout\(SITE_KEY_CALL_DEADLINE_MS\)\);/,
+  );
+  assert.match(provisioning, /^const SITE_KEY_CALL_DEADLINE_MS = 2000;$/m);
+  assert.equal(provisioning.match(/public_read_site_key\b/g).length, 1);
+  const arm = provisioning.slice(armStart, quotaDecisionStart);
+  assert.match(
+    arm,
+    /\n {2}const binding = readProjectBinding\(environment\);\n {2}if \(binding === null\) \{\n {4}return null;\n {2}\}\n {2}const admin = create\(binding\.url, binding\.adminKey, clientOptions\(\)\);\n {2}return Object\.freeze\(\{\n {4}armEmailChallenge: async /,
+  );
+  assert.deepEqual(
+    [...arm.matchAll(/^ {4}(\w+): async /gm)].map((match) => match[1]),
+    ["armEmailChallenge", "armReplacementGrant"],
+  );
+  assert.equal(arm.match(/\.rpc\(/g).length, 2);
+  assert.equal(
+    arm.match(/\.abortSignal\(AbortSignal\.timeout\(ARM_CALL_DEADLINE_MS\)\)/g)
+      .length,
+    2,
+  );
+  assert.match(
+    arm,
+    /if \(!ARM_UUID\.test\(challengeId\) \|\| !ARM_HASH\.test\(codeHash\)\) \{\n {10}return null;\n {8}\}\n {8}return armAnswerOf\(\n {10}await admin\n {12}\.rpc\("authenticator_email_challenge_arm", \{\n {14}p_challenge_id: challengeId,\n {14}p_code_hash: codeHash,\n {12}\}\)/,
+  );
+  assert.match(
+    arm,
+    /if \(!ARM_UUID\.test\(resetId\) \|\| !ARM_HASH\.test\(tokenHash\)\) \{\n {10}return null;\n {8}\}\n {8}return armAnswerOf\(\n {10}await admin\n {12}\.rpc\("authenticator_replacement_grant_arm", \{\n {14}p_reset_id: resetId,\n {14}p_token_hash: tokenHash,\n {12}\}\)/,
+  );
+  assert.match(provisioning, /^const ARM_CALL_DEADLINE_MS = 5000;$/m);
+  for (const section of [siteKey, arm]) {
+    assert.doesNotMatch(
+      section,
+      /\.from\(|\.storage\b|\.insert\(|\.update\(|\.upsert\(|\.delete\(|auth\.admin|return admin\b|admin[,;)]|process\.env|\.\.\./,
+    );
+  }
   // The worker port is built exactly like the other ports: the verified
   // binding first, then its one cookie-free privileged client, never
   // returned; it offers exactly the three worker calls and nothing else.
@@ -5032,14 +5114,22 @@ function assertPrivilegedExports(provisioning) {
       "createAttorneyProfessionalProvisioning",
       "createStaffVerificationProvisioning",
       "createAttorneyApplicantProvisioning",
+      // DEV-001 release 6 pass 18g: the one narrow public read site key
+      // capability and the one narrow recovery arm capability (with its
+      // answer type).
+      "createPublicReadSiteKeyPort",
+      "RecoveryArmAnswer",
+      "createRecoveryArmPort",
       "decideQuotaRpc",
     ],
   );
   // MVP-001 S9: fourteen with the media recording capability. MVP-001 S10:
   // fifteen with the notification recording capability. The reviewed Staging
   // access gate design (P2-925, DEV-001): sixteen with the deployment
-  // identity capability.
-  assert.equal(provisioning.match(/\bexport\b/g).length, 16);
+  // identity capability. DEV-001 release 6 pass 18g: nineteen with the
+  // public read site key and recovery arm capabilities and the arm answer
+  // type.
+  assert.equal(provisioning.match(/\bexport\b/g).length, 19); // DEV-001
   // The binding check returns only whether a binding exists.
   assert.match(
     provisioning,
@@ -5245,6 +5335,13 @@ test("37. the privileged module stays server-only, and no public signUp or enrol
           // server-only gate, which only reads the deployment identity
           // through the one identity port, bounded in time.
           "src/infrastructure/environment/staging-access-gate.ts",
+          // DEV-001 release 6 pass 18g (owner decisions #54, #55 and #57):
+          // the server-only recovery delivery, which only arms an email
+          // check or a replacement grant with a hash through the recovery
+          // arm port, and the server-only public read identity, which only
+          // reads the database's site key through the site key port.
+          "src/infrastructure/staff/recovery-delivery.ts",
+          "src/infrastructure/discovery/public-read-identity.ts",
         ].includes(file),
         file,
       );
