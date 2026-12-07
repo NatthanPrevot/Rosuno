@@ -158,6 +158,9 @@ export const CANCEL_OUTCOMES = Object.freeze([
   "configuration_unavailable",
   // MVP-001 S11 review correction R2: at or after the nominal end.
   "time_passed",
+  // DEV-001 release 6 staging fixes (20261220130000, CORRECTIONS-SPEC item
+  // 15): a scheduled Consultation from its booked start.
+  "start_passed",
 ]);
 export const END_EARLY_OUTCOMES = Object.freeze([
   "completed",
@@ -655,9 +658,27 @@ export async function resolveClientConsultationParties(
 // ---------------------------------------------------------------------------
 
 // A participant may cancel only before the start: while the Consultation is
-// created, scheduled or ready.
-export function cancellable(state: ConsultationState): boolean {
-  return state === "created" || state === "scheduled" || state === "ready";
+// created, scheduled or ready and, on the scheduled path, before its booked
+// start (DEV-001 release 6 staging fixes, CORRECTIONS-SPEC item 15: from it
+// the client keeps Report a problem and staff record the outcome; the
+// database answers start_passed). The instant path is unchanged.
+export function cancellable(
+  consultation: {
+    readonly state: ConsultationState;
+    readonly path: "instant" | "scheduled";
+    readonly bookingStart: string | null;
+  },
+  now: number,
+): boolean {
+  const { state, path, bookingStart } = consultation;
+  if (!(state === "created" || state === "scheduled" || state === "ready")) {
+    return false;
+  }
+  if (path === "scheduled" && bookingStart !== null) {
+    const start = Date.parse(bookingStart);
+    return Number.isFinite(start) && now < start;
+  }
+  return true;
 }
 
 // The nominal end the database uses for an early completion: the Booking's
@@ -679,6 +700,33 @@ export function nominalEndOf(consultation: {
     ? null
     : Date.parse(consultation.startedAt) +
         consultation.durationMinutes * 60_000;
+}
+
+// The time left before the nominal end when a Consultation was ended early by
+// agreement, in milliseconds (DEV-001 release 6 staging fixes,
+// CORRECTIONS-SPEC item 17: the completion screen's "Time remaining"; display
+// only); null for any other ending or when it cannot be derived.
+export function timeRemainingAtEndOf(consultation: {
+  readonly path: "instant" | "scheduled";
+  readonly bookingEnd: string | null;
+  readonly startedAt: string | null;
+  readonly durationMinutes: number | null;
+  readonly endedAt: string | null;
+  readonly outcomeCode: string | null;
+}): number | null {
+  if (
+    consultation.outcomeCode !== "early_by_agreement" ||
+    consultation.endedAt === null
+  ) {
+    return null;
+  }
+  const nominalEnd = nominalEndOf(consultation);
+  const endedAt = Date.parse(consultation.endedAt);
+  return nominalEnd === null ||
+    !Number.isFinite(endedAt) ||
+    endedAt >= nominalEnd
+    ? null
+    : nominalEnd - endedAt;
 }
 
 // Whether ending early by agreement is offered: a live Consultation before
@@ -711,6 +759,7 @@ export const CANCEL_ACTION_OUTCOMES = Object.freeze([
   "in_progress",
   "configuration_unavailable",
   "time_passed",
+  "start_passed",
 ] as const);
 export type CancelActionOutcome = (typeof CANCEL_ACTION_OUTCOMES)[number];
 export type CancelActionState = ActionState<CancelActionOutcome>;
@@ -738,6 +787,7 @@ const CANCEL_TABLE: Readonly<Record<string, CancelActionOutcome>> =
     in_progress: "in_progress",
     configuration_unavailable: "configuration_unavailable",
     time_passed: "time_passed",
+    start_passed: "start_passed",
   });
 
 const END_EARLY_TABLE: Readonly<Record<string, EndEarlyActionOutcome>> =

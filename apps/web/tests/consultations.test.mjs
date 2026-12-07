@@ -610,6 +610,9 @@ test("S9-4. the attorney's start and end map every database outcome to its fixed
     completed: "consultation_completed",
     not_found: "not_found",
     not_started: "not_started",
+    // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 14): refused
+    // before the nominal end (an early end is End early's).
+    early: "early",
     ended: "ended",
     configuration_unavailable: "configuration_unavailable",
     conflict: "conflict",

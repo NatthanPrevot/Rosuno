@@ -20,7 +20,7 @@ import type {
 import type { MediaRoomState } from "../application/media-provider.ts";
 import type { Tone } from "./design-system.tsx";
 
-import { modalityText } from "./request-labels.ts";
+import { durationText, modalityText } from "./request-labels.ts";
 
 export { durationText, modalityText, utcText } from "./request-labels.ts";
 
@@ -98,8 +98,17 @@ export const PATH_LABELS: Readonly<Record<"instant" | "scheduled", string>> =
 
 export const COMPLETION_LABELS: Readonly<Record<string, string>> =
   Object.freeze({
-    normal: "Completed by the attorney",
+    // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 17).
+    normal: "Completed on time",
   });
+
+// The completion screen's "Time remaining" of an early end (display only):
+// whole minutes, or less than a minute.
+export const TIME_REMAINING_TERM = "Time remaining";
+export function remainingText(milliseconds: number): string {
+  const minutes = Math.floor(milliseconds / 60_000);
+  return minutes < 1 ? "Less than a minute" : durationText(minutes);
+}
 
 // DEV-001 release 6 pass 18e: the times on these pages are shown in the
 // viewer's own time zone (LocalTime), so the note no longer says UTC.
@@ -188,8 +197,12 @@ export const END_CONFIRM_LABEL = "End consultation";
 export const END_EARLY_CONFIRM_LABEL = "End early by agreement";
 // The design's interim reschedule notice (G3 BA-6; DM OQ20): not built.
 export const RESCHEDULE_OR_CANCEL = "Reschedule or cancel";
-export const RESCHEDULE_GATE = "Rescheduling isn’t available yet.";
-export const RESCHEDULE_PLACEHOLDER = "[Rescheduling rules — pending decision]";
+// DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 18): the reference
+// gate text (P8 Client, open item #20).
+export const RESCHEDULE_GATE =
+  "Rescheduling keeps the same consultation with a new time. Who can reschedule or cancel, how late, and what happens to fees haven’t been decided, so nothing changes here.";
+export const RESCHEDULE_PLACEHOLDER =
+  "[Rescheduling and cancellation rules — open item #20]";
 
 export const JOIN_LABEL = "Join the consultation room";
 export const REJOIN_LABEL = "Rejoin the consultation room";
@@ -327,6 +340,13 @@ export const COMMAND_OUTCOME_MESSAGES: Readonly<
     title: "Not started",
     body: "This consultation has not started, so it cannot be ended. Nothing was changed.",
   },
+  // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 14): the server's
+  // answer when End reaches it before the scheduled end.
+  early: {
+    tone: "information",
+    title: "Before the scheduled end",
+    body: "The scheduled time hasn’t ended yet, so ending now is an early end: use End early by agreement. Nothing was changed.",
+  },
   configuration_unavailable: {
     tone: "error",
     title: "Not available right now",
@@ -340,7 +360,7 @@ export const COMMAND_OUTCOME_MESSAGES: Readonly<
   window_passed: {
     tone: "warning",
     title: "The time has passed",
-    body: "The time for this consultation has passed, so it cannot be started. Nothing was changed.",
+    body: "The time for this consultation has passed, or starting it now would run into your next booking, so it cannot be started. Nothing was changed.",
   },
   attorney_in_consultation: {
     tone: "warning",

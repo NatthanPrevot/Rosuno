@@ -45,6 +45,7 @@ import {
 import {
   cancellable,
   resolveClientConsultationParties,
+  timeRemainingAtEndOf,
 } from "../../../../src/application/consultation-outcomes.ts";
 import { resolveClientConsultation } from "../../../../src/application/consultations.ts";
 import { resolveClientReviews } from "../../../../src/application/reviews.ts";
@@ -78,6 +79,8 @@ import {
   CUTOFF_SUB,
   CUTOFF_TITLE,
   durationText,
+  remainingText,
+  TIME_REMAINING_TERM,
   ENDED_NOTE,
   EVIDENCE_NOTE,
   firstNameOf,
@@ -569,6 +572,7 @@ export default async function ClientConsultationPage({
     "no_show",
     "technical_failure",
   ].includes(record.state);
+  const remaining = timeRemainingAtEndOf(record);
   // DEV-001 pass 3 (T0-4, N-C5 to N-C8, COMP-1): the design's waiting room,
   // join window, late join, cutoff and end screen by the server's phase.
   const phase = view.phase;
@@ -829,6 +833,11 @@ export default async function ClientConsultationPage({
                   {durationText(record.durationMinutes)}
                 </Fact>
               )}
+              {remaining === null ? null : (
+                <Fact term={TIME_REMAINING_TERM}>
+                  {remainingText(remaining)}
+                </Fact>
+              )}
               {record.state === "completed" ? (
                 <Fact term="Ended by">{attorneyName ?? "Your attorney"}</Fact>
               ) : null}
@@ -857,10 +866,10 @@ export default async function ClientConsultationPage({
           joinable={view.joinable}
           room={room}
         />
-        <RescheduleOrCancel available={cancellable(record.state)}>
+        <RescheduleOrCancel available={cancellable(record, view.serverNow)}>
           <CancelPanel
             consultationId={record.id}
-            cancellable={cancellable(record.state)}
+            cancellable={cancellable(record, view.serverNow)}
           />
         </RescheduleOrCancel>
         <div className="row rz-cluster">

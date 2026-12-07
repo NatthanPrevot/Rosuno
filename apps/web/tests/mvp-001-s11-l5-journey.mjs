@@ -721,7 +721,7 @@ try {
       startState,
       consultation: consultationOf(B),
       booking: bookingOf(B),
-      outcomeShown: attorneyPage.includes("Completed by the attorney"),
+      outcomeShown: attorneyPage.includes("Completed on time"),
       clientNotified: notificationTypes(client.userId, B),
     },
     startState === "live:-" &&
@@ -729,7 +729,7 @@ try {
       offered.endEarly === 1 &&
       consultationOf(B) === "completed:normal" &&
       bookingOf(B) === "completed" &&
-      attorneyPage.includes("Completed by the attorney") &&
+      attorneyPage.includes("Completed on time") &&
       notificationTypes(client.userId, B).includes("review_available:in_app"),
   );
 

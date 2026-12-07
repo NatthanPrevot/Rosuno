@@ -296,6 +296,9 @@ test("S11-3. cancellation and early completion map every database outcome to a f
     ["configuration_unavailable", "configuration_unavailable"],
     // MVP-001 S11 correction pass (R2): refused at or after the nominal end.
     ["time_passed", "time_passed"],
+    // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 15): refused
+    // from a scheduled Consultation's booked start.
+    ["start_passed", "start_passed"],
   ];
   for (const [outcome, mapped] of cases) {
     const w = outcomeWorld({ cancel: answer(outcome) });
@@ -1467,7 +1470,9 @@ test("S11-16. the new participant pages are server pages rendered per request an
   // public sources only.
   assert.match(
     read("app/client/consultations/[consultation]/page.tsx"),
-    /<CancelPanel\s+consultationId=\{record\.id\}\s+cancellable=\{cancellable\(record\.state\)\}\s+\/>/,
+    // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 15): the
+    // booked start also bounds cancellation on the scheduled path.
+    /<CancelPanel\s+consultationId=\{record\.id\}\s+cancellable=\{cancellable\(record, view\.serverNow\)\}\s+\/>/,
   );
   assert.match(
     read("app/attorney/consultations/[consultation]/page.tsx"),

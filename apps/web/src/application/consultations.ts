@@ -152,6 +152,9 @@ export const END_OUTCOMES = Object.freeze([
   "not_found",
   "not_started",
   "ended",
+  // DEV-001 release 6 staging fixes (20261220130000, CORRECTIONS-SPEC item
+  // 14): before the nominal end the end is early (consultation_end_early's).
+  "early",
   "configuration_unavailable",
   "conflict",
 ]);
@@ -722,6 +725,7 @@ export const COMMAND_OUTCOMES = Object.freeze([
   "already_started",
   "not_ready",
   "not_started",
+  "early",
   "configuration_unavailable",
   "not_open_yet",
   "window_passed",
@@ -907,6 +911,7 @@ const END_TABLE: Readonly<Record<string, CommandActionState>> = Object.freeze({
   not_found: commandOutcome("not_found"),
   not_started: commandOutcome("not_started"),
   ended: commandOutcome("ended"),
+  early: commandOutcome("early"),
   configuration_unavailable: commandOutcome("configuration_unavailable"),
   conflict: commandOutcome("conflict"),
 });

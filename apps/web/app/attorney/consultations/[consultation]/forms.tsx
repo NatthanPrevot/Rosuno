@@ -132,44 +132,53 @@ function Message({
 // going"); the modal's button submits the end form and the server decides as
 // before. No reason is collected (A20). The time left is read on the
 // server-anchored clock from the stored scheduled end.
+// DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 14): before the
+// scheduled end, End is an early end: the modal says so (the early-end text)
+// and submits consultation_end_early; from the scheduled end it submits the
+// normal end. The choice is made when End is pressed; the server decides
+// again (consultation_end answers early before the scheduled end,
+// consultation_end_early not_early from it).
 function EndControl({
   consultationId,
   action,
+  earlyAction,
   pending,
   room,
 }: {
   readonly consultationId: string;
   readonly action: (formData: FormData) => void;
+  readonly earlyAction: (formData: FormData) => void;
   readonly pending: boolean;
   readonly room: RoomFacts;
 }) {
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<"end" | "early" | null>(null);
   const now = useServerNow(room.serverNow);
   const end = room.nominalEnd === null ? NaN : Date.parse(room.nominalEnd);
   const left =
     now !== null && Number.isFinite(end) && end > now ? end - now : null;
+  const early = confirming === "early";
   return (
     <form
       action={(formData) => {
-        setConfirming(false);
-        action(formData);
+        setConfirming(null);
+        (early ? earlyAction : action)(formData);
       }}
     >
       <input type="hidden" name="consultation" value={consultationId} />
       <Button
         variant="primary"
         disabled={pending}
-        onClick={() => setConfirming(true)}
+        onClick={() => setConfirming(left === null ? "end" : "early")}
       >
         {END_LABEL}
       </Button>
-      {confirming ? (
+      {confirming !== null ? (
         <ConfirmDialog
           id="end-dialog-title"
-          title={END_CONFIRM_TITLE}
+          title={early ? END_EARLY_DIALOG_TITLE : END_CONFIRM_TITLE}
           keepLabel={END_KEEP_LABEL}
-          confirmLabel={END_CONFIRM_LABEL}
-          onKeep={() => setConfirming(false)}
+          confirmLabel={early ? END_EARLY_CONFIRM_LABEL : END_CONFIRM_LABEL}
+          onKeep={() => setConfirming(null)}
           pending={pending}
           destructive
         >
@@ -177,6 +186,7 @@ function EndControl({
           {left === null ? null : (
             <p>{`${minutesLeftText(left)} of the scheduled time.`}</p>
           )}
+          {early ? <p>{END_EARLY_NOTE}</p> : null}
         </ConfirmDialog>
       ) : null}
     </form>
@@ -228,16 +238,21 @@ export function RoomCommandPanel({
     CommandActionState,
     FormData
   >(endConsultationAction, INITIAL_COMMAND_STATE);
+  const [earlyEndState, earlyEndAction, endingEarly] = useActionState<
+    EndEarlyActionState,
+    FormData
+  >(endEarlyAction, INITIAL_END_EARLY_STATE);
   const join = (formData: FormData) =>
     startJoining(async () => {
       setRoom(await joinConsultationAction(INITIAL_JOIN_STATE, formData));
     });
-  const pending = starting || ending || joining;
+  const pending = starting || ending || endingEarly || joining;
   const inRoom = state.status === "granted" && joinable;
   const end = endable ? (
     <EndControl
       consultationId={consultationId}
       action={endAction}
+      earlyAction={earlyEndAction}
       pending={pending}
       room={room}
     />
@@ -248,6 +263,7 @@ export function RoomCommandPanel({
         <Message message={commandMessage(startState)} />
         <Message message={joinMessage(state)} />
         <Message message={commandMessage(endState)} />
+        <Message message={messageOf(earlyEndState, END_EARLY_MESSAGES)} />
         {state.status === "granted" && inRoom ? (
           <RoomShell
             facts={room}

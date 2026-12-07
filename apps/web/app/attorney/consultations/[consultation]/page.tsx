@@ -40,6 +40,7 @@ import {
 import {
   cancellable,
   earlyEndOffered,
+  timeRemainingAtEndOf,
 } from "../../../../src/application/consultation-outcomes.ts";
 import { resolveAttorneyConsultation } from "../../../../src/application/consultations.ts";
 import { resolveAttorneyConsultationPayment } from "../../../../src/application/client-payments.ts";
@@ -56,6 +57,8 @@ import {
   ATTORNEY_STATE_LABELS,
   COMPLETION_LABELS,
   durationText,
+  remainingText,
+  TIME_REMAINING_TERM,
   END_TO_COMPLETE,
   ENDED_NOTE,
   EVIDENCE_NOTE,
@@ -530,6 +533,7 @@ export default async function AttorneyConsultationPage({
     "no_show",
     "technical_failure",
   ].includes(record.state);
+  const remaining = timeRemainingAtEndOf(record);
   return (
     <AttorneyWorkspace
       section="consultations"
@@ -595,6 +599,9 @@ export default async function AttorneyConsultationPage({
                 : ([
                     ["Booked length", durationText(record.durationMinutes)],
                   ] as const)),
+              ...(remaining === null
+                ? []
+                : ([[TIME_REMAINING_TERM, remainingText(remaining)]] as const)),
               ...(record.state === "completed"
                 ? ([["Ended by", "You"]] as const)
                 : []),
@@ -828,7 +835,7 @@ export default async function AttorneyConsultationPage({
         />
         <CompletionPanel
           consultationId={record.id}
-          cancellable={cancellable(record.state)}
+          cancellable={cancellable(record, view.serverNow)}
           endableEarly={earlyEndOffered(record, view.serverNow)}
         />
         <Cluster>
