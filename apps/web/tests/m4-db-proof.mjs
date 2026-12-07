@@ -1632,10 +1632,17 @@ function probes() {
           "attorney_set_marketplace_listing:v",
           // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
           "attorney_set_practice_subcategory:v",
+          // DEV-001 release 6 staging fixes (20261220100000): the attorney's
+          // preferred time zone (authenticated, aal2), whose write changes
+          // only attorney_time_zones and audit events and whose read writes
+          // nothing; no M4 relation.
+          "attorney_set_time_zone:v",
           "attorney_start_application:v",
           "attorney_submit_application:v",
           // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
           "attorney_submit_practice_area_request:v",
+          // DEV-001 release 6 staging fixes (see attorney_set_time_zone above).
+          "attorney_time_zone:s",
           // MVP-001 S6 PS-A3 re-pin (20261122040000): the attorney's offer
           // withdrawal (authenticated, aal2), which writes only the offer's
           // withdrawal and an audit event; no M4 relation.

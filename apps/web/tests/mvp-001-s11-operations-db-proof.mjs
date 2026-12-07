@@ -3203,6 +3203,9 @@ const RELEASE5_16D_TRIGGERS = Object.freeze([
 // // DEV-001
 const RELEASE6_RELATIONS = Object.freeze([
   "attorney_marketplace_listings",
+  // DEV-001 release 6 staging fixes (20261220100000): the attorney's
+  // preferred time zone (no trigger, no policy, no API grant).
+  "attorney_time_zones",
   "authenticator_email_challenges",
   "authenticator_recovery_checks",
   "authenticator_replacement_grants",
@@ -3213,6 +3216,7 @@ const RELEASE6_RELATIONS = Object.freeze([
 ]);
 const RELEASE6_INDEXES = Object.freeze([
   "attorney_marketplace_listings_pkey",
+  "attorney_time_zones_pkey",
   "authenticator_email_challenges_attorney_idx",
   "authenticator_email_challenges_pkey",
   "authenticator_recovery_checks_attorney_idx",
