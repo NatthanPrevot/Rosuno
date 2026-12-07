@@ -351,7 +351,20 @@ type AlertPhase =
   | { readonly kind: "sending"; readonly label: string }
   | { readonly kind: "accepted" }
   | { readonly kind: "declined" }
-  | { readonly kind: "refused"; readonly text: string };
+  | { readonly kind: "refused"; readonly text: string }
+  // DEV-001 release 6 staging fixes (F13): the Request no longer waits for a
+  // decision (the client withdrew it, it was decided elsewhere, or its time
+  // to respond passed); nothing can be sent from the alert any more.
+  | { readonly kind: "ended"; readonly text: string };
+
+// The decision outcomes that say the Request no longer waits.
+const ENDED_OUTCOMES: readonly string[] = Object.freeze([
+  "expired",
+  "withdrawn",
+  "already_decided",
+  "not_found",
+]);
+const LAPSED_TEXT = "The time to respond has passed. Nothing was sent.";
 
 function decide(
   action: (
@@ -404,6 +417,16 @@ function TalkAlert({
         router.refresh();
         return;
       }
+      if (ENDED_OUTCOMES.includes(state.outcome)) {
+        setPhase({
+          kind: "ended",
+          text:
+            decisionMessage(state)?.body ??
+            "This request is no longer waiting for you.",
+        });
+        router.refresh();
+        return;
+      }
     }
     setPhase({
       kind: "refused",
@@ -426,11 +449,23 @@ function TalkAlert({
         }),
       );
   };
-  const closed = phase.kind === "accepted" || phase.kind === "declined";
+  // F13: once the server's deadline has passed on this clock, the alert
+  // offers no decision (the server would refuse it); a decision already on
+  // its way keeps its own answer.
+  const lapsed =
+    Number.isFinite(remaining) &&
+    remaining <= 0 &&
+    (phase.kind === "open" ||
+      phase.kind === "confirm" ||
+      phase.kind === "refused");
+  const ended: string | null =
+    phase.kind === "ended" ? phase.text : lapsed ? LAPSED_TEXT : null;
+  const closed =
+    phase.kind === "accepted" || phase.kind === "declined" || ended !== null;
   const tone =
     phase.kind === "accepted"
       ? "ok"
-      : phase.kind === "declined"
+      : phase.kind === "declined" || ended !== null
         ? "done"
         : remaining < 60000
           ? "low"
@@ -464,10 +499,16 @@ function TalkAlert({
       <div className="w-callh">
         <span
           className="w-cring"
-          data-step={closed ? RING_STEPS : ringStep(remaining, window)}
+          data-step={
+            ended !== null
+              ? 0
+              : closed
+                ? RING_STEPS
+                : ringStep(remaining, window)
+          }
           aria-hidden="true"
         >
-          <b className="timer">{closed ? "✓" : timer}</b>
+          <b className="timer">{ended !== null ? "—" : closed ? "✓" : timer}</b>
         </span>
         <div className="col grow aw-call-text">
           <span className="xs w-ck">
@@ -475,7 +516,9 @@ function TalkAlert({
               ? "Accepted · Talk Now"
               : phase.kind === "declined"
                 ? "Declined · Talk Now"
-                : "Talk Now request"}
+                : ended !== null
+                  ? "No longer waiting · Talk Now"
+                  : "Talk Now request"}
           </span>
           <b className="md ell">{title}</b>
           {entry.decideBy === null || closed ? null : (
@@ -491,6 +534,11 @@ function TalkAlert({
           {phase.kind === "declined" ? (
             <span className="xs w-cs">No booking was created.</span>
           ) : null}
+          {ended === null ? null : (
+            <span className="xs w-cs" role="status">
+              {ended}
+            </span>
+          )}
           {others > 0 && !closed ? (
             <AppLink className="xs w-cs" href="/attorney/requests">
               {`${others} more waiting`}
@@ -521,12 +569,12 @@ function TalkAlert({
           </button>
         )}
       </div>
-      {phase.kind === "refused" ? (
+      {phase.kind === "refused" && ended === null ? (
         <p className="xs w-cerr" role="alert">
           {phase.text}
         </p>
       ) : null}
-      {phase.kind === "open" || phase.kind === "refused" ? (
+      {(phase.kind === "open" || phase.kind === "refused") && ended === null ? (
         <div className="w-cacts">
           <button
             type="button"
@@ -551,7 +599,7 @@ function TalkAlert({
           </button>
         </div>
       ) : null}
-      {phase.kind === "confirm" ? (
+      {phase.kind === "confirm" && ended === null ? (
         <div className="w-cconf" role="group" aria-label="Confirm decline">
           <span className="sm">
             <b>Decline?</b> No booking is created.
@@ -610,7 +658,7 @@ function TalkAlert({
           )}
         </div>
       ) : null}
-      {phase.kind === "declined" ? (
+      {phase.kind === "declined" || ended !== null ? (
         <div className="w-cacts">
           <span className="grow"></span>
           <button

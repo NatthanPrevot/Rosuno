@@ -1108,3 +1108,43 @@ test("F9. the Talk Now card says it stays on while a workspace is connected, wit
   assert.doesNotMatch(page, /checked until/);
   assert.doesNotMatch(page, /<LocalTime at=\{instant\.expiresAt\}/);
 });
+
+// --- F13 ---------------------------------------------------------------------
+
+test("F13. the Talk Now alert offers no decision once the Request no longer waits: a withdrawn, expired, already decided or unknown answer ends it, and so does its deadline passing; only Dismiss remains", () => {
+  const presence = read("app/attorney/presence.tsx");
+  assert.ok(
+    presence.includes('| { readonly kind: "ended"; readonly text: string };'),
+  );
+  for (const outcome of [
+    "expired",
+    "withdrawn",
+    "already_decided",
+    "not_found",
+  ]) {
+    assert.ok(
+      presence
+        .slice(presence.indexOf("const ENDED_OUTCOMES"))
+        .includes(`"${outcome}",`),
+      outcome,
+    );
+  }
+  assert.match(
+    presence,
+    /if \(ENDED_OUTCOMES\.includes\(state\.outcome\)\) \{/,
+  );
+  assert.match(presence, /remaining <= 0 &&/);
+  // The decision buttons and the decline confirmation are drawn only while
+  // nothing says the Request ended.
+  assert.ok(
+    presence.includes(
+      '{(phase.kind === "open" || phase.kind === "refused") && ended === null ? (',
+    ),
+  );
+  assert.ok(
+    presence.includes('{phase.kind === "confirm" && ended === null ? ('),
+  );
+  assert.ok(
+    presence.includes('{phase.kind === "declined" || ended !== null ? ('),
+  );
+});
