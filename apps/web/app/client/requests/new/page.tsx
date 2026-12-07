@@ -65,6 +65,7 @@ import {
 } from "../../../../src/application/booking-review.ts";
 import {
   optionValueOf,
+  resolveDeadlinePreview,
   resolveReviewMatter,
   resolveReviewTiming,
   requestReviewQueryOf,
@@ -543,7 +544,9 @@ export default async function RequestReviewPage({
   // would get, from the scheduling policy (null: the marked placeholder);
   // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 5): with the
   // unpaid reservation and the scheduled pre-slot interval.
-  const [matter, profileView, photos, timing] = await Promise.all([
+  // DEV-001 release 6 staging fixes (P4, Model S): the latest deadline a
+  // Request sent now for the chosen start can get (null: not configured).
+  const [matter, profileView, photos, timing, preview] = await Promise.all([
     resolveReviewMatter(REQUEST_SOURCES, view.referralId),
     view.booking === null
       ? Promise.resolve(null)
@@ -558,7 +561,12 @@ export default async function RequestReviewPage({
           view.booking.attorneyId,
         ]),
     resolveReviewTiming(REQUEST_SOURCES, view.referralId, view.path),
+    view.path === "scheduled" && view.slotStart !== null
+      ? resolveDeadlinePreview(REQUEST_SOURCES, view.referralId, view.slotStart)
+      : Promise.resolve(null),
   ]);
+  const modelSLatest =
+    preview?.outcome === "offered" ? (preview.latest ?? null) : null;
   const responseWindow = timing?.responseWindowSeconds ?? null;
   const reservation = timing?.reservationSeconds ?? null;
   // The latest the scheduled attorney's window can end: the chosen start
@@ -856,8 +864,18 @@ export default async function RequestReviewPage({
                           {view.path === "instant"
                             ? `When you send, you go straight to payment.${payWithin === null ? "" : ` ${payWithin}.`} ${first === "the attorney" ? "The attorney" : first} sees your request once your payment is checked, and then has ${responseWindow === null ? "a few minutes" : `up to ${responseWindowText(responseWindow)}`} to respond.`
                             : `When you send, you go straight to payment. The time you chose is held while ${first} reviews your request. It’s confirmed only if they accept.`}{" "}
-                          {view.path === "instant" ? null : responseWindow ===
+                          {view.path === "instant" ? null : modelSLatest !==
                             null ? (
+                            // DEV-001 release 6 staging fixes (P4, Model S):
+                            // the reference sentence above plus the latest
+                            // deadline the model gives this time.
+                            <>
+                              {payWithin === null ? null : `${payWithin}. `}
+                              {"They’ll respond by "}
+                              <LocalTime at={modelSLatest} style="day-time" />
+                              {" (your time) at the latest."}
+                            </>
+                          ) : responseWindow === null ? (
                             // DEV-001 release 6 staging fixes (P4): an honest
                             // line when the window cannot be read.
                             "How long they have to respond is set by Rosuno’s policy; you’ll see the exact time once you send."

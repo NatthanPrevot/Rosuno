@@ -211,6 +211,14 @@ const P4_MIGRATIONS = Object.freeze([
     sha256: "043c59c4a433f8a6cf3ea803082f59598a3b35346a56bb7a824b3ba0a5df2022",
     sequence: 140,
   },
+  {
+    key: "models",
+    id: "MIG-P4-5",
+    what: "Model S",
+    file: "20261221050000_dev_001_p4_model_s.sql",
+    sha256: "8d0acea727431e28aa442c15c340fcfc252867b79dfced3744d4ef1cef135275",
+    sequence: 141,
+  },
 ]);
 const BOOKING_DB = "rosuno_dev001_release6_staging_fixes_booking";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
@@ -3215,7 +3223,11 @@ const CORR_SCHEDULING = Object.freeze({
   consultation_join_window_seconds: 600,
 });
 
-function corrJurisdiction(code, extra) {
+function corrJurisdiction(
+  code,
+  extra,
+  scheduledAuthorization = "before_attorney_decision",
+) {
   const id = uid();
   B(
     `insert into public.jurisdictions (id, code, name, region_type, lifecycle_state) values ('${id}', '${code}', 'Synthetic ${code}', 'synthetic', 'unsupported');
@@ -3232,7 +3244,10 @@ function corrJurisdiction(code, extra) {
   bookingPolicy(
     "payment_flow",
     id,
-    { instant: flow, scheduled: flow },
+    {
+      instant: flow,
+      scheduled: { ...flow, authorization: scheduledAuthorization },
+    },
     booking.mode,
   );
   bookingPolicy(
@@ -5573,6 +5588,418 @@ async function p4FitChecks() {
   );
 }
 
+// Model S (step 5): the reference values of the Model S group, a whole-week
+// suggestion, and the model recomputed independently for an attorney whose
+// response hours are the whole day (working time is wall time less the
+// protected intervals; none here).
+const MS_KEYS = Object.freeze({
+  scheduled_payment_reservation_seconds: CORR_SCHEDULED_RESERVATION,
+  scheduled_minimum_response_seconds: 600,
+  scheduled_response_hours: P4_FULL.scheduled_response_hours,
+  model_s_target_share_percent: 50,
+  model_s_overnight_floor_seconds: 43200,
+  model_s_overnight_working_cap_seconds: 3600,
+});
+const ALL_DAY = Object.freeze(
+  Object.fromEntries(
+    ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((day) => [
+      day,
+      [["00:00", "24:00"]],
+    ]),
+  ),
+);
+const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+const floorMinute = (ms) => Math.floor(ms / 60000) * 60000;
+const ceilMinute = (ms) => Math.ceil(ms / 60000) * 60000;
+
+// The model on continuous working time from t (seconds since the epoch in
+// milliseconds, whole seconds) for a start s.
+function modelS(t, s, { prep = 0, pre, ceiling, minimum, share, floor, cap }) {
+  const X = floorMinute(s - (prep + pre) * 1000);
+  const c = floorMinute(t + ceiling * 1000);
+  const E = Math.min(X, c);
+  const U = Math.max(0, (E - t) / 1000);
+  if (E <= t || U < minimum) {
+    return { outcome: "not_offered", X, E, U };
+  }
+  const UX = (X - t) / 1000;
+  const T = Math.min(U, Math.max(minimum, Math.floor((UX * share) / 100)));
+  const K0 = Math.min(floorMinute(t + floor * 1000), E);
+  const r = t + Math.min(T, cap) * 1000;
+  const K = Math.min(E, Math.max(K0, r));
+  const target = Math.min(T, (K - t) / 1000);
+  return { outcome: "offered", X, E, U, T, K, D: ceilMinute(t + target * 1000) };
+}
+
+const MS_MODEL = Object.freeze({
+  pre: PRE_SLOT_SECONDS,
+  ceiling: SCHEDULED_WINDOW_SECONDS,
+  minimum: MS_KEYS.scheduled_minimum_response_seconds,
+  share: MS_KEYS.model_s_target_share_percent,
+  floor: MS_KEYS.model_s_overnight_floor_seconds,
+  cap: MS_KEYS.model_s_overnight_working_cap_seconds,
+});
+
+const confirmHoursOf = (attorney, spans) =>
+  asCorrAttorney(
+    attorney,
+    `select public.attorney_confirm_response_hours(${lit(spans)}::jsonb);`,
+  );
+
+const msStartsOf = (schema, attorney, jurisdiction, hours = 30) =>
+  JSON.parse(
+    B(
+      `select coalesce(json_agg(s.slot_start order by s.slot_start), '[]')::text from ${schema}.booking_slot_starts('${attorney}', '${jurisdiction}', 30, now(), now() + interval '${hours} hours', 1000) as s;`,
+    ),
+  );
+
+const slotProblemOf = (schema, attorney, jurisdiction, slot) =>
+  B(
+    `select coalesce(${schema}.scheduling_slot_problem('${attorney}', ${lit(slot)}::timestamptz, ${lit(slot)}::timestamptz + interval '30 minutes', '${jurisdiction}'), '-');`,
+  );
+
+// (Prefixed: an empty answer is otherwise indistinguishable from the session
+// lines' output.)
+const previewOf = (client, referral, slot) =>
+  asCorrClient(
+    client,
+    `select '=' || coalesce(string_agg(outcome || '|' || coalesce(model_s_latest::text, ''), ','), '') from public.client_referral_deadline_preview(${lit(referral)}, ${lit(slot)}::timestamptz);`,
+  ).slice(1);
+
+// A start the attorney offers (booking_slot_starts) at least the given hours
+// away.
+function msStart(attorney, jurisdiction, hours) {
+  const starts = msStartsOf("public", attorney.profile, jurisdiction, 30);
+  const at = starts.find(
+    (start) => Date.parse(start) >= Date.now() + hours * 3600000,
+  );
+  assert.ok(at, `an offered start at least ${hours} hours away`);
+  return at;
+}
+
+async function p4ModelSChecks() {
+  await check(
+    "MS-P4-1 the model's arithmetic on fixed spans: a weekly schedule becomes absolute spans on the attorney's clock (a span whose boundary falls in a daylight-saving gap or overlap is dropped for that date), working seconds and reach count only working time, and the model gives exactly the reference values (the overnight cap holding the deadline to the next morning's first working hour; a cut-off with too little working time is not offered)",
+    () => {
+      const week = {
+        mon: [["09:00", "17:00"]],
+        tue: [
+          ["09:00", "12:00"],
+          ["13:00", "24:00"],
+        ],
+        wed: [],
+      };
+      assert.equal(
+        B(
+          `select public.scheduling_weekly_spans(${lit(week)}::jsonb, 'America/New_York', '2026-12-07 00:00Z', '2026-12-10 00:00Z')::text;`,
+        ),
+        '{["2026-12-07 14:00:00+00","2026-12-07 22:00:00+00"),["2026-12-08 14:00:00+00","2026-12-08 17:00:00+00"),["2026-12-08 18:00:00+00","2026-12-09 05:00:00+00")}',
+      );
+      // 2026-03-08 02:00 does not exist in New York; 2026-11-01 01:00 is
+      // ambiguous: each span is dropped for that date only.
+      assert.equal(
+        B(
+          `select public.scheduling_weekly_spans('{"sun": [["02:30", "04:00"], ["10:00", "11:00"]]}'::jsonb, 'America/New_York', '2026-03-08 00:00Z', '2026-03-09 00:00Z')::text;`,
+        ),
+        '{["2026-03-08 14:00:00+00","2026-03-08 15:00:00+00")}',
+      );
+      assert.equal(
+        B(
+          `select public.scheduling_weekly_spans('{"sun": [["01:30", "03:00"], ["10:00", "11:00"]]}'::jsonb, 'America/New_York', '2026-11-01 00:00Z', '2026-11-02 00:00Z')::text;`,
+        ),
+        '{["2026-11-01 15:00:00+00","2026-11-01 16:00:00+00")}',
+      );
+      assert.equal(
+        B(
+          `select public.scheduling_weekly_spans(null, 'UTC', now(), now() + interval '1 day')::text || '|' || public.scheduling_weekly_spans('{}'::jsonb, null, now(), now() + interval '1 day')::text;`,
+        ),
+        "{}|{}",
+      );
+      const spans =
+        "'{[2026-12-07 10:00Z,2026-12-07 11:00Z),[2026-12-07 12:00Z,2026-12-07 13:00Z)}'::tstzmultirange";
+      assert.equal(
+        B(
+          `select public.scheduling_working_seconds(${spans}, '2026-12-07 10:30Z', '2026-12-07 12:30Z') || '|' || public.scheduling_working_reach(${spans}, '2026-12-07 10:30Z', 3600)::text || '|' || public.scheduling_working_reach(${spans}, '2026-12-07 10:30Z', 0)::text || '|' || coalesce(public.scheduling_working_reach(${spans}, '2026-12-07 10:30Z', 7200)::text, 'never');`,
+        ),
+        "3600|2026-12-07 12:30:00+00|2026-12-07 10:30:00+00|never",
+      );
+      const compute = (floor, minimum) =>
+        JSON.parse(
+          B(
+            `with s as (select public.scheduling_weekly_spans(${lit(week)}::jsonb, 'America/New_York', '2026-12-07 20:00Z', '2026-12-10 00:00Z') as sp)
+             select row_to_json(c)::text from s, public.scheduling_model_s_compute(s.sp, '2026-12-07 20:00:17.25Z', '2026-12-09 15:00Z', 0, 900, 86400, ${minimum}, 50, ${floor}, 7200) as c;`,
+          ),
+        );
+      // t is 15:00:17 on Monday in New York, the start 10:00 on Wednesday: the
+      // cut-off is the ceiling (Tuesday 15:00), 25183 working seconds; the cap
+      // (two working hours) is reached 17 seconds into Tuesday's first hour.
+      const offered = compute(0, 3600);
+      assert.equal(offered.outcome, "offered");
+      assert.equal(Date.parse(offered.deadline), Date.parse("2026-12-08T14:01:00Z"));
+      assert.equal(Date.parse(offered.cutoff), Date.parse("2026-12-08T20:00:00Z"));
+      assert.equal(offered.working_seconds, 25183);
+      assert.deepEqual(
+        [
+          Date.parse(offered.snapshot.t),
+          Date.parse(offered.snapshot.X),
+          offered.snapshot.T,
+          Date.parse(offered.snapshot.K),
+        ],
+        [
+          Date.parse("2026-12-07T20:00:17Z"),
+          Date.parse("2026-12-09T14:45:00Z"),
+          25183,
+          Date.parse("2026-12-08T14:00:17Z"),
+        ],
+      );
+      // An overnight floor past the cap's reach changes nothing here; a
+      // minimum above the cut-off's working time is not offered.
+      assert.equal(compute(36000, 3600).deadline, offered.deadline);
+      const refused = compute(0, 25184);
+      assert.deepEqual(
+        [refused.outcome, refused.deadline, refused.working_seconds],
+        ["not_offered", null, 25183],
+      );
+      return { deadline: offered.deadline };
+    },
+  );
+  await check(
+    "MS-P4-2 without the Model S group the model is disabled and nothing changes: the slot answers and the offered starts equal the legacy functions', and a paid scheduled Request's deadline, Hold and audit carry no model_s",
+    () => {
+      const j = corrJurisdiction("SYN_P4_MS_OFF", {
+        scheduled_payment_reservation_seconds: CORR_SCHEDULED_RESERVATION,
+        scheduled_minimum_response_seconds: 600,
+      });
+      const attorney = corrAttorney("Synthetic P4 Model S Off", [j]);
+      const starts = msStartsOf("public", attorney.profile, j);
+      assert.ok(starts.length > 0);
+      assert.deepEqual(starts, msStartsOf("legacy", attorney.profile, j));
+      for (const slot of [starts[0], starts[starts.length - 1], corrSlot(5)]) {
+        assert.equal(
+          slotProblemOf("public", attorney.profile, j, slot),
+          slotProblemOf("legacy", attorney.profile, j, slot),
+        );
+      }
+      assert.equal(
+        B(
+          `select m.outcome from public.scheduling_model_s('${attorney.profile}', '${j}', now(), ${lit(starts[0])}::timestamptz, null) as m;`,
+        ),
+        "disabled",
+      );
+      const r = corrRequest(attorney, j, "scheduled", { slot: starts[2] });
+      corrAuthorize(r);
+      const [audit] = auditsOf(r.id, "consultation_request.payment_authorized");
+      assert.equal("model_s" in audit.after, false);
+      assert.equal(corrRow(r.id).state, "awaiting_attorney");
+      return { starts: starts.length };
+    },
+  );
+  await check(
+    "MS-P4-3 with the Model S group an attorney who has not confirmed response hours (or confirmed none) receives no scheduled request: no start is offered (legacy offers some), the slot answer is not_receiving, request creation refuses not_available (not_receiving) and the Review's preview says not_receiving",
+    () => {
+      const j = corrJurisdiction("SYN_P4_MS_NONE", MS_KEYS);
+      const attorney = corrAttorney("Synthetic P4 Model S None", [j]);
+      assert.deepEqual(msStartsOf("public", attorney.profile, j), []);
+      const legacy = msStartsOf("legacy", attorney.profile, j);
+      assert.ok(legacy.length > 0);
+      const slot = legacy[legacy.length - 1];
+      assert.equal(slotProblemOf("public", attorney.profile, j, slot), "not_receiving");
+      const client = bookingClient(booking.area);
+      assert.equal(
+        corrLine(client, attorney, j, "scheduled", { slot }),
+        "not_available||not_receiving",
+      );
+      const other = bookingClient(booking.area);
+      const referral = corrReferral(other, attorney, j, "scheduled");
+      assert.equal(previewOf(other, referral, slot), "not_receiving|");
+      assert.equal(confirmHoursOf(attorney, {}), "applied");
+      assert.deepEqual(msStartsOf("public", attorney.profile, j), []);
+      assert.equal(slotProblemOf("public", attorney.profile, j, slot), "not_receiving");
+      assert.equal(previewOf(other, referral, slot), "not_receiving|");
+      return { legacy: legacy.length };
+    },
+  );
+  await check(
+    "MS-P4-4 with response hours only three days ahead, no start leaves the minimum working time before its cut-off (the ceiling from the listing reach): none is offered, the slot answer is not_offered and request creation refuses not_available (not_offered)",
+    () => {
+      const j = corrJurisdiction("SYN_P4_MS_LATER", MS_KEYS);
+      const attorney = corrAttorney("Synthetic P4 Model S Later", [j]);
+      const later = WEEKDAYS[new Date(Date.now() + 3 * 86400000).getUTCDay()];
+      assert.equal(confirmHoursOf(attorney, { [later]: [["00:00", "24:00"]] }), "applied");
+      assert.deepEqual(msStartsOf("public", attorney.profile, j), []);
+      const legacy = msStartsOf("legacy", attorney.profile, j);
+      const slot = legacy[legacy.length - 1];
+      assert.equal(slotProblemOf("public", attorney.profile, j, slot), "not_offered");
+      assert.equal(
+        corrLine(bookingClient(booking.area), attorney, j, "scheduled", { slot }),
+        "not_available||not_offered",
+      );
+      return { weekday: later };
+    },
+  );
+  await check(
+    "MS-P4-5 with the attorney receiving all day, every offered start is offered by the model at the listing reach; the Review's preview is the latest deadline; at the payment confirmation the deadline and the Hold become D (the model recomputed independently from the audited t), within the integrity bound (D <= X <= start less the pre-slot interval, D <= t + ceiling) and no later than the preview",
+    () => {
+      const j = corrJurisdiction("SYN_P4_MS_ON", MS_KEYS);
+      const attorney = corrAttorney("Synthetic P4 Model S On", [j]);
+      assert.equal(confirmHoursOf(attorney, ALL_DAY), "applied");
+      const starts = msStartsOf("public", attorney.profile, j);
+      assert.ok(starts.length > 0);
+      const reach = B(
+        `select to_timestamp(floor(extract(epoch from public.scheduling_model_s_reach('${j}', now()))))::text;`,
+      );
+      for (const start of starts.slice(0, 12)) {
+        assert.equal(
+          B(
+            `select m.outcome from public.scheduling_model_s('${attorney.profile}', '${j}', ${lit(reach)}::timestamptz, ${lit(start)}::timestamptz, null) as m;`,
+          ),
+          "offered",
+          start,
+        );
+        assert.equal(slotProblemOf("public", attorney.profile, j, start), "-");
+      }
+      const slot = msStart(attorney, j, 5);
+      const client = bookingClient(booking.area);
+      const referral = corrReferral(client, attorney, j, "scheduled");
+      const [previewOutcome, previewLatest] = previewOf(client, referral, slot).split("|");
+      assert.equal(previewOutcome, "offered");
+      assert.equal(previewOf(bookingClient(booking.area), referral, slot), "");
+      const created = asCorrClient(
+        client,
+        `select outcome || '|' || coalesce(request_id::text, '') || '|' || coalesce(problem, '') from public.request_create(${lit(referral)}, 'scheduled', 'synthetic_video', 30, ${lit(slot)}::timestamptz, null::text);`,
+      );
+      const [outcome, id] = created.split("|");
+      assert.equal(outcome, "created", created);
+      const r = { client, attorney, jurisdiction: j, ...corrRow(id) };
+      assert.equal(r.state, "slot_held");
+      // The request page's preview in the payment step: the window, the
+      // pre-slot interval and D at the latest confirmation (its deadline).
+      const requestPreview = (who) =>
+        asCorrClient(
+          who,
+          `select '=' || coalesce(string_agg(response_window_seconds || '|' || hold_pre_slot_interval_seconds || '|' || coalesce(model_s_latest::text, ''), ','), '') from public.client_request_response_preview(${lit(r.id)});`,
+        ).slice(1);
+      const [windowSeconds, preSlot, requestLatest] =
+        requestPreview(client).split("|");
+      assert.deepEqual(
+        [Number(windowSeconds), Number(preSlot)],
+        [SCHEDULED_WINDOW_SECONDS, PRE_SLOT_SECONDS],
+      );
+      assert.equal(requestPreview(bookingClient(booking.area)), "");
+      corrAuthorize(r);
+      const after = corrRow(r.id);
+      assert.equal(after.state, "awaiting_attorney");
+      const [audit] = auditsOf(r.id, "consultation_request.payment_authorized");
+      const snapshot = audit.after.model_s;
+      assert.ok(snapshot, "the audit records model_s");
+      const expected = modelS(Date.parse(snapshot.t), Date.parse(slot), MS_MODEL);
+      assert.equal(expected.outcome, "offered");
+      assert.deepEqual(
+        ["X", "E", "K", "D"].map((key) => Date.parse(snapshot[key])),
+        ["X", "E", "K", "D"].map((key) => expected[key]),
+      );
+      assert.deepEqual([snapshot.U, snapshot.T], [expected.U, expected.T]);
+      assert.equal(Date.parse(after.response_deadline_at), expected.D);
+      assert.equal(Date.parse(after.hold_expires_at), expected.D);
+      assert.ok(expected.D <= expected.X);
+      assert.ok(expected.X <= Date.parse(slot) - PRE_SLOT_SECONDS * 1000);
+      assert.ok(expected.D <= Date.parse(snapshot.t) + SCHEDULED_WINDOW_SECONDS * 1000);
+      assert.ok(expected.D <= Date.parse(previewLatest), "no later than the preview");
+      assert.ok(
+        expected.D <= Date.parse(requestLatest),
+        "no later than the request page's preview",
+      );
+      return {
+        deadline: after.response_deadline_at,
+        preview: previewLatest,
+        requestPreview: requestLatest,
+      };
+    },
+  );
+  await check(
+    "MS-P4-6 an attorney who stops receiving (confirms no response hours) before the payment is confirmed is never sent the Request: it ends not sent (not_receiving), its Hold is released and the client sees it as not sent",
+    () => {
+      const j = corrJurisdiction("SYN_P4_MS_STOP", MS_KEYS);
+      const attorney = corrAttorney("Synthetic P4 Model S Stop", [j]);
+      assert.equal(confirmHoursOf(attorney, ALL_DAY), "applied");
+      const r = corrRequest(attorney, j, "scheduled", { slot: msStart(attorney, j, 5) });
+      assert.equal(confirmHoursOf(attorney, {}), "applied");
+      corrAuthorize(r);
+      const after = corrRow(r.id);
+      assert.equal(after.state, "expired");
+      assert.ok(after.hold_released_at, "the Hold is released");
+      const [expired] = auditsOf(r.id, "consultation_request.expired");
+      assert.equal(expired.reason, "not_receiving");
+      assert.equal(expired.after.not_sent, true);
+      assert.equal(decisionOf(r).split("|")[0], "expired");
+      return { decision: decisionOf(r) };
+    },
+  );
+  await check(
+    "MS-P4-7 under the at-acceptance payment flow the Request reaches the attorney at creation: its deadline is D at the creation (never beyond the window) and its Hold expires exactly then",
+    () => {
+      const j = corrJurisdiction(
+        "SYN_P4_MS_ACCEPT",
+        MS_KEYS,
+        "at_attorney_acceptance",
+      );
+      const attorney = corrAttorney("Synthetic P4 Model S Accept", [j]);
+      assert.equal(confirmHoursOf(attorney, ALL_DAY), "applied");
+      const slot = msStart(attorney, j, 5);
+      const before = Math.floor(Date.now() / 1000) * 1000;
+      const r = corrRequest(attorney, j, "scheduled", { slot });
+      const after = Math.floor(Date.now() / 1000) * 1000;
+      assert.equal(r.state, "awaiting_attorney");
+      const deadline = Date.parse(r.response_deadline_at);
+      assert.equal(Date.parse(r.hold_expires_at), deadline);
+      const low = modelS(before, Date.parse(slot), MS_MODEL).D;
+      const high = modelS(after, Date.parse(slot), MS_MODEL).D;
+      assert.ok(deadline >= low && deadline <= high, `${low} <= ${deadline} <= ${high}`);
+      assert.ok(deadline <= Date.parse(r.created_at) + SCHEDULED_WINDOW_SECONDS * 1000);
+      return { deadline: r.response_deadline_at };
+    },
+  );
+  await check(
+    "MS-P4-8 the two previews are the caller's own only and the ten Model S functions are executable by no API role except the two previews (authenticated)",
+    () => {
+      for (const [signature, roles] of [
+        ["client_referral_deadline_preview(uuid,timestamptz)", "authenticated"],
+        ["client_request_response_preview(uuid)", "authenticated"],
+        ["scheduling_weekly_spans(jsonb,text,timestamptz,timestamptz)", ""],
+        ["scheduling_response_spans(uuid,uuid,timestamptz,timestamptz)", ""],
+        ["scheduling_working_spans(uuid,uuid,timestamptz,timestamptz,uuid)", ""],
+        ["scheduling_working_seconds(tstzmultirange,timestamptz,timestamptz)", ""],
+        ["scheduling_working_reach(tstzmultirange,timestamptz,bigint)", ""],
+        [
+          "scheduling_model_s_compute(tstzmultirange,timestamptz,timestamptz,integer,integer,integer,integer,integer,integer,integer)",
+          "",
+        ],
+        ["scheduling_model_s(uuid,uuid,timestamptz,timestamptz,uuid)", ""],
+        ["scheduling_model_s_reach(uuid,timestamptz)", ""],
+      ]) {
+        assert.equal(
+          B(
+            `select coalesce(string_agg(r, ',' order by r), '') from unnest(array['anon','authenticated','service_role']) as r where has_function_privilege(r, 'public.${signature}', 'execute');`,
+          ),
+          roles,
+          signature,
+        );
+      }
+      assert.equal(
+        as(
+          "anon",
+          null,
+          `select count(*) from public.client_referral_deadline_preview('${uid()}', now());`,
+          { db: BOOKING_DB },
+        ),
+        "ERROR 42501",
+      );
+      return { functions: 10 };
+    },
+  );
+}
+
 async function main() {
   try {
     startCluster();
@@ -5596,6 +6023,7 @@ async function main() {
     await p4SettingsChecks();
     await p4GridChecks();
     await p4FitChecks();
+    await p4ModelSChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;

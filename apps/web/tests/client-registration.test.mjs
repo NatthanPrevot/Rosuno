@@ -3660,6 +3660,11 @@ const REQUEST_RPCS = Object.freeze([
   "client_referral_matter", // DEV-001 release 6 pass 18b (20261215010000): the response window of the
   // client's own Referral, called the same way.
   "client_referral_response_window",
+  // DEV-001 release 6 staging fixes (P4, 20261221050000): the Review's Model
+  // S deadline preview and the unpaid Request's response preview, called the
+  // same way.
+  "client_referral_deadline_preview",
+  "client_request_response_preview",
 ]);
 // MVP-001 S6 PS-A3: the consultation offer adapter calls the database's own
 // two offer reads (the attorney's options and offer list), the two offer

@@ -1755,6 +1755,9 @@ function probes() {
           // client_request_review's authorization; stable), which writes
           // nothing.
           "client_referral_booking:s",
+          // DEV-001 release 6 staging fixes (P4, 20261221050000): the client's Model S
+          // deadline preview.
+          "client_referral_deadline_preview:s",
           // DEV-001 (20261202020000): the client's own Referral's practice
           // area (authenticated; client_request_review's authorization;
           // stable), which writes nothing.
@@ -1781,6 +1784,9 @@ function probes() {
           // MVP-001 S7 re-pin (20261123020000): the client's own payment step
           // read (authenticated only), which writes nothing.
           "client_request_payment:s",
+          // DEV-001 release 6 staging fixes (P4, 20261221050000): the unpaid Request's
+          // response preview.
+          "client_request_response_preview:s",
           // MVP-001 S6 re-pin (20261122020000): the client's request review
           // read (authenticated only), which writes nothing.
           "client_request_review:s",

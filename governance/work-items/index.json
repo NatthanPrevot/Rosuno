@@ -2993,6 +2993,7 @@
         "Migration 20261221020000_dev_001_p4_attorney_scheduling_settings: release 6 staging fixes, phase P4 step 2: the attorney's own scheduling settings (preparation, recovery, minimum notice within the policy's options), their response hours with the confirmed state, the client's time zone and notification preferences: four owner-only relations (row level security, no API privilege), audited definer commands, own-row reads and internal effective-value helpers.",
         "Migration 20261221030000_dev_001_p4_protected_intervals_buffers_grid: release 6 staging fixes, phase P4 step 3: the protected intervals (Bookings, Holds, Talk Now Consultations and recovery, each with its own jurisdiction's preparation and recovery buffers and the attorney's offered choice), the start grid on the attorney's clock, the open parts, and the slot checks, offered windows, bookable starts, the Review's starts and the attorney calendar reading them; with no buffer or grid configured every answer is as before; no timing value, default or seed.",
         "Migration 20261221040000_dev_001_p4_talk_now_fit_and_state: release 6 staging fixes, phase P4 step 4: the Talk Now fit (the next protected start, the fit at display, send, authorization and acceptance), the derived Talk Now state, Available Now and the instant Bookability factor with the fit, an instant window closing before the next protected time, the attorney's Instant status with the state, and two durations-only public reads (the Talk Now lengths, the jurisdiction's hold period); the fit applies only where a buffer or the capture verification is configured; no timing value, default or seed.",
+        "Migration 20261221050000_dev_001_p4_model_s: P4 Model S: the scheduled response deadline in the attorney's working time (their confirmed response hours in their effective zone less the protected intervals), the offer test at the listing reach in scheduling_slot_problem and booking_slot_starts (not_receiving, not_offered), D at creation under the at-acceptance flow and at the payment confirmation (not sent when no longer offered), the client's deadline previews (the Review's and the request page's); unset, unchanged.",
         "Fact records allowed under a grant: this work item, its decision, unapplied register rows and readiness items."
       ],
       "out_of_scope": [
@@ -3110,7 +3111,8 @@
         "20261221010000_dev_001_p4_scheduling_policy_keys",
         "20261221020000_dev_001_p4_attorney_scheduling_settings",
         "20261221030000_dev_001_p4_protected_intervals_buffers_grid",
-        "20261221040000_dev_001_p4_talk_now_fit_and_state"
+        "20261221040000_dev_001_p4_talk_now_fit_and_state",
+        "20261221050000_dev_001_p4_model_s"
       ],
       "rollback_reference": "Forward-only: a defect is corrected by a further DEV-001 change, a migration by a separately authorized forward corrective migration. The owner revokes the program by setting DEV-001 or the activation to revoked on rosuno-grants.",
       "created_at": "2026-11-25T06:19:41Z",

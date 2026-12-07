@@ -331,6 +331,13 @@ export function requestMessage(state: RequestActionState): {
         title: "This time is no longer available",
         body: "Nothing was sent. Your length and type are kept — choose another time.",
       };
+    // DEV-001 release 6 staging fixes (P4; the reference's PROF copy).
+    case "length-unavailable":
+      return {
+        tone: "warning",
+        title: `${state.durationMinutes} minutes is no longer available`,
+        body: `${state.durationMinutes} minutes is no longer available. Nothing was sent.`,
+      };
     // DEV-001 release 6 (pass 17b; decision register row 39).
     case "price-changed":
       return {

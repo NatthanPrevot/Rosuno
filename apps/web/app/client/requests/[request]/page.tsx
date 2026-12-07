@@ -63,6 +63,7 @@ import { clientConsultationPathFor } from "../../../../src/application/consultat
 import {
   resolveConsultationRequest,
   resolveRequestDecision,
+  resolveRequestResponsePreview,
 } from "../../../../src/application/consultation-request.ts";
 import {
   getShellView,
@@ -113,6 +114,7 @@ import {
   moneyText,
   REQUEST_PATH_LABELS,
   REQUEST_STATE_LABELS,
+  responseWindowText,
   SELECT_AGAIN_LABEL,
   SERVER_TIME_DECIDES_NOTE,
   utcText,
@@ -375,6 +377,26 @@ export default async function RequestPage({
   // attorney's window starts then), and a Request not sent without an
   // authorization never left that phase.
   const authorized = latest !== null && latest.authorizedAt !== null;
+  // DEV-001 release 6 staging fixes (P4; batch-1 gap b): while a scheduled
+  // Request waits for its payment, the response window the attorney will
+  // have and the latest it can end (under Model S, the model's latest
+  // deadline; otherwise the held time's start less the pre-slot interval).
+  const responsePreview =
+    payNow && record.path === "scheduled"
+      ? await resolveRequestResponsePreview(REQUEST_SOURCES, record.id)
+      : null;
+  const respondNoLaterThan =
+    responsePreview === null
+      ? null
+      : (responsePreview.modelSLatest ??
+        (responsePreview.preSlotSeconds !== null &&
+        record.slotStart !== null &&
+        Number.isFinite(Date.parse(record.slotStart))
+          ? new Date(
+              Date.parse(record.slotStart) -
+                responsePreview.preSlotSeconds * 1000,
+            ).toISOString()
+          : null));
   const paymentPhase =
     (paymentFirst &&
       (view.displayState === "created" || view.displayState === "slot_held")) ||
@@ -482,7 +504,11 @@ export default async function RequestPage({
             {record.path === "instant" ? (
               <LocalTime at={respondBy} style="time" />
             ) : (
-              <LocalTime at={respondBy} style="day-time" />
+              <>
+                <LocalTime at={respondBy} style="day-time" />
+                {/* DEV-001 release 6 staging fixes (P4, 4.5). */}
+                {" (your time)."}
+              </>
             )}
           </>
         ) : (
@@ -518,9 +544,26 @@ export default async function RequestPage({
                     the payment is checked, so its end is not known yet. */}
                 {`${first ?? "The attorney"} sees your request only after your payment is checked. Complete payment by `}
                 <LocalTime at={record.responseDeadline} style="day-time" />
-                {
+                {responsePreview === null ? (
                   "; then they have their response time, ending before your consultation time. You’ll see the exact deadline once your payment is checked."
-                }
+                ) : (
+                  // DEV-001 release 6 staging fixes (P4; batch-1 gap b).
+                  <>
+                    {`; then they have up to ${responseWindowText(responsePreview.responseWindowSeconds)} to respond`}
+                    {respondNoLaterThan === null ? (
+                      ", ending before your consultation time."
+                    ) : (
+                      <>
+                        {", ending no later than "}
+                        <LocalTime at={respondNoLaterThan} style="day-time" />
+                        {" (your time)."}
+                      </>
+                    )}
+                    {
+                      " You’ll see the exact deadline once your payment is checked."
+                    }
+                  </>
+                )}
               </>
             )
           }
@@ -565,7 +608,11 @@ export default async function RequestPage({
                 serverNow={serverNow}
               />
               {
-                " left). It\u2019s confirmed only if they accept. This page updates on its own."
+                // DEV-001 release 6 staging fixes (P4, 4.5; the reference
+                // MAIN:4258): what happens if they decline or do not
+                // respond, the bank clause only when a payment was
+                // authorized before their decision.
+                ` left). It\u2019s confirmed only if they accept. If ${first ?? "the attorney"} declines or doesn\u2019t respond by then, the request closes, nothing is booked and the held time is released${authorized ? ", and we ask your bank to release the payment hold" : ""}. This page updates on its own.`
               }
             </p>
           )}

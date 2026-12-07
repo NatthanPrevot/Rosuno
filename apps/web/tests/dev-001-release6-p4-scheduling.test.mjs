@@ -621,3 +621,28 @@ test("P4-11. the Talk Now switch says why it is paused (ATT CD-C1…C3) and the 
   );
   assert.ok(panel.includes("then ${respond}."));
 });
+
+test("P4-12. a Talk Now length that no longer fits is refused in the reference's words (PROF); nothing was sent", async () => {
+  const { requestMessage } = await import(
+    "../src/presentation/request-labels.ts"
+  );
+  assert.deepEqual(
+    requestMessage({ status: "length-unavailable", durationMinutes: 30 }),
+    {
+      tone: "warning",
+      title: "30 minutes is no longer available",
+      body: "30 minutes is no longer available. Nothing was sent.",
+    },
+  );
+  const fs = await import("node:fs");
+  const source = fs.readFileSync(
+    new URL("../src/application/consultation-request.ts", import.meta.url),
+    "utf8",
+  );
+  assert.ok(source.includes('const LENGTH_FIT_PROBLEM = "no_length_fits";'));
+  assert.ok(
+    source.includes(
+      'if (answer.problem === LENGTH_FIT_PROBLEM && path === "instant") {',
+    ),
+  );
+});

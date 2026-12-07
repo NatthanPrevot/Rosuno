@@ -387,6 +387,27 @@ export function createRequestReads(
                 }),
               )
             : UNREADABLE_ROWS,
+        // DEV-001 release 6 staging fixes (P4, Model S): the latest response
+        // deadline for the chosen start.
+        deadlinePreview: async (referralId: string, slotStart: string) =>
+          isId(referralId) && Number.isFinite(Date.parse(slotStart))
+            ? observedRead("client_referral_deadline_preview", deadlineMs, () =>
+                client.rpc("client_referral_deadline_preview", {
+                  p_referral_id: referralId,
+                  p_slot_start: slotStart,
+                }),
+              )
+            : UNREADABLE_ROWS,
+        // DEV-001 release 6 staging fixes (P4; batch-1 gap b): the response
+        // window and latest deadline of the client's own unpaid Request.
+        responsePreview: async (requestId: string) =>
+          isId(requestId)
+            ? observedRead("client_request_response_preview", deadlineMs, () =>
+                client.rpc("client_request_response_preview", {
+                  p_request_id: requestId,
+                }),
+              )
+            : UNREADABLE_ROWS,
       },
       deadlineMs,
     );

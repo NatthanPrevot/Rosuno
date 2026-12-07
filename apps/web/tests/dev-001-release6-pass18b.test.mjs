@@ -28,6 +28,8 @@ import {
 } from "../src/application/client-intake.ts";
 import { resolvePaymentReviewOpen } from "../src/application/client-payments.ts";
 import {
+  resolveDeadlinePreview,
+  resolveRequestResponsePreview,
   resolveReviewResponseWindow,
   resolveReviewTiming,
 } from "../src/application/consultation-request.ts";
@@ -672,6 +674,129 @@ test("P18B-5. the Review's hold period is the policy's response window (in words
       "resolveReviewTiming(REQUEST_SOURCES, view.referralId, view.path)",
     ),
   );
+});
+
+// DEV-001 release 6 staging fixes (P4, Model S; batch-1 gap b): the
+// Review's latest-deadline preview and the unpaid Request's response
+// preview, each read strictly (one row, the caller's own id, known outcomes,
+// an instant only when offered).
+test("P18B-5c. the Model S previews: the Review's latest deadline for the chosen start and the unpaid Request's window and latest deadline, read strictly", async () => {
+  const SLOT = "2026-12-02T15:00:00.000Z";
+  const REQUEST = ID(903);
+  const previewSources = (answerRows, subject = ACCOUNT) => {
+    const { sources } = intakeSources({ subject });
+    return {
+      session: sources.session,
+      clientIntake: sources,
+      reads: async () => ({
+        deadlinePreview: async (id, slot) => {
+          assert.equal(id, REFERRAL);
+          assert.equal(slot, SLOT);
+          return answerRows;
+        },
+        responsePreview: async (id) => {
+          assert.equal(id, REQUEST);
+          return answerRows;
+        },
+      }),
+    };
+  };
+  const preview = (outcome, latest, referral = REFERRAL) =>
+    rows([{ referral_id: referral, outcome, model_s_latest: latest }]);
+  assert.deepEqual(
+    await resolveDeadlinePreview(
+      previewSources(preview("offered", "2026-12-02T14:01:00+00:00")),
+      REFERRAL,
+      SLOT,
+    ),
+    { outcome: "offered", latest: "2026-12-02T14:01:00.000Z" },
+  );
+  for (const outcome of [
+    "disabled",
+    "policy_unavailable",
+    "not_receiving",
+    "not_offered",
+  ]) {
+    assert.deepEqual(
+      await resolveDeadlinePreview(
+        previewSources(preview(outcome, null)),
+        REFERRAL,
+        SLOT,
+      ),
+      { outcome, latest: null },
+    );
+  }
+  for (const answerRows of [
+    preview("offered", null),
+    preview("disabled", "2026-12-02T14:01:00+00:00"),
+    preview("maybe", null),
+    preview("offered", "soon"),
+    preview("offered", "2026-12-02T14:01:00+00:00", ID(902)),
+    rows([]),
+    { kind: "error" },
+  ]) {
+    assert.equal(
+      await resolveDeadlinePreview(previewSources(answerRows), REFERRAL, SLOT),
+      null,
+    );
+  }
+  assert.equal(
+    await resolveDeadlinePreview(
+      previewSources(preview("offered", "2026-12-02T14:01:00+00:00")),
+      REFERRAL,
+      "x",
+    ),
+    null,
+  );
+  const response = (seconds, preSlot, latest, request = REQUEST) =>
+    rows([
+      {
+        request_id: request,
+        response_window_seconds: seconds,
+        hold_pre_slot_interval_seconds: preSlot,
+        model_s_latest: latest,
+      },
+    ]);
+  assert.deepEqual(
+    await resolveRequestResponsePreview(
+      previewSources(response(86400, 900, "2026-12-02T14:01:00+00:00")),
+      REQUEST,
+    ),
+    {
+      responseWindowSeconds: 86400,
+      preSlotSeconds: 900,
+      modelSLatest: "2026-12-02T14:01:00.000Z",
+    },
+  );
+  assert.deepEqual(
+    await resolveRequestResponsePreview(
+      previewSources(response(10800, null, null)),
+      REQUEST,
+    ),
+    { responseWindowSeconds: 10800, preSlotSeconds: null, modelSLatest: null },
+  );
+  for (const answerRows of [
+    response(null, 900, null),
+    response(0, 900, null),
+    response(3600, -1, null),
+    response(3600, 900, "later"),
+    response(3600, 900, null, ID(904)),
+    rows([]),
+  ]) {
+    assert.equal(
+      await resolveRequestResponsePreview(previewSources(answerRows), REQUEST),
+      null,
+    );
+  }
+  const review = flat(read("app/client/requests/new/page.tsx"));
+  assert.ok(review.includes('{" (your time) at the latest."}'));
+  const status = flat(read("app/client/requests/[request]/page.tsx"));
+  assert.ok(
+    status.includes(
+      "resolveRequestResponsePreview(REQUEST_SOURCES, record.id)",
+    ),
+  );
+  assert.ok(status.includes("and we ask your bank to release the payment hold"));
 });
 
 // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC items 1 and 5): the
