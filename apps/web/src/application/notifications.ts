@@ -407,8 +407,7 @@ export function reminderEmailDetailsOf(
 
 // The reminder's lead time in whole days, hours or minutes.
 export function reminderLeadOf(seconds: number): string {
-  const unit = (n: number, word: string) =>
-    `${n} ${word}${n === 1 ? "" : "s"}`;
+  const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
   if (seconds % 86400 === 0) {
     return unit(seconds / 86400, "day");
   }
