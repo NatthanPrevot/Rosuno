@@ -823,6 +823,13 @@ test("S4-A11. the page is server-rendered per request behind the step-up gate, n
     formatUtc("2026-11-18T14:00:05+00:00"),
     "2026-11-18 14:00:05 UTC",
   );
+  // DEV-001 release 6 staging fixes (F8): the workspace entry sends an
+  // admitted attorney on to the dashboard; the workspace navigation links
+  // the schedule.
   const home = read("app/attorney/page.tsx");
-  assert.equal(home.match(/href="\/attorney\/schedule"/g).length, 1);
+  assert.match(home, /redirect\("\/attorney\/dashboard"\);/);
+  assert.match(
+    read("src/presentation/workspace-labels.ts"),
+    /\{ href: "\/attorney\/schedule", label: "Schedule" \}/,
+  );
 });

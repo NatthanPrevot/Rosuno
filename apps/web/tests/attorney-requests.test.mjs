@@ -965,10 +965,16 @@ test("S8-APP-7. the attorney request routes are exactly the gated queue, the gat
   )) {
     assert.match(specifier, /^\.\/[a-z-]+\.ts$/, specifier);
   }
-  assert.equal(
-    codeOf(read("app/attorney/page.tsx")).match(/href="\/attorney\/requests"/g)
-      .length,
-    1,
+  // DEV-001 release 6 staging fixes (F8): the workspace entry sends an
+  // admitted attorney on to the dashboard; the workspace navigation links
+  // the queue.
+  assert.match(
+    codeOf(read("app/attorney/page.tsx")),
+    /redirect\("\/attorney\/dashboard"\);/,
+  );
+  assert.match(
+    read("src/presentation/workspace-labels.ts"),
+    /\{ href: "\/attorney\/requests", label: "Requests" \}/,
   );
 });
 

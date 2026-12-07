@@ -660,7 +660,7 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
   }
 });
 
-test("S11C-2 one consistent navigation per workspace: fixed first-party links, each to a page that exists (or a public page), shown by every new page with its own path marked; the client home links every client area of the set from its own page-local links (its Help and Privacy links are pinned there); the attorney home links the dashboard; the staff home's grouped links stay the staff navigation", () => {
+test("S11C-2 one consistent navigation per workspace: fixed first-party links, each to a page that exists (or a public page), shown by every new page with its own path marked; the client home links every client area of the set from its own page-local links (its Help and Privacy links are pinned there); the attorney home sends an admitted attorney on to the dashboard; the staff home's grouped links stay the staff navigation", () => {
   // DEV-001 release 6 (pass 17b2) re-pin: a public page lives in the
   // app/(public) route group, which adds nothing to its address.
   const exists = (href) =>
@@ -940,9 +940,11 @@ test("S11C-2 one consistent navigation per workspace: fixed first-party links, e
       assert.ok(homeLinks.has(link.href), link.href);
     }
   }
+  // DEV-001 release 6 staging fixes (F8): the attorney home sends an
+  // admitted attorney on to the dashboard.
   assert.match(
     codeOf(read("app/attorney/page.tsx")),
-    /href="\/attorney\/dashboard"/,
+    /redirect\("\/attorney\/dashboard"\);/,
   );
   // The component marks the current page and links nothing else.
   const navigation = codeOf(read("src/presentation/workspace-navigation.tsx"));
