@@ -10,6 +10,10 @@
 // sign-up page and server action. No real provider, account, credential,
 // email, network, or database is contacted, and every value here is
 // synthetic test data.
+//
+// DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+// app/(public) route group (their addresses unchanged); every page path
+// pinned here names its file there, exactly as before.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -2905,7 +2909,34 @@ test("35a. DEV-001 release 4: a request for another confirmation email reads onl
 });
 
 test("36. the sign-up page is an accessible design-system form with show and hide controls and fixed messages only", () => {
-  const source = read("app/sign-up/page.tsx");
+  // DEV-001 release 6 (pass 17c1) re-pin: the page is a server page that
+  // reads only the two query values the form always read (the starting path
+  // and the checked booking continuation) and whether the deployment is
+  // Staging or development, and hands them to the client form (form.tsx),
+  // which holds every pin below; it reads no other request input, writes
+  // nothing and never redirects.
+  const page = read("app/sign-up/page.tsx");
+  const pageCode = codeOf(page);
+  assert.doesNotMatch(page, /["']use (?:client|server)["']/);
+  assert.deepEqual(importsOf(page), [
+    "../../src/application/sign-in-continuation.ts",
+    "../../src/infrastructure/environment/environment-configuration.ts",
+    "./form.tsx",
+  ]);
+  assert.ok(
+    pageCode
+      .replace(/\s+/g, " ")
+      .includes(
+        'const query = await searchParams; const queryPath = query.path === "attorney" ? "attorney" : "client"; return ( <SignUpForm key={queryPath} initialPath={queryPath} continuation={selectionContinuationOf(query.continuation)} environmentNote={isPreProductionEnvironment()} /> );',
+      ),
+  );
+  assert.equal(pageCode.match(/searchParams/g).length, 3);
+  assert.equal(pageCode.match(/\bquery\.continuation\b/g).length, 1);
+  assert.doesNotMatch(
+    pageCode,
+    /headers\(|cookies\(|process\.env|redirect\(|useState|<form\b/,
+  );
+  const source = read("app/sign-up/form.tsx");
   const code = codeOf(source);
   assert.match(source, /^"use client";\n/);
   // DEV-001 release 4: react-dom only for the synchronous update that brings
@@ -2925,9 +2956,12 @@ test("36. the sign-up page is an accessible design-system form with show and hid
     "../../src/presentation/registration-feedback.tsx",
     "./actions.ts",
   ]);
+  // DEV-001 release 6 (pass 17c1) re-pin: the continuation is rebuilt by
+  // the page (selectionContinuationOf, pinned above); the form links back
+  // with it.
   assert.match(
     code,
-    /^import \{\n {2}selectionContinuationOf,\n {2}signInPathWith,\n\} from "\.\.\/\.\.\/src\/application\/sign-in-continuation\.ts";$/m,
+    /^import \{ signInPathWith \} from "\.\.\/\.\.\/src\/application\/sign-in-continuation\.ts";$/m,
   );
   assert.match(code, /^import \{ flushSync \} from "react-dom";$/m);
   assert.match(
@@ -3009,57 +3043,48 @@ test("36. the sign-up page is an accessible design-system form with show and hid
       '  const editAddress = () => {\n    flushSync(() => setEditing(true));\n    const email = document.getElementById("sign-up-email");\n    if (email instanceof HTMLInputElement) {\n      email.focus();\n      email.select();\n    }\n  };\n',
     ),
   );
-  // DEV-001 release 4: the only values written are the fixed ones: the two
-  // selection cards' registration path hints and the acknowledgment's
-  // checked value.
+  // DEV-001 release 4: the only values written are the fixed ones: the
+  // registration path hint and the acknowledgment's checked value. DEV-001
+  // release 6 (pass 17c1) re-pin (the owner's directive of 2026-12-01: the
+  // account type said clearly once, without the selection cards): the path
+  // hint is one hidden field holding the form's own path ("client" or
+  // "attorney", nothing else), named once by a pill with the switch to the
+  // other path beside it; the switch chooses only fixed copy and the sign-in
+  // link's continuation, and confers nothing.
   assert.deepEqual(
     [...code.matchAll(/\bvalue=(\{[^}]*\}|"[^"]*")/g)].map((m) => m[1]),
-    ['"client"', '"attorney"', "{AGREEMENT_VALUE}"],
+    ["{path}", "{AGREEMENT_VALUE}"],
   );
-  // DEV-001 release 4: the two selection cards: native radios of the one
-  // registration path field, drawn as the design's radio cards, choosing only
-  // the entry (fixed copy, aside and sign-in continuation).
-  for (const [value, checked, title, detail, on] of [
-    [
-      "client",
-      "!attorneyPath",
-      "I need legal help",
-      "Find an attorney and talk it through",
-      'attorneyPath ? "radio-card" : "radio-card on"',
-    ],
-    [
-      "attorney",
-      "attorneyPath",
-      "I&apos;m an attorney",
-      "Apply to offer consultations",
-      'attorneyPath ? "radio-card on" : "radio-card"',
-    ],
-  ]) {
-    const card = `<label className={${on}} > <input className="rz-path__input" type="radio" name={REGISTRATION_PATH_FIELD} value="${value}" checked={${checked}} onChange={() => setPath("${value}")} /> <span className="rd" aria-hidden="true"></span> <span className="stack rz-path__text"> <span className="sm l-fw600">${title}</span> <span className="xs muted"> ${detail} </span> </span> </label>`;
-    assert.equal(flat.split(card).length, 2, value);
-  }
   assert.ok(
     flat.includes(
-      '<fieldset className="rz-path"> <legend className="fl">How will you use Rosuno?</legend> <div className="rz-path__cards">',
+      '<input type="hidden" name={REGISTRATION_PATH_FIELD} value={path} />',
     ),
   );
-  assert.equal(code.match(/\bsetPath\(/g).length, 2);
-  assert.equal(code.match(/type="radio"/g).length, 2);
+  assert.ok(
+    flat.includes(
+      '<p className="rz-acct-type sm"> <span className={attorneyPath ? "pill info" : "pill muted"}> <i aria-hidden="true"></i> {attorneyPath ? "Attorney account" : "Client account"} </span> <Button variant="tertiary" onClick={() => setPath(attorneyPath ? "client" : "attorney")} > {attorneyPath ? "I need legal help instead" : "I\'m an attorney"} </Button> </p>',
+    ),
+  );
+  assert.equal(code.match(/\bsetPath\(/g).length, 1);
+  assert.equal(code.match(/type="radio"/g), null);
+  assert.doesNotMatch(code, /rz-path|How will you use Rosuno/);
   // Labelled controls with the email, password, and confirm_password names,
   // matching autocomplete tokens, and the fixed policy hint.
   assert.match(
     code,
     /<TextField\n\s+id="sign-up-email"\n\s+name="email"\n\s+label="Email address"\n\s+type="email"\n\s+autoComplete="email"\n\s+autoCapitalize="none"\n\s+spellCheck=\{false\}\n\s+required\n\s+errors=\{fieldErrors\.email\}\n\s+\/>/,
   );
-  // DEV-001 pass 7 (PASS6-SPEC §4 row 29): each password's show and hide
-  // control sits beside its label (pinned below).
+  // DEV-001 pass 7 (PASS6-SPEC §4 row 29): the show and hide control sits
+  // beside the password's label (pinned below). DEV-001 release 6 (pass
+  // 17c1) re-pin: one control shows or hides both passwords, and the policy
+  // hint is shorter (the server's rule is unchanged).
   assert.match(
     code,
-    /<TextField\n\s+id="sign-up-password"\n\s+name="password"\n\s+label="Password"\n\s+labelAside=\{\n[\s\S]*?\n\s+\}\n\s+type=\{passwordShown \? "text" : "password"\}\n\s+autoComplete="new-password"\n\s+autoCapitalize="none"\n\s+spellCheck=\{false\}\n\s+required\n\s+hint="Use at least 15 characters\. Emojis aren't allowed\."\n\s+errors=\{fieldErrors\.password\}\n\s+\/>/,
+    /<TextField\n\s+id="sign-up-password"\n\s+name="password"\n\s+label="Password"\n\s+labelAside=\{\n[\s\S]*?\n\s+\}\n\s+type=\{passwordShown \? "text" : "password"\}\n\s+autoComplete="new-password"\n\s+autoCapitalize="none"\n\s+spellCheck=\{false\}\n\s+required\n\s+hint="At least 15 characters, no emoji\."\n\s+errors=\{fieldErrors\.password\}\n\s+\/>/,
   );
   assert.match(
     code,
-    /<TextField\n\s+id="sign-up-confirm-password"\n\s+name="confirm_password"\n\s+label="Confirm password"\n\s+labelAside=\{\n[\s\S]*?\n\s+\}\n\s+type=\{confirmationShown \? "text" : "password"\}\n\s+autoComplete="new-password"\n\s+autoCapitalize="none"\n\s+spellCheck=\{false\}\n\s+required\n\s+errors=\{fieldErrors\.confirm_password\}\n\s+\/>/,
+    /<TextField\n\s+id="sign-up-confirm-password"\n\s+name="confirm_password"\n\s+label="Confirm password"\n\s+type=\{passwordShown \? "text" : "password"\}\n\s+autoComplete="new-password"\n\s+autoCapitalize="none"\n\s+spellCheck=\{false\}\n\s+required\n\s+errors=\{fieldErrors\.confirm_password\}\n\s+\/>/,
   );
   // DEV-001: the design's first and last names, side by side, each labelled
   // with its own autocomplete token and its own server message.
@@ -3069,13 +3094,27 @@ test("36. the sign-up page is an accessible design-system form with show and hid
     ),
   );
   // DEV-001: the design's required acknowledgment: one checkbox with its one
-  // fixed value, the design's placeholder for counsel's final text, links to
-  // the Terms and the Privacy notice, and its server message tied to it.
+  // fixed value, links to the Terms and the Privacy notice, and its server
+  // message tied to it. DEV-001 release 6 (pass 17c1) re-pin (the owner's
+  // directive: an unresolved counsel placeholder is not presented as
+  // meaningful consent): the acknowledgment the server requires is kept as
+  // it is checked, without the placeholder tag in its label; on Staging or
+  // in development a marked environment note says the wording is a
+  // placeholder pending counsel, and in any other environment nothing is
+  // added.
   assert.ok(
     flat.includes(
-      '<Choice type="checkbox" id="sign-up-agreement" name={AGREEMENT_FIELD} value={AGREEMENT_VALUE} required aria-invalid={agreementErrors.length > 0 ? true : undefined} aria-describedby={ agreementErrors.length > 0 ? "sign-up-agreement-errors" : undefined } label={ <> I agree to the{" "} <a className="link sm" href="/terms"> Terms </a>{" "} and{" "} <a className="link sm" href="/privacy"> Privacy notice </a>{" "} <span className="ph">[final text pending counsel]</span> </> } />',
+      '<Choice type="checkbox" id="sign-up-agreement" name={AGREEMENT_FIELD} value={AGREEMENT_VALUE} required aria-invalid={agreementErrors.length > 0 ? true : undefined} aria-describedby={ agreementErrors.length > 0 ? "sign-up-agreement-errors" : undefined } label={ <> I agree to the{" "} <AppLink className="link sm" href="/terms"> Terms </AppLink>{" "} and{" "} <AppLink className="link sm" href="/privacy"> Privacy notice </AppLink> </> } />',
     ),
   );
+  assert.ok(
+    flat.includes(
+      '{environmentNote ? ( <p className="rz-envnote xs"> <span className="rz-envnote__tag">Staging</span> The final Terms and Privacy notice wording is pending counsel; this environment shows placeholder text. </p> ) : null}',
+    ),
+  );
+  assert.doesNotMatch(code, /final text pending counsel|className="ph"/);
+  // DEV-001 release 6 (pass 17a) re-pin above: the two links are the
+  // interface's first-party link (the same fixed pages).
   assert.ok(
     flat.includes(
       '{agreementErrors.length > 0 ? ( <ul className="rz-errors" id="sign-up-agreement-errors"> {agreementErrors.map((message) => ( <li className="err" key={message}> <Icon name="error" /> <span>{message}</span> </li> ))} </ul> ) : null}',
@@ -3091,21 +3130,25 @@ test("36. the sign-up page is an accessible design-system form with show and hid
   // Auth.dc.html): it sits beside its field's label as the label's aside, a
   // toggle with a fixed accessible name whose pressed state says whether the
   // password is shown; its visible text is the design's Show or Hide.
+  // DEV-001 release 6 (pass 17c1) re-pin: the one toggle points at both
+  // fields.
   assert.match(
     code,
-    /labelAside=\{\n\s+<Button\n\s+variant="tertiary"\n\s+aria-controls="sign-up-password"\n\s+aria-label="Show password"\n\s+aria-pressed=\{passwordShown\}\n\s+onClick=\{\(\) => setPasswordShown\(!passwordShown\)\}\n\s+>\n\s+\{passwordShown \? "Hide" : "Show"\}\n\s+<\/Button>\n\s+\}/,
+    /labelAside=\{\n\s+<Button\n\s+variant="tertiary"\n\s+aria-controls="sign-up-password sign-up-confirm-password"\n\s+aria-label="Show passwords"\n\s+aria-pressed=\{passwordShown\}\n\s+onClick=\{\(\) => setPasswordShown\(!passwordShown\)\}\n\s+>\n\s+\{passwordShown \? "Hide" : "Show"\}\n\s+<\/Button>\n\s+\}/,
   );
-  assert.match(
-    code,
-    /labelAside=\{\n\s+<Button\n\s+variant="tertiary"\n\s+aria-controls="sign-up-confirm-password"\n\s+aria-label="Show confirm password"\n\s+aria-pressed=\{confirmationShown\}\n\s+onClick=\{\(\) => setConfirmationShown\(!confirmationShown\)\}\n\s+>\n\s+\{confirmationShown \? "Hide" : "Show"\}\n\s+<\/Button>\n\s+\}/,
-  );
+  assert.equal(code.match(/\blabelAside=/g).length, 1);
+  assert.doesNotMatch(code, /confirmationShown/);
   assert.equal(code.match(/\btype="button"/g), null);
-  assert.equal(code.match(/<Button\b/g).length, 3);
+  // DEV-001 release 6 (pass 17a) re-pin: the show and hide toggle stays a
+  // Button; the submit is the shared submit button. DEV-001 release 6 (pass
+  // 17c1) re-pin: the one toggle and the account type's switch.
+  assert.equal(code.match(/<Button\b/g).length, 2);
+  assert.equal(code.match(/<SubmitButton\b/g).length, 1);
   // DEV-001 pass 7 (row 29): the design's full-width account button.
   // DEV-001 release 4: while the action runs it says so and is busy.
   assert.ok(
     flat.includes(
-      '<Button variant="primary" type="submit" disabled={pending} aria-busy={pending ? true : undefined} block > {pending ? "Creating your account…" : "Create account"} </Button>',
+      '<SubmitButton variant="primary" disabled={pending} aria-busy={pending ? true : undefined} block > {pending ? "Creating your account…" : "Create account"} </SubmitButton>',
     ),
   );
   // State is read only to choose a fixed message or present fixed field
@@ -3128,43 +3171,44 @@ test("36. the sign-up page is an accessible design-system form with show and hid
   // rebuilds from its checked parts (selectionContinuationOf), used on the
   // client path only; it is never posted (the values written stay the fixed
   // ones pinned above) and never stored.
-  assert.ok(
-    flat.includes(
-      'const query = use(searchParams); const queryPath = query.path === "attorney" ? "attorney" : "client"; return ( <SignUpForm key={queryPath} initialPath={queryPath} continuation={selectionContinuationOf(query.continuation)} /> );',
-    ),
-  );
+  // DEV-001 release 6 (pass 17c1) re-pin: read by the server page (pinned
+  // above); the form reads no query value.
   assert.match(
     code,
     /\n {2}const \[path, setPath\] = useState\(initialPath\);\n {2}const attorneyPath = path === "attorney";\n {2}const selection = attorneyPath \? null : continuation;\n/,
   );
-  assert.equal(code.match(/\bquery\.continuation\b/g).length, 1);
+  assert.equal(code.match(/\bquery\.continuation\b/g), null);
   assert.equal(code.match(/\bselection\b/g).length, 5);
-  assert.equal(code.match(/searchParams/g).length, 3);
+  assert.equal(code.match(/searchParams/g), null);
   assert.doesNotMatch(code, /account_type|setAttorneyPath|FieldGroup/);
   assert.equal(code.match(/<Choice\b/g).length, 1);
   assert.equal(code.match(/<AuthFrame\b/g)?.length, 1);
-  assert.ok(
-    flat.includes(
-      "<AuthFrame aside={attorneyPath ? ATTORNEY_AUTH_ASIDE : undefined}>",
-    ),
-  );
+  // DEV-001 release 6 (pass 17c1) re-pin: the card alone, without the
+  // statements beside it.
+  assert.ok(flat.includes("<AuthFrame aside={null}>"));
+  // DEV-001 release 6 (pass 17c1) re-pin (the owner's directive: no
+  // unnecessary introductory paragraphs): no eyebrow and no introduction;
+  // the heading names the account (or the request); a booking continuation
+  // says in one line that its choices are kept; one plain sign-in question.
   const attorneyCopy = [
-    '<Eyebrow>{attorneyPath ? "Apply to join" : "Sign up"}</Eyebrow>',
     // DEV-001 pass 15c: with a booking continuation, the request's heading
     // and the statement that its choices are kept.
-    '{attorneyPath ? "Create your attorney account" : selection !== null ? "Create an account to send your request" : "Create your account"}',
-    '{selection !== null ? ( <Text tone="muted"> Your attorney and consultation choices are kept. We will ask you to confirm your email address first; then you can continue your request. </Text>',
-    ') : attorneyPath ? ( <Text tone="muted"> Start with your Rosuno account. Once you confirm your email address, you&apos;ll continue to the attorney application. Creating an account doesn&apos;t verify you or make you visible to clients: your application is reviewed separately. </Text> ) : (',
+    // DEV-001 release 6 (pass 17c1) re-pin: the account type is said once,
+    // by the line under the heading, so the attorney heading is the plain
+    // one (the client's request heading unchanged).
+    '{!attorneyPath && selection !== null ? "Create an account to send your request" : "Create your account"}',
+    '{selection !== null ? ( <Text tone="muted"> Your attorney and consultation choices are kept. </Text> ) : null}',
     // DEV-001 pass 7 (row 29): the design's plain question with a text link
     // to sign in (the attorney entry continuing to its application).
     // DEV-001 pass 15c: the client's sign-in link keeps the checked booking
     // continuation (the plain sign-in page without one).
-    '<Text tone="muted"> {attorneyPath ? "Already have a Rosuno account? You\'ll continue to the attorney application." : "Already have an account?"}{" "} <TextLink href={ attorneyPath ? "/sign-in?continuation=%2Fattorney%2Fapply" : signInPathWith(selection) } > Sign in </TextLink> </Text>',
+    '<Text tone="muted"> Already have an account?{" "} <TextLink href={ attorneyPath ? "/sign-in?continuation=%2Fattorney%2Fapply" : signInPathWith(selection) } > Sign in </TextLink> </Text>',
   ];
   for (const piece of attorneyCopy) {
     assert.equal(flat.split(piece).length, 2, piece);
   }
-  assert.equal(code.match(/\battorneyPath\b/g).length, 13);
+  assert.doesNotMatch(code, /<Eyebrow\b|Start with your Rosuno account/);
+  assert.equal(code.match(/\battorneyPath\b/g).length, 9);
   assert.doesNotMatch(
     flat,
     /\b(?:created|sent|success|welcome|verified|signed in)\b/i,
@@ -3191,40 +3235,28 @@ test("36. the sign-up page is an accessible design-system form with show and hid
   // component still comes from the design system, and the frame wraps
   // the page exactly once. DEV-001 release 4: and the page's own form
   // component and the registration feedback panel.
-  assert.deepEqual(
-    used,
-    [...imported, "AuthFrame", "RegistrationSent", "SignUpForm"].sort(),
-  );
+  // DEV-001 release 6 (pass 17c1) re-pin: the form itself is now this
+  // module's export, used by the page (pinned above), not by itself.
+  assert.deepEqual(used, [...imported, "AuthFrame", "RegistrationSent"].sort());
+  // DEV-001 release 6 (pass 17a) re-pin: the acknowledgment's two links are
+  // the design system's first-party link (AppLink, counted above among the
+  // design-system components), so no native anchor is left.
+  // DEV-001 release 6 (pass 17c1) re-pin: the account type's line and pill
+  // (p, span, i), the hidden path field and the environment note (p, span)
+  // in place of the selection cards and the placeholder tag.
   assert.deepEqual(
     [...new Set([...markup.matchAll(/<([a-z]\w*)/g)].map((match) => match[1]))],
-    [
-      "div",
-      "form",
-      "fieldset",
-      "legend",
-      "label",
-      "input",
-      "span",
-      "a",
-      "ul",
-      "li",
-    ],
+    ["div", "p", "span", "i", "form", "input", "ul", "li"],
   );
   assert.deepEqual(
     [...new Set([...code.matchAll(/className="([^"]+)"/g)].map((m) => m[1]))],
     [
-      "rz-path",
-      "fl",
-      "rz-path__cards",
-      "rz-path__input",
-      "rd",
-      "stack rz-path__text",
-      "sm l-fw600",
-      "xs muted",
+      "rz-acct-type sm",
       "link sm",
-      "ph",
       "rz-errors",
       "err",
+      "rz-envnote xs",
+      "rz-envnote__tag",
     ],
   );
   assert.doesNotMatch(
@@ -3279,8 +3311,11 @@ test("36. the sign-up page is an accessible design-system form with show and hid
         /value="attorney"|setPath\("attorney"\)|attorney=\{attorneyPath\}/g,
         "",
       )
-      .replace("I&apos;m an attorney", "")
-      .replace("Find an attorney and talk it through", "")
+      // DEV-001 release 6 (pass 17c1) re-pin: the account type's pill and
+      // switch (pinned above) in place of the selection cards.
+      .replace('"Attorney account"', "")
+      .replace('"client" : "attorney"', "")
+      .replace('"I\'m an attorney"', "")
       .replace(/\battorneyPath\b/g, ""),
     /attorney|lawyer|\bstaff\b|capabilit|eligib|jurisdiction|booking|payment|subject|\.signUp\b/i,
   );
@@ -3417,6 +3452,12 @@ const CONFIGURATION_RPCS = Object.freeze([
   "staff_change_practice_area_subcategory",
   // DEV-001 pass 7: a practice area's home page copy, on the same page.
   "staff_set_practice_area_presentation",
+  // DEV-001 release 6 (pass 17c1; 20261213020000): the credential option
+  // lists' read and commands, on the jurisdictions page.
+  "staff_credential_type_options",
+  "staff_create_credential_type_option",
+  "staff_change_credential_type_option",
+  "staff_move_credential_type_option",
   "has_staff_capability",
 ]);
 // MVP-001 S2: the privileged module's only other calls are the three fixed
@@ -3558,6 +3599,10 @@ const DISCOVERY_RPCS = Object.freeze([
   "public_directory_card_details",
   // DEV-001 pass 7: the practice areas' home page copy (PASS6-SPEC §1.3).
   "public_practice_area_presentations",
+  // DEV-001 release 6 (pass 17b) re-pin: the cards' ratings and the booking
+  // panel's start times (also the Review's, through this adapter's port).
+  "public_directory_card_ratings",
+  "public_attorney_booking_starts",
 ]);
 // MVP-001 S6: the consultation request adapter calls the database's own six
 // request reads (review, options, slot starts, quote preview, the client's
@@ -3571,7 +3616,10 @@ const REQUEST_ADAPTER =
 const REQUEST_RPCS = Object.freeze([
   "client_request_review",
   "request_options",
-  "request_slot_starts",
+  // DEV-001 release 6 (pass 17b) re-pin: the Review no longer reads
+  // request_slot_starts (hosted E2E r119 D1); it reads the caller's own
+  // Referral's attorney and jurisdiction.
+  "client_referral_booking",
   "request_quote_preview",
   "client_request",
   "client_intake_requests",
@@ -3581,7 +3629,9 @@ const REQUEST_RPCS = Object.freeze([
   "client_request_decision",
   // DEV-001 pass 3 (20261202020000, C-REQ-3): the client's own legal matter,
   // called the same way.
-  "client_referral_matter",
+  "client_referral_matter", // DEV-001 release 6 pass 18b (20261215010000): the response window of the
+  // client's own Referral, called the same way.
+  "client_referral_response_window",
 ]);
 // MVP-001 S6 PS-A3: the consultation offer adapter calls the database's own
 // two offer reads (the attorney's options and offer list), the two offer
@@ -3857,6 +3907,9 @@ const ATTORNEY_PROFESSIONAL_ADAPTER =
 const ATTORNEY_PROFESSIONAL_RPCS = Object.freeze([
   "attorney_application_history",
   "attorney_listing_readiness",
+  // DEV-001 release 6 (pass 17c1; 20261213020000): the active options of one
+  // credential list (the database derives the caller).
+  "credential_type_options",
 ]);
 const APPEARANCE_RPCS = Object.freeze([
   "public_site_appearance",
@@ -3904,6 +3957,16 @@ const PAYMENT_RPCS = Object.freeze([
   // DEV-001 pass 10 (20261208010000): one Consultation's latest payment id
   // for finance staff (the staff consultation record's link).
   "staff_consultation_payment",
+  // DEV-001 release 6 pass 18b (20261215010000): whether a payment review of
+  // the client's own payment attempt is open, called the same way.
+  "client_payment_review_open",
+  // DEV-001 release 6 pass 18d (20261217030000): one payment's refund
+  // requests and one page of every refund request for finance staff.
+  "staff_finance_refund_requests",
+  "staff_finance_refunds",
+  // DEV-001 release 6 pass 18d (20261217040000): the payment of one of the
+  // attorney's own Consultations, called the same way.
+  "attorney_consultation_payment",
 ]);
 const CAPABILITY_PREDICATE_RPC =
   'const result = await client.rpc("has_staff_capability", {\n                p_capability: capability,\n                p_jurisdiction: jurisdictionId,\n                p_any_jurisdiction: anyJurisdiction,\n              });';
@@ -3926,12 +3989,19 @@ const RPC_OCCURRENCES = Object.freeze({
     Object.keys(NOTIFICATION_RECORDING_RPCS).length +
     // The reviewed Staging access gate design (P2-925, DEV-001): the one
     // deployment identity call.
-    1,
+    1 +
+    // DEV-001 release 6 pass 18g: the public read site key call and the two
+    // recovery arm calls (authenticator_email_challenge_arm,
+    // authenticator_replacement_grant_arm) // DEV-001
+    3,
   // MVP-001 S1: the staff adapter's second RPC is exactly the PS-A2
   // environment accessor, pinned by name below. DEV-001 release 5
   // (20261210050000): its third is exactly the application's account read,
-  // staff_attorney_account_identity, pinned by name below.
-  [STAFF_ADAPTER]: 3,
+  // staff_attorney_account_identity, pinned by name below. DEV-001 release
+  // 6 (pass 18a, 20261214010000): its fourth and fifth are exactly the
+  // approved-unlisted read and the activation-state read, pinned by name
+  // below.
+  [STAFF_ADAPTER]: 5,
   [REQUEST_WRITE_MODULE]: 2,
   [APPLICANT_ADAPTER]: 2,
   [CLIENT_INTAKE_ADAPTER]: CLIENT_INTAKE_RPCS.length,
@@ -3987,6 +4057,41 @@ const RPC_OCCURRENCES = Object.freeze({
   // DEV-001 pass 11: the application history read (DEV-001 release 4: and
   // the listing readiness read).
   [ATTORNEY_PROFESSIONAL_ADAPTER]: ATTORNEY_PROFESSIONAL_RPCS.length,
+  // DEV-001 release 6 (pass 17c1; DEC-20261201-MFA-ACTIVATION): the
+  // enrolment record, asked only once a session is verified with a second
+  // factor (account_record_mfa_enrolment; no argument).
+  ["src/infrastructure/identity/enrolment-recorder.ts"]: 1,
+  // DEV-001 release 6 (pass 18d, 20261217010000): the reset cutoff read,
+  // asked only once a session is verified with a second factor
+  // (account_session_reset_cutoff_met; no argument).
+  ["src/infrastructure/identity/reset-cutoff-source.ts"]: 1,
+  // DEV-001 release 6 (pass 18a, 20261214010000): the attorney's own
+  // activation read and Go live / Pause command (no identity argument),
+  // pinned by name below.
+  ["src/infrastructure/professional/marketplace-activation-adapter.ts"]: 2,
+  // DEV-001 release 6 (pass 18c; 20261216020000 and 20261216030000): the
+  // reference catalogs' six staff reads and five staff commands, each one
+  // named call with only its named arguments (no actor) // DEV-001
+  // DEV-001 release 6 (pass 18d, 20261217010000): plus the identity-check
+  // record command (staff_record_authenticator_recovery_check); the reset now
+  // calls staff_reset_attorney_authenticator_checked in place of the earlier
+  // single-method reset, so twelve named calls in all // DEV-001
+  // DEV-001 release 6 (pass 18g, 20261219010000): plus the phone check
+  // record, the email check start and the email code check
+  // (staff_record_authenticator_phone_check,
+  // staff_begin_authenticator_email_check,
+  // staff_verify_authenticator_email_code), fifteen in all // DEV-001
+  ["src/infrastructure/staff/staff-catalogs-adapter.ts"]: 15,
+  // and the attorney's own authenticator-reset notice (no argument; the
+  // database derives the caller) // DEV-001
+  ["src/infrastructure/identity/authenticator-reset-notice-adapter.ts"]: 1,
+  // DEV-001 release 6 (pass 18g, 20261219010000): the attorney's own
+  // replacement link reads and commands, each with only the link's token or
+  // no argument (account_replacement_enrolment_status,
+  // account_replacement_enrolment_begin,
+  // account_redeem_replacement_enrolment,
+  // account_authenticator_replacement) // DEV-001
+  ["src/infrastructure/identity/authenticator-replacement-adapter.ts"]: 4,
 });
 
 // codes: app/ and src/ source paths mapped to their comment-free code.
@@ -4448,6 +4553,28 @@ function assertQuotaRpcContract(codes) {
       file === STAFF_ADAPTER ? 1 : 0,
       file,
     );
+    // DEV-001 release 6 (pass 18a): the staff adapter's two activation
+    // reads and the attorney's own activation read and command, each by
+    // name, once, and nowhere else.
+    for (const [name, owner] of [
+      ["staff_approved_unlisted_attorneys", STAFF_ADAPTER],
+      ["staff_attorney_marketplace_listings", STAFF_ADAPTER],
+      [
+        "attorney_marketplace_activation",
+        "src/infrastructure/professional/marketplace-activation-adapter.ts",
+      ],
+      [
+        "attorney_set_marketplace_listing",
+        "src/infrastructure/professional/marketplace-activation-adapter.ts",
+      ],
+    ]) {
+      assert.equal(
+        code.match(new RegExp(`client\\.rpc\\(\\s*"${name}"`, "g"))?.length ??
+          0,
+        file === owner ? 1 : 0,
+        `${file}: ${name}`,
+      );
+    }
     // DEV-001 release 5: the staff adapter's account read, by name, once.
     assert.equal(
       code.match(/client\.rpc\("staff_attorney_account_identity", \{/g)
@@ -4570,16 +4697,18 @@ function assertQuotaRpcContract(codes) {
   // with the notification recording port; the reviewed Staging access gate
   // design, P2-925 under DEV-001: thirteen with the deployment identity port)
   // and one publishable client (the confirmation request), each built only
-  // from the verified binding.
+  // from the verified binding. DEV-001 release 6 pass 18g: fifteen
+  // privileged clients with the public read site key port and the recovery
+  // arm port // DEV-001
   assert.equal(
     provisioning.match(
       /\bcreate\(binding\.url, binding\.adminKey, clientOptions\(\)\)/g,
     ).length,
-    13,
+    15,
   );
-  assert.equal(provisioning.match(/\bcreate\(/g).length, 14);
+  assert.equal(provisioning.match(/\bcreate\(/g).length, 16);
   assert.equal(provisioning.match(/\bbinding\.publishableKey\b/g).length, 1);
-  assert.equal(provisioning.match(/\bbinding\.adminKey\b/g).length, 13);
+  assert.equal(provisioning.match(/\bbinding\.adminKey\b/g).length, 15);
   // The reviewed Staging access gate design (P2-925, DEV-001): the deployment
   // identity port is built like the other ports, the verified binding first
   // and then its one cookie-free privileged client, never returned; it sits
@@ -4619,6 +4748,70 @@ function assertQuotaRpcContract(codes) {
     identity,
     /\.from\(|\.storage\b|\.insert\(|\.update\(|\.upsert\(|\.delete\(|auth\.admin|deployment_environment\b|record_deployment_environment|return admin\b|admin[,;)]|process\.env|\.\.\./,
   );
+  // DEV-001 release 6 pass 18g (owner decisions #54, #55 and #57): the
+  // public read site key port and the recovery arm port are built like the
+  // other ports, the verified binding first and then one cookie-free
+  // privileged client each, never returned; they sit in their own sections
+  // after the quota decision helpers and before the quota decision itself,
+  // which stays last, offer exactly their reads and arms, make exactly their literal
+  // calls under their deadlines, send only the checked uuid and hash, and
+  // read or write no table, Auth account or storage and call nothing else.
+  const siteKeyStart = provisioning.indexOf(
+    "export async function createPublicReadSiteKeyPort(",
+  );
+  const armStart = provisioning.indexOf(
+    "export async function createRecoveryArmPort(",
+  );
+  const quotaDecisionStart = provisioning.indexOf(
+    "export async function decideQuotaRpc(",
+  );
+  assert.ok(
+    provisioning.indexOf("function isMaximum(") < siteKeyStart &&
+      siteKeyStart < armStart &&
+      armStart < quotaDecisionStart,
+  );
+  const siteKey = provisioning.slice(siteKeyStart, armStart);
+  assert.match(
+    siteKey,
+    /\): Promise<\{ readonly read: \(\) => Promise<string \| null> \} \| null> \{\n {2}const binding = readProjectBinding\(environment\);\n {2}if \(binding === null\) \{\n {4}return null;\n {2}\}\n {2}const admin = create\(binding\.url, binding\.adminKey, clientOptions\(\)\);\n {2}return Object\.freeze\(\{\n {4}read: async \(\) => \{\n/,
+  );
+  assert.equal(siteKey.match(/\.rpc\(/g).length, 1);
+  assert.match(
+    siteKey,
+    /\.rpc\("public_read_site_key"\)\n {10}\.abortSignal\(AbortSignal\.timeout\(SITE_KEY_CALL_DEADLINE_MS\)\);/,
+  );
+  assert.match(provisioning, /^const SITE_KEY_CALL_DEADLINE_MS = 2000;$/m);
+  assert.equal(provisioning.match(/public_read_site_key\b/g).length, 1);
+  const arm = provisioning.slice(armStart, quotaDecisionStart);
+  assert.match(
+    arm,
+    /\n {2}const binding = readProjectBinding\(environment\);\n {2}if \(binding === null\) \{\n {4}return null;\n {2}\}\n {2}const admin = create\(binding\.url, binding\.adminKey, clientOptions\(\)\);\n {2}return Object\.freeze\(\{\n {4}armEmailChallenge: async /,
+  );
+  assert.deepEqual(
+    [...arm.matchAll(/^ {4}(\w+): async /gm)].map((match) => match[1]),
+    ["armEmailChallenge", "armReplacementGrant"],
+  );
+  assert.equal(arm.match(/\.rpc\(/g).length, 2);
+  assert.equal(
+    arm.match(/\.abortSignal\(AbortSignal\.timeout\(ARM_CALL_DEADLINE_MS\)\)/g)
+      .length,
+    2,
+  );
+  assert.match(
+    arm,
+    /if \(!ARM_UUID\.test\(challengeId\) \|\| !ARM_HASH\.test\(codeHash\)\) \{\n {10}return null;\n {8}\}\n {8}return armAnswerOf\(\n {10}await admin\n {12}\.rpc\("authenticator_email_challenge_arm", \{\n {14}p_challenge_id: challengeId,\n {14}p_code_hash: codeHash,\n {12}\}\)/,
+  );
+  assert.match(
+    arm,
+    /if \(!ARM_UUID\.test\(resetId\) \|\| !ARM_HASH\.test\(tokenHash\)\) \{\n {10}return null;\n {8}\}\n {8}return armAnswerOf\(\n {10}await admin\n {12}\.rpc\("authenticator_replacement_grant_arm", \{\n {14}p_reset_id: resetId,\n {14}p_token_hash: tokenHash,\n {12}\}\)/,
+  );
+  assert.match(provisioning, /^const ARM_CALL_DEADLINE_MS = 5000;$/m);
+  for (const section of [siteKey, arm]) {
+    assert.doesNotMatch(
+      section,
+      /\.from\(|\.storage\b|\.insert\(|\.update\(|\.upsert\(|\.delete\(|auth\.admin|return admin\b|admin[,;)]|process\.env|\.\.\./,
+    );
+  }
   // The worker port is built exactly like the other ports: the verified
   // binding first, then its one cookie-free privileged client, never
   // returned; it offers exactly the three worker calls and nothing else.
@@ -4921,14 +5114,22 @@ function assertPrivilegedExports(provisioning) {
       "createAttorneyProfessionalProvisioning",
       "createStaffVerificationProvisioning",
       "createAttorneyApplicantProvisioning",
+      // DEV-001 release 6 pass 18g: the one narrow public read site key
+      // capability and the one narrow recovery arm capability (with its
+      // answer type).
+      "createPublicReadSiteKeyPort",
+      "RecoveryArmAnswer",
+      "createRecoveryArmPort",
       "decideQuotaRpc",
     ],
   );
   // MVP-001 S9: fourteen with the media recording capability. MVP-001 S10:
   // fifteen with the notification recording capability. The reviewed Staging
   // access gate design (P2-925, DEV-001): sixteen with the deployment
-  // identity capability.
-  assert.equal(provisioning.match(/\bexport\b/g).length, 16);
+  // identity capability. DEV-001 release 6 pass 18g: nineteen with the
+  // public read site key and recovery arm capabilities and the arm answer
+  // type.
+  assert.equal(provisioning.match(/\bexport\b/g).length, 19); // DEV-001
   // The binding check returns only whether a binding exists.
   assert.match(
     provisioning,
@@ -5134,6 +5335,13 @@ test("37. the privileged module stays server-only, and no public signUp or enrol
           // server-only gate, which only reads the deployment identity
           // through the one identity port, bounded in time.
           "src/infrastructure/environment/staging-access-gate.ts",
+          // DEV-001 release 6 pass 18g (owner decisions #54, #55 and #57):
+          // the server-only recovery delivery, which only arms an email
+          // check or a replacement grant with a hash through the recovery
+          // arm port, and the server-only public read identity, which only
+          // reads the database's site key through the site key port.
+          "src/infrastructure/staff/recovery-delivery.ts",
+          "src/infrastructure/discovery/public-read-identity.ts",
         ].includes(file),
         file,
       );
@@ -5573,7 +5781,7 @@ test("38. registration navigation is fixed first-party links on the sign-in and 
   // owner's UI/UX design). The fixed confirmation-resume link and the help
   // and privacy entry points are fixed first-party links of the site chrome,
   // which the home page renders.
-  const home = codeOf(read("app/page.tsx"));
+  const home = codeOf(read("app/(public)/page.tsx"));
   const chrome = codeOf(read("src/presentation/site-chrome.tsx"));
   assert.match(
     home,
@@ -5600,9 +5808,11 @@ test("38. registration navigation is fixed first-party links on the sign-in and 
   // Links only on the home page; the chrome's one form is the sign-out action.
   assert.doesNotMatch(home, /<form\b/);
   assert.equal(chrome.match(/<form\b/g).length, 1);
-  // The sign-up route is a page and its action, and nothing else.
+  // The sign-up route is a page and its action, and nothing else. DEV-001
+  // release 6 (pass 17c1) re-pin: and the page's client form (form.tsx).
   assert.deepEqual(filesIn("app/sign-up/"), [
     "app/sign-up/actions.ts",
+    "app/sign-up/form.tsx",
     "app/sign-up/page.tsx",
   ]);
   assert.deepEqual(filesIn("app/auth/"), ["app/auth/confirm/route.ts"]);

@@ -11,7 +11,6 @@
 // identity, profile, membership status or decision.
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 
 import {
   detachPracticeAreaDocument,
@@ -26,12 +25,22 @@ import {
   type PracticeAreaActionState,
 } from "../../../src/application/practice-areas.ts";
 import { PRACTICE_AREA_SOURCES } from "../../../src/infrastructure/professional/practice-area-adapter.ts";
+import { SINGLE_FACTOR_SCOPE } from "../../../src/application/session-assurance.ts";
 import { stepUpRefusal } from "../../account/gate.ts";
+
+// DEV-001 release 6 (pass 17a): a new draft's page is answered as the
+// state's destination, which the form opens with the App Router (a redirect
+// to it was a document load on Staging).
+export type PracticeAreaActionResult = PracticeAreaActionState & {
+  readonly destination?: string;
+};
 
 async function gated(
   operation: () => Promise<PracticeAreaActionState>,
-): Promise<PracticeAreaActionState> {
-  const refusal = await stepUpRefusal("attorney");
+): Promise<PracticeAreaActionResult> {
+  // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): the own practice-area requests and their documents,
+  // which a never-enrolled account may change at single-factor assurance.
+  const refusal = await stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE);
   if (refusal !== null) {
     return refusal;
   }
@@ -51,7 +60,10 @@ async function gated(
     // A new draft (only a started request is created) opens on its own
     // page.
     if (state.outcome === "created" && state.requestId !== null) {
-      redirect(`/attorney/practice-areas/requests/${state.requestId}`);
+      return Object.freeze({
+        ...state,
+        destination: `/attorney/practice-areas/requests/${state.requestId}`,
+      });
     }
   }
   return state;
@@ -60,7 +72,7 @@ async function gated(
 export async function startRequest(
   _previous: PracticeAreaActionState,
   formData: FormData,
-): Promise<PracticeAreaActionState> {
+): Promise<PracticeAreaActionResult> {
   return gated(() => startPracticeAreaRequest(PRACTICE_AREA_SOURCES, formData));
 }
 
@@ -69,7 +81,7 @@ export async function startRequest(
 export async function startRequests(
   _previous: PracticeAreaActionState,
   formData: FormData,
-): Promise<PracticeAreaActionState> {
+): Promise<PracticeAreaActionResult> {
   return gated(() =>
     startPracticeAreaRequests(PRACTICE_AREA_SOURCES, formData),
   );
@@ -78,14 +90,14 @@ export async function startRequests(
 export async function saveRequest(
   _previous: PracticeAreaActionState,
   formData: FormData,
-): Promise<PracticeAreaActionState> {
+): Promise<PracticeAreaActionResult> {
   return gated(() => savePracticeAreaRequest(PRACTICE_AREA_SOURCES, formData));
 }
 
 export async function submitRequest(
   _previous: PracticeAreaActionState,
   formData: FormData,
-): Promise<PracticeAreaActionState> {
+): Promise<PracticeAreaActionResult> {
   return gated(() =>
     submitPracticeAreaRequest(PRACTICE_AREA_SOURCES, formData),
   );
@@ -94,7 +106,7 @@ export async function submitRequest(
 export async function withdrawRequest(
   _previous: PracticeAreaActionState,
   formData: FormData,
-): Promise<PracticeAreaActionState> {
+): Promise<PracticeAreaActionResult> {
   return gated(() =>
     withdrawPracticeAreaRequest(PRACTICE_AREA_SOURCES, formData),
   );
@@ -103,7 +115,7 @@ export async function withdrawRequest(
 export async function setSubcategory(
   _previous: PracticeAreaActionState,
   formData: FormData,
-): Promise<PracticeAreaActionState> {
+): Promise<PracticeAreaActionResult> {
   return gated(() => setPracticeSubcategory(PRACTICE_AREA_SOURCES, formData));
 }
 
@@ -111,7 +123,7 @@ export async function setSubcategory(
 export async function uploadDocument(
   _previous: PracticeAreaActionState,
   formData: FormData,
-): Promise<PracticeAreaActionState> {
+): Promise<PracticeAreaActionResult> {
   return gated(() =>
     uploadPracticeAreaDocument(PRACTICE_AREA_SOURCES, formData),
   );
@@ -120,7 +132,7 @@ export async function uploadDocument(
 export async function detachDocument(
   _previous: PracticeAreaActionState,
   formData: FormData,
-): Promise<PracticeAreaActionState> {
+): Promise<PracticeAreaActionResult> {
   return gated(() =>
     detachPracticeAreaDocument(PRACTICE_AREA_SOURCES, formData),
   );
@@ -129,6 +141,6 @@ export async function detachDocument(
 export async function openDocument(
   _previous: PracticeAreaActionState,
   formData: FormData,
-): Promise<PracticeAreaActionState> {
+): Promise<PracticeAreaActionResult> {
   return gated(() => openPracticeAreaDocument(PRACTICE_AREA_SOURCES, formData));
 }

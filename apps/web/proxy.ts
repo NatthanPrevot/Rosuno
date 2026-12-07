@@ -4,6 +4,7 @@ import {
   markGatedResponse,
   stagingAccessGate,
 } from "./src/infrastructure/environment/staging-access-gate.ts";
+import { limitPublicPage } from "./src/infrastructure/discovery/public-page-limit.ts";
 import { refreshSupabaseSession } from "./src/infrastructure/identity/supabase-server.ts";
 import {
   CORRELATION_HEADER,
@@ -21,6 +22,11 @@ import {
 // access credential. Every response on a gated path is marked uncacheable
 // and not indexable. A machine route, or a correctly bound production
 // deployment, is never gated and is left unchanged.
+//
+// DEV-001 release 6 pass 18g (owner decision #57): an admitted request to a
+// public discovery page or start-time read is then counted per trusted
+// visitor address, and a burst over the limit is answered 429 there, before
+// the session refresh or any database read.
 export async function proxy(request: NextRequest) {
   const correlationId = newCorrelationId();
   request.headers.set(CORRELATION_HEADER, correlationId);
@@ -28,7 +34,7 @@ export async function proxy(request: NextRequest) {
   const response =
     access.kind === "refused"
       ? access.response
-      : await refreshSupabaseSession(request);
+      : (limitPublicPage(request) ?? (await refreshSupabaseSession(request)));
   if (access.kind !== "ungated") {
     markGatedResponse(response);
   }

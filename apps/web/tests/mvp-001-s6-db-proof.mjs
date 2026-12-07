@@ -83,6 +83,22 @@ import {
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
 
+// DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
+// 20261213010000): every synthetic account here has enrolled a second
+// factor, recorded once in users.mfa_enrolled_at (where the database already
+// has that column; under the recording flag its guard requires), so its
+// attorneys are listed and requested as before.
+const ENROLLED = (user) =>
+  `do $enrolled$ begin if exists (select 1 from pg_attribute where attrelid = 'public.users'::regclass and attname = 'mfa_enrolled_at' and not attisdropped) then perform set_config('rosuno.mfa_record', 'on', true); update public.users set mfa_enrolled_at = statement_timestamp() where id = '${user}'; end if; end $enrolled$;`;
+
+// DEV-001 release 6 (pass 18a, owner decision register row 38, migration
+// 20261214010000): every synthetic attorney profile here has gone live
+// (recorded right after the profile is, where the database already has the
+// activation state), so its listing turns on the facts each check sets, as
+// before.
+const LIVE = (user) =>
+  `do $live$ begin if to_regclass('public.attorney_marketplace_listings') is not null then insert into public.attorney_marketplace_listings (attorney_id, listing_state, changed_at) select p.id, 'live', statement_timestamp() from public.attorney_profiles as p where p.user_id = '${user}' on conflict (attorney_id) do nothing; end if; end $live$;`;
+
 const BIN = "/usr/lib/postgresql/16/bin";
 const PORT = 54341;
 const DB = "rosuno_s6_proof";
@@ -507,20 +523,24 @@ function applyMigrations() {
   // migrations (registered and checked by the S10 proof).
   const s5 = files.indexOf(S5_LAST);
   assert.ok(s5 >= 0, "the last S5 migration is present");
-  assertTailThenRegistered(files.slice(s5 + 1), [
-    ...S6_MIGRATIONS,
+  assertTailThenRegistered(
+    files.slice(s5 + 1),
+    [
+      ...S6_MIGRATIONS,
+      PS_A3_MIGRATION,
+      ...S7_MIGRATIONS,
+      ...S8_MIGRATIONS,
+      ...S9_MIGRATIONS,
+      ...S10_MIGRATIONS,
+      ...S11_MIGRATIONS,
+      ...S11_OPERATIONS_MIGRATIONS,
+      ...S11_SURFACES_MIGRATIONS,
+      ...S11_CORRECTIONS_MIGRATIONS,
+      ...S11_PS_A6_MIGRATIONS,
+      ...S11_OFFERED_START_MIGRATIONS,
+    ],
     PS_A3_MIGRATION,
-    ...S7_MIGRATIONS,
-    ...S8_MIGRATIONS,
-    ...S9_MIGRATIONS,
-    ...S10_MIGRATIONS,
-    ...S11_MIGRATIONS,
-    ...S11_OPERATIONS_MIGRATIONS,
-    ...S11_SURFACES_MIGRATIONS,
-    ...S11_CORRECTIONS_MIGRATIONS,
-    ...S11_PS_A6_MIGRATIONS,
-    ...S11_OFFERED_START_MIGRATIONS,
-  ], PS_A3_MIGRATION);
+  );
   const workItems = JSON.parse(
     fs.readFileSync(
       path.join(REPOSITORY_ROOT, "governance/work-items/index.json"),
@@ -754,7 +774,8 @@ function newAccount(accountState = "active") {
   const user = uid();
   sql(
     `insert into auth.users (id) values ('${auth}');
-     insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', '${accountState}');`,
+     insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', '${accountState}');
+     ${ENROLLED(user)}`,
   );
   return { auth, user };
 }
@@ -884,7 +905,7 @@ function attorney({
   const account = newAccount();
   const profile = uid();
   sql(
-    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${account.user}', 'approved', ${lit(name)}, 7);`,
+    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${account.user}', 'approved', ${lit(name)}, 7); ${LIVE(account.user)}`,
   );
   for (const jurisdiction of jurisdictions) {
     licenceNumber += 1;
@@ -1449,8 +1470,10 @@ const ATTORNEY_FUNCTIONS = Object.freeze({
     "s|search_path=pg_catalog, pg_temp|TABLE(options_configured boolean, permitted_durations_minutes integer[], permitted_modalities text[], allowed_currencies text[])",
 });
 const PUBLIC_FUNCTIONS = Object.freeze({
+  // DEV-001 (release 6 pass 18g, owner decision #57): volatile, counted
+  // first by the public read rate limit.
   "public_attorney_offers(uuid, uuid)":
-    "s|search_path=pg_catalog, pg_temp|TABLE(modality text, duration_minutes integer, listed_price_minor bigint, currency_code text)",
+    "v|search_path=pg_catalog, pg_temp|TABLE(modality text, duration_minutes integer, listed_price_minor bigint, currency_code text)",
 });
 
 // The P1 deferred consistency checks S6 makes security definer, and the S4
@@ -1645,6 +1668,10 @@ async function inventoryChecks() {
         // DEV-001 pass 5 re-pin: and exactly the two public photo reads of the
         // attorney profile photo migration (20261203050000).
         "attorney_profile_photo_content(uuid,text)",
+        // DEV-001 release 6 (pass 17b) re-pin: and exactly the two public
+        // reads of the later registered public booking starts migration
+        // (20261212010000; inventoried by the DEV-001 release 6 proof).
+        "public_attorney_booking_starts(uuid,uuid,text,integer,timestamp with time zone,timestamp with time zone)",
         "public_attorney_directory(uuid,uuid,text,integer)",
         // DEV-001 pass 6 re-pin: and exactly the three public reads of the
         // discovery refinements migration (20261204010000).
@@ -1657,6 +1684,8 @@ async function inventoryChecks() {
         "public_attorney_profile(uuid,uuid)",
         "public_attorney_reviews(uuid)",
         "public_directory_card_details(uuid,uuid[])",
+        // DEV-001 release 6 (pass 17b) re-pin (see above).
+        "public_directory_card_ratings(uuid,uuid[])",
         "public_discovery_filters()",
         "public_discovery_offer_options(uuid)",
         // DEV-001 pass 7 re-pin: and exactly the public read of the
@@ -1676,7 +1705,7 @@ async function inventoryChecks() {
     },
   );
   await check(
-    "PRIV-3 function inventory: the eight client functions and (MVP-001 S6 PS-A3) the four attorney offer functions are security definer, owned by the owner role, search_path pinned (lock_timeout on the writes), executable by authenticated only, with exactly their result columns; the PS-A3 public offer read is stable security definer, executable by anon and authenticated only; the five-argument request_create no longer exists; every internal building block and guard is executable by no API role nor a PUBLIC-only role, search_path pinned, security invoker except the two deferred evidence checks; the two P1 deferred consistency checks are now security definer with search_path pinned and executable by no API role; the replaced S4 hold function stays security invoker and internal; every function S6 comments as its own is listed",
+    "PRIV-3 function inventory: the eight client functions and (MVP-001 S6 PS-A3) the four attorney offer functions are security definer, owned by the owner role, search_path pinned (lock_timeout on the writes), executable by authenticated only, with exactly their result columns; the PS-A3 public offer read is security definer (volatile since DEV-001 pass 18g: counted by the public read rate limit), executable by anon and authenticated only; the five-argument request_create no longer exists; every internal building block and guard is executable by no API role nor a PUBLIC-only role, search_path pinned, security invoker except the two deferred evidence checks; the two P1 deferred consistency checks are now security definer with search_path pinned and executable by no API role; the replaced S4 hold function stays security invoker and internal; every function S6 comments as its own is listed",
     () => {
       sql("create role s6_probe nologin;");
       assert.equal(

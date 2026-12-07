@@ -172,6 +172,14 @@ export const US_REGIONS: readonly UsRegion[] = Object.freeze(
     .map((region) => Object.freeze(region)),
 );
 
+// DEV-001 release 6 (pass 17c1): the fifty states and the District of
+// Columbia, in name order. Pass 18c: the same list migration 20261216010000
+// inserts (the "Add all US states" action is removed; the test of pass 18c
+// compares the two); the territories stay added one at a time.
+export const US_STATES_AND_DC: readonly UsRegion[] = Object.freeze(
+  US_REGIONS.filter((region) => region.type !== "Territory"),
+);
+
 // The regions whose name or USPS code matches a search, in list order; the
 // whole list for an empty search.
 export function searchRegions(query: string): readonly UsRegion[] {

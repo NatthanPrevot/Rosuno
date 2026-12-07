@@ -6,12 +6,12 @@ import { INITIAL_RECOVERY_REQUEST_STATE } from "../../src/application/account-re
 import type { FieldErrors } from "../../src/application/form-operation.ts";
 import {
   Alert,
-  Button,
   ButtonLink,
   Cluster,
   Eyebrow,
   Heading,
   Stack,
+  SubmitButton,
   Surface,
   Text,
   TextField,
@@ -82,14 +82,13 @@ export default function ForgotPasswordPage() {
                 errors={fieldErrors.email}
               />
               <Cluster>
-                <Button variant="primary" type="submit" disabled={pending}>
+                <SubmitButton variant="primary" disabled={pending}>
                   Request recovery link
-                </Button>
+                </SubmitButton>
+                {/* DEV-001 release 6 pass 18f (RECONCILE T5): back to sign
+                    in only, no home-return link. */}
                 <ButtonLink variant="secondary" href="/sign-in">
                   Return to sign in
-                </ButtonLink>
-                <ButtonLink variant="tertiary" href="/">
-                  Return to the home page
                 </ButtonLink>
               </Cluster>
             </Stack>

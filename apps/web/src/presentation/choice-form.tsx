@@ -5,9 +5,13 @@
 // summary at once). Choosing a radio submits the form, which loads the same
 // server page with the choice in its query; the page checks every value
 // again. The form's own button stays for a browser without script. Nothing
-// is stored or decided here.
+// is stored or decided here. DEV-001 release 6 (pass 17a): the page is
+// opened by the App Router (AppForm), so the rest of the page, a message
+// already typed included, stays as it is and the scroll position is kept.
 
 import type { ChangeEvent, ReactNode } from "react";
+
+import { AppForm } from "./app-link.tsx";
 
 export function ChoiceForm({
   action,
@@ -24,8 +28,8 @@ export function ChoiceForm({
     }
   };
   return (
-    <form action={action} method="get" onChange={choose}>
+    <AppForm action={action} onChange={choose}>
       {children}
-    </form>
+    </AppForm>
   );
 }

@@ -54,6 +54,7 @@ import { connection } from "next/server";
 
 import { resolveStaffReview } from "../../../../src/application/staff-verification.ts";
 import { STAFF_VERIFICATION_SOURCES } from "../../../../src/infrastructure/staff/staff-verification-adapter.ts";
+import { AppLink } from "../../../../src/presentation/app-link.tsx";
 import {
   DenyCard,
   StaffBody,
@@ -91,12 +92,12 @@ export default async function StaffReviewPage({
             tone="neutral"
             role="status"
             links={
-              <a
+              <AppLink
                 className="btn btn-ink btn-sm"
                 href={`/sign-in?continuation=%2Fstaff%2Fverification%2F${encodeURIComponent(attorney)}`}
               >
                 Sign in
-              </a>
+              </AppLink>
             }
           >
             Verification review is available only to signed-in staff.
@@ -115,9 +116,9 @@ export default async function StaffReviewPage({
             tone="warning"
             role="status"
             links={
-              <a className="btn btn-line btn-sm" href={BACK.href}>
+              <AppLink className="btn btn-line btn-sm" href={BACK.href}>
                 {BACK.label}
-              </a>
+              </AppLink>
             }
           >
             There is nothing to review here within your current verification
@@ -137,9 +138,9 @@ export default async function StaffReviewPage({
             tone="error"
             role="alert"
             links={
-              <a className="btn btn-line btn-sm" href={BACK.href}>
+              <AppLink className="btn btn-line btn-sm" href={BACK.href}>
                 {BACK.label}
-              </a>
+              </AppLink>
             }
           >
             This review could not be opened right now. Please try again later.

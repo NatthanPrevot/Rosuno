@@ -29,6 +29,8 @@ import {
   type ReactNode,
 } from "react";
 
+import { AppForm } from "./app-link.tsx";
+
 export type HomeAreaOption = {
   readonly id: string;
   readonly name: string;
@@ -49,7 +51,7 @@ export function HomeAreaFilter({
     ...areas,
   ];
   return (
-    <form method="get" action="/#available" className="rz-seg-scroll">
+    <AppForm action="/#available" className="rz-seg-scroll">
       {jurisdictionId === null ? null : (
         <input type="hidden" name="jurisdiction" value={jurisdictionId} />
       )}
@@ -70,7 +72,7 @@ export function HomeAreaFilter({
           );
         })}
       </div>
-    </form>
+    </AppForm>
   );
 }
 

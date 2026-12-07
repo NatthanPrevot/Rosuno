@@ -52,6 +52,7 @@ import {
 import { createSupabaseServerSessionSource } from "../src/infrastructure/identity/server-session-source.ts";
 // DEV-001 pass 7: each page names its own route to the step-up gate.
 import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 
@@ -2476,25 +2477,28 @@ test("23. the entry page is a server-rendered, parameter-free page with one expl
     code.replace(ON_RECORD, ""),
     /searchParams|\bparams\b|headers\(|cookies\(|redirect\(|notFound|useActionState|useState|useEffect|dangerouslySetInnerHTML|process\.env|\bconsole\b|createSupabaseServerClient|\.from\(|getUser|getClaims|startAttorneyApplication|ATTORNEY_APPLICANT_PROVISIONING|localStorage|sessionStorage|window\.|document\.|\bfetch\s*\(/,
   );
-  // DEV-001: the owner's UI/UX design's breadcrumb (now drawn by the
-  // application frame, its one fixed link to the For attorneys page). DEV-001
-  // registration and routing: the signed-out state offers the attorney
-  // registration entry and a sign-in that returns here. DEV-001 release 4:
-  // an application on record continues in the application itself (the
-  // redirect pinned above).
+  // DEV-001 registration and routing: the signed-out state offers the
+  // attorney registration entry and a sign-in that returns here. DEV-001
+  // release 4: an application on record continues in the application itself
+  // (the redirect pinned above). DEV-001 release 6 (pass 17c1) re-pin (the
+  // owner's directive of 2026-12-01: no homepage buttons in the
+  // application, and the application without the public-site breadcrumb):
+  // no home link (the denied state offers Help, the unavailable state Try
+  // again on this same page), and the frame draws no breadcrumb.
   assert.deepEqual(
     [...new Set([...code.matchAll(/href="([^"]*)"/g)].map((m) => m[1]))],
     [
-      "/",
       "/sign-up?path=attorney",
       "/sign-in?continuation=%2Fattorney%2Fapply",
+      "/help",
+      "/attorney/apply",
     ],
   );
   assert.equal(
     read("src/presentation/applicant-frame.tsx").match(
-      /href="\/for-attorneys"/g,
-    ).length,
-    1,
+      /href="\/for-attorneys"|className="crumbs"/g,
+    ),
+    null,
   );
   assert.doesNotMatch(code, /href=\{/);
 });
@@ -2503,9 +2507,12 @@ test("24. the server action is POST-only, hands the form over unread, and never 
   const source = read("app/attorney/apply/actions.ts");
   const code = codeOf(source);
   assert.match(source, /^"use server";\n/);
+  // DEV-001 release 6 (pass 17a) re-pin: the fixed entry page is the form's
+  // own page, renewed (revalidatePath) instead of redirected to (the
+  // renewed page opens where the standing lands through its own redirect,
+  // followed by the App Router); nothing else is a destination.
   assert.deepEqual(importsOf(source), [
     "next/cache",
-    "next/navigation",
     "../../../src/application/attorney-application.ts",
     "../../../src/infrastructure/identity/attorney-application-provisioning.ts",
     "../../../src/infrastructure/identity/server-session-source.ts",
@@ -2527,8 +2534,11 @@ test("24. the server action is POST-only, hands the form over unread, and never 
     code,
     /formData\.|headers|cookies|searchParams|process\.env|\bconsole\b|ATTORNEY_APPLICATION_RECORDS|createAttorneyApplicantProvisioning|registration-provisioning/,
   );
-  assert.equal(code.match(/\bredirect\(/g).length, 1);
-  assert.match(code, /redirect\("\/attorney\/apply"\);/);
+  assert.equal(code.match(/\bredirect\(/g), null);
+  assert.match(
+    code,
+    /  revalidatePath\("\/attorney"\);\n  revalidatePath\("\/attorney\/apply"\);\n\}/,
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -2672,11 +2682,13 @@ async function buildHarness() {
   write("next-navigation.mjs", NEXT_NAVIGATION_STUB);
   write("actions-stub.mjs", ACTIONS_STUB);
   write("gate.mjs", GATE_STUB);
+  // DEV-001 release 6 (pass 17a): the first-party link, linked as written.
+  const appLink = writeAppLink(directory);
   write(
     "design-system.mjs",
     relink(
       transpile(read("src/presentation/design-system.tsx"), "design.tsx"),
-      { "react/jsx-runtime": jsxRuntime },
+      { "react/jsx-runtime": jsxRuntime, "./app-link.tsx": appLink },
     ),
   );
   // DEV-001 release 4: the real application frame (presentation only).
@@ -2687,7 +2699,7 @@ async function buildHarness() {
         read("src/presentation/applicant-frame.tsx"),
         "applicant-frame.tsx",
       ),
-      { "react/jsx-runtime": jsxRuntime },
+      { "react/jsx-runtime": jsxRuntime, "./app-link.tsx": appLink },
     ),
   );
   // DEV-001 pass 7: the real public site chrome (presentation only).
@@ -2695,7 +2707,7 @@ async function buildHarness() {
     "site-chrome.mjs",
     relink(
       transpile(read("src/presentation/site-chrome.tsx"), "site-chrome.tsx"),
-      { "react/jsx-runtime": jsxRuntime },
+      { "react/jsx-runtime": jsxRuntime, "./app-link.tsx": appLink },
     ),
   );
   write(
@@ -2731,7 +2743,6 @@ async function buildHarness() {
     "actions.mjs",
     relink(transpile(read("app/attorney/apply/actions.ts"), "actions.ts"), {
       "next/cache": target("next-cache.mjs"),
-      "next/navigation": target("next-navigation.mjs"),
       "../../../src/application/attorney-application.ts": application,
       "../../../src/infrastructure/identity/attorney-application-provisioning.ts":
         target("wiring.mjs"),
@@ -2847,10 +2858,17 @@ function assertNoPrivateData(html, name) {
 // verified, approved or made visible by starting or submitting.
 // DEV-001 release 5 (pass 16b) re-pin: what the application asks for,
 // section by section, and the authenticator gate.
+// DEV-001 release 6 (pass 17c1) re-pin (the owner's directive of 2026-12-01:
+// a short welcome: what applicants need, a concise explanation, one primary
+// action, no internal policy placeholders, drafts told apart from what is
+// submitted): what you'll need in three lines and the process in three,
+// with what starting does not do said once (MEANING); no "How review works"
+// duplicate, no policy placeholder and no authenticator step (two-step
+// sign-in is account preparation, DEC-20261201-MFA-ACTIVATION).
 const WHAT_YOU_NEED =
-  "1 · Personal information Your name as clients will see it, from your account, and your years in practice. 2 · Licences &amp; credentials Each bar admission you hold, and your professional liability insurance, added once for every state it covers. 3 · Practice areas &amp; specializations The areas of law you&#x27;ll offer, in each state where you&#x27;re licensed. 4 · Verification &amp; documents Only what Rosuno asks for the practice areas you choose, if anything. 5 · Review &amp; submit Check everything in one place, then send it to Rosuno. Your phone With an authenticator app, to secure your account before the first section. We&#x27;ll show you how.";
+  "What you&#x27;ll need Your bar admissions The state, bar number and admission date of each licence you hold. Your liability insurance The insurer, and the policy details if you have them to hand. The areas of law you practise Each one is reviewed on its own, in each state where you&#x27;re licensed.";
 const HOW_REVIEW_WORKS =
-  "How review works You can stop at any point: what you add is kept, and nothing is sent to Rosuno until you submit. Rosuno then reviews your application and checks your licences and insurance against their sources. If anything more is needed, you&#x27;ll see the request here and by email. Starting or submitting an application doesn&#x27;t verify or approve you, and approval alone doesn&#x27;t make you visible to clients: after approval you set your fees and hours, and your profile is listed where your licence and eligibility allow. Review timing isn&#x27;t promised. [per review policy]";
+  "Fill in five short sections. Everything is saved as a draft. Submit when you&#x27;re ready: only then is it sent to Rosuno for review. Starting or submitting an application doesn&#x27;t verify or approve you. While Rosuno reviews it, prepare your profile, fees and hours, and set up two-step sign-in.";
 
 // The page advertises no marketplace, paid service, scheduling, or account
 // creation, and claims no verification, approval, or eligibility.
@@ -2879,8 +2897,9 @@ function assertNoAdvertisedCapability(html, name) {
 // the breadcrumb (its one link to the For attorneys page), the one heading,
 // then the step card, beside the design's steps only where the account may
 // hold an application.
-const BREADCRUMB =
-  '<nav class="crumbs" aria-label="Breadcrumb"><a href="/for-attorneys">For attorneys</a><span aria-hidden="true">/</span><span class="l-cink" aria-current="page">Apply</span></nav>';
+// DEV-001 release 6 (pass 17c1) re-pin: the application draws no public-site
+// breadcrumb (the owner's directive of 2026-12-01).
+const BREADCRUMB = "";
 // DEV-001 release 4: the start is the application's first step, Welcome,
 // in the design's step list of the whole application; nothing else can be
 // opened from it.
@@ -2888,9 +2907,13 @@ const BREADCRUMB =
 // sections, the authenticator gate first (right after starting), none of
 // them a link yet nor a state said; on a phone the same rail folds into one
 // line.
+// DEV-001 release 6 (pass 17c1) re-pin: the five sections only (two-step
+// sign-in is no longer a gate before them, DEC-20261201-MFA-ACTIVATION), and
+// no rail footnote.
+// DEV-001 release 6 (pass 18a): About you replaces Verification & documents.
 const RAIL_TEXT =
-  "Secure your account Right after you start 1 Personal information 2 Licences &amp; credentials 3 Practice areas &amp; specializations 4 Verification &amp; documents 5 Review &amp; submit";
-const STEPS_TEXT = `${RAIL_TEXT} One application is kept per account. Before you start Secure your account All sections ${RAIL_TEXT} Before you start`;
+  "1 Personal information 2 Licences &amp; credentials 3 Practice areas &amp; specializations 4 About you 5 Review &amp; submit";
+const STEPS_TEXT = `${RAIL_TEXT} Before you start Your application All sections ${RAIL_TEXT} Before you start`;
 
 // DEV-001 pass 7 (PASS6-SPEC §4 row 31): the visitor's page sits inside the
 // public site chrome (the visitor header first, the footer last, once each);
@@ -2922,7 +2945,7 @@ function assertFrame(html, title, name, stepped = false) {
     name,
   );
   assert.equal(html.match(/<h1\b/g).length, 1, name);
-  assert.equal(html.split(BREADCRUMB).length, 2, name);
+  assert.equal(html.includes("crumbs"), false, name);
   assert.equal(
     html.includes('aria-label="Application sections"'),
     stepped,
@@ -2930,9 +2953,7 @@ function assertFrame(html, title, name, stepped = false) {
   );
   assert.ok(
     textOf(html).startsWith(
-      stepped
-        ? `For attorneys / Apply ${title} ${STEPS_TEXT} `
-        : `For attorneys / Apply ${title} `,
+      stepped ? `${title} ${STEPS_TEXT} ` : `${title} `,
     ),
     name,
   );
@@ -2983,8 +3004,9 @@ test("25. a signed-in account that can start sees one accessible form posting on
     ),
   );
   assert.ok(textOf(html).includes(MEANING));
-  // DEV-001: the breadcrumb's fixed link comes first (pinned in assertFrame).
-  assert.deepEqual(hrefsOf(html), ["/for-attorneys", "/"]);
+  // DEV-001 release 6 (pass 17c1) re-pin: no breadcrumb and no home link:
+  // the one form is the page's only action.
+  assert.deepEqual(hrefsOf(html), []);
   // Rendering the entry creates nothing.
   assert.equal(db.attorney_profiles.length, 0);
 });
@@ -3080,8 +3102,8 @@ test("26. on-record, anonymous, denied, and unavailable requests each render one
   assert.ok(hrefsOf(chrome.header).includes("/sign-up"));
   assert.equal(chrome.header.includes("Sign out"), false);
   assert.deepEqual(anonymous.log, ["connection", "session"]);
+  // DEV-001 release 6 (pass 17c1) re-pin: without the breadcrumb.
   assert.deepEqual(hrefsOf(chrome.frame), [
-    "/for-attorneys",
     "/sign-up?path=attorney",
     "/sign-in?continuation=%2Fattorney%2Fapply",
   ]);
@@ -3115,7 +3137,8 @@ test("26. on-record, anonymous, denied, and unavailable requests each render one
   for (const [name, options] of Object.entries(denials)) {
     const { html } = await renderPage(options);
     assertFrame(html, "Attorney application not available", name);
-    assert.deepEqual(hrefsOf(html), ["/for-attorneys", "/"], name);
+    // DEV-001 release 6 (pass 17c1) re-pin: Help in place of the home link.
+    assert.deepEqual(hrefsOf(html), ["/help"], name);
     assert.match(html, /role="status"/);
     deniedPages.add(html);
   }
@@ -3142,7 +3165,9 @@ test("26. on-record, anonymous, denied, and unavailable requests each render one
     const { html } = await renderPage(options);
     assertFrame(html, "Attorney application unavailable", name);
     assert.match(html, /role="alert"/, name);
-    assert.deepEqual(hrefsOf(html), ["/for-attorneys", "/"], name);
+    // DEV-001 release 6 (pass 17c1) re-pin: Try again (this same page) in
+    // place of the home link.
+    assert.deepEqual(hrefsOf(html), ["/attorney/apply"], name);
     unavailablePages.add(html);
   }
   assert.equal(unavailablePages.size, 1);
@@ -3205,16 +3230,17 @@ async function runAction(formData, options) {
   return { ...state, thrown, log: [...harness.wiring.log] };
 }
 
+// DEV-001 release 6 (pass 17a) re-pin: the entry page (the form's own) is
+// renewed and drawn afresh in the action's answer; no redirect.
 const RETURN_TO_ENTRY = [
   ["revalidatePath", "/attorney"],
   ["revalidatePath", "/attorney/apply"],
-  ["redirect", "/attorney/apply"],
 ];
 
 test("28. the action returns every definite outcome to the fixed entry page, and only the explicit start through the trusted wiring writes", async () => {
   // Created: the one insert, then back to the entry, which reads afresh.
   const created = await runAction(startForm());
-  assert.ok(created.thrown instanceof harness.SyntheticRedirect);
+  assert.equal(created.thrown, undefined);
   assert.deepEqual(created.log, [
     "session",
     "account",
@@ -3252,7 +3278,7 @@ test("28. the action returns every definite outcome to the fixed entry page, and
   for (const [name, { log, ...options }] of Object.entries(definite)) {
     const before = snapshot(options.db ?? memoryDatabase());
     const run = await runAction(startForm(), options);
-    assert.ok(run.thrown instanceof harness.SyntheticRedirect, name);
+    assert.equal(run.thrown, undefined, name);
     assert.deepEqual(run.log, [...log, ...RETURN_TO_ENTRY], name);
     assert.ok(
       run.writes.calls.every(([call]) => call !== "insertApplicantProfile"),
@@ -3270,7 +3296,7 @@ test("28. the action returns every definite outcome to the fixed entry page, and
       ["role", "attorney"],
     ]),
   );
-  assert.ok(spoofed.thrown instanceof harness.SyntheticRedirect);
+  assert.equal(spoofed.thrown, undefined);
   assert.deepEqual(
     spoofed.db.attorney_profiles.map((row) => [row.user_id, row.profile_state]),
     [[USER_ID, "applicant"]],

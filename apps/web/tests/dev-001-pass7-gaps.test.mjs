@@ -23,6 +23,7 @@ import {
   QUARTERS_PER_DAY,
   weekGridOf,
 } from "../src/presentation/week-grid.ts";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -95,6 +96,11 @@ async function loadBar() {
         const name = `${specifier.replace(/[^a-z]/g, "_")}.mjs`;
         writeFileSync(join(directory, name), STANDINS[specifier]);
         return `${keyword}"${pathToFileURL(join(directory, name)).href}"`;
+      }
+      // DEV-001 release 6 (pass 17a): the bar's links are the first-party
+      // link, linked as written.
+      if (specifier === "./app-link.tsx") {
+        return `${keyword}"${writeAppLink(directory)}"`;
       }
       throw new Error(`unexpected import ${specifier}`);
     },

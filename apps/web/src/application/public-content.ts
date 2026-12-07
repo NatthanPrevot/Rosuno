@@ -8,12 +8,16 @@
 // information is not yet available. Any other topic is not found. Approved
 // content would arrive through its own approved source in a later change;
 // nothing here can render text that has not been approved.
+//
+// DEV-001 release 6 (pass 17b2): that later change came for How it works,
+// For attorneys, About and Contact (and the Help page, which never used this
+// module): the owner approved the UI/UX reference's marketing copy where it
+// is accurate and supported by the product (decision register row 37), and
+// those pages draw it from their own fixed source (the public pages module
+// of the presentation layer). The topics whose text is the counsel's to
+// write stay here, fail-closed as before.
 
 export const PUBLIC_CONTENT_TOPICS = Object.freeze({
-  "how-it-works": "How Rosuno works",
-  "for-attorneys": "For attorneys",
-  about: "About",
-  contact: "Contact",
   terms: "Terms",
   disclosures: "Disclosures",
 } as const);

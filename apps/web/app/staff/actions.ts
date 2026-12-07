@@ -21,8 +21,10 @@ import { revalidatePath } from "next/cache";
 import {
   addAuthorityReference,
   cancelOperationalJob,
+  changeCredentialOption,
   changeJurisdictionLifecycle,
   changePracticeAreaSubcategory,
+  createCredentialOption,
   createDevelopmentTestConfiguration,
   createJurisdiction,
   createPolicyVersion,
@@ -34,6 +36,7 @@ import {
   endPolicyVersion,
   grantCapability,
   grantLaunchAuthorization,
+  moveCredentialOption,
   publishQuestionSet,
   recordLaunchGateEvaluation,
   retryOperationalJob,
@@ -82,7 +85,7 @@ const PAGES: Readonly<Record<string, readonly string[]>> = Object.freeze({
     "/staff/launch",
     "/staff/launch/[jurisdiction]",
   ],
-  catalog: ["/staff/catalog"],
+  catalog: ["/staff/catalog", "/staff/catalog/[area]"],
   capabilities: ["/staff/capabilities", "/staff/capabilities/[member]"],
   intake: ["/staff/intake-configuration"],
   jobs: ["/staff/jobs"],
@@ -196,6 +199,47 @@ export async function createJurisdictionAction(
   return run(
     "createJurisdiction",
     createJurisdiction,
+    "jurisdictions",
+    formData,
+  );
+}
+
+// DEV-001 release 6 (pass 18c): pass 17c1's "Add all US states" action is
+// removed; migration 20261216010000 inserts the states and DC.
+
+// DEV-001 release 6 (pass 17c1): the credential option lists (licence types
+// and types of cover), on the jurisdictions page.
+export async function createCredentialOptionAction(
+  _previous: ConfigurationActionState,
+  formData: FormData,
+): Promise<ConfigurationActionState> {
+  return run(
+    "createCredentialOption",
+    createCredentialOption,
+    "jurisdictions",
+    formData,
+  );
+}
+
+export async function changeCredentialOptionAction(
+  _previous: ConfigurationActionState,
+  formData: FormData,
+): Promise<ConfigurationActionState> {
+  return run(
+    "changeCredentialOption",
+    changeCredentialOption,
+    "jurisdictions",
+    formData,
+  );
+}
+
+export async function moveCredentialOptionAction(
+  _previous: ConfigurationActionState,
+  formData: FormData,
+): Promise<ConfigurationActionState> {
+  return run(
+    "moveCredentialOption",
+    moveCredentialOption,
     "jurisdictions",
     formData,
   );

@@ -24,10 +24,10 @@ import {
 } from "../../../src/presentation/completion-labels.ts";
 import {
   Alert,
-  Button,
   Cluster,
   SelectField,
   Stack,
+  SubmitButton,
   Text,
 } from "../../../src/presentation/design-system.tsx";
 import {
@@ -68,9 +68,9 @@ export function CaseActionsForm({
           <form key={entry} action={action}>
             <input type="hidden" name="case" value={caseId} />
             <input type="hidden" name="action" value={entry} />
-            <Button variant="secondary" type="submit" disabled={pending}>
+            <SubmitButton variant="secondary" disabled={pending}>
               {CASE_ACTION_LABELS[entry]}
-            </Button>
+            </SubmitButton>
           </form>
         ))}
       </Cluster>
@@ -140,9 +140,9 @@ export function DecideCaseForm({
           ))}
         </SelectField>
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             {kind === "classify" ? "Classify" : "Resolve"}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>

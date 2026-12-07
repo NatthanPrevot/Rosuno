@@ -63,7 +63,7 @@ import {
   modalityText,
   PATH_LABELS,
 } from "../../../src/presentation/consultation-labels.ts";
-import { Alert } from "../../../src/presentation/design-system.tsx";
+import { Alert, AppLink } from "../../../src/presentation/design-system.tsx";
 import { JoinAction } from "../../../src/presentation/join-window.tsx";
 import {
   LocalTime,
@@ -130,7 +130,7 @@ function ConsultationRow({
     .join(" · ");
   return (
     <div className="cx-rec">
-      <a
+      <AppLink
         className="cx-rbtn2 rz-cx-row"
         href={`/client/consultations/${entry.id}`}
       >
@@ -165,7 +165,7 @@ function ConsultationRow({
           <ClientPill tone={state.tone}>{state.label}</ClientPill>
         </span>
         <RowChevron />
-      </a>
+      </AppLink>
       {/* DEV-001 pass 10 (PASS3 N-C5): on an upcoming row, Join once the
           server reports the window open (ready) or the consultation live,
           else disabled with when it opens. */}
@@ -216,12 +216,12 @@ export default async function ClientConsultationsPage({
           <p className="sm muted">
             Your consultations are available only to their signed-in client.
           </p>
-          <a
+          <AppLink
             className="btn btn-ink"
             href="/sign-in?continuation=%2Fclient%2Fconsultations"
           >
             Sign in
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );
@@ -310,15 +310,15 @@ export default async function ClientConsultationsPage({
         <div className="cx-tools">
           <div className="row l-g12-fwrwrap">
             <nav className="cx-seg" aria-label="Show">
-              <a
+              <AppLink
                 className={onUpcoming ? "on" : undefined}
                 href="/client/consultations"
                 aria-current={onUpcoming ? "page" : undefined}
               >
                 <span>Upcoming</span>
                 <span className="n">{upcoming.length}</span>
-              </a>
-              <a
+              </AppLink>
+              <AppLink
                 className={pending ? "on" : undefined}
                 href="/client/consultations?show=pending"
                 aria-current={pending ? "page" : undefined}
@@ -327,15 +327,15 @@ export default async function ClientConsultationsPage({
                 {pendingCount === null ? null : (
                   <span className="n">{pendingCount}</span>
                 )}
-              </a>
-              <a
+              </AppLink>
+              <AppLink
                 className={past ? "on" : undefined}
                 href="/client/consultations?show=past"
                 aria-current={past ? "page" : undefined}
               >
                 <span>Past</span>
                 <span className="n">{ended.length}</span>
-              </a>
+              </AppLink>
             </nav>
           </div>
           <span className="cx-note">
@@ -358,20 +358,20 @@ export default async function ClientConsultationsPage({
             {pager === null ? null : (
               <div className="row l-g8 l-mt14">
                 {pager.page > 1 ? (
-                  <a
+                  <AppLink
                     className="btn btn-line btn-sm"
                     href={pendingHref(pager.page - 1)}
                   >
                     Show newer requests
-                  </a>
+                  </AppLink>
                 ) : null}
                 {pager.hasNext ? (
-                  <a
+                  <AppLink
                     className="btn btn-line btn-sm"
                     href={pendingHref(pager.page + 1)}
                   >
                     Show older requests
-                  </a>
+                  </AppLink>
                 ) : null}
               </div>
             )}
@@ -399,28 +399,28 @@ export default async function ClientConsultationsPage({
                     : "When an attorney accepts a request, it appears here."}
                 </p>
                 {past ? null : (
-                  <a
+                  <AppLink
                     className="btn btn-ink btn-sm l-mt14"
                     href="/find-an-attorney"
                   >
                     Find an attorney
-                  </a>
+                  </AppLink>
                 )}
               </div>
             ) : null}
           </section>
         )}
         <nav className="rz-cx-links" aria-label="More about your consultations">
-          <a className="cx-link" href="/client/messages">
+          <AppLink className="cx-link" href="/client/messages">
             Messages
-          </a>
+          </AppLink>
           {/* DEV-001 pass 9 (PASS3 REC-5): the documents across them. */}
-          <a className="cx-link" href="/client/documents">
+          <AppLink className="cx-link" href="/client/documents">
             Documents
-          </a>
-          <a className="cx-link" href="/client/reviews">
+          </AppLink>
+          <AppLink className="cx-link" href="/client/reviews">
             Your reviews
-          </a>
+          </AppLink>
         </nav>
       </ClientAccount>
     </SitePage>

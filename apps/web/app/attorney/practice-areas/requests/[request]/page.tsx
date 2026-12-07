@@ -19,6 +19,7 @@ import {
   protectedContinuationOf,
   signInPathTo,
 } from "../../../../../src/application/sign-in-continuation.ts";
+import { isPreProductionEnvironment } from "../../../../../src/infrastructure/environment/environment-configuration.ts";
 import { PRACTICE_AREA_SOURCES } from "../../../../../src/infrastructure/professional/practice-area-adapter.ts";
 import {
   AttorneyGate,
@@ -224,6 +225,7 @@ export default async function PracticeAreaRequestPage({
             subcategories={view.subcategories}
             chosen={request.subcategoryIds}
             statementRequired={request.requirements?.statementRequired ?? false}
+            testEnvironment={isPreProductionEnvironment()}
           />
           {view.canSubmit ? (
             <SubmitRequestForm

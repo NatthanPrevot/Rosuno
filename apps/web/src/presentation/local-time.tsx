@@ -24,7 +24,19 @@ export type LocalTimeStyle =
   | "month-time"
   // DEV-001 release 4 (pass 15c): the month, day and year ("Nov 30, 2026",
   // the staff queue's "Submitted" date).
-  | "short-date";
+  | "short-date"
+  // DEV-001 release 6 (pass 17b; the reference's "Thu, Nov 12 · 10:30 AM"):
+  // a consultation time as the card, the booking panel, the Review, the
+  // payment and the receipts show it, with the zone's abbreviation
+  // ("Thu, Dec 3 · 9:30 AM PST").
+  | "slot"
+  // DEV-001 release 6 (pass 17b): the same without the zone (a list that
+  // names its zone once, the panel's open times).
+  | "slot-plain"
+  // DEV-001 release 6 (pass 17b; the reference card's shorter "Fri Nov 6 ·
+  // 9:15 AM"): the card's next opening, with the zone's abbreviation (the
+  // card names no zone elsewhere).
+  | "slot-short";
 
 const OPTIONS: Readonly<Record<LocalTimeStyle, Intl.DateTimeFormatOptions>> =
   Object.freeze({
@@ -60,7 +72,54 @@ const OPTIONS: Readonly<Record<LocalTimeStyle, Intl.DateTimeFormatOptions>> =
       year: "numeric",
     },
     "short-date": { month: "short", day: "numeric", year: "numeric" },
+    slot: {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZoneName: "short",
+    },
+    "slot-plain": {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    },
+    "slot-short": {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZoneName: "short",
+    },
   });
+
+const SLOT_STYLES: readonly LocalTimeStyle[] = Object.freeze([
+  "slot",
+  "slot-plain",
+  "slot-short",
+]);
+
+// DEV-001 release 6 (pass 17b): "Thu, Dec 3 · 9:30 AM PST" from the
+// formatter's own parts (the date, a middle dot, the time and the zone).
+function slotTextOf(
+  at: Date,
+  options: Intl.DateTimeFormatOptions,
+  timeZone: string | undefined,
+  comma: boolean,
+): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    ...options,
+    ...(timeZone === undefined ? {} : { timeZone }),
+  }).formatToParts(at);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((entry) => entry.type === type)?.value ?? "";
+  const zone = part("timeZoneName");
+  return `${part("weekday")}${comma ? "," : ""} ${part("month")} ${part("day")} · ${part("hour")}:${part("minute")} ${part("dayPeriod")}${zone === "" ? "" : ` ${zone}`}`;
+}
 
 // The instant's text in the given time zone (the viewer's own when none is
 // given); the input itself when it is not an instant.
@@ -72,6 +131,9 @@ export function zonedText(
   const at = new Date(timestamp);
   if (Number.isNaN(at.getTime())) {
     return timestamp;
+  }
+  if (SLOT_STYLES.includes(style)) {
+    return slotTextOf(at, OPTIONS[style], timeZone, style !== "slot-short");
   }
   return new Intl.DateTimeFormat("en-US", {
     ...OPTIONS[style],
@@ -126,20 +188,42 @@ export function zoneAbbreviation(at: Date = new Date()): string | null {
     : name("shortOffset");
 }
 
+// DEV-001 release 6 (pass 17b; the reference's "Times in PST · America/Los
+// Angeles"): the viewer's own zone's name, underscores as spaces, or null.
+export function zoneNameOf(): string | null {
+  const name = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return typeof name === "string" && name !== ""
+    ? name.replaceAll("_", " ")
+    : null;
+}
+
+// The zone label: "Times in PST", or with the zone's name as well
+// ("Times in PST · America/Los Angeles"; DEV-001 release 6, pass 17b).
+export function zoneLabelText(prefix: string, named: boolean): string {
+  const abbreviation = zoneAbbreviation() ?? "UTC";
+  const name = named ? zoneNameOf() : null;
+  return name === null || name === abbreviation
+    ? `${prefix} ${abbreviation}`
+    : `${prefix} ${abbreviation} · ${name}`;
+}
+
 export function LocalZoneLabel({
   prefix = "Times in",
+  named = false,
 }: {
   readonly prefix?: string;
+  // DEV-001 release 6 (pass 17b): with the zone's name.
+  readonly named?: boolean;
 }) {
-  const [zone, setZone] = useState("UTC");
+  const [zone, setZone] = useState(`${prefix} UTC`);
   useEffect(() => {
     try {
-      setZone(zoneAbbreviation() ?? "UTC");
+      setZone(zoneLabelText(prefix, named));
     } catch {
       // "UTC" stays.
     }
-  }, []);
-  return <span suppressHydrationWarning>{`${prefix} ${zone}`}</span>;
+  }, [prefix, named]);
+  return <span suppressHydrationWarning>{zone}</span>;
 }
 
 // DEV-001 pass 10 (T0-3): the design's date badge (the weekday above the day

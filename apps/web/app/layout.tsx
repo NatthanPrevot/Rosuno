@@ -11,6 +11,9 @@ export const metadata: Metadata = {
   icons: { icon: [{ url: "/favicon.svg", type: "image/svg+xml" }] },
 };
 
+// DEV-001 release 6 (pass 17b): and the dialog slot (app/@modal), drawn
+// after the page; it draws nothing unless a page opens a dialog in it.
+//
 // Root layout shared by every route and boundary. DEV-001 website and
 // appearance studio: the published appearance stylesheet is a constant
 // same-origin link (React places it in the head); it is empty until a
@@ -19,8 +22,10 @@ export const metadata: Metadata = {
 // preview mode, for an editor the server confirms.
 export default function RootLayout({
   children,
+  modal,
 }: {
   readonly children: ReactNode;
+  readonly modal: ReactNode;
 }) {
   return (
     <html lang="en">
@@ -32,6 +37,7 @@ export default function RootLayout({
         />
         <AppearancePreviewLoader />
         <main>{children}</main>
+        {modal}
       </body>
     </html>
   );

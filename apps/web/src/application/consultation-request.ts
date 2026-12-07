@@ -39,7 +39,17 @@ import {
   verifiedClientOf,
   type ClientIntakeSources,
 } from "./client-intake.ts";
-import { REQUEST_PATHS, type RequestPath } from "./discovery.ts";
+import {
+  bookingStartOffered,
+  REQUEST_PATHS,
+  type BookingStartsInput,
+  type RequestPath,
+} from "./discovery.ts";
+import {
+  priceOf,
+  slotInstantOf,
+  type PriceSnapshot,
+} from "./sign-in-continuation.ts";
 import {
   attempt,
   portFrom,
@@ -95,7 +105,15 @@ export const REVIEW_COLUMNS = Object.freeze([
   "message_maximum_characters",
 ]);
 export const OPTION_COLUMNS = Object.freeze(["modality", "duration_minutes"]);
-export const SLOT_START_COLUMNS = Object.freeze(["slot_start", "slot_end"]);
+// DEV-001 release 6 (pass 17b): client_referral_booking, the caller's own
+// Referral's attorney and jurisdiction.
+export const BOOKING_COLUMNS = Object.freeze([
+  "referral_id",
+  "attorney_id",
+  "jurisdiction_id",
+  "request_path",
+  "requestable",
+]);
 export const PREVIEW_COLUMNS = Object.freeze([
   "outcome",
   "attorney_listed_price_minor",
@@ -183,9 +201,10 @@ const SLOT_PROBLEMS = Object.freeze([
   "hold_conflict",
 ]);
 
-// The most options, slot starts and attempts the database answers.
+// The most options and attempts the database answers. DEV-001 release 6
+// (pass 17b; hosted E2E r119 D1): the Review no longer lists the first 20
+// start times of request_slot_starts; it checks exactly the start chosen.
 const MAX_OPTIONS = 50;
-const MAX_SLOT_STARTS = 20;
 const MAX_ATTEMPTS = 50;
 // A modality code (configuration) and the duration bounds.
 const MODALITY = /^[a-z][a-z0-9_]{1,31}$/;
@@ -214,12 +233,11 @@ export type RequestReads = {
   readonly review: (referralId: string) => Promise<RowsResult>;
   // request_options(referral)
   readonly options: (referralId: string) => Promise<RowsResult>;
-  // request_slot_starts(referral, modality, duration)
-  readonly slotStarts: (
-    referralId: string,
-    modality: string,
-    durationMinutes: number,
-  ) => Promise<RowsResult>;
+  // DEV-001 release 6 (pass 17b): client_referral_booking(referral) and
+  // public_attorney_booking_starts(...), with which the Review and the
+  // confirmation check exactly the start chosen.
+  readonly booking?: (referralId: string) => Promise<RowsResult>;
+  readonly bookingStarts?: (input: BookingStartsInput) => Promise<RowsResult>;
   // request_quote_preview(...)
   readonly preview: (input: QuoteInput) => Promise<RowsResult>;
   // client_request(request)
@@ -232,6 +250,8 @@ export type RequestReads = {
   readonly decision: (requestId: string) => Promise<RowsResult>;
   // DEV-001 pass 3 (C-REQ-3): client_referral_matter(referral)
   readonly matter?: (referralId: string) => Promise<RowsResult>;
+  // DEV-001 release 6 (pass 18b): client_referral_response_window(referral)
+  readonly responseWindow?: (referralId: string) => Promise<RowsResult>;
 };
 
 export type CreateAnswer =
@@ -335,20 +355,60 @@ function readOption(row: unknown): ConsultationOption | null {
   return Object.freeze({ modality, durationMinutes: duration });
 }
 
-export type SlotStart = { readonly start: string; readonly end: string };
+// DEV-001 release 6 (pass 17b): the caller's own Referral's attorney and
+// jurisdiction, read strictly, or null.
+export type ReferralBooking = {
+  readonly attorneyId: string;
+  readonly jurisdictionId: string;
+};
 
-function readSlotStart(row: unknown): SlotStart | null {
-  const fields = readExact(row, SLOT_START_COLUMNS);
-  const start = fields?.get("slot_start");
-  const end = fields?.get("slot_end");
+async function referralBookingOf(
+  reads: RequestReads,
+  referralId: string,
+): Promise<ReferralBooking | null> {
+  const read = reads.booking;
+  if (read === undefined) {
+    return null;
+  }
+  const rows = rowsOf(await attempt(() => read(referralId)));
+  if (rows === null || rows.length !== 1) {
+    return null;
+  }
+  const fields = readExact(rows[0], BOOKING_COLUMNS);
+  const attorneyId = fields?.get("attorney_id");
+  const jurisdictionId = fields?.get("jurisdiction_id");
   if (
-    !isTimestamp(start) ||
-    !isTimestamp(end) ||
-    Date.parse(start) >= Date.parse(end)
+    fields === null ||
+    fields.get("referral_id") !== referralId ||
+    !isUuid(attorneyId) ||
+    !isUuid(jurisdictionId) ||
+    typeof fields.get("requestable") !== "boolean"
   ) {
     return null;
   }
-  return Object.freeze({ start, end });
+  return Object.freeze({ attorneyId, jurisdictionId });
+}
+
+// Whether exactly this start is bookable now for the Referral's attorney
+// (the public start times of the option: DEV-001 release 6, pass 17b2,
+// every refusal of request creation that does not depend on the client):
+// true, false, or null when it cannot be told.
+async function startOfferedFor(
+  reads: RequestReads,
+  booking: ReferralBooking | null,
+  option: ConsultationOption,
+  slotStart: string,
+): Promise<boolean | null> {
+  if (booking === null) {
+    return null;
+  }
+  return bookingStartOffered(
+    reads.bookingStarts,
+    booking.attorneyId,
+    booking.jurisdictionId,
+    optionValueOf(option),
+    slotStart,
+  );
 }
 
 export type QuoteAmounts = {
@@ -468,18 +528,25 @@ export type RequestReviewQuery = {
   // malformed is "invalid" (reported, never broadened).
   readonly option: ConsultationOption | "invalid" | null;
   readonly slotStart: string | "invalid" | null;
+  // DEV-001 release 6 (pass 17b): the listed price shown with the choice
+  // ("<minor>-<currency>"); absent is null, malformed is "invalid".
+  readonly price: PriceSnapshot | "invalid" | null;
 };
 
 // The review page's own query values, checked: the Referral (required), the
-// chosen option and, for a scheduled Request, the chosen slot start.
+// chosen option and, for a scheduled Request, the chosen slot start (DEV-001
+// release 6, pass 17b: an ISO instant or the panel's UTC minute,
+// "YYYYMMDDHHMM"), and the listed price shown with the choice.
 export function requestReviewQueryOf(values: {
   readonly referral?: QueryValue;
   readonly option?: QueryValue;
   readonly slot?: QueryValue;
+  readonly price?: QueryValue;
 }): RequestReviewQuery {
   const referral = single(values.referral);
   const option = single(values.option);
   const slot = single(values.slot);
+  const shown = single(values.price);
   let chosen: RequestReviewQuery["option"] = null;
   if (option !== undefined && option !== "") {
     const match = option === null ? null : OPTION.exec(option);
@@ -496,14 +563,43 @@ export function requestReviewQueryOf(values: {
   }
   let slotStart: RequestReviewQuery["slotStart"] = null;
   if (slot !== undefined && slot !== "") {
-    slotStart = slot !== null && isTimestamp(slot) ? slot : "invalid";
+    slotStart =
+      slot !== null && isTimestamp(slot)
+        ? slot
+        : (slotInstantOf(slot) ?? "invalid");
+  }
+  let price: RequestReviewQuery["price"] = null;
+  if (shown !== undefined && shown !== "") {
+    price = priceOf(shown) ?? "invalid";
   }
   return Object.freeze({
     referralId: isUuid(referral) ? referral : null,
     option: chosen,
     slotStart,
+    price,
   });
 }
+
+// DEV-001 release 6 (pass 17b; decision register row 39): why the Review
+// cannot send exactly the choice it was given. Nothing is ever substituted:
+// the client is told and chooses again.
+export type ReviewNotice =
+  // No option, or a scheduled Request without its start.
+  | { readonly kind: "incomplete" }
+  // A malformed value in the address.
+  | { readonly kind: "invalid" }
+  // The option chosen is not one the database prices for the Referral now.
+  | { readonly kind: "option-unavailable" }
+  // The start chosen is no longer bookable.
+  | { readonly kind: "slot-unavailable" }
+  // The start could not be checked right now.
+  | { readonly kind: "unverified" }
+  // The listed price changed since it was shown.
+  | {
+      readonly kind: "price-changed";
+      readonly from: PriceSnapshot;
+      readonly to: PriceSnapshot;
+    };
 
 // DEV-001 pass 10 (PASS3 N-C12, C-PROF-1): the calendar date the Review
 // page's slot calendar opens on (the profile's optional choice, "day"), a
@@ -600,11 +696,18 @@ export type RequestReviewView =
       // MVP-001 S6 PS-A3: the message maximum the database would apply now;
       // null: no message can be added.
       readonly messageMaximum: number | null;
-      // invalid: a chosen value is malformed or not one of those offered.
-      readonly choice: "none" | "invalid" | "option" | "complete";
+      // DEV-001 release 6 (pass 17b): the Referral's attorney and
+      // jurisdiction (client_referral_booking; null when unreadable).
+      readonly booking: ReferralBooking | null;
+      // The choice exactly as given: the option (when it is one the database
+      // prices now), the start and the price shown with it.
       readonly option: ConsultationOption | null;
-      readonly slotStarts: readonly SlotStart[];
       readonly slotStart: string | null;
+      readonly price: PriceSnapshot | null;
+      // Why it cannot be sent as it is, or null when it can.
+      readonly notice: ReviewNotice | null;
+      // The database's quote for exactly that choice (null with a notice
+      // that leaves nothing to price).
       readonly quote: QuoteView | null;
     };
 
@@ -681,6 +784,69 @@ export async function resolveReviewMatter(
   }
 }
 
+// DEV-001 release 6 (pass 18b; AUDIT-journey-finance section 4 item 5): the
+// response window a Request made now from one of the client's own Referrals
+// would get (client_referral_response_window: the scheduling policy's
+// instant_ or scheduled_request_response_window_seconds for the Referral's
+// jurisdiction and path), read after the review under its own authorization,
+// for the Review's "held while the attorney reviews" line. Null whenever it
+// cannot be read, names another Referral or path, or no complete policy is
+// selected: the Review then keeps its marked placeholder. Never a default.
+// It never throws.
+export const RESPONSE_WINDOW_COLUMNS = Object.freeze([
+  "referral_id",
+  "request_path",
+  "response_window_seconds",
+]);
+
+// The database's own bounds for a response window (request_response_window:
+// 1 second to 30 days).
+const RESPONSE_WINDOW_MAXIMUM = 2_592_000;
+
+export async function resolveReviewResponseWindow(
+  sources: Pick<RequestSources, "session" | "clientIntake" | "reads">,
+  referralId: unknown,
+  path: RequestPath,
+): Promise<number | null> {
+  try {
+    if (!isUuid(referralId) || !isOneOf(REQUEST_PATHS, path)) {
+      return null;
+    }
+    const session = await resolveSession(sources.session);
+    if (session.status !== "authenticated") {
+      return null;
+    }
+    const client = await verifiedClientOf(sources.clientIntake);
+    if (!("clientId" in client)) {
+      return null;
+    }
+    const reads = await portFrom(sources.reads);
+    const responseWindow = reads?.responseWindow;
+    if (responseWindow === undefined) {
+      return null;
+    }
+    const rows = rowsOf(await attempt(() => responseWindow(referralId)));
+    if (rows === null || rows.length !== 1) {
+      return null;
+    }
+    const fields = readExact(rows[0], RESPONSE_WINDOW_COLUMNS);
+    const seconds = fields?.get("response_window_seconds");
+    if (
+      fields === null ||
+      fields.get("referral_id") !== referralId ||
+      fields.get("request_path") !== path ||
+      !Number.isSafeInteger(seconds) ||
+      (seconds as number) < 1 ||
+      (seconds as number) > RESPONSE_WINDOW_MAXIMUM
+    ) {
+      return null;
+    }
+    return seconds as number;
+  } catch {
+    return null;
+  }
+}
+
 export function requestPathFor(requestId: string): string {
   return `/client/requests/${requestId}`;
 }
@@ -738,6 +904,7 @@ export async function resolveRequestReview(
     if (options === null) {
       return UNAVAILABLE_VIEW;
     }
+    const booking = await referralBookingOf(reads, referralId);
     const base = {
       status: "ready" as const,
       referralId,
@@ -745,90 +912,97 @@ export async function resolveRequestReview(
       path,
       options,
       messageMaximum: review.messageMaximum,
+      booking,
     };
-    const chosen =
-      query.option === null || query.option === "invalid"
-        ? query.option
-        : (options.find(
-            (entry) =>
-              entry.modality ===
-                (query.option as ConsultationOption).modality &&
-              entry.durationMinutes ===
-                (query.option as ConsultationOption).durationMinutes,
-          ) ?? "invalid");
-    if (chosen === null || chosen === "invalid") {
-      return Object.freeze({
-        ...base,
-        choice:
-          chosen === null && query.slotStart === null ? "none" : "invalid",
+    const ready = (
+      fields: {
+        readonly option: ConsultationOption | null;
+        readonly slotStart: string | null;
+        readonly notice: ReviewNotice | null;
+        readonly quote: QuoteView | null;
+      },
+      price: PriceSnapshot | null = null,
+    ): RequestReviewView => Object.freeze({ ...base, ...fields, price });
+    // DEV-001 release 6 (pass 17b): a malformed value is reported, never
+    // broadened or replaced.
+    if (
+      query.option === "invalid" ||
+      query.slotStart === "invalid" ||
+      query.price === "invalid"
+    ) {
+      return ready({
         option: null,
-        slotStarts: Object.freeze([]),
         slotStart: null,
+        notice: Object.freeze({ kind: "invalid" }),
         quote: null,
       });
     }
-    let slotStarts: readonly SlotStart[] = Object.freeze([]);
-    let slotStart: string | null = null;
-    if (path === "scheduled") {
-      const startRows = rowsOf(
-        await attempt(() =>
-          reads.slotStarts(referralId, chosen.modality, chosen.durationMinutes),
-        ),
+    const shownPrice = query.price;
+    if (query.option === null) {
+      return ready(
+        {
+          option: null,
+          slotStart: null,
+          notice: Object.freeze({ kind: "incomplete" }),
+          quote: null,
+        },
+        shownPrice,
       );
-      if (startRows === null || startRows.length > MAX_SLOT_STARTS) {
-        return UNAVAILABLE_VIEW;
-      }
-      const starts = readRows(startRows, readSlotStart);
-      if (starts === null) {
-        return UNAVAILABLE_VIEW;
-      }
-      slotStarts = starts;
-      if (query.slotStart === "invalid") {
-        return Object.freeze({
-          ...base,
-          choice: "invalid",
-          option: chosen,
-          slotStarts,
-          slotStart: null,
+    }
+    const asked = query.option;
+    const chosen =
+      options.find(
+        (entry) =>
+          entry.modality === asked.modality &&
+          entry.durationMinutes === asked.durationMinutes,
+      ) ?? null;
+    if (chosen === null) {
+      return ready(
+        {
+          option: null,
+          slotStart: query.slotStart,
+          notice: Object.freeze({ kind: "option-unavailable" }),
           quote: null,
-        });
-      }
-      if (query.slotStart !== null) {
-        const wanted = Date.parse(query.slotStart);
-        const offered = starts.find(
-          (entry) => Date.parse(entry.start) === wanted,
-        );
-        if (offered === undefined) {
-          return Object.freeze({
-            ...base,
-            choice: "invalid",
-            option: chosen,
-            slotStarts,
-            slotStart: null,
-            quote: null,
-          });
-        }
-        slotStart = offered.start;
-      }
-      if (slotStart === null) {
-        return Object.freeze({
-          ...base,
-          choice: "option",
-          option: chosen,
-          slotStarts,
-          slotStart: null,
-          quote: null,
-        });
-      }
-    } else if (query.slotStart !== null) {
-      return Object.freeze({
-        ...base,
-        choice: "invalid",
+        },
+        shownPrice,
+      );
+    }
+    if (path === "instant" && query.slotStart !== null) {
+      return ready({
         option: chosen,
-        slotStarts,
         slotStart: null,
+        notice: Object.freeze({ kind: "invalid" }),
         quote: null,
       });
+    }
+    let slotStart: string | null = null;
+    if (path === "scheduled") {
+      if (query.slotStart === null) {
+        return ready(
+          {
+            option: chosen,
+            slotStart: null,
+            notice: Object.freeze({ kind: "incomplete" }),
+            quote: null,
+          },
+          shownPrice,
+        );
+      }
+      slotStart = new Date(query.slotStart).toISOString();
+      const offered = await startOfferedFor(reads, booking, chosen, slotStart);
+      if (offered !== true) {
+        return ready(
+          {
+            option: chosen,
+            slotStart,
+            notice: Object.freeze({
+              kind: offered === false ? "slot-unavailable" : "unverified",
+            }),
+            quote: null,
+          },
+          shownPrice,
+        );
+      }
     }
     const quote = readPreview(
       rowsOf(
@@ -843,14 +1017,40 @@ export async function resolveRequestReview(
         ),
       ),
     );
-    return Object.freeze({
-      ...base,
-      choice: "complete",
-      option: chosen,
-      slotStarts,
-      slotStart,
-      quote,
-    });
+    // The listed price shown with the choice must still be the price.
+    if (
+      shownPrice !== null &&
+      quote.status === "priced" &&
+      (quote.listedPriceMinor !== shownPrice.minor ||
+        quote.currency !== shownPrice.currency)
+    ) {
+      return ready(
+        {
+          option: chosen,
+          slotStart,
+          notice: Object.freeze({
+            kind: "price-changed",
+            from: shownPrice,
+            to: Object.freeze({
+              minor: quote.listedPriceMinor,
+              currency: quote.currency,
+            }),
+          }),
+          quote,
+        },
+        shownPrice,
+      );
+    }
+    return ready(
+      { option: chosen, slotStart, notice: null, quote },
+      shownPrice ??
+        (quote.status === "priced"
+          ? Object.freeze({
+              minor: quote.listedPriceMinor,
+              currency: quote.currency,
+            })
+          : null),
+    );
   } catch {
     return UNAVAILABLE_VIEW;
   }
@@ -868,6 +1068,9 @@ export type RequestActionState =
   | { readonly status: "intake-not-ready" }
   | { readonly status: "already-requested" }
   | { readonly status: "slot-unavailable" }
+  // DEV-001 release 6 (pass 17b; decision register row 39): the price shown
+  // is no longer the price; nothing was sent.
+  | { readonly status: "price-changed" }
   | { readonly status: "not-available" }
   | { readonly status: "option-unavailable" }
   | { readonly status: "pricing-unavailable" }
@@ -969,9 +1172,12 @@ export async function createConsultationRequest(
     if (!(formData instanceof FormData)) {
       return STATE("unavailable");
     }
+    // DEV-001 release 6 (pass 17b): and the listed price and the total the
+    // Review showed ("<minor>-<currency>"), which must still be the
+    // database's quote when the request is made.
     const fields = strictFields(
       formData,
-      ["referral", "path", "modality", "duration"],
+      ["referral", "path", "modality", "duration", "price", "total"],
       ["slot", "message"],
     );
     if (fields === null) {
@@ -983,6 +1189,8 @@ export async function createConsultationRequest(
     const duration = fields.get("duration");
     const slot = fields.get("slot") ?? null;
     const message = submittedMessage(fields.get("message"));
+    const shownPrice = priceOf(fields.get("price"));
+    const shownTotal = priceOf(fields.get("total"));
     const durationMinutes =
       duration !== undefined && /^[1-9][0-9]{0,3}$/.test(duration)
         ? Number(duration)
@@ -995,7 +1203,10 @@ export async function createConsultationRequest(
       durationMinutes === null ||
       !isDuration(durationMinutes) ||
       (path === "scheduled" && (slot === null || !isTimestamp(slot))) ||
-      (path === "instant" && slot !== null)
+      (path === "instant" && slot !== null) ||
+      shownPrice === null ||
+      shownTotal === null ||
+      shownPrice.currency !== shownTotal.currency
     ) {
       return STATE("invalid");
     }
@@ -1029,6 +1240,56 @@ export async function createConsultationRequest(
       if (messageLength(message) > review.messageMaximum) {
         return STATE("message-too-long");
       }
+    }
+    // DEV-001 release 6 (pass 17b; decision register row 39): exactly the
+    // start chosen must still be bookable, and the price shown still the
+    // price, or nothing is sent (the client is told and chooses again; no
+    // other time or price is ever substituted). The database decides
+    // everything again when the Request is created.
+    if (path === "scheduled" && slot !== null) {
+      const offered = await startOfferedFor(
+        reads,
+        await referralBookingOf(reads, referralId),
+        { modality, durationMinutes },
+        slot,
+      );
+      if (offered === false) {
+        return STATE("slot-unavailable");
+      }
+      if (offered === null) {
+        return STATE("unavailable");
+      }
+    }
+    const current = readPreview(
+      rowsOf(
+        await attempt(() =>
+          reads.preview({
+            referralId,
+            path,
+            modality,
+            durationMinutes,
+            slotStart: slot,
+          }),
+        ),
+      ),
+    );
+    if (current.status !== "priced") {
+      return current.status === "pricing-unavailable"
+        ? STATE("pricing-unavailable")
+        : current.status === "option-unavailable"
+          ? STATE("option-unavailable")
+          : current.status === "configuration-unavailable"
+            ? STATE("configuration-unavailable")
+            : current.status === "not-available"
+              ? STATE("not-available")
+              : STATE("unavailable");
+    }
+    if (
+      current.listedPriceMinor !== shownPrice.minor ||
+      current.totalMinor !== shownTotal.minor ||
+      current.currency !== shownPrice.currency
+    ) {
+      return STATE("price-changed");
     }
     if (!(await environmentBound(sources, reads))) {
       return STATE("unavailable");

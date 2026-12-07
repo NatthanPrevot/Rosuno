@@ -43,6 +43,7 @@ import {
 } from "../../../src/presentation/consultation-labels.ts";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Cluster,
   Text,
@@ -191,12 +192,12 @@ export default async function AttorneyComplaintsPage({
                     <p className="xs subtle aw-wraps">{`What you described: ${entry.statement}`}</p>
                   )}
                   {entry.consultationId === null ? null : (
-                    <a
+                    <AppLink
                       className="link xs"
                       href={`/attorney/consultations/${entry.consultationId}`}
                     >
                       Open the consultation
-                    </a>
+                    </AppLink>
                   )}
                 </div>
                 <Pill tone={COMPLAINT_STATE_LABELS[entry.state].tone}>

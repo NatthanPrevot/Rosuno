@@ -17,9 +17,9 @@ import {
 } from "../../../src/application/administration-workspace.ts";
 import {
   Alert,
-  Button,
   Cluster,
   Stack,
+  SubmitButton,
   Text,
   TextAreaField,
 } from "../../../src/presentation/design-system.tsx";
@@ -74,11 +74,11 @@ export function ClientAccountForm({
           required
         />
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             {intent === "suspend"
               ? "Suspend the account"
               : "Reactivate the account"}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>

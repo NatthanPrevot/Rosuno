@@ -54,7 +54,11 @@ import {
   type QueueStageTab,
 } from "../../../src/application/staff-verification.ts";
 import { STAFF_VERIFICATION_SOURCES } from "../../../src/infrastructure/staff/staff-verification-adapter.ts";
-import { Alert } from "../../../src/presentation/design-system.tsx";
+import {
+  Alert,
+  AppForm,
+  AppLink,
+} from "../../../src/presentation/design-system.tsx";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import {
   RecordSide,
@@ -185,12 +189,12 @@ export default async function StaffVerificationQueuePage({
             tone="neutral"
             role="status"
             links={
-              <a
+              <AppLink
                 className="btn btn-ink btn-sm"
                 href="/sign-in?continuation=%2Fstaff%2Fverification"
               >
                 Sign in
-              </a>
+              </AppLink>
             }
           >
             Verification review is available only to signed-in staff with the
@@ -213,9 +217,9 @@ export default async function StaffVerificationQueuePage({
             tone="warning"
             role="status"
             links={
-              <a className="btn btn-line btn-sm" href="/staff">
+              <AppLink className="btn btn-line btn-sm" href="/staff">
                 Other staff tools
-              </a>
+              </AppLink>
             }
           >
             This account does not hold current verification access. A staff
@@ -274,7 +278,7 @@ export default async function StaffVerificationQueuePage({
           <div className="st-ph">
             <nav className="w-tabs st-tabs" aria-label="Applications by status">
               {QUEUE_TAB_ORDER.map((tab) => (
-                <a
+                <AppLink
                   key={tab}
                   className={tab === view.tab ? "w-tb on" : "w-tb"}
                   aria-current={tab === view.tab ? "page" : undefined}
@@ -284,11 +288,11 @@ export default async function StaffVerificationQueuePage({
                   {view.counts === null ? null : (
                     <span className="num">{view.counts[tab]}</span>
                   )}
-                </a>
+                </AppLink>
               ))}
             </nav>
             <span className="grow"></span>
-            <form action="/staff/verification" method="get" role="search">
+            <AppForm action="/staff/verification" role="search">
               {view.tab === DEFAULT_QUEUE_TAB ? null : (
                 <input type="hidden" name="stage" value={view.tab} />
               )}
@@ -315,7 +319,7 @@ export default async function StaffVerificationQueuePage({
                   maxLength={80}
                 />
               </label>
-            </form>
+            </AppForm>
           </div>
         ) : null}
         <RecordSplit
@@ -341,18 +345,32 @@ export default async function StaffVerificationQueuePage({
                   <Empty
                     title="There is nothing on this page of the queue."
                     note={
-                      <a className="st-link" href="/staff/verification">
+                      <AppLink className="st-link" href="/staff/verification">
                         Show the first page
-                      </a>
+                      </AppLink>
                     }
                   />
                 ) : null}
                 {view.entries.map((entry) => {
-                  const status = queueStatusOf(
-                    entry.stage,
-                    entry.returned,
-                    entry.submittedAt,
-                  );
+                  // DEV-001 release 6 (pass 18a): on "Approved — not
+                  // listed", why: the attorney hasn't gone live (or paused),
+                  // or Rosuno's checks aren't met (open the record's "What
+                  // remains before listing").
+                  const status =
+                    entry.notListed === "not-live"
+                      ? { label: "Not live yet", tone: "neutral" as const }
+                      : entry.notListed === "paused"
+                        ? { label: "Listing paused", tone: "neutral" as const }
+                        : entry.notListed === "checks"
+                          ? {
+                              label: "Checks not met",
+                              tone: "warning" as const,
+                            }
+                          : queueStatusOf(
+                              entry.stage,
+                              entry.returned,
+                              entry.submittedAt,
+                            );
                   const waiting =
                     entry.waitingSince === null
                       ? null
@@ -365,14 +383,12 @@ export default async function StaffVerificationQueuePage({
                       ? entry.waitingSince
                       : null);
                   return (
+                    // DEV-001 release 6 (pass 18d): a row opens the
+                    // full-width application review page; the side panel
+                    // (?record=) stays reachable by its address.
                     <ListRow
                       key={entry.attorneyId}
-                      href={queueHref(
-                        view.tab,
-                        view.name,
-                        view.page,
-                        entry.attorneyId,
-                      )}
+                      href={`/staff/verification/${entry.attorneyId}`}
                       columns={6}
                       selected={entry.attorneyId === open}
                     >

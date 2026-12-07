@@ -15,12 +15,20 @@
 //
 // Authenticator setup is not one of the sections: it is the required gate
 // before them (the attorney step-up gate), unchanged.
+//
+// DEV-001 release 6, pass 18a (the owner's directive of 2026-12-01): the
+// sections are Personal information, Licences & credentials, Practice areas
+// & specializations (what configuration asks for a chosen area is drawn
+// right under it, so "Verification & documents" is gone and its query value
+// opens the practice areas), About you (the profile studio: headline,
+// biography and photo with the live preview; recommended, never a condition
+// of submitting) and Review & submit.
 
 export const APPLICATION_SECTIONS = Object.freeze([
   "personal",
   "credentials",
   "practice-areas",
-  "verification",
+  "about",
   "review",
 ] as const);
 export type ApplicationSection = (typeof APPLICATION_SECTIONS)[number];
@@ -49,7 +57,15 @@ const LEGACY_STEPS: Readonly<Record<string, ApplicationSection>> =
     licences: "credentials",
     insurance: "credentials",
     "practice-areas": "practice-areas",
+    about: "about",
     review: "review",
+  });
+
+// DEV-001 release 6 (pass 18a): section values links already sent may name
+// that no longer exist, each opening the section that now holds it.
+const LEGACY_SECTIONS: Readonly<Record<string, ApplicationSection>> =
+  Object.freeze({
+    verification: "practice-areas",
   });
 
 // The section a query value names, read strictly: exactly one of the five
@@ -64,6 +80,9 @@ export function sectionOf(
     (APPLICATION_SECTIONS as readonly string[]).includes(section)
   ) {
     return section as ApplicationSection;
+  }
+  if (typeof section === "string" && Object.hasOwn(LEGACY_SECTIONS, section)) {
+    return LEGACY_SECTIONS[section];
   }
   if (section !== undefined) {
     return null;
@@ -96,6 +115,8 @@ export type SectionFacts = {
   // requirements ask for (answers, acknowledgments, a statement or a
   // document).
   readonly incompleteDrafts: number;
+  // DEV-001 release 6 (pass 18a): the headline and biography are saved.
+  readonly aboutAdded?: boolean;
 };
 
 export type SectionStates = Readonly<Record<ApplicationSection, SectionState>>;
@@ -108,7 +129,7 @@ export function sectionStatesOf(facts: SectionFacts): SectionStates {
       personal: "done",
       credentials: "done",
       "practice-areas": "done",
-      verification: "done",
+      about: "done",
       review: "done",
     });
   }
@@ -120,27 +141,20 @@ export function sectionStatesOf(facts: SectionFacts): SectionStates {
       : facts.licences > 0 && facts.policies > 0
         ? "done"
         : "todo";
+  // DEV-001 release 6 (pass 18a): the practice areas are done once one is
+  // chosen and no draft lacks what configuration asks for under it.
   const areas: SectionState = !facts.practiceAreasRead
     ? "todo"
     : facts.unsendableDrafts > 0
       ? "attention"
-      : facts.practiceAreasChosen
+      : facts.practiceAreasChosen && facts.incompleteDrafts === 0
         ? "done"
         : "todo";
-  // Verification follows the practice areas: until one is chosen there is
-  // nothing to check against configuration; then it is done when no draft
-  // lacks what its requirements ask for (and says so when nothing is asked).
-  const verification: SectionState =
-    !facts.practiceAreasRead || !facts.practiceAreasChosen
-      ? "todo"
-      : facts.incompleteDrafts > 0
-        ? "todo"
-        : "done";
   return Object.freeze({
     personal,
     credentials: claims,
     "practice-areas": areas,
-    verification,
+    about: facts.aboutAdded === true ? "done" : "todo",
     review: "todo",
   });
 }
@@ -157,7 +171,12 @@ export function resumeSectionOf(
   }
   return (
     APPLICATION_SECTIONS.find(
-      (section) => section !== "review" && states[section] !== "done",
+      // DEV-001 release 6 (pass 18a): About you is recommended, so a visit
+      // never resumes there on its own.
+      (section) =>
+        section !== "review" &&
+        section !== "about" &&
+        states[section] !== "done",
     ) ?? "review"
   );
 }

@@ -299,7 +299,10 @@ test("CS-5. the catalog page and its forms post only the named fields to the two
   assert.match(forms, /createPracticeAreaSubcategoryAction/);
   assert.match(forms, /changePracticeAreaSubcategoryAction/);
   const page = codeOf(read("app/staff/catalog/page.tsx"));
-  const marketplace = codeOf(read("app/staff/marketplace.tsx"));
+  // DEV-001 release 6 (pass 18c) re-pin: the area's record moved from the
+  // panel beside the catalog (marketplace.tsx) to the area's own page
+  // (catalogs.tsx), with the same forms and states // DEV-001
+  const marketplace = codeOf(read("app/staff/catalogs.tsx"));
   for (const source of [forms, page, marketplace]) {
     assert.doesNotMatch(
       source.replace(/style="(?:datetime|day-time|date)"/g, ""),
@@ -308,5 +311,5 @@ test("CS-5. the catalog page and its forms post only the named fields to the two
   }
   assert.match(marketplace, /<SubcategoryChangeForm[\s\S]*change="active"/);
   assert.match(marketplace, /<SubcategoryChangeForm[\s\S]*change="approval"/);
-  assert.match(marketplace, /Subcategories could not be shown right now\./);
+  assert.match(marketplace, /Specializations could not be shown right now\./);
 });

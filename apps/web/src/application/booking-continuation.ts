@@ -26,7 +26,20 @@
 // before. Nothing the browser sends is echoed: the review address is built
 // from the database's referral id (a checked uuid) and the checked choice.
 // It never throws.
+//
+// DEV-001 release 6 (pass 17b; the owner's directive: Continue carries the
+// exact selection, with no "Select <name>" page in between): the profile's
+// booking panel continues through continueBooking, a server action the
+// visitor's own Continue posts. A visitor goes to sign-in with the panel's
+// exact choice in the continuation (the allow-listed selection path); a
+// signed-in client goes on as a confirmed sign-in does (continuedSignInOf:
+// one open legal matter records the selection and opens its Review), and
+// otherwise to the Review of the choice itself, where the legal matter is
+// chosen ("Your legal matter"). The choice travels exactly (the option, the
+// start as a UTC minute and the listed price shown), rebuilt from checked
+// values only; the Review checks it again and never substitutes another.
 
+import { reviewSelectionPathOf } from "./booking-review.ts";
 import { requestReviewPathFor } from "./consultation-request.ts";
 import {
   bookingChoiceOf,
@@ -36,11 +49,16 @@ import {
   type DiscoverySources,
   type SelectionActionState,
 } from "./discovery.ts";
+import { resolveSession } from "./session.ts";
 import {
+  bookingChoiceFrom,
   bookingChoiceQuery,
+  continuationOf,
   SELECTION_PATH,
   selectionFields,
+  selectionFrom,
   selectionPathWith,
+  signInPathFor,
 } from "./sign-in-continuation.ts";
 
 export type ContinuedSignIn = {
@@ -117,5 +135,91 @@ export async function continuedSignInOf(
     });
   } catch {
     return unchanged;
+  }
+}
+
+// DEV-001 release 6 (pass 17b): the fields the panel's Continue posts: the
+// selection's own (each at most once) and the choice (option, start, price).
+const CONTINUE_FIELDS = Object.freeze([
+  "attorney",
+  "jurisdiction",
+  "practice_area",
+  "availability",
+  "page",
+  "path",
+  "modality",
+  "duration",
+  "max_price",
+  "option",
+  "slot",
+  "price",
+]);
+
+export type ContinuedBooking = {
+  // The page to open next, or null when the posted choice is not one.
+  readonly destination: string | null;
+};
+
+// Where the panel's Continue leads: sign-in with the exact choice for a
+// visitor, the Review of the recorded selection for a client whose legal
+// matter is unambiguous, else the Review of the choice itself. A scheduled
+// choice needs its start, a Talk Now choice has none, and both carry the
+// price shown; anything else, and anything the continuation's allow-list
+// would not rebuild exactly, leads nowhere. It never throws.
+export async function continueBooking(
+  sources: DiscoverySources,
+  formData: unknown,
+): Promise<ContinuedBooking> {
+  const nowhere: ContinuedBooking = Object.freeze({ destination: null });
+  try {
+    if (!(formData instanceof FormData)) {
+      return nowhere;
+    }
+    const values: Record<string, string> = {};
+    for (const name of CONTINUE_FIELDS) {
+      const all = formData.getAll(name);
+      if (all.length > 1) {
+        return nowhere;
+      }
+      if (all.length === 1) {
+        if (typeof all[0] !== "string") {
+          return nowhere;
+        }
+        values[name] = all[0];
+      }
+    }
+    const selection = selectionFrom(values);
+    const choice = bookingChoiceFrom({
+      option: values.option,
+      slot: values.slot,
+      price: values.price,
+    });
+    if (
+      selection === null ||
+      choice === null ||
+      selection.requestPath === null ||
+      choice.option === null ||
+      choice.price === null ||
+      (selection.requestPath === "scheduled") !== (choice.slot !== null)
+    ) {
+      return nowhere;
+    }
+    const path = selectionPathWith(selection, choice);
+    if (continuationOf(path) !== path) {
+      return nowhere;
+    }
+    const session = await resolveSession(sources.session);
+    if (session.status !== "authenticated") {
+      return Object.freeze({ destination: signInPathFor(selection, choice) });
+    }
+    const continued = await continuedSignInOf(sources, path);
+    return Object.freeze({
+      destination:
+        continued.destination === path
+          ? reviewSelectionPathOf(selection, choice)
+          : continued.destination,
+    });
+  } catch {
+    return nowhere;
   }
 }

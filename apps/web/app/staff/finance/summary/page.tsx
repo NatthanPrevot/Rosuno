@@ -25,6 +25,7 @@ import { resolveFinanceSummary } from "../../../../src/application/operations-wo
 import { OPERATIONS_WORKSPACE_SOURCES } from "../../../../src/infrastructure/staff/operations-adapter.ts";
 import {
   Alert,
+  AppForm,
   Button,
   Cluster,
   SelectField,
@@ -79,7 +80,7 @@ export default async function FinanceSummaryPage({
       lead={<p>{FINANCE_SUMMARY_INTRO}</p>}
     >
       <Panel id="finance-summary-period" title="Period">
-        <form method="get" action="/staff/finance/summary">
+        <AppForm action="/staff/finance/summary">
           <Stack gap="tight">
             <Cluster>
               <TextField
@@ -118,7 +119,7 @@ export default async function FinanceSummaryPage({
               </Button>
             </Cluster>
           </Stack>
-        </form>
+        </AppForm>
       </Panel>
       {view.period === "invalid" ? (
         <Alert tone="warning" title="Check the period" role="status">

@@ -16,6 +16,7 @@
 // finder and the directory.
 
 import { useRef, useState, type KeyboardEvent } from "react";
+import { AppLink } from "./app-link.tsx";
 
 export type LegalIssue = {
   readonly id: string;
@@ -161,7 +162,11 @@ export function LegalIssueExplorer({
             <p className="h3 l-mt8">Situations people often start with</p>
             <div className="l-dgrid-cols1fr-1fr-g10-mt22">
               {current.examples.map((example) => (
-                <a className="sit" key={example} href={current.directoryHref}>
+                <AppLink
+                  className="sit"
+                  key={example}
+                  href={current.directoryHref}
+                >
                   <span>“{example}”</span>
                   <svg
                     width="16"
@@ -176,21 +181,21 @@ export function LegalIssueExplorer({
                   >
                     <path d="M5 12h14M13 6l6 6-6 6" />
                   </svg>
-                </a>
+                </AppLink>
               ))}
             </div>
           </>
         )}
         <div className="row between l-mtauto-pt26-g24">
           <div className="row l-g16">
-            <a className="btn btn-ink" href={current.directoryHref}>
+            <AppLink className="btn btn-ink" href={current.directoryHref}>
               <span>See {current.name} attorneys</span>
               <ArrowIcon size={15} />
-            </a>
-            <a className="link sm" href="/client/intakes">
+            </AppLink>
+            <AppLink className="link sm" href="/client/intakes">
               <CompassIcon />
               Help me find an attorney
-            </a>
+            </AppLink>
           </div>
           <span className="xs subtle rz-issue-note">
             Examples only — choosing an area isn’t legal advice or a legal

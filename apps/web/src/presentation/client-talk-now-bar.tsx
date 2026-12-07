@@ -28,6 +28,7 @@
 
 import { usePathname } from "next/navigation";
 
+import { AppLink } from "./app-link.tsx";
 import { Countdown } from "./countdown.tsx";
 import { LiveRefresh } from "./live-refresh.tsx";
 
@@ -78,9 +79,9 @@ export function ClientTalkNowBar({
           <span className="sm l-fw600">
             {`${accepted.attorneyFirstName ?? "Your attorney"} accepted`}
           </span>
-          <a className="btn btn-ink btn-sm l-mlauto" href={accepted.href}>
+          <AppLink className="btn btn-ink btn-sm l-mlauto" href={accepted.href}>
             Go to your consultation
-          </a>
+          </AppLink>
         </div>
       </div>
     );
@@ -105,9 +106,9 @@ export function ClientTalkNowBar({
           />
           {" left to respond"}
         </span>
-        <a className="btn btn-ink btn-sm l-mlauto" href={request.href}>
+        <AppLink className="btn btn-ink btn-sm l-mlauto" href={request.href}>
           Return to waiting room
-        </a>
+        </AppLink>
       </div>
       <LiveRefresh seconds={TALK_NOW_BAR_REFRESH_SECONDS} />
     </div>

@@ -40,6 +40,7 @@ import {
   stepUpDestinationOf,
   stepUpPathOf,
   stepUpTargetOf,
+  type EnrolmentRecorder,
   type PrincipalKind,
   type StepUpSources,
 } from "./session-assurance.ts";
@@ -110,6 +111,12 @@ export type AuthenticatorFactors = {
     code: string,
   ) => Promise<VerifyAnswer>;
 };
+
+// DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): the database's record
+// that the caller's own account has enrolled a second factor
+// (account_record_mfa_enrolment), asked only once a session is verified
+// (pass 18a: the type is the step-up gate's, which asks it too).
+export type { EnrolmentRecorder };
 
 export type AuthenticatorSources = StepUpSources & {
   readonly factors: () => Promise<AuthenticatorFactors | null>;
@@ -505,6 +512,22 @@ export async function startTotpEnrollment(
   }
 }
 
+// DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): once a session is
+// verified with the factor, the database is asked to record, once, that the
+// account has enrolled one (after which single-factor attorney access never
+// returns). Best effort: a lost record is asked again at the next verified
+// session, and it never changes the state reported.
+async function recordEnrolment(sources: AuthenticatorSources): Promise<void> {
+  const source = sources.enrolment;
+  if (typeof source !== "function") {
+    return;
+  }
+  const recorder = await portFrom(source);
+  if (recorder !== null && typeof recorder.record === "function") {
+    await attempt(() => recorder.record());
+  }
+}
+
 // Asks the provider for one challenge of the factor and verifies the code
 // against it, then maps the answer to a fixed state. Success needs both the
 // provider's acceptance and a fresh read showing the session stepped up.
@@ -533,7 +556,11 @@ async function challengeAndVerify(
   switch (verified?.get("kind")) {
     case "verified": {
       const after = await readSessionAssurance(sources.assurance);
-      return after.status === "stepped-up" ? success : UNCONFIRMED;
+      if (after.status !== "stepped-up") {
+        return UNCONFIRMED;
+      }
+      await recordEnrolment(sources);
+      return success;
     }
     case "wrong-code":
       return WRONG_CODE;
@@ -569,6 +596,8 @@ export async function confirmTotpEnrollment(
     const assurance = await readSessionAssurance(sources.assurance);
     switch (assurance.status) {
       case "stepped-up":
+        // DEV-001 release 6: the verified session's enrolment record.
+        await recordEnrolment(sources);
         return verifiedOf(requestedOf(formData), kind, standing.kinds);
       case "step-up-required":
         return ALREADY_SET_UP;
@@ -624,6 +653,8 @@ export async function stepUpSession(
     const assurance = await readSessionAssurance(sources.assurance);
     switch (assurance.status) {
       case "stepped-up":
+        // DEV-001 release 6: the verified session's enrolment record.
+        await recordEnrolment(sources);
         return verifiedOf(requestedOf(formData), kind, standing.kinds);
       case "enrollment-required":
         return SET_UP_REQUIRED;

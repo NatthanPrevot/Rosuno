@@ -19,6 +19,10 @@
 //   configuration itself before compiling it with the same compiler into a
 //   constructable stylesheet, writes no markup, style attribute or inline
 //   style, posts only on its port, and follows only preview addresses.
+//
+// DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+// app/(public) route group (their addresses unchanged); every page path
+// pinned here names its file there, exactly as before.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -365,7 +369,7 @@ test("SP-5 the bridge accepts one hello from its parent on this origin with one 
 });
 
 test("SP-6 Home renders the editor's saved draft only in preview mode, exactly rz-preview=1, through the use case that decides who is an editor", () => {
-  const page = codeOf(read("app/page.tsx"));
+  const page = codeOf(read("app/(public)/page.tsx"));
   assert.ok(
     page.includes(
       'const { jurisdiction, "rz-preview": previewValue } = await searchParams;',

@@ -8,6 +8,7 @@
 // viewer's zone (or "Join opens when the room opens" without the window's
 // timing). The consultation page and the database decide everything again.
 
+import { AppLink } from "./app-link.tsx";
 import { LocalTime } from "./local-time.tsx";
 
 export function JoinAction({
@@ -26,9 +27,9 @@ export function JoinAction({
 }) {
   if (active) {
     return (
-      <a className="btn btn-ink btn-sm" href={`${href}#room`}>
+      <AppLink className="btn btn-ink btn-sm" href={`${href}#room`}>
         Join
-      </a>
+      </AppLink>
     );
   }
   return (

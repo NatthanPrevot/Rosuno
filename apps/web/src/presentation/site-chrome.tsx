@@ -23,8 +23,19 @@
 // staff workspace) in place of "Your workspace"; the caller decides it from
 // the server's account standing (siteSessionOf). The staff workspace decides
 // its own access, as every destination does.
+//
+// DEV-001 release 6 (pass 18b; the owner's direction): where the caller read
+// the signed-in account (the public pages' shell), Account and Sign out give
+// way to the account avatar menu and the bell's popover; elsewhere the
+// header is as before.
 
 import type { ReactNode } from "react";
+import {
+  AppLink,
+  FormSubmit,
+  ShellFrame,
+  WorkspaceShellProvider,
+} from "./app-link.tsx";
 
 export type SiteSession = "anonymous" | "authenticated" | "staff";
 
@@ -84,13 +95,29 @@ type SiteHeaderProps = {
   readonly session: SiteSession;
   // The caller's sign-out server action, offered when signed in.
   readonly signOut?: () => Promise<void>;
+  // DEV-001 release 6 (pass 17b2; Main.dc.html's signed-in client header):
+  // an area's own account controls in place of the signed-in defaults
+  // (the client layout's shell: My consultations with its pending count,
+  // the notification bell, the account avatar and sign-out).
+  readonly controls?: ReactNode;
+  // DEV-001 release 6 (pass 18b; the owner's direction): the signed-in
+  // account's avatar menu (src/presentation/account-menu.tsx, in place of
+  // Account and Sign out) and its bell, when the caller read them.
+  readonly account?: ReactNode;
+  readonly bell?: ReactNode;
 };
 
-export function SiteHeader({ session, signOut }: SiteHeaderProps) {
+export function SiteHeader({
+  session,
+  signOut,
+  controls,
+  account = null,
+  bell = null,
+}: SiteHeaderProps) {
   return (
     <header className="rz-site-header" data-rz="site.header">
       <div className="wrap nav">
-        <a
+        <AppLink
           className="brand"
           data-rz="site.header.brand"
           href="/"
@@ -98,58 +125,69 @@ export function SiteHeader({ session, signOut }: SiteHeaderProps) {
         >
           <BrandMark />
           rosuno
-        </a>
+        </AppLink>
         <nav className="nlinks" data-rz="site.header.nav" aria-label="Primary">
           {SITE_NAVIGATION.map((entry) => (
-            <a key={entry.href} href={entry.href}>
+            <AppLink key={entry.href} href={entry.href}>
               {entry.label}
-            </a>
+            </AppLink>
           ))}
         </nav>
         <div className="row l-mlauto-g4">
           {session === "anonymous" ? (
             <>
-              <a className="btn btn-quiet btn-sm" href="/for-attorneys">
+              <AppLink className="btn btn-quiet btn-sm" href="/for-attorneys">
                 For attorneys
-              </a>
+              </AppLink>
               {/* DEV-001 release 5 (pass 16e; hosted E2E O1): "Sign in", as
                   the sign-in page and every other link to it say. */}
-              <a className="btn btn-quiet btn-sm" href="/sign-in">
+              <AppLink className="btn btn-quiet btn-sm" href="/sign-in">
                 Sign in
-              </a>
-              <a className="btn btn-ink btn-sm l-ml6" href="/sign-up">
+              </AppLink>
+              <AppLink className="btn btn-ink btn-sm l-ml6" href="/sign-up">
                 Sign up
-              </a>
+              </AppLink>
             </>
+          ) : controls !== undefined ? (
+            controls
           ) : (
             <>
               {session === "staff" ? (
-                <a className="btn btn-quiet btn-sm" href="/staff">
+                <AppLink className="btn btn-quiet btn-sm" href="/staff">
                   Admin
-                </a>
+                </AppLink>
               ) : (
-                <a className="btn btn-quiet btn-sm" href="/workspace">
+                <AppLink className="btn btn-quiet btn-sm" href="/workspace">
                   Your workspace
-                </a>
+                </AppLink>
               )}
-              {/* DEV-001 (hosted E2E D13): where a signed-in area draws its
-                  account strip, the strip's Account and Sign out are the
-                  only ones shown (rz-hdr-acct, product.css). */}
-              <a
-                className="btn btn-quiet btn-sm rz-hdr-acct"
-                href="/account"
-                aria-label="Your account"
-              >
-                Account
-              </a>
-              {signOut === undefined ? null : (
-                <span className="rz-hdr-acct">
-                  <form action={signOut}>
-                    <button className="btn btn-quiet btn-sm" type="submit">
-                      Sign out
-                    </button>
-                  </form>
+              {account !== null ? (
+                <span className="row l-g4 rz-hdr-acct">
+                  {bell}
+                  {account}
                 </span>
+              ) : (
+                <>
+                  {/* DEV-001 (hosted E2E D13): where a signed-in area draws
+                      its account strip, the strip's Account and Sign out are
+                      the only ones shown (rz-hdr-acct, product.css). */}
+                  <AppLink
+                    className="btn btn-quiet btn-sm rz-hdr-acct"
+                    href="/account"
+                    aria-label="Your account"
+                  >
+                    Account
+                  </AppLink>
+                  {signOut === undefined ? null : (
+                    <span className="rz-hdr-acct">
+                      <form action={signOut}>
+                        <FormSubmit className="btn btn-quiet btn-sm">
+                          Sign out
+                        </FormSubmit>
+                      </form>
+                    </span>
+                  )}
+                </>
               )}
             </>
           )}
@@ -165,10 +203,10 @@ export function SiteFooter() {
       <div className="wrap">
         <div className="l-dgrid-cols4fr-2fr-2fr-2fr-2fr-g40">
           <div className="stack l-g14">
-            <a className="brand" data-rz="site.footer.brand" href="/">
+            <AppLink className="brand" data-rz="site.footer.brand" href="/">
               <BrandMark />
               rosuno
-            </a>
+            </AppLink>
             <p className="sm muted l-mw320">
               Talk to an attorney by video or audio — now, or at a time that
               suits you.{" "}
@@ -184,25 +222,25 @@ export function SiteFooter() {
             >
               <span className="sm l-fw600">{column.heading}</span>
               {column.links.map((link) => (
-                <a
+                <AppLink
                   className="sm link l-fw400-cmuted"
                   key={`${column.heading}-${link.href}`}
                   href={link.href}
                 >
                   {link.label}
-                </a>
+                </AppLink>
               ))}
             </nav>
           ))}
         </div>
         <div className="row between l-mt48-pt22-bt1-solid-line-g24">
           <span className="xs subtle">© Rosuno</span>
-          <a className="xs subtle link l-fw400" href="/disclosures">
+          <AppLink className="xs subtle link l-fw400" href="/disclosures">
             Legal and regulatory disclosures{" "}
             <span className="ph">
               [jurisdiction disclosures — counsel’s text]
             </span>
-          </a>
+          </AppLink>
         </div>
       </div>
     </footer>
@@ -213,16 +251,65 @@ type SitePageProps = SiteHeaderProps & {
   readonly children: ReactNode;
 };
 
-// The public page frame: the design root, the header, the page's own
-// sections, and the footer.
-export function SitePage({ session, signOut, children }: SitePageProps) {
+// DEV-001 release 6 (pass 17a): the design root around the header, the
+// page's own sections and the footer.
+export function SiteFrame({ children }: { readonly children: ReactNode }) {
   return (
     <div className="rz rz-site">
-      <div className="app-scroll">
-        <SiteHeader session={session} signOut={signOut} />
+      <div className="app-scroll">{children}</div>
+    </div>
+  );
+}
+
+// DEV-001 release 6 (pass 17b2; the owner's directive: workspace shells stay
+// in place between views): the public pages' persistent shell, drawn once by
+// the public route group's layout (app/(public)/layout.tsx) with the session
+// the trusted session source answered: the design root, the header and the
+// footer stay mounted while the visitor moves between public pages, and each
+// page draws only its own sections (SitePage inside it). Presentation only:
+// every page still reads and decides everything of its own on the server.
+export function PublicShell({
+  session,
+  signOut,
+  account = null,
+  bell = null,
+  children,
+}: SitePageProps) {
+  return (
+    <WorkspaceShellProvider shell="site">
+      <SiteFrame>
+        <SiteHeader
+          session={session}
+          signOut={signOut}
+          account={account}
+          bell={bell}
+        />
         {children}
         <SiteFooter />
-      </div>
-    </div>
+      </SiteFrame>
+    </WorkspaceShellProvider>
+  );
+}
+
+// The public page frame: the design root, the header, the page's own
+// sections, and the footer. DEV-001 release 6 (pass 17a): inside the client
+// layout's shell, which keeps the header and footer in place across the
+// client's pages, a page draws only its own sections (ShellFrame); anywhere
+// else the whole frame, as before. DEV-001 release 6 (pass 17b2): and inside
+// the public pages' shell (PublicShell) alike.
+export function SitePage({ session, signOut, children }: SitePageProps) {
+  return (
+    <ShellFrame
+      shell="site"
+      frame={
+        <SiteFrame>
+          <SiteHeader session={session} signOut={signOut} />
+          {children}
+          <SiteFooter />
+        </SiteFrame>
+      }
+    >
+      {children}
+    </ShellFrame>
   );
 }

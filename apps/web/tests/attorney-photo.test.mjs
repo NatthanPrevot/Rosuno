@@ -7,6 +7,10 @@
 // adapter's literal calls, and the source contracts of the route, the pages
 // and the portrait. Every account, id, digest and image is synthetic test
 // data.
+//
+// DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+// app/(public) route group (their addresses unchanged); every page path
+// pinned here names its file there, exactly as before.
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -835,7 +839,7 @@ test("AP-7. the adapter calls exactly the photo functions with their named argum
 // ---------------------------------------------------------------------------
 
 test("AP-8. the route answers GET only through the delivery module; the pages show the photo only through the portrait; the upload accepts only PNG, JPEG and WebP and confirms the configured acknowledgment; the staff block decides only a pending photo", () => {
-  const route = read("app/attorneys/[attorney]/photo/[asset]/route.ts");
+  const route = read("app/(public)/attorneys/[attorney]/photo/[asset]/route.ts");
   assert.deepEqual(
     [...codeOf(route).matchAll(/^export (?:async function|const) (\w+)/gm)].map(
       (m) => m[1],
@@ -849,43 +853,65 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
   );
   for (const file of [
     "src/presentation/attorney-card.tsx",
-    "app/attorneys/[attorney]/page.tsx",
+    "app/(public)/attorneys/[attorney]/page.tsx",
+    // DEV-001 release 6 (pass 17b) re-pin: the profile screen the page and
+    // the dialog draw, the dialog itself and the Review's attorney line.
+    "app/(public)/attorneys/[attorney]/profile-screen.tsx",
+    "app/@modal/(.)attorneys/[attorney]/page.tsx",
+    "app/client/requests/new/page.tsx",
     // DEV-001 pass 15c: the shared public profile the page and the editor's
     // preview draw.
     "src/presentation/attorney-profile.tsx",
     "app/attorney/professional/page.tsx",
     "app/attorney/professional/forms.tsx",
+    // DEV-001 release 6 (pass 18a): the profile studio (its chosen photo is
+    // a canvas, never an image URL).
+    "app/attorney/professional/profile-studio.tsx",
     // DEV-001 release 4 (pass 15a): the staff record is drawn by
     // record.tsx (the queue's record panel and the record's own page).
     "app/staff/verification/record.tsx",
-    "app/find-an-attorney/page.tsx",
+    "app/(public)/find-an-attorney/page.tsx",
   ]) {
     const code = codeOf(read(file));
     assert.doesNotMatch(code, /<img\b|style=\{|dangerouslySetInnerHTML/, file);
   }
   // DEV-001 pass 15c: the public profile page draws the photo through the
-  // shared profile, which draws it only through the portrait.
+  // shared profile, which draws it only through the portrait (DEV-001
+  // release 6, pass 17b re-pin: through the profile screen the page and the
+  // dialog share; the Review's attorney line through the portrait).
   assert.match(
-    codeOf(read("app/attorneys/[attorney]/page.tsx")),
+    codeOf(read("app/(public)/attorneys/[attorney]/profile-screen.tsx")),
     /<AttorneyProfile\b[\s\S]*photoUrl: photos\.get\(attorney\) \?\? null,/,
+  );
+  assert.match(
+    codeOf(read("app/client/requests/new/page.tsx")),
+    /<AttorneyPortrait name=\{name\} photoUrl=\{photoUrl\} \/>/,
   );
   for (const file of [
     "src/presentation/attorney-card.tsx",
     "src/presentation/attorney-profile.tsx",
-    // DEV-001 release 5 (pass 16b): the attorney's own photo panel moved to
-    // the professional forms module, shared by the Public profile page and
-    // the applicant workspace's "Prepare your profile".
-    "app/attorney/professional/forms.tsx",
+    // DEV-001 release 6 (pass 18a) re-pin: the attorney's own photo is the
+    // profile studio's, shared by the Public profile and About you.
+    "app/attorney/professional/profile-studio.tsx",
     // DEV-001 release 4 (pass 15a): the staff record is drawn by
     // record.tsx (the queue's record panel and the record's own page).
     "app/staff/verification/record.tsx",
   ]) {
     assert.match(codeOf(read(file)), /<AttorneyPortrait\b/, file);
   }
-  // One public photo read per page of results.
+  // One public photo read per page of results (DEV-001 release 6, pass 17b
+  // re-pin: the profile's read is the profile screen's, which the page and
+  // the dialog share; the Review reads the one attorney's photo once in each
+  // of its two forms).
+  assert.equal(
+    codeOf(read("app/client/requests/new/page.tsx")).match(
+      /resolvePublicPhotoPaths\(/g,
+    ).length,
+    2,
+  );
   for (const file of [
-    "app/attorneys/[attorney]/page.tsx",
-    "app/find-an-attorney/page.tsx",
+    "app/(public)/attorneys/[attorney]/profile-screen.tsx",
+    "app/(public)/find-an-attorney/page.tsx",
   ]) {
     assert.equal(
       codeOf(read(file)).match(/resolvePublicPhotoPaths\(/g).length,
@@ -893,12 +919,31 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
       file,
     );
   }
-  const forms = codeOf(read("app/attorney/professional/forms.tsx"));
-  assert.ok(forms.includes('accept="image/png,image/jpeg,image/webp"'));
+  // DEV-001 release 6 (pass 18a) re-pin: the upload is the profile studio's
+  // (About you and the Public profile): PNG, JPEG and WebP only, checked
+  // before anything is sent, the configured acknowledgment confirmed (never
+  // an unresolved placeholder as consent), and the photo sent only through
+  // the existing upload action.
+  const studio = codeOf(read("app/attorney/professional/profile-studio.tsx"));
+  assert.ok(studio.includes('accept="image/png,image/jpeg,image/webp"'));
   assert.ok(
-    forms.includes(
-      '<Choice\n            type="checkbox"\n            name="acknowledged"\n            value="yes"\n            required\n            label={acknowledgment}\n          />',
+    studio.includes(
+      'const PHOTO_TYPES = ["image/png", "image/jpeg", "image/webp"];',
     ),
+  );
+  assert.ok(
+    studio.includes(
+      "const acknowledgmentText = ready?.configuration.acknowledgmentText ?? null;",
+    ),
+  );
+  assert.ok(
+    studio.includes(
+      "if (uploadBlocked || (acknowledgmentText !== null && !acknowledged)) {",
+    ),
+  );
+  assert.ok(studio.includes('form.set("acknowledged", "yes");'));
+  assert.ok(
+    studio.includes("const result = await uploadPhoto(INITIAL_PHOTO, form);"),
   );
   const professional = codeOf(read("app/attorney/professional/page.tsx"));
   assert.ok(
@@ -906,20 +951,22 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
       "resolveOwnPhoto(ATTORNEY_PHOTO_SOURCES, view.attorneyId)",
     ),
   );
-  // DEV-001 release 5 (pass 16b): through the shared photo panel, on the
-  // Public profile page and in the applicant workspace.
-  assert.ok(
-    forms.includes("acknowledgment={photo.configuration.acknowledgmentText}"),
-  );
-  assert.ok(professional.includes("<PhotoPanel\n"));
+  // Through the studio, on the Public profile page and in About you; the
+  // applicant workspace reads the photo for its checklist.
+  assert.equal(professional.match(/<ProfileStudio\n/g)?.length, 2);
   assert.ok(
     codeOf(read("app/attorney/application/page.tsx")).includes(
-      "<PhotoPanel name={ready.details.displayName} photo={photo} />",
+      "resolveOwnPhoto(ATTORNEY_PHOTO_SOURCES, setup.attorneyId)",
     ),
   );
   const staff = codeOf(read("app/staff/verification/record.tsx"));
   assert.ok(staff.includes('photo.photo.state === "pending_review" ? ('));
-  assert.equal(staff.match(/<PhotoReviewForm\b/g).length, 2);
+  // DEV-001 (pass 18f): one review form, Approve and Reject in one group
+  // (each submit sends its own decision).
+  assert.equal(staff.match(/<PhotoReviewForm\b/g).length, 1);
+  const photoForms = codeOf(read("app/staff/verification/forms.tsx"));
+  assert.ok(photoForms.includes('name="decision"\n            value="publish"'));
+  assert.ok(photoForms.includes('name="decision"\n            value="reject"'));
   // The application module is provider-neutral.
   for (const specifier of importsOf(
     read("src/application/attorney-photo.ts"),

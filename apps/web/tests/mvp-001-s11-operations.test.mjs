@@ -96,6 +96,7 @@ import {
 } from "./configuration-fixtures.mjs";
 // DEV-001 pass 7: each page names its own route to the step-up gate.
 import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -234,6 +235,19 @@ function operationsSources(grants, answers = {}) {
 const SIGN_IN_BACK =
   /href=(?:"\/sign-in\?continuation=%2F[A-Za-z0-9%-]+"|\{`\/sign-in\?continuation=%2F[A-Za-z0-9%-]+\$\{encodeURIComponent\(\w+\)\}`\}|\{signInPathTo\("\/[a-z/-]+"\)\})/;
 
+// DEV-001 release 6 (pass 17c1; DEC-20261201-MFA-ACTIVATION): the attorney
+// action files whose gate call names the single-factor scope.
+const SINGLE_FACTOR_ACTION_CALLS = Object.freeze({
+  "app/attorney/professional/actions.ts":
+    'stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE)',
+  "app/attorney/practice-areas/actions.ts":
+    'stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE)',
+  "app/attorney/offers/actions.ts":
+    'stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE)',
+  "app/attorney/schedule/actions.ts":
+    'stepUpRefusal("attorney", scope ?? undefined)',
+});
+
 test("S11B-1 (MBS section 18.6) every page and server action under app/client, app/attorney and app/staff is enumerated from the file system and is behind its gate: pages are server pages rendered per request and unindexed; client and attorney pages send a signed-out caller to sign-in and refuse a wrong principal; every attorney and staff page asks the step-up gate first and every staff page refuses through the fixed refusal page or its own denied state; every attorney and staff action asks the step-up gate before anything; every client action hands the request's trusted sources to a use case that re-verifies the client; so a new unprotected surface fails this test", () => {
   const pages = [
     ...filesIn("app/client/"),
@@ -341,9 +355,15 @@ test("S11B-1 (MBS section 18.6) every page and server action under app/client, a
       continue;
     } else {
       const kind = file.startsWith("app/staff/") ? "staff" : "attorney";
+      // DEV-001 release 6 (pass 17c1; DEC-20261201-MFA-ACTIVATION) re-pin:
+      // exactly the application, practice-area, fee and schedule actions
+      // name the single-factor scope (a never-enrolled attorney account's
+      // own application and account preparation; the schedule's Talk Now
+      // switch passes none); every other action asks the gate as before.
+      const call = SINGLE_FACTOR_ACTION_CALLS[file] ?? `stepUpRefusal("${kind}")`;
       assert.ok(
         code.includes(
-          `  const refusal = await stepUpRefusal("${kind}");\n  if (refusal !== null) {\n    return refusal;\n  }\n`,
+          `  const refusal = await ${call};\n  if (refusal !== null) {\n    return refusal;\n  }\n`,
         ),
         file,
       );
@@ -443,14 +463,22 @@ test("S11B-2 the new staff pages read only their own sources (the operations ada
     1,
   );
   // The audit and finance filter forms submit by GET to their own page.
+  // DEV-001 release 6 (pass 17a) re-pin: through the shared GET form
+  // (AppForm, next/form), which never takes a method.
   assert.match(
     read("app/staff/audit/page.tsx"),
-    /<form method="get" action="\/staff\/audit">/,
+    /<AppForm action="\/staff\/audit">/,
   );
   assert.match(
     read("app/staff/finance/summary/page.tsx"),
-    /<form method="get" action="\/staff\/finance\/summary">/,
+    /<AppForm action="\/staff\/finance\/summary">/,
   );
+  for (const page of [
+    "app/staff/audit/page.tsx",
+    "app/staff/finance/summary/page.tsx",
+  ]) {
+    assert.doesNotMatch(read(page), /<form\b|method=/, page);
+  }
   // System health says hosted checks are not part of it.
   assert.match(read("app/staff/system-health/page.tsx"), /HOSTED_CHECKS_NOTE/);
 });
@@ -1754,6 +1782,9 @@ const renderDirectory = mkdtempSync(join(tmpdir(), "rosuno-s11-forms-"));
 after(() => rmSync(renderDirectory, { recursive: true, force: true }));
 const renderTarget = (name) => pathToFileURL(join(renderDirectory, name)).href;
 const renderBuilt = new Map();
+// DEV-001 release 6 (pass 17a): the first-party link, linked to the
+// stand-ins of next/link and next/navigation (./app-link-fixture.mjs).
+renderBuilt.set("src/presentation/app-link.tsx", writeAppLink(renderDirectory));
 
 function buildForRender(path) {
   if (renderBuilt.has(path)) {
@@ -1976,10 +2007,14 @@ test("S11B-19 (correction pass A1, A4 and A7) rendered: the review item list's p
       /\{!cancellable \? null : confirmingAt === (?:state|cancelState) \? \(\s+<form action=\{(?:action|cancelAction)\}>[\s\S]*?\{CANCEL_CONFIRM_LABEL\}[\s\S]*?<\/form>\s+\) : \(/,
       file,
     );
+    // DEV-001 release 6 (pass 17a) re-pin: each submit is the shared
+    // server-action submit button (always type="submit"), and no other
+    // button submits.
     assert.equal(
-      panelCode.match(/type="submit"/g).length,
+      panelCode.match(/<SubmitButton\b/g).length,
       exported === "CancelPanel" ? 1 : 2,
       file,
     );
+    assert.equal(panelCode.match(/type="submit"/g), null, file);
   }
 });

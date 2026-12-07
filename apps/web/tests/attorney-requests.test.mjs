@@ -912,7 +912,14 @@ test("S8-APP-7. the attorney request routes are exactly the gated queue, the gat
   for (const call of [
     "return gated(() =>\n    acceptAttorneyRequest(ATTORNEY_REQUEST_SOURCES, formData).then((state) =>\n      refreshed(formData, state),\n    ),\n  );",
     "return gated(() =>\n    declineAttorneyRequest(ATTORNEY_REQUEST_SOURCES, formData).then((state) =>\n      refreshed(formData, state),\n    ),\n  );",
-    "return gated(() =>\n    resolveIncomingRequests(ATTORNEY_REQUEST_SOURCES, watching),\n  );",
+    // DEV-001 release 6 (pass 17a) re-pin: the presence's one call per tick
+    // through the same gate: the incoming-requests use case on every call,
+    // the heartbeat and the listing status only when asked for (strictly
+    // true), each through its own use case and production sources; the
+    // browser names nothing else.
+    "export async function presenceTick(\n  ask: unknown,\n): Promise<PresenceAnswer | Refusal> {\n  return gated(() => presenceAnswerOf(ask));\n}",
+    "const [incoming, heartbeat, listing] = await Promise.all([\n    resolveIncomingRequests(ATTORNEY_REQUEST_SOURCES, watching),\n    fields.heartbeat === true\n      ? observeScheduleSession(ATTORNEY_SCHEDULE_SOURCES)\n      : null,\n    fields.listing === true\n      ? resolveListingStatus(ATTORNEY_PROFESSIONAL_SOURCES)\n      : null,\n  ]);",
+    'const watching = typeof fields.watching === "string" ? fields.watching : null;',
     'revalidatePath("/attorney/requests");',
     'revalidatePath("/attorney/dashboard");',
     'revalidatePath("/attorney/consultations");',

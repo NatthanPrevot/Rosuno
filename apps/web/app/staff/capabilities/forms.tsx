@@ -27,6 +27,7 @@ import {
   DialogDismissal,
   SelectField,
   Stack,
+  SubmitButton,
   Text,
 } from "../../../src/presentation/design-system.tsx";
 import { keepEntries } from "../../../src/presentation/form-entries.ts";
@@ -94,9 +95,9 @@ export function GrantCapabilityForm({
           errors={errorsOf(state, "expires_at")}
         />
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             Grant permission
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -137,9 +138,9 @@ export function RevokeCapabilityForm({
               </Text>
             </DialogBody>
             <DialogActions>
-              <Button variant="primary" type="submit" disabled={pending}>
+              <SubmitButton variant="primary" disabled={pending}>
                 Revoke permission
-              </Button>
+              </SubmitButton>
             </DialogActions>
             <DialogDismissal>
               <Button variant="tertiary" onClick={() => setConfirming(false)}>

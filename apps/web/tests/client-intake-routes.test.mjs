@@ -11,15 +11,20 @@ import {
   outcomeMessage,
   SUGGESTION_NOTE,
 } from "../src/presentation/client-intake-labels.ts";
+import { withoutLoadingBoundaries } from "./loading-boundaries.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (file) => readFileSync(new URL(file, appRoot), "utf8");
 
+// DEV-001 release 6 (pass 17a): without the workspaces' loading boundaries,
+// each checked against its one template (./loading-boundaries.mjs).
 function filesIn(directory) {
-  return readdirSync(new URL(directory, appRoot), { recursive: true })
-    .map((file) => `${directory}${file.replaceAll("\\", "/")}`)
-    .filter((file) => statSync(new URL(file, appRoot)).isFile())
-    .sort();
+  return withoutLoadingBoundaries(
+    readdirSync(new URL(directory, appRoot), { recursive: true })
+      .map((file) => `${directory}${file.replaceAll("\\", "/")}`)
+      .filter((file) => statSync(new URL(file, appRoot)).isFile())
+      .sort(),
+  );
 }
 
 function importsOf(source) {
@@ -185,7 +190,14 @@ test("2. pages decide access on the server for every request through the client 
       "const continuation = intakeContinuationOf(await searchParams);",
     ),
   );
-  assert.equal(workspace.match(/\bsearchParams\b/g).length, 4);
+  // DEV-001 release 6 (pass 17b2) re-pin: and the booking panel's exact
+  // choice carried with that selection, handed whole to its own check.
+  assert.ok(
+    workspace.includes(
+      "const choice = intakeChoiceOf(await searchParams) ?? NO_BOOKING_CHOICE;",
+    ),
+  );
+  assert.equal(workspace.match(/\bsearchParams\b/g).length, 5);
   assert.doesNotMatch(workspace, /\bheaders\s*\(|\bcookies\s*\(|\bparams\b/);
   assert.ok(
     workspace.indexOf("await connection();") <

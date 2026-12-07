@@ -23,10 +23,10 @@ import {
 } from "../../../src/presentation/completion-labels.ts";
 import {
   Alert,
-  Button,
   Cluster,
   SelectField,
   Stack,
+  SubmitButton,
   TextAreaField,
 } from "../../../src/presentation/design-system.tsx";
 import { submitReviewAction } from "./actions.ts";
@@ -85,9 +85,9 @@ export function ReviewForm({
               maxLength={MAX_REVIEW_TEXT}
             />
             <Cluster>
-              <Button variant="primary" type="submit" disabled={pending}>
+              <SubmitButton variant="primary" disabled={pending}>
                 Submit the review
-              </Button>
+              </SubmitButton>
             </Cluster>
           </Stack>
         </form>

@@ -15,11 +15,11 @@ import { useState } from "react";
 import { NameWithCode } from "../../../src/presentation/code-name-fields.tsx";
 import {
   Alert,
-  Button,
   Choice,
   Cluster,
   FieldGroup,
   Stack,
+  SubmitButton,
   TextAreaField,
   TextField,
 } from "../../../src/presentation/design-system.tsx";
@@ -94,9 +94,9 @@ export function DefineGateForm({
           errors={errorsOf(state, "description")}
         />
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             Define launch gate
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -150,9 +150,9 @@ export function EvaluationForm({ gate }: { readonly gate: string }) {
           errors={errorsOf(state, "evidence_reference")}
         />
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             Record evaluation
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -263,9 +263,9 @@ export function GrantLaunchForm({
           errors={errorsOf(state, "reason")}
         />
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             Grant launch authorization
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -295,9 +295,9 @@ export function RevokeLaunchForm({
           errors={errorsOf(state, "reason")}
         />
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             Revoke launch authorization
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>

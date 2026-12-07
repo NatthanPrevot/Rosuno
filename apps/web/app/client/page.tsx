@@ -74,7 +74,7 @@ import {
   modalityText,
   PATH_LABELS,
 } from "../../src/presentation/consultation-labels.ts";
-import { Alert } from "../../src/presentation/design-system.tsx";
+import { Alert, AppLink } from "../../src/presentation/design-system.tsx";
 import { LiveRefresh } from "../../src/presentation/live-refresh.tsx";
 import { LocalTime } from "../../src/presentation/local-time.tsx";
 import { SitePage } from "../../src/presentation/site-chrome.tsx";
@@ -153,12 +153,12 @@ function NextConsultation({
       </div>
       <div className="cx-next-act">
         {joinNow ? (
-          <a
+          <AppLink
             className="btn btn-ink"
             href={`/client/consultations/${entry.id}#room`}
           >
             Join
-          </a>
+          </AppLink>
         ) : (
           <>
             {/* DEV-001 pass 3 (N-C5): Join is offered once the room opens;
@@ -179,12 +179,12 @@ function NextConsultation({
                 </span>
               </>
             )}
-            <a
+            <AppLink
               className="btn btn-line btn-sm"
               href={`/client/consultations/${entry.id}`}
             >
               View details
-            </a>
+            </AppLink>
           </>
         )}
       </div>
@@ -208,14 +208,14 @@ function ActivityItem({ entry }: { readonly entry: CenterEntry }) {
       {entry.linkPath === null ? (
         <span className="cx-abtn">{text}</span>
       ) : (
-        <a className="cx-abtn" href={entry.linkPath}>
+        <AppLink className="cx-abtn" href={entry.linkPath}>
           {text}
-        </a>
+        </AppLink>
       )}
       {entry.type === "review_available" ? (
-        <a className="btn btn-line btn-sm" href="/client/reviews">
+        <AppLink className="btn btn-line btn-sm" href="/client/reviews">
           Leave a review
-        </a>
+        </AppLink>
       ) : null}
     </div>
   );
@@ -231,9 +231,12 @@ export default async function ClientWorkspacePage() {
       <SitePage session={shell.session} signOut={signOut}>
         <ClientGate heading="Sign in to continue">
           <p className="sm muted">Sign in to see your account.</p>
-          <a className="btn btn-ink" href="/sign-in?continuation=%2Fclient">
+          <AppLink
+            className="btn btn-ink"
+            href="/sign-in?continuation=%2Fclient"
+          >
             Sign in
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );
@@ -249,9 +252,9 @@ export default async function ClientWorkspacePage() {
           >
             The client workspace is available to signed-in client accounts.
           </Alert>
-          <a className="cx-link" href="/">
+          <AppLink className="cx-link" href="/">
             Return to the home page
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );
@@ -356,12 +359,12 @@ export default async function ClientWorkspacePage() {
                   You choose who to contact.
                 </p>
                 <div className="row l-g10-mt20-fwrwrap">
-                  <a className="btn btn-ink" href="/client/intakes">
+                  <AppLink className="btn btn-ink" href="/client/intakes">
                     Help me find an attorney
-                  </a>
-                  <a className="btn btn-line" href="/find-an-attorney">
+                  </AppLink>
+                  <AppLink className="btn btn-line" href="/find-an-attorney">
                     Browse attorneys
-                  </a>
+                  </AppLink>
                 </div>
               </div>
               <ol className="cx-steps" aria-label="How a consultation works">
@@ -394,9 +397,9 @@ export default async function ClientWorkspacePage() {
                   When an attorney accepts a request, it appears here.
                 </p>
               </div>
-              <a className="btn btn-ink" href="/find-an-attorney">
+              <AppLink className="btn btn-ink" href="/find-an-attorney">
                 Find an attorney
-              </a>
+              </AppLink>
             </section>
           )}
           {firstVisit ? null : (
@@ -407,9 +410,12 @@ export default async function ClientWorkspacePage() {
                   <h2 className="cx-ct2" id="cx-act-h">
                     Recent activity
                   </h2>
-                  <a className="cx-link" href="/client/consultations?show=past">
+                  <AppLink
+                    className="cx-link"
+                    href="/client/consultations?show=past"
+                  >
                     Past consultations
-                  </a>
+                  </AppLink>
                 </div>
                 {center.status !== "ready" ? (
                   <p className="cx-once">{SECTION_UNAVAILABLE}</p>
@@ -427,22 +433,22 @@ export default async function ClientWorkspacePage() {
           )}
         </div>
         <nav className="rz-cx-links" aria-label="More in your account">
-          <a className="cx-link" href="/client/messages">
+          <AppLink className="cx-link" href="/client/messages">
             Messages
-          </a>
+          </AppLink>
           {/* DEV-001 pass 9 (PASS3 REC-5): the documents across them. */}
-          <a className="cx-link" href="/client/documents">
+          <AppLink className="cx-link" href="/client/documents">
             Documents
-          </a>
-          <a className="cx-link" href="/client/reviews">
+          </AppLink>
+          <AppLink className="cx-link" href="/client/reviews">
             Your reviews
-          </a>
-          <a className="cx-link" href="/client/notifications">
+          </AppLink>
+          <AppLink className="cx-link" href="/client/notifications">
             All notifications
-          </a>
-          <a className="cx-link" href="/client/privacy">
+          </AppLink>
+          <AppLink className="cx-link" href="/client/privacy">
             Privacy & data
-          </a>
+          </AppLink>
         </nav>
       </ClientAccount>
     </SitePage>

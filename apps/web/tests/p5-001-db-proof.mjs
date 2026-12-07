@@ -420,6 +420,31 @@ function one(statement) {
   return sql(statement);
 }
 
+// DEV-001 release 6, pass 18c re-pin: the reference catalog the later
+// registered migration 20261216010000 inserts (the 50 states and the
+// District of Columbia, unsupported, and the practice-area library), read
+// from the migration itself so the proofs below admit exactly those rows
+// // DEV-001
+function referenceCatalog() {
+  const text = fs.readFileSync(
+    path.join(MIGRATIONS, "20261216010000_dev_001_reference_catalogs.sql"),
+    "utf8",
+  );
+  const block = (start) => text.slice(text.indexOf(start)).split(") as v (")[0];
+  return {
+    jurisdictions: [
+      ...block("insert into public.jurisdictions").matchAll(
+        /\('([A-Z]{2})', '[^']+', '(?:State|District)'\)/g,
+      ),
+    ].map((m) => m[1]),
+    practiceAreas: [
+      ...block("insert into public.practice_areas").matchAll(
+        /\('([a-z_]+)', '(?:[^']|'')+'\)/g,
+      ),
+    ].map((m) => m[1]),
+  };
+}
+
 const FIXTURE = `
 create role anon nologin noinherit;
 create role authenticated nologin noinherit;
@@ -588,10 +613,31 @@ function applyMigrations() {
   report.migrations.p5_001 = { file: files[15][0], sha256: files[15][1] };
   report.migrations.later_registered = files.slice(16).map(([file]) => file);
   sql(FIXTURE, "postgres");
-  for (const [file] of files) {
+  // DEV-001 (release 6 pass 18d): 20261217020000 offers a client only the
+  // jurisdictions open for booking (proven in
+  // dev-001-release6-pass18d-db-proof.mjs), and nobody is listed in this
+  // proof's world; that migration and every later one are applied after
+  // this proof's own checks (applyLaterMigrations), each still applied
+  // unmodified and required to succeed.
+  const cut = files.findIndex(([file]) => file === OPEN_CHOICES_MIGRATION);
+  assert.ok(cut > 15, "the open choices migration follows P5-001");
+  for (const [file] of files.slice(0, cut)) {
     applyFile(DB, file);
   }
-  report.migrations.applied = files.map(([file]) => file);
+  laterMigrations = files.slice(cut);
+  report.migrations.applied = files.slice(0, cut).map(([file]) => file);
+}
+
+// DEV-001 (release 6 pass 18d): see applyMigrations.
+const OPEN_CHOICES_MIGRATION =
+  "20261217020000_dev_001_open_marketplace_choices.sql";
+let laterMigrations = [];
+
+function applyLaterMigrations() {
+  for (const [file] of laterMigrations) {
+    applyFile(DB, file);
+    report.migrations.applied.push(file);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1057,6 +1103,10 @@ async function privilegeChecks() {
           "manage_site_appearance",
           "manage_staff_capabilities",
           "moderate_reviews",
+          // DEV-001 release 6, pass 18c re-pin: and exactly the one code of
+          // the later registered authenticator reset migration
+          // (20261216030000; granted to nobody) // DEV-001
+          "reset_attorney_authenticator",
           "view_audit_events",
           "view_operations",
           "view_referral_operations",
@@ -1067,9 +1117,35 @@ async function privilegeChecks() {
         "intake_revisions",
         "capability_grants",
         "intakes",
-        "jurisdictions",
-        "practice_areas",
         "audit_events",
+      ]) {
+        assert.equal(count(table), 0, `${table} is empty after migration`);
+      }
+      // DEV-001 release 6, pass 18c re-pin: the jurisdictions and practice
+      // areas hold exactly the reference catalog (every jurisdiction
+      // unsupported, no authorisation or policy) // DEV-001
+      const catalog = referenceCatalog();
+      assert.equal(catalog.jurisdictions.length, 51);
+      assert.equal(catalog.practiceAreas.length, 45);
+      assert.equal(
+        one(
+          "select string_agg(code || ':' || lifecycle_state, ',' order by code collate \"C\") from public.jurisdictions;",
+        ),
+        [...catalog.jurisdictions]
+          .sort()
+          .map((code) => `${code}:unsupported`)
+          .join(","),
+      );
+      assert.equal(
+        one(
+          "select string_agg(code, ',' order by code collate \"C\") from public.practice_areas;",
+        ),
+        [...catalog.practiceAreas].sort().join(","),
+      );
+      for (const table of [
+        "practice_area_authorisations",
+        "policy_versions",
+        "jurisdiction_regulatory_modes",
       ]) {
         assert.equal(count(table), 0, `${table} is empty after migration`);
       }
@@ -2235,9 +2311,22 @@ async function validationChecks() {
         owner.principal.auth,
         "client_intake_jurisdictions",
       );
+      // DEV-001 release 6, pass 18c re-pin: and exactly the reference
+      // catalog's 51 jurisdictions (their codes) // DEV-001
+      const catalogCodes = new Set(referenceCatalog().jurisdictions);
       assert.deepEqual(
-        jurisdictions.map((row) => row.id).sort(),
+        jurisdictions
+          .filter((row) => !catalogCodes.has(row.code))
+          .map((row) => row.id)
+          .sort(),
         [J_A, J_B, J_C, J_HEX].sort(),
+      );
+      assert.deepEqual(
+        jurisdictions
+          .filter((row) => catalogCodes.has(row.code))
+          .map((row) => row.code)
+          .sort(),
+        [...catalogCodes].sort(),
       );
     },
   );
@@ -3132,6 +3221,8 @@ async function main() {
     await rateLimitChecks();
     await atomicityChecks();
     await applicationChecks();
+    // DEV-001 (release 6 pass 18d): see applyMigrations.
+    applyLaterMigrations();
     await reconciliationChecks();
     report.migrations.accepted_verified_after = inventory()
       .slice(0, 15)

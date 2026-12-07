@@ -403,7 +403,9 @@ test("DASH-4. the tasks: one per answered queue whose surface the caller holds, 
     tasks[1].description,
     "2 waiting for the attorney's information",
   );
-  assert.equal(tasks[6].description, "1 disputes");
+  // DEV-001 release 6 (pass 18d) re-pin: one dispute in the singular; the
+  // count is still the database's own // DEV-001
+  assert.equal(tasks[6].description, "1 dispute");
   for (const task of tasks) {
     assertRoute(task.href);
   }

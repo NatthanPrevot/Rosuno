@@ -4,7 +4,8 @@
 // staff and account pages), drawn by each area's layout from the
 // centralized account standing (src/application/workspace-routing.ts): who
 // is signed in (the account's name and email address), which role this area
-// is used as, the account's other workspaces as fixed first-party links, the
+// is used as, and (DEV-001 release 6, pass 18b) the account avatar menu the
+// caller draws: the account's workspaces as fixed first-party links, the
 // account page, and sign-out through the caller's server action.
 //
 // Presentation only: caller-supplied text and fixed first-party links. It
@@ -14,6 +15,14 @@
 // DEV-001 pass 8: the area's layout may hand over the notification bell (an
 // area with a notification center: the client and attorney areas), drawn
 // first among the links.
+
+// DEV-001 release 6 (pass 18b; the owner's direction: an account avatar
+// menu in place of the Account and Sign out buttons): the strip's right side
+// is the bell (where the area has one) and the account avatar menu, which
+// holds the account's name and email address, its workspaces (the area's own
+// first), Account, Notifications and Sign out (the same server action).
+
+import { AppLink } from "./app-link.tsx";
 
 export type AccountStripView = {
   readonly email: string;
@@ -33,11 +42,13 @@ export type AccountStripView = {
 
 export function AccountStrip({
   view,
-  signOut,
+  menu,
   notifications = null,
 }: {
   readonly view: AccountStripView;
-  readonly signOut: () => Promise<void>;
+  // DEV-001 release 6 (pass 18b): the account avatar menu
+  // (src/presentation/account-menu.tsx), with the caller's sign-out.
+  readonly menu: React.ReactNode;
   readonly notifications?: React.ReactNode;
 }) {
   return (
@@ -55,31 +66,15 @@ export function AccountStrip({
           {view.standing === null ? null : view.standingHref === null ? (
             <span className="rz-acct__standing">{view.standing}</span>
           ) : (
-            <a className="rz-acct__standing" href={view.standingHref}>
+            <AppLink className="rz-acct__standing" href={view.standingHref}>
               {view.standing}
-            </a>
+            </AppLink>
           )}
         </p>
-        <nav className="rz-acct__links" aria-label="Your account">
+        <div className="rz-acct__links">
           {notifications}
-          {view.workspaces.map((workspace) => (
-            <a
-              className="rz-acct__link"
-              key={workspace.href}
-              href={workspace.href}
-            >
-              {workspace.label}
-            </a>
-          ))}
-          <a className="rz-acct__link" href="/account">
-            Account
-          </a>
-          <form className="rz-acct__out" action={signOut}>
-            <button className="rz-acct__btn" type="submit">
-              Sign out
-            </button>
-          </form>
-        </nav>
+          {menu}
+        </div>
       </div>
     </div>
   );

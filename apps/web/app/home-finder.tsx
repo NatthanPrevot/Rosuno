@@ -12,6 +12,7 @@
 // attorneys…" while the directory loads (no timer: the navigation itself).
 
 import { useEffect, useId, useMemo, useState } from "react";
+import { AppForm, AppLink } from "../src/presentation/app-link.tsx";
 
 // The finder button's wording for the visitor's progress.
 export function finderLabel(
@@ -208,12 +209,12 @@ export function HomeFinder({ practiceAreas, jurisdictions }: HomeFinderProps) {
   }
 
   return (
-    <form
+    <AppForm
       className="finder l-mt40"
       role="search"
       aria-label="Find an attorney"
       action="/find-an-attorney"
-      method="get"
+      scroll
       onSubmit={(event) => {
         if (ready) {
           setSubmitting(true);
@@ -339,10 +340,10 @@ export function HomeFinder({ practiceAreas, jurisdictions }: HomeFinderProps) {
               <span className="xs subtle">
                 Based on your words only — you decide what fits.
               </span>
-              <a className="link xs l-fs13" href="/client/intakes">
+              <AppLink className="link xs l-fs13" href="/find-an-attorney/help">
                 <CompassIcon />
                 Help me find an attorney
-              </a>
+              </AppLink>
             </div>
           </div>
         ) : null}
@@ -385,10 +386,10 @@ export function HomeFinder({ practiceAreas, jurisdictions }: HomeFinderProps) {
             )}
             <div className="ft">
               <span className="xs subtle">Not sure which one fits?</span>
-              <a className="link xs l-fs13" href="/client/intakes">
+              <AppLink className="link xs l-fs13" href="/find-an-attorney/help">
                 <CompassIcon />
                 Help me find an attorney
-              </a>
+              </AppLink>
             </div>
           </div>
         ) : null}
@@ -486,16 +487,16 @@ export function HomeFinder({ practiceAreas, jurisdictions }: HomeFinderProps) {
           </span>
         )}
         <span className="fsep" aria-hidden="true" />
-        <a className="fopt" href="/client/intakes">
+        <AppLink className="fopt" href="/find-an-attorney/help">
           <CompassIcon />
           Help me find an attorney
-        </a>
+        </AppLink>
         <span className="fsep" aria-hidden="true" />
-        <a className="fopt" href="/find-an-attorney">
+        <AppLink className="fopt" href="/find-an-attorney">
           Browse all attorneys
           <ArrowIcon />
-        </a>
+        </AppLink>
       </div>
-    </form>
+    </AppForm>
   );
 }

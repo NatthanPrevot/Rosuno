@@ -55,6 +55,7 @@ import {
   startLabelOf,
   TIME_STEPS,
 } from "../src/presentation/schedule-labels.ts";
+import { appLinkNavigation, writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -1088,21 +1089,26 @@ test("R4-AV-11. Response hours shows the design's card with its 'Not available y
   }
 });
 
-test("R4-AV-12. the Client preview is the public profile's own booking panel (Schedule) with the attorney's public offers and open times, inert (no address, no fields, Continue shown but not a button); the panel itself is unchanged for clients", async () => {
+// DEV-001 release 6 (pass 17b) re-pin: the profile's booking panel is the
+// reference's client state machine (BookingPanel) with the database's own
+// bookable start times; the Client preview is that same panel, inert.
+test("R4-AV-12. the Client preview is the public profile's own booking panel (Schedule) with the attorney's public offers and open times, inert (no form, no field, Continue shown but not a button); the panel itself posts the choice for clients", async () => {
   const page = codeOf(read("app/attorney/schedule/page.tsx"));
-  assert.ok(page.includes("<ProfileBookingForm"));
+  assert.ok(page.includes("<BookingPanel"));
   const chooser = page.slice(
     page.indexOf("function ClientChooser("),
     page.indexOf("function cellClass("),
   );
-  assert.ok(chooser.includes("fields={[]}"));
-  assert.ok(chooser.includes('path="scheduled"'));
-  assert.ok(chooser.includes("value: optionValueOf(offer),"));
-  assert.ok(chooser.includes("windows={view.profile.windows.map("));
-  assert.ok(/\n\s*preview\n/.test(chooser));
-  // Rendered: no action, no hidden field, no submit button.
+  assert.ok(chooser.includes('continuation={{ kind: "preview" }}'));
+  assert.ok(chooser.includes("talkNow={false}"));
+  assert.ok(chooser.includes("syncAddress={false}"));
+  assert.ok(chooser.includes("offers={offers}"));
+  assert.ok(chooser.includes("nextOpening={view.nextStart}"));
+  assert.ok(chooser.includes('tab: "scheduled",'));
+  // Rendered: no form, no hidden field, no submit button.
   const directory = mkdtempSync(join(tmpdir(), "rosuno-r4-av-"));
   after(() => rmSync(directory, { recursive: true, force: true }));
+  const appLink = writeAppLink(directory);
   const transpile = (path, name) => {
     const output = ts.transpileModule(read(path), {
       fileName: `${name}.tsx`,
@@ -1117,61 +1123,80 @@ test("R4-AV-12. the Client preview is the public profile's own booking panel (Sc
       if (s === "react" || s === "react/jsx-runtime") {
         return `${k}"${import.meta.resolve(s)}"`;
       }
-      if (s === "./slot-calendar.tsx") {
-        return `${k}"${pathToFileURL(join(directory, "slot.mjs")).href}"`;
+      if (s === "next/navigation") {
+        return `${k}"${appLinkNavigation(directory)}"`;
       }
       if (s === "./local-time.tsx") {
         return `${k}"${pathToFileURL(join(directory, "local.mjs")).href}"`;
+      }
+      if (s === "./request-labels.ts") {
+        return `${k}"${new URL("src/presentation/request-labels.ts", appRoot).href}"`;
+      }
+      if (s === "./app-link.tsx") {
+        return `${k}"${appLink}"`;
       }
       throw new Error(`unexpected import ${s}`);
     });
   };
   writeFileSync(
     join(directory, "local.mjs"),
-    'export function zoneAbbreviation() { throw new Error("not on the server"); }',
-  );
-  writeFileSync(
-    join(directory, "slot.mjs"),
-    transpile("src/presentation/slot-calendar.tsx", "slot"),
+    transpile("src/presentation/local-time.tsx", "local"),
   );
   writeFileSync(
     join(directory, "booking.mjs"),
-    transpile("src/presentation/profile-booking.tsx", "booking"),
+    transpile("src/presentation/booking-panel.tsx", "booking"),
   );
-  const { ProfileBookingForm } = await import(
+  const { BookingPanel } = await import(
     pathToFileURL(join(directory, "booking.mjs")).href
   );
   const props = {
-    action: "/find-an-attorney/select",
-    fields: [["attorney", ID(1)]],
-    path: "scheduled",
-    first: "Jordan",
-    options: [
+    name: "Jordan Synthetic",
+    attorneyId: ID(1),
+    jurisdictionId: ID(2),
+    offers: [
       {
-        value: "video-30",
-        length: "30 min",
-        type: "Video",
-        price: "USD 90.00",
+        modality: "video",
+        durationMinutes: 30,
+        listedPriceMinor: 9000,
+        currency: "USD",
       },
     ],
-    windows: [
-      { start: "2026-12-03T14:00:00.000Z", end: "2026-12-03T17:00:00.000Z" },
-    ],
+    lengths: [30, 60],
+    types: ["video", "audio"],
+    talkNow: false,
+    schedule: true,
+    nextOpening: "2026-12-03T14:00:00.000Z",
+    initial: { tab: "scheduled", length: null, type: null, date: null, slot: null },
+    syncAddress: false,
   };
   const preview = renderToStaticMarkup(
-    createElement(ProfileBookingForm, { ...props, fields: [], preview: true }),
+    createElement(BookingPanel, {
+      ...props,
+      continuation: { kind: "preview" },
+    }),
   );
-  assert.doesNotMatch(
-    preview,
-    /<form[^>]* action=|type="hidden"|type="submit"/,
-  );
+  assert.doesNotMatch(preview, /<form\b|type="hidden"|type="submit"/);
   assert.match(
     preview,
     /<span class="btn btn-ink l-minw176" aria-disabled="true">Continue to review<\/span>/,
   );
-  const live = renderToStaticMarkup(createElement(ProfileBookingForm, props));
-  assert.match(live, /<form[^>]* action="\/find-an-attorney\/select"/);
-  assert.match(live, />Continue to review<\/button>/);
+  assert.match(preview, /id="pm-tab-scheduled"/);
+  assert.doesNotMatch(preview, /id="pm-tab-instant"/);
+  assert.match(preview, /\$90/);
+  assert.match(preview, /Not offered/);
+  const live = renderToStaticMarkup(
+    createElement(BookingPanel, {
+      ...props,
+      continuation: {
+        kind: "action",
+        action: async (state) => state,
+        fields: { instant: null, scheduled: [["attorney", ID(1)]] },
+      },
+    }),
+  );
+  assert.match(live, /<form class="rz-bp-continue"/);
+  assert.match(live, /<input type="hidden" name="attorney" value="[^"]+"\/>/);
+  assert.match(live, /type="submit"[^>]*>Continue to review<\/button>/);
 });
 
 test("R4-AV-13. the Calendar: Day, Week, Month and Agenda from its own strictly read view and date (anything else is the week and today, within the read's span), Today, ‹ ›, local 12-hour labels in the schedule's zone, and open hours that open that date's editor from today on", () => {
@@ -1196,7 +1221,8 @@ test("R4-AV-13. the Calendar: Day, Week, Month and Agenda from its own strictly 
   );
   assert.ok(page.includes("href={editorHref(date)}"));
   assert.ok(page.includes("return date < today ? ("));
-  assert.ok(page.includes(">\n          Today\n        </a>"));
+  // DEV-001 release 6 (pass 17a) re-pin: the first-party link.
+  assert.ok(page.includes(">\n          Today\n        </AppLink>"));
   assert.ok(page.includes("label={`Previous ${periodName}`}"));
   assert.ok(page.includes('aria-label="Calendar view"'));
   // Month view: the attorney's own calendar read, a link per day.
@@ -1218,15 +1244,21 @@ test("R4-AV-14. an approved attorney's Public profile keeps the live editor firs
   const approved = profile.slice(
     profile.indexOf('    <AttorneyWorkspace\n      section="profile"'),
   );
-  // DEV-001 release 5 (pass 16b) re-pin: the practice areas (where further
-  // areas are requested) come right after the listing, before the photo.
+  // DEV-001 release 6 (pass 18a) re-pin, equally strict: the profile
+  // studio first (the editor, its preview and the photo in one), then the
+  // practice areas and the records; listing and readiness are the
+  // Overview's activation panel (linked from the studio's card).
   const order = [
-    'title="Profile details"',
-    'title="Listing and what to finish"',
+    'title="Your public profile"',
+    "<ProfileStudio",
     'title="Practice areas"',
-    'title="Profile photo"',
     'title="Licences, insurance and your application"',
   ].map((step) => approved.indexOf(step));
+  assert.doesNotMatch(
+    approved,
+    /title="Listing and what to finish"|title="Profile photo"|<PhotoPanel/,
+  );
+  assert.ok(approved.includes('href="/attorney/dashboard#activation"'));
   assert.ok(
     order.every((at, n) => at > 0 && (n === 0 || at > order[n - 1])),
     String(order),

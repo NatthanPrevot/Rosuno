@@ -198,7 +198,7 @@
 .rz .selx {
   appearance: none;
   padding-right: 34px;
-  background-image: url("/icons/chevron-down.svg");
+  background-image: url("../../public/icons/chevron-down.svg");
   background-repeat: no-repeat;
   background-position: right 12px center;
 }

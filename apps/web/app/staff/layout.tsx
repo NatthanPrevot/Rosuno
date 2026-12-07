@@ -19,13 +19,14 @@
 // page. Were the layout to redirect, it could only name the staff home.
 
 import { connection } from "next/server";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import { resolveStaffHome } from "../../src/application/staff-configuration.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../src/infrastructure/staff/staff-configuration-adapter.ts";
 import { StaffShell } from "../../src/presentation/staff-workspace.tsx";
 import { steppedUp } from "../account/gate.ts";
 import { SignedInStrip } from "../account/strip.tsx";
+import { StaffBell } from "../notification-bells.tsx";
 import { StaffNavigation, StaffViews } from "./navigation.tsx";
 
 export default async function StaffLayout({
@@ -48,9 +49,20 @@ export default async function StaffLayout({
       </div>
     );
   }
+  // DEV-001 release 6 (pass 18d): the staff bell (the work waiting in the
+  // caller's scope), streamed on its own, and the notifications page in the
+  // account menu.
   return (
     <div className="rz-acct-area">
-      <SignedInStrip area="staff" />
+      <SignedInStrip
+        area="staff"
+        notifications={
+          <Suspense fallback={null}>
+            <StaffBell />
+          </Suspense>
+        }
+        notificationsHref="/staff/notifications"
+      />
       <StaffShell
         navigation={<StaffNavigation surfaces={home.surfaces} />}
         views={<StaffViews surfaces={home.surfaces} />}

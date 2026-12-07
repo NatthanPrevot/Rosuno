@@ -349,6 +349,7 @@ export const CAPABILITY_LABELS: Readonly<Record<string, string>> =
     manage_site_appearance: "Edit and publish the website appearance",
     manage_staff_capabilities: "Grant and revoke staff capabilities",
     moderate_reviews: "Moderate reviews",
+    reset_attorney_authenticator: "Reset an attorney's lost authenticator",
     view_audit_events: "View the audit trail",
     view_operations: "View operations",
     view_referral_operations: "View referral operations",
@@ -480,6 +481,124 @@ const REASON_MESSAGES: Readonly<
   not_reviewable: {
     title: "Not open for review",
     body: "Only assessments of submitted or active Intakes that have not expired are reviewed. Nothing was saved.",
+  },
+  // DEV-001 release 6 (pass 18c).
+  referenced: {
+    title: "Still in use",
+    body: "Other records still refer to this one, so it was not deleted. Retire it instead: it stays with its history but is no longer offered. Nothing was saved.",
+  },
+  not_supported_state: {
+    title: "Only an unsupported jurisdiction can be deleted",
+    body: "Only an unsupported jurisdiction can be deleted. Nothing was saved.",
+  },
+  self_not_permitted: {
+    title: "Not your own account",
+    body: "Staff cannot reset their own authenticator. Another staff member must do it. Nothing was saved.",
+  },
+  staff_not_permitted: {
+    title: "Staff accounts are not reset here",
+    body: "This reset is only for attorney accounts; a staff member's authenticator is never reset through it. Nothing was saved.",
+  },
+  account_not_active: {
+    title: "Account not active",
+    body: "Only an active account can be reset. Nothing was saved.",
+  },
+  method_not_available: {
+    title: "Choose an available identity check",
+    body: "The identity check chosen is not on the current list. Reload the page and choose one. Nothing was saved.",
+  },
+  nothing_to_reset: {
+    title: "Nothing to reset",
+    body: "This account holds no authenticator, so there is nothing to remove. The attorney sets one up at their next sign-in. Nothing was saved.",
+  },
+  provider_unavailable: {
+    title: "Sign-in service unavailable",
+    body: "The sign-in service's authenticators could not be changed from here, so nothing was saved or recorded. Try again later.",
+  },
+  // DEV-001 release 6 (pass 18d; owner decision #52).
+  checks_required: {
+    title: "Both identity checks are needed",
+    // DEV-001 release 6 (pass 18g; owner decision #54): the phone call-back
+    // with its source and the automated email code.
+    body: "A reset needs a succeeded phone call-back (to the bar record number or the account's verified phone) and a succeeded automated email code, both for this attorney. Nothing was saved.",
+  },
+  check_failed: {
+    title: "An identity check failed",
+    body: "A chosen check failed, or a check of this attorney failed after the ones chosen. Perform both checks again before a reset. Nothing was saved.",
+  },
+  check_already_used: {
+    title: "Check already used",
+    body: "Each identity check supports one reset only. Perform both checks again. Nothing was saved.",
+  },
+  // DEV-001 release 6 (pass 18e).
+  check_too_old: {
+    title: "The check is too old",
+    body: "Only a check performed within the last 24 hours can be recorded. Perform the check again. Nothing was saved.",
+  },
+  check_stale: {
+    title: "A check is no longer fresh",
+    body: "Both checks must have been performed and recorded within the last 24 hours, and after the attorney's latest reset. Perform both checks again. Nothing was saved.",
+  },
+  alternative_policy_unavailable: {
+    title: "No alternative recovery is approved",
+    body: "An alternative identity verification requires an approved alternative-recovery security policy, and none exists. Nothing was saved.",
+  },
+  // DEV-001 release 6 (pass 18g; owner decisions #54 and #55).
+  superseded: {
+    title: "Record the checks with the current steps",
+    body: "Identity checks are now a phone call-back with its source and an automated email code. Reload the page and use those steps. Nothing was saved.",
+  },
+  account_phone_unavailable: {
+    title: "No settled verified phone on the account",
+    body: "The account has no phone number confirmed and unchanged for 30 days. Call the number in the official bar record instead. Nothing was saved.",
+  },
+  account_email_unavailable: {
+    title: "No settled confirmed email on the account",
+    body: "The account email has not been confirmed and unchanged for 30 days. Send the code to the email listed in the official bar record instead. Nothing was saved.",
+  },
+  rate_limited: {
+    title: "Too many codes for this attorney",
+    body: "At most 5 email codes are sent for one attorney in an hour. Wait, then start again. Nothing was saved.",
+  },
+  code_already_used: {
+    title: "Code already used",
+    body: "This email code was already checked. Start a new code if another check is needed. Nothing was saved.",
+  },
+  code_void: {
+    title: "This code is no longer open",
+    body: "A newer code was started, too many wrong codes were entered, or a reset ended it. Start a new code. Nothing was saved.",
+  },
+  code_not_sent: {
+    title: "The code was never sent",
+    body: "Rosuno could not send this code. Start a new code. Nothing was saved.",
+  },
+  code_expired: {
+    title: "The code has expired",
+    body: "An email code is valid for 15 minutes. Start a new code. Nothing was saved.",
+  },
+  wrong_code: {
+    title: "That code is not right",
+    body: "This wrong try was counted. Ask the attorney to read the 8-digit code from the newest Rosuno email again. After 5 wrong tries the code stops working and the check is recorded as failed.",
+  },
+  too_many_attempts: {
+    title: "Too many wrong codes",
+    body: "The code stopped working and the email check was recorded as failed. A reset now needs both checks performed again.",
+  },
+  contact_changed: {
+    title: "The account email changed",
+    body: "The account email changed after the code was started, so the code was ended. Start again, or use the email in the official bar record. Nothing was saved.",
+  },
+  email_not_configured: {
+    title: "Email sending is not set up",
+    body: "Rosuno cannot send email from this environment, so no code or replacement link can be sent. Nothing was saved.",
+  },
+  code_not_delivered: {
+    title: "The code could not be sent",
+    body: "The email with the code could not be sent, so the code was ended unused; it still counts toward the 5 codes an hour. Start a new code in a moment.",
+  },
+  replacement_not_delivered: {
+    title: "Reset made, but the link was not sent",
+    body: "The authenticator was reset and the attorney was signed out everywhere, but the email with the replacement link could not be sent. Perform both identity checks again and reset again to send a new link.",
   },
 });
 

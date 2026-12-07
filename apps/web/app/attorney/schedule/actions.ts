@@ -11,8 +11,7 @@
 // requests and applies its Server Action origin checks. The previous state
 // comes back from the browser and is never read. Nothing the caller sends
 // chooses an identity, profile, deadline or availability: a submitted id only
-// names which of the attorney's own rules or Blackouts a change concerns, and
-// the heartbeat sends nothing at all.
+// names which of the attorney's own rules or Blackouts a change concerns.
 
 import { revalidatePath } from "next/cache";
 
@@ -24,28 +23,28 @@ import {
   createTimeOff,
   deactivateAvailabilityRule,
   moveScheduleZone,
-  observeScheduleSession,
   removeBlackout,
   replaceWeeklyHours,
   setDateHours,
   switchInstantMode,
-  type HeartbeatState,
   type ScheduleActionState,
 } from "../../../src/application/attorney-schedule.ts";
-import {
-  resolveListingStatus,
-  type ListingStatusState,
-} from "../../../src/application/attorney-listing.ts";
-import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
+import { SINGLE_FACTOR_SCOPE } from "../../../src/application/session-assurance.ts";
 import { stepUpRefusal } from "../../account/gate.ts";
 
 type Refusal = NonNullable<Awaited<ReturnType<typeof stepUpRefusal>>>;
 
+// DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): weekly hours and time
+// off are account preparation, which a never-enrolled account may change at
+// single-factor assurance (scope); Talk Now's switch is not (no scope).
+// Pass 18a (security review L2): the scope is opt-in: each preparation
+// action names it, and an action that names none is gated at aal2.
 async function gated<State extends { readonly status: string }>(
   operation: () => Promise<State>,
+  scope: typeof SINGLE_FACTOR_SCOPE | null = null,
 ): Promise<State | Refusal> {
-  const refusal = await stepUpRefusal("attorney");
+  const refusal = await stepUpRefusal("attorney", scope ?? undefined);
   if (refusal !== null) {
     return refusal;
   }
@@ -60,8 +59,9 @@ export async function addAvailabilityRule(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(() =>
-    createAvailabilityRule(ATTORNEY_SCHEDULE_SOURCES, formData),
+  return gated(
+    () => createAvailabilityRule(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
   );
 }
 
@@ -69,8 +69,9 @@ export async function endAvailabilityRule(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(() =>
-    deactivateAvailabilityRule(ATTORNEY_SCHEDULE_SOURCES, formData),
+  return gated(
+    () => deactivateAvailabilityRule(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
   );
 }
 
@@ -78,14 +79,20 @@ export async function addBlackout(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(() => createBlackout(ATTORNEY_SCHEDULE_SOURCES, formData));
+  return gated(
+    () => createBlackout(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
 }
 
 export async function deleteBlackout(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(() => removeBlackout(ATTORNEY_SCHEDULE_SOURCES, formData));
+  return gated(
+    () => removeBlackout(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
 }
 
 export async function setInstantMode(
@@ -105,54 +112,64 @@ export async function replaceWeeklyRule(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(() => replaceWeeklyHours(ATTORNEY_SCHEDULE_SOURCES, formData));
+  return gated(
+    () => replaceWeeklyHours(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
 }
 
 export async function turnOffWeekday(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(() => closeWeekday(ATTORNEY_SCHEDULE_SOURCES, formData));
+  return gated(
+    () => closeWeekday(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
 }
 
 export async function copyToWeekdays(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(() => copyWeeklyHours(ATTORNEY_SCHEDULE_SOURCES, formData));
+  return gated(
+    () => copyWeeklyHours(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
 }
 
 export async function setHoursOnDate(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(() => setDateHours(ATTORNEY_SCHEDULE_SOURCES, formData));
+  return gated(
+    () => setDateHours(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
 }
 
 export async function addTimeOff(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(() => createTimeOff(ATTORNEY_SCHEDULE_SOURCES, formData));
+  return gated(
+    () => createTimeOff(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
 }
 
 export async function moveToZone(
   _previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  return gated(() => moveScheduleZone(ATTORNEY_SCHEDULE_SOURCES, formData));
+  return gated(
+    () => moveScheduleZone(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
 }
 
-// The heartbeat: asks the server to observe this session. It reads nothing
-// from the browser and changes no page.
-export async function observeSession(): Promise<HeartbeatState> {
-  return gated(() => observeScheduleSession(ATTORNEY_SCHEDULE_SOURCES));
-}
-
-// DEV-001 release 4: whether the attorney's profile is listed in at least one
-// jurisdiction now (the attorney's own listing readiness read), for the
-// workspace's Talk Now switch. It reads nothing from the browser and changes
-// nothing; turning Talk Now on stays the database's own decision.
-export async function listingStatus(): Promise<ListingStatusState> {
-  return gated(() => resolveListingStatus(ATTORNEY_PROFESSIONAL_SOURCES));
-}
+// DEV-001 release 6 (pass 17a): the heartbeat (the server observes this
+// session) and the listing status (whether the profile is listed in at least
+// one jurisdiction, for the Talk Now switch) are asked by the workspace
+// presence's one call per tick (presenceTick, ../requests/actions.ts),
+// through the same gate and the same use cases.

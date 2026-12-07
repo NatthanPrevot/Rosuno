@@ -10,9 +10,14 @@
 // read. A confirmed code returns the browser to the fixed workspace the
 // application boundary chose from its own allowlist; nothing the caller
 // sends is ever a destination.
+//
+// DEV-001 release 6 (pass 17a): a confirmed code answers with that
+// destination (the verified state carries it) and the form opens it with the
+// App Router; a redirect here was a document load on Staging (the access
+// gate refuses Next's own re-fetch of the target). The destination is still
+// only the application boundary's.
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 
 import {
   confirmTotpEnrollment,
@@ -26,7 +31,6 @@ import { AUTHENTICATOR_SOURCES } from "../../src/infrastructure/identity/authent
 function settled(state: CodeState): CodeState {
   if (state.status === "verified") {
     revalidatePath(state.destination);
-    redirect(state.destination);
   }
   return state;
 }

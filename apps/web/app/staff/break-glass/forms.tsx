@@ -28,9 +28,9 @@ import {
 import { messageOf } from "../../../src/presentation/completion-labels.ts";
 import {
   Alert,
-  Button,
   Cluster,
   Stack,
+  SubmitButton,
   TextAreaField,
   TextField,
 } from "../../../src/presentation/design-system.tsx";
@@ -80,9 +80,9 @@ export function RequestAccessForm() {
           required
         />
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             Request break-glass access
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -169,9 +169,9 @@ export function ApproveAccessForm({ grant }: { readonly grant: string }) {
           required
         />
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             Approve
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -191,9 +191,9 @@ export function RevokeAccessForm({
       <Stack gap="tight">
         <input type="hidden" name="grant" value={grant} />
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             {label}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>

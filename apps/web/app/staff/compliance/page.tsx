@@ -46,7 +46,10 @@ import { resolveFamilyExceptions } from "../../../src/application/consultation-o
 import { jurisdictionLabel } from "../../../src/application/operations-workspace.ts";
 import { OPERATIONS_SOURCES } from "../../../src/infrastructure/consultations/completion-adapter.ts";
 import { ADMINISTRATION_SOURCES } from "../../../src/infrastructure/staff/operations-adapter.ts";
-import { ButtonLink } from "../../../src/presentation/design-system.tsx";
+import {
+  AppLink,
+  ButtonLink,
+} from "../../../src/presentation/design-system.tsx";
 import {
   COMPLIANCE_COUNT_TITLES,
   COMPLIANCE_DIMENSION_LABELS,
@@ -181,14 +184,14 @@ export default async function ComplianceItemsPage({
       {workspace.held.complaints || workspace.held.legalHolds ? (
         <div className="st-links">
           {workspace.held.complaints ? (
-            <a className="btn btn-line btn-sm" href="/staff/complaints">
+            <AppLink className="btn btn-line btn-sm" href="/staff/complaints">
               Open reported problems
-            </a>
+            </AppLink>
           ) : null}
           {workspace.held.legalHolds ? (
-            <a className="btn btn-line btn-sm" href="/staff/legal-holds">
+            <AppLink className="btn btn-line btn-sm" href="/staff/legal-holds">
               Open Legal Holds
-            </a>
+            </AppLink>
           ) : null}
         </div>
       ) : null}

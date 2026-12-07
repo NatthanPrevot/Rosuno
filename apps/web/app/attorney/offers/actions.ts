@@ -24,6 +24,7 @@ import {
   type OfferActionState,
 } from "../../../src/application/consultation-offers.ts";
 import { OFFER_SOURCES } from "../../../src/infrastructure/offers/consultation-offer-adapter.ts";
+import { SINGLE_FACTOR_SCOPE } from "../../../src/application/session-assurance.ts";
 import { stepUpRefusal } from "../../account/gate.ts";
 
 type Refusal = NonNullable<Awaited<ReturnType<typeof stepUpRefusal>>>;
@@ -31,7 +32,9 @@ type Refusal = NonNullable<Awaited<ReturnType<typeof stepUpRefusal>>>;
 async function gated<State extends { readonly status: string }>(
   operation: () => Promise<State>,
 ): Promise<State | Refusal> {
-  const refusal = await stepUpRefusal("attorney");
+  // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): the account preparation (fees),
+  // which a never-enrolled account may change at single-factor assurance.
+  const refusal = await stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE);
   if (refusal !== null) {
     return refusal;
   }

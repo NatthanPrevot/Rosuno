@@ -55,6 +55,7 @@ import type { ReactNode } from "react";
 
 import {
   paymentCheckInFlight,
+  resolvePaymentReviewOpen,
   resolveRequestPayment,
 } from "../../../../src/application/client-payments.ts";
 import { CHECKOUT_RETURNED } from "../../../../src/application/payments.ts";
@@ -67,6 +68,7 @@ import {
   getShellView,
   type ShellView,
 } from "../../../../src/application/shell.ts";
+import { isUuid } from "../../../../src/application/professional-records.ts";
 import {
   Countdown,
   CountdownRing,
@@ -85,11 +87,16 @@ import {
   Timeline,
 } from "../../../../src/presentation/request-progress.tsx";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../../src/infrastructure/identity/server-session-source.ts";
+import { scheduleReadPathDrains } from "../../../../src/infrastructure/jobs/read-path-drain.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
 import { CLIENT_PAYMENT_SOURCES } from "../../../../src/infrastructure/payments/payment-adapter.ts";
 import { REQUEST_SOURCES } from "../../../../src/infrastructure/requests/consultation-request-adapter.ts";
 import { ClientPill } from "../../../../src/presentation/client-account.tsx";
-import { Alert, Text } from "../../../../src/presentation/design-system.tsx";
+import {
+  Alert,
+  AppLink,
+  Text,
+} from "../../../../src/presentation/design-system.tsx";
 import {
   CONSULTATION_STATE_TEXT,
   COULD_NOT_PROCEED_LABEL,
@@ -112,6 +119,7 @@ import {
   AUTHORIZE_LABEL,
   CONTINUE_LABEL,
   PAYMENT_STATE_LABELS,
+  paymentStatusLines,
   PAYMENT_STATUS_NOTE,
   PAYMENT_STEP_TEXT,
 } from "../../../../src/presentation/payment-labels.ts";
@@ -176,9 +184,9 @@ function StatusLayout({
 }
 
 const BACK = (
-  <a className="link sm" href="/client">
+  <AppLink className="link sm" href="/client">
     ← Back to your account
-  </a>
+  </AppLink>
 );
 
 // One fact of the design's side panel and decision rows.
@@ -213,16 +221,22 @@ export default async function RequestPage({
   if (view.status === "not-found") {
     notFound();
   }
+  // DEV-001 release 6 (pass 18b): the due jobs of this matter (and the
+  // general backlog), drained after the response, bounded and throttled, so
+  // an expiry's release and notifications run without a hosted scheduler.
+  if (view.status === "ready" && isUuid(request)) {
+    await scheduleReadPathDrains({ kind: "consultation_request", id: request });
+  }
   if (view.status === "sign-in-required") {
     return (
       <RequestFrame session={shell.session} title="Sign in to continue">
         <Text>Sign in to your client account to see your request.</Text>
-        <a
+        <AppLink
           className="btn btn-ink rz-rq-start"
           href={`/sign-in?continuation=%2Fclient%2Frequests%2F${encodeURIComponent(request)}`}
         >
           Sign in
-        </a>
+        </AppLink>
       </RequestFrame>
     );
   }
@@ -276,6 +290,20 @@ export default async function RequestPage({
   }
   const payment = paymentView.status === "ready" ? paymentView.payment : null;
   const latest = payment?.latest ?? null;
+  // DEV-001 release 6 (pass 18b): the latest attempt's status lines from
+  // authoritative state only (an open payment review, the attempt's
+  // recorded state and amounts).
+  const paymentLines =
+    latest === null
+      ? []
+      : paymentStatusLines({
+          ...latest,
+          currency: payment?.currency ?? null,
+          reviewOpen: await resolvePaymentReviewOpen(
+            CLIENT_PAYMENT_SOURCES,
+            latest.id,
+          ),
+        });
   const undecided = [
     "created",
     "payment_authorized",
@@ -424,8 +452,23 @@ export default async function RequestPage({
       <div className="row l-g8">
         <ClientPill tone={state.tone}>{state.label}</ClientPill>
       </div>
+      {/* DEV-001 release 6 (pass 18d): while the attorney decides, the
+          heading says the request was sent and by when they respond. */}
       <h1 className="h2 l-fs34-mt16-mw640" id="request-title">
-        Your request
+        {undecided &&
+        respondBy !== null &&
+        view.displayState === "awaiting_attorney" ? (
+          <>
+            {`Sent — ${record.attorneyName ?? "the attorney"} will respond by `}
+            {record.path === "instant" ? (
+              <LocalTime at={respondBy} style="time" />
+            ) : (
+              <LocalTime at={respondBy} style="day-time" />
+            )}
+          </>
+        ) : (
+          "Your request"
+        )}
       </h1>
       {view.displayState === "expired" ? <Text>{EXPIRED_NOTE}</Text> : null}
       {payNow && record.responseDeadline !== null ? (
@@ -523,12 +566,12 @@ export default async function RequestPage({
               )}
               {decision.consultationId === null ? null : (
                 <div className="row l-g10-mt24-fwrwrap">
-                  <a
+                  <AppLink
                     className="btn btn-ink"
                     href={clientConsultationPathFor(decision.consultationId)}
                   >
                     Go to your consultation
-                  </a>
+                  </AppLink>
                 </div>
               )}
             </>
@@ -545,12 +588,12 @@ export default async function RequestPage({
               : DECISION_COULD_NOT_PROCEED}
           </Text>
           <div className="row l-g10-fwrwrap">
-            <a
+            <AppLink
               className="btn btn-line"
               href={`/client/intakes/${decision.intakeId}`}
             >
               {SELECT_AGAIN_LABEL}
-            </a>
+            </AppLink>
           </div>
         </div>
       ) : null}
@@ -587,13 +630,22 @@ export default async function RequestPage({
                     <LocalTime at={latest.authorizedAt} style="day-time" />
                   </Row>
                 )}
+                {paymentLines.length === 0 ? null : (
+                  <div className="stack l-g4">
+                    {paymentLines.map((line) => (
+                      <p className="sm" key={line}>
+                        {line}
+                      </p>
+                    ))}
+                  </div>
+                )}
                 <div className="row l-g10-fwrwrap">
-                  <a
+                  <AppLink
                     className="btn btn-line btn-sm"
                     href={`/client/payments/${latest.id}`}
                   >
                     View payment receipt
-                  </a>
+                  </AppLink>
                 </div>
               </div>
             )}

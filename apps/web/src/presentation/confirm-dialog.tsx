@@ -11,6 +11,7 @@
 // (the client's modal and the workspace's dialog).
 
 import { useEffect, useRef, type ReactNode } from "react";
+import { FormSubmit } from "./app-link.tsx";
 
 export function ConfirmDialog({
   id,
@@ -66,15 +67,14 @@ export function ConfirmDialog({
           >
             {keepLabel}
           </button>
-          <button
+          <FormSubmit
             className={
               destructive ? "btn btn-line rz-dlg__end" : "btn btn-line"
             }
-            type="submit"
             disabled={pending}
           >
             {confirmLabel}
-          </button>
+          </FormSubmit>
         </div>
       </div>
     </div>

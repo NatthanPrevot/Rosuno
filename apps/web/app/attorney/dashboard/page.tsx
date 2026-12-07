@@ -83,18 +83,27 @@
 // the area-filter line stays. Talk Now is called Talk Now, the next opening
 // is in the viewer's zone (the shared LocalTime) and counts are worded in
 // the singular or plural.
+//
+// DEV-001 release 6, pass 18a (decision register row 38, Go live; the
+// owner's directive of 2026-12-01): "Your listing" and "To finish" give way
+// to the account-preparation checklist and marketplace activation panel
+// (ActivationPanel, shared with the applicant workspace): the state, public
+// listing and booking readiness each on its own line, the items by who acts
+// with direct links, and Go live or Pause where the database's own readiness
+// read allows it; the availability card is the availability summary only
+// (hosted E2E r119 D3), and an approved practice area Rosuno no longer
+// offers is said so (r119 D2).
 
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
+import { resolveOwnPhoto } from "../../../src/application/attorney-photo.ts";
 import {
-  isListed,
-  listingSummaryOf,
-  resolveOwnListings,
-  type OwnListingsView,
-} from "../../../src/application/attorney-listing.ts";
+  resolveListingReadiness,
+  resolveProfessionalSetup,
+} from "../../../src/application/attorney-professional.ts";
 import {
   attorneyRequestPathFor,
   resolveAttorneyQueue,
@@ -108,10 +117,9 @@ import {
 } from "../../../src/application/attorney-schedule.ts";
 import { resolveAttorneyEarnings } from "../../../src/application/client-payments.ts";
 import { resolveAttorneyComplaints } from "../../../src/application/complaints.ts";
-import {
-  resolveAttorneyOffers,
-  type OffersView,
-} from "../../../src/application/consultation-offers.ts";
+import { resolveAttorneyOffers } from "../../../src/application/consultation-offers.ts";
+import { resolveMarketplaceActivation } from "../../../src/application/marketplace-activation.ts";
+import { resolvePracticeAreaOverview } from "../../../src/application/practice-areas.ts";
 import {
   attorneyConsultationPathFor,
   displayStateOf,
@@ -134,13 +142,15 @@ import {
 import { ATTORNEY_CENTER_SOURCES } from "../../../src/infrastructure/communications/communication-adapter.ts";
 import { ATTORNEY_COMPLAINT_SOURCES } from "../../../src/infrastructure/consultations/completion-adapter.ts";
 import { ATTORNEY_CONSULTATION_SOURCES } from "../../../src/infrastructure/consultations/consultation-adapter.ts";
-import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discovery-adapter.ts";
 import { ATTORNEY_PRINCIPAL_SOURCE } from "../../../src/infrastructure/identity/attorney-principal-source.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../src/infrastructure/identity/server-session-source.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 import { OFFER_SOURCES } from "../../../src/infrastructure/offers/consultation-offer-adapter.ts";
 import { EARNINGS_SOURCES } from "../../../src/infrastructure/payments/payment-adapter.ts";
+import { ATTORNEY_PHOTO_SOURCES } from "../../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
+import { ACTIVATION_SOURCES } from "../../../src/infrastructure/professional/marketplace-activation-adapter.ts";
+import { PRACTICE_AREA_SOURCES } from "../../../src/infrastructure/professional/practice-area-adapter.ts";
 import { ATTORNEY_REQUEST_SOURCES } from "../../../src/infrastructure/requests/attorney-request-adapter.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
 import { ATTORNEY_WORKSPACE_SOURCES } from "../../../src/infrastructure/workspaces/workspace-adapter.ts";
@@ -167,15 +177,13 @@ import {
 } from "../../../src/presentation/consultation-labels.ts";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Cluster,
   Text,
 } from "../../../src/presentation/design-system.tsx";
-import {
-  AREA_FILTER_NOTE,
-  gapText,
-  listedInText,
-} from "../../../src/presentation/listing-labels.ts";
+import { checklistFromReads } from "../../../src/presentation/activation-facts.ts";
+import { ActivationPanel } from "../../../src/presentation/activation-panel.tsx";
 import {
   availabilityText,
   COMPLIANCE_ALERT_NOTE,
@@ -205,6 +213,7 @@ import {
   LocalTime,
 } from "../../../src/presentation/local-time.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
+import { GoLiveForm, PauseListingForm } from "../activation-form.tsx";
 import { InlineDecision } from "../requests/[request]/forms.tsx";
 
 export const metadata: Metadata = {
@@ -251,213 +260,6 @@ function keepingSources(kept: Kept): AttorneyDashboardSources {
       (kept.notifications = await DASHBOARD_SOURCES.notifications()),
     clock: () => (kept.now = DASHBOARD_SOURCES.clock()),
   });
-}
-
-// DEV-001 pass 11: one row of the design's "To finish" card.
-type Todo = {
-  readonly key: string;
-  readonly title: string;
-  readonly detail: string;
-  readonly href: string;
-  readonly action: string;
-};
-
-// What is left to finish after approval (DEV-001 release 5, pass 16e: only
-// what blocks booking): no current fee for any length (each length is
-// optional, so one without a fee is not a to-do), no weekly hours, and, once
-// listed, no approved practice area shown for the practice-area filters.
-// Whether the profile is listed, and what keeps it unlisted, is the listing
-// card's (ListingStatus). A read that could not be made says so.
-function todosOf(
-  offers: OffersView | null,
-  schedule: ScheduleView | null,
-  listings: OwnListingsView | null,
-): readonly Todo[] {
-  const todos: Todo[] = [];
-  if (offers === null || offers.status !== "ready") {
-    todos.push({
-      key: "fees",
-      title: "Your fees could not be checked right now",
-      detail: "Open Pricing to see them.",
-      href: "/attorney/offers",
-      action: "Open",
-    });
-  } else if (
-    offers.options !== null &&
-    offers.options.configured &&
-    !offers.current.some((offer) => offer.permitted)
-  ) {
-    todos.push({
-      key: "fees",
-      title: "Set your fees",
-      detail: "Clients can’t request a consultation until a length has a fee",
-      href: "/attorney/offers",
-      action: "Set fees",
-    });
-  }
-  if (schedule === null || schedule.status !== "ready") {
-    todos.push({
-      key: "hours",
-      title: "Your weekly hours could not be checked right now",
-      detail: "Open your schedule to see them.",
-      href: "/attorney/schedule",
-      action: "Open",
-    });
-  } else if (!hasWeeklyHours(schedule.rules)) {
-    todos.push({
-      key: "hours",
-      title: "Add weekly hours",
-      detail:
-        schedule.rules.length === 0
-          ? "No availability is set, so clients can’t schedule with you"
-          : "Without weekly hours, clients can schedule only on the dates you added hours for",
-      href: "/attorney/schedule",
-      action: "Add hours",
-    });
-  }
-  if (listings !== null && listings.status === "ready") {
-    // Needed for the practice-area filters only (never for being listed):
-    // listed somewhere, but no approved practice area shows there.
-    const listedRows = listings.listings.filter(
-      (listing) => isListed(listing) && listing.readiness !== null,
-    );
-    if (
-      listedRows.length > 0 &&
-      listedRows.every((listing) =>
-        (listing.readiness?.practiceAreas ?? []).every(
-          (area) => !area.shownInAreaFilter,
-        ),
-      )
-    ) {
-      todos.push({
-        key: "area-filters",
-        title: "No approved practice area shown yet",
-        detail: AREA_FILTER_NOTE,
-        href: "/attorney/practice-areas",
-        action: "Practice areas",
-      });
-    }
-  }
-  return todos;
-}
-
-// DEV-001 release 5 (pass 16e; hosted E2E D2): "Your listing": listed in
-// each jurisdiction where the profile is listed now, or not listed yet, with
-// each fact that keeps a jurisdiction unlisted in plain words and its next
-// action (the waitlist and a paused jurisdiction say there is nothing to do
-// now). From the listings the "To finish" reads already made; nothing is
-// read here.
-function ListingStatus({
-  listings,
-}: {
-  readonly listings: OwnListingsView | null;
-}) {
-  const summary = listingSummaryOf(listings);
-  const ready =
-    listings !== null && listings.status === "ready" ? listings : null;
-  const licenseNumber = (id: string) =>
-    ready?.licenses.find((license) => license.id === id)?.licenseNumber ?? null;
-  const first = summary?.listed[0] ?? null;
-  const listed = summary !== null && first !== null;
-  return (
-    <Card
-      id="dashboard-listing"
-      title="Your listing"
-      link={{
-        href: "/attorney/professional#professional-listing-title",
-        label: "Public profile",
-      }}
-      place="aw-listing"
-    >
-      {summary === null ? (
-        <p className="sm muted">
-          Whether you&apos;re listed could not be checked right now. Your public
-          profile shows it.
-        </p>
-      ) : (
-        <>
-          <div className="aw-listing__head">
-            <Pill tone={listed ? "success" : "warning"}>
-              {listed ? "Shown to clients" : "Not shown to clients yet"}
-            </Pill>
-            <span className="sm b">
-              {listed
-                ? listedInText(
-                    summary.listed.map((listing) => listing.jurisdiction),
-                  )
-                : summary.notListed.length === 0
-                  ? "No licence is recorded, so you aren’t listed anywhere yet"
-                  : "Not listed yet: what’s left"}
-            </span>
-            {first === null || ready === null ? null : (
-              <a
-                className="link sm"
-                href={`/attorneys/${ready.attorneyId}?jurisdiction=${first.jurisdictionId}`}
-              >
-                View your public profile
-              </a>
-            )}
-          </div>
-          {listed ? (
-            <p className="xs muted">
-              Clients can find you in the directory there.
-            </p>
-          ) : summary.notListed.length === 0 ? (
-            <p className="xs muted">
-              Add the licence you practise under; Rosuno verifies it.{" "}
-              <a className="link" href="/attorney/professional#add-claims">
-                Add a licence
-              </a>
-            </p>
-          ) : null}
-          {summary.notListed.length === 0 ? null : (
-            <ul className="w-feed aw-listing__rows">
-              {summary.notListed.map(({ listing, gaps }) => (
-                <li key={listing.jurisdictionId}>
-                  <span className="w-fd hold" aria-hidden="true"></span>
-                  <span className="col grow l-g0-minw0">
-                    <span className="sm">{`Not listed yet in ${listing.jurisdiction}`}</span>
-                    {gaps === null ? (
-                      <span className="xs muted">
-                        What’s missing could not be checked right now.
-                      </span>
-                    ) : (
-                      <ul className="aw-gaps">
-                        {gaps.map((gap, index) => {
-                          const text = gapText(gap, {
-                            jurisdiction: listing.jurisdiction,
-                            approved: true,
-                            licenseNumber,
-                          });
-                          return (
-                            <li key={index}>
-                              <span className="xs">{text.title}</span>
-                              <span className="xs muted">
-                                {` ${text.detail}`}
-                                {text.href === null ||
-                                text.action === null ? null : (
-                                  <>
-                                    {" "}
-                                    <a className="link" href={text.href}>
-                                      {text.action}
-                                    </a>
-                                  </>
-                                )}
-                              </span>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      )}
-    </Card>
-  );
 }
 
 // DEV-001 release 4: the applicant hub, for an attorney not approved yet.
@@ -547,12 +349,12 @@ function QueueRow({
           requestHref={attorneyRequestPathFor(entry.id)}
         />
       ) : null}
-      <a
+      <AppLink
         className="btn btn-line btn-sm"
         href={attorneyRequestPathFor(entry.id)}
       >
         Review
-      </a>
+      </AppLink>
     </div>
   );
 }
@@ -561,7 +363,7 @@ function QueueRow({
 function ComingRow({ entry }: { readonly entry: ConsultationEntry }) {
   const state = ATTORNEY_STATE_LABELS[displayStateOf(entry)];
   return (
-    <a className="w-upr" href={attorneyConsultationPathFor(entry.id)}>
+    <AppLink className="w-upr" href={attorneyConsultationPathFor(entry.id)}>
       {entry.bookingStart === null ? null : (
         <LocalDateBadge timestamp={entry.bookingStart} />
       )}
@@ -576,7 +378,7 @@ function ComingRow({ entry }: { readonly entry: ConsultationEntry }) {
         <span className="xs muted ell">{consultationText(entry)}</span>
       </span>
       <span className="tag">{state.label}</span>
-    </a>
+    </AppLink>
   );
 }
 
@@ -617,12 +419,12 @@ function NextUp({ entry }: { readonly entry: ConsultationEntry }) {
             before the room opens it is shown disabled with the opening
             time. */}
         {active ? (
-          <a
+          <AppLink
             className="btn btn-ink btn-sm"
             href={`${attorneyConsultationPathFor(entry.id)}#room`}
           >
             Join
-          </a>
+          </AppLink>
         ) : (
           <>
             <button
@@ -633,12 +435,12 @@ function NextUp({ entry }: { readonly entry: ConsultationEntry }) {
             >
               Join
             </button>
-            <a
+            <AppLink
               className="btn btn-quiet btn-sm"
               href={attorneyConsultationPathFor(entry.id)}
             >
               Details
-            </a>
+            </AppLink>
           </>
         )}
         {active ? null : (
@@ -762,26 +564,53 @@ export default async function AttorneyDashboardPage({
       outcome: activity.status,
     });
   }
-  // DEV-001 pass 11 (A-PROF-1): once approved, what is left to finish, from
-  // the attorney's own offers, the schedule kept above and the public
-  // listing per licensed jurisdiction (each deciding access again).
-  const [offers, listings] =
+  // DEV-001 release 6 (pass 18a; decision register row 38, Go live): once
+  // approved, the account-preparation checklist and marketplace activation
+  // (the same panel as the applicant workspace), from the attorney's own
+  // offers, the schedule kept above, the professional setup, the listing
+  // readiness, the practice areas, the photo and the activation read (each
+  // deciding access again). It replaces "Your listing" and "To finish"
+  // (hosted E2E r119 D3: no status line is a to-do any more).
+  const [offers, setup, readiness, areas, activation] =
     activity.status === "ready"
       ? await Promise.all([
           resolveAttorneyOffers(OFFER_SOURCES),
-          resolveOwnListings(ATTORNEY_PROFESSIONAL_SOURCES, DISCOVERY_SOURCES),
+          resolveProfessionalSetup(ATTORNEY_PROFESSIONAL_SOURCES),
+          resolveListingReadiness(ATTORNEY_PROFESSIONAL_SOURCES),
+          resolvePracticeAreaOverview(PRACTICE_AREA_SOURCES),
+          resolveMarketplaceActivation(ACTIVATION_SOURCES),
         ])
-      : [null, null];
-  const todos =
-    activity.status === "ready"
-      ? todosOf(offers, kept.schedule ?? null, listings)
-      : [];
+      : [null, null, null, null, null];
+  const photo =
+    setup !== null && setup.status === "ready"
+      ? await resolveOwnPhoto(ATTORNEY_PHOTO_SOURCES, setup.attorneyId)
+      : null;
+  const checklist =
+    setup === null || areas === null
+      ? null
+      : checklistFromReads({
+          stage: "approved",
+          setup,
+          rows:
+            readiness !== null && readiness.status === "ready"
+              ? readiness.rows
+              : null,
+          areas,
+          offers,
+          hours:
+            kept.schedule?.status === "ready"
+              ? hasWeeklyHours(kept.schedule.rules)
+              : null,
+          photo,
+          // The Overview passed the step-up gate: this session is verified.
+          twoStep: "on",
+          activation,
+        });
   // DEV-001 pass 11 (A-UP-2): the newest Notifications the dashboard's own
-  // notification read answered (newest first), four beside "To finish", six
-  // otherwise (the design's own counts).
+  // notification read answered (newest first), six (the design's count).
   const updates =
     kept.notifications?.status === "ready"
-      ? kept.notifications.entries.slice(0, todos.length === 0 ? 6 : 4)
+      ? kept.notifications.entries.slice(0, 6)
       : null;
   // Every upcoming Consultation of the list, in its order.
   const coming =
@@ -807,9 +636,19 @@ export default async function AttorneyDashboardPage({
     >
       <LiveRefresh seconds={15} />
       <p className="xs subtle aw-lead">{DASHBOARD_INTRO}</p>
-      {/* DEV-001 release 5 (pass 16e; hosted E2E D2): whether the attorney
-          is listed, first. */}
-      <ListingStatus listings={listings} />
+      {/* DEV-001 release 6 (pass 18a): the activation panel, first. */}
+      {checklist === null ? null : (
+        <ActivationPanel
+          checklist={checklist}
+          control={
+            checklist.canGoLive ? (
+              <GoLiveForm again={checklist.state === "paused"} />
+            ) : checklist.canPause ? (
+              <PauseListingForm />
+            ) : null
+          }
+        />
+      )}
       <div className="w-ov">
         <Card
           id="dashboard-requests"
@@ -866,7 +705,7 @@ export default async function AttorneyDashboardPage({
         >
           <div className="seg w-segsm" role="group" aria-label="Period">
             {ACTIVITY_CHOICES.map((option) => (
-              <a
+              <AppLink
                 key={option}
                 className={option === choice ? "on" : undefined}
                 aria-current={option === choice ? "true" : undefined}
@@ -877,7 +716,7 @@ export default async function AttorneyDashboardPage({
                 }
               >
                 {ACTIVITY_CHOICE_LABELS[option]}
-              </a>
+              </AppLink>
             ))}
           </div>
           <ActivityPanel
@@ -956,7 +795,7 @@ export default async function AttorneyDashboardPage({
               Nothing yet. Updates about requests and consultations appear here.
             </p>
           ) : (
-            <ul className={todos.length === 0 ? "w-feed two" : "w-feed"}>
+            <ul className="w-feed two">
               {updates.map((entry) => (
                 <li key={entry.id}>
                   <span
@@ -969,9 +808,9 @@ export default async function AttorneyDashboardPage({
                         {NOTIFICATION_LABELS[entry.type]}
                       </span>
                     ) : (
-                      <a className="sm ell link" href={entry.linkPath}>
+                      <AppLink className="sm ell link" href={entry.linkPath}>
                         {NOTIFICATION_LABELS[entry.type]}
-                      </a>
+                      </AppLink>
                     )}
                   </span>
                   <span className="xs subtle num">
@@ -998,9 +837,9 @@ export default async function AttorneyDashboardPage({
                     {unacknowledgedText(alerts.unacknowledged)}
                   </span>
                 </span>
-                <a className="link xs" href="/attorney/notifications">
+                <AppLink className="link xs" href="/attorney/notifications">
                   Notifications
-                </a>
+                </AppLink>
               </li>
               <li>
                 <span
@@ -1014,9 +853,9 @@ export default async function AttorneyDashboardPage({
                     {openComplaintsText(alerts.openComplaints)}
                   </span>
                 </span>
-                <a className="link xs" href="/attorney/complaints">
+                <AppLink className="link xs" href="/attorney/complaints">
                   Reported problems
-                </a>
+                </AppLink>
               </li>
               {alerts.compliance === null ? (
                 <li>
@@ -1026,9 +865,9 @@ export default async function AttorneyDashboardPage({
                       Your compliance records could not be read right now.
                     </span>
                   </span>
-                  <a className="link xs" href="/attorney/compliance">
+                  <AppLink className="link xs" href="/attorney/compliance">
                     Compliance
-                  </a>
+                  </AppLink>
                 </li>
               ) : (
                 <li>
@@ -1063,9 +902,9 @@ export default async function AttorneyDashboardPage({
                     )}
                     <span className="xs muted">{COMPLIANCE_ALERT_NOTE}</span>
                   </span>
-                  <a className="link xs" href="/attorney/compliance">
+                  <AppLink className="link xs" href="/attorney/compliance">
                     Compliance
-                  </a>
+                  </AppLink>
                 </li>
               )}
             </ul>
@@ -1073,30 +912,10 @@ export default async function AttorneyDashboardPage({
         </Card>
         <Card
           id="dashboard-availability"
-          title={todos.length === 0 ? "Availability" : "To finish"}
+          title="Availability"
           link={{ href: "/attorney/schedule", label: "Schedule" }}
           place="w-z5 w-todo"
         >
-          {/* DEV-001 pass 11 (A-PROF-1): the design's "To finish" rows,
-              then the availability summary under its own label. */}
-          {todos.length === 0 ? null : (
-            <>
-              <div>
-                {todos.map((todo) => (
-                  <div className="w-todor" key={todo.key}>
-                    <span className="col grow l-g0-minw0">
-                      <span className="sm">{todo.title}</span>
-                      <span className="xs muted">{todo.detail}</span>
-                    </span>
-                    <a className="link sm" href={todo.href}>
-                      {todo.action}
-                    </a>
-                  </div>
-                ))}
-              </div>
-              <p className="lbl aw-perf-ledger">Availability</p>
-            </>
-          )}
           {availability === null ? (
             <Unavailable />
           ) : (
@@ -1132,9 +951,9 @@ export default async function AttorneyDashboardPage({
                     <span className="xs muted">{`${countText(availability.blackouts, "blackout", "blackouts")} in the same period.`}</span>
                   )}
                 </span>
-                <a className="link sm" href="/attorney/schedule/week">
+                <AppLink className="link sm" href="/attorney/schedule/week">
                   Week view
-                </a>
+                </AppLink>
               </div>
             </div>
           )}

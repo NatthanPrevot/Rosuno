@@ -666,6 +666,29 @@
   font-size: 14px;
   font-weight: 600;
 }
+/* DEV-001 release 6 (pass 17c1): the short welcome: what you'll need as one
+   compact list, and the process in three numbered lines. */
+.rz .rz-ap-needs.rz-ap-needs--list {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  border-radius: 12px;
+  background: var(--paper);
+}
+.rz .rz-ap-needs.rz-ap-needs--list li {
+  background: none;
+  border-radius: 0;
+  padding: 12px 16px;
+}
+.rz .rz-ap-needs.rz-ap-needs--list li + li {
+  border-top: 1px solid var(--line-2);
+}
+.rz .rz-ap-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+  color: var(--ink-2);
+}
 /* DEV-001 release 5: an information request from review staff, as written (its line breaks kept). */
 .rz .rz-ap-ask {
   margin: 0;
@@ -762,6 +785,19 @@
   gap: 8px;
   flex-wrap: wrap;
   justify-content: flex-end;
+}
+/* DEV-001 release 6 (pass 17c1): a long Continue label beside Back on a narrow card (a tablet with the rail)
+   moves to its own line, right-aligned, and wraps inside the card instead of overflowing it. */
+.rz .rz-ap-foot {
+  flex-wrap: wrap;
+}
+.rz .rz-ap-next {
+  margin-left: auto;
+  max-width: 100%;
+}
+.rz .rz-ap-next > .btn {
+  white-space: normal;
+  text-align: center;
 }
 /* DEV-001 release 4 (pass 15c): the guarded Continue (src/presentation/step-continue.tsx): its unsaved-changes
    notice above the button, and the waitlist warning's list of drafts to withdraw. */
@@ -3361,4 +3397,602 @@
 }
 .aw .aw-listing__rows {
   margin: 0;
+}
+
+/* DEV-001 release 6 (pass 17a; the owner's directive: workspace shells stay in place): the attorney layout's
+   persistent shell (src/presentation/attorney-shell.tsx). A page that draws its own frame inside it (a refusal) is
+   shown as before, without the shell's sidebar. The shell's Talk Now card says what the presence's switch shows. */
+.rzw.W.aw > .w-app:has(> .rzw, > .rz) {
+  display: block;
+}
+.rzw.W.aw > .w-app:has(> .rzw, > .rz) > .w-side {
+  display: none;
+}
+.aw .aw-tword-live {
+  display: none;
+}
+.aw .w-talk:has(.switch) .aw-tword-live {
+  display: flex;
+}
+.aw .aw-tword-live > .aw-tword-on,
+.aw .w-talk:has(.switch.on) .aw-tword-live > .aw-tword-off {
+  display: none;
+}
+.aw .w-talk:has(.switch.on) .aw-tword-live > .aw-tword-on {
+  display: inline;
+}
+.W .w-talk:has(.aw-tword-live):has(.switch.on) {
+  background: var(--live-bg);
+  box-shadow: inset 0 0 0 1px rgba(18, 161, 80, 0.3);
+}
+.W .w-talk:has(.aw-tword-live):has(.switch.on) .w-tword {
+  color: var(--live-ink);
+}
+.W .w-talk:has(.aw-tword-live):has(.switch.on) .w-tword > i {
+  background: var(--live);
+}
+
+/* DEV-001 release 6 (pass 17c1; Apply.dc.html "Admission N"): the application's credential cards and compact
+   field rows (three or two fields in a row, one column at 980 px and below), the searchable jurisdiction picker
+   (a combobox over every jurisdiction, its list drawn below the field) and the states a policy covers as one row of
+   choices. */
+.rz .rz-creds {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.rz .rz-cred {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  background: var(--page);
+}
+.rz .rz-cred--new {
+  background: var(--paper);
+}
+.rz .rz-cred__head {
+  gap: 12px;
+  align-items: flex-start;
+}
+.rz .rz-cred__t {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.rz .rz-cred__d {
+  margin: 0;
+}
+.rz .rz-cred-g3,
+.rz .rz-cred-g2 {
+  display: grid;
+  gap: 12px 14px;
+  align-items: start;
+}
+.rz .rz-cred-g3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.rz .rz-cred-g2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.rz .rz-cred-g1 {
+  display: grid;
+  gap: 12px 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+/* In a row of fields, a field's hint follows its control (the label and control line up across the row); the
+   control stays described by it. */
+.rz .rz-cred-g3 > .fld > .hint,
+.rz .rz-cred-g2 > .fld > .hint {
+  order: 1;
+}
+.rz .rz-cred-g3 > .fld > .rz-errors,
+.rz .rz-cred-g2 > .fld > .rz-errors {
+  order: 2;
+}
+.rz .rz-cred-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.rz .rz-jpick__box {
+  position: relative;
+}
+.rz .rz-jpick__list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  max-height: 240px;
+  overflow-y: auto;
+  border-radius: 10px;
+  background: var(--page);
+  box-shadow:
+    0 0 0 1px var(--line-2),
+    var(--e2, 0 8px 24px rgba(15, 16, 19, 0.12));
+}
+.rz .rz-jpick__list li {
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.rz .rz-jpick__list li.is-active,
+.rz .rz-jpick__list li:hover {
+  background: var(--paper);
+}
+.rz .rz-jpick__list li[aria-selected="true"] {
+  font-weight: 600;
+}
+.rz .rz-jpick__none {
+  cursor: default;
+}
+.rz .rz-jpick__note {
+  margin-top: 4px;
+}
+@media (max-width: 980px) {
+  .rz .rz-cred-g3,
+  .rz .rz-cred-g2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* -------------------------------------------------------------------------
+   DEV-001 release 6, pass 18a: the activation panel, the practice-area
+   selector, the profile studio and the review's summary.
+   ------------------------------------------------------------------------- */
+
+/* The account-preparation checklist and marketplace activation panel. */
+.rz.rz-act {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  margin-bottom: 18px;
+}
+.rz .rz-act__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.rz .rz-act__name {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-width: 640px;
+}
+.rz .rz-act__prog {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: 160px;
+}
+.rz .rz-act__meter {
+  width: 160px;
+  height: 8px;
+}
+.rz .rz-act__status {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+.rz .rz-act__status > div {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.rz .rz-act__status > div[data-ok="true"] {
+  box-shadow: inset 0 0 0 1px var(--live);
+}
+.rz .rz-act__status dt {
+  font-size: 11.5px;
+  color: var(--subtle);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.rz .rz-act__status dd {
+  margin: 2px 0 0;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.rz .rz-act__action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.rz .rz-act__go {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.rz .rz-act__ask {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.rz .rz-act__msg summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.rz .rz-act__group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rz details.rz-act__group > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.rz details.rz-act__group > summary::-webkit-details-marker {
+  display: none;
+}
+.rz details.rz-act__group > summary::after {
+  content: " · Show";
+  color: var(--subtle);
+  font-weight: 400;
+}
+.rz details.rz-act__group[open] > summary::after {
+  content: " · Hide";
+}
+.rz .rz-act__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rz .rz-act__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+}
+.rz .rz-act__mark {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1.5px var(--line-2);
+  color: var(--subtle);
+}
+.rz .rz-act__row[data-group="done"] .rz-act__mark {
+  background: var(--live-bg);
+  box-shadow: none;
+  color: var(--live-ink);
+}
+.rz .rz-act__row[data-group="you"] .rz-act__mark {
+  box-shadow: inset 0 0 0 1.5px var(--hold);
+}
+.rz .rz-act__t {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.rz .rz-act__s {
+  flex: none;
+  gap: 8px;
+  align-items: center;
+}
+.rz .rz-act__s .pill {
+  height: 22px;
+  font-size: 11.5px;
+}
+.rz .rz-act__opt {
+  margin-left: 8px;
+}
+@media (max-width: 640px) {
+  .rz .rz-act__row {
+    flex-wrap: wrap;
+  }
+  .rz .rz-act__s {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .rz .rz-act__prog {
+    align-items: flex-start;
+  }
+}
+.rz .rz-ap-detailsh {
+  margin: 8px 0 10px;
+}
+
+/* Test configuration, marked as such on Staging and in development. */
+.rz .rz-testmark,
+.rz-testmark {
+  margin-left: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--hold);
+  background: var(--hold-bg);
+  border-radius: 999px;
+  padding: 1px 7px;
+  vertical-align: middle;
+}
+
+/* The practice-area selector. */
+.rz.rz-pas {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.rz .rz-pas__applies {
+  border: 0;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rz .rz-pas__states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+.rz .rz-pas__closed {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+}
+.rz .rz-pas__area {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.rz .rz-pas__areah {
+  gap: 8px;
+}
+.rz .rz-pas__subs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rz .rz-pas__req {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.rz .rz-pas__more,
+.rz .rz-pas__blocked,
+.rz .rz-pstudio__blocked {
+  color: var(--hold);
+}
+
+/* The profile studio: editor beside the preview (stacked when narrow). */
+.rz.rz-pstudio {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+@media (min-width: 1000px) {
+  .rz.rz-pstudio {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  }
+  .rz .rz-pstudio__prev {
+    position: sticky;
+    top: 16px;
+  }
+}
+.rz .rz-pstudio__edit {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.rz .rz-pstudio__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.rz .rz-pstudio__tabs {
+  align-self: flex-start;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.rz .rz-pstudio__tabs button {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rz .rz-pstudio__chip {
+  font-size: 11px;
+  color: var(--subtle);
+  font-weight: 500;
+}
+.rz .rz-pstudio__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.rz .rz-pstudio__fixed {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+}
+.rz .rz-pstudio__areas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rz .rz-pstudio__areas li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+}
+.rz .rz-pstudio__photo {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.rz .rz-pstudio__thumb {
+  position: relative;
+  flex: none;
+  width: 132px;
+  height: 132px;
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--page);
+  display: grid;
+  place-items: center;
+}
+.rz .rz-pstudio__thumb .rz-portrait__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.rz .rz-pstudio__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.rz .rz-pstudio__photoside {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-width: 200px;
+}
+.rz .rz-pstudio__pick {
+  position: relative;
+  align-self: flex-start;
+  cursor: pointer;
+}
+.rz .rz-pstudio__file {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+}
+.rz .rz-pstudio__remove {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.rz .rz-pstudio__prev {
+  min-width: 0;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  background: var(--page);
+  overflow: hidden;
+}
+.rz .rz-pstudio__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+  flex-wrap: wrap;
+}
+.rz .rz-pstudio__bar .seg {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.rz .rz-pstudio__bar .seg button {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.rz .rz-pstudio__stage {
+  padding: 16px;
+  display: flex;
+  justify-content: center;
+}
+.rz .rz-pstudio__stage > * {
+  width: 100%;
+  min-width: 0;
+}
+.rz .rz-pstudio__card {
+  max-width: 340px;
+}
+.rz .rz-pstudio__home {
+  max-width: 300px;
+}
+.rz .rz-pstudio__home .rz-slide {
+  width: 100%;
+}
+.rz .rz-pstudio__note {
+  margin: 0;
+}
+
+/* The review: each section's state beside its name; what's missing. */
+.rz .rz-ap-summary__h {
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.rz .rz-ap-missing {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* DEV-001 release 6 (pass 18e): the test-configuration note above what
+   configuration asks for (Staging and development only). */
+.rz .rz-testnote,
+.rz-testnote {
+  margin: 0;
+}
+.rz .rz-testnote .rz-testmark,
+.rz-testnote .rz-testmark {
+  margin-left: 0;
 }

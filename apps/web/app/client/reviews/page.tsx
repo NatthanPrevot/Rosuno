@@ -33,7 +33,7 @@ import {
   REVIEW_NOTE,
   REVIEW_STATE_LABELS,
 } from "../../../src/presentation/completion-labels.ts";
-import { Alert } from "../../../src/presentation/design-system.tsx";
+import { Alert, AppLink } from "../../../src/presentation/design-system.tsx";
 import {
   LocalTime,
   LocalZoneLabel,
@@ -57,12 +57,12 @@ export default async function ClientReviewsPage() {
       <SitePage session={shell.session} signOut={signOut}>
         <ClientGate heading="Sign in to continue">
           <p className="sm muted">Sign in to see and write your reviews.</p>
-          <a
+          <AppLink
             className="btn btn-ink"
             href="/sign-in?continuation=%2Fclient%2Freviews"
           >
             Sign in
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );
@@ -106,9 +106,9 @@ export default async function ClientReviewsPage() {
   return (
     <SitePage session={shell.session} signOut={signOut}>
       <ClientAccount area="consultations" heading="Your reviews">
-        <a className="link sm" href="/client/consultations">
+        <AppLink className="link sm" href="/client/consultations">
           ← My consultations
-        </a>
+        </AppLink>
         <div className="cx-tools l-mt14">
           <p className="xs subtle l-mw640">{REVIEW_NOTE}</p>
           <span className="cx-note">
@@ -157,12 +157,12 @@ export default async function ClientReviewsPage() {
                   </ClientPill>
                 )}
               </div>
-              <a
+              <AppLink
                 className="cx-link"
                 href={`/client/consultations/${entry.consultationId}`}
               >
                 Open the consultation
-              </a>
+              </AppLink>
               <ReviewForm
                 consultationId={entry.consultationId}
                 reviewed={entry.review !== null}

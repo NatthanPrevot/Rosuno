@@ -20,20 +20,31 @@
 // shows), the launch authorizations, the service areas, and Technical
 // details for the codes. A part the caller's capability does not open says
 // so instead of disappearing; the page is refused only when neither opens.
+//
+// DEV-001 release 6 (pass 18c; the owner's direction of 2026-12-05,
+// DEC-20261205-REFERENCE-CATALOGS): the jurisdiction's own full-width
+// management page (resolveJurisdictionManagement): marketplace status with
+// the existing lifecycle and launch flow, practice areas, attorney
+// requirements, payment architecture and platform fees, cancellation and
+// refunds, verification requirements and the readiness checklist, each
+// policy "Not decided" until an approved version applies, with a link to
+// Approvals; then the related records and, only for an unsupported
+// jurisdiction nothing refers to, its deletion (otherwise retire it through
+// its status). Nothing on the page activates anything.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
+import { resolveJurisdictionManagement } from "../../../../src/application/staff-catalogs.ts";
 import {
   resolveJurisdiction,
   resolveLaunch,
-  resolveLaunchList,
 } from "../../../../src/application/staff-configuration.ts";
+import { STAFF_CATALOG_SOURCES } from "../../../../src/infrastructure/staff/staff-catalogs-adapter.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../../../src/infrastructure/staff/staff-configuration-adapter.ts";
-import { RecordSplit } from "../../../../src/presentation/staff-record.tsx";
 import { requireSteppedUp } from "../../../account/gate.ts";
+import { JurisdictionManagementPage } from "../../catalogs.tsx";
 import { refusalPage, StaffFrame } from "../../frame.tsx";
-import { JurisdictionRecord, JurisdictionTable } from "../../marketplace.tsx";
 
 export const metadata: Metadata = {
   title: "Jurisdiction",
@@ -53,13 +64,11 @@ export default async function JurisdictionPage({
     params,
   );
   const { jurisdiction } = await params;
-  const view = await resolveJurisdiction(
-    STAFF_CONFIGURATION_SOURCES,
+  const view = await resolveJurisdictionManagement(
+    STAFF_CATALOG_SOURCES,
     jurisdiction,
   );
-  const launch = await resolveLaunch(STAFF_CONFIGURATION_SOURCES, jurisdiction);
-  const list = await resolveLaunchList(STAFF_CONFIGURATION_SOURCES);
-  if (view.status !== "ready" && launch.status !== "ready") {
+  if (view.status !== "ready") {
     return refusalPage(
       view,
       "/staff/jurisdictions/[jurisdiction]",
@@ -67,41 +76,24 @@ export default async function JurisdictionPage({
       params,
     );
   }
-  const row =
-    view.status === "ready"
-      ? view.jurisdiction
-      : launch.status === "ready"
-        ? launch.jurisdiction
-        : null;
-  if (row === null) {
-    return null;
-  }
-  // The table beside the record: the jurisdictions the caller can read (or
-  // this one alone when that list cannot be read now).
-  const rows = list.status === "ready" ? list.jurisdictions : [row];
+  // The existing lifecycle and launch parts, where the caller's capability
+  // opens them (each is refused on its own otherwise).
+  const facts = await resolveJurisdiction(
+    STAFF_CONFIGURATION_SOURCES,
+    jurisdiction,
+  );
+  const launch = await resolveLaunch(STAFF_CONFIGURATION_SOURCES, jurisdiction);
   return (
     <StaffFrame
       title="Marketplace"
       subtitle="Practice areas and jurisdictions."
+      local
     >
-      <RecordSplit
-        list={
-          <JurisdictionTable
-            jurisdictions={rows}
-            selected={row.id}
-            hrefOf={(id) => `/staff/jurisdictions/${id}`}
-            firstPage
-          />
-        }
-        record={
-          <JurisdictionRecord
-            row={row}
-            facts={view.status === "ready" ? view : null}
-            launch={launch.status === "ready" ? launch : null}
-            closeHref="/staff/jurisdictions"
-            closeLabel="Back to jurisdictions"
-          />
-        }
+      <JurisdictionManagementPage
+        management={view.management}
+        references={view.references}
+        facts={facts.status === "ready" ? facts : null}
+        launch={launch.status === "ready" ? launch : null}
       />
     </StaffFrame>
   );

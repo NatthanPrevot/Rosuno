@@ -8,6 +8,10 @@
 // credential, network, or database is contacted. The server actions and the
 // sign-in page need the Next.js and React runtime, so their wiring is held to
 // these models as source contracts.
+//
+// DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+// app/(public) route group (their addresses unchanged); every page path
+// pinned here names its file there, exactly as before.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -1257,6 +1261,15 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
   assert.deepEqual(
     filesIn("app/").filter((path) => /(?:^|\/)route\.[jt]sx?$/.test(path)),
     [
+      // DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+      // app/(public) route group (their addresses unchanged), so their route
+      // handlers sort first and import from one directory deeper.
+      // DEV-001 pass 5 (Feature 4): the attorney profile photo route, admitted
+      // by its exact path; pinned below with the appearance routes.
+      "app/(public)/attorneys/[attorney]/photo/[asset]/route.ts",
+      // DEV-001 release 6 (pass 17b) re-pin: the booking panel's start times,
+      // admitted by its exact path; pinned below with the photo route.
+      "app/(public)/attorneys/[attorney]/starts/route.ts",
       "app/api/jobs/run/route.ts",
       "app/api/media/daily/route.ts",
       "app/api/notifications/resend/route.ts",
@@ -1265,14 +1278,40 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
       "app/appearance/draft.css/route.ts",
       "app/appearance/editor/route.ts",
       "app/appearance/theme.css/route.ts",
-      // DEV-001 pass 5 (Feature 4): the attorney profile photo route, admitted
-      // by its exact path; pinned below with the appearance routes.
-      "app/attorneys/[attorney]/photo/[asset]/route.ts",
       "app/auth/confirm/route.ts",
       "app/build-info/route.ts",
       "app/staff/verification/documents/[resource]/preview/route.ts", // DEV-001
     ],
   );
+  // DEV-001 release 6 (pass 17b) re-pin: the start-times route has no
+  // sign-out or session capability: it imports only the discovery use case,
+  // the discovery adapter and the request logger, names no cookie, session
+  // or authentication call itself, never ends a session, and answers GET
+  // only.
+  {
+    const route = "app/(public)/attorneys/[attorney]/starts/route.ts";
+    const startsSource = read(route);
+    assert.deepEqual(importsOf(startsSource), [
+      // DEV-001 release 6 (pass 17b2) re-pin: one directory deeper.
+      "../../../../../src/application/discovery.ts",
+      "../../../../../src/infrastructure/discovery/discovery-adapter.ts",
+      "../../../../../src/infrastructure/observability/request-log.ts",
+    ]);
+    assert.doesNotMatch(
+      codeOf(startsSource),
+      /sign-in\/actions|signOut|sign-?out|\.auth\.|cookies|getSession|getClaims|getUser|supabase-server|server-session-source|next\/headers|\bimport\s*\(/i,
+      route,
+    );
+    assert.deepEqual(
+      [
+        ...codeOf(startsSource).matchAll(
+          /^export (?:async function|function|const) (\w+)/gm,
+        ),
+      ].map((match) => match[1]),
+      ["dynamic", "GET"],
+      route,
+    );
+  }
   // DEV-001: website & appearance studio: the two preview routes have no
   // sign-out or session capability either: each imports only the appearance
   // adapter and the appearance delivery module, names no cookie, session or
@@ -1337,12 +1376,13 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
   // session or authentication call itself, never ends a session, and answers
   // GET only.
   {
-    const route = "app/attorneys/[attorney]/photo/[asset]/route.ts";
+    const route = "app/(public)/attorneys/[attorney]/photo/[asset]/route.ts";
     const photoSource = read(route);
     assert.deepEqual(importsOf(photoSource), [
-      "../../../../../src/infrastructure/observability/request-log.ts",
-      "../../../../../src/infrastructure/professional/attorney-photo-adapter.ts",
-      "../../../../../src/presentation/attorney-photo-delivery.ts",
+      // DEV-001 release 6 (pass 17b2) re-pin: one directory deeper.
+      "../../../../../../src/infrastructure/observability/request-log.ts",
+      "../../../../../../src/infrastructure/professional/attorney-photo-adapter.ts",
+      "../../../../../../src/presentation/attorney-photo-delivery.ts",
     ]);
     assert.doesNotMatch(
       codeOf(photoSource),
@@ -1365,7 +1405,8 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
   // the step-up gate's read-only check, names no cookie, session or
   // authentication call itself, never ends a session, and answers GET only.
   {
-    const route = "app/staff/verification/documents/[resource]/preview/route.ts";
+    const route =
+      "app/staff/verification/documents/[resource]/preview/route.ts";
     const previewSource = read(route);
     assert.deepEqual(importsOf(previewSource), [
       "../../../../../../src/infrastructure/observability/request-log.ts",
@@ -1502,7 +1543,7 @@ test("9. the server actions are POST-only, fixed-destination, and request-scoped
   ]);
   // DEV-001: the home page renders the site chrome, whose one form is the
   // sign-out action; the page passes the action and holds no form itself.
-  const home = read("app/page.tsx");
+  const home = read("app/(public)/page.tsx");
   const chrome = read("src/presentation/site-chrome.tsx");
   assert.equal(codeOf(home).match(/<form\b/g), null);
   assert.match(home, /signOut=\{signOut\}/);
@@ -1610,7 +1651,8 @@ test("10. the sign-in page is an accessible design-system form that shows only f
   assert.match(
     code,
     // DEV-001 pass 7 (Auth.dc.html): the full-width account button.
-    /<Button variant="primary" type="submit" disabled=\{pending\} block>\n\s+Sign in\n\s+<\/Button>/,
+    // DEV-001 release 6 (pass 17a) re-pin: the shared submit button.
+    /<SubmitButton variant="primary" disabled=\{pending\} block>\n\s+Sign in\n\s+<\/SubmitButton>/,
   );
   // State is read only to choose a fixed message or to present the fixed
   // field messages from validation.
@@ -2658,9 +2700,13 @@ test("21. the request model runs the real adapter's cookie methods and the serve
       )[0]
       .replace(/\s+/g, " ");
   assert.equal(cookieMethods(serverClient.toString()), cookieMethods(adapter));
+  // DEV-001 release 6 pass 18g re-pin (owner decision #57): the client also
+  // sends the public read headers (the database's site key and the
+  // visitor's digest, never the address) and nothing else; the cookie
+  // methods are unchanged // DEV-001
   assert.match(
     adapter,
-    /const cookieStore = await cookies\(\);\n\n {2}return createServerClient\(configuration\.url, configuration\.publishableKey, \{\n {4}cookies: \{\n {6}getAll\(\) \{/,
+    /const cookieStore = await cookies\(\);\n(?: {2}\/\/ .*\n){3} {2}const \{ publicReadHeaders \} =\n {4}await import\("\.\.\/discovery\/public-read-identity\.ts"\);\n {2}const headers = \{ \.\.\.\(await publicReadHeaders\(\)\) \};\n\n {2}return createServerClient\(configuration\.url, configuration\.publishableKey, \{\n {4}global: \{ headers \},\n {4}cookies: \{\n {6}getAll\(\) \{/,
   );
   // The trusted boundary the server actions use initializes a new client
   // for every read.
@@ -2669,10 +2715,15 @@ test("21. the request model runs the real adapter's cookie methods and the serve
     boundary,
     /async function createDefaultClaimsClient\(\): Promise<ClaimsClient \| null> \{\n {2}const \{ createSupabaseServerClient \} = await import\("\.\/supabase-server\.ts"\);\n\n {2}return createSupabaseServerClient\(\);\n\}/,
   );
+  // DEV-001 release 6 (pass 17a) re-pin: the exported source reads the
+  // subject once per server render (React's request-scoped cache); outside
+  // a render (the server actions) every read still initializes a new
+  // client, as above.
   assert.match(
     boundary,
-    /export const SUPABASE_SERVER_SESSION_SOURCE =\n {2}createSupabaseServerSessionSource\(\);/,
+    /const sessionSource = createSupabaseServerSessionSource\(\);\n\nexport const SUPABASE_SERVER_SESSION_SOURCE: ServerSessionSource =\n {2}Object\.freeze\(\{\n {4}currentSubject: cache\(\(\) => sessionSource\.currentSubject\(\)\),\n {2}\}\);/,
   );
+  assert.match(boundary, /^import \{ cache \} from "react";$/m);
   // The model's provider port is wired as the server actions wire theirs.
   const port = actionProvider.toString();
   assert.match(port, /\n {4}issuedSession: \(\) => sessionOf\(client\),\n/);

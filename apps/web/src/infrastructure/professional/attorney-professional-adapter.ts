@@ -128,6 +128,12 @@ export function createAttorneyProfessionalReads(
               .order("withdrawn_at")
               .limit(MAX_ROWS),
           ),
+        // DEV-001 release 6, pass 17c1 (20261213020000): the active options
+        // of one credential list (any active account; nothing otherwise).
+        credentialOptions: async (kind: "license_type" | "coverage_type") =>
+          rowsResultOf(
+            await client.rpc("credential_type_options", { p_kind: kind }),
+          ),
         // DEV-001 release 5, pass 16b (20261210050000): the account's own
         // first and last name, from its own User row (users_select_own).
         accountNamesOf: async (userId: string) =>

@@ -189,6 +189,31 @@ const WRITES = [
     { p_reference_id: ID(4), p_decision: "rejected" },
     null,
   ],
+  // DEV-001 release 6 (pass 17c1; 20261213020000): the credential option
+  // commands, each with only its named arguments.
+  [
+    (w) => w.createCredentialOption("license_type", "Synthetic option"),
+    "staff_create_credential_type_option",
+    { p_kind: "license_type", p_label: "Synthetic option" },
+    "option_id",
+  ],
+  [
+    (w) => w.changeCredentialOption(ID(6), "u", "Synthetic renamed", true),
+    "staff_change_credential_type_option",
+    {
+      p_option_id: ID(6),
+      p_expected_updated_at: "u",
+      p_label: "Synthetic renamed",
+      p_retired: true,
+    },
+    null,
+  ],
+  [
+    (w) => w.moveCredentialOption(ID(6), "u", "down"),
+    "staff_move_credential_type_option",
+    { p_option_id: ID(6), p_expected_updated_at: "u", p_direction: "down" },
+    null,
+  ],
   [
     (w) => w.createJurisdiction("SYN_X", "Synthetic", "synthetic"),
     "staff_create_jurisdiction",

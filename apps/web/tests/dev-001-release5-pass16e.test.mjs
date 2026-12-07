@@ -31,6 +31,7 @@ import {
 } from "../src/application/discovery.ts";
 import { resolveStaffReview } from "../src/application/staff-verification.ts";
 import {
+  accountMenuLinksOf,
   accountSummaryOf,
   workspacesOf,
 } from "../src/application/workspace-routing.ts";
@@ -59,6 +60,7 @@ import {
   staffReadsFor,
   staffSources,
 } from "./m4-fixtures.mjs";
+import { appLinkNavigation, writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -73,6 +75,9 @@ after(() => rmSync(directory, { recursive: true, force: true }));
 const jsxRuntime = import.meta.resolve("react/jsx-runtime");
 const react = import.meta.resolve("react");
 const loaded = new Map();
+// DEV-001 release 6 (pass 17a): the interface's first-party link, linked to
+// the stand-ins of next/link and next/navigation (./app-link-fixture.mjs).
+const appLink = writeAppLink(directory);
 
 // A presentation module transpiled as written, its .tsx imports likewise and
 // its .ts imports as the real files.
@@ -101,7 +106,17 @@ async function load(path) {
       if (specifier === "react") {
         return `${keyword}"${react}"`;
       }
+      // DEV-001 release 6 (pass 17a): the router's stand-in (the autosave
+      // and the profile editor follow their links with the App Router).
+      if (specifier === "next/navigation") {
+        return `${keyword}"${appLinkNavigation(directory)}"`;
+      }
       const target = new URL(specifier, new URL(path, appRoot));
+      if (
+        target.href === new URL("src/presentation/app-link.tsx", appRoot).href
+      ) {
+        return `${keyword}"${appLink}"`;
+      }
       if (specifier.endsWith(".tsx")) {
         const relative = target.pathname.slice(appRoot.pathname.length);
         imports.push(relative);
@@ -187,17 +202,30 @@ test("P16E-1. the staff frame, the attorney frame and a staff or attorney accoun
   assert.ok(account.includes("const workspaces = workspacesOf(standing);"));
   assert.ok(account.includes("{workspaces.map((workspace, index) => ("));
   // The strip as drawn: no client link, the account page and sign-out kept.
+  // DEV-001 release 6 (pass 18b) re-pin: the strip's Account link and
+  // sign-out are in the account avatar menu, built from the same standing
+  // (accountMenuLinksOf, as app/account/strip.tsx builds it) and drawn here
+  // as the strip draws it; the menu lists no client link either.
   const { AccountStrip } = await load("src/presentation/account-strip.tsx");
+  const { AccountMenu } = await load("src/presentation/account-menu.tsx");
+  const { accountMenuViewOf } = await load(
+    "src/presentation/account-menu-view.ts",
+  );
   for (const [standing, area] of [
     [qa02, "staff"],
     [qa02, null],
     [attorney, "attorney"],
     [attorney, null],
   ]) {
+    const summary = accountSummaryOf(standing, area);
     const html = renderToStaticMarkup(
       createElement(AccountStrip, {
-        view: accountSummaryOf(standing, area),
-        signOut: async () => {},
+        view: summary,
+        menu: createElement(AccountMenu, {
+          view: accountMenuViewOf(summary, accountMenuLinksOf(standing, area)),
+          signOut: async () => {},
+          variant: "strip",
+        }),
       }),
     );
     assert.doesNotMatch(html, /href="\/client|Client workspace/, `${area}`);
@@ -208,7 +236,16 @@ test("P16E-1. the staff frame, the attorney frame and a staff or attorney accoun
   // own area, the staff layout still asks the step-up gate first.
   const staffLayout = codeOf(read("app/staff/layout.tsx"));
   assert.ok(staffLayout.includes('await steppedUp("staff")'));
-  assert.equal(staffLayout.match(/<SignedInStrip area="staff" \/>/g).length, 2);
+  // DEV-001 release 6 pass 18d re-pin: the strip without a staff home stays
+  // the plain one; with a staff home it also carries the staff bell and the
+  // notifications page. Still exactly two strips, both for the staff area.
+  assert.equal(staffLayout.match(/<SignedInStrip area="staff" \/>/g).length, 1);
+  assert.equal(
+    staffLayout.match(/<SignedInStrip\s+area="staff"\s+notifications=\{/g)
+      .length,
+    1,
+  );
+  assert.equal(staffLayout.match(/<SignedInStrip\b/g).length, 2);
   assert.ok(
     codeOf(read("app/attorney/layout.tsx")).includes('area="attorney"'),
   );
@@ -334,37 +371,38 @@ test("P16E-2. the Overview's listing card: listed in each jurisdiction the readi
   // A read that could not answer is no answer.
   assert.equal(listingSummaryOf(null), null);
   assert.equal(listingSummaryOf({ status: "unavailable" }), null);
-  // The page: the card comes first, above the Overview grid, from the
-  // listings the page already read (once), with each gap's words and action.
+  // DEV-001 release 6 (pass 18a) re-pin, equally strict: the activation
+  // panel comes first, above the Overview grid, from the reads the page
+  // makes once; listed and listable jurisdictions, the waitlist and a paused
+  // jurisdiction are worded there (the latter only in the listing line,
+  // never as an action), and the links that said "see what's missing" open
+  // the panel.
   const page = codeOf(read("app/attorney/dashboard/page.tsx"));
-  const card = page.indexOf("<ListingStatus listings={listings} />");
+  const card = page.indexOf("<ActivationPanel\n");
   assert.ok(card > 0 && card < page.indexOf('<div className="w-ov">'));
-  assert.equal(page.match(/<ListingStatus\b/g).length, 1);
-  assert.equal(page.match(/resolveOwnListings\(/g).length, 1);
+  assert.equal(page.match(/<ActivationPanel\b/g).length, 1);
+  assert.equal(page.match(/resolveMarketplaceActivation\(/g).length, 1);
+  const checklist = codeOf(read("src/application/activation-checklist.ts"));
   for (const text of [
-    'id="dashboard-listing"',
-    'title="Your listing"',
-    '{listed ? "Shown to clients" : "Not shown to clients yet"}',
-    "const summary = listingSummaryOf(listings);",
-    "summary.listed.map((listing) => listing.jurisdiction),",
-    '"Not listed yet: what’s left"',
-    "Not listed yet in ${listing.jurisdiction}",
-    "What’s missing could not be checked right now.",
-    "Whether you&apos;re listed could not be checked right now.",
-    "View your public profile",
-    'href="/attorney/professional#add-claims"',
+    "{ ok: true, text: `Listed in ${names(listedNames)}.` }",
+    "text: `Eligible to be listed in ${names(listableNames)} once you go live.`,",
+    '"Whether you can be listed can\'t be checked right now."',
+    '"Listing paused: clients don\'t see you until you go live again."',
   ]) {
-    assert.ok(page.includes(text), text);
+    assert.ok(checklist.includes(text), text);
   }
-  // The links that said "see what's missing" open the card.
+  const panel = codeOf(read("src/presentation/activation-panel.tsx"));
+  assert.ok(panel.includes('id = "activation",'));
+  assert.ok(panel.includes("<dt>Public listing</dt>"));
+  assert.ok(panel.includes("<dt>Consultation booking</dt>"));
   assert.ok(
     read("app/attorney/presence.tsx").includes(
-      'href="/attorney/dashboard#dashboard-listing"',
+      'href="/attorney/dashboard#activation"',
     ),
   );
   assert.ok(
     read("app/attorney/compliance/page.tsx").includes(
-      'href="/attorney/dashboard#dashboard-listing"',
+      'href="/attorney/dashboard#activation"',
     ),
   );
   const css = read("app/styles/product-attorney.css");
@@ -375,7 +413,7 @@ test("P16E-2. the Overview's listing card: listed in each jurisdiction the readi
   );
   assert.match(
     css,
-    /\.aw \.aw-listing__head \{\n {2}display: flex;\n {2}flex-wrap: wrap;/,
+    /\.rz\.rz-act \{\n {2}display: flex;\n {2}flex-direction: column;/,
   );
   assert.doesNotMatch(page, /style=\{|dangerouslySetInnerHTML/);
 });
@@ -688,7 +726,7 @@ test("P16E-4. after a confirmed sign-in, a booking continuation that names how s
     /\.rpc\(|\.from\(|createClient|service_role|cookies|headers/,
   );
   // A signed-out visitor goes straight to "Sign in to send your request".
-  const page = codeOf(read("app/find-an-attorney/select/page.tsx"));
+  const page = codeOf(read("app/(public)/find-an-attorney/select/page.tsx"));
   assert.ok(
     page.includes(
       'if (view.status === "sign-in-required") {\n    redirect(view.signInHref);\n  }',
@@ -735,18 +773,13 @@ test("P16E-5. 'Add weekly hours' is done only with a weekly rule: a date's extra
   assert.equal(hasWeeklyHours([rule("one_time")]), false);
   assert.equal(hasWeeklyHours([rule("recurring")]), true);
   assert.equal(hasWeeklyHours([rule("one_time"), rule("recurring")]), true);
+  // DEV-001 release 6 (pass 18a) re-pin: the Overview and the applicant
+  // workspace hand the checklist weekly hours only (hasWeeklyHours), and the
+  // database's own readiness counts active weekly rules only.
   const dashboard = codeOf(read("app/attorney/dashboard/page.tsx"));
   assert.ok(
-    dashboard.includes("} else if (!hasWeeklyHours(schedule.rules)) {"),
-  );
-  assert.ok(
     dashboard.includes(
-      '"Without weekly hours, clients can schedule only on the dates you added hours for"',
-    ),
-  );
-  assert.ok(
-    codeOf(read("app/attorney/professional/page.tsx")).includes(
-      'done: schedule.status === "ready" && hasWeeklyHours(schedule.rules),',
+      'kept.schedule?.status === "ready"\n              ? hasWeeklyHours(kept.schedule.rules)\n              : null,',
     ),
   );
   const application = codeOf(read("app/attorney/application/page.tsx"));
@@ -754,7 +787,18 @@ test("P16E-5. 'Add weekly hours' is done only with a weekly rule: a date's extra
     application.match(
       /const hoursDone =\n {4}schedule !== null &&\n {4}schedule\.status === "ready" &&\n {4}hasWeeklyHours\(schedule\.rules\);/g,
     ).length,
-    2,
+    1,
+  );
+  assert.ok(
+    application.includes(
+      'hours: schedule === null || schedule.status !== "ready" ? null : hoursDone,',
+    ),
+  );
+  assert.match(
+    read(
+      "../../supabase/migrations/20261214010000_dev_001_marketplace_go_live.sql",
+    ),
+    /and r\.rule_kind = 'recurring'/,
   );
   for (const file of [
     "app/attorney/dashboard/page.tsx",
@@ -821,13 +865,14 @@ test("P16E-6. the Overview says Talk Now, lists as to-dos only what blocks booki
       '{"Next availability: "} <LocalTime at={availability.nextWindow.startsAt} style="day-time" />',
     ),
   );
-  assert.ok(
-    dashboard.includes(
-      "offers.options.configured &&\n    !offers.current.some((offer) => offer.permitted)",
-    ),
-  );
-  assert.ok(dashboard.includes('title: "Set your fees",'));
-  assert.equal(dashboard.match(/key: "fees",/g).length, 2);
+  // DEV-001 release 6 (pass 18a) re-pin: the only fee to-do is the
+  // checklist's (no current offer: what the database's Go live requires),
+  // once, beside its done and Rosuno-held forms.
+  const checklist = codeOf(read("src/application/activation-checklist.ts"));
+  assert.ok(checklist.includes('"Set your consultation fees",'));
+  assert.equal(checklist.match(/item\(\s*"fees",/g).length, 3);
+  assert.equal(checklist.match(/"fees",\s+"you",/g).length, 1);
+  assert.doesNotMatch(dashboard, /key: "fees"|To finish/);
 });
 
 // ---------------------------------------------------------------------------
@@ -848,11 +893,35 @@ test("P16E-7. every link to the role-neutral sign-in page says 'Sign in': the he
   const footer = renderToStaticMarkup(createElement(chrome.SiteFooter));
   assert.ok(footer.includes('href="/sign-in">Sign in</a>'));
   assert.doesNotMatch(footer, /Attorney sign in/);
-  const site = await load("src/presentation/public-site.tsx");
-  assert.deepEqual(site.CONTENT_ACTIONS["For attorneys"], [
-    { href: "/sign-up?path=attorney", label: "Apply to join" },
-    { href: "/sign-in", label: "Sign in" },
-  ]);
+  // DEV-001 release 6 (pass 17b2) re-pin: the For attorneys page draws the
+  // approved copy (decision register row 37; src/presentation/public-pages.tsx),
+  // whose hero and closing call each link "Sign in" to the sign-in page and
+  // "Apply to join" to the attorney registration entry, and nothing says
+  // "Attorney sign in".
+  const pages = codeOf(read("src/presentation/public-pages.tsx")).replace(
+    /\s+/g,
+    " ",
+  );
+  const links = [
+    ...pages.matchAll(
+      /<AppLink className="[^"]*" href="([^"]+)" ?> ?([^<]+?) ?<\/AppLink>/g,
+    ),
+  ].map((m) => [m[1], m[2].trim()]);
+  assert.deepEqual(
+    links.filter(([href]) => href === "/sign-in"),
+    [
+      ["/sign-in", "Sign in"],
+      ["/sign-in", "Sign in"],
+    ],
+  );
+  assert.deepEqual(
+    links.filter(([href]) => href === "/sign-up?path=attorney"),
+    [
+      ["/sign-up?path=attorney", "Apply to join"],
+      ["/sign-up?path=attorney", "Apply to join"],
+    ],
+  );
+  assert.doesNotMatch(pages, /Attorney sign in|Log in/);
 });
 
 // ---------------------------------------------------------------------------
@@ -861,7 +930,7 @@ test("P16E-7. every link to the role-neutral sign-in page says 'Sign in': the he
 
 test("P16E-8. client-facing text says 'legal matter', never the developer term 'Intake': the selection page, its messages, the legal matter's own page, requests and voice memos", () => {
   assert.ok(
-    read("app/find-an-attorney/select/forms.tsx").includes(
+    read("app/(public)/find-an-attorney/select/forms.tsx").includes(
       '<FieldGroup legend="Which legal matter is this for?">',
     ),
   );
@@ -881,8 +950,8 @@ test("P16E-8. client-facing text says 'legal matter', never the developer term '
   }
   const literal = /["`][^"`\n]*\bIntakes?\b[^"`\n]*["`]/;
   for (const file of [
-    "app/find-an-attorney/select/forms.tsx",
-    "app/find-an-attorney/select/page.tsx",
+    "app/(public)/find-an-attorney/select/forms.tsx",
+    "app/(public)/find-an-attorney/select/page.tsx",
     "src/presentation/discovery-labels.ts",
     "src/presentation/client-intake-labels.ts",
     "src/presentation/request-labels.ts",

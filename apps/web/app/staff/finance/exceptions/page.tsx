@@ -39,11 +39,13 @@ import { connection } from "next/server";
 import { staffConsultationPathFor } from "../../../../src/application/consultation-outcomes.ts";
 import {
   EXCEPTION_STATUSES,
+  resolveFinanceConsultationPayment,
   resolveFinanceExceptions,
   resolveFinancePaymentConsultation,
 } from "../../../../src/application/finance-workspace.ts";
 import { isUuid } from "../../../../src/application/professional-records.ts";
 import { FINANCE_SOURCES } from "../../../../src/infrastructure/payments/payment-adapter.ts";
+import { AppLink } from "../../../../src/presentation/app-link.tsx";
 import {
   exceptionNextStepOf,
   exceptionStateOf,
@@ -69,8 +71,19 @@ import { requireSteppedUp } from "../../../account/gate.ts";
 import { refusalPage, StaffFrame } from "../../frame.tsx";
 import { AssignExceptionForm, ResolveExceptionForm } from "../forms.tsx";
 
+// DEV-001 release 6 (pass 18d): the reviews that ask a person what happens
+// to a payment (a cancellation, a recorded outcome, money still held after a
+// request ended). Each is decided with the existing writes only: release
+// the authorization or request a refund on the payment record, or keep the
+// payment, then resolve the review with notes.
+const PAYMENT_DECISION_TYPES: readonly string[] = Object.freeze([
+  "cancellation_payment_review",
+  "outcome_payment_review",
+  "funds_retained_after_request_end",
+]);
+
 export const metadata: Metadata = {
-  title: "Reconciliation exceptions",
+  title: "Payment reviews",
   robots: { index: false, follow: false },
 };
 
@@ -115,6 +128,41 @@ export default async function ReconciliationExceptionsPage({
       ),
     ),
   );
+  // DEV-001 release 6 (pass 18d): the payment of a decision review that
+  // names only its consultation (the consultation record's own read).
+  const reviewConsultations = [
+    ...new Set(
+      view.exceptions.flatMap((exception) =>
+        exception.status === "open" &&
+        PAYMENT_DECISION_TYPES.includes(exception.exceptionType) &&
+        exception.canonicalType !== "payment_transaction"
+          ? [
+              exception.canonicalType === "consultation" &&
+              isUuid(exception.canonicalId)
+                ? exception.canonicalId
+                : exception.sourceType === "consultation" &&
+                    isUuid(exception.sourceId)
+                  ? exception.sourceId
+                  : null,
+            ].filter((id): id is string => id !== null)
+          : [],
+      ),
+    ),
+  ];
+  const reviewPayments = new Map(
+    await Promise.all(
+      reviewConsultations.map(
+        async (consultation) =>
+          [
+            consultation,
+            await resolveFinanceConsultationPayment(
+              FINANCE_SOURCES,
+              consultation,
+            ),
+          ] as const,
+      ),
+    ),
+  );
   const consultationOf = (
     exception: (typeof view.exceptions)[number],
   ): string | null => {
@@ -134,8 +182,8 @@ export default async function ReconciliationExceptionsPage({
   };
   return (
     <StaffFrame
-      title="Finance"
-      subtitle="Payment exceptions: disagreements with the payment provider, reviewed by a person."
+      title="Payment reviews"
+      subtitle="Payments a person must check: provider disagreements and decisions about a payment."
       lead={
         <p>
           A reconciliation exception records a disagreement between Rosuno and
@@ -171,7 +219,12 @@ export default async function ReconciliationExceptionsPage({
           const paymentId =
             exception.canonicalType === "payment_transaction"
               ? exception.canonicalId
-              : null;
+              : consultationId === null
+                ? null
+                : (reviewPayments.get(consultationId) ?? null);
+          const decides =
+            exception.status === "open" &&
+            PAYMENT_DECISION_TYPES.includes(exception.exceptionType);
           return (
             <section
               key={exception.id}
@@ -210,20 +263,20 @@ export default async function ReconciliationExceptionsPage({
               {paymentId === null && consultationId === null ? null : (
                 <div className="st-links">
                   {paymentId === null ? null : (
-                    <a
+                    <AppLink
                       className="btn btn-line btn-sm"
                       href={`/staff/finance/${paymentId}`}
                     >
                       Open the payment record
-                    </a>
+                    </AppLink>
                   )}
                   {consultationId === null ? null : (
-                    <a
+                    <AppLink
                       className="btn btn-line btn-sm"
                       href={staffConsultationPathFor(consultationId)}
                     >
                       Open the consultation record
-                    </a>
+                    </AppLink>
                   )}
                 </div>
               )}
@@ -239,6 +292,49 @@ export default async function ReconciliationExceptionsPage({
                 </Block>
               ) : (
                 <>
+                  {decides ? (
+                    <Block title="Decide what happens to the payment">
+                      {paymentId === null ? (
+                        <p className="st-emd">
+                          No payment is linked to this review, so there is
+                          nothing to release or refund. Resolve it with notes.
+                        </p>
+                      ) : (
+                        <ol className="st-decide">
+                          <li>
+                            <b>Release the hold</b> if nothing was charged and
+                            the client should not pay.{" "}
+                            <AppLink
+                              className="st-link"
+                              href={`/staff/finance/${paymentId}#release`}
+                            >
+                              Release on the payment record
+                            </AppLink>
+                          </li>
+                          <li>
+                            <b>Refund</b> if the client was charged and money
+                            should go back.{" "}
+                            <AppLink
+                              className="st-link"
+                              href={`/staff/finance/${paymentId}#refund`}
+                            >
+                              Request a refund on the payment record
+                            </AppLink>
+                          </li>
+                          <li>
+                            <b>Keep the payment</b> if it stands as charged:
+                            nothing to change; say why when you resolve.
+                          </li>
+                        </ol>
+                      )}
+                      <p className="st-emd">
+                        Then resolve this review with notes that say what you
+                        decided. Whether money is owed back is decided by the
+                        applicable refund and cancellation policies, which are
+                        not decided yet.
+                      </p>
+                    </Block>
+                  ) : null}
                   <AssignExceptionForm
                     exception={exception.id}
                     assign={exception.assignedToMe ? "nobody" : "me"}

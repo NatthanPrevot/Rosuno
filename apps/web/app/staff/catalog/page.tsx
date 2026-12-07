@@ -25,55 +25,63 @@
 // required", their creation as tokens, its home page text and a link to the
 // requests; codes only under Technical details. Each form is the existing
 // one, posting to the existing action.
+//
+// DEV-001 release 6 (pass 18c; the owner's direction of 2026-12-05,
+// DEC-20261205-REFERENCE-CATALOGS): the practice-area library, full width
+// (resolvePracticeAreaLibrary): every area with its specializations,
+// attorneys, jurisdictions and open requests, searched and filtered by
+// status (q and status, read strictly; an unknown value filters nothing).
+// A row opens the area's own page (/staff/catalog/[area]); "New practice
+// area" opens its panel beside the table (?area=new).
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
-import { resolveCatalog } from "../../../src/application/staff-configuration.ts";
-import { STAFF_CONFIGURATION_SOURCES } from "../../../src/infrastructure/staff/staff-configuration-adapter.ts";
 import {
-  RecordSide,
-  RecordSplit,
-} from "../../../src/presentation/staff-record.tsx";
-import { Empty } from "../../../src/presentation/staff-workspace.tsx";
+  filterLibrary,
+  libraryFilterOf,
+  resolvePracticeAreaLibrary,
+} from "../../../src/application/staff-catalogs.ts";
+import { STAFF_CATALOG_SOURCES } from "../../../src/infrastructure/staff/staff-catalogs-adapter.ts";
+import { AppLink } from "../../../src/presentation/app-link.tsx";
+import { RecordSplit } from "../../../src/presentation/staff-record.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
-import { pageHref, PagerLinks, refusalPage, StaffFrame } from "../frame.tsx";
-import {
-  NewPracticeAreaPanel,
-  PracticeAreaRecord,
-  PracticeAreaTable,
-} from "../marketplace.tsx";
+import { LibraryFilters, LibraryTable } from "../catalogs.tsx";
+import { BoundNotice, refusalPage, StaffFrame } from "../frame.tsx";
+import { NewPracticeAreaPanel } from "../marketplace.tsx";
 
 export const metadata: Metadata = {
-  title: "Practice-area catalog",
+  title: "Practice-area library",
   robots: { index: false, follow: false },
 };
+
+type Query = string | string[] | undefined;
 
 export default async function CatalogPage({
   searchParams,
 }: {
   readonly searchParams: Promise<{
-    readonly page?: string | string[];
-    readonly area?: string | string[];
+    readonly q?: Query;
+    readonly status?: Query;
+    readonly area?: Query;
   }>;
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
   await requireSteppedUp("staff", "/staff/catalog");
-  const { page, area } = await searchParams;
-  const view = await resolveCatalog(STAFF_CONFIGURATION_SOURCES, page);
+  const { q, status, area } = await searchParams;
+  const view = await resolvePracticeAreaLibrary(STAFF_CATALOG_SOURCES);
   if (view.status !== "ready") {
-    return refusalPage(view, "/staff/catalog", "Practice-area catalog");
+    return refusalPage(view, "/staff/catalog", "Practice-area library");
   }
-  // The open record: "new", or an area this page listed (matched against
-  // the list the use case answered; anything else opens nothing found).
-  const base = pageHref("/staff/catalog", view.pager.page);
-  const join = base.includes("?") ? "&" : "?";
-  const wanted = typeof area === "string" && area !== "" ? area : null;
-  const open =
-    wanted === null
-      ? null
-      : (view.areas.find((candidate) => candidate.id === wanted) ?? wanted);
+  const filter = libraryFilterOf({ q, status });
+  const filtered = filter.q !== "" || filter.status !== "";
+  const areas = filterLibrary(view.areas, filter);
+  const active = view.areas.filter((candidate) => candidate.active).length;
+  const specializations = view.areas.reduce(
+    (sum, candidate) => sum + candidate.subcategories,
+    0,
+  );
   return (
     <StaffFrame
       title="Marketplace"
@@ -81,63 +89,31 @@ export default async function CatalogPage({
     >
       <div className="st-ph">
         <p className="st-emd">
-          {`${view.areas.length} ${view.areas.length === 1 ? "practice area" : "practice areas"} on this page.`}
+          {filtered
+            ? `${areas.length} of ${view.areas.length} practice areas match.`
+            : `${view.areas.length} practice areas (${active} active) with ${specializations} specializations.`}
         </p>
         <span className="grow"></span>
-        <a className="btn btn-ink btn-sm" href={`${base}${join}area=new`}>
+        <AppLink className="btn btn-ink btn-sm" href="/staff/catalog?area=new">
           New practice area
-        </a>
+        </AppLink>
       </div>
+      <LibraryFilters filter={filter} />
+      <BoundNotice complete={view.complete} noun="practice areas" />
       <RecordSplit
-        list={
-          <PracticeAreaTable
-            areas={view.areas}
-            subcategories={view.subcategories}
-            presentations={view.presentations}
-            selected={
-              typeof open === "object" && open !== null ? open.id : null
-            }
-            hrefOf={(id) => `${base}${join}area=${id}`}
-            firstPage={view.pager.page === 1}
-          />
-        }
+        list={<LibraryTable areas={areas} filtered={filtered} />}
         record={
-          open === null ? null : open === "new" ? (
-            <NewPracticeAreaPanel closeHref={base} />
-          ) : typeof open === "string" ? (
-            <RecordSide
-              titleId="marketplace-area-title"
-              title="Practice area not on this page"
-              closeHref={base}
-              closeLabel="Back to practice areas"
-            >
-              <Empty
-                title="This practice area isn't on this page of the catalog."
-                note="Practice areas are listed by code, one page at a time; open it from the page that lists it."
-                small
-              />
-            </RecordSide>
-          ) : (
-            <PracticeAreaRecord
-              area={open}
-              subcategories={
-                view.subcategories === null
-                  ? null
-                  : (view.subcategories[open.id] ?? [])
-              }
-              presentation={view.presentations?.[open.id] ?? null}
-              presentationsReadable={view.presentations !== null}
-              closeHref={base}
-            />
-          )
+          area === "new" ? (
+            <NewPracticeAreaPanel closeHref="/staff/catalog" />
+          ) : null
         }
       />
-      <PagerLinks
-        pager={view.pager}
-        base="/staff/catalog"
-        noun="practice areas"
-        shown={view.areas.length}
-      />
+      <p className="st-emd">
+        An active practice area can be requested by attorneys and chosen by
+        clients; each attorney&apos;s request is still decided per jurisdiction.
+        A practice area that records refer to is retired (made inactive), never
+        deleted.
+      </p>
     </StaffFrame>
   );
 }

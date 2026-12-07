@@ -19,7 +19,9 @@ import { connection } from "next/server";
 
 import { resolveClientWorkspace } from "../../../src/application/client-intake.ts";
 import {
+  intakeChoiceOf,
   intakeContinuationOf,
+  NO_BOOKING_CHOICE,
   type IntakeContinuationValues,
 } from "../../../src/application/sign-in-continuation.ts";
 import { getShellView } from "../../../src/application/shell.ts";
@@ -34,7 +36,7 @@ import {
   dateText,
 } from "../../../src/presentation/client-account.tsx";
 import { INTAKE_STATE_LABELS } from "../../../src/presentation/client-intake-labels.ts";
-import { Alert } from "../../../src/presentation/design-system.tsx";
+import { Alert, AppLink } from "../../../src/presentation/design-system.tsx";
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../sign-in/actions.ts";
 import { StartIntakeForm } from "../forms.tsx";
@@ -62,18 +64,20 @@ export default async function ClientIntakesPage({
   // DEV-001 (journey fixes): an attorney selection to return to once a new
   // legal matter is submitted (checked and rebuilt; anything else is none).
   const continuation = intakeContinuationOf(await searchParams);
+  // DEV-001 release 6 (pass 17b2): and the booking panel's exact choice.
+  const choice = intakeChoiceOf(await searchParams) ?? NO_BOOKING_CHOICE;
   const view = await resolveClientWorkspace(CLIENT_INTAKE_SOURCES, page);
   if (view.status === "sign-in-required") {
     return (
       <SitePage session={shell.session} signOut={signOut}>
         <ClientGate heading="Sign in to continue">
           <p className="sm muted">Sign in to see your legal matters.</p>
-          <a
+          <AppLink
             className="btn btn-ink"
             href="/sign-in?continuation=%2Fclient%2Fintakes"
           >
             Sign in
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );
@@ -89,9 +93,9 @@ export default async function ClientIntakesPage({
           >
             The client workspace is available to signed-in client accounts.
           </Alert>
-          <a className="cx-link" href="/">
+          <AppLink className="cx-link" href="/">
             Return to the home page
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );
@@ -130,7 +134,11 @@ export default async function ClientIntakesPage({
               request. Start one, answer the questions and submit it; you then
               continue with the attorney you chose.
             </p>
-            <StartIntakeForm prominent continuation={continuation} />
+            <StartIntakeForm
+              prominent
+              continuation={continuation}
+              choice={choice}
+            />
           </section>
         ) : null}
         {view.intakes.length === 0 && view.page === 1 ? null : (
@@ -186,9 +194,12 @@ export default async function ClientIntakesPage({
             <h2 className="h4" id="lm-none-h">
               There are no legal matters on this page
             </h2>
-            <a className="btn btn-line btn-sm l-mt16" href="/client/intakes">
+            <AppLink
+              className="btn btn-line btn-sm l-mt16"
+              href="/client/intakes"
+            >
               Show your most recent legal matters
-            </a>
+            </AppLink>
           </section>
         ) : null}
         {view.intakes.length === 0 ? null : (
@@ -200,7 +211,7 @@ export default async function ClientIntakesPage({
               const state = INTAKE_STATE_LABELS[intake.state];
               return (
                 <li key={intake.id}>
-                  <a
+                  <AppLink
                     className="cx-card l-dflex-w100pc-p16-20-g12-aicenter-j-730d17 rz-cx-row"
                     href={`/client/intakes/${intake.id}`}
                   >
@@ -225,7 +236,7 @@ export default async function ClientIntakesPage({
                       </span>
                     </span>
                     <ClientPill tone={state.tone}>{state.label}</ClientPill>
-                  </a>
+                  </AppLink>
                 </li>
               );
             })}
@@ -240,20 +251,20 @@ export default async function ClientIntakesPage({
             </p>
             <div className="row l-g8">
               {view.newerPage === null ? null : (
-                <a
+                <AppLink
                   className="btn btn-line btn-sm"
                   href={pageHref(view.newerPage)}
                 >
                   Show newer legal matters
-                </a>
+                </AppLink>
               )}
               {view.olderPage === null ? null : (
-                <a
+                <AppLink
                   className="btn btn-line btn-sm"
                   href={pageHref(view.olderPage)}
                 >
                   Show older legal matters
-                </a>
+                </AppLink>
               )}
             </div>
           </div>

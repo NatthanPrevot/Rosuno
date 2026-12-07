@@ -17,10 +17,10 @@ import {
 import { messageOf } from "../../../src/presentation/completion-labels.ts";
 import {
   Alert,
-  Button,
   Cluster,
   SelectField,
   Stack,
+  SubmitButton,
 } from "../../../src/presentation/design-system.tsx";
 import {
   OUTCOME_LABELS,
@@ -65,9 +65,9 @@ export function AssignRequestForm({
         <Outcome state={state} />
         <input type="hidden" name="request" value={request} />
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             {label}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -113,9 +113,9 @@ export function DecideRequestForm({
           ))}
         </SelectField>
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             Record the decision
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>

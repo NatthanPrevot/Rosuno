@@ -34,6 +34,7 @@ import {
 } from "./step-up-fixtures.mjs";
 // DEV-001 pass 7: each page names its own route to the step-up gate.
 import { stepUpPrefixOf } from "./step-up-gate-pins.mjs";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -60,6 +61,11 @@ function filesIn(directory) {
 // signed-in areas' layouts draw); none of them is a step-up surface.
 const ACCOUNT_FILES = [
   "app/account/actions.ts",
+  // DEV-001 release 6 pass 18g (owner decision #55): the replacement
+  // authenticator link's page, client forms and server actions // DEV-001
+  "app/account/authenticator/replace/actions.ts",
+  "app/account/authenticator/replace/forms.tsx",
+  "app/account/authenticator/replace/page.tsx",
   "app/account/gate.ts",
   "app/account/layout.tsx",
   "app/account/page.tsx",
@@ -84,6 +90,19 @@ const GATED_PAGES = [
 ];
 
 // The gated server action modules and the kind each serves.
+// DEV-001 release 6 (pass 17c1; DEC-20261201-MFA-ACTIVATION): the attorney
+// action files whose gate call names the single-factor scope.
+const SINGLE_FACTOR_ACTIONS = Object.freeze({
+  "app/attorney/professional/actions.ts":
+    'stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE)',
+  "app/attorney/practice-areas/actions.ts":
+    'stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE)',
+  "app/attorney/offers/actions.ts":
+    'stepUpRefusal("attorney", SINGLE_FACTOR_SCOPE)',
+  "app/attorney/schedule/actions.ts":
+    'stepUpRefusal("attorney", scope ?? undefined)',
+});
+
 const GATED_ACTIONS = {
   "app/attorney/professional/actions.ts": "attorney",
   // MVP-001 S4: the attorney schedule changes and its heartbeat.
@@ -100,6 +119,8 @@ const GATED_ACTIONS = {
   "app/attorney/notifications/actions.ts": "attorney",
   // MVP-001 S11: the attorney's report of a problem.
   "app/attorney/complaints/actions.ts": "attorney",
+  // DEV-001 release 6 (pass 18a): the attorney's Go live and Pause.
+  "app/attorney/activation-actions.ts": "attorney",
   "app/staff/actions.ts": "staff",
   // MVP-001 S7: the finance workspace changes.
   "app/staff/finance/actions.ts": "staff",
@@ -127,6 +148,9 @@ const GATED_ACTIONS = {
   // specializations, and the staff practice-area review.
   "app/attorney/practice-areas/actions.ts": "attorney",
   "app/staff/verification/practice-areas/actions.ts": "staff",
+  // DEV-001 release 6 (pass 18c): the reference catalogs' renames and
+  // deletions and the staff-assisted authenticator reset // DEV-001
+  "app/staff/catalog-actions.ts": "staff",
 };
 
 // ---------------------------------------------------------------------------
@@ -181,12 +205,78 @@ test("S2-R1. the account routes are exactly these files: two server pages, two c
   for (const file of [
     "app/account/security/forms.tsx",
     "app/account/step-up/forms.tsx",
+    // DEV-001 release 6 pass 18g // DEV-001
+    "app/account/authenticator/replace/forms.tsx",
   ]) {
     const source = read(file);
     assert.match(source, /^"use client";\n/, file);
     assert.ok(
       importsOf(source).every((s) => !/infrastructure|gate\.ts/.test(s)),
       file,
+    );
+  }
+  // DEV-001 release 6 pass 18g (owner decision #55): the replacement link's
+  // page is a server page rendered per request, unindexed and sending no
+  // referrer (the token is in its address); it opts out of prerendering
+  // first, reads only the one query value (the token), and links only to
+  // fixed addresses. Its actions are one server module that hands the form
+  // to the application boundary and reads nothing else // DEV-001
+  {
+    const source = read("app/account/authenticator/replace/page.tsx");
+    const code = codeOf(source);
+    assert.doesNotMatch(source, /["']use (?:client|server)["']/);
+    assert.match(code, /robots: \{ index: false, follow: false \},/);
+    assert.match(code, /referrer: "no-referrer",/);
+    assert.ok(
+      code.includes(
+        "  await connection();\n  const { token } = await searchParams;\n",
+      ),
+    );
+    assert.ok(
+      code.includes(
+        "readonly searchParams: Promise<{ readonly token?: string | string[] }>;",
+      ),
+    );
+    assert.equal(code.match(/\bsearchParams\b/g).length, 3);
+    assert.doesNotMatch(
+      code,
+      /\bparams\b|headers\(|cookies\(|process\.env|\bconsole\b|redirect|\.from\(|\.rpc\(|getUser|getSession|\.mfa\b/,
+    );
+    assert.deepEqual(
+      [
+        ...new Set(
+          [...code.matchAll(/href=("[^"]*"|\{[^}]*\})/g)].map((m) => m[1]),
+        ),
+      ],
+      ['"/attorney/dashboard"', '"/sign-in"'],
+    );
+    const actions = read("app/account/authenticator/replace/actions.ts");
+    assert.match(actions, /^"use server";\n/);
+    assert.deepEqual(
+      [...codeOf(actions).matchAll(/^export async function (\w+)\(/gm)].map(
+        (m) => m[1],
+      ),
+      [
+        "beginReplacementAction",
+        "confirmReplacementAction",
+        "finishReplacementAction",
+      ],
+    );
+    for (const [action, useCase] of [
+      ["beginReplacementAction", "beginReplacement"],
+      ["confirmReplacementAction", "confirmReplacement"],
+      ["finishReplacementAction", "finishReplacement"],
+    ]) {
+      assert.ok(
+        codeOf(actions).includes(
+          `  return ${useCase}(REPLACEMENT_SOURCES, formData);\n`,
+        ),
+        action,
+      );
+    }
+    assert.doesNotMatch(
+      codeOf(actions),
+      /_previous\.|process\.env|\bconsole\b|headers\(|cookies\(|redirect\(/,
     );
   }
 });
@@ -276,7 +366,26 @@ test("S2-R3. every attorney page and every staff page asks the step-up gate firs
   // routing: and the attorney application status page.
   // DEV-001 pass 5: and the attorney's practice areas and one request, and
   // the staff practice-area queue and one membership's review.
-  assert.equal(GATED_PAGES.length, 64);
+  // DEV-001 release 6 (pass 18c) re-pin: and one practice area's page and
+  // one attorney's authenticator reset (each checked below) // DEV-001
+  // DEV-001 release 6 (pass 18d) re-pin: and the approvals center, the
+  // payments & fees page, the refunds list and the staff notifications page
+  // (each checked below) // DEV-001
+  assert.equal(GATED_PAGES.length, 70);
+  for (const file of [
+    "app/staff/approvals/page.tsx",
+    "app/staff/finance/fees/page.tsx",
+    "app/staff/finance/refunds/page.tsx",
+    "app/staff/notifications/page.tsx",
+  ]) {
+    assert.ok(GATED_PAGES.includes(file), file);
+  }
+  for (const file of [
+    "app/staff/catalog/[area]/page.tsx",
+    "app/staff/attorneys/[attorney]/authenticator/page.tsx",
+  ]) {
+    assert.ok(GATED_PAGES.includes(file), file);
+  }
   for (const file of [
     "app/attorney/practice-areas/page.tsx",
     "app/attorney/practice-areas/requests/[request]/page.tsx",
@@ -361,8 +470,15 @@ test("S2-R3. every attorney page and every staff page asks the step-up gate firs
     const code = codeOf(read(file));
     const depth = file.split("/").length - 2;
     const specifier = `${"../".repeat(depth)}account/gate.ts`;
+    // DEV-001 release 6 (pass 17c1; DEC-20261201-MFA-ACTIVATION) re-pin: the
+    // applicant workspace also reads, from the same gate, the account's
+    // two-step sign-in as this render's gate answered it (nothing else).
     assert.ok(
-      code.includes(`import { requireSteppedUp } from "${specifier}";`),
+      code.includes(
+        file === "app/attorney/application/page.tsx"
+          ? `import { attorneyTwoStepState, requireSteppedUp } from "${specifier}";`
+          : `import { requireSteppedUp } from "${specifier}";`,
+      ),
       file,
     );
     // DEV-001 pass 7 (hosted E2E D2 residual): the gate call names exactly
@@ -398,8 +514,40 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       ),
       file,
     );
-    const guard = `  const refusal = await stepUpRefusal("${kind}");\n  if (refusal !== null) {\n    return refusal;\n  }\n`;
+    // DEV-001 release 6 (pass 17c1; DEC-20261201-MFA-ACTIVATION) re-pin:
+    // exactly the application, practice-area, fee and schedule actions name
+    // the single-factor scope (a never-enrolled attorney account's own
+    // application and account preparation; the schedule's Talk Now switch
+    // passes none, pinned below); every other action asks as before.
+    const call = SINGLE_FACTOR_ACTIONS[file] ?? `stepUpRefusal("${kind}")`;
+    const guard = `  const refusal = await ${call};\n  if (refusal !== null) {\n    return refusal;\n  }\n`;
     assert.equal(code.split(guard).length, 2, file);
+    if (file === "app/attorney/schedule/actions.ts") {
+      // DEV-001 release 6 (pass 18a) re-pin (security review L2): the scope
+      // is opt-in; Talk Now names none, each of the ten preparation actions
+      // names it.
+      assert.ok(
+        code.includes("  scope: typeof SINGLE_FACTOR_SCOPE | null = null,\n"),
+      );
+      assert.ok(
+        code.includes(
+          "  return gated(() => switchInstantMode(ATTORNEY_SCHEDULE_SOURCES, formData));",
+        ),
+      );
+      assert.equal(
+        code.match(/ {4}SINGLE_FACTOR_SCOPE,\n {2}\);/g).length,
+        10,
+        file,
+      );
+    }
+    if (file in SINGLE_FACTOR_ACTIONS) {
+      assert.ok(
+        code.includes(
+          'import { SINGLE_FACTOR_SCOPE } from "../../../src/application/session-assurance.ts";',
+        ),
+        file,
+      );
+    }
     assert.equal(code.match(/stepUpRefusal\(/g).length, 1, file);
     const after = code.slice(code.indexOf(guard) + guard.length);
     if (file === "app/staff/actions.ts") {
@@ -407,6 +555,50 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
         after.startsWith(
           "  const state = await operation(STAFF_CONFIGURATION_SOURCES, formData);",
         ),
+        file,
+      );
+      continue;
+    }
+    // DEV-001 release 6 (pass 18c): the catalog actions, the same runner
+    // as the configuration actions with the catalog sources: five actions,
+    // each through it // DEV-001
+    if (file === "app/staff/catalog-actions.ts") {
+      assert.ok(
+        after.startsWith(
+          "  const state = await operation(STAFF_CATALOG_SOURCES, formData);",
+        ),
+        file,
+      );
+      const exported = [...code.matchAll(/^export async function (\w+)\(/gm)];
+      // DEV-001 release 6 (pass 18d) re-pin: and the identity check's
+      // record action (recordAuthenticatorRecoveryCheckAction), the same way:
+      // six actions, each through the runner // DEV-001
+      // DEV-001 release 6 (pass 18g) re-pin: the phone check record, the
+      // email code start and the email code check in place of the one
+      // identity check record: eight actions, each through the runner
+      // // DEV-001
+      assert.equal(exported.length, 8, file);
+      assert.equal(
+        code.replace(/\s+/g, " ").match(/ return run\( ?"/g).length,
+        8,
+        file,
+      );
+      assert.doesNotMatch(code, /return (?!run|refusal|state)\w/, file);
+      continue;
+    }
+    // DEV-001 release 6 (pass 18a): Go live and Pause, one action, straight
+    // to its use case with the activation sources (no single-factor scope:
+    // a verified session only, which the database requires again).
+    if (file === "app/attorney/activation-actions.ts") {
+      assert.ok(
+        after.startsWith(
+          "  const state = await setMarketplaceListing(ACTIVATION_SOURCES, formData);",
+        ),
+        file,
+      );
+      assert.equal(
+        [...code.matchAll(/^export async function (\w+)\(/gm)].length,
+        1,
         file,
       );
       continue;
@@ -489,7 +681,10 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       // the availability tool's six composed changes (a weekly chip, a
       // weekday off, Copy to Mon–Fri, Set hours on a date, Add time off, the
       // time zone move), each a sequence of the existing writes.
-      "app/attorney/schedule/actions.ts": 13,
+      // DEV-001 release 6 (pass 17a): the heartbeat and the listing status
+      // moved into the presence's one gated call per tick (two fewer here;
+      // presenceTick in app/attorney/requests/actions.ts).
+      "app/attorney/schedule/actions.ts": 11,
       // DEV-001 release 4 (pass 14b): the offers' two changes and "Publish
       // changes" (one plan of the same two writes).
       "app/attorney/offers/actions.ts": 3,
@@ -507,6 +702,8 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
           ? 2
           : requests
             ? // DEV-001: and the workspace presence's incoming poll.
+              // DEV-001 release 6 (pass 17a): now its one call per tick
+              // (presenceTick), the same count.
               3
             : consultations
               ? 10
@@ -516,7 +713,15 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
                 : 6;
     const exported = [...code.matchAll(/^export async function (\w+)\(/gm)];
     assert.equal(exported.length, expected, file);
-    assert.equal(code.match(/return gated\(\(\) =>/g).length, expected, file);
+    // DEV-001 release 6 (pass 18a) re-pin (security review L2): the
+    // schedule's ten preparation changes name the single-factor scope, each
+    // written over four lines, and its Talk Now switch names none, on one
+    // line (pinned above).
+    assert.equal(
+      code.match(/return gated\(\(\) =>/g).length,
+      file === "app/attorney/schedule/actions.ts" ? 1 : expected,
+      file,
+    );
     assert.equal(
       code.includes(
         "export async function openArtifact(\n  _previous: ArtifactAccessState,\n  formData: FormData,\n): Promise<ArtifactAccessState> {\n  return gated(() => observedArtifact(formData));\n}",
@@ -524,7 +729,24 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       verification,
       file,
     );
-    assert.doesNotMatch(code, /return (?!gated|refusal|state)\w/, file);
+    // DEV-001 release 6 (pass 17a): a new practice-area draft's state is
+    // returned with its own page as the destination (built only from the
+    // server's own request id), in exactly this one statement, instead of a
+    // redirect; every other return is still the gate's, the refusal or the
+    // state.
+    const DRAFT_DESTINATION =
+      "return Object.freeze({\n        ...state,\n        destination: `/attorney/practice-areas/requests/${state.requestId}`,\n      });";
+    assert.equal(
+      code.split(DRAFT_DESTINATION).length,
+      file === "app/attorney/practice-areas/actions.ts" ? 2 : 1,
+      file,
+    );
+    assert.doesNotMatch(
+      code.replace(DRAFT_DESTINATION, ""),
+      /return (?!gated|refusal|state)\w/,
+      file,
+    );
+    assert.doesNotMatch(code, /\bredirect\(/, file);
   }
   // The one attorney or staff action left outside the gate is the
   // application start: it creates an applicant profile for an account that
@@ -546,23 +768,46 @@ test("S2-R5. the gate and the account actions read no request input and return o
     read("app/account/gate.ts"),
     /["']use (?:client|server)["']/,
   );
+  // DEV-001 release 6 (pass 17a) re-pin: and React's request-scoped cache:
+  // a page's and a layout's gate answer is read once per server render;
+  // a server action's refusal is always asked afresh.
   assert.deepEqual(importsOf(read("app/account/gate.ts")), [
     "next/navigation",
+    "react",
     "../../src/application/session-assurance.ts",
     "../../src/infrastructure/identity/authenticator-provider.ts",
   ]);
+  assert.match(
+    gate,
+    /const gateOfThisRender = cache\(\(kind: PrincipalKind\) =>\n {2}resolveStepUpGate\(STEP_UP_SOURCES, kind\),\n\);/,
+  );
+  // DEV-001 release 6 (pass 17c1; DEC-20261201-MFA-ACTIVATION) re-pin: the
+  // single-factor pages' own actions name their scope, passed through.
+  assert.match(
+    gate,
+    /export async function stepUpRefusal\(kind: PrincipalKind, scope\?: StepUpScope\) \{\n {2}return stepUpRefusalOf\(\n {4}await resolveStepUpGate\(STEP_UP_SOURCES, kind\),\n {4}scope \?\? null,\n {2}\);\n\}/,
+  );
+  // DEV-001 release 6: and the account's two-step sign-in, as this render's
+  // gate answered it, for the applicant workspace's preparation task.
+  assert.match(
+    gate,
+    /export async function attorneyTwoStepState\(\): Promise<\n {2}"on" \| "off" \| "unknown"\n> \{\n {2}const gate = await gateOfThisRender\("attorney"\);\n {2}return gate\.status === "pass"\n {4}\? "on"\n {4}: gate\.status === "never-enrolled"\n {6}\? "off"\n {6}: "unknown";\n\}/,
+  );
   assert.equal(gate.match(/\bredirect\(/g).length, 1);
   assert.match(gate, /if \(path !== null\) \{\n {4}redirect\(path\);\n {2}\}/);
   // DEV-001 pass 7: with the page's own route, built by the application
   // (routePathOf) and checked again there (stepUpPathOf).
+  // DEV-001 release 6 (pass 17c1) re-pin: and the page's own route pattern,
+  // against which a never-enrolled attorney account's single-factor pages
+  // are matched (SINGLE_FACTOR_ROUTES).
   assert.match(
     gate,
-    /const path = stepUpPathOf\(\n {4}await resolveStepUpGate\(STEP_UP_SOURCES, kind\),\n {4}kind,\n {4}routePathOf\(route, await routeValues\),\n {2}\);/,
+    /const path = stepUpPathOf\(\n {4}await gateOfThisRender\(kind\),\n {4}kind,\n {4}routePathOf\(route, await routeValues\),\n {4}route,\n {2}\);/,
   );
   // DEV-001 pass 7: the layout's question redirects nowhere.
   assert.match(
     gate,
-    /export async function steppedUp\(kind: PrincipalKind\): Promise<boolean> \{\n {2}return \(\n {4}stepUpPathOf\(await resolveStepUpGate\(STEP_UP_SOURCES, kind\), kind\) === null\n {2}\);\n\}/,
+    /export async function steppedUp\(kind: PrincipalKind\): Promise<boolean> \{\n {2}return stepUpPathOf\(await gateOfThisRender\(kind\), kind\) === null;\n\}/,
   );
   assert.doesNotMatch(
     gate,
@@ -571,9 +816,12 @@ test("S2-R5. the gate and the account actions read no request input and return o
   const actions = read("app/account/actions.ts");
   const code = codeOf(actions);
   assert.match(actions, /^"use server";\n/);
+  // DEV-001 release 6 (pass 17a) re-pin: a confirmed code answers with the
+  // application boundary's own destination (the verified state carries it,
+  // and the form opens it with the App Router) instead of redirecting; the
+  // destination is still revalidated, and nothing else is returned.
   assert.deepEqual(importsOf(actions), [
     "next/cache",
-    "next/navigation",
     "../../src/application/totp-step-up.ts",
     "../../src/infrastructure/identity/authenticator-provider.ts",
   ]);
@@ -582,10 +830,10 @@ test("S2-R5. the gate and the account actions read no request input and return o
     ["startEnrollment", "confirmEnrollment", "confirmStepUp"],
   );
   assert.equal(code.match(/\bexport\b/g).length, 3);
-  assert.equal(code.match(/\bredirect\(/g).length, 1);
+  assert.equal(code.match(/\bredirect\(/g), null);
   assert.match(
     code,
-    /if \(state\.status === "verified"\) \{\n {4}revalidatePath\(state\.destination\);\n {4}redirect\(state\.destination\);\n {2}\}/,
+    /function settled\(state: CodeState\): CodeState \{\n {2}if \(state\.status === "verified"\) \{\n {4}revalidatePath\(state\.destination\);\n {2}\}\n {2}return state;\n\}/,
   );
   assert.doesNotMatch(
     code,
@@ -706,15 +954,43 @@ export const ACCOUNT_STANDING_SOURCES = delegate;
 // DEV-001 release 5 (pass 16b): the practice-area reviews the staff record
 // decides in place (a stopped page reads none).
 export const STAFF_PRACTICE_AREA_SOURCES = delegate;
+// DEV-001 release 6 (pass 18a): the activation read and command, and
+// whether this is Staging or development (each asked only past the gate).
+export const ACTIVATION_SOURCES = delegate;
+export const isPreProductionEnvironment = () => {
+  wiring.touched.push("environment");
+  return false;
+};
+// DEV-001 release 6 (pass 18c; owner decision #40): the attorney's own
+// authenticator-reset notice, asked only on an attorney's set-up; it answers
+// what the test gives (nothing by default) // DEV-001
+export const AUTHENTICATOR_RESET_NOTICE_SOURCE = async () => {
+  wiring.touched.push("reset_notice");
+  return wiring.resetNotice ?? null;
+};
+// DEV-001 release 6 (pass 18g; owner decision #55): the attorney's own
+// pending replacement link, asked only on an attorney's security page; it
+// answers what the test gives (none by default) // DEV-001
+export const REPLACEMENT_SOURCES = Object.freeze({
+  port: async () => {
+    wiring.touched.push("replacement");
+    return Object.freeze({ pending: async () => wiring.replacement ?? [] });
+  },
+});
 `;
 const NEXT_SERVER = `import { wiring } from "./wiring.mjs";
 export async function connection() { wiring.log.push("connection"); }
 `;
+// DEV-001 release 6 (pass 17a): and the client router the profile editor
+// follows "Save and continue" with (never called while rendering).
 const NEXT_NAVIGATION = `import { wiring } from "./wiring.mjs";
 export class SyntheticRedirect extends Error {}
 export function redirect(path) {
   wiring.log.push(["redirect", path]);
   throw new SyntheticRedirect(path);
+}
+export function useRouter() {
+  return { push: () => {}, replace: () => {}, refresh: () => {}, prefetch: () => {} };
 }
 `;
 const NEXT_CACHE = `import { wiring } from "./wiring.mjs";
@@ -722,6 +998,11 @@ export function revalidatePath(path) { wiring.log.push(["revalidatePath", path])
 `;
 const REQUEST_LOG = `import { wiring } from "./wiring.mjs";
 export async function logRequestEvent(level, event) { wiring.log.push(["log", level, event]); }
+`;
+// DEV-001 release 6 (pass 18b): the read-path drain's stand-in records each
+// schedule (a stopped page schedules none).
+const READ_PATH_DRAIN = `import { wiring } from "./wiring.mjs";
+export async function scheduleReadPathDrains(scope) { wiring.log.push(["drain", scope ?? null]); }
 `;
 // A gate stand-in: a page stops when wiring.stop names a path, and an action
 // gets wiring.refusal.
@@ -747,12 +1028,16 @@ function harness(prefix, stubbed) {
   after(() => rmSync(directory, { recursive: true, force: true }));
   const target = (name) => pathToFileURL(join(directory, name)).href;
   const write = (name, text) => writeFileSync(join(directory, name), text);
+  // DEV-001 release 6 (pass 17a): the first-party link, linked to the
+  // stand-ins of next/link and next/navigation (./app-link-fixture.mjs).
+  const appLink = writeAppLink(directory);
   write("wiring.mjs", WIRING);
   write("next-server.mjs", NEXT_SERVER);
   write("next-navigation.mjs", NEXT_NAVIGATION);
   write("next-cache.mjs", NEXT_CACHE);
   write("request-log.mjs", REQUEST_LOG);
   write("gate.mjs", GATE);
+  write("read-path-drain.mjs", READ_PATH_DRAIN);
   const stubs = {
     "next/server": "next-server.mjs",
     "next/navigation": "next-navigation.mjs",
@@ -767,6 +1052,7 @@ function harness(prefix, stubbed) {
     if (Object.hasOwn(stubs, specifier)) return target(stubs[specifier]);
     assert.ok(specifier.startsWith("."), `${from}: ${specifier}`);
     const path = posix.normalize(posix.join(posix.dirname(from), specifier));
+    if (path === "src/presentation/app-link.tsx") return appLink;
     if (Object.hasOwn(stubs, path)) return target(stubs[path]);
     assert.ok(!path.startsWith("src/infrastructure/"), `${from}: ${path}`);
     return path.startsWith("src/application/") ? real(path) : build(path);
@@ -813,6 +1099,18 @@ const WIRED = {
   // DEV-001 release 5 (pass 16b): the staff record's practice-area reviews
   // (a stopped page reads none of them).
   "src/infrastructure/staff/staff-practice-area-adapter.ts": "wiring.mjs",
+  // DEV-001 release 6 (pass 18b): the staff dashboard's and finance view's
+  // read-path drain (a stopped page schedules none).
+  "src/infrastructure/jobs/read-path-drain.ts": "read-path-drain.mjs",
+  // DEV-001 release 6 (pass 18a): the activation read and command, and the
+  // environment class (a stopped page or refused action asks none).
+  "src/infrastructure/professional/marketplace-activation-adapter.ts":
+    "wiring.mjs",
+  "src/infrastructure/environment/environment-configuration.ts": "wiring.mjs",
+  // DEV-001 release 6 (pass 18c): the authenticator-reset notice the
+  // attorney's set-up asks (a stopped page asks nothing) // DEV-001
+  "src/infrastructure/identity/authenticator-reset-notice-adapter.ts":
+    "wiring.mjs",
 };
 
 // Account pages and the real gate and account actions, over synthetic
@@ -825,6 +1123,7 @@ const { SyntheticRedirect } = await import(
 
 function resetWiring(target, sources) {
   target.sources = sources;
+  target.resetNotice = null;
   target.touched.length = 0;
   target.log.length = 0;
   target.stop = null;
@@ -832,8 +1131,11 @@ function resetWiring(target, sources) {
 }
 const reset = (sources = null) => resetWiring(wiring, sources);
 
-async function render(path, sources, props) {
+// DEV-001 release 6 (pass 18c): a render may give the attorney's reset
+// notice (nothing by default) // DEV-001
+async function render(path, sources, props, resetNotice = null) {
   reset(sources);
+  wiring.resetNotice = resetNotice;
   const module = await accountHarness.load(path);
   const html = renderToStaticMarkup(await module.default(props));
   return {
@@ -900,9 +1202,52 @@ test("S2-R7. the security page shows one fixed state per principal and assurance
   assert.deepEqual(done.hrefs, ["/", "/staff"]);
   // An attorney's states keep the account card (no staff frame).
   assert.equal(step.html.includes('data-rz="staff.workspace"'), false);
+  // DEV-001 release 6 (pass 18c; owner decision #40): an attorney whose
+  // authenticator staff reset is told to set up a new one; the notice is
+  // asked only on an attorney's set-up, and its answer changes the wording
+  // only, never what is offered // DEV-001
+  const attorney = addAccount(w, 5, { attorney: "approved" });
+  const ordinary = await render(page, sourcesFor(w, attorney.authId), query());
+  assert.ok(wiring.touched.includes("reset_notice"));
+  assert.equal(ordinary.text.includes("Set up your new authenticator"), false);
+  const afterReset = await render(
+    page,
+    sourcesFor(w, attorney.authId),
+    query(),
+    "2026-12-05T10:00:00.000000+00:00",
+  );
+  assert.ok(afterReset.text.includes("Set up your new authenticator"));
+  assert.ok(afterReset.html.includes('value="start-authenticator-setup"'));
+  assert.equal(
+    afterReset.html.replace(/<[^>]*>/g, "").includes("2026-12-05T10:00"),
+    false,
+  );
+  const unreadable = await render(
+    page,
+    sourcesFor(w, attorney.authId),
+    query(),
+    "soon",
+  );
+  assert.equal(
+    unreadable.text.includes("Set up your new authenticator"),
+    false,
+  );
+  const staffNotice = await render(
+    page,
+    sourcesFor(w, fresh.authId),
+    query("staff"),
+    "2026-12-05T10:00:00.000000+00:00",
+  );
+  assert.equal(wiring.touched.includes("reset_notice"), false);
+  assert.equal(
+    staffNotice.text.includes("Set up your new authenticator"),
+    false,
+  );
   const denied = await render(page, sourcesFor(w, client.authId), query());
   assert.ok(denied.text.includes("Sign-in security not available"));
-  assert.deepEqual(denied.hrefs, ["/"]);
+  // DEV-001 release 6 (pass 18f; RECONCILE T5) re-pin: no home-return link
+  // (the header's own navigation leaves the page); as strict // DEV-001
+  assert.deepEqual(denied.hrefs, []);
   const anonymous = await render(page, sourcesFor(w, null), query());
   assert.ok(anonymous.text.includes("Sign in to continue"));
   assert.deepEqual(anonymous.hrefs, ["/sign-in"]);
@@ -1107,6 +1452,8 @@ test("S2-R10. a confirmed code returns only to the fixed workspace; any other ou
     attorney: "approved",
     factors: [{}],
   });
+  // DEV-001 release 6 (pass 17a) re-pin: the fixed destination is the
+  // verified state's (the form opens it), never a redirect.
   assert.deepEqual(
     await run(
       sourcesFor(w, staff.authId),
@@ -1115,11 +1462,8 @@ test("S2-R10. a confirmed code returns only to the fixed workspace; any other ou
     ),
     {
       // DEV-001 pass 7 (O1): the attorney workspace's Overview.
-      redirected: "/attorney/dashboard",
-      log: [
-        ["revalidatePath", "/attorney/dashboard"],
-        ["redirect", "/attorney/dashboard"],
-      ],
+      state: { status: "verified", destination: "/attorney/dashboard" },
+      log: [["revalidatePath", "/attorney/dashboard"]],
     },
   );
   w.accounts.get(staff.authId).level = "aal1";
@@ -1130,8 +1474,8 @@ test("S2-R10. a confirmed code returns only to the fixed workspace; any other ou
         "confirmStepUp",
         form({ code: "123456", to: "staff" }),
       )
-    ).redirected,
-    "/staff",
+    ).state,
+    { status: "verified", destination: "/staff" },
   );
   w.accounts.get(staff.authId).level = "aal1";
   assert.deepEqual(
@@ -1157,8 +1501,8 @@ test("S2-R10. a confirmed code returns only to the fixed workspace; any other ou
         "confirmEnrollment",
         form({ code: "123456", to: "staff" }),
       )
-    ).redirected,
-    "/staff",
+    ).state,
+    { status: "verified", destination: "/staff" },
   );
 });
 

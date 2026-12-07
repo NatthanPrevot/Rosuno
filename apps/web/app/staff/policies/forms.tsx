@@ -47,6 +47,7 @@ import {
   FieldGroup,
   SelectField,
   Stack,
+  SubmitButton,
   Text,
   TextAreaField,
   TextField,
@@ -240,25 +241,25 @@ export function CreatePolicyForm(props: CreateProps) {
         {props.mode === "new" && props.developmentAllowed ? (
           <FieldGroup
             id={`${prefix}-development`}
-            legend="Development configuration"
-            hint="Only for development or staging databases. A development configuration is never approved, needs an effective start, and is fixed once created except for a single end, so its settings must be complete and valid."
+            legend="Development test policy"
+            hint="Only for development or staging databases. A development test policy is not a regulatory requirement: it is never approved, needs an effective start, and is fixed once created except for a single end, so its settings must be complete and valid."
           >
             <Choice
               type="checkbox"
               name="development_only"
               value="yes"
-              label="Create as development configuration (development or staging only)"
+              label="Create as a development test policy, not a regulatory requirement (development or staging only)"
               checked={development}
               onChange={(event) => setDevelopment(event.currentTarget.checked)}
             />
           </FieldGroup>
         ) : null}
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending || blocked}>
+          <SubmitButton variant="primary" disabled={pending || blocked}>
             {props.mode === "new"
               ? "Create draft version"
               : "Create successor draft"}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -352,13 +353,9 @@ export function RevisePolicyForm({
           errors={errorsOf(state, "effective_until")}
         />
         <Cluster>
-          <Button
-            variant="primary"
-            type="submit"
-            disabled={pending || blocking}
-          >
+          <SubmitButton variant="primary" disabled={pending || blocking}>
             Save revision
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -385,13 +382,12 @@ export function TransitionPolicyForm({
         />
         <input type="hidden" name="target_status" value={target} />
         <Cluster>
-          <Button
+          <SubmitButton
             variant={target === "approved" ? "primary" : "secondary"}
-            type="submit"
             disabled={pending}
           >
             {`Move to ${POLICY_STATUS_LABELS[target].label}`}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -416,9 +412,9 @@ export function EndPolicyForm({ version }: { readonly version: string }) {
           errors={errorsOf(state, "effective_until")}
         />
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             Set the end of this version
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -494,9 +490,9 @@ export function AuthorityReferenceForm({
           verification counts; AI output alone is never verification.
         </Alert>
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             Add authority reference
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -520,10 +516,9 @@ export function DecideReferenceForm({
         <input type="hidden" name="reference" value={reference} />
         <Cluster>
           {decisions.map((decision) => (
-            <Button
+            <SubmitButton
               key={decision}
               variant={decision === "verified" ? "primary" : "secondary"}
-              type="submit"
               name="decision"
               value={decision}
               disabled={pending}
@@ -531,7 +526,7 @@ export function DecideReferenceForm({
               {decision === "verified"
                 ? "Record as verified by me"
                 : "Record as rejected"}
-            </Button>
+            </SubmitButton>
           ))}
         </Cluster>
       </Stack>
@@ -643,9 +638,9 @@ export function DevelopmentTestConfigurationForm({
                 name="confirmation"
                 value={DEVELOPMENT_TEST_CONFIRMATION}
               />
-              <Button variant="primary" type="submit" disabled={pending}>
+              <SubmitButton variant="primary" disabled={pending}>
                 {`Create the ${count} development versions`}
-              </Button>
+              </SubmitButton>
             </form>
           </DialogActions>
           <DialogDismissal>

@@ -25,6 +25,14 @@ export const APPROVAL_NOTE =
 export const PUBLIC_AREAS_NOTE =
   "Practice areas offered on Rosuno are approved by Rosuno for this platform only. They are not a licence and not a specialist certification.";
 
+// DEV-001 release 6 (pass 18g; owner decision #56,
+// DEC-20261206-RECOVERY-CHANNELS-AND-PUBLIC-READ-LIMITS): an attorney's
+// specializations are shown to the public as focus areas the attorney
+// chose, never as verified certifications.
+export const FOCUS_AREAS_LABEL = "Focus areas";
+export const FOCUS_AREAS_NOTE =
+  "Focus areas are chosen by the attorney. They are not verified certifications.";
+
 export const MEMBERSHIP_LABELS: Readonly<
   Record<
     MembershipStatus | "other",

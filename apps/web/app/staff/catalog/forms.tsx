@@ -32,6 +32,7 @@ import {
   Button,
   Cluster,
   Stack,
+  SubmitButton,
   TextField,
 } from "../../../src/presentation/design-system.tsx";
 import { keepEntries } from "../../../src/presentation/form-entries.ts";
@@ -70,9 +71,9 @@ export function CreatePracticeAreaForm() {
           once it is saved.
         </p>
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             Add practice area
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -96,9 +97,9 @@ export function PracticeAreaActivityForm({
         <input type="hidden" name="practice_area" value={area} />
         <input type="hidden" name="active" value={active ? "false" : "true"} />
         <Cluster>
-          <Button variant="tertiary" type="submit" disabled={pending}>
+          <SubmitButton variant="tertiary" disabled={pending}>
             {active ? "Make inactive" : "Make active"}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -303,7 +304,7 @@ export function SubcategoryChangeForm({
           value={String(nextApproval)}
         />
         <Cluster>
-          <Button variant="tertiary" type="submit" disabled={pending}>
+          <SubmitButton variant="tertiary" disabled={pending}>
             {change === "active"
               ? active
                 ? "Switch off"
@@ -311,7 +312,7 @@ export function SubcategoryChangeForm({
               : approvalRequired
                 ? "No approval needed"
                 : "Require approval"}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -376,9 +377,9 @@ export function PresentationForm({
           />
         ))}
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             Save home page text
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>

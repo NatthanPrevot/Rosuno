@@ -158,6 +158,17 @@ const MAX_PROFILE_JURISDICTIONS = 20;
 // The most public offers the database answers for one profile.
 const MAX_PUBLIC_OFFERS = 100;
 
+// DEV-001 release 6 (pass 17b): one offer's bookable start times over a
+// range ([from, to), at most 32 days; the database's own bounds).
+export type BookingStartsInput = {
+  readonly attorneyId: string;
+  readonly jurisdictionId: string;
+  readonly modality: string;
+  readonly durationMinutes: number;
+  readonly from: string;
+  readonly to: string;
+};
+
 export type DirectoryQueryInput = {
   readonly jurisdictionId: string;
   readonly practiceAreaId: string | null;
@@ -194,6 +205,14 @@ export type DiscoveryReads = {
     jurisdictionId: string,
     attorneyIds: readonly string[],
   ) => Promise<RowsResult>;
+  // DEV-001 release 6 (pass 17b): one page's published-review ratings
+  // (public_directory_card_ratings) and one offer's bookable start times
+  // (public_attorney_booking_starts).
+  readonly cardRatings?: (
+    jurisdictionId: string,
+    attorneyIds: readonly string[],
+  ) => Promise<RowsResult>;
+  readonly bookingStarts?: (input: BookingStartsInput) => Promise<RowsResult>;
   // public_attorney_profile(...)
   readonly profile: (
     attorneyId: string,
@@ -551,6 +570,9 @@ export type DirectoryView =
       // the "available now" filter, how many can be scheduled instead.
       readonly options: OfferOptions | null;
       readonly details: ReadonlyMap<string, CardDetails>;
+      // DEV-001 release 6 (pass 17b): each listed attorney's published-review
+      // rating, where one exists (empty when not readable).
+      readonly ratings: ReadonlyMap<string, CardRating>;
       readonly scheduledAlternative: {
         readonly count: number;
         readonly more: boolean;
@@ -576,9 +598,35 @@ export type CardOffer = {
 };
 
 export type CardDetails = {
+  // DEV-001 release 6 (pass 17b): the first bookable start (the database's
+  // public_directory_card_details: of the shortest offer shown, on the
+  // half-hour grid), or null when none is bookable in the horizon.
   readonly nextWindowStart: string | null;
   readonly offers: readonly CardOffer[];
+  // DEV-001 release 6 (pass 17b2): the attorney's approved practice areas
+  // offered in the jurisdiction, each with the specializations held (the
+  // card's focus line), by name; empty when none.
+  readonly focus: readonly CardFocus[];
 };
+
+export type CardFocus = {
+  readonly practiceArea: string;
+  readonly specializations: readonly string[];
+};
+
+// DEV-001 release 6 (pass 17b): one listed attorney's published-review
+// rating, the database's own count and average (only where published
+// reviews exist).
+export type CardRating = {
+  readonly count: number;
+  readonly average: number;
+};
+
+export const CARD_RATING_COLUMNS = Object.freeze([
+  "attorney_id",
+  "review_count",
+  "average_rating",
+]);
 
 // The design's price-ceiling presets of the filter bar (user-interface
 // choices, not policy), by currency; another currency offers none.
@@ -590,7 +638,35 @@ export const CARD_DETAIL_COLUMNS = Object.freeze([
   "attorney_id",
   "next_window_start",
   "offers",
+  // DEV-001 release 6 (pass 17b2).
+  "focus",
 ]);
+
+// The most practice areas a card's focus holds (the database's own bound),
+// and the most specializations read for one of them.
+const MAX_CARD_FOCUS = 50;
+const MAX_CARD_SPECIALIZATIONS = 100;
+
+// DEV-001 release 6 (pass 17b2): one practice area of a card's focus, read
+// strictly (its name and its specializations' names, each non-empty text).
+function readCardFocus(value: unknown): CardFocus | null {
+  const fields = readExact(value, ["practice_area", "specializations"]);
+  const area = fields?.get("practice_area");
+  const names = fields?.get("specializations");
+  if (
+    typeof area !== "string" ||
+    area.trim() === "" ||
+    !Array.isArray(names) ||
+    names.length > MAX_CARD_SPECIALIZATIONS ||
+    !names.every((name) => typeof name === "string" && name.trim() !== "")
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    practiceArea: area,
+    specializations: Object.freeze([...(names as string[])]),
+  });
+}
 
 function readOfferOptions(rows: readonly unknown[]): OfferOptions | null {
   let currency: string | null = null;
@@ -674,22 +750,30 @@ function readCardDetails(
   const attorneyId = fields?.get("attorney_id");
   const next = fields?.get("next_window_start");
   const offers = fields?.get("offers");
+  const focus = fields?.get("focus");
   if (
     !isUuid(attorneyId) ||
     !(next === null || isTimestamp(next)) ||
     !Array.isArray(offers) ||
-    offers.length > MAX_PUBLIC_OFFERS
+    offers.length > MAX_PUBLIC_OFFERS ||
+    !Array.isArray(focus) ||
+    focus.length > MAX_CARD_FOCUS
   ) {
     return null;
   }
   const read = offers.map(readCardOffer);
-  if (read.some((offer) => offer === null)) {
+  const areas = focus.map(readCardFocus);
+  if (
+    read.some((offer) => offer === null) ||
+    areas.some((area) => area === null)
+  ) {
     return null;
   }
   return Object.freeze({
     attorneyId,
     nextWindowStart: next,
     offers: Object.freeze(read as CardOffer[]),
+    focus: Object.freeze(areas as CardFocus[]),
   });
 }
 
@@ -800,9 +884,238 @@ async function cardDetailsOf(
   return new Map(
     details.map((d) => [
       d.attorneyId,
-      Object.freeze({ nextWindowStart: d.nextWindowStart, offers: d.offers }),
+      Object.freeze({
+        nextWindowStart: d.nextWindowStart,
+        offers: d.offers,
+        focus: d.focus,
+      }),
     ]),
   );
+}
+
+function readCardRating(
+  row: unknown,
+): (CardRating & { readonly attorneyId: string }) | null {
+  const fields = readExact(row, CARD_RATING_COLUMNS);
+  const attorneyId = fields?.get("attorney_id");
+  const count = fields?.get("review_count");
+  const average = fields?.get("average_rating");
+  if (
+    !isUuid(attorneyId) ||
+    !Number.isSafeInteger(count) ||
+    (count as number) < 1 ||
+    typeof average !== "number" ||
+    !Number.isFinite(average) ||
+    average < 1 ||
+    average > 5
+  ) {
+    return null;
+  }
+  return Object.freeze({ attorneyId, count: count as number, average });
+}
+
+async function cardRatingsOf(
+  reads: DiscoveryReads,
+  jurisdictionId: string,
+  attorneyIds: readonly string[],
+): Promise<ReadonlyMap<string, CardRating>> {
+  const none = new Map<string, CardRating>();
+  const read = reads.cardRatings;
+  if (read === undefined || attorneyIds.length === 0) {
+    return none;
+  }
+  const rows = rowsOf(await attempt(() => read(jurisdictionId, attorneyIds)));
+  if (rows === null || rows.length > attorneyIds.length) {
+    return none;
+  }
+  const ratings = readRows(rows, readCardRating);
+  if (
+    ratings === null ||
+    ratings.some((r) => !attorneyIds.includes(r.attorneyId)) ||
+    new Set(ratings.map((r) => r.attorneyId)).size !== ratings.length
+  ) {
+    return none;
+  }
+  return new Map(
+    ratings.map((r) => [
+      r.attorneyId,
+      Object.freeze({ count: r.count, average: r.average }),
+    ]),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// DEV-001 release 6 (pass 17b): one offer's bookable start times
+// ---------------------------------------------------------------------------
+
+export const BOOKING_START_COLUMNS = Object.freeze(["slot_start", "slot_end"]);
+// The database's own bounds: at most 1000 starts over at most 32 days.
+export const MAX_BOOKING_STARTS = 1000;
+const MAX_BOOKING_RANGE_MS = 32 * 86_400_000;
+const OPTION_VALUE = /^([a-z][a-z0-9_]{1,31})-([1-9][0-9]{0,3})$/;
+
+export type BookingStart = { readonly start: string; readonly end: string };
+
+export type BookingStartsView =
+  | { readonly status: "invalid" }
+  | { readonly status: "unavailable" }
+  | {
+      readonly status: "ready";
+      readonly starts: readonly BookingStart[];
+    };
+
+function readBookingStart(row: unknown): BookingStart | null {
+  const fields = readExact(row, BOOKING_START_COLUMNS);
+  const start = fields?.get("slot_start");
+  const end = fields?.get("slot_end");
+  return isTimestamp(start) &&
+    isTimestamp(end) &&
+    Date.parse(start) < Date.parse(end)
+    ? Object.freeze({ start, end })
+    : null;
+}
+
+// The checked range of a start-times request: two instants, from before to,
+// at most 32 days apart; null otherwise.
+export function bookingRangeOf(
+  from: unknown,
+  to: unknown,
+): { readonly from: string; readonly to: string } | null {
+  if (!isTimestamp(from) || !isTimestamp(to)) {
+    return null;
+  }
+  const start = Date.parse(from);
+  const end = Date.parse(to);
+  return start < end && end - start <= MAX_BOOKING_RANGE_MS
+    ? Object.freeze({
+        from: new Date(start).toISOString(),
+        to: new Date(end).toISOString(),
+      })
+    : null;
+}
+
+// The bookable start times of one listed attorney's offer (the option value
+// "modality-duration") over a range, read strictly: each a start before its
+// end, inside the range, strictly increasing, the end the start plus the
+// offer's length. An attorney who is not listed, an offer that is not
+// priced and an unknown id all answer no start (the database's own answer).
+export async function resolveBookingStarts(
+  sources: Pick<DiscoverySources, "reads">,
+  attorneyId: unknown,
+  jurisdictionId: unknown,
+  option: unknown,
+  from: unknown,
+  to: unknown,
+): Promise<BookingStartsView> {
+  try {
+    const reads = await portFrom(sources.reads);
+    return await bookingStartsVia(
+      reads?.bookingStarts,
+      attorneyId,
+      jurisdictionId,
+      option,
+      from,
+      to,
+    );
+  } catch {
+    return UNAVAILABLE_VIEW;
+  }
+}
+
+// The same through one read of public_attorney_booking_starts (the
+// discovery port's, or the request review's own).
+export async function bookingStartsVia(
+  read: ((input: BookingStartsInput) => Promise<RowsResult>) | undefined,
+  attorneyId: unknown,
+  jurisdictionId: unknown,
+  option: unknown,
+  from: unknown,
+  to: unknown,
+): Promise<BookingStartsView> {
+  try {
+    const match = typeof option === "string" ? OPTION_VALUE.exec(option) : null;
+    const range = bookingRangeOf(from, to);
+    const duration = match === null ? 0 : Number(match[2]);
+    if (
+      !isUuid(attorneyId) ||
+      !isUuid(jurisdictionId) ||
+      match === null ||
+      duration < 1 ||
+      duration > 1440 ||
+      range === null
+    ) {
+      return Object.freeze({ status: "invalid" });
+    }
+    if (read === undefined) {
+      return UNAVAILABLE_VIEW;
+    }
+    const rows = rowsOf(
+      await attempt(() =>
+        read({
+          attorneyId,
+          jurisdictionId,
+          modality: match[1],
+          durationMinutes: duration,
+          from: range.from,
+          to: range.to,
+        }),
+      ),
+    );
+    if (rows === null || rows.length > MAX_BOOKING_STARTS) {
+      return UNAVAILABLE_VIEW;
+    }
+    const starts = readRows(rows, readBookingStart);
+    const low = Date.parse(range.from);
+    const high = Date.parse(range.to);
+    if (
+      starts === null ||
+      starts.some(
+        (entry, index) =>
+          Date.parse(entry.start) < low ||
+          Date.parse(entry.start) >= high ||
+          Date.parse(entry.end) - Date.parse(entry.start) !==
+            duration * 60_000 ||
+          (index > 0 &&
+            Date.parse(entry.start) <= Date.parse(starts[index - 1].start)),
+      )
+    ) {
+      return UNAVAILABLE_VIEW;
+    }
+    return Object.freeze({ status: "ready", starts: Object.freeze(starts) });
+  } catch {
+    return UNAVAILABLE_VIEW;
+  }
+}
+
+// Whether one exact start is bookable now for a listed attorney's offer (the
+// same read over the minute that starts there): true, false, or null when
+// it cannot be told.
+export async function bookingStartOffered(
+  read: ((input: BookingStartsInput) => Promise<RowsResult>) | undefined,
+  attorneyId: string,
+  jurisdictionId: string,
+  option: string,
+  start: string,
+): Promise<boolean | null> {
+  const at = Date.parse(start);
+  if (Number.isNaN(at)) {
+    return false;
+  }
+  const view = await bookingStartsVia(
+    read,
+    attorneyId,
+    jurisdictionId,
+    option,
+    new Date(at).toISOString(),
+    new Date(at + 60_000).toISOString(),
+  );
+  if (view.status === "invalid") {
+    return false;
+  }
+  if (view.status !== "ready") {
+    return null;
+  }
+  return view.starts.some((entry) => Date.parse(entry.start) === at);
 }
 
 // ---------------------------------------------------------------------------
@@ -927,6 +1240,7 @@ export async function resolveDirectory(
     const empty = {
       options: null,
       details: new Map<string, CardDetails>(),
+      ratings: new Map<string, CardRating>(),
       scheduledAlternative: null,
     };
     if (
@@ -1018,6 +1332,11 @@ export async function resolveDirectory(
         jurisdictionId,
         entries.map((entry) => entry.attorneyId),
       ),
+      ratings: await cardRatingsOf(
+        reads,
+        jurisdictionId,
+        entries.map((entry) => entry.attorneyId),
+      ),
       scheduledAlternative,
     });
   } catch {
@@ -1077,6 +1396,13 @@ export type ProfileView =
       // jurisdiction with its specializations (empty when none is chosen or
       // the read is unavailable; the page then shows the plain area names).
       readonly areaDetails: readonly AreaDetail[];
+      // DEV-001 release 6 (pass 17b): for a chosen jurisdiction, the
+      // platform's lengths and types there (the panel's "Not offered"
+      // choices; null when not readable) and the first bookable start (the
+      // card's next opening; null when none is bookable or it cannot be
+      // read, so the panel never offers to schedule then).
+      readonly options: OfferOptions | null;
+      readonly nextStart: string | null;
     };
 
 export type AreaDetail = {
@@ -1166,12 +1492,25 @@ export async function resolveAttorneyProfile(
           : readRows(areaRows, readAreaDetail);
       areaDetails = details === null ? areaDetails : Object.freeze(details);
     }
+    // DEV-001 release 6 (pass 17b): the jurisdiction's lengths and types and
+    // the attorney's first bookable start there (the card's own read).
+    let options: OfferOptions | null = null;
+    let nextStart: string | null = null;
+    if (jurisdictionId !== null) {
+      options = await offerOptionsOf(reads, jurisdictionId);
+      nextStart =
+        (await cardDetailsOf(reads, jurisdictionId, [attorneyId])).get(
+          attorneyId,
+        )?.nextWindowStart ?? null;
+    }
     return Object.freeze({
       status: "ready",
       profile,
       jurisdictionId,
       offers,
       areaDetails,
+      options,
+      nextStart,
     });
   } catch {
     return UNAVAILABLE_VIEW;
@@ -1207,17 +1546,22 @@ export function selectionOf(values: {
 }
 
 // DEV-001 pass 10 (PASS3 C-PROF-1): the profile booking panel's choice a
-// selection request carries (option and day), checked; null when either is
+// selection request carries (option and day; DEV-001 release 6, pass 17b:
+// and the exact start and the price shown), checked; null when any is
 // present but malformed (the selection is then invalid, never broadened).
 export function bookingChoiceOf(values: {
   readonly option?: QueryValue;
   readonly day?: QueryValue;
+  readonly slot?: QueryValue;
+  readonly price?: QueryValue;
 }): BookingChoice | null {
   const option = single(values.option);
   const day = single(values.day);
-  return option === null || day === null
+  const slot = single(values.slot);
+  const price = single(values.price);
+  return option === null || day === null || slot === null || price === null
     ? null
-    : bookingChoiceFrom({ option, day });
+    : bookingChoiceFrom({ option, day, slot, price });
 }
 
 export type SelectableIntake = {

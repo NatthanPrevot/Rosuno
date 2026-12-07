@@ -170,6 +170,14 @@ export type StaffReads = {
   // for the caller's own session (the queue's own filters: never removed,
   // never the caller's own profile, the same name search), one exact count
   // per stage, read under the row policies.
+  // DEV-001 release 6 (pass 18a): the approved profiles listed nowhere now
+  // (staff_approved_unlisted_attorneys: global verification grant, aal2),
+  // each with its activation state; and the activation state of given
+  // profiles (staff_attorney_marketplace_listings).
+  readonly unlistedApproved?: (name: string | null) => Promise<RowsResult>;
+  readonly marketplaceListings?: (
+    attorneyIds: readonly string[],
+  ) => Promise<RowsResult>;
   readonly queueStageCounts?: (
     excludedAttorneyId: string | null,
     name: string | null,
@@ -522,7 +530,65 @@ export type QueueEntry = {
   readonly practiceAreas: readonly string[] | null;
   readonly submittedAt: string | null;
   readonly returned: boolean;
+  // DEV-001 release 6 (pass 18a): on the "Approved: not listed" tab, why
+  // (the attorney hasn't gone live, or Rosuno's checks aren't met).
+  readonly notListed?: "not-live" | "paused" | "checks" | null;
 };
+
+// DEV-001 release 6 (pass 18a): one row of the unlisted read, strictly.
+const UNLISTED_COLUMNS = Object.freeze([
+  "attorney_id",
+  "display_name",
+  "updated_at",
+  "listing_state",
+]);
+export const UNLISTED_BOUND = 500;
+
+function readUnlisted(row: unknown): {
+  readonly id: string;
+  readonly displayName: string | null;
+  readonly updatedAt: string;
+  readonly listingState: "not_live" | "live" | "paused";
+} | null {
+  const f = readExact(row, UNLISTED_COLUMNS);
+  const name = f?.get("display_name");
+  const at = f?.get("updated_at");
+  const state = f?.get("listing_state");
+  if (
+    f === null ||
+    !isUuid(f.get("attorney_id")) ||
+    !(name === null || typeof name === "string") ||
+    typeof at !== "string" ||
+    Number.isNaN(Date.parse(at)) ||
+    (state !== "not_live" && state !== "live" && state !== "paused")
+  ) {
+    return null;
+  }
+  return {
+    id: f.get("attorney_id") as string,
+    displayName: name as string | null,
+    updatedAt: at,
+    listingState: state,
+  };
+}
+
+async function unlistedOf(
+  reads: StaffReads,
+  name: string | null,
+): Promise<readonly NonNullable<ReturnType<typeof readUnlisted>>[] | null> {
+  const read = reads.unlistedApproved;
+  if (read === undefined) {
+    return null;
+  }
+  const rows = rowsOf(await attempt(() => read(name)));
+  if (rows === null || rows.length > UNLISTED_BOUND) {
+    return null;
+  }
+  const out = rows.map(readUnlisted);
+  return out.some((row) => row === null)
+    ? null
+    : (out as NonNullable<ReturnType<typeof readUnlisted>>[]);
+}
 
 // DEV-001 release 4 (pass 15a): how many profiles each stage tab holds.
 export type QueueStageCounts = Readonly<Record<QueueStageTab, number>>;
@@ -567,6 +633,10 @@ export const QUEUE_STAGE_TABS = Object.freeze([
   "under_review",
   "applicant",
   "approved",
+  // DEV-001 release 6 (pass 18a; LIFECYCLE 1.7): approved profiles listed in
+  // no jurisdiction now (staff_approved_unlisted_attorneys), so approval is
+  // never mistaken for listing.
+  "unlisted",
   "suspended",
   "all",
 ] as const);
@@ -574,7 +644,7 @@ export type QueueStageTab = (typeof QUEUE_STAGE_TABS)[number];
 export const DEFAULT_QUEUE_TAB: QueueStageTab = "under_review";
 
 export type QueueFilter = {
-  readonly stage: Exclude<QueueStageTab, "all"> | null;
+  readonly stage: Exclude<QueueStageTab, "all" | "unlisted"> | null;
   readonly name: string | null;
 };
 
@@ -600,7 +670,10 @@ export function queueFilterOf(
   tab: QueueStageTab,
   name: string | null,
 ): QueueFilter {
-  return Object.freeze({ stage: tab === "all" ? null : tab, name });
+  return Object.freeze({
+    stage: tab === "all" ? null : tab === "unlisted" ? "approved" : tab,
+    name,
+  });
 }
 // The most license claims, and the most pending requests, counted for the
 // attorneys of one page. More than that is unavailable, never cut.
@@ -670,7 +743,40 @@ export async function resolveStaffQueue(
     let profiles: readonly ProfileRecord[] = [];
     let attorneyIds: readonly string[];
     let more: boolean;
-    if (scope.global) {
+    let notListed = new Map<string, "not-live" | "paused" | "checks">();
+    if (scope.global && tab === "unlisted") {
+      // DEV-001 release 6 (pass 18a): the approved profiles listed nowhere,
+      // one page of the bounded read.
+      const unlisted = await unlistedOf(reads, name);
+      if (unlisted === null || unlisted.some((row) => row.id === own)) {
+        return UNAVAILABLE;
+      }
+      const page = unlisted.slice(offset, offset + QUEUE_PAGE_SIZE);
+      profiles = page.map((row) =>
+        Object.freeze({
+          id: row.id,
+          userId: "",
+          displayName: row.displayName,
+          headline: null,
+          bio: null,
+          yearsExperience: null,
+          state: "approved" as const,
+          updatedAt: row.updatedAt,
+        }),
+      );
+      notListed = new Map(
+        page.map((row) => [
+          row.id,
+          row.listingState === "not_live"
+            ? ("not-live" as const)
+            : row.listingState === "paused"
+              ? ("paused" as const)
+              : ("checks" as const),
+        ]),
+      );
+      attorneyIds = profiles.map((p) => p.id);
+      more = unlisted.length > offset + QUEUE_PAGE_SIZE;
+    } else if (scope.global) {
       const filter = queueFilterOf(tab, name);
       const read = listOf(
         await attempt(() => reads.queueProfiles(own, offset, asked, filter)),
@@ -795,6 +901,7 @@ export async function resolveStaffQueue(
           submittedAt: submission?.submittedAt ?? null,
           returned:
             profile.state === "applicant" && submission?.returned === true,
+          notListed: notListed.get(profile.id) ?? null,
         });
       }
     }
@@ -911,6 +1018,20 @@ type Submission = {
   readonly returned: boolean;
 };
 
+// One row of a profile's audit history. DEV-001 release 6 pass 18f: with
+// its before snapshot where the read carries it (the row holds exactly these
+// columns either way).
+function readHistoryRow(row: unknown): ReadonlyMap<string, unknown> | null {
+  return (
+    readExact(row, [
+      "occurred_at",
+      "action_code",
+      "before_snapshot",
+      "after_snapshot",
+    ]) ?? readExact(row, ["occurred_at", "action_code", "after_snapshot"])
+  );
+}
+
 // The latest submission in one profile's audit history, and whether review
 // staff asked for more information after it; null when the history is not
 // readable.
@@ -919,7 +1040,7 @@ export function submissionOf(rows: readonly unknown[]): Submission | null {
   let submittedAt: string | null = null;
   let requested: number | null = null;
   for (const row of rows) {
-    const f = readExact(row, ["occurred_at", "action_code", "after_snapshot"]);
+    const f = readHistoryRow(row);
     const at = f?.get("occurred_at");
     const action = f?.get("action_code");
     if (
@@ -1013,10 +1134,17 @@ async function queueCountsOf(
     }
     counts[stage] = count;
   }
+  // DEV-001 release 6 (pass 18a): the approved profiles listed nowhere (a
+  // part of Approved, so not added to All).
+  const unlisted = await unlistedOf(reads, name);
+  if (unlisted === null) {
+    return null;
+  }
   return Object.freeze({
     under_review: counts.under_review,
     applicant: counts.applicant,
     approved: counts.approved,
+    unlisted: unlisted.filter((row) => row.id !== excludedAttorneyId).length,
     suspended: counts.suspended,
     all:
       counts.under_review +
@@ -1298,7 +1426,8 @@ function recordDetails(
           ["License type", shown(r.licenseType)],
           ["Effective from", shown(r.effectiveFrom)],
           ["Effective until", shown(r.effectiveUntil)],
-          ["Source-observed status", r.reportedStatus ?? "Not yet observed"],
+          // DEV-001 release 6 pass 18f (RECONCILE 14-4): plain wording.
+          ["Status at the source", r.reportedStatus ?? "Not checked yet"],
         ] as const,
       };
     }
@@ -1544,13 +1673,72 @@ async function gatingProfileOf(
 
 // Each audit row is written in the same transaction as the change it
 // records, so every label names a change that happened.
+// DEV-001 release 6 pass 18f (RECONCILE 14-2): each event says what it
+// changed: the labels name the change, a profile-details revision names the
+// fields whose values differ between the event's before and after snapshots,
+// and an action without a label of its own is named from its code rather
+// than as an unnamed "recorded change".
 const HISTORY_LABELS: Readonly<Record<string, string>> = Object.freeze({
   [AUDIT_ACTIONS.applicationSubmitted]: "Application submitted for review",
   [AUDIT_ACTIONS.profileStateChanged]: "Profile stage changed by review staff",
   [AUDIT_ACTIONS.informationRequested]: "Additional information requested",
-  [AUDIT_ACTIONS.profileDetailsRevised]:
-    "Profile details revised by the applicant",
+  [AUDIT_ACTIONS.profileDetailsRevised]: "Applicant edited their profile",
+  [AUDIT_ACTIONS.claimRecorded]: "Applicant added a licence or insurance claim",
+  [AUDIT_ACTIONS.claimRevised]:
+    "Applicant corrected a licence or insurance claim",
+  [AUDIT_ACTIONS.eligibilityRecorded]: "Eligibility determination recorded",
+  [AUDIT_ACTIONS.evidenceRecorded]: "Verification evidence recorded",
+  [AUDIT_ACTIONS.practiceAreaDecided]: "Practice-area decision recorded",
+  [AUDIT_ACTIONS.practiceAreaRequestChanged]: "Practice-area request changed",
 });
+
+// The profile fields a details revision records, in words.
+const PROFILE_FIELD_WORDS: readonly (readonly [string, string])[] = [
+  ["display_name", "name"],
+  ["headline", "headline"],
+  ["bio", "biography"],
+  ["years_experience", "years of experience"],
+];
+
+// An action code in words, for an action with no label of its own.
+function actionWords(code: string): string {
+  const words = code.replace(/[._]+/g, " ").trim();
+  return words === ""
+    ? "Change recorded"
+    : `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+}
+
+// The fields of a details revision whose values differ, in words, or null
+// when the snapshots don't say.
+function changedFieldsOf(before: unknown, after: unknown): string | null {
+  if (
+    before === null ||
+    after === null ||
+    typeof before !== "object" ||
+    typeof after !== "object" ||
+    Array.isArray(before) ||
+    Array.isArray(after)
+  ) {
+    return null;
+  }
+  const own = (value: object, key: string) => {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    return descriptor !== undefined && "value" in descriptor
+      ? JSON.stringify(descriptor.value ?? null)
+      : undefined;
+  };
+  const changed = PROFILE_FIELD_WORDS.filter(([key]) => {
+    const a = own(before, key);
+    const b = own(after, key);
+    return a !== undefined && b !== undefined && a !== b;
+  }).map(([, words]) => words);
+  if (changed.length === 0) {
+    return null;
+  }
+  return changed.length === 1
+    ? `Changed: ${changed[0]}`
+    : `Changed: ${changed.slice(0, -1).join(", ")} and ${changed.at(-1)}`;
+}
 
 // One own string field of a snapshot object, or undefined.
 function snapshotText(snapshot: unknown, key: string): string | undefined {
@@ -1574,7 +1762,7 @@ function snapshotText(snapshot: unknown, key: string): string | undefined {
 function historyOf(rows: readonly unknown[]): readonly HistoryView[] | null {
   const views: { at: number; view: HistoryView }[] = [];
   for (const row of rows) {
-    const f = readExact(row, ["occurred_at", "action_code", "after_snapshot"]);
+    const f = readHistoryRow(row);
     const at = f?.get("occurred_at");
     const action = f?.get("action_code");
     if (
@@ -1594,10 +1782,15 @@ function historyOf(rows: readonly unknown[]): readonly HistoryView[] | null {
       action === AUDIT_ACTIONS.profileStateChanged &&
       state === "removed" &&
       typeof message === "string";
+    const changed =
+      action === AUDIT_ACTIONS.profileDetailsRevised
+        ? changedFieldsOf(f.get("before_snapshot") ?? null, after)
+        : null;
     const detail = [
       typeof state === "string"
         ? `Stage: ${STAGE_WORDS[state] ?? "Recorded"}`
         : "",
+      changed ?? "",
       typeof message === "string" ? `Message: ${message}` : "",
     ];
     views.push({
@@ -1606,7 +1799,7 @@ function historyOf(rows: readonly unknown[]): readonly HistoryView[] | null {
         occurredAt: at,
         action: declined
           ? "Application declined by review staff"
-          : (HISTORY_LABELS[action] ?? "Recorded change"),
+          : (HISTORY_LABELS[action] ?? actionWords(action)),
         detail: detail.filter((part) => part !== "").join(". "),
       }),
     });
@@ -3516,5 +3709,43 @@ export async function openVerificationArtifact(
     }
   } catch {
     return UNAVAILABLE;
+  }
+}
+
+// DEV-001 release 6 (pass 18a; decision register row 38): the attorney's
+// own marketplace activation, for the record's "What remains before
+// listing" (staff_attorney_marketplace_listings: a global verification grant
+// at aal2; nothing for anyone else): not_live, live or paused, or null when
+// it could not be read.
+export async function resolveStaffListingState(
+  sources: Pick<StaffSources, "reads">,
+  attorneyId: string,
+): Promise<"not_live" | "live" | "paused" | null> {
+  try {
+    if (!isUuid(attorneyId)) {
+      return null;
+    }
+    const reads = await portFrom(sources.reads);
+    const read = reads?.marketplaceListings;
+    if (read === undefined) {
+      return null;
+    }
+    const rows = rowsOf(await attempt(() => read([attorneyId])));
+    if (rows === null || rows.length !== 1) {
+      return null;
+    }
+    const f = readExact(rows[0], [
+      "attorney_id",
+      "listing_state",
+      "listing_changed_at",
+    ]);
+    const state = f?.get("listing_state");
+    return f !== null &&
+      f.get("attorney_id") === attorneyId &&
+      (state === "not_live" || state === "live" || state === "paused")
+      ? state
+      : null;
+  } catch {
+    return null;
   }
 }

@@ -14,6 +14,7 @@ import type {
   FamilyExceptionsView,
   ReviewItemActionState,
 } from "../../src/application/consultation-outcomes.ts";
+import { AppLink } from "../../src/presentation/app-link.tsx";
 import {
   exceptionNextStepOf,
   exceptionStateOf,
@@ -113,12 +114,12 @@ export function ReviewItemList({
             />
             {item.sourceType === "consultation" && item.sourceId !== null ? (
               <div className="st-links">
-                <a
+                <AppLink
                   className="btn btn-line btn-sm"
                   href={`/staff/consultations/${item.sourceId}`}
                 >
                   Open the consultation
-                </a>
+                </AppLink>
               </div>
             ) : null}
             {item.status === "resolved" ? (

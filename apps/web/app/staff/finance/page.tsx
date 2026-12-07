@@ -29,6 +29,7 @@ import {
   resolveFinancePaymentParties,
   resolveFinancePayments,
 } from "../../../src/application/finance-workspace.ts";
+import { scheduleReadPathDrains } from "../../../src/infrastructure/jobs/read-path-drain.ts";
 import { FINANCE_SOURCES } from "../../../src/infrastructure/payments/payment-adapter.ts";
 import {
   FINANCE_INTRO,
@@ -83,6 +84,9 @@ export default async function FinancePaymentsPage({
   if (view.status !== "ready") {
     return refusalPage(view, "/staff/finance", "Finance");
   }
+  // DEV-001 release 6 (pass 18b): the general backlog of due jobs (releases,
+  // refunds, reconciles), drained after the response, bounded and throttled.
+  await scheduleReadPathDrains();
   const base = PAYMENT_GROUP_LINKS[view.group].href;
   const parties =
     view.payments.length === 0

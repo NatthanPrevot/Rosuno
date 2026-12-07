@@ -77,6 +77,22 @@ import {
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
 
+// DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
+// 20261213010000): every synthetic account here has enrolled a second
+// factor, recorded once in users.mfa_enrolled_at (where the database already
+// has that column; under the recording flag its guard requires), so its
+// attorneys are listed and requested as before.
+const ENROLLED = (user) =>
+  `do $enrolled$ begin if exists (select 1 from pg_attribute where attrelid = 'public.users'::regclass and attname = 'mfa_enrolled_at' and not attisdropped) then perform set_config('rosuno.mfa_record', 'on', true); update public.users set mfa_enrolled_at = statement_timestamp() where id = '${user}'; end if; end $enrolled$;`;
+
+// DEV-001 release 6 (pass 18a, owner decision register row 38, migration
+// 20261214010000): every synthetic attorney profile here has gone live
+// (recorded right after the profile is, where the database already has the
+// activation state), so its listing turns on the facts each check sets, as
+// before.
+const LIVE = (user) =>
+  `do $live$ begin if to_regclass('public.attorney_marketplace_listings') is not null then insert into public.attorney_marketplace_listings (attorney_id, listing_state, changed_at) select p.id, 'live', statement_timestamp() from public.attorney_profiles as p where p.user_id = '${user}' on conflict (attorney_id) do nothing; end if; end $live$;`;
+
 const BIN = "/usr/lib/postgresql/16/bin";
 const PORT = 54347;
 const DB = "rosuno_s11_proof";
@@ -490,14 +506,18 @@ function applyMigrations() {
   // in a consistent lifecycle state.
   const s10 = files.indexOf(S10_LAST);
   assert.ok(s10 >= 0, "the last S10 migration is present");
-  assertTailThenRegistered(files.slice(s10 + 1), [
-    ...S11_MIGRATIONS,
-    ...S11_OPERATIONS_MIGRATIONS,
-    ...S11_SURFACES_MIGRATIONS,
-    ...S11_CORRECTIONS_MIGRATIONS,
-    ...S11_PS_A6_MIGRATIONS,
-    ...S11_OFFERED_START_MIGRATIONS,
-  ], S11_MIGRATIONS.at(-1));
+  assertTailThenRegistered(
+    files.slice(s10 + 1),
+    [
+      ...S11_MIGRATIONS,
+      ...S11_OPERATIONS_MIGRATIONS,
+      ...S11_SURFACES_MIGRATIONS,
+      ...S11_CORRECTIONS_MIGRATIONS,
+      ...S11_PS_A6_MIGRATIONS,
+      ...S11_OFFERED_START_MIGRATIONS,
+    ],
+    S11_MIGRATIONS.at(-1),
+  );
   const workItems = JSON.parse(
     fs.readFileSync(
       path.join(REPOSITORY_ROOT, "governance/work-items/index.json"),
@@ -714,7 +734,8 @@ function newAccount(accountState = "active", db = DB) {
   const user = uid();
   sql(
     `insert into auth.users (id) values ('${auth}');
-     insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', '${accountState}');`,
+     insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', '${accountState}');
+     ${ENROLLED(user)}`,
     db,
   );
   return { auth, user };
@@ -847,7 +868,7 @@ function attorney({ name, jurisdictions = [] }) {
   const account = newAccount();
   const profile = uid();
   sql(
-    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${account.user}', 'approved', ${lit(name)}, 7);`,
+    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${account.user}', 'approved', ${lit(name)}, 7); ${LIVE(account.user)}`,
   );
   for (const jurisdiction of jurisdictions) {
     licenceNumber += 1;
@@ -1732,7 +1753,7 @@ function prodReadyConsultation(jurisdiction, state = "ready") {
     `begin;
      set local session_replication_role = replica;
      insert into public.client_profiles (id, user_id) values ('${ids.clientProfile}', '${client.user}');
-     insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${ids.attorneyProfile}', '${attorneyAccount.user}', 'approved', 'Synthetic Prod Attorney', 5);
+     insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${ids.attorneyProfile}', '${attorneyAccount.user}', 'approved', 'Synthetic Prod Attorney', 5); ${LIVE(attorneyAccount.user)}
      insert into public.intakes (id, client_id, state) values ('${ids.intake}', '${ids.clientProfile}', 'submitted');
      insert into public.policy_versions (id, policy_type_code, jurisdiction_id, version_label, parameters, status, effective_from, development_only) values ('${ids.referralPolicy}', 'referral', '${jurisdiction.id}', 'synthetic-planted-referral-${ids.referralPolicy.slice(0, 8)}', '{}'::jsonb, 'draft', now() - interval '1 day', false);
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${ids.referral}', '${ids.intake}', '${ids.attorneyProfile}', '${jurisdiction.id}', 1, 'client_selected');
@@ -2817,7 +2838,11 @@ async function migrationChecks() {
         // of the later registered site appearance migration
         // (manage_site_appearance, 20261130010000; pending owner confirmation
         // A53).
-        "approve_break_glass,authorize_jurisdiction_launch,manage_attorney_verification,manage_client_accounts,manage_complaints,manage_compliance_reviews,manage_consultation_operations,manage_data_requests,manage_financial_operations,manage_intake_configuration,manage_jurisdiction_configuration,manage_legal_holds,manage_operational_jobs,manage_policy_configuration,manage_site_appearance,manage_staff_capabilities,moderate_reviews,view_audit_events,view_operations,view_referral_operations",
+        // DEV-001 release 6, pass 18c re-pin: and exactly the one code of the
+        // later registered authenticator reset migration
+        // (reset_attorney_authenticator, 20261216030000; granted to nobody)
+        // // DEV-001
+        "approve_break_glass,authorize_jurisdiction_launch,manage_attorney_verification,manage_client_accounts,manage_complaints,manage_compliance_reviews,manage_consultation_operations,manage_data_requests,manage_financial_operations,manage_intake_configuration,manage_jurisdiction_configuration,manage_legal_holds,manage_operational_jobs,manage_policy_configuration,manage_site_appearance,manage_staff_capabilities,moderate_reviews,reset_attorney_authenticator,view_audit_events,view_operations,view_referral_operations",
       );
       assert.equal(
         sql(
@@ -2905,7 +2930,7 @@ async function migrationChecks() {
   );
 
   await check(
-    "PRIV-2 function privileges: every S11 command and read is security definer, pins its search_path and is executable by authenticated only (the volatile commands also bound their lock waits), except the one public read, executable by anon and authenticated; every internal, guard and trigger function is executable by no API role; anon executes nothing else S11 adds; service_role executes nothing S11 adds",
+    "PRIV-2 function privileges: every S11 command and read is security definer, pins its search_path and is executable by authenticated only (the volatile commands also bound their lock waits), except the one public read, executable by anon and authenticated (volatile since DEV-001 pass 18g, counted by the public read rate limit); every internal, guard and trigger function is executable by no API role; anon executes nothing else S11 adds; service_role executes nothing S11 adds",
     () => {
       const detail = {};
       for (const signature of S11_AUTHENTICATED_API) {
@@ -2923,7 +2948,13 @@ async function migrationChecks() {
         ).split("|");
         assert.equal(definer, "true", signature);
         assert.match(config, /search_path=pg_catalog, pg_temp/, signature);
-        if (volatility === "v") {
+        if (S11_PUBLIC_API.includes(signature)) {
+          // DEV-001 (release 6 pass 18g, owner decision #57): the public read
+          // is volatile, counting the request first in the public read rate
+          // limit, and pins exactly its search_path.
+          assert.equal(volatility, "v", signature);
+          assert.equal(config, "search_path=pg_catalog, pg_temp", signature);
+        } else if (volatility === "v") {
           assert.match(config, /lock_timeout=3s/, signature);
         }
         detail[signature] = `${volatility}:${config}`;
@@ -3223,7 +3254,8 @@ async function bookingStatusChecks() {
   await check(
     "BOOK-1 (DM section 2.7: Booking completion is a fact separate from Consultation completion; confirmed -> superseded | cancelled | completed) in the same transaction as each terminal transition the confirmed Booking ends: the cancellation cancels it; the attorney's normal end, the early end by agreement, the staff manual resolution, mid-consultation failure, no-show and neither-connected outcomes complete it (no timestamp; never deleted, never superseded); an ended Booking no longer blocks its slot: another client's Request for the slot, refused while it was confirmed, is created with a new Hold after the normal end and after the early end; the decided Consultation keeps its slot in the S9 facts; an ended Booking is immutable for the owner (S4 guard); an instant Consultation has no Booking to end",
     () => {
-      const bookingCount = () => Number(sql("select count(*) from public.bookings;"));
+      const bookingCount = () =>
+        Number(sql("select count(*) from public.bookings;"));
       const before = bookingCount();
       const statusOf = (s) =>
         bookingsOf(s.consultation).map((b) => [
@@ -7559,7 +7591,10 @@ async function correctionChecks() {
         if (before.length === 1) {
           assert.deepEqual(after[0].evidence, before[0].evidence, name);
         } else {
-          assert.equal(after[0].evidence.event, "authorization_confirmed_after_end");
+          assert.equal(
+            after[0].evidence.event,
+            "authorization_confirmed_after_end",
+          );
         }
         assert.equal(after[0].canonical_id, payment, name);
       }
@@ -7651,8 +7686,10 @@ async function correctionChecks() {
       const before = {
         state: consultationRow(s.consultation).state,
         booking: bookingsOf(s.consultation)[0].status,
-        items: consultationExceptions(s.consultation, "cancellation_payment_review")
-          .length,
+        items: consultationExceptions(
+          s.consultation,
+          "cancellation_payment_review",
+        ).length,
         audits: audits(),
         notifications: count(
           "notifications",
@@ -7666,8 +7703,10 @@ async function correctionChecks() {
       const after = {
         state: consultationRow(s.consultation).state,
         booking: bookingsOf(s.consultation)[0].status,
-        items: consultationExceptions(s.consultation, "cancellation_payment_review")
-          .length,
+        items: consultationExceptions(
+          s.consultation,
+          "cancellation_payment_review",
+        ).length,
         audits: audits(),
         notifications: count(
           "notifications",
@@ -7682,8 +7721,11 @@ async function correctionChecks() {
         audits: 0,
         notifications: 0,
       });
-      answers.staff = recordOutcome(world.ops, s.consultation, "client_no_show")
-        .outcome;
+      answers.staff = recordOutcome(
+        world.ops,
+        s.consultation,
+        "client_no_show",
+      ).outcome;
       answers.recorded = consultationRow(s.consultation).outcome_code;
       const instant = staleReady("S");
       answers.instant = clientCancel(instant).outcome;
@@ -7875,7 +7917,8 @@ async function correctionChecks() {
             gateAfter,
           ],
         };
-        const answer = code === "manual_resolution" ? "recorded|" : "completed|";
+        const answer =
+          code === "manual_resolution" ? "recorded|" : "completed|";
         assert.deepEqual(out[code].flow_only, ["open", "open"], code);
         assert.equal(openBefore, "live:-:true|open|authorized|0|0|0", code);
         assert.equal(openAnswer, answer, code);
@@ -7911,7 +7954,11 @@ async function correctionChecks() {
     "CORR-R6 (MVP-001 S11 review correction R6) assigning a complaint case already assigned to the caller is a no-op: the first assignment moves the opened case to in_review assigned to the caller and is audited once; a repeated assignment answers applied and changes no column (updated_at included) and writes no audit event, in review and once escalated alike; an assignment by another holder still reassigns the case and is audited",
     () => {
       const s = scheduledConsultation("S");
-      const opened = openComplaint(s.client, { consultation: s.consultation }, AAL1);
+      const opened = openComplaint(
+        s.client,
+        { consultation: s.consultation },
+        AAL1,
+      );
       assert.equal(opened.outcome, "opened");
       const audits = () =>
         count(

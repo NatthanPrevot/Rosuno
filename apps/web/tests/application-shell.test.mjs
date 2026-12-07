@@ -116,10 +116,12 @@ const principalContextVocabulary = new Map([
 // anonymous, and a sign-out POST form otherwise. These exact lines are the
 // only additions admitted to the historical page contract; every other check
 // below still reads the rest of the page.
+// DEV-001 release 6 (pass 17b2) re-pin: the home page moved into the
+// app/(public) route group (its address unchanged), one directory deeper.
 const trustedSessionImport =
-  'import { SUPABASE_SERVER_SESSION_SOURCE } from "../src/infrastructure/identity/server-session-source.ts";';
+  'import { SUPABASE_SERVER_SESSION_SOURCE } from "../../src/infrastructure/identity/server-session-source.ts";';
 const trustedShellView = "getShellView(SUPABASE_SERVER_SESSION_SOURCE)";
-const sessionEntryImport = 'import { signOut } from "./sign-in/actions.ts";';
+const sessionEntryImport = 'import { signOut } from "../sign-in/actions.ts";';
 // P5-001: the authenticated branch of the session entry also offers one fixed
 // first-party link to the client workspace, beside the sign-out form.
 // MVP-001 D-11: it also offers fixed first-party links to the attorney
@@ -133,7 +135,7 @@ const attorneyWorkspaceLink =
   '<ButtonLink variant="secondary" href="/attorney">\n                Attorney workspace\n              </ButtonLink>';
 const trustedSourceVocabulary = new Map([
   [
-    "app/page.tsx",
+    "app/(public)/page.tsx",
     [trustedSessionImport, trustedShellView, attorneyWorkspaceLink],
   ],
 ]);
@@ -342,9 +344,11 @@ test("2. root layout is shared by every route and renders its children", () => {
   // other attribute. G3: and the preview loader, a client component with no
   // attribute that renders nothing (it acts only in the studio's preview
   // mode, for an editor the server confirms).
+  // DEV-001 release 6 (pass 17b) re-pin: and, after the page, the dialog
+  // slot (app/@modal), the layout's second prop, drawn as given.
   assert.match(
     source,
-    /<html lang="en">\s*<body>\s*<link\s+rel="stylesheet"\s+href="\/appearance\/theme\.css"\s+precedence="rosuno-appearance"\s*\/>\s*<AppearancePreviewLoader \/>\s*<main>\{children\}<\/main>\s*<\/body>\s*<\/html>/,
+    /<html lang="en">\s*<body>\s*<link\s+rel="stylesheet"\s+href="\/appearance\/theme\.css"\s+precedence="rosuno-appearance"\s*\/>\s*<AppearancePreviewLoader \/>\s*<main>\{children\}<\/main>\s*\{modal\}\s*<\/body>\s*<\/html>/,
   );
   assert.match(
     source,
@@ -356,7 +360,7 @@ test("2. root layout is shared by every route and renders its children", () => {
   // before its JSX tree.
   assert.match(
     source,
-    /\nexport default function RootLayout\(\{\n {2}children,\n\}: \{\n {2}readonly children: ReactNode;\n\}\) \{\n {2}return \(\n {4}<html lang="en">\n/,
+    /\nexport default function RootLayout\(\{\n {2}children,\n {2}modal,\n\}: \{\n {2}readonly children: ReactNode;\n {2}readonly modal: ReactNode;\n\}\) \{\n {2}return \(\n {4}<html lang="en">\n/,
   );
   assert.deepEqual(componentShape(source), {
     functions: 1,
@@ -364,8 +368,9 @@ test("2. root layout is shared by every route and renders its children", () => {
     arrows: 0,
     tags: ["html", "body", "link", "AppearancePreviewLoader", "main"],
     attributes: ["lang", "rel", "href", "precedence"],
-    expressions: ["children"],
-    text: ["{}"],
+    // DEV-001 release 6 (pass 17b) re-pin: and the dialog slot.
+    expressions: ["children", "modal"],
+    text: ["{}", "{}"],
   });
 });
 
@@ -1082,7 +1087,7 @@ test("11. browser-supplied assertions are never authoritative session state", as
 
   // The page reaches the shell through the application service. A later P3
   // slice may pass a trusted server-owned request/session source explicitly.
-  assert.match(read("app/page.tsx"), /getShellView\(/);
+  assert.match(read("app/(public)/page.tsx"), /getShellView\(/);
   for (const file of shellApplicationFiles) {
     assert.doesNotMatch(
       read(file),
@@ -1106,7 +1111,10 @@ test("12. presentation reaches application state only through application module
   // through the trusted server source, and sign-out as the one server action,
   // offered by the site chrome. Its other reads go through application
   // modules and their adapters.
-  const page = read("app/page.tsx");
+  // DEV-001 release 6 (pass 17b2) re-pin: the home page moved into the
+  // app/(public) route group (its address unchanged): every import is one
+  // directory deeper, the same modules.
+  const page = read("app/(public)/page.tsx");
   assert.deepEqual(importsOf(page), [
     "next",
     "next/server",
@@ -1115,35 +1123,40 @@ test("12. presentation reaches application state only through application module
     // the presentation registry (its validator and the Home section group)
     // and the text slot component.
     "react",
-    "../src/application/appearance.ts",
+    "../../src/application/appearance.ts",
     // DEV-001 pass 6: the listed attorneys' published photos (pass 5's
     // public photo read), as on the directory.
-    "../src/application/attorney-photo.ts",
-    "../src/application/appearance-schema.ts",
-    "../src/application/discovery.ts",
-    "../src/application/shell.ts",
-    "../src/infrastructure/appearance/appearance-adapter.ts",
-    "../src/infrastructure/discovery/discovery-adapter.ts",
-    "../src/infrastructure/identity/server-session-source.ts",
-    "../src/infrastructure/professional/attorney-photo-adapter.ts",
-    "../src/presentation/appearance/registry.ts",
-    "../src/presentation/appearance/slot.tsx",
-    "../src/presentation/attorney-card.tsx",
+    "../../src/application/attorney-photo.ts",
+    "../../src/application/appearance-schema.ts",
+    "../../src/application/discovery.ts",
+    "../../src/application/shell.ts",
+    "../../src/infrastructure/appearance/appearance-adapter.ts",
+    "../../src/infrastructure/discovery/discovery-adapter.ts",
+    "../../src/infrastructure/identity/server-session-source.ts",
+    "../../src/infrastructure/professional/attorney-photo-adapter.ts",
+    // DEV-001 release 6 (pass 17a): the interface's one first-party link.
+    "../../src/presentation/app-link.tsx",
+    "../../src/presentation/appearance/registry.ts",
+    "../../src/presentation/appearance/slot.tsx",
+    "../../src/presentation/attorney-card.tsx",
     // DEV-001 pass 6: the design's Home interactions (Home.dc.html): the
     // available-now filter and carousel, and the legal-issue explorer.
-    "../src/presentation/home-available.tsx",
-    "../src/presentation/home-issues.tsx",
+    "../../src/presentation/home-available.tsx",
+    "../../src/presentation/home-issues.tsx",
     // DEV-001 visual reconciliation: the design's illustrations (the hero
     // image's description, the two ways and the how-it-works steps), static
     // presentation only.
-    "../src/presentation/illustrations.tsx",
-    "../src/presentation/site-chrome.tsx",
-    "./home-finder.tsx",
-    "./sign-in/actions.ts",
+    "../../src/presentation/illustrations.tsx",
+    // DEV-001 release 6 (pass 17b2; decision register row 37): the
+    // reference's closing questions (fixed copy, static presentation).
+    "../../src/presentation/public-pages.tsx",
+    "../../src/presentation/site-chrome.tsx",
+    "../home-finder.tsx",
+    "../sign-in/actions.ts",
     // DEV-001 release 4 (pass 15c): the header's session (a staff member's
     // header offers the staff workspace), from the shell view and the
     // centralized account standing, read on the server (app/site-session.ts).
-    "./site-session.ts",
+    "../site-session.ts",
   ]);
   assert.match(page, /\nexport default async function HomePage\(\{/);
   assert.equal(page.split("await connection();").length, 2);
@@ -1188,7 +1201,7 @@ test("12. presentation reaches application state only through application module
           (specifier === "./globals.css" ||
             specifier ===
               "../src/presentation/appearance/preview-loader.tsx")) ||
-        (file === "app/page.tsx" &&
+        (file === "app/(public)/page.tsx" &&
           [
             "../src/presentation/design-system.tsx",
             "../src/presentation/public-site.tsx",
@@ -1213,7 +1226,18 @@ test("12. presentation reaches application state only through application module
     const source = read(file);
     assert.doesNotMatch(source, /["']use (?:client|server)["']/, file);
     if (file === designSystem) {
-      assert.deepEqual(importsOf(source), ["react"], file);
+      // DEV-001 release 6 (pass 17a): and the interface's one first-party
+      // link, GET form and server-action submit button, which import only
+      // next/form, next/link, next/navigation, React and react-dom's form
+      // status (no application or infrastructure module).
+      assert.deepEqual(importsOf(source), ["react", "./app-link.tsx"], file);
+      assert.deepEqual(importsOf(read("src/presentation/app-link.tsx")), [
+        "next/form",
+        "next/link",
+        "next/navigation",
+        "react",
+        "react-dom",
+      ]);
       continue;
     }
     for (const specifier of importsOf(source)) {
@@ -1431,7 +1455,8 @@ test("15. the P2-owned tests and modules need only their established imports", (
       : file === "next.config.ts"
         ? /^next$/
         : file === designSystem
-          ? /^react$/
+          ? // DEV-001 release 6 (pass 17a): and the first-party link.
+            /^(?:react|\.\/app-link\.tsx)$/
           : /^\.\/[a-z-]+\.ts$/;
     for (const specifier of importsOf(source)) {
       assert.match(specifier, allowed, `${file} imports ${specifier}`);
@@ -1443,10 +1468,15 @@ test("15. the P2-owned tests and modules need only their established imports", (
     read("next.config.ts"),
     /^import type \{ NextConfig \} from "next";$/m,
   );
-  // The design system's only import statement is a type import from React.
-  assert.equal(read(designSystem).match(/^import /gm)?.length, 1);
+  // The design system's only import statements are a type import from React
+  // and (DEV-001 release 6, pass 17a) the first-party link.
+  assert.equal(read(designSystem).match(/^import /gm)?.length, 2);
   assert.match(
     read(designSystem),
     /^import type \{ [A-Za-z, ]+ \} from "react";$/m,
+  );
+  assert.match(
+    read(designSystem),
+    /^import \{\n {2}ActionDestination,\n {2}AppForm,\n {2}AppLink,\n {2}FormSubmit,\n\} from "\.\/app-link\.tsx";$/m,
   );
 });

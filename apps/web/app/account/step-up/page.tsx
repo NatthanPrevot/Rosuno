@@ -166,11 +166,8 @@ export default async function StepUpPage({
           This is available only to attorney and staff accounts. Any other
           access the account has is unchanged.
         </Alert>
-        <Cluster>
-          <ButtonLink variant="tertiary" href="/">
-            Return to the home page
-          </ButtonLink>
-        </Cluster>
+        {/* DEV-001 release 6 pass 18f (RECONCILE T5): no home-return link;
+            the header's own navigation leaves this page. */}
       </StepUpFrame>
     );
   }

@@ -24,7 +24,7 @@ import type { Pager } from "../../src/application/staff-configuration.ts";
 import { routePathOf } from "../../src/application/session-assurance.ts";
 import { protectedContinuationOf } from "../../src/application/sign-in-continuation.ts";
 import { logRequestEvent } from "../../src/infrastructure/observability/request-log.ts";
-import { Alert } from "../../src/presentation/design-system.tsx";
+import { Alert, AppLink } from "../../src/presentation/design-system.tsx";
 import { LocalZoneLabel } from "../../src/presentation/local-time.tsx";
 import {
   DenyCard,
@@ -79,7 +79,7 @@ export function BackLink({
 }) {
   return (
     <p className="st-backrow">
-      <a className="st-link st-back" href={href}>
+      <AppLink className="st-link st-back" href={href}>
         <svg
           width="14"
           height="14"
@@ -94,7 +94,7 @@ export function BackLink({
           <path d="m15 6-6 6 6 6" />
         </svg>
         {children}
-      </a>
+      </AppLink>
     </p>
   );
 }
@@ -190,12 +190,12 @@ export async function refusalPage(
           tone="neutral"
           role="status"
           links={
-            <a
+            <AppLink
               className="btn btn-ink btn-sm"
               href={`/sign-in?continuation=${encodeURIComponent(continuation)}`}
             >
               Sign in
-            </a>
+            </AppLink>
           }
         >
           {`${surface} is available only to signed-in staff with the required capability.`}
@@ -211,9 +211,9 @@ export async function refusalPage(
           tone="warning"
           role="status"
           links={
-            <a className="btn btn-line btn-sm" href="/staff">
+            <AppLink className="btn btn-line btn-sm" href="/staff">
               Go to Dashboard
-            </a>
+            </AppLink>
           }
         >
           {/* DEV-001 release 4 (pass 15a): the design's "Not available yet"

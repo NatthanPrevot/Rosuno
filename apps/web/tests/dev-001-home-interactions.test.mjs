@@ -5,6 +5,10 @@
 // count and arrows (no timer, storage, network call or inline style), the
 // legal-issue explorer's ARIA tabs, the finder's wording and the schedule
 // links. Every id and name is synthetic test data.
+//
+// DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+// app/(public) route group (their addresses unchanged); every page path
+// pinned here names its file there, exactly as before.
 
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -16,6 +20,7 @@ import { pathToFileURL } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -24,6 +29,9 @@ const codeOf = (source) =>
 
 const directory = mkdtempSync(join(tmpdir(), "rosuno-dev-001-home-"));
 after(() => rmSync(directory, { recursive: true, force: true }));
+// DEV-001 release 6 (pass 17a): the interface's first-party link, linked to
+// the stand-ins of next/link and next/navigation (./app-link-fixture.mjs).
+const appLink = writeAppLink(directory);
 const jsxRuntime = import.meta.resolve("react/jsx-runtime");
 const react = import.meta.resolve("react");
 
@@ -47,6 +55,12 @@ async function load(path) {
       }
       if (specifier === "react") {
         return `${keyword}"${react}"`;
+      }
+      if (
+        specifier === "./app-link.tsx" ||
+        specifier === "../src/presentation/app-link.tsx"
+      ) {
+        return `${keyword}"${appLink}"`;
       }
       throw new Error(`unexpected import ${specifier}`);
     },
@@ -82,7 +96,9 @@ test("HI-1. the filter is one GET form back to the home page's list, with exactl
   );
   const forms = attributesOf(html, "form");
   assert.equal(forms.length, 1);
-  assert.equal(attribute(forms[0], "method"), "get");
+  // DEV-001 release 6 (pass 17a) re-pin: the shared GET form (next/form)
+  // sends no method attribute (GET, the HTML default).
+  assert.equal(attribute(forms[0], "method"), null);
   assert.equal(attribute(forms[0], "action"), "/#available");
   assert.deepEqual(
     [...new Set([...html.matchAll(/\sname="([^"]+)"/g)].map((m) => m[1]))],
@@ -117,7 +133,7 @@ test("HI-1. the filter is one GET form back to the home page's list, with exactl
     "true",
   );
   // No form in the page itself (the page's own pins forbid one there).
-  assert.doesNotMatch(codeOf(read("app/page.tsx")), /<form\b/);
+  assert.doesNotMatch(codeOf(read("app/(public)/page.tsx")), /<form\b/);
 });
 
 test("HI-2. the carousel holds no timer, storage, network call, inline style or scroll behaviour of its own, and its first label is deterministic", () => {
@@ -258,7 +274,7 @@ test("HI-4. the explorer is ARIA tabs over the catalogue with first-party links 
 });
 
 test("HI-5. the home page reads the area into the directory query, shows the design's empty states, and links open times to the scheduled filter", () => {
-  const page = codeOf(read("app/page.tsx"));
+  const page = codeOf(read("app/(public)/page.tsx"));
   assert.match(
     page,
     /discoveryQueryOf\(\{\n\s+jurisdiction,\n\s+practice_area: practiceArea,\n\s+availability: "instant",\n\s+\}\)/,
@@ -269,10 +285,7 @@ test("HI-5. the home page reads the area into the directory query, shows the des
   );
   assert.match(page, /"No one is available to talk right now"/);
   // DEV-001 hosted E2E r116 O-b: the area's own name, never lower-cased.
-  assert.match(
-    page,
-    /`No \$\{area\.name\} attorneys are available right now`/,
-  );
+  assert.match(page, /`No \$\{area\.name\} attorneys are available right now`/);
   assert.doesNotMatch(page, /area\.name\.toLowerCase\(\)/);
   assert.match(page, /ready === null \|\| ready\.prompt === "invalid"/);
   assert.match(page, /"availability=scheduled"/);

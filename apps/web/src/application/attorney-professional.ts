@@ -123,7 +123,74 @@ export type AttorneyProfessionalReads = {
   // DEV-001 release 5, pass 16b (20261210050000): the account's own first
   // and last name, from its own User row (users_select_own).
   readonly accountNamesOf?: (userId: string) => Promise<RowsResult>;
+  // DEV-001 release 6, pass 17c1 (20261213020000): the active options of one
+  // credential list (credential_type_options; any active account).
+  readonly credentialOptions?: (
+    kind: "license_type" | "coverage_type",
+  ) => Promise<RowsResult>;
 };
+
+// DEV-001 release 6 (pass 17c1; the owner's directive of 2026-12-01:
+// applicable licence-type and insurance-type selectors, "Configurable license
+// types, insurance types"): the active licence types and types of cover staff
+// configured, as labels in their order. A list that can't be read, or reads
+// as anything else, is empty: the form then offers the free text alone, as
+// before; the claim always stores the text chosen or typed.
+export type CredentialChoices = {
+  readonly licenseTypes: readonly string[];
+  readonly coverageTypes: readonly string[];
+};
+
+const NO_CHOICES: CredentialChoices = Object.freeze({
+  licenseTypes: Object.freeze([]),
+  coverageTypes: Object.freeze([]),
+});
+
+function choiceLabelsOf(result: unknown): readonly string[] {
+  const rows = rowsOf(result);
+  if (rows === null || rows.length > 50) {
+    return Object.freeze([]);
+  }
+  const labels: string[] = [];
+  for (const row of rows) {
+    const fields = readExact(row, ["option_id", "label", "sort_position"]);
+    const label = fields?.get("label");
+    if (
+      fields === null ||
+      !isUuid(fields.get("option_id")) ||
+      typeof label !== "string" ||
+      label.length < 1 ||
+      label.length > 80 ||
+      labels.includes(label)
+    ) {
+      return Object.freeze([]);
+    }
+    labels.push(label);
+  }
+  return Object.freeze(labels);
+}
+
+export async function resolveCredentialChoices(
+  sources: Pick<AttorneyProfessionalSources, "reads">,
+): Promise<CredentialChoices> {
+  try {
+    const reads = await portFrom(sources.reads);
+    const read = reads?.credentialOptions;
+    if (reads === null || read === undefined) {
+      return NO_CHOICES;
+    }
+    const [licenseTypes, coverageTypes] = await Promise.all([
+      attempt(() => read("license_type")),
+      attempt(() => read("coverage_type")),
+    ]);
+    return Object.freeze({
+      licenseTypes: choiceLabelsOf(licenseTypes),
+      coverageTypes: choiceLabelsOf(coverageTypes),
+    });
+  } catch {
+    return NO_CHOICES;
+  }
+}
 
 export const ACCOUNT_NAME_COLUMNS = Object.freeze([
   "id",
@@ -419,6 +486,11 @@ export type ProfessionalSetupView =
       readonly eligibility: readonly EligibilityView[];
       readonly informationRequests: readonly InformationRequestView[];
       readonly jurisdictions: readonly Option[];
+      // DEV-001 release 6 (pass 17c1): where Rosuno's state in a jurisdiction
+      // matters to a licence recorded there (its waitlist, or paused), by id.
+      readonly jurisdictionNotes?: Readonly<
+        Record<string, "waitlist" | "paused">
+      >;
       readonly practiceAreas: readonly Option[];
       // DEV-001 pass 16b: the account's own first and last name, or null
       // when they were not read.
@@ -1235,6 +1307,12 @@ export async function resolveProfessionalSetup(
       informationRequests: editable ? informationRequests : NO_REQUESTS,
       jurisdictions: Object.freeze(
         jurisdictions.map((j) => Object.freeze({ value: j.id, label: j.name })),
+      ),
+      jurisdictionNotes: Object.freeze(
+        Object.fromEntries([
+          ...[...waitlisted].map((id) => [id, "waitlist" as const]),
+          ...[...paused].map((id) => [id, "paused" as const]),
+        ]),
       ),
       practiceAreas: Object.freeze(
         areas

@@ -62,6 +62,7 @@ import {
   createWorld,
   form,
 } from "./m4-fixtures.mjs";
+import { appLinkNavigation, writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -75,6 +76,9 @@ after(() => rmSync(directory, { recursive: true, force: true }));
 const jsxRuntime = import.meta.resolve("react/jsx-runtime");
 const react = import.meta.resolve("react");
 const loaded = new Map();
+// DEV-001 release 6 (pass 17a): the interface's first-party link, linked to
+// the stand-ins of next/link and next/navigation (./app-link-fixture.mjs).
+const appLink = writeAppLink(directory);
 
 // A presentation module transpiled as written, its .tsx imports likewise and
 // its .ts imports as the real files (or a named stand-in: a server action
@@ -107,7 +111,17 @@ async function load(path, stubs = {}) {
       if (Object.hasOwn(stubs, specifier)) {
         return `${keyword}"${stubs[specifier]}"`;
       }
+      // DEV-001 release 6 (pass 17a): the router's stand-in (the autosave
+      // and the profile editor follow their links with the App Router).
+      if (specifier === "next/navigation") {
+        return `${keyword}"${appLinkNavigation(directory)}"`;
+      }
       const target = new URL(specifier, new URL(path, appRoot));
+      if (
+        target.href === new URL("src/presentation/app-link.tsx", appRoot).href
+      ) {
+        return `${keyword}"${appLink}"`;
+      }
       if (specifier.endsWith(".tsx")) {
         const relative = target.pathname.slice(appRoot.pathname.length);
         imports.push(relative);
@@ -155,13 +169,17 @@ const FACTS = Object.freeze({
 // ---------------------------------------------------------------------------
 
 test("P16B-1. the application is five sections in the owner's order, opened by one strict query value (the earlier step values open the section that holds them), with the authenticator gate before them and not one of them", async () => {
+  // DEV-001 release 6 (pass 18a) re-pin: About you replaces Verification
+  // & documents (what configuration asks for a chosen area is drawn under
+  // it), whose query value still opens the practice areas.
   assert.deepEqual(APPLICATION_SECTIONS, [
     "personal",
     "credentials",
     "practice-areas",
-    "verification",
+    "about",
     "review",
   ]);
+  assert.equal(sectionOf("verification"), "practice-areas");
   assert.equal(SECTION_QUERY, "section");
   assert.equal(
     sectionHref("credentials"),
@@ -172,7 +190,7 @@ test("P16B-1. the application is five sections in the owner's order, opened by o
   }
   // Read strictly: anything else names nothing, and a section value (even
   // an unknown one) wins over the earlier step value.
-  for (const value of ["", "Personal", "about", ["review"], 1, null]) {
+  for (const value of ["", "Personal", "About", ["review"], 1, null]) {
     assert.equal(sectionOf(value), null, String(value));
   }
   assert.equal(sectionOf("elsewhere", "licences"), null);
@@ -181,7 +199,8 @@ test("P16B-1. the application is five sections in the owner's order, opened by o
   assert.equal(sectionOf(undefined, "insurance"), "credentials");
   assert.equal(sectionOf(undefined, "practice-areas"), "practice-areas");
   assert.equal(sectionOf(undefined, "review"), "review");
-  for (const legacy of ["about", "welcome", "security", "constructor", ""]) {
+  assert.equal(sectionOf(undefined, "about"), "about");
+  for (const legacy of ["welcome", "security", "constructor", ""]) {
     assert.equal(sectionOf(undefined, legacy), null, legacy);
   }
   assert.deepEqual(neighboursOf("personal"), {
@@ -189,20 +208,22 @@ test("P16B-1. the application is five sections in the owner's order, opened by o
     next: "credentials",
   });
   assert.deepEqual(neighboursOf("review"), {
-    previous: "verification",
+    previous: "about",
     next: null,
   });
-  // The rail's labels, and the gate before the sections.
+  // The rail's labels. DEV-001 release 6 (pass 17c1) re-pin
+  // (DEC-20261201-MFA-ACTIVATION): no authenticator gate before the
+  // sections; two-step sign-in is an account-preparation task.
   const frame = await load("src/presentation/applicant-frame.tsx");
   assert.deepEqual(Object.values(frame.APPLICATION_SECTION_LABELS), [
     "Personal information",
     "Licences & credentials",
     "Practice areas & specializations",
-    "Verification & documents",
+    "About you",
     "Review & submit",
   ]);
-  const before = frame.railBefore("current");
-  assert.equal(before.gate, "current");
+  const before = frame.railBefore();
+  assert.equal("gate" in before, false);
   assert.equal(before.quiet, true);
   assert.ok(before.sections.every((item) => item.href === null));
   const html = renderToStaticMarkup(
@@ -210,8 +231,10 @@ test("P16B-1. the application is five sections in the owner's order, opened by o
       title: "Synthetic",
       titleId: "synthetic-title",
       area: "application",
+      // DEV-001 release 6 (pass 17c1) re-pin: the applicant navigation is
+      // drawn only when asked for (once the application is sent).
+      nav: true,
       rail: {
-        gate: "done",
         sections: APPLICATION_SECTIONS.map((section, index) => ({
           section,
           state: ["done", "attention", "todo", "todo", "todo"][index],
@@ -248,7 +271,7 @@ test("P16B-1. the application is five sections in the owner's order, opened by o
       '<a class="vstep done" href="/attorney/professional?section=personal" data-section-link="">',
     ),
   );
-  assert.ok(html.includes("Secure your account"));
+  assert.equal(html.includes("Secure your account"), false);
   // On a phone the rail folds into one disclosure; no script is needed.
   assert.ok(html.includes('<details class="rz-rail-phone">'));
   assert.ok(html.includes("2 of 5 · Needs attention"));
@@ -266,7 +289,7 @@ test("P16B-2. each section's state follows what the page read (done, to finish, 
     personal: "todo",
     credentials: "todo",
     "practice-areas": "todo",
-    verification: "todo",
+    about: "todo",
     review: "todo",
   });
   assert.equal(resumeSectionOf(empty, false), "personal");
@@ -297,16 +320,17 @@ test("P16B-2. each section's state follows what the page read (done, to finish, 
     sectionStatesOf({ ...chosen, practiceAreasRead: false })["practice-areas"],
     "todo",
   );
-  // Verification follows the practice areas: nothing to check until one is
-  // chosen; done when no draft lacks what its configuration asks (and when
-  // nothing is asked at all); a draft missing something is to finish.
-  assert.equal(sectionStatesOf(credentials).verification, "todo");
-  assert.equal(sectionStatesOf(chosen).verification, "done");
+  // DEV-001 release 6 (pass 18a) re-pin: what configuration asks is under
+  // each area, so a draft missing something keeps the practice areas to
+  // finish; About you is done with a headline and a biography, and, being
+  // recommended, is never where a visit resumes.
   const incomplete = sectionStatesOf({ ...chosen, incompleteDrafts: 2 });
-  assert.equal(incomplete.verification, "todo");
-  assert.equal(resumeSectionOf(incomplete, false), "verification");
-  // Everything done: the review opens; the review itself is never done
-  // before sending.
+  assert.equal(incomplete["practice-areas"], "todo");
+  assert.equal(resumeSectionOf(incomplete, false), "practice-areas");
+  assert.equal(sectionStatesOf(chosen).about, "todo");
+  assert.equal(sectionStatesOf({ ...chosen, aboutAdded: true }).about, "done");
+  // Everything required done: the review opens (About you still to add);
+  // the review itself is never done before sending.
   const all = sectionStatesOf(chosen);
   assert.equal(all.review, "todo");
   assert.equal(resumeSectionOf(all, false), "review");
@@ -456,7 +480,18 @@ test("P16B-4. autosave saves through the existing writes when a section is left,
     code.includes('closest<HTMLAnchorElement>("a[data-section-link]")'),
   );
   assert.ok(code.includes('!href.startsWith("/")'));
-  assert.ok(code.includes("window.location.assign(href);"));
+  // DEV-001 release 6 (pass 17a) re-pin: once saved, the link is followed
+  // with the App Router (no document load), and the click is looked at in
+  // the capture phase, before the link itself acts.
+  assert.ok(code.includes("  navigate(href);\n}"));
+  assert.equal(code.match(/\(next\) => router\.push\(next\)/g).length, 2);
+  assert.ok(
+    code.includes('document.addEventListener("click", onClick, true);'),
+  );
+  assert.ok(
+    code.includes('document.removeEventListener("click", onClick, true);'),
+  );
+  assert.doesNotMatch(code, /window\.location/);
   const { leaveStepOf } = await load("src/presentation/section-autosave.tsx");
   assert.equal(leaveStepOf({ dirty: 0, invalid: 0, pending: 0 }), "follow");
   assert.equal(leaveStepOf({ dirty: 2, invalid: 0, pending: 0 }), "save");
@@ -667,15 +702,25 @@ test("P16B-6. each attorney lands where the owner's routing says: a new attorney
       'redirect(\n      standing.status === "ready" && standing.attorney !== null\n        ? ATTORNEY_DESTINATIONS[standing.attorney]\n        : "/attorney/professional",\n    );',
     ),
   );
-  // The gate's page names the next section; the start names the sections.
+  // DEV-001 release 6 (pass 17c1) re-pin (DEC-20261201-MFA-ACTIVATION): no
+  // authenticator gate after the start; from the applicant's own pages the
+  // setup is the account-preparation task, with no application rail; the
+  // start names the sections.
   const security = codeOf(read("app/account/security/page.tsx"));
-  assert.ok(security.includes('const SECURE_RAIL = railBefore("current");'));
+  // DEV-001 release 6 (pass 18c) re-pin (owner decision #40): the same
+  // title, or "Set up your new authenticator" after a staff-assisted reset
+  // the database reports for the caller's own account // DEV-001
   assert.ok(
     security.includes(
-      'stepNote="Your application is started. Next: your personal information."',
+      'title={resetAt === null ? "Set up two-step sign-in" : RESET_TITLE}',
     ),
   );
-  assert.ok(apply.includes('const START_RAIL = railBefore("todo");'));
+  assert.ok(
+    security.includes('const RESET_TITLE = "Set up your new authenticator";'),
+  );
+  assert.ok(security.includes('kicker="Account preparation"'));
+  assert.doesNotMatch(security, /railBefore|SECURE_RAIL|stepNote=/);
+  assert.ok(apply.includes("const START_RAIL = railBefore();"));
   // Fees and hours, prepared before approval, keep the applicant's own
   // navigation.
   for (const file of [
@@ -704,36 +749,22 @@ test("P16B-6. each attorney lands where the owner's routing says: a new attorney
 // ---------------------------------------------------------------------------
 
 test("P16B-7. the applicant workspace's 'Prepare your profile': the real editor and preview for the headline and biography (the name and years shown, never sent), the photo, fees and hours as their own reads answer, locked only when the server refuses, and nothing said public", async () => {
+  // DEV-001 release 6 (pass 18a) re-pin, equally strict: preparation is the
+  // checklist (each task linked, completed from the reads) in the applicant
+  // workspace, and the profile is prepared in the application's About you
+  // (the profile studio, which shows the name and years, never sends them,
+  // and says once that nothing is shown to clients yet).
   const page = codeOf(read("app/attorney/application/page.tsx"));
-  assert.ok(
-    page.includes(
-      "{approved ? null : <PrepareProfile stage={stage} reads={reads} />}",
-    ),
-  );
-  assert.ok(page.includes('id="prepare"'));
-  assert.ok(
-    page.includes(
-      '<StatusPill tone="neutral">Not shown to clients yet</StatusPill>',
-    ),
-  );
-  assert.ok(page.includes("<ProfileEditor\n          host\n          prepare"));
-  assert.ok(
-    page.includes(
-      "<PhotoPanel name={ready.details.displayName} photo={photo} />",
-    ),
-  );
-  assert.ok(
-    page.includes(
-      ') : offers.options === null ? (\n              <StatusPill tone="neutral">Locked</StatusPill>',
-    ),
-  );
+  assert.ok(page.includes("<ActivationPanel\n        checklist={checklist}"));
+  assert.doesNotMatch(page, /<PrepareProfile\b|<ProfileEditor\b|<PhotoPanel\b/);
   assert.doesNotMatch(
     page,
     /\bis public\b|\bnow live\b|\bvisible to clients now\b/i,
   );
-  const { ProfileEditor } = await load("app/attorney/professional/forms.tsx", {
-    "./actions.ts": ACTIONS_STUB,
-  });
+  const { ProfileStudio } = await load(
+    "app/attorney/professional/profile-studio.tsx",
+    { "./actions.ts": ACTIONS_STUB },
+  );
   const facts = {
     attorneyId: id(3),
     jurisdiction: "Synthetic State A",
@@ -747,31 +778,30 @@ test("P16B-7. the applicant workspace's 'Prepare your profile': the real editor 
     managed: [],
   };
   const html = renderToStaticMarkup(
-    createElement(ProfileEditor, {
-      host: true,
-      prepare: true,
+    createElement(ProfileStudio, {
+      mode: "application",
+      facts,
       displayName: "Synthetic Attorney",
+      yearsExperience: "9",
       headline: "Synthetic headline",
       bio: "Synthetic biography",
-      yearsExperience: "9",
-      yearsEditable: true,
-      nameEditable: true,
-      facts,
+      nameEditable: false,
+      detailsEditable: true,
+      photo: { status: "unavailable" },
+      practiceHref: "/attorney/professional?section=practice-areas",
+      personalHref: null,
+      testEnvironment: false,
     }),
   );
-  assert.ok(html.includes('name="headline"'));
-  assert.ok(html.includes('name="bio"'));
-  assert.equal(html.includes('name="display_name"'), false);
-  assert.equal(html.includes('name="years_experience"'), false);
+  assert.ok(html.includes('id="studio-headline"'));
+  assert.ok(html.includes('id="studio-bio"'));
+  assert.equal(html.includes('id="studio-name"'), false);
   assert.ok(html.includes("Synthetic Attorney · 9 years in practice"));
-  assert.ok(html.includes("Not shown to clients yet"));
-  assert.ok(
-    html.includes("Not shown to clients until your profile is listed."),
-  );
+  assert.equal(html.match(/Not shown to clients yet/g)?.length, 1);
   // The preview is the real directory card and profile page.
-  const forms = codeOf(read("app/attorney/professional/forms.tsx"));
-  assert.ok(forms.includes("<AttorneyCard\n"));
-  assert.ok(forms.includes("<AttorneyProfile\n"));
+  const studio = codeOf(read("app/attorney/professional/profile-studio.tsx"));
+  assert.ok(studio.includes("<AttorneyCard\n"));
+  assert.ok(studio.includes("<AttorneyProfile\n"));
 });
 
 // ---------------------------------------------------------------------------

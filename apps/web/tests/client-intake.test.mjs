@@ -1,4 +1,8 @@
 // P5-001: client intake use cases, driven through fake ports.
+//
+// DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+// app/(public) route group (their addresses unchanged); every page path
+// pinned here names its file there, exactly as before.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -908,7 +912,7 @@ test("P10-CI1. each listed Intake carries its latest version's practice area nam
       "{intake.practiceArea ??\n                          `Legal matter started ${dateText(intake.createdAt)}`}",
     ),
   );
-  const select = read("app/find-an-attorney/select/forms.tsx");
+  const select = read("app/(public)/find-an-attorney/select/forms.tsx");
   // DEV-001 release 5, pass 16c: the start time in the viewer's own zone.
   assert.ok(
     select.includes(

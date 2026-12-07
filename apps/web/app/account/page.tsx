@@ -28,13 +28,13 @@ import {
 import { ACCOUNT_STANDING_WITH_REQUESTS } from "../../src/infrastructure/identity/account-standing-source.ts";
 import {
   Alert,
-  Button,
   ButtonLink,
   Cluster,
   Eyebrow,
   Heading,
   Page,
   Stack,
+  SubmitButton,
   Surface,
   Table,
   Text,
@@ -97,11 +97,10 @@ export default async function AccountPage() {
           temporary: try again in a moment.
         </Alert>
         <Cluster>
+          {/* DEV-001 release 6 pass 18f (RECONCILE T5): no home-return
+              link. */}
           <ButtonLink variant="primary" href="/workspace">
             Try again
-          </ButtonLink>
-          <ButtonLink variant="tertiary" href="/">
-            Return to the home page
           </ButtonLink>
         </Cluster>
       </AccountFrame>
@@ -202,9 +201,7 @@ export default async function AccountPage() {
       </Cluster>
       <form action={signOut}>
         <Cluster>
-          <Button variant="secondary" type="submit">
-            Sign out
-          </Button>
+          <SubmitButton variant="secondary">Sign out</SubmitButton>
         </Cluster>
       </form>
     </AccountFrame>

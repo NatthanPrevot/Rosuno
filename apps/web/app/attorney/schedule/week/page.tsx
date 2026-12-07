@@ -66,6 +66,7 @@ import {
 } from "../../../../src/presentation/availability-plan.ts";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Cluster,
   Text,
@@ -209,9 +210,9 @@ function StepLink({
       <Chevron back={back} />
     </span>
   ) : (
-    <a className="xbtn w-nb" href={href} aria-label={label}>
+    <AppLink className="xbtn w-nb" href={href} aria-label={label}>
       <Chevron back={back} />
-    </a>
+    </AppLink>
   );
 }
 
@@ -234,11 +235,11 @@ function GridPart({
         aria-hidden="true"
       ></div>
     ) : (
-      <a
+      <AppLink
         className={`${GRID_COLOURS.window} aw-winlink q-t${block.top} q-h${block.height}`}
         href={editorHref(date)}
         aria-label={`Open hours ${range}, ${dayTitleOf(date)}: change hours for this day`}
-      ></a>
+      ></AppLink>
     );
   }
   return (
@@ -266,7 +267,7 @@ function MonthCell({
 }) {
   const shown = plan.busy.slice(0, 3);
   return (
-    <a
+    <AppLink
       className={[
         "w-mc aw-mc",
         monthOf(plan.date) === month ? null : "out",
@@ -296,7 +297,7 @@ function MonthCell({
       {!plan.allOff && plan.open.length > 0 ? (
         <span className="xs subtle aw-mcopen">{`Open ${spansText(plan.open, true)}`}</span>
       ) : null}
-    </a>
+    </AppLink>
   );
 }
 
@@ -434,20 +435,20 @@ export default async function AttorneyWeekPage({
           {title}
         </h2>
         <span className="grow"></span>
-        <a
+        <AppLink
           className="btn btn-line btn-sm"
           href={calendarHref(mode, null)}
           aria-current={shownDate === view.today ? "date" : undefined}
         >
           Today
-        </a>
+        </AppLink>
         <span className="row aw-steps">
           <StepLink href={step(-1)} label={`Previous ${periodName}`} back />
           <StepLink href={step(1)} label={`Next ${periodName}`} back={false} />
         </span>
         <nav className="seg w-segsm aw-switch" aria-label="Calendar view">
           {VIEWS.map((option) => (
-            <a
+            <AppLink
               key={option}
               className={option === mode ? "on" : undefined}
               href={calendarHref(
@@ -457,12 +458,12 @@ export default async function AttorneyWeekPage({
               aria-current={option === mode ? "page" : undefined}
             >
               {VIEW_LABELS[option]}
-            </a>
+            </AppLink>
           ))}
         </nav>
-        <a className="btn btn-line btn-sm" href={editorHref(shownDate)}>
+        <AppLink className="btn btn-line btn-sm" href={editorHref(shownDate)}>
           Change hours
-        </a>
+        </AppLink>
       </div>
       <section
         className="w-box w-calbox aw-calbox"
@@ -529,13 +530,13 @@ export default async function AttorneyWeekPage({
                           : `Open ${spansText(plan.open)}`}
                       </span>
                     ) : (
-                      <a className="xs link" href={editorHref(day.date)}>
+                      <AppLink className="xs link" href={editorHref(day.date)}>
                         {plan.allOff
                           ? "Time off · change"
                           : plan.open.length === 0
                             ? "No open hours · add some"
                             : `Open ${spansText(plan.open)}`}
-                      </a>
+                      </AppLink>
                     )}
                   </div>
                   {plan.busy.length === 0 && plan.offItems.length === 0 ? (
@@ -589,7 +590,7 @@ export default async function AttorneyWeekPage({
               <div className={mode === "day" ? "w-cgh aw-cg1" : "w-cgh aw-cg7"}>
                 <span className="xs subtle w-tzc">{shortName(dates[0])}</span>
                 {grid.map((day) => (
-                  <a
+                  <AppLink
                     className={
                       day.date === view.today ? "w-chd today" : "w-chd"
                     }
@@ -601,7 +602,7 @@ export default async function AttorneyWeekPage({
                       {WEEKDAY.format(new Date(`${day.date}T00:00:00Z`))}
                     </span>
                     <b className="num">{Number(day.date.slice(8, 10))}</b>
-                  </a>
+                  </AppLink>
                 ))}
               </div>
               <div className="w-cgb aw-cgb">

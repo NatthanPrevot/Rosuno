@@ -558,9 +558,9 @@ test("R5-6. the professional setup marks what the applicant may correct, keeps a
   assert.equal(view.nameEditable, true);
   assert.equal(view.canAddClaims, true);
   const page = codeOf(read("app/attorney/professional/page.tsx"));
-  assert.ok(
-    page.includes(".filter((license) => license.correctable === true)"),
-  );
+  // DEV-001 release 6 (pass 17c1) re-pin: each licence's own card holds its
+  // correction (a flagged licence) or its edit form.
+  assert.ok(page.includes("{license.correctable === true ? (\n"));
   assert.ok(page.includes(".filter((record) => record.correctable === true)"));
   assert.ok(page.includes("[correction wording — per review policy]"));
   assert.ok(page.includes("doesn't match the licensing authority's record."));
@@ -626,7 +626,11 @@ test("R5-6. the professional setup marks what the applicant may correct, keeps a
     ]).includes("Correct or withdraw your insurance · State A"),
   );
   const record = codeOf(read("app/staff/verification/record.tsx"));
-  assert.ok(record.includes("claims={verifiable.map((record) => ({"));
+  // DEV-001 (pass 18f): the evidence form sits beside each claim still on
+  // file (a withdrawn claim takes none), naming only that claim.
+  assert.ok(record.includes("{findingsOpen && !withdrawn(record) ? ("));
+  assert.equal(record.match(/claims=\{\[evidenceClaimOf\(record\)\]\}/g).length, 1);
+  assert.equal(record.match(/<EvidenceForm\b/g).length, 1);
 });
 
 // ---------------------------------------------------------------------------
@@ -671,11 +675,17 @@ test("R5-7. under review the headline and biography are saved with the recorded 
     auditsOf(w, "attorney_profile_details_revised")[0].reason_code,
     "presentation_only",
   );
-  const forms = codeOf(read("app/attorney/professional/forms.tsx"));
-  assert.ok(forms.includes("props.nameEditable === false ? ("));
+  // DEV-001 release 6 (pass 18a) re-pin: the profile studio shows the name
+  // (never sends it unless it is the attorney's to change here) and, once
+  // sent, says it is kept as submitted.
+  const studio = codeOf(read("app/attorney/professional/profile-studio.tsx"));
+  assert.ok(studio.includes("{nameEditable ? ("));
   assert.ok(
-    forms.includes(
-      "Your name stays as submitted while Rosuno reviews your application.",
+    studio.includes("Kept as submitted while Rosuno reviews your application."),
+  );
+  assert.ok(
+    codeOf(read("app/attorney/professional/page.tsx")).includes(
+      'personalHref={view.editable ? sectionHref("personal") : null}',
     ),
   );
 });
@@ -787,9 +797,11 @@ test("R5-8. an approved attorney adds a licence or a policy, and revises one onl
   const compliance = codeOf(read("app/attorney/compliance/page.tsx"));
   assert.ok(compliance.includes('href="/attorney/professional#add-claims"'));
   const forms = codeOf(read("app/attorney/professional/forms.tsx"));
+  // DEV-001 release 6 (pass 17c1) re-pin: the states a policy covers drawn
+  // as one row of choices (one level deeper).
   assert.ok(
     forms.includes(
-      'name="jurisdiction_id"\n                value={option.value}',
+      'name="jurisdiction_id"\n                  value={option.value}',
     ),
   );
 });
@@ -800,14 +812,23 @@ test("R5-9. fees before approval: the offers page and the status hub say they ar
   assert.ok(
     offers.includes('<Alert tone="information" title="Prepare your fees now">'),
   );
+  // DEV-001 release 6 (pass 18a) re-pin, equally strict: the status hub's
+  // checklist offers fees and hours at every stage, says booking needs them,
+  // and keeps Talk Now optional until the attorney is live.
   const status = codeOf(read("app/attorney/application/page.tsx"));
-  assert.ok(status.includes('{approved ? "Off" : "Not available yet"}'));
+  assert.ok(status.includes("<ActivationPanel"));
+  const checklist = codeOf(read("src/application/activation-checklist.ts"));
+  assert.ok(checklist.includes('"Optional: available once you\'re live."'));
   assert.ok(
-    status.includes(
-      "Needs an approved application, verification, eligibility and setup.",
+    checklist.includes(
+      '"Fees and weekly hours are set: clients can book you once you\'re live."',
     ),
   );
-  assert.ok(status.includes('{approved ? "To do" : "Can be prepared now"}'));
+  assert.ok(
+    checklist.includes(
+      '"Not shown to clients: your application must be approved first."',
+    ),
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -1045,7 +1066,13 @@ test("R5-14. after approval a licence or policy staff haven't checked is marked 
       "{view.insurance .filter((record) => record.editable) .map((record) => ( <Disclosure key={record.id} summary={`Edit ${record.carrierName} · ${record.jurisdiction}`} > <InsuranceForm jurisdictions={view.jurisdictions} currencies={currencyOptions()} record={record} />",
     ),
   );
-  assert.ok(page.includes("{listingGapsOf(readiness).map((gap, index) => {"));
+  // DEV-001 release 6 (pass 18a) re-pin: the listing gaps (the paused fact
+  // among them) are worded by the activation facts from the readiness read.
+  assert.ok(
+    codeOf(read("src/presentation/activation-facts.ts")).includes(
+      "for (const gap of listingGapsOf(row)) {",
+    ),
+  );
   assert.doesNotMatch(page, /paused=\{/);
   assert.deepEqual(READINESS_COLUMNS.slice(0, 3), [
     "jurisdiction_id",
@@ -1070,9 +1097,11 @@ test("R5-15. a corrected licence may keep the same number (pass 16d): the correc
       "Change what was wrong. If the licence number itself was right, keep it: Rosuno will check the corrected licence again before it counts. The licence it replaces stays on your application as withdrawn.",
     ),
   );
+  // DEV-001 release 6 (pass 17c1) re-pin: the compact admission row keeps
+  // only the correction's own hint.
   assert.ok(
     forms.includes(
-      'hint={ replacing === undefined ? "As it appears on the licensing authority\'s records." : "As it appears on the licensing authority\'s records. You can keep the same number." }',
+      'hint={ replacing === undefined ? undefined : "You can keep the same number." }',
     ),
   );
   assert.doesNotMatch(

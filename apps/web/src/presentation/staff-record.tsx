@@ -15,6 +15,7 @@
 
 import type { ReactNode } from "react";
 
+import { AppLink } from "./app-link.tsx";
 import type { Tone } from "./design-system.tsx";
 import { Pill } from "./staff-workspace.tsx";
 
@@ -50,6 +51,7 @@ export function RecordSide({
   reference,
   closeHref,
   closeLabel,
+  fullHref,
   footer,
   children,
 }: {
@@ -64,19 +66,22 @@ export function RecordSide({
   // The list's own address without the record.
   readonly closeHref: string;
   readonly closeLabel: string;
+  // DEV-001 release 6 pass 18e (RECONCILE 13-3): the record's own full page,
+  // when it has one.
+  readonly fullHref?: string;
   readonly footer?: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
     <>
-      <a
+      <AppLink
         className="st-scrim"
         href={closeHref}
         aria-hidden="true"
         tabIndex={-1}
-      ></a>
+      ></AppLink>
       <section className="st-det st-det-side" aria-labelledby={titleId}>
-        <a className="st-link st-back st-dback" href={closeHref}>
+        <AppLink className="st-link st-back st-dback" href={closeHref}>
           <svg
             width="14"
             height="14"
@@ -91,7 +96,7 @@ export function RecordSide({
             <path d="m15 6-6 6 6 6" />
           </svg>
           {closeLabel}
-        </a>
+        </AppLink>
         <div className="st-dh">
           <span className="st-dpills">
             {pills.map((pill, index) => (
@@ -104,7 +109,7 @@ export function RecordSide({
           {reference === undefined ? null : (
             <span className="st-dref">{reference}</span>
           )}
-          <a className="st-x" href={closeHref} aria-label={closeLabel}>
+          <AppLink className="st-x" href={closeHref} aria-label={closeLabel}>
             <svg
               width="16"
               height="16"
@@ -117,12 +122,19 @@ export function RecordSide({
             >
               <path d="M6 6l12 12M18 6L6 18" />
             </svg>
-          </a>
+          </AppLink>
         </div>
         <h2 className="st-dt" id={titleId}>
           {title}
         </h2>
         {sub === undefined ? null : <p className="st-dsub">{sub}</p>}
+        {fullHref === undefined ? null : (
+          <p className="st-dsub">
+            <AppLink className="st-link" href={fullHref}>
+              Open the full record
+            </AppLink>
+          </p>
+        )}
         {children}
         {footer === undefined ? null : footer}
       </section>
@@ -151,7 +163,7 @@ export function RecordIndex({
       <ul>
         {entries.map((entry) => (
           <li key={entry.href}>
-            <a href={entry.href}>{entry.label}</a>
+            <AppLink href={entry.href}>{entry.label}</AppLink>
           </li>
         ))}
       </ul>
@@ -221,16 +233,22 @@ export function DecisionBar({
   id,
   label,
   actions,
+  notice = null,
 }: {
   readonly id: string;
   readonly label: string;
   readonly actions: readonly DecisionAction[];
+  // DEV-001 release 6 (pass 18a; LIFECYCLE 1.7): a prompt beside the
+  // decisions (approving doesn't list the attorney: record the licence
+  // check).
+  readonly notice?: ReactNode;
 }) {
   const blocked = actions.filter(
     (action) => action.offered === null && action.reason !== null,
   );
   return (
     <div className="st-decbar" role="group" aria-label={label}>
+      {notice === null ? null : <p className="st-decnote">{notice}</p>}
       <div className="st-decbtns">
         {actions.map((action) =>
           action.offered !== null ? (

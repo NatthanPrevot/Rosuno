@@ -312,7 +312,11 @@ export function dashboardTasks(
       ["finance.exceptions_open"],
       "finance",
       "/staff/finance/exceptions",
-      () => `${value("finance.disputes_open")} disputes`,
+      // DEV-001 release 6 (pass 18d): one dispute is said in the singular.
+      () =>
+        value("finance.disputes_open") === 1
+          ? "1 dispute"
+          : `${value("finance.disputes_open")} disputes`,
     ],
     [
       "compliance",

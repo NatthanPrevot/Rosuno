@@ -70,6 +70,7 @@ import {
 } from "../src/presentation/appearance/registry.ts";
 // DEV-001 pass 7: each page names its own route to the step-up gate.
 import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
+import { withoutLoadingBoundaries } from "./loading-boundaries.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -81,11 +82,15 @@ const importsOf = (source) =>
       /^\s*import\s+(?:[^"';]*?\s+from\s+)?["']([^"']+)["']/gm,
     ),
   ].map((m) => m[1]);
+// DEV-001 release 6 (pass 17a): without the workspaces' loading boundaries,
+// each checked against its one template (./loading-boundaries.mjs).
 function filesIn(directory) {
-  return readdirSync(new URL(directory, appRoot), { recursive: true })
-    .map((file) => `${directory}${file.replaceAll("\\", "/")}`)
-    .filter((file) => statSync(new URL(file, appRoot)).isFile())
-    .sort();
+  return withoutLoadingBoundaries(
+    readdirSync(new URL(directory, appRoot), { recursive: true })
+      .map((file) => `${directory}${file.replaceAll("\\", "/")}`)
+      .filter((file) => statSync(new URL(file, appRoot)).isFile())
+      .sort(),
+  );
 }
 
 const NONCE = "0f8fad5b-d9cb-469f-a165-70867728950e";

@@ -47,6 +47,7 @@ import {
   Button,
   Cluster,
   Stack,
+  SubmitButton,
   Text,
   TextAreaField,
 } from "../../../../src/presentation/design-system.tsx";
@@ -158,9 +159,9 @@ export function IntakeForm({
           maxLength={description.maxCharacters}
           rows={6}
         />
-        <Button variant="primary" type="submit" disabled={pending}>
+        <SubmitButton variant="primary" disabled={pending}>
           Save answers
-        </Button>
+        </SubmitButton>
       </Stack>
     </form>
   );
@@ -187,9 +188,9 @@ export function SubmitIntakeForm({
           name="expected_revision"
           value={latestRevision === null ? "" : String(latestRevision)}
         />
-        <Button variant="secondary" type="submit" disabled={pending}>
+        <SubmitButton variant="secondary" disabled={pending}>
           Submit saved answers
-        </Button>
+        </SubmitButton>
       </Stack>
     </form>
   );
@@ -227,9 +228,9 @@ export function SuggestionRequestForm({
           value={String(latestRevision)}
         />
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             Ask for a suggestion
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -262,25 +263,17 @@ export function SuggestionDecisionForms({
           <input type="hidden" name="intake" value={intakeId} />
           <input type="hidden" name="suggestion" value={suggestionId} />
           <input type="hidden" name="decision" value="confirm" />
-          <Button
-            variant="secondary"
-            type="submit"
-            disabled={confirming || rejecting}
-          >
+          <SubmitButton variant="secondary" disabled={confirming || rejecting}>
             Confirm suggestion
-          </Button>
+          </SubmitButton>
         </form>
         <form action={rejectAction}>
           <input type="hidden" name="intake" value={intakeId} />
           <input type="hidden" name="suggestion" value={suggestionId} />
           <input type="hidden" name="decision" value="reject" />
-          <Button
-            variant="tertiary"
-            type="submit"
-            disabled={confirming || rejecting}
-          >
+          <SubmitButton variant="tertiary" disabled={confirming || rejecting}>
             Dismiss suggestion
-          </Button>
+          </SubmitButton>
         </form>
       </Cluster>
     </Stack>
@@ -306,9 +299,9 @@ export function IntakeChangeForm({
         <input type="hidden" name="intake" value={intakeId} />
         <input type="hidden" name="change" value={change} />
         <Cluster>
-          <Button variant="tertiary" type="submit" disabled={pending}>
+          <SubmitButton variant="tertiary" disabled={pending}>
             {CHANGE_LABELS[change]}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -325,9 +318,9 @@ export function CloseIntakeForm({ intakeId }: { readonly intakeId: string }) {
       <Stack>
         <Outcome state={state} />
         <input type="hidden" name="intake" value={intakeId} />
-        <Button variant="tertiary" type="submit" disabled={pending}>
+        <SubmitButton variant="tertiary" disabled={pending}>
           Close this Intake
-        </Button>
+        </SubmitButton>
       </Stack>
     </form>
   );
@@ -526,9 +519,9 @@ export function VoiceMemoPlayer({
     <form action={action}>
       <Stack>
         <input type="hidden" name="resource" value={resourceId} />
-        <Button variant="secondary" type="submit" disabled={pending}>
+        <SubmitButton variant="secondary" disabled={pending}>
           Play voice memo
-        </Button>
+        </SubmitButton>
         {state.status === "ready" ? (
           <audio key={state.url} src={state.url} controls autoPlay />
         ) : null}

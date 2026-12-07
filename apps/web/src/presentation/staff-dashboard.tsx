@@ -11,6 +11,7 @@
 // decides every expiry). No form, no inline style, nothing stored or sent.
 
 import type { ScheduleItem } from "../application/staff-dashboard.ts";
+import { AppLink } from "./app-link.tsx";
 import { Countdown } from "./countdown.tsx";
 import { LocalTime } from "./local-time.tsx";
 import { durationText, modalityText } from "./request-labels.ts";
@@ -99,7 +100,7 @@ export function AttentionItem({
   if (row.kind === "outcomes") {
     return (
       <li>
-        <a className="st-nai" href="/staff/consultations">
+        <AppLink className="st-nai" href="/staff/consultations">
           <span className="st-nat">
             <span className="st-nat1">Outcome can be recorded</span>
             <span className="st-nas">
@@ -110,7 +111,7 @@ export function AttentionItem({
             <b className="num">{row.count}</b>
             <span>waiting</span>
           </span>
-        </a>
+        </AppLink>
       </li>
     );
   }
@@ -118,7 +119,7 @@ export function AttentionItem({
   if (row.kind === "live") {
     return (
       <li>
-        <a className="st-nai" href={`/staff/consultations/${item.id}`}>
+        <AppLink className="st-nai" href={`/staff/consultations/${item.id}`}>
           <span className="st-nat">
             <span className="st-nat1">Consultation in progress</span>
             <span className="st-nas">
@@ -129,7 +130,7 @@ export function AttentionItem({
             <b className="num">Now</b>
             <span>live</span>
           </span>
-        </a>
+        </AppLink>
       </li>
     );
   }
@@ -188,7 +189,7 @@ export function UpcomingItem({
     .join(" · ");
   return (
     <li>
-      <a className="st-upi" href={`/staff/consultations/${item.id}`}>
+      <AppLink className="st-upi" href={`/staff/consultations/${item.id}`}>
         <span className="st-upw num">
           {item.startsAt === null ? (
             <>
@@ -213,7 +214,7 @@ export function UpcomingItem({
           <span className="st-nas">{line}</span>
         </span>
         {item.state === "live" ? <Pill tone="success">Live</Pill> : null}
-      </a>
+      </AppLink>
     </li>
   );
 }
@@ -232,9 +233,9 @@ export function FinanceCard() {
         Payment figures are not shown on the dashboard. Payments, exceptions and
         reports are in Finance.
       </p>
-      <a className="st-link" href="/staff/finance">
+      <AppLink className="st-link" href="/staff/finance">
         Open Finance
-      </a>
+      </AppLink>
     </section>
   );
 }

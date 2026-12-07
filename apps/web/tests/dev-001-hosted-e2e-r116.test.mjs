@@ -4,6 +4,10 @@
 // tests/attorney-photo.test.mjs AP-10, tests/site-appearance-image.test.mjs
 // IMG-9 and the photo proof's PH-8. Every account, id and value here is
 // synthetic test data.
+//
+// DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+// app/(public) route group (their addresses unchanged); every page path
+// pinned here names its file there, exactly as before.
 
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -41,6 +45,7 @@ import {
   attorneySources,
   createWorld,
 } from "./m4-fixtures.mjs";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -53,7 +58,10 @@ after(() => rmSync(directory, { recursive: true, force: true }));
 
 // A presentation module, transpiled with its imports relinked: React to the
 // installed package, another .tsx module to its own transpiled copy, any
-// other module to its source file.
+// other module to its source file. DEV-001 release 6 (pass 17a): the
+// first-party link to its copy linked to the stand-ins of next/link and
+// next/navigation (./app-link-fixture.mjs).
+const appLink = writeAppLink(directory);
 const loaded = new Map();
 async function loadPresentation(path) {
   if (loaded.has(path)) {
@@ -78,6 +86,11 @@ async function loadPresentation(path) {
         return `${keyword}"${import.meta.resolve(specifier)}"`;
       }
       const target = new URL(specifier, new URL(path, appRoot));
+      if (
+        target.href === new URL("src/presentation/app-link.tsx", appRoot).href
+      ) {
+        return `${keyword}"${appLink}"`;
+      }
       if (specifier.endsWith(".tsx")) {
         const relative = target.pathname.slice(appRoot.pathname.length);
         imports.push(relative);
@@ -604,10 +617,11 @@ test("R5, R6, R7. phone widths: the explorer's button wraps a long area name, an
     explorer,
     /\.rz #legal-issues \.row\.l-g16 > \.btn \{[^}]*max-width: 100%;[^}]*white-space: normal;[^}]*\}/,
   );
-  // The markup the rule targets.
+  // The markup the rule targets. DEV-001 release 6 (pass 17a) re-pin: the
+  // first-party link (it renders the same anchor).
   assert.match(
     codeOf(read("src/presentation/home-issues.tsx")),
-    /<div className="row l-g16">\n\s*<a className="btn btn-ink" href=\{current\.directoryHref\}>/,
+    /<div className="row l-g16">\n\s*<AppLink className="btn btn-ink" href=\{current\.directoryHref\}>/,
   );
   // R6: on a phone the menus are positioned by the bar and span it.
   const phone = mediaBlockWith(
@@ -897,7 +911,7 @@ test("R12. a signed-out record page's sign-in link returns to the record itself,
 // ---------------------------------------------------------------------------
 
 test("O-b. the empty states name the practice area as written, never lower-cased", () => {
-  for (const file of ["app/page.tsx", "app/find-an-attorney/page.tsx"]) {
+  for (const file of ["app/(public)/page.tsx", "app/(public)/find-an-attorney/page.tsx"]) {
     const code = codeOf(read(file));
     assert.match(
       code,
@@ -940,7 +954,7 @@ test("O-d. a card in a list filtered to a legal issue names that issue when the 
     );
   assert.match(html("Area Two"), /<p class="area">Area Two<\/p>/);
   assert.match(html(undefined), /<p class="area">Area One<\/p>/);
-  for (const file of ["app/page.tsx", "app/find-an-attorney/page.tsx"]) {
+  for (const file of ["app/(public)/page.tsx", "app/(public)/find-an-attorney/page.tsx"]) {
     assert.match(
       codeOf(read(file)),
       /<AttorneyCard[^>]*filteredArea=\{area\?\.name \?\? null\}/,

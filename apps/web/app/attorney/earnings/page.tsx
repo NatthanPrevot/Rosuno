@@ -31,6 +31,7 @@ import {
 } from "../../../src/presentation/attorney-workspace.tsx";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Cluster,
   Text,
@@ -188,7 +189,7 @@ export default async function AttorneyEarningsPage() {
                     <span className="aw-lk">Collected </span>
                     {/* DEV-001 (journey fixes, REC-3): each line opens its
                         request, which links its consultation. */}
-                    <a
+                    <AppLink
                       className="link"
                       href={attorneyRequestPathFor(line.requestId)}
                     >
@@ -197,7 +198,7 @@ export default async function AttorneyEarningsPage() {
                       ) : (
                         <LocalTime at={line.capturedAt} />
                       )}
-                    </a>
+                    </AppLink>
                   </span>
                   <span className="sm num">
                     <span className="aw-lk">Attributed </span>

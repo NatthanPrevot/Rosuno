@@ -13,6 +13,12 @@
 // a click outside closes it. Choices the server did not offer are never
 // shown; there is no sort, ranking or name search. No inline style, timer,
 // storage or network call.
+//
+// DEV-001 release 6 (pass 17b2; Browse.dc.html has no Search button): every
+// choice applies at once through the App Router (AppForm: the address is the
+// filters' own, so Back and a shared link show the same list), and the
+// Search button exists only without script (inside noscript), where a choice
+// cannot submit by itself.
 
 import {
   useEffect,
@@ -22,6 +28,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { AppForm } from "./app-link.tsx";
 import { durationText, modalityText, moneyText } from "./request-labels.ts";
 
 export type FilterChoice = {
@@ -85,7 +92,12 @@ export function filterMenus({
       label: "Practice area",
       choices: [any, ...practiceAreas],
       required: false,
-      hint: null,
+      // DEV-001 release 6 (pass 18d): the filter lists only areas with a
+      // listed attorney; with none, it says so.
+      hint:
+        practiceAreas.length === 0
+          ? "No practice area has a listed attorney yet."
+          : null,
     },
     {
       name: "jurisdiction",
@@ -276,8 +288,8 @@ export function DirectoryFilters(props: DirectoryFilterProps) {
     };
   }, [open]);
 
-  // A choice submits at once (the Search button stays for keyboard and
-  // no-script use).
+  // A choice submits at once (DEV-001 release 6, pass 17b2: the Search
+  // button is drawn only without script).
   function onChange(event: FormEvent<HTMLFormElement>) {
     if (
       event.target instanceof HTMLInputElement &&
@@ -289,19 +301,28 @@ export function DirectoryFilters(props: DirectoryFilterProps) {
   }
 
   // An "Any" choice is no value at all: it is left out of the address.
+  // DEV-001 release 6 (pass 17a): the App Router opens the page (AppForm)
+  // and the form stays on screen, so a choice left out is enabled again once
+  // the address has been read (the same task), to stay choosable.
   function onSubmit(event: FormEvent<HTMLFormElement>) {
+    const omitted: HTMLInputElement[] = [];
     for (const input of event.currentTarget.querySelectorAll("input")) {
       if (input.type === "radio" && input.checked && input.value === "") {
         input.disabled = true;
+        omitted.push(input);
       }
     }
+    queueMicrotask(() => {
+      for (const input of omitted) {
+        input.disabled = false;
+      }
+    });
   }
 
   return (
-    <form
+    <AppForm
       ref={form}
       action="/find-an-attorney"
-      method="get"
       onSubmit={onSubmit}
       onChange={onChange}
     >
@@ -338,10 +359,12 @@ export function DirectoryFilters(props: DirectoryFilterProps) {
             />
           </div>
         ))}
-        <button className="btn btn-ink btn-sm" type="submit">
-          Search
-        </button>
+        <noscript>
+          <button className="btn btn-ink btn-sm" type="submit">
+            Search
+          </button>
+        </noscript>
       </div>
-    </form>
+    </AppForm>
   );
 }

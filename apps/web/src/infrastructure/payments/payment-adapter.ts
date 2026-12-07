@@ -330,6 +330,16 @@ export function createClientPaymentReads(
                 }),
               )
             : UNREADABLE_ROWS,
+        // DEV-001 release 6 (pass 18b): whether a payment review of the
+        // client's own attempt is open (the boolean only).
+        reviewOpen: async (paymentId: string) =>
+          isId(paymentId)
+            ? observedRead("client_payment_review_open", deadlineMs, () =>
+                client.rpc("client_payment_review_open", {
+                  p_payment_id: paymentId,
+                }),
+              )
+            : UNREADABLE_ROWS,
         checkout: async (paymentId: string) =>
           isId(paymentId)
             ? observedRead("client_payment_checkout", deadlineMs, () =>
@@ -393,6 +403,17 @@ export function createEarningsReads(
           observedRead("attorney_payment_earnings", deadlineMs, () =>
             client.rpc("attorney_payment_earnings"),
           ),
+        // DEV-001 release 6 (pass 18d, 20261217040000): the payment of one of
+        // the attorney's own Consultations; a value that is not an id sends
+        // nothing.
+        consultationPayment: async (consultationId: string) =>
+          isId(consultationId)
+            ? observedRead("attorney_consultation_payment", deadlineMs, () =>
+                client.rpc("attorney_consultation_payment", {
+                  p_consultation_id: consultationId,
+                }),
+              )
+            : UNREADABLE_ROWS,
       },
       deadlineMs,
     );
@@ -514,6 +535,23 @@ export function createFinanceReads(
                 client.rpc("staff_finance_payment_parties", {
                   p_payment_ids: [...paymentIds],
                 }),
+              )
+            : UNREADABLE_ROWS,
+        // DEV-001 release 6 (pass 18d, 20261217030000): the refund
+        // lifecycle reads; a value that is not an id or an offset sends
+        // nothing.
+        refundRequests: async (paymentId: string) =>
+          isId(paymentId)
+            ? observedRead("staff_finance_refund_requests", deadlineMs, () =>
+                client.rpc("staff_finance_refund_requests", {
+                  p_payment_id: paymentId,
+                }),
+              )
+            : UNREADABLE_ROWS,
+        refunds: async (offset: number) =>
+          isOffset(offset)
+            ? observedRead("staff_finance_refunds", deadlineMs, () =>
+                client.rpc("staff_finance_refunds", { p_offset: offset }),
               )
             : UNREADABLE_ROWS,
         environmentIdentity: () => environmentRead(client, deadlineMs),

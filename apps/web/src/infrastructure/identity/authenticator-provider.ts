@@ -28,6 +28,7 @@ import type {
   StepUpSources,
 } from "../../application/session-assurance.ts";
 import {
+  ENROLMENT_COLUMNS,
   STEP_UP_ATTORNEY_COLUMNS,
   STEP_UP_STAFF_COLUMNS,
 } from "../../application/session-assurance.ts";
@@ -55,6 +56,10 @@ import {
   createRequestAccountSource,
   type RequestClientSource,
 } from "../professional/professional-request-client.ts";
+import type { ReplacementSources } from "../../application/authenticator-replacement.ts";
+import { createReplacementPort } from "./authenticator-replacement-adapter.ts";
+import { createEnrolmentRecorder } from "./enrolment-recorder.ts";
+import { createResetCutoffReader } from "./reset-cutoff-source.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "./server-session-source.ts";
 
 const CALL_FAILED = "auth_mfa.call_failed";
@@ -172,13 +177,19 @@ async function succeeded(
   return ownField(result, "data");
 }
 
-// The account's verified TOTP factors as listFactors reported them.
-function verifiedTotpCountOf(data: unknown): number | null {
+// The account's verified second factors as listFactors reported them.
+// DEV-001 release 6 (pass 18a; security review L1): every verified factor of
+// any type counts, as the database counts it (auth.mfa_factors, any verified
+// factor), so the application never treats as never-enrolled an account the
+// database treats as enrolled (fail closed). The TOTP list is still checked
+// for shape (each entry a verified TOTP factor), and a list of all factors
+// that holds fewer verified factors than the TOTP list is unreadable.
+function verifiedFactorCountOf(data: unknown): number | null {
   const totp = ownField(data, "totp");
-  if (!Array.isArray(totp)) {
+  const all = ownField(data, "all");
+  if (!Array.isArray(totp) || !Array.isArray(all)) {
     return null;
   }
-  let count = 0;
   for (const factor of totp as readonly unknown[]) {
     if (
       ownField(factor, "factor_type") !== "totp" ||
@@ -186,9 +197,18 @@ function verifiedTotpCountOf(data: unknown): number | null {
     ) {
       return null;
     }
-    count += 1;
   }
-  return count;
+  let count = 0;
+  for (const factor of all as readonly unknown[]) {
+    const status = ownField(factor, "status");
+    if (typeof status !== "string") {
+      return null;
+    }
+    if (status === "verified") {
+      count += 1;
+    }
+  }
+  return count < totp.length ? null : count;
 }
 
 export function createSessionAssuranceSource(
@@ -225,7 +245,7 @@ export function createSessionAssuranceSource(
         deadlineMs,
       ),
     );
-    const verified = verifiedTotpCountOf(factors);
+    const verified = verifiedFactorCountOf(factors);
     if (!isRecord(level) || verified === null) {
       return UNREADABLE_ASSURANCE;
     }
@@ -435,11 +455,25 @@ export function createStepUpPrincipalReads(
               .eq("user_id", userId)
               .limit(2),
           ),
+        // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION): the User's own
+        // enrolment marker, under its own-row policy.
+        enrolmentOf: async (userId: string) =>
+          rowsResultOf(
+            await client
+              .from("users")
+              .select(ENROLMENT_COLUMNS)
+              .eq("id", userId)
+              .limit(2),
+          ),
       } satisfies PrincipalReads,
       deadlineMs,
     );
   };
 }
+
+// DEV-001 release 6 (pass 18g): one replacement port for the gate and the
+// replacement page.
+const REPLACEMENT_PORT = createReplacementPort();
 
 // The trusted wiring of the step-up gate for one request.
 export const STEP_UP_SOURCES: StepUpSources = Object.freeze({
@@ -447,10 +481,30 @@ export const STEP_UP_SOURCES: StepUpSources = Object.freeze({
   account: createRequestAccountSource(),
   principals: createStepUpPrincipalReads(),
   assurance: createSessionAssuranceSource(),
+  // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION; pass 18a, security
+  // review M1): the database's enrolment record (its own adapter; this one
+  // talks to Auth only), asked on every verified attorney gate pass while
+  // the marker is absent.
+  enrolment: createEnrolmentRecorder(),
+  // DEV-001 release 6 (pass 18d; owner decision #40): the database's reset
+  // cutoff for this request's session (its own adapter), asked on every
+  // verified attorney gate pass.
+  resetCutoff: createResetCutoffReader(),
+  // DEV-001 release 6 (pass 18g; owner decision #55): the caller's own
+  // pending replacement link (its own adapter), asked only when the session
+  // does not count as second-factor after a reset.
+  replacement: REPLACEMENT_PORT,
 });
 
 // The trusted wiring of the authenticator setup and step-up for one request.
 export const AUTHENTICATOR_SOURCES: AuthenticatorSources = Object.freeze({
   ...STEP_UP_SOURCES,
   factors: createAuthenticatorFactors(),
+});
+
+// DEV-001 release 6 (pass 18g): the trusted wiring of the replacement link
+// page for one request.
+export const REPLACEMENT_SOURCES: ReplacementSources = Object.freeze({
+  authenticator: AUTHENTICATOR_SOURCES,
+  port: REPLACEMENT_PORT,
 });

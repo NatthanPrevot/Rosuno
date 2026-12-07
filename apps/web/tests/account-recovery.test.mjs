@@ -15,6 +15,10 @@
 // is held to these models as source contracts (tests 26 on). No real
 // provider, account, credential, email, network, or database is contacted,
 // and every value here is synthetic test data.
+//
+// DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+// app/(public) route group (their addresses unchanged); every page path
+// pinned here names its file there, exactly as before.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -2321,7 +2325,9 @@ test("29. the recovery page renders only: the code goes only into its own hidden
     [
       ...new Set([...code.matchAll(/\bhref="([^"]*)"/g)].map((m) => m[1])),
     ].sort(),
-    ["/", "/forgot-password", "/sign-in"],
+    // DEV-001 release 6 (pass 18f; RECONCILE T5) re-pin: no home-return
+    // link; as strict // DEV-001
+    ["/forgot-password", "/sign-in"],
   );
   // State is read only to choose a fixed message or the field messages.
   assert.deepEqual(
@@ -2416,7 +2422,8 @@ test("30. the request page is an accessible design-system form whose copy never 
   );
   assert.match(
     code,
-    /<Button variant="primary" type="submit" disabled=\{pending\}>\n\s+Request recovery link\n\s+<\/Button>/,
+    // DEV-001 release 6 (pass 17a) re-pin: the shared submit button.
+    /<SubmitButton variant="primary" disabled=\{pending\}>\n\s+Request recovery link\n\s+<\/SubmitButton>/,
   );
   assert.deepEqual(
     [...new Set([...code.matchAll(/\bstate\.\w+/g)].map((match) => match[0]))],
@@ -2473,7 +2480,9 @@ test("30. the request page is an accessible design-system form whose copy never 
     [
       ...new Set([...code.matchAll(/\bhref="([^"]*)"/g)].map((m) => m[1])),
     ].sort(),
-    ["/", "/sign-in"],
+    // DEV-001 release 6 (pass 18f; RECONCILE T5) re-pin: back to sign in
+    // only, no home-return link; as strict // DEV-001
+    ["/sign-in"],
   );
   assert.doesNotMatch(
     code,
@@ -2496,7 +2505,8 @@ test("31. the sign-in page gains one fixed, keyboard-reachable recovery link and
   );
   assert.match(
     code,
-    /<Button variant="primary" type="submit" disabled=\{pending\} block>\n\s+Sign in\n\s+<\/Button>/,
+    // DEV-001 release 6 (pass 17a) re-pin: the shared submit button.
+    /<SubmitButton variant="primary" disabled=\{pending\} block>\n\s+Sign in\n\s+<\/SubmitButton>/,
   );
   assert.equal(code.match(/href="\/forgot-password"/g)?.length, 1);
   // MVP-001 S1: no account-creation link while registration was refused.
@@ -2559,6 +2569,15 @@ test("32. recovery adds exactly two routes, no route handler, and leaves signup 
   assert.deepEqual(
     filesIn("app/").filter((path) => /(?:^|\/)route\.[jt]sx?$/.test(path)),
     [
+      // DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+      // app/(public) route group (their addresses unchanged), so their route
+      // handlers sort first and import from one directory deeper.
+      "app/(public)/attorneys/[attorney]/photo/[asset]/route.ts",
+      // DEV-001 release 6 (pass 17b) re-pin: the booking panel's start times,
+      // admitted by its exact path; it knows nothing of recovery and imports
+      // only the discovery use case and adapter and the request logger
+      // (pinned below).
+      "app/(public)/attorneys/[attorney]/starts/route.ts",
       "app/api/jobs/run/route.ts",
       "app/api/media/daily/route.ts",
       "app/api/notifications/resend/route.ts",
@@ -2567,7 +2586,6 @@ test("32. recovery adds exactly two routes, no route handler, and leaves signup 
       "app/appearance/draft.css/route.ts",
       "app/appearance/editor/route.ts",
       "app/appearance/theme.css/route.ts",
-      "app/attorneys/[attorney]/photo/[asset]/route.ts",
       "app/auth/confirm/route.ts",
       "app/build-info/route.ts",
       "app/staff/verification/documents/[resource]/preview/route.ts", // DEV-001
@@ -2582,7 +2600,8 @@ test("32. recovery adds exactly two routes, no route handler, and leaves signup 
     "app/appearance/draft.css/route.ts",
     "app/appearance/editor/route.ts",
     "app/appearance/theme.css/route.ts",
-    "app/attorneys/[attorney]/photo/[asset]/route.ts",
+    "app/(public)/attorneys/[attorney]/photo/[asset]/route.ts",
+    "app/(public)/attorneys/[attorney]/starts/route.ts", // DEV-001 release 6
     "app/staff/verification/documents/[resource]/preview/route.ts", // DEV-001
   ]) {
     assert.doesNotMatch(
@@ -2613,13 +2632,21 @@ test("32. recovery adds exactly two routes, no route handler, and leaves signup 
   ]);
   // DEV-001 pass 5 (Feature 4).
   assert.deepEqual(
-    importsOf(read("app/attorneys/[attorney]/photo/[asset]/route.ts")),
+    importsOf(read("app/(public)/attorneys/[attorney]/photo/[asset]/route.ts")),
     [
-      "../../../../../src/infrastructure/observability/request-log.ts",
-      "../../../../../src/infrastructure/professional/attorney-photo-adapter.ts",
-      "../../../../../src/presentation/attorney-photo-delivery.ts",
+      // DEV-001 release 6 (pass 17b2) re-pin: one directory deeper.
+      "../../../../../../src/infrastructure/observability/request-log.ts",
+      "../../../../../../src/infrastructure/professional/attorney-photo-adapter.ts",
+      "../../../../../../src/presentation/attorney-photo-delivery.ts",
     ],
   );
+  // DEV-001 release 6 (pass 17b) re-pin.
+  assert.deepEqual(importsOf(read("app/(public)/attorneys/[attorney]/starts/route.ts")), [
+    // DEV-001 release 6 (pass 17b2) re-pin: one directory deeper.
+    "../../../../../src/application/discovery.ts",
+    "../../../../../src/infrastructure/discovery/discovery-adapter.ts",
+    "../../../../../src/infrastructure/observability/request-log.ts",
+  ]);
   // DEV-001 release 5, pass 16c.
   assert.deepEqual(
     importsOf(

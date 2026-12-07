@@ -25,6 +25,18 @@
 // font-src 'self') instead of inline styles, and still no script, image,
 // frame or connection. Verification, the origin checks, the fields and the
 // destinations are unchanged.
+//
+// DEV-001 release 6 (pass 17c1; the owner's directive of 2026-12-01: no
+// generic message covering both clients and attorneys, no unnecessary
+// homepage-return links on confirmation screens, recovery and exit kept):
+// the confirmation page is its title, one line and its one button; it no
+// longer lists what happens next for both kinds of account (the link names
+// neither, so the page can't know which), because a confirmed account goes
+// on to its own place: the fixed workspace route sends it where its
+// registration path and standing say (an attorney account to the attorney
+// application's welcome, a client account to its own workspace), and that
+// page speaks to it. No page links back to the home page: the brand in the
+// header stays the exit, and Sign in stays wherever it is the recovery.
 
 import {
   confirmRegistrationEmail,
@@ -214,7 +226,6 @@ function page(title: string, body: string, status: number): Response {
 <header class="bar"><a class="brand" href="/"><span class="mark" aria-hidden="true"></span>rosuno</a></header>
 <main>
 <div class="card">
-<p class="kicker">Account confirmation</p>
 <h1>${escapeHtml(title)}</h1>
 ${body}
 </div>
@@ -231,7 +242,6 @@ ${body}
   });
 }
 
-const HOME_LINK = '<a href="/">Return to the home page</a>';
 const SIGN_IN_LINK = '<a href="/sign-in">Sign in</a>';
 
 // The page's links, in one row below the card's content.
@@ -242,18 +252,12 @@ function links(...items: readonly string[]): string {
 function confirmationPage(tokenHash: string): Response {
   return page(
     "Confirm your email address",
-    `<p>Select the button to confirm your email address and finish setting up your Rosuno account.</p>
+    `<p>One step to finish setting up your Rosuno account.</p>
 <form method="post" action="/auth/confirm">
 <input type="hidden" name="token_hash" value="${escapeHtml(tokenHash)}">
 <input type="hidden" name="type" value="email">
 <button type="submit">Confirm email address</button>
-</form>
-<h2>What happens next</h2>
-<ol>
-<li>Your email address is confirmed and your account is ready.</li>
-<li>You continue to your Rosuno account, or to your application if you signed up as an attorney.</li>
-</ol>
-${links(HOME_LINK)}`,
+</form>`,
     200,
   );
 }
@@ -266,7 +270,7 @@ function resumePage(): Response {
 <input type="hidden" name="intent" value="resume">
 <button type="submit">Finish setup</button>
 </form>
-${links(SIGN_IN_LINK, HOME_LINK)}`,
+${links(SIGN_IN_LINK)}`,
     200,
   );
 }
@@ -274,8 +278,7 @@ ${links(SIGN_IN_LINK, HOME_LINK)}`,
 function unusableLinkPage(): Response {
   return page(
     "This link can't be used",
-    `<p>The confirmation link is incomplete or malformed. Open the most recent link from your confirmation email.</p>
-${links(HOME_LINK)}`,
+    `<p>The confirmation link is incomplete or malformed. Open the most recent link from your confirmation email.</p>`,
     400,
   );
 }
@@ -283,8 +286,7 @@ ${links(HOME_LINK)}`,
 function unavailablePage(): Response {
   return page(
     "Confirmation is unavailable",
-    `<p>Email confirmation isn't available right now. Please try again later.</p>
-${links(HOME_LINK)}`,
+    `<p>Email confirmation isn't available right now. Please try again later.</p>`,
     503,
   );
 }
@@ -292,8 +294,7 @@ ${links(HOME_LINK)}`,
 function refusedPage(status: number): Response {
   return page(
     "This request can't be completed",
-    `<p>Open the most recent link from your confirmation email and try again.</p>
-${links(HOME_LINK)}`,
+    `<p>Open the most recent link from your confirmation email and try again.</p>`,
     status,
   );
 }
@@ -302,7 +303,7 @@ function failedPage(): Response {
   return page(
     "We couldn't confirm your account",
     `<p>The link may have expired or already been used, or setup couldn't finish right now. If you have already confirmed your email address, sign in, then use Finish account confirmation on the home page.</p>
-${links(SIGN_IN_LINK, HOME_LINK)}`,
+${links(SIGN_IN_LINK)}`,
     400,
   );
 }

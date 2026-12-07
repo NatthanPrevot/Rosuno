@@ -52,6 +52,7 @@ import {
   type IncomingView,
 } from "../../src/application/attorney-requests.ts";
 import { INITIAL_SCHEDULE_STATE } from "../../src/application/attorney-schedule.ts";
+import { AppLink } from "../../src/presentation/app-link.tsx";
 import { decisionMessage } from "../../src/presentation/attorney-request-labels.ts";
 import { remainingText, useNow } from "../../src/presentation/countdown.tsx";
 import { LocalTime } from "../../src/presentation/local-time.tsx";
@@ -66,13 +67,14 @@ import {
   restoreTitle,
   showTitleAlert,
 } from "../../src/presentation/talk-now-alerts.ts";
+import type { HeartbeatState } from "../../src/application/attorney-schedule.ts";
 import {
   acceptRequestAction,
   declineRequestAction,
-  pollIncomingAction,
+  presenceTick,
 } from "./requests/actions.ts";
-import { listingStatus, setInstantMode } from "./schedule/actions.ts";
-import { describeHeartbeat, useHeartbeat } from "./schedule/heartbeat.tsx";
+import { setInstantMode } from "./schedule/actions.ts";
+import { describeHeartbeat, INTERVAL_MS } from "./schedule/heartbeat.tsx";
 
 const POLL_MS = 10000;
 const RING_STEPS = 12;
@@ -93,73 +95,160 @@ function useSlot(id: string): HTMLElement | null {
   return slot;
 }
 
-// The incoming poll: the server's last answer, asked again every 10 seconds
-// (DEV-001 pass 5: hidden too), at once when the page becomes visible, and
-// on demand.
-function useIncoming(watching: string | null) {
-  const [view, setView] = useState<IncomingView | null>(null);
-  const [round, setRound] = useState(0);
-  const again = useCallback(() => setRound((n) => n + 1), []);
-  useEffect(() => {
-    let active = true;
-    let timer: ReturnType<typeof setInterval> | undefined;
-    const poll = async () => {
-      try {
-        const next = await pollIncomingAction(watching);
-        if (active) {
-          setView(next);
-        }
-        // A visitor the workspace does not admit is not asked again.
-        if (
-          next.status === "sign-in-required" ||
-          next.status === "denied" ||
-          next.status === "step-up-required"
-        ) {
-          clearInterval(timer);
-        }
-      } catch {
-        // The last answer stays until the next poll.
-      }
-    };
-    void poll();
-    timer = setInterval(() => void poll(), POLL_MS);
-    const onVisibility = () => void poll();
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      active = false;
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [watching, round]);
-  return [view, again] as const;
+// DEV-001 release 6 (pass 17a; the owner's directive: a pressed button never
+// waits behind the presence). Next.js runs Server Actions one at a time, so
+// the poll, the heartbeat and the listing status, each its own action, used
+// to queue four to six actions after every page load, and every button the
+// attorney pressed waited behind them. They are now one call per tick
+// (presenceTick, through one step-up gate), with the cadences the owner set
+// on 2026-11-29 kept:
+// - the incoming poll on every tick, every 10 seconds (hidden too), at once
+//   when the page becomes visible, and on demand (a Request to follow);
+// - the heartbeat when its 30 seconds are due (INTERVAL_MS), and at once
+//   when the page becomes visible, comes back online, is shown again from
+//   the back-forward cache or resumes, and after the switch changes;
+// - the listing status when the presence starts, with the next tick after a
+//   page opens, and after the switch changes.
+// One call is in flight at a time: what falls due meanwhile joins the next
+// call. A scheduled tick waits while a button of the page is busy with its
+// own action (data-busy, the shared submit button), so it never queues
+// ahead of the attorney's own press. A failed call leaves the last answers
+// and reads as "unavailable" for the heartbeat.
+type Due = {
+  readonly heartbeat: boolean;
+  readonly listing: boolean;
+};
+
+const YIELD_MS = 1000;
+
+function busyWithOwnAction(): boolean {
+  return document.querySelector("button[data-busy], form[data-busy]") !== null;
 }
 
-// DEV-001 release 4: whether the profile is listed in at least one
-// jurisdiction, as the server last answered (null before an answer or when
-// it could not answer), asked when a page opens and on demand.
-function useListed() {
+function usePresence(watching: string | null) {
   const pathname = usePathname();
+  const [incoming, setIncoming] = useState<IncomingView | null>(null);
+  const [heartbeat, setHeartbeat] = useState<HeartbeatState | null>(null);
   const [listed, setListed] = useState<boolean | null>(null);
-  const [round, setRound] = useState(0);
-  const again = useCallback(() => setRound((n) => n + 1), []);
-  useEffect(() => {
-    let active = true;
-    listingStatus()
-      .then((state) => {
-        if (active) {
-          setListed(state.status === "ready" ? state.listed : null);
+  // What is due for the next call, whether one is in flight, the time of the
+  // last heartbeat asked, and whether the schedule stopped (a visitor the
+  // workspace does not admit is not asked again on the schedule; a page
+  // that wakes, or the attorney's own change, still asks once).
+  const due = useRef<{ heartbeat: boolean; listing: boolean }>({
+    heartbeat: true,
+    listing: true,
+  });
+  const flying = useRef(false);
+  const again = useRef(false);
+  const lastBeat = useRef(0);
+  const stopped = useRef(false);
+  const watched = useRef(watching);
+  watched.current = watching;
+  const tick = useRef<(scheduled: boolean) => void>(() => {});
+  tick.current = (scheduled: boolean) => {
+    if (scheduled && stopped.current) {
+      return;
+    }
+    if (flying.current) {
+      again.current = true;
+      return;
+    }
+    if (scheduled && busyWithOwnAction()) {
+      window.setTimeout(() => tick.current(true), YIELD_MS);
+      return;
+    }
+    const heartbeatDue =
+      due.current.heartbeat || Date.now() - lastBeat.current >= INTERVAL_MS;
+    const ask: Due & { readonly watching: string | null } = {
+      heartbeat: heartbeatDue,
+      listing: due.current.listing,
+      watching: watched.current,
+    };
+    due.current = { heartbeat: false, listing: false };
+    if (heartbeatDue) {
+      lastBeat.current = Date.now();
+    }
+    flying.current = true;
+    presenceTick(ask)
+      .then((answer) => {
+        const view = answer.status === "ready" ? answer.incoming : answer;
+        setIncoming(view);
+        if (ask.heartbeat) {
+          setHeartbeat(answer.status === "ready" ? answer.heartbeat : answer);
         }
+        if (ask.listing) {
+          const listing = answer.status === "ready" ? answer.listing : null;
+          setListed(
+            listing !== null && listing.status === "ready"
+              ? listing.listed
+              : null,
+          );
+        }
+        stopped.current =
+          view.status === "sign-in-required" ||
+          view.status === "denied" ||
+          view.status === "step-up-required";
       })
       .catch(() => {
-        if (active) {
+        // The last answers stay until the next call.
+        if (ask.heartbeat) {
+          setHeartbeat(Object.freeze({ status: "unavailable" }));
+        }
+        if (ask.listing) {
           setListed(null);
         }
+      })
+      .finally(() => {
+        flying.current = false;
+        if (again.current) {
+          again.current = false;
+          tick.current(false);
+        }
       });
-    return () => {
-      active = false;
+  };
+  useEffect(() => {
+    tick.current(false);
+    const timer = setInterval(() => tick.current(true), POLL_MS);
+    const wake = () => {
+      due.current = { ...due.current, heartbeat: true };
+      tick.current(false);
     };
-  }, [pathname, round]);
-  return [listed, again] as const;
+    document.addEventListener("visibilitychange", wake);
+    document.addEventListener("resume", wake);
+    window.addEventListener("online", wake);
+    window.addEventListener("pageshow", wake);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", wake);
+      document.removeEventListener("resume", wake);
+      window.removeEventListener("online", wake);
+      window.removeEventListener("pageshow", wake);
+    };
+  }, []);
+  // A page that opens asks for the listing status with the next tick.
+  const opened = useRef(pathname);
+  useEffect(() => {
+    if (opened.current !== pathname) {
+      opened.current = pathname;
+      due.current = { ...due.current, listing: true };
+    }
+  }, [pathname]);
+  // A Request to follow is asked at once.
+  const followed = useRef(watching);
+  useEffect(() => {
+    if (followed.current !== watching) {
+      followed.current = watching;
+      tick.current(false);
+    }
+  }, [watching]);
+  const ask = useCallback((what: Partial<Due>) => {
+    due.current = {
+      heartbeat: due.current.heartbeat || what.heartbeat === true,
+      listing: due.current.listing || what.listing === true,
+    };
+    tick.current(false);
+  }, []);
+  return { incoming, heartbeat, listed, ask } as const;
 }
 
 function TalkSwitch({
@@ -237,9 +326,9 @@ function TalkSwitch({
               {" "}
               {/* DEV-001 release 5 (pass 16e): what keeps the profile
                   unlisted is the Overview's listing card. */}
-              <a className="link" href="/attorney/dashboard#dashboard-listing">
+              <AppLink className="link" href="/attorney/dashboard#activation">
                 See what’s missing
-              </a>
+              </AppLink>
             </>
           ) : null}
         </span>
@@ -403,9 +492,9 @@ function TalkAlert({
             <span className="xs w-cs">No booking was created.</span>
           ) : null}
           {others > 0 && !closed ? (
-            <a className="xs w-cs" href="/attorney/requests">
+            <AppLink className="xs w-cs" href="/attorney/requests">
               {`${others} more waiting`}
-            </a>
+            </AppLink>
           ) : null}
         </div>
         {closed ? null : (
@@ -446,12 +535,12 @@ function TalkAlert({
           >
             Decline
           </button>
-          <a
+          <AppLink
             className="btn btn-line btn-sm"
             href={`/attorney/requests/${entry.id}`}
           >
             View details
-          </a>
+          </AppLink>
           <span className="grow"></span>
           <button
             type="button"
@@ -495,20 +584,20 @@ function TalkAlert({
       ) : null}
       {phase.kind === "accepted" ? (
         <div className="w-cacts">
-          <a
+          <AppLink
             className="btn btn-line btn-sm"
             href={`/attorney/requests/${entry.id}`}
           >
             Details
-          </a>
+          </AppLink>
           <span className="grow"></span>
           {watched?.consultationId ? (
-            <a
+            <AppLink
               className="btn btn-ok btn-sm"
               href={`/attorney/consultations/${watched.consultationId}`}
             >
               Join
-            </a>
+            </AppLink>
           ) : (
             <span
               className="btn btn-line btn-sm"
@@ -538,10 +627,8 @@ function TalkAlert({
 }
 
 export function AttorneyPresence() {
-  const [heartbeat, beatAgain] = useHeartbeat();
-  const [listed, listedAgain] = useListed();
   const [watching, setWatching] = useState<string | null>(null);
-  const [incoming, pollAgain] = useIncoming(watching);
+  const { incoming, heartbeat, listed, ask } = usePresence(watching);
   const [dismissed, setDismissed] = useState<readonly string[]>([]);
   // The Request the alert is showing, kept while it is decided there.
   const [held, setHeld] = useState<IncomingEntry | null>(null);
@@ -684,8 +771,7 @@ export function AttorneyPresence() {
               }}
               onChanged={() => {
                 toggling.current = "settling";
-                beatAgain();
-                listedAgain();
+                ask({ heartbeat: true, listing: true });
                 router.refresh();
               }}
             />,
@@ -708,12 +794,12 @@ export function AttorneyPresence() {
             <p className="xs muted aw-talk-line" role="status">
               {check.text}{" "}
               {check.signIn ? (
-                <a
+                <AppLink
                   className="link"
                   href="/sign-in?continuation=%2Fattorney%2Fschedule"
                 >
                   Sign in again
-                </a>
+                </AppLink>
               ) : null}
             </p>,
             checkSlot,
@@ -727,8 +813,8 @@ export function AttorneyPresence() {
             view={incoming}
             onWatch={(id) => {
               restoreTitle();
+              // The Request to follow is asked at once (usePresence).
               setWatching(id);
-              pollAgain();
             }}
             onDone={(id) => {
               restoreTitle();

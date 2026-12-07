@@ -13,6 +13,8 @@ import type {
   PolicyCatalogArea,
   PolicyRow,
 } from "../../../src/application/staff-configuration.ts";
+import { AppLink } from "../../../src/presentation/app-link.tsx";
+import { DEVELOPMENT_TEST_POLICY } from "../../../src/presentation/development-test-policy.ts";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import {
   parameterDiff,
@@ -63,7 +65,9 @@ export function Period({
 
 export function statusOf(row: PolicyRow) {
   return row.developmentOnly
-    ? { tone: "warning" as const, label: "Development configuration" }
+    ? // DEV-001 release 6 (pass 18e; owner decision #53): a development test
+      // version is never a regulatory requirement.
+      { tone: "warning" as const, label: DEVELOPMENT_TEST_POLICY }
     : POLICY_STATUS_LABELS[row.status];
 }
 
@@ -84,11 +88,15 @@ export function SettingsSummary({
   jurisdictionScoped,
   parameters,
   areas,
+  developmentOnly = false,
 }: {
   readonly typeCode: string;
   readonly jurisdictionScoped: boolean;
   readonly parameters: Readonly<Record<string, unknown>>;
   readonly areas: readonly PolicyCatalogArea[] | null;
+  // DEV-001 release 6 pass 18e: a development test policy is never approved,
+  // so its settings are never said to be ready for approval.
+  readonly developmentOnly?: boolean;
 }) {
   const summary = parameterSummary(
     typeCode,
@@ -125,14 +133,19 @@ export function SettingsSummary({
           {`Other settings kept as entered: ${summary.other.join(", ")}.`}
         </Note>
       )}
-      {summary.problems.length === 0 ? (
+      {summary.problems.length === 0 && developmentOnly ? (
+        <p className="st-pe-ready">
+          These settings pass the checks the database runs on a policy&rsquo;s
+          settings. A development test policy is never approved.
+        </p>
+      ) : summary.problems.length === 0 ? (
         <p className="st-pe-ready">
           Ready for approval: these settings pass the checks the database runs
           at approval (it checks them again then).
         </p>
       ) : (
         <details className="st-pe-notready" open>
-          <summary>{`Not ready for approval: ${summary.problems.length} ${
+          <summary>{`${developmentOnly ? "Settings to check" : "Not ready for approval"}: ${summary.problems.length} ${
             summary.problems.length === 1 ? "setting" : "settings"
           } to complete or fix`}</summary>
           <ul>
@@ -228,9 +241,12 @@ export function PolicyHistory({
                     <span className="st-pol-this"> · this version</span>
                   </span>
                 ) : (
-                  <a className="st-link" href={`/staff/policies/${row.id}`}>
+                  <AppLink
+                    className="st-link"
+                    href={`/staff/policies/${row.id}`}
+                  >
                     {row.label}
-                  </a>
+                  </AppLink>
                 )
               }
               status={{ tone: status.tone, label: status.label }}

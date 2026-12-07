@@ -17,7 +17,6 @@
 
 import { useState } from "react";
 
-import type { LifecycleState } from "../../../src/application/staff-configuration.ts";
 import {
   REGION_TYPES,
   searchRegions,
@@ -25,15 +24,16 @@ import {
 } from "../../../src/presentation/code-labels.ts";
 import { NameWithCode } from "../../../src/presentation/code-name-fields.tsx";
 import {
-  Button,
   Cluster,
   SelectField,
   Stack,
+  SubmitButton,
   TextField,
 } from "../../../src/presentation/design-system.tsx";
 import { keepEntries } from "../../../src/presentation/form-entries.ts";
 import { LocalDateTimeField } from "../../../src/presentation/local-datetime-field.tsx";
 import { LIFECYCLE_LABELS } from "../../../src/presentation/staff-configuration-labels.ts";
+import { type LifecycleState } from "../../../src/application/staff-configuration.ts";
 import {
   changeJurisdictionLifecycleAction,
   createJurisdictionAction,
@@ -44,6 +44,9 @@ import { errorsOf, Outcome, useConfigurationAction } from "../outcome.tsx";
 const JURISDICTION_CODE_HINT =
   "2 to 32 capital letters, digits, or underscores, starting with a letter. Made from the pick or the name.";
 
+// DEV-001 release 6 (pass 18c; DEC-20261205-REFERENCE-CATALOGS): the "Add
+// all US states" form is removed (migration 20261216010000 inserts the
+// states and DC); a territory is still added one at a time below.
 export function CreateJurisdictionForm() {
   const [state, formAction, pending] = useConfigurationAction(
     createJurisdictionAction,
@@ -134,9 +137,9 @@ export function CreateJurisdictionForm() {
           its launch gates pass and a launch is authorized.
         </p>
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             Add jurisdiction
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -182,9 +185,9 @@ export function LifecycleForm({
           ))}
         </SelectField>
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             Change lifecycle state
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -228,9 +231,9 @@ export function ServiceAreaForm({
           errors={errorsOf(state, "active_until")}
         />
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             Add service area
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>

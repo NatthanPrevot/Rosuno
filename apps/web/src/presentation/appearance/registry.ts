@@ -482,9 +482,11 @@ const CHROME = "src/presentation/site-chrome.tsx";
 const PUBLIC_SITE = "src/presentation/public-site.tsx";
 const AUTH_FRAME = "src/presentation/auth-frame.tsx";
 const CARD = "src/presentation/attorney-card.tsx";
-const DIRECTORY = "app/find-an-attorney/page.tsx";
-const PROFILE = "app/attorneys/[attorney]/page.tsx";
-const HOME = "app/page.tsx";
+// DEV-001 release 6 (pass 17b2): the public pages live in the app/(public)
+// route group (their addresses unchanged).
+const DIRECTORY = "app/(public)/find-an-attorney/page.tsx";
+const PROFILE = "app/(public)/attorneys/[attorney]/page.tsx";
+const HOME = "app/(public)/page.tsx";
 const HOME_ISSUES = "src/presentation/home-issues.tsx";
 const CLIENT = "src/presentation/client-account.tsx";
 const ATTORNEY = "src/presentation/attorney-workspace.tsx";

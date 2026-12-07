@@ -89,20 +89,23 @@ function licenceText(
         href: licences,
         action: "Check licence",
       };
+    // DEV-001 release 6 (pass 18a; LIFECYCLE 1.6 item 1): staff-only work
+    // is Rosuno's, never an attorney task or a support errand.
     case "no_source_observation":
       return {
         title: `${name}: the licensing authority’s status isn’t recorded yet`,
         detail:
-          "Rosuno’s review team records it from the licensing authority. If this lasts, contact support.",
-        href: SUPPORT_HREF,
-        action: SUPPORT,
+          "Rosuno’s review team records it from the licensing authority. Nothing to do unless they ask.",
+        href: null,
+        action: null,
       };
     case "reported_status_not_qualifying":
       return {
         title: `${name}: the licensing authority’s status doesn’t allow listing`,
-        detail: "If you think this is wrong, contact support.",
-        href: SUPPORT_HREF,
-        action: SUPPORT,
+        detail:
+          "Rosuno’s review team decides on it. Nothing to do unless they ask.",
+        href: null,
+        action: null,
       };
     case "license_expired":
       return {
@@ -122,9 +125,9 @@ function licenceText(
       return {
         title: `${name} can’t be confirmed yet`,
         detail:
-          "Rosuno’s review team is looking at it. If this lasts, contact support.",
-        href: SUPPORT_HREF,
-        action: SUPPORT,
+          "Rosuno’s review team is looking at it. Nothing to do unless they ask.",
+        href: null,
+        action: null,
       };
   }
 }
@@ -164,9 +167,9 @@ function insuranceText(reason: string, context: GapContext): GapText {
     case "limit_below_minimum":
       return {
         title: "Your insurance limits are below what’s needed here",
-        detail: "Contact support about the cover needed.",
-        href: SUPPORT_HREF,
-        action: SUPPORT,
+        detail: "Add a policy with the cover needed here.",
+        href: insurance,
+        action: "Update insurance",
       };
     case "no_evidence":
     case "evidence_after_assessment":
@@ -188,9 +191,10 @@ function insuranceText(reason: string, context: GapContext): GapText {
     default:
       return {
         title: "Your insurance can’t be confirmed yet",
-        detail: "If this lasts, contact support.",
-        href: SUPPORT_HREF,
-        action: SUPPORT,
+        detail:
+          "Rosuno’s review team is looking at it. Nothing to do unless they ask.",
+        href: null,
+        action: null,
       };
   }
 }
@@ -278,11 +282,12 @@ export function gapText(gap: ListingGap, context: GapContext): GapText {
           };
     default:
       return {
-        title: "Your listing is being prepared",
-        detail:
-          "Everything Rosuno checks is in place. If you’re still not listed soon, contact support.",
-        href: SUPPORT_HREF,
-        action: SUPPORT,
+        // DEV-001 release 6 (pass 18a; decision register row 38): every
+        // check is met; the attorney goes live themselves.
+        title: "Everything Rosuno checks is in place",
+        detail: "You’re listed here once you go live from your Overview.",
+        href: "/attorney/dashboard#activation",
+        action: "Go live",
       };
   }
 }

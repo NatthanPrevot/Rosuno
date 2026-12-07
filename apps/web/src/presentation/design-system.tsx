@@ -9,8 +9,27 @@
 // interaction states are native HTML and CSS, so the module needs no client
 // directive. No primitive writes an inline style: the Content-Security-Policy
 // refuses them (style-src 'self').
+//
+// DEV-001 release 6 (pass 17a): the link primitives (ButtonLink, TextLink)
+// render the interface's one first-party link (./app-link.tsx), which opens
+// the application's own pages with the App Router instead of a document
+// load and stays a plain anchor for everything else; it is offered here too
+// (AppLink) for a page's own styled links, with its GET form counterpart
+// (AppForm) for searches and filters, the server-action submit button
+// (FormSubmit, and SubmitButton drawn as Button) and the opening of the page
+// a server action answered with (ActionDestination). The design system
+// still reads no application or server state.
 
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
+
+import {
+  ActionDestination,
+  AppForm,
+  AppLink,
+  FormSubmit,
+} from "./app-link.tsx";
+
+export { ActionDestination, AppForm, AppLink, FormSubmit };
 
 // The four approved density contexts. They select spacing and scale only.
 export type Density = "public" | "client" | "attorney" | "admin";
@@ -333,6 +352,37 @@ export function Button({
   );
 }
 
+// DEV-001 release 6 (pass 17a): the submit button of a server-action form,
+// drawn exactly as Button, that is disabled and busy from the moment its
+// form is submitted until the action answers (FormSubmit, ./app-link.tsx).
+type SubmitButtonProps = Omit<Native<"button">, "type"> & {
+  readonly variant: ButtonVariant;
+  readonly block?: boolean;
+  // What the button says while the action runs (unset: its words).
+  readonly pendingLabel?: ReactNode;
+};
+
+export function SubmitButton({
+  variant,
+  block = false,
+  children,
+  ...native
+}: SubmitButtonProps) {
+  return (
+    <FormSubmit
+      {...native}
+      className={
+        block
+          ? `${BUTTON_CLASSES[variant]} rz-btn-block`
+          : BUTTON_CLASSES[variant]
+      }
+      data-variant={variant}
+    >
+      {children}
+    </FormSubmit>
+  );
+}
+
 type ButtonLinkProps = Native<"a"> & {
   readonly variant: ButtonVariant;
   readonly href: string;
@@ -345,14 +395,14 @@ export function ButtonLink({
   ...native
 }: ButtonLinkProps) {
   return (
-    <a
+    <AppLink
       {...native}
       className={BUTTON_CLASSES[variant]}
       data-variant={variant}
       href={href}
     >
       {children}
-    </a>
+    </AppLink>
   );
 }
 
@@ -370,13 +420,13 @@ export function TextLink({
   ...native
 }: TextLinkProps) {
   return (
-    <a
+    <AppLink
       {...native}
       className={size === "xs" ? "link xs" : "link sm"}
       href={href}
     >
       {children}
-    </a>
+    </AppLink>
   );
 }
 

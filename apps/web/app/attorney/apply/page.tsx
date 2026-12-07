@@ -43,12 +43,24 @@
 // DEV-001 release 5, pass 16b (the owner's directive of 2026-11-30): the
 // start is the opening of the five-section application (Personal
 // information, Licences & credentials, Practice areas & specializations,
-// Verification & documents, Review & submit), with authenticator setup as
-// the gate right after starting; one explicit start form (a POST: nothing is
-// started by opening a page). An application on record continues where its
-// standing lands (the centralized routing's own destinations: the
-// application while it is prepared, the applicant workspace once it is
-// sent, the attorney workspace once approved).
+// Verification & documents, Review & submit); one explicit start form (a
+// POST: nothing is started by opening a page). An application on record
+// continues where its standing lands (the centralized routing's own
+// destinations: the application while it is prepared, the applicant
+// workspace once it is sent, the attorney workspace once approved).
+//
+// DEV-001 release 6 (pass 17c1; the owner's directive of 2026-12-01: a short
+// welcome: what applicants need, a concise explanation, one primary
+// continuation action, no homepage buttons or internal policy placeholders,
+// and drafts told apart from what is submitted): what you'll need (three
+// lines), the process in three lines and Start my application; no "How review
+// works" duplicate, no home link and no footnote. Two-step sign-in is no
+// longer the gate right after starting (DEC-20261201-MFA-ACTIVATION): an
+// account that has never enrolled a factor fills in and submits its own
+// application at its ordinary sign-in, and sets up two-step sign-in as an
+// account-preparation task before activation. A newly confirmed attorney
+// account lands here through the centralized routing (the registration path
+// hint), so the welcome is the attorney's own confirmation landing.
 
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
@@ -70,16 +82,14 @@ import {
 } from "../../../src/infrastructure/identity/attorney-application-provisioning.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../src/infrastructure/identity/server-session-source.ts";
 import {
-  APPLICATION_SECTION_LABELS,
   ApplicantFrame,
   railBefore,
 } from "../../../src/presentation/applicant-frame.tsx";
 import {
   Alert,
-  Button,
   ButtonLink,
   Cluster,
-  Disclosure,
+  SubmitButton,
   Text,
 } from "../../../src/presentation/design-system.tsx";
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
@@ -93,84 +103,54 @@ export const metadata: Metadata = {
 
 const TITLE_ID = "attorney-application-title";
 
-// DEV-001 pass 16b: the rail before anything is started: the gate comes
-// right after starting, and no section can be opened yet.
-const START_RAIL = railBefore("todo");
+// DEV-001 pass 16b: the rail before anything is started: no section can be
+// opened yet.
+const START_RAIL = railBefore();
 
-// What the application asks for, section by section, in plain words.
+// DEV-001 release 6 (pass 17c1): what the application asks for, in three
+// lines (the rail beside it names the sections).
 function WhatYouNeed() {
   return (
-    <ul className="rz-ap-needs">
+    <ul className="rz-ap-needs rz-ap-needs--list">
       <li>
-        <span className="rz-ap-needs__t">{`1 · ${APPLICATION_SECTION_LABELS.personal}`}</span>
+        <span className="rz-ap-needs__t">Your bar admissions</span>
         <span className="sm muted">
-          Your name as clients will see it, from your account, and your years in
-          practice.
+          The state, bar number and admission date of each licence you hold.
         </span>
       </li>
       <li>
-        <span className="rz-ap-needs__t">{`2 · ${APPLICATION_SECTION_LABELS.credentials}`}</span>
+        <span className="rz-ap-needs__t">Your liability insurance</span>
         <span className="sm muted">
-          Each bar admission you hold, and your professional liability
-          insurance, added once for every state it covers.
+          The insurer, and the policy details if you have them to hand.
         </span>
       </li>
       <li>
-        <span className="rz-ap-needs__t">{`3 · ${APPLICATION_SECTION_LABELS["practice-areas"]}`}</span>
+        <span className="rz-ap-needs__t">The areas of law you practise</span>
         <span className="sm muted">
-          The areas of law you&apos;ll offer, in each state where you&apos;re
+          Each one is reviewed on its own, in each state where you&apos;re
           licensed.
-        </span>
-      </li>
-      <li>
-        <span className="rz-ap-needs__t">{`4 · ${APPLICATION_SECTION_LABELS.verification}`}</span>
-        <span className="sm muted">
-          Only what Rosuno asks for the practice areas you choose, if anything.
-        </span>
-      </li>
-      <li>
-        <span className="rz-ap-needs__t">{`5 · ${APPLICATION_SECTION_LABELS.review}`}</span>
-        <span className="sm muted">
-          Check everything in one place, then send it to Rosuno.
-        </span>
-      </li>
-      <li>
-        <span className="rz-ap-needs__t">Your phone</span>
-        <span className="sm muted">
-          With an authenticator app, to secure your account before the first
-          section. We&apos;ll show you how.
         </span>
       </li>
     </ul>
   );
 }
 
-// How review works, in fixed words; timing is the review policy's.
-function HowReviewWorks() {
+// DEV-001 release 6 (pass 17c1): the process, in three short lines, with
+// what starting does not do said once.
+function HowItWorks() {
   return (
-    <Disclosure summary="How review works">
-      <Text tone="muted">
-        You can stop at any point: what you add is kept, and nothing is sent to
-        Rosuno until you submit. Rosuno then reviews your application and checks
-        your licences and insurance against their sources. If anything more is
-        needed, you&apos;ll see the request here and by email.
-      </Text>
-      <Text tone="muted">
+    <ol className="rz-ap-steps sm">
+      <li>Fill in five short sections. Everything is saved as a draft.</li>
+      <li>
+        Submit when you&apos;re ready: only then is it sent to Rosuno for
+        review.
+      </li>
+      <li>
         Starting or submitting an application doesn&apos;t verify or approve
-        you, and approval alone doesn&apos;t make you visible to clients: after
-        approval you set your fees and hours, and your profile is listed where
-        your licence and eligibility allow. Review timing isn&apos;t promised.{" "}
-        <span className="ph">[per review policy]</span>
-      </Text>
-    </Disclosure>
-  );
-}
-
-function ReturnHome() {
-  return (
-    <ButtonLink variant="tertiary" href="/">
-      Return to the home page
-    </ButtonLink>
+        you. While Rosuno reviews it, prepare your profile, fees and hours, and
+        set up two-step sign-in.
+      </li>
+    </ol>
   );
 }
 
@@ -192,35 +172,19 @@ export default async function AttorneyApplicationPage() {
         titleId={TITLE_ID}
         area={null}
         rail={START_RAIL}
-        stepNote="One application is kept per account."
         kicker="Before you start"
       >
-        <h2 className="h3">Welcome. Here&apos;s how your application works</h2>
-        <Text tone="muted">
-          Five short sections, and nothing is sent to Rosuno until you submit.
-          Your changes are saved as you move between sections, so you can stop
-          and come back at any time.
-        </Text>
+        <h2 className="h3">What you&apos;ll need</h2>
         <WhatYouNeed />
-        <HowReviewWorks />
+        <HowItWorks />
         <form action={startApplication}>
           <input
             type="hidden"
             name={ATTORNEY_APPLICATION_INTENT.field}
             value={ATTORNEY_APPLICATION_INTENT.value}
           />
-          <Cluster>
-            <Button variant="primary" type="submit">
-              Start my application
-            </Button>
-            <ReturnHome />
-          </Cluster>
+          <SubmitButton variant="primary">Start my application</SubmitButton>
         </form>
-        <p className="xs subtle">
-          Next, you&apos;ll secure your account with an authenticator app, then
-          start with your personal information. Starting an application
-          doesn&apos;t verify or approve you, or make you visible to clients.
-        </p>
       </ApplicantFrame>
     );
   }
@@ -243,14 +207,13 @@ export default async function AttorneyApplicationPage() {
           titleId={TITLE_ID}
           area={null}
         >
-          <h2 className="h3">Here&apos;s what you&apos;ll need</h2>
-          <Text tone="muted">
-            Attorneys apply with a Rosuno account whose email address is
-            confirmed. New to Rosuno? Create your attorney account first; once
-            you confirm your email address, you&apos;ll continue here.
-          </Text>
+          <h2 className="h3">What you&apos;ll need</h2>
           <WhatYouNeed />
-          <HowReviewWorks />
+          <HowItWorks />
+          <Text tone="muted">
+            You apply with a Rosuno attorney account whose email address is
+            confirmed.
+          </Text>
           <Cluster>
             <ButtonLink variant="primary" href="/sign-up?path=attorney">
               Create an attorney account
@@ -282,7 +245,9 @@ export default async function AttorneyApplicationPage() {
           access the account has is unchanged.
         </Alert>
         <Cluster>
-          <ReturnHome />
+          <ButtonLink variant="secondary" href="/help">
+            Help
+          </ButtonLink>
         </Cluster>
       </ApplicantFrame>
     );
@@ -302,7 +267,9 @@ export default async function AttorneyApplicationPage() {
         right now. Please try again later.
       </Alert>
       <Cluster>
-        <ReturnHome />
+        <ButtonLink variant="secondary" href="/attorney/apply">
+          Try again
+        </ButtonLink>
       </Cluster>
     </ApplicantFrame>
   );

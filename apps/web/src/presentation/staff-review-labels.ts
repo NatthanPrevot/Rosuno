@@ -33,6 +33,8 @@ export const QUEUE_TAB_LABELS: Readonly<Record<QueueStageTab, string>> =
     under_review: "Under review",
     applicant: "With the applicant",
     approved: "Approved",
+    // DEV-001 release 6 (pass 18a; LIFECYCLE 1.7).
+    unlisted: "Approved — not listed",
     suspended: "Suspended",
   });
 
@@ -42,6 +44,7 @@ export const QUEUE_TAB_ORDER: readonly QueueStageTab[] = Object.freeze([
   "under_review",
   "applicant",
   "approved",
+  "unlisted",
   "suspended",
 ]);
 

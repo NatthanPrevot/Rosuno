@@ -25,7 +25,7 @@ import {
   INITIAL_OFFER_STATE,
   type OfferActionState,
 } from "../../../src/application/consultation-offers.ts";
-import { Alert } from "../../../src/presentation/design-system.tsx";
+import { Alert, FormSubmit } from "../../../src/presentation/design-system.tsx";
 import { keepEntries } from "../../../src/presentation/form-entries.ts";
 import {
   currencySymbolOf,
@@ -294,13 +294,12 @@ export function OfferingsForm({
             {changed ? "You have unpublished changes" : "All changes published"}
           </span>
           <span className="grow"></span>
-          <button
-            type="submit"
+          <FormSubmit
             className="btn btn-ink btn-sm"
             disabled={pending || !changed}
           >
             {pending ? "Publishing…" : "Publish changes"}
-          </button>
+          </FormSubmit>
         </div>
       </div>
     </form>
@@ -315,9 +314,9 @@ export function WithdrawOfferForm({ offerId }: { readonly offerId: string }) {
   return (
     <form action={formAction} className="aw-rmform">
       <input type="hidden" name="offer" value={offerId} />
-      <button type="submit" className="link xs w-danger" disabled={pending}>
+      <FormSubmit className="link xs w-danger" disabled={pending}>
         {pending ? "Withdrawing…" : "Withdraw"}
-      </button>
+      </FormSubmit>
       <Outcome state={state} />
     </form>
   );

@@ -18,17 +18,47 @@
 // shows is drawn from the server's strict reading of the provider's picture.
 // DEV-001 release 4 (pass 15c): for a staff member, every state is drawn in
 // the staff frame (StaffSecurityFrame); the forms and checks are unchanged.
+//
+// DEV-001 release 6 (pass 17c1; DEC-20261201-MFA-ACTIVATION): for an
+// attorney, setting up two-step sign-in is no longer the application's gate
+// right after starting but an account-preparation task: reached from the
+// applicant's own pages it is drawn as that task (no application rail), and
+// reached from any other attorney page it says why the page needs it
+// (listing, consultations and the attorney workspace). Its words name no
+// staff rule. The forms, checks and destinations are unchanged.
+//
+// DEV-001 release 6 (pass 18c; owner decision #40): after a staff-assisted
+// lost-authenticator reset, an attorney's set-up says so ("Set up your new
+// authenticator", with when it was reset), from the database's answer for
+// the caller's own account (resetNoticeOf); without that answer the
+// ordinary set-up is shown. The forms, checks and destinations are
+// unchanged: the reset never lifts two-step sign-in.
+//
+// DEV-001 release 6 (pass 18g; owner decision #55,
+// DEC-20261206-RECOVERY-CHANNELS-AND-PUBLIC-READ-LIMITS): while the latest
+// reset's replacement link is not redeemed, an attorney's page shows where
+// the new authenticator is set up (the single-use link emailed to them, with
+// its expiry) or, once the link has expired or was never sent, that a new
+// recovery with Rosuno support is needed; no set-up form is offered here,
+// because only an authenticator set up through the link counts. Without
+// that answer the page is as before (the database decides again).
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
-import { resolveAccountSecurity } from "../../../src/application/totp-step-up.ts";
-import { AUTHENTICATOR_SOURCES } from "../../../src/infrastructure/identity/authenticator-provider.ts";
+import { resetNoticeOf } from "../../../src/application/authenticator-reset-notice.ts";
 import {
-  ApplicantFrame,
-  railBefore,
-} from "../../../src/presentation/applicant-frame.tsx";
+  readPendingReplacement,
+  type PendingReplacement,
+} from "../../../src/application/authenticator-replacement.ts";
+import { resolveAccountSecurity } from "../../../src/application/totp-step-up.ts";
+import { AUTHENTICATOR_RESET_NOTICE_SOURCE } from "../../../src/infrastructure/identity/authenticator-reset-notice-adapter.ts";
+import {
+  AUTHENTICATOR_SOURCES,
+  REPLACEMENT_SOURCES,
+} from "../../../src/infrastructure/identity/authenticator-provider.ts";
+import { ApplicantFrame } from "../../../src/presentation/applicant-frame.tsx";
 import {
   Alert,
   ButtonLink,
@@ -39,6 +69,7 @@ import {
   Surface,
   Text,
 } from "../../../src/presentation/design-system.tsx";
+import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import { StaffSecurityFrame } from "../../../src/presentation/staff-security-frame.tsx";
 import { EnrollmentForms } from "./forms.tsx";
 
@@ -87,30 +118,89 @@ function SecurityFrame({
   );
 }
 
-// DEV-001 release 4: the attorney application's pages, for which setting
-// up sign-in security is the application's "Secure your account" step.
-// DEV-001 release 5 (pass 16b): it is the required gate before the five
-// sections, not one of them.
+// DEV-001 release 4: the attorney application's pages. DEV-001 release 6
+// (pass 17c1): reached from one of them, the setup is drawn as the
+// applicant's account-preparation task and returns there.
 const APPLICATION_TARGETS: readonly string[] = Object.freeze([
   "/attorney/apply",
   "/attorney/professional",
   "/attorney/application",
 ]);
 
-// DEV-001 release 5 (pass 16b): the gate before the application's five
-// sections, shown as the rail's first entry, with the sections still to
-// come.
-const SECURE_RAIL = railBefore("current");
+// DEV-001 release 6 (pass 18c): the set-up after a staff-assisted reset.
+const RESET_TITLE = "Set up your new authenticator";
+
+function ResetNotice({ at }: { readonly at: string }) {
+  return (
+    <Alert
+      tone="information"
+      title="Your authenticator was reset"
+      role="status"
+    >
+      {"At your request, Rosuno support reset your authenticator on "}
+      <LocalTime at={at} style="day-time" />
+      {
+        ". Your previous authenticator no longer works and you were signed out everywhere. Set up a new one below to continue; two-step sign-in stays on for your account."
+      }
+    </Alert>
+  );
+}
+
+// DEV-001 release 6 (pass 18g): the replacement link's state.
+function ReplacementPending({
+  pending,
+}: {
+  readonly pending: PendingReplacement;
+}) {
+  if (pending.linkState === "sent" && pending.linkExpiresAt !== null) {
+    return (
+      <>
+        <Alert
+          tone="information"
+          title="Your authenticator was reset"
+          role="status"
+        >
+          {"At your request, Rosuno support reset your authenticator on "}
+          <LocalTime at={pending.resetAt} style="day-time" />
+          {
+            " and signed you out everywhere. We emailed you a single-use link to set up your new authenticator app. Open it while signed in; it expires "
+          }
+          <LocalTime at={pending.linkExpiresAt} style="day-time" />
+          {"."}
+        </Alert>
+        <Text tone="muted">
+          Only an authenticator app set up through that link works for two-step
+          sign-in. Can&apos;t find the email? Check your spam folder, or contact
+          Rosuno support.
+        </Text>
+      </>
+    );
+  }
+  return (
+    <Alert
+      tone="warning"
+      title="Your replacement link is no longer valid"
+      role="status"
+    >
+      {"Rosuno support reset your authenticator on "}
+      <LocalTime at={pending.resetAt} style="day-time" />
+      {
+        ", but the link to set up a new one has expired or could not be sent. Contact Rosuno support: they will verify your identity again and send you a new link. Two-step sign-in stays on for your account."
+      }
+    </Alert>
+  );
+}
 
 // The setup's own words: what it is and why, and what an authenticator app
-// is, with examples as a hint only.
-function SetUpIntroduction() {
+// is, with examples as a hint only. DEV-001 release 6: for an attorney, why
+// it is needed (activation and privileged work), never a staff rule.
+function SetUpIntroduction({ attorney }: { readonly attorney: boolean }) {
   return (
     <>
       <Text tone="muted">
-        Attorney and staff accounts confirm each sign-in with a 6-digit code
-        from an authenticator app. It keeps your account safe even if someone
-        learns your password, and it takes about two minutes to set up.
+        {attorney
+          ? "Two-step sign-in confirms each sign-in with a 6-digit code from an authenticator app. It's needed before your profile can be listed and before you can take consultations or use the attorney workspace, and it takes about two minutes."
+          : "Staff accounts confirm each sign-in with a 6-digit code from an authenticator app. It keeps your account safe even if someone learns your password, and it takes about two minutes to set up."}
       </Text>
       <div className="rz-mfa__what">
         <p className="sm l-fw600">What&apos;s an authenticator app?</p>
@@ -134,28 +224,60 @@ export default async function AccountSecurityPage({
   await connection();
   const { to } = await searchParams;
   const view = await resolveAccountSecurity(AUTHENTICATOR_SOURCES, to);
+  // DEV-001 release 6 (pass 18g; owner decision #55): while the latest
+  // reset's replacement link is not redeemed (null: none; undefined:
+  // unreadable, then the page is as before).
+  if (
+    (view.status === "set-up" ||
+      view.status === "step-up-required" ||
+      view.status === "protected") &&
+    view.kind === "attorney"
+  ) {
+    const pending = await readPendingReplacement(REPLACEMENT_SOURCES.port);
+    if (pending !== null && pending !== undefined) {
+      return (
+        <SecurityFrame title={RESET_TITLE}>
+          <ReplacementPending pending={pending} />
+        </SecurityFrame>
+      );
+    }
+  }
   if (view.status === "set-up") {
-    // DEV-001 release 4: on the way into the attorney application, the
-    // setup is shown as the application's second step; it returns to the
-    // application, which opens its next step.
+    // DEV-001 release 6 (pass 18c): whether staff reset this attorney's
+    // authenticator (null for anyone else, or when it cannot be read).
+    const resetAt =
+      view.kind === "attorney"
+        ? await resetNoticeOf(AUTHENTICATOR_RESET_NOTICE_SOURCE)
+        : null;
+    // DEV-001 release 6 (pass 17c1): from the applicant's own pages, the
+    // account-preparation task; it returns to the page that asked.
     if (view.kind === "attorney" && APPLICATION_TARGETS.includes(view.target)) {
       return (
         <ApplicantFrame
-          title="Secure your account"
+          title={resetAt === null ? "Set up two-step sign-in" : RESET_TITLE}
           titleId="account-security-title"
           area={null}
-          rail={SECURE_RAIL}
-          stepNote="Your application is started. Next: your personal information."
-          kicker="Before you start"
+          kicker="Account preparation"
         >
-          <SetUpIntroduction />
+          {resetAt === null ? null : <ResetNotice at={resetAt} />}
+          <SetUpIntroduction attorney />
           <EnrollmentForms kind={view.kind} to={view.target} />
         </ApplicantFrame>
       );
     }
     return (
-      <SecurityFrame title="Secure your account" staff={view.kind === "staff"}>
-        <SetUpIntroduction />
+      <SecurityFrame
+        title={
+          view.kind === "attorney"
+            ? resetAt === null
+              ? "Set up two-step sign-in"
+              : RESET_TITLE
+            : "Secure your account"
+        }
+        staff={view.kind === "staff"}
+      >
+        {resetAt === null ? null : <ResetNotice at={resetAt} />}
+        <SetUpIntroduction attorney={view.kind === "attorney"} />
         <EnrollmentForms kind={view.kind} to={view.target} />
       </SecurityFrame>
     );
@@ -214,11 +336,8 @@ export default async function AccountSecurityPage({
           This is available only to attorney and staff accounts. Any other
           access the account has is unchanged.
         </Alert>
-        <Cluster>
-          <ButtonLink variant="tertiary" href="/">
-            Return to the home page
-          </ButtonLink>
-        </Cluster>
+        {/* DEV-001 release 6 pass 18f (RECONCILE T5): no home-return link;
+            the header's own navigation leaves this page. */}
       </SecurityFrame>
     );
   }

@@ -36,7 +36,7 @@ import {
   ClientGate,
   NotAvailableYet,
 } from "../../../src/presentation/client-account.tsx";
-import { Alert } from "../../../src/presentation/design-system.tsx";
+import { Alert, AppLink } from "../../../src/presentation/design-system.tsx";
 import {
   LocalTime,
   LocalZoneLabel,
@@ -66,12 +66,12 @@ export default async function ClientSettingsPage() {
           <p className="sm muted">
             Your settings are available only to their signed-in client.
           </p>
-          <a
+          <AppLink
             className="btn btn-ink"
             href="/sign-in?continuation=%2Fclient%2Fsettings"
           >
             Sign in
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );
@@ -163,9 +163,9 @@ export default async function ClientSettingsPage() {
             {others.map((link) => (
               <div className="cx-mrow" key={link.href}>
                 <span className="muted">Also on this account</span>
-                <a className="cx-link" href={link.href}>
+                <AppLink className="cx-link" href={link.href}>
                   {link.label}
-                </a>
+                </AppLink>
               </div>
             ))}
             <div className="cx-mrow">
@@ -190,12 +190,12 @@ export default async function ClientSettingsPage() {
               <span className="muted">Sign-in</span>
               <span>Email and password</span>
             </div>
-            <a
+            <AppLink
               className="cx-link l-mt12-fs13_5 l-dblock"
               href="/client/settings/security"
             >
               Sign-in and security
-            </a>
+            </AppLink>
           </aside>
         </div>
       </ClientAccount>

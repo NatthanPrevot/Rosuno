@@ -23,15 +23,23 @@
 // design's own mobile layout) and a sticky bar keeps "Request a
 // consultation" in reach until the panel itself is reached.
 //
-// The booking panel's links are the caller's fixed first-party addresses
-// (this profile's own tabs, the directory); its form is the caller's
-// (ProfileBookingForm, a plain GET of the selection page). In the editor's
-// preview (no booking given) nothing is a link or a control. No language,
-// save or rating on a card is drawn (there is no data or feature behind
-// them), and nothing writes an inline style.
+// DEV-001 release 6 (pass 17b; the owner's directive: "Restore the exact
+// established visual presentation from ... Profile.dc.html"): the booking
+// panel is the caller's (BookingPanel, the reference's client state machine
+// with real start times), drawn inside the panel column; the profile opens
+// as the reference's dialog over the list it was opened from (frame
+// "modal": `.pm2[role=dialog]` inside the caller's `.scrim.fit`) or, from a
+// direct link, as a page whose two panes still scroll on their own (frame
+// "page"); the editor's preview is frame "preview". The phone's sticky bar
+// is gone: on a phone the panel's footer (summary and Continue) is the
+// sheet's own sticky footer, as in the reference. The next opening is the
+// first bookable start. In the editor's preview (no booking given) nothing
+// is a link or a control. No language or save is drawn (there is no data or
+// feature behind them), and nothing writes an inline style.
 
 import type { ReactNode } from "react";
 
+import { AppLink } from "./app-link.tsx";
 import { AttorneyPortrait } from "./attorney-portrait.tsx";
 import { PUBLIC_REVIEWS_NOTE, RATING_LABELS } from "./completion-labels.ts";
 import {
@@ -42,9 +50,13 @@ import {
   PROFILE_JURISDICTION_NOTE,
 } from "./discovery-labels.ts";
 import { LocalTime } from "./local-time.tsx";
-import { PUBLIC_AREAS_NOTE } from "./practice-area-labels.ts";
+import {
+  FOCUS_AREAS_LABEL,
+  FOCUS_AREAS_NOTE,
+  PUBLIC_AREAS_NOTE,
+} from "./practice-area-labels.ts";
 import { ProfileBio } from "./profile-bio.tsx";
-import { modalityText, moneyText } from "./request-labels.ts";
+import { listPriceText, modalityText } from "./request-labels.ts";
 
 export type ProfileOffer = {
   readonly modality: string;
@@ -80,25 +92,28 @@ export type AttorneyProfileContent = {
   // there), by name.
   readonly licensedIn: readonly string[];
   readonly availableNow: boolean;
-  // The start of the first open window, or null.
+  // DEV-001 release 6 (pass 17b): the first bookable start, or null.
   readonly nextOpening: string | null;
   readonly offers: readonly ProfileOffer[];
   readonly photoUrl: string | null;
   readonly reviews: ProfileReviews | null;
 };
 
-// The public page's booking panel: the tabs and choices as this profile's
-// own addresses, the open tab's form, and the directory.
+// The public page's booking panel and the directory (DEV-001 release 6,
+// pass 17b: the panel is the caller's BookingPanel; the close control of the
+// dialog frame is the caller's too).
 export type ProfileBooking = {
   // Whether the profile was opened for one jurisdiction (prices and open
   // times are per jurisdiction).
   readonly jurisdictionKnown: boolean;
-  readonly talkNowHref: string | null;
-  readonly scheduleHref: string | null;
-  readonly current: "instant" | "scheduled" | null;
-  readonly form: ReactNode | null;
   readonly directoryHref: string;
+  // The booking panel (for a profile opened for one jurisdiction), else
+  // null (the panel then asks for a state).
+  readonly panel: ReactNode | null;
+  readonly close?: ReactNode;
 };
+
+export type ProfileFrame = "page" | "modal" | "preview";
 
 // The consultation types in words ("Video or audio").
 export function consultationTypesText(
@@ -131,7 +146,7 @@ export function feeRowsOf(offers: readonly ProfileOffer[]): readonly {
     label: several
       ? `${offer.durationMinutes} min · ${modalityText(offer.modality)}`
       : `${offer.durationMinutes} min`,
-    price: moneyText(offer.listedPriceMinor, offer.currency),
+    price: listPriceText(offer.listedPriceMinor, offer.currency),
   }));
 }
 
@@ -191,22 +206,12 @@ function CalendarIcon() {
   );
 }
 
-// A link in the public page, or the same element inert in the preview.
-function Choice({
-  href,
-  children,
-}: {
-  readonly href: string | null;
-  readonly children: ReactNode;
-}) {
-  return href === null ? (
+// The preview's choices: the same elements, inert.
+function Choice({ children }: { readonly children: ReactNode }) {
+  return (
     <span className="choice rz-pf-inert" aria-disabled="true">
       {children}
     </span>
-  ) : (
-    <a className="choice" href={href}>
-      {children}
-    </a>
   );
 }
 
@@ -215,6 +220,8 @@ export function AttorneyProfile({
   title,
   titleId,
   booking,
+  frame = booking === null ? "preview" : "page",
+  portrait = null,
 }: {
   readonly content: AttorneyProfileContent;
   // The caller's own title element (the page's h1, or the preview's).
@@ -222,6 +229,12 @@ export function AttorneyProfile({
   readonly titleId: string;
   // The public page's booking panel, or null for the editor's preview.
   readonly booking: ProfileBooking | null;
+  // DEV-001 release 6 (pass 17b): the dialog over a list, the page of a
+  // direct link, or the editor's preview.
+  readonly frame?: ProfileFrame;
+  // DEV-001 release 6 (pass 18a): the editor's preview of a photo chosen
+  // but not saved yet (a private canvas), in place of the portrait.
+  readonly portrait?: ReactNode;
 }) {
   const preview = booking === null;
   const name = content.name;
@@ -232,39 +245,46 @@ export function AttorneyProfile({
     content.reviews !== null && content.reviews.count > 0
       ? content.reviews
       : null;
-  const talkNow = preview ? content.availableNow : booking.talkNowHref !== null;
-  const schedule = preview
-    ? content.nextOpening !== null
-    : booking.scheduleHref !== null;
+  const offersAny = content.offers.length > 0;
+  const talkNow = content.availableNow && (preview || offersAny);
+  const schedule = content.nextOpening !== null && (preview || offersAny);
   const nextOpening =
     content.nextOpening === null ? null : (
-      <LocalTime at={content.nextOpening} style="day-time" />
+      <LocalTime at={content.nextOpening} style="slot" />
     );
-  const availability = content.availableNow ? (
-    AVAILABLE_NOW
-  ) : nextOpening !== null ? (
-    <>Next opening · {nextOpening}</>
-  ) : (
-    "Not taking requests right now"
-  );
   return (
     <div
-      className={preview ? "pm2 rz-pfv rz-pfv-preview" : "pm2 l-mt14 rz-pfv"}
-      aria-labelledby={titleId}
+      className={
+        frame === "preview"
+          ? "pm2 rz-pfv rz-pfv-preview"
+          : frame === "modal"
+            ? "pm2 rz-pfv rz-pfv-modal"
+            : "pm2 rz-pfv rz-pfv-page"
+      }
+      {...(frame === "modal"
+        ? {
+            id: "pm-dialog",
+            role: "dialog",
+            "aria-modal": true,
+            "aria-label": `${name} — attorney profile and booking`,
+          }
+        : { "aria-labelledby": titleId })}
     >
-      <div className="pm2-l">
+      <div className="pm2-l" id={frame === "modal" ? "pm-left" : undefined}>
         <div className="pm2-head">
           <div className="pm-portrait rz-portrait">
-            <AttorneyPortrait name={name} photoUrl={content.photoUrl} />
+            {portrait ?? (
+              <AttorneyPortrait name={name} photoUrl={content.photoUrl} />
+            )}
           </div>
           <div className="stack l-g0-minw0">
             <div className="row l-g8-fwrwrap rz-pf-pills">
-              {content.availableNow ? (
+              {talkNow ? (
                 <span className="pill ok">
                   <i />
                   {AVAILABLE_NOW}
                 </span>
-              ) : nextOpening !== null ? (
+              ) : schedule && nextOpening !== null ? (
                 <span className="pill muted">
                   <span>Next opening · {nextOpening}</span>
                 </span>
@@ -347,7 +367,7 @@ export function AttorneyProfile({
         {content.practiceAreas.length === 0 ? null : (
           <section className="pm2-sec" aria-labelledby={`${titleId}-areas`}>
             <h2 className="lbl-sm" id={`${titleId}-areas`}>
-              Practice areas and focus
+              Practice areas and focus areas
             </h2>
             {content.areaDetails.length === 0 ? (
               <div className="row l-g6-mt10-fwrwrap">
@@ -366,6 +386,11 @@ export function AttorneyProfile({
                   <span className={index === 0 ? "tag rz-pf-area" : "tag"}>
                     {detail.name}
                   </span>
+                  {/* DEV-001 release 6 (pass 18g; owner decision #56): the
+                      specializations are focus areas the attorney chose. */}
+                  {detail.subcategories.length === 0 ? null : (
+                    <span className="xs subtle">{FOCUS_AREAS_LABEL}:</span>
+                  )}
                   {detail.subcategories.map((sub) => (
                     <span className="tag" key={sub}>
                       {sub}
@@ -375,6 +400,11 @@ export function AttorneyProfile({
               ))
             )}
             <p className="xs subtle l-mt8">{PUBLIC_AREAS_NOTE}</p>
+            {content.areaDetails.some(
+              (detail) => detail.subcategories.length > 0,
+            ) ? (
+              <p className="xs subtle l-mt4">{FOCUS_AREAS_NOTE}</p>
+            ) : null}
           </section>
         )}
         <section className="pm2-sec" aria-labelledby={`${titleId}-licensing`}>
@@ -442,171 +472,124 @@ export function AttorneyProfile({
           </section>
         )}
       </div>
-      {preview || booking.current !== null ? null : (
-        // On a phone the panel comes after the profile: this bar keeps the
-        // request in reach until the panel itself is reached.
-        <div className="rz-pf-bar">
-          <span className="stack l-g1 rz-pf-bar__t">
-            <span className="sm l-fw600">Request a consultation</span>
-            <span className="xs subtle">{availability}</span>
-          </span>
-          {booking.talkNowHref !== null ? (
-            <a className="btn btn-ink" href={booking.talkNowHref}>
-              <span className="dot l-bg3ddc84" />
-              Talk now
-            </a>
-          ) : booking.scheduleHref !== null ? (
-            <a className="btn btn-ink" href={booking.scheduleHref}>
-              <CalendarIcon />
-              Schedule
-            </a>
-          ) : (
-            <a className="btn btn-line" href={booking.directoryHref}>
-              Browse attorneys
-            </a>
-          )}
-        </div>
-      )}
       <aside
         className="pm2-r"
         aria-label="Request a consultation"
         id={preview ? undefined : "booking"}
       >
-        <div className="pm2-rh">
-          <div className="stack l-g2-pr48">
-            <p className="h4 l-fs17">Request a consultation</p>
-            <p className="xs subtle">{`Nothing is booked until ${name} accepts.`}</p>
-          </div>
-          {preview || booking.current === null ? null : (
-            <nav
-              className="tabs l-mt12 rz-book-tabs"
-              aria-label={`How to talk with ${name}`}
-            >
-              {booking.talkNowHref === null ? null : (
-                <a
-                  className={booking.current === "instant" ? "on" : undefined}
-                  href={booking.talkNowHref}
-                  aria-current={
-                    booking.current === "instant" ? "page" : undefined
-                  }
-                >
-                  Talk now
-                </a>
-              )}
-              {booking.scheduleHref === null ? null : (
-                <a
-                  className={booking.current === "scheduled" ? "on" : undefined}
-                  href={booking.scheduleHref}
-                  aria-current={
-                    booking.current === "scheduled" ? "page" : undefined
-                  }
-                >
-                  Schedule
-                </a>
-              )}
-            </nav>
-          )}
-        </div>
-        {!preview && booking.current !== null && booking.form !== null ? (
-          booking.form
+        {booking?.close ?? null}
+        {!preview && booking.panel !== null ? (
+          booking.panel
         ) : (
-          <div className="pm2-rb">
-            {!preview && !booking.jurisdictionKnown ? (
-              <div className="well l-p16-18-r12">
-                <p className="sm">{PROFILE_JURISDICTION_NOTE}</p>
-                <a
-                  className="btn btn-line btn-sm l-mt10"
+          <>
+            <div className="pm2-rh">
+              <div className="stack l-g2-pr48">
+                <p className="h4 l-fs17">Request a consultation</p>
+                <p className="xs subtle">{`Nothing is booked until ${name} accepts.`}</p>
+              </div>
+            </div>
+
+            <div className="pm2-rb">
+              {!preview && !booking.jurisdictionKnown ? (
+                <div className="well l-p16-18-r12">
+                  <p className="sm">{PROFILE_JURISDICTION_NOTE}</p>
+                  <AppLink
+                    className="btn btn-line btn-sm l-mt10"
+                    href={booking.directoryHref}
+                  >
+                    Choose a state in the directory
+                  </AppLink>
+                </div>
+              ) : !talkNow && !schedule ? (
+                <div className="well l-p16-18-r12">
+                  <p className="sm l-fw600">Not taking requests right now</p>
+                  <p className="xs subtle l-mt4">
+                    {`${name} has no open times and isn’t available to talk now. You can browse other attorneys.`}
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <p className="sm l-fw600">How would you like to talk?</p>
+                  <div className="stack l-g8-mt10">
+                    {talkNow ? (
+                      <Choice>
+                        <span className="ci l-bge9f6ee">
+                          <span className="dot" />
+                        </span>
+                        <span className="stack l-g2-f1">
+                          <span className="sm l-fw600">Talk now</span>
+                          <span className="xs subtle">
+                            {`${name} is available now. You’ll meet once they accept.`}
+                          </span>
+                          {/* DEV-001 pass 3 (N-P3, N-C2): the window runs
+                            from the payment check; no fixed time here. */}
+                          <span className="xs subtle">
+                            {`Once your payment is checked, ${name} has a few minutes to respond.`}
+                          </span>
+                        </span>
+                      </Choice>
+                    ) : null}
+                    {schedule ? (
+                      <Choice>
+                        <span className="ci" aria-hidden="true">
+                          <CalendarIcon />
+                        </span>
+                        <span className="stack l-g2-f1">
+                          <span className="sm l-fw600">Schedule a time</span>
+                          <span className="xs subtle">
+                            {nextOpening === null ? (
+                              "Choose one of the open times"
+                            ) : (
+                              <>Next opening · {nextOpening}</>
+                            )}
+                          </span>
+                        </span>
+                      </Choice>
+                    ) : null}
+                  </div>
+                </>
+              )}
+              <p className="lbl-sm l-mt22">{`Lengths and fees · set by ${name}`}</p>
+              {fees.length === 0 ? (
+                <p className="sm muted l-mt6">
+                  {preview
+                    ? "Consultation options appear here once you set them."
+                    : NO_OFFERS}
+                </p>
+              ) : (
+                <>
+                  <div className="stack divide l-mt6">
+                    {fees.map((fee) => (
+                      <div className="row between l-p9-0" key={fee.key}>
+                        <span className="sm">{fee.label}</span>
+                        <span className="sm num l-fw600">{fee.price}</span>
+                      </div>
+                    ))}
+                  </div>
+                  {types === null ? null : (
+                    <p className="xs subtle l-mt8">{types}</p>
+                  )}
+                  <p className="xs subtle l-mt8">
+                    {preview || booking.jurisdictionKnown
+                      ? OFFERS_NOTE
+                      : OFFERS_JURISDICTION_NOTE}
+                  </p>
+                </>
+              )}
+              {preview ? (
+                <p className="xs subtle l-mt14 rz-pf-only">
+                  Preview only — not clickable
+                </p>
+              ) : (
+                <AppLink
+                  className="link sm l-mt22"
                   href={booking.directoryHref}
                 >
-                  Choose a state in the directory
-                </a>
-              </div>
-            ) : !talkNow && !schedule ? (
-              <div className="well l-p16-18-r12">
-                <p className="sm l-fw600">Not taking requests right now</p>
-                <p className="xs subtle l-mt4">
-                  {`${name} has no open times and isn’t available to talk now. You can browse other attorneys.`}
-                </p>
-              </div>
-            ) : (
-              <>
-                <p className="sm l-fw600">How would you like to talk?</p>
-                <div className="stack l-g8-mt10">
-                  {talkNow ? (
-                    <Choice href={preview ? null : booking.talkNowHref}>
-                      <span className="ci l-bge9f6ee">
-                        <span className="dot" />
-                      </span>
-                      <span className="stack l-g2-f1">
-                        <span className="sm l-fw600">Talk now</span>
-                        <span className="xs subtle">
-                          {`${name} is available now. You’ll meet once they accept.`}
-                        </span>
-                        {/* DEV-001 pass 3 (N-P3, N-C2): the window runs
-                            from the payment check; no fixed time here. */}
-                        <span className="xs subtle">
-                          {`Once your payment is checked, ${name} has a few minutes to respond.`}
-                        </span>
-                      </span>
-                    </Choice>
-                  ) : null}
-                  {schedule ? (
-                    <Choice href={preview ? null : booking.scheduleHref}>
-                      <span className="ci" aria-hidden="true">
-                        <CalendarIcon />
-                      </span>
-                      <span className="stack l-g2-f1">
-                        <span className="sm l-fw600">Schedule a time</span>
-                        <span className="xs subtle">
-                          {nextOpening === null ? (
-                            "Choose one of the open times"
-                          ) : (
-                            <>Next opening · {nextOpening}</>
-                          )}
-                        </span>
-                      </span>
-                    </Choice>
-                  ) : null}
-                </div>
-              </>
-            )}
-            <p className="lbl-sm l-mt22">{`Lengths and fees · set by ${name}`}</p>
-            {fees.length === 0 ? (
-              <p className="sm muted l-mt6">
-                {preview
-                  ? "Consultation options appear here once you set them."
-                  : NO_OFFERS}
-              </p>
-            ) : (
-              <>
-                <div className="stack divide l-mt6">
-                  {fees.map((fee) => (
-                    <div className="row between l-p9-0" key={fee.key}>
-                      <span className="sm">{fee.label}</span>
-                      <span className="sm num l-fw600">{fee.price}</span>
-                    </div>
-                  ))}
-                </div>
-                {types === null ? null : (
-                  <p className="xs subtle l-mt8">{types}</p>
-                )}
-                <p className="xs subtle l-mt8">
-                  {preview || booking.jurisdictionKnown
-                    ? OFFERS_NOTE
-                    : OFFERS_JURISDICTION_NOTE}
-                </p>
-              </>
-            )}
-            {preview ? (
-              <p className="xs subtle l-mt14 rz-pf-only">
-                Preview only — not clickable
-              </p>
-            ) : (
-              <a className="link sm l-mt22" href={booking.directoryHref}>
-                Back to the directory
-              </a>
-            )}
-          </div>
+                  Back to the directory
+                </AppLink>
+              )}
+            </div>
+          </>
         )}
       </aside>
     </div>

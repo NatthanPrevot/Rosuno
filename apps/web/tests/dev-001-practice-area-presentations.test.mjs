@@ -6,6 +6,10 @@
 // read answers (public_practice_area_presentations), strictly read: an
 // unexpected answer is no copy at all, never part of one. Nothing is seeded:
 // every summary and example here is synthetic test data.
+//
+// DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+// app/(public) route group (their addresses unchanged); every page path
+// pinned here names its file there, exactly as before.
 
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -40,6 +44,7 @@ import {
   grant,
   stamp,
 } from "./configuration-fixtures.mjs";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -51,6 +56,9 @@ const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 // as the home interaction tests do, with React as its only import.
 const directory = mkdtempSync(join(tmpdir(), "rosuno-dev-001-presentations-"));
 after(() => rmSync(directory, { recursive: true, force: true }));
+// DEV-001 release 6 (pass 17a): the interface's first-party link, linked to
+// the stand-ins of next/link and next/navigation (./app-link-fixture.mjs).
+const appLink = writeAppLink(directory);
 async function loadTsx(path) {
   const output = ts.transpileModule(read(path), {
     fileName: path,
@@ -68,6 +76,9 @@ async function loadTsx(path) {
     (_m, keyword, specifier) => {
       if (specifier === "react/jsx-runtime" || specifier === "react") {
         return `${keyword}"${import.meta.resolve(specifier)}"`;
+      }
+      if (specifier === "./app-link.tsx") {
+        return `${keyword}"${appLink}"`;
       }
       throw new Error(`unexpected import ${specifier}`);
     },
@@ -428,7 +439,7 @@ test("PP-5. the home explorer shows an area's summary under its name and its exa
   );
   // Only the first area has a summary (the disclaimer has its own class).
   assert.equal(html.match(/class="xs subtle">/g).length, 1);
-  const page = codeOf(read("app/page.tsx"));
+  const page = codeOf(read("app/(public)/page.tsx"));
   assert.match(
     page,
     /const presentations = await resolveAreaPresentations\(DISCOVERY_SOURCES\);/,
@@ -471,11 +482,13 @@ test("PP-6. the catalog's home page text form posts only the area, the version, 
   assert.match(form, /maxLength=\{120\}/);
   // DEV-001 release 4 (pass 15a): the form sits in the selected area's
   // record panel (app/staff/marketplace.tsx), beside its subcategories.
-  const page = codeOf(read("app/staff/marketplace.tsx"));
+  // DEV-001 release 6 (pass 18c) re-pin: the area's own page
+  // (app/staff/catalogs.tsx), from the parts its page read // DEV-001
+  const page = codeOf(read("app/staff/catalogs.tsx"));
   assert.match(page, /<Block title="Home page text">/);
   assert.match(
     page,
-    /<PresentationForm[\s\S]*updatedAt=\{presentation\?\.updatedAt \?\? null\}/,
+    /<PresentationForm[\s\S]*updatedAt=\{parts\.presentation\?\.updatedAt \?\? null\}/,
   );
   assert.match(page, /Home page text could not be shown right now\./);
   for (const source of [forms, page]) {

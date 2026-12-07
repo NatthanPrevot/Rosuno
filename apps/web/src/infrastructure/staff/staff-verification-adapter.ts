@@ -406,6 +406,27 @@ export function createStaffReads(
                 rows: Object.freeze(answers.map((a) => Object.freeze(a))),
               });
         },
+        // DEV-001 release 6 (pass 18a, 20261214010000): the approved profiles
+        // listed nowhere, and the activation state of given profiles, for a
+        // global verifier at aal2 (the database decides; no actor sent).
+        unlistedApproved: async (name: string | null) =>
+          name !== null && queueNameOf(name) !== name
+            ? NO_ROWS_FOR_BAD_IDS
+            : rowsResultOf(
+                await client.rpc("staff_approved_unlisted_attorneys", {
+                  p_name: name,
+                }),
+              ),
+        marketplaceListings: async (attorneyIds: readonly string[]) =>
+          attorneyIds.length === 0 ||
+          attorneyIds.length > 100 ||
+          !attorneyIds.every(isUuid)
+            ? NO_ROWS_FOR_BAD_IDS
+            : rowsResultOf(
+                await client.rpc("staff_attorney_marketplace_listings", {
+                  p_attorney_ids: [...attorneyIds],
+                }),
+              ),
         attorneyProfileById: async (attorneyId: string) =>
           rowsResultOf(
             await client

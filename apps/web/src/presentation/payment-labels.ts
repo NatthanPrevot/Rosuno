@@ -18,6 +18,8 @@ import type {
 import type { PaymentState } from "../application/payments.ts";
 import type { Tone } from "./design-system.tsx";
 
+import { moneyText } from "./request-labels.ts";
+
 export { moneyText, utcText } from "./request-labels.ts";
 
 export const PAYMENT_STATE_LABELS: Readonly<
@@ -56,6 +58,49 @@ export const PAYMENT_STEP_TEXT: Readonly<Record<PaymentStep, string>> =
 // confirmed.
 export const PAYMENT_STATUS_NOTE =
   "The payment status shown is the one Rosuno has recorded. If you have just returned from the payment page, this page updates on its own once Rosuno has the result.";
+
+// DEV-001 release 6 (pass 18b; AUDIT-journey-finance section 4 item 6): the
+// payment's status lines, from authoritative state only: an open payment
+// review (client_payment_review_open), the attempt's recorded state and its
+// recorded refunded amount. Each line states only what Rosuno has recorded;
+// none states or implies a refund entitlement, an outcome of a review or when
+// money moves (G-1 to G-4 stay unresolved).
+export type PaymentStatusInput = {
+  readonly state: PaymentState;
+  readonly amountRefundedMinor: number;
+  readonly currency: string | null;
+  // null: not known (the line is left out).
+  readonly reviewOpen: boolean | null;
+};
+
+export const PAYMENT_REVIEW_LINE =
+  "Under review. Rosuno is reviewing this payment; its status here changes only when the review is recorded.";
+export const HOLD_RELEASED_LINE =
+  "Hold released. The card authorization was released.";
+export const HOLD_RELEASING_LINE = "Hold being released.";
+export const REFUND_IN_PROGRESS_LINE = "Refund in progress.";
+
+export function paymentStatusLines(
+  input: PaymentStatusInput,
+): readonly string[] {
+  const lines: string[] = [];
+  if (input.reviewOpen === true) {
+    lines.push(PAYMENT_REVIEW_LINE);
+  }
+  if (input.amountRefundedMinor > 0 && input.currency !== null) {
+    lines.push(
+      `Refunded ${moneyText(input.amountRefundedMinor, input.currency)}.`,
+    );
+  }
+  if (input.state === "refund_pending") {
+    lines.push(REFUND_IN_PROGRESS_LINE);
+  } else if (input.state === "authorization_released") {
+    lines.push(HOLD_RELEASED_LINE);
+  } else if (input.state === "release_pending") {
+    lines.push(HOLD_RELEASING_LINE);
+  }
+  return Object.freeze(lines);
+}
 
 export const AUTHORIZE_LABEL = "Authorize payment";
 export const CONTINUE_LABEL = "Continue to payment";
@@ -284,3 +329,80 @@ export function financeMessage(state: FinanceActionState): Message | null {
 
 export const EARNINGS_INTRO =
   "Amounts the ledger attributes to you from collected payments of your own requests, less what refunds reversed, in each payment's currency. This view shows ledger entries only; it is not a balance or a payout.";
+
+// DEV-001 release 6 (pass 18d): a refund request's lifecycle in words
+// (requested, then waiting for the payment provider, then confirmed or
+// refused), from its recorded outcome.
+export const REFUND_OUTCOME_LABELS: Readonly<
+  Record<"pending" | "confirmed" | "refused" | "unresolved", string>
+> = Object.freeze({
+  pending: "Waiting for the payment provider",
+  confirmed: "Confirmed",
+  refused: "Refused by the payment provider",
+  unresolved: "No outcome recorded",
+});
+
+export const REFUND_OUTCOME_TONES = Object.freeze({
+  pending: "warning",
+  confirmed: "success",
+  refused: "error",
+  unresolved: "neutral",
+} as const);
+
+// The steps of one refund request: requested, sent to the provider, then
+// confirmed or refused.
+export function refundStepsOf(
+  outcome: "pending" | "confirmed" | "refused" | "unresolved",
+): readonly {
+  readonly label: string;
+  readonly state: "done" | "cur" | "todo" | "blocked";
+}[] {
+  return Object.freeze([
+    { label: "Requested", state: "done" },
+    {
+      label: "Waiting for the payment provider",
+      state: outcome === "pending" ? "cur" : "done",
+    },
+    outcome === "refused"
+      ? { label: "Refused by the payment provider", state: "blocked" }
+      : outcome === "unresolved"
+        ? { label: "No outcome recorded", state: "blocked" }
+        : {
+            label: "Confirmed",
+            state: outcome === "confirmed" ? "done" : "todo",
+          },
+  ]);
+}
+
+// The payment's money in plain words, from its recorded amounts.
+export function moneySummaryOf(payment: {
+  readonly state: string;
+  readonly currency: string;
+  readonly totalMinor: number;
+  readonly authorizedMinor: number | null;
+  readonly capturedMinor: number | null;
+  readonly refundedMinor: number;
+}): readonly string[] {
+  const money = (minor: number) => moneyText(minor, payment.currency);
+  const lines: string[] = [];
+  if (payment.capturedMinor !== null && payment.capturedMinor > 0) {
+    lines.push(`The client was charged ${money(payment.capturedMinor)}.`);
+  } else if (payment.authorizedMinor !== null && payment.authorizedMinor > 0) {
+    lines.push(
+      `${money(payment.authorizedMinor)} is held on the client's card; nothing has been charged yet.`,
+    );
+  } else {
+    lines.push(
+      `Nothing has been charged. The client total is ${money(payment.totalMinor)}.`,
+    );
+  }
+  if (payment.refundedMinor > 0) {
+    lines.push(`${money(payment.refundedMinor)} has been refunded so far.`);
+  }
+  if (payment.capturedMinor !== null && payment.capturedMinor > 0) {
+    lines.push(
+      `${money(Math.max(payment.capturedMinor - payment.refundedMinor, 0))} of the charge remains after refunds.`,
+    );
+  }
+  return Object.freeze(lines);
+}

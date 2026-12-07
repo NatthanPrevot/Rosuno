@@ -192,7 +192,7 @@
 .rzw .selx {
   appearance: none;
   padding-right: 30px;
-  background-image: url("/icons/chevron-down.svg");
+  background-image: url("../../public/icons/chevron-down.svg");
   background-repeat: no-repeat;
   background-position: right 10px center;
 }
@@ -399,4 +399,47 @@
   font-size: 0.92em;
   font-weight: 500;
   white-space: normal;
+}
+
+/* DEV-001 release 6 (pass 17a; the owner's directive: loading placeholders): the workspaces' loading boundaries
+   (src/presentation/loading-skeleton.tsx). The shapes use the design system's shimmer (.skel, .sk); they fade in
+   after a moment, so a page that answers quickly shows no placeholder at all. */
+.rz-skel {
+  animation: rz-skel-in 0.2s ease-out 0.15s both;
+}
+@keyframes rz-skel-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.rz-skel .rz-skel-stack,
+.rz-skel.rz-skel-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.rz-skel .rz-skel-title {
+  display: block;
+  width: 240px;
+  max-width: 60%;
+  height: 24px;
+}
+.rz-skel .rz-skel-card {
+  display: block;
+  height: 128px;
+}
+.rz-skel .rz-skel-line {
+  display: block;
+  height: 14px;
+}
+.rz-skel .rz-skel-line:nth-of-type(even) {
+  width: 72%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rz-skel {
+    animation: none;
+  }
 }

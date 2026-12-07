@@ -73,6 +73,22 @@ import {
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
 
+// DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
+// 20261213010000): every synthetic account here has enrolled a second
+// factor, recorded once in users.mfa_enrolled_at (where the database already
+// has that column; under the recording flag its guard requires), so its
+// attorneys are listed and requested as before.
+const ENROLLED = (user) =>
+  `do $enrolled$ begin if exists (select 1 from pg_attribute where attrelid = 'public.users'::regclass and attname = 'mfa_enrolled_at' and not attisdropped) then perform set_config('rosuno.mfa_record', 'on', true); update public.users set mfa_enrolled_at = statement_timestamp() where id = '${user}'; end if; end $enrolled$;`;
+
+// DEV-001 release 6 (pass 18a, owner decision register row 38, migration
+// 20261214010000): every synthetic attorney profile here has gone live
+// (recorded right after the profile is, where the database already has the
+// activation state), so its listing turns on the facts each check sets, as
+// before.
+const LIVE = (user) =>
+  `do $live$ begin if to_regclass('public.attorney_marketplace_listings') is not null then insert into public.attorney_marketplace_listings (attorney_id, listing_state, changed_at) select p.id, 'live', statement_timestamp() from public.attorney_profiles as p where p.user_id = '${user}' on conflict (attorney_id) do nothing; end if; end $live$;`;
+
 const BIN = "/usr/lib/postgresql/16/bin";
 const PORT = 54343;
 const DB = "rosuno_s7_proof";
@@ -519,18 +535,22 @@ function applyMigrations() {
   // migrations.
   const s6 = files.indexOf(S6_LAST);
   assert.ok(s6 >= 0, "the S6 PS-A3 migration is present");
-  assertTailThenRegistered(files.slice(s6 + 1), [
-    ...S7_MIGRATIONS,
-    ...S8_MIGRATIONS,
-    ...S9_MIGRATIONS,
-    ...S10_MIGRATIONS,
-    ...S11_MIGRATIONS,
-    ...S11_OPERATIONS_MIGRATIONS,
-    ...S11_SURFACES_MIGRATIONS,
-    ...S11_CORRECTIONS_MIGRATIONS,
-    ...S11_PS_A6_MIGRATIONS,
-    ...S11_OFFERED_START_MIGRATIONS,
-  ], S7_MIGRATIONS.at(-1));
+  assertTailThenRegistered(
+    files.slice(s6 + 1),
+    [
+      ...S7_MIGRATIONS,
+      ...S8_MIGRATIONS,
+      ...S9_MIGRATIONS,
+      ...S10_MIGRATIONS,
+      ...S11_MIGRATIONS,
+      ...S11_OPERATIONS_MIGRATIONS,
+      ...S11_SURFACES_MIGRATIONS,
+      ...S11_CORRECTIONS_MIGRATIONS,
+      ...S11_PS_A6_MIGRATIONS,
+      ...S11_OFFERED_START_MIGRATIONS,
+    ],
+    S7_MIGRATIONS.at(-1),
+  );
   const workItems = JSON.parse(
     fs.readFileSync(
       path.join(REPOSITORY_ROOT, "governance/work-items/index.json"),
@@ -725,7 +745,8 @@ function newAccount(accountState = "active", db = DB) {
   const user = uid();
   sql(
     `insert into auth.users (id) values ('${auth}');
-     insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', '${accountState}');`,
+     insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', '${accountState}');
+     ${ENROLLED(user)}`,
     db,
   );
   return { auth, user };
@@ -839,7 +860,7 @@ function attorney({ name, jurisdictions = [] }) {
   const account = newAccount();
   const profile = uid();
   sql(
-    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${account.user}', 'approved', ${lit(name)}, 7);`,
+    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${account.user}', 'approved', ${lit(name)}, 7); ${LIVE(account.user)}`,
   );
   for (const jurisdiction of jurisdictions) {
     licenceNumber += 1;
@@ -3540,7 +3561,7 @@ function seedProduction() {
   const lawyer = newAccount("active", PROD_DB);
   prod.attorney = uid();
   prodSql(
-    `insert into public.attorney_profiles (id, user_id, profile_state, display_name) values ('${prod.attorney}', '${lawyer.user}', 'approved', 'Prod Synthetic');`,
+    `insert into public.attorney_profiles (id, user_id, profile_state, display_name) values ('${prod.attorney}', '${lawyer.user}', 'approved', 'Prod Synthetic'); ${LIVE(lawyer.user)}`,
   );
   prod.live = prodJurisdiction("LIVE", "live");
   prod.staged = prodJurisdiction("STAGED", "staged");

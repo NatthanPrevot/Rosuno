@@ -777,7 +777,7 @@ async function migrationChecks() {
   );
 
   await check(
-    "MIG-3 the functions' attributes and privileges: the validator (immutable) and the guard are security invoker and executable by no API role; the staff change is volatile, security definer with the pinned search_path and a 3-second lock timeout, executable by authenticated only; the public read is stable, security definer with the pinned search_path, executable by anon and authenticated only; the table is written by no API role",
+    "MIG-3 the functions' attributes and privileges: the validator (immutable) and the guard are security invoker and executable by no API role; the staff change is volatile, security definer with the pinned search_path and a 3-second lock timeout, executable by authenticated only; the public read is volatile (counted by the public read rate limit, DEV-001 pass 18g), security definer with the pinned search_path, executable by anon and authenticated only; the table is written by no API role",
     () => {
       const attributes = (signature) =>
         sql(
@@ -797,9 +797,11 @@ async function migrationChecks() {
         ),
         "v:true:search_path=pg_catalog, pg_temp;lock_timeout=3s",
       );
+      // DEV-001 (release 6 pass 18g, owner decision #57): the public read is
+      // volatile now that the public read rate limit counts it first.
       assert.equal(
         attributes("public_practice_area_presentations()"),
-        "s:true:search_path=pg_catalog, pg_temp",
+        "v:true:search_path=pg_catalog, pg_temp",
       );
       assert.equal(executors("practice_area_examples_valid(text[])"), "");
       assert.equal(executors("practice_area_presentations_guard()"), "");

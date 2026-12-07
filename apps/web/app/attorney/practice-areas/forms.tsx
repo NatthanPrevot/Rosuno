@@ -42,13 +42,14 @@ import {
   type Subcategory,
 } from "../../../src/application/practice-areas.ts";
 import {
+  ActionDestination,
   Alert,
-  Button,
   Choice,
   Cluster,
   FieldGroup,
   SelectField,
   Stack,
+  SubmitButton,
   TextAreaField,
   TextField,
 } from "../../../src/presentation/design-system.tsx";
@@ -65,6 +66,12 @@ import {
   announcingSubmission,
   SubmittedNotice,
 } from "../../../src/presentation/submitted-notice.tsx";
+import {
+  acknowledgmentLabelOf,
+  ConfiguredName,
+  TestMarker,
+} from "../../../src/presentation/test-configuration.tsx";
+import { DEVELOPMENT_TEST_POLICY } from "../../../src/presentation/development-test-policy.ts";
 import {
   detachDocument,
   openDocument,
@@ -108,7 +115,26 @@ function errorsOf(state: PracticeAreaActionState, field: string) {
   return state.status === "invalid" ? state.errors[field] : undefined;
 }
 
+// DEV-001 release 6 (pass 17a): a new draft's page, as the action answered
+// it, opens with the App Router.
 export function Outcome({
+  state,
+}: {
+  readonly state: PracticeAreaActionState;
+}) {
+  const destination =
+    "destination" in state && typeof state.destination === "string"
+      ? state.destination
+      : null;
+  return (
+    <>
+      <ActionDestination to={destination} />
+      <OutcomeMessage state={state} />
+    </>
+  );
+}
+
+function OutcomeMessage({
   state,
 }: {
   readonly state: PracticeAreaActionState;
@@ -263,11 +289,9 @@ function ChosenArea({
           Remove
         </button>
       </div>
-      {subcategories.length === 0 ? (
-        <p className="xs subtle">
-          No specializations are listed for this area.
-        </p>
-      ) : (
+      {/* DEV-001 release 6 pass 18e (RECONCILE 08-2): an area without
+          specializations shows none, with no note saying so. */}
+      {subcategories.length === 0 ? null : (
         <div className="fld">
           <span className="fl">
             Specializations{" "}
@@ -586,9 +610,8 @@ export function CatalogPicker({
           : "Each area is sent to Rosuno’s review on its own: approving one doesn’t approve another, and the areas you already have stay as they are."}
       </p>
       <Cluster>
-        <Button
+        <SubmitButton
           variant="primary"
-          type="submit"
           disabled={pending || chosen.length === 0}
         >
           {chosen.length === 0
@@ -596,7 +619,7 @@ export function CatalogPicker({
             : applicant
               ? `Add ${chosen.length === 1 ? "1 practice area" : `${chosen.length} practice areas`}`
               : `Request ${chosen.length === 1 ? "1 practice area" : `${chosen.length} practice areas`}`}
-        </Button>
+        </SubmitButton>
       </Cluster>
     </form>
   );
@@ -621,9 +644,9 @@ export function RequestSpecializationForm({
       <input type="hidden" name="practice_area" value={practiceAreaId} />
       <input type="hidden" name="subcategory" value={subcategory.id} />
       <Cluster>
-        <Button variant="secondary" type="submit" disabled={pending}>
+        <SubmitButton variant="secondary" disabled={pending}>
           Request
-        </Button>
+        </SubmitButton>
       </Cluster>
       <Outcome state={state} />
     </form>
@@ -647,9 +670,9 @@ export function SpecializationToggle({
       <input type="hidden" name="selected" value={selected ? "no" : "yes"} />
       <Cluster>
         <span className="sm">{subcategory.name}</span>
-        <Button variant="secondary" type="submit" disabled={pending}>
+        <SubmitButton variant="secondary" disabled={pending}>
           {selected ? "Remove" : "Add"}
-        </Button>
+        </SubmitButton>
       </Cluster>
       <Outcome state={state} />
     </form>
@@ -669,6 +692,8 @@ export function RequestDetailsForm({
   idPrefix = "pa",
   fields = "all",
   autosave = false,
+  testEnvironment = false,
+  submit = true,
 }: {
   // DEV-001 release 4: several of these forms can share a page (one per
   // practice area), each with its own field ids.
@@ -692,6 +717,13 @@ export function RequestDetailsForm({
   readonly fields?: "all" | "specializations" | "requirements";
   // DEV-001 pass 16b: saved when the applicant leaves the section.
   readonly autosave?: boolean;
+  // DEV-001 release 6 (pass 18a): Staging or development (test configuration
+  // is marked as such; a placeholder acknowledgment is a marked test
+  // acknowledgment there and "Not available yet" in Production).
+  readonly testEnvironment?: boolean;
+  // DEV-001 release 6 (pass 18a): false in the application's practice
+  // areas, where the section's Continue saves (no Save of its own).
+  readonly submit?: boolean;
 }) {
   const [state, formAction, pending] = useForm(saveRequest);
   const form = useRef<HTMLFormElement>(null);
@@ -773,6 +805,19 @@ export function RequestDetailsForm({
       <Stack>
         <Outcome state={shown} />
         <input type="hidden" name="request" value={request} />
+        {/* DEV-001 release 6 (pass 18e; owner decision #53): on Staging or
+            in development what configuration asks for comes from test
+            configuration, never a regulatory requirement (attorneys can't
+            read which policy version applies; Production never shows it). */}
+        {testEnvironment &&
+        showRequirements &&
+        (statementRequired ||
+          questions.length > 0 ||
+          acknowledgments.length > 0) ? (
+          <p className="xs rz-testnote" role="note">
+            <TestMarker>{DEVELOPMENT_TEST_POLICY}</TestMarker>
+          </p>
+        ) : null}
         {fields === "specializations" ? null : statementField}
         {showRequirements
           ? questions.map((question) => (
@@ -781,9 +826,16 @@ export function RequestDetailsForm({
                 id={`${idPrefix}-answer-${question.key}`}
                 name={`answer.${question.key}`}
                 label={
-                  question.required
-                    ? question.label
-                    : `${question.label} (optional)`
+                  <>
+                    <ConfiguredName
+                      name={
+                        question.required
+                          ? question.label
+                          : `${question.label} (optional)`
+                      }
+                      testEnvironment={testEnvironment}
+                    />
+                  </>
                 }
                 hint={question.help ?? undefined}
                 rows={3}
@@ -838,16 +890,34 @@ export function RequestDetailsForm({
             id={`${idPrefix}-acknowledgments`}
             legend="Acknowledgments"
           >
-            {acknowledgments.map((a) => (
-              <Choice
-                key={a.key}
-                type="checkbox"
-                name={`ack.${a.key}`}
-                value="yes"
-                defaultChecked={acknowledged.includes(a.key)}
-                label={a.text}
-              />
-            ))}
+            {acknowledgments.map((a) => {
+              // DEV-001 release 6 (pass 18a): an unresolved placeholder is
+              // never presented as meaningful consent.
+              const label = acknowledgmentLabelOf(a.text, testEnvironment);
+              return label === null ? (
+                <p key={a.key} className="xs rz-pas__blocked" role="note">
+                  Not available yet: this acknowledgment&apos;s wording
+                  isn&apos;t final, so it can&apos;t be confirmed.
+                </p>
+              ) : (
+                <Choice
+                  key={a.key}
+                  type="checkbox"
+                  name={`ack.${a.key}`}
+                  value="yes"
+                  defaultChecked={acknowledged.includes(a.key)}
+                  label={
+                    label === a.text ? (
+                      label
+                    ) : (
+                      <>
+                        {label} <TestMarker>Staging test</TestMarker>
+                      </>
+                    )
+                  }
+                />
+              );
+            })}
           </FieldGroup>
         ) : (
           acknowledgments
@@ -861,15 +931,16 @@ export function RequestDetailsForm({
               />
             ))
         )}
-        <Cluster>
-          <Button
-            variant={fields === "all" ? "primary" : "secondary"}
-            type="submit"
-            disabled={pending}
-          >
-            Save
-          </Button>
-        </Cluster>
+        {submit ? (
+          <Cluster>
+            <SubmitButton
+              variant={fields === "all" ? "primary" : "secondary"}
+              disabled={pending}
+            >
+              Save
+            </SubmitButton>
+          </Cluster>
+        ) : null}
       </Stack>
     </form>
   );
@@ -891,9 +962,9 @@ export function SubmitRequestForm({
         <Outcome state={state} />
         <input type="hidden" name="request" value={request} />
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             {resubmit ? "Update and resubmit" : "Submit for review"}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -908,9 +979,9 @@ export function WithdrawRequestForm({ request }: { readonly request: string }) {
         <Outcome state={state} />
         <input type="hidden" name="request" value={request} />
         <Cluster>
-          <Button variant="tertiary" type="submit" disabled={pending}>
+          <SubmitButton variant="tertiary" disabled={pending}>
             Withdraw this request
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -938,9 +1009,9 @@ export function DocumentUploadForm({ request }: { readonly request: string }) {
           errors={errorsOf(state, "document")}
         />
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             Upload document
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -962,9 +1033,9 @@ export function DocumentDetachForm({
         <input type="hidden" name="request" value={request} />
         <input type="hidden" name="resource" value={resource} />
         <Cluster>
-          <Button variant="tertiary" type="submit" disabled={pending}>
+          <SubmitButton variant="tertiary" disabled={pending}>
             Remove from request
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -990,9 +1061,9 @@ export function DocumentOpenForm({ resource }: { readonly resource: string }) {
           </Cluster>
         ) : (
           <Cluster>
-            <Button variant="tertiary" type="submit" disabled={pending}>
+            <SubmitButton variant="tertiary" disabled={pending}>
               Open
-            </Button>
+            </SubmitButton>
           </Cluster>
         )}
       </Stack>

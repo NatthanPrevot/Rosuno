@@ -31,6 +31,7 @@ import {
   intakeContinuationQuery,
   selectionPath,
 } from "../src/application/sign-in-continuation.ts";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -80,6 +81,13 @@ function harness({
           duration_minutes: 30,
           listed_price_minor: 5000,
           currency_code: currency,
+        },
+      ],
+      // DEV-001 release 6 (pass 17b2) re-pin: the card read's focus column.
+      focus: [
+        {
+          practice_area: "Synthetic Housing",
+          specializations: ["Synthetic deposits", "Synthetic repairs"],
         },
       ],
     })),
@@ -215,27 +223,69 @@ test("DFL-2. each listed attorney's card facts come from one batched read, read 
         currency: "USD",
       },
     ],
+    // DEV-001 release 6 (pass 17b2) re-pin: the focus, read strictly.
+    focus: [
+      {
+        practiceArea: "Synthetic Housing",
+        specializations: ["Synthetic deposits", "Synthetic repairs"],
+      },
+    ],
   });
+  // DEV-001 release 6 (pass 17b2) re-pin: every broken answer below also
+  // carries the focus column, so each is broken for its own reason; and a
+  // missing focus column or a malformed focus breaks the answer too.
   for (const details of [
     null,
-    () => [{ attorney_id: id(999), next_window_start: null, offers: [] }],
+    () => [
+      { attorney_id: id(999), next_window_start: null, offers: [], focus: [] },
+    ],
     (ids) =>
       ids.map((a) => ({
         attorney_id: a,
         next_window_start: "soon",
         offers: [],
+        focus: [],
       })),
     (ids) =>
       ids.map((a) => ({
         attorney_id: a,
         next_window_start: null,
         offers: [{ modality: VIDEO }],
+        focus: [],
       })),
     (ids) =>
       [...ids, ids[0]].map((a) => ({
         attorney_id: a,
         next_window_start: null,
         offers: [],
+        focus: [],
+      })),
+    (ids) =>
+      ids.map((a) => ({
+        attorney_id: a,
+        next_window_start: null,
+        offers: [],
+      })),
+    (ids) =>
+      ids.map((a) => ({
+        attorney_id: a,
+        next_window_start: null,
+        offers: [],
+        focus: [{ practice_area: "Synthetic Housing" }],
+      })),
+    (ids) =>
+      ids.map((a) => ({
+        attorney_id: a,
+        next_window_start: null,
+        offers: [],
+        focus: [{ practice_area: " ", specializations: [] }],
+      })),
+    (ids) =>
+      ids.map((a) => ({
+        attorney_id: a,
+        next_window_start: null,
+        offers: [],
+        focus: [{ practice_area: "Synthetic Housing", specializations: [""] }],
       })),
   ]) {
     const broken = await resolveDirectory(
@@ -321,7 +371,7 @@ test("DFL-4. the selection, its sign-in continuation and the intake continuation
 });
 
 test("DFL-5. the select form and the start form post the refinements; the page's chips remove one filter each and Clear all keeps the jurisdiction; the order is named, never chosen", () => {
-  const select = codeOf(read("app/find-an-attorney/select/forms.tsx"));
+  const select = codeOf(read("app/(public)/find-an-attorney/select/forms.tsx"));
   for (const name of ["modality", "duration", "max_price"]) {
     assert.match(
       select,
@@ -335,7 +385,7 @@ test("DFL-5. the select form and the start form post the refinements; the page's
   for (const name of ["modality", "duration", "max_price"]) {
     assert.match(start, new RegExp(`name="${name}"`), name);
   }
-  const page = codeOf(read("app/find-an-attorney/page.tsx"));
+  const page = codeOf(read("app/(public)/find-an-attorney/page.tsx"));
   assert.match(page, /aria-label=\{`Remove \$\{chip\.label\}`\}/);
   assert.match(
     page,
@@ -350,12 +400,14 @@ test("DFL-5. the select form and the start form post the refinements; the page's
   );
   assert.doesNotMatch(page, /\bsort\b|searchParams\.\w*sort/);
   for (const file of [
-    "app/find-an-attorney/page.tsx",
+    "app/(public)/find-an-attorney/page.tsx",
     "src/presentation/directory-filters.tsx",
     "src/presentation/attorney-card.tsx",
   ]) {
+    // DEV-001 release 6 (pass 17b) re-pin: and LocalTime's "slot" and
+    // "slot-short" styles.
     assert.doesNotMatch(
-      codeOf(read(file)).replace(/style="day-time"/g, ""),
+      codeOf(read(file)).replace(/style="(?:day-time|slot|slot-short)"/g, ""),
       /\bstyle=|dangerouslySetInnerHTML|localStorage|sessionStorage|\bfetch\(|setTimeout|setInterval/,
       file,
     );
@@ -371,6 +423,9 @@ test("DFL-5. the select form and the start form post the refinements; the page's
 
 const directory = mkdtempSync(join(tmpdir(), "rosuno-dev-001-directory-"));
 after(() => rmSync(directory, { recursive: true, force: true }));
+// DEV-001 release 6 (pass 17a): the interface's first-party link, linked to
+// the stand-ins of next/link and next/navigation (./app-link-fixture.mjs).
+const appLink = writeAppLink(directory);
 const jsxRuntime = import.meta.resolve("react/jsx-runtime");
 const react = import.meta.resolve("react");
 const loaded = new Map();
@@ -401,6 +456,11 @@ async function load(path) {
         return `${keyword}"${react}"`;
       }
       const target = new URL(specifier, new URL(path, appRoot));
+      if (
+        target.href === new URL("src/presentation/app-link.tsx", appRoot).href
+      ) {
+        return `${keyword}"${appLink}"`;
+      }
       if (specifier.endsWith(".tsx")) {
         const relative = target.pathname.slice(appRoot.pathname.length);
         imports.push(relative);
@@ -419,7 +479,13 @@ async function load(path) {
   return module;
 }
 
-test("DFL-6. the card shows each offered type, each offer's length and listed price as facts (not controls), and the next opening", async () => {
+// DEV-001 release 6 (pass 17b) re-pin (the owner's directive: the reference
+// card, AttorneyCard.dc.html; owner decision: one chip per length, the type
+// chosen separately): the lengths are the reference's radio group (one chip
+// per length of the jurisdiction, "$90", "from $X" across types, "Not
+// offered"), and the actions open the profile's booking panel, never the
+// selection page; booking readiness decides the state.
+test("DFL-6. the card shows each offered type, one length chip per length as the reference's radio group with its listed price, the next opening, and actions that open the profile's booking panel", async () => {
   const card = await load("src/presentation/attorney-card.tsx");
   const details = {
     nextWindowStart: "2026-12-01T15:00:00.000Z",
@@ -436,23 +502,33 @@ test("DFL-6. the card shows each offered type, each offer's length and listed pr
         listedPriceMinor: 5000,
         currency: "USD",
       },
+      {
+        modality: VIDEO,
+        durationMinutes: 60,
+        listedPriceMinor: 11000,
+        currency: "USD",
+      },
     ],
   };
   assert.deepEqual(card.offeredModalities(details), [AUDIO, VIDEO]);
-  const plainSpaces = (chips) =>
-    chips.map((chip) => ({ ...chip, price: chip.price.replace(/\s/g, " ") }));
-  assert.deepEqual(plainSpaces(card.lengthChips(details)), [
-    {
-      key: `${AUDIO}|60`,
-      label: "60 min · Synthetic audio",
-      price: "USD 120.00",
-    },
-    {
-      key: `${VIDEO}|30`,
-      label: "30 min · Synthetic video",
-      price: "USD 50.00",
-    },
+  assert.deepEqual(card.cardLengthsOf(details, [30, 60, 90]), [
+    { minutes: 30, value: "$50", off: false },
+    { minutes: 60, value: "from $110", off: false },
+    { minutes: 90, value: "Not offered", off: true },
   ]);
+  assert.equal(card.cardStatusOf({ availableNow: false }, details), "schedule");
+  assert.equal(card.cardStatusOf({ availableNow: true }, details), "now");
+  assert.equal(
+    card.cardStatusOf({ availableNow: true }, { ...details, offers: [] }),
+    "off",
+  );
+  assert.equal(
+    card.cardStatusOf(
+      { availableNow: false },
+      { ...details, nextWindowStart: null },
+    ),
+    "off",
+  );
   const html = renderToStaticMarkup(
     createElement(card.AttorneyCard, {
       entry: {
@@ -465,21 +541,29 @@ test("DFL-6. the card shows each offered type, each offer's length and listed pr
         scheduledAvailability: true,
       },
       jurisdictionName: "Synthetic",
-      profileHref: `/attorneys/${ATTORNEY}`,
-      talkNowHref: null,
-      scheduleHref: `/find-an-attorney/select?attorney=${ATTORNEY}`,
+      profileHref: `/attorneys/${ATTORNEY}?jurisdiction=${J}`,
       details,
+      lengths: [30, 60, 90],
     }),
   );
   assert.match(html, /Next opening<span class="t">/);
   assert.match(
     html,
-    /<ul class="dur rz-dur" aria-label="Offered lengths and listed prices">/,
+    /<div class="dur" role="radiogroup" aria-label="Consultation length for Synthetic Attorney">/,
   );
-  assert.equal(html.match(/<li class="dopt rz-dopt">/g).length, 2);
-  assert.doesNotMatch(html, /role="radio"|<button/);
+  assert.equal(html.match(/role="radio"/g).length, 3);
+  assert.equal(html.match(/class="dopt off"/g).length, 1);
   assert.match(html, /Synthetic audio/);
-  // Without facts: no chips and the plain scheduled status.
+  assert.match(html, /Licensed in Synthetic/);
+  assert.match(
+    html,
+    new RegExp(
+      `href="/attorneys/${ATTORNEY}\\?jurisdiction=${J}&amp;book=scheduled"`,
+    ),
+  );
+  assert.doesNotMatch(html, /find-an-attorney\/select|book=instant/);
+  assert.match(html, /<div class="acts">/);
+  // Without facts: no chips, nothing bookable, View profile alone.
   const plain = renderToStaticMarkup(
     createElement(card.AttorneyCard, {
       entry: {
@@ -493,12 +577,11 @@ test("DFL-6. the card shows each offered type, each offer's length and listed pr
       },
       jurisdictionName: "Synthetic",
       profileHref: `/attorneys/${ATTORNEY}`,
-      talkNowHref: null,
-      scheduleHref: null,
     }),
   );
-  assert.doesNotMatch(plain, /rz-dur|Next opening/);
-  assert.match(plain, /Scheduled availability/);
+  assert.doesNotMatch(plain, /class="dur"|Next opening|book=/);
+  assert.match(plain, /Not taking bookings right now/);
+  assert.match(plain, /<div class="acts one">/);
 });
 
 test("DFL-7. the filter bar is one GET form of radios: availability segments, the practice area, the jurisdiction (no Any) and only the configured refinement menus", async () => {
@@ -525,7 +608,10 @@ test("DFL-7. the filter bar is one GET form of radios: availability segments, th
     createElement(module.DirectoryFilters, props),
   );
   assert.equal(html.match(/<form\b/g).length, 1);
-  assert.match(html, /<form action="\/find-an-attorney" method="get">/);
+  // DEV-001 release 6 (pass 17a) re-pin: the shared GET form (next/form)
+  // sends no method attribute (GET, the HTML default), and no other.
+  assert.match(html, /<form action="\/find-an-attorney">/);
+  assert.doesNotMatch(html, /\smethod=/);
   assert.deepEqual(
     [...new Set([...html.matchAll(/\sname="([^"]+)"/g)].map((m) => m[1]))],
     [

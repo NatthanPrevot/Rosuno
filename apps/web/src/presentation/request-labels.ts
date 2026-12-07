@@ -17,8 +17,10 @@ import type {
   RequestActionState,
   RequestPath,
   RequestState,
+  ReviewNotice,
   WithdrawActionState,
 } from "../application/consultation-request.ts";
+import type { BookingMatterState } from "../application/booking-matter.ts";
 import type { Tone } from "./design-system.tsx";
 
 export const REQUEST_STATE_LABELS: Readonly<
@@ -62,6 +64,54 @@ export function moneyText(minor: number, currency: string): string {
   return format.format(minor / 10 ** digits);
 }
 
+// DEV-001 release 6 (pass 17b; the reference's "$90"): a listed price as the
+// directory card, the profile and its booking panel show it: the currency's
+// own narrow symbol, and whole units without decimals when the amount has no
+// fraction ("$90", "$92.50"). Exact amounts with their currency code
+// (moneyText) stay on the Review, the payment and the receipts. The amount is
+// the database's own; nothing here rounds it.
+export function listPriceText(minor: number, currency: string): string {
+  const exact = new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency,
+    currencyDisplay: "narrowSymbol",
+  });
+  const digits = exact.resolvedOptions().maximumFractionDigits ?? 2;
+  const amount = minor / 10 ** digits;
+  if (Number.isInteger(amount)) {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+      currencyDisplay: "narrowSymbol",
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0,
+    }).format(amount);
+  }
+  return exact.format(amount);
+}
+
+// DEV-001 release 6 (pass 17b): one length's price over its types, as the
+// card and the panel show it: the price when every type costs the same, else
+// "from" the lowest (owner decision: one chip per length, the type chosen
+// separately). Null without a price.
+export function lengthPriceText(
+  prices: readonly { readonly minor: number; readonly currency: string }[],
+): string | null {
+  if (prices.length === 0) {
+    return null;
+  }
+  const lowest = prices.reduce((low, price) =>
+    price.minor < low.minor ? price : low,
+  );
+  const text = listPriceText(lowest.minor, lowest.currency);
+  return prices.every(
+    (price) =>
+      price.minor === lowest.minor && price.currency === lowest.currency,
+  )
+    ? text
+    : `from ${text}`;
+}
+
 export function utcText(timestamp: string): string {
   return `${new Date(timestamp).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
@@ -91,22 +141,40 @@ export function validityText(seconds: number): string {
   return minutes === 1 ? "1 minute" : `${minutes} minutes`;
 }
 
+// DEV-001 release 6 (pass 18b): a response window from the scheduling policy
+// (1 second to 30 days), in its largest exact unit.
+export function responseWindowText(seconds: number): string {
+  const unit = (count: number, name: string) =>
+    count === 1 ? `1 ${name}` : `${count} ${name}s`;
+  if (seconds % 86400 === 0) {
+    return unit(seconds / 86400, "day");
+  }
+  if (seconds % 3600 === 0) {
+    return unit(seconds / 3600, "hour");
+  }
+  if (seconds >= 60) {
+    return unit(Math.floor(seconds / 60), "minute");
+  }
+  return unit(seconds, "second");
+}
+
 export const REVIEW_NOTE =
-  "Choose how and for how long you want to meet. The price is calculated when you confirm and stays fixed for this request.";
+  "This is exactly what you chose. The price is calculated when you confirm and stays fixed for this request.";
 
 export const PRICING_NOT_AVAILABLE =
   "This attorney's consultation pricing is not yet available, so a request cannot be made.";
 
 export const CHOOSE_OPTION = "Choose a consultation option.";
 
-export const CHOOSE_TIME =
-  "Choose a start time. Times are in UTC; only open times are offered.";
+// DEV-001 release 6 (pass 17b): no "Times are in UTC" beside the viewer's
+// own zone label (the times are shown in the viewer's zone, which is named).
+export const CHOOSE_TIME = "Choose a date and time to continue.";
 
 export const NO_TIMES =
   "No open start time is offered for this option right now. Choose another option or try again later.";
 
 export const INVALID_CHOICE =
-  "The choice is not one of the options offered. Choose again from the list.";
+  "This choice is not one of the options offered now. Nothing was sent. Choose again.";
 
 export const NOT_REQUESTABLE =
   "A request cannot be made from this selection. The selection may already have an outcome, or its legal matter may no longer be open.";
@@ -243,8 +311,15 @@ export function requestMessage(state: RequestActionState): {
     case "slot-unavailable":
       return {
         tone: "warning",
-        title: "That time is no longer available",
-        body: "Nothing was requested. Choose another start time.",
+        title: "This time is no longer available",
+        body: "Nothing was sent. Your length and type are kept — choose another time.",
+      };
+    // DEV-001 release 6 (pass 17b; decision register row 39).
+    case "price-changed":
+      return {
+        tone: "warning",
+        title: "The price for this consultation changed",
+        body: "Nothing was sent. Review the new price and choose again.",
       };
     case "not-available":
       return {
@@ -376,6 +451,123 @@ export function withdrawMessage(state: WithdrawActionState): {
         tone: "error",
         title: "Something went wrong",
         body: "Your request could not be withdrawn right now. Please try again later.",
+      };
+  }
+}
+
+// DEV-001 release 6 (pass 17b): the notice of a choice that cannot be sent
+// as it is, in the reference's words; nothing is ever replaced.
+export function noticeText(notice: ReviewNotice): string {
+  switch (notice.kind) {
+    case "incomplete":
+      return "Choose a length, a type and, for a scheduled consultation, a date and time to continue. Nothing has been sent.";
+    case "invalid":
+      return INVALID_CHOICE;
+    case "option-unavailable":
+      return "This consultation option is no longer offered. Nothing has been sent. Choose another option.";
+    case "slot-unavailable":
+      return "This time is no longer available. Nothing has been sent. Your length and type are kept — choose another time.";
+    case "unverified":
+      return "This time could not be checked right now. Nothing has been sent. Please try again shortly.";
+    case "price-changed":
+      return `The price for this consultation changed from ${listPriceText(notice.from.minor, notice.from.currency)} to ${listPriceText(notice.to.minor, notice.to.currency)}. Nothing has been sent. Review the new price and choose again.`;
+  }
+}
+
+// DEV-001 release 6 (pass 18b): the legal matter answered inside the Review.
+export const BOOKING_MATTER_PREFILLED =
+  "The practice area and state are filled in from your booking. Change them if they don’t fit.";
+
+// Which answers the booking filled in, in words (only those it did fill).
+export function bookingMatterPrefilledText(
+  prefilled: readonly string[],
+): string | null {
+  const area = prefilled.includes("practice_area");
+  const place = prefilled.includes("jurisdictions");
+  return area && place
+    ? BOOKING_MATTER_PREFILLED
+    : area
+      ? "The practice area is filled in from your booking. Change it if it doesn’t fit."
+      : place
+        ? "The state is filled in from your booking. Change it if it doesn’t fit."
+        : null;
+}
+
+export const BOOKING_MATTER_INTRO =
+  "Answer a few questions about your legal matter. Your answers are saved as your legal matter, which you can review later under Legal matters.";
+
+export const BOOKING_MATTER_RESUMED =
+  "We kept the answers you started earlier. Check them and continue.";
+
+export function bookingMatterMessage(state: BookingMatterState): {
+  readonly tone: Tone;
+  readonly title: string;
+  readonly body: string;
+} | null {
+  switch (state.status) {
+    case "idle":
+    case "created":
+      return null;
+    case "invalid":
+      return {
+        tone: "error",
+        title: "Check your answers",
+        body: "Some answers are missing or could not be used. They are marked below.",
+      };
+    case "incomplete":
+      return {
+        tone: "error",
+        title: "Check your answers",
+        body: "Some required answers are missing. Answer every question that isn’t marked optional.",
+      };
+    case "rate-limited":
+      return {
+        tone: "warning",
+        title: "Please wait a moment",
+        body: "Too many legal matters were started or saved recently. Try again later.",
+      };
+    case "conflict":
+      return {
+        tone: "warning",
+        title: "Your legal matter changed",
+        body: "Your legal matter was changed somewhere else. The page now shows it as it is; check it and continue.",
+      };
+    case "attorney-not-available":
+      return {
+        tone: "warning",
+        title: "This attorney can’t be booked right now",
+        body: "Your legal matter is saved, but this attorney is not available for it now. Nothing has been sent.",
+      };
+    case "not-available":
+      return {
+        tone: "warning",
+        title: "Legal matters can’t be started right now",
+        body: "Nothing has been sent. Please try again later.",
+      };
+    case "sign-in-required":
+      return {
+        tone: "warning",
+        title: "Sign in again",
+        body: "Your session ended. Sign in again to continue.",
+      };
+    case "denied":
+      return {
+        tone: "error",
+        title: "Not available for this account",
+        body: "Requesting a consultation is available to signed-in client accounts.",
+      };
+    case "malformed":
+      return {
+        tone: "error",
+        title: "Choose again",
+        body: "Your booking choice could not be read. Go back to the attorney’s profile and choose again.",
+      };
+    case "outcome-unknown":
+    case "unavailable":
+      return {
+        tone: "error",
+        title: "Something went wrong",
+        body: "Your answers could not be saved right now. Nothing has been sent. Please try again.",
       };
   }
 }

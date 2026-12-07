@@ -16,6 +16,7 @@ import { useActionState } from "react";
 
 import { INITIAL_RECOVERY_REQUEST_STATE } from "../../../../src/application/account-recovery.ts";
 import { requestRecovery } from "../../../forgot-password/actions.ts";
+import { FormSubmit } from "../../../../src/presentation/app-link.tsx";
 
 export function SendResetLink({ email }: { readonly email: string }) {
   const [state, formAction, pending] = useActionState(
@@ -26,13 +27,9 @@ export function SendResetLink({ email }: { readonly email: string }) {
     <div className="stack l-g8">
       <form action={formAction}>
         <input type="hidden" name="email" value={email} />
-        <button
-          className="btn btn-line btn-sm"
-          type="submit"
-          disabled={pending}
-        >
+        <FormSubmit className="btn btn-line btn-sm" disabled={pending}>
           Send reset link
-        </button>
+        </FormSubmit>
       </form>
       {state.status === "submitted" ? (
         <p className="xs" role="status">

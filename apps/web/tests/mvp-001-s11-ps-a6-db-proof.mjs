@@ -70,6 +70,22 @@ import {
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
 
+// DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
+// 20261213010000): every synthetic account here has enrolled a second
+// factor, recorded once in users.mfa_enrolled_at (where the database already
+// has that column; under the recording flag its guard requires), so its
+// attorneys are listed and requested as before.
+const ENROLLED = (user) =>
+  `do $enrolled$ begin if exists (select 1 from pg_attribute where attrelid = 'public.users'::regclass and attname = 'mfa_enrolled_at' and not attisdropped) then perform set_config('rosuno.mfa_record', 'on', true); update public.users set mfa_enrolled_at = statement_timestamp() where id = '${user}'; end if; end $enrolled$;`;
+
+// DEV-001 release 6 (pass 18a, owner decision register row 38, migration
+// 20261214010000): every synthetic attorney profile here has gone live
+// (recorded right after the profile is, where the database already has the
+// activation state), so its listing turns on the facts each check sets, as
+// before.
+const LIVE = (user) =>
+  `do $live$ begin if to_regclass('public.attorney_marketplace_listings') is not null then insert into public.attorney_marketplace_listings (attorney_id, listing_state, changed_at) select p.id, 'live', statement_timestamp() from public.attorney_profiles as p where p.user_id = '${user}' on conflict (attorney_id) do nothing; end if; end $live$;`;
+
 const BIN = "/usr/lib/postgresql/16/bin";
 const PORT = 54351;
 const DB = "rosuno_s11_ps_a6_proof";
@@ -88,7 +104,8 @@ const REPOSITORY_ROOT = path.resolve(
 );
 const MIGRATIONS = path.join(REPOSITORY_ROOT, "supabase/migrations");
 // The last S11 migration before PS-A6.
-const S11_CORRECTIONS_LAST = "20261127180000_mvp_001_s11_review_corrections.sql";
+const S11_CORRECTIONS_LAST =
+  "20261127180000_mvp_001_s11_review_corrections.sql";
 // MVP-001 S11 PS-A6: the three migrations (registered as sequences 73 to 75).
 const PS_A6_MIGRATIONS = Object.freeze([
   "20261127190000_mvp_001_s11_break_glass.sql",
@@ -407,7 +424,6 @@ function migrationFiles() {
     .sort();
 }
 
-
 function applyMigrationsTo(db, files) {
   const notices = {};
   for (const file of files) {
@@ -457,10 +473,11 @@ function applyMigrations() {
   // in a consistent lifecycle state, and is a Program migration ref.
   const last = files.indexOf(S11_CORRECTIONS_LAST);
   assert.ok(last >= 0, "the S11 review corrections migration is present");
-  assertTailThenRegistered(files.slice(last + 1), [
-    ...PS_A6_MIGRATIONS,
-    ...S11_OFFERED_START_MIGRATIONS,
-  ], PS_A6_MIGRATIONS.at(-1));
+  assertTailThenRegistered(
+    files.slice(last + 1),
+    [...PS_A6_MIGRATIONS, ...S11_OFFERED_START_MIGRATIONS],
+    PS_A6_MIGRATIONS.at(-1),
+  );
   const workItems = JSON.parse(
     fs.readFileSync(
       path.join(REPOSITORY_ROOT, "governance/work-items/index.json"),
@@ -480,13 +497,15 @@ function applyMigrations() {
     assert.equal(row.sequence, 73 + index);
     assertRegisteredLifecycle(row);
     assert.deepEqual(row.depends_on, [
-      (index === 0 ? S11_CORRECTIONS_LAST : PS_A6_MIGRATIONS[index - 1]).replace(
-        /\.sql$/,
-        "",
-      ),
+      (index === 0
+        ? S11_CORRECTIONS_LAST
+        : PS_A6_MIGRATIONS[index - 1]
+      ).replace(/\.sql$/, ""),
     ]);
     assert.ok(
-      row.authority_refs.includes("PHYSICAL-SPECIFICATION-AMENDMENT-PS-A6-LOCKED"),
+      row.authority_refs.includes(
+        "PHYSICAL-SPECIFICATION-AMENDMENT-PS-A6-LOCKED",
+      ),
     );
     assert.ok(
       row.decision_refs.includes(
@@ -520,7 +539,13 @@ function applyMigrations() {
   report.migrations.sha256 = Object.fromEntries(
     PS_A6_MIGRATIONS.map((file) => {
       const bytes = fs.readFileSync(path.join(MIGRATIONS, file));
-      return [file, { bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }];
+      return [
+        file,
+        {
+          bytes: bytes.length,
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+        },
+      ];
     }),
   );
 }
@@ -702,7 +727,8 @@ function newAccount(accountState = "active", db = DB) {
   const user = uid();
   sql(
     `insert into auth.users (id) values ('${auth}');
-     insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', '${accountState}');`,
+     insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', '${accountState}');
+     ${ENROLLED(user)}`,
     db,
   );
   return { auth, user };
@@ -816,7 +842,7 @@ function attorney({ name, jurisdictions = [] }) {
   const account = newAccount();
   const profile = uid();
   sql(
-    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${account.user}', 'approved', ${lit(name)}, 7);`,
+    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${account.user}', 'approved', ${lit(name)}, 7); ${LIVE(account.user)}`,
   );
   for (const jurisdiction of jurisdictions) {
     licenceNumber += 1;
@@ -1426,7 +1452,6 @@ const clientView = (s) =>
 const attorneyView = (s, options = {}) =>
   oneRowAs(s.lawyer, ATTORNEY_VIEW_SQL(s.consultation), options);
 
-
 function readyConsultation(key) {
   const who = lawyer(key);
   const s = acceptedConsultation({ key, who });
@@ -1567,7 +1592,6 @@ function uploadDocument(account, consultation, options = {}) {
 }
 
 const clientOptions = Object.freeze({ aal: "aal1" });
-
 
 const deltaOf = (before, after) =>
   Object.fromEntries(
@@ -2561,7 +2585,13 @@ async function breakGlassChecks() {
           a.after.duration_seconds,
         ]),
         [
-          ["break_glass_grant.requested", requester.user, null, "requested", undefined],
+          [
+            "break_glass_grant.requested",
+            requester.user,
+            null,
+            "requested",
+            undefined,
+          ],
           [
             "break_glass_grant.approved",
             world.approverS.user,
@@ -2576,7 +2606,10 @@ async function breakGlassChecks() {
         mineBG(requester).map((r) => [r.break_glass_grant_id, r.state]),
         [[g, "active"]],
       );
-      return { refusals, duration_ms: ms(row.expires_at) - ms(row.approved_at) };
+      return {
+        refusals,
+        duration_ms: ms(row.expires_at) - ms(row.approved_at),
+      };
     },
   );
 
@@ -2610,7 +2643,10 @@ async function breakGlassChecks() {
         expired: "already_expired",
       });
       assert.equal(grantRow(requested).approved_at, null);
-      assert.equal(grantRow(requested).revoked_by_user_id, world.approverS.user);
+      assert.equal(
+        grantRow(requested).revoked_by_user_id,
+        world.approverS.user,
+      );
       assert.ok(grantRow(active).revoked_at !== null);
       assert.deepEqual(
         auditsFor("break_glass_grant", requested).map((a) => a.action),
@@ -2641,12 +2677,24 @@ async function breakGlassChecks() {
       assert.equal(approveBG(world.approverT, g, 2), "approved");
       assert.equal(stateNow(), "active");
       const rowActive = JSON.stringify(grantRow(g));
-      assert.ok(queueBG(world.approverT, "active").some((r) => r.break_glass_grant_id === g));
+      assert.ok(
+        queueBG(world.approverT, "active").some(
+          (r) => r.break_glass_grant_id === g,
+        ),
+      );
       await untilPast(grantRow(g).expires_at);
       assert.equal(stateNow(), "expired");
       assert.equal(JSON.stringify(grantRow(g)), rowActive);
-      assert.ok(queueBG(world.approver, "expired").some((r) => r.break_glass_grant_id === g));
-      assert.ok(!queueBG(world.approver, "active").some((r) => r.break_glass_grant_id === g));
+      assert.ok(
+        queueBG(world.approver, "expired").some(
+          (r) => r.break_glass_grant_id === g,
+        ),
+      );
+      assert.ok(
+        !queueBG(world.approver, "active").some(
+          (r) => r.break_glass_grant_id === g,
+        ),
+      );
       assert.deepEqual(
         mineBG(requester).map((r) => r.state),
         ["expired"],
@@ -2668,7 +2716,11 @@ async function breakGlassChecks() {
       const others = {
         plain: grantBG(world.plainStaff, g).length,
         aal1: grantBG(requester, g, AAL1).length,
-        client: rowsJson(c.client, `select row_to_json(x)::text from public.staff_break_glass_grant('${g}') x;`, AAL1).length,
+        client: rowsJson(
+          c.client,
+          `select row_to_json(x)::text from public.staff_break_glass_grant('${g}') x;`,
+          AAL1,
+        ).length,
         plain_mine: mineBG(world.plainStaff).length,
         plain_queue: queueBG(world.plainStaff, "expired").length,
         approver_aal1_queue: queueBG(world.approver, "expired", 0, AAL1).length,
@@ -2706,7 +2758,10 @@ async function breakGlassChecks() {
       );
       assert.equal(view.break_glass_grant_id, grant);
       assert.equal(view.consultation_id, c.consultation);
-      assert.equal(view.consultation_state, consultationRow(c.consultation).state);
+      assert.equal(
+        view.consultation_state,
+        consultationRow(c.consultation).state,
+      );
       const thread = messagesAs(c.client, c.consultation, AAL1);
       assert.deepEqual(
         view.messages.map((m) => [m.message_id, m.sender_role, m.body]),
@@ -2736,8 +2791,14 @@ async function breakGlassChecks() {
           .filter((a) => a.action === "break_glass.accessed")
           .map((a) => [a.actor_user_id, a.after]),
         [
-          [requester.user, { resource_type: "consultation", resource_id: c.consultation }],
-          [requester.user, { resource_type: "consultation", resource_id: c.consultation }],
+          [
+            requester.user,
+            { resource_type: "consultation", resource_id: c.consultation },
+          ],
+          [
+            requester.user,
+            { resource_type: "consultation", resource_id: c.consultation },
+          ],
         ],
       );
       const requested = requestBG(staffWith(), c.consultation);
@@ -2766,7 +2827,11 @@ async function breakGlassChecks() {
       const refused = {
         requested: accessBG(staffWith(), requested.grant).length,
         requested_own: accessBG(
-          { auth: sql(`select u.auth_user_id from public.users u where u.id = '${grantRow(requested.grant).requested_by_user_id}';`) },
+          {
+            auth: sql(
+              `select u.auth_user_id from public.users u where u.id = '${grantRow(requested.grant).requested_by_user_id}';`,
+            ),
+          },
           requested.grant,
         ).length,
         revoked: accessBG(revoked.requester, revoked.grant).length,
@@ -2785,7 +2850,11 @@ async function breakGlassChecks() {
           suspendedLater.grant,
         ).length,
         client: accessBG(c.client, grant, AAL1).length,
-        anon: as("anon", null, `select count(*) from public.staff_break_glass_consultation('${grant}');`),
+        anon: as(
+          "anon",
+          null,
+          `select count(*) from public.staff_break_glass_consultation('${grant}');`,
+        ),
       };
       assert.deepEqual(refused, {
         requested: 0,
@@ -2818,15 +2887,32 @@ async function breakGlassChecks() {
       const digest = businessDigest();
       const probes = {
         messages: messagesAs(requester, c.consultation).length,
-        documents: rowsJson(requester, `select row_to_json(x)::text from public.consultation_documents('${c.consultation}') x;`).length,
-        metadata: asStaff(requester, `select public.has_resource_metadata_access('${clientDoc}');`),
-        staff_consultation: rowsJson(requester, `select row_to_json(x)::text from public.staff_consultation('${c.consultation}') x;`).length,
-        capability: asStaff(requester, "select public.has_staff_capability('manage_consultation_operations', null, true);"),
-        send: sendAs(requester, c.consultation, "Synthetic break-glass write").outcome,
+        documents: rowsJson(
+          requester,
+          `select row_to_json(x)::text from public.consultation_documents('${c.consultation}') x;`,
+        ).length,
+        metadata: asStaff(
+          requester,
+          `select public.has_resource_metadata_access('${clientDoc}');`,
+        ),
+        staff_consultation: rowsJson(
+          requester,
+          `select row_to_json(x)::text from public.staff_consultation('${c.consultation}') x;`,
+        ).length,
+        capability: asStaff(
+          requester,
+          "select public.has_staff_capability('manage_consultation_operations', null, true);",
+        ),
+        send: sendAs(requester, c.consultation, "Synthetic break-glass write")
+          .outcome,
         upload: beginDocument(requester, c.consultation).outcome,
-        authorize: asStaff(requester, `select outcome from public.resource_authorize_access('${clientDoc}', 'document');`),
+        authorize: asStaff(
+          requester,
+          `select outcome from public.resource_authorize_access('${clientDoc}', 'document');`,
+        ),
         cancel: jsonAs(requester, CANCEL_SQL(c.consultation)).outcome ?? null,
-        other_consultation_messages: messagesAs(requester, t.consultation).length,
+        other_consultation_messages: messagesAs(requester, t.consultation)
+          .length,
       };
       assert.deepEqual(probes, {
         messages: 0,
@@ -2866,27 +2952,74 @@ async function breakGlassChecks() {
       const upd = (set) =>
         `update public.break_glass_grants set ${set} where id = '${g}';`;
       const outcomes = {
-        delete: refused(`delete from public.break_glass_grants where id = '${g}';`),
+        delete: refused(
+          `delete from public.break_glass_grants where id = '${g}';`,
+        ),
         truncate: refused("truncate public.break_glass_grants;"),
-        insert_approved: refused(ins({ approved_by_user_id: `'${world.approver.user}'`, approved_at: "now()", expires_at: "now() + interval '1 hour'" })),
-        insert_revoked: refused(ins({ revoked_by_user_id: `'${world.approver.user}'`, revoked_at: "now()" })),
+        insert_approved: refused(
+          ins({
+            approved_by_user_id: `'${world.approver.user}'`,
+            approved_at: "now()",
+            expires_at: "now() + interval '1 hour'",
+          }),
+        ),
+        insert_revoked: refused(
+          ins({
+            revoked_by_user_id: `'${world.approver.user}'`,
+            revoked_at: "now()",
+          }),
+        ),
         unknown_consultation: refused(ins({ resource_id: `'${uid()}'` })),
         other_type: refused(ins({ resource_type: "'intake'" })),
         blank_reason: refused(ins({ reason: "'   '" })),
         long_reason: refused(ins({ reason: `'${"x".repeat(2001)}'` })),
-        partial_approval: refused(upd(`approved_by_user_id = '${world.approver.user}', approved_at = now()`)),
-        self_approval: refused(upd(`approved_by_user_id = '${requester.user}', approved_at = now(), expires_at = now() + interval '1 hour'`)),
-        over_24h: refused(upd(`approved_by_user_id = '${world.approver.user}', approved_at = now(), expires_at = now() + interval '24 hours 1 second'`)),
-        not_after: refused(upd(`approved_by_user_id = '${world.approver.user}', approved_at = now(), expires_at = now()`)),
-        approved_before_request: refused(upd(`approved_by_user_id = '${world.approver.user}', approved_at = requested_at - interval '1 second', expires_at = requested_at + interval '1 hour'`)),
-        approved_in_future: refused(upd(`approved_by_user_id = '${world.approver.user}', approved_at = now() + interval '1 hour', expires_at = now() + interval '2 hours'`)),
+        partial_approval: refused(
+          upd(
+            `approved_by_user_id = '${world.approver.user}', approved_at = now()`,
+          ),
+        ),
+        self_approval: refused(
+          upd(
+            `approved_by_user_id = '${requester.user}', approved_at = now(), expires_at = now() + interval '1 hour'`,
+          ),
+        ),
+        over_24h: refused(
+          upd(
+            `approved_by_user_id = '${world.approver.user}', approved_at = now(), expires_at = now() + interval '24 hours 1 second'`,
+          ),
+        ),
+        not_after: refused(
+          upd(
+            `approved_by_user_id = '${world.approver.user}', approved_at = now(), expires_at = now()`,
+          ),
+        ),
+        approved_before_request: refused(
+          upd(
+            `approved_by_user_id = '${world.approver.user}', approved_at = requested_at - interval '1 second', expires_at = requested_at + interval '1 hour'`,
+          ),
+        ),
+        approved_in_future: refused(
+          upd(
+            `approved_by_user_id = '${world.approver.user}', approved_at = now() + interval '1 hour', expires_at = now() + interval '2 hours'`,
+          ),
+        ),
         partial_revocation: refused(upd(`revoked_at = now()`)),
-        revoked_before_request: refused(upd(`revoked_by_user_id = '${world.approver.user}', revoked_at = requested_at - interval '1 second'`)),
+        revoked_before_request: refused(
+          upd(
+            `revoked_by_user_id = '${world.approver.user}', revoked_at = requested_at - interval '1 second'`,
+          ),
+        ),
         reason_change: refused(upd("reason = 'Changed reason'")),
         resource_change: refused(upd(`resource_id = '${t.consultation}'`)),
-        requester_change: refused(upd(`requested_by_user_id = '${world.approver.user}'`)),
-        requested_at_change: refused(upd("requested_at = requested_at - interval '1 second'")),
-        created_at_change: refused(upd("created_at = created_at - interval '1 second'")),
+        requester_change: refused(
+          upd(`requested_by_user_id = '${world.approver.user}'`),
+        ),
+        requested_at_change: refused(
+          upd("requested_at = requested_at - interval '1 second'"),
+        ),
+        created_at_change: refused(
+          upd("created_at = created_at - interval '1 second'"),
+        ),
       };
       // A refused request (revoked without an approval) is never approved.
       const refusedGrant = requestBG(staffWith(), c.consultation).grant;
@@ -2899,13 +3032,35 @@ async function breakGlassChecks() {
       // The owner may record an approval once (exactly 24 hours is the bound)
       // and a revocation once; neither changes again.
       acceptedThenRolledBack(ins());
-      acceptedThenRolledBack(upd(`approved_by_user_id = '${world.approver.user}', approved_at = now(), expires_at = now() + interval '24 hours'`));
-      sql(upd(`approved_by_user_id = '${world.approver.user}', approved_at = now(), expires_at = now() + interval '1 hour'`));
-      outcomes.approve_twice = refused(upd("expires_at = expires_at + interval '1 minute'"));
-      outcomes.unapprove = refused(upd("approved_by_user_id = null, approved_at = null, expires_at = null"));
-      sql(upd(`revoked_by_user_id = '${world.approver.user}', revoked_at = now()`));
-      outcomes.revoke_twice = refused(upd("revoked_at = revoked_at + interval '1 second'"));
-      outcomes.unrevoke = refused(upd("revoked_by_user_id = null, revoked_at = null"));
+      acceptedThenRolledBack(
+        upd(
+          `approved_by_user_id = '${world.approver.user}', approved_at = now(), expires_at = now() + interval '24 hours'`,
+        ),
+      );
+      sql(
+        upd(
+          `approved_by_user_id = '${world.approver.user}', approved_at = now(), expires_at = now() + interval '1 hour'`,
+        ),
+      );
+      outcomes.approve_twice = refused(
+        upd("expires_at = expires_at + interval '1 minute'"),
+      );
+      outcomes.unapprove = refused(
+        upd(
+          "approved_by_user_id = null, approved_at = null, expires_at = null",
+        ),
+      );
+      sql(
+        upd(
+          `revoked_by_user_id = '${world.approver.user}', revoked_at = now()`,
+        ),
+      );
+      outcomes.revoke_twice = refused(
+        upd("revoked_at = revoked_at + interval '1 second'"),
+      );
+      outcomes.unrevoke = refused(
+        upd("revoked_by_user_id = null, revoked_at = null"),
+      );
       assert.deepEqual(outcomes, {
         delete: "55000",
         truncate: "55000",
@@ -2954,8 +3109,26 @@ async function dataRequestChecks() {
       assert.equal(first.outcome, "submitted");
       const row = drRow(first.id);
       assert.deepEqual(
-        [row.requester_user_id, row.request_type, row.state, row.details, row.assigned_to_user_id, row.decided_by_user_id, row.decided_at, row.outcome_code],
-        [client.user, "correction", "submitted", details, null, null, null, null],
+        [
+          row.requester_user_id,
+          row.request_type,
+          row.state,
+          row.details,
+          row.assigned_to_user_id,
+          row.decided_by_user_id,
+          row.decided_at,
+          row.outcome_code,
+        ],
+        [
+          client.user,
+          "correction",
+          "submitted",
+          details,
+          null,
+          null,
+          null,
+          null,
+        ],
       );
       assert.deepEqual(submitDR(client, "correction", "again"), {
         outcome: "already_open",
@@ -2987,7 +3160,9 @@ async function dataRequestChecks() {
       assert.equal(withdrawDR(client, empty.id), "withdrawn");
       assert.equal(submitDR(client, "access").outcome, "submitted");
       const suspended = newClient();
-      sql(`update public.users set account_state = 'suspended' where id = '${suspended.user}';`);
+      sql(
+        `update public.users set account_state = 'suspended' where id = '${suspended.user}';`,
+      );
       const lawyerOnly = lawyer("S");
       const outcomes = {
         max: submitDR(newClient(), "export", "x".repeat(20000)).outcome,
@@ -2997,8 +3172,17 @@ async function dataRequestChecks() {
         attorney: submitDR(lawyerOnly, "access", null, {}).outcome,
         staff: submitDR(world.dataStaff, "access", null, {}).outcome,
         suspended: submitDR(suspended, "access").outcome,
-        no_user: as("authenticated", uid(), "select outcome from public.client_submit_data_request('access', null);", AAL1),
-        anon: as("anon", null, "select outcome from public.client_submit_data_request('access', null);"),
+        no_user: as(
+          "authenticated",
+          uid(),
+          "select outcome from public.client_submit_data_request('access', null);",
+          AAL1,
+        ),
+        anon: as(
+          "anon",
+          null,
+          "select outcome from public.client_submit_data_request('access', null);",
+        ),
       };
       assert.deepEqual(outcomes, {
         max: "submitted",
@@ -3015,7 +3199,7 @@ async function dataRequestChecks() {
       // Profile on one User): admitted at aal2 only, as complaint_cases_mine.
       const dualAttorney = newClient();
       sql(
-        `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${uid()}', '${dualAttorney.user}', 'approved', 'Synthetic Dual Attorney', 7);`,
+        `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${uid()}', '${dualAttorney.user}', 'approved', 'Synthetic Dual Attorney', 7); ${LIVE(dualAttorney.user)}`,
       );
       const dualStaff = newClient();
       sql(
@@ -3026,7 +3210,9 @@ async function dataRequestChecks() {
         ["attorney", dualAttorney],
         ["staff", dualStaff],
       ]) {
-        const requests = Number(sql("select count(*) from public.data_requests;"));
+        const requests = Number(
+          sql("select count(*) from public.data_requests;"),
+        );
         dual[`${key}_aal1_submit`] = submitDR(account, "access").outcome;
         assert.equal(
           Number(sql("select count(*) from public.data_requests;")),
@@ -3091,10 +3277,22 @@ async function dataRequestChecks() {
       assert.equal(drRow(otherRequest).state, "submitted");
       assert.equal(drRow(decided).state, "decided");
       assert.deepEqual(
-        auditsFor("data_request", submitted).map((a) => [a.action, a.before, a.after]),
+        auditsFor("data_request", submitted).map((a) => [
+          a.action,
+          a.before,
+          a.after,
+        ]),
         [
-          ["data_request.submitted", null, { request_type: "access", state: "submitted" }],
-          ["data_request.withdrawn", { state: "submitted" }, { request_type: "access", state: "withdrawn" }],
+          [
+            "data_request.submitted",
+            null,
+            { request_type: "access", state: "submitted" },
+          ],
+          [
+            "data_request.withdrawn",
+            { state: "submitted" },
+            { request_type: "access", state: "withdrawn" },
+          ],
         ],
       );
       const mine = myDR(client);
@@ -3110,7 +3308,10 @@ async function dataRequestChecks() {
         keysOf(mine[0]),
         "data_request_id,decided_at,details,outcome_code,request_type,state,submitted_at,updated_at",
       );
-      assert.deepEqual(myDR(other).map((r) => r.data_request_id), [otherRequest]);
+      assert.deepEqual(
+        myDR(other).map((r) => r.data_request_id),
+        [otherRequest],
+      );
       assert.equal(myDR(world.dataStaff, {}).length, 0);
       return outcomes;
     },
@@ -3134,7 +3335,13 @@ async function dataRequestChecks() {
         "assigned,assigned_to_me,data_request_id,decided_at,details,legal_hold_applies,outcome_code,request_type,requester_account_state,requester_user_id,state,submitted_at,updated_at",
       );
       assert.deepEqual(
-        [one[0].details, one[0].requester_user_id, one[0].requester_account_state, one[0].legal_hold_applies, one[0].assigned],
+        [
+          one[0].details,
+          one[0].requester_user_id,
+          one[0].requester_account_state,
+          one[0].legal_hold_applies,
+          one[0].assigned,
+        ],
         ["Synthetic deletion details", client.user, "active", false, false],
       );
       const nothing = {
@@ -3204,17 +3411,51 @@ async function dataRequestChecks() {
       assert.deepEqual(changed.sort(), ["audit_events", "data_requests"]);
       const row = drRow(id);
       assert.deepEqual(
-        [row.state, row.outcome_code, row.decided_by_user_id, row.decided_at !== null],
+        [
+          row.state,
+          row.outcome_code,
+          row.decided_by_user_id,
+          row.decided_at !== null,
+        ],
         ["decided", "allowed", world.dataStaff.user, true],
       );
-      assert.equal(sql(`select account_state from public.users where id = '${client.user}';`), "active");
+      assert.equal(
+        sql(
+          `select account_state from public.users where id = '${client.user}';`,
+        ),
+        "active",
+      );
       assert.deepEqual(
-        auditsFor("data_request", id).map((a) => [a.action, a.actor_user_id, a.after]),
+        auditsFor("data_request", id).map((a) => [
+          a.action,
+          a.actor_user_id,
+          a.after,
+        ]),
         [
-          ["data_request.submitted", client.user, { request_type: "export", state: "submitted" }],
-          ["data_request.assigned", world.dataStaff.user, { request_type: "export", state: "in_review", assigned: true }],
-          ["data_request.assigned", world.dataStaff2.user, { request_type: "export", state: "in_review", assigned: true }],
-          ["data_request.decided", world.dataStaff.user, { request_type: "export", state: "decided", outcome_code: "allowed" }],
+          [
+            "data_request.submitted",
+            client.user,
+            { request_type: "export", state: "submitted" },
+          ],
+          [
+            "data_request.assigned",
+            world.dataStaff.user,
+            { request_type: "export", state: "in_review", assigned: true },
+          ],
+          [
+            "data_request.assigned",
+            world.dataStaff2.user,
+            { request_type: "export", state: "in_review", assigned: true },
+          ],
+          [
+            "data_request.decided",
+            world.dataStaff.user,
+            {
+              request_type: "export",
+              state: "decided",
+              outcome_code: "allowed",
+            },
+          ],
         ],
       );
       return outcomes;
@@ -3225,10 +3466,20 @@ async function dataRequestChecks() {
     "DR-5 (PS-A6 section 3 rule 5; PM row 48) with an unreleased Legal Hold on the requester's User, Intake, Consultation, owned resource or Complaint Case (the five S11 scope types: user, intake, consultation, resource, complaint_case), recording a deletion request as allowed answers legal_hold and nothing changes; another outcome is recorded; another type may be allowed under the hold; once the hold is released the deletion can be allowed; the guard refuses the same update by the database owner; the rule also covers what the house resource coverage covers (a user hold on the Consultation's counterparty, for a client and, mirrored, for a dual-role attorney), a hold on the attorney's document in the client's Consultation, and a case the attorney opened about the Consultation or about the client's Referral only; for every fixture resource of the requester the rule agrees with resource_under_legal_hold (a held resource means the rule applies; after release neither does)",
     () => {
       const results = {};
-      for (const scope of ["user", "intake", "consultation", "resource", "complaint_case"]) {
+      for (const scope of [
+        "user",
+        "intake",
+        "consultation",
+        "resource",
+        "complaint_case",
+      ]) {
         const s = readyConsultation("S");
         const doc = uploadDocument(s.client, s.consultation, AAL1);
-        const kase = openComplaint(s.client, { consultation: s.consultation }, AAL1).id;
+        const kase = openComplaint(
+          s.client,
+          { consultation: s.consultation },
+          AAL1,
+        ).id;
         const scopeId = {
           user: s.client.user,
           intake: s.client.intake,
@@ -3241,7 +3492,11 @@ async function dataRequestChecks() {
         assert.equal(agreement(s.client.user).rule, true, scope);
         const deletion = inReview(s.client, "deletion");
         const access = inReview(s.client, "access");
-        assert.equal(oneDR(world.dataStaff, deletion)[0].legal_hold_applies, true, scope);
+        assert.equal(
+          oneDR(world.dataStaff, deletion)[0].legal_hold_applies,
+          true,
+          scope,
+        );
         const before = JSON.stringify(drRow(deletion));
         const refusedDecision = decideDR(world.dataStaff, deletion, "allowed");
         assert.equal(JSON.stringify(drRow(deletion)), before);
@@ -3250,9 +3505,18 @@ async function dataRequestChecks() {
         );
         const accessAllowed = decideDR(world.dataStaff, access, "allowed");
         assert.equal(releaseHold(world.holds, hold), "released");
-        assert.equal(oneDR(world.dataStaff, deletion)[0].legal_hold_applies, false, scope);
+        assert.equal(
+          oneDR(world.dataStaff, deletion)[0].legal_hold_applies,
+          false,
+          scope,
+        );
         const afterRelease = decideDR(world.dataStaff, deletion, "allowed");
-        results[scope] = { refusedDecision, owner, accessAllowed, afterRelease };
+        results[scope] = {
+          refusedDecision,
+          owner,
+          accessAllowed,
+          afterRelease,
+        };
       }
       // Another outcome is recorded under a hold.
       const s = newClient();
@@ -3268,8 +3532,17 @@ async function dataRequestChecks() {
       );
       const h2 = placeHold(world.holds, "consultation", d.consultation).hold;
       // A dual-role requester is admitted at aal2 only (DB-4 admission).
-      const attorneyDeletion = inReview(d.lawyer, "deletion", world.dataStaff, {});
-      results.attorney_consultation = decideDR(world.dataStaff, attorneyDeletion, "allowed");
+      const attorneyDeletion = inReview(
+        d.lawyer,
+        "deletion",
+        world.dataStaff,
+        {},
+      );
+      results.attorney_consultation = decideDR(
+        world.dataStaff,
+        attorneyDeletion,
+        "allowed",
+      );
       releaseHold(world.holds, h2);
       // Coverage through the house resource rule and the requester's
       // Referrals: each hold below covers the requester's request while it is
@@ -3278,7 +3551,12 @@ async function dataRequestChecks() {
         const placed = placeHold(world.holds, scope, scopeId);
         assert.equal(placed.outcome, "placed", `${scope} ${scopeId}`);
         const held = agreement(requester.user);
-        const deletion = inReview(requester, "deletion", world.dataStaff, options);
+        const deletion = inReview(
+          requester,
+          "deletion",
+          world.dataStaff,
+          options,
+        );
         const applies = oneDR(world.dataStaff, deletion)[0].legal_hold_applies;
         const decision = decideDR(world.dataStaff, deletion, "allowed");
         assert.equal(releaseHold(world.holds, placed.hold), "released");
@@ -3322,16 +3600,34 @@ async function dataRequestChecks() {
       results.attorney_resource = underHold(k.client, "resource", attorneyDoc);
       // A case the attorney opened about the Consultation, and one the
       // attorney opened about the Referral only (no Consultation linked).
-      const consultationCase = openComplaint(k.lawyer, { consultation: k.consultation }, {});
+      const consultationCase = openComplaint(
+        k.lawyer,
+        { consultation: k.consultation },
+        {},
+      );
       assert.equal(consultationCase.outcome, "opened");
-      results.attorney_consultation_case = underHold(k.client, "complaint_case", consultationCase.id);
-      const referralCase = openComplaint(k.lawyer, { referral: k.referral }, {});
+      results.attorney_consultation_case = underHold(
+        k.client,
+        "complaint_case",
+        consultationCase.id,
+      );
+      const referralCase = openComplaint(
+        k.lawyer,
+        { referral: k.referral },
+        {},
+      );
       assert.equal(referralCase.outcome, "opened");
       assert.equal(
-        sql(`select consultation_id is null and referral_id = '${k.referral}' from public.complaint_cases where id = '${referralCase.id}';`),
+        sql(
+          `select consultation_id is null and referral_id = '${k.referral}' from public.complaint_cases where id = '${referralCase.id}';`,
+        ),
         "t",
       );
-      results.attorney_referral_case = underHold(k.client, "complaint_case", referralCase.id);
+      results.attorney_referral_case = underHold(
+        k.client,
+        "complaint_case",
+        referralCase.id,
+      );
       // The mirror for a dual-role attorney: a user hold on the client covers
       // the client's document in the attorney's Consultation.
       const m = readyConsultation("S");
@@ -3339,7 +3635,12 @@ async function dataRequestChecks() {
       sql(
         `insert into public.client_profiles (id, user_id) values ('${uid()}', '${m.lawyer.user}');`,
       );
-      results.dual_counterparty_user = underHold(m.lawyer, "user", m.client.user, {});
+      results.dual_counterparty_user = underHold(
+        m.lawyer,
+        "user",
+        m.client.user,
+        {},
+      );
       const expected = {
         refusedDecision: "legal_hold",
         owner: "55000",
@@ -3398,17 +3699,37 @@ async function dataRequestChecks() {
         blank_details: refused(ins({ details: "'   '" })),
         long_details: refused(ins({ details: `'${"x".repeat(20001)}'` })),
         second_open: refused(ins({ request_type: "'access'" })),
-        submitted_to_decided: refused(upd(`state = 'decided', decided_by_user_id = '${world.dataStaff.user}', decided_at = now(), outcome_code = 'denied'`)),
+        submitted_to_decided: refused(
+          upd(
+            `state = 'decided', decided_by_user_id = '${world.dataStaff.user}', decided_at = now(), outcome_code = 'denied'`,
+          ),
+        ),
         partial_decision: refused(upd(`decided_at = now()`)),
-        bad_outcome: refused(upd(`state = 'decided', decided_by_user_id = '${world.dataStaff.user}', decided_at = now(), outcome_code = 'approved'`, reviewing)),
+        bad_outcome: refused(
+          upd(
+            `state = 'decided', decided_by_user_id = '${world.dataStaff.user}', decided_at = now(), outcome_code = 'approved'`,
+            reviewing,
+          ),
+        ),
         decided_change: refused(upd("outcome_code = 'denied'", decided)),
-        decided_reopen: refused(upd("state = 'in_review', decided_by_user_id = null, decided_at = null, outcome_code = null", decided)),
+        decided_reopen: refused(
+          upd(
+            "state = 'in_review', decided_by_user_id = null, decided_at = null, outcome_code = null",
+            decided,
+          ),
+        ),
         withdrawn_reopen: refused(upd("state = 'in_review'", withdrawn)),
         details_change: refused(upd("details = 'Changed'")),
         type_change: refused(upd("request_type = 'export'")),
-        requester_change: refused(upd(`requester_user_id = '${world.dataStaff.user}'`)),
-        submitted_change: refused(upd("submitted_at = submitted_at - interval '1 second'")),
-        created_change: refused(upd("created_at = created_at - interval '1 second'")),
+        requester_change: refused(
+          upd(`requester_user_id = '${world.dataStaff.user}'`),
+        ),
+        submitted_change: refused(
+          upd("submitted_at = submitted_at - interval '1 second'"),
+        ),
+        created_change: refused(
+          upd("created_at = created_at - interval '1 second'"),
+        ),
       };
       assert.deepEqual(outcomes, {
         delete: "55000",
@@ -3433,7 +3754,11 @@ async function dataRequestChecks() {
       });
       acceptedThenRolledBack(ins({ details: `'${"x".repeat(20000)}'` }));
       const before = drRow(id).updated_at;
-      sql(upd(`state = 'in_review', assigned_to_user_id = '${world.dataStaff.user}'`));
+      sql(
+        upd(
+          `state = 'in_review', assigned_to_user_id = '${world.dataStaff.user}'`,
+        ),
+      );
       assert.ok(ms(drRow(id).updated_at) > ms(before));
       return outcomes;
     },
@@ -3461,7 +3786,9 @@ async function dataRequestChecks() {
       ).split(",");
       assert.equal(unrelated.length, 400);
       const rule = () =>
-        sql(`select public.data_request_legal_hold_applies('${k.client.user}');`);
+        sql(
+          `select public.data_request_legal_hold_applies('${k.client.user}');`,
+        );
       const executionMs = () => {
         const plan = JSON.parse(
           sql(
@@ -3528,7 +3855,12 @@ async function dataRequestChecks() {
 
 // The staff policy commands (manage_policy_configuration, aal2) as the
 // policy surfaces call them.
-function staffCreateVersion(jurisdiction, label, parameters, effectiveFrom = "now() - interval '1 minute'") {
+function staffCreateVersion(
+  jurisdiction,
+  label,
+  parameters,
+  effectiveFrom = "now() - interval '1 minute'",
+) {
   const line = asStaff(
     world.policyAdmin,
     `select outcome || '|' || coalesce(policy_version_id::text, '') from public.staff_create_policy_version('complaint', ${jurisdiction === null ? "null::uuid" : lit(jurisdiction)}, null::uuid, ${lit(label)}, ${lit(parameters)}::jsonb, ${effectiveFrom}, null::timestamptz, null::uuid, false);`,
@@ -3590,20 +3922,41 @@ async function complaintChecks() {
         empty_resolution: ok({ category_codes: ["ab"], resolution_codes: [] }),
         missing_category: ok({ resolution_codes: ["cd"] }),
         missing_resolution: ok({ category_codes: ["ab"] }),
-        duplicate: ok({ category_codes: ["ab", "ab"], resolution_codes: ["cd"] }),
+        duplicate: ok({
+          category_codes: ["ab", "ab"],
+          resolution_codes: ["cd"],
+        }),
         upper: ok({ category_codes: ["Ab"], resolution_codes: ["cd"] }),
         short: ok({ category_codes: ["a"], resolution_codes: ["cd"] }),
-        long: ok({ category_codes: ["a".repeat(65)], resolution_codes: ["cd"] }),
-        longest: ok({ category_codes: ["a".repeat(64)], resolution_codes: ["cd"] }),
+        long: ok({
+          category_codes: ["a".repeat(65)],
+          resolution_codes: ["cd"],
+        }),
+        longest: ok({
+          category_codes: ["a".repeat(64)],
+          resolution_codes: ["cd"],
+        }),
         number: ok({ category_codes: [1], resolution_codes: ["cd"] }),
         not_list: ok({ category_codes: "ab", resolution_codes: ["cd"] }),
         extra_key: ok({ ...COMPLAINT_CODES, default_code: "ab" }),
         empty: ok({}),
         // The fixed technical ceiling: 500 codes per list, never 501.
-        most_categories: ok({ category_codes: manyCodes(500), resolution_codes: ["cd"] }),
-        most_resolutions: ok({ category_codes: ["ab"], resolution_codes: manyCodes(500) }),
-        too_many_categories: ok({ category_codes: manyCodes(501), resolution_codes: ["cd"] }),
-        too_many_resolutions: ok({ category_codes: ["ab"], resolution_codes: manyCodes(501) }),
+        most_categories: ok({
+          category_codes: manyCodes(500),
+          resolution_codes: ["cd"],
+        }),
+        most_resolutions: ok({
+          category_codes: ["ab"],
+          resolution_codes: manyCodes(500),
+        }),
+        too_many_categories: ok({
+          category_codes: manyCodes(501),
+          resolution_codes: ["cd"],
+        }),
+        too_many_resolutions: ok({
+          category_codes: ["ab"],
+          resolution_codes: manyCodes(501),
+        }),
       };
       assert.deepEqual(cases, {
         valid: "truetrue",
@@ -3649,17 +4002,25 @@ async function complaintChecks() {
       });
       assert.equal(bad.outcome, "created");
       const badSteps = walk(bad.id);
-      const good = staffCreateVersion(null, "synthetic-complaint-good", COMPLAINT_CODES);
+      const good = staffCreateVersion(
+        null,
+        "synthetic-complaint-good",
+        COMPLAINT_CODES,
+      );
       assert.equal(good.outcome, "created");
       const goodSteps = walk(good.id);
       assert.deepEqual(badSteps, ["applied", "applied", "parameters_invalid"]);
       assert.equal(
-        sql(`select status from public.policy_versions where id = '${bad.id}';`),
+        sql(
+          `select status from public.policy_versions where id = '${bad.id}';`,
+        ),
         "counsel_review",
       );
       assert.deepEqual(goodSteps, ["applied", "applied", "applied", "applied"]);
       assert.equal(
-        sql(`select concat_ws('|', status, regulatory_mode_id is null, development_only) from public.policy_versions where id = '${good.id}';`),
+        sql(
+          `select concat_ws('|', status, regulatory_mode_id is null, development_only) from public.policy_versions where id = '${good.id}';`,
+        ),
         "active|t|f",
       );
       assert.equal(
@@ -3694,7 +4055,10 @@ async function complaintChecks() {
       const conflict = complaintVersion(world.J.S, COMPLAINT_CODES);
       results.conflict = vocabularyOf(world.J.S);
       closeVersion(conflict);
-      const malformed = complaintVersion(world.J.T, { category_codes: [], resolution_codes: ["synthetic_upheld"] });
+      const malformed = complaintVersion(world.J.T, {
+        category_codes: [],
+        resolution_codes: ["synthetic_upheld"],
+      });
       results.malformed = vocabularyOf(world.J.T);
       closeVersion(malformed);
       // A development version planted in the production-class database (the
@@ -3733,10 +4097,18 @@ async function complaintChecks() {
     () => {
       const { jurisdictionVersion, platformVersion } = world.complaintVersions;
       const s = readyConsultation("S");
-      const linked = openComplaint(s.client, { consultation: s.consultation }, AAL1).id;
+      const linked = openComplaint(
+        s.client,
+        { consultation: s.consultation },
+        AAL1,
+      ).id;
       const unlinked = openComplaint(newClient(), {}, AAL1).id;
       const tCase = readyConsultation("T");
-      const tLinked = openComplaint(tCase.client, { consultation: tCase.consultation }, AAL1).id;
+      const tLinked = openComplaint(
+        tCase.client,
+        { consultation: tCase.consultation },
+        AAL1,
+      ).id;
       const seen = complaintCaseAs(world.complaintsS, linked)[0];
       assert.deepEqual(
         [seen.category_codes, seen.resolution_codes],
@@ -3747,19 +4119,50 @@ async function complaintChecks() {
         ["synthetic_platform_category"],
       );
       assert.deepEqual(
-        [complaintCaseAs(world.complaintsT, tLinked)[0].category_codes, complaintCaseAs(world.complaintsT, tLinked)[0].resolution_codes],
+        [
+          complaintCaseAs(world.complaintsT, tLinked)[0].category_codes,
+          complaintCaseAs(world.complaintsT, tLinked)[0].resolution_codes,
+        ],
         [[], []],
       );
       const t0 = JSON.stringify(complaintRow(tLinked));
       const outcomes = {
-        t_classify: classifyComplaint(world.complaintsT, tLinked, "synthetic_billing"),
-        unlisted: classifyComplaint(world.complaintsS, linked, "synthetic_platform_category"),
-        classify: classifyComplaint(world.complaintsS, linked, "synthetic_conduct"),
-        resolve_opened: resolveComplaint(world.complaintsS, linked, "synthetic_upheld"),
+        t_classify: classifyComplaint(
+          world.complaintsT,
+          tLinked,
+          "synthetic_billing",
+        ),
+        unlisted: classifyComplaint(
+          world.complaintsS,
+          linked,
+          "synthetic_platform_category",
+        ),
+        classify: classifyComplaint(
+          world.complaintsS,
+          linked,
+          "synthetic_conduct",
+        ),
+        resolve_opened: resolveComplaint(
+          world.complaintsS,
+          linked,
+          "synthetic_upheld",
+        ),
         assign: updateComplaint(world.complaintsS, linked, "assign"),
-        resolve_unlisted: resolveComplaint(world.complaintsS, linked, "synthetic_conduct"),
-        resolve: resolveComplaint(world.complaintsS, linked, "synthetic_not_upheld"),
-        platform_classify: classifyComplaint(world.complaints, unlinked, "synthetic_platform_category"),
+        resolve_unlisted: resolveComplaint(
+          world.complaintsS,
+          linked,
+          "synthetic_conduct",
+        ),
+        resolve: resolveComplaint(
+          world.complaintsS,
+          linked,
+          "synthetic_not_upheld",
+        ),
+        platform_classify: classifyComplaint(
+          world.complaints,
+          unlinked,
+          "synthetic_platform_category",
+        ),
       };
       assert.equal(JSON.stringify(complaintRow(tLinked)), t0);
       assert.deepEqual(outcomes, {
@@ -3774,11 +4177,18 @@ async function complaintChecks() {
       });
       const row = complaintRow(linked);
       assert.deepEqual(
-        [row.state, row.category_code, row.resolution_code, row.resolved_at !== null],
+        [
+          row.state,
+          row.category_code,
+          row.resolution_code,
+          row.resolved_at !== null,
+        ],
         ["resolved", "synthetic_conduct", "synthetic_not_upheld", true],
       );
       const audits = auditsFor("complaint_case", linked).filter((a) =>
-        ["complaint_case.classified", "complaint_case.resolved"].includes(a.action),
+        ["complaint_case.classified", "complaint_case.resolved"].includes(
+          a.action,
+        ),
       );
       assert.deepEqual(
         audits.map((a) => [a.action, a.after.vocabulary_policy_version_id]),
@@ -3788,7 +4198,9 @@ async function complaintChecks() {
         ],
       );
       assert.equal(
-        auditsFor("complaint_case", unlinked).find((a) => a.action === "complaint_case.classified").after.vocabulary_policy_version_id,
+        auditsFor("complaint_case", unlinked).find(
+          (a) => a.action === "complaint_case.classified",
+        ).after.vocabulary_policy_version_id,
         platformVersion,
       );
       return outcomes;
@@ -3799,13 +4211,26 @@ async function complaintChecks() {
     "CV-5 (PS-A6 section 5) the statement is the complainant's own description, written when the case is opened: trimmed, an empty one is none, at most 20,000 characters (longer answers invalid and opens nothing); the two-argument call still opens a case without one; the guard refuses any change of it for every role, the owner included, and the constraint refuses a blank or overlong one; existing behaviour (one open case per linkage) is unchanged",
     () => {
       const s = readyConsultation("S");
-      const statement = "Synthetic statement: what the synthetic client reports.";
+      const statement =
+        "Synthetic statement: what the synthetic client reports.";
       const outcomes = {
-        long: openComplaint(s.client, { consultation: s.consultation, statement: "x".repeat(20001) }, AAL1).outcome,
+        long: openComplaint(
+          s.client,
+          { consultation: s.consultation, statement: "x".repeat(20001) },
+          AAL1,
+        ).outcome,
       };
-      const opened = openComplaint(s.client, { consultation: s.consultation, statement: `  ${statement}  ` }, AAL1);
+      const opened = openComplaint(
+        s.client,
+        { consultation: s.consultation, statement: `  ${statement}  ` },
+        AAL1,
+      );
       outcomes.opened = opened.outcome;
-      outcomes.again = openComplaint(s.client, { consultation: s.consultation, statement: "Another" }, AAL1).outcome;
+      outcomes.again = openComplaint(
+        s.client,
+        { consultation: s.consultation, statement: "Another" },
+        AAL1,
+      ).outcome;
       assert.equal(complaintRow(opened.id).statement, statement);
       const blank = openComplaint(newClient(), { statement: "   " }, AAL1);
       outcomes.blank = blank.outcome;
@@ -3813,11 +4238,21 @@ async function complaintChecks() {
       const two = openComplaint(newClient(), {}, AAL1);
       outcomes.two_arguments = two.outcome;
       assert.equal(complaintRow(two.id).statement, null);
-      const max = openComplaint(newClient(), { statement: "y".repeat(20000) }, AAL1);
+      const max = openComplaint(
+        newClient(),
+        { statement: "y".repeat(20000) },
+        AAL1,
+      );
       outcomes.max = max.outcome;
-      outcomes.change = refused(`update public.complaint_cases set statement = 'Changed' where id = '${opened.id}';`);
-      outcomes.clear = refused(`update public.complaint_cases set statement = null where id = '${opened.id}';`);
-      outcomes.set_later = refused(`update public.complaint_cases set statement = 'Later' where id = '${two.id}';`);
+      outcomes.change = refused(
+        `update public.complaint_cases set statement = 'Changed' where id = '${opened.id}';`,
+      );
+      outcomes.clear = refused(
+        `update public.complaint_cases set statement = null where id = '${opened.id}';`,
+      );
+      outcomes.set_later = refused(
+        `update public.complaint_cases set statement = 'Later' where id = '${two.id}';`,
+      );
       const insert = (value) =>
         `insert into public.complaint_cases (complainant_user_id, state, opened_at, statement) values ('${newClient().user}', 'opened', now(), ${value});`;
       outcomes.insert_blank = refused(insert("'   '"));
@@ -3845,13 +4280,17 @@ async function complaintChecks() {
     "CV-6 (PS-A6 section 5: restricted exactly as the case is) the statement is answered to the complainant by their own list and to holders of manage_complaints in scope by the one-case read; never to the other participant, to another jurisdiction's holder or a staff member without the capability, never in the staff queue, and never in an audit event, a Notification or a delivery job",
     () => {
       const { s, id, statement } = world.statementCase;
-      const own = myComplaints(s.client, AAL1).find((r) => r.complaint_case_id === id);
+      const own = myComplaints(s.client, AAL1).find(
+        (r) => r.complaint_case_id === id,
+      );
       assert.equal(own.statement, statement);
       const shown = {
         complainant: own.statement,
         holder_scoped: complaintCaseAs(world.complaintsS, id)[0].statement,
         holder_global: complaintCaseAs(world.complaints, id)[0].statement,
-        counterparty_list: myComplaints(s.lawyer).filter((r) => r.complaint_case_id === id).length,
+        counterparty_list: myComplaints(s.lawyer).filter(
+          (r) => r.complaint_case_id === id,
+        ).length,
         other_jurisdiction: complaintCaseAs(world.complaintsT, id).length,
         plain_staff: complaintCaseAs(world.plainStaff, id).length,
         holder_aal1: complaintCaseAs(world.complaints, id, AAL1).length,
@@ -3904,7 +4343,8 @@ const answerOf = (result) => {
   const rows = result.rows.filter((row) => row !== "t");
   return rows[rows.length - 1];
 };
-const errorOf = (stderr) => /ERROR:\s+([0-9A-Z]{5})/.exec(stderr ?? "")?.[1] ?? null;
+const errorOf = (stderr) =>
+  /ERROR:\s+([0-9A-Z]{5})/.exec(stderr ?? "")?.[1] ?? null;
 
 // Runs a first statement in session a (left open), a second in session b
 // that must wait for a, then commits a and b: the two answers.
@@ -3951,9 +4391,14 @@ async function concurrencyChecks() {
         APPROVE_SQL(g, 60),
       );
       assert.deepEqual(outcome, ["approved", "already_active"]);
-      assert.equal(ms(grantRow(g).expires_at) - ms(grantRow(g).approved_at), 3600000);
       assert.equal(
-        auditsFor("break_glass_grant", g).filter((a) => a.action === "break_glass_grant.approved").length,
+        ms(grantRow(g).expires_at) - ms(grantRow(g).approved_at),
+        3600000,
+      );
+      assert.equal(
+        auditsFor("break_glass_grant", g).filter(
+          (a) => a.action === "break_glass_grant.approved",
+        ).length,
         1,
       );
       report.concurrency.two_approvals = outcome;
@@ -4045,7 +4490,10 @@ async function concurrencyChecks() {
       assert.deepEqual(decideFirst, ["applied", "already_decided"]);
       assert.equal(drRow(w2).state, "decided");
       report.concurrency.two_decisions = decisions;
-      report.concurrency.withdrawal_racing_decision = { withdrawFirst, decideFirst };
+      report.concurrency.withdrawal_racing_decision = {
+        withdrawFirst,
+        decideFirst,
+      };
       return { decisions, withdrawFirst, decideFirst };
     },
   );
@@ -4062,7 +4510,9 @@ async function concurrencyChecks() {
       );
       assert.deepEqual(submissions, ["submitted", "already_open"]);
       assert.equal(
-        sql(`select count(*) from public.data_requests where requester_user_id = '${client.user}';`),
+        sql(
+          `select count(*) from public.data_requests where requester_user_id = '${client.user}';`,
+        ),
         "1",
       );
       const staff = staffWith();
@@ -4077,7 +4527,9 @@ async function concurrencyChecks() {
       assert.deepEqual([o1, o2], ["requested", "existing"]);
       assert.equal(g1, g2);
       assert.equal(
-        sql(`select count(*) from public.break_glass_grants where requested_by_user_id = '${staff.user}';`),
+        sql(
+          `select count(*) from public.break_glass_grants where requested_by_user_id = '${staff.user}';`,
+        ),
         "1",
       );
       report.concurrency.double_submission = submissions;
@@ -4151,25 +4603,45 @@ async function concurrencyChecks() {
         const requests = clients.map((client) => submitDR(client, "access").id);
         await Promise.all([
           ...grants.map((g, i) =>
-            tx(sessions[i], i % 2 === 0 ? world.approver : world.approver2, "aal2", APPROVE_SQL(g)),
+            tx(
+              sessions[i],
+              i % 2 === 0 ? world.approver : world.approver2,
+              "aal2",
+              APPROVE_SQL(g),
+            ),
           ),
           ...grants.map((g, i) =>
             tx(sessions[4 + i], requesters[i], "aal2", ACCESS_SQL_BG(g)),
           ),
           ...requests.map((id, i) =>
-            tx(sessions[8 + i], i % 2 === 0 ? world.dataStaff : world.dataStaff2, "aal2", `select public.staff_assign_data_request('${id}');`),
+            tx(
+              sessions[8 + i],
+              i % 2 === 0 ? world.dataStaff : world.dataStaff2,
+              "aal2",
+              `select public.staff_assign_data_request('${id}');`,
+            ),
           ),
         ]);
         await Promise.all([
           ...grants.map((g, i) =>
-            tx(sessions[i], i % 2 === 0 ? world.approver2 : world.approver, "aal2", REVOKE_SQL(g)),
+            tx(
+              sessions[i],
+              i % 2 === 0 ? world.approver2 : world.approver,
+              "aal2",
+              REVOKE_SQL(g),
+            ),
           ),
           ...grants.map((g, i) =>
             tx(sessions[4 + i], requesters[i], "aal2", ACCESS_SQL_BG(g)),
           ),
           ...requests.map((id, i) =>
             i % 2 === 0
-              ? tx(sessions[8 + i], world.dataStaff, "aal2", DECIDE_SQL(id, "denied"))
+              ? tx(
+                  sessions[8 + i],
+                  world.dataStaff,
+                  "aal2",
+                  DECIDE_SQL(id, "denied"),
+                )
               : tx(sessions[8 + i], clients[i], "aal1", WITHDRAW_SQL_DR(id)),
           ),
         ]);
@@ -4179,7 +4651,9 @@ async function concurrencyChecks() {
       }
       assert.deepEqual(errors, []);
       const deadlocks = Number(
-        sql("select deadlocks from pg_stat_database where datname = current_database();"),
+        sql(
+          "select deadlocks from pg_stat_database where datname = current_database();",
+        ),
       );
       assert.equal(deadlocks, 0);
       for (const answer of Object.keys(outcomes)) {
@@ -4200,7 +4674,11 @@ async function concurrencyChecks() {
           answer,
         );
       }
-      report.concurrency.mixed_load = { outcomes, deadlocks, errors: errors.length };
+      report.concurrency.mixed_load = {
+        outcomes,
+        deadlocks,
+        errors: errors.length,
+      };
       return { outcomes, deadlocks };
     },
   );

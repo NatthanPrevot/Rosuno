@@ -28,29 +28,63 @@
 // also gives the account navigation's "N pending" beside My consultations
 // (those still awaiting the attorney's answer), handed to the pages through
 // a display-only provider.
+//
+// DEV-001 release 6 (pass 17a; the owner's directive: workspace shells stay
+// in place between views): the layout also draws the site frame (the header
+// with the session the trusted session source answers, and the footer) and,
+// when that same open requests read admits the client, the account
+// navigation (ClientShell), so they stay mounted while the client moves
+// between pages and each page draws only its own part. This is presentation
+// only: every page still decides its own access on the server and draws its
+// own refusal.
+//
+// DEV-001 release 6 (pass 17b2; Client.dc.html and Main.dc.html, CX-01: the
+// reference's signed-in client header and the account block of the
+// navigation): the slim account strip above the page is no longer drawn
+// here; for the client the open requests read admits, the shell's header
+// shows My consultations with the pending count, the notification bell
+// (still streamed on its own), the account's initials (the account page,
+// which lists every workspace the account holds) and sign-out, and the
+// navigation starts with the account's name and email address, read from
+// the centralized account standing through the request's own session (as
+// the strip read it).
+//
+// DEV-001 release 6 (pass 18b; the owner's direction): the initials open the
+// account avatar menu (its destinations from the same standing read) and the
+// bell opens the latest notifications.
 
 import { connection } from "next/server";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import { requestPathFor } from "../../src/application/consultation-request.ts";
+import {
+  accountMenuLinksOf,
+  accountSummaryOf,
+  resolveAccountStanding,
+} from "../../src/application/workspace-routing.ts";
+import { getShellView } from "../../src/application/shell.ts";
 import { clientConsultationPathFor } from "../../src/application/consultations.ts";
-import { resolveClientUnreadCount } from "../../src/application/notification-center.ts";
 import {
   resolveClientRequests,
   resolveClientTalkNowConsultation,
   type ClientRequestsView,
 } from "../../src/application/participant-workspaces.ts";
-import { CLIENT_CENTER_SOURCES } from "../../src/infrastructure/communications/communication-adapter.ts";
+import { ACCOUNT_STANDING_SOURCES } from "../../src/infrastructure/identity/account-standing-source.ts";
+import { SUPABASE_SERVER_SESSION_SOURCE } from "../../src/infrastructure/identity/server-session-source.ts";
 import { CLIENT_WORKSPACE_SOURCES } from "../../src/infrastructure/workspaces/workspace-adapter.ts";
+import { AccountMenu } from "../../src/presentation/account-menu.tsx";
+import { accountMenuViewOf } from "../../src/presentation/account-menu-view.ts";
+import { clientAccountViewOf } from "../../src/presentation/client-account.tsx";
 import { ClientPendingCount } from "../../src/presentation/client-navigation-count.tsx";
+import { ClientShell } from "../../src/presentation/client-shell.tsx";
 import {
   ClientTalkNowBar,
   type TalkNowBarAccepted,
   type TalkNowBarRequest,
 } from "../../src/presentation/client-talk-now-bar.tsx";
 import { firstNameOf } from "../../src/presentation/consultation-labels.ts";
-import { NotificationBell } from "../../src/presentation/notification-bell.tsx";
-import { SignedInStrip } from "../account/strip.tsx";
+import { ClientBell } from "../notification-bells.tsx";
+import { signOut } from "../sign-in/actions.ts";
 
 // The newest Talk Now request of the client's own still waiting for the
 // attorney's answer, or none (also when the requests cannot be read).
@@ -117,27 +151,55 @@ export default async function ClientLayout({
   const talkNow = waitingTalkNowRequest(open);
   const accepted =
     talkNow === null ? await acceptedTalkNowConsultation() : null;
-  const unread = await resolveClientUnreadCount(CLIENT_CENTER_SOURCES);
+  const shell = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);
+  // DEV-001 release 6 (pass 17b2): the account's name and email address for
+  // the header and the navigation, only for the client the read admits.
+  const standing =
+    open.status === "ready"
+      ? await resolveAccountStanding(ACCOUNT_STANDING_SOURCES)
+      : null;
+  const summary =
+    standing === null ? null : accountSummaryOf(standing, "client");
+  // DEV-001 release 6 (pass 18b): the account avatar menu, from the same
+  // standing read.
+  const links =
+    standing === null ? null : accountMenuLinksOf(standing, "client");
+  const menu =
+    summary === null || links === null ? null : (
+      <AccountMenu
+        view={accountMenuViewOf(summary, links, "/client/notifications")}
+        signOut={signOut}
+      />
+    );
   return (
     <>
-      <SignedInStrip
-        area="client"
-        notifications={
-          unread.status === "ready" ? (
-            <NotificationBell
-              href="/client/notifications"
-              unread={unread.unread}
-            />
-          ) : null
-        }
-      />
       <ClientTalkNowBar
         request={talkNow}
         accepted={accepted}
         serverNow={Date.now()}
       />
       <ClientPendingCount pending={pendingCountOf(open)}>
-        {children}
+        <ClientShell
+          session={shell.session}
+          signOut={signOut}
+          navigation={open.status === "ready"}
+          account={
+            summary === null
+              ? null
+              : clientAccountViewOf(summary.displayName, summary.email)
+          }
+          menu={menu}
+          bell={
+            // DEV-001 release 6 (pass 17a): the bell streams in on its own
+            // (Suspense), so the page never waits for it; pass 18b: it opens
+            // the latest notifications (app/notification-bells.tsx).
+            <Suspense fallback={null}>
+              <ClientBell />
+            </Suspense>
+          }
+        >
+          {children}
+        </ClientShell>
       </ClientPendingCount>
     </>
   );

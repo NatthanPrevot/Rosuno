@@ -53,6 +53,11 @@ export function senderLabel(role: ParticipantRole, mine: boolean): string {
   return role === "attorney" ? "The attorney" : "The client";
 }
 
+// DEV-001 release 6 pass 18e: the open conversation's closing time is shown
+// in the viewer's own time zone (LocalTime) after this text, on both
+// consultation pages.
+export const MESSAGING_OPEN_UNTIL = "Messages can be sent until";
+
 export function messagingNote(
   status: MessagingStatus,
   closesAt: string | null,

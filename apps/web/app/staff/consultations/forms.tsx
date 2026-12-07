@@ -24,11 +24,11 @@ import {
 } from "../../../src/presentation/completion-labels.ts";
 import {
   Alert,
-  Button,
   Choice,
   Cluster,
   FieldGroup,
   Stack,
+  SubmitButton,
 } from "../../../src/presentation/design-system.tsx";
 import { recordOutcomeAction } from "./actions.ts";
 
@@ -80,9 +80,9 @@ export function RecordOutcomeForm({
               label="I have checked the attendance evidence and record this outcome even where the evidence disagrees"
             />
             <Cluster>
-              <Button variant="primary" type="submit" disabled={pending}>
+              <SubmitButton variant="primary" disabled={pending}>
                 Record the outcome
-              </Button>
+              </SubmitButton>
             </Cluster>
           </Stack>
         </form>

@@ -1402,7 +1402,7 @@ export async function createStaffVerificationProvisioning(
       rowsResultOf(
         await admin
           .from("audit_events")
-          .select("occurred_at, action_code, after_snapshot")
+          .select("occurred_at, action_code, before_snapshot, after_snapshot")
           .eq("resource_type", "attorney_profile")
           .eq("resource_id", attorneyId)
           .order("occurred_at", { ascending: false })
@@ -1470,6 +1470,182 @@ function isDigest(value: unknown): value is string {
 
 function isMaximum(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 1;
+}
+
+// DEV-001 release 6 pass 18g (owner decision #57): the public read site key
+// port, through its own cookie-free privileged client. It makes only the one
+// fixed call of public_read_site_key(), which takes no argument and answers
+// only the database's own random site key (executable by service_role
+// alone), under a two-second deadline; the answer must be exactly 64
+// lower-case hexadecimal characters, and anything else, including a failed,
+// aborted, or thrown call, is null. The website sends the key with its own
+// public reads so the database limits them per visitor rather than per
+// hosting address. It reads and writes no table and decides nothing.
+const SITE_KEY_CALL_DEADLINE_MS = 2000;
+const SITE_KEY = /^[0-9a-f]{64}$/;
+
+export async function createPublicReadSiteKeyPort(
+  environment: RegistrationEnvironment = runtimeEnvironment(),
+  create: ClientFactory = createClient,
+): Promise<{ readonly read: () => Promise<string | null> } | null> {
+  const binding = readProjectBinding(environment);
+  if (binding === null) {
+    return null;
+  }
+  const admin = create(binding.url, binding.adminKey, clientOptions());
+  return Object.freeze({
+    read: async () => {
+      try {
+        const { data, error } = await admin
+          .rpc("public_read_site_key")
+          .abortSignal(AbortSignal.timeout(SITE_KEY_CALL_DEADLINE_MS));
+        return error === null && typeof data === "string" && SITE_KEY.test(data)
+          ? data
+          : null;
+      } catch {
+        return null;
+      }
+    },
+  });
+}
+
+// DEV-001 release 6 pass 18g (owner decisions #54 and #55): the recovery arm
+// port, through its own cookie-free privileged client. It makes only the two
+// fixed service_role calls, each a literal call of one database function
+// with exactly its named arguments, after checking each argument (a uuid and
+// a 64-hex SHA-256), under a deadline: authenticator_email_challenge_arm
+// (stores the hash of the email code the server generated for a challenge a
+// staff member's own session just opened) and authenticator_replacement_grant_arm
+// (stores the hash of the replacement link token for a reset a staff
+// member's own session just made). Only the hashes are sent; the code and
+// the token never leave the server except in the one email to the address
+// the database answers. Each answer is read strictly (one row: a known
+// outcome, and for "armed" the destination address, and for the grant its
+// expiry); anything else, including a failed, aborted, or thrown call, is
+// null. It reads and writes no table and decides nothing.
+const ARM_CALL_DEADLINE_MS = 5000;
+const ARM_UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const ARM_HASH = /^[0-9a-f]{64}$/;
+const ARM_OUTCOMES: readonly string[] = Object.freeze([
+  "armed",
+  "invalid",
+  "not_found",
+  "not_armable",
+  "contact_changed",
+]);
+
+export type RecoveryArmAnswer = {
+  readonly outcome: string;
+  readonly destination: string | null;
+  readonly expiresAt: string | null;
+};
+
+function armAnswerOf(
+  result: { data: unknown; error: unknown },
+  withExpiry: boolean,
+): RecoveryArmAnswer | null {
+  if (
+    result.error !== null ||
+    !Array.isArray(result.data) ||
+    result.data.length !== 1
+  ) {
+    return null;
+  }
+  const row: unknown = result.data[0];
+  if (typeof row !== "object" || row === null || Array.isArray(row)) {
+    return null;
+  }
+  const keys = Object.keys(row).sort();
+  const expected = withExpiry
+    ? ["destination", "expires_at", "outcome"]
+    : ["destination", "outcome"];
+  if (keys.join(",") !== expected.join(",")) {
+    return null;
+  }
+  const fields = row as Record<string, unknown>;
+  const outcome = fields.outcome;
+  const destination = fields.destination;
+  const expiresAt = withExpiry ? fields.expires_at : null;
+  if (typeof outcome !== "string" || !ARM_OUTCOMES.includes(outcome)) {
+    return null;
+  }
+  if (outcome === "armed") {
+    if (
+      typeof destination !== "string" ||
+      destination.length < 3 ||
+      destination.length > 320 ||
+      (withExpiry &&
+        (typeof expiresAt !== "string" || Number.isNaN(Date.parse(expiresAt))))
+    ) {
+      return null;
+    }
+  } else if (destination !== null || expiresAt !== null) {
+    return null;
+  }
+  return Object.freeze({
+    outcome,
+    destination: destination as string | null,
+    expiresAt: expiresAt as string | null,
+  });
+}
+
+export async function createRecoveryArmPort(
+  environment: RegistrationEnvironment = runtimeEnvironment(),
+  create: ClientFactory = createClient,
+): Promise<{
+  readonly armEmailChallenge: (
+    challengeId: string,
+    codeHash: string,
+  ) => Promise<RecoveryArmAnswer | null>;
+  readonly armReplacementGrant: (
+    resetId: string,
+    tokenHash: string,
+  ) => Promise<RecoveryArmAnswer | null>;
+} | null> {
+  const binding = readProjectBinding(environment);
+  if (binding === null) {
+    return null;
+  }
+  const admin = create(binding.url, binding.adminKey, clientOptions());
+  return Object.freeze({
+    armEmailChallenge: async (challengeId: string, codeHash: string) => {
+      try {
+        if (!ARM_UUID.test(challengeId) || !ARM_HASH.test(codeHash)) {
+          return null;
+        }
+        return armAnswerOf(
+          await admin
+            .rpc("authenticator_email_challenge_arm", {
+              p_challenge_id: challengeId,
+              p_code_hash: codeHash,
+            })
+            .abortSignal(AbortSignal.timeout(ARM_CALL_DEADLINE_MS)),
+          false,
+        );
+      } catch {
+        return null;
+      }
+    },
+    armReplacementGrant: async (resetId: string, tokenHash: string) => {
+      try {
+        if (!ARM_UUID.test(resetId) || !ARM_HASH.test(tokenHash)) {
+          return null;
+        }
+        return armAnswerOf(
+          await admin
+            .rpc("authenticator_replacement_grant_arm", {
+              p_reset_id: resetId,
+              p_token_hash: tokenHash,
+            })
+            .abortSignal(AbortSignal.timeout(ARM_CALL_DEADLINE_MS)),
+          true,
+        );
+      } catch {
+        return null;
+      }
+    },
+  });
 }
 
 // One registration quota decision (P2-007), made by the fixed

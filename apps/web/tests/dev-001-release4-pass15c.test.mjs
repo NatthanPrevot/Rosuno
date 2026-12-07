@@ -36,6 +36,7 @@ import {
   WORKSPACE_DESTINATIONS,
 } from "../src/application/workspace-routing.ts";
 import { signInEntryOf } from "../src/presentation/sign-in-entry.ts";
+import { appLinkNavigation, writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -47,6 +48,9 @@ after(() => rmSync(directory, { recursive: true, force: true }));
 const jsxRuntime = import.meta.resolve("react/jsx-runtime");
 const react = import.meta.resolve("react");
 const loaded = new Map();
+// DEV-001 release 6 (pass 17a): the interface's first-party link, linked to
+// the stand-ins of next/link and next/navigation (./app-link-fixture.mjs).
+const appLink = writeAppLink(directory);
 
 // A presentation module transpiled as written, its .tsx imports likewise and
 // its .ts imports as the real files (or a named stand-in: a server action
@@ -79,7 +83,17 @@ async function load(path, stubs = {}) {
       if (Object.hasOwn(stubs, specifier)) {
         return `${keyword}"${stubs[specifier]}"`;
       }
+      // DEV-001 release 6 (pass 17a): the router's stand-in (the autosave
+      // and the profile editor follow their links with the App Router).
+      if (specifier === "next/navigation") {
+        return `${keyword}"${appLinkNavigation(directory)}"`;
+      }
       const target = new URL(specifier, new URL(path, appRoot));
+      if (
+        target.href === new URL("src/presentation/app-link.tsx", appRoot).href
+      ) {
+        return `${keyword}"${appLink}"`;
+      }
       if (specifier.endsWith(".tsx")) {
         const relative = target.pathname.slice(appRoot.pathname.length);
         imports.push(relative);
@@ -207,14 +221,21 @@ test("15C-2. a booking continuation is carried through creating an account: the 
   }
   // The sign-up page reads it only through the checks, on the client path,
   // never posts it and never stores it.
-  const signUp = codeOf(read("app/sign-up/page.tsx"));
+  // DEV-001 release 6 (pass 17c1) re-pin: the server page reads it through
+  // the checks and hands it to the client form (form.tsx).
+  const signUpPage = codeOf(read("app/sign-up/page.tsx"));
+  const signUp = codeOf(read("app/sign-up/form.tsx"));
   assert.ok(
-    signUp.includes(
+    signUpPage.includes(
       "continuation={selectionContinuationOf(query.continuation)}",
     ),
   );
   assert.ok(
     signUp.includes("const selection = attorneyPath ? null : continuation;"),
+  );
+  assert.doesNotMatch(
+    signUpPage,
+    /name=\{CONTINUATION_FIELD\}|name="continuation"|localStorage|sessionStorage|document\.cookie/,
   );
   assert.doesNotMatch(
     signUp,
@@ -366,45 +387,66 @@ const FACTS = Object.freeze({
 });
 
 test("15C-4. 'Name shown to clients' starts from the account's own name when none is saved (the applicant's to change, saved only with the form), the editor says it holds unsaved changes, and About you offers 'Save and continue'; a saved name is never replaced", async () => {
-  const { ProfileEditor } = await load("app/attorney/professional/forms.tsx", {
-    "./actions.ts": ACTIONS_STUB,
-  });
+  // DEV-001 release 6 (pass 18a) re-pin, equally strict: the name lives in
+  // Personal information (the studio shows it, never sends it), prefilled
+  // from the account's own name until one is saved, never replacing a saved
+  // name; About you (the profile studio) has no Save or "Save and
+  // continue" of its own: the section's Continue saves it.
+  const { PersonalDetailsForm } = await load(
+    "app/attorney/professional/forms.tsx",
+    { "./actions.ts": ACTIONS_STUB },
+  );
   const render = (props) =>
     renderToStaticMarkup(
-      createElement(ProfileEditor, {
+      createElement(PersonalDetailsForm, {
         displayName: "",
-        headline: "",
-        bio: "",
         yearsExperience: "",
-        yearsEditable: true,
-        facts: FACTS,
+        suggestedName: null,
         ...props,
       }),
     );
-  const prefilled = render({
-    suggestedName: "Synthetic Member",
-    continueHref: "/attorney/professional?step=review",
-  });
+  const prefilled = render({ suggestedName: "Synthetic Member" });
   assert.match(prefilled, /name="display_name"[^>]*value="Synthetic Member"/);
   assert.ok(prefilled.includes("From your account."));
-  assert.ok(prefilled.includes('data-unsaved="true"'));
-  assert.ok(prefilled.includes("Save and continue"));
-  assert.ok(prefilled.includes("Unsaved changes"));
-  // A saved name stays as saved; nothing to save, nothing marked.
   const saved = render({
     displayName: "Synthetic Attorney",
     suggestedName: "Synthetic Member",
   });
   assert.match(saved, /name="display_name"[^>]*value="Synthetic Attorney"/);
   assert.equal(saved.includes("Synthetic Member"), false);
-  assert.equal(saved.includes("data-unsaved"), false);
-  assert.equal(saved.includes("Save and continue"), false);
+  const { ProfileStudio } = await load(
+    "app/attorney/professional/profile-studio.tsx",
+    { "./actions.ts": ACTIONS_STUB },
+  );
+  const studio = renderToStaticMarkup(
+    createElement(ProfileStudio, {
+      mode: "application",
+      facts: FACTS,
+      displayName: "Synthetic Attorney",
+      yearsExperience: "7",
+      headline: "",
+      bio: "",
+      nameEditable: false,
+      detailsEditable: true,
+      photo: { status: "unavailable" },
+      practiceHref: "/attorney/professional?section=practice-areas",
+      personalHref: "/attorney/professional?section=personal",
+      testEnvironment: false,
+    }),
+  );
+  assert.equal(studio.includes("Save and continue"), false);
+  assert.equal(studio.includes("Save changes"), false);
+  assert.equal(studio.includes('name="display_name"'), false);
+  assert.ok(studio.includes("Saved when you continue."));
+  assert.ok(studio.includes("Synthetic Attorney · 7 years in practice"));
   // The wizard hands over the account's own name and email address from the
   // centralized standing, and shows the account on the review step.
   const page = codeOf(read("app/attorney/professional/page.tsx"));
+  // DEV-001 release 6 (pass 17c1) re-pin: read beside the configured
+  // credential options.
   assert.ok(
     page.includes(
-      "const standing = await resolveAccountStanding(ACCOUNT_STANDING_SOURCES);",
+      "const [standing, choices] = await Promise.all([\n      resolveAccountStanding(ACCOUNT_STANDING_SOURCES),",
     ),
   );
   // DEV-001 release 5 (pass 16b) re-pin: the name starts from the
@@ -418,7 +460,9 @@ test("15C-4. 'Name shown to clients' starts from the account's own name when non
     ),
   );
   assert.ok(page.includes("suggestedName={suggestedName}"));
-  assert.ok(page.includes("`${account.name} · ${account.email}`"));
+  // DEV-001 release 6 (pass 18a) re-pin: the account is shown in Personal
+  // information (the review summarises the sections only).
+  assert.ok(page.includes('{account?.email ?? "Can\'t be shown right now"}'));
   assert.ok(page.includes('<SectionAutosave scopeId="application-section" />'));
   assert.equal(page.includes("GuardedContinue"), false);
   assert.ok(
@@ -670,9 +714,11 @@ test("15C-6. a draft in a waitlisted jurisdiction is flagged before submission (
   // The steps warn before submission and offer no submit button meanwhile.
   const page = codeOf(read("app/attorney/professional/page.tsx"));
   assert.ok(page.includes("const waitlisted = waitlistedDraftsOf(areas);"));
+  // DEV-001 release 6 (pass 18a) re-pin: after the exact missing items, a
+  // waitlisted draft warns instead of the submit button.
   assert.ok(
     page.includes(
-      "{waitlisted.length > 0 ? (\n                <WaitlistWarning drafts={waitlisted} review />",
+      ") : waitlisted.length > 0 ? (\n              <WaitlistWarning drafts={waitlisted} review />",
     ),
   );
   const cards = codeOf(read("app/attorney/practice-areas/cards.tsx"));
@@ -692,64 +738,69 @@ test("15C-6. a draft in a waitlisted jurisdiction is flagged before submission (
   assert.ok(forms.includes("{sub.approvalRequired && !applicant ? ("));
 });
 
-test("15C-7. the status hub shows nothing as Locked to an applicant: weekly hours can be set now, fees open after approval with the plain reason", () => {
+test("15C-7. the status hub shows nothing as Locked to an applicant: weekly hours can be set now, fees open after approval with the plain reason", async () => {
+  // DEV-001 release 6 (pass 18a) re-pin, equally strict: the hub's
+  // checklist (one model for the applicant workspace and the Overview).
+  // Fees are "with Rosuno" only where the offer read itself answers no
+  // options for the stage, never by the page's own rule; weekly hours are
+  // always the attorney's, with their link; both are offered at every stage.
   const page = codeOf(read("app/attorney/application/page.tsx"));
-  // DEV-001 release 5 (pass 16b) re-pin: "Locked" appears only where the
-  // server's own answer refuses (the professional setup's details not
-  // editable at the stage; the offer read answering no options for the
-  // stage), never for weekly hours and never by the page's own rule.
-  assert.equal(page.match(/>Locked</g)?.length, 2);
-  assert.ok(
-    page.includes(
-      ") : ready.detailsEditable ? (\n        <ProfileEditor\n          host\n          prepare",
-    ),
-  );
-  assert.ok(
-    page.includes(
-      ') : offers.options === null ? (\n              <StatusPill tone="neutral">Locked</StatusPill>',
-    ),
-  );
-  // DEV-001 release 5 (owner decision register row 31): fees can be
-  // prepared before approval and are shown to nobody until the profile is
-  // listed; the card says exactly that and offers "Set fees" at every stage.
-  assert.equal(page.includes("Fees after approval"), false);
-  assert.equal(
-    page.includes("Fees can be set once Rosuno approves your application."),
-    false,
-  );
-  assert.ok(
-    page.includes(
-      "Available now: shown to clients only once you're approved and listed.",
-    ),
-  );
-  // DEV-001 release 5 (pass 16b): the setup card once approved; before
-  // that "Prepare your profile" offers fees at every stage the offer read
-  // answers.
-  assert.ok(
-    page.includes(
-      '!feesDone ? (\n                  <Action href="/attorney/offers">Set fees</Action>',
-    ),
-  );
-  assert.ok(
-    page.includes(
-      '<Action href="/attorney/offers">\n                {feesDone ? "Review" : "Set fees"}\n              </Action>',
-    ),
-  );
   assert.ok(page.includes("resolveAttorneyOffers(OFFER_SOURCES),"));
   assert.ok(
     page.includes("resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES),"),
   );
-  assert.ok(
-    page.includes(
-      '!hoursDone ? (\n                  <Action href="/attorney/schedule">Add hours</Action>',
-    ),
+  assert.ok(page.includes("checklistFromReads({"));
+  assert.equal(page.includes(">Locked<"), false);
+  assert.equal(page.includes("Fees after approval"), false);
+  const { feesFactOf } = await import("../src/presentation/activation-facts.ts");
+  assert.equal(feesFactOf(null), null);
+  assert.equal(feesFactOf({ status: "unavailable" }), null);
+  assert.equal(
+    feesFactOf({ status: "ready", options: null, current: [] }),
+    "locked",
   );
-  assert.ok(
-    page.includes(
-      '<Action href="/attorney/schedule">\n              {hoursDone ? "Review" : "Add hours"}\n            </Action>',
-    ),
+  assert.equal(
+    feesFactOf({ status: "ready", options: {}, current: [] }),
+    "not-set",
   );
+  assert.equal(
+    feesFactOf({ status: "ready", options: {}, current: [{}] }),
+    "set",
+  );
+  const { checklistOf } = await import("../src/application/activation-checklist.ts");
+  const facts = (overrides) => ({
+    stage: "under-review",
+    informationItems: [],
+    profileHref: "/attorney/professional?section=about",
+    photoHref: "/attorney/professional?section=about&tab=photo",
+    profile: { name: true, headline: true, bio: true },
+    photo: "published",
+    fees: "not-set",
+    hours: false,
+    twoStep: "on",
+    configuredPending: 0,
+    verification: null,
+    practiceAreas: null,
+    activation: null,
+    jurisdictionName: () => "Synthetic State",
+    ...overrides,
+  });
+  const item = (list, key) => list.items.find((entry) => entry.key === key);
+  const open = checklistOf(facts({}));
+  assert.deepEqual(
+    [item(open, "fees").group, item(open, "fees").href],
+    ["you", "/attorney/offers"],
+  );
+  assert.deepEqual(
+    [item(open, "hours").group, item(open, "hours").href],
+    ["you", "/attorney/schedule"],
+  );
+  const locked = checklistOf(facts({ fees: "locked" }));
+  assert.equal(item(locked, "fees").group, "rosuno");
+  assert.equal(item(locked, "fees").href, null);
+  assert.equal(item(locked, "hours").group, "you");
 });
+
 
 test("15C-8. the information request offers only what the applicant can act on today; staff see jurisdictions by name", () => {
   const asks = informationAsksOf([
@@ -808,23 +859,49 @@ const PROFILE_CONTENT = Object.freeze({
   reviews: null,
 });
 
-test("15C-9. the public profile page and the profile editor's preview draw the same shared component; the page shows the design's next-opening pill, consultation types, Licensing, two-column fees, the next opening in the Schedule choice and a sticky phone bar, with stars only from published ratings, and no open-times list, languages or save", async () => {
+// DEV-001 release 6 (pass 17b) re-pin (the owner's directive: restore the
+// reference's profile: the dialog over the list, independent scrolling and
+// the reference's booking panel): the page and the dialog draw the shared
+// profile through the shared profile screen; the panel is the caller's
+// BookingPanel in the panel column; the phone's sticky bar is gone (the
+// panel's footer is the sheet's sticky footer, as in the reference); list
+// prices read "$90".
+test("15C-9. the public profile (page and dialog) and the profile editor's preview draw the same shared component; it shows the design's next-opening pill, consultation types, Licensing, two-column fees, the next opening in the Schedule choice and the caller's booking panel, with stars only from published ratings, and no open-times list, languages, save or phone bar", async () => {
   // One component for both.
-  const page = codeOf(read("app/attorneys/[attorney]/page.tsx"));
-  const editor = codeOf(read("app/attorney/professional/forms.tsx"));
-  for (const source of [page, editor]) {
-    assert.match(
-      source,
+  const screen = codeOf(
+    read("app/(public)/attorneys/[attorney]/profile-screen.tsx"),
+  );
+  // DEV-001 release 6 (pass 18a) re-pin: the editor is the profile studio.
+  const editor = codeOf(read("app/attorney/professional/profile-studio.tsx"));
+  // DEV-001 release 6 (pass 17b2) re-pin: the profile screen moved into the
+  // app/(public) route group (its address unchanged), one directory deeper.
+  for (const [source, from] of [
+    [
+      screen,
+      /from "\.\.\/\.\.\/\.\.\/\.\.\/src\/presentation\/attorney-profile\.tsx";/,
+    ],
+    [
+      editor,
       /from "\.\.\/\.\.\/\.\.\/src\/presentation\/attorney-profile\.tsx";/,
-    );
+    ],
+  ]) {
+    assert.match(source, from);
     assert.equal(source.match(/<AttorneyProfile\b/g).length, 1);
+  }
+  for (const route of [
+    "app/(public)/attorneys/[attorney]/page.tsx",
+    "app/@modal/(.)attorneys/[attorney]/page.tsx",
+  ]) {
+    const code = codeOf(read(route));
+    assert.equal(code.match(/<ProfileScreen\b/g).length, 1, route);
+    assert.doesNotMatch(code, /<AttorneyProfile\b/, route);
   }
   assert.ok(editor.includes("booking={null}"));
   assert.doesNotMatch(editor, /ProfilePagePreview|profile-preview/);
-  // The page names the attorney by the display name, never its first word.
-  assert.doesNotMatch(page, /firstNameOf|split\(\/\\s\+\/\)/);
-  assert.ok(page.includes("const name = profile.displayName;"));
-  assert.doesNotMatch(page, /Open times|NO_WINDOWS|WINDOWS_NOTE/);
+  // The profile names the attorney by the display name, never its first word.
+  assert.doesNotMatch(screen, /firstNameOf|split\(\/\\s\+\/\)/);
+  assert.ok(screen.includes("const name = profile.displayName;"));
+  assert.doesNotMatch(screen, /Open times|NO_WINDOWS|WINDOWS_NOTE/);
   const { AttorneyProfile, consultationTypesText, feeRowsOf } = await load(
     "src/presentation/attorney-profile.tsx",
   );
@@ -832,26 +909,24 @@ test("15C-9. the public profile page and the profile editor's preview draw the s
   assert.deepEqual(
     feeRowsOf(PROFILE_CONTENT.offers).map((row) => [row.label, row.price]),
     [
-      ["30 min · Video", moneyText(9000, "USD")],
-      ["60 min · Audio", moneyText(16000, "USD")],
+      ["30 min · Video", "$90"],
+      ["60 min · Audio", "$160"],
     ],
   );
-  const render = (content, booking) =>
+  const render = (content, booking, frame) =>
     renderToStaticMarkup(
       createElement(AttorneyProfile, {
         titleId: "profile-title",
         title: createElement("h1", { id: "profile-title" }, content.name),
         content,
         booking,
+        ...(frame === undefined ? {} : { frame }),
       }),
     );
   const live = render(PROFILE_CONTENT, {
     jurisdictionKnown: true,
-    talkNowHref: null,
-    scheduleHref: "/attorneys/x?jurisdiction=y&book=scheduled#booking",
-    current: null,
-    form: null,
     directoryHref: "/find-an-attorney?jurisdiction=y",
+    panel: null,
   });
   const text = live.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
   for (const piece of [
@@ -877,20 +952,22 @@ test("15C-9. the public profile page and the profile editor's preview draw the s
   // Two columns: the length, then its price.
   assert.ok(
     live.includes(
-      `<span class="sm">30 min · Video</span><span class="sm num l-fw600">${moneyText(9000, "USD")}</span>`,
+      '<span class="sm">30 min · Video</span><span class="sm num l-fw600">$90</span>',
     ),
   );
-  // The sticky bar on a phone, to the Schedule tab (only while no tab is open).
+  // The page frame: the reference's .pm2, labelled by its title.
   assert.match(
     live,
-    /<div class="rz-pf-bar">[\s\S]*href="\/attorneys\/x\?jurisdiction=y&amp;book=scheduled#booking"/,
+    /<div class="pm2 rz-pfv rz-pfv-page" aria-labelledby="profile-title">/,
   );
+  assert.equal(live.includes("rz-pf-bar"), false);
   // No reviews: no stars or rating anywhere.
   assert.doesNotMatch(live, /rz-pf-star|Average rating/);
   // Published reviews with real ratings: the average and one star row each.
   const reviewed = render(
     {
       ...PROFILE_CONTENT,
+      nextOpening: null,
       reviews: {
         count: 2,
         average: 4.5,
@@ -906,11 +983,8 @@ test("15C-9. the public profile page and the profile editor's preview draw the s
     },
     {
       jurisdictionKnown: true,
-      talkNowHref: null,
-      scheduleHref: null,
-      current: null,
-      form: null,
       directoryHref: "/find-an-attorney",
+      panel: null,
     },
   );
   assert.ok(
@@ -918,24 +992,28 @@ test("15C-9. the public profile page and the profile editor's preview draw the s
   );
   assert.ok(reviewed.includes('aria-label="Rating: 5 of 5"'));
   assert.equal(reviewed.match(/rz-pf-star on/g).length, 5 + 5 + 4);
-  // Nothing offered now: the design's well, and the bar goes to the directory.
+  // Nothing bookable now: the design's well (listing is not booking).
   assert.ok(reviewed.includes("Not taking requests right now"));
-  assert.match(
-    reviewed,
-    /<div class="rz-pf-bar">[\s\S]*href="\/find-an-attorney"/,
+  // The caller's booking panel replaces the static panel, in the dialog
+  // frame: the reference's dialog attributes on .pm2 and its close control.
+  const dialog = render(
+    PROFILE_CONTENT,
+    {
+      jurisdictionKnown: true,
+      directoryHref: "/find-an-attorney",
+      panel: createElement("div", { className: "synthetic-panel" }),
+      close: createElement("button", { id: "pm-close" }),
+    },
+    "modal",
   );
-  // An open tab: its form replaces the choices and the bar steps aside.
-  const tab = render(PROFILE_CONTENT, {
-    jurisdictionKnown: true,
-    talkNowHref: null,
-    scheduleHref: "/attorneys/x?jurisdiction=y&book=scheduled#booking",
-    current: "scheduled",
-    form: createElement("form", { className: "synthetic-form" }),
-    directoryHref: "/find-an-attorney",
-  });
-  assert.ok(tab.includes('class="synthetic-form"'));
-  assert.ok(tab.includes('aria-current="page"'));
-  assert.equal(tab.includes("rz-pf-bar"), false);
+  assert.ok(dialog.includes('class="synthetic-panel"'));
+  assert.ok(dialog.includes('id="pm-close"'));
+  assert.match(
+    dialog,
+    /<div class="pm2 rz-pfv rz-pfv-modal" id="pm-dialog" role="dialog" aria-modal="true" aria-label="Synthetic Attorney QA-01 — attorney profile and booking">/,
+  );
+  assert.ok(dialog.includes('<div class="pm2-l" id="pm-left">'));
+  assert.equal(dialog.includes("Lengths and fees · set by"), false);
   // The preview: the same profile, nothing a link or a control.
   const preview = render(PROFILE_CONTENT, null);
   assert.doesNotMatch(preview, /<a\b|<form\b|rz-pf-bar/);

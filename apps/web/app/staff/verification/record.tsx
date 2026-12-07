@@ -86,13 +86,18 @@ import {
   resolveStaffPracticeAreaReview,
   reviewActionsOf,
 } from "../../../src/application/staff-practice-areas.ts";
-import type { StaffReviewView } from "../../../src/application/staff-verification.ts";
+import {
+  resolveStaffListingState,
+  type StaffReviewView,
+} from "../../../src/application/staff-verification.ts";
+import { STAFF_VERIFICATION_SOURCES } from "../../../src/infrastructure/staff/staff-verification-adapter.ts";
 import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discovery-adapter.ts";
 import { ATTORNEY_PHOTO_SOURCES } from "../../../src/infrastructure/professional/attorney-photo-adapter.ts";
 import { STAFF_PRACTICE_AREA_SOURCES } from "../../../src/infrastructure/staff/staff-practice-area-adapter.ts";
 import { AttorneyPortrait } from "../../../src/presentation/attorney-portrait.tsx";
 import {
   Alert,
+  AppLink,
   Disclosure,
   Status,
   Text,
@@ -175,6 +180,26 @@ type Factor = {
   }[];
 };
 
+// DEV-001 release 6 pass 18f (RECONCILE 16-1): an assessment in one line:
+// the factors its policy requires that are met, and those not determined
+// yet (a factor the policy doesn't require, or that doesn't apply, is not
+// counted).
+function factorSummaryOf(
+  factors: readonly { readonly outcome: string }[],
+): string {
+  const counted = factors.filter(
+    (factor) =>
+      factor.outcome !== "not_required" && factor.outcome !== "not_applicable",
+  );
+  const met = counted.filter((factor) => factor.outcome === "pass").length;
+  const open = counted.filter(
+    (factor) => factor.outcome === "undetermined",
+  ).length;
+  return `${met} of ${counted.length} required ${
+    counted.length === 1 ? "factor" : "factors"
+  } met${open === 0 ? "" : ` · ${open} not determined`}`;
+}
+
 // DEV-001 release 4 (pass 15a): each factor as a row: its name, Met / Not
 // met, and its reason (with each record's own outcome and reason).
 function FactorRows({
@@ -236,6 +261,9 @@ export type ApplicationRecordData = {
   // practice-area review's read, which decides its scope again), or null
   // when it could not be read here.
   readonly areaReviews?: ReadonlyMap<string, AreaReview | null>;
+  // DEV-001 release 6 (pass 18a): the attorney's own Go live state, or null
+  // when it could not be read (a global verifier reads it).
+  readonly listingState?: "not_live" | "live" | "paused" | null;
 };
 
 type AreaReview = Extract<
@@ -289,7 +317,14 @@ export async function applicationRecordData(
         }),
     ),
   );
-  return { photo, listedNow, areaReviews };
+  const listingState =
+    view.profile === null
+      ? null
+      : await resolveStaffListingState(
+          STAFF_VERIFICATION_SOURCES,
+          view.attorneyId,
+        );
+  return { photo, listedNow, areaReviews, listingState };
 }
 
 // DEV-001 pass 16b: one practice area's request as submitted, compactly.
@@ -404,6 +439,41 @@ export function ApplicationRecord({
 }) {
   const profile = view.profile;
   const { photo, listedNow } = data;
+  const listingState = data.listingState ?? null;
+  // DEV-001 release 6 (pass 18a; LIFECYCLE 1.7): approving never lists an
+  // attorney on its own; while no licence is verified, say so beside
+  // Approve, linked to the licence's finding form.
+  const licenceVerified = view.assessments.some(
+    (entry) =>
+      entry.assessment.factors.find((f) => f.factor === "license")?.outcome ===
+      "pass",
+  );
+  const unverifiedLicence =
+    view.records.find(
+      (record) =>
+        record.kind === "license" &&
+        record.canRecordFinding &&
+        (record.evidence.length === 0 || record.status === null),
+    ) ?? null;
+  const approvalNotice =
+    profile !== null &&
+    profile.transitions.includes("approve") &&
+    !licenceVerified ? (
+      <>
+        {"Approving doesn't list the attorney: "}
+        <AppLink
+          className="st-link"
+          href={
+            unverifiedLicence === null
+              ? "#staff-review-evidence"
+              : `#finding-${unverifiedLicence.id}`
+          }
+        >
+          record the licence check
+        </AppLink>
+        {" with a qualifying resulting status."}
+      </>
+    ) : null;
   // DEV-001 pass 16b: the practice-area reviews read in place, and whether
   // an item can be flagged into an information request (only while the
   // application can be returned for more information).
@@ -455,6 +525,22 @@ export function ApplicationRecord({
   const verifiable = claims.filter(
     (record) => record.withdrawal === undefined || record.withdrawal === null,
   );
+  // DEV-001 release 6 pass 18f (RECONCILE 15-2): one record as the evidence
+  // form beside it takes it, with the statuses its jurisdiction's policy
+  // offers.
+  const evidenceClaimOf = (record: (typeof claims)[number]) => ({
+    kind: record.kind,
+    id: record.id,
+    label: claimTitleOf(record),
+    licenceStatuses:
+      record.kind === "license"
+        ? (assessmentOf(record.jurisdictionId)?.licenceStatuses ?? null)
+        : null,
+    disciplineStatuses:
+      record.kind === "discipline"
+        ? (assessmentOf(record.jurisdictionId)?.disciplineStatuses ?? null)
+        : null,
+  });
   const status =
     profile === null
       ? null
@@ -479,8 +565,13 @@ export function ApplicationRecord({
   // states in which the review's own rule still offers to ask for more
   // information; one whose information was requested waits on the
   // attorney), and the application's own decision while it is under review.
+  // DEV-001 release 6 (pass 18a; LIFECYCLE 1.4 item 1): a licence whose
+  // evidence records no accepted status still waits on staff.
   const toVerify = verifiable.filter(
-    (record) => record.canRecordFinding && record.evidence.length === 0,
+    (record) =>
+      record.canRecordFinding &&
+      (record.evidence.length === 0 ||
+        (record.kind === "license" && record.status === null)),
   );
   const toDecide = areas.filter((record) => {
     const review = areaReviews.get(record.id) ?? null;
@@ -537,7 +628,16 @@ export function ApplicationRecord({
     assessments: view.assessments.length,
     recordable: view.assessments.some((entry) => entry.canRecord),
   });
-  const actions: DecisionAction[] = decisions.map((decision) => ({
+  // DEV-001 release 6 pass 18f (RECONCILE 16-2, 16-4): the bar holds the
+  // decisions it performs (approve, decline, suspend); requesting more
+  // information and recording an eligibility determination are done in
+  // their own sections ("Prepare an information request", "Eligibility"),
+  // so the bar no longer repeats them as buttons that only jump there.
+  const barDecisions = decisions.filter(
+    (decision) =>
+      decision.key !== "request_information" && decision.key !== "determine",
+  );
+  const actions: DecisionAction[] = barDecisions.map((decision) => ({
     key: decision.key,
     label: decision.label,
     reason: decision.reason,
@@ -547,21 +647,37 @@ export function ApplicationRecord({
       <StageDecision attorney={view.attorneyId} intent="suspend" />
     ) : decision.key === "decline" ? (
       <DeclineDecision attorney={view.attorneyId} />
-    ) : decision.key === "request_information" ? (
-      <a className="btn btn-line btn-sm" href="#staff-review-information">
-        Request more information
-      </a>
-    ) : (
-      <a className="btn btn-line btn-sm" href="#staff-review-assessment">
-        Determine eligibility
-      </a>
-    ),
+    ) : null,
   }));
 
   const blocks: ReactNode = (
     <>
       <WaitingOnStaff items={waitingOnStaff} none={nothingWaiting} />
       <RecordIndex label="Sections of this record" entries={sectionIndex} />
+      {/* DEV-001 release 6 pass 18f (RECONCILE 13-4, 14-1, 16-1): the
+          record's explanations once, collapsed. */}
+      <Disclosure summary="How this record works">
+        <Text tone="muted">
+          Each status is separate. An application&apos;s stage doesn&apos;t
+          verify credentials, authorize a practice area or make an attorney
+          eligible, and being eligible isn&apos;t being listed.
+        </Text>
+        <Text tone="muted">
+          Listing follows the current assessment, never a recorded
+          determination: the attorney is listed in a jurisdiction once its
+          assessment is eligible, the jurisdiction isn&apos;t on the waitlist,
+          restricted or suspended, their public name can be shown, their
+          two-step sign-in is recorded and they have gone live. Recording a
+          determination keeps a dated record only. Offers and hours are set by
+          the attorney: they are needed to go live and decide what clients can
+          book.
+        </Text>
+        <Text tone="muted">
+          Eligibility is worked out now from the current records, evidence and
+          the approved policy, and never stored by viewing it. Eligibility
+          isn&apos;t bookability or marketplace activation.
+        </Text>
+      </Disclosure>
       <RecordedNotice />
       <Block title="Status" id="staff-review-status">
         <KeyValues
@@ -609,11 +725,6 @@ export function ApplicationRecord({
             ),
           ]}
         />
-        <Note>
-          Each status is separate. An application&apos;s stage doesn&apos;t
-          verify credentials, authorize a practice area or make an attorney
-          eligible, and being eligible isn&apos;t being listed.
-        </Note>
       </Block>
       <Block title="What remains before listing" id="staff-review-listing">
         {view.assessments.length === 0 ? (
@@ -708,6 +819,19 @@ export function ApplicationRecord({
                 href: "#staff-review-records",
                 note: discipline.note,
               },
+              // DEV-001 release 6 (pass 18a; decision register row 38): the
+              // attorney's own Go live, once every requirement is met.
+              {
+                label: "Attorney has gone live (their own choice)",
+                done: listingState === null ? null : listingState === "live",
+                href: "#staff-review-listing",
+                note:
+                  listingState === "paused"
+                    ? "Paused by the attorney."
+                    : listingState === "not_live"
+                      ? "Not yet: the attorney goes live from their Overview once every requirement is met."
+                      : null,
+              },
               {
                 label:
                   "Practice area authorised (needed for practice-area filters only)",
@@ -724,19 +848,37 @@ export function ApplicationRecord({
                   <Status tone={result.tone}>{result.label}</Status>
                 </div>
                 <ul className="st-checks">
+                  {/* DEV-001 release 6 pass 18f (RECONCILE 13-5): a plain
+                      checklist: the step in words, Done or Not yet, its note,
+                      and a link to act only where it is not done. */}
                   {steps.map((step) => (
                     <li key={step.label} data-done={String(step.done)}>
-                      <a className="st-link" href={step.href}>
-                        {step.label}
-                      </a>
-                      {": "}
-                      {step.done === null
-                        ? "needs jurisdiction-free access to see"
-                        : step.done
-                          ? "done"
-                          : "not yet"}
+                      <span className="st-checklabel">{step.label}</span>{" "}
+                      <Status
+                        tone={
+                          step.done === null
+                            ? "neutral"
+                            : step.done
+                              ? "success"
+                              : "warning"
+                        }
+                      >
+                        {step.done === null
+                          ? "Needs jurisdiction-free access to see"
+                          : step.done
+                            ? "Done"
+                            : "Not yet"}
+                      </Status>
                       {step.done === false && step.note !== null ? (
                         <span className="st-checknote">{step.note}</span>
+                      ) : null}
+                      {step.done === false ? (
+                        <AppLink
+                          className="st-link st-checkgo"
+                          href={step.href}
+                        >
+                          Go to it
+                        </AppLink>
                       ) : null}
                     </li>
                   ))}
@@ -746,12 +888,12 @@ export function ApplicationRecord({
                     {listed === "ready" ? (
                       <>
                         {"yes. "}
-                        <a
+                        <AppLink
                           className="st-link"
                           href={`/attorneys/${view.attorneyId}?jurisdiction=${entry.jurisdictionId}`}
                         >
                           Open the public profile
-                        </a>
+                        </AppLink>
                       </>
                     ) : listed === "not-found" ? (
                       "no"
@@ -764,15 +906,6 @@ export function ApplicationRecord({
             );
           })
         )}
-        <p className="st-emd">
-          Listing follows the current assessment, never a recorded
-          determination: the attorney is listed in a jurisdiction once its
-          assessment is eligible, the jurisdiction isn&apos;t on the waitlist,
-          restricted or suspended, and their public name can be shown. Recording
-          a determination keeps a dated record only. Offers and hours are set by
-          the attorney; they decide what clients can book, not whether the
-          profile is listed.
-        </p>
       </Block>
       {profile === null ? (
         <Block>
@@ -859,13 +992,15 @@ export function ApplicationRecord({
                       .filter(([, value]) => value !== "Not stated")
                       .map(([label, value]) => `${label}: ${value}`)
                       .join(" · "),
-                  ) || "No further details"
+                  ) || "Nothing more was entered"
                 }
               />
             ))}
           </ItemList>
         )}
-        <Note>Provided by the applicant and not verified.</Note>
+        <Note>
+          As the applicant entered them; Rosuno hasn&apos;t checked them yet.
+        </Note>
       </Block>
       {photo === null ? null : (
         <Block title="Profile photo" id="staff-review-photo">
@@ -904,24 +1039,14 @@ export function ApplicationRecord({
               />
               {photo.photo.state === "pending_review" ? (
                 <>
-                  <Disclosure summary="Approve the photo">
-                    <Text tone="muted">
-                      Approval lets the photo show on the attorney&apos;s public
-                      profile wherever the profile is listed.
-                    </Text>
-                    <PhotoReviewForm
-                      attorney={view.attorneyId}
-                      photo={photo.photo.sha256}
-                      decision="publish"
-                    />
-                  </Disclosure>
-                  <Disclosure summary="Reject the photo">
-                    <PhotoReviewForm
-                      attorney={view.attorneyId}
-                      photo={photo.photo.sha256}
-                      decision="reject"
-                    />
-                  </Disclosure>
+                  <Text tone="muted">
+                    Approval lets the photo show on the attorney&apos;s public
+                    profile wherever the profile is listed.
+                  </Text>
+                  <PhotoReviewForm
+                    attorney={view.attorneyId}
+                    photo={photo.photo.sha256}
+                  />
                 </>
               ) : null}
             </>
@@ -1032,6 +1157,21 @@ export function ApplicationRecord({
                       ))}
                     </ol>
                   )}
+                  {/* DEV-001 release 6 pass 18f (RECONCILE 15-2): the
+                      evidence action beside the record it verifies. */}
+                  {findingsOpen && !withdrawn(record) ? (
+                    <EvidenceForm
+                      idPrefix={`evidence-${record.id}`}
+                      disclosure={{
+                        summary: "Record verification evidence",
+                        hint:
+                          record.evidence.length === 0
+                            ? "No evidence yet"
+                            : "Add another check",
+                      }}
+                      claims={[evidenceClaimOf(record)]}
+                    />
+                  ) : null}
                   {/* DEV-001 pass 16b: a targeted flag on a claim still on
                       file. */}
                   {flaggable &&
@@ -1051,60 +1191,28 @@ export function ApplicationRecord({
           </ItemList>
         )}
       </Block>
-      {/* DEV-001 pass 16c: the evidence form and the discipline form each
-          behind a disclosure, closed until the reviewer opens it (and
-          opened by itself after anything but success). */}
-      <Block
-        title={
-          claims.length > 0 && findingsOpen
-            ? undefined
-            : "Record verification evidence"
-        }
-        id="staff-review-evidence"
-      >
+      {/* DEV-001 pass 16c: the discipline form behind a disclosure, closed
+          until the reviewer opens it (and opened by itself after anything but
+          success). DEV-001 release 6 pass 18f: the evidence form sits beside
+          each verification record above. */}
+      <Block title="Other checks" id="staff-review-evidence">
         {claims.length === 0 ? (
           <p className="st-emd">There is no record in your scope to verify.</p>
         ) : findingsOpen ? (
-          <EvidenceForm
-            disclosure={{
-              summary: "Record verification evidence",
-              hint:
-                toVerify.length === 0
-                  ? "Every record on file has evidence"
-                  : `${toVerify.length} ${toVerify.length === 1 ? "record" : "records"} without evidence yet`,
-            }}
-            claims={verifiable.map((record) => ({
-              kind: record.kind,
-              id: record.id,
-              label: claimTitleOf(record),
-              licenceStatuses:
-                record.kind === "license"
-                  ? (assessmentOf(record.jurisdictionId)?.licenceStatuses ??
-                    null)
-                  : null,
-              disciplineStatuses:
-                record.kind === "discipline"
-                  ? (assessmentOf(record.jurisdictionId)?.disciplineStatuses ??
-                    null)
-                  : null,
-            }))}
-          >
-            <NotAvailableYet
-              what={["Run an automated check", "Use AI assistance"]}
-              reason="automated and AI-assisted checks aren't connected; evidence is recorded by hand."
-            />
-          </EvidenceForm>
+          <p className="st-emd">
+            {toVerify.length === 0
+              ? "Every record on file has evidence. Record more beside each record above."
+              : `${toVerify.length} ${toVerify.length === 1 ? "record" : "records"} to verify: record the evidence beside each record above.`}
+          </p>
         ) : (
           <p className="st-emd">
             Evidence can be recorded once the application is under review.
           </p>
         )}
-        {claims.length > 0 && findingsOpen ? null : (
-          <NotAvailableYet
-            what={["Run an automated check", "Use AI assistance"]}
-            reason="automated and AI-assisted checks aren't connected; evidence is recorded by hand."
-          />
-        )}
+        <NotAvailableYet
+          what={["Run an automated check", "Use AI assistance"]}
+          reason="automated and AI-assisted checks aren't connected; evidence is recorded by hand."
+        />
         {view.disciplineJurisdictions.length > 0 && findingsOpen ? (
           <DisciplineForm
             disclosure={{
@@ -1201,12 +1309,12 @@ export function ApplicationRecord({
                         hint="The applicant reads this line with the request. To let them update this practice area's own details, also use its Request more information."
                       />
                     ) : null}
-                    <a
+                    <AppLink
                       className="st-link"
                       href={`/staff/verification/practice-areas/${record.id}`}
                     >
                       Open the full practice-area review
-                    </a>
+                    </AppLink>
                   </div>
                 </ItemRow>
               );
@@ -1290,11 +1398,6 @@ export function ApplicationRecord({
         )}
       </Block>
       <Block title="Eligibility" id="staff-review-assessment">
-        <Note>
-          Worked out now from the current records, evidence and the approved
-          policy, and never stored by viewing it. Eligibility isn&apos;t
-          bookability or marketplace activation.
-        </Note>
         {view.assessments.length === 0 ? (
           <p className="st-emd">
             No jurisdiction in your scope has records to assess.
@@ -1311,14 +1414,19 @@ export function ApplicationRecord({
                     {result.label}
                   </Status>
                 </div>
+                {/* DEV-001 release 6 pass 18f (RECONCILE 16-1): the result
+                    and a count, with each factor's Met / Not met under
+                    details. */}
                 <p className="st-emd">
-                  {"As of "}
+                  {`${factorSummaryOf(entry.assessment.factors)} · as of `}
                   <LocalTime at={entry.assessment.asOf} />
                 </p>
-                <FactorRows
-                  factors={entry.assessment.factors}
-                  titleOf={titleOf}
-                />
+                <Disclosure summary="Each factor, met or not met">
+                  <FactorRows
+                    factors={entry.assessment.factors}
+                    titleOf={titleOf}
+                  />
+                </Disclosure>
                 {entry.canRecord ? (
                   <DeterminationForm
                     attorney={view.attorneyId}
@@ -1419,6 +1527,7 @@ export function ApplicationRecord({
       id="staff-review-decisions"
       label="Decisions on this application"
       actions={actions}
+      notice={approvalNotice}
     />
   );
   const title =
@@ -1434,6 +1543,7 @@ export function ApplicationRecord({
         reference={<RecordReference id={view.attorneyId} />}
         closeHref={closeHref}
         closeLabel="Back to the queue"
+        fullHref={`/staff/verification/${view.attorneyId}`}
         footer={footer}
       >
         {blocks}

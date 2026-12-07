@@ -48,6 +48,7 @@ import {
 import { createAccountStandingReads } from "../src/infrastructure/identity/account-standing-source.ts";
 // DEV-001 pass 7: each page names its own route to the step-up gate.
 import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 
@@ -633,9 +634,12 @@ test("DWR-7. the account strip is drawn by each signed-in area's layout from the
     strip.includes(
       // DEV-001 (hosted E2E D6): with the requests for more information,
       // so the strip's label matches the application page.
-      "const summary = accountSummaryOf(\n    await resolveAccountStanding(ACCOUNT_STANDING_WITH_REQUESTS),\n    area,\n  );",
+      // DEV-001 release 6 (pass 18b) re-pin: the standing read once, for the
+      // summary and the account avatar menu's destinations.
+      "const standing = await resolveAccountStanding(ACCOUNT_STANDING_WITH_REQUESTS);\n  const summary = accountSummaryOf(standing, area);\n  const links = accountMenuLinksOf(standing, area);",
     ),
   );
+  assert.equal(strip.match(/resolveAccountStanding\(/g).length, 1);
   assert.match(
     strip,
     /import \{ signOut \} from "\.\.\/sign-in\/actions\.ts";/,
@@ -646,14 +650,11 @@ test("DWR-7. the account strip is drawn by each signed-in area's layout from the
   // is unchanged.
   for (const [file, area, strip] of [
     [
-      "app/client/layout.tsx",
-      '"client"',
-      '<SignedInStrip area="client" notifications={ unread.status === "ready" ? ( <NotificationBell href="/client/notifications" unread={unread.unread} /> ) : null } />',
-    ],
-    [
       "app/attorney/layout.tsx",
       '"attorney"',
-      '<SignedInStrip area="attorney" notifications={ unread.status === "ready" ? ( <NotificationBell href="/attorney/notifications" unread={unread.unread} /> ) : null } />',
+      // DEV-001 release 6 (pass 18b) re-pin: and the area's notification
+      // center, listed in the account avatar menu.
+      '<SignedInStrip area="attorney" notifications={ <Suspense fallback={null}> <AttorneyBell /> </Suspense> } notificationsHref="/attorney/notifications" />',
     ],
     ["app/account/layout.tsx", "{null}", "<SignedInStrip area={null} />"],
   ]) {
@@ -668,22 +669,93 @@ test("DWR-7. the account strip is drawn by each signed-in area's layout from the
       file,
     );
   }
+  // DEV-001 release 6 (pass 17b2) re-pin (Client.dc.html and Main.dc.html,
+  // CX-01): the client layout draws no strip; for the client its open
+  // requests read admits, it reads the same standing through the request's
+  // own session for the shell's header and navigation (the account's name,
+  // email address and initials; the bell is checked in dev-001-pass8), and
+  // decides no access.
+  {
+    const client = read("app/client/layout.tsx");
+    const flatClient = client.replace(/\s+/g, " ");
+    assert.doesNotMatch(client, /SignedInStrip/);
+    // DEV-001 release 6 (pass 18b) re-pin: the same one read, held for the
+    // account avatar menu's destinations too.
+    assert.ok(
+      flatClient.includes(
+        'const standing = open.status === "ready" ? await resolveAccountStanding(ACCOUNT_STANDING_SOURCES) : null; const summary = standing === null ? null : accountSummaryOf(standing, "client");',
+      ),
+    );
+    assert.equal(client.match(/resolveAccountStanding\(/g).length, 1);
+    assert.ok(client.includes("await connection();"));
+    assert.doesNotMatch(
+      client,
+      /redirect|searchParams|params|headers\(|cookies\(|resolveStaffHome|requireSteppedUp/,
+    );
+  }
+  // DEV-001 release 6 pass 18d re-pin: one plain strip (no staff home) and
+  // one carrying the staff bell (with a staff home); two in all, both staff.
   assert.equal(
     read("app/staff/layout.tsx").match(/<SignedInStrip area="staff" \/>/g)
       .length,
+    1,
+  );
+  assert.equal(
+    read("app/staff/layout.tsx").match(
+      /<SignedInStrip\s+area="staff"\s+notifications=\{/g,
+    ).length,
+    1,
+  );
+  assert.equal(
+    read("app/staff/layout.tsx").match(/<SignedInStrip\b/g).length,
     2,
   );
   const presentation = read("src/presentation/account-strip.tsx");
-  assert.doesNotMatch(presentation, /^import /m);
+  // DEV-001 release 6 (pass 17a): its one import is the interface's
+  // first-party link (fixed links still, now opened by the App Router) and
+  // the sign-out button that is busy while the existing sign-out runs.
+  // DEV-001 release 6 (pass 18b) re-pin (the owner's direction: an account
+  // avatar menu in place of Account and Sign out): the strip draws the menu
+  // its caller built (and the bell) and links only the standing's own fixed
+  // page; the Account link and the existing sign-out form are the menu's
+  // (src/presentation/account-menu.tsx), whose only imports are the router's
+  // path, React, its view's type and the interface's first-party link.
+  assert.deepEqual(
+    [...presentation.matchAll(/^import .*$/gm)].map((m) => m[0]),
+    ['import { AppLink } from "./app-link.tsx";'],
+  );
   assert.deepEqual(
     [...presentation.matchAll(/href="([^"]+)"/g)].map((m) => m[1]),
+    [],
+  );
+  assert.doesNotMatch(presentation, /signOut|<form\b/);
+  assert.doesNotMatch(presentation, /style=|dangerouslySetInnerHTML|data-rz/);
+  const menu = read("src/presentation/account-menu.tsx");
+  assert.deepEqual(
+    [...menu.matchAll(/^import .*$/gm)].map((m) => m[0]),
+    [
+      'import { usePathname } from "next/navigation";',
+      "import {",
+      'import type { AccountMenuView } from "./account-menu-view.ts";',
+      'import { AppLink, FormSubmit } from "./app-link.tsx";',
+    ],
+  );
+  assert.ok(
+    menu
+      .replace(/\s+/g, " ")
+      .includes(
+        '<form className="rz-am__out" action={signOut}> <FormSubmit className="rz-am__item rz-am__signout" role="menuitem" tabIndex={-1} > Sign out </FormSubmit> </form>',
+      ),
+  );
+  assert.equal(menu.match(/<form\b/g).length, 1);
+  assert.deepEqual(
+    [...menu.matchAll(/href="([^"]+)"/g)].map((m) => m[1]),
     ["/account"],
   );
-  assert.match(
-    presentation,
-    /<form className="rz-acct__out" action=\{signOut\}>/,
+  assert.doesNotMatch(
+    menu,
+    /style=|dangerouslySetInnerHTML|data-rz|fetch\(|localStorage|sessionStorage/,
   );
-  assert.doesNotMatch(presentation, /style=|dangerouslySetInnerHTML|data-rz/);
 });
 
 // ---------------------------------------------------------------------------
@@ -848,24 +920,26 @@ test("DWR-8. the attorney entry's registration records the hint 'attorney' on ac
     1,
   );
   assert.doesNotMatch(provisioning, /app_metadata/);
-  // DEV-001 release 4: the sign-up page posts it from its two selection
-  // cards, one radio of the field for each path; the attorney card starts
-  // checked for the attorney entry (path=attorney) and either can be chosen.
-  const page = read("app/sign-up/page.tsx");
-  assert.equal(page.match(/name=\{REGISTRATION_PATH_FIELD\}/g).length, 2);
+  // DEV-001 release 4: the sign-up page posts it; the attorney entry
+  // (path=attorney) starts on the attorney path and either path can be
+  // chosen. DEV-001 release 6 (pass 17c1) re-pin: one hidden field of the
+  // form's own path (client or attorney), switched by the account type's one
+  // button; the server page reads the query once (path and the booking
+  // continuation), and path alone chooses where the form starts.
+  const page = read("app/sign-up/form.tsx");
+  assert.equal(page.match(/name=\{REGISTRATION_PATH_FIELD\}/g).length, 1);
   assert.match(
     page,
-    /type="radio"\n\s+name=\{REGISTRATION_PATH_FIELD\}\n\s+value="client"\n\s+checked=\{!attorneyPath\}/,
+    /<input\n\s+type="hidden"\n\s+name=\{REGISTRATION_PATH_FIELD\}\n\s+value=\{path\}\n\s+\/>/,
+  );
+  assert.match(page, /const \[path, setPath\] = useState\(initialPath\);/);
+  assert.match(
+    page,
+    /onClick=\{\(\) => setPath\(attorneyPath \? "client" : "attorney"\)\}/,
   );
   assert.match(
-    page,
-    /type="radio"\n\s+name=\{REGISTRATION_PATH_FIELD\}\n\s+value="attorney"\n\s+checked=\{attorneyPath\}/,
-  );
-  assert.match(
-    page,
-    // DEV-001 pass 15c: the query is read once (path and the booking
-    // continuation), and path alone chooses the card.
-    /const query = use\(searchParams\);\n\s+const queryPath = query\.path === "attorney" \? "attorney" : "client";/,
+    read("app/sign-up/page.tsx"),
+    /const query = await searchParams;\n\s+const queryPath = query\.path === "attorney" \? "attorney" : "client";/,
   );
   assert.match(page, /const attorneyPath = path === "attorney";/);
 });
@@ -979,6 +1053,8 @@ test("DWR-9. the design's names and acknowledgment are required and checked on t
   // counsel decision).
   for (const file of [
     "app/sign-up/page.tsx",
+    // DEV-001 release 6 (pass 17c1): and the page's client form.
+    "app/sign-up/form.tsx",
     "src/application/client-registration.ts",
   ]) {
     assert.doesNotMatch(read(file), /birth|\bdob\b|\bage\b/i, file);
@@ -1260,18 +1336,21 @@ export const ATTORNEY_PROFESSIONAL_SOURCES = UNUSABLE;
 export const PRACTICE_AREA_SOURCES = UNUSABLE;
 export const OFFER_SOURCES = UNUSABLE;
 export const ATTORNEY_SCHEDULE_SOURCES = UNUSABLE;
-// DEV-001 release 5 (pass 16b): the photo, read for "Prepare your profile"
-// only once the professional setup answered (never here).
+// DEV-001 release 5 (pass 16b): the photo, read only once the professional
+// setup answered (never here).
 export const ATTORNEY_PHOTO_SOURCES = UNUSABLE;
+// DEV-001 release 6 (pass 18a): the activation read, unusable here (the
+// checklist then says listing can't be checked, and offers no Go live).
+export const ACTIVATION_SOURCES = Object.freeze({ port: async () => null });
 `,
 );
-// DEV-001 release 5 (pass 16b): the profile editor and photo panel of
-// "Prepare your profile" are drawn only once the professional setup answers,
-// which it never does here; the stand-ins say so if they ever are.
+// DEV-001 release 6 (pass 18a): Go live and Pause are offered only where
+// the activation read allows it, which it never does here; the stand-ins
+// say so if they ever are.
 statusWrite(
-  "professional-forms.mjs",
-  `export function ProfileEditor() { throw new Error("not reached"); }
-export function PhotoPanel() { throw new Error("not reached"); }
+  "activation-form.mjs",
+  `export function GoLiveForm() { throw new Error("not reached"); }
+export function PauseListingForm() { throw new Error("not reached"); }
 `,
 );
 statusWrite(
@@ -1287,8 +1366,14 @@ export async function requireSteppedUp(kind) {
   if (kind !== "attorney") { throw new Error("unexpected principal kind"); }
   wiring.log.push("gate");
 }
+export async function attorneyTwoStepState() {
+  wiring.log.push("two-step");
+  return "on";
+}
 `,
 );
+// DEV-001 release 6 (pass 17a): and the first-party link they render.
+const statusAppLink = writeAppLink(statusDirectory);
 for (const [name, path] of [
   ["design-system.mjs", "src/presentation/design-system.tsx"],
   ["attorney-workspace.mjs", "src/presentation/attorney-workspace.tsx"],
@@ -1296,9 +1381,30 @@ for (const [name, path] of [
 ]) {
   statusWrite(
     name,
-    relink(transpile(read(path), path), { "react/jsx-runtime": jsxRuntime }),
+    relink(transpile(read(path), path), {
+      "react/jsx-runtime": jsxRuntime,
+      "./app-link.tsx": statusAppLink,
+    }),
   );
 }
+// DEV-001 release 6 (pass 18a): the activation panel, drawn for real.
+statusWrite(
+  "activation-panel.mjs",
+  relink(
+    transpile(
+      read("src/presentation/activation-panel.tsx"),
+      "src/presentation/activation-panel.tsx",
+    ),
+    {
+      "react/jsx-runtime": jsxRuntime,
+      "./design-system.tsx": statusTarget("design-system.mjs"),
+      "../application/activation-checklist.ts": new URL(
+        "src/application/activation-checklist.ts",
+        appRoot,
+      ).href,
+    },
+  ),
+);
 statusWrite(
   "local-time.mjs",
   relink(
@@ -1335,6 +1441,12 @@ statusWrite(
       "../../../src/application/consultation-offers.ts": real(
         "src/application/consultation-offers.ts",
       ),
+      "../../../src/application/information-request-items.ts": real(
+        "src/application/information-request-items.ts",
+      ),
+      "../../../src/application/marketplace-activation.ts": real(
+        "src/application/marketplace-activation.ts",
+      ),
       "../../../src/application/practice-areas.ts": real(
         "src/application/practice-areas.ts",
       ),
@@ -1351,6 +1463,8 @@ statusWrite(
         statusTarget("wiring.mjs"),
       "../../../src/infrastructure/professional/practice-area-adapter.ts":
         statusTarget("wiring.mjs"),
+      "../../../src/infrastructure/professional/marketplace-activation-adapter.ts":
+        statusTarget("wiring.mjs"),
       "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts":
         statusTarget("wiring.mjs"),
       "../../../src/presentation/applicant-frame.tsx": statusTarget(
@@ -1366,11 +1480,14 @@ statusWrite(
       "../../../src/presentation/practice-area-labels.ts": real(
         "src/presentation/practice-area-labels.ts",
       ),
-      "../../../src/presentation/preview-facts.ts": real(
-        "src/presentation/preview-facts.ts",
+      "../../../src/presentation/activation-facts.ts": real(
+        "src/presentation/activation-facts.ts",
+      ),
+      "../../../src/presentation/activation-panel.tsx": statusTarget(
+        "activation-panel.mjs",
       ),
       "../../account/gate.ts": statusTarget("gate.mjs"),
-      "../professional/forms.tsx": statusTarget("professional-forms.mjs"),
+      "../activation-form.tsx": statusTarget("activation-form.mjs"),
     },
   ),
 );
@@ -1394,8 +1511,10 @@ async function renderStatus(options) {
 }
 
 // DEV-001 release 4: the design's application frame (Apply.dc.html).
+// DEV-001 release 6 (pass 17c1) re-pin: the application frame draws no
+// public-site breadcrumb (the owner's directive of 2026-12-01).
 const FRAME =
-  '<div class="rz l-bgpaper-minh100vh rz-apply"><div class="wrap ap-wrap l-pt32-pb88-mw1200"><nav class="crumbs" aria-label="Breadcrumb">';
+  '<div class="rz l-bgpaper-minh100vh rz-apply"><div class="wrap ap-wrap l-pt32-pb88-mw1200">';
 const GATE =
   '<div class="rzw W aw" data-rz="attorney.workspace"><div class="signedout">';
 
@@ -1407,7 +1526,8 @@ test("DWR-13. the application status page: each stage is a coherent attorney pag
     },
     under_review: {
       title: "Application under review",
-      primary: "/attorney/professional",
+      // DEV-001 release 6 (pass 18a) re-pin: the sent application's review.
+      primary: "/attorney/professional?section=review",
     },
     // DEV-001 pass 7 (O1): the approved application opens the Overview.
     approved: { title: "Application approved", primary: "/attorney/dashboard" },
@@ -1415,7 +1535,10 @@ test("DWR-13. the application status page: each stage is a coherent attorney pag
   for (const [state, expected] of Object.entries(stages)) {
     const page = await renderStatus({ attorney: { profile_state: state } });
     assert.ok(page.html.startsWith(FRAME), state);
-    assert.deepEqual(page.log, ["connection", "gate"], state);
+    assert.equal(page.html.includes("crumbs"), false, state);
+    // DEV-001 release 6 (pass 17c1; DEC-20261201-MFA-ACTIVATION): and the
+    // account's two-step sign-in, as the request's own gate answered it.
+    assert.deepEqual(page.log, ["connection", "gate", "two-step"], state);
     assert.ok(
       page.html.includes(
         `<h1 class="h2 ap-h1 l-fs38" id="attorney-application-status-title">${expected.title}</h1>`,
@@ -1434,29 +1557,28 @@ test("DWR-13. the application status page: each stage is a coherent attorney pag
       state,
     );
     assert.equal(page.html.includes("w-app"), false, state);
-    // DEV-001 release 5 (pass 16b) re-pin: before approval the setup card
-    // is "Prepare your profile" (after the cards), and Talk Now is the
-    // fourth card; once approved, as before.
+    // DEV-001 release 6 (pass 18a) re-pin, equally strict: the activation
+    // panel first (its state, the listing and booking lines, the items by
+    // who acts), then the application's three cards; fees, hours and Talk
+    // Now are the panel's items.
     let at = -1;
-    for (const card of state === "approved"
-      ? [
-          "1 · Application",
-          "2 · Verification",
-          "3 · Practice areas",
-          "4 · Setup",
-          "5 · Talk Now",
-        ]
-      : [
-          "1 · Application",
-          "2 · Verification",
-          "3 · Practice areas",
-          "4 · Talk Now",
-          "Prepare your profile What clients will see once you&#x27;re listed",
-        ]) {
-      const next = page.text.indexOf(card);
+    for (const card of [
+      "Marketplace activation",
+      "Public listing",
+      "Consultation booking",
+      "From you",
+      "1 · Application",
+      "2 · Verification",
+      "3 · Practice areas",
+    ]) {
+      const next = page.text.indexOf(card, at + 1);
       assert.ok(next > at, `${state}: ${card}`);
       at = next;
     }
+    assert.ok(
+      page.html.includes('<h2 class="h4 rz-ap-detailsh">Your application</h2>'),
+      state,
+    );
     assert.ok(
       page.text.includes(
         "Your licences and insurance can&#x27;t be shown right now.",
@@ -1472,16 +1594,30 @@ test("DWR-13. the application status page: each stage is a coherent attorney pag
     // plainly that they open after approval.
     assert.equal(page.text.includes("Locked"), false, state);
     // DEV-001 release 5 (owner decision register row 31): fees can be
-    // prepared before approval (shown to nobody until listed): the setup
-    // card says so before approval, and offers "Set fees" at every stage.
-    // DEV-001 pass 16b re-pin: before approval in "Prepare your profile",
-    // which says it isn't shown to clients yet.
+    // prepared before approval and are offered at every stage. DEV-001
+    // release 6 (pass 18a) re-pin: the listing line says why nobody sees the
+    // profile before approval, and that listing can't be checked when the
+    // activation read can't be made.
     assert.equal(page.text.includes("Fees after approval"), false, state);
     assert.equal(
-      page.text.includes("Not shown to clients yet"),
+      page.text.includes(
+        "Not shown to clients: your application must be approved first.",
+      ),
       state !== "approved",
       state,
     );
+    assert.equal(
+      page.text.includes(
+        "Whether you can be listed can&#x27;t be checked right now.",
+      ),
+      state === "approved",
+      state,
+    );
+    // DEV-001 release 6 (pass 18a) re-pin: "Go live" is now the name of the
+    // last step of the status track; the Go live control itself is never
+    // offered while the activation read can't be made.
+    assert.equal(page.text.includes('value="go_live"'), false, state);
+    assert.equal(page.text.includes("Go live again"), false, state);
     assert.ok(page.hrefs.includes("/attorney/offers"), state);
     assert.ok(page.hrefs.includes(expected.primary), state);
     assert.ok(
@@ -1509,13 +1645,19 @@ test("DWR-13. the application status page: each stage is a coherent attorney pag
   });
   assert.ok(info.html.startsWith(FRAME));
   assert.ok(info.text.includes("More information needed"));
-  assert.ok(info.text.includes("We need more information"));
+  // DEV-001 release 6 (pass 18a) re-pin: the panel's state, the latest
+  // request's item linked to the section it concerns (a licence: Licences &
+  // credentials), the messages as written (newest first) and one way to
+  // resubmit.
+  assert.ok(info.text.includes("Additional information required"));
+  assert.ok(info.text.includes("Open licence"));
+  assert.ok(info.hrefs.includes("/attorney/professional?section=credentials"));
   assert.ok(
     info.text.indexOf("Please add your licence number.") <
       info.text.indexOf("Older request."),
   );
-  assert.ok(info.hrefs.includes("/attorney/professional"));
-  assert.ok(info.text.includes("Update your application"));
+  assert.ok(info.hrefs.includes("/attorney/professional?section=review"));
+  assert.ok(info.text.includes("Review and resubmit"));
   // Suspended and removed: the attorney panel, no workspace navigation.
   for (const [state, title] of [
     ["suspended", "Attorney access suspended"],
@@ -1567,11 +1709,13 @@ test("DWR-14. the signed-in site header names no one role's pages, and the appli
     [...authenticated.matchAll(/href="([^"]+)"/g)].map((m) => m[1]),
     ["/staff", "/workspace", "/account"],
   );
+  // DEV-001 release 6 (pass 17a) re-pin: the same fixed links, now the
+  // interface's first-party link.
   assert.ok(
     authenticated
       .replace(/\s+/g, " ")
       .includes(
-        '{session === "staff" ? ( <a className="btn btn-quiet btn-sm" href="/staff"> Admin </a> ) : ( <a className="btn btn-quiet btn-sm" href="/workspace"> Your workspace </a> )}',
+        '{session === "staff" ? ( <AppLink className="btn btn-quiet btn-sm" href="/staff"> Admin </AppLink> ) : ( <AppLink className="btn btn-quiet btn-sm" href="/workspace"> Your workspace </AppLink> )}',
       ),
   );
   assert.match(authenticated, /<form action=\{signOut\}>/);
@@ -1580,14 +1724,15 @@ test("DWR-14. the signed-in site header names no one role's pages, and the appli
   // every attorney page, the application's included, keeps the gate, and
   // the start state says so before anything is started.
   assert.doesNotMatch(read("app/attorney/apply/actions.ts"), /stepUpRefusal/);
-  // DEV-001 release 4: the start is the application's Welcome step; the
-  // step list shows "Secure your account" next, and the start state says
-  // plainly what comes after starting.
+  // DEV-001 release 4: the start is the application's Welcome step, and the
+  // start state says plainly what comes after starting. DEV-001 release 6
+  // (pass 17c1) re-pin (DEC-20261201-MFA-ACTIVATION): the application is
+  // filled in and submitted at the current sign-in, and two-step sign-in is
+  // set up while Rosuno reviews it (an account-preparation task).
   const apply = read("app/attorney/apply/page.tsx").replace(/\s+/g, " ");
   assert.ok(
     apply.includes(
-      // DEV-001 release 5 (pass 16b) re-pin: the first of the five sections.
-      "Next, you&apos;ll secure your account with an authenticator app, then start with your personal information. Starting an application doesn&apos;t verify or approve you, or make you visible to clients.",
+      "Starting or submitting an application doesn&apos;t verify or approve you. While Rosuno reviews it, prepare your profile, fees and hours, and set up two-step sign-in.",
     ),
   );
   // DEV-001 pass 7: naming the page's own route.

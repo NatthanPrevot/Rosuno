@@ -47,6 +47,22 @@ import {
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
 
+// DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
+// 20261213010000): every synthetic account here has enrolled a second
+// factor, recorded once in users.mfa_enrolled_at (where the database already
+// has that column; under the recording flag its guard requires), so its
+// attorneys are listed and requested as before.
+const ENROLLED = (user) =>
+  `do $enrolled$ begin if exists (select 1 from pg_attribute where attrelid = 'public.users'::regclass and attname = 'mfa_enrolled_at' and not attisdropped) then perform set_config('rosuno.mfa_record', 'on', true); update public.users set mfa_enrolled_at = statement_timestamp() where id = '${user}'; end if; end $enrolled$;`;
+
+// DEV-001 release 6 (pass 18a, owner decision register row 38, migration
+// 20261214010000): every synthetic attorney profile here has gone live
+// (recorded right after the profile is, where the database already has the
+// activation state), so its listing turns on the facts each check sets, as
+// before.
+const LIVE = (user) =>
+  `do $live$ begin if to_regclass('public.attorney_marketplace_listings') is not null then insert into public.attorney_marketplace_listings (attorney_id, listing_state, changed_at) select p.id, 'live', statement_timestamp() from public.attorney_profiles as p where p.user_id = '${user}' on conflict (attorney_id) do nothing; end if; end $live$;`;
+
 const BIN = "/usr/lib/postgresql/16/bin";
 const PORT = 54403;
 const DB = "rosuno_dev001_discovery_filters_proof";
@@ -486,7 +502,8 @@ function newAccount() {
   const user = uid();
   sql(
     `insert into auth.users (id) values ('${auth}');
-     insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', 'active');`,
+     insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', 'active');
+     ${ENROLLED(user)}`,
   );
   return { auth, user };
 }
@@ -592,7 +609,7 @@ function attorney({
   const account = newAccount();
   const profile = uid();
   sql(
-    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${account.user}', 'approved', ${lit(name)}, ${years === null ? "null" : years});`,
+    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${account.user}', 'approved', ${lit(name)}, ${years === null ? "null" : years}); ${LIVE(account.user)}`,
   );
   for (const jurisdiction of jurisdictions) {
     licence(profile, jurisdiction);
@@ -1463,7 +1480,7 @@ async function visibilityChecks() {
 
 async function cardChecks() {
   await check(
-    "DF-6 card details: for listed attorneys in the order given, the offers equal public_attorney_offers and the next window equals the profile's first upcoming window; unlisted (suspended), waitlisted and unknown ids are omitted alike; 21 ids, a null id, a duplicate or an empty list answer nothing",
+    "DF-6 card details: for listed attorneys in the order given, the offers equal public_attorney_offers and the next window is the first bookable start at or after the profile's first upcoming window (DEV-001 release 6: the half-hour grid); unlisted (suspended), waitlisted and unknown ids are omitted alike; 21 ids, a null id, a duplicate or an empty list answer nothing",
     () => {
       const ids = [
         world.named.lena.profile,
@@ -1493,10 +1510,19 @@ async function cardChecks() {
         const first = profile.upcoming_windows[0]?.starts_at ?? null;
         // The first window starts at the minimum notice from now, so the
         // two reads (a moment apart) agree within a few seconds.
+        // DEV-001 release 6 (pass 17b) re-pin: the later registered public
+        // booking starts migration (20261212010000) makes the card's next
+        // window the first bookable start: the first half-hour grid instant
+        // at or after the profile's first upcoming window start (these
+        // attorneys are available all day, so it is that window's start
+        // rounded up to the grid, read a moment apart).
+        const grid = (t) => Math.ceil(t / 1800000) * 1800000;
         assert.equal(row.next_window_start === null, first === null);
         if (first !== null) {
+          const next = ms(row.next_window_start);
+          assert.equal(next % 1800000, 0, row.attorney_id);
           assert.ok(
-            Math.abs(ms(row.next_window_start) - ms(first)) < 5000,
+            next === grid(ms(first) - 5000) || next === grid(ms(first) + 5000),
             row.attorney_id,
           );
         }

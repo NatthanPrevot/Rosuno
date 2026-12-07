@@ -36,6 +36,7 @@ import {
 import { OPERATIONS_WORKSPACE_SOURCES } from "../../../src/infrastructure/staff/operations-adapter.ts";
 import {
   Alert,
+  AppForm,
   Button,
   ButtonLink,
   Choice,
@@ -131,7 +132,7 @@ export default async function AuditEventsPage({
       local
     >
       <Panel id="audit-filters-title" title="Filters">
-        <form method="get" action="/staff/audit">
+        <AppForm action="/staff/audit">
           <Stack gap="tight">
             <Cluster>
               <LocalDayField
@@ -253,7 +254,7 @@ export default async function AuditEventsPage({
               </ButtonLink>
             </Cluster>
           </Stack>
-        </form>
+        </AppForm>
       </Panel>
       {view.filtersValid ? null : (
         <Alert tone="warning" title="Check the filters" role="status">

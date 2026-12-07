@@ -14,7 +14,10 @@ import type { resolveOwnPhoto } from "../application/attorney-photo.ts";
 import type { resolveProfessionalSetup } from "../application/attorney-professional.ts";
 import type { resolveAttorneyProfile } from "../application/discovery.ts";
 import type { resolvePracticeAreaOverview } from "../application/practice-areas.ts";
-import type { AttorneyCardDetails } from "./attorney-card.tsx";
+import type {
+  AttorneyCardDetails,
+  AttorneyCardFocus,
+} from "./attorney-card.tsx";
 import type { AttorneyProfileContent } from "./attorney-profile.tsx";
 
 export type PreviewFacts = {
@@ -25,6 +28,10 @@ export type PreviewFacts = {
   readonly availableNow: boolean;
   readonly scheduledAvailability: boolean;
   readonly details: AttorneyCardDetails | null;
+  // DEV-001 release 6 (pass 17b2): the card's focus: where the profile is
+  // listed the public read's practice areas with their specializations,
+  // else the approved memberships there with the specializations held.
+  readonly focus?: readonly AttorneyCardFocus[];
   readonly photoUrl: string | null;
   readonly listed: boolean;
   // Facts Rosuno manages (changed only through verification).
@@ -100,6 +107,18 @@ export function previewFactsOf(
             nextWindowStart: listed.view.profile.windows[0]?.startsAt ?? null,
             offers: listed.view.offers,
           },
+    focus:
+      listed !== null
+        ? listed.view.areaDetails.map((area) => ({
+            practiceArea: area.name,
+            specializations: area.subcategories,
+          }))
+        : approvedAreas
+            .filter((m) => m.jurisdictionId === jurisdictionId)
+            .map((m) => ({
+              practiceArea: m.practiceArea,
+              specializations: m.heldSubcategories,
+            })),
     photoUrl: listed?.photoUrl ?? published,
     listed: listed !== null,
     licensedIn:

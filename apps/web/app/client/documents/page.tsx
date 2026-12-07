@@ -35,6 +35,7 @@ import {
 } from "../../../src/presentation/client-account.tsx";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Status,
   Table,
@@ -71,12 +72,12 @@ export default async function ClientDocumentsPage() {
           <p className="sm muted">
             Your documents are available only to their signed-in client.
           </p>
-          <a
+          <AppLink
             className="btn btn-ink"
             href="/sign-in?continuation=%2Fclient%2Fdocuments"
           >
             Sign in
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );
@@ -119,9 +120,9 @@ export default async function ClientDocumentsPage() {
   return (
     <SitePage session={shell.session} signOut={signOut}>
       <ClientAccount area="consultations" heading="Your documents">
-        <a className="link sm" href="/client/consultations">
+        <AppLink className="link sm" href="/client/consultations">
           ← My consultations
-        </a>
+        </AppLink>
         <section
           className="cx-card cx-pad rz-cx-panel l-mt12"
           aria-label="Your documents"

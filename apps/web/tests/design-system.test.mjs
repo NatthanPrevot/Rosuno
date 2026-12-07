@@ -37,6 +37,10 @@ const partials = Object.freeze([
   "product-attorney.css",
   "product-staff.css",
   "product-auth.css",
+  // DEV-001 release 6 (pass 17b) re-pin: the booking additions (the
+  // profile's page frame and dialog layer, the tablet rules, the panel's and
+  // the Review's static values), last in the entry chain.
+  "booking.css",
 ]);
 const stylePaths = Object.freeze([
   globalPath,
@@ -238,6 +242,9 @@ const exportedComponents = Object.freeze(
     "TextField",
     // DEV-001 pass 7 (PASS6-SPEC §4 row 28): the design's inline text link.
     "TextLink",
+    // DEV-001 release 6 (pass 17a): the server-action submit button, drawn
+    // as Button and busy while its form's action runs.
+    "SubmitButton",
   ].sort(),
 );
 
@@ -379,14 +386,23 @@ test("3. stylesheets reference only same-origin assets that exist", () => {
     );
     for (const [, target] of code.matchAll(/url\(\s*"([^"]+)"\s*\)/g)) {
       // DEV-001 visual reconciliation: also the self-hosted illustrations
-      // (the Home hero's default background).
+      // (the Home hero's default background). DEV-001 release 6 (pass 17a):
+      // a stylesheet under app/styles/ references the same self-hosted files
+      // by their path relative to it (../../public/...), so the build emits
+      // them content-hashed; the files are exactly the same ones under
+      // public/.
+      const relative = /^\.\.\/\.\.\/public(\/.+)$/.exec(target);
+      const served =
+        relative !== null && path.startsWith("app/styles/")
+          ? relative[1]
+          : target;
       assert.match(
-        target,
+        served,
         /^\/(?:fonts|icons|images\/illustrations)\/[a-z0-9./-]+$/,
         `${path}: ${target}`,
       );
       assert.ok(
-        existsSync(new URL(`public${target}`, appRoot)),
+        existsSync(new URL(`public${served}`, appRoot)),
         `${path}: ${target} exists`,
       );
     }
@@ -454,8 +470,11 @@ test("5. typography is self-hosted Instrument Sans for display and Inter for tex
           return (
             values["font-family"] === `"${family}"` &&
             values["font-weight"] === String(weight) &&
+            // DEV-001 release 6 (pass 17a) re-pin: the same self-hosted
+            // file, referenced by its path relative to the stylesheet (the
+            // build emits it, content-hashed and immutable).
             values.src ===
-              `url("/fonts/${slug}/${slug}-${subset}-${weight}-normal.woff2") format("woff2")`
+              `url("../../public/fonts/${slug}/${slug}-${subset}-${weight}-normal.woff2") format("woff2")`
           );
         });
         assert.ok(face, `${family} ${weight} ${subset}`);
@@ -663,13 +682,33 @@ test("14. tables, dialogs, disclosures and media keep their structure", () => {
 
 test("15. the primitives module is presentation only", () => {
   assert.doesNotMatch(moduleSource, /["']use (?:client|server)["']/);
-  assert.deepEqual(importsOf(moduleSource), ["react"]);
+  // DEV-001 release 6 (pass 17a): and the interface's one first-party link
+  // and its GET form (a client module importing only next/form, next/link,
+  // next/navigation and React types), which the link primitives render and
+  // the module re-exports; the rest of the module is checked without that
+  // one import statement.
+  assert.deepEqual(importsOf(moduleSource), ["react", "./app-link.tsx"]);
   assert.match(
     moduleSource,
     /^import type \{ ComponentPropsWithoutRef, ReactNode \} from "react";$/m,
   );
+  const LINK_IMPORT =
+    'import {\n  ActionDestination,\n  AppForm,\n  AppLink,\n  FormSubmit,\n} from "./app-link.tsx";';
+  assert.equal(moduleSource.split(LINK_IMPORT).length, 2);
+  assert.match(
+    moduleSource,
+    /^export \{ ActionDestination, AppForm, AppLink, FormSubmit \};$/m,
+  );
+  assert.deepEqual(importsOf(read("src/presentation/app-link.tsx")), [
+    "next/form",
+    "next/link",
+    "next/navigation",
+    "react",
+    "react-dom",
+  ]);
+  assert.match(read("src/presentation/app-link.tsx"), /^"use client";$/m);
   assert.doesNotMatch(
-    moduleCode,
+    moduleCode.replace(LINK_IMPORT, ""),
     /application|\bdomain\b|infrastructure|adapter|provider|repository|policy|\bconfig\b|\.\.\/|\.\/[a-z]|getShellView|resolveSession|\bsession\b/i,
   );
   assert.doesNotMatch(

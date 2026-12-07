@@ -90,13 +90,13 @@ import type { SubjectKind } from "../../../src/application/professional-records.
 import { ConfirmDialog } from "../../../src/presentation/confirm-dialog.tsx";
 import {
   Alert,
-  Button,
   Choice,
   Cluster,
   FieldGroup,
   Icon,
   SelectField,
   Stack,
+  SubmitButton,
   TextAreaField,
   TextField,
 } from "../../../src/presentation/design-system.tsx";
@@ -299,18 +299,29 @@ function LicenceStatusField({
     );
   }
   const qualifies = statuses.qualifying.includes(chosen);
+  // DEV-001 release 6 (pass 18a; LIFECYCLE 1.4 item 3): nothing is chosen
+  // at first, so staff choose a status (or "No status stated") themselves;
+  // the form posts the chosen status, or empty for "No status stated".
   return (
     <>
+      <input
+        type="hidden"
+        name="observed_status"
+        value={chosen === NO_STATUS ? "" : chosen}
+      />
       <SelectField
         id={`${prefix}-observed`}
-        name="observed_status"
         label="Resulting status"
         hint="The status the source states, from the eligibility policy's lists. Choose “No status stated” only if the source stated none."
         value={chosen}
         onChange={(event) => setChosen(event.currentTarget.value)}
+        required
         errors={errorsOf(state, "observed_status")}
       >
-        <option value="">No status stated by the source</option>
+        <option value="" disabled>
+          Choose the resulting status
+        </option>
+        <option value={NO_STATUS}>No status stated by the source</option>
         <optgroup label="Qualifies for listing">
           {statuses.qualifying.map((status) => (
             <option key={status} value={status}>
@@ -328,7 +339,7 @@ function LicenceStatusField({
           </optgroup>
         )}
       </SelectField>
-      {qualifies ? (
+      {chosen === "" ? null : qualifies ? (
         <p className="st-note">
           This status qualifies the licence for listing once the rest of the
           assessment is met.
@@ -341,6 +352,10 @@ function LicenceStatusField({
     </>
   );
 }
+
+// DEV-001 release 6 (pass 18a): the select's own value for "No status
+// stated" (never a policy status: those are lowercase codes).
+const NO_STATUS = "No status stated";
 
 // DEV-001 release 4 (pass 15a): a discipline record's resulting status,
 // from the eligibility policy's own lists when one applies (as stated by
@@ -413,8 +428,13 @@ export function EvidenceForm({
   claims,
   disclosure,
   children,
+  idPrefix = "evidence",
 }: {
   readonly claims: readonly EvidenceClaim[];
+  // DEV-001 release 6 pass 18f (RECONCILE 15-2): the form beside each
+  // verification record, with its own element ids; given one claim, that
+  // claim is chosen.
+  readonly idPrefix?: string;
   // DEV-001 pass 16c: kept behind a disclosure (closed until opened, and
   // opened by itself after anything but success), with what follows the
   // form inside it.
@@ -423,7 +443,9 @@ export function EvidenceForm({
 }) {
   const [state, formAction, pending] = useForm(recordEvidence);
   const [open, setOpen] = useDisclosureFor(state);
-  const [claimValue, setClaimValue] = useState("");
+  const [claimValue, setClaimValue] = useState(
+    claims.length === 1 ? `${claims[0].kind}:${claims[0].id}` : "",
+  );
   const [source, setSource] = useState<EvidenceSourceKind | "">("");
   const [result, setResult] = useState<EvidenceResult | "">("");
   const claim =
@@ -432,27 +454,33 @@ export function EvidenceForm({
   const upload = source === "uploaded_document" && !unavailable;
   return (
     <Disclosed disclosure={disclosure} open={open} onToggle={setOpen}>
-      <form action={formAction} className="st-evform" id="evidence-form">
+      <form action={formAction} className="st-evform" id={`${idPrefix}-form`}>
         <Stack>
           <Outcome state={state} />
+          {/* DEV-001 release 6 pass 18f (RECONCILE 15-2): beside one record,
+              the form names that record instead of offering a choice. */}
+          {claims.length === 1 ? (
+            <input type="hidden" name="claim" value={claimValue} />
+          ) : (
+            <SelectField
+              id={`${idPrefix}-claim`}
+              name="claim"
+              label="Record"
+              value={claimValue}
+              onChange={(event) => setClaimValue(event.currentTarget.value)}
+              required
+              errors={errorsOf(state, "claim")}
+            >
+              <option value="">Choose a record</option>
+              {claims.map((c) => (
+                <option key={c.id} value={`${c.kind}:${c.id}`}>
+                  {c.label}
+                </option>
+              ))}
+            </SelectField>
+          )}
           <SelectField
-            id="evidence-claim"
-            name="claim"
-            label="Record"
-            value={claimValue}
-            onChange={(event) => setClaimValue(event.currentTarget.value)}
-            required
-            errors={errorsOf(state, "claim")}
-          >
-            <option value="">Choose a record</option>
-            {claims.map((c) => (
-              <option key={c.id} value={`${c.kind}:${c.id}`}>
-                {c.label}
-              </option>
-            ))}
-          </SelectField>
-          <SelectField
-            id="evidence-source"
+            id={`${idPrefix}-source`}
             name="source_kind"
             label="Source type"
             value={source}
@@ -470,7 +498,7 @@ export function EvidenceForm({
             ))}
           </SelectField>
           <SelectField
-            id="evidence-result"
+            id={`${idPrefix}-result`}
             name="result"
             label="Result"
             value={result}
@@ -494,7 +522,7 @@ export function EvidenceForm({
             </p>
           ) : upload ? (
             <TextField
-              id="evidence-artifact"
+              id={`${idPrefix}-artifact`}
               name="artifact"
               type="file"
               accept="application/pdf,image/png,image/jpeg"
@@ -504,7 +532,7 @@ export function EvidenceForm({
             />
           ) : (
             <TextField
-              id="evidence-reference"
+              id={`${idPrefix}-reference`}
               name="source_reference"
               label="Source reference"
               placeholder="Where it was checked — for example, the register entry"
@@ -514,7 +542,7 @@ export function EvidenceForm({
           )}
           {unavailable ? null : (
             <LocalDateTimeField
-              id="evidence-checked"
+              id={`${idPrefix}-checked`}
               name="checked_at"
               label="Checked"
               initial="now"
@@ -539,7 +567,7 @@ export function EvidenceForm({
                 statuses={claim.disciplineStatuses}
               />
               <TextField
-                id="evidence-resolved"
+                id={`${idPrefix}-resolved`}
                 name="resolved_at"
                 type="date"
                 label="Resolved date (optional)"
@@ -553,7 +581,7 @@ export function EvidenceForm({
             </p>
           )}
           <TextAreaField
-            id="evidence-summary"
+            id={`${idPrefix}-summary`}
             name="summary"
             label={
               unavailable ? "What couldn’t be consulted" : "Summary (optional)"
@@ -573,7 +601,7 @@ export function EvidenceForm({
               <summary>Technical details</summary>
               <div className="st-tech-body">
                 <TextField
-                  id="evidence-uri"
+                  id={`${idPrefix}-uri`}
                   name="source_uri"
                   type="url"
                   label="Source address (optional, https)"
@@ -581,7 +609,7 @@ export function EvidenceForm({
                   errors={errorsOf(state, "source_uri")}
                 />
                 <TextField
-                  id="evidence-digest"
+                  id={`${idPrefix}-digest`}
                   name="evidence_digest"
                   label="Document digest (optional)"
                   maxLength={128}
@@ -594,9 +622,9 @@ export function EvidenceForm({
             </details>
           )}
           <Cluster>
-            <Button variant="primary" type="submit" disabled={pending}>
+            <SubmitButton variant="primary" disabled={pending}>
               {unavailable ? "Record source unavailable" : "Record evidence"}
-            </Button>
+            </SubmitButton>
           </Cluster>
         </Stack>
       </form>
@@ -773,9 +801,9 @@ export function DisciplineForm({
             </div>
           </details>
           <Cluster>
-            <Button variant="secondary" type="submit" disabled={pending}>
+            <SubmitButton variant="secondary" disabled={pending}>
               Record discipline finding
-            </Button>
+            </SubmitButton>
           </Cluster>
         </Stack>
       </form>
@@ -1054,9 +1082,9 @@ export function InformationRequestForm({
           errors={errorsOf(state, "ask_message", "message")}
         />
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             Send the request to the applicant
-          </Button>
+          </SubmitButton>
         </Cluster>
         <p className="st-emd">
           Sending returns the application to the applicant until they submit it
@@ -1156,14 +1184,15 @@ export function FlagForCorrection({
   );
 }
 
+// DEV-001 release 6 pass 18f (RECONCILE 15-1): one photo decision: the
+// optional staff note and Approve or Reject side by side in one group (the
+// pressed button sends its decision; the use case reads exactly one).
 export function PhotoReviewForm({
   attorney,
   photo,
-  decision,
 }: {
   readonly attorney: string;
   readonly photo: string;
-  readonly decision: "publish" | "reject";
 }) {
   const [state, formAction, pending] = useForm(decidePhoto);
   return (
@@ -1172,24 +1201,32 @@ export function PhotoReviewForm({
         <Outcome state={state} />
         <input type="hidden" name="attorney" value={attorney} />
         <input type="hidden" name="photo" value={photo} />
-        <input type="hidden" name="decision" value={decision} />
         <TextAreaField
-          id={`photo-${decision}-note`}
+          id="photo-decision-note"
           name="note"
           label="Staff note (optional, staff only)"
           maxLength={1000}
-          rows={3}
+          rows={2}
           errors={errorsOf(state, "note")}
         />
-        <Cluster>
-          <Button
-            variant={decision === "publish" ? "primary" : "secondary"}
-            type="submit"
+        <div className="st-decbtns" role="group" aria-label="Photo decision">
+          <SubmitButton
+            variant="primary"
+            name="decision"
+            value="publish"
             disabled={pending}
           >
-            {decision === "publish" ? "Approve the photo" : "Reject the photo"}
-          </Button>
-        </Cluster>
+            Approve the photo
+          </SubmitButton>
+          <SubmitButton
+            variant="secondary"
+            name="decision"
+            value="reject"
+            disabled={pending}
+          >
+            Reject the photo
+          </SubmitButton>
+        </div>
       </Stack>
     </form>
   );
@@ -1226,9 +1263,9 @@ export function DeterminationForm({
           ))}
         </SelectField>
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             Record eligibility determination
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -1302,9 +1339,9 @@ export function ArtifactDownload({ artifact }: { readonly artifact: string }) {
     <form action={formAction}>
       <Stack>
         <input type="hidden" name="artifact" value={artifact} />
-        <Button variant="tertiary" type="submit" disabled={pending}>
+        <SubmitButton variant="tertiary" disabled={pending}>
           Download the source document
-        </Button>
+        </SubmitButton>
         <ArtifactMessage state={state} />
       </Stack>
     </form>

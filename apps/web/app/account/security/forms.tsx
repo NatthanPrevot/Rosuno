@@ -39,12 +39,14 @@ import {
   type StepUpMessage,
 } from "../../../src/presentation/authenticator-labels.ts";
 import {
+  ActionDestination,
   Alert,
   Button,
   ButtonLink,
   Cluster,
   Disclosure,
   Stack,
+  SubmitButton,
   Text,
   TextField,
 } from "../../../src/presentation/design-system.tsx";
@@ -155,14 +157,13 @@ export function EnrollmentForms({
             value={ENROLLMENT_INTENT.value}
           />
           <Cluster>
-            <Button
+            <SubmitButton
               variant="primary"
-              type="submit"
               disabled={starting}
               aria-busy={starting ? true : undefined}
             >
               Set up an authenticator app
-            </Button>
+            </SubmitButton>
           </Cluster>
         </form>
       </Stack>
@@ -235,6 +236,11 @@ export function EnrollmentForms({
           <span>Enter the 6-digit code</span>
         </h2>
         <Message message={codeMessage(code)} />
+        {/* DEV-001 release 6 (pass 17a): a confirmed code opens the page the
+            server answered with. */}
+        <ActionDestination
+          to={code.status === "verified" ? code.destination : null}
+        />
         <form action={confirmAction}>
           <input type="hidden" name={DESTINATION_FIELD} value={to} />
           <Stack>
@@ -252,14 +258,13 @@ export function EnrollmentForms({
               }
             />
             <Cluster>
-              <Button
+              <SubmitButton
                 variant="primary"
-                type="submit"
                 disabled={confirming}
                 aria-busy={confirming ? true : undefined}
               >
                 Confirm code
-              </Button>
+              </SubmitButton>
               <ButtonLink
                 variant="tertiary"
                 href={ACCOUNT_PAGES[kind].security}

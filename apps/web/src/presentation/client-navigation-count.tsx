@@ -28,9 +28,24 @@ export function ClientPendingCount({
   );
 }
 
+// DEV-001 release 6 pass 18e: the chip shows the number, as the design's
+// `.cx-ct` does, and keeps the word for assistive technology, so "My
+// consultations" is no longer cut short in the navigation.
 export function PendingChip() {
   const pending = useContext(PendingCount);
   return pending === null ? null : (
-    <span className="cx-ct">{`${pending} pending`}</span>
+    <span className="cx-ct">
+      {pending}
+      <span className="cx-ct__word"> pending</span>
+    </span>
+  );
+}
+
+// DEV-001 release 6 (pass 17b2; Main.dc.html's signed-in client header): the
+// same count in the header beside My consultations, as the design's pill.
+export function PendingPill() {
+  const pending = useContext(PendingCount);
+  return pending === null ? null : (
+    <span className="pill pending rz-hdr-pend">{`${pending} pending`}</span>
   );
 }

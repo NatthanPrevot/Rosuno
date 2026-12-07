@@ -42,6 +42,7 @@ import {
   createStaffWrites,
   STAFF_VERIFICATION_SOURCES,
 } from "../src/infrastructure/staff/staff-verification-adapter.ts";
+import { withoutLoadingBoundaries } from "./loading-boundaries.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -56,11 +57,15 @@ const importsOf = (source) =>
       /^\s*import\s+(?:[^"';]*?\s+from\s+)?["']([^"']+)["']/gm,
     ),
   ].map((m) => m[1]);
+// DEV-001 release 6 (pass 17a): without the workspaces' loading boundaries,
+// each checked against its one template (./loading-boundaries.mjs).
 function filesIn(directory) {
-  return readdirSync(new URL(directory, appRoot), { recursive: true })
-    .map((file) => `${directory}${file.replaceAll("\\", "/")}`)
-    .filter((file) => statSync(new URL(file, appRoot)).isFile())
-    .sort();
+  return withoutLoadingBoundaries(
+    readdirSync(new URL(directory, appRoot), { recursive: true })
+      .map((file) => `${directory}${file.replaceAll("\\", "/")}`)
+      .filter((file) => statSync(new URL(file, appRoot)).isFile())
+      .sort(),
+  );
 }
 
 const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -797,8 +802,14 @@ test("M4-I4. the staff adapter asks the scope predicate through the request's ow
 
 const P3003_APP = [
   "app/attorney/professional/actions.ts",
+  // DEV-001 release 6 (pass 17c1): the application's compact credential
+  // fields (a client module of input only).
+  "app/attorney/professional/credential-fields.tsx",
   "app/attorney/professional/forms.tsx",
   "app/attorney/professional/page.tsx",
+  // DEV-001 release 6 (pass 18a): the profile studio (a client module that
+  // reads no request input of its own).
+  "app/attorney/professional/profile-studio.tsx",
   "app/staff/verification/[attorney]/page.tsx",
   "app/staff/verification/actions.ts",
   "app/staff/verification/forms.tsx",
@@ -834,6 +845,10 @@ const MVP001_STAFF_APP = [
   // operations and system health, each with its forms and its one server
   // action module where it has any.
   "app/staff/attorneys/[attorney]/page.tsx",
+  // DEV-001 release 6 (pass 18c; owner decision #40): one attorney's
+  // staff-assisted authenticator reset; its own contract is SR-1 in
+  // staff-configuration-routes.test.mjs and the pass 18c test // DEV-001
+  "app/staff/attorneys/[attorney]/authenticator/page.tsx",
   "app/staff/attorneys/actions.ts",
   "app/staff/attorneys/forms.tsx",
   // DEV-001: the owner's UI/UX design's Attorneys list.
@@ -853,6 +868,14 @@ const MVP001_STAFF_APP = [
   "app/staff/capabilities/page.tsx",
   "app/staff/catalog/forms.tsx",
   "app/staff/catalog/page.tsx",
+  // DEV-001 release 6 (pass 18c): one practice area's page, the reference
+  // catalogs' server action module, their forms (a client module) and their
+  // pages' shared parts (a server module); their own contract is SR-1 in
+  // staff-configuration-routes.test.mjs and the pass 18c test // DEV-001
+  "app/staff/catalog/[area]/page.tsx",
+  "app/staff/catalog-actions.ts",
+  "app/staff/catalog-forms.tsx",
+  "app/staff/catalogs.tsx",
   // MVP-001 S11: the reported problems queue and case, the compliance review
   // items, the consultation operations (queue and one Consultation), each with
   // its forms where it has any and its one server action module.
@@ -883,6 +906,8 @@ const MVP001_STAFF_APP = [
   "app/staff/jurisdiction-review/forms.tsx",
   "app/staff/jurisdiction-review/page.tsx",
   "app/staff/jurisdictions/[jurisdiction]/page.tsx",
+  // DEV-001 release 6 (pass 17c1): the credential option lists' forms.
+  "app/staff/jurisdictions/credential-options.tsx",
   "app/staff/jurisdictions/forms.tsx",
   "app/staff/jurisdictions/page.tsx",
   "app/staff/launch/[jurisdiction]/page.tsx",
@@ -953,6 +978,15 @@ const MVP001_STAFF_APP = [
   // staff (one route handler; its own contract is
   // dev-001-release5-pass16c.test.mjs and security-headers.test.mjs).
   "app/staff/verification/documents/[resource]/preview/route.ts",
+  // DEV-001 release 6 (pass 18d): the approvals center, the payments & fees
+  // page, the refunds list and the staff notifications page (server pages;
+  // their own contract is dev-001-release6-pass18d.test.mjs, S2-R3 in
+  // step-up-routes.test.mjs and SR-1 in staff-configuration-routes.test.mjs)
+  // // DEV-001
+  "app/staff/approvals/page.tsx",
+  "app/staff/finance/fees/page.tsx",
+  "app/staff/finance/refunds/page.tsx",
+  "app/staff/notifications/page.tsx",
 ];
 
 // MVP-001 D-4: the verification queue page reads exactly one query value,
@@ -989,8 +1023,10 @@ function withoutQueuePageQuery(code) {
 // earlier step value, which opens the section that holds it), read strictly
 // by the sections' own reader against their fixed lists.
 const PROFESSIONAL_STEP_QUERY = Object.freeze([
-  "export default async function ProfessionalSetupPage({\n  searchParams,\n}: {\n  readonly searchParams: Promise<{\n    readonly section?: string | string[];\n    readonly step?: string | string[];\n  }>;\n}) {",
-  "const { section, step } = await searchParams;",
+  // DEV-001 release 6 (pass 18a) re-pin: and the studio tab, read strictly
+  // against STUDIO_TABS.
+  "export default async function ProfessionalSetupPage({\n  searchParams,\n}: {\n  readonly searchParams: Promise<{\n    readonly section?: string | string[];\n    readonly step?: string | string[];\n    readonly tab?: string | string[];\n  }>;\n}) {",
+  "const { section, step, tab: tabValue } = await searchParams;",
 ]);
 
 function withoutProfessionalStepQuery(code) {
@@ -1004,7 +1040,9 @@ function withoutProfessionalStepQuery(code) {
   const sections = codeOf(read("src/application/application-sections.ts"));
   assert.ok(
     sections.includes(
-      'if (\n    typeof section === "string" &&\n    (APPLICATION_SECTIONS as readonly string[]).includes(section)\n  ) {\n    return section as ApplicationSection;\n  }\n  if (section !== undefined) {\n    return null;\n  }\n  return typeof legacyStep === "string" &&\n    Object.hasOwn(LEGACY_STEPS, legacyStep)\n    ? LEGACY_STEPS[legacyStep]\n    : null;',
+      // DEV-001 release 6 (pass 18a) re-pin: and the retired section value,
+      // read against its own fixed table.
+      'if (\n    typeof section === "string" &&\n    (APPLICATION_SECTIONS as readonly string[]).includes(section)\n  ) {\n    return section as ApplicationSection;\n  }\n  if (typeof section === "string" && Object.hasOwn(LEGACY_SECTIONS, section)) {\n    return LEGACY_SECTIONS[section];\n  }\n  if (section !== undefined) {\n    return null;\n  }\n  return typeof legacyStep === "string" &&\n    Object.hasOwn(LEGACY_STEPS, legacyStep)\n    ? LEGACY_STEPS[legacyStep]\n    : null;',
     ),
   );
   return rest;
@@ -1013,11 +1051,11 @@ function withoutProfessionalStepQuery(code) {
 test("M4-I5. the new routes are exactly these files, server-rendered per request, unindexed, and read no request input of their own", () => {
   assert.deepEqual(
     filesIn("app/attorney/professional/"),
-    P3003_APP.slice(0, 3),
+    P3003_APP.slice(0, 5),
   );
   assert.deepEqual(
     filesIn("app/staff/"),
-    [...P3003_APP.slice(3), ...MVP001_STAFF_APP].sort(),
+    [...P3003_APP.slice(5), ...MVP001_STAFF_APP].sort(),
   );
   for (const file of P3003_APP.filter((f) => f.endsWith("page.tsx"))) {
     const code =

@@ -11,7 +11,8 @@
 //
 // DEV-001: the owner's UI/UX design (Staff.dc.html, Owner › Approvals): the
 // design's list of policy versions, each row opening its record, then the
-// pager and the draft form in a panel. No owner role exists: the Approvals
+// pager. DEV-001 release 6 pass 18f: the draft form behind one disclosure at
+// the top, and the list grouped by type with counts by status. No owner role exists: the Approvals
 // destination is this page, for holders of the policy capability.
 //
 // DEV-001: the development test configuration panel is shown only when the
@@ -35,7 +36,13 @@ import {
   resolvePolicyWorkspace,
 } from "../../../src/application/staff-configuration.ts";
 import { STAFF_CONFIGURATION_SOURCES } from "../../../src/infrastructure/staff/staff-configuration-adapter.ts";
-import { Alert, Disclosure } from "../../../src/presentation/design-system.tsx";
+import {
+  Alert,
+  AppForm,
+  AppLink,
+  Disclosure,
+} from "../../../src/presentation/design-system.tsx";
+import { DEVELOPMENT_TEST_POLICIES } from "../../../src/presentation/development-test-policy.ts";
 import {
   ENVIRONMENT_LABELS,
   POLICY_STATUS_LABELS,
@@ -61,7 +68,62 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-const COLUMNS = ["Policy type", "Scope", "Effective", "Status"] as const;
+const COLUMNS = ["Scope", "Version", "Effective", "Status"] as const;
+
+type Row = Extract<
+  Awaited<ReturnType<typeof resolvePolicyWorkspace>>,
+  { readonly status: "ready" }
+>["versions"][number];
+
+// DEV-001 release 6 pass 18f (RECONCILE 18-1): the page's versions by type
+// name (alphabetically), each group keeping the list's newest-first order.
+function groupsOf(
+  versions: readonly Row[],
+): readonly { readonly type: string; readonly versions: readonly Row[] }[] {
+  const byType = new Map<string, Row[]>();
+  for (const version of versions) {
+    const list = byType.get(version.type) ?? [];
+    list.push(version);
+    byType.set(version.type, list);
+  }
+  return [...byType.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([type, list]) => ({ type, versions: list }));
+}
+
+// The counts by status, in the lifecycle's order, development test versions
+// last ("2 Draft · 1 Approved · 3 development test").
+function countsOf(versions: readonly Row[]): string {
+  const parts: string[] = [];
+  for (const status of POLICY_STATUSES) {
+    const count = versions.filter(
+      (version) => !version.developmentOnly && version.status === status,
+    ).length;
+    if (count > 0) {
+      parts.push(`${count} ${POLICY_STATUS_LABELS[status].label}`);
+    }
+  }
+  const development = versions.filter(
+    (version) => version.developmentOnly,
+  ).length;
+  if (development > 0) {
+    parts.push(`${development} development test`);
+  }
+  return parts.join(" · ");
+}
+
+// DEV-001 release 6 pass 18f (RECONCILE 17-4): a development test version's
+// label without its "DEV TEST" prefix (its status already says it is a test
+// policy); any other label as recorded.
+const TEST_PREFIX = /^DEV[ _-]?TEST\s+/i;
+
+function versionLabelOf(version: Row): string {
+  if (!version.developmentOnly || !TEST_PREFIX.test(version.label)) {
+    return version.label;
+  }
+  const rest = version.label.replace(TEST_PREFIX, "");
+  return rest === "" ? version.label : rest[0].toUpperCase() + rest.slice(1);
+}
 
 type Query = string | string[] | undefined;
 
@@ -98,6 +160,7 @@ export default async function PolicyConfigurationPage({
   const base = filtered
     ? `/staff/policies?${filters.toString()}`
     : "/staff/policies";
+  const groups = groupsOf(view.versions);
   return (
     <StaffFrame
       title="Approvals"
@@ -114,9 +177,63 @@ export default async function PolicyConfigurationPage({
           can be created or changed until that is resolved.
         </Alert>
       )}
-      <form
+      {/* DEV-001 release 6 pass 18f (RECONCILE 17-5): a new version is
+          created behind one action at the top, not a permanent panel. */}
+      {view.canChange ? (
+        view.policyTypes.length === 0 || view.scopes.length === 0 ? (
+          <p className="st-emd">
+            A new version needs a policy type and a scope you hold the policy
+            capability for.
+          </p>
+        ) : (
+          <Disclosure summary="Create a draft policy version">
+            <BoundNotice
+              complete={view.policyTypesComplete}
+              noun="policy types"
+            />
+            <BoundNotice complete={view.scopesComplete} noun="jurisdictions" />
+            {view.developmentAllowed ? (
+              <Alert tone="warning" title="Development or staging database">
+                {`This database is recorded as a ${view.environment} environment, so development test policies can be created here. A development test policy is not a regulatory requirement: it is never approved and is never selected in production.`}
+              </Alert>
+            ) : null}
+            <CreatePolicyForm
+              mode="new"
+              policyTypes={view.policyTypes}
+              scopes={view.scopes}
+              developmentAllowed={view.developmentAllowed}
+              regulatoryModes={view.regulatoryModes}
+              areas={view.areas}
+            />
+          </Disclosure>
+        )
+      ) : null}
+      {/* DEV-001 release 6 pass 18f (RECONCILE 17-6): offered only while it
+          can still create a version (the creation skips what exists). */}
+      {view.canChange &&
+      view.developmentAllowed &&
+      view.developmentTest !== null &&
+      view.developmentTestMissing > 0 ? (
+        <Panel
+          id="policy-development-test-title"
+          title={DEVELOPMENT_TEST_POLICIES}
+        >
+          <Alert tone="warning" title="Development-only test values">
+            {`These versions only make ${view.environment} testing possible. They decide no product, legal, regulatory or production policy, are created as development configuration in your name, and are refused in production.`}
+          </Alert>
+          <p className="st-emd">
+            {view.developmentTestMissing === 1
+              ? "1 test version is not created yet."
+              : `${view.developmentTestMissing} test versions are not created yet.`}
+          </p>
+          <DevelopmentTestConfigurationForm
+            jurisdiction={view.developmentTest.jurisdictionLabel}
+            regulatoryMode={view.developmentTest.regulatoryModeLabel}
+          />
+        </Panel>
+      ) : null}
+      <AppForm
         className="st-pol-filters"
-        method="get"
         action="/staff/policies"
         role="search"
         aria-label="Filter policy versions"
@@ -161,7 +278,7 @@ export default async function PolicyConfigurationPage({
               </option>
             ))}
             <option value={DEVELOPMENT_FILTER}>
-              Development configuration
+              Development test policies
             </option>
           </select>
         </label>
@@ -170,112 +287,82 @@ export default async function PolicyConfigurationPage({
             Show
           </button>
           {filtered ? (
-            <a className="btn btn-quiet btn-sm" href="/staff/policies">
+            <AppLink className="btn btn-quiet btn-sm" href="/staff/policies">
               Clear filters
-            </a>
+            </AppLink>
           ) : null}
         </span>
-      </form>
-      <div className="st-pol-list">
-        <ListBox
-          label={
+      </AppForm>
+      {/* DEV-001 release 6 pass 18f (RECONCILE 18-1, 18-2, 17-4): the
+          versions grouped by type, each group with its counts by status;
+          each row led by its scope (two versions of one type differ by it),
+          then the version's own label (a development test version's
+          "DEV TEST" prefix is said once, by its status). */}
+      {view.versions.length === 0 && view.pager.page === 1 ? (
+        <Empty
+          title={
             filtered
-              ? "Policy versions matching the filters, newest first"
-              : "Policy versions, newest first"
+              ? "No policy version you can read matches these filters."
+              : "There are no policy versions you can read yet."
           }
-          columns={COLUMNS}
-          sub
+        />
+      ) : (
+        <p className="st-emd">
+          {`${view.versions.length} ${
+            view.versions.length === 1 ? "version" : "versions"
+          }${
+            view.pager.nextPage === null && view.pager.page === 1
+              ? ""
+              : " on this page"
+          }${filtered ? " matching the filters" : ""}, newest first in each type: ${countsOf(view.versions)}.`}
+        </p>
+      )}
+      {groups.map((group) => (
+        <section
+          key={group.type}
+          className="st-pol-group"
+          aria-label={`${group.type} versions`}
         >
-          {view.versions.length === 0 && view.pager.page === 1 ? (
-            <Empty
-              title={
-                filtered
-                  ? "No policy version you can read matches these filters."
-                  : "There are no policy versions you can read yet."
-              }
-            />
-          ) : null}
-          {view.versions.map((version) => {
-            const state = statusOf(version);
-            return (
-              <ListRow
-                key={version.id}
-                href={`/staff/policies/${version.id}`}
-                columns={4}
-                sub
-              >
-                <Cell label="Policy type" strong>
-                  {version.type}
-                </Cell>
-                <Cell label="">{version.label}</Cell>
-                <Cell label="Scope">{version.jurisdiction}</Cell>
-                <Cell label="Effective">
-                  <Period
-                    from={version.effectiveFrom}
-                    until={version.effectiveUntil}
-                  />
-                </Cell>
-                <PillCell label="Status" tone={state.tone}>
-                  {state.label}
-                </PillCell>
-              </ListRow>
-            );
-          })}
-        </ListBox>
-      </div>
+          <h2 className="st-pol-gh">
+            {group.type}
+            <span className="st-pol-gc">{countsOf(group.versions)}</span>
+          </h2>
+          <div className="st-pol-list">
+            <ListBox label={`${group.type} versions`} columns={COLUMNS}>
+              {group.versions.map((version) => {
+                const state = statusOf(version);
+                return (
+                  <ListRow
+                    key={version.id}
+                    href={`/staff/policies/${version.id}`}
+                    columns={4}
+                  >
+                    <Cell label="Scope" strong>
+                      {version.jurisdiction}
+                    </Cell>
+                    <Cell label="Version">{versionLabelOf(version)}</Cell>
+                    <Cell label="Effective">
+                      <Period
+                        from={version.effectiveFrom}
+                        until={version.effectiveUntil}
+                      />
+                    </Cell>
+                    <PillCell label="Status" tone={state.tone}>
+                      {state.label}
+                    </PillCell>
+                  </ListRow>
+                );
+              })}
+            </ListBox>
+          </div>
+        </section>
+      ))}
       <PagerLinks
         pager={view.pager}
         base={base}
         noun="policy versions"
         shown={view.versions.length}
       />
-      {view.canChange ? (
-        <Panel id="policy-new-title" title="New policy version">
-          <BoundNotice
-            complete={view.policyTypesComplete}
-            noun="policy types"
-          />
-          <BoundNotice complete={view.scopesComplete} noun="jurisdictions" />
-          {view.developmentAllowed ? (
-            <Alert tone="warning" title="Development or staging database">
-              {`This database is recorded as a ${view.environment} environment, so development configuration can be created here. It is never approved and is never selected in production.`}
-            </Alert>
-          ) : null}
-          {view.policyTypes.length === 0 || view.scopes.length === 0 ? (
-            <p className="st-emd">
-              A new version needs a policy type and a scope you hold the policy
-              capability for.
-            </p>
-          ) : (
-            <Disclosure summary="Create a draft policy version">
-              <CreatePolicyForm
-                mode="new"
-                policyTypes={view.policyTypes}
-                scopes={view.scopes}
-                developmentAllowed={view.developmentAllowed}
-                regulatoryModes={view.regulatoryModes}
-                areas={view.areas}
-              />
-            </Disclosure>
-          )}
-        </Panel>
-      ) : null}
-      {view.canChange &&
-      view.developmentAllowed &&
-      view.developmentTest !== null ? (
-        <Panel
-          id="policy-development-test-title"
-          title="Development test configuration — test values, not policy"
-        >
-          <Alert tone="warning" title="Development-only test values">
-            {`These versions only make ${view.environment} testing possible. They decide no product, legal, regulatory or production policy, are created as development configuration in your name, and are refused in production.`}
-          </Alert>
-          <DevelopmentTestConfigurationForm
-            jurisdiction={view.developmentTest.jurisdictionLabel}
-            regulatoryMode={view.developmentTest.regulatoryModeLabel}
-          />
-        </Panel>
-      ) : null}
     </StaffFrame>
   );
 }

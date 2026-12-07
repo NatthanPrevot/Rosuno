@@ -28,6 +28,7 @@ import {
   type OwnGrant,
 } from "../../../src/application/break-glass.ts";
 import { BREAK_GLASS_SOURCES } from "../../../src/infrastructure/privacy/privacy-adapter.ts";
+import { AppLink } from "../../../src/presentation/app-link.tsx";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import {
   BREAK_GLASS_NOTE,
@@ -110,9 +111,9 @@ export default async function BreakGlassPage({
           tone="warning"
           role="status"
           links={
-            <a className="btn btn-line btn-sm" href="/staff">
+            <AppLink className="btn btn-line btn-sm" href="/staff">
               Go to Dashboard
-            </a>
+            </AppLink>
           }
         >
           {BREAK_GLASS_STAFF_REQUIRED}
@@ -163,12 +164,12 @@ export default async function BreakGlassPage({
               />
               {grant.state === "active" ? (
                 <div className="st-links">
-                  <a
+                  <AppLink
                     className="btn btn-ink btn-sm"
                     href={breakGlassPathFor(grant.id)}
                   >
                     Open the read-only view
-                  </a>
+                  </AppLink>
                 </div>
               ) : null}
             </article>

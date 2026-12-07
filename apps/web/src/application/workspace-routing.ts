@@ -825,3 +825,28 @@ export function accountSummaryOf(
     ),
   });
 }
+
+// DEV-001 release 6 (pass 18b; the owner's direction: an account avatar menu
+// with the destinations of the account's type and no account-selection
+// page): the menu's destinations, the workspace of the role the area is used
+// as (or, outside an area or without that role, the account's highest) first,
+// then the account's other workspaces exactly as the area's summary lists
+// them (so an administrator's or attorney's menu lists no client workspace,
+// as the strip did). Null unless signed in with a readable standing.
+export function accountMenuLinksOf(
+  standing: AccountStanding,
+  area: WorkspaceRole | null,
+): readonly { readonly href: string; readonly label: string }[] | null {
+  const summary = accountSummaryOf(standing, area);
+  if (summary === null) {
+    return null;
+  }
+  const role = roleIn(standing, area);
+  const own = workspacesOf(standing).find((link) => link.role === role);
+  return Object.freeze([
+    ...(own === undefined
+      ? []
+      : [Object.freeze({ href: own.href, label: own.label })]),
+    ...summary.workspaces,
+  ]);
+}

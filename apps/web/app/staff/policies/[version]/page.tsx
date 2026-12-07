@@ -30,10 +30,12 @@ import { STAFF_CONFIGURATION_SOURCES } from "../../../../src/infrastructure/staf
 import { parametersApprovable } from "../../../../src/application/policy-parameter-schemas.ts";
 import {
   Alert,
+  AppLink,
   Disclosure,
   Status,
   TextAreaField,
 } from "../../../../src/presentation/design-system.tsx";
+import { DEVELOPMENT_TEST_POLICY } from "../../../../src/presentation/development-test-policy.ts";
 import { LocalTime } from "../../../../src/presentation/local-time.tsx";
 import { RecordReference } from "../../../../src/presentation/record-reference.tsx";
 import {
@@ -102,7 +104,7 @@ export default async function PolicyVersionPage({
       sub="Policy version · times in your own time zone"
       pill={
         v.developmentOnly
-          ? { tone: "warning", label: "Development configuration" }
+          ? { tone: "warning", label: DEVELOPMENT_TEST_POLICY }
           : { tone: status.tone, label: status.label }
       }
       reference={<RecordReference id={v.id} />}
@@ -110,9 +112,11 @@ export default async function PolicyVersionPage({
     >
       {v.developmentOnly ? (
         <Block>
-          <Alert tone="warning" title="Development configuration" role="status">
-            This version is development configuration: it is never approved, it
-            is selected only in development or staging databases, and it is
+          {/* DEV-001 release 6 (pass 18e; owner decision #53). */}
+          <Alert tone="warning" title={DEVELOPMENT_TEST_POLICY} role="status">
+            This version is a development test value, not a regulatory
+            requirement: it is never approved, it is selected only in
+            development or staging databases (never in production), and it is
             fixed except for a single end.
           </Alert>
         </Block>
@@ -133,7 +137,7 @@ export default async function PolicyVersionPage({
             ["Version label", v.label],
             [
               "Status",
-              v.developmentOnly ? "Development configuration" : status.label,
+              v.developmentOnly ? DEVELOPMENT_TEST_POLICY : status.label,
             ],
             [
               "Effective",
@@ -161,13 +165,13 @@ export default async function PolicyVersionPage({
               ) : view.predecessor === null ? (
                 "An earlier version you can't open"
               ) : (
-                <a
+                <AppLink
                   key="supersedes"
                   className="st-link"
                   href={`/staff/policies/${view.predecessor.id}`}
                 >
                   {view.predecessor.label}
-                </a>
+                </AppLink>
               ),
             ],
             ["Last changed", <LocalTime key="changed" at={v.updatedAt} />],
@@ -180,6 +184,7 @@ export default async function PolicyVersionPage({
           jurisdictionScoped={v.jurisdictionScoped}
           parameters={v.parameters}
           areas={view.areas}
+          developmentOnly={v.developmentOnly}
         />
         <TechnicalDetails
           items={[

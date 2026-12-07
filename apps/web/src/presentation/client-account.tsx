@@ -29,6 +29,7 @@ import type {
   ClientRequestEntry,
   ClientRequestsView,
 } from "../application/participant-workspaces.ts";
+import { AppLink, ShellFrame } from "./app-link.tsx";
 import { PendingChip } from "./client-navigation-count.tsx";
 import type { Tone } from "./design-system.tsx";
 import { LocalTime } from "./local-time.tsx";
@@ -71,6 +72,37 @@ export const CLIENT_ACCOUNT_NAVIGATION: readonly ClientAccountLink[] =
   ]);
 
 export const CLIENT_ACCOUNT_NAVIGATION_LABEL = "Your account";
+
+// DEV-001 release 6 (pass 17b2; Client.dc.html cx-me): the signed-in
+// client's account block: the initials, the name (the account's display
+// name, else its email address) and the email address beneath a display
+// name ("Client account" otherwise), from the account standing read.
+export type ClientAccountView = {
+  readonly initials: string;
+  readonly name: string;
+  readonly detail: string;
+};
+
+export function clientAccountViewOf(
+  displayName: string | null,
+  email: string,
+): ClientAccountView {
+  const name = displayName ?? email;
+  const words = name
+    .split(/\s+/)
+    .filter((part) => /^[\p{L}]/u.test(part))
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("");
+  return Object.freeze({
+    initials:
+      displayName !== null && words !== ""
+        ? words
+        : (/[\p{L}\p{N}]/u.exec(email)?.[0] ?? "").toUpperCase(),
+    name,
+    detail: displayName === null ? "Client account" : email,
+  });
+}
 
 // The design's Settings categories. "Payment methods" is not offered: no
 // saved payment method exists.
@@ -151,43 +183,88 @@ type ClientAccountProps = {
   readonly children: ReactNode;
 };
 
-// The account frame: the navigation, the page heading, the page's sections.
-// The root layout already holds the document's main landmark, so the page
-// column is a plain container.
-export function ClientAccount({ area, heading, children }: ClientAccountProps) {
+// DEV-001 release 6 (pass 17a): the account frame's root, drawn by a page on
+// its own or by the client layout's shell.
+export function ClientFrame({ children }: { readonly children: ReactNode }) {
   return (
     <div className="rz cx" data-rz="client.account">
-      <div className="cx-shell">
-        <nav
-          className="cx-nav"
-          data-rz="client.nav"
-          aria-label={CLIENT_ACCOUNT_NAVIGATION_LABEL}
-        >
-          {CLIENT_ACCOUNT_NAVIGATION.map((link) => (
-            <a
-              key={link.href}
-              className={link.area === area ? "cx-ni on" : "cx-ni"}
-              href={link.href}
-              aria-current={link.area === area ? "page" : undefined}
-            >
-              <NavigationIcon area={link.area} />
-              <span>{link.label}</span>
-              {/* DEV-001 pass 10 (PASS3 C-ONB-3): the client's own open
-                  Requests awaiting an answer, as the layout read them. */}
-              {link.area === "consultations" ? <PendingChip /> : null}
-            </a>
-          ))}
-        </nav>
-        <div className="cx-main">
-          <div className="cx-head">
-            <h1 className="cx-h1" data-rz="client.heading">
-              {heading}
-            </h1>
-          </div>
-          <div className="cx-body">{children}</div>
-        </div>
-      </div>
+      <div className="cx-shell">{children}</div>
     </div>
+  );
+}
+
+// The account navigation, the page's own area marked. DEV-001 release 6
+// (pass 17b2): headed by the account block when the shell has the account.
+export function ClientNavigation({
+  area,
+  account = null,
+}: {
+  readonly area: ClientArea | null;
+  readonly account?: ClientAccountView | null;
+}) {
+  return (
+    <nav
+      className="cx-nav"
+      data-rz="client.nav"
+      aria-label={CLIENT_ACCOUNT_NAVIGATION_LABEL}
+    >
+      {account === null ? null : (
+        <div className="cx-me">
+          <span className="cx-av" aria-hidden="true">
+            {account.initials}
+          </span>
+          <span className="rz-cx-me">
+            <span className="sm l-fw600">{account.name}</span>
+            <span className="xs subtle">{account.detail}</span>
+          </span>
+        </div>
+      )}
+      {CLIENT_ACCOUNT_NAVIGATION.map((link) => (
+        <AppLink
+          key={link.href}
+          className={link.area === area ? "cx-ni on" : "cx-ni"}
+          href={link.href}
+          aria-current={link.area === area ? "page" : undefined}
+        >
+          <NavigationIcon area={link.area} />
+          <span>{link.label}</span>
+          {/* DEV-001 pass 10 (PASS3 C-ONB-3): the client's own open
+              Requests awaiting an answer, as the layout read them. */}
+          {link.area === "consultations" ? <PendingChip /> : null}
+        </AppLink>
+      ))}
+    </nav>
+  );
+}
+
+// The account frame: the navigation, the page heading, the page's sections.
+// The root layout already holds the document's main landmark, so the page
+// column is a plain container. DEV-001 release 6 (pass 17a): inside the
+// client layout's shell, which keeps the navigation in place across the
+// account's pages, the page draws only its column (ShellFrame).
+export function ClientAccount({ area, heading, children }: ClientAccountProps) {
+  const column = (
+    <div className="cx-main">
+      <div className="cx-head">
+        <h1 className="cx-h1" data-rz="client.heading">
+          {heading}
+        </h1>
+      </div>
+      <div className="cx-body">{children}</div>
+    </div>
+  );
+  return (
+    <ShellFrame
+      shell="client"
+      frame={
+        <ClientFrame>
+          <ClientNavigation area={area} />
+          {column}
+        </ClientFrame>
+      }
+    >
+      {column}
+    </ShellFrame>
   );
 }
 
@@ -206,14 +283,15 @@ export function ClientSettings({
     <div className="cx-set">
       <nav className="cx-snav" aria-label="Settings categories">
         {CLIENT_SETTINGS_NAVIGATION.map((entry) => (
-          <a
+          <AppLink
             key={entry.href}
             className={entry.category === category ? "cx-sc on" : "cx-sc"}
             href={entry.href}
             aria-current={entry.category === category ? "page" : undefined}
+            scroll={false}
           >
             <span>{entry.label}</span>
-          </a>
+          </AppLink>
         ))}
       </nav>
       <section className="cx-card cx-pad" aria-labelledby={labelledBy}>
@@ -523,7 +601,7 @@ export function RequestItem({
           </span>
         )}
       </span>
-      <a
+      <AppLink
         className={primary ? "btn btn-sm btn-ink" : "btn btn-sm btn-line"}
         href={requestHref(entry)}
         aria-label={
@@ -533,7 +611,7 @@ export function RequestItem({
         }
       >
         View request
-      </a>
+      </AppLink>
     </div>
   );
 }
@@ -559,9 +637,12 @@ export function AwaitingRequests({
           Awaiting attorney response
         </h2>
         {view.status === "ready" && view.pager.hasNext ? (
-          <a className="cx-link" href="/client/consultations?show=pending">
+          <AppLink
+            className="cx-link"
+            href="/client/consultations?show=pending"
+          >
             All requests
-          </a>
+          </AppLink>
         ) : null}
       </div>
       {view.status !== "ready" ? (
@@ -585,7 +666,7 @@ export function AwaitingRequests({
 export function RequestRow({ entry }: { readonly entry: ClientRequestEntry }) {
   return (
     <div className="cx-rec">
-      <a className="cx-rbtn2 rz-cx-row" href={requestHref(entry)}>
+      <AppLink className="cx-rbtn2 rz-cx-row" href={requestHref(entry)}>
         <ConsultationTile modality={entry.modality} />
         <span className="l-minw0">
           <span className="cx-rn l-dblock">
@@ -609,7 +690,7 @@ export function RequestRow({ entry }: { readonly entry: ClientRequestEntry }) {
           <RequestPill entry={entry} />
         </span>
         <RowChevron />
-      </a>
+      </AppLink>
     </div>
   );
 }

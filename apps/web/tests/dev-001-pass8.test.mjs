@@ -33,6 +33,7 @@ import {
   createCenterReads,
   createCenterWrites,
 } from "../src/infrastructure/communications/communication-adapter.ts";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -53,8 +54,11 @@ const UNREADABLE = { kind: "unreadable" };
 const directory = mkdtempSync(join(tmpdir(), "rosuno-dev-001-pass8-"));
 after(() => rmSync(directory, { recursive: true, force: true }));
 const STANDINS = {
+  // DEV-001 release 6 (pass 17a): and the router the bell asks to draw the
+  // page afresh once the notification center is left (never while
+  // rendering).
   "next/navigation":
-    "export function usePathname() { return globalThis.__pass8Path ?? null; }",
+    "export function usePathname() { return globalThis.__pass8Path ?? null; } export function useRouter() { return { refresh() {} }; }",
   "./countdown.tsx":
     "export function Countdown({ until, fallback }) { return `[${until}|${fallback}]`; }",
   "./live-refresh.tsx":
@@ -83,6 +87,11 @@ async function loadModule(path, name) {
         const file = `${specifier.replace(/[^a-z]/g, "_")}.mjs`;
         writeFileSync(join(directory, file), STANDINS[specifier]);
         return `${keyword}"${pathToFileURL(join(directory, file)).href}"`;
+      }
+      // DEV-001 release 6 (pass 17a): the bar's and the bell's links are the
+      // first-party link, linked as written.
+      if (specifier === "./app-link.tsx") {
+        return `${keyword}"${writeAppLink(directory)}"`;
       }
       throw new Error(`unexpected import ${specifier}`);
     },
@@ -528,6 +537,21 @@ test("P8-7. the communication adapter calls the count and the mark by their lite
 
 test("P8-8. the wiring: the client and attorney layouts draw the bell only from their notification center's own unread count; both centers render the mark of the ids they show; the client action hands them to the client use case and the attorney action goes through the step-up gate first; the forms send only the ids; the staff area has no bell (no staff notification center)", () => {
   const norm = (file) => codeOf(read(file)).replace(/\s+/g, " ");
+  // DEV-001 release 6 (pass 18b) re-pin: each bell is its own async server
+  // component in app/notification-bells.tsx (shared by the area layouts and
+  // the public header), which makes the same one call of the center's own
+  // unread count (and reads the newest the center shows, at once) and hands
+  // that count to the popover; with no count there is no bell. The layouts
+  // stream it in on its own (Suspense, no fallback) exactly as before and
+  // read no count themselves.
+  const bells = norm("app/notification-bells.tsx");
+  assert.doesNotMatch(
+    bells,
+    /headers\(|cookies\(|\.rpc\(|process\.env|"use client"/,
+  );
+  // DEV-001 release 6 pass 18d re-pin: a third popover, the staff bell
+  // (pinned below), beside the client and attorney bells.
+  assert.equal(bells.match(/<NotificationPopover\b/g).length, 3);
   for (const [file, area] of [
     ["app/client/layout.tsx", "Client"],
     ["app/attorney/layout.tsx", "Attorney"],
@@ -535,21 +559,51 @@ test("P8-8. the wiring: the client and attorney layouts draw the bell only from 
     const code = norm(file);
     const lower = area.toLowerCase();
     assert.ok(
-      code.includes(
-        `const unread = await resolve${area}UnreadCount(${area.toUpperCase()}_CENTER_SOURCES);`,
+      bells.includes(
+        `export async function ${area}Bell({ variant = "${area === "Client" ? "header" : "strip"}", }: { readonly variant?: "header" | "strip"; }) { const [unread, center] = await Promise.all([ resolve${area}UnreadCount(${area.toUpperCase()}_CENTER_SOURCES), resolve${area}Notifications(${area.toUpperCase()}_CENTER_SOURCES), ]); return unread.status === "ready" ? ( <NotificationPopover href="/${lower}/notifications" unread={unread.unread} entries={ center.status === "ready" ? popoverEntriesOf( center.entries, unread.unread, "/${lower}/notifications", ) : null } variant={variant} /> ) : null; }`,
       ),
-      file,
+      area,
+    );
+    assert.equal(
+      bells.match(new RegExp(`resolve${area}UnreadCount\\(`, "g")).length,
+      1,
+      area,
     );
     assert.ok(
+      code.includes(`import { ${area}Bell } from "../notification-bells.tsx";`),
+      file,
+    );
+    // DEV-001 release 6 (pass 17b2) re-pin: the client layout hands its bell
+    // to the shell's header (the reference's signed-in client header) in
+    // place of the account strip; the attorney layout as before.
+    assert.ok(
       code.includes(
-        `<NotificationBell href="/${lower}/notifications" unread={unread.unread} />`,
+        area === "Client"
+          ? `bell={ <Suspense fallback={null}> <${area}Bell /> </Suspense> }`
+          : `notifications={ <Suspense fallback={null}> <${area}Bell /> </Suspense> }`,
       ),
       file,
     );
-    assert.equal(code.match(/<NotificationBell\b/g).length, 1, file);
+    assert.doesNotMatch(code, /UnreadCount|NotificationBell\b/, file);
     assert.doesNotMatch(code, /headers\(|cookies\(|\.rpc\(|process\.env/, file);
   }
-  assert.doesNotMatch(read("app/staff/layout.tsx"), /NotificationBell|Unread/);
+  // DEV-001 release 6 pass 18d re-pin: the staff layout now draws the staff
+  // bell (the work waiting in the caller's scope, read from the staff home and
+  // the queue counts; there are still no staff notification records, so
+  // nothing reads an unread count or marks anything read) in the strip.
+  const staffLayout = norm("app/staff/layout.tsx");
+  assert.doesNotMatch(staffLayout, /NotificationBell|Unread/);
+  assert.ok(
+    staffLayout.includes(
+      'notifications={ <Suspense fallback={null}> <StaffBell /> </Suspense> } notificationsHref="/staff/notifications"',
+    ),
+  );
+  assert.ok(
+    bells.includes(
+      'export async function StaffBell() { const home = await resolveStaffHome(STAFF_CONFIGURATION_SOURCES); if (home.status !== "ready") { return null; } const counts = await resolveStaffQueueCounts(STAFF_DASHBOARD_SOURCES); if (counts === null) { return null; }',
+    ),
+  );
+  assert.doesNotMatch(bells, /resolveStaffUnread|markStaff/);
   for (const area of ["client", "attorney"]) {
     const page = norm(`app/${area}/notifications/page.tsx`);
     assert.ok(
@@ -579,9 +633,7 @@ test("P8-8. the wiring: the client and attorney layouts draw the bell only from 
     ),
   );
   const strip = read("src/presentation/account-strip.tsx");
-  assert.ok(
-    strip.includes(
-      "          {notifications}\n          {view.workspaces.map(",
-    ),
-  );
+  // DEV-001 release 6 (pass 18b) re-pin: the bell, then the account avatar
+  // menu (which lists the workspaces).
+  assert.ok(strip.includes("          {notifications}\n          {menu}\n"));
 });

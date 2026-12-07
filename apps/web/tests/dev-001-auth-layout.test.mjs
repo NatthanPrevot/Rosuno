@@ -18,6 +18,7 @@ import ts from "typescript";
 
 import { SELECTION_PATH } from "../src/application/sign-in-continuation.ts";
 import { signInEntryOf } from "../src/presentation/sign-in-entry.ts";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -26,6 +27,9 @@ const codeOf = (source) =>
 
 const directory = mkdtempSync(join(tmpdir(), "rosuno-dev-001-auth-layout-"));
 after(() => rmSync(directory, { recursive: true, force: true }));
+// DEV-001 release 6 (pass 17a): the link primitives render the first-party
+// link.
+const appLink = writeAppLink(directory);
 async function loadTsx(path) {
   const output = ts.transpileModule(read(path), {
     fileName: path,
@@ -43,6 +47,13 @@ async function loadTsx(path) {
     (_m, keyword, specifier) => {
       if (specifier === "react/jsx-runtime" || specifier === "react") {
         return `${keyword}"${import.meta.resolve(specifier)}"`;
+      }
+      // DEV-001 release 6 (pass 17a): only the design system's own import.
+      if (
+        specifier === "./app-link.tsx" &&
+        path === "src/presentation/design-system.tsx"
+      ) {
+        return `${keyword}"${appLink}"`;
       }
       throw new Error(`unexpected import ${specifier}`);
     },
@@ -184,11 +195,14 @@ test("AL-4. the sign-in and sign-up pages keep their one form and fixed messages
     signIn,
     /<Text tone="muted">\n\s+\{entry\.switchQuestion\}\{" "\}\n\s+<TextLink href=\{entry\.switchHref\}>\{entry\.switchLabel\}<\/TextLink>\n\s+<\/Text>/,
   );
-  const signUp = codeOf(read("app/sign-up/page.tsx"));
-  assert.doesNotMatch(
-    signUp,
-    /ButtonLink|Cluster|Sign in instead|Return to the home page/,
-  );
+  // DEV-001 release 6 (pass 17c1): the page and its client form.
+  for (const file of ["app/sign-up/page.tsx", "app/sign-up/form.tsx"]) {
+    assert.doesNotMatch(
+      codeOf(read(file)),
+      /ButtonLink|Cluster|Sign in instead|Return to the home page/,
+      file,
+    );
+  }
   const apply = codeOf(read("app/attorney/apply/page.tsx"));
   assert.equal(apply.match(/<SitePage session="anonymous">/g).length, 1);
   const visitor = apply.slice(
@@ -208,6 +222,7 @@ test("AL-4. the sign-in and sign-up pages keep their one form and fixed messages
       .includes("sign-in-required"),
     true,
   );
+  const signUp = codeOf(read("app/sign-up/form.tsx"));
   for (const source of [signIn, signUp, apply]) {
     assert.doesNotMatch(source, /\bstyle=|dangerouslySetInnerHTML/);
   }

@@ -18,9 +18,9 @@ import {
 } from "../../../src/application/finance-workspace.ts";
 import {
   Alert,
-  Button,
   Cluster,
   Stack,
+  SubmitButton,
   TextAreaField,
   TextField,
 } from "../../../src/presentation/design-system.tsx";
@@ -71,9 +71,9 @@ export function ReconcileForm({
           <input type="hidden" name="payment" value={payment} />
         )}
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             {label}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -118,9 +118,9 @@ export function RefundForm({
           required
         />
         <Cluster>
-          <Button variant="primary" type="submit" disabled={pending}>
+          <SubmitButton variant="primary" disabled={pending}>
             Request refund
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -149,9 +149,9 @@ export function ReleaseForm({ payment }: { readonly payment: string }) {
           required
         />
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             Release the authorization
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -176,9 +176,9 @@ export function AssignExceptionForm({
         <input type="hidden" name="exception" value={exception} />
         <input type="hidden" name="assign" value={assign} />
         <Cluster>
-          <Button variant="tertiary" type="submit" disabled={pending}>
+          <SubmitButton variant="tertiary" disabled={pending}>
             {assign === "me" ? "Assign to me" : "Clear assignment"}
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -208,9 +208,9 @@ export function ResolveExceptionForm({
           required
         />
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             Resolve
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>

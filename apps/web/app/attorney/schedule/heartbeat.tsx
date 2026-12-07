@@ -30,14 +30,18 @@
 // renewed while the tab stays connected), the plain reason when Talk Now
 // stopped or cannot be checked, and nothing while it is simply off (the
 // switch says so). No "Server check:" or "Instant mode" wording remains.
-
-import { useCallback, useEffect, useState } from "react";
+//
+// DEV-001 release 6 (pass 17a; the owner's directive: a pressed button never
+// waits behind the presence): the beat itself is asked within the
+// presence's one call per tick (app/attorney/presence.tsx, presenceTick),
+// with the same cadence and the same wake-ups; this module keeps the cadence
+// and the status line's words.
 
 import type { HeartbeatState } from "../../../src/application/attorney-schedule.ts";
 import { zonedText } from "../../../src/presentation/local-time.tsx";
-import { observeSession } from "./actions.ts";
 
-const INTERVAL_MS = 30000;
+// About every 30 seconds while a page is open (hidden too).
+export const INTERVAL_MS = 30000;
 
 // The server check line for a heartbeat answer, and whether it asks the
 // attorney to sign in again.
@@ -88,43 +92,4 @@ export function describeHeartbeat(
         signIn: false,
       };
   }
-}
-
-// The latest heartbeat answer (null before the first), and a function that
-// asks again at once (after the attorney switches Instant mode).
-export function useHeartbeat(): readonly [HeartbeatState | null, () => void] {
-  const [state, setState] = useState<HeartbeatState | null>(null);
-  const [round, setRound] = useState(0);
-  const again = useCallback(() => setRound((n) => n + 1), []);
-  useEffect(() => {
-    let active = true;
-    const beat = async () => {
-      try {
-        const next = await observeSession();
-        if (active) {
-          setState(next);
-        }
-      } catch {
-        if (active) {
-          setState(Object.freeze({ status: "unavailable" }));
-        }
-      }
-    };
-    void beat();
-    const timer = setInterval(() => void beat(), INTERVAL_MS);
-    const now = () => void beat();
-    document.addEventListener("visibilitychange", now);
-    document.addEventListener("resume", now);
-    window.addEventListener("online", now);
-    window.addEventListener("pageshow", now);
-    return () => {
-      active = false;
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", now);
-      document.removeEventListener("resume", now);
-      window.removeEventListener("online", now);
-      window.removeEventListener("pageshow", now);
-    };
-  }, [round]);
-  return [state, again] as const;
 }

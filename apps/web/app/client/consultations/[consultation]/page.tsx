@@ -39,6 +39,10 @@ import {
   type HistoryView,
 } from "../../../../src/application/consultation-communication.ts";
 import {
+  resolvePaymentReviewOpen,
+  resolveRequestPayment,
+} from "../../../../src/application/client-payments.ts";
+import {
   cancellable,
   resolveClientConsultationParties,
 } from "../../../../src/application/consultation-outcomes.ts";
@@ -48,6 +52,7 @@ import {
   getShellView,
   type ShellView,
 } from "../../../../src/application/shell.ts";
+import { isUuid } from "../../../../src/application/professional-records.ts";
 import { CLIENT_COMMUNICATION_SOURCES } from "../../../../src/infrastructure/communications/communication-adapter.ts";
 import {
   CLIENT_OUTCOME_SOURCES,
@@ -55,7 +60,9 @@ import {
 } from "../../../../src/infrastructure/consultations/completion-adapter.ts";
 import { CLIENT_CONSULTATION_SOURCES } from "../../../../src/infrastructure/consultations/consultation-adapter.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../../src/infrastructure/identity/server-session-source.ts";
+import { scheduleReadPathDrains } from "../../../../src/infrastructure/jobs/read-path-drain.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
+import { CLIENT_PAYMENT_SOURCES } from "../../../../src/infrastructure/payments/payment-adapter.ts";
 import {
   ClientAccount,
   ClientGate,
@@ -112,6 +119,7 @@ import {
   HISTORY_UNAVAILABLE,
   MESSAGES_HEADING,
   MESSAGES_NOTE,
+  MESSAGING_OPEN_UNTIL,
   messagingNote,
   NO_DOCUMENTS,
   NO_MESSAGES,
@@ -125,6 +133,7 @@ import {
 } from "../../../../src/presentation/communication-labels.ts";
 import {
   Alert,
+  AppLink,
   ButtonLink,
   Cluster,
   Heading,
@@ -138,6 +147,11 @@ import {
   LocalTime,
   LocalZoneLabel,
 } from "../../../../src/presentation/local-time.tsx";
+import {
+  moneyText,
+  PAYMENT_STATE_LABELS,
+  paymentStatusLines,
+} from "../../../../src/presentation/payment-labels.ts";
 import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../../sign-in/actions.ts";
 import { ReviewForm } from "../../reviews/forms.tsx";
@@ -252,7 +266,13 @@ function CommunicationSection({
       </Alert>
     );
   }
-  const note = messagingNote(view.messaging, view.closesAt, utcText);
+  // DEV-001 release 6 pass 18e: the closing time in the viewer's time zone.
+  const until =
+    view.messaging === "open" && view.closesAt !== null ? view.closesAt : null;
+  const note =
+    until === null
+      ? messagingNote(view.messaging, view.closesAt, utcText)
+      : null;
   const open = view.messaging === "open";
   return (
     <Stack>
@@ -260,7 +280,14 @@ function CommunicationSection({
         {MESSAGES_HEADING}
       </Heading>
       <Text tone="muted">{MESSAGES_NOTE}</Text>
-      {note === null ? null : <Text>{note}</Text>}
+      {until !== null ? (
+        <Text>
+          {`${MESSAGING_OPEN_UNTIL} `}
+          <LocalTime at={until} style="day-time" />.
+        </Text>
+      ) : note === null ? null : (
+        <Text>{note}</Text>
+      )}
       {view.olderMessagesNotShown ? (
         <Text tone="muted">{OLDER_MESSAGES_NOTE}</Text>
       ) : null}
@@ -390,9 +417,9 @@ function ConsultationFrame({
   return (
     <SitePage session={session} signOut={signOut}>
       <ClientAccount area="consultations" heading="Your consultation">
-        <a className="link sm" href="/client/consultations">
+        <AppLink className="link sm" href="/client/consultations">
           ← All consultations
-        </a>
+        </AppLink>
         {children}
       </ClientAccount>
     </SitePage>
@@ -462,6 +489,12 @@ export default async function ClientConsultationPage({
   if (view.status === "not-found") {
     notFound();
   }
+  // DEV-001 release 6 (pass 18b): the due jobs of this matter (and the
+  // general backlog), drained after the response, bounded and throttled, so
+  // an expiry's release and notifications run without a hosted scheduler.
+  if (view.status === "ready" && isUuid(consultation)) {
+    await scheduleReadPathDrains({ kind: "consultation", id: consultation });
+  }
   if (view.status === "sign-in-required") {
     return (
       <SitePage session={shell.session} signOut={signOut}>
@@ -469,12 +502,12 @@ export default async function ClientConsultationPage({
           <p className="sm muted">
             Your consultation is available only to its signed-in client.
           </p>
-          <a
+          <AppLink
             className="btn btn-ink"
             href={`/sign-in?continuation=%2Fclient%2Fconsultations%2F${encodeURIComponent(consultation)}`}
           >
             Sign in
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );
@@ -502,9 +535,9 @@ export default async function ClientConsultationPage({
             This consultation could not be shown right now. Please try again
             later.
           </Alert>
-          <a className="link sm" href="/client/consultations">
+          <AppLink className="link sm" href="/client/consultations">
             ← All consultations
-          </a>
+          </AppLink>
         </ClientGate>
       </SitePage>
     );
@@ -559,6 +592,30 @@ export default async function ClientConsultationPage({
     view.serverNow >= Date.parse(record.bookingStart) + 5 * 60_000;
   const review =
     record.state === "completed" ? await reviewState(record.id) : null;
+  // DEV-001 release 6 (pass 18d): the payment of this Consultation's Request
+  // (the client's own payment read, as on the request page), its status lines
+  // from recorded state only and a link to the receipt; without the parties
+  // or the payment the section says the payment cannot be shown here.
+  const paymentView =
+    party === null
+      ? null
+      : await resolveRequestPayment(CLIENT_PAYMENT_SOURCES, party.requestId);
+  const payment =
+    paymentView !== null && paymentView.status === "ready"
+      ? paymentView.payment
+      : null;
+  const latestPayment = payment?.latest ?? null;
+  const paymentLines =
+    latestPayment === null
+      ? []
+      : paymentStatusLines({
+          ...latestPayment,
+          currency: payment?.currency ?? null,
+          reviewOpen: await resolvePaymentReviewOpen(
+            CLIENT_PAYMENT_SOURCES,
+            latestPayment.id,
+          ),
+        });
   return (
     <ConsultationFrame session={shell.session}>
       <LiveRefresh seconds={10} active={!ended} />
@@ -721,9 +778,9 @@ export default async function ClientConsultationPage({
               {CUTOFF_SUB}
             </p>
             <div className="cux-dl-acts">
-              <a className="btn btn-line btn-sm" href={complaintHref}>
+              <AppLink className="btn btn-line btn-sm" href={complaintHref}>
                 {CUTOFF_ACTION}
-              </a>
+              </AppLink>
             </div>
           </section>
         ) : null}
@@ -785,9 +842,12 @@ export default async function ClientConsultationPage({
               </div>
             )}
             <div className="row rz-cluster">
-              <a className="btn btn-ink btn-sm" href="/client/consultations">
+              <AppLink
+                className="btn btn-ink btn-sm"
+                href="/client/consultations"
+              >
                 Go to My consultations
-              </a>
+              </AppLink>
             </div>
           </div>
         ) : null}
@@ -805,17 +865,17 @@ export default async function ClientConsultationPage({
         </RescheduleOrCancel>
         <div className="row rz-cluster">
           {review !== null && review.status === "reviewed" ? (
-            <a
+            <AppLink
               className="btn btn-line btn-sm"
               href={`/client/reviews#review-${record.id}`}
             >
               See your review
-            </a>
+            </AppLink>
           ) : null}
           {reportable && phase !== "closed_unstarted" ? (
-            <a className="btn btn-line btn-sm" href={complaintHref}>
+            <AppLink className="btn btn-line btn-sm" href={complaintHref}>
               Report a problem
-            </a>
+            </AppLink>
           ) : null}
         </div>
       </section>
@@ -893,6 +953,52 @@ export default async function ClientConsultationPage({
           <Fact term="Reconnections">{String(record.reconnections)}</Fact>
         </dl>
         <p className="xs subtle l-mt10">{EVIDENCE_NOTE}</p>
+        <h3 className="cx-dl l-mt16">Payment</h3>
+        {latestPayment === null ? (
+          <p className="sm muted l-mt10">
+            {payment === null
+              ? "The payment for this consultation can’t be shown here right now."
+              : "No payment is recorded for this consultation."}
+          </p>
+        ) : (
+          <>
+            <dl className="cux-more l-mt10">
+              <Fact term="Status">
+                {PAYMENT_STATE_LABELS[latestPayment.state].label}
+              </Fact>
+              {payment === null ||
+              payment.totalMinor === null ||
+              payment.currency === null ? null : (
+                <Fact term="Total">
+                  {moneyText(payment.totalMinor, payment.currency)}
+                </Fact>
+              )}
+              {latestPayment.authorizedAt === null ? null : (
+                <Fact term="Authorized">
+                  <LocalTime at={latestPayment.authorizedAt} style="day-time" />
+                </Fact>
+              )}
+              {latestPayment.capturedAt === null ? null : (
+                <Fact term="Collected">
+                  <LocalTime at={latestPayment.capturedAt} style="day-time" />
+                </Fact>
+              )}
+            </dl>
+            {paymentLines.map((line) => (
+              <p className="sm l-mt10" key={line}>
+                {line}
+              </p>
+            ))}
+            <p className="l-mt10">
+              <AppLink
+                className="link sm"
+                href={`/client/payments/${latestPayment.id}`}
+              >
+                View payment receipt
+              </AppLink>
+            </p>
+          </>
+        )}
       </section>
       <section
         className="cx-card cx-pad rz-cx-panel l-mt12"

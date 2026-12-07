@@ -60,6 +60,22 @@ import {
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
 
+// DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
+// 20261213010000): every synthetic account here has enrolled a second
+// factor, recorded once in users.mfa_enrolled_at (where the database already
+// has that column; under the recording flag its guard requires), so its
+// attorneys are listed and requested as before.
+const ENROLLED = (user) =>
+  `do $enrolled$ begin if exists (select 1 from pg_attribute where attrelid = 'public.users'::regclass and attname = 'mfa_enrolled_at' and not attisdropped) then perform set_config('rosuno.mfa_record', 'on', true); update public.users set mfa_enrolled_at = statement_timestamp() where id = '${user}'; end if; end $enrolled$;`;
+
+// DEV-001 release 6 (pass 18a, owner decision register row 38, migration
+// 20261214010000): every synthetic attorney profile here has gone live
+// (recorded right after the profile is, where the database already has the
+// activation state), so its listing turns on the facts each check sets, as
+// before.
+const LIVE = (user) =>
+  `do $live$ begin if to_regclass('public.attorney_marketplace_listings') is not null then insert into public.attorney_marketplace_listings (attorney_id, listing_state, changed_at) select p.id, 'live', statement_timestamp() from public.attorney_profiles as p where p.user_id = '${user}' on conflict (attorney_id) do nothing; end if; end $live$;`;
+
 const BIN = "/usr/lib/postgresql/16/bin";
 const PORT = 54340;
 const DB = "rosuno_s5_proof";
@@ -401,60 +417,64 @@ function applyMigrations() {
   assert.deepEqual(files.slice(s4 + 1, s4 + 1 + S5_MIGRATIONS.length), [
     ...S5_MIGRATIONS,
   ]);
-  assertTailThenRegistered(files.slice(s4 + 1 + S5_MIGRATIONS.length), [
-    "20261122010000_mvp_001_s6_request_integrity.sql",
-    "20261122020000_mvp_001_s6_pricing.sql",
-    "20261122030000_mvp_001_s6_requests.sql",
-    "20261122040000_mvp_001_s6_consultation_offers.sql",
-    "20261123010000_mvp_001_s7_payment_integrity.sql",
-    "20261123020000_mvp_001_s7_payment_engine.sql",
-    "20261124010000_mvp_001_s8_decision_integrity.sql",
-    "20261124020000_mvp_001_s8_attorney_decision.sql",
-    "20261124030000_mvp_001_s8_change_review.sql",
-    "20261125010000_mvp_001_s9_media_integrity.sql",
-    "20261125020000_mvp_001_s9_consultation_media.sql",
-    "20261125030000_mvp_001_s9_media_evidence.sql",
-    "20261126010000_mvp_001_s10_communication_integrity.sql",
-    "20261126020000_mvp_001_s10_notifications.sql",
-    "20261126030000_mvp_001_s10_messages.sql",
-    "20261126040000_mvp_001_s10_documents.sql",
-    // MVP-001 S10 (PS-A5): the document version lineage.
-    "20261126050000_mvp_001_s10_document_versioning.sql",
-    // MVP-001 S11: the seven S11 migrations (registered and checked by the
-    // S11 proof).
-    "20261127010000_mvp_001_s11_completion_integrity.sql",
-    "20261127020000_mvp_001_s11_completion.sql",
-    "20261127030000_mvp_001_s11_exception_families.sql",
-    "20261127040000_mvp_001_s11_reviews.sql",
-    "20261127050000_mvp_001_s11_legal_holds.sql",
-    "20261127060000_mvp_001_s11_complaints.sql",
-    "20261127070000_mvp_001_s11_notification_events.sql",
-    // MVP-001 S11 pass 2: the nine operations and administration
-    // migrations (registered and checked by the S11 operations proof).
-    "20261127080000_mvp_001_s11_operations_integrity.sql",
-    "20261127090000_mvp_001_s11_audit_workspace.sql",
-    "20261127100000_mvp_001_s11_operations_dashboard.sql",
-    "20261127110000_mvp_001_s11_attorney_operations.sql",
-    "20261127120000_mvp_001_s11_client_administration.sql",
-    "20261127130000_mvp_001_s11_referral_finance_reads.sql",
-    "20261127140000_mvp_001_s11_policy_corrections.sql",
-    "20261127150000_mvp_001_s11_capture_gate.sql",
-    "20261127160000_mvp_001_s11_definer_search_path.sql",
-    // MVP-001 S11 pass 2B: the participants' workspace reads (registered
-    // and checked by the S11 operations proof).
-    "20261127170000_mvp_001_s11_workspace_reads.sql",
-    // MVP-001 S11 review corrections (registered and checked by the S11
-    // operations proof).
-    "20261127180000_mvp_001_s11_review_corrections.sql",
-    // MVP-001 S11 PS-A6: break-glass, data requests and the complaint
-    // configuration (registered and checked by the S11 PS-A6 proof).
-    "20261127190000_mvp_001_s11_break_glass.sql",
-    "20261127200000_mvp_001_s11_data_requests.sql",
-    "20261127210000_mvp_001_s11_complaint_configuration.sql",
-    // MVP-001 S11: the offered-start correction (registered and checked by
-    // the S6 proof).
-    "20261127220000_mvp_001_s11_offered_start_containment.sql",
-  ], S5_MIGRATIONS.at(-1));
+  assertTailThenRegistered(
+    files.slice(s4 + 1 + S5_MIGRATIONS.length),
+    [
+      "20261122010000_mvp_001_s6_request_integrity.sql",
+      "20261122020000_mvp_001_s6_pricing.sql",
+      "20261122030000_mvp_001_s6_requests.sql",
+      "20261122040000_mvp_001_s6_consultation_offers.sql",
+      "20261123010000_mvp_001_s7_payment_integrity.sql",
+      "20261123020000_mvp_001_s7_payment_engine.sql",
+      "20261124010000_mvp_001_s8_decision_integrity.sql",
+      "20261124020000_mvp_001_s8_attorney_decision.sql",
+      "20261124030000_mvp_001_s8_change_review.sql",
+      "20261125010000_mvp_001_s9_media_integrity.sql",
+      "20261125020000_mvp_001_s9_consultation_media.sql",
+      "20261125030000_mvp_001_s9_media_evidence.sql",
+      "20261126010000_mvp_001_s10_communication_integrity.sql",
+      "20261126020000_mvp_001_s10_notifications.sql",
+      "20261126030000_mvp_001_s10_messages.sql",
+      "20261126040000_mvp_001_s10_documents.sql",
+      // MVP-001 S10 (PS-A5): the document version lineage.
+      "20261126050000_mvp_001_s10_document_versioning.sql",
+      // MVP-001 S11: the seven S11 migrations (registered and checked by the
+      // S11 proof).
+      "20261127010000_mvp_001_s11_completion_integrity.sql",
+      "20261127020000_mvp_001_s11_completion.sql",
+      "20261127030000_mvp_001_s11_exception_families.sql",
+      "20261127040000_mvp_001_s11_reviews.sql",
+      "20261127050000_mvp_001_s11_legal_holds.sql",
+      "20261127060000_mvp_001_s11_complaints.sql",
+      "20261127070000_mvp_001_s11_notification_events.sql",
+      // MVP-001 S11 pass 2: the nine operations and administration
+      // migrations (registered and checked by the S11 operations proof).
+      "20261127080000_mvp_001_s11_operations_integrity.sql",
+      "20261127090000_mvp_001_s11_audit_workspace.sql",
+      "20261127100000_mvp_001_s11_operations_dashboard.sql",
+      "20261127110000_mvp_001_s11_attorney_operations.sql",
+      "20261127120000_mvp_001_s11_client_administration.sql",
+      "20261127130000_mvp_001_s11_referral_finance_reads.sql",
+      "20261127140000_mvp_001_s11_policy_corrections.sql",
+      "20261127150000_mvp_001_s11_capture_gate.sql",
+      "20261127160000_mvp_001_s11_definer_search_path.sql",
+      // MVP-001 S11 pass 2B: the participants' workspace reads (registered
+      // and checked by the S11 operations proof).
+      "20261127170000_mvp_001_s11_workspace_reads.sql",
+      // MVP-001 S11 review corrections (registered and checked by the S11
+      // operations proof).
+      "20261127180000_mvp_001_s11_review_corrections.sql",
+      // MVP-001 S11 PS-A6: break-glass, data requests and the complaint
+      // configuration (registered and checked by the S11 PS-A6 proof).
+      "20261127190000_mvp_001_s11_break_glass.sql",
+      "20261127200000_mvp_001_s11_data_requests.sql",
+      "20261127210000_mvp_001_s11_complaint_configuration.sql",
+      // MVP-001 S11: the offered-start correction (registered and checked by
+      // the S6 proof).
+      "20261127220000_mvp_001_s11_offered_start_containment.sql",
+    ],
+    S5_MIGRATIONS.at(-1),
+  );
   const workItems = JSON.parse(
     fs.readFileSync(
       path.join(REPOSITORY_ROOT, "governance/work-items/index.json"),
@@ -674,7 +694,8 @@ function newAccount(accountState = "active") {
   const user = uid();
   sql(
     `insert into auth.users (id) values ('${auth}');
-     insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', '${accountState}');`,
+     insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', '${accountState}');
+     ${ENROLLED(user)}`,
   );
   return { auth, user };
 }
@@ -731,6 +752,49 @@ const SCHEDULING = Object.freeze({
   hold_pre_slot_interval_seconds: 300,
   pending_hold_cap: 50,
   minimum_notice_seconds: 3600,
+  // DEV-001 release 6 (pass 17b2) re-pin: the directory's scheduled
+  // availability is now a bookable start (20261212010000: a start request
+  // creation would accept for a priced offer the card shows), which needs
+  // the jurisdiction's scheduled response window, the platform and fee
+  // policies and an offer. The fixture gains them (synthetic test values,
+  // below and in attorney()), so every attorney with availability in A keeps
+  // exactly the scheduled availability the checks expect; the checks are
+  // unchanged.
+  instant_request_response_window_seconds: 900,
+  scheduled_request_response_window_seconds: 3600,
+});
+
+// DEV-001 release 6 (pass 17b2) re-pin (see SCHEDULING): the platform and A's
+// fee policy, and one offer per attorney (synthetic test values).
+const S5_VIDEO = "synthetic_video";
+const S5_PLATFORM = Object.freeze({
+  permitted_durations_minutes: [30, 60],
+  permitted_modalities: [S5_VIDEO],
+});
+const S5_FEE = Object.freeze({
+  currency_code: "XTS",
+  quote_validity_seconds: 900,
+  listed_price_minimum_minor: 1000,
+  listed_price_maximum_minor: 100000,
+  rounding: "half_up",
+  platform_fee: {
+    basis_points: 1000,
+    fixed_minor: 0,
+    minimum_minor: null,
+    maximum_minor: null,
+  },
+  client_fee: {
+    basis_points: 250,
+    fixed_minor: 50,
+    minimum_minor: 100,
+    maximum_minor: 2000,
+  },
+  other_required_fee: {
+    basis_points: 100,
+    fixed_minor: 0,
+    minimum_minor: null,
+    maximum_minor: null,
+  },
 });
 
 let licenceNumber = 0;
@@ -753,7 +817,7 @@ function attorney({
   const account = newAccount(accountState);
   const profile = uid();
   sql(
-    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, headline, bio, years_experience) values ('${profile}', '${account.user}', '${profileState}', ${lit(name)}, ${lit(headline)}, ${lit(bio)}, ${years === null ? "null" : years});`,
+    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, headline, bio, years_experience) values ('${profile}', '${account.user}', '${profileState}', ${lit(name)}, ${lit(headline)}, ${lit(bio)}, ${years === null ? "null" : years}); ${LIVE(account.user)}`,
   );
   const licences = [];
   for (const jurisdiction of jurisdictions) {
@@ -782,6 +846,10 @@ function attorney({
       );
     }
   }
+  // DEV-001 release 6 (pass 17b2) re-pin (see SCHEDULING): one offer.
+  sql(
+    `insert into public.attorney_consultation_offers (attorney_id, modality, duration_minutes, listed_price_minor, currency_code) values ('${profile}', '${S5_VIDEO}', 30, 5000, 'XTS');`,
+  );
   return { ...account, profile, name, licences };
 }
 
@@ -941,6 +1009,9 @@ function seed() {
     schedulingA: policy("scheduling", world.J.A, SCHEDULING),
     schedulingD: policy("scheduling", world.J.D, SCHEDULING),
     bookability: policy("bookability", null, { presence_window_seconds: 600 }),
+    // DEV-001 release 6 (pass 17b2) re-pin (see SCHEDULING).
+    platform: policy("fee", null, S5_PLATFORM),
+    feeA: policy("fee", world.J.A, S5_FEE),
     // The referral outcome taxonomy is regulatory-gated configuration:
     // synthetic test codes only, in A; B has no referral policy; M has a
     // malformed one.
@@ -1283,6 +1354,11 @@ async function inventoryChecks() {
         // registered practice-area presentations migration (20261205020000;
         // inventoried by the DEV-001 practice-area presentations proof).
         "public_practice_area_presentations()",
+        // DEV-001 release 6 (pass 17b) re-pin: and exactly the two public
+        // reads of the later registered public booking starts migration
+        // (20261212010000; inventoried by the DEV-001 release 6 proof).
+        "public_attorney_booking_starts(uuid, uuid, text, integer, timestamptz, timestamptz)",
+        "public_directory_card_ratings(uuid, uuid[])",
       ]
         .map((signature) =>
           sql(`select 'public.${signature}'::regprocedure::text;`),
@@ -1306,7 +1382,7 @@ async function inventoryChecks() {
     },
   );
   await check(
-    "PRIV-3 function inventory: the three public reads are stable security definer functions with search_path pinned, executable by anon and authenticated only, with exactly their allowlisted result columns; referral_create and client_referrals are security definer, executable by authenticated only (lock_timeout on the write); every internal building block and guard is executable by no API role nor a PUBLIC-only role, with search_path pinned; every function S5 comments as its own is listed",
+    "PRIV-3 function inventory: the three public reads are security definer functions (volatile since DEV-001 pass 18g: counted by the public read rate limit) with search_path pinned, executable by anon and authenticated only, with exactly their allowlisted result columns; referral_create and client_referrals are security definer, executable by authenticated only (lock_timeout on the write); every internal building block and guard is executable by no API role nor a PUBLIC-only role, with search_path pinned; every function S5 comments as its own is listed",
     () => {
       sql("create role s5_probe nologin;");
       for (const [signature, result] of Object.entries(PUBLIC_FUNCTIONS)) {
@@ -1314,7 +1390,9 @@ async function inventoryChecks() {
           sql(
             `select prosecdef::text || '|' || provolatile::text || '|' || array_to_string(proconfig, ';') || '|' || pg_get_userbyid(proowner) || '|' || pg_get_function_result(oid) from pg_proc where oid = 'public.${signature}'::regprocedure;`,
           ),
-          `true|s|search_path=pg_catalog, pg_temp|postgres|${result}`,
+          // DEV-001 (release 6 pass 18g, owner decision #57): volatile, each
+          // counted first by the public read rate limit.
+          `true|v|search_path=pg_catalog, pg_temp|postgres|${result}`,
           signature,
         );
         for (const [role, allowed] of [
@@ -1477,7 +1555,7 @@ const NEVER_LISTED = () => [
 
 async function discoveryChecks() {
   await check(
-    "PUB-1 the filter catalog lists exactly the jurisdictions where an attorney is listed now (A, B, D, M; not C, which has no eligibility policy) and the active practice areas (not the inactive one), with id, code and name only",
+    "PUB-1 the filter catalog lists exactly the jurisdictions where an attorney is listed now (A, B, D, M; not C, which has no eligibility policy) and the active practice areas with a listed, eligible attorney (not the inactive one, not the unauthorised library areas), with id, code and name only",
     () => {
       const rows = filters();
       for (const row of rows) {
@@ -1491,6 +1569,31 @@ async function discoveryChecks() {
       assert.deepEqual(
         rows.filter((r) => r.filter_kind === "jurisdiction").map((r) => r.code),
         ["SYN_S5_A", "SYN_S5_B", "SYN_S5_D", "SYN_S5_M"],
+      );
+      // DEV-001 release 6, pass 18d re-pin (20261217020000, replacing the
+      // pass 18c re-pin): only an active area for which an approved attorney
+      // is listed and eligible somewhere now is offered, so the reference
+      // library's 45 areas (active, nobody authorised) and the inactive
+      // synthetic area are left out, and exactly the two active synthetic
+      // areas remain, in the function's own order (name, then code,
+      // collate "C") // DEV-001
+      const library = fs
+        .readFileSync(
+          path.join(
+            MIGRATIONS,
+            "20261216010000_dev_001_reference_catalogs.sql",
+          ),
+          "utf8",
+        )
+        .split("insert into public.practice_areas (code, name, active)")[1]
+        .split(") as v (code, name)")[0]
+        .match(/\('([a-z_]+)', '((?:[^']|'')+)'\)/g);
+      assert.equal(library.length, 45);
+      assert.equal(
+        sql(
+          "select count(*) from public.practice_areas where active and code !~ '^SYN_';",
+        ),
+        "45",
       );
       assert.deepEqual(
         rows
@@ -1729,7 +1832,7 @@ async function discoveryChecks() {
     },
   );
   await check(
-    "PUB-8 directory renders persist nothing (TA section 55): the public reads are stable, and no evaluation, Referral, presentation or audit row is written by any of them",
+    "PUB-8 directory renders persist nothing (TA section 55): the public reads are volatile only to count the request in the public read rate limit (DEV-001 pass 18g), and no evaluation, Referral, presentation or audit row is written by any of them",
     () => {
       const before = evidenceCounts();
       filters();
@@ -1743,7 +1846,10 @@ async function discoveryChecks() {
           sql(
             `select provolatile from pg_proc where oid = 'public.${signature}'::regprocedure;`,
           ),
-          "s",
+          // DEV-001 (release 6 pass 18g, owner decision #57): volatile only to
+          // count the request in the public read rate limit, whose counters
+          // are none of the rows above.
+          "v",
         );
       }
     },
@@ -2103,7 +2209,7 @@ async function referralChecks() {
       const dual = newClient(["submitted"]);
       const self = uid();
       sql(
-        `insert into public.attorney_profiles (id, user_id, profile_state, display_name) values ('${self}', '${dual.user}', 'approved', 'Self Synthetic');`,
+        `insert into public.attorney_profiles (id, user_id, profile_state, display_name) values ('${self}', '${dual.user}', 'approved', 'Self Synthetic'); ${LIVE(dual.user)}`,
       );
       assert.equal(
         create(dual, { ...base, intake: dual.intake, attorney: self }).outcome,

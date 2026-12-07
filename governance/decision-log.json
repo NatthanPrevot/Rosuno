@@ -2186,6 +2186,140 @@
         "Migration SHA-256 6971040c3b19565b5a26ebfaa0cc5c4e655a62fa1fda3fae7fa707bfe6d2c1ea; proof apps/web/tests/p2-924-db-proof.mjs SHA-256 d12ce8acd85b3f603e502b92e9c6b4ecae61ef40f8202ddef5ff42fd441586d4, which pins the migration bytes."
       ],
       "expiry": null
+    },
+    {
+      "decision_id": "DEC-20261201-MFA-ACTIVATION",
+      "title": "Attorney two-step authentication is a marketplace-activation and privileged-access requirement (adopted amendment of MBS section 5; clarifies MVP-001 S2)",
+      "status": "accepted",
+      "scope": "Attorney session assurance in the DEV-001 program: which attorney actions may run at single-factor assurance before activation, what requires a verified second factor, and how enrolment stays non-bypassable. Staff session assurance is unchanged. The original locked MBS section 5 is preserved; this entry records the owner's adopted amendment, whose text the owner holds with the locked authority.",
+      "decision": "Two-step authentication for attorneys is a marketplace-activation and privileged-access requirement, not an application-entry requirement. Single-factor sessions are permitted only for an attorney account that has never enrolled a factor, and only for its own pre-activation application, applicant-workspace, document, information-request and account-preparation records. Activation and privileged functionality, including confidential client documents, require a verified factor in the session. Once enrolled, a factor remains required and cannot be bypassed by factor removal or account recovery. Staff are unchanged. Listing and scheduled availability depend on the account's verified enrolment, not on a continuous attorney session.",
+      "rationale": "Owner decision #34 (2026-12-01): maximize attorney registration and application completion without compromising account security. Enrolment becomes an account-preparation task after submission; stronger authentication is required where substantively necessary (activation, client data, payments and other privileged actions).",
+      "authority_refs": [
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "owner": "NatthanPrevot",
+      "reviewer": {
+        "identity": "Rosuno",
+        "status": "pending"
+      },
+      "created_at": "2026-12-01T19:23:15Z",
+      "updated_at": "2026-12-01T19:23:15Z",
+      "supersedes": [],
+      "impact": "Release 6: applicant-stage attorney writes accept single-factor assurance only while the account has no verified factor and has never enrolled one (write-once enrolment marker); every privileged attorney function and every staff function still requires aal2; listing, bookability and Talk Now require a verified factor; removing a factor requires aal2; account recovery never touches factors. Proven in the release-6 disposable-database proof.",
+      "evidence": [
+        "Owner adoption message 2026-12-01: 'I formally adopt the amendment text and Decision Log entry contained in AUTHORITY-AMENDMENT-MFA-FOR-ADOPTION.md, dated December 1, 2026. Record the adoption under DEC-2026-12-01-MFA-ACTIVATION.' Adopted document sha256 cf5020afe7f184d7de6f9bc452d377260abac2985a8751d2fbf33ed08b27b316 (held by the owner; not committed, being authority text)."
+      ],
+      "expiry": null
+    },
+    {
+      "decision_id": "DEC-20261205-REFERENCE-CATALOGS",
+      "title": "Reference catalogs: the 50 US states and the District of Columbia, and a practice-area library, populated by migration without activation (owner direction of 2026-12-05)",
+      "status": "accepted",
+      "scope": "The DEV-001 program's reference data and its staff management: which jurisdictions and practice areas exist as catalog rows, and how staff search, edit, retire or delete them. Marketplace activation, practice-area authorisation, verification, policies, fees and Regulatory Modes are out of scope and unchanged.",
+      "decision": "All 50 US states and the District of Columbia are populated through the authorized implementation process (a migration), in the unsupported lifecycle state, with no initialization button. A comprehensive practice-area and specialization library is populated the same way. Staff search, add, edit, activate or deactivate areas and specializations, see availability by jurisdiction, delete an area or jurisdiction nothing references, and retire (deactivate, or for a jurisdiction move through the existing lifecycle) one that is referenced, with its dependencies shown first and its history kept. Each state has a staff management page showing marketplace status, practice areas, attorney requirements, payment architecture and platform fees, cancellation and refund rules, verification requirements and readiness, with 'Not decided' where nothing is configured. No jurisdiction is activated, no practice area is authorised and no business policy is adopted by this population.",
+      "rationale": "Owner direction of 2026-12-05: the owner should not have to add every state individually or construct the library; licences are independent of marketplace operation; the catalog is distinct from verification, approval and jurisdiction activation.",
+      "authority_refs": [
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "owner": "NatthanPrevot",
+      "reviewer": {
+        "identity": "Rosuno",
+        "status": "pending"
+      },
+      "created_at": "2026-12-06T17:41:00Z",
+      "updated_at": "2026-12-06T17:41:00Z",
+      "supersedes": [],
+      "impact": "Release 6 pass 18c: migration 20261216010000_dev_001_reference_catalogs inserts the 51 jurisdictions (USPS codes, unsupported) and 45 practice areas with their specializations (active means selectable in the catalog; listing still needs a per-attorney, per-jurisdiction authorisation), only where the code is absent; migration 20261216020000_dev_001_catalog_management adds the staff reads and the audited rename and delete commands; the staff 'Add all US states' action is removed. Proven in apps/web/tests/dev-001-release6-pass18c-db-proof.mjs.",
+      "evidence": [
+        "Owner direction 2026-12-05 (as relayed in the pass 18c session brief): 'Populate all 50 US states through the authorized implementation/deployment process.' 'I should not have to add every state individually or press an initialization button to populate them.' 'Do this work yourself. Do not merely provide an Add all button or expect me to construct the library.' 'Populate comprehensive reference catalogs without automatically activating jurisdictions, authorizing practice areas or adopting unapproved business policies.'"
+      ],
+      "expiry": null
+    },
+    {
+      "decision_id": "DEC-20261205-AUTHENTICATOR-RESET",
+      "title": "Staff-assisted lost-authenticator recovery for attorneys (owner decision #40, approved 2026-12-05; within DEC-20261201-MFA-ACTIVATION)",
+      "status": "accepted",
+      "scope": "How an attorney who has lost their second factor regains access in the DEV-001 program: who may reset the factors, what must be recorded, and how the reset stays non-bypassable. Self-service account recovery and staff session assurance are unchanged.",
+      "decision": "A staff-assisted lost-authenticator recovery workflow exists for attorneys. It is permissioned by a dedicated capability (reset_attorney_authenticator) the owner grants, requires the staff member's verified second factor (aal2), records the identity verification under approved policy (a method from a staff-configured list, the staff member's notes and the policy reference) and a reason, is audited, and removes the attorney's factors and sessions so the attorney must enrol and verify a new factor. It never clears the write-once enrolment marker (users.mfa_enrolled_at), so the account never returns to single-factor access: it is not an MFA bypass. Nobody can reset their own factors, and staff accounts are never reset through this path.",
+      "rationale": "Owner decision #40 (approved 2026-12-05): an attorney who loses an authenticator needs a recovery path that keeps DEC-20261201-MFA-ACTIVATION's rule that, once enrolled, a second factor remains required and cannot be bypassed by factor removal or recovery.",
+      "authority_refs": [
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "owner": "NatthanPrevot",
+      "reviewer": {
+        "identity": "Rosuno",
+        "status": "pending"
+      },
+      "created_at": "2026-12-06T17:41:00Z",
+      "updated_at": "2026-12-06T17:41:00Z",
+      "supersedes": [],
+      "impact": "Release 6 pass 18c: migration 20261216030000_dev_001_authenticator_reset adds the capability row (nothing granted), the identity-verification method list (nothing seeded), the never-changed reset record and staff_reset_attorney_authenticator (aal2, audited, marker kept), the reset page's read and the attorney's 'Set up your new authenticator' notice. Proven in apps/web/tests/dev-001-release6-pass18c-db-proof.mjs. The removal acts on the identity provider's own relations from the database and must be confirmed on Staging before use (it refuses, changing nothing, where those relations cannot be changed).",
+      "evidence": [
+        "Owner decision #40, approved 2026-12-05 (as relayed in the pass 18c session brief): 'staff-assisted lost-authenticator recovery workflow. It must be appropriately permissioned, identity-verified under approved policy, audited, and require secure replacement enrollment. It must not create an MFA bypass.'"
+      ],
+      "expiry": null
+    },
+    {
+      "decision_id": "DEC-20261206-AUTHENTICATOR-RECOVERY-CHECKS",
+      "title": "Both independently sourced identity checks for staff-assisted authenticator recovery (owner decision #52, approved 2026-12-06; refines DEC-20261205-AUTHENTICATOR-RESET)",
+      "status": "accepted",
+      "scope": "The identity verification a staff-assisted lost-authenticator reset of an attorney requires in the DEV-001 program: which checks, what evidence, who may record them, and what happens when official contact information is unavailable. The reset's permission, its effect (factors removed, sessions ended, enrolment marker kept) and self-service recovery are unchanged.",
+      "decision": "A staff-assisted authenticator reset requires two independently sourced identity checks that both succeeded: a call-back to the attorney on the phone number listed in their official state bar record, and a confirmation received through the email address officially listed there. Each check is recorded once, never changed, with its evidence (the official record consulted, the contact used, when it was performed, its outcome and the staff member's notes), by a staff member holding reset_attorney_authenticator at aal2, and is audited; each reset names one succeeded check of each kind, a check is used by at most one reset, and a failed check of the attorney recorded after the named checks blocks the reset. A reset with one check, a failed check or no checks is refused in the database. An alternative verification process for an attorney whose official contact information is unavailable may only follow an approved security policy; none exists, so the alternative path is unavailable and refused. No weaker authentication bypass exists.",
+      "rationale": "Owner decision #52 (approved 2026-12-06): recovery of a lost authenticator must rest on independently sourced identity evidence, with restricted permissions and audit history, and must never become a weaker authentication bypass.",
+      "authority_refs": [
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "owner": "NatthanPrevot",
+      "reviewer": {
+        "identity": "Rosuno",
+        "status": "pending"
+      },
+      "created_at": "2026-12-06T19:36:00Z",
+      "updated_at": "2026-12-06T19:36:00Z",
+      "supersedes": [],
+      "impact": "Release 6 pass 18d: migration 20261217010000_dev_001_authenticator_recovery adds the never-changed record authenticator_recovery_checks, staff_record_authenticator_recovery_check and staff_reset_attorney_authenticator_checked (both checks required and succeeded, audited, marker kept), closes the earlier single-method staff_reset_attorney_authenticator (it now answers checks_required), lists the checks on the reset page's read with the alternative path marked unavailable ('Requires an approved alternative-recovery security policy'), and also refuses aal2 to an access token issued before the attorney's latest reset. Proven in apps/web/tests/dev-001-release6-pass18d-db-proof.mjs. An alternative-recovery security policy is a future owner decision.",
+      "evidence": [
+        "Owner decision #52, approved 2026-12-06 (as relayed in the pass 18d session): 'Approve both independently sourced identity checks for staff-assisted authenticator recovery: Call the attorney using the phone number listed in their official state bar record. Obtain confirmation through their officially listed email address. Require appropriate verification evidence, restricted administrative permissions and audit history. If official contact information is unavailable, preserve a secure alternative verification process subject to approved policy. Never allow a weaker authentication bypass.'",
+        "Owner decision #52, approved 2026-12-06 (as relayed in the pass 18d session): 'Both independently sourced identity checks must succeed for authenticator recovery. Any alternative recovery method must follow an approved security policy.'"
+      ],
+      "expiry": null
+    },
+    {
+      "decision_id": "DEC-20261206-RECOVERY-CHANNELS-AND-PUBLIC-READ-LIMITS",
+      "title": "Automated recovery channels, a replacement enrolment bound to the reset, focus areas, and automatic public read limits (owner decisions #54 to #57, approved 2026-12-06)",
+      "status": "accepted",
+      "scope": "In the DEV-001 program: how the two identity checks of a staff-assisted attorney authenticator recovery are performed and evidenced, how the attorney sets up the replacement authenticator after a reset, how self-selected specializations are presented, and how the anonymous public read paths are protected against abusive request volumes. The reset's permission (reset_attorney_authenticator at aal2), its audit, the kept enrolment marker, self and staff refusals, the 24-hour freshness and self-service recovery are unchanged.",
+      "decision": "#54: one authorized administrator may complete the recovery; both checks are required. Phone: a staff call-back to a number independently established before the recovery, either from the official bar record (with its reference) or the phone already verified on the account; the source type is recorded. Automated SMS is deferred because it needs a new provider integration. Email: an automated, single-use 8-digit code generated by the server and emailed to the attorney's confirmed Rosuno account email (unchanged for at least 30 days) or to the official bar-listed email (with its reference); only its hash is stored, it expires after 15 minutes, allows at most 5 attempts and is used once, and the attorney reads it back to the administrator. The alternative recovery path stays unavailable until an approved security policy exists; no weaker fallback exists. #55: an authorized reset creates a single-use replacement enrolment grant bound to the attorney and the reset, valid 72 hours, and emails its link to the address the email check proved (only the token's hash is stored); after a reset, aal2 for that account requires the current session to be verified with the factor approved by redeeming that grant, enforced in the database (current_session_aal2) and mirrored in the application's step-up gate; an expired grant requires a new authorized recovery. #56: self-selected specializations are shown as 'Focus areas' chosen by the attorney, never as verified certifications; the per-specialization approval switch stays, not required by default. #57: automatic rate limiting at the database layer (every anonymous public read function counts its caller per minute before reading) and at the website layer (the public discovery pages and start times per visitor address), with no manual configuration.",
+      "rationale": "Owner decisions #54 to #57, approved 2026-12-06: recovery must rest on independently established contact information with automation where practical and no weaker bypass; replacement enrolment must be bound to the authorized recovery event so the password alone cannot enrol a factor; self-selected specializations must not read as certifications; and the actual exposed anonymous read paths must be protected automatically without affecting ordinary browsing, instant filters or booking.",
+      "authority_refs": [
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "owner": "NatthanPrevot",
+      "reviewer": {
+        "identity": "Rosuno",
+        "status": "pending"
+      },
+      "created_at": "2026-12-06T23:30:00Z",
+      "updated_at": "2026-12-06T23:30:00Z",
+      "supersedes": [],
+      "impact": "Release 6 pass 18g: migration 20261219010000_dev_001_recovery_channels (the phone call-back with its recorded source type, the automated email code challenge, the closed staff-asserted check, the replacement grant created by the reset and armed by the server with the token's hash, its status, start and redemption, the approved-factor rule in current_session_aal2, and the reset page's read) and migration 20261219020000_dev_001_public_read_rate_limits (the per-minute limiter public_read_admit in the sixteen anonymous public read functions, keyed by the authenticated account, by the website's keyed visitor digest under the database's own site key, or by the caller's address; over the limit SQLSTATE PT429, HTTP 429). Proven in apps/web/tests/dev-001-release6-pass18g-db-proof.mjs. Recovery emails need the existing email provider settings (sending key, sender and site origin) on the deployment; without them the recovery refuses before anything is opened or reset. The supersession is of DEC-20261206-AUTHENTICATOR-RECOVERY-CHECKS's contact methods only; its other rules stay in force.",
+      "evidence": [
+        "Owner decision #54, approved 2026-12-06 (as relayed in the pass 18g session brief; supersedes the contact-method requirements of #52): 'Allow one authorized administrator to complete the recovery process. A second administrator or additional approval layer is not required. Require both phone and email verification: Phone: Automated SMS verification or a staff-assisted telephone callback using independently verified contact information. Email: An automated, system-verified, single-use code sent to the attorney's previously verified Rosuno email address or official bar-listed email address. Do not require attorneys to have a publicly listed email address. Recovery contact information must have been independently established or securely verified before recovery. Do not trust newly supplied or recently changed contact information without additional verification. If either contact method is unavailable, an alternative recovery method must follow an approved security policy. Do not introduce a weaker fallback or MFA bypass. Prioritize automation where practical. If SMS requires an additional provider integration, retain the telephone callback option for Release 6 rather than unnecessarily delaying completion. Preserve restricted administrative permissions, verification evidence, audit history and existing security safeguards.'",
+        "Owner decision #55, approved 2026-12-06 (as relayed in the pass 18g session brief): 'After an authorized reset, automatically send a secure, single-use replacement enrollment link to the verified email address, expiring after 72 hours. Bind enrollment to the specific attorney account and authorized recovery event. Possession of the account password alone must not permit replacement enrollment. Invalidate previous sessions and recovery credentials as applicable. Preserve mandatory MFA and all existing safeguards. If replacement enrollment expires, require a new authorized recovery process.'",
+        "Owner decision #56, approved 2026-12-06 (as relayed in the pass 18g session brief): 'Separate specialization approval is not required by default within an approved practice area. Administrators may require it for specific specializations where appropriate. Do not present self-selected specializations as independently verified professional certifications.'",
+        "Owner decision #57, approved 2026-12-06 (as relayed in the pass 18g session brief): 'Implement automatic rate limiting to protect against abusive requests without negatively affecting ordinary browsing, instant filters or booking. Protect the actual exposed anonymous read paths, including direct database API access where applicable, rather than merely protecting website routes. No routine manual configuration should be required from me.'"
+      ],
+      "expiry": null
     }
   ]
 }

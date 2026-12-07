@@ -93,6 +93,12 @@ export const SUGGESTION_TYPES = Object.freeze([
   "potentially_relevant_jurisdictions",
 ] as const);
 export type SuggestionType = (typeof SUGGESTION_TYPES)[number];
+// DEV-001 release 6 (pass 18d): the client's matter form offers only the
+// jurisdictions open for booking (client_intake_jurisdictions); a saved
+// answer or suggestion naming another one stays valid and is named this way.
+export const JURISDICTION_NOT_OFFERED =
+  "A jurisdiction not open for booking now";
+
 // The most jurisdictions one suggestion names (the database's own bound).
 export const MAX_SUGGESTED_JURISDICTIONS = 10;
 // The post-submission changes a client may ask for (gate D-3).
@@ -1000,7 +1006,7 @@ function questionViews(
               value === NOT_SURE
                 ? q.notSureLabel
                 : (jurisdictions.find((j) => j.id === value)?.name ??
-                  "Unknown"),
+                  JURISDICTION_NOT_OFFERED),
             ),
           ),
         });
@@ -1164,7 +1170,7 @@ export async function resolveIntake(
             .map(
               (a) =>
                 catalogs.jurisdictions.find((j) => j.id === a.jurisdictionId)
-                  ?.name ?? "Unknown",
+                  ?.name ?? JURISDICTION_NOT_OFFERED,
             ),
         ),
       ]);
@@ -1247,7 +1253,8 @@ function suggestionViewOf(
         ]
       : record.jurisdictionIds.map(
           (id) =>
-            catalogs.jurisdictions.find((j) => j.id === id)?.name ?? "Unknown",
+            catalogs.jurisdictions.find((j) => j.id === id)?.name ??
+            JURISDICTION_NOT_OFFERED,
         );
   return Object.freeze({
     id: record.id,
@@ -2164,6 +2171,284 @@ export async function verifiedClientIntakeOf(
       return NOT_FOUND;
     }
     return Object.freeze({ client, intakeId, state: intake.state });
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// DEV-001 release 6 (pass 18b): the legal matter inside the booking Review
+// ---------------------------------------------------------------------------
+//
+// The owner's directive: "Do not send clients into a separate legal-matter
+// dashboard merely because a consultation requires intake information." The
+// booking Review asks the current published question set inline. These two
+// helpers serve it with this module's own reads and rules only (the same
+// question views, catalogs, version rules and answer checks as the Intake
+// page); every write still goes through the existing use cases above
+// (startIntake, saveIntakeRevision, submitIntake), so the canonical records
+// are the same intakes and revisions, with no new write path.
+
+export type BookingMatterDraft = {
+  readonly intakeId: string;
+  readonly latestRevision: number | null;
+};
+
+export type BookingMatterForm =
+  | Refusal
+  // No published question set: a legal matter cannot be started now.
+  | { readonly status: "not-available" }
+  | {
+      readonly status: "ready";
+      // The client's newest draft, resumed (answered under the current
+      // version, its answers carried over), or null for a new legal matter.
+      readonly draft: BookingMatterDraft | null;
+      readonly questions: readonly QuestionView[];
+      readonly description: {
+        readonly prompt: string;
+        readonly help: string | null;
+        readonly required: boolean;
+        readonly maxCharacters: number;
+        readonly value: string;
+      };
+      // Which unanswered questions the booking filled in (its practice area
+      // and its jurisdiction); the client can change both.
+      readonly prefilled: readonly ("practice_area" | "jurisdictions")[];
+    };
+
+// How many of the client's newest Intakes are looked at for a draft.
+const BOOKING_DRAFT_LOOKUP = 20;
+
+// The inline legal-matter form of the booking Review: the current published
+// question set, the client's newest draft resumed when there is one, and the
+// booking's practice area and jurisdiction filled into the questions that
+// ask for them while unanswered (only an offered area, only a catalog
+// jurisdiction; "not sure" stays available and a stated answer is kept).
+export async function resolveBookingMatterForm(
+  sources: ClientIntakeSources,
+  prefill: {
+    readonly practiceAreaId: string | null;
+    readonly jurisdictionId: string | null;
+  },
+): Promise<BookingMatterForm> {
+  try {
+    const reads = await portFrom(sources.reads);
+    if (reads === null) {
+      return UNAVAILABLE;
+    }
+    const context = await clientContextOf(sources, reads);
+    if (!("clientId" in context)) {
+      return context;
+    }
+    const intakes = listOf(
+      await attempt(() =>
+        reads.intakesOf(context.clientId, 0, BOOKING_DRAFT_LOOKUP),
+      ),
+      readIntake,
+    );
+    if (
+      intakes === null ||
+      intakes.length > BOOKING_DRAFT_LOOKUP ||
+      intakes.some((intake) => intake.clientId !== context.clientId)
+    ) {
+      return UNAVAILABLE;
+    }
+    const newestDraft =
+      [...intakes]
+        .filter((intake) => intake.state === "draft")
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0] ??
+      null;
+    const sets = await questionSetsOf(reads);
+    const catalogs = await catalogsOf(reads);
+    if (sets === null || catalogs === null) {
+      return UNAVAILABLE;
+    }
+    const current = sets[0];
+    if (current === undefined) {
+      return Object.freeze({ status: "not-available" });
+    }
+    const latest =
+      newestDraft === null
+        ? null
+        : await latestRevisionOf(reads, newestDraft.id);
+    if (latest === "unreadable") {
+      return UNAVAILABLE;
+    }
+    const governing =
+      latest === null
+        ? null
+        : (sets.find((set) => set.id === latest.questionSetId) ?? null);
+    if (latest !== null && governing === null) {
+      return UNAVAILABLE;
+    }
+    const carried: Record<string, AnswerValue> =
+      latest === null || governing === null
+        ? {}
+        : {
+            ...(governing.id === current.id
+              ? latest.answers
+              : carryOver(
+                  current.definition,
+                  governing.definition,
+                  latest.answers,
+                )),
+          };
+    const areaQuestion = current.definition.questions.find(
+      (q) => q.kind === "practice_area",
+    );
+    const placeQuestion = current.definition.questions.find(
+      (q) => q.kind === "jurisdictions",
+    );
+    let practiceAreaId =
+      areaQuestion === undefined ? null : (latest?.practiceAreaId ?? null);
+    if (
+      practiceAreaId !== null &&
+      !catalogs.areas.some((area) => area.id === practiceAreaId && area.active)
+    ) {
+      practiceAreaId = null;
+    }
+    const prefilled: ("practice_area" | "jurisdictions")[] = [];
+    if (
+      areaQuestion !== undefined &&
+      practiceAreaId === null &&
+      carried[areaQuestion.id] === undefined &&
+      prefill.practiceAreaId !== null &&
+      catalogs.areas.some(
+        (area) => area.id === prefill.practiceAreaId && area.active,
+      )
+    ) {
+      practiceAreaId = prefill.practiceAreaId;
+      prefilled.push("practice_area");
+    }
+    if (
+      placeQuestion !== undefined &&
+      carried[placeQuestion.id] === undefined &&
+      prefill.jurisdictionId !== null &&
+      catalogs.jurisdictions.some((j) => j.id === prefill.jurisdictionId)
+    ) {
+      carried[placeQuestion.id] = Object.freeze([prefill.jurisdictionId]);
+      prefilled.push("jurisdictions");
+    }
+    return Object.freeze({
+      status: "ready",
+      draft:
+        newestDraft === null
+          ? null
+          : Object.freeze({
+              intakeId: newestDraft.id,
+              latestRevision: latest?.revisionNumber ?? null,
+            }),
+      questions: questionViews(
+        current.definition,
+        Object.freeze(carried),
+        practiceAreaId,
+        catalogs.areas,
+        catalogs.jurisdictions,
+      ),
+      description: Object.freeze({
+        prompt: current.definition.description.prompt,
+        help: current.definition.description.help,
+        required: current.definition.description.required,
+        maxCharacters: current.definition.limits.descriptionMaxCharacters,
+        value: latest?.description ?? "",
+      }),
+      prefilled: Object.freeze(prefilled),
+    });
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+const ANSWER_REQUIRED = "Answer this question to continue.";
+
+// Checks the inline legal-matter answers against the current published
+// question set before anything is written, as the submission will: each
+// answer one of the listed options (the same parsing as a save), every
+// required question answered and a required description given. Answers
+// "ok", the field errors to show, or a fixed refusal; it writes nothing.
+export async function checkBookingMatterAnswers(
+  sources: ClientIntakeSources,
+  formData: unknown,
+): Promise<
+  | { readonly status: "ok" }
+  | { readonly status: "invalid"; readonly fieldErrors: FieldErrors }
+  | { readonly status: "not-available" }
+  | Refusal
+> {
+  try {
+    if (!(formData instanceof FormData)) {
+      return UNAVAILABLE;
+    }
+    const reads = await portFrom(sources.reads);
+    if (reads === null) {
+      return UNAVAILABLE;
+    }
+    const context = await clientContextOf(sources, reads);
+    if (!("clientId" in context)) {
+      return context;
+    }
+    const sets = await questionSetsOf(reads);
+    const catalogs = await catalogsOf(reads);
+    if (sets === null || catalogs === null) {
+      return UNAVAILABLE;
+    }
+    const current = sets[0];
+    if (current === undefined) {
+      return Object.freeze({ status: "not-available" });
+    }
+    const parsed = contentOf(
+      current.definition,
+      formData,
+      catalogs.areas,
+      catalogs.jurisdictions,
+    );
+    if ("errors" in parsed) {
+      return invalid(parsed.errors) as {
+        readonly status: "invalid";
+        readonly fieldErrors: FieldErrors;
+      };
+    }
+    const { content } = parsed;
+    const errors: Record<string, string[]> = {};
+    for (const q of current.definition.questions) {
+      if (!q.required) {
+        continue;
+      }
+      const answered =
+        q.kind === "practice_area"
+          ? content.practiceAreaId !== null ||
+            Object.prototype.hasOwnProperty.call(content.answers, q.id)
+          : Object.prototype.hasOwnProperty.call(content.answers, q.id);
+      if (!answered) {
+        errors[`${QUESTION_FIELD_PREFIX}${q.id}`] = [ANSWER_REQUIRED];
+      }
+    }
+    if (
+      current.definition.description.required &&
+      content.description === null
+    ) {
+      errors.description = ["Add a description to continue."];
+    }
+    if (Object.keys(errors).length > 0) {
+      return invalid(errors) as {
+        readonly status: "invalid";
+        readonly fieldErrors: FieldErrors;
+      };
+    }
+    const problem = answersProblem(
+      current.definition,
+      content.answers,
+      content.practiceAreaId,
+      true,
+      new Set(catalogs.jurisdictions.map((j) => j.id)),
+    );
+    if (problem !== null) {
+      return invalid(problemErrors(problem)) as {
+        readonly status: "invalid";
+        readonly fieldErrors: FieldErrors;
+      };
+    }
+    return Object.freeze({ status: "ok" });
   } catch {
     return UNAVAILABLE;
   }

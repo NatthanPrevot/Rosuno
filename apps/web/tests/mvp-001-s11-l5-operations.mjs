@@ -51,7 +51,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
-const out = { journey: "MVP-001 S11 pass 2 L5", steps: [], consoleErrors: [], csp: [] };
+const out = {
+  journey: "MVP-001 S11 pass 2 L5",
+  steps: [],
+  consoleErrors: [],
+  csp: [],
+};
 let failed = false;
 
 function finish(code) {
@@ -134,7 +139,9 @@ if (environmentClass !== "development") {
 let chromium;
 try {
   const require = createRequire(import.meta.url);
-  ({ chromium } = require(process.env.ROSUNO_L5_PLAYWRIGHT_MODULE ?? "playwright"));
+  ({ chromium } = require(
+    process.env.ROSUNO_L5_PLAYWRIGHT_MODULE ?? "playwright",
+  ));
 } catch {
   rmSync(work, { recursive: true, force: true });
   refuse("Playwright is not available to Node.js");
@@ -178,7 +185,10 @@ async function authUser(role) {
     ),
   });
   const body = await response.json();
-  if (!response.ok) throw new Error(`creating the ${role} account failed: HTTP ${response.status}`);
+  if (!response.ok)
+    throw new Error(
+      `creating the ${role} account failed: HTTP ${response.status}`,
+    );
   const userId = sql(
     `insert into public.users (auth_user_id, display_name, account_state) values ('${body.id}', 'Synthetic ${role} ${tag}', 'active') returning id;`,
   );
@@ -198,7 +208,12 @@ sql(`insert into public.jurisdictions (id, code, name, region_type) values ('${J
 insert into public.practice_areas (id, code, name, active) values ('${AREA}', 'SYN_S11BL5_AREA_${TAG}', 'Synthetic area ${tag}', true);
 insert into public.regulatory_modes (id, code, name, status) values ('${MODE}', 'SYN_S11BL5_MODE_${TAG}', 'Synthetic mode ${tag}', 'synthetic');
 insert into public.jurisdiction_regulatory_modes (jurisdiction_id, regulatory_mode_id, active_from, approval_status) values ('${J}', '${MODE}', now() - interval '1 day', 'synthetic');`);
-const component = (basis_points, fixed_minor = 0, minimum_minor = null, maximum_minor = null) => ({
+const component = (
+  basis_points,
+  fixed_minor = 0,
+  minimum_minor = null,
+  maximum_minor = null,
+) => ({
   basis_points,
   fixed_minor,
   minimum_minor,
@@ -209,9 +224,21 @@ const policy = (type, jurisdiction, parameters, mode = null) =>
        values ('${type}', ${lit(jurisdiction)}, ${lit(mode)}, 'synthetic-${type}-${tag}', ${lit(JSON.stringify(parameters))}::jsonb, 'draft', now() - interval '1 hour', true) returning id;`);
 policy("eligibility", J, {
   schema: "rosuno.attorney_eligibility.v1",
-  license: { qualifying_reported_statuses: ["synthetic-active"], evidence_max_age_days: 30 },
-  insurance: { required: false, evidence_max_age_days: null, minimum_per_occurrence_minor: null, minimum_aggregate_minor: null, currency_code: null },
-  discipline: { disqualifying_statuses: ["synthetic-revoked"], cleared_statuses: ["synthetic-cleared"] },
+  license: {
+    qualifying_reported_statuses: ["synthetic-active"],
+    evidence_max_age_days: 30,
+  },
+  insurance: {
+    required: false,
+    evidence_max_age_days: null,
+    minimum_per_occurrence_minor: null,
+    minimum_aggregate_minor: null,
+    currency_code: null,
+  },
+  discipline: {
+    disqualifying_statuses: ["synthetic-revoked"],
+    cleared_statuses: ["synthetic-cleared"],
+  },
   practice_area: { authorisation_required: true },
 });
 // A synthetic 24-hour join window, so a near consultation can start at once,
@@ -226,7 +253,10 @@ policy("scheduling", J, {
   consultation_join_window_seconds: 86400,
   consultation_overrun_seconds: 300,
 });
-policy("referral", J, { outcome_codes: ["synthetic_closed"], request_message_maximum_characters: 200 });
+policy("referral", J, {
+  outcome_codes: ["synthetic_closed"],
+  request_message_maximum_characters: 200,
+});
 policy("fee", J, {
   currency_code: "XTS",
   quote_validity_seconds: 900,
@@ -237,21 +267,48 @@ policy("fee", J, {
   client_fee: component(250, 50, 100, 2000),
   other_required_fee: component(100),
 });
-if (sql("select count(*) from public.policy_versions where policy_type_code = 'fee' and jurisdiction_id is null;") === "0") {
-  policy("fee", null, { permitted_durations_minutes: [30, 60], permitted_modalities: ["synthetic_video"] });
+if (
+  sql(
+    "select count(*) from public.policy_versions where policy_type_code = 'fee' and jurisdiction_id is null;",
+  ) === "0"
+) {
+  policy("fee", null, {
+    permitted_durations_minutes: [30, 60],
+    permitted_modalities: ["synthetic_video"],
+  });
 }
-if (sql("select count(*) from public.policy_versions where policy_type_code = 'bookability' and jurisdiction_id is null;") === "0") {
+if (
+  sql(
+    "select count(*) from public.policy_versions where policy_type_code = 'bookability' and jurisdiction_id is null;",
+  ) === "0"
+) {
   policy("bookability", null, { presence_window_seconds: 600 });
 }
-policy("payment_flow", J, {
-  instant: { authorization: "at_attorney_acceptance", capture: "at_consultation_completion" },
-  scheduled: { authorization: "at_attorney_acceptance", capture: "at_consultation_completion" },
-}, MODE);
-policy("engagement", J, {
-  consultation_creation: "attorney_acceptance",
-  engagement_effective: "at_consultation_start",
-  post_consultation_message_window_seconds: 60,
-}, MODE);
+policy(
+  "payment_flow",
+  J,
+  {
+    instant: {
+      authorization: "at_attorney_acceptance",
+      capture: "at_consultation_completion",
+    },
+    scheduled: {
+      authorization: "at_attorney_acceptance",
+      capture: "at_consultation_completion",
+    },
+  },
+  MODE,
+);
+policy(
+  "engagement",
+  J,
+  {
+    consultation_creation: "attorney_acceptance",
+    engagement_effective: "at_consultation_start",
+    post_consultation_message_window_seconds: 60,
+  },
+  MODE,
+);
 for (const type of ["payment", "cancellation", "refund"]) {
   policy(type, J, {}, MODE);
 }
@@ -268,8 +325,11 @@ const profile = sql(
   `insert into public.attorney_profiles (user_id, profile_state, display_name, headline, bio, years_experience) values ('${attorney.userId}', 'approved', ${lit(ATTORNEY_NAME)}, 'Synthetic headline', 'Synthetic biography.', 6) returning id;`,
 );
 {
-  const licence = sql(`insert into public.licenses (attorney_id, jurisdiction_id, license_number, reported_status) values ('${profile}', '${J}', 'SYN-S11BL5-${tag}', 'synthetic-active') returning id;`);
-  const evidence = sql(`insert into public.verification_evidence (jurisdiction_id, source_type, source_reference, retrieved_at, retrieved_by_user_id, evidence_summary, verification_method, discrepancy_flag)
+  const licence = sql(
+    `insert into public.licenses (attorney_id, jurisdiction_id, license_number, reported_status) values ('${profile}', '${J}', 'SYN-S11BL5-${tag}', 'synthetic-active') returning id;`,
+  );
+  const evidence =
+    sql(`insert into public.verification_evidence (jurisdiction_id, source_type, source_reference, retrieved_at, retrieved_by_user_id, evidence_summary, verification_method, discrepancy_flag)
     values ('${J}', 'synthetic register', 'synthetic entry', now() - interval '1 hour', '${grantor.userId}', 'synthetic', 'synthetic lookup', false) returning id;`);
   sql(`insert into public.verification_evidence_subjects (verification_evidence_id, license_id) values ('${evidence}', '${licence}');
 insert into public.practice_area_authorisations (attorney_id, jurisdiction_id, practice_area_id, status, requested_at, decided_at, effective_from)
@@ -283,8 +343,12 @@ insert into public.attorney_consultation_offers (attorney_id, modality, duration
 
 async function newClient(role = "client") {
   const account = await authUser(role);
-  const client = sql(`insert into public.client_profiles (user_id) values ('${account.userId}') returning id;`);
-  const intake = sql(`insert into public.intakes (client_id, state) values ('${client}', 'submitted') returning id;`);
+  const client = sql(
+    `insert into public.client_profiles (user_id) values ('${account.userId}') returning id;`,
+  );
+  const intake = sql(
+    `insert into public.intakes (client_id, state) values ('${client}', 'submitted') returning id;`,
+  );
   return { ...account, client, intake, ordinal: 0 };
 }
 
@@ -330,11 +394,27 @@ function simulateAuthorization(client, request) {
     client.authUserId,
     `select outcome || '|' || coalesce(payment_transaction_id::text, '') from public.client_authorize_payment('${request}');`,
   ).split("|");
-  const job = sql(`select id from public.operational_jobs where job_type = 'payment.checkout' and subject_id = '${payment}' and state = 'pending';`);
-  sql(`update public.operational_jobs set state = 'running', locked_at = now(), locked_by = 's11l5', attempt_count = attempt_count + 1, available_at = now() + interval '60 seconds' where id = '${job}';`);
-  asRole("service_role", null, `select public.payment_record_operation('${job}', '{"kind": "checkout_open", "checkout_reference": "cs_test_s11l5${tag}"}'::jsonb);`);
-  asRole("service_role", null, `select public.job_complete('${job}', 's11l5');`);
-  const total = Number(sql(`select total_client_amount_minor from public.fee_calculations where consultation_request_id = '${request}';`));
+  const job = sql(
+    `select id from public.operational_jobs where job_type = 'payment.checkout' and subject_id = '${payment}' and state = 'pending';`,
+  );
+  sql(
+    `update public.operational_jobs set state = 'running', locked_at = now(), locked_by = 's11l5', attempt_count = attempt_count + 1, available_at = now() + interval '60 seconds' where id = '${job}';`,
+  );
+  asRole(
+    "service_role",
+    null,
+    `select public.payment_record_operation('${job}', '{"kind": "checkout_open", "checkout_reference": "cs_test_s11l5${tag}"}'::jsonb);`,
+  );
+  asRole(
+    "service_role",
+    null,
+    `select public.job_complete('${job}', 's11l5');`,
+  );
+  const total = Number(
+    sql(
+      `select total_client_amount_minor from public.fee_calculations where consultation_request_id = '${request}';`,
+    ),
+  );
   const id = `evt_s11l5_${tag}`;
   const digest = `sha256:${createHash("sha256").update(id).digest("hex")}`;
   asRole(
@@ -342,7 +422,12 @@ function simulateAuthorization(client, request) {
     null,
     `select public.payment_record_provider_event('stripe', ${lit(id)}, 'payment_intent.amount_capturable_updated', now(), ${lit(digest)}, ${lit(JSON.stringify({ kind: "authorization_confirmed", payment_transaction_id: payment, payment_reference: `pi_s11l5${tag}`, amount_minor: total, currency_code: "XTS" }))}::jsonb);`,
   );
-  return { outcome, state: sql(`select state from public.payment_transactions where id = '${payment}';`) };
+  return {
+    outcome,
+    state: sql(
+      `select state from public.payment_transactions where id = '${payment}';`,
+    ),
+  };
 }
 
 // RFC 6238 TOTP (SHA-1, 30 s, 6 digits) for the synthetic accounts' step-up;
@@ -350,9 +435,11 @@ function simulateAuthorization(client, request) {
 function base32(secret) {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   let bits = "";
-  for (const c of secret.replace(/=+$/, "")) bits += alphabet.indexOf(c).toString(2).padStart(5, "0");
+  for (const c of secret.replace(/=+$/, ""))
+    bits += alphabet.indexOf(c).toString(2).padStart(5, "0");
   const bytes = [];
-  for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2));
+  for (let i = 0; i + 8 <= bits.length; i += 8)
+    bytes.push(parseInt(bits.slice(i, i + 8), 2));
   return Buffer.from(bytes);
 }
 function totp(secret, at = Date.now()) {
@@ -384,8 +471,10 @@ async function session(label) {
   const page = await context.newPage();
   page.on("console", (message) => {
     const text = message.text();
-    if (/Content Security Policy|Refused to/i.test(text)) out.csp.push({ who: label, text: text.slice(0, 160) });
-    else if (message.type() === "error") out.consoleErrors.push({ who: label, text: text.slice(0, 160) });
+    if (/Content Security Policy|Refused to/i.test(text))
+      out.csp.push({ who: label, text: text.slice(0, 160) });
+    else if (message.type() === "error")
+      out.consoleErrors.push({ who: label, text: text.slice(0, 160) });
   });
   return { context, page };
 }
@@ -396,19 +485,29 @@ async function go(page, url) {
 }
 async function click(page, name, scope = page) {
   await Promise.all([
-    page.waitForResponse((r) => r.request().method() === "POST" && r.url().startsWith(BASE), { timeout: 30000 }),
+    page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().startsWith(BASE),
+      { timeout: 30000 },
+    ),
     scope.getByRole("button", { name, exact: true }).first().click(),
   ]);
   await page.waitForLoadState("networkidle").catch(() => null);
   await page.waitForTimeout(700);
 }
-const alerts = async (page) => page.$$eval(".rs-alert__title", (els) => els.map((e) => e.textContent.trim()));
-const textOf = async (page) => (await page.innerText("main")).replace(/\s+/g, " ").trim();
+const alerts = async (page) =>
+  page.$$eval(".rs-alert__title", (els) =>
+    els.map((e) => e.textContent.trim()),
+  );
+const textOf = async (page) =>
+  (await page.innerText("main")).replace(/\s+/g, " ").trim();
 async function signIn(page, who) {
   await page.goto(`${BASE}/sign-in`);
   await page.fill("#sign-in-email", who.email);
   await page.fill("#sign-in-password", who.passphrase);
-  await Promise.all([page.waitForURL(`${BASE}/`), page.click("button[type=submit]")]);
+  await Promise.all([
+    page.waitForURL(`${BASE}/`),
+    page.click("button[type=submit]"),
+  ]);
 }
 // Steps an aal1 session up (authenticator enrollment on the account page the
 // gate sends it to), then returns to the target.
@@ -429,9 +528,15 @@ async function stepUp(page, target) {
       await page.click("text=Can't scan? Enter a setup key instead");
     }
     await page.waitForSelector("#authenticator-setup-key");
-    const secret = (await page.inputValue("#authenticator-setup-key")).replace(/\s+/g, "");
+    const secret = (await page.inputValue("#authenticator-setup-key")).replace(
+      /\s+/g,
+      "",
+    );
     await page.fill("#authenticator-setup-code", await freshCode(secret));
-    await Promise.all([page.waitForLoadState("networkidle"), page.click("text=Confirm code")]);
+    await Promise.all([
+      page.waitForLoadState("networkidle"),
+      page.click("text=Confirm code"),
+    ]);
     await page.waitForTimeout(1500);
     await go(page, target);
   }
@@ -446,27 +551,48 @@ function step(name, detail, holds) {
   }
 }
 
-const slotIn = (seconds) => new Date(Math.ceil((Date.now() + seconds * 1000) / 1000) * 1000).toISOString();
+const slotIn = (seconds) =>
+  new Date(
+    Math.ceil((Date.now() + seconds * 1000) / 1000) * 1000,
+  ).toISOString();
 const DAY = 86400;
 const bookingOf = (consultation) =>
-  sql(`select string_agg(status, ',') from public.bookings where consultation_id = '${consultation}';`);
+  sql(
+    `select string_agg(status, ',') from public.bookings where consultation_id = '${consultation}';`,
+  );
 const consultationOf = (consultation) =>
-  sql(`select state || ':' || coalesce(outcome_code, '-') from public.consultations where id = '${consultation}';`);
+  sql(
+    `select state || ':' || coalesce(outcome_code, '-') from public.consultations where id = '${consultation}';`,
+  );
 const notificationTypes = (user, source) =>
-  sql(`select coalesce(string_agg(notification_type || ':' || channel, ',' order by notification_type, channel), '') from public.notifications where recipient_user_id = '${user}' and source_event_id = '${source}';`);
-
+  sql(
+    `select coalesce(string_agg(notification_type || ':' || channel, ',' order by notification_type, channel), '') from public.notifications where recipient_user_id = '${user}' and source_event_id = '${source}';`,
+  );
 
 // ---------------------------------------------------------------------------
 // MVP-001 S11 pass 2 journey steps
 // ---------------------------------------------------------------------------
 
 const auditViews = (user, code) =>
-  Number(sql(`select count(*) from public.audit_events where actor_user_id = '${user}' and action_code = '${code}';`));
-const clientState = (user) => sql(`select account_state from public.users where id = '${user}';`);
-const profileStage = () => sql(`select profile_state from public.attorney_profiles where id = '${profile}';`);
-const headingsOf = async (page) => page.$$eval("main h2", (els) => els.map((e) => e.textContent.trim()));
-const linksOf = async (page) => page.$$eval("main a", (els) => els.map((e) => e.getAttribute("href")));
-const titleOf = async (page) => (await page.$$eval("main h1", (els) => els.map((e) => e.textContent.trim())))[0] ?? "";
+  Number(
+    sql(
+      `select count(*) from public.audit_events where actor_user_id = '${user}' and action_code = '${code}';`,
+    ),
+  );
+const clientState = (user) =>
+  sql(`select account_state from public.users where id = '${user}';`);
+const profileStage = () =>
+  sql(
+    `select profile_state from public.attorney_profiles where id = '${profile}';`,
+  );
+const headingsOf = async (page) =>
+  page.$$eval("main h2", (els) => els.map((e) => e.textContent.trim()));
+const linksOf = async (page) =>
+  page.$$eval("main a", (els) => els.map((e) => e.getAttribute("href")));
+const titleOf = async (page) =>
+  (
+    await page.$$eval("main h1", (els) => els.map((e) => e.textContent.trim()))
+  )[0] ?? "";
 
 const NEW_PAGES = (clientUser, eventId) => [
   ["/staff/operations", "Operations dashboard"],
@@ -504,7 +630,12 @@ insert into public.capability_grants (user_id, capability_code, granted_by_user_
   const open = scheduledRequest(client, slotIn(2 * DAY));
   step(
     "setup: one open scheduled Request of a client created through request_create (owner-fixture Referral); a second client with an intake only; operations staff hold view_operations, view_audit_events, manage_client_accounts, view_referral_operations, manage_financial_operations, manage_attorney_verification, manage_compliance_reviews and manage_legal_holds (all global); a second staff member holds moderate_reviews and jurisdiction-scoped view_operations and manage_client_accounts only",
-    { request: open.outcome, requestState: sql(`select state from public.consultation_requests where id = '${open.request}';`) },
+    {
+      request: open.outcome,
+      requestState: sql(
+        `select state from public.consultation_requests where id = '${open.request}';`,
+      ),
+    },
     open.outcome === "created",
   );
 
@@ -514,30 +645,70 @@ insert into public.capability_grants (user_id, capability_code, granted_by_user_
   await stepUp(ops.page, `${BASE}/staff`);
   const homeAreas = await headingsOf(ops.page);
   const homeLinks = await linksOf(ops.page);
-  const expectedLinks = ["/staff/operations", "/staff/system-health", "/staff/audit", "/staff/clients", "/staff/referrals", "/staff/finance/summary", "/staff/compliance", "/staff/verification"];
+  const expectedLinks = [
+    "/staff/operations",
+    "/staff/system-health",
+    "/staff/audit",
+    "/staff/clients",
+    "/staff/referrals",
+    "/staff/finance/summary",
+    "/staff/compliance",
+    "/staff/verification",
+  ];
   step(
     "staff (aal2) open the staff home: links grouped by area, each new surface linked for its holder",
-    { homeAreas, linked: Object.fromEntries(expectedLinks.map((href) => [href, homeLinks.includes(href)])) },
+    {
+      homeAreas,
+      linked: Object.fromEntries(
+        expectedLinks.map((href) => [href, homeLinks.includes(href)]),
+      ),
+    },
     expectedLinks.every((href) => homeLinks.includes(href)) &&
-      ["Operations", "Attorneys", "Security and audit", "Clients", "Referrals", "Compliance", "Finance", "System health"].every((title) => homeAreas.includes(title)),
+      [
+        "Operations",
+        "Attorneys",
+        "Security and audit",
+        "Clients",
+        "Referrals",
+        "Compliance",
+        "Finance",
+        "System health",
+      ].every((title) => homeAreas.includes(title)),
   );
 
   // 2. Operations dashboard and system health.
   await go(ops.page, `${BASE}/staff/operations`);
   const opsTitle = await titleOf(ops.page);
-  const opsTables = await ops.page.$$eval("main table caption", (els) => els.map((e) => e.textContent.trim()));
+  const opsTables = await ops.page.$$eval("main table caption", (els) =>
+    els.map((e) => e.textContent.trim()),
+  );
   const opsText = await textOf(ops.page);
   const opsLinks = await linksOf(ops.page);
   await go(ops.page, `${BASE}/staff/system-health`);
   const healthTitle = await titleOf(ops.page);
   const healthText = await textOf(ops.page);
-  const providerRows = await ops.page.$$eval("#system-health-providers tbody tr", (rows) =>
-    rows.map((r) => [...r.querySelectorAll("th,td")].map((c) => c.textContent.trim()).join(":")),
+  const providerRows = await ops.page.$$eval(
+    "#system-health-providers tbody tr",
+    (rows) =>
+      rows.map((r) =>
+        [...r.querySelectorAll("th,td")]
+          .map((c) => c.textContent.trim())
+          .join(":"),
+      ),
   );
   const healthLinks = await linksOf(ops.page);
   step(
     "staff (view_operations, global) open the operations dashboard (counts only) and system health: the recorded environment and its binding, the scheduled sweeps, each provider area configured or not configured (none is configured on this stack), a link to the job view from the dashboard, and the hosted checks stated as outside this view",
-    { opsTitle, opsTables, healthTitle, providerRows, jobsLinked: opsLinks.includes("/staff/jobs"), healthLinksDashboard: healthLinks.includes("/staff/operations"), environmentShown: healthText.includes("Development"), hostedChecksNote: /hosted/i.test(healthText) },
+    {
+      opsTitle,
+      opsTables,
+      healthTitle,
+      providerRows,
+      jobsLinked: opsLinks.includes("/staff/jobs"),
+      healthLinksDashboard: healthLinks.includes("/staff/operations"),
+      environmentShown: healthText.includes("Development"),
+      hostedChecksNote: /hosted/i.test(healthText),
+    },
     opsTitle === "Operations dashboard" &&
       opsTables.length >= 5 &&
       !/@example\.com/.test(opsText) &&
@@ -560,16 +731,34 @@ insert into public.capability_grants (user_id, capability_code, granted_by_user_
   await click(ops.page, "Suspend the account");
   const suspendAlerts = await alerts(ops.page);
   const suspended = clientState(client.userId);
-  const reviewItem = sql(`select exception_type || ':' || severity || ':' || status || ':' || (evidence_reference->>'payment_matrix_row') from public.reconciliation_exceptions where exception_type = 'client_account_review' and source_id = '${client.userId}';`);
+  const reviewItem = sql(
+    `select exception_type || ':' || severity || ':' || status || ':' || (evidence_reference->>'payment_matrix_row') from public.reconciliation_exceptions where exception_type = 'client_account_review' and source_id = '${client.userId}';`,
+  );
   await go(ops.page, `${BASE}/staff/clients/${client.userId}`);
   await ops.page.fill("#client-note-reactivate", "Synthetic reactivation note");
   await click(ops.page, "Reactivate the account");
   const reactivateAlerts = await alerts(ops.page);
   const reactivated = clientState(client.userId);
-  const clientAudit = sql(`select string_agg(reason_code, ',' order by occurred_at) from public.audit_events where action_code = 'user.account_state_changed' and resource_id = '${client.userId}';`);
+  const clientAudit = sql(
+    `select string_agg(reason_code, ',' order by occurred_at) from public.audit_events where action_code = 'user.account_state_changed' and resource_id = '${client.userId}';`,
+  );
   step(
     "staff (manage_client_accounts, global) list client accounts (metadata and counts only), suspend a client with an open Request (a high review item for humans with payment matrix row 46; nothing else changes) and reactivate it, each with a staff note kept on the audit record",
-    { listed: clientsListed.includes(`/staff/clients/${client.userId}`) && clientsListed.includes(`/staff/clients/${quiet.userId}`), noEmail: !/@example\.com/.test(clientsText), suspendAlerts, suspended, reviewItem, reactivateAlerts, reactivated, clientAudit, requestState: sql(`select state from public.consultation_requests where id = '${open.request}';`) },
+    {
+      listed:
+        clientsListed.includes(`/staff/clients/${client.userId}`) &&
+        clientsListed.includes(`/staff/clients/${quiet.userId}`),
+      noEmail: !/@example\.com/.test(clientsText),
+      suspendAlerts,
+      suspended,
+      reviewItem,
+      reactivateAlerts,
+      reactivated,
+      clientAudit,
+      requestState: sql(
+        `select state from public.consultation_requests where id = '${open.request}';`,
+      ),
+    },
     clientsListed.includes(`/staff/clients/${client.userId}`) &&
       !/@example\.com/.test(clientsText) &&
       suspendAlerts.includes("Account suspended") &&
@@ -584,13 +773,23 @@ insert into public.capability_grants (user_id, capability_code, granted_by_user_
   // one event; every list read is audited once.
   const viewsBefore = auditViews(staff.userId, "audit_events.viewed");
   await go(ops.page, `${BASE}/staff/audit`);
-  const unfiltered = await ops.page.$$eval("#audit-events tbody tr", (rows) => rows.length);
+  const unfiltered = await ops.page.$$eval(
+    "#audit-events tbody tr",
+    (rows) => rows.length,
+  );
   await ops.page.fill("#audit-action", "user.account_state_changed");
   await ops.page.fill("#audit-resource", client.userId);
-  await Promise.all([ops.page.waitForURL(/\/staff\/audit\?/), ops.page.getByRole("button", { name: "Show events", exact: true }).click()]);
+  await Promise.all([
+    ops.page.waitForURL(/\/staff\/audit\?/),
+    ops.page.getByRole("button", { name: "Show events", exact: true }).click(),
+  ]);
   await ops.page.waitForLoadState("networkidle").catch(() => null);
-  const filteredRows = await ops.page.$$eval("#audit-events tbody tr", (rows) => rows.map((r) => r.textContent));
-  const eventLinks = (await linksOf(ops.page)).filter((href) => /^\/staff\/audit\/[0-9a-f-]{36}$/.test(href ?? ""));
+  const filteredRows = await ops.page.$$eval("#audit-events tbody tr", (rows) =>
+    rows.map((r) => r.textContent),
+  );
+  const eventLinks = (await linksOf(ops.page)).filter((href) =>
+    /^\/staff\/audit\/[0-9a-f-]{36}$/.test(href ?? ""),
+  );
   await go(ops.page, `${BASE}/staff/audit?security=yes`);
   const securityText = await textOf(ops.page);
   await go(ops.page, `${BASE}/staff/audit?action=Not%20A%20Code`);
@@ -602,7 +801,16 @@ insert into public.capability_grants (user_id, capability_code, granted_by_user_
   const detailAfter = auditViews(staff.userId, "audit_event.viewed");
   step(
     "staff (view_audit_events, global) read the audit workspace newest first, filter by action code and resource (the two account changes), read the security group, get a fixed message for a malformed filter (nothing read), open one event with its stored snapshots; each list page read and each event read is itself audited exactly once",
-    { unfiltered, filtered: filteredRows.length, eventLinks: eventLinks.length, securityShown: securityText.includes("Audit and security events"), invalidAlerts, listReadsAudited: viewsAfter - viewsBefore, detailReadsAudited: detailAfter - detailBefore, detailShowsNote: detailText.includes("Synthetic") },
+    {
+      unfiltered,
+      filtered: filteredRows.length,
+      eventLinks: eventLinks.length,
+      securityShown: securityText.includes("Audit and security events"),
+      invalidAlerts,
+      listReadsAudited: viewsAfter - viewsBefore,
+      detailReadsAudited: detailAfter - detailBefore,
+      detailShowsNote: detailText.includes("Synthetic"),
+    },
     unfiltered >= 1 &&
       filteredRows.length === 2 &&
       eventLinks.length === 2 &&
@@ -615,19 +823,39 @@ insert into public.capability_grants (user_id, capability_code, granted_by_user_
   // 5. Referral operations and the financial activity summary.
   await go(ops.page, `${BASE}/staff/referrals`);
   const referralTitle = await titleOf(ops.page);
-  const referralRows = await ops.page.$$eval("#referrals tbody tr", (rows) => rows.length);
-  const referralCounts = await ops.page.$$eval("#referral-counts tbody tr", (rows) => rows.map((r) => r.textContent.trim()));
+  const referralRows = await ops.page.$$eval(
+    "#referrals tbody tr",
+    (rows) => rows.length,
+  );
+  const referralCounts = await ops.page.$$eval(
+    "#referral-counts tbody tr",
+    (rows) => rows.map((r) => r.textContent.trim()),
+  );
   await go(ops.page, `${BASE}/staff/finance/summary`);
   const today = new Date().toISOString().slice(0, 10);
   await ops.page.fill("#finance-summary-from", today);
   await ops.page.fill("#finance-summary-until", today);
-  await Promise.all([ops.page.waitForURL(/\/staff\/finance\/summary\?/), ops.page.locator("main form button[type=submit]").first().click()]);
+  await Promise.all([
+    ops.page.waitForURL(/\/staff\/finance\/summary\?/),
+    ops.page.locator("main form button[type=submit]").first().click(),
+  ]);
   await ops.page.waitForLoadState("networkidle").catch(() => null);
-  const financeTables = await ops.page.$$eval("main table caption", (els) => els.map((e) => e.textContent.trim()));
-  const financePayments = await ops.page.$$eval("#finance-summary-payments tbody tr", (rows) => rows.length);
+  const financeTables = await ops.page.$$eval("main table caption", (els) =>
+    els.map((e) => e.textContent.trim()),
+  );
+  const financePayments = await ops.page.$$eval(
+    "#finance-summary-payments tbody tr",
+    (rows) => rows.length,
+  );
   step(
     "staff (view_referral_operations) read referral operations read-only (the client's referral and its Request state, the counts in scope); staff (manage_financial_operations, global) read the ledger-derived financial activity summary for a chosen period",
-    { referralTitle, referralRows, referralCounts, financeTables, financePayments },
+    {
+      referralTitle,
+      referralRows,
+      referralCounts,
+      financeTables,
+      financePayments,
+    },
     referralTitle === "Referral operations" &&
       referralRows >= 1 &&
       referralCounts.length === 4 &&
@@ -640,16 +868,29 @@ insert into public.capability_grants (user_id, capability_code, granted_by_user_
   // workspace); removal leaves the history intact.
   await go(ops.page, `${BASE}/staff/compliance?section=approved`);
   const complianceTitle = await titleOf(ops.page);
-  const complianceTables = await ops.page.$$eval("main table caption", (els) => els.map((e) => e.textContent.trim()));
-  const complianceLinked = (await linksOf(ops.page)).includes(`/staff/attorneys/${profile}`);
+  const complianceTables = await ops.page.$$eval("main table caption", (els) =>
+    els.map((e) => e.textContent.trim()),
+  );
+  const complianceLinked = (await linksOf(ops.page)).includes(
+    `/staff/attorneys/${profile}`,
+  );
   await go(ops.page, `${BASE}/staff/verification/${profile}`);
   // The stage change sits in a disclosure on the verification record.
-  await ops.page.locator("summary", { hasText: "Suspend the profile" }).first().click();
+  await ops.page
+    .locator("summary", { hasText: "Suspend the profile" })
+    .first()
+    .click();
   await click(ops.page, "Suspend the profile");
   const suspendStage = profileStage();
   await go(ops.page, `${BASE}/staff/attorneys/${profile}`);
-  const offered = await ops.page.$$eval("main form button[type=submit]", (els) => els.map((e) => e.textContent.trim()));
-  await ops.page.fill("#attorney-note-reinstate", "Synthetic reinstatement note");
+  const offered = await ops.page.$$eval(
+    "main form button[type=submit]",
+    (els) => els.map((e) => e.textContent.trim()),
+  );
+  await ops.page.fill(
+    "#attorney-note-reinstate",
+    "Synthetic reinstatement note",
+  );
   await click(ops.page, "Reinstate the attorney");
   const reinstateAlerts = await alerts(ops.page);
   const reinstated = profileStage();
@@ -660,10 +901,26 @@ insert into public.capability_grants (user_id, capability_code, granted_by_user_
   const removed = profileStage();
   await go(ops.page, `${BASE}/staff/attorneys/${profile}`);
   const afterText = await textOf(ops.page);
-  const history = sql(`select (select count(*) from public.licenses where attorney_id = '${profile}') || ':' || (select count(*) from public.practice_area_authorisations where attorney_id = '${profile}') || ':' || (select string_agg(reason_code, ',' order by occurred_at) from public.audit_events where action_code = 'attorney_profile_state_changed' and resource_id = '${profile}' and reason_code like 'staff_review_%');`);
+  const history = sql(
+    `select (select count(*) from public.licenses where attorney_id = '${profile}') || ':' || (select count(*) from public.practice_area_authorisations where attorney_id = '${profile}') || ':' || (select string_agg(reason_code, ',' order by occurred_at) from public.audit_events where action_code = 'attorney_profile_state_changed' and resource_id = '${profile}' and reason_code like 'staff_review_%');`,
+  );
   step(
     "staff (manage_attorney_verification, global) reach the attorney from the compliance workspace, suspend the profile from its verification record, reinstate it and then remove it from the attorney operations page (each with a staff note); the removed profile offers no further change and keeps its licences, authorisations and audit history",
-    { complianceTitle, complianceTables, complianceLinked, suspendStage, offered, reinstateAlerts, reinstated, removeAlerts, removed, noFurtherChange: afterText.includes("No lifecycle change is available at this stage."), history },
+    {
+      complianceTitle,
+      complianceTables,
+      complianceLinked,
+      suspendStage,
+      offered,
+      reinstateAlerts,
+      reinstated,
+      removeAlerts,
+      removed,
+      noFurtherChange: afterText.includes(
+        "No lifecycle change is available at this stage.",
+      ),
+      history,
+    },
     complianceTitle === "Compliance" &&
       complianceLinked &&
       suspendStage === "suspended" &&
@@ -684,8 +941,13 @@ insert into public.capability_grants (user_id, capability_code, granted_by_user_
   // and the grants are compared before and after).
   const RECORDS_READ = "public.staff_compliance_records(text, integer)";
   const grantsOf = () =>
-    sql(`select array_to_string(array(select a::text from unnest(p.proacl) as a order by 1), ' ') from pg_proc as p where p.oid = '${RECORDS_READ}'::regprocedure;`);
-  const captionsOf = async (page) => page.$$eval("main table caption", (els) => els.map((e) => e.textContent.trim()));
+    sql(
+      `select array_to_string(array(select a::text from unnest(p.proacl) as a order by 1), ' ') from pg_proc as p where p.oid = '${RECORDS_READ}'::regprocedure;`,
+    );
+  const captionsOf = async (page) =>
+    page.$$eval("main table caption", (els) =>
+      els.map((e) => e.textContent.trim()),
+    );
   await go(ops.page, `${BASE}/staff/compliance?section=removed`);
   const sectionsBefore = {
     captions: await captionsOf(ops.page),
@@ -699,9 +961,13 @@ insert into public.capability_grants (user_id, capability_code, granted_by_user_
     const text = await textOf(ops.page);
     sectionsDown.title = await titleOf(ops.page);
     sectionsDown.captions = await captionsOf(ops.page);
-    sectionsDown.recordsUnavailable = text.includes("The attorney records could not be shown right now.");
+    sectionsDown.recordsUnavailable = text.includes(
+      "The attorney records could not be shown right now.",
+    );
     sectionsDown.reviewItems = text.includes("Compliance review items");
-    sectionsDown.linked = (await linksOf(ops.page)).includes(`/staff/attorneys/${profile}`);
+    sectionsDown.linked = (await linksOf(ops.page)).includes(
+      `/staff/attorneys/${profile}`,
+    );
     sectionsDown.refused = (await alerts(ops.page)).includes("No access");
   } finally {
     sql(`grant execute on function ${RECORDS_READ} to authenticated;`);
@@ -723,10 +989,13 @@ insert into public.capability_grants (user_id, capability_code, granted_by_user_
       !sectionsDown.linked &&
       sectionsDown.captions.length >= 1 &&
       sectionsDown.captions.length < sectionsBefore.captions.length &&
-      sectionsDown.captions.every((caption) => sectionsBefore.captions.includes(caption)) &&
+      sectionsDown.captions.every((caption) =>
+        sectionsBefore.captions.includes(caption),
+      ) &&
       grantsRestored &&
       sectionsAfter.linked &&
-      JSON.stringify(sectionsAfter.captions) === JSON.stringify(sectionsBefore.captions),
+      JSON.stringify(sectionsAfter.captions) ===
+        JSON.stringify(sectionsBefore.captions),
   );
 
   // 7. Refusals by direct URL: a staff member without the capability (or
@@ -751,19 +1020,31 @@ insert into public.capability_grants (user_id, capability_code, granted_by_user_
   const clientRefusals = {};
   for (const [path] of pages) {
     await go(clientSession.page, `${BASE}${path}`);
-    clientRefusals[path.replace(/[0-9a-f-]{36}/, ":id")] = (await alerts(clientSession.page)).includes("No access");
+    clientRefusals[path.replace(/[0-9a-f-]{36}/, ":id")] = (
+      await alerts(clientSession.page)
+    ).includes("No access");
   }
   const anonymous = await session("anonymous");
   const signInPrompts = {};
   for (const [path] of pages) {
     await go(anonymous.page, `${BASE}${path}`);
     signInPrompts[path.replace(/[0-9a-f-]{36}/, ":id")] =
-      (await titleOf(anonymous.page)) === "Sign in to continue" && (await linksOf(anonymous.page)).includes("/sign-in");
+      (await titleOf(anonymous.page)) === "Sign in to continue" &&
+      (await linksOf(anonymous.page)).includes("/sign-in");
   }
   step(
     "every new page by direct URL: a staff member without the capability (or with a jurisdiction-scoped grant of a global-only capability) sees the fixed refusal and no form; a client sees the same refusal; a signed-out visitor is asked to sign in; the second staff member's home links none of the new surfaces",
-    { refusals, clientRefusals, signInPrompts, plainHomeLinksNewSurface: expectedLinks.filter((href) => plainHome.includes(href)) },
-    Object.values(refusals).every((r) => r.noAccess && r.title.endsWith("not available")) &&
+    {
+      refusals,
+      clientRefusals,
+      signInPrompts,
+      plainHomeLinksNewSurface: expectedLinks.filter((href) =>
+        plainHome.includes(href),
+      ),
+    },
+    Object.values(refusals).every(
+      (r) => r.noAccess && r.title.endsWith("not available"),
+    ) &&
       Object.values(clientRefusals).every(Boolean) &&
       Object.values(signInPrompts).every(Boolean) &&
       plainForms === 0 &&
@@ -784,12 +1065,22 @@ if (serverLogPath !== undefined) {
     out.serverLog = {
       lines: log.split("\n").length,
       passphraseInLog: passphrases.some((entry) => log.includes(entry)),
-      noteInLog: log.includes("Synthetic suspension note") || log.includes("Synthetic removal note"),
+      noteInLog:
+        log.includes("Synthetic suspension note") ||
+        log.includes("Synthetic removal note"),
       bearerInLog: /Bearer /.test(log),
-      viewUnavailable: log.split("\n").filter((line) => line.includes("view_unavailable")).length,
-      actionNotCompleted: log.split("\n").filter((line) => line.includes("action_not_completed")).length,
+      viewUnavailable: log
+        .split("\n")
+        .filter((line) => line.includes("view_unavailable")).length,
+      actionNotCompleted: log
+        .split("\n")
+        .filter((line) => line.includes("action_not_completed")).length,
     };
-    if (out.serverLog.passphraseInLog || out.serverLog.noteInLog || out.serverLog.bearerInLog) {
+    if (
+      out.serverLog.passphraseInLog ||
+      out.serverLog.noteInLog ||
+      out.serverLog.bearerInLog
+    ) {
       failed = true;
     }
   } catch {

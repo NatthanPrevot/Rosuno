@@ -46,8 +46,15 @@ export async function createSupabaseServerClient() {
   }
 
   const cookieStore = await cookies();
+  // DEV-001 release 6 pass 18g (owner decision #57): the site key and the
+  // visitor's digest, so the database limits this server's public reads per
+  // visitor rather than per hosting address.
+  const { publicReadHeaders } =
+    await import("../discovery/public-read-identity.ts");
+  const headers = { ...(await publicReadHeaders()) };
 
   return createServerClient(configuration.url, configuration.publishableKey, {
+    global: { headers },
     cookies: {
       getAll() {
         return cookieStore.getAll();

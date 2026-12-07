@@ -36,6 +36,7 @@ import {
   LEGAL_HOLD_SOURCES,
   STAFF_COMPLAINT_SOURCES,
 } from "../../../../src/infrastructure/consultations/completion-adapter.ts";
+import { AppLink } from "../../../../src/presentation/app-link.tsx";
 import {
   COMPLAINT_STATE_LABELS,
   outcomeLabelOf,
@@ -169,12 +170,12 @@ export default async function ComplaintCasePage({
         <KeyValues items={consultationRows} />
         {record.consultationId === null ? null : (
           <div className="st-links">
-            <a
+            <AppLink
               className="btn btn-line btn-sm"
               href={`/staff/consultations/${record.consultationId}`}
             >
               Open the consultation (needs consultation operations)
-            </a>
+            </AppLink>
           </div>
         )}
       </Block>

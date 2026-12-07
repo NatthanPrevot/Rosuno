@@ -91,7 +91,11 @@ test("R15A-M3. the pages: one table with its record beside it, the existing form
   const marketplace = codeOf(read("app/staff/marketplace.tsx"));
   assert.ok(marketplace.includes("<RecordSide"));
   assert.match(marketplace, /<TechnicalDetails\n/);
-  assert.ok(marketplace.includes('["Code", area.code]'));
+  // DEV-001 release 6 (pass 18c) re-pin: a practice area's code is under
+  // Technical details on its own page (catalogs.tsx) // DEV-001
+  assert.ok(
+    codeOf(read("app/staff/catalogs.tsx")).includes('["Code", area.code]'),
+  );
   assert.ok(marketplace.includes('["Code", row.code]'));
   // A code is never shown as a table cell or a title.
   assert.doesNotMatch(marketplace, /<Cell label="">\{[a-z]+\.code\}<\/Cell>/);
@@ -146,10 +150,24 @@ test("R15A-M3. the pages: one table with its record beside it, the existing form
       file,
     );
   }
-  // The marketplace's tabs in the design's order, Practice areas first.
+  // DEV-001 release 6 pass 18d re-pin: the grouped navigation lists the
+  // Marketplace group as Consultations, Jurisdictions (with Launch), then
+  // Practice areas, and the intake forms under Settings after them; every
+  // destination is still present exactly once.
   const nav = read("src/presentation/staff-workspace.tsx");
   const at = (href) => nav.indexOf(`href: "${href}"`);
-  assert.ok(at("/staff/catalog") < at("/staff/jurisdictions"));
+  for (const href of [
+    "/staff/consultations",
+    "/staff/jurisdictions",
+    "/staff/launch",
+    "/staff/catalog",
+    "/staff/intake-configuration",
+  ]) {
+    assert.ok(at(href) > 0, href);
+    assert.equal(nav.split(`href: "${href}"`).length, 2, href);
+  }
+  assert.ok(at("/staff/consultations") < at("/staff/jurisdictions"));
   assert.ok(at("/staff/jurisdictions") < at("/staff/launch"));
-  assert.ok(at("/staff/launch") < at("/staff/intake-configuration"));
+  assert.ok(at("/staff/launch") < at("/staff/catalog"));
+  assert.ok(at("/staff/catalog") < at("/staff/intake-configuration"));
 });

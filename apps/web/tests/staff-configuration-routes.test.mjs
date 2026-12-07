@@ -63,6 +63,8 @@ import {
 } from "./m4-fixtures.mjs";
 // DEV-001 pass 7: each page names its own route to the step-up gate.
 import { stepUpPrefixOf } from "./step-up-gate-pins.mjs";
+import { writeAppLink } from "./app-link-fixture.mjs";
+import { withoutLoadingBoundaries } from "./loading-boundaries.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -76,16 +78,25 @@ const importsOf = (source) =>
     ),
   ].map((m) => m[1]);
 
+// DEV-001 release 6 (pass 17a): without the workspaces' loading boundaries,
+// each checked against its one template (./loading-boundaries.mjs).
 function filesIn(directory) {
-  return readdirSync(new URL(directory, appRoot), { recursive: true })
-    .map((file) => `${directory}${file.replaceAll("\\", "/")}`)
-    .filter((file) => statSync(new URL(file, appRoot)).isFile())
-    .sort();
+  return withoutLoadingBoundaries(
+    readdirSync(new URL(directory, appRoot), { recursive: true })
+      .map((file) => `${directory}${file.replaceAll("\\", "/")}`)
+      .filter((file) => statSync(new URL(file, appRoot)).isFile())
+      .sort(),
+  );
 }
 
 // Every staff configuration route file, exactly.
 const CONFIGURATION_FILES = [
   "app/staff/actions.ts",
+  // DEV-001 release 6 (pass 18d): the approvals center (the policy versions'
+  // own use case, by status) and the staff notifications (the staff home and
+  // the queue counts); server pages held to the pages' contract below
+  // // DEV-001
+  "app/staff/approvals/page.tsx",
   "app/staff/capabilities/[member]/page.tsx",
   "app/staff/capabilities/forms.tsx",
   "app/staff/capabilities/page.tsx",
@@ -101,6 +112,10 @@ const CONFIGURATION_FILES = [
   "app/staff/jurisdiction-review/forms.tsx",
   "app/staff/jurisdiction-review/page.tsx",
   "app/staff/jurisdictions/[jurisdiction]/page.tsx",
+  // DEV-001 release 6 (pass 17c1; 20261213020000): the credential option
+  // lists' panel (a client module the jurisdiction list draws for staff who
+  // may manage configuration; checked with the forms below).
+  "app/staff/jurisdictions/credential-options.tsx",
   "app/staff/jurisdictions/forms.tsx",
   "app/staff/jurisdictions/page.tsx",
   "app/staff/launch/[jurisdiction]/page.tsx",
@@ -114,6 +129,7 @@ const CONFIGURATION_FILES = [
   // with what their own use cases answered).
   "app/staff/marketplace.tsx",
   "app/staff/navigation.tsx",
+  "app/staff/notifications/page.tsx",
   "app/staff/outcome.tsx",
   "app/staff/page.tsx",
   "app/staff/policies/[version]/page.tsx",
@@ -197,6 +213,32 @@ const APPEARANCE_STAFF_FILES = [
   "app/staff/appearance/versions.tsx",
 ];
 
+// DEV-001 release 6 (pass 18c; DEC-20261205-REFERENCE-CATALOGS and
+// DEC-20261205-AUTHENTICATOR-RESET): the reference catalogs' and the
+// authenticator reset's own files: one practice area's page and one
+// attorney's reset page (server pages rendered per request and unindexed
+// that read the catalog adapter's sources), their one server action module,
+// their forms (a client module) and their pages' shared parts (a server
+// module). The jurisdiction directory, a jurisdiction's page and the library
+// stay configuration pages (above) that also read the catalog sources
+// // DEV-001
+const CATALOG_STAFF_FILES = [
+  "app/staff/attorneys/[attorney]/authenticator/page.tsx",
+  "app/staff/catalog-actions.ts",
+  "app/staff/catalog-forms.tsx",
+  "app/staff/catalog/[area]/page.tsx",
+  "app/staff/catalogs.tsx",
+];
+// The configuration pages that read the catalog sources (the library only
+// those; the two jurisdiction pages the configuration sources too).
+const CATALOG_SOURCED_PAGES = [
+  "app/staff/catalog/page.tsx",
+  "app/staff/jurisdictions/[jurisdiction]/page.tsx",
+  "app/staff/jurisdictions/page.tsx",
+];
+const CATALOG_IMPORT =
+  /import \{ STAFF_CATALOG_SOURCES \} from "(?:\.\.\/)+src\/infrastructure\/staff\/staff-catalogs-adapter\.ts";/;
+
 // Each list page: its use case. Each reads exactly one query value, page.
 // DEV-001 release 4 (pass 15a): the catalog and jurisdiction lists read one
 // more (TWO_VALUE_LIST_PAGES).
@@ -211,9 +253,12 @@ const LIST_PAGES = {
 // Each detail page: its route segment and use case.
 const DETAIL_PAGES = {
   "app/staff/policies/[version]/page.tsx": ["version", "resolvePolicyVersion"],
+  // DEV-001 release 6 (pass 18c) re-pin: the jurisdiction's management
+  // page, through the catalog sources // DEV-001
   "app/staff/jurisdictions/[jurisdiction]/page.tsx": [
     "jurisdiction",
-    "resolveJurisdiction",
+    "resolveJurisdictionManagement",
+    "STAFF_CATALOG_SOURCES",
   ],
   "app/staff/launch/[jurisdiction]/page.tsx": ["jurisdiction", "resolveLaunch"],
   "app/staff/capabilities/[member]/page.tsx": [
@@ -239,10 +284,119 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
         !S11_STAFF_FILES.includes(f) &&
         !S11_OPERATIONS_STAFF_FILES.includes(f) &&
         !S11_PS_A6_STAFF_FILES.includes(f) &&
-        !APPEARANCE_STAFF_FILES.includes(f),
+        !APPEARANCE_STAFF_FILES.includes(f) &&
+        !CATALOG_STAFF_FILES.includes(f),
     ),
     CONFIGURATION_FILES,
   );
+  // DEV-001 release 6 (pass 18c): the reference catalogs' files, exactly,
+  // each held to its kind's contract // DEV-001
+  assert.deepEqual(
+    filesIn("app/staff/").filter((f) => CATALOG_STAFF_FILES.includes(f)),
+    CATALOG_STAFF_FILES,
+  );
+  for (const file of CATALOG_STAFF_FILES.filter((f) =>
+    f.endsWith("page.tsx"),
+  )) {
+    const source = read(file);
+    const code = codeOf(source);
+    assert.doesNotMatch(source, /["']use (?:client|server)["']/, file);
+    assert.match(code, /robots: \{ index: false, follow: false \},/, file);
+    assert.ok(code.indexOf("await connection();") > 0, file);
+    assert.ok(code.includes(stepUpPrefixOf(file)), file);
+    assert.doesNotMatch(code, FORBIDDEN_IN_PAGES, file);
+    assert.doesNotMatch(code, /searchParams/, file);
+    assert.match(code, CATALOG_IMPORT, file);
+    assert.equal(code.match(/\bparams\b/g)?.length, 5, file);
+  }
+  {
+    const file = "app/staff/catalog/[area]/page.tsx";
+    const code = codeOf(read(file)).replace(/\s+/g, " ");
+    assert.ok(code.includes("const { area } = await params;"), file);
+    assert.ok(
+      code.includes(
+        "const view = await resolvePracticeArea(STAFF_CATALOG_SOURCES, area);",
+      ),
+      file,
+    );
+    assert.ok(
+      code.includes(
+        "const parts = await resolvePracticeAreaParts( STAFF_CONFIGURATION_SOURCES, area, );",
+      ),
+      file,
+    );
+  }
+  {
+    const file = "app/staff/attorneys/[attorney]/authenticator/page.tsx";
+    const code = codeOf(read(file)).replace(/\s+/g, " ");
+    assert.ok(code.includes("const { attorney } = await params;"), file);
+    assert.ok(
+      code.includes(
+        "const view = await resolveAttorneyAuthenticator( STAFF_CATALOG_SOURCES, attorney, );",
+      ),
+      file,
+    );
+    assert.doesNotMatch(code, /STAFF_CONFIGURATION_SOURCES/, file);
+  }
+  {
+    const source = read("app/staff/catalog-actions.ts");
+    assert.match(source, /^"use server";\n/);
+    const code = codeOf(source);
+    assert.doesNotMatch(
+      code,
+      /_previous\.|process\.env|\bconsole\b|headers\(|cookies\(|redirect\(/,
+    );
+    assert.ok(
+      code.includes(
+        "const state = await operation(STAFF_CATALOG_SOURCES, formData);",
+      ),
+    );
+    const exported = [...code.matchAll(/^export async function (\w+)\(/gm)].map(
+      (m) => m[1],
+    );
+    assert.deepEqual(exported, [
+      "renamePracticeAreaAction",
+      "renameSubcategoryAction",
+      "deletePracticeAreaAction",
+      "deleteJurisdictionAction",
+      "resetAttorneyAuthenticatorAction",
+      // DEV-001 (release 6 pass 18g; owner decision #54) re-pin: the phone
+      // call-back's record, the email code's start and its check, in place
+      // of the one free-form identity check // DEV-001
+      "recordAuthenticatorPhoneCheckAction",
+      "beginAuthenticatorEmailCheckAction",
+      "verifyAuthenticatorEmailCodeAction",
+    ]);
+    for (const name of exported) {
+      const operation = name.replace(/Action$/, "");
+      assert.match(
+        code.replace(/\s+/g, " "),
+        new RegExp(`return run\\( ?"${operation}", ${operation},`),
+        name,
+      );
+    }
+  }
+  {
+    const source = read("app/staff/catalog-forms.tsx");
+    assert.match(source, /^"use client";\n/);
+    assert.ok(
+      importsOf(source).every((s) => !/infrastructure|provisioning/.test(s)),
+    );
+    assert.doesNotMatch(
+      codeOf(source),
+      /\bstyle=|dangerouslySetInnerHTML|innerHTML|\.rpc\(|process\.env/,
+    );
+    const parts = read("app/staff/catalogs.tsx");
+    assert.doesNotMatch(parts, /["']use (?:client|server)["']/);
+    assert.doesNotMatch(
+      codeOf(parts).replace(/style="(?:datetime|day-time|date)"/g, ""),
+      FORBIDDEN_IN_PAGES,
+    );
+    assert.doesNotMatch(
+      codeOf(parts),
+      /searchParams|\bparams\b|STAFF_CONFIGURATION_SOURCES|STAFF_CATALOG_SOURCES|await /,
+    );
+  }
   // DEV-001: website & appearance studio: its exact files; the page is a
   // server module rendered per request and unindexed that reads the
   // appearance adapter's sources and nothing this list forbids, the actions
@@ -420,8 +574,14 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
     "app/staff/finance/[payment]/page.tsx",
     "app/staff/finance/actions.ts",
     "app/staff/finance/exceptions/page.tsx",
+    // DEV-001 release 6 (pass 18d): the payments & fees page (checked
+    // below) // DEV-001
+    "app/staff/finance/fees/page.tsx",
     "app/staff/finance/forms.tsx",
     "app/staff/finance/page.tsx",
+    // DEV-001 release 6 (pass 18d): the refunds list (a finance page, checked
+    // with them) // DEV-001
+    "app/staff/finance/refunds/page.tsx",
     // MVP-001 S11 pass 2: the financial activity summary (checked with the
     // operations pages above).
     "app/staff/finance/summary/page.tsx",
@@ -430,6 +590,7 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
     "app/staff/finance/[payment]/page.tsx",
     "app/staff/finance/exceptions/page.tsx",
     "app/staff/finance/page.tsx",
+    "app/staff/finance/refunds/page.tsx",
   ]) {
     const source = read(file);
     const code = codeOf(source);
@@ -444,6 +605,40 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
       file,
     );
   }
+  // DEV-001 release 6 (pass 18d): the payments & fees page reads the
+  // jurisdictions through the reference catalogs' own use cases and sources
+  // (the jurisdiction capabilities decide), never the configuration or
+  // finance sources, writes nothing, and reads one query value that names
+  // the jurisdiction shown, checked against the directory's own rows
+  // // DEV-001
+  {
+    const file = "app/staff/finance/fees/page.tsx";
+    const source = read(file);
+    const code = codeOf(source);
+    assert.doesNotMatch(source, /["']use (?:client|server)["']/, file);
+    assert.match(code, /robots: \{ index: false, follow: false \},/, file);
+    assert.ok(code.indexOf("await connection();") > 0, file);
+    assert.ok(
+      code.indexOf('await requireSteppedUp("staff", "/staff/finance/fees");') >
+        code.indexOf("await connection();"),
+      file,
+    );
+    assert.doesNotMatch(code, FORBIDDEN_IN_PAGES, file);
+    assert.doesNotMatch(
+      code,
+      /STAFF_CONFIGURATION_SOURCES|FINANCE_SOURCES|Action\b|action=\{/,
+      file,
+    );
+    assert.match(code, CATALOG_IMPORT, file);
+    assert.equal(code.match(/\bsearchParams\b/g)?.length, 3, file);
+    const flat = code.replace(/\s+/g, " ");
+    assert.ok(flat.includes("const { jurisdiction } = await searchParams;"));
+    assert.ok(
+      flat.includes(
+        'typeof jurisdiction === "string" && isUuid(jurisdiction) && rows.some((row) => row.id === jurisdiction)',
+      ),
+    );
+  }
   assert.match(read("app/staff/finance/actions.ts"), /^"use server";\n/);
   assert.match(read("app/staff/finance/forms.tsx"), /^"use client";\n/);
   assert.ok(
@@ -452,7 +647,9 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
     ),
   );
   const pages = CONFIGURATION_FILES.filter((f) => f.endsWith("page.tsx"));
-  assert.equal(pages.length, 13);
+  // DEV-001 release 6 (pass 18d) re-pin: and the approvals center and the
+  // staff notifications page // DEV-001
+  assert.equal(pages.length, 15);
   for (const file of pages) {
     const source = read(file);
     const code = codeOf(source);
@@ -460,9 +657,19 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
     assert.match(code, /robots: \{ index: false, follow: false \},/, file);
     assert.ok(code.indexOf("await connection();") > 0, file);
     assert.doesNotMatch(code, FORBIDDEN_IN_PAGES, file);
-    assert.match(
-      code,
-      /import \{ STAFF_CONFIGURATION_SOURCES \} from "(?:\.\.\/)+src\/infrastructure\/staff\/staff-configuration-adapter\.ts";/,
+    // DEV-001 release 6 (pass 18c) re-pin: the library reads only the
+    // catalog sources; the two jurisdiction pages both; every other page
+    // the configuration sources alone // DEV-001
+    assert.equal(
+      /import \{ STAFF_CONFIGURATION_SOURCES \} from "(?:\.\.\/)+src\/infrastructure\/staff\/staff-configuration-adapter\.ts";/.test(
+        code,
+      ),
+      file !== "app/staff/catalog/page.tsx",
+      file,
+    );
+    assert.equal(
+      CATALOG_IMPORT.test(code),
+      CATALOG_SOURCED_PAGES.includes(file),
       file,
     );
   }
@@ -472,44 +679,73 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
     /searchParams|params/,
   );
   // DEV-001 release 4 (pass 15a): the catalog also reads which area's record
-  // is open (matched against the areas its own use case listed) and the
-  // jurisdiction list whether the "Add a jurisdiction" panel is open (one
-  // fixed value); each hands page unread to its use case.
-  for (const [file, resolver, second] of [
-    ["app/staff/catalog/page.tsx", "resolveCatalog", "area"],
-    ["app/staff/jurisdictions/page.tsx", "resolveJurisdictionList", "add"],
-  ]) {
+  // is open and the jurisdiction list whether the "Add a jurisdiction" panel
+  // is open (one fixed value).
+  // DEV-001 release 6 (pass 18c) re-pin: the library and the directory read
+  // all their rows through their own use case (no page value) and their
+  // filters, in exactly these three places, each read strictly by its pure
+  // filter reader (an unknown value filters nothing); the library also
+  // whether the new area's panel is open, the directory whether the add
+  // panel is (one fixed value each) // DEV-001
+  {
+    const file = "app/staff/catalog/page.tsx";
     const code = codeOf(read(file));
     assert.equal(code.match(/\bsearchParams\b/g)?.length, 3, file);
     assert.ok(
       code.includes(
-        `readonly searchParams: Promise<{\n    readonly page?: string | string[];\n    readonly ${second}?: string | string[];\n  }>;`,
+        "readonly searchParams: Promise<{\n    readonly q?: Query;\n    readonly status?: Query;\n    readonly area?: Query;\n  }>;",
+      ),
+      file,
+    );
+    assert.ok(code.includes("type Query = string | string[] | undefined;"));
+    assert.ok(code.includes("const { q, status, area } = await searchParams;"));
+    assert.ok(
+      code.includes(
+        "const view = await resolvePracticeAreaLibrary(STAFF_CATALOG_SOURCES);",
+      ),
+    );
+    assert.ok(code.includes("const filter = libraryFilterOf({ q, status });"));
+    // The value "area" in the code (string literals and JSX text aside)
+    // only in those three places // DEV-001
+    assert.equal(
+      code
+        .replace(/"[^"\n]*"/g, '""')
+        .replace(/>[^<>{}]*</g, "><")
+        .match(/\barea\b/g)?.length,
+      3,
+      file,
+    );
+    assert.ok(code.includes('area === "new" ? ('), file);
+    assert.doesNotMatch(code, /\bparams\b/, file);
+  }
+  {
+    const file = "app/staff/jurisdictions/page.tsx";
+    const code = codeOf(read(file));
+    assert.equal(code.match(/\bsearchParams\b/g)?.length, 3, file);
+    assert.ok(
+      code.includes(
+        "readonly searchParams: Promise<{\n    readonly q?: Query;\n    readonly status?: Query;\n    readonly readiness?: Query;\n    readonly add?: Query;\n  }>;",
       ),
       file,
     );
     assert.ok(
-      code.includes(`const { page, ${second} } = await searchParams;`),
-      file,
-    );
-    assert.match(
-      code.replace(/\s+/g, " "),
-      new RegExp(
-        `const view = await ${resolver}\\( ?STAFF_CONFIGURATION_SOURCES, page,? ?\\);`,
+      code.includes(
+        "const { q, status, readiness, add } = await searchParams;",
       ),
-      file,
     );
+    assert.ok(
+      code.includes(
+        "const view = await resolveJurisdictionDirectory(STAFF_CATALOG_SOURCES);",
+      ),
+    );
+    assert.ok(
+      code.includes(
+        "const filter = directoryFilterOf({ q, status, readiness });",
+      ),
+    );
+    assert.ok(code.includes('const adding = add === "jurisdiction";'));
     assert.doesNotMatch(code, /\bparams\b/, file);
   }
-  assert.ok(
-    codeOf(read("app/staff/jurisdictions/page.tsx")).includes(
-      'const adding = add === "jurisdiction";',
-    ),
-  );
-  assert.ok(
-    codeOf(read("app/staff/catalog/page.tsx")).includes(
-      ": (view.areas.find((candidate) => candidate.id === wanted) ?? wanted);",
-    ),
-  );
   {
     const marketplace = read("app/staff/marketplace.tsx");
     assert.doesNotMatch(marketplace, /["']use (?:client|server)["']/);
@@ -627,7 +863,10 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
     review,
     /\bparams\b|client_id|clientId|description|structured_answers|answers|voice/,
   );
-  for (const [file, [segment, resolver]] of Object.entries(DETAIL_PAGES)) {
+  for (const [
+    file,
+    [segment, resolver, wiringName = "STAFF_CONFIGURATION_SOURCES"],
+  ] of Object.entries(DETAIL_PAGES)) {
     const code = codeOf(read(file));
     // DEV-001 pass 7: and once handed to the step-up gate with the page's
     // own route (the gate builds the path from it and checks it again).
@@ -646,7 +885,7 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
     assert.match(
       code.replace(/\s+/g, " "),
       new RegExp(
-        `const view = await ${resolver}\\( ?STAFF_CONFIGURATION_SOURCES, ${segment},? ?\\);`,
+        `const view = await ${resolver}\\( ?${wiringName}, ${segment},? ?\\);`,
       ),
       file,
     );
@@ -654,8 +893,12 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
   }
   // Forms are client modules that reach no infrastructure; the frame is a
   // server module.
+  // DEV-001 release 6 (pass 17c1): and the credential option lists' panel.
   for (const file of CONFIGURATION_FILES.filter(
-    (f) => f.endsWith("forms.tsx") || f === "app/staff/outcome.tsx",
+    (f) =>
+      f.endsWith("forms.tsx") ||
+      f === "app/staff/outcome.tsx" ||
+      f === "app/staff/jurisdictions/credential-options.tsx",
   )) {
     const source = read(file);
     assert.match(source, /^"use client";\n/, file);
@@ -712,9 +955,24 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
     "../../src/presentation/staff-workspace.tsx",
     "../account/gate.ts",
     "../account/strip.tsx",
+    // DEV-001 release 6 (pass 18d): the staff bell (the work waiting in the
+    // caller's scope), streamed into the strip; the layout itself still
+    // awaits only the gate and the staff home // DEV-001
+    "../notification-bells.tsx",
     "./navigation.tsx",
   ]);
-  assert.equal(layoutCode.match(/<SignedInStrip area="staff" \/>/g).length, 2);
+  // DEV-001 release 6 (pass 18d) re-pin: the plain strip without a staff
+  // home, and with one the strip carrying the staff bell and the
+  // notifications page; two strips in all, both for the staff area.
+  assert.equal(layoutCode.match(/<SignedInStrip area="staff" \/>/g).length, 1);
+  assert.ok(
+    layoutCode
+      .replace(/\s+/g, " ")
+      .includes(
+        '<SignedInStrip area="staff" notifications={ <Suspense fallback={null}> <StaffBell /> </Suspense> } notificationsHref="/staff/notifications" />',
+      ),
+  );
+  assert.equal(layoutCode.match(/<SignedInStrip\b/g).length, 2);
   const navigation = read("app/staff/navigation.tsx");
   assert.match(navigation, /^"use client";\n/);
   assert.deepEqual(importsOf(navigation), [
@@ -758,9 +1016,14 @@ test("SR-2. the server actions hand the form and the trusted sources to the use 
   // same gated runner. DEV-001 pass 6: and the two subcategory catalogue
   // actions (create; switch on or off and approval), on the same runner.
   // DEV-001 pass 7: and the practice area's home page text action, on the
-  // same runner.
-  assert.equal(exported.length, 25);
-  assert.equal(code.match(/^export /gm).length, 25);
+  // same runner. DEV-001 release 6 (pass 17c1): and Add all US states (the
+  // missing states through the one jurisdiction write) and the three
+  // credential option actions (add, rename or retire or restore, move), on
+  // the same runner.
+  // DEV-001 release 6 (pass 18c) re-pin: Add all US states is retired (the
+  // states come from the reference catalog migration) // DEV-001
+  assert.equal(exported.length, 28);
+  assert.equal(code.match(/^export /gm).length, 28);
   for (const name of exported) {
     assert.match(name, /^[a-z][A-Za-z]+Action$/);
     const operation = name.replace(/Action$/, "");
@@ -828,12 +1091,15 @@ const directory = mkdtempSync(join(tmpdir(), "rosuno-s1-staff-"));
 after(() => rmSync(directory, { recursive: true, force: true }));
 const target = (name) => pathToFileURL(join(directory, name)).href;
 const write = (name, text) => writeFileSync(join(directory, name), text);
+// DEV-001 release 6 (pass 17a): the first-party link, linked to the
+// stand-ins of next/link and next/navigation (./app-link-fixture.mjs).
+const appLink = writeAppLink(directory);
 const jsxRuntime = import.meta.resolve("react/jsx-runtime");
 const react = import.meta.resolve("react");
 
 write(
   "wiring.mjs",
-  `export const wiring = { sources: null, log: [], path: "/staff", dashboard: null };
+  `export const wiring = { sources: null, log: [], path: "/staff", dashboard: null, catalog: null };
 const delegate = new Proxy({}, { get: (_t, key) => wiring.sources[key] });
 export const STAFF_CONFIGURATION_SOURCES = delegate;
 export const STAFF_VERIFICATION_SOURCES = delegate;
@@ -850,6 +1116,14 @@ export const STAFF_DASHBOARD_SOURCES = {
   get staff() { return delegate; },
   reads: async () => wiring.dashboard,
 };
+// DEV-001 release 6 (pass 18c): the reference catalogs' sources: the same
+// staff identity and capability reads, and the catalog reads the test gives
+// (none by default: unavailable); no write // DEV-001
+export const STAFF_CATALOG_SOURCES = {
+  get staff() { return delegate; },
+  reads: async () => (wiring.catalog === null ? null : wiring.catalog()),
+  writes: async () => null,
+};
 `,
 );
 write(
@@ -863,6 +1137,14 @@ write(
   "next-navigation.mjs",
   `import { wiring } from "./wiring.mjs";
 export function usePathname() { return wiring.path; }
+`,
+);
+// DEV-001 release 6 (pass 18b): the read-path drain, replaced by a stand-in
+// that records each schedule (nothing runs).
+write(
+  "read-path-drain.mjs",
+  `export const drains = [];
+export async function scheduleReadPathDrains(scope) { drains.push(scope ?? null); }
 `,
 );
 write(
@@ -906,6 +1188,17 @@ write(
 }
 `,
 );
+// DEV-001 release 6 (pass 18d): the staff bell, a stand-in here (the strip
+// stand-in draws nothing it is handed; the bell's own wiring is pinned in
+// tests/dev-001-pass8.test.mjs and its view in
+// tests/dev-001-release6-pass18d.test.mjs) // DEV-001
+write(
+  "bells.mjs",
+  `export function StaffBell() {
+  return null;
+}
+`,
+);
 const ACTION_NAMES = [
   ...codeOf(read("app/staff/actions.ts")).matchAll(
     /^export async function (\w+)\(/gm,
@@ -915,6 +1208,10 @@ const ACTION_NAMES = [
   ),
   // DEV-001 release 5 (pass 16b): the practice-area review's actions.
   ...codeOf(read("app/staff/verification/practice-areas/actions.ts")).matchAll(
+    /^export async function (\w+)\(/gm,
+  ),
+  // DEV-001 release 6 (pass 18c): the reference catalogs' actions.
+  ...codeOf(read("app/staff/catalog-actions.ts")).matchAll(
     /^export async function (\w+)\(/gm,
   ),
 ].map((m) => m[1]);
@@ -959,6 +1256,9 @@ function targetOf(from, specifier) {
   }
   assert.ok(specifier.startsWith("."), `${from}: ${specifier}`);
   const path = posix.normalize(posix.join(posix.dirname(from), specifier));
+  if (path === "src/presentation/app-link.tsx") {
+    return appLink;
+  }
   if (
     path === "src/infrastructure/staff/staff-configuration-adapter.ts" ||
     path === "src/infrastructure/staff/staff-verification-adapter.ts" ||
@@ -971,19 +1271,32 @@ function targetOf(from, specifier) {
     path === "src/infrastructure/professional/attorney-photo-adapter.ts" ||
     path === "src/infrastructure/discovery/discovery-adapter.ts" ||
     // DEV-001 release 5 (pass 16b): the record's practice-area reviews.
-    path === "src/infrastructure/staff/staff-practice-area-adapter.ts"
+    path === "src/infrastructure/staff/staff-practice-area-adapter.ts" ||
+    // DEV-001 release 6 (pass 18c): the reference catalogs' sources.
+    path === "src/infrastructure/staff/staff-catalogs-adapter.ts"
   ) {
     return target("wiring.mjs");
   }
   if (path === "src/infrastructure/observability/request-log.ts") {
     return target("request-log.mjs");
   }
+  // DEV-001 release 6 (pass 18b): the staff dashboard and finance views
+  // schedule the general read-path drain.
+  if (path === "src/infrastructure/jobs/read-path-drain.ts") {
+    assert.ok(
+      from === "app/staff/page.tsx" || from === "app/staff/finance/page.tsx",
+      from,
+    );
+    return target("read-path-drain.mjs");
+  }
   if (
     path === "app/staff/actions.ts" ||
     path === "app/staff/verification/actions.ts" ||
     // DEV-001 release 5 (pass 16b): the practice-area review's actions,
     // which the record's inline decisions post to.
-    path === "app/staff/verification/practice-areas/actions.ts"
+    path === "app/staff/verification/practice-areas/actions.ts" ||
+    // DEV-001 release 6 (pass 18c): the reference catalogs' actions.
+    path === "app/staff/catalog-actions.ts"
   ) {
     return target("actions.mjs");
   }
@@ -992,6 +1305,10 @@ function targetOf(from, specifier) {
   }
   if (path === "app/account/strip.tsx") {
     return target("strip.mjs");
+  }
+  if (path === "app/notification-bells.tsx") {
+    assert.equal(from, "app/staff/layout.tsx");
+    return target("bells.mjs");
   }
   assert.ok(!path.startsWith("src/infrastructure/"), `${from}: ${path}`);
   return path.startsWith("src/application/") ? real(path) : build(path);
@@ -1010,8 +1327,17 @@ const dashboardReads = (counts = []) => ({
   jurisdictionNames: () => rowsAnswer([]),
 });
 
-async function render(path, sources, props, dashboard = dashboardReads()) {
+async function render(
+  path,
+  sources,
+  props,
+  dashboard = dashboardReads(),
+  catalog = null,
+) {
   wiring.sources = sources;
+  // DEV-001 release 6 (pass 18c): the catalog reads, when the test gives
+  // them // DEV-001
+  wiring.catalog = catalog;
   wiring.log.length = 0;
   wiring.dashboard = dashboard;
   const module = await page(path);
@@ -1055,6 +1381,116 @@ function world() {
 }
 
 const sources = (w, who) => configurationSources(w, who.authId);
+
+// DEV-001 release 6 (pass 18c): the reference catalogs' reads over the
+// configuration world, as the database answers them: each jurisdiction's
+// overview (nothing configured, no attorney), its management document (each
+// of the fourteen policies not decided, the caller's capabilities as given),
+// each practice area of the library with its specializations, and no
+// availability or reference (each list empty) // DEV-001
+const MANAGED = [
+  ["eligibility", "jurisdiction"],
+  ["fee", "jurisdiction"],
+  ["fee", "platform"],
+  ["payment_flow", "jurisdiction"],
+  ["scheduling", "jurisdiction"],
+  ["bookability", "jurisdiction"],
+  ["referral", "jurisdiction"],
+  ["cancellation", "jurisdiction"],
+  ["refund", "jurisdiction"],
+  ["practice_area_request", "jurisdiction"],
+  ["practice_area_request", "platform"],
+  ["profile_photo", "platform"],
+  ["complaint", "jurisdiction"],
+  ["engagement", "jurisdiction"],
+];
+function catalogReadsOf(w, capabilities = {}) {
+  const rows = (list) => Promise.resolve({ kind: "rows", rows: list });
+  const overviewOf = (j) => ({
+    jurisdiction_id: j.id,
+    code: j.code,
+    name: j.name,
+    region_type: j.region_type,
+    lifecycle_state: j.lifecycle_state,
+    updated_at: j.updated_at,
+    licensed_attorneys: 0,
+    approved_attorneys: 0,
+    listed: false,
+    required_gates: 0,
+    passed_gates: 0,
+    authorization_active: false,
+    core_policies_selected: 0,
+    regulatory_modes: 0,
+  });
+  return async () =>
+    Object.freeze({
+      overview: () => rows(w.jurisdictions.map(overviewOf)),
+      management: async (id) => {
+        const j = w.jurisdictions.find((candidate) => candidate.id === id);
+        return {
+          kind: "document",
+          value:
+            j === undefined
+              ? null
+              : {
+                  jurisdiction: {
+                    id: j.id,
+                    code: j.code,
+                    name: j.name,
+                    region_type: j.region_type,
+                    lifecycle_state: j.lifecycle_state,
+                    updated_at: j.updated_at,
+                  },
+                  overview: overviewOf(j),
+                  capabilities: {
+                    manage_jurisdiction_configuration: true,
+                    manage_policy_configuration: true,
+                    authorize_jurisdiction_launch: true,
+                    ...capabilities,
+                  },
+                  regulatory_modes: [],
+                  policies: MANAGED.map(([type_code, scope]) => ({
+                    type_code,
+                    scope,
+                    outcome: "no_applicable_policy",
+                    readable: true,
+                    version_id: null,
+                    version_label: null,
+                    status: null,
+                    development_only: null,
+                    effective_from: null,
+                    parameters: null,
+                  })),
+                  practice_areas: [],
+                },
+        };
+      },
+      library: () =>
+        rows(
+          w.practice_areas.map((a) => {
+            const subs = w.practice_area_subcategories.filter(
+              (sub) => sub.practice_area_id === a.id,
+            );
+            return {
+              practice_area_id: a.id,
+              code: a.code,
+              name: a.name,
+              active: a.active,
+              subcategories: subs.length,
+              active_subcategories: subs.filter((sub) => sub.active).length,
+              attorneys_authorised: 0,
+              jurisdictions_authorised: 0,
+              open_requests: 0,
+              has_presentation: false,
+              referenced: subs.length > 0,
+            };
+          }),
+        ),
+      areaJurisdictions: () => rows([]),
+      references: () => rows([]),
+      attorneyAuthenticator: async () => ({ kind: "document", value: null }),
+    });
+}
 const firstPage = { searchParams: Promise.resolve({}) };
 
 test("SR-4. the staff home links only to the surfaces the caller holds, and refused callers see a fixed message and no surface", async () => {
@@ -1108,6 +1544,12 @@ test("SR-4. the staff home links only to the surfaces the caller holds, and refu
   const none = await render("app/staff/page.tsx", sources(w, plain));
   assert.deepEqual(none.hrefs, ["/staff/break-glass"]);
   assert.equal(none.text.includes("No staff tools available"), false);
+  // DEV-001 release 6 (pass 18b): each admitted render schedules the general
+  // read-path drain once; a refused one schedules none.
+  const { drains } = await import(target("read-path-drain.mjs"));
+  const scheduled = drains.length;
+  assert.ok(scheduled >= 3);
+  assert.ok(drains.every((scope) => scope === null));
   const anonymous = await render(
     "app/staff/page.tsx",
     configurationSources(w, null),
@@ -1115,6 +1557,7 @@ test("SR-4. the staff home links only to the surfaces the caller holds, and refu
   // DEV-001: back to the staff home after signing in.
   assert.deepEqual(anonymous.hrefs, ["/sign-in?continuation=%2Fstaff"]);
   assert.ok(anonymous.text.includes("Sign in to continue"));
+  assert.equal(drains.length, scheduled);
 });
 
 test("SR-5. every surface refuses a caller without its capability with no form and no configuration data, and an unavailable view writes one log line naming the route", async () => {
@@ -1137,6 +1580,16 @@ test("SR-5. every surface refuses a caller without its capability with no form a
       { params: Promise.resolve({ jurisdiction: a }) },
     ],
     ["app/staff/catalog/page.tsx", firstPage],
+    // DEV-001 release 6 (pass 18c): one practice area's page and one
+    // attorney's authenticator reset // DEV-001
+    [
+      "app/staff/catalog/[area]/page.tsx",
+      { params: Promise.resolve({ area: addPracticeArea(w, 9) }) },
+    ],
+    [
+      "app/staff/attorneys/[attorney]/authenticator/page.tsx",
+      { params: Promise.resolve({ attorney: plain.userId }) },
+    ],
     ["app/staff/capabilities/page.tsx", firstPage],
     [
       "app/staff/capabilities/[member]/page.tsx",
@@ -1196,12 +1649,17 @@ test("SR-6. development configuration is offered and marked only where the datab
   assert.ok(
     development.text.includes("Database environment: Development database."),
   );
+  // DEV-001 release 6 (pass 18e): owner decision #53's wording; as strict.
   assert.ok(
     development.text.includes(
-      "Create as development configuration (development or staging only)",
+      "Create as a development test policy, not a regulatory requirement (development or staging only)",
     ),
   );
-  assert.ok(development.text.includes("Development configuration"));
+  assert.ok(
+    development.text.includes(
+      "Development test policy — not a regulatory requirement",
+    ),
+  );
   assert.ok(development.html.includes('name="development_only"'));
   production(w);
   const productionView = await render(
@@ -1215,7 +1673,12 @@ test("SR-6. development configuration is offered and marked only where the datab
   assert.ok(productionView.html.includes('name="policy_type"'));
   assert.ok(productionView.html.includes('name="parameters"'));
   // The existing development configuration row stays marked as such.
-  assert.ok(productionView.text.includes("Development configuration"));
+  // DEV-001 release 6 (pass 18e): owner decision #53's wording; as strict.
+  assert.ok(
+    productionView.text.includes(
+      "Development test policy — not a regulatory requirement",
+    ),
+  );
   w.deployment_environment = null;
   const unrecorded = await render(
     "app/staff/policies/page.tsx",
@@ -1231,7 +1694,9 @@ test("SR-6. development configuration is offered and marked only where the datab
   assert.equal(searches.length, 1);
   assert.match(
     searches[0],
-    /^<form class="st-pol-filters" role="search" aria-label="Filter policy versions" action="\/staff\/policies" method="get">/,
+    // DEV-001 release 6 (pass 17a) re-pin: the shared GET form (next/form)
+    // sends no method attribute (GET, the HTML default).
+    /^<form class="st-pol-filters" role="search" aria-label="Filter policy versions" action="\/staff\/policies">/,
   );
   assert.deepEqual(
     [...searches[0].matchAll(/name="([^"]+)"/g)].map((m) => m[1]),
@@ -1285,35 +1750,60 @@ test("SR-7. a policy version offers only the changes its state allows; a scoped 
   // DEV-001 pass 6: an area with one switched-off subcategory.
   const area = addPracticeArea(w, 1);
   addSubcategory(w, area, 1, { name: "Synthetic sub off", active: false });
+  // DEV-001 release 6 (pass 18c): the catalog is the practice-area library,
+  // read from the library function; each area opens its own page and "New
+  // practice area" its panel beside the table (?area=new) // DEV-001
   const adminCatalog = await render(
     "app/staff/catalog/page.tsx",
     sources(w, admin),
     firstPage,
+    dashboardReads(),
+    catalogReadsOf(w),
   );
-  // DEV-001 release 4 (pass 15a): the catalog is a table; "New practice
-  // area" and each area open their panel beside it (?area=).
   assert.ok(adminCatalog.text.includes("New practice area"));
-  assert.ok(adminCatalog.hrefs.includes(`/staff/catalog?area=${area}`));
+  assert.ok(adminCatalog.text.includes("Synthetic area 1"));
+  assert.ok(adminCatalog.hrefs.includes(`/staff/catalog/${area}`));
   assert.ok(adminCatalog.hrefs.includes("/staff/catalog?area=new"));
   assert.equal(adminCatalog.text.includes("Synthetic sub off"), false);
   const newArea = await render(
     "app/staff/catalog/page.tsx",
     sources(w, admin),
     { searchParams: Promise.resolve({ area: "new" }) },
+    dashboardReads(),
+    catalogReadsOf(w),
   );
   assert.ok(newArea.text.includes("Add practice area"));
-  // DEV-001 pass 6: each listed area's subcategories, their changes and
-  // their creation form (in the area's record panel).
-  const areaRecord = await render(
+  // A library that cannot be read shows no table and no area // DEV-001
+  const unreadable = await render(
     "app/staff/catalog/page.tsx",
     sources(w, admin),
-    { searchParams: Promise.resolve({ area }) },
+    firstPage,
   );
-  assert.ok(areaRecord.text.includes("Focus items (subcategories)"));
+  assert.equal(unreadable.text.includes("Synthetic area 1"), false);
+  assert.equal(unreadable.hrefs.includes(`/staff/catalog/${area}`), false);
+  // DEV-001 pass 6: each area's subcategories, their changes and their
+  // creation form (pass 18c: on the area's own page) // DEV-001
+  const areaRecord = await render(
+    "app/staff/catalog/[area]/page.tsx",
+    sources(w, admin),
+    { params: Promise.resolve({ area }) },
+    dashboardReads(),
+    catalogReadsOf(w),
+  );
+  assert.ok(areaRecord.text.includes("Specializations"));
   assert.ok(areaRecord.text.includes("Synthetic sub off"));
   assert.ok(areaRecord.text.includes("Switch on"));
   assert.ok(areaRecord.text.includes("Require approval"));
   assert.ok(areaRecord.text.includes("Add subcategory"));
+  const scopedArea = await render(
+    "app/staff/catalog/[area]/page.tsx",
+    sources(w, scoped),
+    { params: Promise.resolve({ area }) },
+    dashboardReads(),
+    catalogReadsOf(w),
+  );
+  assert.equal(scopedArea.html.includes("<form"), false);
+  assert.equal(scopedArea.text.includes("Synthetic sub off"), false);
   for (const html of [adminCatalog.html, newArea.html, areaRecord.html]) {
     assert.equal(html.includes("style="), false);
   }
@@ -1397,7 +1887,11 @@ test("SR-9. D-4: the verification queue page links to its neighbouring pages (DE
   // DEV-001 release 4 (pass 15a): in the design's order (All first; Under
   // review stays the default), and each row opens its record in the panel
   // beside the list (?record=), keeping the tab and page.
-  const isRow = (h) => /[?&]record=/.test(h);
+  // DEV-001 release 6 (pass 18d) re-pin: each row opens the full-width
+  // application review page (/staff/verification/<attorney>), the primary
+  // view; no row link opens the side panel any more.
+  const isRow = (h) => /^\/staff\/verification\/[0-9a-f-]{36}$/.test(h);
+  assert.equal(first.hrefs.filter((h) => /[?&]record=/.test(h)).length, 0);
   assert.deepEqual(
     first.hrefs.filter((h) => !isRow(h)),
     [
@@ -1405,15 +1899,13 @@ test("SR-9. D-4: the verification queue page links to its neighbouring pages (DE
       "/staff/verification",
       "/staff/verification?stage=applicant",
       "/staff/verification?stage=approved",
+      // DEV-001 release 6 (pass 18a): "Approved — not listed".
+      "/staff/verification?stage=unlisted",
       "/staff/verification?stage=suspended",
       "/staff/verification?page=2",
     ],
   );
-  assert.equal(
-    first.hrefs.filter((h) => /^\/staff\/verification\?record=.+$/.test(h))
-      .length,
-    25,
-  );
+  assert.equal(first.hrefs.filter(isRow).length, 25);
   const second = await render(
     "app/staff/verification/page.tsx",
     staffSources(w, reviewer.authId),
@@ -1422,12 +1914,8 @@ test("SR-9. D-4: the verification queue page links to its neighbouring pages (DE
   assert.ok(second.text.includes("This is the last page."));
   assert.ok(second.hrefs.includes("/staff/verification"));
   assert.equal(second.hrefs.includes("/staff/verification?page=3"), false);
-  assert.equal(
-    second.hrefs.filter((h) =>
-      /^\/staff\/verification\?page=2&(?:amp;)?record=.+$/.test(h),
-    ).length,
-    5,
-  );
+  assert.equal(second.hrefs.filter(isRow).length, 5);
+  assert.equal(second.hrefs.filter((h) => /[?&]record=/.test(h)).length, 0);
   // A page value the server does not accept shows the first page.
   const odd = await render(
     "app/staff/verification/page.tsx",
@@ -1712,24 +2200,39 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
     [...new Set(views.map((view) => view.surface).filter(Boolean))].sort(),
     [...STAFF_SURFACES].sort(),
   );
+  // DEV-001 release 6 (pass 18d) re-pin: and the staff notifications (the
+  // work waiting in the caller's scope, read from the staff home's own
+  // surfaces and the queue counts), which needs no surface either.
   assert.deepEqual(
     views.filter((view) => view.surface === null).map((view) => view.href),
-    ["/staff"],
+    ["/staff", "/staff/notifications"],
   );
-  // The Owner group holds Approvals only (no owner role exists); the
-  // design's Readiness and access matrix are not shipped.
+  // Every view is listed once, under exactly one destination.
+  assert.equal(new Set(views.map((view) => view.href)).size, views.length);
+  // DEV-001 release 6 (pass 18d) re-pin: the owner's grouping (Overview;
+  // People; Marketplace; Money; Approvals and Notifications; Settings); the
+  // design's Readiness and access matrix are still not shipped.
   assert.deepEqual(
     shell.STAFF_NAVIGATION.map((group) => [
       group.id,
+      group.hidden,
       group.destinations.map((destination) => destination.id),
     ]),
     [
-      ["home", ["overview"]],
-      ["owner", ["approvals"]],
-      ["operations", ["bookings", "support"]],
-      ["people", ["attorneys", "clients", "applications"]],
-      ["platform", ["marketplace", "finance"]],
-      ["admin", ["staff", "settings"]],
+      ["home", true, ["overview"]],
+      ["people", false, ["applications", "attorneys", "clients"]],
+      [
+        "marketplace",
+        false,
+        ["consultations", "jurisdictions", "practice-areas"],
+      ],
+      ["money", false, ["payments", "refunds", "payment-reviews"]],
+      ["attention", true, ["approvals", "notifications"]],
+      [
+        "settings",
+        false,
+        ["policies", "forms", "appearance", "staff", "activity", "system"],
+      ],
     ],
   );
 
@@ -1743,16 +2246,26 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
   const full = await renderLayout(sources(w, admin), "/staff/launch");
   // DEV-001 pass 7: the layout asks the gate (without redirecting) first.
   assert.deepEqual(full.log, ["connection", "gate"]);
-  // DEV-001 release 4 (pass 15a): Marketplace opens its first view in the
-  // design's order, Practice areas.
+  // DEV-001 release 6 (pass 18d) re-pin: the owner's grouping, each
+  // destination to its first held view: Applications, Attorneys,
+  // Jurisdictions, Practice areas, Payments (its Payments & fees view, held
+  // through the jurisdiction capabilities; the payments list itself needs
+  // the finance grant this caller does not hold), Approvals, Notifications
+  // (every staff member), Policies, Forms and Staff & permissions.
   assert.deepEqual(nav(full.html), [
     "/staff",
-    "/staff/policies",
-    "/staff/attorneys",
     "/staff/verification",
+    "/staff/attorneys",
+    "/staff/jurisdictions",
     "/staff/catalog",
+    "/staff/finance/fees",
+    "/staff/approvals",
+    "/staff/notifications",
+    "/staff/policies",
+    "/staff/intake-configuration",
     "/staff/capabilities",
   ]);
+  assert.equal(full.hrefs.includes("/staff/finance"), false);
   assert.deepEqual(full.hrefs, [
     "/",
     ...nav(full.html),
@@ -1772,16 +2285,17 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
   // The current destination and its current view are marked, and the
   // destination's held views are its tabs.
   assert.equal(full.html.match(/aria-current="page"/g).length, 2);
+  // DEV-001 release 6 (pass 18d) re-pin: Launch belongs to Jurisdictions,
+  // whose held views (the directory, Launch, Jurisdiction review) are its
+  // tabs.
   assert.ok(
     full.html.includes(
-      'class="w-ni on" href="/staff/catalog" aria-current="page"',
+      'class="w-ni on" href="/staff/jurisdictions" aria-current="page"',
     ),
   );
   assert.deepEqual(tabs(full.html), [
-    "/staff/catalog",
     "/staff/jurisdictions",
     "/staff/launch",
-    "/staff/intake-configuration",
     "/staff/jurisdiction-review",
   ]);
   assert.ok(
@@ -1799,29 +2313,33 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
       'class="w-ni on" href="/staff/capabilities" aria-current="page"',
     ),
   );
-  // Only the held views are tabs (the activity log needs view_audit_events,
-  // which this caller does not hold), the list's view marked.
-  assert.deepEqual(tabs(record.html), [
-    "/staff/capabilities",
-    "/staff/break-glass",
-  ]);
-  assert.ok(
-    record.html.includes(
-      'class="w-tb on" href="/staff/capabilities" aria-current="page"',
-    ),
-  );
+  // DEV-001 release 6 (pass 18d) re-pin: Staff & permissions holds the
+  // staff members' page alone (break-glass access moved to Approvals and
+  // the activity log is its own destination), so it shows no tabs.
+  assert.deepEqual(tabs(record.html), []);
+  assert.equal(record.html.match(/aria-current="page"/g).length, 1);
   // A destination with one held view shows no tabs.
+  // DEV-001 release 6 (pass 18d) re-pin: Approvals opens the approvals
+  // center (the policy surface), Notifications is every staff member's.
   const policies = await renderLayout(sources(w, scoped), "/staff/policies");
   assert.deepEqual(nav(policies.html), [
     "/staff",
+    "/staff/approvals",
+    "/staff/notifications",
     "/staff/policies",
-    "/staff/break-glass",
   ]);
   assert.deepEqual(tabs(policies.html), []);
   // An active staff member without any grant: the dashboard and break-glass
   // access only.
+  // DEV-001 release 6 (pass 18d) re-pin: break-glass access is Approvals'
+  // one held view here; the notifications (the work waiting in the caller's
+  // scope, none without a grant) are every staff member's.
   const none = await renderLayout(sources(w, plain), "/staff");
-  assert.deepEqual(nav(none.html), ["/staff", "/staff/break-glass"]);
+  assert.deepEqual(nav(none.html), [
+    "/staff",
+    "/staff/break-glass",
+    "/staff/notifications",
+  ]);
   assert.deepEqual(tabs(none.html), []);
   for (const forbidden of [
     "/staff/policies",
@@ -1835,7 +2353,11 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
   // On a page the caller does not hold, nothing of it is advertised: the
   // page's own refusal decides, the navigation adds no way in.
   const elsewhere = await renderLayout(sources(w, plain), "/staff/catalog");
-  assert.deepEqual(nav(elsewhere.html), ["/staff", "/staff/break-glass"]);
+  assert.deepEqual(nav(elsewhere.html), [
+    "/staff",
+    "/staff/break-glass",
+    "/staff/notifications",
+  ]);
   assert.equal(elsewhere.html.includes('aria-current="page"'), false);
   assert.deepEqual(tabs(elsewhere.html), []);
   // DEV-001: website & appearance studio: a holder of the global
@@ -1847,6 +2369,7 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
   assert.deepEqual(nav(studio.html), [
     "/staff",
     "/staff/break-glass",
+    "/staff/notifications",
     "/staff/appearance",
   ]);
   assert.ok(
@@ -1863,7 +2386,11 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
     sources(w, scopedDesigner),
     "/staff/appearance",
   );
-  assert.deepEqual(nav(scopedStudio.html), ["/staff", "/staff/break-glass"]);
+  assert.deepEqual(nav(scopedStudio.html), [
+    "/staff",
+    "/staff/break-glass",
+    "/staff/notifications",
+  ]);
   assert.equal(scopedStudio.html.includes("/staff/appearance"), false);
   const operator = jobWorld();
   const jobs = await renderLayout(
@@ -1873,6 +2400,7 @@ test("SR-13. DEV-001: the staff workspace navigation shows only the destinations
   assert.deepEqual(nav(jobs.html), [
     "/staff",
     "/staff/break-glass",
+    "/staff/notifications",
     "/staff/jobs",
   ]);
   // A visitor the staff home does not admit, or a home that cannot be read:
@@ -1979,7 +2507,42 @@ test("SR-14. DEV-001: the Attorneys list shows the attorney records only to hold
       'class="w-tb on" href="/staff/attorneys?section=under_review" aria-current="page"',
     ),
   );
-  assert.equal(first.html.includes("<form"), false);
+  // DEV-001 release 6 (pass 18d) re-pin: one form, the GET search (by
+  // name) that narrows the page shown; no form posts anything.
+  assert.equal(first.html.match(/<form\b/g).length, 1);
+  assert.ok(first.html.includes('role="search" aria-label="Search attorneys"'));
+  assert.doesNotMatch(first.html, /method="post"|name="\$ACTION/i);
+  // The search narrows the rows of the page shown (the same one read), and
+  // names how many match; a search matching nothing says so.
+  const searched = administration(w, admin, [
+    profileRow(w, 70, "under_review"),
+    profileRow(w, 74, "under_review"),
+  ]);
+  const narrowed = await render(
+    "app/staff/attorneys/page.tsx",
+    searched.sources,
+    {
+      searchParams: Promise.resolve({ q: "  attorney 74 " }),
+    },
+  );
+  assert.deepEqual(searched.calls, [["under_review", 0]]);
+  assert.ok(narrowed.text.includes("Synthetic Attorney 74"));
+  assert.equal(narrowed.text.includes("Synthetic Attorney 70"), false);
+  assert.ok(narrowed.text.includes("1 of the 2 profiles on this page match."));
+  assert.ok(narrowed.hrefs.includes("/staff/attorneys?section=under_review"));
+  const nothing = await render(
+    "app/staff/attorneys/page.tsx",
+    searched.sources,
+    {
+      searchParams: Promise.resolve({ q: ["70", "74"] }),
+    },
+  );
+  assert.ok(nothing.text.includes("Synthetic Attorney 70"));
+  assert.ok(nothing.text.includes("Synthetic Attorney 74"));
+  const none = await render("app/staff/attorneys/page.tsx", searched.sources, {
+    searchParams: Promise.resolve({ q: "nobody" }),
+  });
+  assert.ok(none.text.includes("No profile on this page matches the search."));
   // A profile stage is read as asked; any other section shows the first
   // stage (the page lists attorney profiles only).
   const removed = administration(w, admin, [profileRow(w, 71, "removed")]);
@@ -2045,13 +2608,17 @@ test("SR-14. DEV-001: the Attorneys list shows the attorney records only to hold
     },
   ]);
   // The page asks only the compliance workspace use case, with the trusted
-  // administration sources, and reads only its two query values.
+  // administration sources, and reads only its query values. DEV-001
+  // release 6 (pass 18d) re-pin: three, the search q being trimmed, bounded
+  // and read only as text (any other shape searches nothing) before the one
+  // use case is asked.
   const code = codeOf(read("app/staff/attorneys/page.tsx"));
   assert.ok(
     code.includes(
-      "  const { section, page } = await searchParams;\n  const workspace = await resolveComplianceWorkspace(\n    ADMINISTRATION_SOURCES,\n",
+      '  const { section, page, q } = await searchParams;\n  const search =\n    typeof q === "string" ? q.trim().slice(0, 80).toLocaleLowerCase() : "";\n  const workspace = await resolveComplianceWorkspace(\n    ADMINISTRATION_SOURCES,\n',
     ),
   );
+  assert.equal(code.match(/\bsearchParams\b/g).length, 3);
   assert.equal(code.match(/await /g).length, 4);
   assert.doesNotMatch(code, /\bparams\b|STAFF_CONFIGURATION_SOURCES/);
 });
@@ -2301,6 +2868,27 @@ test("SR-18. the list's filters narrow the caller's own rows by type, scope and 
   assert.deepEqual(ids(await list(scoped, { type: "fee" })), [feeA.id]);
   const view = await list(admin, { type: "fee" });
   assert.ok(view.html.includes('<option value="fee" selected="">Fee</option>'));
+  // DEV-001 release 6 (pass 18f; RECONCILE 17-4, 18-1, 18-2): one group per
+  // type with its counts by status, each row led by its scope in words
+  // ("All jurisdictions" or the jurisdiction's name) // DEV-001
+  assert.ok(
+    view.html.includes(
+      '<h2 class="st-pol-gh">Fee<span class="st-pol-gc">2 Draft</span></h2>',
+    ),
+  );
+  assert.equal(view.html.match(/class="st-pol-gh"/g).length, 1);
+  assert.match(
+    view.html,
+    /data-k="Scope"><span class="st-cv" title="All jurisdictions">All jurisdictions<\/span>/,
+  );
+  assert.equal(view.text.includes("(no jurisdiction)"), false);
+  const all = await list(admin, {});
+  assert.ok(
+    all.text.includes(
+      "4 versions, newest first in each type: 2 Draft · 1 Approved · 1 development test.",
+    ),
+  );
+  assert.equal(all.html.match(/class="st-pol-gh"/g).length, 2);
   assert.ok(view.hrefs.includes("/staff/policies"));
 });
 

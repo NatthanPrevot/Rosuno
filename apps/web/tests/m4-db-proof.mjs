@@ -172,6 +172,14 @@ import {
   readProfile,
 } from "../src/application/professional-records.ts";
 
+// DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
+// 20261213010000): every synthetic account here has enrolled a second
+// factor, recorded once in users.mfa_enrolled_at (where the database already
+// has that column; under the recording flag its guard requires), so its
+// attorneys are listed and requested as before.
+const ENROLLED = (user) =>
+  `do $enrolled$ begin if exists (select 1 from pg_attribute where attrelid = 'public.users'::regclass and attname = 'mfa_enrolled_at' and not attisdropped) then perform set_config('rosuno.mfa_record', 'on', true); update public.users set mfa_enrolled_at = statement_timestamp() where id = '${user}'; end if; end $enrolled$;`;
+
 const BIN = "/usr/lib/postgresql/16/bin";
 const PORT = 54333;
 const DB = "rosuno_m4_proof";
@@ -413,7 +421,8 @@ function seedSql() {
   for (const [key, authId] of Object.entries(AUTH)) {
     lines.push(`insert into auth.users (id) values ('${authId}');`);
     lines.push(
-      `insert into public.users (id, auth_user_id, account_state) values ('${USER[key]}', '${authId}', 'active');`,
+      `insert into public.users (id, auth_user_id, account_state) values ('${USER[key]}', '${authId}', 'active');
+     ${ENROLLED(USER[key])}`,
     );
   }
   lines.push(
@@ -1472,6 +1481,31 @@ function probes() {
       assert.equal(
         definers,
         [
+          // DEV-001 release 6, pass 18g re-pin (20261219010000; owner
+          // decisions #54 and #55): the attorney's replacement link reads and
+          // commands (authenticated) and the website server's arming of the
+          // email code and the link (service_role), which write only the
+          // recovery checks, email codes, replacement grants, auth factors and
+          // audit events; no M4 relation // DEV-001
+          "account_authenticator_replacement:s",
+          // DEV-001 release 6, pass 18c re-pin (20261216020000, 20261216030000):
+          // the reference catalogs' staff reads and audited rename and delete
+          // commands, the authenticator reset (reset_attorney_authenticator, aal2)
+          // and its read, and the attorney's own reset notice (authenticated);
+          // none writes an M4 relation // DEV-001
+          "account_authenticator_reset_notice:s",
+          // DEV-001 release 6, pass 17c1 re-pin (DEC-20261201-MFA-ACTIVATION):
+          // 20261213010000: the caller's own enrolment marker (authenticated,
+          // aal2), which writes only users.mfa_enrolled_at and one audit
+          // event; no M4 relation.
+          "account_record_mfa_enrolment:v",
+          "account_redeem_replacement_enrolment:v",
+          "account_replacement_enrolment_begin:v",
+          "account_replacement_enrolment_status:s",
+          // DEV-001 release 6, pass 18d re-pin (20261217010000; owner
+          // decision #52): the attorney's own reset cutoff read
+          // (authenticated), stable, which writes nothing // DEV-001
+          "account_session_reset_cutoff_met:s",
           // MVP-001 S3 part 2 re-pin (20261119050000): the AI suggestion
           // recording function (service_role only), which writes only
           // ai_suggestions and audit events; no M4 relation.
@@ -1504,6 +1538,10 @@ function probes() {
           // nothing.
           "attorney_consultation_offer_options:s",
           "attorney_consultation_offers:s",
+          // DEV-001 release 6, pass 18d re-pin (20261217040000): the
+          // attorney's own consultation payment read (authenticated, aal2),
+          // stable, which writes nothing // DEV-001
+          "attorney_consultation_payment:s",
           "attorney_consultations:s",
           // MVP-001 S4 re-pin (20261120020000): the attorney's own schedule
           // functions (authenticated, aal2), which write only availability
@@ -1526,6 +1564,10 @@ function probes() {
           // DEV-001 release 4 (20261209010000): the attorney's own listing
           // readiness (authenticated, aal2), stable, which writes nothing.
           "attorney_listing_readiness:s",
+          // DEV-001 release 6 (pass 18a) re-pin (20261214010000): the attorney's
+          // own marketplace activation read (authenticated), stable, which
+          // writes nothing; no M4 relation.
+          "attorney_marketplace_activation:s",
           // MVP-001 S7 re-pin (20261123020000): the attorney's own ledger-derived
           // earnings read (authenticated, aal2), which writes nothing.
           "attorney_payment_earnings:s",
@@ -1534,7 +1576,11 @@ function probes() {
           // DEV-001 pass 5 (20261203050000): the attorney profile photo functions
           // (authenticated; the content and digest reads anon too), which write
           // only attorney_profile_photos and audit events; no M4 relation.
-          "attorney_profile_photo_content:s",
+          // DEV-001 release 6, pass 18g re-pin (20261219020000; owner
+          // decision #57): the sixteen anonymous public reads are volatile,
+          // counting each request first in the public read rate limit's
+          // counters (public_read_rate_windows); no M4 relation // DEV-001
+          "attorney_profile_photo_content:v",
           "attorney_profile_photo_requirements:s",
           "attorney_profile_photo_status:s",
           // MVP-001 S11 pass 2 (20261127110000): the rejoin detection triggers,
@@ -1580,6 +1626,10 @@ function probes() {
           // attorney_consultation_offers and audit events; no M4 relation.
           "attorney_set_consultation_offer:v",
           "attorney_set_instant_intent:v",
+          // DEV-001 release 6 (pass 18a) re-pin (20261214010000): Go live and pause
+          // (authenticated, aal2), which writes only the attorney's own
+          // activation state and one audit event; no M4 relation.
+          "attorney_set_marketplace_listing:v",
           // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
           "attorney_set_practice_subcategory:v",
           "attorney_start_application:v",
@@ -1603,6 +1653,9 @@ function probes() {
           "authentication_abuse_record_success:v",
           "authentication_abuse_report_unavailable:v",
           "authentication_abuse_reserve:v",
+          // DEV-001 pass 18g (see account_authenticator_replacement above).
+          "authenticator_email_challenge_arm:v",
+          "authenticator_replacement_grant_arm:v",
           // MVP-001 S1 re-pin (20261117030000): the staff read predicates for
           // the configuration row policies, which write nothing.
           "capability_admin_may_read_user:s",
@@ -1650,12 +1703,26 @@ function probes() {
           // and receipt reads (authenticated only), which write nothing.
           "client_payment_checkout:s",
           "client_payment_receipt:s",
+          // DEV-001 release 6, pass 18b (20261215010000): whether a payment
+          // review of the client's own payment attempt is open (authenticated
+          // only; stable), which writes nothing.
+          "client_payment_review_open:s",
           // MVP-001 S11 pass 2B (see attorney_compliance_records above).
           "client_payments:s",
+          // DEV-001 release 6, pass 17b (20261212010000): the client's own
+          // Referral's attorney and jurisdiction (authenticated;
+          // client_request_review's authorization; stable), which writes
+          // nothing.
+          "client_referral_booking:s",
           // DEV-001 (20261202020000): the client's own Referral's practice
           // area (authenticated; client_request_review's authorization;
           // stable), which writes nothing.
           "client_referral_matter:s",
+          // DEV-001 release 6, pass 18b (20261215010000): the response window
+          // of the client's own Referral (authenticated only;
+          // client_request_review's authorization; stable), which writes
+          // nothing.
+          "client_referral_response_window:s",
           // MVP-001 S5 re-pin (20261121030000): the client's own attempt
           // list (authenticated only), which writes nothing.
           "client_referrals:s",
@@ -1732,6 +1799,9 @@ function probes() {
           "consultation_start:v",
           // MVP-001 S11 pass 2B (see attorney_compliance_records above).
           "consultation_threads:s",
+          // DEV-001 release 6, pass 17c1 re-pin (DEC-20261201-MFA-ACTIVATION):
+          // 20261213020000: the active credential options of one list (authenticated); no M4 relation.
+          "credential_type_options:s",
           // MVP-001 S8 (20261124020000): the capture trigger (no API role),
           // which writes only Consultations, Engagements, payment associations
           // and audit events; no M4 relation.
@@ -1855,36 +1925,61 @@ function probes() {
           "production_financial_gate:s",
           // MVP-001 S5 re-pin (20261121020000): the three public discovery
           // reads (anon and authenticated), stable, which write nothing.
-          "public_attorney_directory:s",
+          // DEV-001 release 6, pass 17b (20261212010000): the public
+          // booking start times and the directory card's rating (anon and
+          // authenticated), stable, which write nothing.
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_attorney_booking_starts:v",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_attorney_directory:v",
           // DEV-001 pass 6 (20261204010000): the directory with the client's
           // offer refinements and the two public reads of the menus' choices
           // and the cards' offers (anon and authenticated), stable, which
           // write nothing.
-          "public_attorney_directory_filtered:s",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_attorney_directory_filtered:v",
           // MVP-001 S6 PS-A3 re-pin (20261122040000): the public offer read
           // (anon and authenticated), stable, which writes nothing.
-          "public_attorney_offers:s",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_attorney_offers:v",
           // DEV-001 pass 5 (see attorney_profile_photo_content above).
-          "public_attorney_photo_digests:s",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_attorney_photo_digests:v",
           // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
-          "public_attorney_practice_areas:s",
-          "public_attorney_profile:s",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_attorney_practice_areas:v",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_attorney_profile:v",
           // MVP-001 S11 (20261127040000): the public read of a listed attorney's
           // published reviews (anon and authenticated), which writes nothing.
-          "public_attorney_reviews:s",
-          "public_directory_card_details:s",
-          "public_discovery_filters:s",
-          "public_discovery_offer_options:s",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_attorney_reviews:v",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_directory_card_details:v",
+          // DEV-001 release 6, pass 17b (see public_attorney_booking_starts).
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_directory_card_ratings:v",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_discovery_filters:v",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_discovery_offer_options:v",
           // DEV-001 pass 7 (20261205020000): the public read of the practice
           // areas' home page copy (anon and authenticated), stable, which
           // writes nothing.
-          "public_practice_area_presentations:s",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_practice_area_presentations:v",
+          // DEV-001 release 6, pass 18g re-pin (20261219020000): the website
+          // server's site key read (service_role), stable, which writes
+          // nothing // DEV-001
+          "public_read_site_key:s",
           // DEV-001: website & appearance studio (20261130010000): the public
           // reads of the published appearance (anon, authenticated; stable)
           // and the staff appearance reads (authenticated, aal2,
           // manage_site_appearance; stable), which write nothing.
-          "public_site_appearance:s",
-          "public_site_appearance_asset:s",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_site_appearance:v",
+          // DEV-001 pass 18g (see attorney_profile_photo_content above).
+          "public_site_appearance_asset:v",
           // MVP-001 S5 re-pin (20261121030000): the client's selection
           // (authenticated only), which writes Referral evidence, audit
           // events and, of the M4 relations, only appends decision-point
@@ -1953,6 +2048,10 @@ function probes() {
           "staff_add_policy_authority_reference:v",
           // MVP-001 S11 PS-A6 (see client_data_requests above).
           "staff_approve_break_glass:v",
+          // DEV-001 release 6 (pass 18a) re-pin (20261214010000): the approved
+          // attorneys listed nowhere (authenticated, aal2, global
+          // manage_attorney_verification), stable, which writes nothing.
+          "staff_approved_unlisted_attorneys:s",
           "staff_assign_data_request:v",
           // MVP-001 S7 re-pin (20261123020000): the finance workspace functions
           // (authenticated, aal2, manage_financial_operations): the reads
@@ -1964,6 +2063,13 @@ function probes() {
           // review staff (authenticated, aal2, global
           // manage_attorney_verification), stable, which writes nothing.
           "staff_attorney_account_identity:s",
+          // DEV-001 release 6, pass 18c re-pin (see
+          // account_authenticator_reset_notice above) // DEV-001
+          "staff_attorney_authenticator:s",
+          // DEV-001 release 6 (pass 18a) re-pin (20261214010000): the attorneys'
+          // activation states (authenticated, aal2, global
+          // manage_attorney_verification), stable, which writes nothing.
+          "staff_attorney_marketplace_listings:s",
           // MVP-001 S2 re-pin (20261118010000): the staff job functions,
           // which write no M4 relation.
           // MVP-001 S11 pass 2 (20261127110000, 20261127090000): one Attorney Profile
@@ -1976,12 +2082,20 @@ function probes() {
           "staff_attorney_profile_photo:s",
           "staff_audit_event:v",
           "staff_audit_events:v",
+          // DEV-001 release 6, pass 18g re-pin (20261219010000; owner
+          // decision #54): the staff recovery checks (authenticated, aal2,
+          // reset_attorney_authenticator), which write only the recovery
+          // checks, email codes and audit events; no M4 relation // DEV-001
+          "staff_begin_authenticator_email_check:v",
           // MVP-001 S11 PS-A6 (see client_data_requests above).
           "staff_break_glass_consultation:v",
           "staff_break_glass_grant:s",
           "staff_break_glass_grants_mine:s",
           "staff_break_glass_queue:s",
           "staff_cancel_job:v",
+          // DEV-001 release 6, pass 18c re-pin (see
+          // account_authenticator_reset_notice above) // DEV-001
+          "staff_catalog_references:s",
           // MVP-001 S11 pass 2 (20261127110000, 20261127120000): reinstatement and
           // removal (authenticated, aal2, global manage_attorney_verification), an
           // operation-specific write of attorney_profiles.profile_state with its
@@ -1990,6 +2104,9 @@ function probes() {
           // users.account_state, Reconciliation Exceptions and audit events.
           "staff_change_attorney_lifecycle:v",
           "staff_change_client_account:v",
+          // DEV-001 release 6, pass 17c1 re-pin (DEC-20261201-MFA-ACTIVATION):
+          // 20261213020000: a staff credential option command; no M4 relation.
+          "staff_change_credential_type_option:v",
           "staff_change_jurisdiction_lifecycle:v",
           // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
           "staff_change_practice_area_subcategory:v",
@@ -2020,12 +2137,18 @@ function probes() {
           // group for operations staff (authenticated, aal2,
           // manage_consultation_operations), stable, which writes nothing.
           "staff_consultations:s",
+          // DEV-001 release 6, pass 17c1 re-pin (DEC-20261201-MFA-ACTIVATION):
+          // 20261213020000: a staff credential option command; no M4 relation.
+          "staff_create_credential_type_option:v",
           "staff_create_jurisdiction:v",
           "staff_create_policy_version:v",
           "staff_create_practice_area:v",
           // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
           "staff_create_practice_area_subcategory:v",
           "staff_create_service_area:v",
+          // DEV-001 release 6, pass 17c1 re-pin (DEC-20261201-MFA-ACTIVATION):
+          // 20261213020000: the staff credential option read; no M4 relation.
+          "staff_credential_type_options:s",
           // DEV-001 pass 6 (20261204020000): the staff dashboard reads (authenticated,
           // aal2), stable, which write nothing.
           "staff_dashboard_schedule:s",
@@ -2038,6 +2161,10 @@ function probes() {
           // DEV-001 pass 5 (see attorney_profile_photo_content above).
           "staff_decide_profile_photo:v",
           "staff_define_launch_gate:v",
+          // DEV-001 release 6, pass 18c re-pin (see
+          // account_authenticator_reset_notice above) // DEV-001
+          "staff_delete_jurisdiction:v",
+          "staff_delete_practice_area:v",
           // DEV-001: website & appearance studio (20261130010000): the staff
           // appearance commands (authenticated, aal2, manage_site_appearance),
           // which write only the appearance relations and audit events; no M4
@@ -2054,18 +2181,30 @@ function probes() {
           "staff_finance_payment_parties:s",
           "staff_finance_payments:s",
           "staff_finance_receipts:s",
+          // DEV-001 release 6, pass 18d re-pin (20261217030000): the refund
+          // lifecycle reads (authenticated, aal2, global
+          // manage_financial_operations), stable, which write nothing
+          // // DEV-001
+          "staff_finance_refund_requests:s",
+          "staff_finance_refunds:s",
           // MVP-001 S11 pass 2 (20261127130000): the financial activity summary
           // (authenticated, aal2, manage_financial_operations), which writes
           // nothing.
           "staff_finance_summary:s",
           "staff_grant_capability:v",
           "staff_grant_launch_authorization:v",
+          // DEV-001 release 6, pass 18c re-pin (see
+          // account_authenticator_reset_notice above) // DEV-001
+          "staff_jurisdiction_management:s",
           // MVP-001 S3 part 2 re-pin (20261119060000): the jurisdiction
           // assessment review reads, which write nothing.
           // MVP-001 S11 pass 2 (20261127130000, 20261127140000): jurisdiction names
           // for staff surfaces and the Regulatory Modes of a jurisdiction
           // (authenticated, aal2), which write nothing.
           "staff_jurisdiction_names:s",
+          // DEV-001 release 6, pass 18c re-pin (see
+          // account_authenticator_reset_notice above) // DEV-001
+          "staff_jurisdiction_overview:s",
           "staff_jurisdiction_regulatory_modes:s",
           "staff_jurisdiction_review_assessments:s",
           "staff_jurisdiction_review_intakes:s",
@@ -2082,6 +2221,9 @@ function probes() {
           // moderate_reviews), which writes only reviews and audit events; no M4
           // relation.
           "staff_moderate_review:v",
+          // DEV-001 release 6, pass 17c1 re-pin (DEC-20261201-MFA-ACTIVATION):
+          // 20261213020000: a staff credential option command; no M4 relation.
+          "staff_move_credential_type_option:v",
           // MVP-001 S11 (20261127050000): placing a Legal Hold (authenticated,
           // aal2, manage_legal_holds), which writes only legal_holds and audit
           // events; no M4 relation.
@@ -2103,6 +2245,10 @@ function probes() {
           // MVP-001 S11 pass 2 (20261127110000): policy version status changes
           // (authenticated, aal2, manage_policy_configuration), which writes nothing.
           "staff_policy_changes:s",
+          // DEV-001 release 6, pass 18c re-pin (see
+          // account_authenticator_reset_notice above) // DEV-001
+          "staff_practice_area_jurisdictions:s",
+          "staff_practice_area_library:s",
           // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
           "staff_practice_area_queue:s",
           "staff_practice_area_review:s",
@@ -2114,11 +2260,19 @@ function probes() {
           "staff_publish_site_appearance:v",
           // DEV-001 pass 6 (see staff_dashboard_schedule above).
           "staff_queue_counts:s",
+          // DEV-001 pass 18g (see staff_begin_authenticator_email_check above).
+          "staff_record_authenticator_phone_check:v",
           // MVP-001 S11 (20261127020000): staff outcome recording (authenticated,
           // aal2, manage_consultation_operations), which writes only the
           // Consultation, payment transitions through the S7 release path,
           // Reconciliation Exceptions, Notifications, jobs and audit events; no
           // M4 relation.
+          // DEV-001 release 6, pass 18d re-pin (20261217010000; owner
+          // decision #52): one identity check of the two an authenticator
+          // reset needs (authenticated, aal2, reset_attorney_authenticator),
+          // which writes only authenticator_recovery_checks and one audit
+          // event; no M4 relation // DEV-001
+          "staff_record_authenticator_recovery_check:v",
           "staff_record_consultation_outcome:v",
           "staff_record_discipline_finding:v",
           "staff_record_eligibility_evaluation:v",
@@ -2133,6 +2287,10 @@ function probes() {
           "staff_referral_counts:s",
           "staff_referrals:s",
           "staff_release_legal_hold:v",
+          // DEV-001 release 6, pass 18c re-pin (see
+          // account_authenticator_reset_notice above) // DEV-001
+          "staff_rename_practice_area:v",
+          "staff_rename_practice_area_subcategory:v",
           // MVP-001 S11 PS-A6 (see client_data_requests above).
           "staff_request_break_glass:v",
           // MVP-001 S7 re-pin (20261123020000): finance writes, as above.
@@ -2143,6 +2301,16 @@ function probes() {
           // manage_financial_operations), which writes only the payment
           // transition, a job and an audit event; no M4 relation.
           "staff_request_release:v",
+          // DEV-001 release 6, pass 18c re-pin (see
+          // account_authenticator_reset_notice above) // DEV-001
+          "staff_reset_attorney_authenticator:v",
+          // DEV-001 release 6, pass 18d re-pin (20261217010000; owner
+          // decision #52): the reset that names both succeeded identity
+          // checks (authenticated, aal2, reset_attorney_authenticator), which
+          // writes only the identity provider's factors and sessions,
+          // authenticator_resets and one audit event; no M4 relation
+          // // DEV-001
+          "staff_reset_attorney_authenticator_checked:v",
           // DEV-001: website & appearance studio (20261130010000): the staff
           // appearance commands (authenticated, aal2, manage_site_appearance),
           // which write only the appearance relations and audit events; no M4
@@ -2211,6 +2379,8 @@ function probes() {
           // which write only the appearance relations and audit events; no M4
           // relation.
           "staff_upload_site_appearance_asset:v",
+          // DEV-001 pass 18g (see staff_begin_authenticator_email_check above).
+          "staff_verify_authenticator_email_code:v",
         ].join(","),
       );
       assert.equal(
@@ -2390,6 +2560,7 @@ function probes() {
       const profile = U(403);
       sql(`insert into auth.users (id) values ('${auth}');
         insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', 'active');
+     ${ENROLLED(user)}
         insert into public.attorney_profiles (id, user_id, profile_state) values ('${profile}', '${user}', 'applicant');`);
       const callerId = U(611);
       const claim = (id, number) => ({

@@ -1,0 +1,362 @@
+/* DEV-001 release 6 (pass 17b; the owner's directive: restore the exact established presentation of AttorneyCard,
+   Profile, Browse and the scheduling reference workflows): only what theme.css (the reference's own stylesheet) does
+   not hold. The reference's states (.dopt.on, .fmt button.on, .cal .d.sel, .slot.on, .tabs button.on) are theme.css's
+   own; this file holds the profile's page frame and dialog layer, the tablet rules where the reference itself breaks,
+   the booking panel's static values that the reference wrote inline, and the Review's summary. Values come from the
+   design system's tokens; nothing here is written inline (style-src 'self'). */
+
+/* ---------- the profile: a page of a direct link, a dialog over a list ---------- */
+
+/* A direct link: the reference's .pm2 frame at a fixed height under the site header, so the profile and its booking
+   panel still scroll on their own and the panel's footer (summary and Continue) stays in view. */
+.rz .rz-profile .pm2.rz-pfv-page {
+  width: 100%;
+  margin-top: 14px;
+  height: min(860px, calc(100vh - 160px));
+  min-height: 560px;
+}
+
+/* The dialog layer: the page behind does not scroll while it is open. */
+html.rz-modal-open {
+  overflow: hidden;
+}
+.rz.rz-pm-layer {
+  background: transparent;
+}
+.rz .rz-pm-close {
+  top: 16px;
+  right: 16px;
+}
+.rz .rz-pm-unavailable {
+  width: min(560px, 100%);
+  padding: 56px 32px 32px;
+}
+
+/* ---------- tablet (701-980 px), where the reference itself breaks (Builder decision) ---------- */
+
+@media (min-width: 701px) and (max-width: 980px) {
+  /* Browse: two columns of cards (the reference keeps three 189 px columns at 768; a phone keeps its one). */
+  .rz .pg .grid3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* The profile: one column (the reference's left pane breaks at 768), one scrolling sheet whose footer sticks. */
+  .rz .pm2 {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .rz .pm2-l {
+    overflow: visible;
+    flex: none;
+  }
+  .rz .pm2-r {
+    flex: none;
+    min-height: auto;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .rz .pm2-rb {
+    overflow: visible;
+    flex: none;
+  }
+  .rz .pm2-rf {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+  }
+}
+
+/* ---------- the booking panel (Profile.dc.html 84-190) ---------- */
+
+.rz .rz-bp-note {
+  margin-top: 0;
+  margin-bottom: 14px;
+}
+.rz .choice .rz-bp-chev {
+  flex: none;
+  align-self: center;
+  color: var(--subtle);
+}
+.rz .rz-bp-picked {
+  margin-left: 8px;
+  height: 20px;
+}
+.rz .rz-bp-zone {
+  gap: 5px;
+  min-width: 0;
+}
+.rz .rz-bp-arrows {
+  gap: 2px;
+}
+.rz .rz-bp-arrows .xbtn[aria-disabled="true"] {
+  opacity: 0.35;
+  cursor: default;
+}
+.rz .pm2-rb .cal .d.av {
+  cursor: pointer;
+}
+.rz .rz-bp-slotnote {
+  margin-top: 10px;
+  color: #8a5a07;
+}
+.rz .rz-bp-need {
+  margin-top: 8px;
+  color: #9b2c21;
+}
+.rz .rz-bp-continue {
+  flex: none;
+}
+.rz .rz-bp-continue > .btn[aria-disabled="true"],
+.rz .pm2-rf > .row > .btn[aria-disabled="true"] {
+  opacity: 0.55;
+}
+.rz .rz-bp-preview {
+  margin-bottom: 10px;
+}
+.rz .rz-bp-loading {
+  min-height: 30px;
+}
+@media (max-width: 700px) {
+  /* A phone: the open times below the calendar (the reference's own phone rule, which its inline grid lost to the
+     layout utility the panel carries instead). */
+  .rz .m4-pcal.l-dgrid-colsauto-mm0-1fr-g16-mt10 {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .rz .m4-pcal > .stack.l-minw0-bl1-solid-line-pl14 {
+    border-left: 0 !important;
+    padding-left: 0 !important;
+  }
+}
+
+/* ---------- Review and send (Request.dc.html 20-96) ---------- */
+
+.rz .rz-rq-page {
+  background: var(--paper);
+}
+.rz .rz-rq-notice {
+  margin-top: 20px;
+}
+.rz .rz-rq-notice .btn {
+  flex: none;
+}
+.rz .rz-rq-portrait {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 64px;
+  height: 76px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--paper-2);
+}
+.rz .rz-rq-portrait .rz-portrait__initials {
+  font-size: 20px;
+}
+.rz .rz-rq-matter {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 14px;
+}
+.rz .rz-rq-memo {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.rz .rz-rq-pay {
+  gap: 10px;
+  align-items: flex-start;
+}
+.rz .rz-rq-payicon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--subtle);
+}
+.rz .rz-rq-send {
+  width: 100%;
+  height: 48px;
+  font-size: 15px;
+}
+/* DEV-001 release 6 (pass 18b): the legal matter answered in the Review (the published questions, drawn by the
+   Intake page's renderer): the choices of one question as compact tiles in two columns, the states as a grid. */
+.rz .rz-rq-intake .rz-fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.rz .rz-rq-intake .rz-fieldset > legend,
+.rz .rz-rq-intake .rz-fieldset > .hint,
+.rz .rz-rq-intake .rz-fieldset > [role="alert"] {
+  grid-column: 1 / -1;
+}
+.rz .rz-rq-intake .rz-fieldset > legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.rz .rz-rq-intake .rz-choice {
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--page);
+  cursor: pointer;
+}
+.rz .rz-rq-intake .rz-choice:hover {
+  border-color: var(--line-3);
+}
+.rz .rz-rq-intake .rz-choice:has(input:checked) {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.rz .rz-rq-intake .rz-choice:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rz .rz-rq-matter-go {
+  min-width: 200px;
+  height: 46px;
+}
+.rz .rz-rq-newmatter {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.rz .rz-rq-newmatter > summary {
+  cursor: pointer;
+  list-style-position: inside;
+}
+@media (max-width: 560px) {
+  .rz .rz-rq-intake .rz-fieldset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rz .rz-rq-matter-go {
+    width: 100%;
+  }
+}
+/* The Review's own chooser: the booking panel in a framed box, at its own height. */
+.rz .pm2-r.rz-rq-chooser {
+  margin-top: 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.rz .rz-rq-chooser .pm2-rb {
+  overflow: visible;
+}
+@media (max-width: 980px) {
+  /* Tablet and phone: the summary, then the price and Send, in one column (the reference's 360 px aside left the
+     summary about 175 px wide at 768). */
+  .rz .m4-g2.rz-rq-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .rz .rz-rq-aside {
+    position: static;
+  }
+  .rz .rz-rq-head {
+    flex-wrap: wrap;
+    row-gap: 14px;
+  }
+}
+@media (max-width: 700px) {
+  .rz .rz-rq-matter {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- Help me find an attorney (Guided.dc.html 15-125) ---------- */
+
+/* The reference's dialog drawn in its own page, over the paper background (the reference's standalone board), under
+   the site header rather than over it. */
+.rz.rz-gm-page {
+  background: var(--paper);
+}
+.rz .scrim.fit.rz-gm-scrim {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  min-height: calc(100vh - 160px);
+  padding: 32px 24px 48px;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  overflow: visible;
+}
+.rz .rz-gm-top {
+  gap: 16px;
+  padding-right: 44px;
+}
+.rz .rz-gm-title {
+  margin-top: 12px;
+  font-size: 25px;
+  outline: none;
+}
+.rz .rz-gm-close {
+  top: 16px;
+  right: 16px;
+}
+.rz .rz-gm-areas {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.rz .gcard.rz-gm-unsure {
+  width: 100%;
+  margin-top: 8px;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+.rz .gcard.rz-gm-row {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+.rz .rz-gm-icon {
+  flex: none;
+  color: var(--subtle);
+}
+.rz .rz-gm-note {
+  gap: 10px;
+  margin-top: 16px;
+  align-items: flex-start;
+}
+.rz .rz-gm-note .rz-gm-icon {
+  margin-top: 2px;
+}
+.rz .rz-gm-well {
+  margin-top: 18px;
+  padding: 14px 16px;
+  border-radius: 12px;
+}
+@media (max-width: 700px) {
+  .rz .rz-gm-areas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rz .scrim.fit.rz-gm-scrim {
+    padding: 16px 8px 32px;
+  }
+}
+
+/* DEV-001 release 6 (pass 18e): the profile's policy placeholders wrap at
+   every width (they were clipped between 701 and 1000 px). */
+.rz .pm2 .ph {
+  white-space: normal;
+}
+
+/* DEV-001 release 6 (pass 18e): on a phone the booking panel's sticky summary
+   wraps instead of cutting "Choose how you'd like to talk" short, and
+   Continue keeps a narrower minimum width (over the layout utilities,
+   which are !important). */
+@media (max-width: 520px) {
+  .rz .pm2-rf .stack > span {
+    white-space: normal !important;
+  }
+  .rz .pm2-rf .l-minw176 {
+    min-width: 120px !important;
+  }
+}

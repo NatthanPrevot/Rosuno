@@ -20,8 +20,8 @@ import {
 } from "../../../src/presentation/communication-labels.ts";
 import {
   Alert,
-  Button,
   Stack,
+  SubmitButton,
 } from "../../../src/presentation/design-system.tsx";
 import {
   acknowledgeNotificationAction,
@@ -51,9 +51,9 @@ export function AcknowledgeForm({
           </Alert>
         )}
         <input type="hidden" name="notification" value={notificationId} />
-        <Button variant="secondary" type="submit" disabled={pending}>
+        <SubmitButton variant="secondary" disabled={pending}>
           {ACKNOWLEDGE_LABEL}
-        </Button>
+        </SubmitButton>
       </Stack>
     </form>
   );

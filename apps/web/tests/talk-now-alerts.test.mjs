@@ -210,9 +210,10 @@ test("TNA-6. the presence keeps polling while hidden, alerts only new Talk Now R
 
 test("TNA-7. the server check line says when Rosuno cannot reach this browser and when Talk Now turned off on its own", () => {
   const heartbeat = codeOf(read("app/attorney/schedule/heartbeat.tsx"));
+  // DEV-001 release 6 (pass 17a): describeHeartbeat is the module's last
+  // function (the beat itself is asked by the presence's one call per tick).
   const describe = heartbeat.slice(
     heartbeat.indexOf("export function describeHeartbeat("),
-    heartbeat.indexOf("export function useHeartbeat("),
   );
   assert.match(describe, /\n {2}lapsed = false,\n/);
   // DEV-001 release 4 (pass 14b) re-pin (UX plan 3.5, 3.7): the same cases
@@ -232,10 +233,11 @@ test("TNA-7. the server check line says when Rosuno cannot reach this browser an
     /default:\s*return \{\s*text: "Rosuno can’t reach this browser right now\. Talk Now turns off automatically if this continues\.",\s*signIn: false,\s*\};/,
   );
   assert.doesNotMatch(heartbeat, /Server check|Instant mode|formatUtc/);
-  // A failed request reads as unavailable.
+  // A failed request reads as unavailable (DEV-001 release 6, pass 17a
+  // re-pin: the presence's one call per tick, when the beat was asked).
   assert.match(
-    heartbeat,
-    /\} catch \{\s*if \(active\) \{\s*setState\(Object\.freeze\(\{ status: "unavailable" \}\)\);/,
+    codeOf(read("app/attorney/presence.tsx")),
+    /\.catch\(\(\) => \{\s*if \(ask\.heartbeat\) \{\s*setHeartbeat\(Object\.freeze\(\{ status: "unavailable" \}\)\);/,
   );
   const page = read("app/attorney/schedule/page.tsx").replace(/\s+/g, " ");
   assert.ok(

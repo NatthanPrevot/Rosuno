@@ -10,12 +10,12 @@ import {
 import type { FieldErrors } from "../../src/application/form-operation.ts";
 import {
   Alert,
-  Button,
   ButtonLink,
   Cluster,
   Eyebrow,
   Heading,
   Stack,
+  SubmitButton,
   Surface,
   Text,
   TextField,
@@ -150,9 +150,8 @@ export default function ResetPasswordPage({
                     Request a new link
                   </ButtonLink>
                 )}
-                <ButtonLink variant="tertiary" href="/">
-                  Return to the home page
-                </ButtonLink>
+                {/* DEV-001 release 6 pass 18f (RECONCILE T5): no
+                    home-return link. */}
               </Cluster>
             ) : (
               <form action={formAction}>
@@ -181,12 +180,11 @@ export default function ResetPasswordPage({
                     errors={fieldErrors.confirm_password}
                   />
                   <Cluster>
-                    <Button variant="primary" type="submit" disabled={pending}>
+                    {/* DEV-001 release 6 pass 18f (RECONCILE T5): no
+                        home-return link. */}
+                    <SubmitButton variant="primary" disabled={pending}>
                       Change password
-                    </Button>
-                    <ButtonLink variant="tertiary" href="/">
-                      Return to the home page
-                    </ButtonLink>
+                    </SubmitButton>
                   </Cluster>
                 </Stack>
               </form>

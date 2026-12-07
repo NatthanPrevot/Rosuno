@@ -87,6 +87,7 @@ import {
   recordSectionsOf,
   waitingOnStaffOf,
 } from "../src/presentation/staff-review-labels.ts";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -100,6 +101,9 @@ after(() => rmSync(directory, { recursive: true, force: true }));
 const jsxRuntime = import.meta.resolve("react/jsx-runtime");
 const react = import.meta.resolve("react");
 const loaded = new Map();
+// DEV-001 release 6 (pass 17a): the interface's first-party link, linked to
+// the stand-ins of next/link and next/navigation (./app-link-fixture.mjs).
+const appLink = writeAppLink(directory);
 
 // A presentation module transpiled as written, its .tsx imports likewise and
 // its .ts imports as the real files (or a named stand-in: a server action
@@ -133,6 +137,11 @@ async function load(path, stubs = {}) {
         return `${keyword}"${stubs[specifier]}"`;
       }
       const target = new URL(specifier, new URL(path, appRoot));
+      if (
+        target.href === new URL("src/presentation/app-link.tsx", appRoot).href
+      ) {
+        return `${keyword}"${appLink}"`;
+      }
       if (specifier.endsWith(".tsx")) {
         const relative = target.pathname.slice(appRoot.pathname.length);
         imports.push(relative);
@@ -816,9 +825,11 @@ test("P16C-8. the record opens with one line of what waits on staff and an index
   // still on file that can take evidence and have none, and the practice
   // areas the review's own rule still offers to ask more about (submitted
   // or under review).
+  // DEV-001 release 6 (pass 18a) re-pin (LIFECYCLE 1.4 item 1): and a
+  // licence whose evidence records no accepted status.
   assert.ok(
     record.includes(
-      "const toVerify = verifiable.filter(\n    (record) => record.canRecordFinding && record.evidence.length === 0,\n  );",
+      'const toVerify = verifiable.filter(\n    (record) =>\n      record.canRecordFinding &&\n      (record.evidence.length === 0 ||\n        (record.kind === "license" && record.status === null)),\n  );',
     ),
   );
   assert.ok(
@@ -935,7 +946,11 @@ test("P16C-9. 'Record verification evidence' and 'Add a discipline record' are e
   );
   assert.equal(record.match(/<EvidenceForm\b/g).length, 1);
   assert.equal(record.match(/<DisciplineForm\b/g).length, 1);
-  assert.equal(record.match(/<NotAvailableYet\b/g).length, 2);
+  // DEV-001 (pass 18f): the evidence form moved beside each record; the
+  // one "Not available yet" note (automated and AI-assisted checks) stays
+  // once in "Other checks", whether findings are open or not.
+  assert.equal(record.match(/<NotAvailableYet\b/g).length, 1);
+  assert.ok(record.includes('what={["Run an automated check", "Use AI assistance"]}'));
 });
 
 // ---------------------------------------------------------------------------
@@ -1308,7 +1323,7 @@ test("P16C-15. a person reads every time this pass touched in their own zone: no
     "app/client/messages/page.tsx",
     "app/client/consultations/[consultation]/page.tsx",
     "app/client/intakes/[intake]/page.tsx",
-    "app/find-an-attorney/select/forms.tsx",
+    "app/(public)/find-an-attorney/select/forms.tsx",
     "app/staff/break-glass/page.tsx",
     "app/staff/break-glass/[grant]/page.tsx",
   ]) {
@@ -1350,9 +1365,9 @@ test("P16C-15. a person reads every time this pass touched in their own zone: no
 
 test("P16C-16. the public For attorneys, How it works and Help pages exist with their fail-closed statements (no invented claim), and every header, footer and site-pages link resolves to a page or route of this site", async () => {
   for (const file of [
-    "app/for-attorneys/page.tsx",
-    "app/how-it-works/page.tsx",
-    "app/help/page.tsx",
+    "app/(public)/for-attorneys/page.tsx",
+    "app/(public)/how-it-works/page.tsx",
+    "app/(public)/help/page.tsx",
   ]) {
     assert.ok(existsSync(new URL(file, appRoot)), file);
   }
@@ -1365,15 +1380,21 @@ test("P16C-16. the public For attorneys, How it works and Help pages exist with 
     hrefs.add(literal[1]);
   }
   assert.ok(hrefs.size >= 20);
+  // DEV-001 release 6 (pass 17b2) re-pin: the public pages live in the
+  // app/(public) route group, which adds nothing to their addresses, so a
+  // link resolves to a page or route at its path in the app or in the group.
   for (const href of hrefs) {
     const path = href.split(/[?#]/)[0];
-    const base = path === "/" ? "app" : `app${path}`;
+    const suffix = path === "/" ? "" : path;
     assert.ok(
-      existsSync(new URL(`${base}/page.tsx`, appRoot)) ||
-        existsSync(new URL(`${base}/route.ts`, appRoot)),
+      ["app", "app/(public)"].some(
+        (root) =>
+          existsSync(new URL(`${root}${suffix}/page.tsx`, appRoot)) ||
+          existsSync(new URL(`${root}${suffix}/route.ts`, appRoot)),
+      ),
       href,
     );
   }
   // The home page holds the header's "Legal matters" anchor.
-  assert.ok(read("app/page.tsx").includes('id="legal-issues"'));
+  assert.ok(read("app/(public)/page.tsx").includes('id="legal-issues"'));
 });

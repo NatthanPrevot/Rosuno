@@ -24,7 +24,7 @@ import { resolveBreakGlassAccess } from "../../../../src/application/break-glass
 import { BREAK_GLASS_SOURCES } from "../../../../src/infrastructure/privacy/privacy-adapter.ts";
 import { outcomeLabelOf } from "../../../../src/presentation/completion-labels.ts";
 import { consultationStateText } from "../../../../src/presentation/consultation-labels.ts";
-import { Alert } from "../../../../src/presentation/design-system.tsx";
+import { Alert, AppLink } from "../../../../src/presentation/design-system.tsx";
 import {
   documentSizeText,
   documentTypeLabel,
@@ -93,9 +93,9 @@ export default async function BreakGlassViewPage({
           tone="warning"
           role="status"
           links={
-            <a className="btn btn-line btn-sm" href="/staff">
+            <AppLink className="btn btn-line btn-sm" href="/staff">
               Go to Dashboard
-            </a>
+            </AppLink>
           }
         >
           {BREAK_GLASS_STAFF_REQUIRED}

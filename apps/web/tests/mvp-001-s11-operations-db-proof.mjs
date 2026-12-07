@@ -92,6 +92,22 @@ import {
 import { resolveClientNotifications } from "../src/application/notification-center.ts";
 import { notificationJobContextOf } from "../src/application/notifications.ts";
 
+// DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
+// 20261213010000): every synthetic account here has enrolled a second
+// factor, recorded once in users.mfa_enrolled_at (where the database already
+// has that column; under the recording flag its guard requires), so its
+// attorneys are listed and requested as before.
+const ENROLLED = (user) =>
+  `do $enrolled$ begin if exists (select 1 from pg_attribute where attrelid = 'public.users'::regclass and attname = 'mfa_enrolled_at' and not attisdropped) then perform set_config('rosuno.mfa_record', 'on', true); update public.users set mfa_enrolled_at = statement_timestamp() where id = '${user}'; end if; end $enrolled$;`;
+
+// DEV-001 release 6 (pass 18a, owner decision register row 38, migration
+// 20261214010000): every synthetic attorney profile here has gone live
+// (recorded right after the profile is, where the database already has the
+// activation state), so its listing turns on the facts each check sets, as
+// before.
+const LIVE = (user) =>
+  `do $live$ begin if to_regclass('public.attorney_marketplace_listings') is not null then insert into public.attorney_marketplace_listings (attorney_id, listing_state, changed_at) select p.id, 'live', statement_timestamp() from public.attorney_profiles as p where p.user_id = '${user}' on conflict (attorney_id) do nothing; end if; end $live$;`;
+
 const BIN = "/usr/lib/postgresql/16/bin";
 const PORT = 54348;
 const DB = "rosuno_s11_operations_proof";
@@ -832,7 +848,8 @@ function newAccount(accountState = "active", db = DB) {
   const user = uid();
   sql(
     `insert into auth.users (id) values ('${auth}');
-     insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', '${accountState}');`,
+     insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', '${accountState}');
+     ${ENROLLED(user)}`,
     db,
   );
   return { auth, user };
@@ -946,7 +963,7 @@ function attorney({ name, jurisdictions = [] }) {
   const account = newAccount();
   const profile = uid();
   sql(
-    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${account.user}', 'approved', ${lit(name)}, 7);`,
+    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${account.user}', 'approved', ${lit(name)}, 7); ${LIVE(account.user)}`,
   );
   for (const jurisdiction of jurisdictions) {
     licenceNumber += 1;
@@ -1831,7 +1848,7 @@ function prodReadyConsultation(jurisdiction, state = "ready") {
     `begin;
      set local session_replication_role = replica;
      insert into public.client_profiles (id, user_id) values ('${ids.clientProfile}', '${client.user}');
-     insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${ids.attorneyProfile}', '${attorneyAccount.user}', 'approved', 'Synthetic Prod Attorney', 5);
+     insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${ids.attorneyProfile}', '${attorneyAccount.user}', 'approved', 'Synthetic Prod Attorney', 5); ${LIVE(attorneyAccount.user)}
      insert into public.intakes (id, client_id, state) values ('${ids.intake}', '${ids.clientProfile}', 'submitted');
      insert into public.policy_versions (id, policy_type_code, jurisdiction_id, version_label, parameters, status, effective_from, development_only) values ('${ids.referralPolicy}', 'referral', '${jurisdiction.id}', 'synthetic-planted-referral-${ids.referralPolicy.slice(0, 8)}', '{}'::jsonb, 'draft', now() - interval '1 day', false);
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${ids.referral}', '${ids.intake}', '${ids.attorneyProfile}', '${jurisdiction.id}', 1, 'client_selected');
@@ -2781,7 +2798,7 @@ function profileWith({ stage: state = "approved", licences = [] } = {}) {
   const account = newAccount();
   const profile = uid();
   sql(
-    `insert into public.attorney_profiles (id, user_id, profile_state, display_name) values ('${profile}', '${account.user}', '${state}', 'Synthetic Profile ${profile.slice(0, 6)}');`,
+    `insert into public.attorney_profiles (id, user_id, profile_state, display_name) values ('${profile}', '${account.user}', '${state}', 'Synthetic Profile ${profile.slice(0, 6)}'); ${LIVE(account.user)}`,
   );
   const ids = [];
   for (const [jurisdiction, number, until = null] of licences) {
@@ -2901,6 +2918,25 @@ const D8_FUNCTIONS = Object.freeze([
   "client_close_intake(uuid)",
 ]);
 
+// DEV-001 release 6, pass 18d re-pin: the D8 functions a later registered
+// migration replaces, and that migration (see D8).
+const D8_REPLACED_LATER = Object.freeze({
+  "client_intake_jurisdictions()": [
+    "20261217020000_dev_001_open_marketplace_choices.sql",
+    "client_intake_jurisdictions",
+  ],
+});
+
+// The body (prosrc) a migration gives one function: the text between its
+// $function$ delimiters.
+function laterBodyOf(file, name) {
+  const text = fs.readFileSync(path.join(MIGRATIONS, file), "utf8");
+  const start = text.indexOf(`create or replace function public.${name}(`);
+  assert.ok(start >= 0, `${file} replaces ${name}`);
+  const open = text.indexOf("$function$", start) + "$function$".length;
+  return text.slice(open, text.indexOf("$function$", open));
+}
+
 const opsExecutors = (signature, db = DB) =>
   sql(
     `select coalesce(string_agg(r.rolname, ',' order by r.rolname), '') from pg_roles r where r.rolname in ('anon', 'authenticated', 'service_role') and has_function_privilege(r.rolname, 'public.${signature}', 'execute');`,
@@ -3001,6 +3037,11 @@ const APPEARANCE_TRIGGERS = Object.freeze([
   "site_appearance_versions.site_appearance_versions_no_truncate",
 ]);
 const APPEARANCE_CAPABILITIES = Object.freeze(["manage_site_appearance"]);
+// DEV-001 release 6, pass 18c re-pin: the authenticator reset's capability
+// (20261216030000; granted to nobody), admitted exactly by name // DEV-001
+const RELEASE6_18C_CAPABILITIES = Object.freeze([
+  "reset_attorney_authenticator",
+]);
 // DEV-001 pass 5 re-pin: the catalog objects the later registered
 // practice-area migrations add (20261203010000 to 20261203030000), admitted
 // exactly by name as the site appearance objects are (their exact columns,
@@ -3124,6 +3165,85 @@ const RELEASE5_16D_TRIGGERS = Object.freeze([
   "licenses.licenses_withdrawal_guard",
   "licenses.licenses_withdrawal_recorded",
 ]);
+// DEV-001 release 6, pass 17c1 re-pin: and, admitted the same way, the
+// objects of the later registered migrations 20261213010000 (the nullable
+// column users.mfa_enrolled_at and its guard trigger, DEC-20261201-MFA-
+// ACTIVATION) and 20261213020000 (the relation credential_type_options with
+// its row type, primary key, label and list indexes, position key, checks
+// and guard and no-truncate triggers, no policy and no grant); each checked
+// exactly by the DEV-001 release 6 enrolment proof, MIG-3. DEV-001 release
+// 6, pass 18a re-pin: and 20261214010000 (the relation
+// attorney_marketplace_listings with its row type, primary key, checks and
+// guard and no-truncate triggers, no policy and no grant; checked exactly by
+// the same proof, G-1). DEV-001 release 6, pass 18c re-pin: and
+// 20261216030000 (the relation authenticator_resets with its row type,
+// primary key, checks, foreign keys, one index and guard and no-truncate
+// triggers, no policy and no grant; checked exactly by the pass 18c proof)
+// // DEV-001. DEV-001 release 6, pass 18d re-pin: and 20261217010000 (owner
+// decision #52: the relation authenticator_recovery_checks with its row
+// type, primary key, checks, foreign keys, one index and guard and
+// no-truncate triggers, no policy and no grant, and the two unique check
+// indexes of authenticator_resets; checked by the pass 18d proof) // DEV-001
+// DEV-001 release 6, pass 18g re-pin: and 20261219010000 (owner decisions
+// #54 and #55: the relations authenticator_email_challenges and
+// authenticator_replacement_grants with their row types, primary keys,
+// checks, foreign keys, indexes and guard and no-truncate triggers, no policy
+// and no grant, and the new columns, checks and unique indexes of
+// authenticator_recovery_checks and authenticator_resets) and 20261219020000
+// (owner decision #57: the relations public_read_rate_windows and
+// public_read_site_keys with their row types, primary keys, checks and one
+// index, no policy and no grant); each checked exactly by the pass 18g proof
+// // DEV-001
+const RELEASE6_RELATIONS = Object.freeze([
+  "attorney_marketplace_listings",
+  "authenticator_email_challenges",
+  "authenticator_recovery_checks",
+  "authenticator_replacement_grants",
+  "authenticator_resets",
+  "credential_type_options",
+  "public_read_rate_windows",
+  "public_read_site_keys",
+]);
+const RELEASE6_INDEXES = Object.freeze([
+  "attorney_marketplace_listings_pkey",
+  "authenticator_email_challenges_attorney_idx",
+  "authenticator_email_challenges_pkey",
+  "authenticator_recovery_checks_attorney_idx",
+  "authenticator_recovery_checks_challenge_key",
+  "authenticator_recovery_checks_pkey",
+  "authenticator_replacement_grants_attorney_idx",
+  "authenticator_replacement_grants_pkey",
+  "authenticator_replacement_grants_reset_id_key",
+  "authenticator_replacement_grants_token_key",
+  "authenticator_resets_attorney_idx",
+  "authenticator_resets_email_check_key",
+  "authenticator_resets_phone_check_key",
+  "authenticator_resets_pkey",
+  "authenticator_resets_reissues_key",
+  "credential_type_options_pkey",
+  "credential_type_options_label_idx",
+  "credential_type_options_list_idx",
+  "credential_type_options_position_key",
+  "public_read_rate_windows_pkey",
+  "public_read_rate_windows_window_idx",
+  "public_read_site_keys_pkey",
+]);
+const RELEASE6_USER_COLUMNS = Object.freeze(["mfa_enrolled_at"]);
+const RELEASE6_TRIGGERS = Object.freeze([
+  "attorney_marketplace_listings.attorney_marketplace_listings_guard",
+  "attorney_marketplace_listings.attorney_marketplace_listings_no_truncate",
+  "authenticator_email_challenges.authenticator_email_challenges_guard",
+  "authenticator_email_challenges.authenticator_email_challenges_no_truncate",
+  "authenticator_recovery_checks.authenticator_recovery_checks_guard",
+  "authenticator_recovery_checks.authenticator_recovery_checks_no_truncate",
+  "authenticator_replacement_grants.authenticator_replacement_grants_guard",
+  "authenticator_replacement_grants.authenticator_replacement_grants_no_truncate",
+  "authenticator_resets.authenticator_resets_guard",
+  "authenticator_resets.authenticator_resets_no_truncate",
+  "credential_type_options.credential_type_options_guard",
+  "credential_type_options.credential_type_options_no_truncate",
+  "users.users_mfa_enrolment_guard",
+]);
 const LATER_POLICY_TYPES = Object.freeze([
   "complaint",
   "practice_area_request",
@@ -3136,14 +3256,14 @@ const psA6List = (names) => names.map((n) => `'${n}'`).join(", ");
 // re-pin: and without exactly the practice-area objects (see above).
 const CATALOG_QUERIES_BEFORE_PS_A6 = Object.freeze({
   ...CATALOG_QUERIES,
-  relations: `select coalesce(string_agg(relkind::text || ':' || relname, ',' order by relname), '') from pg_class where relnamespace = 'public'::regnamespace and relname not in (${psA6List([...PS_A6_RELATIONS, ...PS_A6_INDEXES, ...APPEARANCE_RELATIONS, ...APPEARANCE_INDEXES, ...PRACTICE_AREA_RELATIONS, ...PRACTICE_AREA_INDEXES, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...PHOTO_INDEXES, ...READ_MARKER_INDEXES, ...RELEASE5_RELATIONS, ...RELEASE5_INDEXES, ...RELEASE5_16D_INDEXES, RELEASE5_16D_P1_KEY])});`,
-  columns: `select coalesce(string_agg(table_name || '.' || column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, ''), ',' order by table_name, ordinal_position), '') from information_schema.columns where table_schema = 'public' and table_name not in (${psA6List([...PS_A6_RELATIONS, ...APPEARANCE_RELATIONS, ...PRACTICE_AREA_RELATIONS, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...RELEASE5_RELATIONS])}) and not (table_name = 'complaint_cases' and column_name = 'statement') and not (table_name = 'users' and column_name in (${psA6List([...RELEASE5_USER_COLUMNS])})) and not (table_name = 'licenses' and column_name = 'withdrawn_at');`,
-  constraints: `select coalesce(string_agg(conrelid::regclass::text || '.' || conname || ':' || pg_get_constraintdef(oid), ',' order by conrelid::regclass::text, conname), '') from pg_constraint where connamespace = 'public'::regnamespace and conrelid::regclass::text not in (${psA6List([...PS_A6_RELATIONS, ...APPEARANCE_RELATIONS, ...PRACTICE_AREA_RELATIONS, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...RELEASE5_RELATIONS])}) and conname <> 'complaint_cases_statement_v1_check' and conname not in ('resources_kind_v2_check', 'resources_kind_context_v2_check', 'notifications_type_v2_check', 'resources_kind_v3_check', 'resources_kind_context_v3_check', 'notifications_type_v3_check', 'notifications_type_v4_check', ${psA6List([...RELEASE5_USER_CONSTRAINTS, ...RELEASE5_16D_CONSTRAINTS, RELEASE5_16D_P1_KEY])});`,
-  indexes: `select coalesce(string_agg(indexdef, ',' order by indexname), '') from pg_indexes where schemaname = 'public' and indexname not in (${psA6List([...PS_A6_INDEXES, ...APPEARANCE_INDEXES, ...PRACTICE_AREA_INDEXES, ...PHOTO_INDEXES, ...READ_MARKER_INDEXES, ...RELEASE5_INDEXES, ...RELEASE5_16D_INDEXES, RELEASE5_16D_P1_KEY])});`,
-  policies: `select coalesce(string_agg(tablename || '.' || policyname || ':' || cmd || ':' || coalesce(qual, '') || ':' || coalesce(with_check, ''), ',' order by tablename, policyname), '') from pg_policies where schemaname = 'public' and tablename not in (${psA6List([...PRACTICE_AREA_RELATIONS, ...RELEASE5_RELATIONS])});`,
-  types: `select coalesce(string_agg(typname, ',' order by typname), '') from pg_type where typnamespace = 'public'::regnamespace and typname not in (${psA6List([...PS_A6_RELATIONS, ...PS_A6_RELATIONS.map((n) => `_${n}`), ...APPEARANCE_RELATIONS, ...APPEARANCE_RELATIONS.map((n) => `_${n}`), ...PRACTICE_AREA_RELATIONS, ...PRACTICE_AREA_RELATIONS.map((n) => `_${n}`), ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...PHOTO_RELATIONS.map((n) => `_${n}`), ...READ_MARKER_RELATIONS, ...READ_MARKER_RELATIONS.map((n) => `_${n}`), ...RELEASE5_RELATIONS, ...RELEASE5_RELATIONS.map((n) => `_${n}`)])});`,
+  relations: `select coalesce(string_agg(relkind::text || ':' || relname, ',' order by relname), '') from pg_class where relnamespace = 'public'::regnamespace and relname not in (${psA6List([...PS_A6_RELATIONS, ...PS_A6_INDEXES, ...APPEARANCE_RELATIONS, ...APPEARANCE_INDEXES, ...PRACTICE_AREA_RELATIONS, ...PRACTICE_AREA_INDEXES, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...PHOTO_INDEXES, ...READ_MARKER_INDEXES, ...RELEASE5_RELATIONS, ...RELEASE5_INDEXES, ...RELEASE5_16D_INDEXES, RELEASE5_16D_P1_KEY, ...RELEASE6_RELATIONS, ...RELEASE6_INDEXES])});`,
+  columns: `select coalesce(string_agg(table_name || '.' || column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, ''), ',' order by table_name, ordinal_position), '') from information_schema.columns where table_schema = 'public' and table_name not in (${psA6List([...PS_A6_RELATIONS, ...APPEARANCE_RELATIONS, ...PRACTICE_AREA_RELATIONS, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...RELEASE5_RELATIONS, ...RELEASE6_RELATIONS])}) and not (table_name = 'complaint_cases' and column_name = 'statement') and not (table_name = 'users' and column_name in (${psA6List([...RELEASE5_USER_COLUMNS, ...RELEASE6_USER_COLUMNS])})) and not (table_name = 'licenses' and column_name = 'withdrawn_at');`,
+  constraints: `select coalesce(string_agg(conrelid::regclass::text || '.' || conname || ':' || pg_get_constraintdef(oid), ',' order by conrelid::regclass::text, conname), '') from pg_constraint where connamespace = 'public'::regnamespace and conrelid::regclass::text not in (${psA6List([...PS_A6_RELATIONS, ...APPEARANCE_RELATIONS, ...PRACTICE_AREA_RELATIONS, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...RELEASE5_RELATIONS, ...RELEASE6_RELATIONS])}) and conname <> 'complaint_cases_statement_v1_check' and conname not in ('resources_kind_v2_check', 'resources_kind_context_v2_check', 'notifications_type_v2_check', 'resources_kind_v3_check', 'resources_kind_context_v3_check', 'notifications_type_v3_check', 'notifications_type_v4_check', ${psA6List([...RELEASE5_USER_CONSTRAINTS, ...RELEASE5_16D_CONSTRAINTS, RELEASE5_16D_P1_KEY])});`,
+  indexes: `select coalesce(string_agg(indexdef, ',' order by indexname), '') from pg_indexes where schemaname = 'public' and indexname not in (${psA6List([...PS_A6_INDEXES, ...APPEARANCE_INDEXES, ...PRACTICE_AREA_INDEXES, ...PHOTO_INDEXES, ...READ_MARKER_INDEXES, ...RELEASE5_INDEXES, ...RELEASE5_16D_INDEXES, RELEASE5_16D_P1_KEY, ...RELEASE6_INDEXES])});`,
+  policies: `select coalesce(string_agg(tablename || '.' || policyname || ':' || cmd || ':' || coalesce(qual, '') || ':' || coalesce(with_check, ''), ',' order by tablename, policyname), '') from pg_policies where schemaname = 'public' and tablename not in (${psA6List([...PRACTICE_AREA_RELATIONS, ...RELEASE5_RELATIONS, ...RELEASE6_RELATIONS])});`,
+  types: `select coalesce(string_agg(typname, ',' order by typname), '') from pg_type where typnamespace = 'public'::regnamespace and typname not in (${psA6List([...PS_A6_RELATIONS, ...PS_A6_RELATIONS.map((n) => `_${n}`), ...APPEARANCE_RELATIONS, ...APPEARANCE_RELATIONS.map((n) => `_${n}`), ...PRACTICE_AREA_RELATIONS, ...PRACTICE_AREA_RELATIONS.map((n) => `_${n}`), ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...PHOTO_RELATIONS.map((n) => `_${n}`), ...READ_MARKER_RELATIONS, ...READ_MARKER_RELATIONS.map((n) => `_${n}`), ...RELEASE5_RELATIONS, ...RELEASE5_RELATIONS.map((n) => `_${n}`), ...RELEASE6_RELATIONS, ...RELEASE6_RELATIONS.map((n) => `_${n}`)])});`,
   policy_types: `select coalesce(string_agg(code, ',' order by code), '') from public.policy_types where code not in (${psA6List([...LATER_POLICY_TYPES])});`,
-  table_grants: `select coalesce(string_agg(table_name || ':' || grantee || ':' || privilege_type, ',' order by table_name, grantee, privilege_type), '') from information_schema.role_table_grants where table_schema = 'public' and grantee in ('anon', 'authenticated', 'service_role') and table_name not in (${psA6List([...PRACTICE_AREA_RELATIONS, ...RELEASE5_RELATIONS])});`,
+  table_grants: `select coalesce(string_agg(table_name || ':' || grantee || ':' || privilege_type, ',' order by table_name, grantee, privilege_type), '') from information_schema.role_table_grants where table_schema = 'public' and grantee in ('anon', 'authenticated', 'service_role') and table_name not in (${psA6List([...PRACTICE_AREA_RELATIONS, ...RELEASE5_RELATIONS, ...RELEASE6_RELATIONS])});`,
 });
 
 const triggersOf = (db) =>
@@ -3194,7 +3314,9 @@ async function opsMigrationChecks() {
           // DEV-001 release 5 re-pin (asserted exactly below).
           !RELEASE5_TRIGGERS.includes(t) &&
           // DEV-001 release 5, pass 16d re-pin (asserted exactly below).
-          !RELEASE5_16D_TRIGGERS.includes(t),
+          !RELEASE5_16D_TRIGGERS.includes(t) &&
+          // DEV-001 release 6, pass 17c1 re-pin (asserted exactly below).
+          !RELEASE6_TRIGGERS.includes(t),
       );
       assert.deepEqual(added, [
         "attorney_profiles.attorney_profiles_rejoin_detection",
@@ -3232,6 +3354,12 @@ async function opsMigrationChecks() {
         triggersOf(DB).filter((t) => RELEASE5_16D_TRIGGERS.includes(t)),
         [...RELEASE5_16D_TRIGGERS],
       );
+      // DEV-001 release 6, pass 17c1 re-pin: and exactly the enrolment
+      // marker's and the credential options' guard triggers.
+      assert.deepEqual(
+        triggersOf(DB).filter((t) => RELEASE6_TRIGGERS.includes(t)),
+        [...RELEASE6_TRIGGERS],
+      );
       assert.equal(
         triggersOf(DB).length,
         before.size +
@@ -3242,7 +3370,8 @@ async function opsMigrationChecks() {
           PHOTO_TRIGGERS.length +
           READ_MARKER_TRIGGERS.length +
           RELEASE5_TRIGGERS.length +
-          RELEASE5_16D_TRIGGERS.length,
+          RELEASE5_16D_TRIGGERS.length +
+          RELEASE6_TRIGGERS.length,
       );
       const admittedCatalog =
         "insert into public.capability_definitions (capability_code)";
@@ -3284,7 +3413,9 @@ async function opsMigrationChecks() {
           (c) =>
             !before.has(c) &&
             !PS_A6_CAPABILITIES.includes(c) &&
-            !APPEARANCE_CAPABILITIES.includes(c),
+            !APPEARANCE_CAPABILITIES.includes(c) &&
+            // DEV-001 release 6, pass 18c re-pin (asserted exactly below).
+            !RELEASE6_18C_CAPABILITIES.includes(c),
         ),
         [
           "manage_client_accounts",
@@ -3303,6 +3434,12 @@ async function opsMigrationChecks() {
       assert.deepEqual(
         catalog(PROD_DB).filter((c) => APPEARANCE_CAPABILITIES.includes(c)),
         [...APPEARANCE_CAPABILITIES],
+      );
+      // DEV-001 release 6, pass 18c re-pin: and exactly the one reset
+      // capability row // DEV-001
+      assert.deepEqual(
+        catalog(PROD_DB).filter((c) => RELEASE6_18C_CAPABILITIES.includes(c)),
+        [...RELEASE6_18C_CAPABILITIES],
       );
       assert.equal(
         sql("select count(*) from public.capability_grants;", PROD_DB),
@@ -3422,14 +3559,26 @@ async function opsMigrationChecks() {
           "true|search_path=pg_catalog, pg_temp|postgres",
           signature,
         );
+        // DEV-001 release 6, pass 18d re-pin: a body a later registered
+        // migration replaces is that migration's own body, byte for byte
+        // (client_intake_jurisdictions: 20261217020000, which offers only
+        // the jurisdictions open for booking), with the same privileges.
+        const replaced = D8_REPLACED_LATER[signature];
         assert.equal(
           sql(
             `select md5(prosrc) || '|' || coalesce(proacl::text, '') from pg_proc where oid = 'public.${signature}'::regprocedure;`,
           ),
-          sql(
-            `select md5(prosrc) || '|' || coalesce(proacl::text, '') from pg_proc where oid = 'public.${signature}'::regprocedure;`,
-            BASE_DB,
-          ),
+          replaced === undefined
+            ? sql(
+                `select md5(prosrc) || '|' || coalesce(proacl::text, '') from pg_proc where oid = 'public.${signature}'::regprocedure;`,
+                BASE_DB,
+              )
+            : `${createHash("md5")
+                .update(laterBodyOf(...replaced))
+                .digest("hex")}|${sql(
+                `select coalesce(proacl::text, '') from pg_proc where oid = 'public.${signature}'::regprocedure;`,
+                BASE_DB,
+              )}`,
           signature,
         );
       }
@@ -5564,7 +5713,7 @@ function prodPendingPayment(
     `begin;
      set local session_replication_role = replica;
      insert into public.client_profiles (id, user_id) values ('${ids.clientProfile}', '${client.user}');
-     insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${ids.attorneyProfile}', '${attorneyAccount.user}', 'approved', 'Synthetic Gate Attorney', 5);
+     insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${ids.attorneyProfile}', '${attorneyAccount.user}', 'approved', 'Synthetic Gate Attorney', 5); ${LIVE(attorneyAccount.user)}
      insert into public.intakes (id, client_id, state) values ('${ids.intake}', '${ids.clientProfile}', 'submitted');
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${ids.referral}', '${ids.intake}', '${ids.attorneyProfile}', '${jurisdiction}', 1, 'client_selected');
      insert into public.consultation_requests (id, intake_id, client_id, selected_attorney_id, referral_id, request_path, referral_policy_version_id, engagement_policy_version_id, requested_modality, requested_duration_minutes, state, response_deadline_at, accepted_at)
@@ -5808,7 +5957,7 @@ async function gateChecks() {
           `begin;
            set local session_replication_role = replica;
            insert into public.client_profiles (id, user_id) values ('${c.clientProfile}', '${client.user}');
-           insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${c.attorneyProfile}', '${attorneyAccount.user}', 'approved', 'Synthetic Prod Attorney', 5);
+           insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${c.attorneyProfile}', '${attorneyAccount.user}', 'approved', 'Synthetic Prod Attorney', 5); ${LIVE(attorneyAccount.user)}
            insert into public.intakes (id, client_id, state) values ('${c.intake}', '${c.clientProfile}', 'submitted');
            insert into public.policy_versions (id, policy_type_code, jurisdiction_id, version_label, parameters, status, effective_from, development_only) values ('${c.referralPolicy}', 'referral', '${jurisdiction.id}', 'synthetic-planted-referral-${c.referralPolicy.slice(0, 8)}', '{}'::jsonb, 'draft', now() - interval '1 day', false);
            insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${c.referral}', '${c.intake}', '${c.attorneyProfile}', '${jurisdiction.id}', 1, 'client_selected');

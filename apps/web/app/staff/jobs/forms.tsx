@@ -8,9 +8,9 @@
 // change, and audits it.
 
 import {
-  Button,
   Cluster,
   Stack,
+  SubmitButton,
 } from "../../../src/presentation/design-system.tsx";
 import {
   cancelOperationalJobAction,
@@ -28,9 +28,9 @@ export function RetryJobForm({ job }: { readonly job: string }) {
         <Outcome state={state} />
         <input type="hidden" name="job" value={job} />
         <Cluster>
-          <Button variant="secondary" type="submit" disabled={pending}>
+          <SubmitButton variant="secondary" disabled={pending}>
             Retry this job
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>
@@ -47,9 +47,9 @@ export function CancelJobForm({ job }: { readonly job: string }) {
         <Outcome state={state} />
         <input type="hidden" name="job" value={job} />
         <Cluster>
-          <Button variant="tertiary" type="submit" disabled={pending}>
+          <SubmitButton variant="tertiary" disabled={pending}>
             Cancel this job
-          </Button>
+          </SubmitButton>
         </Cluster>
       </Stack>
     </form>

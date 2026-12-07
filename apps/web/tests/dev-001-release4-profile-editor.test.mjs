@@ -16,6 +16,7 @@ import { pathToFileURL } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -24,6 +25,9 @@ const codeOf = (source) =>
 
 const directory = mkdtempSync(join(tmpdir(), "rosuno-dev-001-editor-"));
 after(() => rmSync(directory, { recursive: true, force: true }));
+// DEV-001 release 6 (pass 17a): the interface's first-party link, linked to
+// the stand-ins of next/link and next/navigation (./app-link-fixture.mjs).
+const appLink = writeAppLink(directory);
 const jsxRuntime = import.meta.resolve("react/jsx-runtime");
 const react = import.meta.resolve("react");
 const loaded = new Map();
@@ -56,6 +60,11 @@ async function load(path) {
         return `${keyword}"${react}"`;
       }
       const target = new URL(specifier, new URL(path, appRoot));
+      if (
+        target.href === new URL("src/presentation/app-link.tsx", appRoot).href
+      ) {
+        return `${keyword}"${appLink}"`;
+      }
       if (specifier.endsWith(".tsx")) {
         const relative = target.pathname.slice(appRoot.pathname.length);
         imports.push(relative);
@@ -77,70 +86,69 @@ async function load(path) {
 const ATTORNEY = "00000000-0000-4000-8000-000000000010";
 
 test("R4-PE1. the editor holds the form's own values and posts the same fields to the existing save action; the preview is the real directory card (the module the directory renders) and the profile page, updated from those values, with no booking link", () => {
-  const forms = codeOf(read("app/attorney/professional/forms.tsx"));
-  // DEV-001 release 5 (pass 16b) re-pin: the card's details type moved with
-  // the preview facts (src/presentation/preview-facts.ts).
+  // DEV-001 release 6 (pass 18a) re-pin, equally strict: the editor is the
+  // profile studio (About you and the Public profile).
+  const forms = codeOf(read("app/attorney/professional/profile-studio.tsx"));
   assert.ok(
     forms.includes(
       'import { AttorneyCard } from "../../../src/presentation/attorney-card.tsx";',
     ),
   );
+  assert.ok(
+    forms.includes(
+      'import { AttorneyProfile } from "../../../src/presentation/attorney-profile.tsx";',
+    ),
+  );
   for (const directoryPage of [
-    "app/find-an-attorney/page.tsx",
+    "app/(public)/find-an-attorney/page.tsx",
     "src/presentation/attorney-card.tsx",
   ]) {
     assert.ok(read(directoryPage).length > 0, directoryPage);
   }
   assert.match(
-    read("app/find-an-attorney/page.tsx"),
-    /from "\.\.\/\.\.\/src\/presentation\/attorney-card\.tsx"/,
+    read("app/(public)/find-an-attorney/page.tsx"),
+    /from "\.\.\/\.\.\/\.\.\/src\/presentation\/attorney-card\.tsx"/,
   );
   // The form's own values, live.
-  for (const field of ["displayName", "headline", "bio", "years"]) {
-    assert.ok(forms.includes(`useState(props.`), field);
-  }
-  assert.ok(
-    forms.includes(
-      "onChange={(event) => setDisplayName(event.currentTarget.value)}",
-    ),
-  );
-  assert.ok(
-    forms.includes(
-      "onChange={(event) => setHeadline(event.currentTarget.value)}",
-    ),
-  );
-  assert.ok(
-    forms.includes("onChange={(event) => setBio(event.currentTarget.value)}"),
-  );
-  // The same fields, to the same action.
-  assert.ok(
-    forms.includes(
-      "const [state, formAction, pending] = useForm(saveDetails);",
-    ),
-  );
-  for (const name of [
-    'name="display_name"',
-    'name="headline"',
-    'name="bio"',
-    'name="years_experience"',
+  for (const start of [
+    "useState(displayName)",
+    "useState(savedHeadline)",
+    "useState(savedBio)",
   ]) {
-    assert.ok(forms.includes(name), name);
+    assert.ok(forms.includes(start), start);
   }
-  assert.doesNotMatch(forms, /export function DetailsForm\b/);
+  for (const change of [
+    "onChange={(event) => setName(event.currentTarget.value)}",
+    "onChange={(event) => setHeadline(event.currentTarget.value)}",
+    "onChange={(event) => setBio(event.currentTarget.value)}",
+  ]) {
+    assert.ok(forms.includes(change), change);
+  }
+  // The same fields, to the same action: the name only where it is the
+  // attorney's to change here; years in practice never from the studio.
+  assert.ok(
+    forms.includes(
+      "const result = await saveDetails(INITIAL_PROFESSIONAL_STATE, form);",
+    ),
+  );
+  assert.ok(
+    forms.includes('if (nameEditable) {\n          form.set("display_name", name);'),
+  );
+  assert.ok(forms.includes('form.set("headline", headline);'));
+  assert.ok(forms.includes('form.set("bio", bio);'));
+  assert.doesNotMatch(forms, /years_experience/);
   // The card: the values being typed, the page's facts, no booking link.
-  assert.ok(forms.includes("displayName: name,"));
+  assert.ok(forms.includes("displayName: shownName,"));
   assert.ok(forms.includes("headline: trimmed(headline),"));
-  assert.ok(forms.includes("yearsExperience: yearsShown,"));
-  assert.ok(forms.includes("talkNowHref={null}"));
-  assert.ok(forms.includes("scheduleHref={null}"));
-  assert.doesNotMatch(forms, /style=\{|dangerouslySetInnerHTML/);
+  assert.ok(forms.includes("yearsExperience: years,"));
+  assert.ok(forms.includes("interactive={false}"));
+  assert.doesNotMatch(forms, /talkNowHref|scheduleHref|selectionPath/);
+  assert.doesNotMatch(forms, /style=\{|dangerouslySetInnerHTML|<img\b|createObjectURL|data:image/);
+  // No internal address and no fake browser bar.
+  assert.doesNotMatch(forms, /w-purl|rosuno\.com\/attorneys/);
 });
 
 test("R4-PE2. the preview's other facts come only from the page's public reads: the public profile read where the profile is listed (else approved practice areas only, no availability and no offers) and the published photo only (never one waiting for review); both the application's About you step and the Public profile use the editor", () => {
-  // DEV-001 release 5 (pass 16b) re-pin: the facts are built in the shared
-  // module (src/presentation/preview-facts.ts); the Public profile hands it
-  // the listed preview, and the applicant workspace's "Prepare your
-  // profile" (which replaced the application's About you step) none.
   const facts = codeOf(read("src/presentation/preview-facts.ts"));
   assert.ok(
     facts.includes(
@@ -157,19 +165,23 @@ test("R4-PE2. the preview's other facts come only from the page's public reads: 
     ),
   );
   assert.ok(facts.includes("photoUrl: listed?.photoUrl ?? published,"));
+  // DEV-001 release 6 (pass 18a) re-pin: the Public profile hands the studio
+  // the listed preview; the application's About you section (back in the
+  // application) none, with the areas being applied for. The attorney's own
+  // photo waiting for review is shown to the attorney alone (the photo
+  // route answers the owner's private copy), as the photo panel did.
   const page = codeOf(read("app/attorney/professional/page.tsx"));
-  const workspace = codeOf(read("app/attorney/application/page.tsx"));
-  assert.ok(
-    workspace.includes(
-      'facts={previewFactsOf(\n            ready,\n            areas,\n            photo ?? { status: "unavailable" },\n            null,\n          )}',
-    ),
-  );
   assert.ok(
     page.includes("facts={previewFactsOf(view, areas, photo, preview)}"),
   );
-  assert.equal(page.match(/<ProfileEditor\b/g).length, 1);
-  assert.equal(workspace.match(/<ProfileEditor\b/g).length, 1);
-  for (const source of [page, workspace]) {
+  assert.ok(page.includes("...previewFactsOf(view, areas, photo, null),"));
+  assert.equal(page.match(/<ProfileStudio\b/g).length, 2);
+  assert.equal(page.match(/<ProfileEditor\b/g), null);
+  const studio = codeOf(read("app/attorney/professional/profile-studio.tsx"));
+  assert.ok(
+    studio.includes("const ownPhoto = ready?.photo?.path ?? facts.photoUrl;"),
+  );
+  for (const source of [page, studio]) {
     assert.doesNotMatch(source, /<DetailsForm\b/);
     assert.doesNotMatch(source, /style=\{|dangerouslySetInnerHTML/);
   }

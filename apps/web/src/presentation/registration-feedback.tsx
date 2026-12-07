@@ -25,7 +25,13 @@ import {
   selectionContinuationOf,
   signInPathWith,
 } from "../application/sign-in-continuation.ts";
-import { Button, Icon, TextField, TextLink } from "./design-system.tsx";
+import {
+  Button,
+  Icon,
+  SubmitButton,
+  TextField,
+  TextLink,
+} from "./design-system.tsx";
 
 // How long the browser waits before offering another request.
 export const RESEND_COOLDOWN_SECONDS = 60;
@@ -103,15 +109,14 @@ export function ResendConfirmation({
         <input type="hidden" name="email" value={email} />
       )}
       <div className="row rz-resend__row">
-        <Button
+        <SubmitButton
           variant="secondary"
-          type="submit"
           disabled={pending || wait > 0}
           aria-busy={pending ? true : undefined}
           aria-describedby={wait > 0 ? `${id}-wait` : undefined}
         >
           Resend confirmation email
-        </Button>
+        </SubmitButton>
         {wait > 0 ? (
           <span className="xs subtle" id={`${id}-wait`}>
             {`You can ask for another email in ${wait} ${wait === 1 ? "second" : "seconds"}.`}
@@ -175,6 +180,10 @@ export function RegistrationSent({
   readonly resend: ResendAction;
   readonly onUseDifferentEmail: () => void;
 }) {
+  // DEV-001 release 6 (pass 17a): the way back to the request stays a plain
+  // anchor, a full navigation on purpose: the account was confirmed in
+  // another tab, so every session-aware frame of the next page is drawn
+  // afresh.
   const resume = attorney ? null : selectionContinuationOf(continuation);
   return (
     <div className="rz-auth-sent">

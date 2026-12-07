@@ -58,6 +58,7 @@ import {
   DialogBody,
   DialogDismissal,
   Stack,
+  SubmitButton,
   Text,
   TextAreaField,
 } from "../../../src/presentation/design-system.tsx";
@@ -906,13 +907,9 @@ export function IntakeBuilder({
                   </Stack>
                 </DialogBody>
                 <DialogActions>
-                  <Button
-                    variant="primary"
-                    type="submit"
-                    disabled={pending || !ready}
-                  >
+                  <SubmitButton variant="primary" disabled={pending || !ready}>
                     {`Publish version ${key}`}
-                  </Button>
+                  </SubmitButton>
                 </DialogActions>
                 <DialogDismissal>
                   <Button

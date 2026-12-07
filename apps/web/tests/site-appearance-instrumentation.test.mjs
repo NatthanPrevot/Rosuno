@@ -18,6 +18,10 @@
 //   booking panel, the Talk Now block, placeholders, and every protected
 //   file; the hero, the available-now and legal-issue sections are always
 //   rendered, whatever a stored configuration says.
+//
+// DEV-001 release 6 (pass 17b2) re-pin: the public pages moved into the
+// app/(public) route group (their addresses unchanged); every page path
+// pinned here names its file there, exactly as before.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -248,7 +252,7 @@ test("SI-3 the eighteen Home slots: defaults are exactly the design's text, each
     ),
     SLOT_DEFAULTS,
   );
-  const page = codeOf(read("app/page.tsx"));
+  const page = codeOf(read("app/(public)/page.tsx"));
   for (const slot of APPEARANCE_REGISTRY.slots) {
     assert.equal(slot.page, "public.home", slot.id);
     assert.ok(appearanceTextAllowed(slot.defaultText), slot.id);
@@ -280,7 +284,7 @@ test("SI-3 the eighteen Home slots: defaults are exactly the design's text, each
   // Slots render only on Home: no other source uses the slot component.
   assert.deepEqual(
     sources.filter((file) => /<SlotText\b/.test(codeOf(read(file)))),
-    ["app/page.tsx"],
+    ["app/(public)/page.tsx"],
   );
   // The slot component renders text nodes and its own <br /> only.
   const slot = codeOf(read("src/presentation/appearance/slot.tsx"));
@@ -306,7 +310,7 @@ test("SI-4 regulated and protected text is never a slot, and only Home has slots
     APPEARANCE_REGISTRY.sectionGroups.map((group) => group.id),
     ["home.sections"],
   );
-  const page = read("app/page.tsx");
+  const page = read("app/(public)/page.tsx");
   // Process statements, status names, the neutral-order statement, the
   // legal examples note and the hero status claim stay fixed text.
   for (const fixed of [
@@ -328,12 +332,12 @@ test("SI-4 regulated and protected text is never a slot, and only Home has slots
   for (const file of [
     "src/application/public-content.ts",
     "src/presentation/public-site.tsx",
-    "app/how-it-works/page.tsx",
-    "app/about/page.tsx",
-    "app/contact/page.tsx",
-    "app/terms/page.tsx",
-    "app/disclosures/page.tsx",
-    "app/for-attorneys/page.tsx",
+    "app/(public)/how-it-works/page.tsx",
+    "app/(public)/about/page.tsx",
+    "app/(public)/contact/page.tsx",
+    "app/(public)/terms/page.tsx",
+    "app/(public)/disclosures/page.tsx",
+    "app/(public)/for-attorneys/page.tsx",
   ]) {
     assert.doesNotMatch(read(file), /data-rz-slot|data-rz-section|SlotText/);
   }
@@ -410,7 +414,7 @@ test("SI-5 the Home section group: the hero fixed first, only the two-ways, how-
   );
   // Home renders exactly the group's sections, in the resolved order, each
   // section's root carrying its own id.
-  const page = codeOf(read("app/page.tsx"));
+  const page = codeOf(read("app/(public)/page.tsx"));
   assert.match(
     page,
     /\{sectionOrderOf\(configuration, HOME_SECTIONS\)\.map\(\(id\) => sections\[id\]\)\}/,
@@ -524,8 +528,9 @@ test("SI-6 no stylesheet selects a data-rz attribute; the three hook tokens are 
     // DEV-001 release 5 (pass 16b): a finished application section that is
     // open keeps its tick visible on the ink circle.
     "app/styles/product-attorney.css | .rz .vstep.done.cur .sn | color: var(--rz-on-ink, #fff)",
-    "app/styles/product-client.css | .rz .rz-slotcal .cal .d.av:has(input:checked) | color: var(--rz-on-ink, #fff)",
-    "app/styles/product-client.css | .rz .rz-slotcal .slot:has(input:checked) | color: var(--rz-on-ink, #fff)",
+    // DEV-001 release 6 (pass 17b) re-pin: the slot calendar's two label
+    // copies of the reference's .sel / .on states are gone (the booking
+    // panel draws the reference's own state classes, theme.css).
     "app/styles/product-staff.css | .W.st button.btn-ink | color: var(--rz-on-ink, #fff)",
     "app/styles/site.css | .rz .rz-ink | color: var(--rz-on-ink, #fff)",
     "app/styles/staff.css | .W.st .st-nav .w-ni.on | color: var(--rz-on-ink, #fff)",
@@ -808,7 +813,9 @@ test("SI-8 protected items carry no data-rz: forms and controls, the booking pan
   const protectedFiles = [
     "app/home-finder.tsx",
     ...sources.filter((file) =>
-      /^app\/(?:sign-in|sign-up|forgot-password|reset-password|auth|account|client|attorney|staff|find-an-attorney\/select|api)\//.test(
+      // DEV-001 release 6 (pass 17b2) re-pin: the selection page lives in the
+      // app/(public) route group.
+      /^app\/(?:sign-in|sign-up|forgot-password|reset-password|auth|account|client|attorney|staff|\(public\)\/find-an-attorney\/select|api)\//.test(
         file,
       ),
     ),

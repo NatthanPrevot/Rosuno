@@ -17,6 +17,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 
 import { PUBLIC_CONTENT_TOPICS } from "../src/application/public-content.ts";
+import { writeAppLink } from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -50,10 +51,15 @@ writeFileSync(
   "export function notFound() { throw new Error('NOT_FOUND'); }\n",
 );
 
+// DEV-001 release 6 (pass 17a): the first-party link, linked as written.
+const appLink = writeAppLink(directory);
 const relink = (code) =>
   code.replace(/(\bfrom\s+|\bimport\s+)"([^"]+)"/g, (_m, keyword, s) => {
     if (s === "react/jsx-runtime") {
       return `${keyword}"${jsxRuntime}"`;
+    }
+    if (s === "./app-link.tsx") {
+      return `${keyword}"${appLink}"`;
     }
     if (s === "react") {
       return `${keyword}"${react}"`;
@@ -73,6 +79,14 @@ const relink = (code) =>
     if (s.endsWith("public-content.ts")) {
       return `${keyword}"${content}"`;
     }
+    // DEV-001 release 6 (pass 17b2): the approved pages' copy and its
+    // questions and answers.
+    if (s.endsWith("public-pages.tsx")) {
+      return `${keyword}"${local("public-pages.mjs")}"`;
+    }
+    if (s === "./faq-list.tsx") {
+      return `${keyword}"${local("faq-list.mjs")}"`;
+    }
     throw new Error(`unexpected import ${s}`);
   });
 
@@ -80,6 +94,8 @@ for (const [name, path] of [
   ["design-system.mjs", "src/presentation/design-system.tsx"],
   ["site-chrome.mjs", "src/presentation/site-chrome.tsx"],
   ["public-site.mjs", "src/presentation/public-site.tsx"],
+  ["faq-list.mjs", "src/presentation/faq-list.tsx"],
+  ["public-pages.mjs", "src/presentation/public-pages.tsx"],
 ]) {
   writeFileSync(join(directory, name), relink(transpile(read(path), path)));
 }
@@ -190,33 +206,15 @@ test("S5-P0. the site chrome holds only fixed first-party links, labels and the 
 
 const SIDE_TEXT = `Rosuno ${NAVIGATION_TEXT}`;
 
-// DEV-001 registration and routing: the For attorneys page also offers the
-// design's two entry points (fixed first-party links, navigation and no
-// content claim): the attorney registration entry and sign-in.
-const CONTENT_ACTIONS = Object.freeze({
-  "For attorneys": {
-    // DEV-001 release 5 (pass 16e; hosted E2E O1) re-pin.
-    text: "Apply to join Sign in ",
-    hrefs: ["/sign-up?path=attorney", "/sign-in"],
-  },
-});
-
 function assertContentPage(page, title, label) {
-  const actions = CONTENT_ACTIONS[title] ?? { text: "", hrefs: [] };
   assert.equal(
     page.text,
-    `${CHROME_HEADER_TEXT} ${SIDE_TEXT} Rosuno ${title} ${title} information is not yet available. ${actions.text}Return to the home page ${CHROME_FOOTER_TEXT}`,
+    `${CHROME_HEADER_TEXT} ${SIDE_TEXT} Rosuno ${title} ${title} information is not yet available. Return to the home page ${CHROME_FOOTER_TEXT}`,
     label,
   );
   assert.deepEqual(
     page.hrefs,
-    [
-      ...CHROME_HEADER_HREFS,
-      ...NAVIGATION_HREFS,
-      ...actions.hrefs,
-      "/",
-      ...CHROME_FOOTER_HREFS,
-    ],
+    [...CHROME_HEADER_HREFS, ...NAVIGATION_HREFS, "/", ...CHROME_FOOTER_HREFS],
     label,
   );
   assert.deepEqual(page.metadata, { title }, label);
@@ -233,17 +231,190 @@ function assertContentPage(page, title, label) {
   );
 }
 
-test("S5-P1. every public content page renders only the site chrome, the site-pages list, its title, the fixed statement that its information is not yet available, and the way home", async () => {
+// DEV-001 release 6 (pass 17b2) re-pin, decision register row 37 (the
+// owner's words: "Adopt the established UI/UX reference marketing copy
+// wherever it is accurate, consistent with Rosuno's positioning and supported
+// by actual functionality. Improve wording where justified."): How it works,
+// For attorneys, About, Help and Contact now render that approved copy
+// (src/presentation/public-pages.tsx) in place of the fail-closed statement
+// MVP-001 Packet rule 11 required until the content was approved. Each is
+// held to the content rules of that approval, as strictly as the statement
+// was: the site chrome around it unchanged; its heading, its links and its
+// counsel's placeholders exactly these; no sample figure (no digit but the
+// steps' own numbers), sample name, rating, review, price, testimonial or
+// partner; none of the unsupported claims below; and no legal, regulatory,
+// policy or contact statement, the design's placeholder marking every place
+// where the counsel's text is still to come. The pages whose text is the
+// counsel's to write (Privacy, Terms, Disclosures) stay fail-closed, pinned
+// exactly as before.
+const SAMPLE_CONTENT =
+  /\d|\$|★|sample|illustrative|for example|testimonial|\b(?:client|customer|user|verified) reviews?\b|\breviews? (?:from|by)\b|rating|partner|as seen|trusted by|thousands|clients served/i;
+const UNSUPPORTED_CLAIMS =
+  /\bbest\b|top[- ]rated|leading|#1|number one|guarantee|vetted|award|\bfree\b|secure|encrypt|confidential|privileged|attorney-client|24\/7|always available|certified|specialist|expert|money back|refund|instant(?:ly)? (?:match|connect)|recommend|perfect|right lawyer/i;
+const LEGAL_STATEMENTS =
+  /we collect|personal data|cookie|consent|retain|liab|warrant|disclaim|complain|contact us|@|phone number|call us|email|regulated|legal advice|legal services|law firm|terms of (?:use|service)|privacy|policy|binding|enforceable|jurisdiction disclosures/i;
+const PLACEHOLDER = /^\[[a-z ]+ — counsel’s text\]$/;
+
+const APPROVED = Object.freeze({
+  "how-it-works": {
+    title: "How Rosuno works",
+    heading: "From a question to a conversation with an attorney.",
+    article: true,
+    hrefs: ["/find-an-attorney", "/find-an-attorney/help"],
+    placeholders: ["[fee and payment timing — counsel’s text]"],
+  },
+  "for-attorneys": {
+    title: "For attorneys",
+    heading: "Consultations, on your terms.",
+    article: false,
+    hrefs: [
+      "/sign-up?path=attorney",
+      "/sign-in",
+      "/sign-in",
+      "/sign-up?path=attorney",
+    ],
+    placeholders: [],
+  },
+  about: {
+    title: "About",
+    heading: "Making it easier to talk to a lawyer.",
+    article: true,
+    hrefs: [],
+    placeholders: ["[platform description — counsel’s text]"],
+  },
+  help: {
+    title: "Help",
+    heading: "How can we help?",
+    article: true,
+    hrefs: [],
+    placeholders: [],
+  },
+  contact: {
+    title: "Contact",
+    heading: "Get in touch",
+    article: true,
+    hrefs: ["/client/complaints", "/find-an-attorney", "/help"],
+    placeholders: ["[support contact details — counsel’s text]"],
+  },
+});
+
+const textOf = (html) =>
+  html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+
+function assertApprovedPage(page, rules, label) {
+  // The site chrome around the page is the fixed one.
+  assert.ok(page.text.startsWith(`${CHROME_HEADER_TEXT} `), label);
+  assert.ok(page.text.endsWith(` ${CHROME_FOOTER_TEXT}`), label);
+  const headerEnd = page.html.indexOf("</header>") + "</header>".length;
+  const footerStart = page.html.lastIndexOf("<footer");
+  let own = page.html.slice(headerEnd, footerStart);
+  if (rules.article) {
+    // The site-pages list beside the article, its page marked once.
+    assert.match(own, /<nav [^>]*aria-label="Site pages">/, label);
+    assert.equal(own.match(/aria-current="page"/g)?.length, 1, label);
+    assert.ok(textOf(own).startsWith(SIDE_TEXT), label);
+    own = own.slice(own.indexOf("<article"));
+  } else {
+    assert.doesNotMatch(own, /aria-label="Site pages"/, label);
+  }
+  const heading = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(own);
+  assert.equal(textOf(heading?.[1] ?? ""), rules.heading, label);
+  assert.equal(own.match(/<h1\b/g)?.length, 1, label);
+  assert.deepEqual(
+    [...own.matchAll(/href="([^"]*)"/g)].map((m) => m[1]),
+    rules.hrefs,
+    label,
+  );
+  const placeholders = [
+    ...own.matchAll(/<span class="ph">([^<]*)<\/span>/g),
+  ].map((m) => m[1]);
+  assert.deepEqual(placeholders, rules.placeholders, label);
+  for (const placeholder of placeholders) {
+    assert.match(placeholder, PLACEHOLDER, label);
+  }
+  // The steps' own numbers are the only figures.
+  const words = textOf(
+    own
+      .replace(/<span class="ph">[^<]*<\/span>/g, " ")
+      .replace(/<span class="num rz-pp-num[^"]*" aria-hidden="true">[1-5]<\/span>/g, " "),
+  );
+  assert.doesNotMatch(words, SAMPLE_CONTENT, `${label}: ${words.match(SAMPLE_CONTENT)?.[0]}`);
+  assert.doesNotMatch(words, UNSUPPORTED_CLAIMS, `${label}: ${words.match(UNSUPPORTED_CLAIMS)?.[0]}`);
+  assert.doesNotMatch(words, LEGAL_STATEMENTS, `${label}: ${words.match(LEGAL_STATEMENTS)?.[0]}`);
+  assert.doesNotMatch(page.html, /\sstyle=|<img\b(?![^>]*src="\/images\/illustrations\/)/, label);
+  assert.deepEqual(page.metadata, { title: rules.title }, label);
+}
+
+test("S5-P1. the counsel's public pages render only the site chrome, the site-pages list, their title, the fixed statement that their information is not yet available, and the way home; the approved pages (decision register row 37) render their approved copy under the approval's content rules", async () => {
   for (const [topic, title] of Object.entries(PUBLIC_CONTENT_TOPICS)) {
-    assertContentPage(await render(`app/${topic}/page.tsx`), title, topic);
+    assertContentPage(
+      await render(`app/(public)/${topic}/page.tsx`),
+      title,
+      topic,
+    );
+  }
+  for (const [topic, rules] of Object.entries(APPROVED)) {
+    assertApprovedPage(
+      await render(`app/(public)/${topic}/page.tsx`),
+      rules,
+      topic,
+    );
+  }
+  // The questions and answers behind the accordions (one shown open at a
+  // time) are held to the same rules, and an answer the counsel still has to
+  // write names its topic for the design's placeholder.
+  const pages = await import(local("public-pages.mjs"));
+  const entries = [
+    ...pages.HELP_TOPICS,
+    ...pages.ATTORNEY_FAQ,
+    // And the Home page's closing questions.
+    ...pages.HOME_FAQ,
+  ];
+  assert.deepEqual(
+    entries.filter((e) => e.counsel !== undefined).map((e) => e.counsel),
+    ["payment timing", "platform fees", "payment timing and payouts"],
+  );
+  for (const entry of entries) {
+    const words = `${entry.question} ${entry.answer}`;
+    for (const rule of [SAMPLE_CONTENT, UNSUPPORTED_CLAIMS, LEGAL_STATEMENTS]) {
+      assert.doesNotMatch(words, rule, words);
+    }
+    if (entry.counsel !== undefined) {
+      assert.match(`[${entry.counsel} — counsel’s text]`, PLACEHOLDER);
+    }
+  }
+  assert.deepEqual(
+    pages.HELP_TOPICS.map((e) => e.category),
+    ["Requests", "Requests", "Consultations", "Payments", "Account"],
+  );
+  for (const list of [
+    pages.HOW_STEPS,
+    pages.ABOUT_PRINCIPLES,
+    pages.ATTORNEY_TOOLS,
+    pages.JOIN_STEPS,
+  ]) {
+    for (const item of list) {
+      const words = `${item.title} ${item.text}`;
+      for (const rule of [SAMPLE_CONTENT, UNSUPPORTED_CLAIMS, LEGAL_STATEMENTS]) {
+        assert.doesNotMatch(words, rule, words);
+      }
+    }
+  }
+  for (const item of [...pages.YOU_SET, ...pages.ROSUNO_MANAGES]) {
+    for (const rule of [SAMPLE_CONTENT, UNSUPPORTED_CLAIMS, LEGAL_STATEMENTS]) {
+      assert.doesNotMatch(item, rule, item);
+    }
   }
 });
 
-test("S5-P2. the privacy and help pages say the same fixed statement in the same frame", async () => {
-  for (const [path, title] of [
-    ["app/privacy/page.tsx", "Privacy"],
-    ["app/help/page.tsx", "Help"],
-  ]) {
-    assertContentPage(await render(path), title, path);
-  }
+test("S5-P2. the privacy page says the same fixed statement in the same frame (DEV-001 release 6, pass 17b2 re-pin: the Help page draws its approved copy, pinned in S5-P1)", async () => {
+  assertContentPage(
+    await render("app/(public)/privacy/page.tsx"),
+    "Privacy",
+    "app/(public)/privacy/page.tsx",
+  );
 });

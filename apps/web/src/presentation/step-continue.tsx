@@ -16,6 +16,7 @@
 
 import { useState, type MouseEvent } from "react";
 
+import { AppLink } from "./app-link.tsx";
 import { Alert, ButtonLink } from "./design-system.tsx";
 
 // Whether one form holds changes that are not saved: its own data-unsaved
@@ -92,9 +93,9 @@ export function GuardedContinue({
         <Alert tone="warning" title="Changes not saved yet" role="alert">
           Some changes on this step aren&apos;t saved yet. Save them with their
           own button first, or continue without them.{" "}
-          <a className="link" href={href}>
+          <AppLink className="link" href={href}>
             Continue without saving
-          </a>
+          </AppLink>
         </Alert>
       ) : null}
       <ButtonLink
