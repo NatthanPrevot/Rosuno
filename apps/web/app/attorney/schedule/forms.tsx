@@ -37,6 +37,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useTransition,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -76,6 +77,7 @@ import {
   replaceWeeklyRule,
   setHoursOnDate,
   setInstantMode,
+  setPreferredZone,
   turnOffWeekday,
 } from "./actions.ts";
 
@@ -101,6 +103,9 @@ const DONE: ReadonlySet<ScheduleOutcome> = new Set([
   "date_hours_set",
   "time_off_added",
   "zone_changed",
+  // DEV-001 release 6 staging fixes (F6): "Recorded".
+  "zone_preference_saved",
+  "zone_preference_unchanged",
 ]);
 
 function isDone(state: ScheduleActionState): boolean {
@@ -194,6 +199,9 @@ type ZoneContextValue = {
   readonly zone: string;
   // The zone the attorney's hours are kept in, or null without hours.
   readonly kept: string | null;
+  // DEV-001 release 6 staging fixes (F6): the attorney's preferred time
+  // zone, or null when none is recorded.
+  readonly preferred: string | null;
   readonly zones: readonly string[];
   readonly choose: (zone: string) => void;
 };
@@ -201,6 +209,7 @@ type ZoneContextValue = {
 const ZoneContext = createContext<ZoneContextValue>({
   zone: "UTC",
   kept: null,
+  preferred: null,
   zones: ["UTC"],
   choose: () => undefined,
 });
@@ -210,20 +219,23 @@ export function useZone(): ZoneContextValue {
 }
 
 // The page's one time zone: the zone the attorney's hours are kept in, or,
-// before the attorney has hours, the browser's own zone when it is one the
-// server accepts (display only; the server checks the submitted zone).
+// before the attorney has hours, the attorney's preferred time zone, else the
+// browser's own zone when it is one the server accepts (display only; the
+// server checks the submitted zone).
 export function ZoneProvider({
   kept,
+  preferred = null,
   zones,
   children,
 }: {
   readonly kept: string | null;
+  readonly preferred?: string | null;
   readonly zones: readonly string[];
   readonly children: ReactNode;
 }) {
   const [chosen, setChosen] = useState<string | null>(null);
   useEffect(() => {
-    if (kept !== null) {
+    if (kept !== null || preferred !== null) {
       setChosen(null);
       return;
     }
@@ -235,15 +247,16 @@ export function ZoneProvider({
     } catch {
       // UTC stays.
     }
-  }, [kept, zones]);
+  }, [kept, preferred, zones]);
   const value = useMemo(
     () => ({
-      zone: kept ?? chosen ?? "UTC",
+      zone: kept ?? chosen ?? preferred ?? "UTC",
       kept,
+      preferred,
       zones,
       choose: (zone: string) => setChosen(zone),
     }),
-    [kept, chosen, zones],
+    [kept, preferred, chosen, zones],
   );
   return <ZoneContext.Provider value={value}>{children}</ZoneContext.Provider>;
 }
@@ -276,8 +289,15 @@ const SHOWN_CHOICES = 40;
 // York · GMT-5"). Before the attorney has hours a choice only changes the
 // zone the forms send; once hours exist, a different zone is confirmed and
 // then moves every hour still ahead to it (the same local times).
+// DEV-001 release 6 staging fixes (F6): a choice is recorded as the
+// attorney's preferred time zone (Rosuno shows their times in it) and moves
+// nothing by itself; when the hours are kept in another zone the page says
+// so and offers to move them (the same move, after the same confirmation).
 export function ZonePicker() {
-  const { zone, kept, zones, choose } = useZone();
+  const { zone, kept, preferred, zones, choose } = useZone();
+  const [savedState, saveAction] = useForm(setPreferredZone);
+  const [, startSaving] = useTransition();
+  const shown = preferred ?? zone;
   const id = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -314,6 +334,11 @@ export function ZonePicker() {
   const pick = (name: string) => {
     setOpen(false);
     setQuery("");
+    if (name !== preferred) {
+      const form = new FormData();
+      form.set("timezone", name);
+      startSaving(() => saveAction(form));
+    }
     if (kept !== null && name !== kept) {
       setMoving(name);
     } else {
@@ -321,6 +346,8 @@ export function ZonePicker() {
       choose(name);
     }
   };
+  // The hours are kept in another zone than the preferred one.
+  const apart = kept !== null && preferred !== null && preferred !== kept;
   const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "ArrowDown") {
       event.preventDefault();
@@ -358,7 +385,7 @@ export function ZonePicker() {
           }}
         >
           <span id={`${id}-value`} suppressHydrationWarning>
-            {zoneLabelOf(zone, now)}
+            {zoneLabelOf(shown, now)}
           </span>
           <svg
             width="12"
@@ -405,7 +432,7 @@ export function ZonePicker() {
                   key={choice.zone}
                   id={`${id}-o${index}`}
                   role="option"
-                  aria-selected={choice.zone === zone}
+                  aria-selected={choice.zone === shown}
                   className={
                     index === active ? "aw-zone-opt on" : "aw-zone-opt"
                   }
@@ -420,6 +447,18 @@ export function ZonePicker() {
           </ul>
         </div>
       ) : null}
+      {apart && moving === null ? (
+        <p className="xs muted" role="note">
+          {`Your hours are kept in ${zoneLabelOf(kept as string, now)}, not your time zone. `}
+          <button
+            type="button"
+            className="btn btn-quiet btn-sm"
+            onClick={() => setMoving(preferred)}
+          >
+            {`Move my hours to ${zoneLabelOf(preferred as string, now)}`}
+          </button>
+        </p>
+      ) : null}
       {moving === null ? null : (
         <form
           className="aw-zone-move"
@@ -428,7 +467,7 @@ export function ZonePicker() {
         >
           <input type="hidden" name="timezone" value={moving} />
           <p className="sm">
-            {`Move your hours to ${zoneLabelOf(moving, now)}? They keep their times: 9 AM stays 9 AM in the new time zone. Time off and bookings don’t move.`}
+            {`Your hours are kept in ${kept === null ? "another time zone" : zoneLabelOf(kept, now)} and don’t move on their own. Move them to ${zoneLabelOf(moving, now)}? They keep their times: 9 AM stays 9 AM in the new time zone. Time off and bookings don’t move.`}
           </p>
           <div className="row aw-zone-acts">
             <button
@@ -444,6 +483,7 @@ export function ZonePicker() {
           </div>
         </form>
       )}
+      <Notice state={savedState} />
       <Notice state={state} />
     </div>
   );

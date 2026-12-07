@@ -44,6 +44,7 @@ import {
   addDays,
   isoWeekdayOf,
   knownTimeZones,
+  localToday,
   resolveAttorneySchedule,
   resolveScheduleCalendar,
   type CalendarEntry,
@@ -730,11 +731,14 @@ export default async function AttorneySchedulePage({
     );
   }
   const section = sectionOf(oneValue(asked.section));
-  const zone = view.displayZone;
-  const kept = view.rules.length > 0 ? zone : null;
+  // DEV-001 release 6 staging fixes (F6): the page edits hours in the zone
+  // they are kept in (the latest rule's own zone); without hours, in the
+  // attorney's preferred time zone (else the browser's, chosen in the page).
+  const kept = view.ruleZone;
+  const zone = kept ?? view.displayZone;
   const zones = knownTimeZones();
-  // Today in the attorney's time zone (the server's own clock reading).
-  const today = view.localToday;
+  // Today in the page's time zone (the server's own clock reading).
+  const today = localToday(view.now, zone);
   const thisMonth = monthOf(today);
   const lastMonth = shiftMonth(thisMonth, MONTHS_AHEAD);
   const askedDate = oneValue(asked.date);
@@ -827,7 +831,7 @@ export default async function AttorneySchedulePage({
   const previousDate = selected > today ? addDays(selected, -1) : null;
   const nextDate = addDays(selected, 1);
   return (
-    <ZoneProvider kept={kept} zones={zones}>
+    <ZoneProvider kept={kept} preferred={view.preferredZone} zones={zones}>
       <AttorneyWorkspace
         section="availability"
         titleId="attorney-schedule-title"

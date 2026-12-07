@@ -35,7 +35,6 @@ import {
 import {
   COMPLAINT_NOTE,
   COMPLAINT_STATE_LABELS,
-  utcText,
 } from "../../../src/presentation/completion-labels.ts";
 import {
   ATTORNEY_STATE_LABELS,
@@ -135,11 +134,10 @@ export default async function AttorneyComplaintsPage({
     list.status === "ready"
       ? list.entries.map((entry) => ({
           id: entry.id,
-          label: `${modalityText(entry.modality)}, ${ATTORNEY_STATE_LABELS[entry.state].label}${
-            entry.bookingStart === null
-              ? ""
-              : `, ${utcText(entry.bookingStart)}`
-          }`,
+          label: `${modalityText(entry.modality)}, ${ATTORNEY_STATE_LABELS[entry.state].label}`,
+          // DEV-001 release 6 staging fixes (F6): the booked start in the
+          // viewer's own zone (the form names it), no longer in UTC.
+          at: entry.bookingStart,
         }))
       : [];
   const selected =

@@ -47,9 +47,12 @@ export const INTERVAL_MS = 30000;
 // attorney to sign in again.
 // DEV-001 pass 5: after Instant mode lapsed without the attorney turning it
 // off (lapsed), the line says why and asks to turn it on again.
+// DEV-001 release 6 staging fixes (F6): the time in the attorney's preferred
+// time zone when one is given, else the browser's own.
 export function describeHeartbeat(
   state: HeartbeatState | null,
   lapsed = false,
+  timeZone?: string,
 ): { readonly text: string; readonly signIn: boolean } | null {
   if (state === null) {
     return null;
@@ -68,6 +71,7 @@ export function describeHeartbeat(
         text: `On until ${zonedText(
           state.instant.expiresAt ?? "",
           "time",
+          timeZone,
         )} · renews while a signed-in Rosuno workspace stays connected.`,
         signIn: false,
       };

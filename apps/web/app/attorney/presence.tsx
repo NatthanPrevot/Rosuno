@@ -55,7 +55,10 @@ import { INITIAL_SCHEDULE_STATE } from "../../src/application/attorney-schedule.
 import { AppLink } from "../../src/presentation/app-link.tsx";
 import { decisionMessage } from "../../src/presentation/attorney-request-labels.ts";
 import { remainingText, useNow } from "../../src/presentation/countdown.tsx";
-import { LocalTime } from "../../src/presentation/local-time.tsx";
+import {
+  LocalTime,
+  useViewerZone,
+} from "../../src/presentation/local-time.tsx";
 import {
   durationText,
   modalityText,
@@ -715,6 +718,9 @@ export function AttorneyPresence() {
     missed: boolean;
   }>({ on: false, expiresAt: null, missed: false });
   const toggling = useRef<"no" | "sent" | "settling">("no");
+  // DEV-001 release 6 staging fixes (F6): the background alert names the
+  // deadline in the attorney's preferred time zone.
+  const viewerZone = useViewerZone();
   useEffect(() => {
     if (!ready) {
       return;
@@ -727,7 +733,7 @@ export function AttorneyPresence() {
           Date.parse(a.decideBy ?? a.createdAt) -
           Date.parse(b.decideBy ?? b.createdAt),
       )[0];
-      alertTalkNow(first, (path) => router.push(path));
+      alertTalkNow(first, (path) => router.push(path), viewerZone);
       setAlerting(first.id);
     } else if (
       alerting !== null &&
@@ -737,7 +743,7 @@ export function AttorneyPresence() {
       restoreTitle();
       setAlerting(null);
     }
-  }, [ready, incoming, seen, alerting, router]);
+  }, [ready, incoming, seen, alerting, router, viewerZone]);
   useEffect(() => {
     if (heartbeat === null) {
       return;
@@ -803,7 +809,7 @@ export function AttorneyPresence() {
       setHeld(null);
     }
   }, [held, urgent, watching, ready, incoming]);
-  const check = describeHeartbeat(heartbeat, lapsed);
+  const check = describeHeartbeat(heartbeat, lapsed, viewerZone);
   return (
     <>
       {switchSlot === null || heartbeat === null

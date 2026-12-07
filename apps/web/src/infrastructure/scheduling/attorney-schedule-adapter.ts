@@ -32,6 +32,7 @@ import {
   MAX_RULES,
   REMOVE_BLACKOUT_OUTCOMES,
   RULE_COLUMNS,
+  TIME_ZONE_OUTCOMES,
   TOUCH_OUTCOMES,
   type AttorneyScheduleReads,
   type AttorneyScheduleSources,
@@ -291,6 +292,12 @@ export function createAttorneyScheduleReads(
           observedRead("attorney_instant_status", deadlineMs, () =>
             client.rpc("attorney_instant_status"),
           ),
+        // DEV-001 release 6 staging fixes (F6): the attorney's own
+        // preferred time zone.
+        timeZone: () =>
+          observedRead("attorney_time_zone", deadlineMs, () =>
+            client.rpc("attorney_time_zone"),
+          ),
       },
       deadlineMs,
     );
@@ -378,6 +385,17 @@ export function createAttorneyScheduleWrites(
           deadlineMs,
           () => client.rpc("scheduling_touch_session"),
           (result) => textAnswerOf(result, TOUCH_OUTCOMES),
+        ),
+      setTimeZone: (zone: string, onlyIfUnset: boolean) =>
+        observedWrite(
+          "attorney_set_time_zone",
+          deadlineMs,
+          () =>
+            client.rpc("attorney_set_time_zone", {
+              p_timezone_name: zone,
+              p_only_if_unset: onlyIfUnset,
+            }),
+          (result) => textAnswerOf(result, TIME_ZONE_OUTCOMES),
         ),
     } satisfies AttorneyScheduleWrites);
   };

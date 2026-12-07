@@ -527,7 +527,8 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
     if (file === "app/attorney/schedule/actions.ts") {
       // DEV-001 release 6 (pass 18a) re-pin (security review L2): the scope
       // is opt-in; Talk Now names none, each of the ten preparation actions
-      // names it.
+      // names it. DEV-001 release 6 staging fixes (F6): and the two
+      // preferred time zone actions (twelve).
       assert.ok(
         code.includes("  scope: typeof SINGLE_FACTOR_SCOPE | null = null,\n"),
       );
@@ -538,7 +539,7 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       );
       assert.equal(
         code.match(/ {4}SINGLE_FACTOR_SCOPE,\n {2}\);/g).length,
-        10,
+        12,
         file,
       );
     }
@@ -686,7 +687,10 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       // DEV-001 release 6 (pass 17a): the heartbeat and the listing status
       // moved into the presence's one gated call per tick (two fewer here;
       // presenceTick in app/attorney/requests/actions.ts).
-      "app/attorney/schedule/actions.ts": 11,
+      // DEV-001 release 6 staging fixes (F6): and the preferred time zone,
+      // chosen or the browser's saved once (two more), through the same
+      // guarded helper.
+      "app/attorney/schedule/actions.ts": 13,
       // DEV-001 release 4 (pass 14b): the offers' two changes and "Publish
       // changes" (one plan of the same two writes).
       "app/attorney/offers/actions.ts": 3,
@@ -1273,7 +1277,9 @@ test("S2-R7. the security page shows one fixed state per principal and assurance
   );
   assert.ok(ended.text.includes("Sign in to continue"));
   assert.equal(ended.text.includes("Sign-in security unavailable"), false);
-  assert.deepEqual(ended.hrefs, ["/sign-in?continuation=%2Faccount%2Fsecurity"]);
+  assert.deepEqual(ended.hrefs, [
+    "/sign-in?continuation=%2Faccount%2Fsecurity",
+  ]);
   const unavailable = await render(
     page,
     sourcesFor(w, fresh.authId, {

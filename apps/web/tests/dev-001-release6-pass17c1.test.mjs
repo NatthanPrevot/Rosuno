@@ -420,8 +420,10 @@ test("P17C1-3. only the single-factor pages' own changes pass for a never-enroll
       code,
       /export async function setInstantMode\([^)]*\)[^{]*\{ return gated\(\(\) => switchInstantMode\(ATTORNEY_SCHEDULE_SOURCES, formData\)\);/,
     );
-    assert.equal(code.match(/, SINGLE_FACTOR_SCOPE, \);/g)?.length, 10);
-    assert.equal(code.match(/export async function /g)?.length, 11);
+    // DEV-001 release 6 staging fixes (F6): and the two preferred time
+    // zone actions (chosen, or the browser's saved once), each with it.
+    assert.equal(code.match(/, SINGLE_FACTOR_SCOPE, \);/g)?.length, 12);
+    assert.equal(code.match(/export async function /g)?.length, 13);
   }
   // Every other attorney action module keeps the full gate.
   for (const file of [

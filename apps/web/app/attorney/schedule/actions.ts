@@ -16,6 +16,7 @@
 import { revalidatePath } from "next/cache";
 
 import {
+  chooseTimeZone,
   closeWeekday,
   copyWeeklyHours,
   createAvailabilityRule,
@@ -164,6 +165,35 @@ export async function moveToZone(
 ): Promise<ScheduleActionState> {
   return gated(
     () => moveScheduleZone(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
+}
+
+// DEV-001 release 6 staging fixes (F6): the attorney's preferred time zone,
+// chosen on the schedule page. It records the preference only; the hours
+// keep their own zone (moveToZone moves them, asked separately).
+export async function setPreferredZone(
+  _previous: ScheduleActionState,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  return gated(
+    () => chooseTimeZone(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
+}
+
+// DEV-001 release 6 staging fixes (F6): the browser's own zone, saved once
+// when an attorney with no preferred time zone opens their workspace (only
+// if none is recorded by then; the database never replaces one), through the
+// same gate as every preparation action.
+export async function saveBrowserZone(
+  formData: FormData,
+): Promise<ScheduleActionState | Refusal> {
+  const form = new FormData();
+  form.set("timezone", String(formData.get("timezone") ?? ""));
+  form.set("automatic", "on");
+  return gated(
+    () => chooseTimeZone(ATTORNEY_SCHEDULE_SOURCES, form),
     SINGLE_FACTOR_SCOPE,
   );
 }

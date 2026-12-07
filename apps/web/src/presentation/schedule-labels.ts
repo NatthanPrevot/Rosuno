@@ -138,6 +138,17 @@ export const OUTCOME_MESSAGES: Readonly<
     title: "Only part of this change was saved",
     body: "Check your hours on this page, then try the rest again.",
   },
+  // DEV-001 release 6 staging fixes (F6).
+  zone_preference_saved: {
+    tone: "success",
+    title: "Recorded",
+    body: "Your time zone is saved. Rosuno shows your times in it. Your hours keep their own time zone until you move them.",
+  },
+  zone_preference_unchanged: {
+    tone: "information",
+    title: "Already your time zone",
+    body: "Nothing changed.",
+  },
 });
 
 // The 30-minute steps of the availability tool's time choices, as "HH:MM"

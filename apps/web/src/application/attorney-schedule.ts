@@ -97,6 +97,9 @@ export type AttorneyScheduleReads = {
   readonly activeRules: () => Promise<RowsResult>;
   readonly blackoutsEndingAfter: (instant: string) => Promise<RowsResult>;
   readonly instantStatus: () => Promise<RowsResult>;
+  // DEV-001 release 6 staging fixes (F6): the attorney's own preferred time
+  // zone (attorney_time_zone: one row, null when none is recorded).
+  readonly timeZone: () => Promise<RowsResult>;
 };
 
 // One database function's answer as the API reported it: one of its fixed
@@ -166,6 +169,13 @@ export const TOUCH_OUTCOMES = Object.freeze([
   "denied",
 ]);
 export const END_SESSION_OUTCOMES = Object.freeze(["ended", "no_session"]);
+// DEV-001 release 6 staging fixes (F6): attorney_set_time_zone's outcomes.
+export const TIME_ZONE_OUTCOMES = Object.freeze([
+  "applied",
+  "unchanged",
+  "invalid",
+  "denied",
+]);
 
 // Request-scoped write port: each call is one database function run for the
 // request's own authenticated session. None takes an actor, User or profile.
@@ -176,6 +186,13 @@ export type AttorneyScheduleWrites = {
   readonly removeBlackout: (blackoutId: string) => Promise<CallAnswer>;
   readonly setInstant: (enabled: boolean) => Promise<CallAnswer>;
   readonly touchSession: () => Promise<CallAnswer>;
+  // DEV-001 release 6 staging fixes (F6): records the attorney's own
+  // preferred time zone (attorney_set_time_zone); with onlyIfUnset the
+  // browser's zone is saved only when none is recorded yet.
+  readonly setTimeZone: (
+    zone: string,
+    onlyIfUnset: boolean,
+  ) => Promise<CallAnswer>;
 };
 
 export type AttorneyScheduleSources = {
@@ -247,10 +264,34 @@ export function zonedInstant(
   return distinct.length === 1 ? new Date(distinct[0]).toISOString() : null;
 }
 
-// The zone the attorney's schedule is shown in: the first active rule's
-// zone, else UTC (no zone is stored for the attorney).
-export function displayZoneOf(rules: readonly RuleView[]): string {
-  return rules[0]?.timezone ?? "UTC";
+// DEV-001 release 6 staging fixes (F6): the zone the attorney's hours are
+// kept in: the latest active rule's own zone (rules are read oldest first),
+// or null without hours. Each rule keeps its own zone; nothing rewrites it.
+export function ruleZoneOf(rules: readonly RuleView[]): string | null {
+  return rules[rules.length - 1]?.timezone ?? null;
+}
+
+// The zone the attorney's schedule is shown in (its "today" and calendar):
+// the attorney's preferred time zone, else the zone their hours are kept
+// in, else UTC.
+export function displayZoneOf(
+  rules: readonly RuleView[],
+  preferred: string | null = null,
+): string {
+  return preferred ?? ruleZoneOf(rules) ?? "UTC";
+}
+
+// The attorney's preferred time zone as attorney_time_zone answers it: the
+// zone when one is recorded and this runtime knows it, null when none is
+// recorded or the answer cannot be read (a display preference: the schedule
+// is then shown in its hours' zone, as before).
+export function preferredZoneOf(answer: unknown): string | null {
+  const rows = rowsOf(answer);
+  if (rows === null || rows.length !== 1) {
+    return null;
+  }
+  const zone = readExact(rows[0], ["timezone_name"])?.get("timezone_name");
+  return isTimeZone(zone) && knownTimeZones().includes(zone) ? zone : null;
 }
 
 // DEV-001 release 5 (pass 16e; hosted E2E D5): whether weekly hours are set:
@@ -323,6 +364,11 @@ export type ScheduleView =
       readonly stage: AttorneyWorkspaceStage;
       readonly today: string;
       readonly displayZone: string;
+      // DEV-001 release 6 staging fixes (F6): the attorney's preferred time
+      // zone (null when none is recorded) and the zone their hours are kept
+      // in (null without hours).
+      readonly preferredZone: string | null;
+      readonly ruleZone: string | null;
       // DEV-001 release 4 (pass 14b): the server clock reading the view was
       // read at, and today's date in the display zone.
       readonly now: number;
@@ -530,14 +576,20 @@ export async function resolveAttorneySchedule(
       return UNAVAILABLE;
     }
     const today = new Date(now).toISOString().slice(0, 10);
-    const [calendarRows, ruleRows, blackoutRows, instantRows] = (
+    const [calendarAnswer, ruleAnswer, blackoutAnswer, instantAnswer, zone] =
       await Promise.all([
         attempt(() => reads.calendar(addDays(today, -1), CALENDAR_READ_DAYS)),
         attempt(() => reads.activeRules()),
         attempt(() => reads.blackoutsEndingAfter(new Date(now).toISOString())),
         attempt(() => reads.instantStatus()),
-      ])
-    ).map(rowsOf);
+        attempt(() => reads.timeZone()),
+      ]);
+    const [calendarRows, ruleRows, blackoutRows, instantRows] = [
+      calendarAnswer,
+      ruleAnswer,
+      blackoutAnswer,
+      instantAnswer,
+    ].map(rowsOf);
     if (
       calendarRows === null ||
       ruleRows === null ||
@@ -561,13 +613,16 @@ export async function resolveAttorneySchedule(
       return UNAVAILABLE;
     }
     const ruleViews = rules as RuleView[];
-    const displayZone = displayZoneOf(ruleViews);
+    const preferredZone = preferredZoneOf(zone);
+    const displayZone = displayZoneOf(ruleViews, preferredZone);
     const local = localToday(now, displayZone);
     return Object.freeze({
       status: "ready",
       stage: access.stage,
       today,
       displayZone,
+      preferredZone,
+      ruleZone: ruleZoneOf(ruleViews),
       now,
       localToday: local,
       calendar: Object.freeze(
@@ -623,7 +678,11 @@ export async function resolveScheduleZone(
     if (reads === null) {
       return null;
     }
-    const rows = rowsOf(await attempt(() => reads.activeRules()));
+    const [ruleAnswer, zone] = await Promise.all([
+      attempt(() => reads.activeRules()),
+      attempt(() => reads.timeZone()),
+    ]);
+    const rows = rowsOf(ruleAnswer);
     if (rows === null || rows.length > MAX_RULES) {
       return null;
     }
@@ -631,7 +690,7 @@ export async function resolveScheduleZone(
     if (rules.includes(null)) {
       return null;
     }
-    return displayZoneOf(rules as RuleView[]);
+    return displayZoneOf(rules as RuleView[], preferredZoneOf(zone));
   } catch {
     return null;
   }
@@ -665,6 +724,9 @@ export const SCHEDULE_OUTCOMES = Object.freeze([
   "time_off_added",
   "zone_changed",
   "partly_saved",
+  // DEV-001 release 6 staging fixes (F6): the preferred time zone.
+  "zone_preference_saved",
+  "zone_preference_unchanged",
 ] as const);
 export type ScheduleOutcome = (typeof SCHEDULE_OUTCOMES)[number];
 
@@ -986,6 +1048,71 @@ export async function switchInstantMode(
       invalid: REJECTED_BY_DATABASE,
     }),
   );
+}
+
+// DEV-001 release 6 staging fixes (F6): the attorney's preferred time zone.
+// Choosing one records it and nothing else: the attorney's hours keep their
+// own zone (moving them is moveScheduleZone, asked separately). With
+// "automatic" (the browser's zone, saved when the attorney opens their
+// workspace with none recorded) an existing preference is never replaced.
+// The database checks the zone again (a pg_timezone_names name).
+export async function chooseTimeZone(
+  sources: AttorneyScheduleSources,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  const fields = readFormFields(formData);
+  const timezone = zoneField(fields);
+  if (timezone === null) {
+    return NO_ZONE;
+  }
+  const automatic = fields.get("automatic") === "on";
+  return withWrites(sources, async (writes) =>
+    settle(await attempt(() => writes.setTimeZone(timezone, automatic)), {
+      applied: outcomeState("zone_preference_saved"),
+      unchanged: outcomeState("zone_preference_unchanged"),
+      invalid: NO_ZONE,
+    }),
+  );
+}
+
+// The attorney's own preferred time zone for the workspace frame: "set" with
+// the zone, "none" when none is recorded (the browser's zone is then saved
+// once), or "unknown" when it cannot be read (nothing is saved). The
+// database answers only the caller's own preference.
+export type PreferredZoneView =
+  | { readonly status: "set"; readonly zone: string }
+  | { readonly status: "none" }
+  | { readonly status: "unknown" };
+
+const ZONE_UNKNOWN: PreferredZoneView = Object.freeze({ status: "unknown" });
+
+export async function resolvePreferredZone(
+  sources: AttorneyScheduleSources,
+): Promise<PreferredZoneView> {
+  try {
+    const reads = await portFrom(sources.reads);
+    if (reads === null) {
+      return ZONE_UNKNOWN;
+    }
+    const answer = await attempt(() => reads.timeZone());
+    const rows = rowsOf(answer);
+    const fields =
+      rows !== null && rows.length === 1
+        ? readExact(rows[0], ["timezone_name"])
+        : null;
+    if (fields === null) {
+      return ZONE_UNKNOWN;
+    }
+    if (fields.get("timezone_name") === null) {
+      return Object.freeze({ status: "none" });
+    }
+    const zone = preferredZoneOf(answer);
+    return zone === null
+      ? ZONE_UNKNOWN
+      : Object.freeze({ status: "set", zone });
+  } catch {
+    return ZONE_UNKNOWN;
+  }
 }
 
 // ---------------------------------------------------------------------------

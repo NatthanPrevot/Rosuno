@@ -68,6 +68,13 @@
 //   D3 does for a rule's first date, not on the UTC date.
 // - F12: the staff member page makes its reads in two rounds after the
 //   caller's own checks, not five one after another.
+// - F6 (the owner's decision of 2026-12-07: consistent, automatic and
+//   accurate time zones): an attorney's preferred time zone (the browser's
+//   saved once by default, changeable on the schedule page, never rewriting
+//   the hours) is the zone their workspace shows times in; daylight saving
+//   comes from IANA zones only (a 9:00 rule stays 9:00 across both changes,
+//   no hour twice or missing, MST/MDT named, Arizona without DST); the
+//   database side is proven by the DB proof's TZ-1 to TZ-4.
 
 import { AuthApiError, AuthSessionMissingError } from "@supabase/supabase-js";
 import assert from "node:assert/strict";
@@ -77,11 +84,18 @@ import { test } from "node:test";
 import {
   CALENDAR_DAYS,
   CALENDAR_READ_DAYS,
+  chooseTimeZone,
   createAvailabilityRule,
+  displayZoneOf,
   localToday,
+  preferredZoneOf,
   replaceWeeklyHours,
   resolveAttorneySchedule,
+  resolvePreferredZone,
+  ruleZoneOf,
+  zonedInstant,
 } from "../src/application/attorney-schedule.ts";
+import { zoneShortName } from "../src/application/zone-clock.ts";
 import {
   isJobScope,
   JOB_DONE,
@@ -1554,4 +1568,240 @@ test("Calendar date. on a December 6 evening in Arizona the schedule's calendar 
     view.calendar.map((entry) => entry.id),
     [id(2), id(3), id(6)],
   );
+});
+
+// --- F6 ----------------------------------------------------------------------
+
+test("F6-1. daylight saving through IANA zones: a 9:00 Denver rule stays 9:00 across 2027-03-14 and 2027-11-07 (MST then MDT, MDT then MST), the skipped and the repeated hour never occur, and Phoenix keeps one offset", () => {
+  const denver = (date, time) => zonedInstant(date, time, "America/Denver");
+  // Spring forward (2027-03-14, 2:00 MST becomes 3:00 MDT).
+  assert.equal(denver("2027-03-13", "09:00"), "2027-03-13T16:00:00.000Z");
+  assert.equal(denver("2027-03-14", "09:00"), "2027-03-14T15:00:00.000Z");
+  assert.equal(denver("2027-03-15", "09:00"), "2027-03-15T15:00:00.000Z");
+  assert.equal(denver("2027-03-14", "02:30"), null);
+  assert.equal(denver("2027-03-14", "01:30"), "2027-03-14T08:30:00.000Z");
+  assert.equal(denver("2027-03-14", "03:00"), "2027-03-14T09:00:00.000Z");
+  // Fall back (2027-11-07, 2:00 MDT becomes 1:00 MST).
+  assert.equal(denver("2027-11-06", "09:00"), "2027-11-06T15:00:00.000Z");
+  assert.equal(denver("2027-11-07", "09:00"), "2027-11-07T16:00:00.000Z");
+  assert.equal(denver("2027-11-08", "09:00"), "2027-11-08T16:00:00.000Z");
+  assert.equal(denver("2027-11-07", "01:30"), null);
+  // Labels follow the instant.
+  const at = (iso) => Date.parse(iso);
+  assert.equal(
+    zoneShortName("America/Denver", at("2027-03-13T16:00:00Z")),
+    "MST",
+  );
+  assert.equal(
+    zoneShortName("America/Denver", at("2027-03-14T15:00:00Z")),
+    "MDT",
+  );
+  assert.equal(
+    zoneShortName("America/Denver", at("2027-11-06T15:00:00Z")),
+    "MDT",
+  );
+  assert.equal(
+    zoneShortName("America/Denver", at("2027-11-07T16:00:00Z")),
+    "MST",
+  );
+  // Arizona (America/Phoenix) observes no daylight saving.
+  for (const date of ["2027-03-13", "2027-03-14", "2027-11-06", "2027-11-07"]) {
+    assert.equal(
+      zonedInstant(date, "09:00", "America/Phoenix"),
+      `${date}T16:00:00.000Z`,
+    );
+    assert.equal(
+      zoneShortName("America/Phoenix", at(`${date}T16:00:00Z`)),
+      "MST",
+    );
+  }
+  assert.equal(
+    zonedInstant("2027-03-14", "02:30", "America/Phoenix"),
+    "2027-03-14T09:30:00.000Z",
+  );
+  // A fixed offset is never a zone.
+  assert.equal(zonedInstant("2027-03-14", "09:00", "-07:00"), null);
+  // The attorney's date follows the preferred zone.
+  assert.equal(
+    localToday(at("2027-03-14T05:30:00Z"), "America/Denver"),
+    "2027-03-13",
+  );
+  assert.equal(
+    localToday(at("2027-03-14T07:30:00Z"), "America/Denver"),
+    "2027-03-14",
+  );
+});
+
+const zoneRule = (timezone) => ({ timezone });
+
+test("F6-2. the schedule's zone is the attorney's preferred time zone, else the latest rule's zone, else UTC; an unreadable or unknown preference is none", () => {
+  assert.equal(ruleZoneOf([]), null);
+  assert.equal(
+    ruleZoneOf([zoneRule("America/Denver"), zoneRule("America/Phoenix")]),
+    "America/Phoenix",
+  );
+  assert.equal(displayZoneOf([], null), "UTC");
+  assert.equal(displayZoneOf([zoneRule("America/Denver")]), "America/Denver");
+  assert.equal(
+    displayZoneOf([zoneRule("America/Denver")], "Europe/Paris"),
+    "Europe/Paris",
+  );
+  const rows = (zone) => ({ kind: "rows", rows: [{ timezone_name: zone }] });
+  assert.equal(preferredZoneOf(rows("America/Denver")), "America/Denver");
+  assert.equal(preferredZoneOf(rows(null)), null);
+  assert.equal(preferredZoneOf(rows("Mars/Olympus")), null);
+  assert.equal(preferredZoneOf(rows("+02:00")), null);
+  assert.equal(preferredZoneOf({ kind: "rows", rows: [] }), null);
+  assert.equal(preferredZoneOf({ kind: "error" }), null);
+  assert.equal(
+    preferredZoneOf({
+      kind: "rows",
+      rows: [{ timezone_name: "America/Denver", extra: 1 }],
+    }),
+    null,
+  );
+});
+
+const zoneSources = ({ answer, write, granted = true } = {}) => {
+  const calls = [];
+  return {
+    calls,
+    sources: Object.freeze({
+      session: { currentSubject: async () => (granted ? SUBJECT : null) },
+      attorney: {
+        contextsOf: async () => ["attorney"],
+        principalOf: async () => ({
+          contexts: ["attorney"],
+          stage: "approved",
+        }),
+      },
+      reads: async () => ({
+        timeZone: async () => {
+          if (answer instanceof Error) {
+            throw answer;
+          }
+          return answer;
+        },
+      }),
+      writes: async () => ({
+        setTimeZone: async (zone, onlyIfUnset) => {
+          calls.push([zone, onlyIfUnset]);
+          return { kind: "answer", outcome: write, value: null };
+        },
+      }),
+      clock: () => EVENING_IN_ARIZONA,
+    }),
+  };
+};
+
+test("F6-3. the frame's preference: set, none (the browser's zone is then saved once) or unknown (nothing is saved)", async () => {
+  const of = async (answer) =>
+    resolvePreferredZone(zoneSources({ answer }).sources);
+  assert.deepEqual(
+    await of({ kind: "rows", rows: [{ timezone_name: "America/Denver" }] }),
+    { status: "set", zone: "America/Denver" },
+  );
+  assert.deepEqual(
+    await of({ kind: "rows", rows: [{ timezone_name: null }] }),
+    { status: "none" },
+  );
+  for (const answer of [
+    { kind: "rows", rows: [] },
+    { kind: "rows", rows: [{ timezone_name: "Mars/Olympus" }] },
+    { kind: "error" },
+    new Error("offline"),
+  ]) {
+    assert.deepEqual(await of(answer), { status: "unknown" });
+  }
+});
+
+test("F6-4. choosing a zone records only the preference (the browser's only if none is recorded); an unknown zone is refused before the database", async () => {
+  const form = (fields) => {
+    const data = new FormData();
+    for (const [key, value] of Object.entries(fields)) {
+      data.set(key, value);
+    }
+    return data;
+  };
+  {
+    const { calls, sources } = zoneSources({ write: "applied" });
+    const state = await chooseTimeZone(
+      sources,
+      form({ timezone: "America/Denver" }),
+    );
+    assert.equal(state.status, "outcome");
+    assert.equal(state.outcome, "zone_preference_saved");
+    assert.deepEqual(calls, [["America/Denver", false]]);
+  }
+  {
+    const { calls, sources } = zoneSources({ write: "unchanged" });
+    const state = await chooseTimeZone(
+      sources,
+      form({ timezone: "America/Phoenix", automatic: "on" }),
+    );
+    assert.equal(state.outcome, "zone_preference_unchanged");
+    assert.deepEqual(calls, [["America/Phoenix", true]]);
+  }
+  for (const timezone of ["", "Mars/Olympus", "-07:00", "UTC+2"]) {
+    const { calls, sources } = zoneSources({ write: "applied" });
+    const state = await chooseTimeZone(sources, form({ timezone }));
+    assert.equal(state.status, "invalid", timezone);
+    assert.deepEqual(calls, [], timezone);
+  }
+  {
+    const { sources } = zoneSources({ write: "invalid" });
+    const state = await chooseTimeZone(
+      sources,
+      form({ timezone: "America/Denver" }),
+    );
+    assert.equal(state.status, "invalid");
+  }
+  {
+    const { sources } = zoneSources({ write: "denied" });
+    const state = await chooseTimeZone(
+      sources,
+      form({ timezone: "America/Denver" }),
+    );
+    assert.notEqual(state.status, "outcome");
+  }
+});
+
+test("F6-5. the attorney frame provides the preferred zone to every time it shows and saves the browser's zone only when none is recorded; the schedule's picker records the preference and moves hours only when asked; a report's consultation names its start in the viewer's zone", () => {
+  const layout = read("app/attorney/layout.tsx");
+  assert.match(
+    layout,
+    /<ViewerZoneProvider\s+zone=\{zone\.status === "set" \? zone\.zone : null\}/,
+  );
+  assert.match(
+    layout,
+    /zone\.status === "none"[\s\S]{0,80}<AttorneyZoneDefault \/>/,
+  );
+  const automatic = read("app/attorney/zone-default.tsx");
+  assert.equal(automatic.match(/saveBrowserZone\(/g).length, 1);
+  assert.match(
+    automatic,
+    /if \(sent\.current\) \{\s*return;\s*\}\s*sent\.current = true;/,
+  );
+  const actions = read("app/attorney/schedule/actions.ts");
+  assert.match(actions, /form\.set\("automatic", "on"\);/);
+  const forms = read("app/attorney/schedule/forms.tsx");
+  // The picker never moves the hours on its own: moving is its own form.
+  assert.doesNotMatch(
+    forms.slice(forms.indexOf("export function ZonePicker")),
+    /moveToZone\(/,
+  );
+  assert.match(forms, /Move my hours to/);
+  const page = read("app/attorney/schedule/page.tsx");
+  assert.match(page, /preferred=\{view\.preferredZone\}/);
+  for (const who of ["attorney", "client"]) {
+    const reportPage = read(`app/${who}/complaints/page.tsx`);
+    assert.doesNotMatch(reportPage, /utcText/);
+    assert.match(reportPage, /at: entry\.bookingStart,/);
+    const reportForm = read(`app/${who}/complaints/forms.tsx`);
+    assert.match(reportForm, /useLocalText\(entry\.at \?\? "", "slot"\)/);
+  }
+  // LocalTime and its label read the viewer's zone.
+  const local = read("src/presentation/local-time.tsx");
+  assert.match(local, /export function useViewerZone\(\)/);
+  assert.match(local, /setText\(zonedText\(at, style, zone\)\);/);
 });

@@ -98,7 +98,21 @@ test("TNA-3. the notification text is the modality, the duration and the respons
   assert.equal(code.match(/new Notification\(/g).length, 1);
   assert.match(
     body[1],
-    /^\s*body: notificationBody\(\s*entry\.modality,\s*entry\.durationMinutes,\s*respondByText\(entry\.decideBy\),\s*\),\s*tag: entry\.id,\s*$/,
+    /^\s*body: notificationBody\(\s*entry\.modality,\s*entry\.durationMinutes,\s*respondByText\(entry\.decideBy, timeZone\),\s*\),\s*tag: entry\.id,\s*$/,
+  );
+  // DEV-001 release 6 staging fixes (F6): in the attorney's preferred zone
+  // when one is given (with its own abbreviation), across a DST change.
+  assert.equal(
+    respondByText("2027-03-14T08:30:00Z", "America/Denver"),
+    "1:30 AM MST",
+  );
+  assert.equal(
+    respondByText("2027-03-14T09:30:00Z", "America/Denver"),
+    "3:30 AM MDT",
+  );
+  assert.equal(
+    respondByText("2027-03-14T09:30:00Z", "America/Phoenix"),
+    "2:30 AM MST",
   );
 });
 
@@ -189,7 +203,7 @@ test("TNA-6. the presence keeps polling while hidden, alerts only new Talk Now R
   );
   assert.match(
     presence,
-    /alertTalkNow\(first, \(path\) => router\.push\(path\)\);/,
+    /alertTalkNow\(\s*first,\s*\(path\) => router\.push\(path\),\s*viewerZone,?\s*\);/,
   );
   assert.equal(presence.match(/alertTalkNow\(/g).length, 1);
   // Restored when visible, on a decision, on dismissal, when the Request
@@ -205,7 +219,11 @@ test("TNA-6. the presence keeps polling while hidden, alerts only new Talk Now R
   // server's own deadline has passed, never after the attorney's toggle.
   assert.match(presence, /if \(previous\.missed \|\| expired\) \{/);
   assert.match(presence, /previous\.on && toggling\.current === "no"/);
-  assert.match(presence, /describeHeartbeat\(heartbeat, lapsed\)/);
+  // DEV-001 release 6 staging fixes (F6): in the attorney's preferred zone.
+  assert.match(
+    presence,
+    /describeHeartbeat\(\s*heartbeat,\s*lapsed,\s*viewerZone,?\s*\)/,
+  );
 });
 
 test("TNA-7. the server check line says when Rosuno cannot reach this browser and when Talk Now turned off on its own", () => {
@@ -226,7 +244,7 @@ test("TNA-7. the server check line says when Rosuno cannot reach this browser an
   );
   assert.match(
     describe,
-    /text: `On until \$\{zonedText\(\s*state\.instant\.expiresAt \?\? "",\s*"time",\s*\)\} · renews while a signed-in Rosuno workspace stays connected\.`,/,
+    /text: `On until \$\{zonedText\(\s*state\.instant\.expiresAt \?\? "",\s*"time",\s*timeZone,\s*\)\} · renews while a signed-in Rosuno workspace stays connected\.`,/,
   );
   assert.match(
     describe,

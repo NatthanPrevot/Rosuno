@@ -3584,6 +3584,10 @@ const SCHEDULE_RPCS = Object.freeze([
   "attorney_set_instant_intent",
   "scheduling_touch_session",
   "scheduling_end_session",
+  // DEV-001 release 6 staging fixes (F6): the attorney's own preferred time
+  // zone, read and recorded through the schedule adapter only.
+  "attorney_time_zone",
+  "attorney_set_time_zone",
 ]);
 // MVP-001 S5: the discovery adapter calls the database's own three public
 // discovery reads, the client's attempt list, the referral function and the

@@ -74,7 +74,12 @@ export function notificationBody(
 }
 
 // The deadline's local time ("2:05 PM EST"); null when there is none.
-export function respondByText(decideBy: string | null): string | null {
+// DEV-001 release 6 staging fixes (F6): in the attorney's preferred time
+// zone when one is given, else the browser's own.
+export function respondByText(
+  decideBy: string | null,
+  timeZone?: string,
+): string | null {
   if (decideBy === null) {
     return null;
   }
@@ -83,6 +88,7 @@ export function respondByText(decideBy: string | null): string | null {
     return null;
   }
   return new Intl.DateTimeFormat("en-US", {
+    timeZone,
     hour: "numeric",
     minute: "2-digit",
     timeZoneName: "short",
@@ -165,6 +171,7 @@ function chime(): void {
 function desktopNotification(
   entry: IncomingEntry,
   navigate: (path: string) => void,
+  timeZone?: string,
 ): void {
   if (
     !("Notification" in window && Notification.permission === "granted") ||
@@ -177,7 +184,7 @@ function desktopNotification(
       body: notificationBody(
         entry.modality,
         entry.durationMinutes,
-        respondByText(entry.decideBy),
+        respondByText(entry.decideBy, timeZone),
       ),
       tag: entry.id,
     });
@@ -195,9 +202,10 @@ function desktopNotification(
 export function alertTalkNow(
   entry: IncomingEntry,
   navigate: (path: string) => void,
+  timeZone?: string,
 ): void {
   showTitleAlert("request");
-  desktopNotification(entry, navigate);
+  desktopNotification(entry, navigate, timeZone);
   chime();
 }
 

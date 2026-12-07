@@ -12,6 +12,8 @@
 
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 
+import { useViewerZone } from "./local-time.tsx";
+
 export type DayGroupRow = {
   readonly key: string;
   // The row's instant, or null (grouped under the undated label).
@@ -38,15 +40,18 @@ export function LocalDayGroups({
   readonly rows: readonly DayGroupRow[];
   readonly undatedLabel: string;
 }) {
+  // DEV-001 release 6 staging fixes (F6): the viewer's chosen zone (an
+  // attorney's preferred time zone), else the browser's own.
+  const viewer = useViewerZone();
   const [zone, setZone] = useState<string | undefined>("UTC");
   useEffect(() => {
     try {
-      dayLabelOf(new Date(0).toISOString(), undefined);
-      setZone(undefined);
+      dayLabelOf(new Date(0).toISOString(), viewer);
+      setZone(viewer);
     } catch {
       // The UTC days stay.
     }
-  }, []);
+  }, [viewer]);
   const groups: { label: string; rows: DayGroupRow[] }[] = [];
   for (const row of rows) {
     const label = row.at === null ? undatedLabel : dayLabelOf(row.at, zone);
