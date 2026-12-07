@@ -119,12 +119,14 @@ export function emailCodeMessage(to: string, code: string): EmailMessage {
   });
 }
 
+// DEV-001 release 6 staging fixes (F17): the email cannot know the
+// reader's time zone, so it names the zone in full, never a bare "UTC".
 function utcText(at: string): string {
   return `${new Intl.DateTimeFormat("en-US", {
     dateStyle: "long",
     timeStyle: "short",
     timeZone: "UTC",
-  }).format(new Date(at))} UTC`;
+  }).format(new Date(at))} Coordinated Universal Time (UTC)`;
 }
 
 export function replacementLinkMessage(

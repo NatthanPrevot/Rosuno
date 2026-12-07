@@ -11,7 +11,7 @@
 // the dependency summary shows nothing refers to the record, and the
 // database checks that again.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   Choice,
@@ -34,6 +34,10 @@ import {
   RESET_REASON_MAX,
 } from "../../src/application/staff-catalogs.ts";
 import { LocalDateTimeField } from "../../src/presentation/local-datetime-field.tsx";
+import {
+  utcFallbackText,
+  zonedText,
+} from "../../src/presentation/local-time.tsx";
 import {
   beginAuthenticatorEmailCheckAction,
   deleteJurisdictionAction,
@@ -449,24 +453,47 @@ export function EmailCodeVerifyForm({
 // removed, and Rosuno emails a single-use replacement link (72 hours) to the
 // address the email check proved; only an authenticator set up through it
 // counts.
+//
+// DEV-001 release 6 staging fixes (F17): each check's choice names its time
+// in the viewer's own time zone, as the rest of the page does ("times in
+// MST"). The server and the browser's first render name it in UTC, labelled
+// (as every LocalTime does first), so hydration always matches.
+export type ResetCheckChoice = {
+  readonly id: string;
+  readonly contact: string;
+  readonly performedAt: string;
+  readonly byYou: boolean;
+};
+
+export function resetCheckLabel(
+  check: ResetCheckChoice,
+  local: boolean,
+): string {
+  let at = utcFallbackText(check.performedAt, "day-time");
+  if (local) {
+    try {
+      at = zonedText(check.performedAt, "day-time");
+    } catch {
+      // The UTC text stays.
+    }
+  }
+  return `${check.contact} · ${at}${check.byYou ? " · by you" : ""}`;
+}
+
 export function ResetAuthenticatorForm({
   attorney,
   phoneChecks,
   emailChecks,
 }: {
   readonly attorney: string;
-  readonly phoneChecks: readonly {
-    readonly id: string;
-    readonly label: string;
-  }[];
-  readonly emailChecks: readonly {
-    readonly id: string;
-    readonly label: string;
-  }[];
+  readonly phoneChecks: readonly ResetCheckChoice[];
+  readonly emailChecks: readonly ResetCheckChoice[];
 }) {
   const [state, formAction, pending] = useConfigurationAction(
     resetAttorneyAuthenticatorAction,
   );
+  const [local, setLocal] = useState(false);
+  useEffect(() => setLocal(true), []);
   if (state.status === "recorded") {
     return <Outcome state={state} />;
   }
@@ -488,7 +515,7 @@ export function ResetAuthenticatorForm({
           </option>
           {phoneChecks.map((check) => (
             <option key={check.id} value={check.id}>
-              {check.label}
+              {resetCheckLabel(check, local)}
             </option>
           ))}
         </SelectField>
@@ -505,7 +532,7 @@ export function ResetAuthenticatorForm({
           </option>
           {emailChecks.map((check) => (
             <option key={check.id} value={check.id}>
-              {check.label}
+              {resetCheckLabel(check, local)}
             </option>
           ))}
         </SelectField>

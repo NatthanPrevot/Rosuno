@@ -68,6 +68,7 @@ import {
   EmailCodeVerifyForm,
   PhoneCheckForm,
   ResetAuthenticatorForm,
+  type ResetCheckChoice,
 } from "../../../catalog-forms.tsx";
 import { refusalPage } from "../../../frame.tsx";
 
@@ -114,16 +115,6 @@ const REPLACEMENT_NAMES = Object.freeze({
   sent: "Sent, not used yet",
 });
 
-// A choice's text: the select cannot show the viewer's own time zone, so it
-// names UTC.
-function utcText(at: string): string {
-  return `${new Intl.DateTimeFormat("en-US", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "UTC",
-  }).format(new Date(at))} UTC`;
-}
-
 // The checks a reset may still name: succeeded, unused, and recorded after
 // the attorney's latest failed check; DEV-001 release 6 (pass 18e): and
 // fresh (performed and recorded within the last 24 hours, and recorded after
@@ -135,7 +126,7 @@ function usableChecks(
   kind: "bar_record_phone_callback" | "email_code",
   resets: readonly ResetRecord[],
   now: number,
-): readonly { readonly id: string; readonly label: string }[] {
+): readonly ResetCheckChoice[] {
   const lastFailure = checks
     .filter((check) => check.outcome === "failed")
     .reduce(
@@ -161,7 +152,9 @@ function usableChecks(
     )
     .map((check) => ({
       id: check.id,
-      label: `${check.contact} · ${utcText(check.performedAt)}${check.byYou ? " · by you" : ""}`,
+      contact: check.contact,
+      performedAt: check.performedAt,
+      byYou: check.byYou,
     }));
 }
 

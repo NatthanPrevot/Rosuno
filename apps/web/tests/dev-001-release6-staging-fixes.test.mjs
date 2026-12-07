@@ -60,6 +60,9 @@
 //   the review; the step is not drawn again asking which matter it is for.
 // - F16: a Request that ended without a decision says how it ended in its
 //   timeline.
+// - F17: the authenticator-reset page's check choices name their time in
+//   the viewer's zone, as the page says; the replacement-link email names
+//   the expiry's zone in full.
 // - F12: the staff member page makes its reads in two rounds after the
 //   caller's own checks, not five one after another.
 
@@ -97,6 +100,7 @@ import { createRequestAccountSource } from "../src/infrastructure/professional/p
 import { createDiscoveryReads } from "../src/infrastructure/discovery/discovery-adapter.ts";
 import { requestMessage } from "../src/presentation/request-labels.ts";
 import { roomStateText } from "../src/presentation/consultation-labels.ts";
+import { replacementLinkMessage } from "../src/infrastructure/staff/recovery-delivery.ts";
 import {
   resolveMemberCapabilities,
   resolvePolicyWorkspace,
@@ -1419,4 +1423,35 @@ test("F12. the staff member page reads the member's profile, User, grants, defin
     ).status,
     "denied",
   );
+});
+
+test("F17. the reset's check choices name their time in the viewer's zone (UTC, labelled, until the browser knows it); the replacement-link email names its zone in full", () => {
+  const page = read("app/staff/attorneys/[attorney]/authenticator/page.tsx");
+  assert.doesNotMatch(page, /timeZone: "UTC"|utcText/);
+  assert.ok(page.includes("performedAt: check.performedAt,"));
+  assert.ok(page.includes('<LocalZoneLabel prefix="times in" />'));
+  const forms = read("app/staff/catalog-forms.tsx");
+  const reset = forms.slice(forms.indexOf("export type ResetCheckChoice"));
+  assert.ok(
+    reset.includes('let at = utcFallbackText(check.performedAt, "day-time");'),
+  );
+  assert.ok(reset.includes('at = zonedText(check.performedAt, "day-time");'));
+  assert.ok(reset.includes("useEffect(() => setLocal(true), []);"));
+  assert.equal(
+    reset.match(/\{resetCheckLabel\(check, local\)\}/g)?.length ?? 0,
+    2,
+  );
+  assert.doesNotMatch(reset, /check\.label/);
+  const message = replacementLinkMessage(
+    "attorney@example.test",
+    "https://rosuno.example/account/authenticator/replace?token=synthetic",
+    "2026-12-10T10:00:00Z",
+  );
+  for (const body of [message.text, message.html]) {
+    assert.ok(
+      body.includes(
+        "expires on December 10, 2026 at 10:00 AM Coordinated Universal Time (UTC).",
+      ),
+    );
+  }
 });
