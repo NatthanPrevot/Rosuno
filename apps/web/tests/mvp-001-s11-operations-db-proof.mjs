@@ -3031,8 +3031,12 @@ const CATALOG_QUERIES = Object.freeze({
   // notifications_type_v6_check, the reminders migration's replacement of the
   // v5 check with every v5 pair and the two new pairs (checked by the same
   // proof, MIG-8 and NT-P4-1).
+  // DEV-001 release 6 staging fixes re-pin (P2): and
+  // notifications_type_v7_check, the timing reads and notifications
+  // migration's replacement of the v6 check with every v6 pair and the three
+  // new pairs (checked by the same proof, P2-13).
   constraints:
-    "select coalesce(string_agg(conrelid::regclass::text || '.' || conname || ':' || pg_get_constraintdef(oid), ',' order by conrelid::regclass::text, conname), '') from pg_constraint where connamespace = 'public'::regnamespace and conname not in ('resources_kind_v2_check', 'resources_kind_context_v2_check', 'notifications_type_v2_check', 'resources_kind_v3_check', 'resources_kind_context_v3_check', 'notifications_type_v3_check', 'notifications_type_v4_check', 'notifications_type_v5_check', 'notifications_type_v6_check', 'licenses_jurisdiction_id_license_number_key');",
+    "select coalesce(string_agg(conrelid::regclass::text || '.' || conname || ':' || pg_get_constraintdef(oid), ',' order by conrelid::regclass::text, conname), '') from pg_constraint where connamespace = 'public'::regnamespace and conname not in ('resources_kind_v2_check', 'resources_kind_context_v2_check', 'notifications_type_v2_check', 'resources_kind_v3_check', 'resources_kind_context_v3_check', 'notifications_type_v3_check', 'notifications_type_v4_check', 'notifications_type_v5_check', 'notifications_type_v6_check', 'notifications_type_v7_check', 'licenses_jurisdiction_id_license_number_key');",
   indexes:
     "select coalesce(string_agg(indexdef, ',' order by indexname), '') from pg_indexes where schemaname = 'public' and indexname <> 'licenses_jurisdiction_id_license_number_key';",
   policies:
@@ -3278,6 +3282,14 @@ const RELEASE6_RELATIONS = Object.freeze([
   "authenticator_replacement_grants",
   "authenticator_resets",
   "client_time_zones",
+  // DEV-001 release 6 staging fixes, P2 (20261222010000): the reference
+  // timing facts, presence spans, End records and end proposals (their guard
+  // and no-truncate triggers below; no policy, no API grant; checked by the
+  // DEV-001 release 6 staging fixes proof, P2-12).
+  "consultation_end_proposals",
+  "consultation_end_records",
+  "consultation_presence_spans",
+  "consultation_timings",
   "credential_type_options",
   "notification_preferences",
   "public_read_rate_windows",
@@ -3304,6 +3316,12 @@ const RELEASE6_INDEXES = Object.freeze([
   "authenticator_resets_pkey",
   "authenticator_resets_reissues_key",
   "client_time_zones_pkey",
+  "consultation_end_proposals_one_open_idx",
+  "consultation_end_proposals_pkey",
+  "consultation_end_records_pkey",
+  "consultation_presence_spans_latest_idx",
+  "consultation_presence_spans_pkey",
+  "consultation_timings_pkey",
   "credential_type_options_pkey",
   "credential_type_options_label_idx",
   "credential_type_options_list_idx",
@@ -3325,6 +3343,20 @@ const RELEASE6_TRIGGERS = Object.freeze([
   "authenticator_replacement_grants.authenticator_replacement_grants_no_truncate",
   "authenticator_resets.authenticator_resets_guard",
   "authenticator_resets.authenticator_resets_no_truncate",
+  // DEV-001 release 6 staging fixes re-pin (P2, 20261222010000 and
+  // 20261222020000): the four P2 relations' guard, no-truncate and deferred
+  // start check triggers and the Talk Now timing trigger (checked by the
+  // DEV-001 release 6 staging fixes proof, P2-1e, P2-7a and P2-12c).
+  "consultation_end_proposals.consultation_end_proposals_guard",
+  "consultation_end_proposals.consultation_end_proposals_no_truncate",
+  "consultation_end_records.consultation_end_records_guard",
+  "consultation_end_records.consultation_end_records_no_truncate",
+  "consultation_presence_spans.consultation_presence_spans_guard",
+  "consultation_presence_spans.consultation_presence_spans_no_truncate",
+  "consultation_timings.consultation_timings_guard",
+  "consultation_timings.consultation_timings_no_truncate",
+  "consultation_timings.consultation_timings_start_check",
+  "consultations.consultations_a_timing_create",
   "credential_type_options.credential_type_options_guard",
   "credential_type_options.credential_type_options_no_truncate",
   // DEV-001 release 6 staging fixes (P4, 20261221060000) re-pin: the payment
@@ -3347,7 +3379,7 @@ const CATALOG_QUERIES_BEFORE_PS_A6 = Object.freeze({
   ...CATALOG_QUERIES,
   relations: `select coalesce(string_agg(relkind::text || ':' || relname, ',' order by relname), '') from pg_class where relnamespace = 'public'::regnamespace and relname not in (${psA6List([...PS_A6_RELATIONS, ...PS_A6_INDEXES, ...APPEARANCE_RELATIONS, ...APPEARANCE_INDEXES, ...PRACTICE_AREA_RELATIONS, ...PRACTICE_AREA_INDEXES, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...PHOTO_INDEXES, ...READ_MARKER_INDEXES, ...RELEASE5_RELATIONS, ...RELEASE5_INDEXES, ...RELEASE5_16D_INDEXES, RELEASE5_16D_P1_KEY, ...RELEASE6_RELATIONS, ...RELEASE6_INDEXES])});`,
   columns: `select coalesce(string_agg(table_name || '.' || column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, ''), ',' order by table_name, ordinal_position), '') from information_schema.columns where table_schema = 'public' and table_name not in (${psA6List([...PS_A6_RELATIONS, ...APPEARANCE_RELATIONS, ...PRACTICE_AREA_RELATIONS, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...RELEASE5_RELATIONS, ...RELEASE6_RELATIONS])}) and not (table_name = 'complaint_cases' and column_name = 'statement') and not (table_name = 'users' and column_name in (${psA6List([...RELEASE5_USER_COLUMNS, ...RELEASE6_USER_COLUMNS])})) and not (table_name = 'licenses' and column_name = 'withdrawn_at');`,
-  constraints: `select coalesce(string_agg(conrelid::regclass::text || '.' || conname || ':' || pg_get_constraintdef(oid), ',' order by conrelid::regclass::text, conname), '') from pg_constraint where connamespace = 'public'::regnamespace and conrelid::regclass::text not in (${psA6List([...PS_A6_RELATIONS, ...APPEARANCE_RELATIONS, ...PRACTICE_AREA_RELATIONS, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...RELEASE5_RELATIONS, ...RELEASE6_RELATIONS])}) and conname <> 'complaint_cases_statement_v1_check' and conname not in ('resources_kind_v2_check', 'resources_kind_context_v2_check', 'notifications_type_v2_check', 'resources_kind_v3_check', 'resources_kind_context_v3_check', 'notifications_type_v3_check', 'notifications_type_v4_check', 'notifications_type_v5_check', 'notifications_type_v6_check', ${psA6List([...RELEASE5_USER_CONSTRAINTS, ...RELEASE5_16D_CONSTRAINTS, RELEASE5_16D_P1_KEY])});`,
+  constraints: `select coalesce(string_agg(conrelid::regclass::text || '.' || conname || ':' || pg_get_constraintdef(oid), ',' order by conrelid::regclass::text, conname), '') from pg_constraint where connamespace = 'public'::regnamespace and conrelid::regclass::text not in (${psA6List([...PS_A6_RELATIONS, ...APPEARANCE_RELATIONS, ...PRACTICE_AREA_RELATIONS, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...RELEASE5_RELATIONS, ...RELEASE6_RELATIONS])}) and conname <> 'complaint_cases_statement_v1_check' and conname not in ('resources_kind_v2_check', 'resources_kind_context_v2_check', 'notifications_type_v2_check', 'resources_kind_v3_check', 'resources_kind_context_v3_check', 'notifications_type_v3_check', 'notifications_type_v4_check', 'notifications_type_v5_check', 'notifications_type_v6_check', 'notifications_type_v7_check', ${psA6List([...RELEASE5_USER_CONSTRAINTS, ...RELEASE5_16D_CONSTRAINTS, RELEASE5_16D_P1_KEY])});`,
   indexes: `select coalesce(string_agg(indexdef, ',' order by indexname), '') from pg_indexes where schemaname = 'public' and indexname not in (${psA6List([...PS_A6_INDEXES, ...APPEARANCE_INDEXES, ...PRACTICE_AREA_INDEXES, ...PHOTO_INDEXES, ...READ_MARKER_INDEXES, ...RELEASE5_INDEXES, ...RELEASE5_16D_INDEXES, RELEASE5_16D_P1_KEY, ...RELEASE6_INDEXES])});`,
   policies: `select coalesce(string_agg(tablename || '.' || policyname || ':' || cmd || ':' || coalesce(qual, '') || ':' || coalesce(with_check, ''), ',' order by tablename, policyname), '') from pg_policies where schemaname = 'public' and tablename not in (${psA6List([...PRACTICE_AREA_RELATIONS, ...RELEASE5_RELATIONS, ...RELEASE6_RELATIONS])});`,
   types: `select coalesce(string_agg(typname, ',' order by typname), '') from pg_type where typnamespace = 'public'::regnamespace and typname not in (${psA6List([...PS_A6_RELATIONS, ...PS_A6_RELATIONS.map((n) => `_${n}`), ...APPEARANCE_RELATIONS, ...APPEARANCE_RELATIONS.map((n) => `_${n}`), ...PRACTICE_AREA_RELATIONS, ...PRACTICE_AREA_RELATIONS.map((n) => `_${n}`), ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...PHOTO_RELATIONS.map((n) => `_${n}`), ...READ_MARKER_RELATIONS, ...READ_MARKER_RELATIONS.map((n) => `_${n}`), ...RELEASE5_RELATIONS, ...RELEASE5_RELATIONS.map((n) => `_${n}`), ...RELEASE6_RELATIONS, ...RELEASE6_RELATIONS.map((n) => `_${n}`)])});`,
@@ -6145,6 +6177,13 @@ async function gateChecks() {
         communication_window: "S10 MSG-7 (existing)",
         consultation_apply_completion:
           "S11 PROD-1 early completion and manual resolution (existing)",
+        // DEV-001 release 6 staging fixes re-pin (P2, 20261222020000): the
+        // reference model's start and completion carry the S9 start's and
+        // the S11 completion's gate lines unchanged (copied).
+        consultation_apply_start:
+          "DEV-001 P2: the reference model's start (the S9 start's gate)",
+        consultation_apply_completion_at:
+          "DEV-001 P2: the completion at a given instant (the S11 completion's gate)",
         consultation_ready_if_due: "GATE-4 (added)",
         payment_confirm_authorization: "GATE-2, GATE-3 (added)",
         // The gate's own building blocks.

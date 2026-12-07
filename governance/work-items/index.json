@@ -2997,7 +2997,12 @@
         "Migration 20261221060000_dev_001_p4_reminders_and_payment_review: the consultation reminders (sent only at the global notification policy's consultation_reminder_offsets_seconds; unset, none), the payment review notice to the client (H-6), the authorization-after-lapse review item (C4) and the capture verification review item (only where capture_verification_seconds is set; C7), with the email Notification honouring the recipient's reminder choice; no money moves.",
         "Migration 20261221070000_dev_001_p4_availability_publish_set: the attorney's availability published as one set (attorney_publish_availability_set: add or end a weekly or one-date rule, add or remove time off, set the time zone, all or nothing, through the single commands; audited once) and its preview (attorney_availability_impacts: the attorney's own confirmed Bookings and held Requests the set would newly place outside the hours or inside time off; no client name).",
         "Migration 20261221080000_dev_001_p4_completion: P4 completion: the Talk Now calendar block follows the configuration; the confirmation's Talk Now fit and Model S under scheduling_lock_attorney with the Model S deadline never cut by the Hold window (the Request guard likewise); the attorney's email switch (attorney_email) for new requests and consultation reminders, preferences governing optional types only; client_request_not_sent_reason.",
-        "Fact records allowed under a grant: this work item, its decision, unapplied register rows and readiness items."
+        "Fact records allowed under a grant: this work item, its decision, unapplied register rows and readiness items.",
+        "Migration 20261222010000_dev_001_p2_consultation_timing_foundation: release 6 staging fixes, phase P2 step 1: the reference consultation timing model's facts (consultation_timings, consultation_presence_spans, consultation_end_records, consultation_end_proposals: owner-only relations, row level security, no API privilege, immutability guards), the five optional scheduling keys (automatic start, absence report, client absence evidence, first join cutoff, waiting tolerance; all or none, with their approval rules) and their typed reader; a jurisdiction without all five keys keeps the legacy model; no timing value, default or seed.",
+        "Migration 20261222020000_dev_001_p2_consultation_timing_engine: release 6 staging fixes, phase P2 step 2: the reference model's engine: the timing row frozen at ready (scheduled) or at the Talk Now's ready (TN-S1), the latest full start R from the attorney's next protected time, the automatic start, the joinable instant, grace, arrival deadline and second opportunity, the fixed end E and the first join cutoff, the review cases (recorded only, no automatic money outcome), one busy predicate shared with the protected intervals, and the 10-second sweep (pg_cron where present); without a reference row every answer is as before.",
+        "Migration 20261222030000_dev_001_p2_consultation_joining_commands: release 6 staging fixes, phase P2 step 3: the participants' joining commands (join, presence tick, the client's absence report, the client's start, stop waiting, the recovery choice with the staff refund review request), a reference Talk Now's cancellation refused while joining, and a Talk Now whose session ended no longer open for a new request.",
+        "Migration 20261222040000_dev_001_p2_consultation_ending: release 6 staging fixes, phase P2 step 4: ending a reference-model Consultation: the attorney's early end with a required reason (the description never audited), the client's confirmed End (no capture under a capture-at-completion flow), ending by agreement as a proposal row (not a lifecycle state), and the fixed-end completion at E; legacy unchanged.",
+        "Migration 20261222050000_dev_001_p2_consultation_timing_reads_notifications: release 6 staging fixes, phase P2 step 5: the participants' timing read (no case content, never an End description), the operations staff timing read and the audited End description read, and the notification vocabulary v7 (consultation_joinable, consultation_flagged, consultation_started), the instant reference Consultation not announced ready at creation, and the client's or agreed End notifying the attorney."
       ],
       "out_of_scope": [
         "Applying any migration to Staging or any other persistent database, deployments, releases and production operations: separate owner authorization.",
@@ -3119,7 +3124,12 @@
         "20261221050000_dev_001_p4_model_s",
         "20261221060000_dev_001_p4_reminders_and_payment_review",
         "20261221070000_dev_001_p4_availability_publish_set",
-        "20261221080000_dev_001_p4_completion"
+        "20261221080000_dev_001_p4_completion",
+        "20261222010000_dev_001_p2_consultation_timing_foundation",
+        "20261222020000_dev_001_p2_consultation_timing_engine",
+        "20261222030000_dev_001_p2_consultation_joining_commands",
+        "20261222040000_dev_001_p2_consultation_ending",
+        "20261222050000_dev_001_p2_consultation_timing_reads_notifications"
       ],
       "rollback_reference": "Forward-only: a defect is corrected by a further DEV-001 change, a migration by a separately authorized forward corrective migration. The owner revokes the program by setting DEV-001 or the activation to revoked on rosuno-grants.",
       "created_at": "2026-11-25T06:19:41Z",

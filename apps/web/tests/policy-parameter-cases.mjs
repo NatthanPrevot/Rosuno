@@ -380,6 +380,67 @@ export const HAND_CASES = Object.freeze([
     },
     false,
   ),
+  // DEV-001 release 6 staging fixes (P2): the consultation timing values.
+  editCase(
+    "scheduling: the consultation timing values removed together",
+    "scheduling",
+    (p) => {
+      delete p.consultation_auto_start_seconds;
+      delete p.consultation_absence_report_seconds;
+      delete p.consultation_client_absence_evidence_seconds;
+      delete p.consultation_first_join_cutoff_seconds;
+      delete p.consultation_waiting_tolerance_seconds;
+    },
+    true,
+  ),
+  editCase(
+    "scheduling: one consultation timing value missing",
+    "scheduling",
+    (p) => {
+      delete p.consultation_waiting_tolerance_seconds;
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: the absence report after the automatic start limit",
+    "scheduling",
+    (p) => {
+      p.consultation_absence_report_seconds = 601;
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: the absence report at the automatic start limit",
+    "scheduling",
+    (p) => {
+      p.consultation_absence_report_seconds = 600;
+    },
+    true,
+  ),
+  editCase(
+    "scheduling: the absence evidence after the first-join cut-off",
+    "scheduling",
+    (p) => {
+      p.consultation_client_absence_evidence_seconds = 901;
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: a zero automatic start",
+    "scheduling",
+    (p) => {
+      p.consultation_auto_start_seconds = 0;
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: a first-join cut-off as text",
+    "scheduling",
+    (p) => {
+      p.consultation_first_join_cutoff_seconds = "900";
+    },
+    false,
+  ),
   editCase(
     "scheduling: response hours with an empty day and a day to midnight",
     "scheduling",

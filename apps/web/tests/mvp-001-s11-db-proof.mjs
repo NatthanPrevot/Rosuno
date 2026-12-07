@@ -2679,6 +2679,9 @@ const EXPECTED_TRIGGERS = [
   "complaint_cases.complaint_cases_guard",
   "complaint_cases.complaint_cases_no_truncate",
   "complaint_cases.complaint_cases_set_updated_at",
+  // DEV-001 release 6 staging fixes, P2 (20261222020000): the Talk Now
+  // reference row frozen at ready.
+  "consultations.consultations_a_timing_create",
   "consultations.consultations_change_guard",
   "consultations.consultations_media_lifecycle",
   "consultations.consultations_no_truncate",
@@ -2790,7 +2793,7 @@ async function migrationChecks() {
         "0",
       );
       const constraints = sql(
-        "select string_agg(conrelid::regclass::text || '.' || conname, ',' order by conrelid::regclass::text, conname) from pg_constraint where connamespace = 'public'::regnamespace and (conrelid = 'public.reviews'::regclass or conname in ('legal_holds_reason_v1_check', 'legal_holds_status_v1_check', 'notifications_type_v1_check', 'notifications_type_v2_check', 'notifications_type_v3_check', 'notifications_type_v4_check', 'notifications_type_v5_check', 'notifications_type_v6_check') or (conrelid = 'public.complaint_cases'::regclass and conname like '%_v1_check'));",
+        "select string_agg(conrelid::regclass::text || '.' || conname, ',' order by conrelid::regclass::text, conname) from pg_constraint where connamespace = 'public'::regnamespace and (conrelid = 'public.reviews'::regclass or conname in ('legal_holds_reason_v1_check', 'legal_holds_status_v1_check', 'notifications_type_v1_check', 'notifications_type_v2_check', 'notifications_type_v3_check', 'notifications_type_v4_check', 'notifications_type_v5_check', 'notifications_type_v6_check', 'notifications_type_v7_check') or (conrelid = 'public.complaint_cases'::regclass and conname like '%_v1_check'));",
       );
       assert.equal(
         constraints,
@@ -2819,7 +2822,12 @@ async function migrationChecks() {
           // later registered reminders migration (20261221060000) replaces it
           // by the v6 one (every v5 pair, consultation_reminder and
           // payment_review_opened; checked by the same proof, NT-P4-1).
-          "notifications.notifications_type_v6_check",
+          // DEV-001 release 6 staging fixes re-pin (P2): the later registered
+          // timing reads and notifications migration (20261222050000)
+          // replaces it by the v7 one (every v6 pair, consultation_joinable,
+          // consultation_flagged and consultation_started; checked by the
+          // same proof, P2-13).
+          "notifications.notifications_type_v7_check",
           "reviews.reviews_client_id_fkey",
           "reviews.reviews_consultation_id_fkey",
           "reviews.reviews_consultation_id_key",
@@ -7200,8 +7208,11 @@ async function notificationChecks() {
         // (F18): the refund notification migration (20261220080000) adds
         // refund_confirmed. DEV-001 release 6 staging fixes re-pin (P4): the
         // reminders migration (20261221060000) adds consultation_reminder
-        // and payment_review_opened.
-        ["t", "f", "f", "21"],
+        // and payment_review_opened. DEV-001 release 6 staging fixes re-pin
+        // (P2): the timing reads and notifications migration
+        // (20261222050000) adds consultation_joinable, consultation_flagged
+        // and consultation_started.
+        ["t", "f", "f", "24"],
       );
       return observed;
     },

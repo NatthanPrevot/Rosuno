@@ -1177,6 +1177,12 @@ async function migrationChecks() {
           // later.
           "consultation_reminder",
           "payment_review_opened",
+          // DEV-001 release 6 staging fixes (P2,
+          // 20261222050000_dev_001_p2_consultation_timing_reads_notifications):
+          // appended later.
+          "consultation_joinable",
+          "consultation_flagged",
+          "consultation_started",
         ].join(","),
       );
       return detail;

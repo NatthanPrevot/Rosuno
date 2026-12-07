@@ -129,7 +129,10 @@ export const DEVELOPMENT_TEST_DEFINITIONS: readonly DevelopmentTestDefinition[] 
       // hours Monday to Friday 8 AM to 8 PM with every Model S value, a
       // ceiling of one day, minimum notice 45 minutes (preparation + kept
       // time + payment time + minimum response), 21 days ahead and no
-      // room-closing grace.
+      // room-closing grace. DEV-001 release 6 staging fixes (P2): the
+      // consultation timing reference values (P2 spec section 7: automatic
+      // start 10 minutes, report from 5, absence recorded at 10, first-join
+      // cut-off 15, waiting tolerance 2; development values only).
       {
         minimum_notice_seconds: 2700,
         instant_request_response_window_seconds: 300,
@@ -147,6 +150,11 @@ export const DEVELOPMENT_TEST_DEFINITIONS: readonly DevelopmentTestDefinition[] 
         recovery_buffer_seconds: 600,
         start_grid_minutes: 15,
         capture_verification_seconds: 600,
+        consultation_auto_start_seconds: 600,
+        consultation_absence_report_seconds: 300,
+        consultation_client_absence_evidence_seconds: 600,
+        consultation_first_join_cutoff_seconds: 900,
+        consultation_waiting_tolerance_seconds: 120,
         scheduled_response_hours: {
           mon: [["08:00", "20:00"]],
           tue: [["08:00", "20:00"]],

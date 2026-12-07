@@ -537,6 +537,16 @@ export const MODEL_S_KEYS: readonly string[] = Object.freeze([
   "model_s_overnight_working_cap_seconds",
 ]);
 
+// DEV-001 release 6 staging fixes (P2): the consultation timing group, all
+// or nothing (the database validator's own rule).
+export const CONSULTATION_TIMING_KEYS: readonly string[] = Object.freeze([
+  "consultation_auto_start_seconds",
+  "consultation_absence_report_seconds",
+  "consultation_client_absence_evidence_seconds",
+  "consultation_first_join_cutoff_seconds",
+  "consultation_waiting_tolerance_seconds",
+]);
+
 const SCHEDULING: ParameterSchema = {
   typeCode: "scheduling",
   scope: "any",
@@ -604,6 +614,59 @@ const SCHEDULING: ParameterSchema = {
         "seconds",
       ),
       hint: "How long the consultation room stays open after the booked end before it closes. It is a closing grace, not extra consultation time, and it is not counted as busy time. 0 closes the room at the booked end.",
+    },
+    // DEV-001 release 6 staging fixes (P2, consultation timing): the reference
+    // model's five values, all five or none (unset: today's consultation
+    // timing). Configuration only; no default.
+    {
+      ...optionalWhole(
+        "consultation_auto_start_seconds",
+        "Automatic full start possible until, after the start",
+        1,
+        86400,
+        "seconds",
+      ),
+      hint: "When the attorney joins within this time after the scheduled start, the full consultation starts automatically. Needs all five consultation timing values. Unset: today's consultation timing.",
+    },
+    {
+      ...optionalWhole(
+        "consultation_absence_report_seconds",
+        "Client may report a missing attorney from, after the start",
+        0,
+        86400,
+        "seconds",
+      ),
+      hint: "From this time after the scheduled start the client can report that the attorney hasn't joined (recorded only). Not later than the automatic start limit.",
+    },
+    {
+      ...optionalWhole(
+        "consultation_client_absence_evidence_seconds",
+        "Client absence is recorded at, after the paid start",
+        0,
+        86400,
+        "seconds",
+      ),
+      hint: "If the client hasn't joined this long after the paid time starts, their absence is recorded. Not later than the first-join cut-off.",
+    },
+    {
+      ...optionalWhole(
+        "consultation_first_join_cutoff_seconds",
+        "The client's first join is possible until, after the paid start",
+        1,
+        86400,
+        "seconds",
+      ),
+      hint: "A client who hasn't joined by this time after the paid start can no longer join; the consultation is flagged for review.",
+    },
+    {
+      ...optionalWhole(
+        "consultation_waiting_tolerance_seconds",
+        "A waiting client stays protected after disconnecting for",
+        0,
+        86400,
+        "seconds",
+      ),
+      hint: "While a client waits for a late attorney, the attorney's time after the booking stays protected this long after the client's connection is lost.",
     },
     // DEV-001 release 6 staging fixes (the UI/UX reconciliation corrections;
     // each optional: unset keeps today's behaviour).
@@ -762,6 +825,33 @@ const SCHEDULING: ParameterSchema = {
       high: ["minimum_notice_seconds"],
       message:
         "The time kept before a held time can't be longer than the minimum notice.",
+    },
+    // DEV-001 release 6 staging fixes (P2): the consultation timing values,
+    // all five or none, the report not after the automatic start limit and
+    // the absence evidence not after the first-join cut-off.
+    ...CONSULTATION_TIMING_KEYS.flatMap((key): Rule[] =>
+      CONSULTATION_TIMING_KEYS.filter((then) => then !== key).map(
+        (then): Rule => ({
+          kind: "needs",
+          when: [[key]],
+          then: [then],
+          message: "The consultation timing values are set all together or not at all.",
+        }),
+      ),
+    ),
+    {
+      kind: "order",
+      low: ["consultation_absence_report_seconds"],
+      high: ["consultation_auto_start_seconds"],
+      message:
+        "The client can't report a missing attorney later than the automatic full start limit.",
+    },
+    {
+      kind: "order",
+      low: ["consultation_client_absence_evidence_seconds"],
+      high: ["consultation_first_join_cutoff_seconds"],
+      message:
+        "The client's absence can't be recorded later than the first-join cut-off.",
     },
     ...MODEL_S_KEYS.flatMap((key): Rule[] =>
       [...MODEL_S_KEYS, "scheduled_minimum_response_seconds"]
@@ -1301,6 +1391,28 @@ export function schedulingPolicyWarnings(
   if (join !== null && preSlot !== null && join > preSlot) {
     warnings.push(
       "Joining opens earlier than the time kept before a held time, so an attorney's decision could land after the room opens.",
+    );
+  }
+  // DEV-001 release 6 staging fixes (P2): the consultation timing values
+  // that must line up (the hard rules refuse the reverse; these warn on the
+  // combinations accepted but surprising).
+  const autoStart = n("consultation_auto_start_seconds");
+  const report = n("consultation_absence_report_seconds");
+  if (autoStart !== null && report !== null && report === autoStart) {
+    warnings.push(
+      "The client can report a missing attorney only at the automatic full start limit itself, so the report is never useful before it.",
+    );
+  }
+  const evidence = n("consultation_client_absence_evidence_seconds");
+  const cutoff = n("consultation_first_join_cutoff_seconds");
+  if (evidence !== null && cutoff !== null && evidence === cutoff) {
+    warnings.push(
+      "The client's absence is recorded only at the first-join cut-off itself, so the attorney sees no recorded absence before it.",
+    );
+  }
+  if (autoStart !== null && join !== null && preSlot !== null && join === preSlot) {
+    warnings.push(
+      "Joining opens exactly when the time kept before a held time begins; with consultation timing set it should open later.",
     );
   }
   const notice = n("minimum_notice_seconds");

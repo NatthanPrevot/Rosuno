@@ -70,10 +70,11 @@ test("PS-1. every policy type the database checks before approval has a descript
   const latest = latestDefinition("policy_parameters_approvable");
   // DEV-001 release 6 staging fixes: replaced forward by 20261220110000 (the
   // scheduling branch's four optional keys), then by 20261221010000 (P4: the
-  // scheduling model's keys and the reminder offsets).
+  // scheduling model's keys and the reminder offsets), then by 20261222010000
+  // (P2: the five consultation timing keys).
   assert.equal(
     latest.file,
-    "20261221010000_dev_001_p4_scheduling_policy_keys.sql",
+    "20261222010000_dev_001_p2_consultation_timing_foundation.sql",
   );
   const checked = [
     ...latest.body.matchAll(/^\s{4}when '([a-z_]+)' then/gm),

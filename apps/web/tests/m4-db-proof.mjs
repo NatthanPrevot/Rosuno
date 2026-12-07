@@ -1836,12 +1836,21 @@ function probes() {
           // audit event; no M4 relation.
           "complaint_cases_mine:s",
           "complaint_open:v",
+          // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
+          // the other participant's answer to an end proposal (authenticated; the attorney at aal2); writes only the P2 relations, Consultations and their facts; no M4 relation.
+          "consultation_answer_end_proposal:v",
           // MVP-001 S11 (20261127020000): a participant's cancellation
           // (authenticated; the attorney at aal2), which writes only the
           // Consultation, its Booking, the Media Room through the S9 lifecycle,
           // a Reconciliation Exception, Notifications and audit events; no M4
           // relation.
           "consultation_cancel:v",
+          // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
+          // the client's confirmed End (authenticated); writes only the P2 relations, Consultations and their facts; no M4 relation.
+          "consultation_client_end:v",
+          // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
+          // the client's start after the automatic start window (authenticated); writes only the P2 relations, Consultations and their facts; no M4 relation.
+          "consultation_client_start:v",
           // MVP-001 S10 (20261126030000, 20261126040000): the participants' own
           // Consultation communication reads (authenticated; the attorney at
           // aal2), which write nothing.
@@ -1858,6 +1867,20 @@ function probes() {
           // agreement (authenticated, aal2), which writes what consultation_end
           // writes; no M4 relation.
           "consultation_end_early:v",
+          // DEV-001 release 6 staging fixes, P2 (20261222040000): its reasoned
+          // overload for a reference-model Consultation (authenticated, aal2),
+          // which writes what consultation_end writes plus the End record; no
+          // M4 relation.
+          "consultation_end_early:v",
+          // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
+          // the end proposals' integrity trigger (no API role); writes only the P2 relations, Consultations and their facts; no M4 relation.
+          "consultation_end_proposal_guard:v",
+          // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
+          // the End records' integrity trigger (no API role); writes only the P2 relations, Consultations and their facts; no M4 relation.
+          "consultation_end_record_guard:v",
+          // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
+          // a participant's join (authenticated; the attorney at aal2); writes only the P2 relations, Consultations and their facts; no M4 relation.
+          "consultation_join:v",
           "consultation_media_access:v",
           "consultation_media_lifecycle:v",
           // MVP-001 S10 (see consultation_documents above).
@@ -1867,9 +1890,45 @@ function probes() {
           // consultations (trigger; no API role), which reads only its own row
           // and writes nothing.
           "consultation_outcome_integrity:v",
+          // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
+          // the presence spans' integrity trigger (no API role); writes only the P2 relations, Consultations and their facts; no M4 relation.
+          "consultation_presence_span_guard:v",
+          // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
+          // a participant's presence tick (authenticated; the attorney at aal2); writes only the P2 relations, Consultations and their facts; no M4 relation.
+          "consultation_presence_tick:v",
+          // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
+          // a participant's end proposal (authenticated; the attorney at aal2); writes only the P2 relations, Consultations and their facts; no M4 relation.
+          "consultation_propose_end:v",
+          // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
+          // the client's recovery choice (authenticated); writes only the P2 relations, Consultations and their facts; no M4 relation.
+          "consultation_record_recovery_choice:v",
+          // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
+          // the client's absence report (authenticated); writes only the P2 relations, Consultations and their facts; no M4 relation.
+          "consultation_report_absence:v",
           "consultation_start:v",
+          // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
+          // the client's stop waiting (authenticated); writes only the P2 relations, Consultations and their facts; no M4 relation.
+          "consultation_stop_waiting:v",
           // MVP-001 S11 pass 2B (see attorney_compliance_records above).
           "consultation_threads:s",
+          // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
+          // the Talk Now timing trigger (no API role); writes only the P2 relations, Consultations and their facts; no M4 relation.
+          "consultation_timing_create_on_ready:v",
+          // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
+          // the timing rows' integrity trigger (no API role); writes only the P2 relations, Consultations and their facts; no M4 relation.
+          "consultation_timing_guard:v",
+          // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
+          // the timing rows' deferred start check (no API role); writes only the P2 relations, Consultations and their facts; no M4 relation.
+          "consultation_timing_start_check:v",
+          // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
+          // the participants' timing read (authenticated; the attorney at aal2), stable, which writes nothing; writes only the P2 relations, Consultations and their facts; no M4 relation.
+          "consultation_timing_view:s",
+          // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
+          // the same for a list of Consultations, stable, which writes nothing; writes only the P2 relations, Consultations and their facts; no M4 relation.
+          "consultation_timing_views:s",
+          // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
+          // the proposer's withdrawal of an end proposal (authenticated; the attorney at aal2); writes only the P2 relations, Consultations and their facts; no M4 relation.
+          "consultation_withdraw_end_proposal:v",
           // DEV-001 release 6, pass 17c1 re-pin (DEC-20261201-MFA-ACTIVATION):
           // 20261213020000: the active credential options of one list (authenticated); no M4 relation.
           "credential_type_options:s",
@@ -2242,10 +2301,16 @@ function probes() {
           // (authenticated, aal2, manage_consultation_operations), which writes
           // nothing.
           "staff_consultation:s",
+          // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
+          // the audited End description read for operations staff (authenticated, aal2); writes only the P2 relations, Consultations and their facts; no M4 relation.
+          "staff_consultation_end_reason_note:v",
           // DEV-001 pass 10 (20261208010000): one Consultation's latest
           // payment id for finance staff (authenticated, aal2, global
           // manage_financial_operations), stable, which writes nothing.
           "staff_consultation_payment:s",
+          // DEV-001 release 6 staging fixes, P2 (20261222010000 to 20261222050000):
+          // one Consultation's timing facts for operations staff (authenticated, aal2), stable, which writes nothing; writes only the P2 relations, Consultations and their facts; no M4 relation.
+          "staff_consultation_timing:s",
           // DEV-001 pass 11 (20261208020000): the Consultations of one state
           // group for operations staff (authenticated, aal2,
           // manage_consultation_operations), stable, which writes nothing.

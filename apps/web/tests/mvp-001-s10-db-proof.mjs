@@ -1809,6 +1809,12 @@ const EXPECTED_TRIGGERS = [
   "consultation_requests.consultation_requests_payment_release",
   "consultation_requests.consultation_requests_point_in_time_evidence",
   "consultation_requests.consultation_requests_relationship_consistency",
+  // DEV-001 release 6 staging fixes re-pin (P2): exactly the Talk Now timing
+  // trigger of the later registered timing engine migration
+  // (20261222020000), which freezes a reference-model Talk Now's timing row
+  // when it becomes ready (checked by the DEV-001 release 6 staging fixes
+  // proof, P2-7a).
+  "consultations.consultations_a_timing_create",
   "consultations.consultations_change_guard",
   "consultations.consultations_media_lifecycle",
   "consultations.consultations_no_truncate",
