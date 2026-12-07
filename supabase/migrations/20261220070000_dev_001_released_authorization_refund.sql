@@ -12,8 +12,10 @@
 -- 20261123020000_mvp_001_s7_payment_engine), exactly as before except one condition in the refund branch: a succeeded
 -- refund observation that names no Rosuno refund request (or not the latest one) answers no_effect, with no exception,
 -- when the payment is in a released or ended uncaptured state (release_pending, authorization_released, cancelled or
--- failed), was never captured (captured_at null), has nothing refunded, and the refund's amount, when reported, is at
--- most the authorized amount. Every other unrequested refund (in particular any refund of a captured charge: captured,
+-- failed), was never captured (captured_at null), has nothing refunded, the provider reports the refunded charge as
+-- never captured (the observation's amount_received_minor is 0: the PaymentIntent's amount received, which the webhook
+-- route reads from the provider for an unrequested refund; absent, the refund is not taken as the release), and the
+-- refund's amount, when reported, is at most the authorized amount. Every other unrequested refund (in particular any refund of a captured charge: captured,
 -- refund_pending, partially_refunded, fully_refunded or charged_back, or an authorized payment Rosuno never released)
 -- still opens the critical unexpected_provider_refund exception and answers contradiction. A refused refund that names
 -- no request still answers no_effect, as before. charge.refunded is not an observation Rosuno maps (ignored, as before).
@@ -340,9 +342,12 @@ begin
       end if;
       -- DEV-001 release 6 staging fixes (D-A): the provider's own refund of an authorization Rosuno released (never
       -- captured: nothing was charged) is the expected release, consistent with the recorded state; no exception.
+      -- Only when the provider itself reports the charge uncaptured (amount_received_minor 0); without that report a
+      -- charge captured out of band cannot be told apart, so the exception opens (fail safe).
       if v_payment.state in ('release_pending', 'authorization_released', 'cancelled', 'failed')
          and v_payment.captured_at is null
          and v_payment.amount_refunded_minor = 0
+         and (p_observation ->> 'amount_received_minor')::bigint is not distinct from 0
          and (v_amount is null
               or v_payment.amount_authorized_minor is null
               or v_amount <= v_payment.amount_authorized_minor) then

@@ -550,9 +550,12 @@ begin
       end if;
       -- DEV-001 release 6 staging fixes (D-A): the provider's own refund of an authorization Rosuno released (never
       -- captured: nothing was charged) is the expected release, consistent with the recorded state; no exception.
+      -- Only when the provider itself reports the charge uncaptured (amount_received_minor 0); without that report a
+      -- charge captured out of band cannot be told apart, so the exception opens (fail safe).
       if v_payment.state in ('release_pending', 'authorization_released', 'cancelled', 'failed')
          and v_payment.captured_at is null
          and v_payment.amount_refunded_minor = 0
+         and (p_observation ->> 'amount_received_minor')::bigint is not distinct from 0
          and (v_amount is null
               or v_payment.amount_authorized_minor is null
               or v_amount <= v_payment.amount_authorized_minor) then

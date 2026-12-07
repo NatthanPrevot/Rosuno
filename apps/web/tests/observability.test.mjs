@@ -525,6 +525,9 @@ test("6. the logger depends on nothing, and only server modules write log lines,
     "src/infrastructure/notifications/resend-webhook.ts",
     "src/infrastructure/offers/consultation-offer-adapter.ts",
     "src/infrastructure/payments/payment-adapter.ts",
+    // DEV-001 release 6 staging fixes (review L1): the payment job wiring
+    // logs a Checkout Session refused for malformed payment method families.
+    "src/infrastructure/payments/payment-jobs.ts",
     "src/infrastructure/payments/stripe-webhook.ts",
     // MVP-001 S11 PS-A6: the privacy and security actions adapter.
     "src/infrastructure/privacy/privacy-adapter.ts",

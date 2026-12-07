@@ -23,17 +23,24 @@
 // opens its existing Reconciliation Exception instead of authorizing when
 // they differ, or when no session holds it. Without a definitive Stripe
 // answer (or without the Stripe API configuration) nothing is recorded and
-// the answer is 503, so Stripe delivers again. No other event asks Stripe
-// anything.
+// the answer is 503, so Stripe delivers again.
+// DEV-001 release 6 staging fixes (review L2): likewise, before a succeeded
+// provider refund that names no Rosuno refund request is recorded, Stripe is
+// asked for its PaymentIntent's amount received (withRefundCapture), so the
+// database takes it as an authorization's release only when the charge was
+// never captured. No other event asks Stripe anything.
 //
 // Each refusal writes one log line naming only the outcome; nothing the
 // request carried (no header, signature, body, identifier or provider
 // message) is logged or echoed, and every answer is a fixed body.
 
 import {
+  needsRefundCapture,
   recordProviderEvent,
   withCheckoutProvenance,
+  withRefundCapture,
   type CheckoutLookup,
+  type PaymentLookup,
   type PaymentRecorder,
 } from "../../application/payments.ts";
 import { createPaymentRecorder } from "../identity/registration-provisioning.ts";
@@ -62,6 +69,9 @@ export type WebhookSources = {
   // DEV-001 release 4: the Checkout Sessions Stripe holds for a
   // PaymentIntent, or null without the Stripe API configuration.
   readonly checkouts: () => Promise<CheckoutLookup | null>;
+  // DEV-001 release 6 staging fixes (review L2): the PaymentIntent Stripe
+  // holds, or null without the Stripe API configuration.
+  readonly payments: () => Promise<PaymentLookup | null>;
 };
 
 export const WEBHOOK_SOURCES: WebhookSources = Object.freeze({
@@ -70,6 +80,7 @@ export const WEBHOOK_SOURCES: WebhookSources = Object.freeze({
   clock: () => Date.now(),
   afterResponse: () => scheduleJobDrainAfterCommit(),
   checkouts: async () => createStripeProvider()?.checkoutsOfPayment ?? null,
+  payments: async () => createStripeProvider()?.retrievePayment ?? null,
 });
 
 const RESPONSES = Object.freeze({
@@ -179,6 +190,17 @@ export async function handleStripeWebhook(
       const checked = await withCheckoutProvenance(parsed, checkouts);
       if (checked === null) {
         return await refuse(RESPONSES.unavailable, "provenance_unknown");
+      }
+      event = checked;
+    }
+    if (needsRefundCapture(parsed)) {
+      const payments = await sources.payments();
+      if (payments === null) {
+        return await refuse(RESPONSES.unavailable, "capture_unconfigured");
+      }
+      const checked = await withRefundCapture(parsed, payments);
+      if (checked === null) {
+        return await refuse(RESPONSES.unavailable, "capture_unknown");
       }
       event = checked;
     }

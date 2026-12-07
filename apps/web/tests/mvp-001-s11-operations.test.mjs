@@ -360,7 +360,8 @@ test("S11B-1 (MBS section 18.6) every page and server action under app/client, a
       // name the single-factor scope (a never-enrolled attorney account's
       // own application and account preparation; the schedule's Talk Now
       // switch passes none); every other action asks the gate as before.
-      const call = SINGLE_FACTOR_ACTION_CALLS[file] ?? `stepUpRefusal("${kind}")`;
+      const call =
+        SINGLE_FACTOR_ACTION_CALLS[file] ?? `stepUpRefusal("${kind}")`;
       assert.ok(
         code.includes(
           `  const refusal = await ${call};\n  if (refusal !== null) {\n    return refusal;\n  }\n`,
@@ -777,6 +778,23 @@ test("S11B-7 system health reports the recorded environment, whether this deploy
       );
     }
   }
+  // DEV-001 release 6 staging fixes (review L1): malformed payment method
+  // families (new Checkout Sessions refused) read as not configured.
+  for (const value of ["klarna", "card,card", "link"]) {
+    assert.equal(
+      providerStatuses({ ...settings, ROSUNO_PAYMENT_METHOD_FAMILIES: value })
+        .payments,
+      "not_configured",
+      value,
+    );
+  }
+  assert.equal(
+    providerStatuses({
+      ...settings,
+      ROSUNO_PAYMENT_METHOD_FAMILIES: "card,link",
+    }).payments,
+    "configured",
+  );
   const media = {
     ...settings,
     ROSUNO_DAILY_API_KEY: "a".repeat(32),

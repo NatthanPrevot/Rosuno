@@ -526,9 +526,12 @@ export function providerStatuses(
   // The signing settings are checked by the webhook routes' own readers; only
   // whether one answers is kept here.
   return Object.freeze({
+    // DEV-001 release 6 staging fixes (review L1): malformed payment
+    // method families (new Checkout Sessions refused) read as not
+    // configured here.
     payments: status(
-      readStripeApiConfiguration(environment) !== null &&
-        readStripeWebhookSecret(environment) !== null,
+      (readStripeApiConfiguration(environment)?.paymentMethodTypes ?? null) !==
+        null && readStripeWebhookSecret(environment) !== null,
     ),
     media: status(
       readProviderConfiguration(

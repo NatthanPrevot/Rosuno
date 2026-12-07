@@ -1024,6 +1024,64 @@ export async function withCheckoutProvenance(
   });
 }
 
+// DEV-001 release 6 staging fixes (review L2): a provider refund that names
+// no Rosuno refund request is the expected release of an authorization only
+// when the provider reports the charge never captured. Its event carries the
+// charge only by reference, so the PaymentIntent's amount received is read
+// from the provider and carried (amount_received_minor); the database takes
+// the refund as the release only when it is 0. A missing PaymentIntent
+// leaves it unreported (the database then opens its exception: fail safe);
+// without a definitive answer null (the webhook answers 503 and the provider
+// delivers again). Every other event is unchanged.
+export type PaymentLookup = (
+  paymentReference: string,
+) => Promise<ProviderResult<PaymentView>>;
+
+export function needsRefundCapture(event: ProviderEvent): boolean {
+  const observation = event.observation;
+  return (
+    observation.kind === "refund_observed" &&
+    observation.provider_status === "succeeded" &&
+    (observation.refund_request_id ?? null) === null &&
+    (observation.amount_received_minor ?? null) === null &&
+    isProviderReference(observation.payment_reference)
+  );
+}
+
+export async function withRefundCapture(
+  event: ProviderEvent,
+  lookup: PaymentLookup,
+): Promise<ProviderEvent | null> {
+  if (!needsRefundCapture(event)) {
+    return event;
+  }
+  const observation = event.observation;
+  let answer: ProviderResult<PaymentView>;
+  try {
+    answer = await lookup(observation.payment_reference as string);
+  } catch {
+    return null;
+  }
+  if (answer.kind === "not_found") {
+    return event;
+  }
+  if (
+    answer.kind !== "ok" ||
+    answer.value === null ||
+    answer.value.reference !== observation.payment_reference ||
+    !isAmountMinor(answer.value.amountReceivedMinor)
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    ...event,
+    observation: Object.freeze({
+      ...observation,
+      amount_received_minor: answer.value.amountReceivedMinor,
+    }),
+  });
+}
+
 export type EventHandling = "accepted" | "rejected" | "unavailable";
 
 // Records one authenticated provider event: accepted when the database

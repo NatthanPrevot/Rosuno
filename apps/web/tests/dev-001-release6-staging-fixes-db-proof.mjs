@@ -121,11 +121,11 @@ const SEARCH_SHA256 =
 const SEARCH_SEQUENCE = 128;
 const REFUND = "20261220070000_dev_001_released_authorization_refund.sql";
 const REFUND_SHA256 =
-  "1b11fe746a2e80d3da17f719a346007ca7fe525d1bd2446aa5266e07f3dc4cfc";
+  "3fc51b6538a2afe6272535f34f9074c8a35f9e5332cd1665d0e74a66b256c15e";
 const REFUND_SEQUENCE = 129;
 const NOTIFY = "20261220080000_dev_001_refund_notification.sql";
 const NOTIFY_SHA256 =
-  "29d9b488554e76a801681582c508c3b6a14e9f14cdec81a7692930e96639f7eb";
+  "520621e75150e53d9666a9c7402cdf306e8bd7116b19b2a7f615155c526d8df5";
 const NOTIFY_SEQUENCE = 130;
 const MATCH = "20261220090000_dev_001_booking_matter_match.sql";
 const MATCH_SHA256 =
@@ -1246,8 +1246,15 @@ function releasedBooking(offsetMinutes, { confirmed = true } = {}) {
 }
 
 // The provider's own refund record for a cancelled authorization: no Rosuno
-// refund request in its metadata.
-const providerRefund = (p, eventType = "refund.created", amount = p.total) =>
+// refund request in its metadata. received: the PaymentIntent's amount
+// received as the webhook route reads it from the provider (0: never
+// captured; null: not reported).
+const providerRefund = (
+  p,
+  eventType = "refund.created",
+  amount = p.total,
+  received = 0,
+) =>
   bookingEvent(eventType, {
     kind: "refund_observed",
     payment_reference: p.reference,
@@ -1255,6 +1262,7 @@ const providerRefund = (p, eventType = "refund.created", amount = p.total) =>
     amount_minor: amount,
     currency_code: "XTS",
     provider_status: "succeeded",
+    ...(received === null ? {} : { amount_received_minor: received }),
   });
 
 const paymentState = (p) =>
@@ -2434,6 +2442,44 @@ async function refundChecks() {
         ["unexpected_provider_refund", "critical"],
       ]);
       return { captured: refund.processing, larger: larger.processing };
+    },
+  );
+  await check(
+    "REF-3 the release is taken as expected only when the provider reports the refunded charge never captured: a released authorization whose charge the provider reports captured out of band (amount received equal to the total) and then refunded, or whose refund carries no such report, opens the critical unexpected_provider_refund exception (contradiction, the payment unchanged, nothing refunded)",
+    () => {
+      const outOfBand = releasedBooking(120);
+      const captured = providerRefund(
+        outOfBand,
+        "refund.created",
+        outOfBand.total,
+        outOfBand.total,
+      );
+      assert.equal(captured.processing, "contradiction", captured.line);
+      assert.equal(paymentState(outOfBand), "authorization_released");
+      assert.deepEqual(exceptionsOfPayment(outOfBand), [
+        ["unexpected_provider_refund", "critical"],
+      ]);
+      const unreported = releasedBooking(180);
+      const silent = providerRefund(
+        unreported,
+        "refund.updated",
+        unreported.total,
+        null,
+      );
+      assert.equal(silent.processing, "contradiction", silent.line);
+      assert.equal(paymentState(unreported), "authorization_released");
+      assert.deepEqual(exceptionsOfPayment(unreported), [
+        ["unexpected_provider_refund", "critical"],
+      ]);
+      for (const p of [outOfBand, unreported]) {
+        assert.equal(
+          B(
+            `select amount_refunded_minor from public.payment_transactions where id = '${p.payment}';`,
+          ),
+          "0",
+        );
+      }
+      return { outOfBand: captured.processing, unreported: silent.processing };
     },
   );
 }
