@@ -694,15 +694,35 @@ export default async function RequestPage({
                       },
                     ]),
               ]),
-          {
-            title:
-              decision?.endedReason === "declined"
-                ? "The attorney declined"
-                : accepted
-                  ? "The attorney accepted"
-                  : "The attorney responds",
-            at: decision?.decidedAt ?? null,
-          },
+          // DEV-001 release 6 staging fixes (F16): a Request that ended
+          // without a decision says how it ended, never "Not yet".
+          decision?.endedReason === "expired"
+            ? {
+                title: "The attorney didn’t respond in time",
+                at: null,
+                note: "The request expired",
+              }
+            : decision?.endedReason === "withdrawn"
+              ? {
+                  title: "You withdrew the request",
+                  at: null,
+                  note: "Withdrawn",
+                }
+              : decision?.endedReason === "could_not_proceed"
+                ? {
+                    title: "The request couldn’t go ahead",
+                    at: null,
+                    note: "Ended",
+                  }
+                : {
+                    title:
+                      decision?.endedReason === "declined"
+                        ? "The attorney declined"
+                        : accepted
+                          ? "The attorney accepted"
+                          : "The attorney responds",
+                    at: decision?.decidedAt ?? null,
+                  },
           ...(accepted && decision.bookingStart !== null
             ? [{ title: "Consultation time", at: decision.bookingStart }]
             : []),

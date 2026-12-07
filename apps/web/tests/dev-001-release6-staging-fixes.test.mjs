@@ -58,6 +58,8 @@
 //   the client change the legal matter.
 // - F5: a legal matter created in the booking's selection step goes on to
 //   the review; the step is not drawn again asking which matter it is for.
+// - F16: a Request that ended without a decision says how it ended in its
+//   timeline.
 
 import { AuthApiError, AuthSessionMissingError } from "@supabase/supabase-js";
 import assert from "node:assert/strict";
@@ -1059,4 +1061,19 @@ test("F5. a recorded selection is not answered with the selection page drawn aga
   const guard = body.indexOf('state.status !== "created"');
   const revalidate = body.indexOf("revalidatePath(");
   assert.ok(guard >= 0 && revalidate > guard);
+});
+
+// --- F16 ---------------------------------------------------------------------
+
+test("F16. a Request that expired, was withdrawn or could not go ahead says so in its timeline, never that the attorney still responds", () => {
+  const page = read("app/client/requests/[request]/page.tsx");
+  for (const [reason, title] of [
+    ["expired", "The attorney didn’t respond in time"],
+    ["withdrawn", "You withdrew the request"],
+    ["could_not_proceed", "The request couldn’t go ahead"],
+  ]) {
+    const at = page.indexOf(`decision?.endedReason === "${reason}"`);
+    assert.ok(at >= 0, reason);
+    assert.ok(page.indexOf(title, at) > at, reason);
+  }
 });
