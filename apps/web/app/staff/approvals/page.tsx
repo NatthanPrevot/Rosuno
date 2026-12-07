@@ -147,7 +147,17 @@ export default async function ApprovalsCenterPage({
   const tab = tabOf(tabValue);
   const statuses: readonly (PolicyStatus | typeof DEVELOPMENT_FILTER)[] =
     tab === "diagnostics"
-      ? ["draft", "internal_review", "counsel_review", "approved", "active"]
+      ? // DEV-001 release 6 staging fixes (L7): each status counts decided
+        // versions only (the status filter leaves development tests out), so
+        // the development test versions are counted on their own row.
+        [
+          "draft",
+          "internal_review",
+          "counsel_review",
+          "approved",
+          "active",
+          DEVELOPMENT_FILTER,
+        ]
       : tab === "testing"
         ? [DEVELOPMENT_FILTER]
         : TABS[tab].statuses;
@@ -227,15 +237,20 @@ export default async function ApprovalsCenterPage({
                   ? "Allowed on this development or staging database (never approved, never used in production)"
                   : "Not allowed here",
               ],
-              ...ready.map(
-                ([status, view]) =>
-                  [
-                    status === DEVELOPMENT_FILTER
-                      ? DEVELOPMENT_TEST_POLICIES
-                      : POLICY_STATUS_LABELS[status].label,
-                    `${view.versions.length}${view.pager.nextPage === null ? "" : "+"} version${view.versions.length === 1 && view.pager.nextPage === null ? "" : "s"} you can read`,
-                  ] as const,
-              ),
+              ...ready
+                .filter(
+                  ([status]) =>
+                    status !== DEVELOPMENT_FILTER || first.developmentAllowed,
+                )
+                .map(
+                  ([status, view]) =>
+                    [
+                      status === DEVELOPMENT_FILTER
+                        ? "Development test versions"
+                        : POLICY_STATUS_LABELS[status].label,
+                      `${view.versions.length}${view.pager.nextPage === null ? "" : "+"} version${view.versions.length === 1 && view.pager.nextPage === null ? "" : "s"} you can read${status === DEVELOPMENT_FILTER ? ", in any status" : ", development tests not included"}`,
+                    ] as const,
+                ),
               [
                 "Every type and scope readable",
                 first.policyTypesComplete && first.scopesComplete

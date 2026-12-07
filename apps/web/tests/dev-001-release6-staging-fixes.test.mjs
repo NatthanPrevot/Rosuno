@@ -1281,3 +1281,27 @@ test("Payment policy row. the jurisdiction page lists the payment policy (jurisd
     /payment: "Payment terms",/,
   );
 });
+
+// --- L7 ----------------------------------------------------------------------
+
+test("L7. the Approvals diagnostics count development test versions on their own row (where allowed) and say the status rows leave them out", () => {
+  const page = read("app/staff/approvals/page.tsx");
+  const start = page.indexOf('tab === "diagnostics"\n');
+  const list = page.slice(start, page.indexOf(': tab === "testing"', start));
+  for (const status of [
+    '"draft"',
+    '"internal_review"',
+    '"counsel_review"',
+    '"approved"',
+    '"active"',
+    "DEVELOPMENT_FILTER",
+  ]) {
+    assert.ok(list.includes(status), status);
+  }
+  assert.ok(page.includes('"Development test versions"'));
+  assert.ok(page.includes(", development tests not included"));
+  assert.match(
+    page,
+    /status !== DEVELOPMENT_FILTER \|\| first\.developmentAllowed/,
+  );
+});
