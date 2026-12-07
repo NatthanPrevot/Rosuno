@@ -39,6 +39,10 @@
 
 import type { HeartbeatState } from "../../../src/application/attorney-schedule.ts";
 import { zonedText } from "../../../src/presentation/local-time.tsx";
+import {
+  TALK_NOW_STATE_LABELS,
+  talkNowPausedText,
+} from "../../../src/presentation/schedule-labels.ts";
 
 // About every 30 seconds while a page is open (hidden too).
 export const INTERVAL_MS = 30000;
@@ -67,14 +71,30 @@ export function describeHeartbeat(
             }
           : null;
       }
-      return {
-        text: `On until ${zonedText(
+      {
+        const lease = `On until ${zonedText(
           state.instant.expiresAt ?? "",
           "time",
           timeZone,
-        )} · renews while a signed-in Rosuno workspace stays connected.`,
-        signIn: false,
-      };
+        )} · renews while a signed-in Rosuno workspace stays connected.`;
+        // DEV-001 release 6 staging fixes (P4 4.9; ATT CD-C1…C3 and TNL):
+        // the server's derived state first: why Talk Now is paused, else its
+        // status label.
+        const derived = state.instant.state;
+        const status =
+          derived === null
+            ? null
+            : (talkNowPausedText(
+                derived,
+                state.instant.stateUntil,
+                state.instant.nextProtectedStart,
+                (at) => zonedText(at, "time", timeZone),
+              ) ?? TALK_NOW_STATE_LABELS[derived]);
+        return {
+          text: status === null ? lease : `${status}. ${lease}`,
+          signIn: false,
+        };
+      }
     case "no-session":
       return {
         text: "This sign-in is no longer recognised for Talk Now. Sign in again to continue.",

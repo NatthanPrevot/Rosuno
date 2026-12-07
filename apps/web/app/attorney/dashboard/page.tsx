@@ -215,6 +215,7 @@ import {
 import { requireSteppedUp } from "../../account/gate.ts";
 import { GoLiveForm, PauseListingForm } from "../activation-form.tsx";
 import { InlineDecision } from "../requests/[request]/forms.tsx";
+import { TalkNowStatus } from "../../../src/presentation/talk-now-status.tsx";
 
 export const metadata: Metadata = {
   title: "Attorney dashboard",
@@ -932,6 +933,18 @@ export default async function AttorneyDashboardPage({
                       availability.instantConfigured,
                     )}
                   </span>
+                  {/* DEV-001 release 6 staging fixes (P4 4.9): the derived
+                      Talk Now status label and, while on, why it is
+                      paused. */}
+                  {availability.talkNowState === null ||
+                  availability.instantOn === null ? null : (
+                    <TalkNowStatus
+                      on={availability.instantOn}
+                      state={availability.talkNowState}
+                      stateUntil={availability.stateUntil}
+                      nextProtectedStart={availability.nextProtectedStart}
+                    />
+                  )}
                   <span className="xs muted">
                     Talk Now turns off when you sign out.
                   </span>

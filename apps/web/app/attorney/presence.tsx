@@ -65,10 +65,12 @@ import {
 } from "../../src/presentation/request-labels.ts";
 import {
   alertTalkNow,
+  clearTitleAlert,
   newInstantEntries,
   primeChime,
   restoreTitle,
   showTitleAlert,
+  talkNowPaused,
 } from "../../src/presentation/talk-now-alerts.ts";
 import type { HeartbeatState } from "../../src/application/attorney-schedule.ts";
 import {
@@ -718,7 +720,10 @@ export function AttorneyPresence() {
     on: boolean;
     expiresAt: string | null;
     missed: boolean;
-  }>({ on: false, expiresAt: null, missed: false });
+    // DEV-001 release 6 staging fixes (P4 4.9): paused by the server's
+    // derived Talk Now state while on.
+    paused: boolean;
+  }>({ on: false, expiresAt: null, missed: false, paused: false });
   const toggling = useRef<"no" | "sent" | "settling">("no");
   // DEV-001 release 6 staging fixes (F6): the background alert names the
   // deadline in the attorney's preferred time zone.
@@ -775,10 +780,19 @@ export function AttorneyPresence() {
       toggling.current = "no";
       setLapsed(false);
     }
+    // DEV-001 release 6 staging fixes (P4 4.9): a hidden tab's title says
+    // when Talk Now becomes paused, and stops saying so once it is not.
+    const paused = talkNowPaused(on, heartbeat.instant?.state ?? null);
+    if (paused && !previous.paused) {
+      showTitleAlert("paused");
+    } else if (!paused && previous.paused) {
+      clearTitleAlert("paused");
+    }
     last.current = {
       on,
       expiresAt: heartbeat.instant?.expiresAt ?? null,
       missed: false,
+      paused,
     };
   }, [heartbeat]);
   useEffect(() => {
