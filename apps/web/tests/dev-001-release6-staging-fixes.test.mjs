@@ -1175,3 +1175,57 @@ test("F19. once the window has closed or the consultation has ended, the details
     assert.doesNotMatch(source, /MEDIA_STATE_LABELS\[/);
   }
 });
+
+// --- Recorded (F19, launch, jurisdictions) -----------------------------------
+
+test("Recorded. a recorded refund request, review item resolution, and jurisdiction or launch change is announced to a Recorded notice on its page, which stays when the form is folded away or leaves with the item", () => {
+  const outcome = read("app/staff/outcome.tsx");
+  assert.match(outcome, /announcing\(\s*action,/);
+  assert.match(outcome, /state\.status === "recorded"/);
+  assert.match(
+    outcome,
+    /return useActionState\(announced, INITIAL_CONFIGURATION_STATE\);/,
+  );
+  // Both jurisdiction record pages draw the same record, which holds the notice.
+  const marketplace = read("app/staff/marketplace.tsx");
+  const record = marketplace.slice(
+    marketplace.indexOf("export function JurisdictionRecord("),
+  );
+  assert.ok(record.indexOf("<RecordedNotice />") > 0);
+  assert.ok(
+    record.indexOf("<RecordedNotice />") <
+      record.indexOf('<Block title="Jurisdiction">'),
+  );
+  for (const page of [
+    "app/staff/launch/[jurisdiction]/page.tsx",
+    "app/staff/jurisdictions/[jurisdiction]/page.tsx",
+  ]) {
+    assert.match(read(page), /<JurisdictionRecord\b/, page);
+  }
+  for (const forms of [
+    "app/staff/launch/forms.tsx",
+    "app/staff/jurisdictions/forms.tsx",
+  ]) {
+    assert.match(read(forms), /useConfigurationAction\(/, forms);
+  }
+  // The refund request and its payment page.
+  const finance = read("app/staff/finance/forms.tsx");
+  assert.match(
+    finance,
+    /const announcedRefund = announcing\(\s*requestRefundAction,/,
+  );
+  assert.match(finance, /useActionState\(\s*announcedRefund,/);
+  assert.ok(
+    read("app/staff/finance/[payment]/page.tsx").includes("<RecordedNotice />"),
+  );
+  // The review item resolution and the list it leaves.
+  const items = read("app/staff/review-items.tsx");
+  assert.match(
+    items,
+    /state\.status === "outcome" && state\.outcome === "applied"/,
+  );
+  assert.match(items, /useActionState\(\s*announcedResolve,/);
+  assert.ok(
+    read("app/staff/review-item-list.tsx").includes("<RecordedNotice />"),
+  );
+});

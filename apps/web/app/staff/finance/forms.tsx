@@ -28,6 +28,7 @@ import {
   ENTRY_TYPE_LABELS,
   financeMessage,
 } from "../../../src/presentation/payment-labels.ts";
+import { announcing } from "../../../src/presentation/recorded-notice.tsx";
 import {
   assignExceptionAction,
   requestReconciliationAction,
@@ -35,6 +36,13 @@ import {
   requestReleaseAction,
   resolveExceptionAction,
 } from "./actions.ts";
+
+// DEV-001 release 6 staging fixes (F19): a recorded refund request is also
+// announced to the payment page's "Recorded" notice.
+const announcedRefund = announcing(
+  requestRefundAction,
+  (state: FinanceActionState) => state.status === "recorded",
+);
 
 function Outcome({ state }: { readonly state: FinanceActionState }) {
   const message = financeMessage(state);
@@ -89,7 +97,7 @@ export function RefundForm({
   readonly remaining: Readonly<Record<RefundComponent, string>>;
 }) {
   const [state, action, pending] = useActionState(
-    requestRefundAction,
+    announcedRefund,
     INITIAL_FINANCE_STATE,
   );
   return (

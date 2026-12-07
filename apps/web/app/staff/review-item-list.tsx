@@ -23,6 +23,7 @@ import {
   sourceLabelOf,
 } from "../../src/presentation/exception-labels.ts";
 import { LocalTime } from "../../src/presentation/local-time.tsx";
+import { RecordedNotice } from "../../src/presentation/recorded-notice.tsx";
 import { SEVERITY_TONES } from "../../src/presentation/payment-labels.ts";
 import { TechnicalDetails } from "../../src/presentation/staff-record.tsx";
 import {
@@ -59,6 +60,8 @@ export function ReviewItemList({
   const path = base.split("?")[0];
   return (
     <>
+      {/* DEV-001 release 6 staging fixes (F19): a resolved item says so. */}
+      <RecordedNotice />
       <TabLinks
         label="Review items by status"
         links={[

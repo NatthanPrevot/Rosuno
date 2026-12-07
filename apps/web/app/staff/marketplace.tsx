@@ -27,6 +27,7 @@ import type {
 } from "../../src/application/staff-configuration.ts";
 import { humanizeCode } from "../../src/presentation/code-labels.ts";
 import { LocalTime } from "../../src/presentation/local-time.tsx";
+import { RecordedNotice } from "../../src/presentation/recorded-notice.tsx";
 import {
   LIFECYCLE_LABELS,
   lifecycleStepsOf,
@@ -164,6 +165,10 @@ export function JurisdictionRecord({
       closeHref={closeHref}
       closeLabel={closeLabel}
     >
+      {/* DEV-001 release 6 staging fixes: a recorded lifecycle, service
+          area, launch gate, evaluation or authorization change says so here,
+          whichever folded form made it. */}
+      <RecordedNotice />
       <Block title="Jurisdiction">
         <KeyValues
           items={[

@@ -10,7 +10,7 @@
 // decides again by the item's own family and audits every change. Each form
 // shows only the fixed message for the state its action returns.
 
-import { useActionState } from "react";
+import { useActionState, useMemo } from "react";
 
 import {
   INITIAL_REVIEW_ITEM_STATE,
@@ -27,6 +27,7 @@ import {
   SubmitButton,
   TextAreaField,
 } from "../../src/presentation/design-system.tsx";
+import { announcing } from "../../src/presentation/recorded-notice.tsx";
 
 type ItemAction = (
   previous: ReviewItemActionState,
@@ -61,8 +62,20 @@ export function ReviewItemControls({
     assignAction,
     INITIAL_REVIEW_ITEM_STATE,
   );
+  // DEV-001 release 6 staging fixes (F19): a resolved item leaves the open
+  // list with its form, so the resolution is also announced to the list's
+  // "Recorded" notice.
+  const announcedResolve = useMemo(
+    () =>
+      announcing(
+        resolveAction,
+        (state: ReviewItemActionState) =>
+          state.status === "outcome" && state.outcome === "applied",
+      ),
+    [resolveAction],
+  );
   const [resolveState, resolve, resolving] = useActionState(
-    resolveAction,
+    announcedResolve,
     INITIAL_REVIEW_ITEM_STATE,
   );
   const pending = assigning || resolving;

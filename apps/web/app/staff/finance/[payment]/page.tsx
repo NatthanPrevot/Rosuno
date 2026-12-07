@@ -76,6 +76,7 @@ import {
 import { requireSteppedUp } from "../../../account/gate.ts";
 import { refusalPage } from "../../frame.tsx";
 import { ReconcileForm, RefundForm, ReleaseForm } from "../forms.tsx";
+import { RecordedNotice } from "../../../../src/presentation/recorded-notice.tsx";
 import {
   LocalTime,
   LocalZoneLabel,
@@ -177,6 +178,8 @@ export default async function FinancePaymentPage({
       }}
       back={{ href: "/staff/finance", label: "All payments" }}
     >
+      {/* DEV-001 release 6 staging fixes (F19): a recorded refund request. */}
+      <RecordedNotice />
       <KeyFact
         label="Client total"
         value={moneyText(payment.totalMinor, payment.currency)}
