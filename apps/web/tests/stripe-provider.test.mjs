@@ -25,6 +25,7 @@ import { after, before, test } from "node:test";
 import {
   createPaymentJobHandlers,
   idempotencyKeyFor,
+  PAYMENT_METHOD_FAMILIES,
   UNVERIFIED_CHECKOUT_STATUS,
   withCheckoutProvenance,
 } from "../src/application/payments.ts";
@@ -42,6 +43,7 @@ import {
   readStripeWebhookSecret,
   refundOf,
   STRIPE_API_VERSION,
+  STRIPE_PAYMENT_METHOD_TYPES,
   stripeEventOf,
   verifyStripeSignature,
 } from "../src/infrastructure/payments/stripe-provider.ts";
@@ -228,6 +230,98 @@ test("S7-L3-1 (simulated) configuration: only test-mode keys; a live key, a plac
 // Request shape
 // ---------------------------------------------------------------------------
 
+// DEV-001 release 6 (the owner's decision of 2026-12-07): cards and digital
+// wallets only, as provider-neutral families in configuration, each sent as
+// one explicit Checkout payment method type; buy-now-pay-later is never sent
+// whatever is configured, and an unknown family makes payments unavailable.
+const BNPL_TYPES = Object.freeze([
+  "affirm",
+  "afterpay_clearpay",
+  "klarna",
+  "zip",
+  "alma",
+  "billie",
+  "scalapay",
+  "sequra",
+  "sunbit",
+  "capchase_pay",
+]);
+
+test("PM-1 (simulated) the Checkout Session names exactly the configured payment method families' types and never a buy-now-pay-later type", async () => {
+  for (const [configured, expected] of [
+    [undefined, ["card"]],
+    ["", ["card"]],
+    ["card", ["card"]],
+    [
+      "card,link,amazon_pay,cash_app_pay",
+      ["card", "link", "amazon_pay", "cashapp"],
+    ],
+    [" card , cash_app_pay ", ["card", "cashapp"]],
+    ["amazon_pay", ["amazon_pay"]],
+  ]) {
+    reset();
+    respondWith(() => [200, SESSION()]);
+    const settings =
+      configured === undefined
+        ? environment()
+        : environment({ ROSUNO_PAYMENT_METHOD_FAMILIES: configured });
+    await provider({ environment: settings }).createCheckout(
+      {
+        paymentId: PAYMENT,
+        requestId: REQUEST,
+        amountMinor: 5225,
+        currency: "USD",
+        expiresAt: 1800000000,
+      },
+      idempotencyKeyFor(PAYMENT, "checkout"),
+    );
+    const [request] = fake.requests;
+    const types = Object.entries(request.form)
+      .filter(([key]) => key.startsWith("payment_method_types"))
+      .map(([key, value]) => [key, value]);
+    assert.deepEqual(
+      types,
+      expected.map((type, index) => [`payment_method_types[${index}]`, type]),
+      String(configured),
+    );
+    for (const value of Object.values(request.form)) {
+      assert.ok(!BNPL_TYPES.includes(value), value);
+    }
+    assert.ok(
+      !Object.keys(request.form).some((key) =>
+        key.startsWith("excluded_payment_method_types"),
+      ),
+    );
+  }
+  // A buy-now-pay-later name, an unknown family, a duplicate or Link without
+  // cards is refused: payments are unavailable, nothing is sent.
+  for (const configured of [
+    "klarna",
+    "card,affirm",
+    "card,afterpay_clearpay",
+    "zip",
+    "card,card",
+    "link",
+    "cashapp",
+    "card;link",
+  ]) {
+    assert.equal(
+      readStripeApiConfiguration(
+        environment({ ROSUNO_PAYMENT_METHOD_FAMILIES: configured }),
+      ),
+      null,
+      configured,
+    );
+  }
+  // The mapping itself names no buy-now-pay-later type.
+  for (const type of Object.values(STRIPE_PAYMENT_METHOD_TYPES)) {
+    assert.ok(!BNPL_TYPES.includes(type), type);
+  }
+  assert.deepEqual(Object.keys(STRIPE_PAYMENT_METHOD_TYPES), [
+    ...PAYMENT_METHOD_FAMILIES,
+  ]);
+});
+
 test("S7-L3-2 (simulated) a Checkout Session in payment mode with manual capture, form-encoded, with the pinned Stripe-Version, the caller's Idempotency-Key, the payment id as the only metadata, return URLs on the request page and the bounded expiry", async () => {
   reset();
   respondWith(() => [200, SESSION()]);
@@ -276,6 +370,9 @@ test("S7-L3-2 (simulated) a Checkout Session in payment mode with manual capture
     success_url: `${ORIGIN}/client/requests/${REQUEST}?checkout=returned`,
     cancel_url: `${ORIGIN}/client/requests/${REQUEST}`,
     expires_at: "1800000000",
+    // DEV-001 release 6 (the owner's payment method decision): an explicit
+    // list; without configuration, cards only.
+    "payment_method_types[0]": "card",
   });
   assert.match(
     request.body,

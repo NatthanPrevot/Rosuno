@@ -227,6 +227,51 @@ export type RefundView = {
   readonly amountMinor: number;
 };
 
+// DEV-001 release 6 (the owner's decision of 2026-12-07 on payment methods):
+// the provider-neutral payment method families a hosted checkout may offer.
+// Cards carry Apple Pay and Google Pay; the others are digital wallets.
+// Buy-now-pay-later (Klarna, Afterpay/Clearpay, Affirm, Zip and the like) is
+// deliberately not a family: it stays off, pending regulatory review, and no
+// configuration can turn it on.
+export const PAYMENT_METHOD_FAMILIES = Object.freeze([
+  "card",
+  "link",
+  "amazon_pay",
+  "cash_app_pay",
+] as const);
+export type PaymentMethodFamily = (typeof PAYMENT_METHOD_FAMILIES)[number];
+
+// Without a configured list, cards only (never buy-now-pay-later).
+export const DEFAULT_PAYMENT_METHOD_FAMILIES: readonly PaymentMethodFamily[] =
+  Object.freeze(["card"]);
+
+// The configured families (a comma-separated list of distinct families), the
+// default when nothing is configured, or null for anything else (an unknown
+// family, a duplicate, or Link without cards, which the provider requires),
+// which makes payments unavailable rather than guessing.
+export function paymentMethodFamiliesOf(
+  value: string | undefined,
+): readonly PaymentMethodFamily[] | null {
+  if (value === undefined || value.trim() === "") {
+    return DEFAULT_PAYMENT_METHOD_FAMILIES;
+  }
+  if (value.length > 200) {
+    return null;
+  }
+  const families = value.split(",").map((part) => part.trim());
+  if (
+    families.some(
+      (family) =>
+        !(PAYMENT_METHOD_FAMILIES as readonly string[]).includes(family),
+    ) ||
+    new Set(families).size !== families.length ||
+    (families.includes("link") && !families.includes("card"))
+  ) {
+    return null;
+  }
+  return Object.freeze(families as PaymentMethodFamily[]);
+}
+
 export type CheckoutInput = {
   readonly paymentId: string;
   readonly requestId: string;

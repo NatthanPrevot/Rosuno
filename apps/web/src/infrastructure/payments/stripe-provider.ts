@@ -24,6 +24,14 @@
 //   production class, so no test-mode event is recorded there.
 // Anything absent, malformed or a placeholder means payments are
 // unavailable: no fallback, mock or default exists.
+// - ROSUNO_PAYMENT_METHOD_FAMILIES (DEV-001 release 6, the owner's decision
+//   of 2026-12-07): the provider-neutral payment method families Checkout
+//   offers (card, link, amazon_pay, cash_app_pay; comma-separated). Unset
+//   means cards only; anything else that is not a list of distinct known
+//   families makes payments unavailable. Each family maps to one explicit
+//   Checkout payment_method_types entry, so the Dashboard's dynamic payment
+//   methods never decide what is offered and buy-now-pay-later is never
+//   sent.
 //
 // Every API call: POST with a form-encoded body (or GET), the pinned
 // Stripe-Version, a bounded time, and on every POST the caller's
@@ -40,10 +48,12 @@ import {
   isCurrencyCode,
   isObservation,
   isProviderReference,
+  paymentMethodFamiliesOf,
   type CheckoutInput,
   type CheckoutLookup,
   type CheckoutView,
   type Observation,
+  type PaymentMethodFamily,
   type PaymentProvider,
   type PaymentView,
   type ProviderEvent,
@@ -107,7 +117,23 @@ type Environment = Readonly<Record<string, string | undefined>>;
 export type StripeApiConfiguration = {
   readonly secretKey: string;
   readonly origin: string;
+  // DEV-001 release 6: the explicit Checkout payment method types.
+  readonly paymentMethodTypes: readonly string[];
 };
+
+export const PAYMENT_METHOD_FAMILIES_SETTING = "ROSUNO_PAYMENT_METHOD_FAMILIES";
+
+// DEV-001 release 6: each provider-neutral family's Checkout Session
+// payment_method_types value (the pinned API version takes an explicit list
+// on Checkout Sessions). No buy-now-pay-later type appears here.
+export const STRIPE_PAYMENT_METHOD_TYPES: Readonly<
+  Record<PaymentMethodFamily, string>
+> = Object.freeze({
+  card: "card",
+  link: "link",
+  amazon_pay: "amazon_pay",
+  cash_app_pay: "cashapp",
+});
 
 // The API configuration, or null when payments are unavailable.
 export function readStripeApiConfiguration(
@@ -133,7 +159,19 @@ export function readStripeApiConfiguration(
   } catch {
     return null;
   }
-  return Object.freeze({ secretKey, origin });
+  const families = paymentMethodFamiliesOf(
+    environment[PAYMENT_METHOD_FAMILIES_SETTING],
+  );
+  if (families === null) {
+    return null;
+  }
+  return Object.freeze({
+    secretKey,
+    origin,
+    paymentMethodTypes: Object.freeze(
+      families.map((family) => STRIPE_PAYMENT_METHOD_TYPES[family]),
+    ),
+  });
 }
 
 // The webhook signing secret, or null when the route is unavailable.
@@ -461,6 +499,13 @@ export function createStripeProvider(options: StripeProviderOptions = {}):
           success_url: `${returnUrl}?checkout=${CHECKOUT_RETURNED}`,
           cancel_url: returnUrl,
           expires_at: input.expiresAt,
+          // DEV-001 release 6: exactly the configured payment method types.
+          ...Object.fromEntries(
+            configuration.paymentMethodTypes.map((type, index) => [
+              `payment_method_types[${index}]`,
+              type,
+            ]),
+          ),
         },
         idempotencyKey,
       );
