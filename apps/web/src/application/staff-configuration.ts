@@ -3457,13 +3457,11 @@ function memberRowOf(
 }
 
 // The Users of the given Staff Profiles, each exactly once, or null. DEV-001:
-// with the identities answered for them (read here unless the caller already
-// read them with others).
+// with the identities answered for them.
 async function membersOf(
   reads: ConfigurationReads,
   staff: readonly StaffRecord[],
   me: string,
-  known?: Identities,
 ): Promise<readonly MemberRow[] | null> {
   if (staff.length === 0) {
     return Object.freeze([]);
@@ -3473,9 +3471,20 @@ async function membersOf(
     attempt(() => reads.memberUsers(ids)).then((answer) =>
       listOf(answer, readMemberUser),
     ),
-    known === undefined ? identitiesOf(reads, ids) : Promise.resolve(known),
+    identitiesOf(reads, ids),
   ]);
-  if (users === null || users.length > ids.length) {
+  return membersFrom(staff, users, me, identities);
+}
+
+// DEV-001 release 6 staging fixes (F12): the rows of Staff Profiles from
+// their Users already read (each exactly once), or null.
+function membersFrom(
+  staff: readonly StaffRecord[],
+  users: readonly MemberUserRecord[] | null,
+  me: string,
+  identities: Identities,
+): readonly MemberRow[] | null {
+  if (users === null || users.length > staff.length) {
     return null;
   }
   const byId = new Map(users.map((u) => [u.id, u]));
@@ -3615,10 +3624,26 @@ export async function resolveMemberCapabilities(
     if (!isUuid(memberParam)) {
       return DENIED;
     }
-    const staff = listOf(
-      await attempt(() => reads.staffProfilesOf(memberParam)),
-      readStaff,
-    );
+    // DEV-001 release 6 staging fixes (F12): the member's Staff Profile and
+    // User, grants, the capability definitions and the jurisdictions in one
+    // round of reads (they were five reads one after another, about 3 s on
+    // hosted Staging); every answer is checked exactly as before, the Staff
+    // Profile first, so a member the caller cannot read still looks exactly
+    // like one that does not exist.
+    const [staffAnswer, grants, definitions, jurisdictions, users] =
+      await Promise.all([
+        attempt(() => reads.staffProfilesOf(memberParam)),
+        boundedOf((count) => reads.grantsOf(memberParam, count), readGrant),
+        boundedOf(
+          (count) => reads.capabilityDefinitions(count),
+          readCapabilityDefinition,
+        ),
+        jurisdictionsBounded(reads),
+        attempt(() => reads.memberUsers([memberParam])).then((answer) =>
+          listOf(answer, readMemberUser),
+        ),
+      ]);
+    const staff = listOf(staffAnswer, readStaff);
     if (staff === null || staff.length > 1) {
       return UNAVAILABLE;
     }
@@ -3628,14 +3653,6 @@ export async function resolveMemberCapabilities(
     if (staff[0].userId !== memberParam) {
       return UNAVAILABLE;
     }
-    const [grants, definitions, jurisdictions] = await Promise.all([
-      boundedOf((count) => reads.grantsOf(memberParam, count), readGrant),
-      boundedOf(
-        (count) => reads.capabilityDefinitions(count),
-        readCapabilityDefinition,
-      ),
-      jurisdictionsBounded(reads),
-    ]);
     if (
       grants === null ||
       definitions === null ||
@@ -3649,7 +3666,7 @@ export async function resolveMemberCapabilities(
       memberParam,
       ...grants.items.map((g) => g.grantedBy),
     ]);
-    const members = await membersOf(reads, staff, userId, identities);
+    const members = membersFrom(staff, users, userId, identities);
     if (members === null) {
       return UNAVAILABLE;
     }

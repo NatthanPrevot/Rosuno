@@ -60,6 +60,8 @@
 //   the review; the step is not drawn again asking which matter it is for.
 // - F16: a Request that ended without a decision says how it ended in its
 //   timeline.
+// - F12: the staff member page makes its reads in two rounds after the
+//   caller's own checks, not five one after another.
 
 import { AuthApiError, AuthSessionMissingError } from "@supabase/supabase-js";
 import assert from "node:assert/strict";
@@ -95,7 +97,10 @@ import { createRequestAccountSource } from "../src/infrastructure/professional/p
 import { createDiscoveryReads } from "../src/infrastructure/discovery/discovery-adapter.ts";
 import { requestMessage } from "../src/presentation/request-labels.ts";
 import { roomStateText } from "../src/presentation/consultation-labels.ts";
-import { resolvePolicyWorkspace } from "../src/application/staff-configuration.ts";
+import {
+  resolveMemberCapabilities,
+  resolvePolicyWorkspace,
+} from "../src/application/staff-configuration.ts";
 import { createAdministrationReads } from "../src/infrastructure/staff/operations-adapter.ts";
 import { resolveStaffQueue } from "../src/application/staff-verification.ts";
 import {
@@ -1336,4 +1341,82 @@ test("L2. the booking panel chooses the only way to talk offered (Talk now or Sc
   );
   assert.match(panel, /\? initial\.type\s*: onlyType,/);
   assert.ok(panel.includes("{blocked !== null && tab !== initial.tab ? ("));
+});
+
+// F12: the staff member page read the member's Staff Profile, then the
+// grants, definitions and jurisdictions, then the identities, then the User:
+// five reads one after another after the caller's own checks.
+function memberWorld() {
+  const world = configuration.createWorld();
+  const admin = configuration.addStaff(world, 10);
+  configuration.grant(world, admin.userId, "manage_staff_capabilities");
+  const member = configuration.addStaff(world, 11);
+  configuration.grant(world, member.userId, "manage_policy_configuration", {
+    granted_by: admin.userId,
+  });
+  configuration.addJurisdiction(world, 1, "SYN_1");
+  return { world, admin, member };
+}
+
+test("F12. the staff member page reads the member's profile, User, grants, definitions and jurisdictions in one round, then the identities; the view is unchanged", async () => {
+  const { world, admin, member } = memberWorld();
+  const plain = await resolveMemberCapabilities(
+    configuration.configurationSources(world, admin.authId),
+    member.userId,
+  );
+  assert.equal(plain.status, "ready");
+  // Each read starts with the number of reads already answered: reads made
+  // together start with the same number.
+  let settled = 0;
+  const started = [];
+  const timed = (port) =>
+    Object.fromEntries(
+      Object.entries(port).map(([name, read]) => [
+        name,
+        async (...args) => {
+          started.push([name, settled, args[0]]);
+          const answer = await read(...args);
+          await new Promise((resolve) => setTimeout(resolve, 1));
+          settled += 1;
+          return answer;
+        },
+      ]),
+    );
+  const view = await resolveMemberCapabilities(
+    configuration.configurationSources(world, admin.authId, {
+      reads: async () =>
+        timed(configuration.configurationReadsFor(world, admin.authId)),
+    }),
+    member.userId,
+  );
+  assert.deepEqual(view, plain);
+  const own = started.find(
+    ([name, , first]) => name === "staffProfilesOf" && first === member.userId,
+  );
+  assert.ok(own !== undefined);
+  const round = (name) =>
+    started.filter(([n]) => n === name).map(([, at]) => at);
+  for (const name of [
+    "grantsOf",
+    "capabilityDefinitions",
+    "jurisdictions",
+    "memberUsers",
+  ]) {
+    assert.deepEqual(round(name), [own[1]], name);
+  }
+  const identities = round("memberIdentities");
+  assert.equal(identities.length, 1);
+  assert.ok(identities[0] > own[1]);
+  // A User who is not a staff member still reads exactly as one that does
+  // not exist.
+  const stranger = configuration.addAccount(world, 30);
+  assert.equal(
+    (
+      await resolveMemberCapabilities(
+        configuration.configurationSources(world, admin.authId),
+        stranger.userId,
+      )
+    ).status,
+    "denied",
+  );
 });
