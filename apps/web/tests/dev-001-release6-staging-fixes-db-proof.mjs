@@ -91,6 +91,11 @@ const TALK = "20261220050000_dev_001_attorney_level_talk_now.sql";
 const TALK_SHA256 =
   "9ac70a92cb1054525f0356a349658a277c206304cdbd245699adec7a5cf9c0ef";
 const TALK_SEQUENCE = 127;
+// Staff directory search over the whole lists.
+const SEARCH = "20261220060000_dev_001_staff_directory_search.sql";
+const SEARCH_SHA256 =
+  "360c3f7369ff015c71518b444db33fa881b6e5569eead0c8d7300260d76c7190";
+const SEARCH_SEQUENCE = 128;
 const BOOKING_DB = "rosuno_dev001_release6_staging_fixes_booking";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
 const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
@@ -639,6 +644,13 @@ function migrate() {
   report.migrations.notices = applyFile(OWN);
   for (const file of files.slice(own + 1)) {
     const notices = applyFile(file);
+    if (file === SEARCH) {
+      report.migrations.search = {
+        registration: checkLaterRegistration(files, SEARCH, SEARCH_SEQUENCE),
+        sha256: sha256(fs.readFileSync(path.join(MIGRATIONS, SEARCH))),
+        notices,
+      };
+    }
     if (file === BATCHED) {
       report.migrations.batched = {
         registration: checkLaterRegistration(files, BATCHED, BATCHED_SEQUENCE),
@@ -1636,7 +1648,10 @@ async function typedClaimChecks() {
         as("authenticated", uid(), statement, { db: BOOKING_DB }),
         "ERROR 42501",
       );
-      assert.equal(as("anon", null, statement, { db: BOOKING_DB }), "ERROR 42501");
+      assert.equal(
+        as("anon", null, statement, { db: BOOKING_DB }),
+        "ERROR 42501",
+      );
     },
   );
 }
@@ -1826,6 +1841,279 @@ async function talkChecks() {
   );
 }
 
+// --- Staff directory search --------------------------------------------------
+
+// A client account with a display name (synthetic), created in order so the
+// earliest are on the last page of the newest-first list.
+function searchClient(name, offsetSeconds) {
+  const account = newAccount();
+  sql(
+    `update public.users set display_name = ${lit(name)}, created_at = now() - make_interval(secs => ${offsetSeconds}) where id = '${account.user}';
+     insert into public.client_profiles (id, user_id) values ('${uid()}', '${account.user}');`,
+  );
+  return account.user;
+}
+
+// An attorney profile under review with a display name, licensed in one
+// jurisdiction.
+function searchAttorney(name, jurisdiction, offsetSeconds) {
+  const account = newAccount();
+  const profile = uid();
+  sql(
+    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${account.user}', 'under_review', ${lit(name)}, 3);
+     update public.attorney_profiles set updated_at = now() - make_interval(secs => ${offsetSeconds}) where id = '${profile}';
+     insert into public.licenses (id, attorney_id, jurisdiction_id, license_number, reported_status) values ('${uid()}', '${profile}', '${jurisdiction}', 'SYN-SRCH-${profile.slice(0, 8)}', 'synthetic-active');`,
+  );
+  return profile;
+}
+
+const searchIds = (who, statement, options = {}) => {
+  const line = as("authenticated", who.auth, statement, {
+    aal: "aal2",
+    ...options,
+  });
+  return line.startsWith("ERROR") ? line : JSON.parse(line);
+};
+
+const clientSearch = (who, state, text, offset = 0, options = {}) =>
+  searchIds(
+    who,
+    `select coalesce(json_agg(x.user_id order by x.created_at desc, x.user_id), '[]'::json)::text from public.staff_clients_search(${lit(state)}, ${lit(text)}, ${offset}) as x;`,
+    options,
+  );
+
+const stageSearch = (who, section, text, offset = 0, options = {}) =>
+  searchIds(
+    who,
+    `select coalesce(json_agg(x.attorney_id order by x.recorded_at desc, x.attorney_id), '[]'::json)::text from public.staff_profile_stage_search(${lit(section)}, ${lit(text)}, ${offset}) as x;`,
+    options,
+  );
+
+function seedSearch() {
+  const clients = [];
+  for (let n = 1; n <= 30; n += 1) {
+    clients.push(
+      searchClient(`Zqclient ${String(n).padStart(2, "0")}`, 3000 - n),
+    );
+  }
+  world.search = {
+    clients,
+    percent: searchClient("Zq 100% Client", 10),
+    underscore: searchClient("Zq_score Client", 11),
+    backslash: searchClient("Zq back\\slash Client", 12),
+    suspended: searchClient("Zqclient suspended", 13),
+    lawyers: [],
+  };
+  sql(
+    `update public.users set account_state = 'suspended' where id = '${world.search.suspended}';`,
+  );
+  for (let n = 1; n <= 30; n += 1) {
+    world.search.lawyers.push(
+      searchAttorney(
+        `Zqlawyer ${String(n).padStart(2, "0")}`,
+        n % 2 === 0 ? world.AZ : world.NM,
+        3000 - n,
+      ),
+    );
+  }
+  world.search.lawyerPercent = searchAttorney("Zq 50% Lawyer", world.AZ, 5);
+  world.search.clientStaff = staffMember(["manage_client_accounts"]);
+  world.search.verifier = staffMember(["manage_attorney_verification"]);
+  world.search.scoped = newAccount();
+  sql(
+    `insert into public.staff_profiles (user_id, staff_state) values ('${world.search.scoped.user}', 'active');
+     insert into public.capability_grants (id, user_id, capability_code, granted_by_user_id, jurisdiction_id, granted_at, expires_at, revoked_at)
+       values ('${uid()}', '${world.search.scoped.user}', 'manage_attorney_verification', '${world.search.scoped.user}', '${world.AZ}', now() - interval '1 day', null, null);`,
+  );
+  world.search.plain = staffMember([]);
+}
+
+async function searchChecks() {
+  await check(
+    "MIG-6 the staff directory search migration follows migration 127, its bytes are the pinned bytes, it is registered (sequence 128, depending on 127, the Program work item and decision, a valid lifecycle) and it applies without notices",
+    () => {
+      const own = report.migrations.search;
+      assert.ok(own, `${SEARCH} was applied`);
+      assert.equal(own.sha256, SEARCH_SHA256);
+      assert.equal(own.registration.sequence, SEARCH_SEQUENCE);
+      assert.deepEqual(own.notices, []);
+      return own.registration;
+    },
+  );
+  seedSearch();
+  const s = world.search;
+  await check(
+    "SRCH-1 the client search covers the whole list: a client beyond the first page of staff_clients is found by name, and a search matching 31 accounts pages 25 plus one, then the rest, newest first",
+    () => {
+      const firstPage = searchIds(
+        s.clientStaff,
+        "select coalesce(json_agg(x.user_id), '[]'::json)::text from public.staff_clients(null, 0) as x;",
+      );
+      assert.ok(
+        !firstPage.includes(s.clients[2]),
+        "client 03 is not on page 1",
+      );
+      assert.deepEqual(clientSearch(s.clientStaff, null, "zqclient 03"), [
+        s.clients[2],
+      ]);
+      const page1 = clientSearch(s.clientStaff, null, " Zqclient ");
+      assert.equal(page1.length, 26);
+      const page2 = clientSearch(s.clientStaff, null, "Zqclient", 25);
+      assert.equal(page2.length, 6);
+      assert.ok(!page1.slice(0, 25).some((id) => page2.includes(id)));
+      assert.deepEqual(clientSearch(s.clientStaff, "suspended", "zqclient"), [
+        s.suspended,
+      ]);
+    },
+  );
+  await check(
+    "SRCH-2 the search text is matched literally: %, _ and \\ match only themselves, never as LIKE wildcards",
+    () => {
+      assert.deepEqual(clientSearch(s.clientStaff, null, "100%"), [s.percent]);
+      assert.deepEqual(clientSearch(s.clientStaff, null, "%"), [s.percent]);
+      assert.deepEqual(clientSearch(s.clientStaff, null, "zq_"), [
+        s.underscore,
+      ]);
+      assert.deepEqual(clientSearch(s.clientStaff, null, "_"), [s.underscore]);
+      assert.deepEqual(clientSearch(s.clientStaff, null, "\\"), [s.backslash]);
+      assert.deepEqual(stageSearch(s.verifier, "under_review", "50%"), [
+        s.lawyerPercent,
+      ]);
+      assert.deepEqual(stageSearch(s.verifier, "under_review", "%"), [
+        s.lawyerPercent,
+      ]);
+    },
+  );
+  await check(
+    "SRCH-3 the bounds answer nothing: an empty, blank, null or 81-character text, an unknown account state or section, and an offset past 100000",
+    () => {
+      for (const text of ["", "   ", null, "z".repeat(81)]) {
+        assert.deepEqual(
+          clientSearch(s.clientStaff, null, text),
+          [],
+          String(text),
+        );
+        assert.deepEqual(stageSearch(s.verifier, "under_review", text), []);
+      }
+      assert.deepEqual(clientSearch(s.clientStaff, "unknown", "zq"), []);
+      assert.deepEqual(clientSearch(s.clientStaff, null, "zq", 100025), []);
+      assert.deepEqual(stageSearch(s.verifier, "waitlist", "zq"), []);
+      assert.deepEqual(
+        stageSearch(s.verifier, "under_review", "zq", 100025),
+        [],
+      );
+    },
+  );
+  await check(
+    "SRCH-4 the attorney search covers a stage's whole list within the caller's scope: a global verifier finds a profile beyond the first page; a verifier scoped to Arizona finds only Arizona-licensed profiles",
+    () => {
+      assert.deepEqual(stageSearch(s.verifier, "under_review", "zqlawyer 03"), [
+        s.lawyers[2],
+      ]);
+      assert.equal(
+        stageSearch(s.verifier, "under_review", "zqlawyer").length,
+        26,
+      );
+      assert.equal(
+        stageSearch(s.verifier, "under_review", "zqlawyer", 25).length,
+        5,
+      );
+      assert.deepEqual(stageSearch(s.verifier, "approved", "zqlawyer"), []);
+      const scoped = [
+        ...stageSearch(s.scoped, "under_review", "zqlawyer"),
+        ...stageSearch(s.scoped, "under_review", "zqlawyer", 25),
+      ];
+      assert.deepEqual(
+        [...scoped].sort(),
+        s.lawyers.filter((_, i) => (i + 1) % 2 === 0).sort(),
+      );
+      assert.deepEqual(
+        stageSearch(s.scoped, "under_review", "zqlawyer 03"),
+        [],
+      );
+    },
+  );
+  await check(
+    "SRC-REF the refusals: an aal1 session, a staff member without the capability, a verifier asking for clients and a client-accounts holder asking for attorneys answer nothing; anon cannot execute either function, and no API role can execute staff_like_pattern (42501)",
+    () => {
+      assert.deepEqual(
+        clientSearch(s.clientStaff, null, "zqclient 03", 0, { aal: "aal1" }),
+        [],
+      );
+      assert.deepEqual(
+        stageSearch(s.verifier, "under_review", "zqlawyer 03", 0, {
+          aal: "aal1",
+        }),
+        [],
+      );
+      assert.deepEqual(clientSearch(s.plain, null, "zqclient"), []);
+      assert.deepEqual(stageSearch(s.plain, "under_review", "zqlawyer"), []);
+      assert.deepEqual(clientSearch(s.verifier, null, "zqclient"), []);
+      assert.deepEqual(
+        stageSearch(s.clientStaff, "under_review", "zqlawyer"),
+        [],
+      );
+      assert.equal(
+        as(
+          "anon",
+          null,
+          "select count(*) from public.staff_clients_search(null, 'zq', 0);",
+        ),
+        "ERROR 42501",
+      );
+      assert.equal(
+        as(
+          "anon",
+          null,
+          "select count(*) from public.staff_profile_stage_search('under_review', 'zq', 0);",
+        ),
+        "ERROR 42501",
+      );
+      assert.equal(
+        as(
+          "authenticated",
+          s.clientStaff.auth,
+          "select public.staff_like_pattern('zq');",
+          { aal: "aal2" },
+        ),
+        "ERROR 42501",
+      );
+      const grants = JSON.parse(
+        sql(
+          `select json_agg(json_build_array(p.proname, p.prosecdef, p.provolatile, has_function_privilege('authenticated', p.oid, 'execute'), has_function_privilege('service_role', p.oid, 'execute'), p.proconfig) order by p.proname)::text
+           from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('staff_clients_search', 'staff_profile_stage_search', 'staff_like_pattern');`,
+        ),
+      );
+      assert.deepEqual(grants, [
+        [
+          "staff_clients_search",
+          true,
+          "s",
+          true,
+          false,
+          ["search_path=pg_catalog, pg_temp"],
+        ],
+        [
+          "staff_like_pattern",
+          false,
+          "i",
+          false,
+          false,
+          ["search_path=pg_catalog, pg_temp"],
+        ],
+        [
+          "staff_profile_stage_search",
+          true,
+          "s",
+          true,
+          false,
+          ["search_path=pg_catalog, pg_temp"],
+        ],
+      ]);
+    },
+  );
+}
+
 async function main() {
   try {
     startCluster();
@@ -1835,6 +2123,7 @@ async function main() {
     );
     await checks();
     await batchedChecks();
+    await searchChecks();
     await deadlineChecks();
     await typedClaimChecks();
     await talkChecks();

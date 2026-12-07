@@ -3796,6 +3796,10 @@ const OPERATIONS_RPCS = Object.freeze([
   // DEV-001 pass 11 (20261208020000): the Requests awaiting the attorney's
   // response for referral operations staff.
   "staff_open_requests",
+  // DEV-001 release 6 staging fixes (20261220060000; the owner's decision of
+  // 2026-12-07): the staff directory searches over the whole lists.
+  "staff_clients_search",
+  "staff_profile_stage_search",
 ]);
 // MVP-001 S11 pass 2B: the participant workspace adapter calls the
 // database's own six workspace reads (the client's payment history and

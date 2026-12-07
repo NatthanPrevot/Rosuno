@@ -2127,6 +2127,11 @@ function probes() {
           // (authenticated, aal2, manage_client_accounts), which write nothing.
           "staff_client:s",
           "staff_clients:s",
+          // DEV-001 release 6 staging fixes (20261220060000; the owner's
+          // decision of 2026-12-07): the staff directory searches
+          // (authenticated, aal2, the same grants as staff_clients and
+          // staff_compliance_records), which write nothing.
+          "staff_clients_search:s",
           "staff_complaint_case:s",
           "staff_complaint_queue:s",
           // MVP-001 S11 pass 2 (20261127110000): the compliance workspace reads
@@ -2264,6 +2269,8 @@ function probes() {
           // DEV-001 pass 5 (see attorney_detach_practice_area_document above).
           "staff_practice_area_queue:s",
           "staff_practice_area_review:s",
+          // DEV-001 release 6 staging fixes (see staff_clients_search above).
+          "staff_profile_stage_search:s",
           "staff_publish_intake_question_set:v",
           // DEV-001: website & appearance studio (20261130010000): the staff
           // appearance commands (authenticated, aal2, manage_site_appearance),

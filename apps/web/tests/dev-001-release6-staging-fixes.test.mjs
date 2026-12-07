@@ -29,6 +29,11 @@
 //   run after the response, in the matter's own after-response drain, so the
 //   client never waits for them; job_claim_for_matter_of_type is proven by
 //   tests/dev-001-release6-staging-fixes-db-proof.mjs.
+// - Staff search (the owner's decision of 2026-12-07): the staff client and
+//   attorney searches are the database's, over the whole authorized list
+//   (staff_clients_search, staff_profile_stage_search), with the search text
+//   trimmed and bounded and the pages carrying it; the functions (gates,
+//   literal matching, refusals) are proven by the same DB proof.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -44,7 +49,9 @@ import {
   JOB_DONE,
   matterOf,
 } from "../src/application/job-worker.ts";
+import { staffSearchOf } from "../src/application/administration-workspace.ts";
 import { resolvePolicyWorkspace } from "../src/application/staff-configuration.ts";
+import { createAdministrationReads } from "../src/infrastructure/staff/operations-adapter.ts";
 import { resolveStaffQueue } from "../src/application/staff-verification.ts";
 import {
   runDueJobsAfterResponse,
@@ -735,4 +742,67 @@ test("M3. Send request defers the new Request's own jobs to after the response, 
     adapter,
     /scope\?\.jobType === undefined\n\s+\? scheduleJobDrainAfterCommit\(\)\n\s+: runDueJobsAfterResponse\(matterOf\(scope\), wiring\)/,
   );
+});
+
+// --- Staff search --------------------------------------------------------------
+
+test("Staff search. the search text is trimmed and bounded to 80 characters; anything else is no search", () => {
+  assert.equal(staffSearchOf("  Ada  "), "Ada");
+  assert.equal(staffSearchOf("x".repeat(90)), "x".repeat(80));
+  for (const value of ["", "   ", undefined, null, 7, ["a", "b"]]) {
+    assert.equal(staffSearchOf(value), null, String(value));
+  }
+});
+
+test("Staff search. the adapter makes each search one literal call with exactly its arguments, and refuses a search the use case would never send before anything is sent", async () => {
+  // The adapter: each read is one literal call with exactly its arguments;
+  // a search the use case would not send is refused before anything is sent.
+  const log = [];
+  const client = {
+    rpc: async (name, args) => {
+      log.push([name, args]);
+      return { data: [], error: null };
+    },
+  };
+  const adminReads = await createAdministrationReads(async () => client)();
+  await adminReads.clientsMatching(null, "Ada", 25);
+  await adminReads.profileStageMatching("approved", "Grace 50%", 0);
+  assert.deepEqual(log, [
+    [
+      "staff_clients_search",
+      { p_account_state: null, p_search: "Ada", p_offset: 25 },
+    ],
+    [
+      "staff_profile_stage_search",
+      { p_section: "approved", p_search: "Grace 50%", p_offset: 0 },
+    ],
+  ]);
+  log.length = 0;
+  for (const search of ["", " Ada", "x".repeat(81), 7]) {
+    assert.deepEqual(await adminReads.clientsMatching(null, search, 0), {
+      kind: "unreadable",
+    });
+  }
+  assert.deepEqual(
+    await adminReads.profileStageMatching("waitlist", "Ada", 0),
+    { kind: "unreadable" },
+  );
+  assert.deepEqual(await adminReads.clientsMatching(null, "Ada", 7), {
+    kind: "unreadable",
+  });
+  assert.deepEqual(log, []);
+});
+
+test("Staff search. the client and attorney pages pass the query to the use case and carry it in their pager links; neither filters rows itself", () => {
+  const clients = read("app/staff/clients/page.tsx");
+  assert.match(
+    clients,
+    /await resolveClients\(ADMINISTRATION_SOURCES, state, page, q\)/,
+  );
+  assert.match(clients, /query\.set\("q", search\);/);
+  assert.doesNotMatch(clients, /\.filter\(/);
+  const attorneys = read("app/staff/attorneys/page.tsx");
+  assert.match(attorneys, /\n {4}page,\n {4}q,\n {2}\);/);
+  assert.match(attorneys, /new URLSearchParams\(\{ q: search \}\)/);
+  assert.doesNotMatch(attorneys, /\.filter\(/);
 });

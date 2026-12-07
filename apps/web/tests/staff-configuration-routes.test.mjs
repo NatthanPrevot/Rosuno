@@ -2457,6 +2457,21 @@ function administration(w, who, records) {
           calls.push([section, offset]);
           return records === null ? null : { kind: "rows", rows: records };
         },
+        // DEV-001 release 6 staging fixes: the database's search of a
+        // profile stage's whole list (a literal, case-insensitive contains).
+        profileStageMatching: async (section, search, offset) => {
+          calls.push([section, search, offset]);
+          return records === null
+            ? null
+            : {
+                kind: "rows",
+                rows: records.filter((row) =>
+                  row.display_name
+                    .toLocaleLowerCase()
+                    .includes(search.toLocaleLowerCase()),
+                ),
+              };
+        },
         policyChanges: async () => ({ kind: "rows", rows: [] }),
         jurisdictionNames: async () => ({ kind: "rows", rows: [] }),
       }),
@@ -2512,8 +2527,10 @@ test("SR-14. DEV-001: the Attorneys list shows the attorney records only to hold
   assert.equal(first.html.match(/<form\b/g).length, 1);
   assert.ok(first.html.includes('role="search" aria-label="Search attorneys"'));
   assert.doesNotMatch(first.html, /method="post"|name="\$ACTION/i);
-  // The search narrows the rows of the page shown (the same one read), and
-  // names how many match; a search matching nothing says so.
+  // DEV-001 release 6 staging fixes re-pin (the owner's decision of
+  // 2026-12-07): the search is the database's, over the stage's whole list
+  // (the trimmed text is sent, never filtered in the page), the pages carry
+  // it, and a search matching nothing says so.
   const searched = administration(w, admin, [
     profileRow(w, 70, "under_review"),
     profileRow(w, 74, "under_review"),
@@ -2525,11 +2542,25 @@ test("SR-14. DEV-001: the Attorneys list shows the attorney records only to hold
       searchParams: Promise.resolve({ q: "  attorney 74 " }),
     },
   );
-  assert.deepEqual(searched.calls, [["under_review", 0]]);
+  assert.deepEqual(searched.calls, [["under_review", "attorney 74", 0]]);
   assert.ok(narrowed.text.includes("Synthetic Attorney 74"));
   assert.equal(narrowed.text.includes("Synthetic Attorney 70"), false);
-  assert.ok(narrowed.text.includes("1 of the 2 profiles on this page match."));
+  assert.ok(
+    narrowed.text.includes(
+      "Profiles at this stage whose name contains “attorney 74”, across every page.",
+    ),
+  );
   assert.ok(narrowed.hrefs.includes("/staff/attorneys?section=under_review"));
+  const paged = administration(w, admin, [profileRow(w, 74, "under_review")]);
+  const second = await render("app/staff/attorneys/page.tsx", paged.sources, {
+    searchParams: Promise.resolve({ q: "74", page: "2" }),
+  });
+  assert.deepEqual(paged.calls, [["under_review", "74", 25]]);
+  assert.ok(
+    second.hrefs.includes(
+      "/staff/attorneys?section=under_review&amp;q=74&amp;page=1",
+    ),
+  );
   const nothing = await render(
     "app/staff/attorneys/page.tsx",
     searched.sources,
@@ -2542,7 +2573,7 @@ test("SR-14. DEV-001: the Attorneys list shows the attorney records only to hold
   const none = await render("app/staff/attorneys/page.tsx", searched.sources, {
     searchParams: Promise.resolve({ q: "nobody" }),
   });
-  assert.ok(none.text.includes("No profile on this page matches the search."));
+  assert.ok(none.text.includes("No profile at this stage matches the search."));
   // A profile stage is read as asked; any other section shows the first
   // stage (the page lists attorney profiles only).
   const removed = administration(w, admin, [profileRow(w, 71, "removed")]);
@@ -2609,13 +2640,13 @@ test("SR-14. DEV-001: the Attorneys list shows the attorney records only to hold
   ]);
   // The page asks only the compliance workspace use case, with the trusted
   // administration sources, and reads only its query values. DEV-001
-  // release 6 (pass 18d) re-pin: three, the search q being trimmed, bounded
-  // and read only as text (any other shape searches nothing) before the one
-  // use case is asked.
+  // release 6 (pass 18d) re-pin: three. DEV-001 release 6 staging fixes
+  // re-pin: the search q goes to the use case, which trims and bounds it and
+  // reads it only as text (any other shape searches nothing).
   const code = codeOf(read("app/staff/attorneys/page.tsx"));
   assert.ok(
     code.includes(
-      '  const { section, page, q } = await searchParams;\n  const search =\n    typeof q === "string" ? q.trim().slice(0, 80).toLocaleLowerCase() : "";\n  const workspace = await resolveComplianceWorkspace(\n    ADMINISTRATION_SOURCES,\n',
+      "  const { section, page, q } = await searchParams;\n  const workspace = await resolveComplianceWorkspace(\n    ADMINISTRATION_SOURCES,\n    STAGES.some((stage) => stage === section) ? section : undefined,\n    page,\n    q,\n  );",
     ),
   );
   assert.equal(code.match(/\bsearchParams\b/g).length, 3);
