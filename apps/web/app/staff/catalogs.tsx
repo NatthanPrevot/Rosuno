@@ -49,6 +49,7 @@ import {
 import { Alert } from "../../src/presentation/design-system.tsx";
 import { DEVELOPMENT_TEST_POLICIES } from "../../src/presentation/development-test-policy.ts";
 import { LocalTime } from "../../src/presentation/local-time.tsx";
+import { RecordedNotice } from "../../src/presentation/recorded-notice.tsx";
 import { parameterSummary } from "../../src/presentation/policy-parameter-summary.ts";
 import {
   LIFECYCLE_LABELS,
@@ -467,6 +468,10 @@ export function JurisdictionManagementPage({
         reference={j.code}
         back={{ href: "/staff/jurisdictions", label: "All jurisdictions" }}
       >
+        {/* DEV-001 release 6 staging fixes: a recorded lifecycle, service
+            area, launch gate, evaluation or authorization change says so
+            here, whichever folded form made it. */}
+        <RecordedNotice />
         <nav className="st-cat-toc" aria-label="On this page">
           <AppLink href="#status">Marketplace status</AppLink>
           <AppLink href="#areas">Practice areas</AppLink>

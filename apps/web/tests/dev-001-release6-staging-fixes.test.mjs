@@ -1186,7 +1186,8 @@ test("Recorded. a recorded refund request, review item resolution, and jurisdict
     outcome,
     /return useActionState\(announced, INITIAL_CONFIGURATION_STATE\);/,
   );
-  // Both jurisdiction record pages draw the same record, which holds the notice.
+  // The launch record (/staff/launch/[id]) and the jurisdiction page
+  // (/staff/jurisdictions/[id]) each hold the notice above their forms.
   const marketplace = read("app/staff/marketplace.tsx");
   const record = marketplace.slice(
     marketplace.indexOf("export function JurisdictionRecord("),
@@ -1196,12 +1197,23 @@ test("Recorded. a recorded refund request, review item resolution, and jurisdict
     record.indexOf("<RecordedNotice />") <
       record.indexOf('<Block title="Jurisdiction">'),
   );
-  for (const page of [
-    "app/staff/launch/[jurisdiction]/page.tsx",
-    "app/staff/jurisdictions/[jurisdiction]/page.tsx",
-  ]) {
-    assert.match(read(page), /<JurisdictionRecord\b/, page);
-  }
+  assert.match(
+    read("app/staff/launch/[jurisdiction]/page.tsx"),
+    /<JurisdictionRecord\b/,
+  );
+  const catalogs = read("app/staff/catalogs.tsx");
+  const management = catalogs.slice(
+    catalogs.indexOf("export function JurisdictionManagementPage("),
+  );
+  assert.ok(management.indexOf("<RecordedNotice />") > 0);
+  assert.ok(
+    management.indexOf("<RecordedNotice />") <
+      management.indexOf('<nav className="st-cat-toc"'),
+  );
+  assert.match(
+    read("app/staff/jurisdictions/[jurisdiction]/page.tsx"),
+    /<JurisdictionManagementPage\b/,
+  );
   for (const forms of [
     "app/staff/launch/forms.tsx",
     "app/staff/jurisdictions/forms.tsx",
