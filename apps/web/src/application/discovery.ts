@@ -1419,6 +1419,33 @@ export type AreaDetail = {
   readonly subcategories: readonly string[];
 };
 
+// DEV-001 release 6 staging fixes (L1): a profile opened with no
+// jurisdiction (a direct /attorneys/<id> link) where the attorney is listed
+// in exactly one jurisdiction is the profile for that jurisdiction (its
+// prices, open times and booking), read the same way; listed in several,
+// the profile stays jurisdiction-neutral and the page asks which one. A
+// second read that cannot be completed leaves the neutral profile.
+export async function resolveAttorneyProfileForLink(
+  sources: Pick<DiscoverySources, "reads">,
+  attorneyId: unknown,
+  jurisdiction: QueryValue,
+): Promise<ProfileView> {
+  const view = await resolveAttorneyProfile(sources, attorneyId, jurisdiction);
+  if (
+    view.status !== "ready" ||
+    view.jurisdictionId !== null ||
+    view.profile.jurisdictions.length !== 1
+  ) {
+    return view;
+  }
+  const only = await resolveAttorneyProfile(
+    sources,
+    attorneyId,
+    view.profile.jurisdictions[0].id,
+  );
+  return only.status === "ready" ? only : view;
+}
+
 const NOT_FOUND = Object.freeze({ status: "not-found" } as const);
 
 const MAX_AREA_DETAILS = 50;

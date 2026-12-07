@@ -82,6 +82,11 @@ export function offerText(offer: PublicOffer): string {
 
 export const PROFILE_JURISDICTION_NOTE =
   "Choose a jurisdiction in the directory to see open times there.";
+// DEV-001 release 6 staging fixes (L1): a profile opened with no
+// jurisdiction, for an attorney listed in several.
+export const PROFILE_STATE_CHOICE_TITLE = "Which state do you need help in?";
+export const PROFILE_STATE_CHOICE_NOTE =
+  "Prices and open times depend on the state. Choose one to see them and book.";
 
 export function yearsText(years: number | null): string | null {
   if (years === null) {

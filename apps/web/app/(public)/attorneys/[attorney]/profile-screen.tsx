@@ -30,7 +30,7 @@ import {
   directoryPathOf,
   profileContextOf,
   profileSelectionOf,
-  resolveAttorneyProfile,
+  resolveAttorneyProfileForLink,
   selectionFields,
 } from "../../../../src/application/discovery.ts";
 import { resolvePublicReviews } from "../../../../src/application/reviews.ts";
@@ -124,7 +124,9 @@ export async function ProfileScreen({
   readonly before?: (name: string, directoryHref: string) => ReactNode;
 }) {
   const { jurisdiction, ...seen } = query;
-  const view = await resolveAttorneyProfile(
+  // DEV-001 release 6 staging fixes (L1): a direct link resolves to the
+  // attorney's one listed jurisdiction.
+  const view = await resolveAttorneyProfileForLink(
     DISCOVERY_SOURCES,
     attorney,
     jurisdiction,
@@ -239,6 +241,14 @@ export async function ProfileScreen({
         }}
         booking={{
           jurisdictionKnown: jurisdictionId !== null,
+          // L1: listed in several jurisdictions, the profile asks which.
+          choices:
+            jurisdictionId === null
+              ? profile.jurisdictions.map((j) => ({
+                  href: `/attorneys/${attorney}?jurisdiction=${j.id}`,
+                  label: j.name,
+                }))
+              : [],
           directoryHref: directory,
           panel,
           close,

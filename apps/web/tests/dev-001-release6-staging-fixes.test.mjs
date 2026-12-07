@@ -1305,3 +1305,19 @@ test("L7. the Approvals diagnostics count development test versions on their own
     /status !== DEVELOPMENT_FILTER \|\| first\.developmentAllowed/,
   );
 });
+
+// --- L1 ----------------------------------------------------------------------
+
+test("L1. a profile opened with no jurisdiction for an attorney listed in several asks which state, linking the profile in each, and never says the attorney is not taking requests", () => {
+  const screen = read("app/(public)/attorneys/[attorney]/profile-screen.tsx");
+  assert.match(screen, /await resolveAttorneyProfileForLink\(/);
+  assert.ok(
+    screen.includes("href: `/attorneys/${attorney}?jurisdiction=${j.id}`,"),
+  );
+  const profile = read("src/presentation/attorney-profile.tsx");
+  assert.ok(profile.includes("{PROFILE_STATE_CHOICE_TITLE}"));
+  assert.match(
+    profile,
+    /preview \|\| !booking\.jurisdictionKnown \? null : \(\s*<span className="pill muted">\s*Not taking requests right now/,
+  );
+});
