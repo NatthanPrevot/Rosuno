@@ -768,6 +768,24 @@ export async function createNotificationRecorder(
         return null;
       }
     },
+    // DEV-001 release 6 staging fixes (F18): a confirmed refund's email
+    // details (notification_refund_email), read at send time like the
+    // address; handed only to the job handler, never logged.
+    refundEmail: async (jobId) => {
+      if (!isUuid(jobId)) {
+        return null;
+      }
+      try {
+        const { data, error } = await admin
+          .rpc("notification_refund_email", { p_job_id: jobId })
+          .abortSignal(AbortSignal.timeout(NOTIFICATION_CALL_DEADLINE_MS));
+        return error === null && Array.isArray(data)
+          ? Object.freeze(data.slice())
+          : null;
+      } catch {
+        return null;
+      }
+    },
     recordAttempt: async (jobId, providerCode, attempt) => {
       if (
         !isUuid(jobId) ||

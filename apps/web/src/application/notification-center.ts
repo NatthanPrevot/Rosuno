@@ -99,8 +99,10 @@ export const ACKNOWLEDGE_OUTCOMES = Object.freeze([
 // attorney's own practice-area requests.
 // DEV-001 pass 7: or the attorney's own application status page or
 // Overview.
+// DEV-001 release 6 staging fixes (F18): or the client's own payment record
+// (refund_confirmed only).
 const LINK_PATH =
-  /^(?:\/(?:client|attorney)\/(?:(?:requests|consultations)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|complaints)|\/attorney\/practice-areas(?:\/requests\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?|\/attorney\/(?:application|dashboard))$/;
+  /^(?:\/client\/payments\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\/(?:client|attorney)\/(?:(?:requests|consultations)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|complaints)|\/attorney\/practice-areas(?:\/requests\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?|\/attorney\/(?:application|dashboard))$/;
 const PRACTICE_AREA_TYPES: readonly string[] = Object.freeze([
   "practice_area_information_requested",
   "practice_area_request_decided",
@@ -212,6 +214,8 @@ function readEntry(row: unknown): CenterEntry | null {
     (typeof link === "string" &&
       type === "request_withdrawn" &&
       !link.startsWith("/attorney/requests/")) ||
+    (typeof link === "string" &&
+      link.startsWith("/client/payments/") !== (type === "refund_confirmed")) ||
     !(email === null || isOneOf(EMAIL_STATES, email))
   ) {
     return null;

@@ -50,6 +50,12 @@
 // defect); after, it is consistent (no_effect, no exception), while an
 // unrequested refund of a captured charge, or larger than the released
 // authorization, still opens the critical exception.
+//
+// F18 (migration 20261220080000_dev_001_refund_notification): in the same
+// copy, a captured payment is refunded by finance staff
+// (staff_request_refund) and the provider confirms it: the client is
+// notified once, in-app and by email, linking the payment record; a
+// requested refund notifies no one and a replayed confirmation adds nothing.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -110,6 +116,10 @@ const REFUND = "20261220070000_dev_001_released_authorization_refund.sql";
 const REFUND_SHA256 =
   "1b11fe746a2e80d3da17f719a346007ca7fe525d1bd2446aa5266e07f3dc4cfc";
 const REFUND_SEQUENCE = 129;
+const NOTIFY = "20261220080000_dev_001_refund_notification.sql";
+const NOTIFY_SHA256 =
+  "29d9b488554e76a801681582c508c3b6a14e9f14cdec81a7692930e96639f7eb";
+const NOTIFY_SEQUENCE = 130;
 const BOOKING_DB = "rosuno_dev001_release6_staging_fixes_booking";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
 const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
@@ -1233,6 +1243,13 @@ function migrateBooking(files, own) {
       };
     }
     const notices = applyFile(file, BOOKING_DB);
+    if (file === NOTIFY) {
+      booking.notify = {
+        notices,
+        registration: checkLaterRegistration(files, NOTIFY, NOTIFY_SEQUENCE),
+        sha256: sha256(fs.readFileSync(path.join(MIGRATIONS, NOTIFY))),
+      };
+    }
     if (file === REFUND) {
       booking.refund = {
         notices,
@@ -2340,6 +2357,179 @@ async function refundChecks() {
   );
 }
 
+// F18: a captured payment, a finance staff member and the refund request.
+function capturedBooking(offsetMinutes) {
+  const p = authorizedBooking(offsetMinutes);
+  assert.equal(
+    B(`select public.payment_request_capture('${p.payment}');`),
+    "capture_requested",
+  );
+  const captured = bookingEvent("payment_intent.succeeded", {
+    kind: "capture_confirmed",
+    payment_reference: p.reference,
+    amount_minor: p.total,
+    currency_code: "XTS",
+  });
+  assert.equal(captured.processing, "applied", captured.line);
+  return p;
+}
+
+function financeStaff() {
+  booking.finance ??= (() => {
+    const account = bookingAccount();
+    B(
+      `insert into public.staff_profiles (user_id, staff_state) values ('${account.user}', 'active');
+       insert into public.capability_grants (id, user_id, capability_code, granted_by_user_id, jurisdiction_id, granted_at, expires_at, revoked_at)
+         values ('${uid()}', '${account.user}', 'manage_financial_operations', '${account.user}', null, now() - interval '1 day', null, null);`,
+    );
+    return account;
+  })();
+  return booking.finance;
+}
+
+function staffRefund(p, amounts) {
+  const [share, platform, clientFee, other] = amounts;
+  const line = as(
+    "authenticated",
+    financeStaff().auth,
+    `select outcome || '|' || coalesce(refund_request_id::text, '') from public.staff_request_refund('${p.payment}', ${share}, ${platform}, ${clientFee}, ${other}, 'Synthetic staff refund reason');`,
+    { db: BOOKING_DB, commit: true, aal: "aal2" },
+  );
+  const [outcome, request] = line.split("|");
+  assert.equal(outcome, "requested", `staff_request_refund: ${line}`);
+  return request;
+}
+
+const refundNotices = (p) =>
+  JSON.parse(
+    B(
+      `select coalesce(json_agg(json_build_array(n.channel, n.notification_type, n.source_event_type, n.source_event_id, n.recipient_user_id, public.notification_link_path(n), public.notification_recipient_role(n)) order by n.channel), '[]'::json)::text
+       from public.notifications as n where n.notification_type = 'refund_confirmed'
+         and n.source_event_id in (select a.id from public.audit_events as a where a.resource_id = '${p.payment}');`,
+    ),
+  );
+
+async function notifyChecks() {
+  await check(
+    "MIG-8 the refund notification migration follows migration 129, its bytes are the pinned bytes, it is registered (sequence 130, depending on 129, the Program work item and decision, a valid lifecycle) and it applies without notices",
+    () => {
+      const own = booking.notify;
+      assert.ok(own, `${NOTIFY} was applied`);
+      assert.equal(own.sha256, NOTIFY_SHA256);
+      assert.equal(own.registration.sequence, NOTIFY_SEQUENCE);
+      assert.deepEqual(own.notices, []);
+      return own.registration;
+    },
+  );
+  await check(
+    "NOT-1 a confirmed refund notifies the payment's client once, in-app and by email (refund_confirmed, partial or full, linking the client's payment record); a requested refund notifies no one, and a replayed confirmation adds nothing",
+    () => {
+      const p = capturedBooking(420);
+      const client = p.request.account.user;
+      const partial = staffRefund(p, [100, 0, 0, 0]);
+      assert.deepEqual(refundNotices(p), []);
+      const confirmation = {
+        kind: "refund_observed",
+        payment_reference: p.reference,
+        refund_reference: `re_syn${uid().replaceAll("-", "").slice(0, 20)}`,
+        refund_request_id: partial,
+        amount_minor: 100,
+        currency_code: "XTS",
+        provider_status: "succeeded",
+      };
+      const confirmed = bookingEvent("refund.updated", confirmation);
+      assert.equal(confirmed.processing, "applied", confirmed.line);
+      const link = `/client/payments/${p.payment}`;
+      const expected = [
+        [
+          "email",
+          "refund_confirmed",
+          "payment_refund.partial",
+          partial,
+          client,
+          link,
+          "client",
+        ],
+        [
+          "in_app",
+          "refund_confirmed",
+          "payment_refund.partial",
+          partial,
+          client,
+          link,
+          "client",
+        ],
+      ];
+      assert.deepEqual(refundNotices(p), expected);
+      const replay = bookingEvent("charge.refund.updated", confirmation);
+      assert.equal(replay.processing, "no_effect", replay.line);
+      assert.deepEqual(refundNotices(p), expected);
+      const jobs = B(
+        `select count(*) from public.operational_jobs as j join public.notifications as n on n.id = j.subject_id
+         where j.job_type = 'notification.deliver' and n.notification_type = 'refund_confirmed' and n.source_event_id = '${partial}';`,
+      );
+      assert.equal(jobs, "1");
+      // The rest: a full refund of what remains.
+      const remaining = JSON.parse(
+        B(
+          `select json_build_array(attorney_share_minor, platform_fee_minor, client_fee_minor, other_required_fee_minor)::text from public.payment_refundable_components('${p.payment}');`,
+        ),
+      );
+      const full = staffRefund(p, remaining);
+      const rest = remaining.reduce((a, b) => a + b, 0);
+      const fully = bookingEvent("refund.updated", {
+        ...confirmation,
+        refund_reference: `re_syn${uid().replaceAll("-", "").slice(0, 20)}`,
+        refund_request_id: full,
+        amount_minor: rest,
+      });
+      assert.equal(fully.processing, "applied", fully.line);
+      assert.equal(paymentState(p), "fully_refunded");
+      assert.deepEqual(
+        refundNotices(p)
+          .filter((n) => n[3] === full)
+          .map((n) => [n[0], n[2]]),
+        [
+          ["email", "payment_refund.full"],
+          ["in_app", "payment_refund.full"],
+        ],
+      );
+      return { partial: expected.length, rest };
+    },
+  );
+  await check(
+    "NOT-2 notification_refund_email answers the running delivery job of a refund email (amount, currency, scope, payment path) and nothing else; it is executable by service_role only",
+    () => {
+      const row = JSON.parse(
+        B(
+          `select json_build_array(j.id, n.source_event_id)::text from public.operational_jobs as j join public.notifications as n on n.id = j.subject_id
+           where j.job_type = 'notification.deliver' and n.notification_type = 'refund_confirmed' order by j.created_at limit 1;`,
+        ),
+      );
+      const [job] = row;
+      const idle = B(
+        `select count(*) from public.notification_refund_email('${job}');`,
+      );
+      assert.equal(idle, "0");
+      B(
+        `update public.operational_jobs set state = 'running', locked_at = now(), locked_by = 'proof', attempt_count = attempt_count + 1 where id = '${job}';`,
+      );
+      const details = B(
+        `select amount_minor || '|' || currency_code || '|' || refund_scope || '|' || payment_path from public.notification_refund_email('${job}');`,
+      );
+      assert.match(
+        details,
+        /^100\|XTS\|partial\|\/client\/payments\/[0-9a-f-]{36}$/,
+      );
+      const grants = B(
+        `select has_function_privilege('authenticated', 'public.notification_refund_email(uuid)', 'execute') || '|' || has_function_privilege('service_role', 'public.notification_refund_email(uuid)', 'execute') || '|' || has_function_privilege('anon', 'public.notification_refund_email(uuid)', 'execute');`,
+      );
+      assert.equal(grants, "false|true|false");
+      return { details };
+    },
+  );
+}
+
 async function main() {
   try {
     startCluster();
@@ -2354,6 +2544,7 @@ async function main() {
     await typedClaimChecks();
     await talkChecks();
     await refundChecks();
+    await notifyChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;

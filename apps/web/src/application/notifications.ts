@@ -83,6 +83,9 @@ export const NOTIFICATION_TYPES = Object.freeze([
   "practice_area_information_requested",
   "practice_area_request_decided",
   "practice_area_status_changed",
+  // DEV-001 release 6 staging fixes (F18, 20261220080000): the client's
+  // confirmed refund.
+  "refund_confirmed",
 ] as const);
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -341,7 +344,81 @@ export const EMAIL_TEMPLATES: Readonly<
     subject: "There is an update on your practice areas",
     line: "There is an update on your practice areas.",
   },
+  // DEV-001 release 6 staging fixes (F18): the line without the refund's
+  // details (refundLineOf adds them when they are read at send time).
+  refund_confirmed: {
+    subject: "Your refund was confirmed",
+    line: "A refund of your consultation payment was confirmed.",
+  },
 });
+
+// DEV-001 release 6 staging fixes (F18): a confirmed refund's details as the
+// worker reads them at send time (notification_refund_email): the amount in
+// minor units, its currency, whether it was the full payment, and the
+// client's own payment record.
+export type RefundEmailDetails = {
+  readonly amountMinor: number;
+  readonly currencyCode: string;
+  readonly scope: "full" | "partial";
+  readonly paymentPath: string;
+};
+
+const PAYMENT_PATH =
+  /^\/client\/payments\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// notification_refund_email's one row read strictly, or null.
+export function refundEmailDetailsOf(
+  rows: readonly unknown[] | null,
+): RefundEmailDetails | null {
+  if (rows === null || rows.length !== 1) {
+    return null;
+  }
+  const fields = readExact(rows[0], [
+    "amount_minor",
+    "currency_code",
+    "refund_scope",
+    "payment_path",
+  ]);
+  const amount = fields?.get("amount_minor");
+  const currency = fields?.get("currency_code");
+  const scope = fields?.get("refund_scope");
+  const path = fields?.get("payment_path");
+  if (
+    typeof amount !== "number" ||
+    !Number.isSafeInteger(amount) ||
+    amount < 1 ||
+    typeof currency !== "string" ||
+    !/^[A-Z]{3}$/.test(currency) ||
+    (scope !== "full" && scope !== "partial") ||
+    typeof path !== "string" ||
+    !PAYMENT_PATH.test(path)
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    amountMinor: amount,
+    currencyCode: currency,
+    scope,
+    paymentPath: path,
+  });
+}
+
+// The refund's line: the amount in the currency's own minor units (two
+// decimals unless the currency has none), its currency code and its scope.
+export function refundLineOf(details: RefundEmailDetails): string {
+  let digits = 2;
+  try {
+    digits =
+      new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: details.currencyCode,
+      }).resolvedOptions().maximumFractionDigits ?? 2;
+  } catch {
+    digits = 2;
+  }
+  const amount = (details.amountMinor / 10 ** digits).toFixed(digits);
+  return `A ${details.scope === "full" ? "full" : "partial"} refund of ${amount} ${details.currencyCode} for your consultation payment was confirmed.`;
+}
 
 const SITE_ORIGIN = /^https?:\/\/[a-z0-9.-]{1,253}(?::[0-9]{1,5})?$/;
 
@@ -358,21 +435,37 @@ export function emailMessageOf(
   type: NotificationType,
   to: string,
   centerUrl: string,
+  // DEV-001 release 6 staging fixes (F18): a confirmed refund's details and
+  // the URL of the client's own payment record (the email's one link then).
+  refund: {
+    readonly details: RefundEmailDetails;
+    readonly url: string;
+  } | null = null,
 ): EmailMessage {
   const template = EMAIL_TEMPLATES[type];
+  const line =
+    refund !== null && type === "refund_confirmed"
+      ? refundLineOf(refund.details)
+      : template.line;
+  const link =
+    refund !== null && type === "refund_confirmed" ? refund.url : centerUrl;
   const text = [
-    template.line,
+    line,
     "",
-    "Sign in to Rosuno to see it in your notifications:",
-    centerUrl,
+    refund !== null && type === "refund_confirmed"
+      ? "Sign in to Rosuno to see your payment record:"
+      : "Sign in to Rosuno to see it in your notifications:",
+    link,
     "",
     "This message contains no details of your matter. You receive it because you have a Rosuno account.",
   ].join("\n");
   const html = [
     "<!doctype html>",
     '<html lang="en"><body>',
-    `<p>${template.line}</p>`,
-    `<p><a href="${centerUrl}">Open your notifications</a></p>`,
+    `<p>${line}</p>`,
+    refund !== null && type === "refund_confirmed"
+      ? `<p><a href="${link}">Open your payment record</a></p>`
+      : `<p><a href="${link}">Open your notifications</a></p>`,
     "<p>This message contains no details of your matter. You receive it because you have a Rosuno account.</p>",
     "</body></html>",
   ].join("");
@@ -449,6 +542,10 @@ export type NotificationRecorder = {
     providerCode: string,
     attempt: DeliveryAttempt,
   ) => Promise<RecordOutcome | "unknown">;
+  // DEV-001 release 6 staging fixes (F18): notification_refund_email(p_job_id):
+  // its rows, or null when unreadable (optional: without it a refund email
+  // carries the fixed line and the center link).
+  readonly refundEmail?: (jobId: string) => Promise<readonly unknown[] | null>;
   // notification_record_provider_event(...).
   readonly recordEvent: (
     event: NotificationEvent,
@@ -725,10 +822,24 @@ function deliverHandler(wiring: NotificationJobWiring): JobHandler {
         failureCode: "provider_unconfigured",
       });
     }
+    // DEV-001 release 6 staging fixes (F18): a confirmed refund's details,
+    // read at send time; unreadable details retry the job (never an email
+    // without them).
+    let refund: { details: RefundEmailDetails; url: string } | null = null;
+    if (context.type === "refund_confirmed" && recorder.refundEmail) {
+      const details = refundEmailDetailsOf(
+        await recorder.refundEmail(job.jobId),
+      );
+      const url = details === null ? null : `${origin}${details.paymentPath}`;
+      if (details === null || url === null) {
+        return retry();
+      }
+      refund = { details, url };
+    }
     let result: unknown;
     try {
       result = await provider.send(
-        emailMessageOf(context.type, context.address, centerUrl),
+        emailMessageOf(context.type, context.address, centerUrl, refund),
         emailIdempotencyKeyOf(context.notificationId),
       );
     } catch {

@@ -42,6 +42,10 @@
 // - Step-up return (L5): a stopped page's query travels with its checked
 //   path (stepUpQueryOf, stepUpTargetOf; tests/step-up.test.mjs S2-A4b and
 //   S2-A5), so /attorney/schedule?section=preview is returned to as asked.
+// - F18 (the owner's decision): a confirmed refund notifies the client in-app
+//   and by email; the email says the amount, currency and scope read at send
+//   time and links the client's payment record (the database side is proven
+//   by the DB proof's NOT-1 and NOT-2).
 // - D5: the staff authenticator-reset page names an attorney without a
 //   profile name by their account email (as the account strip does).
 
@@ -70,6 +74,11 @@ import {
   SIGN_IN_REQUIRED,
   UNAVAILABLE,
 } from "../src/application/professional-identity.ts";
+import {
+  emailMessageOf,
+  refundEmailDetailsOf,
+  refundLineOf,
+} from "../src/application/notifications.ts";
 import { createRequestAccountSource } from "../src/infrastructure/professional/professional-request-client.ts";
 import { resolvePolicyWorkspace } from "../src/application/staff-configuration.ts";
 import { createAdministrationReads } from "../src/infrastructure/staff/operations-adapter.ts";
@@ -867,12 +876,10 @@ test("D5. the authenticator-reset page names the attorney by profile name, else 
   );
   assert.ok(
     code.includes(
-      "title={`Reset the authenticator of ${attorneyName ?? \"this attorney\"}`}",
+      'title={`Reset the authenticator of ${attorneyName ?? "this attorney"}`}',
     ),
   );
-  assert.ok(
-    code.includes('["Attorney", attorneyName ?? "No name recorded"],'),
-  );
+  assert.ok(code.includes('["Attorney", attorneyName ?? "No name recorded"],'));
   assert.equal(code.includes("facts.displayName ??"), true);
   assert.equal(code.match(/facts\.displayName/g).length, 1);
 });
@@ -890,4 +897,81 @@ test("L5. the schedule's preview section is returned to with its query after a s
       'await requireSteppedUp("attorney", "/attorney/schedule", null, searchParams);',
     ),
   );
+});
+
+// --- F18 ---------------------------------------------------------------------
+
+test("F18. a refund email states the amount, currency and scope and links only the client's payment record; malformed details are none", () => {
+  const payment = "00000000-0000-4000-8000-0000000000f1";
+  const details = refundEmailDetailsOf([
+    {
+      amount_minor: 1250,
+      currency_code: "USD",
+      refund_scope: "partial",
+      payment_path: `/client/payments/${payment}`,
+    },
+  ]);
+  assert.deepEqual(details, {
+    amountMinor: 1250,
+    currencyCode: "USD",
+    scope: "partial",
+    paymentPath: `/client/payments/${payment}`,
+  });
+  assert.equal(
+    refundLineOf(details),
+    "A partial refund of 12.50 USD for your consultation payment was confirmed.",
+  );
+  assert.equal(
+    refundLineOf({ ...details, currencyCode: "JPY", scope: "full" }),
+    "A full refund of 1250 JPY for your consultation payment was confirmed.",
+  );
+  const url = `https://rosuno.example/client/payments/${payment}`;
+  const email = emailMessageOf(
+    "refund_confirmed",
+    "client@example.invalid",
+    "https://rosuno.example/client/notifications",
+    { details, url },
+  );
+  assert.equal(email.subject, "Your refund was confirmed");
+  assert.ok(email.text.includes("12.50 USD"));
+  assert.ok(email.text.includes(url));
+  assert.equal(email.text.includes("/client/notifications"), false);
+  assert.equal([...email.html.matchAll(/href="([^"]+)"/g)].length, 1);
+  for (const row of [
+    {
+      amount_minor: 0,
+      currency_code: "USD",
+      refund_scope: "full",
+      payment_path: `/client/payments/${payment}`,
+    },
+    {
+      amount_minor: 10,
+      currency_code: "usd",
+      refund_scope: "full",
+      payment_path: `/client/payments/${payment}`,
+    },
+    {
+      amount_minor: 10,
+      currency_code: "USD",
+      refund_scope: "some",
+      payment_path: `/client/payments/${payment}`,
+    },
+    {
+      amount_minor: 10,
+      currency_code: "USD",
+      refund_scope: "full",
+      payment_path: "https://elsewhere.invalid/x",
+    },
+    {
+      amount_minor: 10,
+      currency_code: "USD",
+      refund_scope: "full",
+      payment_path: `/client/payments/${payment}`,
+      extra: 1,
+    },
+  ]) {
+    assert.equal(refundEmailDetailsOf([row]), null, JSON.stringify(row));
+  }
+  assert.equal(refundEmailDetailsOf([]), null);
+  assert.equal(refundEmailDetailsOf(null), null);
 });

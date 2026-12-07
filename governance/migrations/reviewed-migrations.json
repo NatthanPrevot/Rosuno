@@ -3551,6 +3551,32 @@
       "drift_check": "clean",
       "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the 20261123020000_mvp_001_s7_payment_engine body of payment_apply_observation; no row depends on the redefinition and nothing was written by it. This migration, every earlier migration and the migration history stay byte-identical.",
       "depends_on": ["20261220060000_dev_001_staff_directory_search"]
+    },
+    {
+      "migration_id": "20261220080000_dev_001_refund_notification",
+      "migration_kind": "product",
+      "sequence": 130,
+      "artifact_path": "supabase/migrations/20261220080000_dev_001_refund_notification.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the earlier bodies of notification_types, notification_recipient_role, notification_link_path and payment_apply_observation, drop notification_refund_email and restore notifications_type_v4_check once no refund_confirmed Notification exists. This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261220070000_dev_001_released_authorization_refund"]
     }
   ]
 }

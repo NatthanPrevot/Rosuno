@@ -1910,6 +1910,9 @@ function probes() {
           "notification_mark_read:v",
           "notification_record_attempt:v",
           "notification_record_provider_event:v",
+          // DEV-001 release 6 staging fixes (F18, 20261220080000): a refund
+          // email's details for the worker (service_role only), stable.
+          "notification_refund_email:s",
           "notification_request_events:v",
           "notification_unread_count:s",
           // MVP-001 S7 re-pin (20261123020000): the payment worker and webhook

@@ -3531,6 +3531,10 @@ const MEDIA_RECORDING_RPCS = Object.freeze({
 const NOTIFICATION_RECORDING_RPCS = Object.freeze({
   notification_job_context:
     'await admin\n          .rpc("notification_job_context", { p_job_id: jobId })\n          .abortSignal(AbortSignal.timeout(NOTIFICATION_CALL_DEADLINE_MS));',
+  // DEV-001 release 6 staging fixes (F18): a confirmed refund's email
+  // details, read at send time like the address // DEV-001
+  notification_refund_email:
+    'await admin\n          .rpc("notification_refund_email", { p_job_id: jobId })\n          .abortSignal(AbortSignal.timeout(NOTIFICATION_CALL_DEADLINE_MS));',
   notification_record_attempt:
     'await admin\n          .rpc("notification_record_attempt", {\n            p_job_id: jobId,\n            p_provider_code: providerCode,\n            p_result: attempt.result,\n            p_provider_reference:\n              attempt.result === "accepted" ? attempt.reference : null,\n            p_failure_code:\n              attempt.result === "accepted" ? null : attempt.failureCode,\n          })\n          .abortSignal(AbortSignal.timeout(NOTIFICATION_CALL_DEADLINE_MS));',
   notification_record_provider_event:
@@ -5057,16 +5061,18 @@ function assertQuotaRpcContract(codes) {
     notification,
     /\): Promise<NotificationRecorder \| null> \{\n {2}const binding = readProjectBinding\(environment\);\n {2}if \(binding === null\) \{\n {4}return null;\n {2}\}\n {2}const admin = create\(binding\.url, binding\.adminKey, clientOptions\(\)\);\n {2}return Object\.freeze\(\{\n {4}jobContext: async /,
   );
+  // DEV-001 release 6 staging fixes (F18) re-pin: and the refund email
+  // details (notification_refund_email), the same literal form // DEV-001
   assert.deepEqual(
     [...notification.matchAll(/^ {4}(\w+): async /gm)].map((match) => match[1]),
-    ["jobContext", "recordAttempt", "recordEvent"],
+    ["jobContext", "refundEmail", "recordAttempt", "recordEvent"],
   );
-  assert.equal(notification.match(/\.rpc\(/g).length, 3);
+  assert.equal(notification.match(/\.rpc\(/g).length, 4);
   assert.equal(
     notification.match(
       /\.abortSignal\(AbortSignal\.timeout\(NOTIFICATION_CALL_DEADLINE_MS\)\)/g,
     ).length,
-    3,
+    4,
   );
   assert.match(
     provisioning,

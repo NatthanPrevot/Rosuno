@@ -346,6 +346,9 @@ export const NOTIFICATION_LABELS: Readonly<Record<NotificationType, string>> =
     practice_area_request_decided:
       "There is a decision on your practice-area request",
     practice_area_status_changed: "One of your practice areas changed",
+    // DEV-001 release 6 staging fixes (F18): the linked payment record shows
+    // the amount.
+    refund_confirmed: "Your refund was confirmed",
   });
 
 export const EMAIL_STATE_LABELS: Readonly<Record<EmailState, string>> =
