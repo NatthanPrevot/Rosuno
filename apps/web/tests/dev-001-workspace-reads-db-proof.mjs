@@ -109,10 +109,13 @@ const READS = Object.freeze({
     result:
       "TABLE(request_id uuid, intake_id uuid, state text, expired_due boolean, request_path text, attorney_display_name text, requested_modality text, duration_minutes integer, slot_start_at timestamp with time zone, slot_end_at timestamp with time zone, response_deadline_at timestamp with time zone, created_at timestamp with time zone, consultation_id uuid)",
   },
+  // DEV-001 release 6 staging fixes (P2 step 6, 20261222060000): the parties
+  // read also answers the selected attorney's profile id (the client's "Pick a
+  // new time" link to that attorney's booking page).
   "client_consultation_parties()": {
     args: "",
     result:
-      "TABLE(consultation_id uuid, consultation_request_id uuid, intake_id uuid, attorney_display_name text, practice_area_name text)",
+      "TABLE(consultation_id uuid, consultation_request_id uuid, intake_id uuid, attorney_display_name text, practice_area_name text, attorney_profile_id uuid)",
   },
   "attorney_activity_counts(timestamp with time zone, timestamp with time zone)":
     {
@@ -1557,7 +1560,7 @@ function revision(intake, number, area) {
 
 async function e2Checks() {
   await check(
-    "E2-1 client_consultation_parties answers, for exactly the Consultations client_consultations lists the caller and in the same order, exactly the Consultation, Request and Intake ids, the attorney name (client_request's rule: equal to client_request for the Request, null for a refused name) and the practice area name of the caller's latest revision of that Intake (equal to client_intake_practice_areas' name; an inactive area the caller chose included; null when the revision names none); nothing else",
+    "E2-1 client_consultation_parties answers, for exactly the Consultations client_consultations lists the caller and in the same order, exactly the Consultation, Request and Intake ids, the attorney name (client_request's rule: equal to client_request for the Request, null for a refused name) and the practice area name of the caller's latest revision of that Intake (equal to client_intake_practice_areas' name; an inactive area the caller chose included; null when the revision names none) and (DEV-001 release 6 staging fixes, P2) the Request's selected attorney's profile id; nothing else",
     () => {
       const k = newClient();
       const k2 = withIntake(k);
@@ -1591,7 +1594,7 @@ async function e2Checks() {
       const rows = rowsJson(k, E2_SQL, AAL1);
       assert.equal(
         keysOf(rows[0]),
-        "attorney_display_name,consultation_id,consultation_request_id,intake_id,practice_area_name",
+        "attorney_display_name,attorney_profile_id,consultation_id,consultation_request_id,intake_id,practice_area_name",
       );
       const list = rowsJson(k, CLIENT_LIST_SQL, AAL1).map(
         (r) => r.consultation_id,
@@ -1653,6 +1656,14 @@ async function e2Checks() {
         assert.equal(row.attorney_display_name, single.attorney_display_name);
         assert.equal(row.attorney_display_name, e.name);
         assert.equal(row.practice_area_name, e.area);
+        // DEV-001 release 6 staging fixes (P2 step 6): the Request's
+        // selected attorney.
+        assert.equal(
+          row.attorney_profile_id,
+          sql(
+            `select selected_attorney_id from public.consultation_requests where id = '${e.s.request}';`,
+          ),
+        );
       }
       assert.deepEqual(rowsJson(k, E2_SQL), rows, "the same answer at aal2");
       // Beyond 200 Consultations the two reads still list the same ones: the
