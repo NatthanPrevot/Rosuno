@@ -1962,6 +1962,13 @@ async function configurationChecks() {
           .filter((o) => o.withdrawn_at === null)
           .every((o) => o.permitted),
       );
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21: an
+      // attorney holds one Talk Now at a time, an unpaid one included): the
+      // client withdraws it, so Ann can receive the next probe's Talk Now.
+      assert.equal(
+        asClient(earlier.client, WITHDRAW(made.request)),
+        "withdrawn",
+      );
       return { kept: [video90.id, audio30.id] };
     },
   );
@@ -2054,12 +2061,17 @@ async function currencyChecks() {
         referral: inA.referral,
         path: "instant",
       });
+      assert.equal(madeA.outcome, "created", madeA.line);
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21: an
+      // attorney holds one Talk Now at a time): each is withdrawn by its client
+      // once made (its Fee Calculation and audit event stay as recorded).
+      assert.equal(asClient(inA.client, WITHDRAW(madeA.request)), "withdrawn");
       const madeB = create(inB.client, {
         referral: inB.referral,
         path: "instant",
       });
-      assert.equal(madeA.outcome, "created", madeA.line);
       assert.equal(madeB.outcome, "created", madeB.line);
+      assert.equal(asClient(inB.client, WITHDRAW(madeB.request)), "withdrawn");
       for (const [made, currency, price, offerId, jurisdiction] of [
         [madeA, "XTS", 5500, xts, world.J.A],
         [madeB, "XXX", 3000, xxx.id, world.J.B],
@@ -2384,6 +2396,14 @@ async function messageChecks() {
       assert.equal(read.client_message, MESSAGE_100);
       assert.equal(read.duration_minutes, 30);
       world.messageRequest = { ...instantCase, request: made.request };
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21: an
+      // attorney holds one Talk Now at a time): the client withdraws it (its
+      // message and duration stay as recorded), so the Talk Nows below reach
+      // Ann.
+      assert.equal(
+        asClient(instantCase.client, WITHDRAW(made.request)),
+        "withdrawn",
+      );
       // Scheduled, 60 minutes: the Hold lasts exactly the duration.
       const scheduledCase = scenario({
         jurisdiction: world.J.A,
@@ -2473,14 +2493,25 @@ async function messageChecks() {
       ]) {
         assert.equal(after[table], before[table], table);
       }
-      // Without a message both are accepted.
+      // Without a message both are accepted (each withdrawn once made:
+      // CORRECTIONS-SPEC item 21).
+      const acceptedB = create(inB.client, {
+        referral: inB.referral,
+        path: "instant",
+      });
+      assert.equal(acceptedB.outcome, "created", acceptedB.line);
       assert.equal(
-        create(inB.client, { referral: inB.referral, path: "instant" }).outcome,
-        "created",
+        asClient(inB.client, WITHDRAW(acceptedB.request)),
+        "withdrawn",
       );
+      const acceptedX = create(inX.client, {
+        referral: inX.referral,
+        path: "instant",
+      });
+      assert.equal(acceptedX.outcome, "created", acceptedX.line);
       assert.equal(
-        create(inX.client, { referral: inX.referral, path: "instant" }).outcome,
-        "created",
+        asClient(inX.client, WITHDRAW(acceptedX.request)),
+        "withdrawn",
       );
       // The column checks, for every role (the owner here).
       const column = (field, value) =>
@@ -2550,6 +2581,8 @@ async function messageChecks() {
         assert.equal(refused(statement), "55000", statement);
       }
       assert.equal(readRequest(client, request)[0].client_message, MESSAGE_100);
+      // Withdrawn by its client (CORRECTIONS-SPEC item 21, as in MSG-1).
+      assert.equal(asClient(next.client, WITHDRAW(fits.request)), "withdrawn");
     },
   );
   await check(
@@ -2622,21 +2655,35 @@ async function messageChecks() {
   await check(
     "MSG-4 the deferred evidence check makes the duration mandatory for every role: even the owner cannot commit a Request without its duration, or a scheduled one whose Hold does not last exactly its duration; complete evidence with the duration commits",
     () => {
-      const instantCase = scenario({
-        jurisdiction: world.J.A,
-        lawyer: world.ann,
-        path: "instant",
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21: an
+      // attorney holds one Talk Now at a time, an unpaid one included): the
+      // committed Talk Now fixture names another attorney, so Ann can still
+      // receive the Talk Nows of the concurrency probes.
+      const other = attorney({
+        name: "Mo Synthetic",
+        jurisdictions: [world.J.A],
       });
-      const scheduledCase = scenario({
-        jurisdiction: world.J.A,
+      const instantCase = {
+        ...scenario({
+          jurisdiction: world.J.A,
+          lawyer: other,
+          path: "instant",
+        }),
+        lawyer: other,
+      };
+      const scheduledCase = {
+        ...scenario({
+          jurisdiction: world.J.A,
+          lawyer: world.ann,
+          path: "scheduled",
+        }),
         lawyer: world.ann,
-        path: "scheduled",
-      });
+      };
       const base = (entry, options) =>
         ownerRequestSql({
           referral: entry.referral,
           client: entry.client,
-          attorney: world.ann,
+          attorney: entry.lawyer,
           jurisdiction: world.J.A,
           ...options,
         });
@@ -2896,6 +2943,11 @@ async function concurrencyChecks() {
         feeOf(requestA).calculation_snapshot.inputs.offer.id,
         newOffer,
       );
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21: an
+      // attorney holds one Talk Now at a time): the first is withdrawn by its
+      // client (its Fee Calculation stays as recorded), so the second reaches
+      // the price read.
+      assert.equal(asClient(caseA.client, WITHDRAW(requestA)), "withdrawn");
       // (b) The creation holds the profile (FOR SHARE) first.
       const caseB = scenario({
         jurisdiction: world.J.A,

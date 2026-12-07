@@ -1315,6 +1315,27 @@ function seed() {
   world.stranger = newClient(["submitted"]);
 }
 
+// DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21: an attorney
+// holds one Talk Now at a time, an unpaid one included): a new attorney set up
+// as Ada is (licensed in every jurisdiction, approved for the practice area,
+// an Instant intent and her stored offers), for a probe whose Talk Now must not
+// meet one of Ada's earlier ones.
+function adaLike(name) {
+  const lawyer = attorney({
+    name,
+    jurisdictions: Object.values(world.J),
+    areas: [world.PA.one],
+  });
+  instant(lawyer);
+  offer(lawyer, "synthetic_video", 30, 5000);
+  offer(lawyer, "synthetic_video", 60, 9000);
+  offer(lawyer, "synthetic_audio", 30, 4000);
+  offer(lawyer, "synthetic_video", 90, 12000);
+  offer(lawyer, "synthetic_text", 30, 3000);
+  offer(lawyer, "synthetic_audio", 60, 7000, "XXX");
+  return lawyer;
+}
+
 function seedOffers() {
   world.offerIds = {};
   for (const lawyer of [world.ada, world.dot]) {
@@ -2661,10 +2682,13 @@ async function requestChecks() {
   await check(
     "REQ-1 an instant Request from a Referral the client made through referral_create: created in state created with the referral policy and the instant response deadline, a fresh jurisdiction-context Eligibility Evaluation and a fresh bookable consultation_request Bookability Evaluation from its own transaction (distinct from the Referral's), one root Fee Calculation with the policy amounts, its snapshot and the quote validity, no Hold and one audit event; the client reads it back with exactly the allowlisted fields; a second attempt is already_requested",
     () => {
+      // An attorney set up as Ada, with her display name (CORRECTIONS-SPEC
+      // item 21).
+      const lawyer = adaLike("Ada Synthetic");
       const client = newClient(["submitted"]);
       const referral = referralCreate(client, {
         intake: client.intake,
-        lawyer: world.ada,
+        lawyer,
         jurisdiction: world.J.A,
         path: "instant",
       });
@@ -2680,7 +2704,7 @@ async function requestChecks() {
         id: made.request,
         intake_id: client.intake,
         client_id: client.client,
-        selected_attorney_id: world.ada.profile,
+        selected_attorney_id: lawyer.profile,
         referral_id: referral,
         request_path: "instant",
         referral_policy_version_id: world.policies.referral[world.J.A],
@@ -2704,11 +2728,14 @@ async function requestChecks() {
           slot_end: null,
           eligibility_evaluation_id: evidence.eligibility[0].id,
           same_transaction: true,
+          // DEV-001 release 6 staging fixes (20261220110000): and not engaged
+          // in another Talk Now.
           factors: [
             "eligibility",
             "instant_intent",
             "presence",
             "consultation",
+            "talk_now",
           ],
         },
       ]);
@@ -2953,6 +2980,7 @@ async function requestChecks() {
       const slot = at(3, 10);
       const make = (jurisdiction, lawyer, requestPath, extra = {}) =>
         scenario({ jurisdiction, lawyer, path: requestPath, ...extra });
+      const free = adaLike("Ada Free Synthetic");
       const outcomeCase = make(A, world.ada, "scheduled");
       assert.equal(
         sql(
@@ -3084,18 +3112,20 @@ async function requestChecks() {
           { path: "scheduled", modality: "synthetic_text", slot },
           "modality_not_permitted||",
         ],
+        // An attorney set up as Ada, not engaged in a Talk Now (CORRECTIONS-SPEC
+        // item 21: Ada already holds one, which is refused first).
         [
-          make(world.J.R, world.ada, "instant"),
+          make(world.J.R, free, "instant"),
           { path: "instant" },
           "policy_unavailable||",
         ],
         [
-          make(world.J.W, world.ada, "instant"),
+          make(world.J.W, free, "instant"),
           { path: "instant" },
           "policy_unavailable||",
         ],
         [
-          make(world.J.F, world.ada, "instant"),
+          make(world.J.F, free, "instant"),
           { path: "instant" },
           "policy_unavailable||",
         ],
@@ -3198,9 +3228,13 @@ async function financialChecks() {
   await check(
     "FIN-1 a Fee Calculation is immutable for every role and never truncated; a later attorney price change alters neither it nor the client's quote, while a new Request records the new price in a new Fee Calculation; a second root or one written outside its Request's own (sub)transaction is refused; a zero price is refused; only a same-Request supersession may follow, and then it is the current quote",
     () => {
+      // An attorney set up as Ada (CORRECTIONS-SPEC item 21: an attorney holds
+      // one Talk Now at a time), whose first Request is withdrawn before the
+      // second is made.
+      const fin = adaLike("Ada Price Synthetic");
       const first = scenario({
         jurisdiction: world.J.A,
-        lawyer: world.ada,
+        lawyer: fin,
         path: "instant",
       });
       const made = create(first.client, {
@@ -3218,7 +3252,7 @@ async function financialChecks() {
       assert.equal(
         as(
           "authenticated",
-          world.ada.auth,
+          fin.auth,
           "select outcome from public.attorney_set_consultation_offer('synthetic_audio', 30, 4500, 'XTS');",
         ),
         "replaced",
@@ -3233,9 +3267,10 @@ async function financialChecks() {
         readRequest(first.client, made.request)[0].attorney_listed_price_minor,
         4000,
       );
+      assert.equal(asClient(first.client, WITHDRAW(made.request)), "withdrawn");
       const second = scenario({
         jurisdiction: world.J.A,
-        lawyer: world.ada,
+        lawyer: fin,
         path: "instant",
       });
       const remade = create(second.client, {
@@ -3283,13 +3318,13 @@ async function financialChecks() {
       // A root written in another subtransaction than its Request.
       const throwaway = scenario({
         jurisdiction: world.J.A,
-        lawyer: world.ada,
+        lawyer: fin,
         path: "instant",
       });
       const request = uid();
       assert.equal(
         refused(
-          `${ownerRequestSql({ request, referral: throwaway.referral, client: throwaway.client, attorney: world.ada, jurisdiction: world.J.A, omit: ["fee"] })}
+          `${ownerRequestSql({ request, referral: throwaway.referral, client: throwaway.client, attorney: fin, jurisdiction: world.J.A, omit: ["fee"] })}
            savepoint late_fee;
            insert into public.fee_calculations (${columns}) values (${values(request, 4000)});
            release savepoint late_fee;`,
@@ -3299,7 +3334,7 @@ async function financialChecks() {
       // A zero price is refused, even by the owner.
       assert.equal(
         refused(
-          `${ownerRequestSql({ request: uid(), referral: throwaway.referral, client: throwaway.client, attorney: world.ada, jurisdiction: world.J.A, omit: ["fee"] })}
+          `${ownerRequestSql({ request: uid(), referral: throwaway.referral, client: throwaway.client, attorney: fin, jurisdiction: world.J.A, omit: ["fee"] })}
            insert into public.fee_calculations (${columns}) select id, '${world.policies.fee[world.J.A]}', 0, 0, 0, 0, 0, 'XTS', null, now(), null, '{}'::jsonb from public.consultation_requests where referral_id = '${throwaway.referral}';`,
         ),
         "23514",
@@ -3614,9 +3649,10 @@ async function withdrawalChecks() {
         }).outcome,
         "created",
       );
+      // An attorney set up as Ada (CORRECTIONS-SPEC item 21).
       const instantCase = scenario({
         jurisdiction: world.J.A,
-        lawyer: world.ada,
+        lawyer: adaLike("Ada Withdrawal Synthetic"),
         path: "instant",
       });
       const instantMade = create(instantCase.client, {
@@ -3933,9 +3969,10 @@ async function concurrencyChecks() {
   await check(
     "CC-1 two Requests for one Referral at once (two sessions of the same client): the second waits on the first's locks, then answers already_requested; exactly one Request, one Fee Calculation, one set of evidence and one audit event exist",
     async () => {
+      // An attorney set up as Ada (CORRECTIONS-SPEC item 21).
       const target = scenario({
         jurisdiction: world.J.A,
-        lawyer: world.ada,
+        lawyer: adaLike("Ada Race Synthetic"),
         path: "instant",
       });
       const before = evidenceCounts();
@@ -4207,10 +4244,11 @@ async function authorizationChecks() {
         preview(world.ada, { referral, path: "instant" }).outcome,
         "not_found",
       );
-      // A suspended client.
+      // A suspended client (an attorney set up as Ada: CORRECTIONS-SPEC item
+      // 21).
       const suspended = scenario({
         jurisdiction: world.J.A,
-        lawyer: world.ada,
+        lawyer: adaLike("Ada Suspension Synthetic"),
         path: "instant",
       });
       const made = create(suspended.client, {
@@ -4260,8 +4298,10 @@ async function auditChecks() {
         sql(
           "select string_agg(distinct (select string_agg(k, ',' order by k) from jsonb_object_keys(after_snapshot) k), ';') from public.audit_events where action_code = 'consultation_request.created';",
         ),
-        // MVP-001 S6 PS-A3: the priced offer's id is recorded too.
-        "attorney_id,attorney_listed_price_minor,bookability_evaluation_id,client_fee_minor,currency_code,duration_minutes,eligibility_evaluation_id,fee_calculation_id,hold_id,intake_id,offer_id,platform_fee_minor,quote_valid_until,referral_id,request_path,requested_modality,state,tax_or_other_required_fee_minor,total_client_amount_minor",
+        // MVP-001 S6 PS-A3: the priced offer's id is recorded too. DEV-001
+        // release 6 staging fixes (20261220110000, CORRECTIONS-SPEC item 1):
+        // and the payment reservation (null unless configured).
+        "attorney_id,attorney_listed_price_minor,bookability_evaluation_id,client_fee_minor,currency_code,duration_minutes,eligibility_evaluation_id,fee_calculation_id,hold_id,intake_id,offer_id,payment_reservation_seconds,platform_fee_minor,quote_valid_until,referral_id,request_path,requested_modality,state,tax_or_other_required_fee_minor,total_client_amount_minor",
       );
       assert.equal(
         count(

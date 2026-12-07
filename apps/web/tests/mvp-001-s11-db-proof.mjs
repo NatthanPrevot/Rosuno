@@ -1579,8 +1579,14 @@ const attorneyAccess = (s, options = {}) =>
   jsonAs(s.lawyer, ACCESS_SQL(s.consultation), options);
 const start = (s, options = {}) =>
   jsonAs(s.lawyer, START_SQL(s.consultation), options);
-const end = (s, options = {}) =>
-  jsonAs(s.lawyer, END_SQL(s.consultation), options);
+// DEV-001 release 6 staging fixes (20261220130000, CORRECTIONS-SPEC item
+// 14): consultation_end records the normal end only from the Consultation's
+// nominal end (before it, early: consultation_end_early's), so a live Talk Now
+// is first brought to it (atNominalEnd).
+const end = (s, options = {}) => {
+  atNominalEnd(s.consultation);
+  return jsonAs(s.lawyer, END_SQL(s.consultation), options);
+};
 // The one row a participant read answers, or null when it answers none.
 function oneRowAs(account, statement, options) {
   const rows = rowsAs("authenticated", account.auth, statement, options);
@@ -1680,6 +1686,23 @@ function shiftConsultation(consultation, minutes) {
      set local session_replication_role = replica;
      update public.consultations set created_at = created_at - interval '${minutes} minutes', started_at = started_at - interval '${minutes} minutes' where id = '${consultation}';
      commit;`,
+  );
+}
+
+// DEV-001 release 6 staging fixes (20261220130000, CORRECTIONS-SPEC item
+// 14): the attorney's normal end (consultation_end) is recorded only from the
+// Consultation's nominal end; before it the end is early (consultation_end
+// answers early and consultation_end_early records it). Fixture time shift
+// (owner, triggers bypassed): a live Talk Now's recorded creation and start
+// move back by its requested duration, so its nominal end is now and its
+// window (the configured overrun) still open. Anything else is left as it is.
+function atNominalEnd(consultation, db = DB) {
+  sql(
+    `begin;
+     set local session_replication_role = replica;
+     update public.consultations as c set created_at = c.created_at - make_interval(mins => r.requested_duration_minutes), started_at = c.started_at - make_interval(mins => r.requested_duration_minutes) from public.consultation_requests as r where r.id = c.consultation_request_id and c.id = '${consultation}' and c.request_path = 'instant' and c.state = 'live' and c.started_at is not null and r.requested_duration_minutes is not null;
+     commit;`,
+    db,
   );
 }
 
@@ -3259,7 +3282,7 @@ async function earlyChecks() {
 
 async function bookingStatusChecks() {
   await check(
-    "BOOK-1 (DM section 2.7: Booking completion is a fact separate from Consultation completion; confirmed -> superseded | cancelled | completed) in the same transaction as each terminal transition the confirmed Booking ends: the cancellation cancels it; the attorney's normal end, the early end by agreement, the staff manual resolution, mid-consultation failure, no-show and neither-connected outcomes complete it (no timestamp; never deleted, never superseded); an ended Booking no longer blocks its slot: another client's Request for the slot, refused while it was confirmed, is created with a new Hold after the normal end and after the early end; the decided Consultation keeps its slot in the S9 facts; an ended Booking is immutable for the owner (S4 guard); an instant Consultation has no Booking to end",
+    "BOOK-1 (DM section 2.7: Booking completion is a fact separate from Consultation completion; confirmed -> superseded | cancelled | completed) in the same transaction as each terminal transition the confirmed Booking ends: the cancellation cancels it; the attorney's normal end, the early end by agreement, the staff manual resolution, mid-consultation failure, no-show and neither-connected outcomes complete it (no timestamp; never deleted, never superseded); an ended Booking no longer blocks its slot: another client's Request for the slot, refused while it was confirmed, is created with a new Hold after the early end (the normal end, recorded only from the Booking's end since DEV-001 release 6 staging fixes and answering early before it with the Booking still confirmed and the slot still occupied, is reached by moving the Booking into the past, where its slot can no longer be requested); the decided Consultation keeps its slot in the S9 facts; an ended Booking is immutable for the owner (S4 guard); an instant Consultation has no Booking to end",
     () => {
       const bookingCount = () =>
         Number(sql("select count(*) from public.bookings;"));
@@ -3294,16 +3317,39 @@ async function bookingStatusChecks() {
         const occupied = slotRequestOutcome(s, s.slot);
         assert.ok(!occupied.startsWith("created"), occupied);
         assert.equal(start(s).outcome, "started");
+        let freed = "not_requestable_past_slot";
+        if (name === "normal_end") {
+          // DEV-001 release 6 staging fixes (20261220130000, CORRECTIONS-SPEC
+          // item 14): before the Booking's end the attorney's normal end
+          // answers early and changes nothing (the Booking still confirmed,
+          // the slot still occupied). The normal end is then reached by
+          // moving the Booking into the past (fixture: it ended 30 seconds
+          // ago, inside the configured overrun), where its slot can no
+          // longer be requested by anyone, so the freed slot is shown by the
+          // early end below.
+          const before = end(s);
+          assert.equal(before.outcome, "early", JSON.stringify(before));
+          assert.deepEqual(statusOf(s), [["confirmed", null, null]]);
+          const stillOccupied = slotRequestOutcome(s, s.slot);
+          assert.ok(!stillOccupied.startsWith("created"), stillOccupied);
+          const booked = bookingsOf(s.consultation)[0];
+          shiftScheduled(
+            s.consultation,
+            (ms(booked.ends_at) - Date.now()) / 60000 + 0.5,
+          );
+        }
         const slotBefore = contextSlot(s);
         const answer = finish(s);
         assert.equal(answer.outcome, "completed", JSON.stringify(answer));
         assert.deepEqual(statusOf(s), [["completed", null, null]]);
         assert.equal(contextSlot(s), slotBefore);
         assert.notEqual(slotBefore, "none");
-        const holdsBefore = activeHolds(s, s.slot);
-        const freed = slotRequestOutcome(s, s.slot);
-        assert.ok(freed.startsWith("created"), freed);
-        assert.equal(activeHolds(s, s.slot), holdsBefore + 1);
+        if (name === "end_early") {
+          const holdsBefore = activeHolds(s, s.slot);
+          freed = slotRequestOutcome(s, s.slot);
+          assert.ok(freed.startsWith("created"), freed);
+          assert.equal(activeHolds(s, s.slot), holdsBefore + 1);
+        }
         const audit = auditsOf(s.consultation, "consultation.completed");
         assert.equal(audit.length, 1);
         if (name === "end_early") {
@@ -7162,6 +7208,9 @@ async function notificationChecks() {
       const cancel = scheduledConsultation("S");
       const stale = staleReady("S");
       const live = liveConsultation("S");
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 14): the
+      // normal end only from the nominal end.
+      atNominalEnd(live.consultation);
       const done = completedConsultation("S");
       const result = psql(
         [
@@ -7683,7 +7732,7 @@ async function correctionChecks() {
   );
 
   await check(
-    "CORR-R2 (MVP-001 S11 review correction R2; fail-closed; PM rows 11 to 16) a Consultation cannot be cancelled at or after its nominal end: a scheduled Consultation whose booked slot has ended answers time_passed to its client and to its attorney and nothing changes (still scheduled, the Booking confirmed, no review item, no cancellation audit event, no notification), after which staff record the no-show it was; an instant ready Consultation past its creation plus its duration answers time_passed alike; a scheduled Consultation whose slot has begun but not ended is still cancelled (whether that should also be refused is an owner question)",
+    "CORR-R2 (MVP-001 S11 review correction R2; fail-closed; PM rows 11 to 16) a Consultation cannot be cancelled at or after its nominal end: a scheduled Consultation whose booked slot has ended answers time_passed to its client and to its attorney and nothing changes (still scheduled, the Booking confirmed, no review item, no cancellation audit event, no notification), after which staff record the no-show it was; an instant ready Consultation past its creation plus its duration answers time_passed alike; a scheduled Consultation whose slot has begun but not ended is refused start_passed and stays scheduled (DEV-001 release 6 staging fixes, CORRECTIONS-SPEC item 15: a scheduled Consultation is not cancelled by a participant from its booked start)",
     () => {
       const s = scheduledConsultation("S");
       shiftScheduled(s.consultation, 4 * 1440);
@@ -7745,6 +7794,7 @@ async function correctionChecks() {
       });
       shiftScheduled(begun.consultation, 10);
       answers.begun_not_ended = clientCancel(begun).outcome;
+      answers.begun_state = consultationRow(begun.consultation).state;
       assert.deepEqual(answers, {
         client: "time_passed",
         attorney: "time_passed",
@@ -7752,7 +7802,8 @@ async function correctionChecks() {
         recorded: "client_no_show",
         instant: "time_passed",
         instant_state: "ready",
-        begun_not_ended: "cancelled",
+        begun_not_ended: "start_passed",
+        begun_state: "scheduled",
       });
       return answers;
     },
@@ -7839,13 +7890,17 @@ async function correctionChecks() {
            commit;`,
         );
       const finishes = {
-        normal: (c) =>
-          asIn(
+        // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 14): the
+        // normal end only from the nominal end (atNominalEnd).
+        normal: (c) => {
+          atNominalEnd(c.consultation, PROD_DB);
+          return asIn(
             PROD_DB,
             "authenticated",
             c.attorney.auth,
             `select outcome || '|' || coalesce(problem, '') from public.consultation_end('${c.consultation}');`,
-          ),
+          );
+        },
         early_by_agreement: (c) =>
           asIn(
             PROD_DB,
@@ -8017,7 +8072,7 @@ async function correctionChecks() {
 
 async function exitCheck() {
   await check(
-    "EXIT-1 (IMP section 27 exit: operations without direct database edits) through the functions alone: a client cancels a scheduled Consultation and finance staff release its authorization and resolve the review item; a Consultation is held and ended, its client reviews it, a moderator publishes the review and the public sees it with its count and average; the client reports a problem, complaint staff take the case and a Legal Hold is placed from it and later released; staff record the outcome of a Consultation nobody decided and the operations family shows nothing left open for it",
+    "EXIT-1 (IMP section 27 exit: operations without direct database edits) through the functions alone: a client cancels a scheduled Consultation and finance staff release its authorization and resolve the review item; a Consultation is held and ended (before its nominal end the attorney's normal end answers early and the end by agreement completes it: DEV-001 release 6 staging fixes), its client reviews it, a moderator publishes the review and the public sees it with its count and average; the client reports a problem, complaint staff take the case and a Legal Hold is placed from it and later released; staff record the outcome of a Consultation nobody decided and the operations family shows nothing left open for it",
     () => {
       const journey = {};
       // 1. Cancellation and its human financial resolution.
@@ -8054,7 +8109,15 @@ async function exitCheck() {
       const who = lawyer("S");
       const held = acceptedConsultation({ key: "S", who });
       journey.start = start(held).outcome;
-      journey.end = end(held).outcome;
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 14): without
+      // a direct database edit the Consultation is before its nominal end,
+      // where the attorney's normal end answers early and the end is
+      // consultation_end_early's (completion reason early_by_agreement).
+      journey.end_before_nominal = jsonAs(
+        held.lawyer,
+        END_SQL(held.consultation),
+      ).outcome;
+      journey.end = endEarly(held).outcome;
       const submitted = submitReview(
         held.client,
         held.consultation,
@@ -8108,6 +8171,7 @@ async function exitCheck() {
         release_confirmed: "applied",
         review_item: ["applied", "applied"],
         start: "started",
+        end_before_nominal: "early",
         end: "completed",
         review: "submitted",
         publish: "applied",
@@ -8351,6 +8415,11 @@ async function concurrencyChecks() {
         ["end_early", EARLY_SQL, END_SQL],
       ]) {
         const s = liveConsultation("C");
+        // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 14): the
+        // normal end only from the nominal end, so when it is to win the
+        // Consultation is first brought there (the early end racing it then
+        // still answers ended, its state checks coming first).
+        if (winner === "end") atNominalEnd(s.consultation);
         const a = await attorneySession(`complete-first-${winner}`, s.lawyer);
         const won = outcomeOf(await a.ok(first(s.consultation)));
         const b = await attorneySession(`complete-second-${winner}`, s.lawyer);

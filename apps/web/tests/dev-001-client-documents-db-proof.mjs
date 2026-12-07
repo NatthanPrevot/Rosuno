@@ -1334,13 +1334,13 @@ async function behaviourChecks() {
     () => {
       const first = acceptedConsultation({
         key: "S",
-        requestPath: "instant",
+        requestPath: "scheduled",
         who: world.ann,
       });
       const bea = lawyer("Bea Synthetic", "S");
       const second = acceptedConsultation({
         key: "S",
-        requestPath: "instant",
+        requestPath: "scheduled",
         who: bea,
         client: first.client,
       });
@@ -1428,7 +1428,7 @@ async function behaviourChecks() {
       assert.deepEqual(readFor(other), []);
       const busy = acceptedConsultation({
         key: "S",
-        requestPath: "instant",
+        requestPath: "scheduled",
         who: world.ann,
       });
       upload(busy.client, busy.consultation);
@@ -1457,12 +1457,12 @@ async function behaviourChecks() {
     () => {
       const one = acceptedConsultation({
         key: "S",
-        requestPath: "instant",
+        requestPath: "scheduled",
         who: world.ann,
       });
       const two = acceptedConsultation({
         key: "S",
-        requestPath: "instant",
+        requestPath: "scheduled",
         who: world.boast,
         client: one.client,
       });

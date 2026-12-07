@@ -1594,6 +1594,11 @@ const START_SQL = (c) =>
   `select row_to_json(x)::text from public.consultation_start(${lit(c)}) x;`;
 const END_SQL = (c) =>
   `select row_to_json(x)::text from public.consultation_end(${lit(c)}) x;`;
+// DEV-001 release 6 staging fixes (20261220130000, CORRECTIONS-SPEC item 14):
+// before the nominal end the attorney's end is early, recorded by
+// consultation_end_early (consultation_end answers early and changes nothing).
+const END_EARLY_SQL = (c) =>
+  `select row_to_json(x)::text from public.consultation_end_early(${lit(c)}) x;`;
 const CLIENT_VIEW_SQL = (c) =>
   `select row_to_json(x)::text from public.client_consultation(${lit(c)}) x;`;
 const ATTORNEY_VIEW_SQL = (c) =>
@@ -1605,8 +1610,13 @@ const attorneyAccess = (s, options = {}) =>
   jsonAs(s.lawyer, ACCESS_SQL(s.consultation), options);
 const start = (s, options = {}) =>
   jsonAs(s.lawyer, START_SQL(s.consultation), options);
-const end = (s, options = {}) =>
-  jsonAs(s.lawyer, END_SQL(s.consultation), options);
+// DEV-001 release 6 staging fixes (20261220130000, CORRECTIONS-SPEC item
+// 14): the attorney's normal end (consultation_end) is recorded only from the
+// nominal end, so a live Talk Now is first brought to it (atNominalEnd).
+const end = (s, options = {}) => {
+  atNominalEnd(s.consultation);
+  return jsonAs(s.lawyer, END_SQL(s.consultation), options);
+};
 // The one row a participant read answers, or null when it answers none.
 function oneRowAs(account, statement, options) {
   const rows = rowsAs("authenticated", account.auth, statement, options);
@@ -1707,6 +1717,58 @@ function shiftConsultation(consultation, minutes) {
      update public.consultations set created_at = created_at - interval '${minutes} minutes', started_at = started_at - interval '${minutes} minutes' where id = '${consultation}';
      commit;`,
   );
+}
+
+// DEV-001 release 6 staging fixes (20261220130000, CORRECTIONS-SPEC item
+// 14): the attorney's normal end (consultation_end) is recorded only from the
+// Consultation's nominal end; before it the end is early (consultation_end
+// answers early and consultation_end_early records it). Fixture time shift
+// (owner, triggers bypassed): a live Talk Now's recorded creation and start
+// move back by its requested duration, so its nominal end is now and its
+// window (the configured overrun) still open. Anything else is left as it is.
+function atNominalEnd(consultation, db = DB) {
+  sql(
+    `begin;
+     set local session_replication_role = replica;
+     update public.consultations as c set created_at = c.created_at - make_interval(mins => r.requested_duration_minutes), started_at = c.started_at - make_interval(mins => r.requested_duration_minutes) from public.consultation_requests as r where r.id = c.consultation_request_id and c.id = '${consultation}' and c.request_path = 'instant' and c.state = 'live' and c.started_at is not null and r.requested_duration_minutes is not null;
+     commit;`,
+    db,
+  );
+}
+
+// DEV-001 release 6 staging fixes (CORRECTIONS-SPEC items 4 and 21): the real
+// paths now refuse a second open Talk Now for one client (talk_now_open) and
+// for one attorney (talk_now_busy). A probe that needs several at once, as
+// recorded before the rule, makes each through the real paths while the
+// earlier ones are planted cancelled (owner fixture, triggers bypassed), then
+// plants them back as they were.
+function plantStates(entries) {
+  sql(
+    `begin;
+     set local session_replication_role = replica;
+     ${entries
+       .map(
+         ([consultation, state, endedAt]) =>
+           `update public.consultations set state = ${lit(state)}, ended_at = ${endedAt === null ? "null" : lit(endedAt)} where id = '${consultation}';`,
+       )
+       .join("\n")}
+     commit;`,
+  );
+}
+
+function talkNowAlongside(earlier, options) {
+  const recorded = earlier.map((c) => {
+    const row = consultationRow(c.consultation);
+    return [c.consultation, row.state, row.ended_at];
+  });
+  plantStates(
+    recorded.map(([id]) => [id, "cancelled", new Date().toISOString()]),
+  );
+  try {
+    return acceptedConsultation(options);
+  } finally {
+    plantStates(recorded);
+  }
 }
 
 const SWEEP_SQL = "select public.consultation_media_sweep()::text;";
@@ -3239,7 +3301,7 @@ async function startChecks() {
     () => {
       const who = lawyer("G");
       const first = acceptedConsultation({ key: "G", who });
-      const second = acceptedConsultation({ key: "G", who });
+      const second = talkNowAlongside([first], { key: "G", who });
       assert.equal(start(first).outcome, "started");
       const snapshot = unchanged(second);
       assert.deepEqual(start(second), {
@@ -4090,8 +4152,16 @@ async function evidenceChecks() {
       const who = lawyer("A");
       const owner = newClient();
       const current = acceptedConsultation({ key: "A", who, client: owner });
-      const recent = acceptedConsultation({ key: "A", who, client: owner });
-      const stale = acceptedConsultation({ key: "A", who, client: owner });
+      const recent = talkNowAlongside([current], {
+        key: "A",
+        who,
+        client: owner,
+      });
+      const stale = talkNowAlongside([current, recent], {
+        key: "A",
+        who,
+        client: owner,
+      });
       for (const c of [current, recent, stale]) {
         openRoom(roomOf(c.consultation).id);
       }
@@ -4189,7 +4259,7 @@ async function concurrencyChecks() {
     async () => {
       const who = lawyer("G");
       const one = acceptedConsultation({ key: "G", who });
-      const two = acceptedConsultation({ key: "G", who });
+      const two = talkNowAlongside([one], { key: "G", who });
       const first = await attorneySession("cc2-a", who);
       const second = await attorneySession("cc2-b", who);
       const a = answerOf(await first.ok(START_SQL(one.consultation)));
@@ -4216,7 +4286,7 @@ async function concurrencyChecks() {
   );
 
   await check(
-    "CC-3 a start racing the end and a provider observation: the end waits for the start and then completes the now live Consultation; a webhook observation on the same Media Room waits for the start's room lock and then records its evidence; no deadlock",
+    "CC-3 a start racing the end and a provider observation: the end (DEV-001 release 6 staging fixes: consultation_end_early, the end before the nominal end) waits for the start and then completes the now live Consultation; a webhook observation on the same Media Room waits for the start's room lock and then records its evidence; no deadlock",
     async () => {
       const s = acceptedConsultation({ key: "G", who: lawyer("G") });
       const room = roomOf(s.consultation);
@@ -4232,7 +4302,10 @@ async function concurrencyChecks() {
       const ender = await attorneySession("cc3-end", s.lawyer);
       const hook = await serviceSession("cc3-hook");
       const a = answerOf(await starter.ok(START_SQL(s.consultation)));
-      const ending = ender.send(END_SQL(s.consultation));
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 14): an end
+      // right after the start is before the nominal end, so it is
+      // consultation_end_early's.
+      const ending = ender.send(END_EARLY_SQL(s.consultation));
       await blockedOnLock(ender.pid);
       const eventId = `daily_${sha256(uid()).slice(0, 40)}`;
       const observing = hook.send(
@@ -4316,6 +4389,7 @@ async function concurrencyChecks() {
       const s = acceptedConsultation({ key: "G", who: lawyer("G") });
       openRoom(roomOf(s.consultation).id);
       assert.equal(start(s).outcome, "started");
+      atNominalEnd(s.consultation);
       const ender = await attorneySession("cc5-end", s.lawyer);
       const viewer = await clientSession("cc5-client", s.client);
       const ended = answerOf(await ender.ok(END_SQL(s.consultation)));
@@ -4331,6 +4405,7 @@ async function concurrencyChecks() {
       const t = acceptedConsultation({ key: "G", who: lawyer("G") });
       openRoom(roomOf(t.consultation).id);
       assert.equal(start(t).outcome, "started");
+      atNominalEnd(t.consultation);
       const holder = await clientSession("cc5-client-2", t.client);
       const finisher = await attorneySession("cc5-end-2", t.lawyer);
       const granted = answerOf(await holder.ok(ACCESS_SQL(t.consultation)));
@@ -4352,13 +4427,14 @@ async function concurrencyChecks() {
   );
 
   await check(
-    "CC-6 (deadlock freedom under mixed load) seven persistent autocommit sessions run 84 interleaved operations on six Consultations of one attorney and one client (starts and ends from two attorney sessions, media access from two client sessions, the ready sweep from the owner, provider webhook observations from the service role, and licence touches that run the S8 review trigger): no deadlock (40P01) or lock timeout (55P03), every answer is a fixed outcome, and the invariants hold (at most one live Consultation of the attorney; each Consultation one Media Room; every completed one normal with a closing or closed Media Room)",
+    "CC-6 (deadlock freedom under mixed load) seven persistent autocommit sessions run 84 interleaved operations on six Consultations of one attorney and one client (starts and ends from two attorney sessions, media access from two client sessions, the ready sweep from the owner, provider webhook observations from the service role, and licence touches that run the S8 review trigger): no deadlock (40P01) or lock timeout (55P03), every answer is a fixed outcome, and the invariants hold (at most one live Consultation of the attorney; each Consultation one Media Room; every completed one normal, or early_by_agreement for an end before the nominal end (DEV-001 release 6 staging fixes), with a closing or closed Media Room)",
     async () => {
       const who = lawyer("G");
       const owner = newClient();
-      const cases = Array.from({ length: 6 }, () =>
-        acceptedConsultation({ key: "G", who, client: owner }),
-      );
+      const cases = [];
+      for (let i = 0; i < 6; i += 1) {
+        cases.push(talkNowAlongside(cases, { key: "G", who, client: owner }));
+      }
       for (const c of cases) {
         openRoom(roomOf(c.consultation).id);
       }
@@ -4394,14 +4470,24 @@ async function concurrencyChecks() {
           "authenticated",
           who,
           "aal2",
-          () => (random(3) === 0 ? END_SQL : START_SQL)(pick().consultation),
+          () =>
+            (random(3) === 0
+              ? random(2) === 0
+                ? END_SQL
+                : END_EARLY_SQL
+              : START_SQL)(pick().consultation),
         ],
         [
           "att2",
           "authenticated",
           who,
           "aal2",
-          () => (random(3) === 0 ? END_SQL : START_SQL)(pick().consultation),
+          () =>
+            (random(3) === 0
+              ? random(2) === 0
+                ? END_SQL
+                : END_EARLY_SQL
+              : START_SQL)(pick().consultation),
         ],
         [
           "cli1",
@@ -4497,6 +4583,9 @@ async function concurrencyChecks() {
             "completed",
             "ended",
             "not_started",
+            // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 14): an
+            // end before the nominal end is early (consultation_end_early's).
+            "early",
             "granted",
             // Correction F4: media access before the start is the waiting room.
             "waiting",
@@ -4523,7 +4612,10 @@ async function concurrencyChecks() {
           1,
         );
         if (row.state === "completed") {
-          assert.equal(row.outcome_code, "normal");
+          assert.ok(
+            ["normal", "early_by_agreement"].includes(row.outcome_code),
+            row.outcome_code,
+          );
           assert.ok(
             ["closing", "closed"].includes(roomOf(c.consultation).state),
           );
@@ -4757,13 +4849,17 @@ async function productionChecks() {
         "restricted",
         "active",
       );
-      const endAs = (c) =>
-        asIn(
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 14): each is
+      // brought to its nominal end first (atNominalEnd).
+      const endAs = (c) => {
+        atNominalEnd(c.consultation, PROD_DB);
+        return asIn(
           PROD_DB,
           "authenticated",
           c.attorney.auth,
           `select outcome || '|' || coalesce(problem, '') from public.consultation_end('${c.consultation}');`,
         );
+      };
       const noPayment = prodReadyConsultation(planted, "live");
       const captured = prodReadyConsultation(notLive, "live");
       prodLivePayment(captured, notLive, "at_attorney_acceptance", "captured");
@@ -4805,7 +4901,7 @@ async function productionChecks() {
 
 async function exitCheck() {
   await check(
-    "EXIT-1 (IMP section 25 exit; PM row 20) a client and an attorney conduct a test consultation without direct database intervention: Request, authorization and acceptance (S6-S8), the Media Room created and opened by the worker, both participants in the waiting room until the attorney's start (correction F4), then both authorized, the provider's participation evidence recorded, a brief drop and reconnect (PM row 19: still live), the attorney's end (completed, normal), the provider room deleted and closed; the derived evidence shows both joined and present together; the client sees the ended Consultation",
+    "EXIT-1 (IMP section 25 exit; PM row 20) a client and an attorney conduct a test consultation without direct database intervention: Request, authorization and acceptance (S6-S8), the Media Room created and opened by the worker, both participants in the waiting room until the attorney's start (correction F4), then both authorized, the provider's participation evidence recorded, a brief drop and reconnect (PM row 19: still live), the attorney's end (completed; DEV-001 release 6 staging fixes: before the nominal end consultation_end answers early and consultation_end_early completes it, early_by_agreement), the provider room deleted and closed; the derived evidence shows both joined and present together; the client sees the ended Consultation",
     () => {
       const who = lawyer("G");
       const s = acceptedConsultation({ key: "G", who });
@@ -4858,7 +4954,15 @@ async function exitCheck() {
         joined_at: isoAgo(1),
       });
       assert.equal(consultationRow(s.consultation).state, "live");
-      assert.equal(end(s).outcome, "completed");
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 14): before the
+      // nominal end the attorney's end is consultation_end_early's (completed,
+      // early_by_agreement); consultation_end answers early and changes
+      // nothing. No direct database intervention.
+      assert.equal(jsonAs(s.lawyer, END_SQL(s.consultation)).outcome, "early");
+      assert.equal(
+        jsonAs(s.lawyer, END_EARLY_SQL(s.consultation)).outcome,
+        "completed",
+      );
       const removed = runMediaJob("media.room_delete", room.id, () => ({
         kind: "room_deleted",
         room_name: roomName(room.id),
@@ -4875,7 +4979,7 @@ async function exitCheck() {
           view.client_joined_at !== null,
           view.attorney_joined_at !== null,
         ],
-        ["completed", "normal", "closed", true, 1, true, true],
+        ["completed", "early_by_agreement", "closed", true, 1, true, true],
       );
       assert.equal(clientAccess(s).outcome, "ended");
       return view;

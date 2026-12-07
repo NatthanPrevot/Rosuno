@@ -68,9 +68,11 @@ function latestDefinition(name) {
 
 test("PS-1. every policy type the database checks before approval has a descriptor for each scope it checks, and no other type has one", () => {
   const latest = latestDefinition("policy_parameters_approvable");
+  // DEV-001 release 6 staging fixes: replaced forward by 20261220110000 (the
+  // scheduling branch's four optional keys).
   assert.equal(
     latest.file,
-    "20261203050000_dev_001_attorney_profile_photos.sql",
+    "20261220110000_dev_001_booking_payment_lifecycle.sql",
   );
   const checked = [
     ...latest.body.matchAll(/^\s{4}when '([a-z_]+)' then/gm),

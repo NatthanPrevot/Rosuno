@@ -1049,9 +1049,23 @@ const rowsAsClient = (client, statement) =>
 // owner-fixture Referral.
 function newRequest({ jurisdiction, requestPath = "instant", lawyer }) {
   const client = newClient();
+  // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21: an attorney
+  // holds one Talk Now at a time, an unpaid one included): a Talk Now names a
+  // new synthetic attorney licensed in its jurisdiction unless one is given.
+  if (lawyer === undefined && requestPath === "instant") {
+    world.talkNowLawyers = (world.talkNowLawyers ?? 0) + 1;
+  }
+  const who =
+    lawyer ??
+    (requestPath === "instant"
+      ? attorney({
+          name: `Talk Now Synthetic ${world.talkNowLawyers}`,
+          jurisdictions: [jurisdiction],
+        })
+      : world.ann);
   const referral = ownerReferral({
     client,
-    lawyer: lawyer ?? world.ann,
+    lawyer: who,
     jurisdiction,
     requestPath,
   });
@@ -1062,7 +1076,15 @@ function newRequest({ jurisdiction, requestPath = "instant", lawyer }) {
   );
   const [outcome, request, problem] = line.split("|");
   assert.equal(outcome, "created", `request_create: ${line}`);
-  return { client, referral, request, problem, jurisdiction, requestPath };
+  return {
+    client,
+    referral,
+    request,
+    problem,
+    jurisdiction,
+    requestPath,
+    lawyer: who,
+  };
 }
 
 function authorize(client, request) {
@@ -1918,8 +1940,25 @@ function liveConsultation(key) {
   return s;
 }
 
+// DEV-001 release 6 staging fixes (20261220130000, CORRECTIONS-SPEC item
+// 14): the attorney's normal end (consultation_end) is recorded only from the
+// Consultation's nominal end; before it the end is early (consultation_end
+// answers early and consultation_end_early records it). The owner moves a live
+// Talk Now's recorded creation and start back by its requested duration with
+// triggers bypassed (the proof cannot wait for it), so its nominal end is now
+// and its window (the configured overrun) still open.
+function atNominalEnd(consultation) {
+  sql(
+    `begin;
+     set local session_replication_role = replica;
+     update public.consultations as c set created_at = c.created_at - make_interval(mins => r.requested_duration_minutes), started_at = c.started_at - make_interval(mins => r.requested_duration_minutes) from public.consultation_requests as r where r.id = c.consultation_request_id and c.id = '${consultation}' and c.request_path = 'instant' and c.started_at is not null and r.requested_duration_minutes is not null;
+     commit;`,
+  );
+}
+
 function completedConsultation(key) {
   const s = liveConsultation(key);
+  atNominalEnd(s.consultation);
   const ended = end(s);
   assert.equal(ended.outcome, "completed", JSON.stringify(ended));
   return s;
@@ -6155,10 +6194,11 @@ async function opsConcurrencyChecks() {
     "CONC-2 (PM row 46) a suspension racing a client's Request creation, in both orders: a Request committed first is waited for and then counted (the suspension applies and its review item names the Request); a suspension committed first makes the client's waiting Request creation refused (no Request is created)",
     async () => {
       // Order 1: the client's Request holds its User row first.
+      // Each Talk Now names its own attorney (CORRECTIONS-SPEC item 21).
       const c1 = newClient();
       const r1 = ownerReferral({
         client: c1,
-        lawyer: world.ann,
+        lawyer: lawyer("S"),
         jurisdiction: world.J.S,
         requestPath: "instant",
       });
@@ -6187,7 +6227,7 @@ async function opsConcurrencyChecks() {
       const c2 = newClient();
       const r2 = ownerReferral({
         client: c2,
-        lawyer: world.ann,
+        lawyer: lawyer("S"),
         jurisdiction: world.J.S,
         requestPath: "instant",
       });
@@ -6512,15 +6552,19 @@ async function surfacesChecks() {
   await check(
     "SURF-1 (MBS section 18.2 payments) client_payments answers exactly the caller's own payment attempts, newest first, with exactly the attempt and Request ids, state, client total, currency, authorized, captured and refunded amounts and creation (each equal to the recorded attempt and its Fee Calculation); an offset pages them and one outside 0 to 100000 (or none) answers nothing; another client, an attorney, staff, a suspended client and a caller without a User answer nothing of them; anon and service_role cannot execute it (42501)",
     () => {
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC items 4 and 21):
+      // a client holds one open Talk Now and an attorney one Talk Now at a
+      // time, so the first names its own attorney and the third is scheduled.
       const first = authorizedRequest({
         jurisdiction: world.J.S,
         requestPath: "instant",
+        lawyer: lawyer("S"),
       });
       const client = first.client;
       const second = capturedPayment({ jurisdiction: world.J.A });
       const third = authorizedRequest({
         jurisdiction: world.J.C,
-        requestPath: "instant",
+        requestPath: "scheduled",
         client,
       });
       const rows = rowsJson(client, CLIENT_PAYMENTS_SQL(0), AAL1);
@@ -6618,9 +6662,11 @@ async function surfacesChecks() {
   await check(
     "SURF-2 (MBS section 18.2 privacy and data controls) client_account_overview answers one row of the caller's own account (display name, state, creation) and exactly the counts of its Intakes, Requests, Consultations, stored uploaded documents, visible sent Messages, payment attempts and Complaint Cases (each equal to an owner count; another participant's records are not counted); counts only, no identifier or content; an attorney, staff, a suspended client and a caller without a User answer nothing; anon and service_role cannot execute it (42501)",
     () => {
+      // Its own attorney (CORRECTIONS-SPEC item 21: an attorney holds one
+      // Talk Now at a time).
       const s = acceptedConsultation({
         key: "S",
-        who: world.ann,
+        who: lawyer("S"),
         requestPath: "instant",
       });
       assert.equal(clientSend(s, "Synthetic client message").outcome, "sent");
@@ -6739,7 +6785,7 @@ async function surfacesChecks() {
         messagingAs(s.lawyer, s.consultation).status,
       );
       const attorneyOwn = sql(
-        `select coalesce(string_agg(id::text, ',' order by id), '') from public.consultations where attorney_id = '${world.ann.profile}';`,
+        `select coalesce(string_agg(id::text, ',' order by id), '') from public.consultations where attorney_id = '${s.lawyer.profile}';`,
       ).split(",");
       assert.deepEqual(
         attorneyRows.map((r) => r.consultation_id).sort(),

@@ -663,7 +663,7 @@ function newClient() {
   return { ...account, client, intake };
 }
 
-function ownerReferral({ client, jurisdiction, requestPath }) {
+function ownerReferral({ client, jurisdiction, requestPath, lawyer: who }) {
   const referral = uid();
   const evaluation = uid();
   const ordinal = (world.ordinals.get(client.intake) ?? 0) + 1;
@@ -673,7 +673,7 @@ function ownerReferral({ client, jurisdiction, requestPath }) {
       ? `'{"request_path": "scheduled"}'::jsonb`
       : "null";
   const presence = requestPath === "instant" ? "true" : "null";
-  const lawyer = world.ann;
+  const lawyer = who ?? world.ann;
   sql(
     `begin;
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${client.intake}', '${lawyer.profile}', '${jurisdiction}', ${ordinal}, 'client_selected');
@@ -698,11 +698,22 @@ function nextSlot() {
 const asClient = (client, statement) =>
   as("authenticated", client.auth, statement);
 
-// A real Request created through request_create by a new client.
+// A real Request created through request_create by a new client. DEV-001
+// release 6 staging fixes (CORRECTIONS-SPEC item 21: one Talk Now at a time per
+// attorney): each Talk Now goes to an attorney of its own, listed in every
+// jurisdiction as Ann is; a scheduled Request still goes to Ann.
 function newRequest(key, requestPath = "instant") {
   const client = newClient();
   const jurisdiction = world.J[key];
-  const referral = ownerReferral({ client, jurisdiction, requestPath });
+  world.talkNowLawyers = (world.talkNowLawyers ?? 0) + 1;
+  const lawyer =
+    requestPath === "instant"
+      ? attorney(
+          `Talk Now Synthetic ${world.talkNowLawyers}`,
+          Object.values(world.J),
+        )
+      : world.ann;
+  const referral = ownerReferral({ client, jurisdiction, requestPath, lawyer });
   const slot = requestPath === "scheduled" ? nextSlot() : null;
   const line = asClient(
     client,

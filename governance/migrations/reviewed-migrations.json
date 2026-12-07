@@ -3629,6 +3629,84 @@
       "drift_check": "clean",
       "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may drop attorney_set_time_zone, attorney_time_zone and the attorney_time_zones table; nothing else depends on them. This migration, every earlier migration and the migration history stay byte-identical.",
       "depends_on": ["20261220090000_dev_001_booking_matter_match"]
+    },
+    {
+      "migration_id": "20261220110000_dev_001_booking_payment_lifecycle",
+      "migration_kind": "product",
+      "sequence": 133,
+      "artifact_path": "supabase/migrations/20261220110000_dev_001_booking_payment_lifecycle.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the earlier bodies of policy_parameters_approvable, scheduling_evaluate_bookability, discovery_available_now, request_create, payment_advance_request, payment_confirm_authorization, consultation_request_integrity, slot_hold_integrity and client_request_decision, recreate attorney_requests, attorney_request and client_referral_response_window with their earlier results, and drop scheduling_optional_parameter, attorney_talk_now_engaged and request_expire_not_sent. This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261220100000_dev_001_attorney_time_zone"]
+    },
+    {
+      "migration_id": "20261220120000_dev_001_scheduling_corrections",
+      "migration_kind": "product",
+      "sequence": 134,
+      "artifact_path": "supabase/migrations/20261220120000_dev_001_scheduling_corrections.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the earlier bodies of scheduling_slot_problem, decision_slot_problem, scheduling_offered_windows, booking_slot_starts and request_slot_starts and drop scheduling_booking_horizon_end and scheduling_instant_consultation_busy; nothing is stored. This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261220110000_dev_001_booking_payment_lifecycle"]
+    },
+    {
+      "migration_id": "20261220130000_dev_001_consultation_corrections",
+      "migration_kind": "product",
+      "sequence": 135,
+      "artifact_path": "supabase/migrations/20261220130000_dev_001_consultation_corrections.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Not applied anywhere. Forward-only: a separately authorized, reviewed corrective migration may restore the earlier bodies of consultation_end, consultation_cancel, consultation_timing and consultation_start; nothing is stored. This migration, every earlier migration and the migration history stay byte-identical.",
+      "depends_on": ["20261220120000_dev_001_scheduling_corrections"]
     }
   ]
 }

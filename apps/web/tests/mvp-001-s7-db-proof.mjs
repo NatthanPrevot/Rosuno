@@ -943,12 +943,26 @@ const rowsAsClient = (client, statement) =>
   rowsAs("authenticated", client.auth, statement, { aal: "aal1" });
 
 // A real Request created through request_create by a new client from a new
-// owner-fixture Referral.
+// owner-fixture Referral. DEV-001 release 6 staging fixes (CORRECTIONS-SPEC
+// item 21: an attorney holds one Talk Now at a time, an unpaid one included):
+// a Talk Now names a new synthetic attorney licensed in its jurisdiction
+// unless one is given; a scheduled Request names Ann.
 function newRequest({ jurisdiction, requestPath = "instant", lawyer }) {
   const client = newClient();
+  if (lawyer === undefined && requestPath === "instant") {
+    world.talkNowLawyers = (world.talkNowLawyers ?? 0) + 1;
+  }
+  const who =
+    lawyer ??
+    (requestPath === "instant"
+      ? attorney({
+          name: `Talk Now Synthetic ${world.talkNowLawyers}`,
+          jurisdictions: [jurisdiction],
+        })
+      : world.ann);
   const referral = ownerReferral({
     client,
-    lawyer: lawyer ?? world.ann,
+    lawyer: who,
     jurisdiction,
     requestPath,
   });
@@ -959,7 +973,15 @@ function newRequest({ jurisdiction, requestPath = "instant", lawyer }) {
   );
   const [outcome, request, problem] = line.split("|");
   assert.equal(outcome, "created", `request_create: ${line}`);
-  return { client, referral, request, problem, jurisdiction, requestPath };
+  return {
+    client,
+    referral,
+    request,
+    problem,
+    jurisdiction,
+    requestPath,
+    lawyer: who,
+  };
 }
 
 function authorize(client, request) {
@@ -3246,7 +3268,7 @@ async function accessChecks() {
           "select row_to_json(e)::text from public.attorney_payment_earnings() e;",
           options,
         ).map((line) => JSON.parse(line));
-      const mine = earnings(world.ann).find(
+      const mine = earnings(p.lawyer).find(
         (e) => e.payment_transaction_id === p.payment,
       );
       assert.deepEqual(
@@ -3259,7 +3281,7 @@ async function accessChecks() {
         [4500, 0, 4500, "XTS"],
       );
       assert.equal(earnings(world.bob).length, 0);
-      assert.equal(earnings(world.ann, { aal: "aal1" }).length, 0);
+      assert.equal(earnings(p.lawyer, { aal: "aal1" }).length, 0);
       assert.equal(
         asClient(
           p.client,

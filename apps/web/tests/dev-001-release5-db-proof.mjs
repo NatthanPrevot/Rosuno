@@ -1328,14 +1328,28 @@ const asClient = (client, statement) => asUser(client, statement, AAL1);
 // A Request through request_create from an owner Referral: its line
 // (outcome|request|problem).
 function requestLine(lawyer, jurisdiction, requestPath) {
+  return requestMade(lawyer, jurisdiction, requestPath).line;
+}
+
+// The same, with the client who made it (DEV-001 release 6 staging fixes,
+// CORRECTIONS-SPEC item 21: one Talk Now at a time per attorney, so a Talk
+// Now created only as a control is withdrawn by its client afterwards).
+function requestMade(lawyer, jurisdiction, requestPath) {
   const client = newClient();
   const referral = ownerReferral({ client, lawyer, jurisdiction, requestPath });
   const slot = requestPath === "scheduled" ? nextSlot() : null;
-  return asClient(
+  const line = asClient(
     client,
     `select outcome || '|' || coalesce(request_id::text, '') || '|' || coalesce(problem, '') from public.request_create(${lit(referral)}, ${lit(requestPath)}, 'synthetic_video', 30, ${slot === null ? "null" : `${lit(slot)}::timestamptz`}, null::text);`,
   );
+  return { client, line };
 }
+
+const withdrawMade = (made) =>
+  asClient(
+    made.client,
+    `select outcome from public.request_withdraw(${lit(made.line.split("|")[1])}::uuid);`,
+  );
 
 // A Referral through referral_create by a new client: its outcome.
 function referralOutcome(lawyer, jurisdiction, requestPath) {
@@ -1458,8 +1472,12 @@ async function jurisdictionChecks() {
           path,
         );
       }
-      const control = requestLine(ann, A, "instant").split("|");
+      const made = requestMade(ann, A, "instant");
+      const control = made.line.split("|");
       assert.equal(control[0], "created", control.join("|"));
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21): the
+      // control Talk Now is withdrawn, so ann is free for the next one.
+      assert.equal(withdrawMade(made), "withdrawn");
     },
   );
 

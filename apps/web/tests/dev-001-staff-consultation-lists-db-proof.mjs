@@ -1322,10 +1322,13 @@ async function behaviourChecks() {
           who: world.ann,
         }),
       );
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21: an
+      // attorney holds one Talk Now at a time): another attorney's, so Ann
+      // can still receive the Talk Now of DATA-2.
       const instant = acceptedConsultation({
         key: "A",
         requestPath: "instant",
-        who: world.ann,
+        who: lawyer("Cora Synthetic", "A"),
       });
       // A Talk Now Consultation the attorney starts (live).
       const live = acceptedConsultation({
@@ -1455,7 +1458,13 @@ async function behaviourChecks() {
         requestPath: "instant",
         lawyer: world.ann,
       });
-      const notYet = makeRequest({ key: "D", requestPath: "instant" });
+      // Another attorney's (CORRECTIONS-SPEC item 21: Ann already holds the
+      // Talk Now above).
+      const notYet = makeRequest({
+        key: "D",
+        requestPath: "instant",
+        lawyer: lawyer("Dee Synthetic", "D"),
+      });
       assert.equal(requestOf(notYet.request).state, "created");
       const declined = makeRequest({ key: "D", requestPath: "scheduled" });
       assert.equal(decline(world.ann, declined.request), "declined");

@@ -63,6 +63,19 @@
 // pg_timezone_names does not know refused), audited, with availability rules
 // untouched; a client, anon, a direct table write and single-factor
 // assurance are refused.
+//
+// The UI/UX reconciliation corrections (migrations 20261220110000,
+// 20261220120000 and 20261220130000; CORRECTIONS-SPEC items 1 to 16 and the
+// owner's decisions of 2026-12-07 on items 21 to 24): in the same copy, two
+// more jurisdictions configure the new optional scheduling keys (synthetic
+// values) and each scenario has an attorney of its own. Through the real
+// paths: the unpaid reservation and the attorney's window from the payment
+// confirmation (extended once, then fixed), the minimum response time (not
+// sent; the start list), the booking horizon, one unpaid Request per client,
+// one open Talk Now per client and per attorney, the presence check at the
+// payment confirmation, client overlap, offered_at, not_sent, a Talk Now
+// blocking scheduled time (not its overrun), a Talk Now window closing at the
+// next Booking, no cancellation after the booked start, and the early end.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -135,6 +148,20 @@ const ZONE = "20261220100000_dev_001_attorney_time_zone.sql";
 const ZONE_SHA256 =
   "708a4a188a84e5561e069d0947a024e72f3574b38709f63af57638cb0f0f2cf4";
 const ZONE_SEQUENCE = 132;
+// The UI/UX reconciliation corrections (CORRECTIONS-SPEC items 1 to 18 and 21
+// to 24; the owner's decisions of 2026-12-07).
+const LIFE = "20261220110000_dev_001_booking_payment_lifecycle.sql";
+const LIFE_SHA256 =
+  "bb534a9e10015428a21a469b6a3150a644cc2cbe6f10fe2658b868deef7bf6b9";
+const LIFE_SEQUENCE = 133;
+const SCHED = "20261220120000_dev_001_scheduling_corrections.sql";
+const SCHED_SHA256 =
+  "cc29ea5b40ee4e16b83d2dcd538b4d15e34b03513dee5127755ccbf007ca0c46";
+const SCHED_SEQUENCE = 134;
+const CONS = "20261220130000_dev_001_consultation_corrections.sql";
+const CONS_SHA256 =
+  "d79098d56a486ee983da1dc6d4a74550e4af86cfcbd84f13a234ce2c5e3f9ac1";
+const CONS_SEQUENCE = 135;
 const BOOKING_DB = "rosuno_dev001_release6_staging_fixes_booking";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
 const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
@@ -965,6 +992,35 @@ const BOOKING_JURISDICTIONS = Object.freeze({
 const PRE_SLOT_SECONDS = 300;
 const SCHEDULED_WINDOW_SECONDS = 10800;
 const INSTANT_WINDOW_SECONDS = 120;
+const BOOKING_ELIGIBILITY = Object.freeze({
+  schema: "rosuno.attorney_eligibility.v1",
+  license: {
+    qualifying_reported_statuses: ["synthetic-active"],
+    evidence_max_age_days: 30,
+  },
+  insurance: {
+    required: false,
+    evidence_max_age_days: null,
+    minimum_per_occurrence_minor: null,
+    minimum_aggregate_minor: null,
+    currency_code: null,
+  },
+  discipline: {
+    disqualifying_statuses: ["synthetic-revoked"],
+    cleared_statuses: ["synthetic-cleared"],
+  },
+  practice_area: { authorisation_required: true },
+});
+const BOOKING_FEE = Object.freeze({
+  currency_code: "XTS",
+  quote_validity_seconds: 14400,
+  listed_price_minimum_minor: 1000,
+  listed_price_maximum_minor: 100000,
+  rounding: "half_up",
+  platform_fee: COMPONENT(1000),
+  client_fee: COMPONENT(250, 50, 100, 2000),
+  other_required_fee: COMPONENT(100),
+});
 
 function seedBooking() {
   booking.staff = bookingAccount();
@@ -973,6 +1029,7 @@ function seedBooking() {
   B(
     `insert into public.regulatory_modes (id, code, name, status) values ('${mode}', 'SYN_M1_MARKETPLACE', 'Synthetic marketplace', 'synthetic');`,
   );
+  booking.mode = mode;
   bookingPolicy("bookability", null, { presence_window_seconds: 600 });
   bookingPolicy("fee", null, {
     permitted_durations_minutes: [30, 60],
@@ -985,25 +1042,7 @@ function seedBooking() {
       `insert into public.jurisdictions (id, code, name, region_type, lifecycle_state) values ('${id}', '${spec.code}', 'Synthetic ${spec.code}', 'synthetic', 'unsupported');`,
     );
     booking.J[key] = id;
-    bookingPolicy("eligibility", id, {
-      schema: "rosuno.attorney_eligibility.v1",
-      license: {
-        qualifying_reported_statuses: ["synthetic-active"],
-        evidence_max_age_days: 30,
-      },
-      insurance: {
-        required: false,
-        evidence_max_age_days: null,
-        minimum_per_occurrence_minor: null,
-        minimum_aggregate_minor: null,
-        currency_code: null,
-      },
-      discipline: {
-        disqualifying_statuses: ["synthetic-revoked"],
-        cleared_statuses: ["synthetic-cleared"],
-      },
-      practice_area: { authorisation_required: true },
-    });
+    bookingPolicy("eligibility", id, BOOKING_ELIGIBILITY);
     bookingPolicy("scheduling", id, {
       hold_response_window_seconds: spec.hold,
       hold_pre_slot_interval_seconds: PRE_SLOT_SECONDS,
@@ -1013,16 +1052,7 @@ function seedBooking() {
       scheduled_request_response_window_seconds: SCHEDULED_WINDOW_SECONDS,
     });
     bookingPolicy("referral", id, { outcome_codes: ["synthetic_closed"] });
-    bookingPolicy("fee", id, {
-      currency_code: "XTS",
-      quote_validity_seconds: 14400,
-      listed_price_minimum_minor: 1000,
-      listed_price_maximum_minor: 100000,
-      rounding: "half_up",
-      platform_fee: COMPONENT(1000),
-      client_fee: COMPONENT(250, 50, 100, 2000),
-      other_required_fee: COMPONENT(100),
-    });
+    bookingPolicy("fee", id, BOOKING_FEE);
     B(
       `insert into public.jurisdiction_regulatory_modes (jurisdiction_id, regulatory_mode_id, active_from, approval_status) values ('${id}', '${mode}', now() - interval '1 day', 'synthetic');`,
     );
@@ -1353,6 +1383,19 @@ function migrateBooking(files, own) {
         sha256: sha256(fs.readFileSync(path.join(MIGRATIONS, TALK))),
       };
     }
+    for (const [name, own, sequence] of [
+      ["life", LIFE, LIFE_SEQUENCE],
+      ["sched", SCHED, SCHED_SEQUENCE],
+      ["cons", CONS, CONS_SEQUENCE],
+    ]) {
+      if (file === own) {
+        booking[name] = {
+          notices,
+          registration: checkLaterRegistration(files, own, sequence),
+          sha256: sha256(fs.readFileSync(path.join(MIGRATIONS, own))),
+        };
+      }
+    }
     if (file === TYPED) {
       booking.typed = {
         notices,
@@ -1367,11 +1410,28 @@ function migrateBooking(files, own) {
     DEADLINE_SEQUENCE,
   );
   booking.sha256 = sha256(fs.readFileSync(path.join(MIGRATIONS, DEADLINE)));
+  // CORRECTIONS-SPEC item 21 (20261220110000): one Talk Now at a time per
+  // attorney, so each Talk Now made here is withdrawn by its client once its
+  // row is read (the rows compare as created), leaving the attorney free.
+  withdrawBooked(booking.requests.before.instant);
   booking.requests.after = {
     S: bookingRequest("S", "scheduled", soonSlot(60)),
     H: bookingRequest("H", "scheduled", soonSlot(90)),
     instant: bookingRequest("H", "instant"),
   };
+  withdrawBooked(booking.requests.after.instant);
+}
+
+function withdrawBooked(request) {
+  assert.equal(
+    as(
+      "authenticated",
+      request.account.auth,
+      `select outcome from public.request_withdraw('${request.id}');`,
+      { db: BOOKING_DB, commit: true },
+    ),
+    "withdrawn",
+  );
 }
 
 const at = (timestamp) => Date.parse(timestamp);
@@ -3060,6 +3120,951 @@ async function zoneChecks() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// The UI/UX reconciliation corrections (CORRECTIONS-SPEC items 1 to 18 and 21
+// to 24, migrations 20261220110000, 20261220120000 and 20261220130000), in
+// the booking copy after every migration: two more synthetic jurisdictions,
+// R (the reservation keys set, the Room closing at the booked end:
+// consultation_overrun_seconds 0) and M (also a minimum response time, a
+// booking horizon and a Room staying open after the booked end), and one
+// attorney of its own per scenario (one Talk Now at a time per attorney).
+// ---------------------------------------------------------------------------
+
+// Synthetic development values (never product values).
+const CORR_INSTANT_RESERVATION = 300;
+const CORR_SCHEDULED_RESERVATION = 900;
+const CORR_MINIMUM_RESPONSE = 7200;
+const CORR_HORIZON_DAYS = 21;
+const CORR_GRACE = 900;
+const CORR_SCHEDULING = Object.freeze({
+  hold_response_window_seconds: 14400,
+  hold_pre_slot_interval_seconds: PRE_SLOT_SECONDS,
+  pending_hold_cap: 500,
+  minimum_notice_seconds: 600,
+  instant_request_response_window_seconds: INSTANT_WINDOW_SECONDS,
+  scheduled_request_response_window_seconds: SCHEDULED_WINDOW_SECONDS,
+  consultation_join_window_seconds: 600,
+});
+
+function corrJurisdiction(code, extra) {
+  const id = uid();
+  B(
+    `insert into public.jurisdictions (id, code, name, region_type, lifecycle_state) values ('${id}', '${code}', 'Synthetic ${code}', 'synthetic', 'unsupported');
+     insert into public.jurisdiction_regulatory_modes (jurisdiction_id, regulatory_mode_id, active_from, approval_status) values ('${id}', '${booking.mode}', now() - interval '1 day', 'synthetic');`,
+  );
+  bookingPolicy("eligibility", id, BOOKING_ELIGIBILITY);
+  bookingPolicy("scheduling", id, { ...CORR_SCHEDULING, ...extra });
+  bookingPolicy("referral", id, { outcome_codes: ["synthetic_closed"] });
+  bookingPolicy("fee", id, BOOKING_FEE);
+  const flow = {
+    authorization: "before_attorney_decision",
+    capture: "at_attorney_acceptance",
+  };
+  bookingPolicy(
+    "payment_flow",
+    id,
+    { instant: flow, scheduled: flow },
+    booking.mode,
+  );
+  bookingPolicy(
+    "engagement",
+    id,
+    {
+      consultation_creation: "attorney_acceptance",
+      engagement_effective: "at_consultation_start",
+    },
+    booking.mode,
+  );
+  for (const type of ["payment", "cancellation", "refund"]) {
+    bookingPolicy(type, id, {}, booking.mode);
+  }
+  return id;
+}
+
+// A live attorney as the booking world's (licensed in the jurisdictions
+// given, available all day every day in UTC, Talk Now on, 30- and 60-minute
+// video offers, approved for the booking world's practice area).
+function corrAttorney(name, jurisdictions) {
+  const account = bookingAccount();
+  const profile = uid();
+  B(
+    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${account.user}', 'approved', ${lit(name)}, 7);
+     insert into public.attorney_marketplace_listings (attorney_id, listing_state, changed_at) values ('${profile}', 'live', statement_timestamp());`,
+  );
+  for (const jurisdiction of jurisdictions) {
+    corr.licences += 1;
+    const licence = uid();
+    const evidence = uid();
+    B(
+      `insert into public.licenses (id, attorney_id, jurisdiction_id, license_number, reported_status) values ('${licence}', '${profile}', '${jurisdiction}', 'SYN-CORR-LIC-${corr.licences}', 'synthetic-active');
+       insert into public.verification_evidence (id, jurisdiction_id, source_type, source_reference, retrieved_at, retrieved_by_user_id, evidence_summary, verification_method, discrepancy_flag)
+         values ('${evidence}', '${jurisdiction}', 'synthetic register', 'synthetic entry', now() - interval '1 hour', '${booking.staff.user}', 'synthetic evidence', 'synthetic lookup', false);
+       insert into public.verification_evidence_subjects (verification_evidence_id, license_id) values ('${evidence}', '${licence}');
+       insert into public.practice_area_authorisations (attorney_id, jurisdiction_id, practice_area_id, status, requested_at, decided_at, effective_from) values ('${profile}', '${jurisdiction}', '${booking.area}', 'authorised', now() - interval '2 days', now() - interval '1 day', now() - interval '1 day');`,
+    );
+  }
+  for (let weekday = 1; weekday <= 7; weekday += 1) {
+    B(
+      `insert into public.availability_rules (attorney_id, rule_kind, timezone_name, weekday, local_start_time, local_end_time, effective_from, active)
+       values ('${profile}', 'recurring', 'UTC', ${weekday}, '00:00', '24:00', current_date - 7, true);`,
+    );
+  }
+  const session = uid();
+  B(
+    `insert into public.application_sessions (id, user_id, auth_session_reference, started_at, expires_at) values ('${session}', '${account.user}', '${sha256(session)}', now() - interval '1 hour', now() + interval '3 hours');
+     insert into public.instant_availability_intents (attorney_id, application_session_id, enabled_at, expires_at)
+       values ('${profile}', '${session}', now(), now() + interval '2 hours');
+     insert into public.attorney_consultation_offers (attorney_id, modality, duration_minutes, listed_price_minor, currency_code) values ('${profile}', 'synthetic_video', 30, 5000, 'XTS'), ('${profile}', 'synthetic_video', 60, 9000, 'XTS');`,
+  );
+  return { ...account, profile, session, name };
+}
+
+function corrReferral(client, attorney, jurisdiction, requestPath) {
+  const referral = uid();
+  const evaluation = uid();
+  const ordinal = (booking.ordinals.get(client.intake) ?? 0) + 1;
+  booking.ordinals.set(client.intake, ordinal);
+  const basis =
+    requestPath === "scheduled"
+      ? `'{"request_path": "scheduled"}'::jsonb`
+      : "null";
+  const presence = requestPath === "instant" ? "true" : "null";
+  const lawyer = attorney.profile;
+  B(
+    `begin;
+     insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${client.intake}', '${lawyer}', '${jurisdiction}', ${ordinal}, 'client_selected');
+     insert into public.eligibility_evaluations (id, attorney_id, jurisdiction_id, context_type, context_id, evaluated_at, policy_references, result, factor_results, evidence_references, as_of) values ('${evaluation}', '${lawyer}', '${jurisdiction}', 'jurisdiction', null, now(), '[]'::jsonb, 'eligible', '[]'::jsonb, '{}'::jsonb, now());
+     insert into public.referral_eligible_pool_entries (referral_id, attorney_id, eligibility_evaluation_id, eligible_as_of) values ('${referral}', '${lawyer}', '${evaluation}', now());
+     insert into public.referral_presentations (referral_id, attorney_id, display_position, client_filter_context, narrowing_actor, shown_at) values ('${referral}', '${lawyer}', 1, null, 'platform', now());
+     insert into public.bookability_evaluations (attorney_id, eligibility_evaluation_id, context_type, context_id, evaluated_at, as_of, modality, presence_observed, availability_basis, constraint_results, result) values ('${lawyer}', '${evaluation}', 'referral', '${referral}', now(), now(), 'unselected', ${presence}, ${basis}, '[]'::jsonb, 'bookable');
+     commit;`,
+  );
+  return referral;
+}
+
+const asCorrClient = (client, statement) =>
+  as("authenticated", client.auth, statement, {
+    db: BOOKING_DB,
+    commit: true,
+  });
+
+const asCorrAttorney = (attorney, statement) =>
+  as("authenticated", attorney.auth, statement, {
+    db: BOOKING_DB,
+    aal: "aal2",
+    claims: {
+      session_id: attorney.session,
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    },
+    commit: true,
+  });
+
+// request_create by the client for a new Referral: its line.
+function corrLine(client, attorney, jurisdiction, requestPath, options = {}) {
+  const { slot = null, duration = 30 } = options;
+  const referral = corrReferral(client, attorney, jurisdiction, requestPath);
+  return asCorrClient(
+    client,
+    `select outcome || '|' || coalesce(request_id::text, '') || '|' || coalesce(problem, '') from public.request_create(${lit(referral)}, ${lit(requestPath)}, 'synthetic_video', ${duration}, ${slot === null ? "null" : `${lit(slot)}::timestamptz`}, null::text);`,
+  );
+}
+
+const corrRow = (request) =>
+  JSON.parse(
+    B(
+      `select json_build_object('id', r.id, 'state', r.state, 'created_at', r.created_at, 'response_deadline_at', r.response_deadline_at, 'hold_expires_at', h.expires_at, 'hold_released_at', h.released_at)::text
+       from public.consultation_requests as r
+       left join lateral (select x.expires_at, x.released_at from public.slot_holds as x where x.consultation_request_id = r.id order by x.created_at desc limit 1) as h on true
+       where r.id = '${request}';`,
+    ),
+  );
+
+// A real Request through request_create (created), with its client.
+function corrRequest(attorney, jurisdiction, requestPath, options = {}) {
+  const client = options.client ?? bookingClient(booking.area);
+  const line = corrLine(client, attorney, jurisdiction, requestPath, options);
+  const [outcome, request] = line.split("|");
+  assert.equal(outcome, "created", `request_create: ${line}`);
+  return { client, attorney, jurisdiction, ...corrRow(request) };
+}
+
+// The client's authorization and the provider's authorization event.
+function corrAuthorize(r) {
+  const created = asCorrClient(
+    r.client,
+    `select outcome || '|' || coalesce(payment_transaction_id::text, '') from public.client_authorize_payment(${lit(r.id)});`,
+  );
+  const [outcome, payment] = created.split("|");
+  assert.equal(outcome, "created", `client_authorize_payment: ${created}`);
+  const reference = payRef();
+  const total = Number(
+    B(
+      `select total_client_amount_minor from public.fee_calculations where consultation_request_id = '${r.id}';`,
+    ),
+  );
+  const event = bookingEvent("payment_intent.amount_capturable_updated", {
+    kind: "authorization_confirmed",
+    payment_transaction_id: payment,
+    payment_reference: reference,
+    amount_minor: total,
+    currency_code: "XTS",
+  });
+  assert.equal(event.processing, "applied", event.line);
+  return { payment, reference, total };
+}
+
+function corrAccept(r) {
+  const line = asCorrAttorney(
+    r.attorney,
+    `select outcome || '|' || coalesce(consultation_id::text, '') || '|' || coalesce(problem, '') from public.attorney_accept_request(${lit(r.id)});`,
+  );
+  const [outcome, consultation, problem] = line.split("|");
+  return { outcome, consultation, problem, line };
+}
+
+// A Talk Now accepted through the real paths: its ready Consultation.
+function corrTalkNow(attorney, jurisdiction, duration = 30) {
+  const r = corrRequest(attorney, jurisdiction, "instant", { duration });
+  corrAuthorize(r);
+  const accepted = corrAccept(r);
+  assert.equal(accepted.outcome, "accepted", accepted.line);
+  return { ...r, consultation: accepted.consultation };
+}
+
+// A scheduled Booking confirmed through the real paths.
+function corrBooking(attorney, jurisdiction, slot) {
+  const r = corrRequest(attorney, jurisdiction, "scheduled", { slot });
+  corrAuthorize(r);
+  const accepted = corrAccept(r);
+  assert.equal(accepted.outcome, "accepted", accepted.line);
+  return { ...r, slot, consultation: accepted.consultation };
+}
+
+// A start at least the given minutes from now, on a whole minute.
+const corrSlot = (minutes) =>
+  new Date(
+    Math.ceil((Date.now() + minutes * 60000) / 60000) * 60000,
+  ).toISOString();
+const plus = (timestamp, minutes) =>
+  new Date(Date.parse(timestamp) + minutes * 60000).toISOString();
+
+const consultationOf = (id) =>
+  JSON.parse(
+    B(
+      `select json_build_object('state', state, 'outcome_code', outcome_code, 'ended_at', ended_at, 'started_at', started_at)::text from public.consultations where id = '${id}';`,
+    ),
+  );
+
+const auditsOf = (resource, action) =>
+  JSON.parse(
+    B(
+      `select coalesce(json_agg(json_build_object('reason', reason_code, 'before', before_snapshot, 'after', after_snapshot, 'occurred_at', occurred_at) order by occurred_at, id), '[]'::json)::text from public.audit_events where resource_id = '${resource}' and action_code = ${lit(action)};`,
+    ),
+  );
+
+const decisionOf = (r) =>
+  asCorrClient(
+    r.client,
+    `select state || '|' || coalesce(ended_reason, '') from public.client_request_decision('${r.id}');`,
+  );
+
+// Owner fixture (triggers bypassed): the proof cannot wait for time to pass.
+const corrPlant = (statements) =>
+  B(
+    `set session_replication_role = replica;\n${statements}\nset session_replication_role = origin;`,
+  );
+
+const corr = { licences: 0 };
+
+function seedCorrections() {
+  corr.R = corrJurisdiction("SYN_CORR_R", {
+    instant_payment_reservation_seconds: CORR_INSTANT_RESERVATION,
+    scheduled_payment_reservation_seconds: CORR_SCHEDULED_RESERVATION,
+    consultation_overrun_seconds: 0,
+  });
+  corr.M = corrJurisdiction("SYN_CORR_M", {
+    instant_payment_reservation_seconds: CORR_INSTANT_RESERVATION,
+    scheduled_payment_reservation_seconds: CORR_SCHEDULED_RESERVATION,
+    scheduled_minimum_response_seconds: CORR_MINIMUM_RESPONSE,
+    booking_horizon_days: CORR_HORIZON_DAYS,
+    consultation_overrun_seconds: CORR_GRACE,
+  });
+}
+
+async function correctionChecks() {
+  for (const [id, name, own, pinned, sequence, before] of [
+    [
+      "MIG-11",
+      "booking and payment lifecycle",
+      "life",
+      LIFE_SHA256,
+      LIFE_SEQUENCE,
+      132,
+    ],
+    [
+      "MIG-12",
+      "scheduling corrections",
+      "sched",
+      SCHED_SHA256,
+      SCHED_SEQUENCE,
+      133,
+    ],
+    [
+      "MIG-13",
+      "consultation corrections",
+      "cons",
+      CONS_SHA256,
+      CONS_SEQUENCE,
+      134,
+    ],
+  ]) {
+    await check(
+      `${id} the ${name} migration follows migration ${before}, its bytes are the pinned bytes, it is registered (sequence ${sequence}, depending on ${before}, the Program work item and decision, a valid lifecycle) and it applies without notices`,
+      () => {
+        const applied = booking[own];
+        assert.ok(applied, `${own} was applied`);
+        assert.equal(applied.sha256, pinned);
+        assert.equal(applied.registration.sequence, sequence);
+        assert.deepEqual(applied.notices, []);
+        return applied.registration;
+      },
+    );
+  }
+  seedCorrections();
+  await check(
+    "SEC-4 the added functions (scheduling_optional_parameter, attorney_talk_now_engaged, request_expire_not_sent, scheduling_booking_horizon_end, scheduling_instant_consultation_busy) are security invoker with the pinned search_path and executable by no API role; attorney_requests, attorney_request and client_referral_response_window, recreated with one or two more columns, stay security definer, pinned and executable by authenticated only",
+    () => {
+      const attributes = (signature) =>
+        B(
+          `select prosecdef::text || ':' || array_to_string(proconfig, ';') || ':' || has_function_privilege('anon', oid, 'execute')::text || ':' || has_function_privilege('authenticated', oid, 'execute')::text || ':' || has_function_privilege('service_role', oid, 'execute')::text from pg_proc where oid = '${signature}'::regprocedure;`,
+        );
+      const out = {};
+      for (const signature of [
+        "public.scheduling_optional_parameter(uuid, text, timestamptz)",
+        "public.attorney_talk_now_engaged(uuid, uuid)",
+        "public.request_expire_not_sent(public.consultation_requests, text, jsonb)",
+        "public.scheduling_booking_horizon_end(uuid, uuid, timestamptz)",
+        "public.scheduling_instant_consultation_busy(uuid)",
+      ]) {
+        out[signature] = attributes(signature);
+        assert.equal(
+          out[signature],
+          "false:search_path=pg_catalog, pg_temp:false:false:false",
+          signature,
+        );
+      }
+      for (const signature of [
+        "public.attorney_requests()",
+        "public.attorney_request(uuid)",
+        "public.client_referral_response_window(uuid)",
+      ]) {
+        out[signature] = attributes(signature);
+        assert.equal(
+          out[signature],
+          "true:search_path=pg_catalog, pg_temp:false:true:false",
+          signature,
+        );
+      }
+      return out;
+    },
+  );
+  await check(
+    "CFG-1 (items 1, 2, 23 and 24) the scheduling policy's four optional keys are approvable within their bounds and only there: scheduled_ and instant_payment_reservation_seconds and scheduled_minimum_response_seconds 1 to 2592000, booking_horizon_days 1 to 56 (zero, one more, a text or a fraction refused); consultation_overrun_seconds 0 is approvable; scheduling_optional_parameter answers a configured key and null for an unset key, another key or a jurisdiction without it",
+    () => {
+      const base = { ...CORR_SCHEDULING, consultation_overrun_seconds: 0 };
+      const approvable = (extra) =>
+        B(
+          `select public.policy_parameters_approvable('scheduling', '${corr.R}', ${lit({ ...base, ...extra })}::jsonb)::text;`,
+        );
+      const out = { base: approvable({}) };
+      for (const [key, max] of [
+        ["scheduled_payment_reservation_seconds", 2592000],
+        ["instant_payment_reservation_seconds", 2592000],
+        ["scheduled_minimum_response_seconds", 2592000],
+        ["booking_horizon_days", 56],
+      ]) {
+        out[key] = [1, max, 0, max + 1, String(max), 1.5].map((value) =>
+          approvable({ [key]: value }),
+        );
+        assert.deepEqual(
+          out[key],
+          ["true", "true", "false", "false", "false", "false"],
+          key,
+        );
+      }
+      assert.equal(out.base, "true");
+      const read = (jurisdiction, key) =>
+        B(
+          `select coalesce(public.scheduling_optional_parameter('${jurisdiction}', ${lit(key)}, clock_timestamp())::text, 'null');`,
+        );
+      out.read = {
+        horizon: read(corr.M, "booking_horizon_days"),
+        minimum: read(corr.M, "scheduled_minimum_response_seconds"),
+        reservation: read(corr.R, "scheduled_payment_reservation_seconds"),
+        unset: read(corr.R, "booking_horizon_days"),
+        other: read(corr.R, "minimum_notice_seconds"),
+        none: read(booking.J.S, "instant_payment_reservation_seconds"),
+      };
+      assert.deepEqual(out.read, {
+        horizon: String(CORR_HORIZON_DAYS),
+        minimum: String(CORR_MINIMUM_RESPONSE),
+        reservation: String(CORR_SCHEDULED_RESERVATION),
+        unset: "null",
+        other: "null",
+        none: "null",
+      });
+      return out;
+    },
+  );
+  await check(
+    "RES-1 (item 1) with the reservation keys set and a flow that authorizes before the attorney decision, request_create keeps an unpaid scheduled Request and its Hold for the scheduled reservation (the deadline and the Hold's expiry are creation plus the reservation, earlier than the Hold window and the slot start less the pre-slot interval) and an unpaid Talk Now for the instant reservation; the creation audit event records the reservation",
+    () => {
+      const ada = corrAttorney("Ada Correction", [corr.R]);
+      const bea = corrAttorney("Bea Correction", [corr.R]);
+      const scheduled = corrRequest(ada, corr.R, "scheduled", {
+        slot: corrSlot(60),
+      });
+      const instant = corrRequest(bea, corr.R, "instant");
+      const span = (r) => at(r.response_deadline_at) - at(r.created_at);
+      assert.equal(scheduled.state, "slot_held");
+      assert.equal(scheduled.response_deadline_at, scheduled.hold_expires_at);
+      assert.ok(
+        Math.abs(span(scheduled) - CORR_SCHEDULED_RESERVATION * 1000) < 5000,
+        String(span(scheduled)),
+      );
+      assert.equal(instant.state, "created");
+      assert.ok(
+        Math.abs(span(instant) - CORR_INSTANT_RESERVATION * 1000) < 5000,
+        String(span(instant)),
+      );
+      const created = auditsOf(scheduled.id, "consultation_request.created");
+      assert.equal(created.length, 1);
+      corr.res = { scheduled, instant };
+      return {
+        scheduled_seconds: Math.round(span(scheduled) / 1000),
+        instant_seconds: Math.round(span(instant) / 1000),
+        audit_after: created[0].after,
+      };
+    },
+  );
+  await check(
+    "RES-2 (item 1) when the payment is confirmed the scheduled Request reaches the attorney and its Hold and deadline are extended once, later only, to the earliest of now plus the scheduled window, now plus the Hold window, the slot start less the pre-slot interval and the quote (here the slot start less the pre-slot interval), both recorded in the audit event; the integrity guards refuse any further move of the deadline or the Hold's expiry",
+    () => {
+      const { scheduled } = corr.res;
+      const before = corrRow(scheduled.id);
+      corrAuthorize(scheduled);
+      const after = corrRow(scheduled.id);
+      assert.equal(after.state, "awaiting_attorney");
+      const slotEdge =
+        at(soonestHoldSlot(scheduled.id)) - PRE_SLOT_SECONDS * 1000;
+      assert.equal(at(after.response_deadline_at), slotEdge);
+      assert.equal(after.hold_expires_at, after.response_deadline_at);
+      assert.equal(after.hold_released_at, null);
+      assert.ok(
+        at(after.response_deadline_at) > at(before.response_deadline_at),
+      );
+      const audit = auditsOf(
+        scheduled.id,
+        "consultation_request.payment_authorized",
+      );
+      assert.equal(audit.length, 1);
+      assert.equal(
+        at(audit[0].before.hold_expires_at),
+        at(before.hold_expires_at),
+      );
+      assert.equal(at(audit[0].after.hold_expires_at), slotEdge);
+      assert.equal(at(audit[0].after.response_deadline_at), slotEdge);
+      const refused = [
+        `update public.consultation_requests set response_deadline_at = response_deadline_at + interval '1 second' where id = '${scheduled.id}';`,
+        `update public.consultation_requests set response_deadline_at = response_deadline_at - interval '1 second' where id = '${scheduled.id}';`,
+        `update public.slot_holds set expires_at = expires_at - interval '1 second' where consultation_request_id = '${scheduled.id}' and released_at is null;`,
+        `update public.slot_holds set expires_at = expires_at + interval '1 second' where consultation_request_id = '${scheduled.id}' and released_at is null;`,
+      ].map((statement) => {
+        const result = psql(statement, BOOKING_DB);
+        return result.status === 0 ? "applied" : sqlstateOf(result.stderr);
+      });
+      for (const answer of refused) {
+        assert.notEqual(answer, "applied");
+      }
+      assert.deepEqual(corrRow(scheduled.id), after);
+      return { refused };
+    },
+  );
+  await check(
+    "RW-1 (item 5) client_referral_response_window answers, for the client's own Referral, the reservation the payment step keeps (the path's reservation key, or the response window when it is unset) and, scheduled, the pre-slot interval: R instant, R scheduled and S scheduled (no reservation key)",
+    () => {
+      const client = bookingClient(booking.area);
+      const cal = corrAttorney("Cal Correction", [corr.R]);
+      const windowOf = (jurisdiction, path) =>
+        asCorrClient(
+          client,
+          `select request_path || '|' || coalesce(response_window_seconds::text, '-') || '|' || coalesce(payment_reservation_seconds::text, '-') || '|' || coalesce(hold_pre_slot_interval_seconds::text, '-') from public.client_referral_response_window('${corrReferral(client, cal, jurisdiction, path)}');`,
+        );
+      const out = {
+        r_instant: windowOf(corr.R, "instant"),
+        r_scheduled: windowOf(corr.R, "scheduled"),
+        s_scheduled: windowOf(booking.J.S, "scheduled"),
+      };
+      assert.deepEqual(out, {
+        r_instant: `instant|${INSTANT_WINDOW_SECONDS}|${CORR_INSTANT_RESERVATION}|-`,
+        r_scheduled: `scheduled|${SCHEDULED_WINDOW_SECONDS}|${CORR_SCHEDULED_RESERVATION}|${PRE_SLOT_SECONDS}`,
+        s_scheduled: `scheduled|${SCHEDULED_WINDOW_SECONDS}|${SCHEDULED_WINDOW_SECONDS}|${PRE_SLOT_SECONDS}`,
+      });
+      return out;
+    },
+  );
+  await check(
+    "MIN-1 (items 2 and 6) with scheduled_minimum_response_seconds set, a scheduled Request whose time left to the attorney at the payment confirmation is shorter is never sent: it ends expired not sent (reason response_time_too_short, the minimum recorded), its Hold is released, its authorization release is requested at once, and the client's decision read answers not_sent",
+    () => {
+      const dee = corrAttorney("Dee Correction", [corr.M]);
+      const r = corrRequest(dee, corr.M, "scheduled", { slot: corrSlot(60) });
+      const p = corrAuthorize(r);
+      const row = corrRow(r.id);
+      assert.equal(row.state, "expired");
+      assert.notEqual(row.hold_released_at, null);
+      const expired = auditsOf(r.id, "consultation_request.expired");
+      assert.equal(expired.length, 1);
+      assert.equal(expired[0].reason, "response_time_too_short");
+      assert.equal(expired[0].after.not_sent, true);
+      assert.equal(
+        expired[0].after.minimum_response_seconds,
+        CORR_MINIMUM_RESPONSE,
+      );
+      assert.equal(paymentState(p), "release_pending");
+      assert.equal(
+        auditsOf(r.id, "consultation_request.payment_authorized").length,
+        0,
+      );
+      assert.equal(decisionOf(r), "expired|not_sent");
+      return { reason: expired[0].reason, payment: paymentState(p) };
+    },
+  );
+  await check(
+    "MIN-2 (item 2) booking_slot_starts lists, with the minimum set, only starts whose start less the pre-slot interval lies at least the reservation plus the minimum after now; without it (R) the first start only follows the minimum notice",
+    () => {
+      const eli = corrAttorney("Eli Correction", [corr.R, corr.M]);
+      const first = (jurisdiction) =>
+        B(
+          `select extract(epoch from min(slot_start) - clock_timestamp())::integer from public.booking_slot_starts('${eli.profile}', '${jurisdiction}', 30, clock_timestamp(), clock_timestamp() + interval '1 day', 1000);`,
+        );
+      const out = { m: Number(first(corr.M)), r: Number(first(corr.R)) };
+      const floor =
+        PRE_SLOT_SECONDS + CORR_SCHEDULED_RESERVATION + CORR_MINIMUM_RESPONSE;
+      assert.ok(out.m >= floor - 5, JSON.stringify(out));
+      assert.ok(out.r < floor - 3600, JSON.stringify(out));
+      return { ...out, floor };
+    },
+  );
+  await check(
+    "HOR-1 (items 13 and 23) the booking horizon: with booking_horizon_days N it ends at the end of the attorney's local day N days after today, in their stored time zone, else their earliest active rule's zone; unset it is now plus 14 days; booking_slot_starts ends there (a start in its last day, none after it)",
+    () => {
+      const fay = corrAttorney("Fay Correction", [corr.R, corr.M]);
+      const gus = corrAttorney("Gus Correction", [corr.M]);
+      B(
+        `insert into public.attorney_time_zones (attorney_id, timezone_name) values ('${fay.profile}', 'America/Denver');`,
+      );
+      // One instant (an hour from now, inside the policies' effect) read
+      // against the expected end computed independently in SQL.
+      const asOf = new Date(Date.now() + 3600000).toISOString();
+      const horizon = (attorney, jurisdiction, expected) =>
+        B(
+          `select (public.scheduling_booking_horizon_end('${attorney.profile}', '${jurisdiction}', ${lit(asOf)}::timestamptz) = ${expected})::text;`,
+        );
+      const dayEnd = (zone) =>
+        `((date_trunc('day', ${lit(asOf)}::timestamptz at time zone '${zone}') + interval '${CORR_HORIZON_DAYS + 1} days') at time zone '${zone}')`;
+      const out = {
+        stored_zone: horizon(fay, corr.M, dayEnd("America/Denver")),
+        rule_zone: horizon(gus, corr.M, dayEnd("UTC")),
+        unset: horizon(
+          fay,
+          corr.R,
+          `${lit(asOf)}::timestamptz + interval '14 days'`,
+        ),
+      };
+      assert.deepEqual(out, {
+        stored_zone: "true",
+        rule_zone: "true",
+        unset: "true",
+      });
+      const lastEnd = (jurisdiction) =>
+        B(
+          `select json_build_object('last_end', max(slot_end), 'horizon', public.scheduling_booking_horizon_end('${fay.profile}', '${jurisdiction}', clock_timestamp()))::text from public.booking_slot_starts('${fay.profile}', '${jurisdiction}', 30, clock_timestamp() + interval '13 days', clock_timestamp() + interval '40 days', 1000);`,
+        );
+      for (const jurisdiction of [corr.M, corr.R]) {
+        const read = JSON.parse(lastEnd(jurisdiction));
+        assert.ok(at(read.last_end) <= at(read.horizon), JSON.stringify(read));
+        assert.ok(
+          at(read.last_end) > at(read.horizon) - 86400000,
+          JSON.stringify(read),
+        );
+        out[jurisdiction === corr.M ? "m_starts" : "r_starts"] = read;
+      }
+      return out;
+    },
+  );
+  await check(
+    "PAY-1 (item 3) a client with an unpaid Request (slot_held, not past its Hold) is refused another, with the new outcome payment_pending and that Request's id and nothing written; once it is withdrawn the other is created",
+    () => {
+      const hal = corrAttorney("Hal Correction", [corr.R]);
+      const ivy = corrAttorney("Ivy Correction", [corr.R]);
+      const unpaid = corrRequest(hal, corr.R, "scheduled", {
+        slot: corrSlot(60),
+      });
+      const count = () =>
+        B(
+          `select count(*) from public.consultation_requests where client_id = '${unpaid.client.client}';`,
+        );
+      const before = count();
+      const refused = corrLine(unpaid.client, ivy, corr.R, "instant");
+      assert.equal(refused, `payment_pending|${unpaid.id}|`);
+      assert.equal(count(), before);
+      assert.equal(
+        asCorrClient(
+          unpaid.client,
+          `select outcome from public.request_withdraw('${unpaid.id}');`,
+        ),
+        "withdrawn",
+      );
+      const created = corrLine(unpaid.client, ivy, corr.R, "instant");
+      assert.equal(created.split("|")[0], "created", created);
+      return { refused: refused.split("|")[0], after: "created" };
+    },
+  );
+  await check(
+    "TN-C1 (item 4) a client with an open Talk Now (paid, awaiting the attorney) is refused another Talk Now, with any attorney, with the new outcome talk_now_open and that Request's id; a scheduled Request is still created",
+    () => {
+      const jon = corrAttorney("Jon Correction", [corr.R]);
+      const kim = corrAttorney("Kim Correction", [corr.R]);
+      const open = corrRequest(jon, corr.R, "instant");
+      corrAuthorize(open);
+      assert.equal(corrRow(open.id).state, "awaiting_attorney");
+      const refused = corrLine(open.client, kim, corr.R, "instant");
+      assert.equal(refused, `talk_now_open|${open.id}|`);
+      const scheduled = corrLine(open.client, kim, corr.R, "scheduled", {
+        slot: corrSlot(120),
+      });
+      assert.equal(scheduled.split("|")[0], "created", scheduled);
+      corr.offered = open;
+      return { refused: refused.split("|")[0] };
+    },
+  );
+  await check(
+    "OFF-1 and DEC-1 (items 6 and 7) attorney_requests and attorney_request answer offered_at, the instant the Request reached the attorney (its payment confirmation, later than its creation); once offered and past its deadline the Request ends expired and the client's decision read answers expired (not not_sent)",
+    () => {
+      const r = corr.offered;
+      const reached = auditsOf(r.id, "consultation_request.payment_authorized");
+      assert.equal(reached.length, 1);
+      const listed = JSON.parse(
+        asCorrAttorney(
+          r.attorney,
+          `select coalesce(json_agg(json_build_object('id', request_id, 'offered_at', offered_at, 'created_at', created_at)), '[]'::json)::text from public.attorney_requests();`,
+        ),
+      );
+      const row = listed.find((x) => x.id === r.id);
+      assert.ok(row, "listed");
+      assert.equal(at(row.offered_at), at(reached[0].occurred_at));
+      assert.ok(at(row.offered_at) > at(row.created_at));
+      const one = asCorrAttorney(
+        r.attorney,
+        `select offered_at::text from public.attorney_request('${r.id}');`,
+      );
+      assert.equal(at(one), at(reached[0].occurred_at));
+      corrPlant(
+        `update public.consultation_requests set created_at = clock_timestamp() - interval '10 minutes', response_deadline_at = clock_timestamp() - interval '1 second' where id = '${r.id}';`,
+      );
+      assert.equal(
+        B(`select public.request_expire_if_due('${r.id}', false);`),
+        "expired",
+      );
+      assert.equal(decisionOf(r), "expired|expired");
+      return {
+        offered_after_creation_ms: at(row.offered_at) - at(row.created_at),
+      };
+    },
+  );
+  await check(
+    "TN-A1 (item 21) one Talk Now at a time per attorney: while an unpaid Talk Now holds the attorney, Available Now is false and another client's Talk Now is refused not_available with the problem talk_now_busy (the instant evaluation records the talk_now factor failing); once the first is withdrawn the other is created (talk_now_free)",
+    () => {
+      const lea = corrAttorney("Lea Correction", [corr.R]);
+      const factor = () =>
+        B(
+          `select f ->> 'passed' || '|' || (f ->> 'reason') from public.bookability_evaluations as e cross join lateral jsonb_array_elements(e.constraint_results) as f where e.attorney_id = '${lea.profile}' and f ->> 'factor' = 'talk_now' order by e.evaluated_at desc, e.id desc limit 1;`,
+        );
+      const availableNow = () =>
+        B(`select public.discovery_available_now('${lea.profile}')::text;`);
+      const out = { free: availableNow() };
+      const first = corrRequest(lea, corr.R, "instant");
+      out.first_factor = factor();
+      out.held = availableNow();
+      const other = bookingClient(booking.area);
+      out.refused = corrLine(other, lea, corr.R, "instant");
+      assert.equal(
+        asCorrClient(
+          first.client,
+          `select outcome from public.request_withdraw('${first.id}');`,
+        ),
+        "withdrawn",
+      );
+      out.released = availableNow();
+      out.created = corrLine(other, lea, corr.R, "instant").split("|")[0];
+      out.created_factor = factor();
+      assert.deepEqual(out, {
+        free: "true",
+        first_factor: "true|talk_now_free",
+        held: "false",
+        refused: "not_available||talk_now_busy",
+        released: "true",
+        created: "created",
+        created_factor: "true|talk_now_free",
+      });
+      return out;
+    },
+  );
+  await check(
+    "TN-P1 (item 22) the attorney's presence is checked again when the payment is confirmed: a Talk Now whose attorney is no longer bookable then (their Talk Now intent has expired) is never sent: it ends expired not sent (reason attorney_unavailable, the evaluation recorded), its authorization release is requested at once with no capture, the attorney is not notified, and the client's decision read answers not_sent",
+    () => {
+      const max = corrAttorney("Max Correction", [corr.R]);
+      const r = corrRequest(max, corr.R, "instant");
+      corrPlant(
+        `update public.instant_availability_intents set enabled_at = clock_timestamp() - interval '3 hours', expires_at = clock_timestamp() - interval '1 second' where attorney_id = '${max.profile}';`,
+      );
+      const p = corrAuthorize(r);
+      assert.equal(corrRow(r.id).state, "expired");
+      const expired = auditsOf(r.id, "consultation_request.expired");
+      assert.equal(expired.length, 1);
+      assert.equal(expired[0].reason, "attorney_unavailable");
+      assert.equal(expired[0].after.not_sent, true);
+      assert.ok(expired[0].after.bookability_evaluation_id);
+      assert.equal(paymentState(p), "release_pending");
+      const counts = B(
+        `select (select count(*) from public.operational_jobs where job_type = 'payment.capture' and subject_id = '${p.payment}') || '|' || (select count(*) from public.notifications where recipient_user_id = '${max.user}');`,
+      );
+      assert.equal(counts, "0|0");
+      assert.equal(decisionOf(r), "expired|not_sent");
+      return { problem: expired[0].after.problem, payment: paymentState(p) };
+    },
+  );
+  await check(
+    "OVL-1 (item 12) a client's scheduled Request overlapping their own Hold (a paid Request awaiting its attorney) or their confirmed Booking is refused not_available with the problem client_overlap, whatever the attorney; a slot that only touches it is created",
+    () => {
+      const ned = corrAttorney("Ned Correction", [corr.R]);
+      const ora = corrAttorney("Ora Correction", [corr.R]);
+      const pam = corrAttorney("Pam Correction", [corr.R]);
+      const slot = corrSlot(90);
+      const held = corrRequest(ned, corr.R, "scheduled", { slot });
+      corrAuthorize(held);
+      assert.equal(corrRow(held.id).state, "awaiting_attorney");
+      const out = {
+        hold: corrLine(held.client, ora, corr.R, "scheduled", {
+          slot: plus(slot, 15),
+        }),
+      };
+      const accepted = corrAccept(held);
+      assert.equal(accepted.outcome, "accepted", accepted.line);
+      out.booking = corrLine(held.client, pam, corr.R, "scheduled", {
+        slot: plus(slot, -15),
+      });
+      out.touching = corrLine(held.client, ora, corr.R, "scheduled", {
+        slot: plus(slot, 30),
+      }).split("|")[0];
+      assert.deepEqual(out, {
+        hold: "not_available||client_overlap",
+        booking: "not_available||client_overlap",
+        touching: "created",
+      });
+      return out;
+    },
+  );
+  await check(
+    "BUSY-1 (items 11 and 24) an accepted Talk Now blocks scheduled time from its creation to its nominal end: scheduling_slot_problem answers consultation_conflict for an overlapping slot, a new Request for it is refused (not_available, consultation_conflict) and no offered window overlaps it; the Room's stay after the booked end (the overrun, here 900 seconds) is not busy time: a slot starting at the nominal end is free and offered",
+    () => {
+      const quinn = corrAttorney("Quinn Correction", [corr.M]);
+      const talk = corrTalkNow(quinn, corr.M);
+      const timing = JSON.parse(
+        B(
+          `select json_build_object('nominal', public.consultation_nominal_end('${talk.consultation}'), 'closes', t.closes_at, 'opens', t.opens_at)::text from public.consultation_timing('${talk.consultation}', clock_timestamp()) as t;`,
+        ),
+      );
+      assert.equal(at(timing.closes) - at(timing.nominal), CORR_GRACE * 1000);
+      const problem = (start) =>
+        B(
+          `select coalesce(public.scheduling_slot_problem('${quinn.profile}', ${lit(start)}::timestamptz, ${lit(start)}::timestamptz + interval '30 minutes', '${corr.M}'), 'free');`,
+        );
+      const out = {
+        overlapping: problem(plus(timing.nominal, -10)),
+        at_nominal_end: problem(timing.nominal),
+        request: corrLine(
+          bookingClient(booking.area),
+          quinn,
+          corr.M,
+          "scheduled",
+          {
+            slot: plus(timing.nominal, -10),
+          },
+        ),
+      };
+      const windows = JSON.parse(
+        B(
+          `select coalesce(json_agg(json_build_array(window_start, window_end) order by window_start), '[]'::json)::text from public.scheduling_offered_windows('${quinn.profile}', '${corr.M}', 1000);`,
+        ),
+      );
+      out.overlaps_busy = windows.some(
+        ([start, end]) =>
+          at(start) < at(timing.nominal) && at(end) > at(timing.opens),
+      );
+      out.offers_nominal_end = windows.some(
+        ([start, end]) =>
+          at(start) <= at(timing.nominal) &&
+          at(end) >= at(timing.nominal) + 30 * 60000,
+      );
+      assert.deepEqual(out, {
+        overlapping: "consultation_conflict",
+        at_nominal_end: "free",
+        request: "not_available||consultation_conflict",
+        overlaps_busy: false,
+        offers_nominal_end: true,
+      });
+      return out;
+    },
+  );
+  await check(
+    "BUSY-2 (item 11) the attorney's acceptance of a held slot that a Talk Now accepted since then overlaps is refused not_bookable with the problem consultation_conflict, and nothing is booked",
+    () => {
+      const rae = corrAttorney("Rae Correction", [corr.R]);
+      const held = corrRequest(rae, corr.R, "scheduled", {
+        slot: corrSlot(15),
+      });
+      corrAuthorize(held);
+      assert.equal(corrRow(held.id).state, "awaiting_attorney");
+      corrTalkNow(rae, corr.R);
+      const refused = corrAccept(held);
+      assert.equal(
+        `${refused.outcome}|${refused.problem}`,
+        "not_bookable|consultation_conflict",
+      );
+      assert.equal(corrRow(held.id).state, "awaiting_attorney");
+      assert.equal(
+        B(
+          `select count(*) from public.consultations where consultation_request_id = '${held.id}';`,
+        ),
+        "0",
+      );
+      return { refused: refused.outcome, problem: refused.problem };
+    },
+  );
+  await check(
+    "WIN-1 (item 16) a Talk Now accepted before the attorney's next confirmed Booking has its window closed at that Booking's start, and consultation_start refuses it (window_passed, booking_next) while its whole duration from now would overlap the Booking",
+    () => {
+      const sam = corrAttorney("Sam Correction", [corr.R]);
+      const booked = corrBooking(sam, corr.R, corrSlot(25));
+      const talk = corrTalkNow(sam, corr.R, 60);
+      const closes = B(
+        `select closes_at::text from public.consultation_timing('${talk.consultation}', clock_timestamp());`,
+      );
+      assert.equal(at(closes), at(booked.slot));
+      const started = asCorrAttorney(
+        sam,
+        `select outcome || '|' || coalesce(problem, '') from public.consultation_start('${talk.consultation}');`,
+      );
+      assert.equal(started, "window_passed|booking_next");
+      assert.equal(consultationOf(talk.consultation).state, "ready");
+      corr.win = { sam, booked, talk };
+      return { started };
+    },
+  );
+  await check(
+    "CAN-1 (item 15) once a scheduled Consultation's booked start has passed (and before its end) neither participant can cancel it: start_passed, nothing changed (still scheduled or ready, the Booking confirmed); the instant (Talk Now) path is unchanged: its client cancels the ready Talk Now",
+    () => {
+      const { sam, booked, talk } = corr.win;
+      corrPlant(
+        `update public.bookings set starts_at = clock_timestamp() - interval '5 minutes', ends_at = clock_timestamp() + interval '25 minutes' where consultation_id = '${booked.consultation}';`,
+      );
+      const cancel = (asWho, consultation) =>
+        asWho(
+          `select outcome from public.consultation_cancel('${consultation}');`,
+        );
+      const before = consultationOf(booked.consultation).state;
+      const out = {
+        client: cancel(
+          (q) => asCorrClient(booked.client, q),
+          booked.consultation,
+        ),
+        attorney: cancel((q) => asCorrAttorney(sam, q), booked.consultation),
+      };
+      out.state_unchanged =
+        consultationOf(booked.consultation).state === before;
+      out.booking = B(
+        `select status from public.bookings where consultation_id = '${booked.consultation}';`,
+      );
+      out.instant = cancel(
+        (q) => asCorrClient(talk.client, q),
+        talk.consultation,
+      );
+      assert.deepEqual(out, {
+        client: "start_passed",
+        attorney: "start_passed",
+        state_unchanged: true,
+        booking: "confirmed",
+        instant: "cancelled",
+      });
+      return out;
+    },
+  );
+  await check(
+    "END-1 (items 14 and 24) the attorney's End before the nominal end answers early and changes nothing, and consultation_end_early records it (completed, early_by_agreement); with the Room closing at the booked end (consultation_overrun_seconds 0), at the nominal end consultation_end_early answers not_early and consultation_end records the normal completion",
+    () => {
+      const tom = corrAttorney("Tom Correction", [corr.R]);
+      const end = (c) =>
+        asCorrAttorney(
+          tom,
+          `select outcome || '|' || coalesce(problem, '') from public.consultation_end('${c}');`,
+        );
+      const early = (c) =>
+        asCorrAttorney(
+          tom,
+          `select outcome || '|' || coalesce(problem, '') from public.consultation_end_early('${c}');`,
+        );
+      const first = corrTalkNow(tom, corr.R);
+      corrPlant(
+        `update public.consultations set state = 'live', started_at = clock_timestamp() where id = '${first.consultation}';`,
+      );
+      const out = { before_end: end(first.consultation) };
+      out.unchanged = consultationOf(first.consultation);
+      out.end_early = early(first.consultation);
+      out.early_row = consultationOf(first.consultation).outcome_code;
+      const second = corrTalkNow(tom, corr.R);
+      corrPlant(
+        `update public.consultations set state = 'live', created_at = clock_timestamp() - interval '31 minutes', started_at = clock_timestamp() - interval '30 minutes 1 second' where id = '${second.consultation}';`,
+      );
+      out.window_closed = B(
+        `select (closes_at <= clock_timestamp())::text from public.consultation_timing('${second.consultation}', clock_timestamp());`,
+      );
+      out.not_early = early(second.consultation);
+      out.at_nominal_end = end(second.consultation);
+      out.normal_row = consultationOf(second.consultation).outcome_code;
+      assert.equal(out.unchanged.state, "live");
+      assert.equal(out.unchanged.ended_at, null);
+      delete out.unchanged;
+      assert.deepEqual(out, {
+        before_end: "early|",
+        end_early: "completed|",
+        early_row: "early_by_agreement",
+        window_closed: "true",
+        not_early: "not_early|",
+        at_nominal_end: "completed|",
+        normal_row: "normal",
+      });
+      return out;
+    },
+  );
+}
+
+// The slot of a Request's latest Hold.
+const soonestHoldSlot = (request) =>
+  B(
+    `select slot_start_at::text from public.slot_holds where consultation_request_id = '${request}' order by created_at desc limit 1;`,
+  );
+
 async function main() {
   try {
     startCluster();
@@ -3077,6 +4082,7 @@ async function main() {
     await notifyChecks();
     await matchChecks();
     await zoneChecks();
+    await correctionChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;

@@ -575,13 +575,61 @@ const SCHEDULING: ParameterSchema = {
       86400,
       "seconds",
     ),
-    optionalWhole(
-      "consultation_overrun_seconds",
-      "A consultation may run over by",
-      0,
-      86400,
-      "seconds",
-    ),
+    // DEV-001 release 6 staging fixes (owner decision of 2026-12-07): a
+    // room-closing grace, not time a consultation may run over (0 is
+    // accepted: the room closes at the booked end).
+    {
+      ...optionalWhole(
+        "consultation_overrun_seconds",
+        "Room stays open after the booked end",
+        0,
+        86400,
+        "seconds",
+      ),
+      hint: "How long the consultation room stays open after the booked end before it closes. It is a closing grace, not extra consultation time, and it is not counted as busy time. 0 closes the room at the booked end.",
+    },
+    // DEV-001 release 6 staging fixes (the UI/UX reconciliation corrections;
+    // each optional: unset keeps today's behaviour).
+    {
+      ...optionalWhole(
+        "scheduled_payment_reservation_seconds",
+        "Time a client has to complete payment for a scheduled request",
+        1,
+        2592000,
+        "seconds",
+      ),
+      hint: "The unpaid scheduled request and its held time are kept this long while the client completes payment; the attorney's response window starts once the payment is checked. Unset: the scheduled response window.",
+    },
+    {
+      ...optionalWhole(
+        "instant_payment_reservation_seconds",
+        "Time a client has to complete payment for a Talk Now request",
+        1,
+        2592000,
+        "seconds",
+      ),
+      hint: "The unpaid Talk Now request is kept this long while the client completes payment. Unset: the instant response window.",
+    },
+    {
+      ...optionalWhole(
+        "scheduled_minimum_response_seconds",
+        "Least time an attorney must have to answer a scheduled request",
+        1,
+        2592000,
+        "seconds",
+      ),
+      hint: "A scheduled request that would leave the attorney less than this once its payment is checked is not sent and its payment hold is released; times that cannot leave it are not offered. Unset: no minimum.",
+    },
+    {
+      ...optionalWhole(
+        "booking_horizon_days",
+        "Booking horizon",
+        1,
+        56,
+        "days",
+      ),
+      hint: "Clients can book up to the end of the attorney's local day this many days ahead. Unset: 14 days from now.",
+    },
   ],
   rules: [],
 };

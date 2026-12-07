@@ -260,6 +260,67 @@ export const HAND_CASES = Object.freeze([
     },
     false,
   ),
+  // DEV-001 release 6 staging fixes (20261220110000): the four optional
+  // keys of the reconciliation corrections, and a Room closing at the booked
+  // end (overrun 0).
+  editCase(
+    "scheduling: the Room closes at the booked end",
+    "scheduling",
+    (p) => {
+      p.consultation_overrun_seconds = 0;
+    },
+    true,
+  ),
+  editCase(
+    "scheduling: both payment reservations and a minimum response time",
+    "scheduling",
+    (p) => {
+      p.scheduled_payment_reservation_seconds = 900;
+      p.instant_payment_reservation_seconds = 300;
+      p.scheduled_minimum_response_seconds = 600;
+    },
+    true,
+  ),
+  editCase(
+    "scheduling: a zero payment reservation",
+    "scheduling",
+    (p) => {
+      p.scheduled_payment_reservation_seconds = 0;
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: a payment reservation over thirty days",
+    "scheduling",
+    (p) => {
+      p.instant_payment_reservation_seconds = 2592001;
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: a minimum response time as text",
+    "scheduling",
+    (p) => {
+      p.scheduled_minimum_response_seconds = "600";
+    },
+    false,
+  ),
+  editCase(
+    "scheduling: a 56-day booking horizon",
+    "scheduling",
+    (p) => {
+      p.booking_horizon_days = 56;
+    },
+    true,
+  ),
+  editCase(
+    "scheduling: a 57-day booking horizon",
+    "scheduling",
+    (p) => {
+      p.booking_horizon_days = 57;
+    },
+    false,
+  ),
   // Bookability.
   editCase(
     "bookability: no presence window",

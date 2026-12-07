@@ -1548,8 +1548,13 @@ const attorneyAccess = (s, options = {}) =>
   jsonAs(s.lawyer, ACCESS_SQL(s.consultation), options);
 const start = (s, options = {}) =>
   jsonAs(s.lawyer, START_SQL(s.consultation), options);
-const end = (s, options = {}) =>
-  jsonAs(s.lawyer, END_SQL(s.consultation), options);
+// DEV-001 release 6 staging fixes (20261220130000, CORRECTIONS-SPEC item
+// 14): the attorney's normal end (consultation_end) is recorded only from the
+// nominal end, so a live Talk Now is first brought to it (atNominalEnd).
+const end = (s, options = {}) => {
+  atNominalEnd(s.consultation);
+  return jsonAs(s.lawyer, END_SQL(s.consultation), options);
+};
 // The one row a participant read answers, or null when it answers none.
 function oneRowAs(account, statement, options) {
   const rows = rowsAs("authenticated", account.auth, statement, options);
@@ -1648,6 +1653,22 @@ function shiftConsultation(consultation, minutes) {
     `begin;
      set local session_replication_role = replica;
      update public.consultations set created_at = created_at - interval '${minutes} minutes', started_at = started_at - interval '${minutes} minutes' where id = '${consultation}';
+     commit;`,
+  );
+}
+
+// DEV-001 release 6 staging fixes (20261220130000, CORRECTIONS-SPEC item
+// 14): the attorney's normal end (consultation_end) is recorded only from the
+// Consultation's nominal end; before it the end is early (consultation_end
+// answers early and consultation_end_early records it). Fixture time shift
+// (owner, triggers bypassed): a live Talk Now's recorded creation and start
+// move back by its requested duration, so its nominal end is now and its
+// window (the configured overrun) still open. Anything else is left as it is.
+function atNominalEnd(consultation) {
+  sql(
+    `begin;
+     set local session_replication_role = replica;
+     update public.consultations as c set created_at = c.created_at - make_interval(mins => r.requested_duration_minutes), started_at = c.started_at - make_interval(mins => r.requested_duration_minutes) from public.consultation_requests as r where r.id = c.consultation_request_id and c.id = '${consultation}' and c.request_path = 'instant' and c.state = 'live' and c.started_at is not null and r.requested_duration_minutes is not null;
      commit;`,
   );
 }
@@ -4878,12 +4899,15 @@ async function notificationChecks() {
           [decision.consultation, "email"],
         ],
       );
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21: an
+      // attorney holds one Talk Now at a time, and the accepted one above has
+      // not started): another attorney declines this one.
       const declined = authorizedRequest({
         jurisdiction: world.J.W,
         requestPath: "instant",
-        lawyer: who,
+        lawyer: lawyer("W"),
       });
-      assert.equal(decline(who, declined.request), "declined");
+      assert.equal(decline(declined.lawyer, declined.request), "declined");
       assert.deepEqual(
         notificationsOf(
           declined.client.user,
@@ -6290,6 +6314,7 @@ async function concurrencyChecks() {
       const results = {};
       for (const key of ["W", "N"]) {
         const s = liveConsultation(key);
+        atNominalEnd(s.consultation);
         const t = await attorneySession(`end-${key}`, s.lawyer);
         const ended = await t.ok(END_SQL(s.consultation));
         assert.equal(JSON.parse(lastLine(ended)).outcome, "completed");
@@ -6859,6 +6884,7 @@ async function concurrencyChecks() {
           uploadDocument(s.client, s.consultation, clientOptions),
         );
         const begun = beginReplacement(s.client, v1, clientOptions);
+        atNominalEnd(s.consultation);
         const ender = await attorneySession(`end-${key}`, s.lawyer);
         const ended = await ender.ok(
           `select outcome from public.consultation_end('${s.consultation}');`,

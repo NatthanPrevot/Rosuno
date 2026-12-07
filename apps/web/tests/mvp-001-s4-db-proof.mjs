@@ -2214,6 +2214,9 @@ async function bookabilityChecks() {
         "instant_intent:true:intent_on",
         "presence:true:presence_observed",
         "consultation:true:not_in_consultation",
+        // DEV-001 release 6 staging fixes (20261220110000, CORRECTIONS-SPEC
+        // item 21): and not engaged in another Talk Now.
+        "talk_now:true:talk_now_free",
       ]);
       assert.equal(ok.row.presence_observed, true);
       assert.equal(ok.row.instant_intent_observed, true);

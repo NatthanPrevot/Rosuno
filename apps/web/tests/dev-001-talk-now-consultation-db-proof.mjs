@@ -1325,30 +1325,33 @@ async function behaviourChecks() {
         who: world.ann,
       });
       assert.deepEqual(readFor(scheduled.client), []);
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21: an
+      // attorney holds one Talk Now at a time): each Talk Now here names its
+      // own attorney.
       const awaiting = authorizedRequest({
         key: "S",
         requestPath: "instant",
-        lawyer: world.ann,
+        lawyer: lawyer(null, "S"),
       });
       assert.equal(requestOf(awaiting.request).state, "awaiting_attorney");
       assert.deepEqual(readFor(awaiting.client), []);
       const declined = authorizedRequest({
         key: "S",
         requestPath: "instant",
-        lawyer: world.ann,
+        lawyer: lawyer(null, "S"),
       });
-      assert.equal(decline(world.ann, declined.request), "declined");
+      assert.equal(decline(declined.lawyer, declined.request), "declined");
       assert.deepEqual(readFor(declined.client), []);
       const withdrawn = authorizedRequest({
         key: "S",
         requestPath: "instant",
-        lawyer: world.ann,
+        lawyer: lawyer(null, "S"),
       });
       assert.equal(withdraw(withdrawn.client, withdrawn.request), "withdrawn");
       assert.deepEqual(readFor(withdrawn.client), []);
       const s = acceptedConsultation({
         requestPath: "instant",
-        who: world.ann,
+        who: lawyer(null, "S"),
       });
       const original = consultationOf(s.request).state;
       const answered = {};
@@ -1385,18 +1388,29 @@ async function behaviourChecks() {
   await check(
     "DATA-3 with several accepted Talk Now Requests the client's newest one whose Consultation has not ended is answered (at most one row): when the newest Consultation ends, the older open one is answered; a client cancellation through the real path ends it too; another client's Requests never appear",
     () => {
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC items 4 and 21):
+      // the real paths now refuse a second open Talk Now for one client
+      // (talk_now_open) and for one attorney (talk_now_busy), so each Talk Now
+      // names its own attorney and the older one is planted closed while the
+      // newer is made, then planted open again (owner fixture, triggers
+      // bypassed), as rows recorded before the rule may stand.
       const older = acceptedConsultation({
         requestPath: "instant",
-        who: world.ann,
+        who: lawyer(null, "S"),
       });
+      const olderState = consultationOf(older.request).state;
+      plantState(older.consultation, "completed");
       const newer = acceptedConsultation({
         requestPath: "instant",
-        who: world.ann,
+        who: lawyer(null, "S"),
         client: older.client,
       });
+      planted(
+        `update public.consultations set state = ${lit(olderState)}, ended_at = null where id = '${older.consultation}';`,
+      );
       const other = acceptedConsultation({
         requestPath: "instant",
-        who: world.ann,
+        who: lawyer(null, "S"),
       });
       assert.deepEqual(readFor(older.client), [answerOf(newer)]);
       assert.deepEqual(readFor(other.client), [answerOf(other)]);

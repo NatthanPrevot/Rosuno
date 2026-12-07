@@ -1301,11 +1301,16 @@ async function e1Checks() {
       const c1b = withIntake(c1);
       const s = world.e1;
       s.client = c1;
-      const created = makeRequest({ key: "S", client: c1 });
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC items 3 and 21):
+      // a client keeps one unpaid Request at a time (jurisdiction S
+      // authorizes before the decision, so the created one is made last) and
+      // an attorney one Talk Now at a time (the instant one goes to an
+      // attorney of its own, so Ann stays free for the later checks).
       const awaitingInstant = authorizedRequest({
         key: "S",
         requestPath: "instant",
         client: c1,
+        lawyer: lawyer("Talk Now Synthetic E1", "S"),
       });
       const accepted = acceptedConsultation({
         key: "S",
@@ -1323,6 +1328,7 @@ async function e1Checks() {
       });
       const expiring = makeRequest({ key: "E", client: c1 });
       const due = makeRequest({ key: "E", client: c1b });
+      const created = makeRequest({ key: "S", client: c1 });
       // Planted (triggers bypassed): a Request recorded without a duration,
       // as before S6, so client_request's snapshot fallback is examined.
       planted(
@@ -2041,8 +2047,19 @@ async function e4Checks() {
   await check(
     "E4-1 staff_payment_dispute_events answers a global finance holder at aal2 exactly one payment's provider dispute items (dispute_opened, dispute_updated, dispute_closed), oldest first, with exactly its eight columns, each equal to staff_finance_exceptions' row for the same item (a resolved one with its resolution); another payment's disputes, the payment's other financial items, items of the operations and compliance families attached to it and a dispute type about another canonical record are not answered; an unknown or missing payment answers nothing",
     () => {
-      const p1 = capturedPayment({ key: "A", requestPath: "instant" });
-      const p2 = capturedPayment({ key: "A", requestPath: "instant" });
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21: one Talk
+      // Now at a time per attorney): each payment's Talk Now has an attorney
+      // of its own.
+      const p1 = capturedPayment({
+        key: "A",
+        requestPath: "instant",
+        lawyer: lawyer("Talk Now Synthetic E4 one", "A"),
+      });
+      const p2 = capturedPayment({
+        key: "A",
+        requestPath: "instant",
+        lawyer: lawyer("Talk Now Synthetic E4 two", "A"),
+      });
       const opened = providerEvent(
         "charge.dispute.created",
         obs("dispute_opened", {

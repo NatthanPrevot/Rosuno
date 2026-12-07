@@ -684,8 +684,11 @@ function nextSlot() {
 const asClient = (client, statement) =>
   as("authenticated", client.auth, statement);
 
-// A real Request created through request_create by a new client.
-function newRequest(key, requestPath = "instant") {
+// A real Request created through request_create by a new client (DEV-001
+// release 6 staging fixes, the owner's decision on CORRECTIONS-SPEC item 21:
+// scheduled by default, since an attorney holds one Talk Now at a time and
+// these Requests all name the same attorney).
+function newRequest(key, requestPath = "scheduled") {
   const client = newClient();
   const jurisdiction = world.J[key];
   const referral = ownerReferral({ client, jurisdiction, requestPath });

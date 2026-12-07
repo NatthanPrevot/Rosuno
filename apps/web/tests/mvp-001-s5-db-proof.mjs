@@ -2091,7 +2091,15 @@ async function referralChecks() {
         context: "practice_area",
         context_id: world.PA.one,
         eligible: "eligible",
-        factors: ["eligibility", "instant_intent", "presence", "consultation"],
+        // DEV-001 release 6 staging fixes (20261220110000, CORRECTIONS-SPEC
+        // item 21): and the talk_now factor (not engaged in another Talk Now).
+        factors: [
+          "eligibility",
+          "instant_intent",
+          "presence",
+          "consultation",
+          "talk_now",
+        ],
       });
       const presented = jsonOf(
         `select json_agg(json_build_object('attorney', attorney_id, 'actor', narrowing_actor, 'client', client_filter_context) order by display_position)::text from public.referral_presentations where referral_id = '${made.referral}';`,
