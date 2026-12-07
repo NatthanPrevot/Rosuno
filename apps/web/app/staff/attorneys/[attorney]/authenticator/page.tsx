@@ -219,10 +219,14 @@ export default async function AuthenticatorResetPage({
     now,
   );
   const challenge = facts.emailChallenge;
+  // DEV-001 release 6 staging fixes (D5): an attorney who has not named
+  // their profile yet is shown by their account email, as the account strip
+  // does, never as "No name recorded".
+  const attorneyName = facts.displayName ?? facts.accountEmail;
   return (
     <RecordPanel
       titleId="staff-configuration-title"
-      title={`Reset the authenticator of ${facts.displayName ?? "this attorney"}`}
+      title={`Reset the authenticator of ${attorneyName ?? "this attorney"}`}
       sub={
         <>
           Lost-authenticator recovery · <LocalZoneLabel prefix="times in" />
@@ -249,7 +253,7 @@ export default async function AuthenticatorResetPage({
       <Block title="Sign-in security">
         <KeyValues
           items={[
-            ["Attorney", facts.displayName ?? "No name recorded"],
+            ["Attorney", attorneyName ?? "No name recorded"],
             [
               "Account",
               facts.accountState === "active" ? "Active" : "Not active",

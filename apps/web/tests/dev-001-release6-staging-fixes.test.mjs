@@ -39,6 +39,8 @@
 //   longer exists; the account read reports that as signed out, so the
 //   security page sends the user to sign in (and back there, where the
 //   recovery step is shown) instead of "Sign-in security unavailable".
+// - D5: the staff authenticator-reset page names an attorney without a
+//   profile name by their account email (as the account strip does).
 
 import { AuthApiError, AuthSessionMissingError } from "@supabase/supabase-js";
 import assert from "node:assert/strict";
@@ -845,4 +847,25 @@ test("D4. a token whose session the provider no longer has is signed out, never 
   const session = { currentSubject: async () => subject };
   assert.equal(await confirmedAccountOf(session, ended), SIGN_IN_REQUIRED);
   assert.equal(await confirmedAccountOf(session, failing), UNAVAILABLE);
+});
+
+// --- D5 ----------------------------------------------------------------------
+
+test("D5. the authenticator-reset page names the attorney by profile name, else account email, in its title and its Attorney row", () => {
+  const code = read("app/staff/attorneys/[attorney]/authenticator/page.tsx");
+  assert.ok(
+    code.includes(
+      "const attorneyName = facts.displayName ?? facts.accountEmail;",
+    ),
+  );
+  assert.ok(
+    code.includes(
+      "title={`Reset the authenticator of ${attorneyName ?? \"this attorney\"}`}",
+    ),
+  );
+  assert.ok(
+    code.includes('["Attorney", attorneyName ?? "No name recorded"],'),
+  );
+  assert.equal(code.includes("facts.displayName ??"), true);
+  assert.equal(code.match(/facts\.displayName/g).length, 1);
 });
