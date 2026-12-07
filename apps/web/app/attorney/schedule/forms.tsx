@@ -17,7 +17,7 @@
 //   which every form below sends; choosing another zone once hours exist
 //   moves them there (the same local times), after a confirmation;
 // - weekly hours: one row per weekday with a switch, time chips and "+";
-//   a chip opens the inline editor (30-minute time choices, "Copy to
+//   a chip opens the inline editor (15-minute time choices, "Copy to
 //   Mon–Fri", "Remove"); the switch turned off ends that weekday's hours
 //   after a confirmation;
 // - the date editor of the selected date: "Clients can request", the
@@ -25,7 +25,7 @@
 //   (Set hours, Add extra hours, Add time off with All day and "through"),
 //   "After this change", and the date's own removals;
 // - Talk Now's on/off button in plain words.
-// Every time choice is a 30-minute step; every value is checked again by the
+// Every time choice is a 15-minute step; every value is checked again by the
 // server, and the database decides every change.
 
 import {
@@ -1216,7 +1216,7 @@ function nextSpan(spans: readonly (readonly [string, string])[]) {
   const last = spans[spans.length - 1]?.[1] ?? "08:00";
   const start = last >= "23:00" ? "23:00" : last;
   const at = TIME_STEPS.indexOf(start);
-  const end = TIME_STEPS[Math.min(at + 2, TIME_STEPS.length - 1)] ?? "24:00";
+  const end = TIME_STEPS[Math.min(at + 4, TIME_STEPS.length - 1)] ?? "24:00";
   return [start, end] as const;
 }
 

@@ -130,6 +130,9 @@ const DAY_BARS = Object.freeze({
   blackout: "w-tlb sem-off",
   hold: "w-tlb sem-hold",
   booking: "w-tlb sem-conf",
+  consultation: "w-tlb sem-live",
+  preparation: "w-tlb sem-prep",
+  recovery: "w-tlb sem-rec",
 } as const);
 
 const DAY_LABEL = new Intl.DateTimeFormat("en-US", {

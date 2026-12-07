@@ -195,6 +195,14 @@ const P4_MIGRATIONS = Object.freeze([
     sha256: "d9b1a12a62759e071462bbce22cbb29629b3331a343aaa19a54e77a8dcd8cffe",
     sequence: 138,
   },
+  {
+    key: "grid",
+    id: "MIG-P4-3",
+    what: "protected intervals, buffers and start grid",
+    file: "20261221030000_dev_001_p4_protected_intervals_buffers_grid.sql",
+    sha256: "533319656d8ca3358180e172c0d76fc69577aa6ac727d885e44e725a985624e8",
+    sequence: 139,
+  },
 ]);
 const BOOKING_DB = "rosuno_dev001_release6_staging_fixes_booking";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
@@ -4334,7 +4342,15 @@ async function retestChecks() {
 // schema "legacy" (their calls to each other rewritten to the copies), so
 // the proof compares today's answers with the replaced ones, every P4 key
 // unset.
-const LEGACY_FUNCTIONS = Object.freeze([]);
+const LEGACY_FUNCTIONS = Object.freeze([
+  // Step 3 (20261221030000).
+  "scheduling_slot_problem",
+  "decision_slot_problem",
+  "scheduling_offered_windows",
+  "booking_slot_starts",
+  "request_slot_starts",
+  "attorney_schedule_calendar",
+]);
 
 function legacySnapshot() {
   B("create schema legacy;");
@@ -4357,6 +4373,11 @@ function legacySnapshot() {
     );
   }
   B(`${copied};`);
+  // The copies are read by the proof only (this disposable database), as the
+  // API roles read the originals.
+  B(
+    "grant usage on schema legacy to authenticated; grant execute on all functions in schema legacy to authenticated;",
+  );
 }
 
 // The scheduling model's policy as read (one jurisdiction, now).
@@ -4921,6 +4942,380 @@ async function p4SettingsChecks() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// P4 step 3 (20261221030000): protected intervals, buffers and the grid.
+// ---------------------------------------------------------------------------
+
+// Epoch milliseconds of a list of [start, end] pairs as JSON text.
+const pairsOf = (text) =>
+  JSON.parse(text ?? "[]").map(([a, b]) => [Date.parse(a), Date.parse(b)]);
+
+// Two answers that differ only by the microseconds between two readings of
+// the clock (a window starting at now plus the notice).
+function assertSamePairs(legacy, current, label) {
+  assert.equal(current.length, legacy.length, `${label}: count`);
+  legacy.forEach(([a, b], index) => {
+    const [c, d] = current[index];
+    assert.ok(Math.abs(a - c) < 2000 && Math.abs(b - d) < 2000, `${label} #${index}`);
+  });
+}
+
+const startsOf = (schema, attorney, jurisdiction, minutes) =>
+  pairsOf(
+    B(
+      `select coalesce(json_agg(json_build_array(s.slot_start, s.slot_end) order by s.slot_start), '[]')::text from ${schema}.booking_slot_starts('${attorney}', '${jurisdiction}', ${minutes}, '-infinity', 'infinity', 1000) as s;`,
+    ),
+  );
+
+const windowsOf = (schema, attorney, jurisdiction) =>
+  pairsOf(
+    B(
+      `select coalesce(json_agg(json_build_array(w.window_start, w.window_end) order by w.window_start), '[]')::text from ${schema}.scheduling_offered_windows('${attorney}', '${jurisdiction}', 1000) as w;`,
+    ),
+  );
+
+const slotProblem = (schema, attorney, start, minutes, jurisdiction) =>
+  B(
+    `select coalesce(${schema}.scheduling_slot_problem('${attorney}', ${lit(start)}::timestamptz, ${lit(start)}::timestamptz + interval '${minutes} minutes', '${jurisdiction}'), 'ok');`,
+  );
+
+const protectedOf = (attorney) =>
+  JSON.parse(
+    B(
+      `select coalesce(json_agg(json_build_object('kind', i.kind, 'starts_at', i.starts_at, 'ends_at', i.ends_at, 'from', i.protected_from, 'to', i.protected_to, 'source', i.source_id) order by i.protected_from), '[]')::text from public.scheduling_protected_intervals('${attorney}', now() - interval '1 day', now() + interval '60 days', null) as i;`,
+    ),
+  );
+
+// A start at least the given minutes from now, on a whole minute, at least
+// two hours from a UTC midnight (the synthetic attorneys' hours are one
+// window per UTC day, and a buffered slot is contained in one window).
+const dayInSlot = (minutes) => {
+  const at = Date.parse(corrSlot(minutes));
+  const day = Math.floor(at / 86400000) * 86400000;
+  const minute = (at - day) / 60000;
+  return new Date(
+    minute < 120
+      ? day + 120 * 60000
+      : minute >= 1320
+        ? day + 86400000 + 120 * 60000
+        : at,
+  ).toISOString();
+};
+
+// A start at least the given minutes from now, on a whole quarter hour.
+const quarterSlot = (minutes) =>
+  new Date(
+    Math.ceil((Date.now() + minutes * 60000) / 900000) * 900000,
+  ).toISOString();
+
+async function p4GridChecks() {
+  await check(
+    "GRID-P4-1 with no buffer and no grid configured, every slot answer, held-slot answer, offered window, start list and the Review's starts equal the pre-P4 definitions; the calendar adds only the Talk Now consultation entry",
+    () => {
+      // The overrun is set so that a Talk Now has a window (it is never busy
+      // time); no P4 key is set.
+      const j = corrJurisdiction("SYN_P4_LEGACY", {
+        consultation_overrun_seconds: CORR_GRACE,
+      });
+      const attorney = corrAttorney("Synthetic P4 Legacy", [j]);
+      const booked = corrBooking(attorney, j, corrSlot(150));
+      const held = corrRequest(attorney, j, "scheduled", {
+        slot: corrSlot(330),
+      });
+      const blackout = corrSlot(500);
+      B(
+        `insert into public.blackouts (attorney_id, starts_at, ends_at, reason_code) values ('${attorney.profile}', ${lit(blackout)}, ${lit(plus(blackout, 45))}, 'synthetic');`,
+      );
+      let compared = 0;
+      for (let minute = 13; minute < 720; minute += 7) {
+        const start = corrSlot(minute);
+        for (const length of [30, 60]) {
+          assert.equal(
+            slotProblem("public", attorney.profile, start, length, j),
+            slotProblem("legacy", attorney.profile, start, length, j),
+            `${start} ${length}`,
+          );
+          compared += 1;
+        }
+      }
+      const hold = `(select h from public.slot_holds as h where h.consultation_request_id = '${held.id}')`;
+      assert.equal(
+        B(
+          `select coalesce(public.decision_slot_problem(${hold}, '${j}'), 'ok') || '|' || coalesce(legacy.decision_slot_problem(${hold}, '${j}'), 'ok');`,
+        ),
+        "ok|ok",
+      );
+      assertSamePairs(
+        windowsOf("legacy", attorney.profile, j),
+        windowsOf("public", attorney.profile, j),
+        "windows",
+      );
+      for (const length of [30, 60]) {
+        const legacy = startsOf("legacy", attorney.profile, j, length);
+        assert.ok(legacy.length > 100, `starts ${length}`);
+        assertSamePairs(
+          legacy,
+          startsOf("public", attorney.profile, j, length),
+          `starts ${length}`,
+        );
+      }
+      const client = bookingClient(booking.area);
+      const referral = corrReferral(client, attorney, j, "scheduled");
+      const review = (schema) =>
+        pairsOf(
+          asCorrClient(
+            client,
+            `select coalesce(json_agg(json_build_array(s.slot_start, s.slot_end) order by s.slot_start), '[]')::text from ${schema}.request_slot_starts(${lit(referral)}, 'synthetic_video', 30) as s;`,
+          ),
+        );
+      const legacyReview = review("legacy");
+      assert.equal(legacyReview.length, 20);
+      assertSamePairs(legacyReview, review("public"), "review");
+      // A Talk Now accepted now (its window is open while the calendar is read).
+      const talk = corrTalkNow(attorney, j);
+      const calendar = (schema) =>
+        JSON.parse(
+          asCorrAttorney(
+            attorney,
+            `select coalesce(json_agg(json_build_array(c.entry_kind, c.entry_id, c.starts_at, c.ends_at, c.entry_state) order by c.starts_at, c.entry_kind, c.entry_id), '[]')::text from ${schema}.attorney_schedule_calendar(current_date, 7) as c;`,
+          ),
+        );
+      const legacyCalendar = calendar("legacy");
+      const currentCalendar = calendar("public");
+      assert.deepEqual(
+        currentCalendar.filter(([kind]) => kind !== "consultation"),
+        legacyCalendar,
+      );
+      assert.deepEqual(
+        currentCalendar
+          .filter(([kind]) => kind !== "window" && kind !== "blackout")
+          .map(([kind, id]) => `${kind}:${id}`)
+          .sort(),
+        [
+          `booking:${B(`select id from public.bookings where consultation_id = '${booked.consultation}';`)}`,
+          `consultation:${talk.consultation}`,
+          `hold:${B(`select id from public.slot_holds where consultation_request_id = '${held.id}';`)}`,
+        ].sort(),
+      );
+      // Every protected interval is its bare interval; no recovery row.
+      for (const row of protectedOf(attorney.profile)) {
+        assert.equal(row.from, row.starts_at, row.kind);
+        assert.equal(row.to, row.ends_at, row.kind);
+        assert.notEqual(row.kind, "recovery");
+      }
+      corr.legacyAttorney = attorney;
+      return { slotAnswersCompared: compared, reviewStarts: legacyReview.length };
+    },
+  );
+  await check(
+    "GRID-P4-2 preparation and recovery protect each commitment with its own jurisdiction's buffers: a slot whose buffered time meets a Booking, a Hold or a Talk Now is refused, touching is allowed, every listed start passes the slot check, and a Blackout over a held slot's preparation now refuses the acceptance",
+    () => {
+      const j = corrJurisdiction("SYN_P4_BUFFER", {
+        preparation_buffer_seconds: 300,
+        recovery_buffer_seconds: 600,
+      });
+      const attorney = corrAttorney("Synthetic P4 Buffers", [j]);
+      const slot = dayInSlot(240);
+      const booked = corrBooking(attorney, j, slot);
+      const bookingId = B(
+        `select id from public.bookings where consultation_id = '${booked.consultation}';`,
+      );
+      const row = protectedOf(attorney.profile).find(
+        (r) => r.source === bookingId,
+      );
+      assert.equal(Date.parse(row.from), Date.parse(slot) - 300000);
+      assert.equal(Date.parse(row.to), Date.parse(plus(slot, 30)) + 600000);
+      // Before: the candidate's own recovery (600 s) and the Booking's
+      // preparation (300 s) keep 15.5 minutes clear.
+      assert.equal(
+        slotProblem("public", attorney.profile, plus(slot, -45), 30, j),
+        "ok",
+      );
+      assert.equal(
+        slotProblem("public", attorney.profile, plus(slot, -44), 30, j),
+        "booking_conflict",
+      );
+      assert.equal(
+        slotProblem("legacy", attorney.profile, plus(slot, -44), 30, j),
+        "ok",
+      );
+      // After: the Booking's recovery (600 s) and the candidate's
+      // preparation (300 s).
+      assert.equal(
+        slotProblem("public", attorney.profile, plus(slot, 45), 30, j),
+        "ok",
+      );
+      assert.equal(
+        slotProblem("public", attorney.profile, plus(slot, 44), 30, j),
+        "booking_conflict",
+      );
+      // Every listed start passes the slot check, and none meets the
+      // Booking's protected time with its own buffers.
+      const starts = startsOf("public", attorney.profile, j, 30);
+      assert.ok(starts.length > 50);
+      for (const [start] of starts.slice(0, 120)) {
+        assert.equal(
+          slotProblem(
+            "public",
+            attorney.profile,
+            new Date(start).toISOString(),
+            30,
+            j,
+          ),
+          "ok",
+          new Date(start).toISOString(),
+        );
+        assert.ok(
+          start + 30 * 60000 + 600000 <= Date.parse(row.from) ||
+            start - 300000 >= Date.parse(row.to),
+        );
+      }
+      // A Talk Now's recovery is protected too.
+      const talkJurisdiction = corrJurisdiction("SYN_P4_TALK_BUFFER", {
+        preparation_buffer_seconds: 300,
+        recovery_buffer_seconds: 600,
+        consultation_overrun_seconds: 300,
+      });
+      const talkAttorney = corrAttorney("Synthetic P4 Talk Buffer", [
+        talkJurisdiction,
+      ]);
+      const talk = corrTalkNow(talkAttorney, talkJurisdiction);
+      const consultation = protectedOf(talkAttorney.profile).find(
+        (r) => r.kind === "consultation",
+      );
+      assert.equal(consultation.source, talk.consultation);
+      assert.equal(
+        Date.parse(consultation.to),
+        Date.parse(consultation.ends_at) + 600000,
+      );
+      // The held slot: a Blackout over its preparation only.
+      const heldSlot = dayInSlot(600);
+      const held = corrRequest(attorney, j, "scheduled", { slot: heldSlot });
+      B(
+        `insert into public.blackouts (attorney_id, starts_at, ends_at, reason_code) values ('${attorney.profile}', ${lit(plus(heldSlot, -4))}, ${lit(heldSlot)}, 'synthetic');`,
+      );
+      const hold = `(select h from public.slot_holds as h where h.consultation_request_id = '${held.id}')`;
+      assert.equal(
+        B(
+          `select coalesce(public.decision_slot_problem(${hold}, '${j}'), 'ok') || '|' || coalesce(legacy.decision_slot_problem(${hold}, '${j}'), 'ok');`,
+        ),
+        "blackout|ok",
+      );
+      // The attorney's calendar shows the preparation and the recovery.
+      const entries = JSON.parse(
+        asCorrAttorney(
+          attorney,
+          `select coalesce(json_agg(json_build_array(c.entry_kind, c.entry_id, c.starts_at, c.ends_at) order by c.starts_at), '[]')::text from public.attorney_schedule_calendar(current_date, 7) as c where c.entry_id = '${bookingId}';`,
+        ),
+      ).map(([kind, , a, b]) => [kind, Date.parse(a), Date.parse(b)]);
+      assert.deepEqual(entries, [
+        ["preparation", Date.parse(slot) - 300000, Date.parse(slot)],
+        ["booking", Date.parse(slot), Date.parse(plus(slot, 30))],
+        [
+          "recovery",
+          Date.parse(plus(slot, 30)),
+          Date.parse(plus(slot, 30)) + 600000,
+        ],
+      ]);
+      return { starts: starts.length };
+    },
+  );
+  await check(
+    "GRID-P4-3 the start grid: a start off the attorney's local grid is not_on_grid, the starts are every grid step on the attorney's clock (an offset zone included), the second occurrence of a repeated local time is never on the grid, and without a zone nothing is",
+    () => {
+      const j = corrJurisdiction("SYN_P4_QUARTER", { start_grid_minutes: 15 });
+      const attorney = corrAttorney("Synthetic P4 Grid", [j]);
+      const on = quarterSlot(180);
+      assert.equal(slotProblem("public", attorney.profile, on, 30, j), "ok");
+      assert.equal(
+        slotProblem("public", attorney.profile, plus(on, 7), 30, j),
+        "not_on_grid",
+      );
+      const starts = startsOf("public", attorney.profile, j, 30);
+      assert.ok(starts.length > 100);
+      assert.ok(starts.every(([start]) => start % 900000 === 0));
+      assert.ok(starts.some(([start]) => start % 1800000 !== 0));
+      // An hourly grid on a clock half an hour off UTC.
+      const hourly = corrJurisdiction("SYN_P4_HOURLY", {
+        start_grid_minutes: 60,
+      });
+      const offset = corrAttorney("Synthetic P4 Offset", [hourly]);
+      B(
+        `insert into public.attorney_time_zones (attorney_id, timezone_name, updated_at) values ('${offset.profile}', 'Asia/Kolkata', now());`,
+      );
+      const offsetStarts = startsOf("public", offset.profile, hourly, 30);
+      assert.ok(offsetStarts.length > 50);
+      assert.ok(
+        offsetStarts.every(
+          ([start]) => new Date(start).getUTCMinutes() === 30,
+        ),
+      );
+      assert.equal(
+        B(
+          `select public.scheduling_start_on_grid('2026-11-01 05:30:00+00', 30, 'America/New_York')::text || public.scheduling_start_on_grid('2026-11-01 06:30:00+00', 30, 'America/New_York')::text || public.scheduling_start_on_grid('2026-11-01 06:30:00+00', 30, null)::text || public.scheduling_start_on_grid('2026-11-01 06:31:00+00', null, null)::text;`,
+        ),
+        "truefalsefalsetrue",
+      );
+      return { starts: starts.length, offsetStarts: offsetStarts.length };
+    },
+  );
+  await check(
+    "GRID-P4-4 an attorney's own preparation applies to their commitments while the policy offers it, and a malformed P4 key fails closed (policy_unavailable; no window, start or Review start)",
+    () => {
+      const j = corrJurisdiction("SYN_P4_CHOICE", {
+        preparation_buffer_seconds: 300,
+        attorney_preparation_buffer_options_seconds: [0, 300, 600],
+      });
+      const narrow = corrJurisdiction("SYN_P4_NARROW", {
+        preparation_buffer_seconds: 300,
+        attorney_preparation_buffer_options_seconds: [0, 300],
+      });
+      const attorney = corrAttorney("Synthetic P4 Choice", [j, narrow]);
+      B(
+        `insert into public.attorney_scheduling_settings (attorney_id, preparation_buffer_seconds, updated_at) values ('${attorney.profile}', 600, now());`,
+      );
+      const slot = dayInSlot(240);
+      const booked = corrBooking(attorney, j, slot);
+      const bookingId = B(
+        `select id from public.bookings where consultation_id = '${booked.consultation}';`,
+      );
+      const row = protectedOf(attorney.profile).find(
+        (r) => r.source === bookingId,
+      );
+      assert.equal(Date.parse(row.from), Date.parse(slot) - 600000);
+      assert.equal(row.to, row.ends_at);
+      // Where the policy does not offer it, the policy value applies.
+      const narrowSlot = dayInSlot(480);
+      const narrowBooked = corrBooking(attorney, narrow, narrowSlot);
+      const narrowId = B(
+        `select id from public.bookings where consultation_id = '${narrowBooked.consultation}';`,
+      );
+      assert.equal(
+        Date.parse(
+          protectedOf(attorney.profile).find((r) => r.source === narrowId)
+            .from,
+        ),
+        Date.parse(narrowSlot) - 300000,
+      );
+      const bad = corrJurisdiction("SYN_P4_BAD_GRID", {
+        start_grid_minutes: 20,
+      });
+      const badAttorney = corrAttorney("Synthetic P4 Bad Grid", [bad]);
+      assert.equal(
+        slotProblem("public", badAttorney.profile, quarterSlot(180), 30, bad),
+        "policy_unavailable",
+      );
+      assert.equal(
+        slotProblem("legacy", badAttorney.profile, quarterSlot(180), 30, bad),
+        "ok",
+      );
+      assert.equal(windowsOf("public", badAttorney.profile, bad).length, 0);
+      assert.equal(startsOf("public", badAttorney.profile, bad, 30).length, 0);
+      return { attorneyPreparation: 600 };
+    },
+  );
+}
+
 async function main() {
   try {
     startCluster();
@@ -4942,6 +5337,7 @@ async function main() {
     await retestChecks();
     await p4KeyChecks();
     await p4SettingsChecks();
+    await p4GridChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;

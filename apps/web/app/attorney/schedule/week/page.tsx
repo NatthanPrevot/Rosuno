@@ -98,6 +98,9 @@ const ENTRY_BARS = Object.freeze({
   blackout: "w-tlb sem-off",
   hold: "w-tlb sem-hold",
   booking: "w-tlb sem-conf",
+  consultation: "w-tlb sem-live",
+  preparation: "w-tlb sem-prep",
+  recovery: "w-tlb sem-rec",
 } as const);
 
 // The grid's colour for each entry kind (the legend's own).
@@ -106,6 +109,16 @@ const GRID_COLOURS = Object.freeze({
   blackout: "w-ev sem-off",
   hold: "w-ev sem-hold",
   booking: "w-ev sem-conf",
+  consultation: "w-ev sem-live",
+  preparation: "w-ev sem-prep",
+  recovery: "w-ev sem-rec",
+} as const);
+
+// The month cell's chip for each commitment.
+const MONTH_CHIPS = Object.freeze({
+  booking: "w-mci sem-conf",
+  hold: "w-mci sem-hold",
+  consultation: "w-mci sem-live",
 } as const);
 
 const VIEWS = Object.freeze(["day", "week", "month", "agenda"] as const);
@@ -245,8 +258,8 @@ function GridPart({
   );
 }
 
-function busyLabel(kind: "booking" | "hold"): string {
-  return kind === "booking" ? "Booked" : "Held";
+function busyLabel(kind: "booking" | "hold" | "consultation"): string {
+  return kind === "booking" ? "Booked" : kind === "hold" ? "Held" : "Talk Now";
 }
 
 function MonthCell({
@@ -275,12 +288,7 @@ function MonthCell({
       <span className="w-mcn num">{Number(plan.date.slice(8, 10))}</span>
       {plan.allOff ? <span className="w-mci sem-off">Time off</span> : null}
       {shown.map((item) => (
-        <span
-          className={
-            item.kind === "booking" ? "w-mci sem-conf" : "w-mci sem-hold"
-          }
-          key={item.key}
-        >
+        <span className={MONTH_CHIPS[item.kind]} key={item.key}>
           {`${startLabelOf(item.from)} ${busyLabel(item.kind)}`}
         </span>
       ))}
@@ -541,7 +549,7 @@ export default async function AttorneyWeekPage({
                     <p className="xs subtle aw-agnone">{NO_ENTRIES}</p>
                   ) : (
                     [
-                      ...plan.busy.map((item) => ({
+                      ...[...plan.busy, ...plan.bands].map((item) => ({
                         key: item.key,
                         kind: item.kind,
                         from: item.from,
@@ -672,6 +680,7 @@ export default async function AttorneyWeekPage({
                     ) : (
                       [
                         ...plan.busy,
+                        ...plan.bands,
                         ...plan.offItems.map((item) => ({
                           ...item,
                           key: `off-${item.id}`,
@@ -716,6 +725,14 @@ export default async function AttorneyWeekPage({
           <span>
             <i className="lg sem-off" aria-hidden="true"></i>
             {ENTRY_LABELS.blackout}
+          </span>
+          <span>
+            <i className="lg sem-live" aria-hidden="true"></i>
+            {ENTRY_LABELS.consultation}
+          </span>
+          <span>
+            <i className="lg sem-prep" aria-hidden="true"></i>
+            Preparation and recovery
           </span>
           <span>
             <i className="lg w-lgopen" aria-hidden="true"></i>

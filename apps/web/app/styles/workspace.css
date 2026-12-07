@@ -726,6 +726,19 @@
 .rzw .sem-open {
   background: var(--open-bg);
 }
+/* DEV-001 release 6 staging fixes (P4): preparation and recovery bands */
+.rzw .sem-prep,
+.rzw .sem-rec {
+  background: repeating-linear-gradient(
+    90deg,
+    var(--paper),
+    var(--paper) 4px,
+    var(--off-a) 4px,
+    var(--off-a) 8px
+  );
+  box-shadow: inset 0 0 0 1px var(--line-3);
+  color: var(--muted);
+}
 .rzw .sem-one {
   background: rgba(18, 161, 80, 0.12);
   border-top: 1px dashed var(--open-line);

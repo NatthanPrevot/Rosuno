@@ -207,6 +207,12 @@ const SLOT_PROBLEMS = Object.freeze([
   // DEV-001 release 6 staging fixes (20261220120000, CORRECTIONS-SPEC item
   // 11): the attorney's running or accepted Talk Now covers the time.
   "consultation_conflict",
+  // DEV-001 release 6 staging fixes (P4; the same "no longer available"
+  // copy): the start is off the attorney's start grid, no offered response
+  // time remains for it, or the attorney is not receiving scheduled requests.
+  "not_on_grid",
+  "not_offered",
+  "not_receiving",
 ]);
 
 // DEV-001 release 6 staging fixes (20261220110000, CORRECTIONS-SPEC item

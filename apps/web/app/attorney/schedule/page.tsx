@@ -382,6 +382,19 @@ function cellClass(
     .join(" ");
 }
 
+// A commitment's chip and words in the day's "Clients can request" panel
+// (DEV-001 release 6 staging fixes, P4: also a Talk Now Consultation).
+const BUSY_CHIPS = Object.freeze({
+  booking: "w-bz bk",
+  hold: "w-bz hold",
+  consultation: "w-bz live",
+} as const);
+const BUSY_WORDS = Object.freeze({
+  booking: "Booked",
+  hold: "Held request",
+  consultation: "Talk Now consultation",
+} as const);
+
 function cellHours(plan: DayPlan): string {
   if (plan.allOff) {
     return "Time off";
@@ -1098,13 +1111,8 @@ export default async function AttorneySchedulePage({
                 {plan.busy.length === 0 ? null : (
                   <div className="w-busy">
                     {plan.busy.map((item) => (
-                      <span
-                        className={
-                          item.kind === "booking" ? "w-bz bk" : "w-bz hold"
-                        }
-                        key={item.key}
-                      >
-                        {`${item.kind === "booking" ? "Booked" : "Held request"} · ${rangeLabelOf(item.from, item.until)}`}
+                      <span className={BUSY_CHIPS[item.kind]} key={item.key}>
+                        {`${BUSY_WORDS[item.kind]} · ${rangeLabelOf(item.from, item.until)}`}
                       </span>
                     ))}
                   </div>

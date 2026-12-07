@@ -502,3 +502,80 @@ test("P4-9. notification preferences: reminders on unless turned off, read stric
     ["preference", "consultation_reminders", true],
   ]);
 });
+
+test("P4-10. the calendar reads a Talk Now consultation and the preparation and recovery bands; bands are shown, never counted as booked; 15-minute time choices; the new slot problems use the existing copy", async () => {
+  const { readCalendarEntry, ENTRY_KINDS } = await import(
+    "../src/application/attorney-schedule.ts"
+  );
+  const { dayPlanOf } = await import("../src/presentation/availability-plan.ts");
+  const { weekGridOf } = await import("../src/presentation/week-grid.ts");
+  const { ENTRY_LABELS, TIME_STEPS } = await import(
+    "../src/presentation/schedule-labels.ts"
+  );
+  const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const row = (kind, n, s, e, state) => ({
+    entry_kind: kind,
+    entry_id: id(n),
+    starts_at: s,
+    ends_at: e,
+    timezone_name: null,
+    local_date: null,
+    entry_state: state,
+    reason_code: null,
+  });
+  for (const kind of ["consultation", "preparation", "recovery"]) {
+    assert.ok(ENTRY_KINDS.includes(kind));
+    assert.equal(typeof ENTRY_LABELS[kind], "string");
+  }
+  const rows = [
+    row("preparation", 1, "2026-12-10T09:55:00Z", "2026-12-10T10:00:00Z", "buffer"),
+    row("booking", 1, "2026-12-10T10:00:00Z", "2026-12-10T10:30:00Z", "confirmed"),
+    row("recovery", 1, "2026-12-10T10:30:00Z", "2026-12-10T10:40:00Z", "buffer"),
+    row("consultation", 2, "2026-12-10T12:00:00Z", "2026-12-10T12:30:00Z", "talk_now"),
+  ];
+  const entries = rows.map(readCalendarEntry);
+  assert.ok(entries.every((entry) => entry !== null));
+  // An empty or reversed band is never read.
+  assert.equal(
+    readCalendarEntry(
+      row("recovery", 3, "2026-12-10T10:40:00Z", "2026-12-10T10:40:00Z", "buffer"),
+    ),
+    null,
+  );
+  const plan = dayPlanOf("2026-12-10", "UTC", entries, new Set());
+  assert.deepEqual(
+    plan.busy.map((b) => [b.kind, b.from, b.until]),
+    [
+      ["booking", 600, 630],
+      ["consultation", 720, 750],
+    ],
+  );
+  assert.deepEqual(
+    plan.bands.map((b) => [b.kind, b.from, b.until]),
+    [
+      ["preparation", 595, 600],
+      ["recovery", 630, 640],
+    ],
+  );
+  const grid = weekGridOf(["2026-12-10"], entries, "UTC");
+  assert.deepEqual(
+    grid[0].blocks.map((b) => b.kind).sort(),
+    ["booking", "consultation", "preparation", "recovery"],
+  );
+  // Each block's key is unique although a band shares its commitment's id.
+  assert.equal(new Set(grid[0].blocks.map((b) => b.key)).size, 4);
+  assert.equal(TIME_STEPS.length, 97);
+  assert.equal(TIME_STEPS[1], "00:15");
+  const fs = await import("node:fs");
+  const source = fs.readFileSync(
+    new URL("../src/application/consultation-request.ts", import.meta.url),
+    "utf8",
+  );
+  const list = source.slice(
+    source.indexOf("const SLOT_PROBLEMS"),
+    source.indexOf("]);", source.indexOf("const SLOT_PROBLEMS")),
+  );
+  for (const code of ["not_on_grid", "not_offered", "not_receiving"]) {
+    assert.ok(list.includes(`"${code}"`), code);
+  }
+});

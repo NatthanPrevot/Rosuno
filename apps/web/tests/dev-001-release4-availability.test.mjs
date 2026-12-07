@@ -751,7 +751,8 @@ test("R4-AV-7. the day plans follow the database's own combination: a date's ext
   assert.equal(rangeLabelOf(630, 660), "10:30–11 AM");
   assert.equal(clockLabelOf(1440), "12:00 AM");
   assert.equal(startLabelOf(810), "1:30 PM");
-  assert.equal(TIME_STEPS.length, 49);
+  assert.equal(TIME_STEPS.length, 97);
+  assert.equal(TIME_STEPS[1], "00:15");
   assert.equal(TIME_STEPS[0], "00:00");
   assert.equal(TIME_STEPS.at(-1), "24:00");
 });

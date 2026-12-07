@@ -7,7 +7,8 @@
 // DEV-001 release 4 (pass 14b; HOSTED-UX-AUDIT A1, UX plan 3.5): the words a
 // person reads ("Time off", "Talk Now"), never the platform's own terms
 // ("Blackout", "Instant mode", "server deadline"); the composed changes'
-// messages; and the 30-minute time choices of the availability tool.
+// messages; and the time choices of the availability tool (15-minute steps
+// since DEV-001 release 6 staging fixes P4).
 
 import type {
   EntryKind,
@@ -30,6 +31,11 @@ export const ENTRY_LABELS: Readonly<Record<EntryKind, string>> = Object.freeze({
   blackout: "Time off",
   hold: "Held request · not booked",
   booking: "Booked",
+  // DEV-001 release 6 staging fixes (P4): a Talk Now Consultation and the
+  // protected time before and after a commitment.
+  consultation: "Talk Now consultation",
+  preparation: "Preparation before each consultation",
+  recovery: "Recovery after each consultation",
 });
 
 export const OUTCOME_MESSAGES: Readonly<
@@ -172,11 +178,13 @@ export const OUTCOME_MESSAGES: Readonly<
   },
 });
 
-// The 30-minute steps of the availability tool's time choices, as "HH:MM"
-// (24-hour, the forms' own value) from 00:00; an end may also be "24:00".
+// The 15-minute steps of the availability tool's time choices (DEV-001
+// release 6 staging fixes, P4: every start grid is reachable; until then 30
+// minutes), as "HH:MM" (24-hour, the forms' own value) from 00:00; an end may
+// also be "24:00".
 export const TIME_STEPS: readonly string[] = Object.freeze(
-  Array.from({ length: 49 }, (_, index) => {
-    const minutes = index * 30;
+  Array.from({ length: 97 }, (_, index) => {
+    const minutes = index * 15;
     return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
   }),
 );

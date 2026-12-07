@@ -342,11 +342,17 @@ export function isLocalTime(value: unknown): value is string {
 // Read model
 // ---------------------------------------------------------------------------
 
+// DEV-001 release 6 staging fixes (P4): also a live or accepted Talk Now
+// Consultation, and the preparation before and the recovery after a
+// commitment (no client identity).
 export const ENTRY_KINDS = Object.freeze([
   "window",
   "blackout",
   "hold",
   "booking",
+  "consultation",
+  "preparation",
+  "recovery",
 ] as const);
 export type EntryKind = (typeof ENTRY_KINDS)[number];
 
