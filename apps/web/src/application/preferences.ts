@@ -6,7 +6,8 @@
 // client_set_time_zone, which records the browser's zone once when none is
 // recorded, or the zone the client chose) and the person's own notification
 // preferences (notification_preferences and notification_set_preference:
-// today only the consultation reminder email, on unless turned off), each
+// the consultation reminder email, and the attorney's email of new requests
+// and consultation reminders, each on unless turned off), each
 // read strictly as the database answers it. The database derives the caller
 // from the request's own session (no identity argument), checks every value
 // again and audits each change. A preference is a display or delivery
@@ -42,6 +43,9 @@ export type PreferenceSources = {
 
 export const PREFERENCE_CODES = Object.freeze([
   "consultation_reminders",
+  // DEV-001 release 6 staging fixes (P4 completion; addendum 6): the
+  // attorney's email switch, "New requests and consultation reminders".
+  "attorney_email",
 ] as const);
 export type PreferenceCode = (typeof PREFERENCE_CODES)[number];
 
@@ -156,6 +160,7 @@ export type NotificationPreferencesView =
   | {
       readonly status: "ready";
       readonly reminders: boolean;
+      readonly attorneyEmail: boolean;
     }
   | { readonly status: "unavailable" };
 
@@ -193,17 +198,18 @@ export async function resolveNotificationPreferences(
     return Object.freeze({
       status: "ready",
       reminders: wanted.get("consultation_reminders") === true,
+      attorneyEmail: wanted.get("attorney_email") === true,
     });
   } catch {
     return PREFERENCES_UNAVAILABLE;
   }
 }
 
-// Turns the consultation reminder email on or off ("enabled": "on" or
-// "off", exactly once).
-export async function setReminderPreference(
+// One preference turned on or off ("enabled": "on" or "off", exactly once).
+async function setPreference(
   sources: PreferenceSources,
   formData: unknown,
+  code: PreferenceCode,
 ): Promise<PreferenceActionState> {
   try {
     const value = onlyText(formData, "enabled");
@@ -215,14 +221,27 @@ export async function setReminderPreference(
       return UNAVAILABLE;
     }
     return stateOf(
-      await attempt(() =>
-        port.setNotificationPreference(
-          "consultation_reminders",
-          value === "on",
-        ),
-      ),
+      await attempt(() => port.setNotificationPreference(code, value === "on")),
     );
   } catch {
     return UNAVAILABLE;
   }
+}
+
+// Turns the consultation reminder email on or off (the client's Reminders).
+export async function setReminderPreference(
+  sources: PreferenceSources,
+  formData: unknown,
+): Promise<PreferenceActionState> {
+  return setPreference(sources, formData, "consultation_reminders");
+}
+
+// DEV-001 release 6 staging fixes (P4 completion): the attorney's email
+// switch ("New requests and consultation reminders"). Payments, acceptances,
+// cancellations and every other essential notification are always sent.
+export async function setAttorneyEmailPreference(
+  sources: PreferenceSources,
+  formData: unknown,
+): Promise<PreferenceActionState> {
+  return setPreference(sources, formData, "attorney_email");
 }

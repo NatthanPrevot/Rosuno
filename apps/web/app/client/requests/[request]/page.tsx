@@ -65,6 +65,7 @@ import {
   resolveRequestDecision,
   resolveRequestResponsePreview,
   resolveCounterpartZone,
+  resolveNotSentReason,
 } from "../../../../src/application/consultation-request.ts";
 import {
   getShellView,
@@ -112,6 +113,7 @@ import {
   modalityText,
   NOT_SENT_LABEL,
   NOT_SENT_PAID_NOTE,
+  NOT_SENT_TIME_GONE_NOTE,
   NOT_SENT_UNPAID_NOTE,
   moneyText,
   REQUEST_PATH_LABELS,
@@ -405,6 +407,17 @@ export default async function RequestPage({
     record.slotStart === null
       ? null
       : await resolveCounterpartZone(REQUEST_SOURCES, { requestId: record.id });
+  // DEV-001 release 6 staging fixes (P4 completion, 4.5): a paid Request not
+  // sent because its time is no longer available says so (SPEC:263).
+  const notSentReason =
+    notSent && authorized
+      ? await resolveNotSentReason(REQUEST_SOURCES, record.id)
+      : null;
+  const notSentNote = !authorized
+    ? NOT_SENT_UNPAID_NOTE
+    : notSentReason === "not_offered" || notSentReason === "no_length_fits"
+      ? NOT_SENT_TIME_GONE_NOTE
+      : NOT_SENT_PAID_NOTE;
   const paymentPhase =
     (paymentFirst &&
       (view.displayState === "created" || view.displayState === "slot_held")) ||
@@ -529,7 +542,7 @@ export default async function RequestPage({
         )}
       </h1>
       {notSent ? (
-        <Text>{authorized ? NOT_SENT_PAID_NOTE : NOT_SENT_UNPAID_NOTE}</Text>
+        <Text>{notSentNote}</Text>
       ) : view.displayState === "expired" ? (
         <Text>{EXPIRED_NOTE}</Text>
       ) : null}

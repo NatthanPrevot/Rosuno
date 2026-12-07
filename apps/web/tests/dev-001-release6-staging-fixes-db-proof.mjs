@@ -237,6 +237,14 @@ const P4_MIGRATIONS = Object.freeze([
     sha256: "61078fae660d2d740f8ab829f9d978c271eebe43a056da368081a87fd416df63",
     sequence: 143,
   },
+  {
+    key: "completion",
+    id: "MIG-P4-8",
+    what: "the P4 completion (calendar, confirmation lock and deadline, email switch, not-sent reason)",
+    file: "20261221080000_dev_001_p4_completion.sql",
+    sha256: "d3849f3b4c117262f7b3dfcc3eb2b8955b68f4d997d51de7cf812db486e7fdda",
+    sequence: 144,
+  },
 ]);
 const BOOKING_DB = "rosuno_dev001_release6_staging_fixes_booking";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
@@ -1098,6 +1106,30 @@ const BOOKING_FEE = Object.freeze({
   other_required_fee: COMPONENT(100),
 });
 
+// P4 completion (fixture robustness): the synthetic attorneys' availability
+// zone, a whole-hour offset from UTC chosen when the proof starts so that
+// local midnight, where one day's availability window ends and the next
+// begins, falls about twelve hours from now. A Talk Now Request (now to now
+// plus its length) or a slot starting near now is then inside one window
+// whatever the hour the proof runs (with 'UTC' such fixtures crossed
+// midnight shortly before 24:00 UTC and were refused as
+// outside_availability), and slots on UTC whole and half hours never
+// straddle a window's end. Every assertion is unchanged.
+// (Etc/GMT names invert the sign: Etc/GMT-5 is five hours ahead of UTC.)
+const AVAILABILITY_ZONE = (() => {
+  const offset = 12 - new Date().getUTCHours();
+  return offset === 0
+    ? "UTC"
+    : offset > 0
+      ? `Etc/GMT-${offset}`
+      : `Etc/GMT+${-offset}`;
+})();
+// Its offset from UTC in milliseconds (Etc/GMT-5 is five hours ahead).
+const AVAILABILITY_OFFSET_MS =
+  AVAILABILITY_ZONE === "UTC"
+    ? 0
+    : -Number(AVAILABILITY_ZONE.slice("Etc/GMT".length)) * 3600000;
+
 function seedBooking() {
   booking.staff = bookingAccount();
   B("select public.record_deployment_environment('development', null);");
@@ -1141,7 +1173,8 @@ function seedBooking() {
       bookingPolicy(type, id, {}, mode);
     }
   }
-  // One live attorney, licensed in both, available all day every day (UTC),
+  // One live attorney, licensed in both, available all day every day
+  // (AVAILABILITY_ZONE),
   // with Talk Now on and one 30-minute video offer.
   const account = bookingAccount();
   const profile = uid();
@@ -1164,7 +1197,7 @@ function seedBooking() {
   for (let weekday = 1; weekday <= 7; weekday += 1) {
     B(
       `insert into public.availability_rules (attorney_id, rule_kind, timezone_name, weekday, local_start_time, local_end_time, effective_from, active)
-       values ('${profile}', 'recurring', 'UTC', ${weekday}, '00:00', '24:00', current_date - 7, true);`,
+       values ('${profile}', 'recurring', ${lit(AVAILABILITY_ZONE)}, ${weekday}, '00:00', '24:00', current_date - 7, true);`,
     );
   }
   const session = uid();
@@ -3290,8 +3323,9 @@ function corrJurisdiction(
 }
 
 // A live attorney as the booking world's (licensed in the jurisdictions
-// given, available all day every day in UTC, Talk Now on, 30- and 60-minute
-// video offers, approved for the booking world's practice area).
+// given, available all day every day in AVAILABILITY_ZONE, Talk Now on, 30-
+// and 60-minute video offers, approved for the booking world's practice
+// area).
 function corrAttorney(name, jurisdictions) {
   const account = bookingAccount();
   const profile = uid();
@@ -3314,7 +3348,7 @@ function corrAttorney(name, jurisdictions) {
   for (let weekday = 1; weekday <= 7; weekday += 1) {
     B(
       `insert into public.availability_rules (attorney_id, rule_kind, timezone_name, weekday, local_start_time, local_end_time, effective_from, active)
-       values ('${profile}', 'recurring', 'UTC', ${weekday}, '00:00', '24:00', current_date - 7, true);`,
+       values ('${profile}', 'recurring', ${lit(AVAILABILITY_ZONE)}, ${weekday}, '00:00', '24:00', current_date - 7, true);`,
     );
   }
   const session = uid();
@@ -3468,6 +3502,14 @@ const auditsOf = (resource, action) =>
     B(
       `select coalesce(json_agg(json_build_object('reason', reason_code, 'before', before_snapshot, 'after', after_snapshot, 'occurred_at', occurred_at) order by occurred_at, id), '[]'::json)::text from public.audit_events where resource_id = '${resource}' and action_code = ${lit(action)};`,
     ),
+  );
+
+// P4 completion (4.5): the client's not-sent reason read ("none" for no row:
+// an empty last line would read as the session setup's own output).
+const notSentReasonOf = (client, id) =>
+  asCorrClient(
+    client,
+    `select coalesce(string_agg(reason, ','), 'none') from public.client_request_not_sent_reason('${id}');`,
   );
 
 const decisionOf = (r) =>
@@ -3782,7 +3824,7 @@ async function correctionChecks() {
         `((date_trunc('day', ${lit(asOf)}::timestamptz at time zone '${zone}') + interval '${CORR_HORIZON_DAYS + 1} days') at time zone '${zone}')`;
       const out = {
         stored_zone: horizon(fay, corr.M, dayEnd("America/Denver")),
-        rule_zone: horizon(gus, corr.M, dayEnd("UTC")),
+        rule_zone: horizon(gus, corr.M, dayEnd(AVAILABILITY_ZONE)),
         unset: horizon(
           fay,
           corr.R,
@@ -4745,7 +4787,7 @@ async function p4SettingsChecks() {
         );
       assert.equal(
         settingsOf(attorney),
-        `{"preparation_buffer_seconds":null,"recovery_buffer_seconds":null,"minimum_notice_seconds":null,"response_hours_confirmed_at":null,"response_hours":{},"timezone_name":"UTC"}`,
+        `{"preparation_buffer_seconds":null,"recovery_buffer_seconds":null,"minimum_notice_seconds":null,"response_hours_confirmed_at":null,"response_hours":{},"timezone_name":${JSON.stringify(AVAILABILITY_ZONE)}}`,
       );
       assert.equal(set(120, "null", "null"), "not_offered");
       assert.equal(set("null", 900, "null"), "not_offered");
@@ -4939,7 +4981,7 @@ async function p4SettingsChecks() {
     },
   );
   await check(
-    "SET-P4-5 notification preferences: enabled with no row, the person may turn reminders off and on (audited), an unknown code is invalid; only a reminder email the person turned off is unwanted, every other type always wanted",
+    "SET-P4-5 notification preferences: enabled with no row, the person may turn reminders and the attorney's email switch off and on (audited), an unknown code is invalid; only a reminder email (either switch) or a new request email (the attorney's switch) the person turned off is unwanted, a type the notification policy marks critical is always wanted, every other type always wanted",
     () => {
       const client = bookingClient();
       const prefs = () =>
@@ -4956,13 +4998,15 @@ async function p4SettingsChecks() {
         B(
           `select public.notification_email_wanted('${client.user}', ${lit(type)});`,
         );
-      assert.equal(prefs(), "consultation_reminders=true");
+      assert.equal(prefs(), "consultation_reminders=true,attorney_email=true");
       assert.equal(wanted("consultation_reminder"), "t");
+      assert.equal(wanted("request_awaiting_decision"), "t");
       assert.equal(setPref("marketing", false), "invalid");
       assert.equal(setPref("consultation_reminders", true), "unchanged");
       assert.equal(setPref("consultation_reminders", false), "applied");
-      assert.equal(prefs(), "consultation_reminders=false");
+      assert.equal(prefs(), "consultation_reminders=false,attorney_email=true");
       assert.equal(wanted("consultation_reminder"), "f");
+      assert.equal(wanted("request_awaiting_decision"), "t");
       for (const type of [
         "request_accepted",
         "payment_failed",
@@ -4973,11 +5017,32 @@ async function p4SettingsChecks() {
       }
       assert.equal(setPref("consultation_reminders", true), "applied");
       assert.equal(wanted("consultation_reminder"), "t");
+      // P4 completion (addendum 6): the attorney's email switch, "New
+      // requests and consultation reminders".
+      assert.equal(setPref("attorney_email", false), "applied");
+      assert.equal(prefs(), "consultation_reminders=true,attorney_email=false");
+      assert.equal(wanted("consultation_reminder"), "f");
+      assert.equal(wanted("request_awaiting_decision"), "f");
+      for (const type of ["request_accepted", "consultation_cancelled"]) {
+        assert.equal(wanted(type), "t", type);
+      }
+      // Preferences govern optional types only: a type the notification
+      // policy marks critical is always wanted.
+      const critical = B(
+        "select coalesce(array_to_string(t.critical_types, ','), '') from public.notification_configured_types(clock_timestamp()) as t;",
+      )
+        .split(",")
+        .filter(Boolean);
+      for (const type of critical) {
+        assert.equal(wanted(type), "t", `critical ${type}`);
+      }
+      assert.equal(setPref("attorney_email", true), "applied");
+      assert.equal(wanted("request_awaiting_decision"), "t");
       assert.equal(
         B(
           `select count(*) from public.audit_events where action_code = 'notification_preference.set' and resource_id = '${client.user}';`,
         ),
-        "2",
+        "4",
       );
       assert.equal(
         as(
@@ -5041,19 +5106,22 @@ const protectedOf = (attorney) =>
   );
 
 // A start at least the given minutes from now, on a whole minute, at least
-// two hours from a UTC midnight (the synthetic attorneys' hours are one
-// window per UTC day, and a buffered slot is contained in one window).
+// two hours from a midnight both in UTC (a probe may add a date's own rule
+// in UTC) and in AVAILABILITY_ZONE (the synthetic attorneys' hours are one
+// window per local day, and a buffered slot is contained in one window).
+// It only moves a start later, by whole quarter hours past the first clear
+// minute.
 const dayInSlot = (minutes) => {
-  const at = Date.parse(corrSlot(minutes));
-  const day = Math.floor(at / 86400000) * 86400000;
-  const minute = (at - day) / 60000;
-  return new Date(
-    minute < 120
-      ? day + 120 * 60000
-      : minute >= 1320
-        ? day + 86400000 + 120 * 60000
-        : at,
-  ).toISOString();
+  const clear = (instant, offset) => {
+    const minute =
+      ((((instant + offset) % 86400000) + 86400000) % 86400000) / 60000;
+    return minute >= 120 && minute < 1320;
+  };
+  let at = Date.parse(corrSlot(minutes));
+  while (!(clear(at, 0) && clear(at, AVAILABILITY_OFFSET_MS))) {
+    at = Math.floor(at / 900000) * 900000 + 900000;
+  }
+  return new Date(at).toISOString();
 };
 
 // A start at least the given minutes from now, on a whole quarter hour.
@@ -5064,7 +5132,7 @@ const quarterSlot = (minutes) =>
 
 async function p4GridChecks() {
   await check(
-    "GRID-P4-1 with no buffer and no grid configured, every slot answer, held-slot answer, offered window, start list and the Review's starts equal the pre-P4 definitions; the calendar adds only the Talk Now consultation entry",
+    "GRID-P4-1 with no buffer and no grid configured, every slot answer, held-slot answer, offered window, start list and the Review's starts equal the pre-P4 definitions; the calendar equals the pre-P4 calendar (P4 completion: no Talk Now block while the fit is off, although a Talk Now is accepted)",
     () => {
       // The overrun is set so that a Talk Now has a window (it is never busy
       // time); no P4 key is set.
@@ -5072,8 +5140,8 @@ async function p4GridChecks() {
         consultation_overrun_seconds: CORR_GRACE,
       });
       const attorney = corrAttorney("Synthetic P4 Legacy", [j]);
-      // Starts that never cross midnight UTC (the synthetic rules are daily
-      // windows), the Hold at least three hours after the Booking.
+      // Starts that never cross a local midnight (the synthetic rules are
+      // daily windows), the Hold at least three hours after the Booking.
       const bookedSlot = dayInSlot(150);
       const booked = corrBooking(attorney, j, bookedSlot);
       const heldSlot = dayInSlot(
@@ -5140,10 +5208,11 @@ async function p4GridChecks() {
         );
       const legacyCalendar = calendar("legacy");
       const currentCalendar = calendar("public");
-      assert.deepEqual(
-        currentCalendar.filter(([kind]) => kind !== "consultation"),
-        legacyCalendar,
-      );
+      // DEV-001 release 6 staging fixes (P4 completion): the Talk Now block
+      // follows the configuration; with every P4 key unset the calendar is
+      // the pre-P4 calendar, byte for byte.
+      assert.ok(talk.consultation);
+      assert.deepEqual(currentCalendar, legacyCalendar);
       assert.deepEqual(
         currentCalendar
           .filter(([kind]) => kind !== "window" && kind !== "blackout")
@@ -5151,7 +5220,6 @@ async function p4GridChecks() {
           .sort(),
         [
           `booking:${B(`select id from public.bookings where consultation_id = '${booked.consultation}';`)}`,
-          `consultation:${talk.consultation}`,
           `hold:${B(`select id from public.slot_holds where consultation_request_id = '${held.id}';`)}`,
         ].sort(),
       );
@@ -5249,6 +5317,46 @@ async function p4GridChecks() {
         Date.parse(consultation.to),
         Date.parse(consultation.ends_at) + 600000,
       );
+      // DEV-001 release 6 staging fixes (P4 completion): with the fit on (a
+      // buffer configured) and Talk Now set up for the platform, the
+      // attorney's calendar shows the Talk Now block and its recovery; with
+      // the platform's bookability unselected, no block (the recovery stays:
+      // it is the jurisdiction's buffer).
+      const talkCalendar = () =>
+        asCorrAttorney(
+          talkAttorney,
+          `select coalesce(string_agg(c.entry_kind, ',' order by c.starts_at, c.entry_kind), '') from public.attorney_schedule_calendar(current_date, 2) as c where c.entry_id = '${talk.consultation}';`,
+        );
+      assert.equal(talkCalendar(), "consultation,recovery");
+      const bookability = B(
+        "select coalesce(json_agg(json_build_array(v.id, v.effective_from)), '[]')::text from public.policy_versions as v where v.policy_type_code = 'bookability' and v.effective_from <= clock_timestamp() and (v.effective_until is null or v.effective_until > clock_timestamp());",
+      );
+      const versions = JSON.parse(bookability);
+      assert.ok(versions.length > 0);
+      const moveBookability = (to) =>
+        B(
+          `alter table public.policy_versions disable trigger user; ${versions
+            .map(
+              ([id, from]) =>
+                `update public.policy_versions set effective_from = ${to === null ? lit(from) : to} where id = '${id}';`,
+            )
+            .join(
+              " ",
+            )} alter table public.policy_versions enable trigger user;`,
+        );
+      moveBookability("clock_timestamp() + interval '100 years'");
+      try {
+        assert.equal(
+          B(
+            "select coalesce(string_agg(p.outcome, ','), '') from public.scheduling_policy('bookability', null, clock_timestamp()) as p;",
+          ) === "selected",
+          false,
+        );
+        assert.equal(talkCalendar(), "recovery");
+      } finally {
+        moveBookability(null);
+      }
+      assert.equal(talkCalendar(), "consultation,recovery");
       // The held slot: a Blackout over its preparation only.
       const heldSlot = dayInSlot(600);
       const held = corrRequest(attorney, j, "scheduled", { slot: heldSlot });
@@ -5989,7 +6097,78 @@ async function p4ModelSChecks() {
     },
   );
   await check(
-    "MS-P4-6 an attorney who stops receiving (confirms no response hours) before the payment is confirmed is never sent the Request: it ends not sent (not_receiving), its Hold is released and the client sees it as not sent",
+    "MS-P4-5b P4 completion: at the payment confirmation the Model S deadline is D even beyond the Hold window (D replaces the earlier bound; the Request guard admits it, the Hold follows), and the confirmation takes the per-attorney lock before the Talk Now fit and the model read the protected intervals",
+    () => {
+      // A Hold window (1 hour) shorter than the scheduled ceiling (3 hours).
+      const j = corrJurisdiction("SYN_P4_MS_HOLD", {
+        ...MS_KEYS,
+        hold_response_window_seconds: 3600,
+      });
+      const attorney = corrAttorney("Synthetic P4 Model S Hold", [j]);
+      assert.equal(confirmHoursOf(attorney, ALL_DAY), "applied");
+      const slot = msStart(attorney, j, 5);
+      const r = corrRequest(attorney, j, "scheduled", { slot });
+      assert.equal(r.state, "slot_held");
+      corrAuthorize(r);
+      const after = corrRow(r.id);
+      assert.equal(after.state, "awaiting_attorney");
+      const [audit] = auditsOf(r.id, "consultation_request.payment_authorized");
+      const snapshot = audit.after.model_s;
+      assert.ok(snapshot, "the audit records model_s");
+      const t = Date.parse(snapshot.t);
+      const expected = modelS(t, Date.parse(slot), MS_MODEL);
+      assert.equal(expected.outcome, "offered");
+      assert.equal(Date.parse(snapshot.D), expected.D);
+      assert.ok(expected.D > t + 3600 * 1000, "D is beyond the Hold window");
+      assert.equal(Date.parse(after.response_deadline_at), expected.D);
+      assert.equal(Date.parse(after.hold_expires_at), expected.D);
+      assert.ok(expected.D <= t + SCHEDULED_WINDOW_SECONDS * 1000);
+      assert.ok(expected.D <= Date.parse(slot) - PRE_SLOT_SECONDS * 1000);
+      // Without Model S the Hold window still bounds the extension.
+      const plain = corrJurisdiction("SYN_P4_MS_HOLD_OFF", {
+        scheduled_payment_reservation_seconds: CORR_SCHEDULED_RESERVATION,
+        hold_response_window_seconds: 3600,
+      });
+      const other = corrAttorney("Synthetic P4 Hold Window", [plain]);
+      const legacy = corrRequest(other, plain, "scheduled", {
+        slot: corrSlot(60 * 6),
+      });
+      corrAuthorize(legacy);
+      const legacyAfter = corrRow(legacy.id);
+      assert.equal(legacyAfter.state, "awaiting_attorney");
+      const [legacyAudit] = auditsOf(
+        legacy.id,
+        "consultation_request.payment_authorized",
+      );
+      assert.equal(legacyAudit.after.model_s, undefined);
+      assert.ok(
+        Date.parse(legacyAfter.response_deadline_at) <=
+          Date.parse(legacyAudit.occurred_at) + 3600 * 1000 + 1000,
+        "the Hold window bounds a deadline without Model S",
+      );
+      // The lock comes first in the confirmation's advance.
+      const body = B(
+        "select pg_get_functiondef('public.payment_advance_request(public.payment_transactions)'::regprocedure);",
+      );
+      const lock = body.indexOf(
+        "perform public.scheduling_lock_attorney(v_request.selected_attorney_id);",
+      );
+      assert.ok(lock > 0, "the lock is taken");
+      assert.ok(lock < body.indexOf("public.scheduling_evaluate_bookability("));
+      assert.ok(lock < body.indexOf("public.scheduling_model_s("));
+      assert.doesNotMatch(
+        body.slice(body.indexOf("if v_model_s_outcome = 'offered' then")),
+        /least\(\s*v_model_s_deadline,\s*v_now \+/,
+      );
+      return {
+        t: snapshot.t,
+        deadline: after.response_deadline_at,
+        legacyDeadline: legacyAfter.response_deadline_at,
+      };
+    },
+  );
+  await check(
+    "MS-P4-6 an attorney who stops receiving (confirms no response hours) before the payment is confirmed is never sent the Request: it ends not sent (not_receiving), its Hold is released and the client sees it as not sent; a start the model no longer offers at the confirmation ends not sent (not_offered), and the client's own not-sent reason read says which (P4 completion)",
     () => {
       const j = corrJurisdiction("SYN_P4_MS_STOP", MS_KEYS);
       const attorney = corrAttorney("Synthetic P4 Model S Stop", [j]);
@@ -6006,7 +6185,40 @@ async function p4ModelSChecks() {
       assert.equal(expired.reason, "not_receiving");
       assert.equal(expired.after.not_sent, true);
       assert.equal(decisionOf(r).split("|")[0], "expired");
-      return { decision: decisionOf(r) };
+      // P4 completion (4.5): the client's not-sent reason (other: the
+      // paid note), for the client's own Request only.
+      assert.equal(notSentReasonOf(r.client, r.id), "other");
+      assert.equal(notSentReasonOf(bookingClient(booking.area), r.id), "none");
+      // A start the model no longer offers at the confirmation: not_offered
+      // (the client reads "That time is no longer available"): offered with
+      // the whole day as response hours, then the hours move to a day three
+      // days ahead before the confirmation.
+      assert.equal(confirmHoursOf(attorney, ALL_DAY), "applied");
+      const gone = corrRequest(attorney, j, "scheduled", {
+        slot: msStart(attorney, j, 5),
+      });
+      assert.equal(notSentReasonOf(gone.client, gone.id), "none");
+      const later = WEEKDAYS[new Date(Date.now() + 3 * 86400000).getUTCDay()];
+      assert.equal(
+        confirmHoursOf(attorney, { [later]: [["00:00", "24:00"]] }),
+        "applied",
+      );
+      corrAuthorize(gone);
+      assert.equal(corrRow(gone.id).state, "expired");
+      const [goneEnd] = auditsOf(gone.id, "consultation_request.expired");
+      assert.equal(goneEnd.reason, "not_offered");
+      assert.equal(decisionOf(gone), "expired|not_sent");
+      assert.equal(notSentReasonOf(gone.client, gone.id), "not_offered");
+      assert.equal(
+        as(
+          "anon",
+          null,
+          `select count(*) from public.client_request_not_sent_reason('${gone.id}');`,
+          { db: BOOKING_DB },
+        ),
+        "ERROR 42501",
+      );
+      return { decision: decisionOf(r), gone: decisionOf(gone) };
     },
   );
   await check(

@@ -360,6 +360,7 @@ const preferencePort = (overrides = {}) => {
         notificationPreferences: async () =>
           rowsOf([
             { preference_code: "consultation_reminders", enabled: true },
+            { preference_code: "attorney_email", enabled: true },
           ]),
         setNotificationPreference: async (code, enabled) => {
           calls.push(["preference", code, enabled]);
@@ -451,26 +452,38 @@ test("P4-8. the client's time zone: none recorded, recorded, or unknown; the bro
   }
 });
 
-test("P4-9. notification preferences: reminders on unless turned off, read strictly; the switch sends only on or off for the reminder email", async () => {
-  const { resolveNotificationPreferences, setReminderPreference } =
-    await import("../src/application/preferences.ts");
+// DEV-001 release 6 staging fixes re-pin (P4 completion; addendum 6): two
+// codes, the client's Reminders and the attorney's email switch "New
+// requests and consultation reminders".
+test("P4-9. notification preferences: reminders and the attorney's email switch on unless turned off, read strictly; each switch sends only on or off for its own code", async () => {
+  const {
+    resolveNotificationPreferences,
+    setAttorneyEmailPreference,
+    setReminderPreference,
+  } = await import("../src/application/preferences.ts");
   assert.deepEqual(
     await resolveNotificationPreferences(preferencePort().sources),
-    { status: "ready", reminders: true },
+    { status: "ready", reminders: true, attorneyEmail: true },
   );
   assert.deepEqual(
     await resolveNotificationPreferences(
       preferencePort({
         notificationPreferences: async () =>
           rowsOf([
+            { preference_code: "attorney_email", enabled: false },
             { preference_code: "consultation_reminders", enabled: false },
           ]),
       }).sources,
     ),
-    { status: "ready", reminders: false },
+    { status: "ready", reminders: false, attorneyEmail: false },
   );
   for (const answer of [
     rowsOf([]),
+    rowsOf([{ preference_code: "consultation_reminders", enabled: true }]),
+    rowsOf([
+      { preference_code: "consultation_reminders", enabled: true },
+      { preference_code: "consultation_reminders", enabled: true },
+    ]),
     rowsOf([{ preference_code: "news", enabled: true }]),
     rowsOf([{ preference_code: "consultation_reminders", enabled: "yes" }]),
     { kind: "unreadable" },
@@ -500,10 +513,26 @@ test("P4-9. notification preferences: reminders on unless turned off, read stric
   assert.deepEqual(await setReminderPreference(port.sources, form(null)), {
     status: "invalid",
   });
+  assert.deepEqual(
+    await setAttorneyEmailPreference(port.sources, form("off")),
+    { status: "saved" },
+  );
+  assert.deepEqual(
+    await setAttorneyEmailPreference(port.sources, form("maybe")),
+    { status: "invalid" },
+  );
   assert.deepEqual(port.calls, [
     ["preference", "consultation_reminders", false],
     ["preference", "consultation_reminders", true],
+    ["preference", "attorney_email", false],
   ]);
+  const fs = await import("node:fs");
+  const page = fs.readFileSync(
+    new URL("../app/attorney/notifications/page.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.ok(page.includes('title="New requests and consultation reminders"'));
+  assert.ok(page.includes("enabled={preferences.attorneyEmail}"));
 });
 
 test("P4-10. the calendar reads a Talk Now consultation and the preparation and recovery bands; bands are shown, never counted as booked; 15-minute time choices; the new slot problems use the existing copy", async () => {
@@ -1259,4 +1288,305 @@ test("P4-17. the dual-zone line: the viewer's time '(your time)', then the other
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+// DEV-001 release 6 staging fixes (P4 completion, F12): nothing in the
+// editor applies at once: "Add hours", "Add extra hours" and the single
+// removals are draft changes too (computed, returned, nothing sent), and the
+// calendar shows the draft laid over the schedule in the publish set's order
+// until it is published once or discarded.
+test("P4-18. the single changes are draft operations (nothing sent); the draft overlay ends and adds rules and time off in order, in each rule's own zone, and marks draft items", async () => {
+  const {
+    createAvailabilityRule,
+    deactivateAvailabilityRule,
+    removeBlackout,
+    operationOf,
+  } = await import("../src/application/attorney-schedule.ts");
+  const world = p4World({
+    publish: { kind: "answer", outcome: "applied", value: null },
+  });
+  const added = await createAvailabilityRule(
+    world.sources,
+    p4Form({
+      kind: "one_time",
+      date: "2026-12-09",
+      timezone: "America/New_York",
+      start_time: "18:00",
+      end_time: "20:00",
+      draft: "on",
+    }),
+  );
+  assert.equal(added.status, "draft");
+  assert.equal(added.outcome, "rule_created");
+  assert.deepEqual(added.operations, [
+    {
+      op: "add_rule",
+      rule_kind: "one_time",
+      timezone_name: "America/New_York",
+      weekday: null,
+      specific_date: "2026-12-09",
+      local_start_time: "18:00",
+      local_end_time: "20:00",
+      effective_from: null,
+      effective_until: null,
+    },
+  ]);
+  const ended = await deactivateAvailabilityRule(
+    world.sources,
+    p4Form({ rule: P4_ID(701), draft: "on" }),
+  );
+  assert.deepEqual(
+    { ...ended, operations: [...ended.operations] },
+    {
+      status: "draft",
+      outcome: "rule_deactivated",
+      operations: [{ op: "end_rule", rule_id: P4_ID(701) }],
+    },
+  );
+  const removed = await removeBlackout(
+    world.sources,
+    p4Form({ blackout: P4_ID(702), draft: "on" }),
+  );
+  assert.deepEqual(
+    { ...removed, operations: [...removed.operations] },
+    {
+      status: "draft",
+      outcome: "blackout_removed",
+      operations: [{ op: "remove_blackout", blackout_id: P4_ID(702) }],
+    },
+  );
+  // A malformed removal is not_found, draft or not; nothing was sent.
+  assert.deepEqual(
+    await removeBlackout(world.sources, p4Form({ blackout: "x", draft: "on" })),
+    { status: "outcome", outcome: "not_found" },
+  );
+  assert.deepEqual(world.calls, []);
+  assert.deepEqual(
+    operationOf({ kind: "remove-blackout", blackoutId: P4_ID(703) }),
+    { op: "remove_blackout", blackout_id: P4_ID(703) },
+  );
+  const { DRAFT_CHANGE_LABELS } =
+    await import("../src/presentation/schedule-labels.ts");
+  assert.equal(DRAFT_CHANGE_LABELS.rule_created, "Add hours");
+  assert.equal(DRAFT_CHANGE_LABELS.rule_deactivated, "Remove hours");
+  assert.equal(DRAFT_CHANGE_LABELS.blackout_removed, "Remove time off");
+
+  const { draftedScheduleOf, isDraftId, zonedInstantOf } =
+    await import("../src/presentation/availability-draft.ts");
+  // 9 AM in New York on a December date is 14:00 UTC; a local time in a
+  // daylight-saving gap or overlap has no instant (the database's reading).
+  assert.equal(
+    new Date(
+      zonedInstantOf("2026-12-09", 540, "America/New_York"),
+    ).toISOString(),
+    "2026-12-09T14:00:00.000Z",
+  );
+  assert.equal(zonedInstantOf("2027-03-14", 150, "America/New_York"), null);
+  assert.equal(zonedInstantOf("2026-11-01", 90, "America/New_York"), null);
+  assert.equal(
+    new Date(zonedInstantOf("2026-12-09", 1440, "UTC")).toISOString(),
+    "2026-12-10T00:00:00.000Z",
+  );
+  const rule = {
+    id: P4_ID(701),
+    kind: "recurring",
+    timezone: "America/New_York",
+    weekday: 3,
+    date: null,
+    startTime: "09:00:00",
+    endTime: "17:00:00",
+    effectiveFrom: "2026-11-01",
+    effectiveUntil: null,
+  };
+  const blackout = {
+    id: P4_ID(702),
+    startsAt: "2026-12-16T14:00:00.000Z",
+    endsAt: "2026-12-16T16:00:00.000Z",
+    removable: true,
+  };
+  const entries = [
+    {
+      kind: "window",
+      id: P4_ID(701),
+      startsAt: "2026-12-09T14:00:00.000Z",
+      endsAt: "2026-12-09T22:00:00.000Z",
+      timezone: "America/New_York",
+      localDate: "2026-12-09",
+      state: "available",
+    },
+    {
+      kind: "blackout",
+      id: P4_ID(702),
+      startsAt: blackout.startsAt,
+      endsAt: blackout.endsAt,
+      timezone: null,
+      localDate: null,
+      state: "removable",
+    },
+    {
+      kind: "booking",
+      id: P4_ID(704),
+      startsAt: "2026-12-09T15:00:00.000Z",
+      endsAt: "2026-12-09T15:30:00.000Z",
+      timezone: null,
+      localDate: null,
+      state: "confirmed",
+    },
+  ];
+  const base = { rules: [rule], blackouts: [blackout], entries };
+  const dates = ["2026-12-09", "2026-12-10"];
+  const same = draftedScheduleOf(base, [], dates);
+  assert.equal(same.drafted, false);
+  assert.deepEqual(same.entries, entries);
+  const drafted = draftedScheduleOf(
+    base,
+    [
+      { op: "end_rule", rule_id: P4_ID(701) },
+      ...added.operations,
+      {
+        op: "add_blackout",
+        starts_at: "2026-12-10T15:00:00Z",
+        ends_at: "2026-12-10T17:00:00Z",
+        reason_code: null,
+      },
+      { op: "remove_blackout", blackout_id: P4_ID(702) },
+    ],
+    dates,
+  );
+  assert.equal(drafted.drafted, true);
+  assert.deepEqual(
+    drafted.rules.map((r) => [isDraftId(r.id), r.kind, r.date]),
+    [[true, "one_time", "2026-12-09"]],
+  );
+  assert.ok(drafted.oneTime.has(drafted.rules[0].id));
+  assert.deepEqual(
+    drafted.blackouts.map((b) => [isDraftId(b.id), b.removable, b.startsAt]),
+    [[true, false, "2026-12-10T15:00:00.000Z"]],
+  );
+  // The booking stays; the ended rule's window and the removed time off go;
+  // the date's own hours (6 to 8 PM in New York) and the new time off come.
+  assert.deepEqual(
+    drafted.entries.map((e) => [e.kind, isDraftId(e.id), e.startsAt, e.endsAt]),
+    [
+      [
+        "booking",
+        false,
+        "2026-12-09T15:00:00.000Z",
+        "2026-12-09T15:30:00.000Z",
+      ],
+      ["window", true, "2026-12-09T23:00:00.000Z", "2026-12-10T01:00:00.000Z"],
+      [
+        "blackout",
+        true,
+        "2026-12-10T15:00:00.000Z",
+        "2026-12-10T17:00:00.000Z",
+      ],
+    ],
+  );
+  // A weekly rule from the draft expands on its weekday from its first date.
+  const weekly = draftedScheduleOf(
+    { rules: [], blackouts: [], entries: [] },
+    [
+      {
+        op: "add_rule",
+        rule_kind: "recurring",
+        timezone_name: "UTC",
+        weekday: 4,
+        specific_date: null,
+        local_start_time: "10:00",
+        local_end_time: "24:00",
+        effective_from: "2026-12-10",
+        effective_until: null,
+      },
+    ],
+    ["2026-12-03", "2026-12-10", "2026-12-17"],
+  );
+  assert.deepEqual(
+    weekly.entries.map((e) => [e.startsAt, e.endsAt]),
+    [
+      ["2026-12-10T10:00:00.000Z", "2026-12-11T00:00:00.000Z"],
+      ["2026-12-17T10:00:00.000Z", "2026-12-18T00:00:00.000Z"],
+    ],
+  );
+  // With the calendar unread, the rules and time off still follow the draft.
+  assert.equal(
+    draftedScheduleOf({ ...base, entries: null }, added.operations, dates)
+      .entries,
+    null,
+  );
+  // The editor's forms post every change as a draft; the page shows the
+  // drafted schedule (hours.tsx) and publishes once.
+  const fs = await import("node:fs");
+  const forms = fs.readFileSync(
+    new URL("../app/attorney/schedule/forms.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(
+    forms,
+    /useForm\((?:addAvailabilityRule|endAvailabilityRule|deleteBlackout|replaceWeeklyRule|copyToWeekdays|turnOffWeekday|setHoursOnDate|addTimeOff|moveToZone)\)/,
+  );
+  assert.equal(forms.match(/useDraftForm\(addAvailabilityRule\)/g).length, 2);
+  assert.equal(forms.match(/useDraftForm\(endAvailabilityRule\)/g).length, 2);
+  assert.equal(forms.match(/useDraftForm\(deleteBlackout\)/g).length, 1);
+  assert.equal(forms.match(/useForm\(publishChanges\)/g).length, 1);
+  const hours = fs.readFileSync(
+    new URL("../app/attorney/schedule/hours.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.ok(hours.includes("const operations = useDraftOperations();"));
+  assert.ok(
+    hours.includes(
+      "draftedScheduleOf({ rules, blackouts, entries }, operations, grid)",
+    ),
+  );
+});
+
+// DEV-001 release 6 staging fixes (P4 completion, 4.9): the Talk Now switch
+// says why it is paused on the dashboard and in the sidebar line, and a
+// hidden tab's title says so while it lasts.
+test("P4-19. the Talk Now status: the label map and the paused text on the dashboard and the sidebar line; the paused title alert follows the derived state", async () => {
+  const alerts = await import("../src/presentation/talk-now-alerts.ts");
+  assert.equal(alerts.PAUSED_TITLE_PREFIX, "Talk Now paused — ");
+  assert.equal(
+    alerts.alertTitle("paused", "Talk Now is off — Dashboard"),
+    "Talk Now paused — Dashboard",
+  );
+  assert.equal(alerts.baseTitleOf("Talk Now paused — Dashboard"), "Dashboard");
+  for (const state of ["no_fit", "recovery", "busy", "away"]) {
+    assert.equal(alerts.talkNowPaused(true, state), true, state);
+    assert.equal(alerts.talkNowPaused(false, state), false, state);
+  }
+  for (const state of [
+    "available_now",
+    "instant_off",
+    "offline",
+    "scheduled_only",
+    null,
+  ]) {
+    assert.equal(alerts.talkNowPaused(true, state), false, String(state));
+  }
+  const fs = await import("node:fs");
+  const read = (path) =>
+    fs.readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  const status = read("src/presentation/talk-now-status.tsx");
+  assert.ok(status.includes("label: TALK_NOW_STATE_LABELS[state],"));
+  assert.match(
+    status,
+    /paused: on\s*\? talkNowPausedText\(state, stateUntil, nextProtectedStart, clock\)\s*: null,/,
+  );
+  const dashboard = read("app/attorney/dashboard/page.tsx").replace(
+    /\s+/g,
+    " ",
+  );
+  assert.ok(
+    dashboard.includes(
+      "<TalkNowStatus on={availability.instantOn} state={availability.talkNowState} stateUntil={availability.stateUntil} nextProtectedStart={availability.nextProtectedStart} />",
+    ),
+  );
+  const presence = read("app/attorney/presence.tsx").replace(/\s+/g, " ");
+  assert.ok(
+    presence.includes(
+      'const paused = talkNowPaused(on, heartbeat.instant?.state ?? null); if (paused && !previous.paused) { showTitleAlert("paused"); } else if (!paused && previous.paused) { clearTitleAlert("paused"); }',
+    ),
+  );
 });

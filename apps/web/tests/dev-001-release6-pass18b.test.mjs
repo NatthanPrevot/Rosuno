@@ -30,6 +30,7 @@ import { resolvePaymentReviewOpen } from "../src/application/client-payments.ts"
 import {
   resolveCounterpartZone,
   resolveDeadlinePreview,
+  resolveNotSentReason,
   resolveRequestResponsePreview,
   resolveReviewResponseWindow,
   resolveReviewTiming,
@@ -963,6 +964,76 @@ test("P18B-5d. the dual-zone line's attorney zone is read for the client's own R
     null,
   );
   assert.deepEqual(calls, []);
+});
+
+// DEV-001 release 6 staging fixes (P4 completion, 4.5; SPEC:263): a paid
+// Request not sent because its time is no longer available (the scheduled
+// start no longer offered, or no full Talk Now fits) says so; the reason is
+// read strictly for the client's own Request, and anything else keeps the
+// paid note.
+test("P18B-5e. a paid Request not sent because its time is gone shows the reference's line; the reason is read strictly for the client's own Request", async () => {
+  const REQUEST = ID(906);
+  const calls = [];
+  const reasonSources = (answerRows, subject = ACCOUNT) => {
+    const { sources } = intakeSources({ subject });
+    return {
+      session: sources.session,
+      clientIntake: sources,
+      reads: async () => ({
+        notSentReason: async (id) => {
+          calls.push(id);
+          return answerRows;
+        },
+      }),
+    };
+  };
+  for (const reason of ["not_offered", "no_length_fits", "other"]) {
+    assert.equal(
+      await resolveNotSentReason(reasonSources(rows([{ reason }])), REQUEST),
+      reason,
+    );
+  }
+  assert.deepEqual(calls, [REQUEST, REQUEST, REQUEST]);
+  for (const answerRows of [
+    rows([]),
+    rows([{ reason: "surprise" }]),
+    rows([{ reason: null }]),
+    rows([{ reason: "other" }, { reason: "other" }]),
+    rows([{ reason: "other", extra: 1 }]),
+    { kind: "unreadable" },
+  ]) {
+    assert.equal(
+      await resolveNotSentReason(reasonSources(answerRows), REQUEST),
+      null,
+      JSON.stringify(answerRows),
+    );
+  }
+  calls.length = 0;
+  assert.equal(
+    await resolveNotSentReason(reasonSources(rows([{ reason: "other" }])), "x"),
+    null,
+  );
+  assert.equal(
+    await resolveNotSentReason(
+      reasonSources(rows([{ reason: "other" }]), null),
+      REQUEST,
+    ),
+    null,
+  );
+  assert.deepEqual(calls, []);
+  const { NOT_SENT_TIME_GONE_NOTE } =
+    await import("../src/presentation/request-labels.ts");
+  assert.equal(
+    NOT_SENT_TIME_GONE_NOTE,
+    "That time is no longer available. We’ve asked your bank to release the payment hold.",
+  );
+  const page = flat(read("app/client/requests/[request]/page.tsx"));
+  assert.ok(
+    page.includes(
+      'notSentReason === "not_offered" || notSentReason === "no_length_fits" ? NOT_SENT_TIME_GONE_NOTE : NOT_SENT_PAID_NOTE',
+    ),
+  );
+  assert.ok(page.includes("<Text>{notSentNote}</Text>"));
 });
 
 test("P18B-6. the payment status lines come from recorded state only: an open review, the recorded refunded amount and the attempt's state; nothing implies an entitlement", async () => {

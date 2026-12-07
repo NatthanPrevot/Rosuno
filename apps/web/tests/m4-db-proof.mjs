@@ -1791,6 +1791,10 @@ function probes() {
           // (authenticated), which writes nothing.
           "client_request_decision:s",
           "client_request_intake_change:v",
+          // DEV-001 release 6 staging fixes, P4 completion (20261221080000): the
+          // client's own not-sent reason (authenticated), stable, which writes
+          // nothing; no M4 relation.
+          "client_request_not_sent_reason:s",
           // MVP-001 S7 re-pin (20261123020000): the client's own payment step
           // read (authenticated only), which writes nothing.
           "client_request_payment:s",

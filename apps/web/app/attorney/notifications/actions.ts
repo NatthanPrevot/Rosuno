@@ -23,7 +23,7 @@ import {
   type MarkReadState,
 } from "../../../src/application/notification-center.ts";
 import {
-  setReminderPreference,
+  setAttorneyEmailPreference,
   type PreferenceActionState,
 } from "../../../src/application/preferences.ts";
 import type { StepUpRequired } from "../../../src/application/session-assurance.ts";
@@ -78,13 +78,15 @@ export async function markShownNotificationsReadAction(
   );
 }
 
-// DEV-001 release 6 staging fixes (P4): the attorney's reminder email
-// preference (on or off), behind the same step-up gate. The database derives
-// the person, records the choice and audits it; new requests and every other
-// essential notification are always sent.
-export async function setReminderEmailAction(
+// DEV-001 release 6 staging fixes (P4; completion: addendum 6): the
+// attorney's email switch, "New requests and consultation reminders" (on or
+// off), behind the same step-up gate. The database derives the person,
+// records the choice and audits it; payments, acceptances, cancellations and
+// every other essential notification are always sent, and the in-app
+// notifications are always shown.
+export async function setAttorneyEmailAction(
   _previous: PreferenceActionState,
   formData: FormData,
 ): Promise<PreferenceActionState | Refusal> {
-  return gated(() => setReminderPreference(PREFERENCE_SOURCES, formData));
+  return gated(() => setAttorneyEmailPreference(PREFERENCE_SOURCES, formData));
 }

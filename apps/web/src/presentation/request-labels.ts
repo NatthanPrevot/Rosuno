@@ -225,6 +225,11 @@ export const NOT_SENT_LABEL: {
 } = Object.freeze({ label: "Not sent", tone: "warning" });
 export const NOT_SENT_UNPAID_NOTE =
   "We couldn’t confirm your payment, so the request wasn’t sent. If a hold appears, we’ll release it and let you know.";
+// DEV-001 release 6 staging fixes (P4 completion, 4.5; SPEC:263): not sent at
+// the payment confirmation because the time is no longer available (the
+// scheduled start is no longer offered, or no full Talk Now fits).
+export const NOT_SENT_TIME_GONE_NOTE =
+  "That time is no longer available. We’ve asked your bank to release the payment hold.";
 export const NOT_SENT_PAID_NOTE =
   "The attorney could no longer take your request in time when your payment was confirmed, so it wasn’t sent. We’re releasing the hold on your payment and will let you know.";
 

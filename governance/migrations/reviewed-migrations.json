@@ -3920,6 +3920,35 @@
       "drift_check": "clean",
       "rollback_plan": "Forward-only: a separately authorized corrective migration may drop attorney_publish_availability_set, attorney_availability_impacts and scheduling_set_rule_windows; nothing is stored by them other than through the single availability commands.",
       "depends_on": ["20261221060000_dev_001_p4_reminders_and_payment_review"]
+    },
+    {
+      "migration_id": "20261221080000_dev_001_p4_completion",
+      "migration_kind": "product",
+      "sequence": 144,
+      "artifact_path": "supabase/migrations/20261221080000_dev_001_p4_completion.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": [
+        "DEC-20261125-DEV-001-ENGINEERING-PROGRAM",
+        "DEC-20261207-DEV-001-PROGRAM-RELATIONS-AND-SCHEDULING-SYSTEM"
+      ],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Forward-only: a separately authorized corrective migration may restore the earlier bodies of attorney_schedule_calendar, payment_advance_request, consultation_request_integrity, notification_email_wanted, notification_set_preference and notification_preferences, restore notification_preferences_code_check after removing attorney_email rows, and drop client_request_not_sent_reason.",
+      "depends_on": ["20261221070000_dev_001_p4_availability_publish_set"]
     }
   ]
 }

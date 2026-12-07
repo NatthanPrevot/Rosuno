@@ -21,11 +21,12 @@
 //
 // DEV-001 pass 3 (A-TN-3): and the Talk Now readiness checks.
 // DEV-001 release 6 staging fixes (P4; the owner's decision on notification
-// preferences): the Preferences show the design's Email switch, the
-// consultation reminder email (read and recorded through the attorney's own
-// preference read and command, behind the step-up gate; on unless turned
-// off); new requests and every other essential notification are always
-// sent.
+// preferences): the Preferences show the design's Email switch, "New
+// requests and consultation reminders" (completion, addendum 6: the email of
+// new requests and of consultation reminders, read and recorded through the
+// attorney's own preference read and command, behind the step-up gate; on
+// unless turned off); the in-app notifications and every essential
+// notification are always sent.
 // DEV-001 pass 8: once shown, the Notifications listed are marked read for
 // the bell's count (MarkShownRead, behind the step-up gate; the database
 // marks only the attorney's own).
@@ -87,7 +88,7 @@ import {
 } from "../../../src/presentation/design-system.tsx";
 import { gapText } from "../../../src/presentation/listing-labels.ts";
 import { requireSteppedUp } from "../../account/gate.ts";
-import { setReminderEmailAction } from "./actions.ts";
+import { setAttorneyEmailAction } from "./actions.ts";
 import { AcknowledgeForm, MarkShownRead } from "./forms.tsx";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
@@ -385,10 +386,10 @@ export default async function AttorneyNotificationsPage() {
         <h3 className="w-setgrp">Preferences</h3>
         {preferences.status === "ready" ? (
           <PreferenceSwitch
-            action={setReminderEmailAction}
-            enabled={preferences.reminders}
-            title="Email reminders"
-            description="An email before each scheduled consultation. New requests and other essential updates are always sent."
+            action={setAttorneyEmailAction}
+            enabled={preferences.attorneyEmail}
+            title="New requests and consultation reminders"
+            description="An email when a new request arrives and before each scheduled consultation. You still see them here. Payments, acceptances, cancellations and other essential updates are always emailed."
             rowClass="set-row"
             titleClass="b"
             descriptionClass="xs subtle"

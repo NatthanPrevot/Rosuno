@@ -292,6 +292,9 @@ export type RequestReads = {
   // DEV-001 release 6 staging fixes (P4, 4.6):
   // client_counterpart_time_zone(request, referral), exactly one given
   readonly counterpartZone?: (target: CounterpartTarget) => Promise<RowsResult>;
+  // DEV-001 release 6 staging fixes (P4 completion, 4.5): why the client's
+  // own Request ended before it reached the attorney.
+  readonly notSentReason?: (requestId: string) => Promise<RowsResult>;
 };
 
 // The client's own Request or Referral whose attorney's zone is read.
@@ -1117,6 +1120,50 @@ export async function resolveCounterpartZone(
     const fields = readExact(rows[0], ["timezone_name"]);
     const zone = fields?.get("timezone_name");
     return isTimeZone(zone) ? zone : null;
+  } catch {
+    return null;
+  }
+}
+
+// DEV-001 release 6 staging fixes (P4 completion, 4.5): why the client's own
+// paid Request was not sent (client_request_not_sent_reason): not_offered (the
+// scheduled start is no longer offered), no_length_fits (no full Talk Now
+// fits) or other; null whenever it cannot be read. Display only; it never
+// throws.
+export const NOT_SENT_REASONS = Object.freeze([
+  "not_offered",
+  "no_length_fits",
+  "other",
+] as const);
+export type NotSentReason = (typeof NOT_SENT_REASONS)[number];
+
+export async function resolveNotSentReason(
+  sources: Pick<RequestSources, "session" | "clientIntake" | "reads">,
+  requestId: unknown,
+): Promise<NotSentReason | null> {
+  try {
+    if (!isUuid(requestId)) {
+      return null;
+    }
+    const session = await resolveSession(sources.session);
+    if (session.status !== "authenticated") {
+      return null;
+    }
+    const client = await verifiedClientOf(sources.clientIntake);
+    if (!("clientId" in client)) {
+      return null;
+    }
+    const reads = await portFrom(sources.reads);
+    const notSentReason = reads?.notSentReason;
+    if (notSentReason === undefined) {
+      return null;
+    }
+    const rows = rowsOf(await attempt(() => notSentReason(requestId)));
+    if (rows === null || rows.length !== 1) {
+      return null;
+    }
+    const reason = readExact(rows[0], ["reason"])?.get("reason");
+    return NOT_SENT_REASONS.find((entry) => entry === reason) ?? null;
   } catch {
     return null;
   }

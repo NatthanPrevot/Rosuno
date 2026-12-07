@@ -3677,6 +3677,9 @@ const REQUEST_RPCS = Object.freeze([
   // the attorney of the client's own Request or Referral, called the same
   // way.
   "client_counterpart_time_zone",
+  // DEV-001 release 6 staging fixes (P4 completion, 20261221080000): why the
+  // client's own Request was not sent, called the same way.
+  "client_request_not_sent_reason",
 ]);
 // MVP-001 S6 PS-A3: the consultation offer adapter calls the database's own
 // two offer reads (the attorney's options and offer list), the two offer

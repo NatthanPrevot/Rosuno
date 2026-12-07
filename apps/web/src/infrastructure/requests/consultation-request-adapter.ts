@@ -409,6 +409,16 @@ export function createRequestReads(
                 }),
               )
             : UNREADABLE_ROWS,
+        // DEV-001 release 6 staging fixes (P4 completion, 4.5): why the
+        // client's own Request was not sent.
+        notSentReason: async (requestId: string) =>
+          isId(requestId)
+            ? observedRead("client_request_not_sent_reason", deadlineMs, () =>
+                client.rpc("client_request_not_sent_reason", {
+                  p_request_id: requestId,
+                }),
+              )
+            : UNREADABLE_ROWS,
         // DEV-001 release 6 staging fixes (P4, 4.6): the zone of the
         // attorney of the client's own Request or Referral.
         counterpartZone: async (target: CounterpartTarget) => {
