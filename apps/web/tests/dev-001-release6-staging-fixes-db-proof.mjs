@@ -30,6 +30,16 @@
 // jurisdiction-scoped holder, and nothing for a caller without the
 // capability, at aal1 or for a non-staff account, with the same security
 // settings.
+//
+// M1 (migration 20261220030000_dev_001_scheduled_response_deadline): a
+// scheduled Request's response deadline was its creation plus the scheduled
+// response window with no cap, while its Hold (and so the Request) ended
+// earlier, at the slot start less the pre-slot interval or the Hold window.
+// In a separate copy of the database, the proof creates real scheduled and
+// instant Requests through request_create before and after the migration:
+// before, the deadline outlives the Hold (the defect); after, it is exactly
+// the Hold's expiry, the instant (Talk Now) deadline is unchanged, and the
+// integrity guard still refuses any other change of a deadline.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -66,6 +76,12 @@ const BATCHED = "20261220020000_dev_001_staff_batched_scope_reads.sql";
 const BATCHED_SHA256 =
   "bd535e99c9f36bfd298f7597f8a10bb7889ed8a93b1bbbbbcd2a3e578f714a3c";
 const BATCHED_SEQUENCE = 124;
+// M1: the scheduled response deadline.
+const DEADLINE = "20261220030000_dev_001_scheduled_response_deadline.sql";
+const DEADLINE_SHA256 =
+  "d7c83d7c3f1ec19d0498f5c61e417a8fde4338fbce36ca0b16bc2d41007862d0";
+const DEADLINE_SEQUENCE = 125;
+const BOOKING_DB = "rosuno_dev001_release6_staging_fixes_booking";
 const PROGRAM_WORK_ITEM = "WI-P2-DEV-001-ENGINEERING-PROGRAM";
 const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
 
@@ -199,9 +215,10 @@ function as(role, sub, statement, options = {}) {
       "begin;",
       ...sessionLines(role, sub, options),
       statement,
-      "rollback;",
+      options.commit ? "commit;" : "rollback;",
       "",
     ].join("\n"),
+    options.db ?? DB,
   );
   if (result.status === 0) {
     const lines = result.stdout.trim().split("\n");
@@ -599,6 +616,9 @@ function migrate() {
   // A copy with every earlier migration and no environment yet: recorded as
   // production further down.
   sql(`create database ${PRODUCTION_DB} template ${DB};`, "postgres");
+  // M1: a copy for the booking world (its own policies and attorney).
+  sql(`create database ${BOOKING_DB} template ${DB};`, "postgres");
+  migrateBooking(files, own);
   sql("select public.record_deployment_environment('development', null);");
   seed();
   world.before = {
@@ -825,6 +845,341 @@ async function checks() {
           ),
           "no_applicable_policy|",
           type,
+        );
+      }
+    },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// M1: the booking world (BOOKING_DB; synthetic values only)
+// ---------------------------------------------------------------------------
+
+const B = (script) => sql(script, BOOKING_DB);
+const booking = { ordinals: new Map(), requests: {} };
+
+function bookingAccount() {
+  const auth = uid();
+  const user = uid();
+  B(
+    `insert into auth.users (id) values ('${auth}');
+     insert into public.users (id, auth_user_id, account_state) values ('${user}', '${auth}', 'active');
+     ${ENROLLED(user)}`,
+  );
+  return { auth, user };
+}
+
+function bookingPolicy(type, jurisdiction, parameters, mode = null) {
+  B(
+    `insert into public.policy_versions (id, policy_type_code, jurisdiction_id, regulatory_mode_id, version_label, parameters, status, effective_from, development_only)
+     values ('${uid()}', ${lit(type)}, ${lit(jurisdiction)}, ${lit(mode)}, ${lit(`synthetic-${type}-${uid().slice(0, 8)}`)}, ${lit(parameters)}::jsonb, 'draft', now() - interval '1 hour', true);`,
+  );
+}
+
+const COMPONENT = (basis, fixed = 0, minimum = null, maximum = null) => ({
+  basis_points: basis,
+  fixed_minor: fixed,
+  minimum_minor: minimum,
+  maximum_minor: maximum,
+});
+
+// Two jurisdictions: in S the slot start binds the Hold (a long Hold window),
+// in H the Hold window does (ten minutes). The scheduled response window is
+// three hours in both; the quote stays valid for four hours.
+const BOOKING_JURISDICTIONS = Object.freeze({
+  S: { code: "SYN_M1_S", hold: 14400 },
+  H: { code: "SYN_M1_H", hold: 600 },
+});
+const PRE_SLOT_SECONDS = 300;
+const SCHEDULED_WINDOW_SECONDS = 10800;
+const INSTANT_WINDOW_SECONDS = 120;
+
+function seedBooking() {
+  booking.staff = bookingAccount();
+  B("select public.record_deployment_environment('development', null);");
+  const mode = uid();
+  B(
+    `insert into public.regulatory_modes (id, code, name, status) values ('${mode}', 'SYN_M1_MARKETPLACE', 'Synthetic marketplace', 'synthetic');`,
+  );
+  bookingPolicy("bookability", null, { presence_window_seconds: 600 });
+  bookingPolicy("fee", null, {
+    permitted_durations_minutes: [30, 60],
+    permitted_modalities: ["synthetic_video"],
+  });
+  booking.J = {};
+  for (const [key, spec] of Object.entries(BOOKING_JURISDICTIONS)) {
+    const id = uid();
+    B(
+      `insert into public.jurisdictions (id, code, name, region_type, lifecycle_state) values ('${id}', '${spec.code}', 'Synthetic ${spec.code}', 'synthetic', 'unsupported');`,
+    );
+    booking.J[key] = id;
+    bookingPolicy("eligibility", id, {
+      schema: "rosuno.attorney_eligibility.v1",
+      license: {
+        qualifying_reported_statuses: ["synthetic-active"],
+        evidence_max_age_days: 30,
+      },
+      insurance: {
+        required: false,
+        evidence_max_age_days: null,
+        minimum_per_occurrence_minor: null,
+        minimum_aggregate_minor: null,
+        currency_code: null,
+      },
+      discipline: {
+        disqualifying_statuses: ["synthetic-revoked"],
+        cleared_statuses: ["synthetic-cleared"],
+      },
+      practice_area: { authorisation_required: true },
+    });
+    bookingPolicy("scheduling", id, {
+      hold_response_window_seconds: spec.hold,
+      hold_pre_slot_interval_seconds: PRE_SLOT_SECONDS,
+      pending_hold_cap: 500,
+      minimum_notice_seconds: 600,
+      instant_request_response_window_seconds: INSTANT_WINDOW_SECONDS,
+      scheduled_request_response_window_seconds: SCHEDULED_WINDOW_SECONDS,
+    });
+    bookingPolicy("referral", id, { outcome_codes: ["synthetic_closed"] });
+    bookingPolicy("fee", id, {
+      currency_code: "XTS",
+      quote_validity_seconds: 14400,
+      listed_price_minimum_minor: 1000,
+      listed_price_maximum_minor: 100000,
+      rounding: "half_up",
+      platform_fee: COMPONENT(1000),
+      client_fee: COMPONENT(250, 50, 100, 2000),
+      other_required_fee: COMPONENT(100),
+    });
+    B(
+      `insert into public.jurisdiction_regulatory_modes (jurisdiction_id, regulatory_mode_id, active_from, approval_status) values ('${id}', '${mode}', now() - interval '1 day', 'synthetic');`,
+    );
+    const flow = {
+      authorization: "before_attorney_decision",
+      capture: "at_attorney_acceptance",
+    };
+    bookingPolicy("payment_flow", id, { instant: flow, scheduled: flow }, mode);
+    for (const type of ["payment", "engagement", "cancellation", "refund"]) {
+      bookingPolicy(type, id, {}, mode);
+    }
+  }
+  // One live attorney, licensed in both, available all day every day (UTC),
+  // with Talk Now on and one 30-minute video offer.
+  const account = bookingAccount();
+  const profile = uid();
+  B(
+    `insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${profile}', '${account.user}', 'approved', 'Mia Synthetic', 7);
+     insert into public.attorney_marketplace_listings (attorney_id, listing_state, changed_at) values ('${profile}', 'live', statement_timestamp());`,
+  );
+  let n = 0;
+  for (const jurisdiction of Object.values(booking.J)) {
+    n += 1;
+    const licence = uid();
+    const evidence = uid();
+    B(
+      `insert into public.licenses (id, attorney_id, jurisdiction_id, license_number, reported_status) values ('${licence}', '${profile}', '${jurisdiction}', 'SYN-M1-LIC-${n}', 'synthetic-active');
+       insert into public.verification_evidence (id, jurisdiction_id, source_type, source_reference, retrieved_at, retrieved_by_user_id, evidence_summary, verification_method, discrepancy_flag)
+         values ('${evidence}', '${jurisdiction}', 'synthetic register', 'synthetic entry', now() - interval '1 hour', '${booking.staff.user}', 'synthetic evidence', 'synthetic lookup', false);
+       insert into public.verification_evidence_subjects (verification_evidence_id, license_id) values ('${evidence}', '${licence}');`,
+    );
+  }
+  for (let weekday = 1; weekday <= 7; weekday += 1) {
+    B(
+      `insert into public.availability_rules (attorney_id, rule_kind, timezone_name, weekday, local_start_time, local_end_time, effective_from, active)
+       values ('${profile}', 'recurring', 'UTC', ${weekday}, '00:00', '24:00', current_date - 7, true);`,
+    );
+  }
+  const session = uid();
+  B(
+    `insert into public.application_sessions (id, user_id, auth_session_reference, started_at, expires_at) values ('${session}', '${account.user}', '${sha256(session)}', now() - interval '1 hour', now() + interval '3 hours');
+     insert into public.instant_availability_intents (attorney_id, application_session_id, enabled_at, expires_at)
+       values ('${profile}', '${session}', now(), now() + interval '2 hours');
+     insert into public.attorney_consultation_offers (attorney_id, modality, duration_minutes, listed_price_minor, currency_code) values ('${profile}', 'synthetic_video', 30, 5000, 'XTS');`,
+  );
+  booking.attorney = profile;
+}
+
+function bookingReferral(client, jurisdiction, requestPath) {
+  const referral = uid();
+  const evaluation = uid();
+  const ordinal = (booking.ordinals.get(client.intake) ?? 0) + 1;
+  booking.ordinals.set(client.intake, ordinal);
+  const basis =
+    requestPath === "scheduled"
+      ? `'{"request_path": "scheduled"}'::jsonb`
+      : "null";
+  const presence = requestPath === "instant" ? "true" : "null";
+  const lawyer = booking.attorney;
+  B(
+    `begin;
+     insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${client.intake}', '${lawyer}', '${jurisdiction}', ${ordinal}, 'client_selected');
+     insert into public.eligibility_evaluations (id, attorney_id, jurisdiction_id, context_type, context_id, evaluated_at, policy_references, result, factor_results, evidence_references, as_of) values ('${evaluation}', '${lawyer}', '${jurisdiction}', 'jurisdiction', null, now(), '[]'::jsonb, 'eligible', '[]'::jsonb, '{}'::jsonb, now());
+     insert into public.referral_eligible_pool_entries (referral_id, attorney_id, eligibility_evaluation_id, eligible_as_of) values ('${referral}', '${lawyer}', '${evaluation}', now());
+     insert into public.referral_presentations (referral_id, attorney_id, display_position, client_filter_context, narrowing_actor, shown_at) values ('${referral}', '${lawyer}', 1, null, 'platform', now());
+     insert into public.bookability_evaluations (attorney_id, eligibility_evaluation_id, context_type, context_id, evaluated_at, as_of, modality, presence_observed, availability_basis, constraint_results, result) values ('${lawyer}', '${evaluation}', 'referral', '${referral}', now(), now(), 'unselected', ${presence}, ${basis}, '[]'::jsonb, 'bookable');
+     commit;`,
+  );
+  return referral;
+}
+
+// A slot starting 35 to 65 minutes from now (plus the offset), on a half
+// hour: with an offset of at most 90 minutes its start less the pre-slot
+// interval always comes before the three-hour response window.
+// The half hour is read once, so the slots never overlap.
+function soonSlot(offsetMinutes = 0) {
+  const half = 30 * 60000;
+  booking.base ??= Math.ceil((Date.now() + 35 * 60000) / half) * half;
+  return new Date(booking.base + offsetMinutes * 60000).toISOString();
+}
+
+// A real Request through request_create by a new client (committed).
+function bookingRequest(key, requestPath, slot = null) {
+  const account = bookingAccount();
+  const client = uid();
+  const intake = uid();
+  B(
+    `insert into public.client_profiles (id, user_id) values ('${client}', '${account.user}');
+     insert into public.intakes (id, client_id, state) values ('${intake}', '${client}', 'submitted');`,
+  );
+  const referral = bookingReferral(
+    { ...account, client, intake },
+    booking.J[key],
+    requestPath,
+  );
+  const line = as(
+    "authenticated",
+    account.auth,
+    `select outcome || '|' || coalesce(request_id::text, '') || '|' || coalesce(problem, '') from public.request_create(${lit(referral)}, ${lit(requestPath)}, 'synthetic_video', 30, ${slot === null ? "null" : `${lit(slot)}::timestamptz`}, null::text);`,
+    { db: BOOKING_DB, commit: true },
+  );
+  const [outcome, request] = line.split("|");
+  assert.equal(outcome, "created", `request_create: ${line}`);
+  return JSON.parse(
+    B(
+      `select json_build_object('id', r.id, 'state', r.state, 'created_at', r.created_at, 'response_deadline_at', r.response_deadline_at, 'hold_expires_at', h.expires_at, 'slot', ${slot === null ? "null" : `${lit(slot)}::timestamptz`})::text
+       from public.consultation_requests as r left join public.slot_holds as h on h.consultation_request_id = r.id where r.id = '${request}';`,
+    ),
+  );
+}
+
+function migrateBooking(files, own) {
+  for (const file of files.slice(own, files.indexOf(DEADLINE))) {
+    applyFile(file, BOOKING_DB);
+  }
+  seedBooking();
+  booking.requests.before = {
+    S: bookingRequest("S", "scheduled", soonSlot()),
+    H: bookingRequest("H", "scheduled", soonSlot(30)),
+    instant: bookingRequest("S", "instant"),
+  };
+  booking.notices = applyFile(DEADLINE, BOOKING_DB);
+  for (const file of files.slice(files.indexOf(DEADLINE) + 1)) {
+    applyFile(file, BOOKING_DB);
+  }
+  booking.registration = checkLaterRegistration(
+    files,
+    DEADLINE,
+    DEADLINE_SEQUENCE,
+  );
+  booking.sha256 = sha256(fs.readFileSync(path.join(MIGRATIONS, DEADLINE)));
+  booking.requests.after = {
+    S: bookingRequest("S", "scheduled", soonSlot(60)),
+    H: bookingRequest("H", "scheduled", soonSlot(90)),
+    instant: bookingRequest("H", "instant"),
+  };
+}
+
+const at = (timestamp) => Date.parse(timestamp);
+
+async function deadlineChecks() {
+  await check(
+    "MIG-3 the scheduled response deadline migration follows migration 124, its bytes are the pinned bytes, it is registered (sequence 125, depending on 124, the Program work item and decision, a valid lifecycle) and it applies without notices",
+    () => {
+      assert.equal(booking.sha256, DEADLINE_SHA256);
+      assert.equal(booking.registration.sequence, DEADLINE_SEQUENCE);
+      assert.deepEqual(booking.notices, []);
+      return booking.registration;
+    },
+  );
+  await check(
+    "DEF-2 before the migration (the defect): a scheduled Request's response deadline is its creation plus the three-hour window although its Hold, and so the Request, ends earlier (at the slot start less five minutes, or ten minutes after creation)",
+    () => {
+      const { S, H } = booking.requests.before;
+      for (const r of [S, H]) {
+        assert.equal(r.state, "slot_held");
+        // The stored deadline is set within the statement that creates the
+        // Request (created_at is the transaction's start).
+        const window = at(r.response_deadline_at) - at(r.created_at);
+        assert.ok(
+          window >= SCHEDULED_WINDOW_SECONDS * 1000 &&
+            window < SCHEDULED_WINDOW_SECONDS * 1000 + 5000,
+          String(window),
+        );
+        assert.ok(at(r.hold_expires_at) < at(r.response_deadline_at));
+      }
+      assert.equal(at(S.hold_expires_at), at(S.slot) - PRE_SLOT_SECONDS * 1000);
+    },
+  );
+  await check(
+    "DL-1 after it, a scheduled Request's response deadline is exactly its Hold's expiry: the slot start less the pre-slot interval when that binds, the Hold window when that binds; the instant (Talk Now) deadline is unchanged (creation plus the instant window), and the Request still expires with its Hold",
+    () => {
+      const { S, H, instant } = booking.requests.after;
+      for (const r of [S, H]) {
+        assert.equal(r.state, "slot_held");
+        assert.equal(r.response_deadline_at, r.hold_expires_at);
+      }
+      assert.equal(
+        at(S.response_deadline_at),
+        at(S.slot) - PRE_SLOT_SECONDS * 1000,
+      );
+      assert.ok(
+        Math.abs(at(H.response_deadline_at) - at(H.created_at) - 600000) < 5000,
+      );
+      for (const r of [booking.requests.before.instant, instant]) {
+        assert.equal(r.hold_expires_at, null);
+        const window = at(r.response_deadline_at) - at(r.created_at);
+        assert.ok(
+          window >= INSTANT_WINDOW_SECONDS * 1000 &&
+            window < INSTANT_WINDOW_SECONDS * 1000 + 5000,
+          String(window),
+        );
+      }
+      // The decide-by instant the attorney sees is the deadline itself.
+      assert.equal(
+        B(
+          `select (public.decision_deadline('${S.id}') = r.response_deadline_at)::text from public.consultation_requests as r where r.id = '${S.id}';`,
+        ),
+        "true",
+      );
+      // An earlier Request keeps its stored deadline.
+      assert.equal(
+        B(
+          `select (response_deadline_at = '${booking.requests.before.S.response_deadline_at}'::timestamptz)::text from public.consultation_requests where id = '${booking.requests.before.S.id}';`,
+        ),
+        "true",
+      );
+    },
+  );
+  await check(
+    "DL-2 the integrity guard still fixes a deadline once set: moving a scheduled deadline later, earlier to anything but its Hold's expiry, or in any other transition is refused (55000)",
+    () => {
+      const refusedHere = (statement) => {
+        const result = psql(`begin; ${statement} rollback;`, BOOKING_DB);
+        assert.notEqual(result.status, 0, statement);
+        return sqlstateOf(result.stderr);
+      };
+      const { S } = booking.requests.after;
+      for (const change of [
+        "response_deadline_at = response_deadline_at + interval '1 second'",
+        "response_deadline_at = response_deadline_at - interval '1 second'",
+        "state = 'awaiting_attorney', response_deadline_at = response_deadline_at - interval '1 second'",
+      ]) {
+        assert.equal(
+          refusedHere(
+            `update public.consultation_requests set ${change} where id = '${S.id}';`,
+          ),
+          "55000",
+          change,
         );
       }
     },
@@ -1075,6 +1430,7 @@ async function main() {
     );
     await checks();
     await batchedChecks();
+    await deadlineChecks();
   } catch (error) {
     report.error = String(error?.stack ?? error);
     failed = true;

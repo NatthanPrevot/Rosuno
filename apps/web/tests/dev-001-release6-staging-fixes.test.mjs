@@ -16,6 +16,10 @@
 //   calls no longer grows with the number of jurisdictions, and the
 //   capability answer is asked once per render; the two batched functions
 //   are proven by tests/dev-001-release6-staging-fixes-db-proof.mjs.
+// - M1: a scheduled Request's response deadline is its Hold's expiry (the
+//   instant that ends it), proven on a disposable database by the same
+//   proof; the review no longer promises the whole window when the held
+//   time starts sooner.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -402,5 +406,31 @@ test("H1. the staff configuration sources answer each capability question once p
   assert.doesNotMatch(
     application,
     /for \(const j of jurisdictions\.items\) \{\n[^}]*await /,
+  );
+});
+
+// --- M1 ----------------------------------------------------------------------
+
+test("M1. request_create caps a scheduled Request's deadline at its Hold's expiry and the guard allows exactly that move; the review words the window as an upper bound", () => {
+  const migration = read(
+    "../../supabase/migrations/20261220030000_dev_001_scheduled_response_deadline.sql",
+  );
+  assert.ok(
+    migration.includes(
+      "(select h.expires_at from public.slot_holds as h where h.id = v_hold)",
+    ),
+  );
+  assert.ok(migration.includes("and h.expires_at = new.response_deadline_at"));
+  // Only the scheduled created -> slot_held move, and only earlier.
+  assert.ok(
+    migration.includes(
+      "and new.response_deadline_at < old.response_deadline_at then",
+    ),
+  );
+  const review = read("app/client/requests/new/page.tsx");
+  assert.ok(
+    review.includes(
+      "to respond, or until shortly before your time if that comes first. You’ll see the exact time once you send.",
+    ),
   );
 });

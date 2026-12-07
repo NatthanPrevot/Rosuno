@@ -819,7 +819,10 @@ export default async function RequestReviewPage({
                               [Hold period — per policy]
                             </span>
                           ) : (
-                            `They have up to ${responseWindowText(responseWindow)} to respond.`
+                            // DEV-001 release 6 staging fixes (M1): the
+                            // held time ends sooner when the time starts
+                            // first, and that is the deadline shown.
+                            `They have up to ${responseWindowText(responseWindow)} to respond, or until shortly before your time if that comes first. You’ll see the exact time once you send.`
                           )}
                         </span>
                       </div>
