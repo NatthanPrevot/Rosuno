@@ -840,9 +840,29 @@ const PLATFORM = (overrides = {}) => ({
 
 let licenceNumber = 0;
 
+// DEV-001 release 6 staging fixes (P4, fixture robustness): the synthetic
+// attorneys' availability zone, a whole-hour offset from UTC chosen when the
+// proof starts so that local midnight, where one day's availability window
+// ends and the next begins, falls about twelve hours from now. A Talk Now
+// Request (now to now plus its length) or a slot starting near now is then
+// inside one window whatever the hour the proof runs (with 'UTC' such
+// fixtures crossed midnight shortly before 24:00 UTC and were refused as
+// outside_availability), and slots on UTC whole and half hours never
+// straddle a window's end. Every assertion is unchanged.
+// (Etc/GMT names invert the sign: Etc/GMT-5 is five hours ahead of UTC.)
+const AVAILABILITY_ZONE = (() => {
+  const offset = 12 - new Date().getUTCHours();
+  return offset === 0
+    ? "UTC"
+    : offset > 0
+      ? `Etc/GMT-${offset}`
+      : `Etc/GMT+${-offset}`;
+})();
+
 // One synthetic attorney: User, Attorney Profile, a licence with fresh
 // verification evidence in each given jurisdiction, practice-area
-// authorisations, and optional all-day availability (UTC, every weekday).
+// authorisations, and optional all-day availability (AVAILABILITY_ZONE,
+// every weekday).
 function attorney({
   name,
   jurisdictions = [],
@@ -875,7 +895,7 @@ function attorney({
     for (let weekday = 1; weekday <= 7; weekday += 1) {
       sql(
         `insert into public.availability_rules (attorney_id, rule_kind, timezone_name, weekday, local_start_time, local_end_time, effective_from, active)
-         values ('${profile}', 'recurring', 'UTC', ${weekday}, '00:00', '24:00', current_date - 7, true);`,
+         values ('${profile}', 'recurring', ${lit(AVAILABILITY_ZONE)}, ${weekday}, '00:00', '24:00', current_date - 7, true);`,
       );
     }
   }
@@ -1069,9 +1089,20 @@ function jsonOf(statement) {
 }
 
 const DAY_MS = 86400000;
-// An ISO instant: the UTC midnight offsetDays from today, plus hours:minutes.
+// DEV-001 release 6 staging fixes (P4, fixture robustness): the offset of
+// AVAILABILITY_ZONE from UTC (Etc/GMT-5 is five hours ahead).
+const AVAILABILITY_OFFSET_MS =
+  AVAILABILITY_ZONE === "UTC"
+    ? 0
+    : -Number(AVAILABILITY_ZONE.slice("Etc/GMT".length)) * 3600000;
+// An ISO instant: the midnight offsetDays from today in the synthetic
+// attorneys' availability zone, plus hours:minutes of that zone (a slot at
+// 10:00 local never straddles the local midnight where one day's window ends,
+// whatever the hour the proof runs).
 function at(offsetDays, hours, minutes = 0) {
-  const midnight = Math.floor(Date.now() / DAY_MS) * DAY_MS;
+  const midnight =
+    Math.floor((Date.now() + AVAILABILITY_OFFSET_MS) / DAY_MS) * DAY_MS -
+    AVAILABILITY_OFFSET_MS;
   return new Date(
     midnight + offsetDays * DAY_MS + (hours * 60 + minutes) * 60000,
   ).toISOString();
