@@ -4082,6 +4082,34 @@
       "drift_check": "clean",
       "rollback_plan": "Forward-only: a separately authorized corrective migration may revoke and drop consultation_timing_view, consultation_timing_views, staff_consultation_timing and staff_consultation_end_reason_note, restore the earlier bodies of notification_types, notification_consultation_of, notification_consultation_events and notification_consultation_outcome_events, and restore notifications_type_v6_check once no Notification of the three new types exists.",
       "depends_on": ["20261222040000_dev_001_p2_consultation_ending"]
+    },
+    {
+      "migration_id": "20261222060000_dev_001_p2_consultation_timing_corrections",
+      "migration_kind": "product",
+      "sequence": 150,
+      "artifact_path": "supabase/migrations/20261222060000_dev_001_p2_consultation_timing_corrections.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Forward-only: a separately authorized corrective migration may restore the earlier bodies of consultation_timing_create, consultation_apply_start and consultation_start, revoke and drop consultation_talk_now_policy, consultation_start_checks, consultation_local_instant_first and consultation_availability_windows, and restore client_consultation_parties without attorney_profile_id (drop and create, its privileges and comment restored).",
+      "depends_on": [
+        "20261222050000_dev_001_p2_consultation_timing_reads_notifications"
+      ]
     }
   ]
 }
