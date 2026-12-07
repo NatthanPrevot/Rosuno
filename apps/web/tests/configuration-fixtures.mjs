@@ -882,7 +882,10 @@ export function configurationReadsFor(world, authId) {
                 active_until: m.active_until,
                 approval_status: m.approval_status,
               })),
-          ),
+          )
+          // As the database: at most 1000 rows in all (DEV-001 release 6
+          // staging fixes, review L3).
+          .slice(0, 1000),
       ),
     ),
     capabilityJurisdictions: call(

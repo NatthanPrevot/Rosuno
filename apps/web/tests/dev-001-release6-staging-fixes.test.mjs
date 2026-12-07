@@ -461,6 +461,42 @@ test("H1. the batched reads answer what the per-jurisdiction reads answered: sco
   assert.equal(view.developmentTest, null);
 });
 
+test("L3. more Regulatory Modes than the batched read's 1000-row bound are all offered: a list the bound may have cut is asked again in halves, never shown as no modes", async () => {
+  const s = policyWorld(30);
+  for (const [index, jurisdictionId] of s.ids.entries()) {
+    for (let k = 1; k <= 40; k += 1) {
+      s.world.regulatory_modes.push({
+        id: configuration.idOf(8, index * 100 + k),
+        jurisdiction_id: jurisdictionId,
+        code: `EXTRA_${index}_${k}`,
+        name: `Synthetic extra mode ${index}.${k}`,
+        status: "synthetic",
+        active_from: configuration.stamp(s.world.now - 86_400_000),
+        active_until: null,
+        approval_status: "synthetic",
+      });
+    }
+  }
+  s.world.calls.length = 0;
+  const view = await resolvePolicyWorkspace(
+    configuration.configurationSources(s.world, s.admin.authId),
+  );
+  assert.equal(view.status, "ready");
+  // 30 jurisdictions with 41 modes each: 1230 rows, over the bound.
+  assert.equal(view.regulatoryModes.length, 30 * 41);
+  const batched = s.world.calls.filter((c) =>
+    c.startsWith("reads.regulatoryModesOfMany:"),
+  );
+  assert.ok(batched.length > 1, String(batched.length));
+  // Under the bound, one read as before (H1).
+  const small = await workspaceCalls(60, "admin");
+  assert.equal(
+    small.calls.filter((c) => c.startsWith("reads.regulatoryModesOfMany:"))
+      .length,
+    1,
+  );
+});
+
 test("H1. the verification queue asks a jurisdiction-scoped reviewer's scope in one read, whatever the number of jurisdictions", async () => {
   const counts = [];
   for (const n of [2, 60]) {

@@ -2118,6 +2118,54 @@ const REGULATORY_MODES_BATCH_COLUMNS = Object.freeze([
 ]);
 export const REGULATORY_MODES_BATCH_BOUND = 1000;
 
+// DEV-001 release 6 staging fixes (review L3): the batched read answers at
+// most REGULATORY_MODES_BATCH_BOUND rows (and identifiers), so a list that
+// may have been cut is asked again in halves, until every part answers
+// below the bound; one jurisdiction holds at most 100 modes, so this always
+// ends. Null when any part is unreadable.
+async function regulatoryModeRows(
+  reads: ConfigurationReads,
+  jurisdictionIds: readonly string[],
+): Promise<readonly unknown[] | null> {
+  if (jurisdictionIds.length > REGULATORY_MODES_BATCH_BOUND) {
+    const parts: string[][] = [];
+    for (
+      let i = 0;
+      i < jurisdictionIds.length;
+      i += REGULATORY_MODES_BATCH_BOUND
+    ) {
+      parts.push(jurisdictionIds.slice(i, i + REGULATORY_MODES_BATCH_BOUND));
+    }
+    return joinedRows(
+      await Promise.all(parts.map((part) => regulatoryModeRows(reads, part))),
+    );
+  }
+  const rows = rowsOf(
+    await attempt(() => reads.regulatoryModesOfMany(jurisdictionIds)),
+  );
+  if (rows === null || rows.length < REGULATORY_MODES_BATCH_BOUND) {
+    return rows;
+  }
+  if (jurisdictionIds.length === 1) {
+    return null;
+  }
+  const half = Math.ceil(jurisdictionIds.length / 2);
+  return joinedRows(
+    await Promise.all([
+      regulatoryModeRows(reads, jurisdictionIds.slice(0, half)),
+      regulatoryModeRows(reads, jurisdictionIds.slice(half)),
+    ]),
+  );
+}
+
+function joinedRows(
+  parts: readonly (readonly unknown[] | null)[],
+): readonly unknown[] | null {
+  return parts.includes(null)
+    ? null
+    : parts.flatMap((part) => part as readonly unknown[]);
+}
+
 async function regulatoryModesByJurisdiction(
   reads: ConfigurationReads,
   jurisdictionIds: readonly string[],
@@ -2128,10 +2176,8 @@ async function regulatoryModesByJurisdiction(
   if (jurisdictionIds.length === 0) {
     return byJurisdiction;
   }
-  const rows = rowsOf(
-    await attempt(() => reads.regulatoryModesOfMany(jurisdictionIds)),
-  );
-  if (rows === null || rows.length >= REGULATORY_MODES_BATCH_BOUND) {
+  const rows = await regulatoryModeRows(reads, jurisdictionIds);
+  if (rows === null) {
     return null;
   }
   for (const row of rows) {
