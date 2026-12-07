@@ -79,13 +79,16 @@ import {
   TextAreaField,
   TextField,
 } from "../../../../src/presentation/design-system.tsx";
+import { ConsultationPresence } from "../../../../src/presentation/consultation-presence.tsx";
 import {
   RoomShell,
   type RoomFacts,
 } from "../../../../src/presentation/room-shell.tsx";
 import {
   cancelConsultationAction,
+  clientPresenceTickAction,
   joinConsultationAction,
+  joinReferenceConsultationAction,
   openDocumentAction,
   replaceDocumentAction,
   revokeDocumentAction,
@@ -117,17 +120,29 @@ function Outcome({ state }: { readonly state: JoinActionState }) {
 // focused room (its header, the in-call timer and, once the scheduled time
 // is over, the room's closing); Leave unmounts the frame and Join asks the
 // server again.
+// DEV-001 release 6 staging fixes (P2): for a reference-model consultation
+// ("reference"), Join records the client's presence first
+// (consultation_join), the presence is kept while in the room (every 10
+// seconds and when the page becomes visible), and the room carries the End
+// and proposal controls.
 export function JoinPanel({
   consultationId,
   joinable,
   room,
+  reference = null,
 }: {
   readonly consultationId: string;
   readonly joinable: boolean;
   readonly room: RoomFacts;
+  readonly reference?: {
+    readonly knownProposal: string | null;
+    readonly endControl: ReactNode;
+  } | null;
 }) {
   const [state, action, pending] = useActionState(
-    joinConsultationAction,
+    reference === null
+      ? joinConsultationAction
+      : joinReferenceConsultationAction,
     INITIAL_JOIN_STATE,
   );
   const button = useRef<HTMLButtonElement | null>(null);
@@ -146,7 +161,10 @@ export function JoinPanel({
   return (
     <div id="room">
       <Stack gap="tight">
-        {announced && joinable && state.status === "idle" ? (
+        {reference === null &&
+        announced &&
+        joinable &&
+        state.status === "idle" ? (
           <p className="sm b" role="status">
             The attorney has started the consultation. Join now.
           </p>
@@ -157,7 +175,15 @@ export function JoinPanel({
             facts={room}
             role="client"
             onLeave={() => setLeftAt(state)}
+            endControl={reference?.endControl}
           >
+            {reference === null ? null : (
+              <ConsultationPresence
+                consultationId={consultationId}
+                tick={clientPresenceTickAction}
+                knownProposal={reference.knownProposal}
+              />
+            )}
             <MediaFrame ratio="landscape">
               <iframe
                 src={state.frameUrl}

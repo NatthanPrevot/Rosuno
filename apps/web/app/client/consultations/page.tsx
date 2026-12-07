@@ -38,9 +38,11 @@ import {
   type ClientConsultationEntry,
   type ConsultationParty,
 } from "../../../src/application/consultation-outcomes.ts";
+import { resolveTimingViews } from "../../../src/application/consultation-timing.ts";
 import { resolveClientRequests } from "../../../src/application/participant-workspaces.ts";
 import { getShellView } from "../../../src/application/shell.ts";
 import { CLIENT_OUTCOME_SOURCES } from "../../../src/infrastructure/consultations/completion-adapter.ts";
+import { CLIENT_TIMING_SOURCES } from "../../../src/infrastructure/consultations/consultation-timing-adapter.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../src/infrastructure/identity/server-session-source.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 import { CLIENT_WORKSPACE_SOURCES } from "../../../src/infrastructure/workspaces/workspace-adapter.ts";
@@ -63,12 +65,17 @@ import {
   modalityText,
   PATH_LABELS,
 } from "../../../src/presentation/consultation-labels.ts";
+import {
+  timingStatusOf,
+  type TimingStatus,
+} from "../../../src/presentation/consultation-timing-labels.ts";
 import { Alert, AppLink } from "../../../src/presentation/design-system.tsx";
 import { JoinAction } from "../../../src/presentation/join-window.tsx";
 import {
   LocalTime,
   LocalZoneLabel,
 } from "../../../src/presentation/local-time.tsx";
+import { RichText } from "../../../src/presentation/rich-text.tsx";
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../sign-in/actions.ts";
 
@@ -111,12 +118,17 @@ function WhenOf({ entry }: { readonly entry: ClientConsultationEntry }) {
 // DEV-001: the owner's UI/UX design's row: the attorney's presentable name
 // and the client's own practice area where the parties read answers them;
 // without them, the consultation type and how it went, as before.
+// DEV-001 release 6 staging fixes (P2): a reference-model consultation's
+// row also carries its one deadline's short line ("{attorney} is running
+// late · …") and the design's pill ("Started · join now").
 function ConsultationRow({
   entry,
   party,
+  timing = null,
 }: {
   readonly entry: ClientConsultationEntry;
   readonly party: ConsultationParty | null;
+  readonly timing?: TimingStatus | null;
 }) {
   const shown = clientDisplayStateOf(entry);
   const state = CLIENT_STATE_LABELS[shown];
@@ -140,6 +152,11 @@ function ConsultationRow({
             {name ?? modalityText(entry.modality)}
           </span>
           <span className="cx-rm l-dblock">{matter}</span>
+          {timing === null || timing.line.length === 0 ? null : (
+            <span className="cx-rm l-dblock">
+              <RichText text={timing.line} />
+            </span>
+          )}
         </span>
         <span className="l-minw0">
           <span className="cx-rw l-dblock">
@@ -162,7 +179,9 @@ function ConsultationRow({
           )}
         </span>
         <span className="cx-rs">
-          <ClientPill tone={state.tone}>{state.label}</ClientPill>
+          <ClientPill tone={timing?.pill == null ? state.tone : "warning"}>
+            {timing?.pill ?? state.label}
+          </ClientPill>
         </span>
         <RowChevron />
       </AppLink>
@@ -304,6 +323,23 @@ export default async function ClientConsultationsPage({
   const ended = inView("past");
   const shown = past ? ended : upcoming;
   const onUpcoming = !past && !pending;
+  // DEV-001 release 6 staging fixes (P2): one batched timing read for the
+  // upcoming rows (legacy rows are left out of it and shown as before).
+  const timings = onUpcoming
+    ? await resolveTimingViews(
+        CLIENT_TIMING_SOURCES,
+        upcoming.map((entry) => entry.id),
+      )
+    : new Map();
+  const statusOf = (entry: ClientConsultationEntry): TimingStatus | null => {
+    const timing = timings.get(entry.id);
+    return timing === undefined
+      ? null
+      : timingStatusOf(timing, timing.server_now, {
+          attorney: partyOf(entry)?.attorneyName ?? null,
+          client: null,
+        });
+  };
   return (
     <SitePage session={shell.session} signOut={signOut}>
       <ClientAccount area="consultations" heading="My consultations">
@@ -386,6 +422,7 @@ export default async function ClientConsultationsPage({
                 key={entry.id}
                 entry={entry}
                 party={partyOf(entry)}
+                timing={statusOf(entry)}
               />
             ))}
             {shown.length === 0 ? (

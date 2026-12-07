@@ -2722,13 +2722,17 @@ test("S11C-14 (correction D14) the application's notification types equal the da
   // (20261221060000) is now the latest, with exactly two more types
   // (consultation_reminder and payment_review_opened); the equality is
   // unchanged // DEV-001
+  // DEV-001 release 6 staging fixes (P2) re-pin: the consultation timing
+  // reads migration (20261222050000) is now the latest, with exactly three
+  // more types (consultation_joinable, consultation_flagged and
+  // consultation_started); the equality is unchanged // DEV-001
   assert.equal(
     latest,
-    "20261221060000_dev_001_p4_reminders_and_payment_review.sql",
+    "20261222050000_dev_001_p2_consultation_timing_reads_notifications.sql",
   );
   assert.deepEqual([...NOTIFICATION_TYPES], types);
   assert.deepEqual([...NOTIFICATION_TYPES], checked);
-  assert.equal(NOTIFICATION_TYPES.length, 21);
+  assert.equal(NOTIFICATION_TYPES.length, 24);
   assert.deepEqual(Object.keys(EMAIL_TEMPLATES), [...NOTIFICATION_TYPES]);
   assert.deepEqual(Object.keys(NOTIFICATION_LABELS), [...NOTIFICATION_TYPES]);
   for (const type of S11_TYPES) {

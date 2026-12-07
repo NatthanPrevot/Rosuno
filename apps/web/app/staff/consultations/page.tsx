@@ -181,8 +181,11 @@ async function ClosedConsultations({ page }: { readonly page: unknown }) {
                 {paymentStateText(entry.paymentState)}
               </Cell>
               <PillCell label="Outcome" tone="neutral">
-                {outcomeLabelOf(entry.outcomeCode) ??
-                  consultationStateText(entry.state)}
+                {/* DEV-001 release 6 staging fixes (P2): "· ended early". */}
+                {entry.outcomeCode === "early_by_agreement"
+                  ? `${consultationStateText(entry.state)} · ended early`
+                  : (outcomeLabelOf(entry.outcomeCode) ??
+                    consultationStateText(entry.state))}
               </PillCell>
             </ListRow>
           ))

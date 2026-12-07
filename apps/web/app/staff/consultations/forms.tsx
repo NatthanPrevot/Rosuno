@@ -18,6 +18,14 @@ import {
   type StaffOutcomeCode,
 } from "../../../src/application/consultation-outcomes.ts";
 import {
+  INITIAL_END_NOTE_STATE,
+  type EndNoteState,
+} from "../../../src/application/consultation-timing.ts";
+import {
+  SHOW_DESCRIPTION_LABEL,
+  SHOW_DESCRIPTION_NOTE,
+} from "../../../src/presentation/consultation-timing-labels.ts";
+import {
   messageOf,
   RECORD_MESSAGES,
   STAFF_OUTCOME_LABELS,
@@ -30,7 +38,7 @@ import {
   Stack,
   SubmitButton,
 } from "../../../src/presentation/design-system.tsx";
-import { recordOutcomeAction } from "./actions.ts";
+import { recordOutcomeAction, revealEndNoteAction } from "./actions.ts";
 
 export function RecordOutcomeForm({
   consultation,
@@ -88,5 +96,47 @@ export function RecordOutcomeForm({
         </form>
       )}
     </Stack>
+  );
+}
+
+// DEV-001 release 6 staging fixes (P2): "Show description" for the
+// attorney's "Other" reason; the database records the view before answering.
+export function ShowEndNote({
+  consultation,
+}: {
+  readonly consultation: string;
+}) {
+  const [state, action, pending] = useActionState<EndNoteState, FormData>(
+    revealEndNoteAction,
+    INITIAL_END_NOTE_STATE,
+  );
+  if (state.status === "note") {
+    return <p className="st-note">{state.note}</p>;
+  }
+  return (
+    <form action={action}>
+      <Stack gap="tight">
+        {state.status === "none" ? (
+          <p className="st-note">No description is recorded.</p>
+        ) : null}
+        {state.status === "unavailable" ? (
+          <Alert tone="error" title="Not available" role="alert">
+            The description could not be shown right now.
+          </Alert>
+        ) : null}
+        {state.status === "step-up-required" ? (
+          <Alert tone="warning" title="Confirm your sign-in" role="alert">
+            Reload this page to confirm your sign-in, then try again.
+          </Alert>
+        ) : null}
+        <input type="hidden" name="consultation" value={consultation} />
+        <p className="st-note">{SHOW_DESCRIPTION_NOTE}</p>
+        <Cluster>
+          <SubmitButton variant="secondary" disabled={pending}>
+            {SHOW_DESCRIPTION_LABEL}
+          </SubmitButton>
+        </Cluster>
+      </Stack>
+    </form>
   );
 }

@@ -26,7 +26,9 @@ import {
   displayStateOf,
   resolveAttorneyConsultations,
 } from "../../../src/application/consultations.ts";
+import { resolveTimingViews } from "../../../src/application/consultation-timing.ts";
 import { ATTORNEY_CONSULTATION_SOURCES } from "../../../src/infrastructure/consultations/consultation-adapter.ts";
+import { ATTORNEY_TIMING_SOURCES } from "../../../src/infrastructure/consultations/consultation-timing-adapter.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 import {
   AttorneyGate,
@@ -50,12 +52,14 @@ import {
   Cluster,
   Text,
 } from "../../../src/presentation/design-system.tsx";
+import { timingStatusOf } from "../../../src/presentation/consultation-timing-labels.ts";
 import { JoinAction } from "../../../src/presentation/join-window.tsx";
 import { LocalDayGroups } from "../../../src/presentation/local-day-groups.tsx";
 import {
   LocalTime,
   LocalZoneLabel,
 } from "../../../src/presentation/local-time.tsx";
+import { RichText } from "../../../src/presentation/rich-text.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
 
 export const metadata: Metadata = {
@@ -134,6 +138,12 @@ export default async function AttorneyConsultationsPage() {
       </GateFrame>
     );
   }
+  // DEV-001 release 6 staging fixes (P2): one batched timing read; a
+  // reference-model row also carries its one deadline's short line.
+  const timings = await resolveTimingViews(
+    ATTORNEY_TIMING_SOURCES,
+    view.entries.map((entry) => entry.id),
+  );
   return (
     <AttorneyWorkspace
       section="consultations"
@@ -161,6 +171,14 @@ export default async function AttorneyConsultationsPage() {
           undatedLabel="Now"
           rows={view.entries.map((entry) => {
             const state = ATTORNEY_STATE_LABELS[displayStateOf(entry)];
+            const timing = timings.get(entry.id);
+            const status =
+              timing === undefined
+                ? null
+                : timingStatusOf(timing, timing.server_now, {
+                    attorney: null,
+                    client: null,
+                  });
             return {
               key: entry.id,
               at: entry.bookingStart,
@@ -195,8 +213,15 @@ export default async function AttorneyConsultationsPage() {
                       <span className="xs muted ell">
                         {PATH_LABELS[entry.path]}
                       </span>
+                      {status === null || status.line.length === 0 ? null : (
+                        <span className="xs ell">
+                          <RichText text={status.line} />
+                        </span>
+                      )}
                     </span>
-                    <Pill tone={state.tone}>{state.label}</Pill>
+                    <Pill tone={status?.pill == null ? state.tone : "warning"}>
+                      {status?.pill ?? state.label}
+                    </Pill>
                     <RowChevron />
                   </AppLink>
                   {/* DEV-001 pass 10 (PASS3 N-C5): Join once the server

@@ -274,6 +274,12 @@ export const JOIN_OUTCOME_MESSAGES: Readonly<Record<JoinOutcome, Message>> =
       title: "Consultation not found",
       body: "This consultation could not be found.",
     },
+    // DEV-001 release 6 staging fixes (P2): the cutoff title (spec 4.3).
+    join_closed: {
+      tone: "warning",
+      title: "The time to join has passed.",
+      body: "Had a technical problem? Tell us what happened.",
+    },
   });
 
 export function joinMessage(state: JoinActionState): Message | null {

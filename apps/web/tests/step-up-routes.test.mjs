@@ -644,7 +644,9 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
     // classification and resolution; and placing and releasing a Legal Hold.
     const s11 = {
       "app/attorney/complaints/actions.ts": 1,
-      "app/staff/consultations/actions.ts": 3,
+      // DEV-001 release 6 staging fixes (P2): and the timeline's audited
+      // "Other" description (one more).
+      "app/staff/consultations/actions.ts": 4,
       "app/staff/compliance/actions.ts": 2,
       "app/staff/reviews/actions.ts": 1,
       "app/staff/complaints/actions.ts": 3,
@@ -718,7 +720,10 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
               // (presenceTick), the same count.
               3
             : consultations
-              ? 10
+              ? // DEV-001 release 6 staging fixes (P2): and the reference
+                // model's join, presence tick and timing commands (three
+                // more), through the same guarded helper.
+                13
               : notifications
                 ? // DEV-001 pass 8: and marking the shown ones read.
                   // DEV-001 release 6 staging fixes (P4): and the reminder

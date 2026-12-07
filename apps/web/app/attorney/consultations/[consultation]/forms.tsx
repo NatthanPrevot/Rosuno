@@ -12,7 +12,7 @@
 // Consultation the request concerns. No timer in the browser decides
 // anything.
 
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useState, useTransition, type ReactNode } from "react";
 
 import {
   INITIAL_COMMUNICATION_STATE,
@@ -61,6 +61,8 @@ import {
   START_LABEL,
 } from "../../../../src/presentation/consultation-labels.ts";
 import { ConfirmDialog } from "../../../../src/presentation/confirm-dialog.tsx";
+import { ConsultationPresence } from "../../../../src/presentation/consultation-presence.tsx";
+import { REFERENCE_JOIN_LABEL } from "../../../../src/presentation/consultation-timing-labels.ts";
 import { useServerNow } from "../../../../src/presentation/countdown.tsx";
 import {
   RoomShell,
@@ -92,6 +94,8 @@ import {
   TextField,
 } from "../../../../src/presentation/design-system.tsx";
 import {
+  attorneyPresenceTickAction,
+  joinReferenceConsultationAction,
   cancelConsultationAction,
   endConsultationAction,
   endEarlyAction,
@@ -205,18 +209,28 @@ function EndControl({
 // DEV-001 pass 3 (ROOM-3, N-A2): the granted room is shown in the design's
 // focused room (its header, the in-call timer, the room's closing with "End
 // the consultation to complete it.", Leave, Report a problem and End).
+// DEV-001 release 6 staging fixes (P2): for a reference-model consultation
+// ("reference") there is no Start: "Join the consultation room" records the
+// attorney's presence first (consultation_join) and the database starts the
+// paid time when the rules say so; the presence is kept while in the room and
+// the room carries the End dialog with its reasons and the proposal.
 export function RoomCommandPanel({
   consultationId,
   joinable,
   startable,
   endable,
   room,
+  reference = null,
 }: {
   readonly consultationId: string;
   readonly joinable: boolean;
   readonly startable: boolean;
   readonly endable: boolean;
   readonly room: RoomFacts;
+  readonly reference?: {
+    readonly knownProposal: string | null;
+    readonly endControl: ReactNode;
+  } | null;
 }) {
   const [state, setRoom] = useState<JoinActionState>(INITIAL_JOIN_STATE);
   const [joining, startJoining] = useTransition();
@@ -244,19 +258,28 @@ export function RoomCommandPanel({
   >(endEarlyAction, INITIAL_END_EARLY_STATE);
   const join = (formData: FormData) =>
     startJoining(async () => {
-      setRoom(await joinConsultationAction(INITIAL_JOIN_STATE, formData));
+      setRoom(
+        await (
+          reference === null
+            ? joinConsultationAction
+            : joinReferenceConsultationAction
+        )(INITIAL_JOIN_STATE, formData),
+      );
     });
   const pending = starting || ending || endingEarly || joining;
   const inRoom = state.status === "granted" && joinable;
-  const end = endable ? (
-    <EndControl
-      consultationId={consultationId}
-      action={endAction}
-      earlyAction={earlyEndAction}
-      pending={pending}
-      room={room}
-    />
-  ) : null;
+  const end =
+    reference !== null ? (
+      reference.endControl
+    ) : endable ? (
+      <EndControl
+        consultationId={consultationId}
+        action={endAction}
+        earlyAction={earlyEndAction}
+        pending={pending}
+        room={room}
+      />
+    ) : null;
   return (
     <div id="room">
       <Stack gap="tight">
@@ -271,6 +294,13 @@ export function RoomCommandPanel({
             onLeave={() => setRoom(INITIAL_JOIN_STATE)}
             endControl={end}
           >
+            {reference === null ? null : (
+              <ConsultationPresence
+                consultationId={consultationId}
+                tick={attorneyPresenceTickAction}
+                knownProposal={reference.knownProposal}
+              />
+            )}
             <MediaFrame ratio="landscape">
               <iframe
                 src={state.frameUrl}
@@ -302,7 +332,11 @@ export function RoomCommandPanel({
                   value={consultationId}
                 />
                 <SubmitButton variant="secondary" disabled={pending}>
-                  {state.status === "granted" ? REJOIN_LABEL : JOIN_LABEL}
+                  {state.status === "granted"
+                    ? REJOIN_LABEL
+                    : reference === null
+                      ? JOIN_LABEL
+                      : REFERENCE_JOIN_LABEL}
                 </SubmitButton>
               </form>
             ) : null}

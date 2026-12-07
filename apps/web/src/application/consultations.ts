@@ -695,6 +695,9 @@ export const JOIN_OUTCOMES = Object.freeze([
   "configuration_unavailable",
   "media_unavailable",
   "not_found",
+  // DEV-001 release 6 staging fixes (P2): the reference model's first-join
+  // cutoff has passed (consultation_join).
+  "join_closed",
 ] as const);
 export type JoinOutcome = (typeof JOIN_OUTCOMES)[number];
 

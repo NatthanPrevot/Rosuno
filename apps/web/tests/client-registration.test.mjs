@@ -4156,6 +4156,14 @@ const RPC_OCCURRENCES = Object.freeze({
   // account_redeem_replacement_enrolment,
   // account_authenticator_replacement) // DEV-001
   ["src/infrastructure/identity/authenticator-replacement-adapter.ts"]: 4,
+  // DEV-001 release 6 staging fixes (P2, 20261222010000 to 20261222050000):
+  // the consultation timing adapter's four reads (consultation_timing_view,
+  // consultation_timing_views, staff_consultation_timing and the audited
+  // staff_consultation_end_reason_note) and ten commands, each called by its
+  // literal name once (the reasoned early end goes through the completion
+  // adapter's one consultation_end_early call; the environment binding
+  // through the consultation adapter's own accessor) // DEV-001
+  ["src/infrastructure/consultations/consultation-timing-adapter.ts"]: 14,
 });
 
 // codes: app/ and src/ source paths mapped to their comment-free code.

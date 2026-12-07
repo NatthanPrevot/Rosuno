@@ -30,12 +30,21 @@ import {
   type CancelActionState,
 } from "../../../src/application/consultation-outcomes.ts";
 import {
+  CLIENT_TIMING_COMMANDS,
+  joinReferenceConsultation,
+  presenceTick,
+  runTimingForm,
+  type PresenceTickState,
+  type TimingActionState,
+} from "../../../src/application/consultation-timing.ts";
+import {
   joinClientConsultation,
   type JoinActionState,
 } from "../../../src/application/consultations.ts";
 import { CLIENT_COMMUNICATION_SOURCES } from "../../../src/infrastructure/communications/communication-adapter.ts";
 import { CLIENT_OUTCOME_SOURCES } from "../../../src/infrastructure/consultations/completion-adapter.ts";
 import { CLIENT_CONSULTATION_SOURCES } from "../../../src/infrastructure/consultations/consultation-adapter.ts";
+import { CLIENT_TIMING_SOURCES } from "../../../src/infrastructure/consultations/consultation-timing-adapter.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 
 export async function joinConsultationAction(
@@ -118,6 +127,59 @@ export async function openDocumentAction(
   formData: FormData,
 ): Promise<CommunicationActionState> {
   return openClientDocument(CLIENT_COMMUNICATION_SOURCES, formData);
+}
+
+// DEV-001 release 6 staging fixes (P2): the reference model's join. The
+// database first records the client's presence and decides (consultation_join:
+// the window, the first-join cutoff, the start when both are here); only when
+// it answers that the client may be in the room does the media access follow,
+// exactly as for the legacy join.
+export async function joinReferenceConsultationAction(
+  _previous: JoinActionState,
+  formData: FormData,
+): Promise<JoinActionState> {
+  return joinReferenceConsultation(CLIENT_TIMING_SOURCES, formData, (form) =>
+    joinClientConsultation(CLIENT_CONSULTATION_SOURCES, form),
+  );
+}
+
+// DEV-001 release 6 staging fixes (P2): the client's presence while in the
+// room; "changed" when the server answered that something changed (the page
+// then refreshes once).
+export async function clientPresenceTickAction(
+  consultationId: string,
+  knownProposal: string | null,
+): Promise<PresenceTickState> {
+  return presenceTick(CLIENT_TIMING_SOURCES, consultationId, knownProposal);
+}
+
+// DEV-001 release 6 staging fixes (P2): the client's reference-model
+// commands (the absence report, the late start, stopping waiting, the
+// recovery choice, the End and the end-by-agreement proposal). The form names
+// the command (one of the client's own) and the Consultation or proposal; the
+// database decides everything. The page is refreshed after an outcome; a
+// call that failed is logged by the timing adapter (its operation and failure
+// class only).
+export async function clientTimingAction(
+  _previous: TimingActionState,
+  formData: FormData,
+): Promise<TimingActionState> {
+  const state = await runTimingForm(
+    CLIENT_TIMING_SOURCES,
+    CLIENT_TIMING_COMMANDS,
+    formData,
+  );
+  const consultation = formData.get("consultation");
+  if (state.status === "outcome") {
+    if (
+      typeof consultation === "string" &&
+      /^[0-9a-f-]{36}$/.test(consultation)
+    ) {
+      revalidatePath(`/client/consultations/${consultation}`);
+    }
+    revalidatePath("/client/consultations");
+  }
+  return state;
 }
 
 // MVP-001 S11: the client cancels one of their own Consultations before it

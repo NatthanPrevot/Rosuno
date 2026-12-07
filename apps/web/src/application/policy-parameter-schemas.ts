@@ -835,7 +835,8 @@ const SCHEDULING: ParameterSchema = {
           kind: "needs",
           when: [[key]],
           then: [then],
-          message: "The consultation timing values are set all together or not at all.",
+          message:
+            "The consultation timing values are set all together or not at all.",
         }),
       ),
     ),
@@ -1410,7 +1411,12 @@ export function schedulingPolicyWarnings(
       "The client's absence is recorded only at the first-join cut-off itself, so the attorney sees no recorded absence before it.",
     );
   }
-  if (autoStart !== null && join !== null && preSlot !== null && join === preSlot) {
+  if (
+    autoStart !== null &&
+    join !== null &&
+    preSlot !== null &&
+    join === preSlot
+  ) {
     warnings.push(
       "Joining opens exactly when the time kept before a held time begins; with consultation timing set it should open later.",
     );

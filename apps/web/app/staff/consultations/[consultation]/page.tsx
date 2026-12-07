@@ -26,8 +26,10 @@ import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import { resolveStaffConsultation } from "../../../../src/application/consultation-outcomes.ts";
+import { resolveStaffTiming } from "../../../../src/application/consultation-timing.ts";
 import { resolveFinanceConsultationPayment } from "../../../../src/application/finance-workspace.ts";
 import { OPERATIONS_SOURCES } from "../../../../src/infrastructure/consultations/completion-adapter.ts";
+import { STAFF_TIMING_SOURCES } from "../../../../src/infrastructure/consultations/consultation-timing-adapter.ts";
 import { FINANCE_SOURCES } from "../../../../src/infrastructure/payments/payment-adapter.ts";
 import { AppLink } from "../../../../src/presentation/app-link.tsx";
 import {
@@ -38,6 +40,10 @@ import {
   durationText,
   PATH_LABELS,
 } from "../../../../src/presentation/consultation-labels.ts";
+import {
+  STAFF_DEADLINE_LABELS,
+  timelineLabel,
+} from "../../../../src/presentation/consultation-timing-labels.ts";
 import { paymentStateText } from "../../../../src/presentation/payment-labels.ts";
 import {
   Block,
@@ -52,7 +58,7 @@ import {
 } from "../../../../src/presentation/local-time.tsx";
 import { requireSteppedUp } from "../../../account/gate.ts";
 import { refusalPage } from "../../frame.tsx";
-import { RecordOutcomeForm } from "../forms.tsx";
+import { RecordOutcomeForm, ShowEndNote } from "../forms.tsx";
 
 export const metadata: Metadata = {
   title: "Consultation",
@@ -129,6 +135,10 @@ export default async function StaffConsultationPage({
     ],
     ["How it ended", outcomeLabelOf(record.outcomeCode) ?? "Not decided"],
   ];
+  // DEV-001 release 6 staging fixes (P2): the reference consultation timing's
+  // timeline (staff_consultation_timing; the database decides the
+  // capability); a legacy consultation has none.
+  const timing = await resolveStaffTiming(STAFF_TIMING_SOURCES, record.id);
   const attendance: [string, string][] = [
     ["Attorney joined", yes(record.attorneyJoined)],
     ["Client joined", yes(record.clientJoined)],
@@ -179,6 +189,49 @@ export default async function StaffConsultationPage({
           the evidence contradicts needs your explicit confirmation.
         </Note>
       </Block>
+      {timing.status === "legacy" ? null : (
+        <Block title="Timeline">
+          {timing.status !== "reference" ? (
+            <p className="st-note">
+              The consultation timeline could not be shown right now.
+            </p>
+          ) : (
+            <>
+              <KeyValues
+                items={timing.timeline.deadlines.map(
+                  (deadline) =>
+                    [
+                      STAFF_DEADLINE_LABELS[deadline.key] ?? deadline.key,
+                      <LocalTime
+                        key={deadline.key}
+                        at={new Date(deadline.at).toISOString()}
+                      />,
+                    ] as [ReactNode, ReactNode],
+                )}
+              />
+              <KeyValues
+                items={timing.timeline.entries.map(
+                  (entry, index) =>
+                    [
+                      <LocalTime
+                        key={`at-${index}`}
+                        at={new Date(entry.at).toISOString()}
+                      />,
+                      timelineLabel(entry, timing.timeline.end),
+                    ] as [ReactNode, ReactNode],
+                )}
+              />
+              {timing.timeline.end?.early === true ? (
+                <p className="st-note">Completed · ended early</p>
+              ) : null}
+              {timing.timeline.end?.reasonCode === "other" &&
+              timing.timeline.end.notePresent ? (
+                <ShowEndNote consultation={record.id} />
+              ) : null}
+            </>
+          )}
+        </Block>
+      )}
       <Block title="Payment and review">
         <KeyValues
           items={[

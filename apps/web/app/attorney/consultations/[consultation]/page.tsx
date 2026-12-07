@@ -42,10 +42,16 @@ import {
   earlyEndOffered,
   timeRemainingAtEndOf,
 } from "../../../../src/application/consultation-outcomes.ts";
+import {
+  isReference,
+  minutesLeft,
+  resolveTiming,
+} from "../../../../src/application/consultation-timing.ts";
 import { resolveAttorneyConsultation } from "../../../../src/application/consultations.ts";
 import { resolveAttorneyConsultationPayment } from "../../../../src/application/client-payments.ts";
 import { ATTORNEY_COMMUNICATION_SOURCES } from "../../../../src/infrastructure/communications/communication-adapter.ts";
 import { ATTORNEY_CONSULTATION_SOURCES } from "../../../../src/infrastructure/consultations/consultation-adapter.ts";
+import { ATTORNEY_TIMING_SOURCES } from "../../../../src/infrastructure/consultations/consultation-timing-adapter.ts";
 import { logRequestEvent } from "../../../../src/infrastructure/observability/request-log.ts";
 import { EARNINGS_SOURCES } from "../../../../src/infrastructure/payments/payment-adapter.ts";
 import {
@@ -74,7 +80,13 @@ import {
   utcText,
   WORKSPACE_NOTE,
 } from "../../../../src/presentation/consultation-labels.ts";
+import {
+  proposalPartyName,
+  roomCopyOf,
+} from "../../../../src/presentation/consultation-timing-labels.ts";
 import { DeadlinePanel } from "../../../../src/presentation/deadline-panel.tsx";
+import { ReferenceStage } from "../../../../src/presentation/reference-stage.tsx";
+import { ReferenceEndControl } from "../../../../src/presentation/timing-controls.tsx";
 import {
   LocalTime,
   LocalZoneLabel,
@@ -129,6 +141,7 @@ import {
 } from "../../../../src/presentation/design-system.tsx";
 import { LiveRefresh } from "../../../../src/presentation/live-refresh.tsx";
 import { requireSteppedUp } from "../../../account/gate.ts";
+import { attorneyTimingAction } from "../actions.ts";
 import { outcomeLabelOf } from "../../../../src/presentation/completion-labels.ts";
 import {
   CompletionPanel,
@@ -534,6 +547,66 @@ export default async function AttorneyConsultationPage({
     "technical_failure",
   ].includes(record.state);
   const remaining = timeRemainingAtEndOf(record);
+  // DEV-001 release 6 staging fixes (P2): the reference consultation timing;
+  // without a timing row the legacy model is shown exactly as before. When it
+  // cannot be read the room is not offered.
+  const timingRead = await resolveTiming(ATTORNEY_TIMING_SOURCES, record.id);
+  const timing = timingRead.status === "reference" ? timingRead.view : null;
+  const legacy = timingRead.status === "legacy";
+  if (timingRead.status === "unavailable") {
+    await logRequestEvent("warn", "consultation.view_unavailable", {
+      route: "/attorney/consultations/[consultation]",
+      operation: "resolveTiming",
+      outcome: timingRead.status,
+    });
+  }
+  const names = { attorney: null, client: null };
+  const copy = isReference(timing)
+    ? roomCopyOf(timing, timing.server_now, {
+        names,
+        modality: record.modality,
+        paymentState: null,
+      })
+    : null;
+  const roomFacts = {
+    title: "Consultation with your client",
+    meta: roomMetaText(record.path, record.durationMinutes, record.modality),
+    nominalEnd:
+      timing === null
+        ? view.nominalEnd
+        : timing.fixed_end_at === null
+          ? null
+          : new Date(timing.fixed_end_at).toISOString(),
+    closesAt: timing === null ? record.closesAt : null,
+    serverNow: timing === null ? view.serverNow : timing.server_now,
+    lengthText:
+      record.durationMinutes === null ? null : `${record.durationMinutes} min`,
+    reportHref: `/attorney/complaints?consultation=${record.id}`,
+  };
+  const referenceRoom =
+    timing === null
+      ? null
+      : {
+          knownProposal: timing.proposal_id,
+          endControl:
+            copy !== null && copy.canEnd && timing.fixed_end_at !== null ? (
+              <ReferenceEndControl
+                role="attorney"
+                action={attorneyTimingAction}
+                consultationId={record.id}
+                minutes={minutesLeft(timing.fixed_end_at, timing.server_now)}
+                proposal={
+                  timing.proposal_id === null
+                    ? null
+                    : {
+                        id: timing.proposal_id,
+                        mine: timing.proposed_by_me === true,
+                      }
+                }
+                otherName={proposalPartyName(timing, names)}
+              />
+            ) : null,
+        };
   return (
     <AttorneyWorkspace
       section="consultations"
@@ -543,7 +616,37 @@ export default async function AttorneyConsultationPage({
     >
       {BACK}
       <LiveRefresh seconds={15} active={!ended} />
-      {ended ? (
+      {ended && copy !== null ? (
+        <section
+          className="w-box aw-done"
+          aria-labelledby="attorney-consultation-ended"
+        >
+          <h2 className="w-h2" id="attorney-consultation-ended">
+            Consultation ended
+          </h2>
+          <ReferenceStage
+            copy={copy}
+            serverNow={timing?.server_now ?? view.serverNow}
+            consultationId={record.id}
+            action={null}
+            links={{ pick: "", find: "", tell: "" }}
+            opensAt={null}
+            startsAt={null}
+          />
+          <div className="w-acts">
+            <ButtonLink variant="primary" href="/attorney/dashboard">
+              Back to Overview
+            </ButtonLink>
+            <ButtonLink
+              variant="secondary"
+              href="/attorney/consultations/history"
+            >
+              Past consultations
+            </ButtonLink>
+          </div>
+        </section>
+      ) : null}
+      {ended && copy === null ? (
         <section
           className="w-box aw-done"
           aria-labelledby="attorney-consultation-ended"
@@ -649,90 +752,115 @@ export default async function AttorneyConsultationPage({
         </div>
         <p className="xs subtle">{WORKSPACE_NOTE}</p>
         {ended ? <p className="w-note info">{ENDED_NOTE}</p> : null}
-        {/* DEV-001 pass 3 (T0-4, N-A1, N-A2, section 1.5): the design's
+        {timingRead.status === "unavailable" ? (
+          <Alert tone="warning" title="Not available right now" role="status">
+            The consultation room can’t be shown right now. Please refresh the
+            page in a moment.
+          </Alert>
+        ) : null}
+        {copy === null || copy.phase === "ended" ? null : (
+          <ReferenceStage
+            copy={copy}
+            serverNow={timing?.server_now ?? view.serverNow}
+            consultationId={record.id}
+            action={null}
+            links={{ pick: "", find: "", tell: "" }}
+            opensAt={
+              timing === null || timing.opens_at === null
+                ? null
+                : new Date(timing.opens_at).toISOString()
+            }
+            startsAt={record.bookingStart}
+          />
+        )}
+        {legacy ? (
+          <>
+            {/* DEV-001 pass 3 (T0-4, N-A1, N-A2, section 1.5): the design's
             states by the server's phase. */}
-        {view.phase === "before_open" &&
-        record.opensAt !== null &&
-        view.serverNow < Date.parse(record.opensAt) ? (
-          <DeadlinePanel
-            id="attorney-start-opens"
-            title={
-              <>
-                {`${ATTORNEY_SOON_NOTE} You can start from `}
-                <LocalTime at={record.opensAt} style="time" />.
-              </>
-            }
-            countdownLabel={JOIN_OPENS_LABEL}
-            deadline={record.opensAt}
-            serverNow={view.serverNow}
-            untilStyle="day-time"
-            sub={joinOpensSub(
-              minutesBetween(record.opensAt, record.bookingStart),
-            )}
-          />
-        ) : null}
-        {view.phase === "before_open" &&
-        (record.opensAt === null ||
-          view.serverNow >= Date.parse(record.opensAt)) ? (
-          <p className="w-note">{NOT_OPEN_NOTE}</p>
-        ) : null}
-        {view.startable ? (
-          <p
-            className={
-              record.bookingStart !== null &&
-              view.serverNow >= Date.parse(record.bookingStart)
-                ? "w-note warn"
-                : "w-note ok"
-            }
-          >
-            {record.bookingStart !== null &&
-            view.serverNow >= Date.parse(record.bookingStart)
-              ? ATTORNEY_LATE_NOTE
-              : ATTORNEY_READY_NOTE}
-          </p>
-        ) : null}
-        {view.startable &&
-        record.path === "instant" &&
-        record.closesAt !== null ? (
-          <DeadlinePanel
-            id="attorney-start-by"
-            tone="act"
-            title={
-              <>
-                {"Start by "}
-                <LocalTime at={record.closesAt} style="time" />
-              </>
-            }
-            countdownLabel="Time left to start"
-            deadline={record.closesAt}
-            serverNow={view.serverNow}
-            sub="The consultation must start inside its window."
-          />
-        ) : null}
-        {view.phase === "overrun" && record.closesAt !== null ? (
-          <DeadlinePanel
-            id="attorney-overrun"
-            tone="late"
-            title={OVERRUN_TITLE}
-            countdownLabel={OVERRUN_LABEL}
-            deadline={record.closesAt}
-            serverNow={view.serverNow}
-            sub={
-              <>
-                {"The room closes at "}
-                <LocalTime at={record.closesAt} style="time" />.
-              </>
-            }
-            flag={END_TO_COMPLETE}
-          />
-        ) : null}
-        {view.phase === "closed_live" ? (
-          <p className="w-note warn" role="status">
-            {ATTORNEY_CLOSED_LIVE_NOTE}
-          </p>
-        ) : null}
-        {view.phase === "closed_unstarted" ? (
-          <p className="w-note">{ATTORNEY_CLOSED_UNSTARTED_NOTE}</p>
+            {view.phase === "before_open" &&
+            record.opensAt !== null &&
+            view.serverNow < Date.parse(record.opensAt) ? (
+              <DeadlinePanel
+                id="attorney-start-opens"
+                title={
+                  <>
+                    {`${ATTORNEY_SOON_NOTE} You can start from `}
+                    <LocalTime at={record.opensAt} style="time" />.
+                  </>
+                }
+                countdownLabel={JOIN_OPENS_LABEL}
+                deadline={record.opensAt}
+                serverNow={view.serverNow}
+                untilStyle="day-time"
+                sub={joinOpensSub(
+                  minutesBetween(record.opensAt, record.bookingStart),
+                )}
+              />
+            ) : null}
+            {view.phase === "before_open" &&
+            (record.opensAt === null ||
+              view.serverNow >= Date.parse(record.opensAt)) ? (
+              <p className="w-note">{NOT_OPEN_NOTE}</p>
+            ) : null}
+            {view.startable ? (
+              <p
+                className={
+                  record.bookingStart !== null &&
+                  view.serverNow >= Date.parse(record.bookingStart)
+                    ? "w-note warn"
+                    : "w-note ok"
+                }
+              >
+                {record.bookingStart !== null &&
+                view.serverNow >= Date.parse(record.bookingStart)
+                  ? ATTORNEY_LATE_NOTE
+                  : ATTORNEY_READY_NOTE}
+              </p>
+            ) : null}
+            {view.startable &&
+            record.path === "instant" &&
+            record.closesAt !== null ? (
+              <DeadlinePanel
+                id="attorney-start-by"
+                tone="act"
+                title={
+                  <>
+                    {"Start by "}
+                    <LocalTime at={record.closesAt} style="time" />
+                  </>
+                }
+                countdownLabel="Time left to start"
+                deadline={record.closesAt}
+                serverNow={view.serverNow}
+                sub="The consultation must start inside its window."
+              />
+            ) : null}
+            {view.phase === "overrun" && record.closesAt !== null ? (
+              <DeadlinePanel
+                id="attorney-overrun"
+                tone="late"
+                title={OVERRUN_TITLE}
+                countdownLabel={OVERRUN_LABEL}
+                deadline={record.closesAt}
+                serverNow={view.serverNow}
+                sub={
+                  <>
+                    {"The room closes at "}
+                    <LocalTime at={record.closesAt} style="time" />.
+                  </>
+                }
+                flag={END_TO_COMPLETE}
+              />
+            ) : null}
+            {view.phase === "closed_live" ? (
+              <p className="w-note warn" role="status">
+                {ATTORNEY_CLOSED_LIVE_NOTE}
+              </p>
+            ) : null}
+            {view.phase === "closed_unstarted" ? (
+              <p className="w-note">{ATTORNEY_CLOSED_UNSTARTED_NOTE}</p>
+            ) : null}
+          </>
         ) : null}
         <Facts
           items={[
@@ -811,32 +939,22 @@ export default async function AttorneyConsultationPage({
                 ] as const)),
           ]}
         />
-        <RoomCommandPanel
-          consultationId={record.id}
-          joinable={view.joinable}
-          startable={view.startable}
-          endable={view.endable}
-          room={{
-            title: "Consultation with your client",
-            meta: roomMetaText(
-              record.path,
-              record.durationMinutes,
-              record.modality,
-            ),
-            nominalEnd: view.nominalEnd,
-            closesAt: record.closesAt,
-            serverNow: view.serverNow,
-            lengthText:
-              record.durationMinutes === null
-                ? null
-                : `${record.durationMinutes} min`,
-            reportHref: `/attorney/complaints?consultation=${record.id}`,
-          }}
-        />
+        {timingRead.status === "unavailable" ? null : (
+          <RoomCommandPanel
+            consultationId={record.id}
+            joinable={copy === null ? view.joinable : copy.joinable}
+            startable={copy === null ? view.startable : false}
+            endable={copy === null ? view.endable : false}
+            room={roomFacts}
+            reference={referenceRoom}
+          />
+        )}
         <CompletionPanel
           consultationId={record.id}
           cancellable={cancellable(record, view.serverNow)}
-          endableEarly={earlyEndOffered(record, view.serverNow)}
+          endableEarly={
+            copy === null && earlyEndOffered(record, view.serverNow)
+          }
         />
         <Cluster>
           <ButtonLink

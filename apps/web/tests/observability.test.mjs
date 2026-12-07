@@ -517,6 +517,9 @@ test("6. the logger depends on nothing, and only server modules write log lines,
     "src/infrastructure/communications/communication-adapter.ts",
     "src/infrastructure/consultations/completion-adapter.ts",
     "src/infrastructure/consultations/consultation-adapter.ts",
+    // DEV-001 release 6 staging fixes (P2): the consultation timing adapter
+    // (a timing call failed: the operation and its failure class only).
+    "src/infrastructure/consultations/consultation-timing-adapter.ts",
     "src/infrastructure/discovery/discovery-adapter.ts",
     "src/infrastructure/identity/authentication-abuse-control.ts",
     "src/infrastructure/identity/authenticator-provider.ts",

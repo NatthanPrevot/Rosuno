@@ -216,6 +216,13 @@ import { requireSteppedUp } from "../../account/gate.ts";
 import { GoLiveForm, PauseListingForm } from "../activation-form.tsx";
 import { InlineDecision } from "../requests/[request]/forms.tsx";
 import { TalkNowStatus } from "../../../src/presentation/talk-now-status.tsx";
+import { resolveTimingViews } from "../../../src/application/consultation-timing.ts";
+import { ATTORNEY_TIMING_SOURCES } from "../../../src/infrastructure/consultations/consultation-timing-adapter.ts";
+import {
+  timingStatusOf,
+  type TimingStatus,
+} from "../../../src/presentation/consultation-timing-labels.ts";
+import { RichText } from "../../../src/presentation/rich-text.tsx";
 
 export const metadata: Metadata = {
   title: "Attorney dashboard",
@@ -388,7 +395,15 @@ function ComingRow({ entry }: { readonly entry: ConsultationEntry }) {
 }
 
 // The consultation in progress, or the next one: the design's "Next up".
-function NextUp({ entry }: { readonly entry: ConsultationEntry }) {
+// DEV-001 release 6 staging fixes (P2): a reference-model consultation also
+// carries its one deadline's short line and the design's pill.
+function NextUp({
+  entry,
+  timing = null,
+}: {
+  readonly entry: ConsultationEntry;
+  readonly timing?: TimingStatus | null;
+}) {
   const shown = displayStateOf(entry);
   const state = ATTORNEY_STATE_LABELS[shown];
   const active = shown === "live" || shown === "ready";
@@ -407,8 +422,15 @@ function NextUp({ entry }: { readonly entry: ConsultationEntry }) {
             </>
           )}
         </span>
-        <Pill tone={state.tone}>{state.label}</Pill>
+        <Pill tone={timing?.pill == null ? state.tone : "warning"}>
+          {timing?.pill ?? state.label}
+        </Pill>
       </div>
+      {timing === null || timing.line.length === 0 ? null : (
+        <p className="xs">
+          <RichText text={timing.line} />
+        </p>
+      )}
       <div className="row aw-next-time">
         <span className="w-ntime num">
           {entry.bookingStart === null ? (
@@ -630,6 +652,19 @@ export default async function AttorneyDashboardPage({
     consultations === null
       ? null
       : (consultations.active[0] ?? consultations.next);
+  const currentTiming =
+    current === null
+      ? undefined
+      : (await resolveTimingViews(ATTORNEY_TIMING_SOURCES, [current.id])).get(
+          current.id,
+        );
+  const currentStatus =
+    currentTiming === undefined
+      ? null
+      : timingStatusOf(currentTiming, currentTiming.server_now, {
+          attorney: null,
+          client: null,
+        });
   return (
     <AttorneyWorkspace
       section="dashboard"
@@ -694,7 +729,7 @@ export default async function AttorneyDashboardPage({
             />
           ) : (
             <>
-              <NextUp entry={current} />
+              <NextUp entry={current} timing={currentStatus} />
               {consultations.active.length > 1 ? (
                 <p className="xs muted">{`${consultations.active.length} consultations are in progress or ready to start.`}</p>
               ) : null}
