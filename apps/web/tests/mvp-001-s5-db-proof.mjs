@@ -1186,8 +1186,10 @@ const PUBLIC_FUNCTIONS = Object.freeze({
     "TABLE(filter_kind text, id uuid, code text, name text)",
   "public_attorney_directory(uuid, uuid, text, integer)":
     "TABLE(display_position integer, attorney_id uuid, display_name text, headline text, years_experience smallint, practice_areas text[], available_now boolean, has_scheduled_availability boolean, more_after boolean)",
+  // DEV-001 release 6 staging fixes (20261223010000; owner direction
+  // 2026-12-07) re-pin: and the attorney's scheduling zone name, last.
   "public_attorney_profile(uuid, uuid)":
-    "TABLE(attorney_id uuid, display_name text, headline text, bio text, years_experience smallint, jurisdictions jsonb, practice_areas text[], available_now boolean, upcoming_windows jsonb)",
+    "TABLE(attorney_id uuid, display_name text, headline text, bio text, years_experience smallint, jurisdictions jsonb, practice_areas text[], available_now boolean, upcoming_windows jsonb, scheduling_timezone_name text)",
 });
 
 // Client functions: authenticated only, security definer.
@@ -1788,8 +1790,17 @@ async function discoveryChecks() {
         "practice_areas",
         "available_now",
         "upcoming_windows",
+        // DEV-001 release 6 staging fixes (20261223010000; owner direction
+        // 2026-12-07) re-pin: the IANA name of the attorney's scheduling
+        // zone (attorney_effective_zone), no other location field.
+        "scheduling_timezone_name",
       ]);
       assert.equal(adam.attorney_id, world.adam.profile);
+      assert.equal(
+        adam.scheduling_timezone_name,
+        sql(`select public.attorney_effective_zone('${world.adam.profile}');`),
+      );
+      assert.equal(typeof adam.scheduling_timezone_name, "string");
       assert.equal(adam.bio, "Synthetic biography text.");
       assert.deepEqual(adam.jurisdictions, [
         { id: world.J.A, code: "SYN_S5_A", name: "Synthetic SYN_S5_A" },

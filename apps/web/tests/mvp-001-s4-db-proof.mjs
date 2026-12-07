@@ -1712,7 +1712,7 @@ async function availabilityChecks() {
     },
   );
   await check(
-    "AV-4 time zones and daylight saving: windows are stored and returned as UTC instants with the rule's IANA zone; a window whose local start or end falls in a gap (America/New_York 2027-03-14 02:30, Europe/Paris 2027-03-28 02:15) or an overlap (America/New_York 2027-11-07 01:30) is not offered that date while the same rule is offered on ordinary dates; windows across a transition carry the correct offsets; effective dates bound recurring rules; a one-time rule applies on its date only",
+    "AV-4 time zones and daylight saving: windows are stored and returned as UTC instants with the rule's IANA zone; a window whose local start or end falls in a gap (America/New_York 2027-03-14 02:30, Europe/Paris 2027-03-28 02:15) is not offered that date while the same rule is offered on ordinary dates; DEV-001 release 6 staging fixes re-pin: one whose local start or end falls in an overlap (America/New_York 2027-11-07 01:30) is offered from the first occurrence; windows across a transition carry the correct offsets; effective dates bound recurring rules; a one-time rule applies on its date only",
     () => {
       const dst = newAttorney("approved");
       const rule = (zone, weekday, start, end, extra = "") =>
@@ -1738,9 +1738,12 @@ async function availabilityChecks() {
         "2027-03-21 America/New_York 2027-03-21T05:30Z/2027-03-21T06:15Z;2027-03-21 America/New_York 2027-03-21T06:30Z/2027-03-21T08:00Z;2027-03-21 America/New_York 2027-03-21T13:00Z/2027-03-21T21:00Z",
       );
       // Fall back: 01:30 occurs twice; the 02:30 window is unambiguous.
+      // DEV-001 release 6 staging fixes (20261223020000) re-pin: the
+      // 01:30-02:15 window starts at the first 01:30 (EDT, 05:30Z) and ends
+      // at 02:15 EST (07:15Z); it was left out before.
       assert.equal(
         expand(dst, "2027-11-07", "2027-11-07"),
-        "2027-11-07 America/New_York 2027-11-07T07:30Z/2027-11-07T09:00Z;2027-11-07 America/New_York 2027-11-07T14:00Z/2027-11-07T22:00Z",
+        "2027-11-07 America/New_York 2027-11-07T05:30Z/2027-11-07T07:15Z;2027-11-07 America/New_York 2027-11-07T07:30Z/2027-11-07T09:00Z;2027-11-07 America/New_York 2027-11-07T14:00Z/2027-11-07T22:00Z",
       );
       assert.equal(
         expand(dst, "2027-10-31", "2027-10-31").split(";").length,
