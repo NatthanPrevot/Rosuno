@@ -6181,9 +6181,16 @@ async function gateChecks() {
         // reference model's start and completion carry the S9 start's and
         // the S11 completion's gate lines unchanged (copied).
         consultation_apply_start:
-          "DEV-001 P2: the reference model's start (the S9 start's gate)",
+          "DEV-001 P2: the reference model's start (the S9 start's gate; consultation timing proof P2T-GATE)",
         consultation_apply_completion_at:
-          "DEV-001 P2: the completion at a given instant (the S11 completion's gate)",
+          "DEV-001 P2: the completion at a given instant (the S11 completion's gate; consultation timing proof P2T-GATE)",
+        // DEV-001 release 6 staging fixes re-pin (P2 step 6, 20261222060000):
+        // the S9 start checks exist once, shared by consultation_start and
+        // consultation_apply_start; their closed-gate probes are S9 PROD-1
+        // (the legacy Start) and the timing proof's GATE-5 probes (the
+        // reference start and completion in a production-class copy).
+        consultation_start_checks:
+          "DEV-001 P2: the shared S9 start checks (S9 PROD-1; consultation timing proof P2T-GATE)",
         consultation_ready_if_due: "GATE-4 (added)",
         payment_confirm_authorization: "GATE-2, GATE-3 (added)",
         // The gate's own building blocks.
