@@ -787,7 +787,9 @@ export default async function AttorneyDashboardPage({
       talk={availability === null ? null : availability.instantOn}
       waiting={waiting}
     >
-      <LiveRefresh seconds={15} />
+      {/* DEV-001 performance pass: a safety net; the presence poll refreshes
+          this page as soon as the Requests awaiting the attorney change. */}
+      <LiveRefresh seconds={60} />
       <p className="xs subtle aw-lead">{DASHBOARD_INTRO}</p>
       {/* DEV-001 release 6 (pass 18a): the activation panel, first. */}
       {checklist === null ? null : (

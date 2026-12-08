@@ -130,8 +130,30 @@ function busyWithOwnAction(): boolean {
   return document.querySelector("button[data-busy], form[data-busy]") !== null;
 }
 
+// DEV-001 performance pass: the pages that list the Requests awaiting the
+// attorney. When the incoming poll sees that set change (a Request arrived,
+// or one left), such a page asks for one fresh render at once, so its own
+// timed refresh can be a slow safety net.
+const LISTING_PAGES: readonly string[] = [
+  "/attorney/dashboard",
+  "/attorney/requests",
+];
+
+function incomingKey(view: IncomingView): string | null {
+  return view.status === "ready"
+    ? view.entries
+        .map((entry) => entry.id)
+        .sort()
+        .join(",")
+    : null;
+}
+
 function usePresence(watching: string | null) {
   const pathname = usePathname();
+  const router = useRouter();
+  const shownOn = useRef(pathname);
+  shownOn.current = pathname;
+  const lastIncoming = useRef<string | null>(null);
   const [incoming, setIncoming] = useState<IncomingView | null>(null);
   const [heartbeat, setHeartbeat] = useState<HeartbeatState | null>(null);
   const [listed, setListed] = useState<boolean | null>(null);
@@ -178,6 +200,17 @@ function usePresence(watching: string | null) {
       .then((answer) => {
         const view = answer.status === "ready" ? answer.incoming : answer;
         setIncoming(view);
+        const key = incomingKey(view);
+        if (key !== null) {
+          if (
+            lastIncoming.current !== null &&
+            lastIncoming.current !== key &&
+            LISTING_PAGES.includes(shownOn.current)
+          ) {
+            router.refresh();
+          }
+          lastIncoming.current = key;
+        }
         if (ask.heartbeat) {
           setHeartbeat(answer.status === "ready" ? answer.heartbeat : answer);
         }

@@ -138,3 +138,22 @@ test("6. the server client shares one memo per request; the proxy keeps plain fe
   const proxy = source.slice(source.indexOf("export async function refreshSupabaseSession"));
   assert.doesNotMatch(proxy, /requestReadMemo|global:/);
 });
+
+test("7. the attorney's listing pages refresh when the incoming Requests change, with a slow safety net", () => {
+  const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  const presence = read("app/attorney/presence.tsx");
+  // The owner's cadence of the incoming poll is unchanged.
+  assert.match(presence, /const POLL_MS = 10000;/);
+  assert.match(
+    presence,
+    /const LISTING_PAGES: readonly string\[\] = \[\n {2}"\/attorney\/dashboard",\n {2}"\/attorney\/requests",\n\];/,
+  );
+  assert.match(
+    presence,
+    /lastIncoming\.current !== null &&\n\s*lastIncoming\.current !== key &&\n\s*LISTING_PAGES\.includes\(shownOn\.current\)\n\s*\) \{\n\s*router\.refresh\(\);/,
+  );
+  for (const page of ["app/attorney/dashboard/page.tsx", "app/attorney/requests/page.tsx"]) {
+    assert.match(read(page), /<LiveRefresh seconds=\{60\} \/>/, page);
+    assert.doesNotMatch(read(page), /<LiveRefresh seconds=\{15\} \/>/, page);
+  }
+});
