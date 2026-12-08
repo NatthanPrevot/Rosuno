@@ -283,7 +283,13 @@ alter default privileges for role postgres in schema public grant all on sequenc
 function migrationPaths() {
   const committed = fs
     .readdirSync(MIGRATIONS)
-    .filter((f) => f.endsWith(".sql"))
+    .filter(
+      (f) =>
+        f.endsWith(".sql") &&
+        // PS-A7 step 2 (the completeness gate) is applied only by the consultation
+        // timing proof: this proof's commitments predate it.
+        !f.includes("_ps_a7_timing_configuration_step2_gate"),
+    )
     .sort();
   const draft = process.env.P2_924_DRAFT_MIGRATION;
   if (committed.includes(P2_924_MIGRATION)) {

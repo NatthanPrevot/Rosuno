@@ -568,7 +568,13 @@ function teardown() {
 function applyMigrations() {
   const files = fs
     .readdirSync(MIGRATIONS)
-    .filter((f) => f.endsWith(".sql"))
+    .filter(
+      (f) =>
+        f.endsWith(".sql") &&
+        // PS-A7 step 2 (the completeness gate) is applied only by the consultation
+        // timing proof: this proof's commitments predate it.
+        !f.includes("_ps_a7_timing_configuration_step2_gate"),
+    )
     .sort();
   // The fourteen historical migrations and the single P3-904 correction,
   // followed only by later migrations registered in the migration register

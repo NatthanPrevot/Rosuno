@@ -1378,3 +1378,38 @@ test("T-16. when the timing read is unavailable, both pages say so and still off
     );
   }
 });
+
+test("T-6. PS-A7: the Talk Now client cutoff is the frozen term the view answers (600 s when the database does not answer it), and anything else is unreadable", () => {
+  const R1 = J0 + MIN;
+  const fields = {
+    attorney_presence: "confirmed",
+    attorney_ever_present: true,
+    readiness_at: R1,
+    wait_kind: "grace",
+    wait_until_at: J0 + 2 * MIN,
+  };
+  // Frozen at 300 s: the client may first join until readiness + 300 s.
+  let v = instant({ ...fields, client_cutoff_seconds: 300 });
+  assert.equal(v.client_cutoff_seconds, 300);
+  assert.equal(joinWindowOf(v, R1 + 10 * SEC).joinBy, R1 + 5 * MIN);
+  // Not answered (a database before the configuration) or answered null (a
+  // row frozen before it): the earlier fixed ten minutes.
+  v = instant(fields);
+  assert.equal(v.client_cutoff_seconds, 600);
+  assert.equal(joinWindowOf(v, R1 + 10 * SEC).joinBy, R1 + 10 * MIN);
+  v = instant({ ...fields, client_cutoff_seconds: null });
+  assert.equal(v.client_cutoff_seconds, 600);
+  // Out of range or not whole: unreadable.
+  for (const bad of [0, -1, 86401, 1.5, "300"]) {
+    const row = Object.fromEntries(TIMING_COLUMNS.map((c) => [c, null]));
+    Object.assign(row, {
+      consultation_id: ID,
+      model: "reference_v1",
+      request_path: "instant",
+      server_now: new Date(WINTER).toISOString(),
+      viewer_role: "client",
+      client_cutoff_seconds: bad,
+    });
+    assert.equal(readTimingView(row), null, String(bad));
+  }
+});

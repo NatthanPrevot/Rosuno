@@ -2449,6 +2449,189 @@ async function p2RaceChecks() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// PS-A7 (the consultation timing configuration; migrations 20261227010000 and
+// 20261227020000). Step 1 is part of every check above (the Talk Now terms
+// default to the figures of the engine before it). Step 2, the completeness
+// gate, is held back by the harness and applied here, last: commitments made
+// before it must continue, and nothing new is offered where the
+// configuration is incomplete.
+// ---------------------------------------------------------------------------
+const A7_TERMS = Object.freeze({
+  talk_now_grace_seconds: 90,
+  talk_now_arrival_seconds: 400,
+  talk_now_second_opportunity_seconds: 60,
+  talk_now_client_cutoff_seconds: 500,
+  capture_verification_seconds: 300,
+});
+
+async function p2A7Checks() {
+  // Commitments made before the gate: a scheduled Request of a jurisdiction
+  // that will not be configured, created and not yet authorized, and a Talk
+  // Now Request of a legacy jurisdiction.
+  const preScheduled = (() => {
+    const attorney = p2Attorney(p2.R);
+    const r = corrRequest(attorney, p2.R, "scheduled", {
+      slot: dayInSlot(5 * 24 * 60),
+    });
+    return r;
+  })();
+  const preTalkNow = (() => {
+    const attorney = p2Attorney(p2.L);
+    return corrRequest(attorney, p2.L, "instant", { duration: 30 });
+  })();
+  p2.N = corrJurisdiction("SYN_P2_CONF", {
+    ...P2_KEYS,
+    consultation_overrun_seconds: P2_GRACE,
+    ...A7_TERMS,
+  });
+
+  await check(
+    "A7-1 approval: the Talk Now timing keys are each optional and valid (grace 0 to 3600, arrival 1 to 86400, second opportunity 0 to 3600, client cutoff 1 to 86400, capture verification 60 to 3600) and the grace is no later than the arrival deadline; a partial set is approvable (completeness is decided where it is used)",
+    () => {
+      const approvable = (parameters) =>
+        B(
+          `select public.policy_parameters_approvable('scheduling', '${p2.N}', ${lit(parameters)}::jsonb);`,
+        );
+      const base = { ...CORR_SCHEDULING, ...P2_KEYS, ...A7_TERMS };
+      assert.equal(approvable(base), "t");
+      assert.equal(
+        approvable({ ...CORR_SCHEDULING, talk_now_grace_seconds: 30 }),
+        "t",
+      );
+      for (const [key, bad] of [
+        ["talk_now_grace_seconds", 3601],
+        ["talk_now_arrival_seconds", 0],
+        ["talk_now_second_opportunity_seconds", -1],
+        ["talk_now_client_cutoff_seconds", 86401],
+        ["talk_now_client_cutoff_seconds", "500"],
+        ["capture_verification_seconds", 59],
+        ["talk_now_grace_seconds", 401],
+      ]) {
+        assert.equal(approvable({ ...base, [key]: bad }), "f", `${key} ${bad}`);
+      }
+      return { refused: 7 };
+    },
+  );
+
+  const gateNotices = h.applyA7Gate();
+  assert.deepEqual(gateNotices, []);
+
+  await check(
+    "A7-2 the gate: the configuration is complete only with every key (the join window, the overrun, the five scheduled keys, the four Talk Now keys, capture verification) valid and ordered, and a valid presence window; a jurisdiction without the Talk Now keys, a legacy one and a partial one are not configured",
+    () => {
+      const configured = (j) =>
+        B(`select public.consultation_timing_configured('${j}', now());`);
+      assert.equal(configured(p2.N), "t");
+      assert.equal(configured(p2.R), "f");
+      assert.equal(configured(p2.L), "f");
+      assert.equal(configured(p2.X), "f");
+      assert.equal(
+        B(`select public.consultation_timing_configured(null, now());`),
+        "f",
+      );
+      return { configured: 1, not: 3 };
+    },
+  );
+
+  await check(
+    "A7-3 nothing new is offered where the configuration is incomplete: a new Request is refused (scheduled and Talk Now), the Talk Now state is not_configured, the directory shows no one available now, and no bookable time is listed; a configured jurisdiction offers all of them",
+    () => {
+      const client = bookingClient(booking.area);
+      const attorneyR = p2Attorney(p2.R);
+      const refusedScheduled = corrLine(client, attorneyR, p2.R, "scheduled", {
+        slot: dayInSlot(6 * 24 * 60),
+      });
+      assert.doesNotMatch(refusedScheduled, /^created\|/, refusedScheduled);
+      const refusedInstant = corrLine(
+        bookingClient(booking.area),
+        attorneyR,
+        p2.R,
+        "instant",
+        { duration: 30 },
+      );
+      assert.doesNotMatch(refusedInstant, /^created\|/, refusedInstant);
+      assert.equal(
+        B(
+          `select state from public.talk_now_state('${attorneyR.profile}', '${p2.R}');`,
+        ),
+        "not_configured",
+      );
+      assert.equal(
+        B(`select public.discovery_available_now('${attorneyR.profile}');`),
+        "f",
+      );
+      assert.equal(
+        B(
+          `select count(*) from public.booking_slot_starts('${attorneyR.profile}', '${p2.R}', 30, now(), now() + interval '10 days', 50, null, false);`,
+        ),
+        "0",
+      );
+      const attorneyN = p2Attorney(p2.N);
+      const created = corrRequest(attorneyN, p2.N, "scheduled", {
+        slot: dayInSlot(6 * 24 * 60),
+      });
+      assert.ok(created.id);
+      assert.notEqual(
+        B(
+          `select state from public.talk_now_state('${attorneyN.profile}', '${p2.N}');`,
+        ),
+        "not_configured",
+      );
+      assert.notEqual(
+        B(
+          `select count(*) from public.booking_slot_starts('${attorneyN.profile}', '${p2.N}', 30, now(), now() + interval '10 days', 50, null, false);`,
+        ),
+        "0",
+      );
+      return { refusedScheduled, refusedInstant };
+    },
+  );
+
+  await check(
+    "A7-4 commitments continue: a scheduled Request and a Talk Now Request created before the gate, in jurisdictions that are not configured, are authorized and accepted after it; the Talk Now has its ready Consultation and keeps the pre-configuration terms (no frozen Talk Now terms: the engine's earlier figures)",
+    () => {
+      corrAuthorize(preScheduled);
+      const accepted = corrAccept(preScheduled);
+      assert.equal(accepted.outcome, "accepted", accepted.line);
+      corrAuthorize(preTalkNow);
+      const talk = corrAccept(preTalkNow);
+      assert.equal(talk.outcome, "accepted", talk.line);
+      const row = B(
+        `select count(*) from public.consultation_timings where consultation_id = '${talk.consultation}' and talk_now_grace_seconds is not null;`,
+      );
+      assert.equal(row, "0");
+      return { accepted: 2 };
+    },
+  );
+
+  await check(
+    "A7-5 a configured Talk Now freezes its terms with the row and the engine uses them: the frozen columns equal the configuration (grace 90, arrival 400, second opportunity 60, client cutoff 500, capture verification 300), the verification deadline is the acceptance plus 300 s, the grace ends 90 s and the arrival deadline 400 s after the room is joinable; a later policy change does not change the row",
+    () => {
+      const attorney = p2Attorney(p2.N);
+      const t = p2TalkNow(attorney, p2.N);
+      const frozen = JSON.parse(
+        B(
+          `select row_to_json(x)::text from (select talk_now_grace_seconds as g, talk_now_arrival_seconds as a, talk_now_second_opportunity_seconds as s, talk_now_client_cutoff_seconds as c, talk_now_capture_verification_seconds as v from public.consultation_timings where consultation_id = '${t.consultation}') x;`,
+        ),
+      );
+      assert.deepEqual(frozen, { g: 90, a: 400, s: 60, c: 500, v: 300 });
+      const [before, joinable, , facts] = p2Run(`
+        ${p2TalkBase(t)}
+        ${p2Facts(t.consultation)}
+        ${p2RoomOpened(t.consultation, 30)}
+        select '=' || extract(epoch from greatest(pt.captured_at, (select s from p2_s) + interval '30 seconds') - (select s from p2_s))::float8 from public.payment_transactions as pt where pt.consultation_request_id = '${t.id}';
+        ${p2Advance(t.consultation, 31)}
+        ${p2Facts(t.consultation)}`);
+      assert.equal(before.verification, 300);
+      assert.equal(facts.grace - facts.joinable, 90);
+      assert.equal(facts.arrival - facts.joinable, 400);
+      assert.equal(facts.joinable, Number(joinable));
+      return { terms: 5 };
+    },
+  );
+}
+
 async function main() {
   report.proof =
     "DEV-001 release 6 staging fixes, phase P2: the reference consultation timing model (scheduled and Talk Now joining, starting and ending), disposable local PostgreSQL proof";
@@ -2459,6 +2642,7 @@ async function main() {
     await p2Checks();
     await p2CorrectionChecks();
     await p2RaceChecks();
+    await p2A7Checks();
   } catch (caught) {
     error = caught;
     report.error = String(caught?.stack ?? caught);

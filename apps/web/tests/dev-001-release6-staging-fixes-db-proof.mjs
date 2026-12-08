@@ -138,6 +138,8 @@ const OWN_SHA256 =
 const OWN_SEQUENCE = 123;
 const OWN_DECISIONS = Object.freeze(["DEC-20261205-REFERENCE-CATALOGS"]);
 // H1: the batched staff scope reads.
+const A7_GATE =
+  "20261227020000_dev_001_ps_a7_timing_configuration_step2_gate.sql";
 const BATCHED = "20261220020000_dev_001_staff_batched_scope_reads.sql";
 const BATCHED_SHA256 =
   "bd535e99c9f36bfd298f7597f8a10bb7889ed8a93b1bbbbbcd2a3e578f714a3c";
@@ -855,6 +857,10 @@ const runtimeMode = (jurisdiction) =>
     `select outcome || '|' || coalesce(regulatory_mode_id::text, '') from public.payment_regulatory_mode('${jurisdiction}', clock_timestamp());`,
   );
 
+function applyA7Gate() {
+  return applyFile(A7_GATE, BOOKING_DB);
+}
+
 function migrate() {
   const files = migrationFiles();
   report.migrations.registration = checkRegistration(files);
@@ -882,6 +888,11 @@ function migrate() {
   };
   report.migrations.notices = applyFile(OWN);
   for (const file of files.slice(own + 1)) {
+    // PS-A7 step 2 (the completeness gate) is applied only where a proof
+    // asks for it (applyA7Gate), after the commitments it must not disturb.
+    if (file === A7_GATE) {
+      continue;
+    }
     const notices = applyFile(file);
     if (file === SEARCH) {
       report.migrations.search = {
@@ -1506,6 +1517,14 @@ function migrateBooking(files, own) {
   };
   booking.notices = applyFile(DEADLINE, BOOKING_DB);
   for (const file of files.slice(files.indexOf(DEADLINE) + 1)) {
+    // PS-A7 step 2 (the completeness gate) is held back: every proof of the
+    // booking world creates its commitments on the synthetic jurisdictions
+    // as they were when those commitments were made (before the gate). The
+    // consultation timing proof applies the gate last (applyA7Gate) and proves
+    // that those commitments continue and that new offering is gated.
+    if (file === A7_GATE) {
+      continue;
+    }
     if (file === TALK) {
       // The attorney signed in a second time (session B); Talk Now was
       // turned on in session A.
@@ -7092,6 +7111,7 @@ export {
   LATEST_NOTIFICATION_TYPE_CHECK,
   lit,
   migrate,
+  applyA7Gate,
   modelPolicy,
   ntNotices,
   P2_LEGACY_FUNCTIONS,
