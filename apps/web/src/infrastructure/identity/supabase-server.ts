@@ -1,9 +1,9 @@
 import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
+import { cookies, headers as requestHeaders } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { cache } from "react";
 
-import { createReadMemo } from "./request-read-memo.ts";
+import { createReadMemo, type ReadMemoMode } from "./request-read-memo.ts";
 
 const REQUIRED_CACHE_HEADERS = ["cache-control", "expires", "pragma"] as const;
 
@@ -43,9 +43,20 @@ function readSupabaseConfiguration(): SupabaseConfiguration | null {
 
 // DEV-001 performance pass (P1): one read memo per server request, shared by
 // every Supabase client the request creates (request-read-memo.ts explains
-// what is shared and why it is safe). Outside a request scope React's cache
-// does not hold, and each client gets its own memo.
-const requestReadMemo = cache(() => createReadMemo());
+// what is shared and why it is safe). A Server Action request (the
+// "next-action" header) uses the strict mode. Outside a request scope React's
+// cache does not hold (two calls give two memos): no memo is used at all.
+const requestReadMemo = cache((mode: ReadMemoMode) =>
+  createReadMemo(undefined, mode),
+);
+
+async function requestFetch(): Promise<typeof fetch | undefined> {
+  const mode: ReadMemoMode = (await requestHeaders()).has("next-action")
+    ? "action"
+    : "render";
+  const memo = requestReadMemo(mode);
+  return memo === requestReadMemo(mode) ? memo.fetch : undefined;
+}
 
 export async function createSupabaseServerClient() {
   const configuration = readSupabaseConfiguration();
@@ -61,9 +72,10 @@ export async function createSupabaseServerClient() {
   const { publicReadHeaders } =
     await import("../discovery/public-read-identity.ts");
   const headers = { ...(await publicReadHeaders()) };
+  const fetch = await requestFetch();
 
   return createServerClient(configuration.url, configuration.publishableKey, {
-    global: { headers, fetch: requestReadMemo().fetch },
+    global: fetch === undefined ? { headers } : { headers, fetch },
     cookies: {
       getAll() {
         return cookieStore.getAll();

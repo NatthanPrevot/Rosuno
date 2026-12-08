@@ -1,23 +1,31 @@
 // DEV-001 performance pass (P1): one server render asks the database the same
 // read-only question many times (the signed-in Auth user, the User row, the
-// staff capability answer...), once per independent data source. This fetch,
-// given to the request's Supabase client, answers an identical read-only
-// request a second time from the first answer, within one request only.
+// profile rows...), once per independent data source. This fetch, given to
+// the request's Supabase client, answers an identical read-only request a
+// second time from the first answer, within one request only.
 //
 // What is shared, and why it is safe:
 // - Only reads: a GET to the data API (/rest/v1/..., which cannot write; the
 //   data API runs every GET in a read-only transaction) and the GET of the
 //   request's own Auth user (/auth/v1/user). Database function calls (POST)
-//   are never shared.
-// - Identical means the same method, URL, body and every header (the caller's
+//   are never shared: each is always asked.
+// - Identical means the same method, URL and every header (the caller's
 //   token among them), so one caller's answer never reaches another caller.
-// - Any other request (a write, any function call, a token refresh, a
-//   sign-out) first forgets every stored answer, so a
-//   read made after a write in the same request is always asked afresh.
+// - A write forgets every stored answer first, so a read made after it in the
+//   same request is asked afresh. In a page render ("render" mode) a write is
+//   a request that changes rows directly (a non-GET carrying the data API's
+//   "return=" preference, any PATCH, PUT or DELETE) or any other Auth or
+//   storage request (a token refresh, a sign-out); a database function call
+//   keeps the stored answers, so one render reads its identity once while its
+//   function calls (each asked afresh) decide every state shown. In a Server
+//   Action ("action" mode), where a command is followed by a fresh render in
+//   the same request, every non-GET request forgets every stored answer.
 // - Only successful answers are kept; a failure is never replayed to a later
 //   caller, and a request carrying its own abort signal is never shared.
 // - The store lives for one request (React's request cache); outside a
-//   request scope each call gets a fresh store, which shares nothing.
+//   request scope no store is used at all (supabase-server.ts).
+
+export type ReadMemoMode = "render" | "action";
 
 type Snapshot = {
   readonly status: number;
@@ -92,12 +100,32 @@ function responseOf(snapshot: Snapshot): Response {
   return new Response(snapshot.body.slice(0), {
     status: snapshot.status,
     statusText: snapshot.statusText,
-    headers: snapshot.headers.map(([name, value]): [string, string] => [name, value]),
+    headers: snapshot.headers.map(
+      ([name, value]): [string, string] => [name, value],
+    ),
   });
+}
+
+// Whether a non-shareable request leaves the stored answers in place: in a
+// render, a database function call through the data API (a POST that asks
+// for no changed rows back).
+function keepsAnswers(
+  mode: ReadMemoMode,
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): boolean {
+  if (mode !== "render") return false;
+  if (typeof Request !== "undefined" && input instanceof Request) return false;
+  const url = urlOf(input);
+  if (url === null || !url.pathname.startsWith("/rest/v1/")) return false;
+  if (methodOf(input, init) !== "POST") return false;
+  const prefer = new Headers(init?.headers).get("prefer") ?? "";
+  return !/\breturn=/i.test(prefer);
 }
 
 export function createReadMemo(
   base: typeof fetch = (...args) => fetch(...args),
+  mode: ReadMemoMode = "action",
 ): ReadMemo {
   const store = new Map<string, Promise<Snapshot | null>>();
   let shared = 0;
@@ -105,8 +133,9 @@ export function createReadMemo(
   const memoFetch: typeof fetch = async (input, init) => {
     const key = readKeyOf(input, init);
     if (key === null) {
-      // Not a shareable read: every stored answer is forgotten first.
-      store.clear();
+      // Not a shareable read: unless the mode keeps them for this request,
+      // every stored answer is forgotten first.
+      if (!keepsAnswers(mode, input, init)) store.clear();
       sent += 1;
       return base(input, init);
     }

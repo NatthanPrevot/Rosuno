@@ -122,7 +122,7 @@ test("5. only data-API reads and the own Auth user have a key", () => {
   );
 });
 
-test("6. the server client shares one memo per request; the proxy keeps plain fetch", () => {
+test("6. the server client shares one memo per request, strict in a Server Action, none outside a request; the proxy keeps plain fetch", () => {
   const source = readFileSync(
     new URL(
       "../src/infrastructure/identity/supabase-server.ts",
@@ -132,11 +132,60 @@ test("6. the server client shares one memo per request; the proxy keeps plain fe
   );
   assert.match(
     source,
-    /const requestReadMemo = cache\(\(\) => createReadMemo\(\)\);/,
+    /const requestReadMemo = cache\(\(mode: ReadMemoMode\) =>\n {2}createReadMemo\(undefined, mode\),\n\);/,
   );
-  assert.equal(source.match(/requestReadMemo\(\)\.fetch/g)?.length, 1);
-  const proxy = source.slice(source.indexOf("export async function refreshSupabaseSession"));
-  assert.doesNotMatch(proxy, /requestReadMemo|global:/);
+  assert.match(
+    source,
+    /\(await requestHeaders\(\)\)\.has\("next-action"\)\n\s*\? "action"\n\s*: "render";/,
+  );
+  assert.match(
+    source,
+    /return memo === requestReadMemo\(mode\) \? memo\.fetch : undefined;/,
+  );
+  assert.match(
+    source,
+    /global: fetch === undefined \? \{ headers \} : \{ headers, fetch \},/,
+  );
+  const proxy = source.slice(
+    source.indexOf("export async function refreshSupabaseSession"),
+  );
+  assert.doesNotMatch(proxy, /requestReadMemo|requestFetch|global:/);
+});
+
+test("6b. in a render a function call keeps the stored answers; a row write, Auth change or other request forgets them", async () => {
+  const { calls, fetchFn } = countingFetch();
+  const memo = createReadMemo(fetchFn, "render");
+  const url = `${BASE}/rest/v1/users?select=id`;
+  const read = () => memo.fetch(url, { headers: AUTH });
+  await read();
+  await memo.fetch(`${BASE}/rest/v1/rpc/staff_queue_counts`, {
+    method: "POST",
+    headers: new Headers({ ...AUTH, "Content-Type": "application/json" }),
+    body: "{}",
+  });
+  await read();
+  assert.equal(calls.length, 2);
+  const forgetting = [
+    [`${BASE}/rest/v1/users`, { method: "POST", headers: new Headers({ ...AUTH, Prefer: "return=minimal" }), body: "{}" }],
+    [`${BASE}/rest/v1/users?id=eq.1`, { method: "PATCH", headers: AUTH, body: "{}" }],
+    [`${BASE}/rest/v1/users?id=eq.1`, { method: "DELETE", headers: AUTH }],
+    [`${BASE}/auth/v1/token?grant_type=refresh_token`, { method: "POST", headers: AUTH }],
+    [`${BASE}/auth/v1/logout`, { method: "POST", headers: AUTH }],
+    [`${BASE}/storage/v1/object/x`, { method: "POST", headers: AUTH }],
+  ];
+  for (const [other, init] of forgetting) {
+    const before = calls.length;
+    await memo.fetch(other, init);
+    await read();
+    assert.equal(calls.length, before + 2, `${init.method} ${other}`);
+  }
+  // The default (a Server Action) forgets on a function call too.
+  const strict = countingFetch();
+  const action = createReadMemo(strict.fetchFn);
+  await action.fetch(url, { headers: AUTH });
+  await action.fetch(`${BASE}/rest/v1/rpc/f`, { method: "POST", headers: AUTH, body: "{}" });
+  await action.fetch(url, { headers: AUTH });
+  assert.equal(strict.calls.length, 3);
 });
 
 test("7. the attorney's listing pages refresh when the incoming Requests change, with a slow safety net", () => {
