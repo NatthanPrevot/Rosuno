@@ -188,21 +188,32 @@ test("6b. in a render a function call keeps the stored answers; a row write, Aut
   assert.equal(strict.calls.length, 3);
 });
 
-test("7. the attorney's listing pages refresh when the incoming Requests change, with a slow safety net", () => {
+test("7. the attorney's following pages refresh when the incoming Requests or the workspace stamp change, with a slow safety net", () => {
   const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
   const presence = read("app/attorney/presence.tsx");
   // The owner's cadence of the incoming poll is unchanged.
   assert.match(presence, /const POLL_MS = 10000;/);
   assert.match(
     presence,
-    /const LISTING_PAGES: readonly string\[\] = \[\n {2}"\/attorney\/dashboard",\n {2}"\/attorney\/requests",\n\];/,
+    /const FOLLOWING_PAGES: readonly string\[\] = \[\n {2}"\/attorney\/dashboard",\n {2}"\/attorney\/requests",\n {2}"\/attorney\/consultations",\n\];/,
   );
   assert.match(
     presence,
-    /lastIncoming\.current !== null &&\n\s*lastIncoming\.current !== key &&\n\s*LISTING_PAGES\.includes\(shownOn\.current\)\n\s*\) \{\n\s*router\.refresh\(\);/,
+    /\(key !== null &&\n\s*lastIncoming\.current !== null &&\n\s*lastIncoming\.current !== key\) \|\|\n\s*\(stamp !== null &&\n\s*lastStamp\.current !== null &&\n\s*lastStamp\.current !== stamp\);/,
+  );
+  assert.match(
+    presence,
+    /if \(changed && followsWorkspace\(shownOn\.current\)\) \{\n\s*router\.refresh\(\);/,
   );
   for (const page of ["app/attorney/dashboard/page.tsx", "app/attorney/requests/page.tsx"]) {
     assert.match(read(page), /<LiveRefresh seconds=\{60\} \/>/, page);
-    assert.doesNotMatch(read(page), /<LiveRefresh seconds=\{15\} \/>/, page);
   }
+  // The detail pages and every client page keep their own timers.
+  assert.match(read("app/attorney/requests/[request]/page.tsx"), /<LiveRefresh\n\s*seconds=\{10\}/);
+  assert.match(read("app/attorney/consultations/[consultation]/page.tsx"), /<LiveRefresh seconds=\{15\} active=\{!ended\} \/>/);
+  assert.match(read("app/client/requests/[request]/page.tsx"), /<LiveRefresh seconds=\{10\} active=\{live\} \/>/);
+  assert.match(read("app/client/consultations/[consultation]/page.tsx"), /<LiveRefresh seconds=\{10\} active=\{!ended\} \/>/);
+  assert.match(read("app/client/page.tsx"), /<LiveRefresh seconds=\{30\} \/>/);
+  // The poll carries the stamp.
+  assert.match(read("app/attorney/requests/actions.ts"), /resolveWorkspaceStamp\(ATTORNEY_REQUEST_SOURCES\),/);
 });

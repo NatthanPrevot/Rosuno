@@ -3415,6 +3415,9 @@ const CLIENT_INTAKE_RPCS = Object.freeze([
 const CONFIGURATION_ADAPTER =
   "src/infrastructure/staff/staff-configuration-adapter.ts";
 const CONFIGURATION_RPCS = Object.freeze([
+  // DEV-001 performance pass (20261226010000): the batched capability
+  // questions of one render.
+  "staff_capability_answers",
   "staff_create_policy_version",
   "staff_revise_policy_draft",
   "staff_transition_policy_version",
@@ -3724,6 +3727,9 @@ const ATTORNEY_REQUEST_RPCS = Object.freeze([
   // DEV-001 release 6 staging fixes (P4 4.6, 20261221020000): the zone of
   // the client of a Request offered to the attorney.
   "attorney_counterpart_time_zone",
+  // DEV-001 performance pass (20261226010000): the attorney's workspace
+  // stamp, read by the presence poll.
+  "attorney_workspace_stamp",
 ]);
 // MVP-001 S9: the consultation adapter calls the database's own three
 // Consultation reads (the client's, the attorney's and the attorney's list),

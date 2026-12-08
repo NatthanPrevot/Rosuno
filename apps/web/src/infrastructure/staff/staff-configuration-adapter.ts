@@ -93,6 +93,7 @@ import {
   type ReviewGroup,
   type StaffCapability,
   POLICY_STATUSES,
+  type CapabilityQuestion,
 } from "../../application/staff-configuration.ts";
 import { STAFF_PROFILE_COLUMNS } from "../../application/staff-verification.ts";
 import { readEnvironmentConfiguration } from "../environment/environment-configuration.ts";
@@ -115,6 +116,10 @@ const MAX_COUNT = 1000;
 
 const REJECTED: CallAnswer = Object.freeze({ kind: "rejected" });
 const UNREADABLE: CallAnswer = Object.freeze({ kind: "unreadable" });
+// The most questions one batched capability call carries (the database
+// answers null beyond 64).
+const CAPABILITY_BATCH_LIMIT = 64;
+
 const UNREADABLE_CAPABILITY: CapabilityAnswer = Object.freeze({
   kind: "unreadable",
 });
@@ -410,7 +415,71 @@ export function createConfigurationReads(
               client.from(table).select(columns).eq("id", id).limit(2),
             )
           : Promise.resolve(UNREADABLE_ROWS);
-    return boundedPort(
+    // DEV-001 performance pass: many questions of the same predicate in
+    // one call (staff_capability_answers asks has_staff_capability once
+    // per question with the caller's own rights). A question that is not
+    // well formed is not sent and answers unreadable; any answer that is
+    // not one boolean per question sent leaves every answer unreadable.
+    const holdsCapabilities = async (
+      questions: readonly CapabilityQuestion[],
+    ): Promise<readonly CapabilityAnswer[]> => {
+      const wellFormed = questions.map(
+        (question) =>
+          STAFF_CAPABILITIES.includes(question.capability) &&
+          (question.jurisdictionId === null ||
+            isUuid(question.jurisdictionId)) &&
+          typeof question.anyJurisdiction === "boolean",
+      );
+      const sent = questions.filter((_, index) => wellFormed[index]);
+      const unreadable = Object.freeze(
+        questions.map(() => UNREADABLE_CAPABILITY),
+      );
+      if (sent.length === 0 || sent.length > CAPABILITY_BATCH_LIMIT) {
+        return unreadable;
+      }
+      return observed(
+        "holdsCapabilities",
+        deadlineMs,
+        unreadable as readonly CapabilityAnswer[],
+        async () => {
+          const result = await client.rpc("staff_capability_answers", {
+            p_capabilities: sent.map((question) => question.capability),
+            p_jurisdictions: sent.map((question) => question.jurisdictionId),
+            p_any_jurisdiction: sent.map(
+              (question) => question.anyJurisdiction,
+            ),
+          });
+          const data: unknown = result.data;
+          if (
+            result.error !== null ||
+            !Array.isArray(data) ||
+            data.length !== sent.length ||
+            !data.every((answer) => typeof answer === "boolean")
+          ) {
+            return {
+              answer: unreadable,
+              failure: {
+                outcome: result.error === null ? "malformed" : "error",
+                ...failureOf(result),
+              },
+            };
+          }
+          let next = 0;
+          return {
+            answer: Object.freeze(
+              questions.map((_, index): CapabilityAnswer => {
+                if (!wellFormed[index]) return UNREADABLE_CAPABILITY;
+                const granted = data[next] as boolean;
+                next += 1;
+                return Object.freeze({ kind: "answer", granted });
+              }),
+            ),
+            failure: null,
+          };
+        },
+      );
+    };
+    const port = boundedPort(
       {
         usersOf: (accountId: string) =>
           observedRead("usersOf", deadlineMs, () =>
@@ -858,6 +927,7 @@ export function createConfigurationReads(
       } satisfies ConfigurationReads,
       deadlineMs,
     );
+    return Object.freeze({ ...port, holdsCapabilities });
   };
 }
 
@@ -1281,12 +1351,22 @@ export function createConfigurationWrites(
 export function createRenderMemoizedReads(
   base: () => Promise<ConfigurationReads | null>,
 ): () => Promise<ConfigurationReads | null> {
+  // DEV-001 performance pass: within one render, the questions asked in the
+  // same tick (the staff layout's surface list asks about twenty at once) go
+  // to the database as one batched call; each question still gets its own
+  // answer from the same predicate. Outside a render (no request cache), or
+  // with a port that cannot batch, each question is asked on its own.
+  const batchOfThisRender = cache(() => createCapabilityBatch(base));
   const holdsOfThisRender = cache(
     async (
       capability: StaffCapability,
       jurisdictionId: string | null,
       anyJurisdiction: boolean,
     ): Promise<CapabilityAnswer> => {
+      const batch = batchOfThisRender();
+      if (batch === batchOfThisRender()) {
+        return batch({ capability, jurisdictionId, anyJurisdiction });
+      }
       const reads = await base();
       return reads === null
         ? UNREADABLE_CAPABILITY
@@ -1299,6 +1379,56 @@ export function createRenderMemoizedReads(
       ? null
       : Object.freeze({ ...reads, holdsCapability: holdsOfThisRender });
   };
+}
+
+// Collects the questions asked in one tick and answers them with one call
+// (one question at a time when the port has no batched read). An answer that
+// is not one per question leaves each question unreadable.
+export function createCapabilityBatch(
+  base: () => Promise<ConfigurationReads | null>,
+): (question: CapabilityQuestion) => Promise<CapabilityAnswer> {
+  let waiting: {
+    readonly question: CapabilityQuestion;
+    readonly settle: (answer: CapabilityAnswer) => void;
+  }[] = [];
+  const flush = async () => {
+    const asked = waiting;
+    waiting = [];
+    let answers: readonly CapabilityAnswer[] = asked.map(
+      () => UNREADABLE_CAPABILITY,
+    );
+    try {
+      const reads = await base();
+      if (reads !== null) {
+        const questions = asked.map((entry) => entry.question);
+        const batched =
+          typeof reads.holdsCapabilities === "function"
+            ? await reads.holdsCapabilities(questions)
+            : await Promise.all(
+                questions.map((question) =>
+                  reads.holdsCapability(
+                    question.capability,
+                    question.jurisdictionId,
+                    question.anyJurisdiction,
+                  ),
+                ),
+              );
+        if (Array.isArray(batched) && batched.length === asked.length) {
+          answers = batched;
+        }
+      }
+    } catch {
+      // Every question of this batch stays unreadable.
+    }
+    asked.forEach((entry, index) => entry.settle(answers[index]));
+  };
+  return (question) =>
+    new Promise<CapabilityAnswer>((settle) => {
+      waiting.push({ question, settle });
+      if (waiting.length === 1) {
+        setTimeout(() => void flush(), 0);
+      }
+    });
 }
 
 // The trusted wiring for one request of the staff configuration surfaces.

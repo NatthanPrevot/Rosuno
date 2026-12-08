@@ -608,6 +608,12 @@ export type CallAnswer =
 // ---------------------------------------------------------------------------
 
 // The database predicate's answer for the caller's own session.
+export type CapabilityQuestion = {
+  readonly capability: StaffCapability;
+  readonly jurisdictionId: string | null;
+  readonly anyJurisdiction: boolean;
+};
+
 export type CapabilityAnswer =
   | { readonly kind: "answer"; readonly granted: boolean }
   | { readonly kind: "unreadable" };
@@ -622,6 +628,12 @@ export type ConfigurationReads = {
     jurisdictionId: string | null,
     anyJurisdiction: boolean,
   ) => Promise<CapabilityAnswer>;
+  // DEV-001 performance pass: the same predicate for many questions in one
+  // call, an answer per question in the order asked (optional; a port
+  // without it is asked one question at a time).
+  readonly holdsCapabilities?: (
+    questions: readonly CapabilityQuestion[],
+  ) => Promise<readonly CapabilityAnswer[]>;
   // The database's own environment record (PS-A2 section 5).
   readonly environmentIdentity: () => Promise<RowsResult>;
   readonly policyTypes: (count: number) => Promise<RowsResult>;

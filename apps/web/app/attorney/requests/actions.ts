@@ -44,6 +44,7 @@ import {
   acceptAttorneyRequest,
   declineAttorneyRequest,
   resolveIncomingRequests,
+  resolveWorkspaceStamp,
   type DecisionActionState,
   type IncomingView,
 } from "../../../src/application/attorney-requests.ts";
@@ -160,6 +161,9 @@ export type PresenceAnswer = {
   // Asked only when due (null otherwise).
   readonly heartbeat: HeartbeatState | null;
   readonly listing: ListingStatusState | null;
+  // DEV-001 performance pass: the attorney's workspace stamp (null when
+  // unreadable); the listing pages refresh when it changes.
+  readonly stamp: string | null;
 };
 
 // Only these three values of what the browser sends are read, strictly.
@@ -175,7 +179,7 @@ async function presenceAnswerOf(ask: unknown): Promise<PresenceAnswer> {
       ? (ask as Readonly<Record<string, unknown>>)
       : {};
   const watching = typeof fields.watching === "string" ? fields.watching : null;
-  const [incoming, heartbeat, listing] = await Promise.all([
+  const [incoming, heartbeat, listing, stamp] = await Promise.all([
     resolveIncomingRequests(ATTORNEY_REQUEST_SOURCES, watching),
     fields.heartbeat === true
       ? observeScheduleSession(ATTORNEY_SCHEDULE_SOURCES)
@@ -183,12 +187,14 @@ async function presenceAnswerOf(ask: unknown): Promise<PresenceAnswer> {
     fields.listing === true
       ? resolveListingStatus(ATTORNEY_PROFESSIONAL_SOURCES)
       : null,
+    resolveWorkspaceStamp(ATTORNEY_REQUEST_SOURCES),
   ]);
   const state: PresenceAnswer = Object.freeze({
     status: "ready",
     incoming,
     heartbeat,
     listing,
+    stamp,
   });
   return state;
 }
