@@ -2085,6 +2085,10 @@ function probes() {
           // email's lead time and consultation page for the worker (service_role only),
           // stable; no M4 relation.
           "notification_reminder_email:s",
+          // DEV-001 release 6 staging fixes, final retest L5 (20261225010000): an
+          // expired Request's email details for the worker (service_role only),
+          // stable; no M4 relation.
+          "notification_request_expired_email:s",
           "notification_request_events:v",
           // DEV-001 release 6 staging fixes, P4 (20261221060000): the payment review notice
           // trigger function (executable by no API role), which writes only Notifications
