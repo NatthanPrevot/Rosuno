@@ -68,6 +68,7 @@ import {
   clearTitleAlert,
   newInstantEntries,
   primeChime,
+  closeTalkNowNotices,
   restoreTitle,
   showTitleAlert,
   talkNowPaused,
@@ -453,7 +454,25 @@ function TalkAlert({
   const now = useNow();
   const [phase, setPhase] = useState<AlertPhase>({ kind: "open" });
   const [minimized, setMinimized] = useState(false);
+  const pathname = usePathname();
   const decideBy = entry.decideBy === null ? NaN : Date.parse(entry.decideBy);
+  // DEV-001: the alert leaves when the attorney is in the consultation it led
+  // to (it is mounted by the workspace layout, so it would otherwise stay in
+  // the corner of every later page, the consultation room included).
+  const inRoom =
+    phase.kind === "accepted" &&
+    view !== null &&
+    view.status === "ready" &&
+    view.watched?.id === entry.id &&
+    view.watched.consultationId !== null &&
+    pathname.startsWith(
+      `/attorney/consultations/${view.watched.consultationId}`,
+    );
+  useEffect(() => {
+    if (inRoom) {
+      onDone(entry.id);
+    }
+  }, [inRoom, onDone, entry.id]);
   // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 7): the ring
   // spans from the instant the Request reached the attorney.
   const window = decideBy - Date.parse(entry.offeredAt);
@@ -801,6 +820,7 @@ export function AttorneyPresence() {
     ) {
       // Decided elsewhere or past its deadline: the title is restored.
       restoreTitle();
+      closeTalkNowNotices();
       setAlerting(null);
     }
   }, [ready, incoming, seen, alerting, router, viewerZone]);
@@ -854,6 +874,7 @@ export function AttorneyPresence() {
     const visible = () => {
       if (document.visibilityState === "visible") {
         restoreTitle();
+        closeTalkNowNotices();
       }
     };
     document.addEventListener("pointerdown", prime, { once: true });
@@ -862,6 +883,7 @@ export function AttorneyPresence() {
       document.removeEventListener("pointerdown", prime);
       document.removeEventListener("visibilitychange", visible);
       restoreTitle();
+      closeTalkNowNotices();
     };
   }, []);
   useEffect(() => {
@@ -936,11 +958,13 @@ export function AttorneyPresence() {
             view={incoming}
             onWatch={(id) => {
               restoreTitle();
+              closeTalkNowNotices();
               // The Request to follow is asked at once (usePresence).
               setWatching(id);
             }}
             onDone={(id) => {
               restoreTitle();
+              closeTalkNowNotices();
               setDismissed((list) => [...list, id]);
               setHeld(null);
               setWatching(null);
