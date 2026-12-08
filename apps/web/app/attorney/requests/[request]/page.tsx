@@ -137,6 +137,8 @@ const DAY_BARS = Object.freeze({
   consultation: "w-tlb sem-live",
   preparation: "w-tlb sem-prep",
   recovery: "w-tlb sem-rec",
+  // DEV-001 release 6 staging fixes (P3): a time change's held new time.
+  time_change: "w-tlb sem-hold",
 } as const);
 
 const DAY_LABEL = new Intl.DateTimeFormat("en-US", {

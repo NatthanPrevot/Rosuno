@@ -30,6 +30,19 @@ import { resolveStaffTiming } from "../../../../src/application/consultation-tim
 import { resolveFinanceConsultationPayment } from "../../../../src/application/finance-workspace.ts";
 import { OPERATIONS_SOURCES } from "../../../../src/infrastructure/consultations/completion-adapter.ts";
 import { STAFF_TIMING_SOURCES } from "../../../../src/infrastructure/consultations/consultation-timing-adapter.ts";
+import {
+  resolveStaffTimeChanges,
+  staffSummaryOf,
+} from "../../../../src/application/time-changes.ts";
+import { STAFF_TIME_CHANGE_SOURCES } from "../../../../src/infrastructure/consultations/time-change-adapter.ts";
+import {
+  STAFF_MOVED_FROM,
+  STAFF_TIME_CHANGE_TERM,
+  staffStateTail,
+  TAG_MOVED,
+  TAG_TIME_CHANGE_REQUESTED,
+  TIME_CHANGE_ITEM_LEAD,
+} from "../../../../src/presentation/time-change-labels.ts";
 import { FINANCE_SOURCES } from "../../../../src/infrastructure/payments/payment-adapter.ts";
 import { AppLink } from "../../../../src/presentation/app-link.tsx";
 import {
@@ -135,6 +148,64 @@ export default async function StaffConsultationPage({
     ],
     ["How it ended", outcomeLabelOf(record.outcomeCode) ?? "Not decided"],
   ];
+  // DEV-001 release 6 staging fixes (P3, MAIN:3004; STF:620, 1366): the
+  // Consultation's time changes and Booking chain
+  // (staff_consultation_time_changes; the database decides the capability):
+  // the latest change's line, or where the Booking was moved from. Read
+  // only; no staff action.
+  const changes =
+    record.path === "scheduled"
+      ? await resolveStaffTimeChanges(STAFF_TIME_CHANGE_SOURCES, record.id)
+      : null;
+  const summary =
+    changes !== null && changes.status === "ready"
+      ? staffSummaryOf(changes.entries)
+      : null;
+  if (summary !== null && summary.latest !== null) {
+    const latest = summary.latest;
+    const waiting = latest.state === "awaiting_attorney";
+    // The time it was asked to move from: the superseded Booking after an
+    // accepted change, otherwise the current Booking.
+    const from =
+      latest.state === "accepted" ? summary.movedFrom : record.bookingStart;
+    const tag = waiting
+      ? TAG_TIME_CHANGE_REQUESTED
+      : summary.moves > 0
+        ? TAG_MOVED
+        : null;
+    details.push([
+      STAFF_TIME_CHANGE_TERM,
+      <>
+        {`${TIME_CHANGE_ITEM_LEAD} `}
+        {from === null ? null : (
+          <>
+            <LocalTime at={from} />
+            {" → "}
+          </>
+        )}
+        <LocalTime at={latest.startsAt} />
+        {` ${staffStateTail(latest.state, latest.closedReason)}`}
+        {waiting ? (
+          <>
+            {" "}
+            <LocalTime at={latest.respondBy} />)
+          </>
+        ) : null}
+        {tag === null ? null : (
+          <>
+            {" "}
+            <span className="xs st-tag">{tag}</span>
+          </>
+        )}
+      </>,
+    ]);
+  }
+  if (summary !== null && summary.movedFrom !== null) {
+    details.push([
+      STAFF_MOVED_FROM,
+      <LocalTime key="moved" at={summary.movedFrom} />,
+    ]);
+  }
   // DEV-001 release 6 staging fixes (P2): the reference consultation timing's
   // timeline (staff_consultation_timing; the database decides the
   // capability); a legacy consultation has none.

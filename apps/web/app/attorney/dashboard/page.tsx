@@ -217,6 +217,22 @@ import { GoLiveForm, PauseListingForm } from "../activation-form.tsx";
 import { InlineDecision } from "../requests/[request]/forms.tsx";
 import { TalkNowStatus } from "../../../src/presentation/talk-now-status.tsx";
 import { resolveTimingViews } from "../../../src/application/consultation-timing.ts";
+import {
+  attorneyChangeGroups,
+  pendingChange,
+  resolveAttorneyTimeChanges,
+  resolveTimeChangeViews,
+  type AttorneyTimeChange,
+  type TimeChangeView,
+} from "../../../src/application/time-changes.ts";
+import { ATTORNEY_TIME_CHANGE_SOURCES } from "../../../src/infrastructure/consultations/time-change-adapter.ts";
+import {
+  RESPOND_BY,
+  TAG_MOVED,
+  TAG_TIME_CHANGE_REQUESTED,
+  TIME_CHANGE_ITEM_LEAD,
+  timeLeftText,
+} from "../../../src/presentation/time-change-labels.ts";
 import { ATTORNEY_TIMING_SOURCES } from "../../../src/infrastructure/consultations/consultation-timing-adapter.ts";
 import {
   timingStatusOf,
@@ -371,9 +387,61 @@ function QueueRow({
   );
 }
 
-// One upcoming Consultation in the design's "Coming up" row.
-function ComingRow({ entry }: { readonly entry: ConsultationEntry }) {
+// DEV-001 release 6 staging fixes (P3, P3 spec 4.5): a client's time change
+// waiting for the attorney: both times, the deadline and the time left; the
+// decision is on the Requests page item it opens.
+function TimeChangeRow({ change }: { readonly change: AttorneyTimeChange }) {
+  const left = timeLeftText(Date.parse(change.respondBy), change.serverNow);
+  return (
+    <div className="w-qr">
+      <LocalDateBadge timestamp={change.toStart} />
+      <div className="col grow l-g1-minw0">
+        <span className="row l-g6-minw0">
+          <span className="sm b ell">
+            {`${TIME_CHANGE_ITEM_LEAD} `}
+            {change.fromStart === null ? null : (
+              <LocalTime at={change.fromStart} style="day-time" />
+            )}
+            {" → "}
+            <LocalTime at={change.toStart} style="day-time" />
+          </span>
+          <span className="kind scheduled">{TAG_TIME_CHANGE_REQUESTED}</span>
+        </span>
+        <span className="xs w-qmeta">
+          {`${RESPOND_BY} `}
+          <LocalTime at={change.respondBy} style="day-time" />
+          {left === "" ? null : ` · ${left}`}
+        </span>
+      </div>
+      <AppLink
+        className="btn btn-line btn-sm"
+        href={`/attorney/requests#time-change-${change.id}`}
+      >
+        Review
+      </AppLink>
+    </div>
+  );
+}
+
+// One upcoming Consultation in the design's "Coming up" row. DEV-001
+// release 6 staging fixes (P3, ATT:1857): tagged "Time change requested"
+// while a change is pending, or "Moved" after one.
+function ComingRow({
+  entry,
+  change = null,
+}: {
+  readonly entry: ConsultationEntry;
+  readonly change?: TimeChangeView | null;
+}) {
   const state = ATTORNEY_STATE_LABELS[displayStateOf(entry)];
+  const changeTag =
+    change === null
+      ? null
+      : pendingChange(change, change.serverNow)
+        ? TAG_TIME_CHANGE_REQUESTED
+        : change.moved_from_start === null
+          ? null
+          : TAG_MOVED;
   return (
     <AppLink className="w-upr" href={attorneyConsultationPathFor(entry.id)}>
       {entry.bookingStart === null ? null : (
@@ -389,6 +457,7 @@ function ComingRow({ entry }: { readonly entry: ConsultationEntry }) {
         </span>
         <span className="xs muted ell">{consultationText(entry)}</span>
       </span>
+      {changeTag === null ? null : <span className="tag">{changeTag}</span>}
       <span className="tag">{state.label}</span>
     </AppLink>
   );
@@ -648,6 +717,21 @@ export default async function AttorneyDashboardPage({
             entry.bookingStart !== null,
         )
       : [];
+  // DEV-001 release 6 staging fixes (P3): the clients' time changes waiting
+  // for the attorney ("Needs your attention") and the upcoming rows' tags.
+  const changesRead = await resolveAttorneyTimeChanges(
+    ATTORNEY_TIME_CHANGE_SOURCES,
+  );
+  const awaitingChanges =
+    changesRead.status === "ready"
+      ? attorneyChangeGroups(changesRead.changes).awaiting
+      : [];
+  const comingChanges = await resolveTimeChangeViews(
+    ATTORNEY_TIME_CHANGE_SOURCES,
+    coming
+      .filter((entry) => entry.path === "scheduled")
+      .map((entry) => entry.id),
+  );
   const current =
     consultations === null
       ? null
@@ -701,15 +785,20 @@ export default async function AttorneyDashboardPage({
             <Unavailable />
           ) : (
             <div className="w-ql">
-              {queue.length === 0 ? (
+              {queue.length === 0 && awaitingChanges.length === 0 ? (
                 <Calm
                   title="You’re all caught up"
                   note={pendingText(requests.instant, requests.scheduled)}
                 />
               ) : (
-                queue.map((entry) => (
-                  <QueueRow key={entry.id} entry={entry} now={now} />
-                ))
+                <>
+                  {queue.map((entry) => (
+                    <QueueRow key={entry.id} entry={entry} now={now} />
+                  ))}
+                  {awaitingChanges.map((change) => (
+                    <TimeChangeRow key={change.id} change={change} />
+                  ))}
+                </>
               )}
             </div>
           )}
@@ -818,7 +907,11 @@ export default async function AttorneyDashboardPage({
                   <p className="sm muted aw-none">Nothing else booked yet.</p>
                 ) : (
                   coming.map((entry) => (
-                    <ComingRow key={entry.id} entry={entry} />
+                    <ComingRow
+                      key={entry.id}
+                      entry={entry}
+                      change={comingChanges.get(entry.id) ?? null}
+                    />
                   ))
                 )}
               </div>

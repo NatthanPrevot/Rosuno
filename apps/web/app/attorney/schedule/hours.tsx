@@ -99,11 +99,14 @@ const BUSY_CHIPS = Object.freeze({
   booking: "w-bz bk",
   hold: "w-bz hold",
   consultation: "w-bz live",
+  // DEV-001 release 6 staging fixes (P3): a time change's held new time.
+  time_change: "w-bz hold",
 } as const);
 const BUSY_WORDS = Object.freeze({
   booking: "Booked",
   hold: "Held request",
   consultation: "Talk Now consultation",
+  time_change: "Time change requested",
 } as const);
 
 function cellHours(plan: DayPlan): string {

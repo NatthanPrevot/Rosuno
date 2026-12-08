@@ -55,6 +55,11 @@ import { scheduleReadPathDrains } from "../../../src/infrastructure/jobs/read-pa
 import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
 import { ATTORNEY_REQUEST_SOURCES } from "../../../src/infrastructure/requests/attorney-request-adapter.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
+import {
+  runTimeChangeCommand,
+  type TimeChangeActionState,
+} from "../../../src/application/time-changes.ts";
+import { ATTORNEY_TIME_CHANGE_SOURCES } from "../../../src/infrastructure/consultations/time-change-adapter.ts";
 import { stepUpRefusal } from "../../account/gate.ts";
 
 type Refusal = NonNullable<Awaited<ReturnType<typeof stepUpRefusal>>>;
@@ -112,6 +117,35 @@ export async function declineRequestAction(
   return gated(() =>
     declineAttorneyRequest(ATTORNEY_REQUEST_SOURCES, formData).then((state) =>
       refreshed(formData, state),
+    ),
+  );
+}
+
+// DEV-001 release 6 staging fixes (P3): the attorney's decision on a
+// client's time change (accept with a full re-check, or decline), through
+// the same gate. The form names the change and its decision (and the
+// Consultation, for the refresh); the database decides that it is the
+// attorney's own, still open, at aal2, and every consequence (an accepted
+// change supersedes the Booking with a new confirmed one; the fee and the
+// payment are unchanged). The decided change's Consultation page is
+// refreshed too.
+export async function decideTimeChangeAction(
+  _previous: TimeChangeActionState,
+  formData: FormData,
+): Promise<TimeChangeActionState> {
+  return gated(() =>
+    runTimeChangeCommand(ATTORNEY_TIME_CHANGE_SOURCES, "decide", formData).then(
+      (state) => {
+        const consultation = formData.get("consultation");
+        if (
+          state.status === "outcome" &&
+          typeof consultation === "string" &&
+          /^[0-9a-f-]{36}$/.test(consultation)
+        ) {
+          revalidatePath(`/attorney/consultations/${consultation}`);
+        }
+        return state;
+      },
     ),
   );
 }

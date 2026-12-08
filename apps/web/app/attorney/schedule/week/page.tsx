@@ -86,6 +86,17 @@ import { WeekNowLine } from "../../../../src/presentation/week-now-line.tsx";
 import { NO_ENTRIES } from "../../../../src/presentation/workspace-labels.ts";
 import { requireSteppedUp } from "../../../account/gate.ts";
 import { StrokeIcon } from "../../../../src/presentation/stroke-icon.tsx";
+import {
+  attorneyChangeGroups,
+  resolveAttorneyTimeChanges,
+  type AttorneyTimeChange,
+} from "../../../../src/application/time-changes.ts";
+import { ATTORNEY_TIME_CHANGE_SOURCES } from "../../../../src/infrastructure/consultations/time-change-adapter.ts";
+import {
+  CALENDAR_DECLINE_CONFIRM,
+  TAG_TIME_CHANGE_REQUESTED,
+} from "../../../../src/presentation/time-change-labels.ts";
+import { TimeChangeDecision } from "../../requests/forms.tsx";
 
 export const metadata: Metadata = {
   title: "Calendar",
@@ -101,6 +112,9 @@ const ENTRY_BARS = Object.freeze({
   consultation: "w-tlb sem-live",
   preparation: "w-tlb sem-prep",
   recovery: "w-tlb sem-rec",
+  // DEV-001 release 6 staging fixes (P3, ATT:350): a time change's held new
+  // time, drawn as a held request.
+  time_change: "w-tlb sem-hold",
 } as const);
 
 // The grid's colour for each entry kind (the legend's own).
@@ -112,6 +126,7 @@ const GRID_COLOURS = Object.freeze({
   consultation: "w-ev sem-live",
   preparation: "w-ev sem-prep",
   recovery: "w-ev sem-rec",
+  time_change: "w-ev sem-hold",
 } as const);
 
 // The month cell's chip for each commitment.
@@ -119,6 +134,7 @@ const MONTH_CHIPS = Object.freeze({
   booking: "w-mci sem-conf",
   hold: "w-mci sem-hold",
   consultation: "w-mci sem-live",
+  time_change: "w-mci sem-hold",
 } as const);
 
 const VIEWS = Object.freeze(["day", "week", "month", "agenda"] as const);
@@ -254,12 +270,56 @@ function GridPart({
     >
       <b>{ENTRY_LABELS[block.kind]}</b>
       <span className="num">{range}</span>
+      {block.kind === "time_change" ? (
+        <span className="xs">{TAG_TIME_CHANGE_REQUESTED}</span>
+      ) : null}
     </div>
   );
 }
 
-function busyLabel(kind: "booking" | "hold" | "consultation"): string {
-  return kind === "booking" ? "Booked" : kind === "hold" ? "Held" : "Talk Now";
+function busyLabel(
+  kind: "booking" | "hold" | "consultation" | "time_change",
+): string {
+  return kind === "booking"
+    ? "Booked"
+    : kind === "hold" || kind === "time_change"
+      ? "Held"
+      : "Talk Now";
+}
+
+// DEV-001 release 6 staging fixes (P3): the time change a calendar item is
+// (its key is "time_change-<id>-<start>"), or null.
+function timeChangeIdOf(key: string): string | null {
+  const match = /^time_change-([0-9a-f-]{36})-/.exec(key);
+  return match === null ? null : match[1];
+}
+
+// DEV-001 release 6 staging fixes (P3, ATT:350, 362): the agenda item's tag
+// "Time change requested" and the inspector's Accept / Decline for a time
+// change's held new time ("Decline? The held time is released and the
+// client is told."); the database decides again on submission.
+function TimeChangeInspector({
+  itemKey,
+  changes,
+}: {
+  readonly itemKey: string;
+  readonly changes: ReadonlyMap<string, AttorneyTimeChange>;
+}) {
+  const id = timeChangeIdOf(itemKey);
+  const change = id === null ? undefined : changes.get(id);
+  return (
+    <>
+      <span className="xs w-rst hold">{TAG_TIME_CHANGE_REQUESTED}</span>
+      {change === undefined ? null : (
+        <TimeChangeDecision
+          timeChangeId={change.id}
+          consultationId={change.consultationId}
+          respondBy={change.respondBy}
+          confirmText={CALENDAR_DECLINE_CONFIRM}
+        />
+      )}
+    </>
+  );
 }
 
 function MonthCell({
@@ -338,6 +398,19 @@ export default async function AttorneyWeekPage({
         ? addDays(anchor, 1 - isoWeekdayOf(anchor))
         : anchor;
   const view = await resolveScheduleWeek(ATTORNEY_SCHEDULE_SOURCES, week, zone);
+  // DEV-001 release 6 staging fixes (P3): the attorney's awaiting time
+  // changes, for the held new times' decision (none readable: the calendar
+  // shows them without it).
+  const changesRead = await resolveAttorneyTimeChanges(
+    ATTORNEY_TIME_CHANGE_SOURCES,
+  );
+  const changeById: ReadonlyMap<string, AttorneyTimeChange> = new Map(
+    changesRead.status === "ready"
+      ? attorneyChangeGroups(changesRead.changes).awaiting.map(
+          (change) => [change.id, change] as const,
+        )
+      : [],
+  );
   if (view.status === "sign-in-required") {
     return (
       <GateFrame>
@@ -578,6 +651,12 @@ export default async function AttorneyWeekPage({
                             <span className="sm b ell">
                               {ENTRY_LABELS[item.kind]}
                             </span>
+                            {item.kind === "time_change" ? (
+                              <TimeChangeInspector
+                                itemKey={item.key}
+                                changes={changeById}
+                              />
+                            ) : null}
                           </span>
                         </div>
                       ))
@@ -703,6 +782,12 @@ export default async function AttorneyWeekPage({
                               <span className="sm b ell">
                                 {ENTRY_LABELS[item.kind]}
                               </span>
+                              {item.kind === "time_change" ? (
+                                <TimeChangeInspector
+                                  itemKey={item.key}
+                                  changes={changeById}
+                                />
+                              ) : null}
                             </span>
                           </div>
                         ))

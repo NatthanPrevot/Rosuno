@@ -69,6 +69,7 @@ import {
   type RoomFacts,
 } from "../../../../src/presentation/room-shell.tsx";
 import { minutesLeftText } from "../../../../src/presentation/timing.ts";
+import { ATTORNEY_CANCEL_CLOSES_CHANGE } from "../../../../src/presentation/time-change-labels.ts";
 import {
   CANCEL_CONFIRM_LABEL,
   CANCEL_CONFIRM_PROMPT,
@@ -355,10 +356,14 @@ export function CompletionPanel({
   consultationId,
   cancellable,
   endableEarly,
+  changePending = false,
 }: {
   readonly consultationId: string;
   readonly cancellable: boolean;
   readonly endableEarly: boolean;
+  // DEV-001 release 6 staging fixes (P3, C3): the client's time change is
+  // pending; the cancellation modal says it is closed with it.
+  readonly changePending?: boolean;
 }) {
   const [cancelState, cancelAction, cancelling] = useActionState<
     CancelActionState,
@@ -401,6 +406,7 @@ export function CompletionPanel({
               <div className="rz-dlg__body">
                 <p>{CANCEL_CONFIRM_PROMPT}</p>
                 <p>{CANCEL_NOTE}</p>
+                {changePending ? <p>{ATTORNEY_CANCEL_CLOSES_CHANGE}</p> : null}
               </div>
               <input type="hidden" name="consultation" value={consultationId} />
               <div className="row rz-dlg__acts">

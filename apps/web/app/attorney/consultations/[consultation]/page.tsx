@@ -86,6 +86,29 @@ import {
 } from "../../../../src/presentation/consultation-timing-labels.ts";
 import { DeadlinePanel } from "../../../../src/presentation/deadline-panel.tsx";
 import { ReferenceStage } from "../../../../src/presentation/reference-stage.tsx";
+import {
+  pendingChange,
+  resolveTimeChangeView,
+  type TimeChangeView,
+} from "../../../../src/application/time-changes.ts";
+import { ATTORNEY_TIME_CHANGE_SOURCES } from "../../../../src/infrastructure/consultations/time-change-adapter.ts";
+import {
+  CANCELLED_BY_CLIENT_ON,
+  CANCELLED_BY_YOU_ON,
+  CANCELLED_DETAIL,
+  EARNINGS_CANCELLED,
+  LEDGER_CANCELLED,
+  OPEN_ITEM_PLACEHOLDER,
+  RESCHEDULED_ON,
+  RESPOND_BY,
+  TAG_RESCHEDULED,
+  TAG_TIME_CHANGE_REQUESTED,
+  TIME_CHANGE_ITEM_LEAD,
+  timeLeftText,
+  WAS_LEAD,
+  WAS_TAIL,
+} from "../../../../src/presentation/time-change-labels.ts";
+import { TimeChangeDecision } from "../../requests/forms.tsx";
 import { ReferenceEndControl } from "../../../../src/presentation/timing-controls.tsx";
 import {
   LocalTime,
@@ -413,8 +436,13 @@ const BACK = (
 // the earnings page); nothing about a payout, balance or entitlement.
 function PaymentCard({
   view,
+  cancelled = false,
 }: {
   readonly view: Awaited<ReturnType<typeof resolveAttorneyConsultationPayment>>;
+  // DEV-001 release 6 staging fixes (P3, ATT:1511, 1827; AC-3): a cancelled
+  // Consultation's fee outcome follows the cancellation policy (staff review;
+  // nothing is decided here).
+  readonly cancelled?: boolean;
 }) {
   const payment = view.status === "ready" ? view.payment : null;
   return (
@@ -456,9 +484,18 @@ function PaymentCard({
                   ],
                 ] as const)),
             ["Net", moneyText(payment.netMinor, payment.currency)],
+            ...(cancelled
+              ? ([["Fee outcome", EARNINGS_CANCELLED]] as const)
+              : []),
           ]}
         />
       )}
+      {cancelled ? (
+        <p className="xs subtle">
+          {`${LEDGER_CANCELLED} `}
+          <span className="ph">{OPEN_ITEM_PLACEHOLDER}</span>
+        </p>
+      ) : null}
       <Cluster>
         <ButtonLink variant="tertiary" href="/attorney/earnings">
           View earnings
@@ -466,6 +503,74 @@ function PaymentCard({
       </Cluster>
     </Card>
   );
+}
+
+// DEV-001 release 6 staging fixes (P3, ATT:896, 1184, 1388): the client's
+// time change on the attorney's consultation: while pending, the tag, both
+// times, the deadline and the decision (aal2, decided by the database);
+// after a move, the tag "Rescheduled" and its history. Times in the
+// attorney's own zone; no client detail.
+function TimeChangeCard({
+  view,
+  consultationId,
+}: {
+  readonly view: TimeChangeView;
+  readonly consultationId: string;
+}) {
+  const pending = pendingChange(view, view.serverNow);
+  if (
+    pending &&
+    view.from_start !== null &&
+    view.to_start !== null &&
+    view.respond_by !== null &&
+    view.timeChangeId !== null
+  ) {
+    const left = timeLeftText(Date.parse(view.respond_by), view.serverNow);
+    return (
+      <div className="stack l-g8" id={`time-change-${view.timeChangeId}`}>
+        <p className="row l-g8">
+          <span className="xs w-rst hold">{TAG_TIME_CHANGE_REQUESTED}</span>
+        </p>
+        <p className="sm b">
+          {`${TIME_CHANGE_ITEM_LEAD} `}
+          <LocalTime at={view.from_start} style="day-time" />
+          {" → "}
+          <LocalTime at={view.to_start} style="day-time" />
+        </p>
+        <p className="xs">
+          {`${RESPOND_BY} `}
+          <LocalTime at={view.respond_by} style="day-time" />
+          {left === "" ? null : ` · ${left}`}
+        </p>
+        {view.decisionOpen ? (
+          <TimeChangeDecision
+            timeChangeId={view.timeChangeId}
+            consultationId={consultationId}
+            respondBy={view.respond_by}
+          />
+        ) : null}
+      </div>
+    );
+  }
+  if (view.moved_from_start !== null && view.moved_at !== null) {
+    return (
+      <div className="stack l-g6">
+        <p className="row l-g8">
+          <span className="xs w-rst">{TAG_RESCHEDULED}</span>
+        </p>
+        <p className="sm">
+          {`${RESCHEDULED_ON} `}
+          <LocalTime at={view.moved_at} style="day" />
+        </p>
+        <p className="xs subtle">
+          {`${WAS_LEAD} `}
+          <LocalTime at={view.moved_from_start} style="day-time" />
+          {` ${WAS_TAIL}`}
+        </p>
+      </div>
+    );
+  }
+  return null;
 }
 
 export default async function AttorneyConsultationPage({
@@ -561,6 +666,23 @@ export default async function AttorneyConsultationPage({
       outcome: timingRead.status,
     });
   }
+  // DEV-001 release 6 staging fixes (P3): the client's time change (aal2;
+  // the attorney's own Consultation, decided by the database).
+  const changeRead =
+    record.path === "scheduled"
+      ? await resolveTimeChangeView(ATTORNEY_TIME_CHANGE_SOURCES, record.id)
+      : null;
+  if (changeRead !== null && changeRead.status === "unavailable") {
+    await logRequestEvent("warn", "consultation.view_unavailable", {
+      route: "/attorney/consultations/[consultation]",
+      operation: "resolveTimeChangeView",
+      outcome: changeRead.status,
+    });
+  }
+  const change =
+    changeRead !== null && changeRead.status === "ready"
+      ? changeRead.view
+      : null;
   const names = { attorney: null, client: null };
   const copy = isReference(timing)
     ? roomCopyOf(timing, timing.server_now, {
@@ -863,6 +985,9 @@ export default async function AttorneyConsultationPage({
             ) : null}
           </>
         ) : null}
+        {change === null ? null : (
+          <TimeChangeCard view={change} consultationId={record.id} />
+        )}
         <Facts
           items={[
             [
@@ -938,6 +1063,32 @@ export default async function AttorneyConsultationPage({
                     roomStateText(record.mediaState, view.phase),
                   ],
                 ] as const)),
+            // DEV-001 release 6 staging fixes (P3, ATT:1184, 1388; AC-3):
+            // who cancelled and when; the fee outcome stays with the
+            // cancellation policy.
+            ...(record.state === "cancelled" &&
+            (record.outcomeCode === "client_cancelled" ||
+              record.outcomeCode === "attorney_cancelled")
+              ? ([
+                  [
+                    "Booking history",
+                    <span key="history">
+                      {record.outcomeCode === "client_cancelled"
+                        ? CANCELLED_BY_CLIENT_ON
+                        : CANCELLED_BY_YOU_ON}
+                      {record.endedAt === null ? null : (
+                        <>
+                          {" "}
+                          <LocalTime at={record.endedAt} style="day" />
+                        </>
+                      )}
+                      <span className="xs subtle l-dblock">
+                        {CANCELLED_DETAIL}
+                      </span>
+                    </span>,
+                  ],
+                ] as const)
+              : []),
           ]}
         />
         {timingRead.status === "unavailable" ? (
@@ -970,6 +1121,9 @@ export default async function AttorneyConsultationPage({
           cancellable={cancellable(record, view.serverNow)}
           endableEarly={
             copy === null && earlyEndOffered(record, view.serverNow)
+          }
+          changePending={
+            change !== null && pendingChange(change, change.serverNow)
           }
         />
         <Cluster>
@@ -1011,6 +1165,7 @@ export default async function AttorneyConsultationPage({
           EARNINGS_SOURCES,
           record.id,
         )}
+        cancelled={record.state === "cancelled"}
       />
       <CommunicationSection
         view={await resolveAttorneyCommunication(
