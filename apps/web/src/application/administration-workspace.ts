@@ -113,10 +113,40 @@ export const COMPLIANCE_SECTIONS = Object.freeze([
 ] as const);
 export type ComplianceSection = (typeof COMPLIANCE_SECTIONS)[number];
 
+// DEV-001 release 6 staging fixes: the profile stages a staff search covers.
+export const PROFILE_STAGE_SECTIONS = Object.freeze([
+  "under_review",
+  "approved",
+  "suspended",
+  "removed",
+] as const);
+export type ProfileStageSection = (typeof PROFILE_STAGE_SECTIONS)[number];
+
+// DEV-001 release 6 staging fixes (the owner's decision of 2026-12-07): a
+// staff directory search text, trimmed, 1 to 80 characters, or null for no
+// search. The database matches it literally (its wildcards are escaped).
+export const STAFF_SEARCH_MAX = 80;
+export function staffSearchOf(value: unknown): string | null {
+  const text = Array.isArray(value) ? undefined : value;
+  if (typeof text !== "string") {
+    return null;
+  }
+  const trimmed = text.trim().slice(0, STAFF_SEARCH_MAX).trim();
+  return trimmed === "" ? null : trimmed;
+}
+
 export type AdministrationReads = {
   // staff_clients(p_account_state, p_offset)
   readonly clients: (
     state: AccountState | null,
+    offset: number,
+  ) => Promise<RowsResult>;
+  // DEV-001 release 6 staging fixes (the owner's decision of 2026-12-07):
+  // staff_clients_search(p_account_state, p_search, p_offset), the same
+  // page of the whole list restricted to display names containing the text.
+  readonly clientsMatching: (
+    state: AccountState | null,
+    search: string,
     offset: number,
   ) => Promise<RowsResult>;
   // staff_client(p_client_account_id)
@@ -128,6 +158,14 @@ export type AdministrationReads = {
   // staff_compliance_records(p_section, p_offset)
   readonly complianceRecords: (
     section: ComplianceSection,
+    offset: number,
+  ) => Promise<RowsResult>;
+  // DEV-001 release 6 staging fixes: staff_profile_stage_search(p_section,
+  // p_search, p_offset), a profile stage's rows restricted to display names
+  // containing the text.
+  readonly profileStageMatching: (
+    section: ProfileStageSection,
+    search: string,
     offset: number,
   ) => Promise<RowsResult>;
   // staff_policy_changes(p_offset)
@@ -284,6 +322,7 @@ export type ClientsView =
   | {
       readonly status: "ready";
       readonly stateFilter: AccountState | null;
+      readonly search: string | null;
       readonly clients: readonly ClientAccount[];
       readonly pager: StaffPager;
     }
@@ -293,10 +332,12 @@ export async function resolveClients(
   sources: AdministrationSources,
   stateValue: unknown,
   pageValue: unknown,
+  searchValue: unknown = undefined,
 ): Promise<ClientsView> {
   try {
     const stateFilter = accountStateFilterOf(stateValue);
     const page = staffPageOf(pageValue);
+    const search = staffSearchOf(searchValue);
     const context = await readsFor(
       sources,
       CLIENT_ACCOUNTS_CAPABILITY,
@@ -308,7 +349,13 @@ export async function resolveClients(
     const read = staffPageRows(
       rowsOf(
         await attempt(() =>
-          context.reads.clients(stateFilter, staffOffsetOf(page)),
+          search === null
+            ? context.reads.clients(stateFilter, staffOffsetOf(page))
+            : context.reads.clientsMatching(
+                stateFilter,
+                search,
+                staffOffsetOf(page),
+              ),
         ),
       ),
       readClient,
@@ -324,6 +371,7 @@ export async function resolveClients(
     return Object.freeze({
       status: "ready",
       stateFilter,
+      search,
       clients: read.rows,
       pager: read.pager,
     });
@@ -804,6 +852,9 @@ export type ComplianceView =
       // Present only while their section is ready.
       readonly records: readonly ComplianceRecord[] | null;
       readonly pager: StaffPager | null;
+      // DEV-001 release 6 staging fixes: the search the records answer (a
+      // profile stage only), or null.
+      readonly search: string | null;
       readonly policyChanges: readonly PolicyChange[] | null;
       readonly names: ReadonlyMap<string, string>;
     }
@@ -834,10 +885,19 @@ export async function resolveComplianceWorkspace(
   sources: AdministrationSources,
   sectionValue: unknown,
   pageValue: unknown,
+  searchValue: unknown = undefined,
 ): Promise<ComplianceView> {
   try {
     const section = complianceSectionOf(sectionValue);
     const page = staffPageOf(pageValue);
+    // DEV-001 release 6 staging fixes: a search covers a profile stage's
+    // whole list, on the server.
+    const stage = (PROFILE_STAGE_SECTIONS as readonly string[]).includes(
+      section,
+    )
+      ? (section as ProfileStageSection)
+      : null;
+    const search = stage === null ? null : staffSearchOf(searchValue);
     const answers = [
       await held(sources, VERIFICATION_CAPABILITY, "any"),
       await held(sources, "manage_compliance_reviews", "global"),
@@ -880,7 +940,9 @@ export async function resolveComplianceWorkspace(
       const read = staffPageRows(
         rowsOf(
           await attempt(() =>
-            reads.complianceRecords(section, staffOffsetOf(page)),
+            stage !== null && search !== null
+              ? reads.profileStageMatching(stage, search, staffOffsetOf(page))
+              : reads.complianceRecords(section, staffOffsetOf(page)),
           ),
         ),
         recordReader(section),
@@ -919,6 +981,7 @@ export async function resolveComplianceWorkspace(
       }),
       records,
       pager,
+      search,
       policyChanges,
       names,
     });

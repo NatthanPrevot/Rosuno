@@ -180,10 +180,16 @@ test("SR-3. directory and home cards send the page's own filter and page to the 
     /const seen = \{\n\s+attorneyId: entry\.attorneyId,\n\s+jurisdictionId: jurisdiction\.id,\n\s+practiceAreaId: query\.practiceAreaId,\n\s+availability: query\.availability,\n\s+page: results\.page,\n\s+refinements: query\.refinements,/,
   );
   assert.doesNotMatch(directory, /selectionPath\(|talkNowHref|scheduleHref/);
-  assert.match(directory, /profileHref=\{profilePathFor\(entry\.attorneyId, seen\)\}/);
+  assert.match(
+    directory,
+    /profileHref=\{profilePathFor\(entry\.attorneyId, seen\)\}/,
+  );
   const home = codeOf(read("app/(public)/page.tsx"));
   assert.doesNotMatch(home, /selectionPath\(|talkNowHref|scheduleHref/);
-  assert.match(home, /profileHref=\{profilePathFor\(entry\.attorneyId, seen\)\}/);
+  assert.match(
+    home,
+    /profileHref=\{profilePathFor\(entry\.attorneyId, seen\)\}/,
+  );
   const choice = codeOf(read("src/presentation/attorney-card-choice.tsx"));
   assert.match(
     choice,
@@ -208,7 +214,9 @@ test("SR-3. directory and home cards send the page's own filter and page to the 
     directory,
     /href=\{directoryPathOf\(\{\n\s+\.\.\.context,\n\s+availability: "scheduled",\n\s+page: 1,\n\s+\}\)\}/,
   );
-  const profile = codeOf(read("app/(public)/attorneys/[attorney]/profile-screen.tsx"));
+  const profile = codeOf(
+    read("app/(public)/attorneys/[attorney]/profile-screen.tsx"),
+  );
   assert.match(
     profile,
     /const context = profileContextOf\(\n\s+\{\n\s+practice_area: seen\.practice_area,\n\s+availability: seen\.availability,\n\s+page: seen\.page,\n\s+modality: seen\.modality,\n\s+duration: seen\.duration,\n\s+max_price: seen\.max_price,\n\s+\},\n\s+jurisdictionId,\n\s+\);/,

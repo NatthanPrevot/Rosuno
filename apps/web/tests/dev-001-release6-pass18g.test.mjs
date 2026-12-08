@@ -752,7 +752,10 @@ test("P18G-10. the replacement link is armed by its token's hash and emailed onc
     const link = `https://rosuno.example/account/authenticator/replace?token=${TOKEN}`;
     assert.ok(message.text.includes(link));
     assert.ok(message.html.includes(`<a href="${link}">${link}</a>`));
-    assert.match(message.text, /expires on December 10, 2026 at 10:00 AM UTC/);
+    assert.match(
+      message.text,
+      /expires on December 10, 2026 at 10:00 AM Coordinated Universal Time \(UTC\)\./,
+    );
   }
   for (const [overrides, outcome] of [
     [

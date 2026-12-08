@@ -8,7 +8,7 @@
 // database decides the transition again. The form shows only the fixed
 // message for the state its action returns.
 
-import { useActionState } from "react";
+import { useActionState, useMemo } from "react";
 
 import {
   INITIAL_MODERATE_STATE,
@@ -25,6 +25,7 @@ import {
   Stack,
   SubmitButton,
 } from "../../../src/presentation/design-system.tsx";
+import { announcing } from "../../../src/presentation/recorded-notice.tsx";
 import { moderateReviewAction } from "./actions.ts";
 
 export function ModerationForm({
@@ -34,10 +35,22 @@ export function ModerationForm({
   readonly review: string;
   readonly state: ReviewState;
 }) {
+  // DEV-001 release 6 staging fixes (r6fix-2): the queue is refreshed after
+  // a decision and the review may leave the list with this form, so an
+  // applied decision is also announced to the page's "Recorded" notice.
+  const announced = useMemo(
+    () =>
+      announcing(
+        moderateReviewAction,
+        (next: ModerateActionState) =>
+          next.status === "outcome" && next.outcome === "applied",
+      ),
+    [],
+  );
   const [state, action, pending] = useActionState<
     ModerateActionState,
     FormData
-  >(moderateReviewAction, INITIAL_MODERATE_STATE);
+  >(announced, INITIAL_MODERATE_STATE);
   const message = messageOf(state, MODERATE_MESSAGES);
   if (reviewState === "rejected") {
     return null;

@@ -51,7 +51,8 @@ export type Message = {
 // How a Consultation ended (its recorded completion reason).
 export const OUTCOME_LABELS: Readonly<Record<OutcomeCode, string>> =
   Object.freeze({
-    normal: "Completed by the attorney",
+    // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 17).
+    normal: "Completed on time",
     early_by_agreement: "Ended early by agreement, as recorded by the attorney",
     manual_resolution: "Recorded as completed by Rosuno staff",
     client_cancelled: "Cancelled by the client",
@@ -281,6 +282,12 @@ export const CANCEL_MESSAGES: Readonly<Record<CancelActionOutcome, Message>> =
       tone: "warning",
       title: "The scheduled time has passed",
       body: "This consultation can no longer be cancelled. Rosuno staff record what happened. Nothing was changed.",
+    },
+    // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 15).
+    start_passed: {
+      tone: "warning",
+      title: "The booked start has passed",
+      body: "A consultation can’t be cancelled once its booked start has passed. If something went wrong, report a problem; Rosuno staff record what happened. Nothing was changed.",
     },
   });
 

@@ -35,7 +35,7 @@ export default async function LaunchPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff", "/staff/launch");
+  await requireSteppedUp("staff", "/staff/launch", null, searchParams);
   const { page } = await searchParams;
   const view = await resolveLaunchList(STAFF_CONFIGURATION_SOURCES, page);
   if (view.status !== "ready") {

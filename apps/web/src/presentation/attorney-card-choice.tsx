@@ -20,9 +20,15 @@ import { AppLink } from "./app-link.tsx";
 
 export type CardLength = {
   readonly minutes: number;
-  // The listed price ("$90", "from $75") or "Not offered".
+  // The listed price ("$90", "from $75"), "Not offered", or (DEV-001
+  // release 6 staging fixes, P4 4.3: an attorney available now) "Schedule"
+  // or "Not available now".
   readonly value: string;
   readonly off: boolean;
+  // DEV-001 release 6 staging fixes (P4 4.3): a length that fits no Talk
+  // Now right now but can be scheduled; choosing it makes the action
+  // "Schedule" with that length kept.
+  readonly schedule?: boolean;
 };
 
 // "now": Talk now and View profile; "schedule": Schedule and View profile;
@@ -101,8 +107,11 @@ export function AttorneyCardChoice({
     lengths.some((length) => length.minutes === selected && !length.off)
       ? selected
       : null;
+  const scheduleChosen =
+    chosen !== null &&
+    lengths.some((length) => length.minutes === chosen && length.schedule);
   const main =
-    status === "now"
+    status === "now" && !scheduleChosen
       ? {
           href: cardActionHref(profileHref, "instant", chosen),
           label: (
@@ -112,7 +121,7 @@ export function AttorneyCardChoice({
             </>
           ),
         }
-      : status === "schedule"
+      : status === "schedule" || scheduleChosen
         ? {
             href: cardActionHref(profileHref, "scheduled", chosen),
             label: (

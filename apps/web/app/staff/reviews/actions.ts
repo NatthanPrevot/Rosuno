@@ -10,11 +10,15 @@
 // re-establishes the caller's fresh staff identity and moderate_reviews
 // before anything is sent; the database decides again (the capability for the
 // Consultation's jurisdiction and the transition) and audits the decision
-// without the text. The queue is not refreshed after a decision (the review
-// leaves the list it is shown in), so the fixed outcome stays in view until
-// the next load. Next.js accepts this only as a POST request and applies
+// without the text. DEV-001 release 6 staging fixes (r6fix-2): the queue is
+// refreshed after a decision (it was not, so a published review stayed in
+// the Submitted list until the next load); the form, gone with the review
+// when it leaves the list, announces the decision to the page's "Recorded"
+// notice first. Next.js accepts this only as a POST request and applies
 // its Server Action origin checks. The previous state comes back from the
 // browser and is never read.
+
+import { revalidatePath } from "next/cache";
 
 import {
   moderateReview,
@@ -36,6 +40,9 @@ async function gated(
     await logRequestEvent("warn", "review.action_not_completed", {
       outcome: state.status,
     });
+  }
+  if (state.status === "outcome") {
+    revalidatePath("/staff/reviews");
   }
   return state;
 }

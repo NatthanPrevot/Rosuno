@@ -14,7 +14,9 @@
 // - the selection page's own use case decides everything first, as when the
 //   page is opened (resolveSelection: the verified client, the attorney
 //   still listed there, the client's own open legal matters); only a client
-//   with exactly one open legal matter, and no older page of them, goes on;
+//   with exactly one open legal matter, and no older page of them, goes on
+//   (DEV-001 release 6 staging fixes, D-B: and only when that matter is in a
+//   practice area the attorney is approved for in the jurisdiction);
 // - the selection is then recorded exactly as the selection form would post
 //   it (createReferral: every field checked once, the client's own legal
 //   matter, the environment binding, and the database deciding afresh), and
@@ -108,9 +110,15 @@ export async function continuedSignInOf(
       return unchanged;
     }
     const view = await resolveSelection(sources, selection, choice);
+    // DEV-001 release 6 staging fixes (D-B, the owner's decision: a booking
+    // needs a matching legal matter): only the client's one open legal
+    // matter, and only when the database says it is in a practice area the
+    // attorney is approved for here; otherwise the Review asks.
     if (
       view.status !== "ready" ||
       view.moreIntakes ||
+      view.matterMatch !== "known" ||
+      view.unmatchedIntakes !== 0 ||
       view.intakes.length !== 1
     ) {
       return unchanged;

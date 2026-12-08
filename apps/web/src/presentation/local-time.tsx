@@ -10,7 +10,13 @@
 // only: every deadline and window is decided by the server, never by this
 // text. Nothing is stored and nothing is sent.
 
-import { useEffect, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
 
 export type LocalTimeStyle =
   | "datetime"
@@ -141,12 +147,66 @@ export function zonedText(
   }).format(at);
 }
 
+// DEV-001 release 6 staging fixes (F6; the owner's decision: each person
+// sees times in their own zone): the zone a workspace shows times in when
+// its viewer has chosen one (an attorney's preferred time zone, provided by
+// the attorney area's frame); none (the default) means the browser's own
+// zone, as for clients and staff. Display only.
+const ViewerZoneContext = createContext<string | null>(null);
+
+function usableZone(zone: string | null): string | null {
+  if (zone === null) {
+    return null;
+  }
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return zone;
+  } catch {
+    return null;
+  }
+}
+
+export function ViewerZoneProvider({
+  zone,
+  children,
+}: {
+  readonly zone: string | null;
+  readonly children: ReactNode;
+}) {
+  return (
+    <ViewerZoneContext.Provider value={usableZone(zone)}>
+      {children}
+    </ViewerZoneContext.Provider>
+  );
+}
+
+// The viewer's chosen zone, or undefined for the browser's own.
+export function useViewerZone(): string | undefined {
+  return useContext(ViewerZoneContext) ?? undefined;
+}
+
 // The text the server and the browser's first render show: UTC, labelled.
 export function utcFallbackText(
   timestamp: string,
   style: LocalTimeStyle,
 ): string {
   return zonedText(timestamp, style, "UTC");
+}
+
+// DEV-001 release 6 staging fixes (F6): a server instant's text, in UTC
+// (labelled) on the server and the browser's first render, then in the
+// viewer's zone; for a place that takes text only (a select's option).
+export function useLocalText(at: string, style: LocalTimeStyle): string {
+  const zone = useViewerZone();
+  const [text, setText] = useState(() => utcFallbackText(at, style));
+  useEffect(() => {
+    try {
+      setText(zonedText(at, style, zone));
+    } catch {
+      // The UTC text stays.
+    }
+  }, [at, style, zone]);
+  return text;
 }
 
 export function LocalTime({
@@ -156,14 +216,7 @@ export function LocalTime({
   readonly at: string;
   readonly style?: LocalTimeStyle;
 }) {
-  const [text, setText] = useState(() => utcFallbackText(at, style));
-  useEffect(() => {
-    try {
-      setText(zonedText(at, style));
-    } catch {
-      // The UTC text stays.
-    }
-  }, [at, style]);
+  const text = useLocalText(at, style);
   return (
     <time dateTime={at} suppressHydrationWarning>
       {text}
@@ -177,9 +230,12 @@ export function LocalTime({
 // LocalTime shows first); after hydration the browser names its own zone.
 // When the zone has no short name the GMT offset is used ("GMT-5"). Display
 // only; nothing is stored or sent.
-export function zoneAbbreviation(at: Date = new Date()): string | null {
+export function zoneAbbreviation(
+  at: Date = new Date(),
+  timeZone?: string,
+): string | null {
   const name = (option: "short" | "shortOffset") =>
-    new Intl.DateTimeFormat("en-US", { timeZoneName: option })
+    new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: option })
       .formatToParts(at)
       .find((part) => part.type === "timeZoneName")?.value ?? null;
   const short = name("short");
@@ -190,8 +246,9 @@ export function zoneAbbreviation(at: Date = new Date()): string | null {
 
 // DEV-001 release 6 (pass 17b; the reference's "Times in PST · America/Los
 // Angeles"): the viewer's own zone's name, underscores as spaces, or null.
-export function zoneNameOf(): string | null {
-  const name = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+export function zoneNameOf(timeZone?: string): string | null {
+  const name = new Intl.DateTimeFormat("en-US", { timeZone }).resolvedOptions()
+    .timeZone;
   return typeof name === "string" && name !== ""
     ? name.replaceAll("_", " ")
     : null;
@@ -199,9 +256,13 @@ export function zoneNameOf(): string | null {
 
 // The zone label: "Times in PST", or with the zone's name as well
 // ("Times in PST · America/Los Angeles"; DEV-001 release 6, pass 17b).
-export function zoneLabelText(prefix: string, named: boolean): string {
-  const abbreviation = zoneAbbreviation() ?? "UTC";
-  const name = named ? zoneNameOf() : null;
+export function zoneLabelText(
+  prefix: string,
+  named: boolean,
+  timeZone?: string,
+): string {
+  const abbreviation = zoneAbbreviation(new Date(), timeZone) ?? "UTC";
+  const name = named ? zoneNameOf(timeZone) : null;
   return name === null || name === abbreviation
     ? `${prefix} ${abbreviation}`
     : `${prefix} ${abbreviation} · ${name}`;
@@ -215,14 +276,15 @@ export function LocalZoneLabel({
   // DEV-001 release 6 (pass 17b): with the zone's name.
   readonly named?: boolean;
 }) {
+  const viewer = useViewerZone();
   const [zone, setZone] = useState(`${prefix} UTC`);
   useEffect(() => {
     try {
-      setZone(zoneLabelText(prefix, named));
+      setZone(zoneLabelText(prefix, named, viewer));
     } catch {
       // "UTC" stays.
     }
-  }, [prefix, named]);
+  }, [prefix, named, viewer]);
   return <span suppressHydrationWarning>{zone}</span>;
 }
 
@@ -248,14 +310,15 @@ function badgeOf(
 }
 
 export function LocalDateBadge({ timestamp }: { readonly timestamp: string }) {
+  const zone = useViewerZone();
   const [badge, setBadge] = useState(() => badgeOf(timestamp, "UTC"));
   useEffect(() => {
     try {
-      setBadge(badgeOf(timestamp, undefined));
+      setBadge(badgeOf(timestamp, zone));
     } catch {
       // The UTC badge stays.
     }
-  }, [timestamp]);
+  }, [timestamp, zone]);
   return (
     <span className="w-dbadge" aria-hidden="true">
       <em suppressHydrationWarning>{badge.weekday}</em>

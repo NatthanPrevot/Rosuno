@@ -810,6 +810,9 @@ const P3003_APP = [
   // DEV-001 release 6 (pass 18a): the profile studio (a client module that
   // reads no request input of its own).
   "app/attorney/professional/profile-studio.tsx",
+  // Release 6 staging fixes: the studio's tabs, a plain module (no
+  // directive) shared by the page and the studio.
+  "app/attorney/professional/studio-tabs.ts",
   "app/staff/verification/[attorney]/page.tsx",
   "app/staff/verification/actions.ts",
   "app/staff/verification/forms.tsx",
@@ -999,6 +1002,9 @@ const MVP001_STAFF_APP = [
 // review's own use case (resolveStaffReview checks it and decides access
 // exactly as the record's own page does).
 const QUEUE_PAGE_QUERY = [
+  // DEV-001 release 6 staging fixes (L5) re-pin: the step-up gate also
+  // receives the page's query values (checked by stepUpQueryOf) // DEV-001
+  '  await requireSteppedUp("staff", "/staff/verification", null, searchParams);\n',
   "export default async function StaffVerificationQueuePage({\n  searchParams,\n}: {",
   "  readonly searchParams: Promise<{\n    readonly page?: string | string[];\n    readonly stage?: string | string[];\n    readonly q?: string | string[];\n    readonly record?: string | string[];\n  }>;\n",
   "  const { page, stage, q, record } = await searchParams;\n  const view = await resolveStaffQueue(\n    STAFF_VERIFICATION_SOURCES,\n    page,\n    stage,\n    q,\n  );",
@@ -1006,7 +1012,9 @@ const QUEUE_PAGE_QUERY = [
 ];
 
 function withoutQueuePageQuery(code) {
-  assert.equal(code.match(/\bsearchParams\b/g)?.length, 3);
+  // DEV-001 release 6 staging fixes (L5) re-pin: and once more where the
+  // page hands its query values to the step-up gate // DEV-001
+  assert.equal(code.match(/\bsearchParams\b/g)?.length, 4);
   let rest = code;
   for (const exact of QUEUE_PAGE_QUERY) {
     assert.equal(rest.split(exact).length, 2, exact);
@@ -1027,10 +1035,15 @@ const PROFESSIONAL_STEP_QUERY = Object.freeze([
   // against STUDIO_TABS.
   "export default async function ProfessionalSetupPage({\n  searchParams,\n}: {\n  readonly searchParams: Promise<{\n    readonly section?: string | string[];\n    readonly step?: string | string[];\n    readonly tab?: string | string[];\n  }>;\n}) {",
   "const { section, step, tab: tabValue } = await searchParams;",
+  // DEV-001 release 6 staging fixes (L5) re-pin: the step-up gate also
+  // receives the page's query values (checked by stepUpQueryOf) // DEV-001
+  'await requireSteppedUp(\n    "attorney",\n    "/attorney/professional",\n    null,\n    searchParams,\n  );',
 ]);
 
 function withoutProfessionalStepQuery(code) {
-  assert.equal(code.match(/\bsearchParams\b/g)?.length, 3);
+  // DEV-001 release 6 staging fixes (L5) re-pin: and once more where the
+  // page hands its query values to the step-up gate // DEV-001
+  assert.equal(code.match(/\bsearchParams\b/g)?.length, 4);
   let rest = code;
   for (const exact of PROFESSIONAL_STEP_QUERY) {
     assert.equal(rest.split(exact).length, 2, exact);
@@ -1051,12 +1064,22 @@ function withoutProfessionalStepQuery(code) {
 test("M4-I5. the new routes are exactly these files, server-rendered per request, unindexed, and read no request input of their own", () => {
   assert.deepEqual(
     filesIn("app/attorney/professional/"),
-    P3003_APP.slice(0, 5),
+    P3003_APP.slice(0, 6),
   );
   assert.deepEqual(
     filesIn("app/staff/"),
-    [...P3003_APP.slice(5), ...MVP001_STAFF_APP].sort(),
+    [...P3003_APP.slice(6), ...MVP001_STAFF_APP].sort(),
   );
+  // Release 6 staging fixes: the shared tabs module is plain data, neither
+  // a client nor a server-action module, and reads no request input.
+  {
+    const tabs = read("app/attorney/professional/studio-tabs.ts");
+    assert.doesNotMatch(tabs, /["']use (?:client|server)["']/);
+    assert.doesNotMatch(
+      codeOf(tabs),
+      /\bimport\b|searchParams|headers\(|cookies\(|process\.env|\bconsole\b/,
+    );
+  }
   for (const file of P3003_APP.filter((f) => f.endsWith("page.tsx"))) {
     const code =
       file === "app/staff/verification/page.tsx"

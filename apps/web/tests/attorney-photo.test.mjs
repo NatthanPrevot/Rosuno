@@ -839,7 +839,9 @@ test("AP-7. the adapter calls exactly the photo functions with their named argum
 // ---------------------------------------------------------------------------
 
 test("AP-8. the route answers GET only through the delivery module; the pages show the photo only through the portrait; the upload accepts only PNG, JPEG and WebP and confirms the configured acknowledgment; the staff block decides only a pending photo", () => {
-  const route = read("app/(public)/attorneys/[attorney]/photo/[asset]/route.ts");
+  const route = read(
+    "app/(public)/attorneys/[attorney]/photo/[asset]/route.ts",
+  );
   assert.deepEqual(
     [...codeOf(route).matchAll(/^export (?:async function|const) (\w+)/gm)].map(
       (m) => m[1],
@@ -965,7 +967,9 @@ test("AP-8. the route answers GET only through the delivery module; the pages sh
   // (each submit sends its own decision).
   assert.equal(staff.match(/<PhotoReviewForm\b/g).length, 1);
   const photoForms = codeOf(read("app/staff/verification/forms.tsx"));
-  assert.ok(photoForms.includes('name="decision"\n            value="publish"'));
+  assert.ok(
+    photoForms.includes('name="decision"\n            value="publish"'),
+  );
   assert.ok(photoForms.includes('name="decision"\n            value="reject"'));
   // The application module is provider-neutral.
   for (const specifier of importsOf(

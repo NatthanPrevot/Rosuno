@@ -27,6 +27,7 @@ import {
   SubmitButton,
   TextAreaField,
 } from "../../../src/presentation/design-system.tsx";
+import { useLocalText } from "../../../src/presentation/local-time.tsx";
 import { openComplaintAction } from "./actions.ts";
 
 export function ReportForm({
@@ -37,6 +38,9 @@ export function ReportForm({
   readonly consultations: readonly {
     readonly id: string;
     readonly label: string;
+    // DEV-001 release 6 staging fixes (F6): its booked start, shown in the
+    // viewer's own zone; null when none.
+    readonly at?: string | null;
   }[];
   readonly selected: string | null;
 }) {
@@ -66,9 +70,7 @@ export function ReportForm({
         >
           <option value="">None</option>
           {consultations.map((entry) => (
-            <option key={entry.id} value={entry.id}>
-              {entry.label}
-            </option>
+            <ConsultationOption key={entry.id} entry={entry} />
           ))}
         </SelectField>
         <TextAreaField
@@ -85,5 +87,24 @@ export function ReportForm({
         </Cluster>
       </Stack>
     </form>
+  );
+}
+
+// One Consultation's choice: its description and, when booked, its start in
+// the viewer's own zone (DEV-001 release 6 staging fixes, F6).
+function ConsultationOption({
+  entry,
+}: {
+  readonly entry: {
+    readonly id: string;
+    readonly label: string;
+    readonly at?: string | null;
+  };
+}) {
+  const at = useLocalText(entry.at ?? "", "slot");
+  return (
+    <option value={entry.id}>
+      {entry.at == null ? entry.label : `${entry.label}, ${at}`}
+    </option>
   );
 }

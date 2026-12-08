@@ -64,6 +64,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSql } from "./booking-matter-fixture.mjs";
 
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
@@ -102,7 +103,8 @@ const PROGRAM_DECISION = "DEC-20261125-DEV-001-ENGINEERING-PROGRAM";
 const LOG_PREFIX = "dev-001-release6-proof";
 
 const report = {
-  proof: "DEV-001 release 6 public booking starts, disposable local PostgreSQL proof",
+  proof:
+    "DEV-001 release 6 public booking starts, disposable local PostgreSQL proof",
   migrations: {},
   checks: [],
   cluster: {},
@@ -794,12 +796,60 @@ function seed() {
     plant(
       `insert into public.attorney_practice_subcategories (authorisation_id, subcategory_id, state) values ('${authorisation}', '${sub}', '${state}');`,
     );
-  held(membership, subcategory(world.housing, "syn_repairs", "Synthetic repairs", true, false), "selected");
-  held(membership, subcategory(world.housing, "syn_deposits", "Synthetic deposits", true, true), "approved");
-  held(membership, subcategory(world.housing, "syn_evictions", "Synthetic evictions", true, true), "selected");
-  held(membership, subcategory(world.housing, "syn_leases", "Synthetic leases", true, false), "denied");
-  held(membership, subcategory(world.housing, "syn_retired", "Synthetic retired", false, false), "approved");
-  held(debtMembership, subcategory(world.debt, "syn_collections", "Synthetic collections", true, false), "approved");
+  held(
+    membership,
+    subcategory(world.housing, "syn_repairs", "Synthetic repairs", true, false),
+    "selected",
+  );
+  held(
+    membership,
+    subcategory(
+      world.housing,
+      "syn_deposits",
+      "Synthetic deposits",
+      true,
+      true,
+    ),
+    "approved",
+  );
+  held(
+    membership,
+    subcategory(
+      world.housing,
+      "syn_evictions",
+      "Synthetic evictions",
+      true,
+      true,
+    ),
+    "selected",
+  );
+  held(
+    membership,
+    subcategory(world.housing, "syn_leases", "Synthetic leases", true, false),
+    "denied",
+  );
+  held(
+    membership,
+    subcategory(
+      world.housing,
+      "syn_retired",
+      "Synthetic retired",
+      false,
+      false,
+    ),
+    "approved",
+  );
+  held(
+    debtMembership,
+    subcategory(
+      world.debt,
+      "syn_collections",
+      "Synthetic collections",
+      true,
+      false,
+    ),
+    "approved",
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1115,6 +1165,16 @@ async function migrationChecks() {
 // The client's scheduled Referral of Ada (the presented set re-derived).
 function adaReferral() {
   if (world.referral === undefined) {
+    // DEV-001 release 6 staging fixes (D-B): a matching legal matter.
+    // Ada's own matter is in her approved Housing area (her card is pinned).
+    sql(
+      bookingMatterSql(
+        world.client.intake,
+        world.ada.profile,
+        world.A,
+        world.housing,
+      ),
+    );
     const line = as(
       "authenticated",
       world.client.auth,
@@ -1164,6 +1224,8 @@ async function startChecks() {
       }
       // Gil, with a Referral of his own.
       const gilClient = newClient();
+      // DEV-001 release 6 staging fixes (D-B): a matching legal matter.
+      sql(bookingMatterSql(gilClient.intake, world.gil.profile, world.A));
       const line = as(
         "authenticated",
         gilClient.auth,
@@ -1220,7 +1282,8 @@ async function startChecks() {
         if (index > 0) {
           assert.ok(Date.parse(x.s) > Date.parse(video[index - 1].s), x.s);
         }
-        const minute = Number(x.s.slice(11, 13)) * 60 + Number(x.s.slice(14, 16));
+        const minute =
+          Number(x.s.slice(11, 13)) * 60 + Number(x.s.slice(14, 16));
         assert.ok(
           (minute >= 480 && minute + 30 <= 600) ||
             (minute >= 660 && minute + 30 <= 780) ||
@@ -1292,7 +1355,11 @@ async function startChecks() {
     () => {
       const none = (lawyer, modality, duration, options = {}) => {
         const answer = publicStarts(lawyer, modality, duration, options);
-        assert.deepEqual(answer, [], JSON.stringify({ lawyer, modality, duration, options }));
+        assert.deepEqual(
+          answer,
+          [],
+          JSON.stringify({ lawyer, modality, duration, options }),
+        );
       };
       none(world.ed, VIDEO, 30);
       none(world.di, VIDEO, 30);
@@ -1369,7 +1436,14 @@ async function startChecks() {
         startsAs(
           "anon",
           null,
-          PUBLIC_STARTS(ada, A, VIDEO, 30, at(pick.s), `${at(pick.s)} + interval '1 minute'`),
+          PUBLIC_STARTS(
+            ada,
+            A,
+            VIDEO,
+            30,
+            at(pick.s),
+            `${at(pick.s)} + interval '1 minute'`,
+          ),
         ),
         [pick],
       );
@@ -1377,7 +1451,14 @@ async function startChecks() {
         startsAs(
           "anon",
           null,
-          PUBLIC_STARTS(ada, A, VIDEO, 30, `${at(pick.s)} - interval '1 minute'`, at(pick.s)),
+          PUBLIC_STARTS(
+            ada,
+            A,
+            VIDEO,
+            30,
+            `${at(pick.s)} - interval '1 minute'`,
+            at(pick.s),
+          ),
         ),
         [],
       );
@@ -1403,7 +1484,15 @@ async function startChecks() {
     "BS-6 the read holds and persists nothing: a batch of public reads (anon and authenticated, every attorney of the fixture) leaves the Holds, Bookability and Eligibility Evaluations, Requests, Referrals and audit events unchanged",
     () => {
       const before = evidenceCounts();
-      for (const lawyer of [world.ada, world.gil, world.bo, world.fay, world.cy, world.di, world.ed]) {
+      for (const lawyer of [
+        world.ada,
+        world.gil,
+        world.bo,
+        world.fay,
+        world.cy,
+        world.di,
+        world.ed,
+      ]) {
         publicStarts(lawyer, VIDEO, 30);
         publicStarts(lawyer, VIDEO, 60, {
           role: "authenticated",
@@ -1448,7 +1537,11 @@ async function startChecks() {
           `select count(*) from public.scheduling_offered_windows('${world.ada.profile}', '${world.A}', 5);`,
         ]) {
           assert.equal(
-            as(role, role === "authenticated" ? world.client.auth : null, statement),
+            as(
+              role,
+              role === "authenticated" ? world.client.auth : null,
+              statement,
+            ),
             "ERROR 42501",
             `${role} ${statement}`,
           );
@@ -1465,6 +1558,16 @@ async function startChecks() {
 // A fresh client's scheduled Referral of the attorney in the jurisdiction.
 function freshReferral(lawyer, jurisdiction) {
   const client = newClient();
+  // DEV-001 release 6 staging fixes (D-B): a matching legal matter.
+  // Ada's own matter is in her approved Housing area (her card is pinned).
+  sql(
+    bookingMatterSql(
+      client.intake,
+      lawyer.profile,
+      jurisdiction,
+      lawyer === world.ada && jurisdiction === world.A ? world.housing : null,
+    ),
+  );
   const line = as(
     "authenticated",
     client.auth,
@@ -1552,7 +1655,11 @@ async function refusalChecks() {
           continue;
         }
         const late = Date.parse(v.s) - PRE_SLOT_SECONDS * 1000 <= v.at;
-        assert.equal(v.outcome, late ? "too_late" : "created", JSON.stringify(v));
+        assert.equal(
+          v.outcome,
+          late ? "too_late" : "created",
+          JSON.stringify(v),
+        );
       }
       const refused = verdict.filter((v) => v.outcome === "too_late");
       const accepted = verdict.filter((v) => v.outcome === "created");
@@ -1615,15 +1722,26 @@ async function refusalChecks() {
     () => {
       const first = freshReferral(world.kai, world.K);
       const second = freshReferral(world.kai, world.K);
-      const open = publicStarts(world.kai, VIDEO, 30, { jurisdiction: world.K });
+      const open = publicStarts(world.kai, VIDEO, 30, {
+        jurisdiction: world.K,
+      });
       assert.ok(open.length > 100);
-      assert.notEqual(cardDetails(world.K, [world.kai.profile])[0].next_window_start, null);
+      assert.notEqual(
+        cardDetails(world.K, [world.kai.profile])[0].next_window_start,
+        null,
+      );
       assert.deepEqual(directoryIds(world.K, "scheduled"), [
         { id: world.kai.profile, scheduled: true },
       ]);
       const offered = requestStarts(second.client, second.referral, VIDEO, 30);
       assert.deepEqual(
-        verdicts(second.client, second.referral, VIDEO, 30, offered.slice(0, 3)).map((v) => v.outcome),
+        verdicts(
+          second.client,
+          second.referral,
+          VIDEO,
+          30,
+          offered.slice(0, 3),
+        ).map((v) => v.outcome),
         ["created", "created", "created"],
       );
       const made = as(
@@ -1633,8 +1751,14 @@ async function refusalChecks() {
       );
       const [outcome, request] = made.split("|");
       assert.equal(outcome, "created", made);
-      assert.deepEqual(publicStarts(world.kai, VIDEO, 30, { jurisdiction: world.K }), []);
-      assert.equal(cardDetails(world.K, [world.kai.profile])[0].next_window_start, null);
+      assert.deepEqual(
+        publicStarts(world.kai, VIDEO, 30, { jurisdiction: world.K }),
+        [],
+      );
+      assert.equal(
+        cardDetails(world.K, [world.kai.profile])[0].next_window_start,
+        null,
+      );
       assert.deepEqual(directoryIds(world.K, "scheduled"), []);
       assert.deepEqual(directoryIds(world.K, "any"), [
         { id: world.kai.profile, scheduled: false },
@@ -1642,7 +1766,13 @@ async function refusalChecks() {
       const still = requestStarts(second.client, second.referral, VIDEO, 30);
       assert.ok(still.length > 0);
       assert.deepEqual(
-        verdicts(second.client, second.referral, VIDEO, 30, still.slice(5, 7)).map((v) => v.outcome),
+        verdicts(
+          second.client,
+          second.referral,
+          VIDEO,
+          30,
+          still.slice(5, 7),
+        ).map((v) => v.outcome),
         ["cap_reached", "cap_reached"],
       );
       assert.equal(
@@ -1653,7 +1783,9 @@ async function refusalChecks() {
         ),
         "withdrawn",
       );
-      const again = publicStarts(world.kai, VIDEO, 30, { jurisdiction: world.K });
+      const again = publicStarts(world.kai, VIDEO, 30, {
+        jurisdiction: world.K,
+      });
       assert.ok(again.length > 100);
       assert.ok(again.some((x) => x.s === open[2].s));
       assert.deepEqual(directoryIds(world.K, "scheduled"), [
@@ -1683,7 +1815,9 @@ async function refusalChecks() {
       const offered = requestStarts(client, referral, VIDEO, 30);
       assert.ok(offered.length > 0);
       assert.deepEqual(
-        verdicts(client, referral, VIDEO, 30, offered.slice(0, 2)).map((v) => v.outcome),
+        verdicts(client, referral, VIDEO, 30, offered.slice(0, 2)).map(
+          (v) => v.outcome,
+        ),
         ["policy_unavailable", "policy_unavailable"],
       );
     },
@@ -1698,15 +1832,24 @@ async function refusalChecks() {
         listed.map((lawyer) => lawyer.profile).sort(),
       );
       const cards = new Map(
-        cardDetails(world.A, listed.map((lawyer) => lawyer.profile)).map((c) => [c.attorney_id, c]),
+        cardDetails(
+          world.A,
+          listed.map((lawyer) => lawyer.profile),
+        ).map((c) => [c.attorney_id, c]),
       );
       for (const row of any) {
         const card = cards.get(row.id);
-        const shortest = [...card.offers].sort((x, y) => x.duration_minutes - y.duration_minutes)[0];
+        const shortest = [...card.offers].sort(
+          (x, y) => x.duration_minutes - y.duration_minutes,
+        )[0];
         const starts =
           shortest === undefined
             ? []
-            : publicStarts(row.id, shortest.modality, shortest.duration_minutes);
+            : publicStarts(
+                row.id,
+                shortest.modality,
+                shortest.duration_minutes,
+              );
         assert.equal(row.scheduled, card.next_window_start !== null, row.id);
         assert.equal(row.scheduled, starts.length > 0, row.id);
       }
@@ -1754,6 +1897,8 @@ async function referralChecks() {
       assert.deepEqual(JSON.parse(read(world.client.auth, uid())), []);
       assert.deepEqual(JSON.parse(read(world.client.auth, null)), []);
       // A fresh Referral of the other client's own: requestable.
+      // DEV-001 release 6 staging fixes (D-B): a matching legal matter.
+      sql(bookingMatterSql(other.intake, world.gil.profile, world.A));
       const line = as(
         "authenticated",
         other.auth,
@@ -1780,8 +1925,20 @@ async function referralChecks() {
       const after = evidenceCounts();
       assert.equal(after.referrals, before.referrals + 1);
       assert.deepEqual(
-        { ...after, referrals: 0, audit_events: 0, eligibility_evaluations: 0, bookability_evaluations: 0 },
-        { ...before, referrals: 0, audit_events: 0, eligibility_evaluations: 0, bookability_evaluations: 0 },
+        {
+          ...after,
+          referrals: 0,
+          audit_events: 0,
+          eligibility_evaluations: 0,
+          bookability_evaluations: 0,
+        },
+        {
+          ...before,
+          referrals: 0,
+          audit_events: 0,
+          eligibility_evaluations: 0,
+          bookability_evaluations: 0,
+        },
       );
     },
   );
@@ -1805,7 +1962,12 @@ async function cardChecks() {
       ]);
       assert.deepEqual(
         cards.map((c) => c.attorney_id),
-        [world.ada.profile, world.gil.profile, world.bo.profile, world.fay.profile],
+        [
+          world.ada.profile,
+          world.gil.profile,
+          world.bo.profile,
+          world.fay.profile,
+        ],
       );
       const [ada, gil, bo, fay] = cards;
       assert.equal(
@@ -1819,13 +1981,16 @@ async function cardChecks() {
       for (const card of [ada, gil]) {
         assert.ok(onGrid(new Date(card.next_window_start).toISOString()));
         assert.ok(
-          Date.parse(card.next_window_start) >= now - 60000 + NOTICE_SECONDS * 1000,
+          Date.parse(card.next_window_start) >=
+            now - 60000 + NOTICE_SECONDS * 1000,
         );
       }
       assert.equal(bo.next_window_start, null);
       assert.equal(fay.next_window_start, null);
       assert.deepEqual(
-        ada.offers.map((o) => `${o.modality}|${o.duration_minutes}|${o.listed_price_minor}`),
+        ada.offers.map(
+          (o) => `${o.modality}|${o.duration_minutes}|${o.listed_price_minor}`,
+        ),
         [`${AUDIO}|60|12000`, `${VIDEO}|30|5000`],
       );
       assert.deepEqual(fay.offers, []);
@@ -1866,7 +2031,11 @@ async function cardChecks() {
         ids([world.gil.profile, world.ada.profile, world.ed.profile, uid()]),
       );
       assert.deepEqual(answer, [
-        { attorney_id: world.ada.profile, review_count: 2, average_rating: 4.5 },
+        {
+          attorney_id: world.ada.profile,
+          review_count: 2,
+          average_rating: 4.5,
+        },
       ]);
       const reference = JSON.parse(
         as(
@@ -1897,17 +2066,27 @@ async function cardChecks() {
     },
   );
   await check(
-    "CARD-3 the card's focus (DEV-001 release 6, pass 17b2): Ada's card answers exactly her current approved practice area in A with the specializations held (an approved one and a selected one needing no approval, by name; not one selected that needs approval, a denied one or an inactive one), not the area whose membership ended, exactly as public_attorney_practice_areas answers them; Gil's focus is empty; anon and authenticated read the same; nothing is written",
+    "CARD-3 the card's focus (DEV-001 release 6, pass 17b2): Ada's card answers exactly her current approved practice area in A with the specializations held (an approved one and a selected one needing no approval, by name; not one selected that needs approval, a denied one or an inactive one), not the area whose membership ended, exactly as public_attorney_practice_areas answers them; Bo's focus (no approved area) is empty; anon and authenticated read the same; nothing is written",
     () => {
       const before = evidenceCounts();
-      const [ada, gil] = cardDetails(world.A, [world.ada.profile, world.gil.profile]);
+      // DEV-001 release 6 staging fixes (D-B): an attorney who can be booked
+      // now holds an approved practice area there (Gil is booked above), so
+      // the empty focus is read on Bo, listed in A with no approved area.
+      const cards = new Map(
+        cardDetails(world.A, [world.ada.profile, world.bo.profile]).map((c) => [
+          c.attorney_id,
+          c,
+        ]),
+      );
+      const ada = cards.get(world.ada.profile);
+      const bo = cards.get(world.bo.profile);
       assert.deepEqual(ada.focus, [
         {
           practice_area: "Synthetic Housing",
           specializations: ["Synthetic deposits", "Synthetic repairs"],
         },
       ]);
-      assert.deepEqual(gil.focus, []);
+      assert.deepEqual(bo.focus, []);
       const profileAreas = JSON.parse(
         as(
           "anon",

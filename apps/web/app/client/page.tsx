@@ -50,9 +50,11 @@ import {
   clientHomeOf,
   resolveClientRequests,
 } from "../../src/application/participant-workspaces.ts";
+import { resolveTimingViews } from "../../src/application/consultation-timing.ts";
 import { getShellView } from "../../src/application/shell.ts";
 import { CLIENT_CENTER_SOURCES } from "../../src/infrastructure/communications/communication-adapter.ts";
 import { CLIENT_OUTCOME_SOURCES } from "../../src/infrastructure/consultations/completion-adapter.ts";
+import { CLIENT_TIMING_SOURCES } from "../../src/infrastructure/consultations/consultation-timing-adapter.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../src/infrastructure/identity/server-session-source.ts";
 import { logRequestEvent } from "../../src/infrastructure/observability/request-log.ts";
 import { CLIENT_WORKSPACE_SOURCES } from "../../src/infrastructure/workspaces/workspace-adapter.ts";
@@ -67,16 +69,25 @@ import {
   dayText,
   monthDayText,
 } from "../../src/presentation/client-account.tsx";
-import { NOTIFICATION_LABELS } from "../../src/presentation/communication-labels.ts";
+import {
+  consultationOfLink,
+  notificationLabelFor,
+} from "../../src/presentation/communication-labels.ts";
 import {
   CLIENT_STATE_LABELS,
   durationText,
+  firstNameOf,
   modalityText,
   PATH_LABELS,
 } from "../../src/presentation/consultation-labels.ts";
+import {
+  timingStatusOf,
+  type TimingStatus,
+} from "../../src/presentation/consultation-timing-labels.ts";
 import { Alert, AppLink } from "../../src/presentation/design-system.tsx";
 import { LiveRefresh } from "../../src/presentation/live-refresh.tsx";
 import { LocalTime } from "../../src/presentation/local-time.tsx";
+import { RichText } from "../../src/presentation/rich-text.tsx";
 import { SitePage } from "../../src/presentation/site-chrome.tsx";
 import { SECTION_UNAVAILABLE } from "../../src/presentation/workspace-labels.ts";
 import { signOut } from "../sign-in/actions.ts";
@@ -90,16 +101,20 @@ export const metadata: Metadata = {
 // is the notification center.
 const RECENT_ACTIVITY = 5;
 
+// DEV-001 release 6 staging fixes (P2): a reference-model consultation's
+// card also carries its one deadline's short line and the design's pill.
 function NextConsultation({
   entry,
   current,
   attorneyName,
   practiceArea,
+  timing = null,
 }: {
   readonly entry: ClientConsultationEntry;
   readonly current: boolean;
   readonly attorneyName: string | null;
   readonly practiceArea: string | null;
+  readonly timing?: TimingStatus | null;
 }) {
   const shown = clientDisplayStateOf(entry);
   const state = CLIENT_STATE_LABELS[shown];
@@ -112,8 +127,15 @@ function NextConsultation({
           <h2 className="cx-eyebrow" id="cx-next-h">
             {current ? "Current consultation" : "Next consultation"}
           </h2>
-          <ClientPill tone={state.tone}>{state.label}</ClientPill>
+          <ClientPill tone={timing?.pill == null ? state.tone : "warning"}>
+            {timing?.pill ?? state.label}
+          </ClientPill>
         </div>
+        {timing === null || timing.line.length === 0 ? null : (
+          <p className="cx-next-meta">
+            <RichText text={timing.line} />
+          </p>
+        )}
         {entry.bookingStart === null ? (
           <p className="cx-when">
             <span className="nw">{PATH_LABELS[entry.path]}</span>
@@ -192,8 +214,16 @@ function NextConsultation({
   );
 }
 
-function ActivityItem({ entry }: { readonly entry: CenterEntry }) {
-  const label = NOTIFICATION_LABELS[entry.type];
+function ActivityItem({
+  entry,
+  attorney,
+}: {
+  readonly entry: CenterEntry;
+  // The linked Consultation's attorney's first name, when the parties read
+  // names them.
+  readonly attorney: string | null;
+}) {
+  const label = notificationLabelFor(entry.type, "client", attorney);
   const attention =
     entry.acknowledgementRequired && entry.state !== "acknowledged";
   const text = (
@@ -312,15 +342,36 @@ export default async function ClientWorkspacePage() {
     open.length === 0;
   const pendingCard = requests.status !== "ready" || open.length > 0;
   // DEV-001: the next consultation's attorney and practice area, read only
-  // when the card is shown.
+  // when the card is shown (DEV-001 release 6 staging fixes, P2: or when a
+  // recent joining notice names its attorney).
   const parties =
-    focus === null
+    focus === null &&
+    !activity.some((entry) => entry.type === "consultation_joinable")
       ? null
       : await resolveClientConsultationParties(CLIENT_OUTCOME_SOURCES);
+  const attorneyOf = (entry: CenterEntry): string | null => {
+    const id = consultationOfLink(entry.linkPath);
+    return id === null || parties === null || parties.status !== "ready"
+      ? null
+      : firstNameOf(parties.parties.get(id)?.attorneyName ?? null);
+  };
   const party =
     focus !== null && parties !== null && parties.status === "ready"
       ? (parties.parties.get(focus.id) ?? null)
       : null;
+  const focusTiming =
+    focus === null
+      ? undefined
+      : (await resolveTimingViews(CLIENT_TIMING_SOURCES, [focus.id])).get(
+          focus.id,
+        );
+  const focusStatus =
+    focusTiming === undefined
+      ? null
+      : timingStatusOf(focusTiming, focusTiming.server_now, {
+          attorney: party?.attorneyName ?? null,
+          client: null,
+        });
   return (
     <SitePage session={shell.session} signOut={signOut}>
       <LiveRefresh seconds={30} />
@@ -343,6 +394,7 @@ export default async function ClientWorkspacePage() {
               current={home.active.length > 0}
               attorneyName={party?.attorneyName ?? null}
               practiceArea={party?.practiceArea ?? null}
+              timing={focusStatus}
             />
           ) : firstVisit ? (
             <section
@@ -424,7 +476,11 @@ export default async function ClientWorkspacePage() {
                 ) : (
                   <div className="cx-list2">
                     {activity.map((entry) => (
-                      <ActivityItem key={entry.id} entry={entry} />
+                      <ActivityItem
+                        key={entry.id}
+                        entry={entry}
+                        attorney={attorneyOf(entry)}
+                      />
                     ))}
                   </div>
                 )}

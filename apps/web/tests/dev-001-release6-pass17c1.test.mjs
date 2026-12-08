@@ -363,7 +363,8 @@ test("P17C1-2. a never-enrolled attorney opens exactly the single-factor pages, 
   // The gate hands the page's route to the path decision.
   assert.ok(
     flat(read("app/account/gate.ts")).includes(
-      "const path = stepUpPathOf( await gateOfThisRender(kind), kind, routePathOf(route, await routeValues), route, );",
+      // DEV-001 release 6 staging fixes (L5) re-pin: with the page's query.
+      "const path = stepUpPathOf( await gateOfThisRender(kind), kind, returnPathOf( routePathOf(route, (await routeValues) ?? undefined), stepUpQueryOf(await query), ), route, );",
     ),
   );
 });
@@ -419,8 +420,13 @@ test("P17C1-3. only the single-factor pages' own changes pass for a never-enroll
       code,
       /export async function setInstantMode\([^)]*\)[^{]*\{ return gated\(\(\) => switchInstantMode\(ATTORNEY_SCHEDULE_SOURCES, formData\)\);/,
     );
-    assert.equal(code.match(/, SINGLE_FACTOR_SCOPE, \);/g)?.length, 10);
-    assert.equal(code.match(/export async function /g)?.length, 11);
+    // DEV-001 release 6 staging fixes (F6): and the two preferred time
+    // zone actions (chosen, or the browser's saved once), each with it.
+    // DEV-001 release 6 staging fixes (P4): and the booking settings and
+    // the response hours confirmation, each with it. DEV-001 release 6
+    // staging fixes (P4, F12): and the draft's preview and publication.
+    assert.equal(code.match(/, SINGLE_FACTOR_SCOPE, \);/g)?.length, 16);
+    assert.equal(code.match(/export async function /g)?.length, 17);
   }
   // Every other attorney action module keeps the full gate.
   for (const file of [

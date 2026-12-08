@@ -768,6 +768,60 @@ export async function createNotificationRecorder(
         return null;
       }
     },
+    // DEV-001 release 6 staging fixes (F18): a confirmed refund's email
+    // details (notification_refund_email), read at send time like the
+    // address; handed only to the job handler, never logged.
+    refundEmail: async (jobId) => {
+      if (!isUuid(jobId)) {
+        return null;
+      }
+      try {
+        const { data, error } = await admin
+          .rpc("notification_refund_email", { p_job_id: jobId })
+          .abortSignal(AbortSignal.timeout(NOTIFICATION_CALL_DEADLINE_MS));
+        return error === null && Array.isArray(data)
+          ? Object.freeze(data.slice())
+          : null;
+      } catch {
+        return null;
+      }
+    },
+    // DEV-001 release 6 staging fixes (final retest L5): an expired
+    // Request's email details (notification_request_expired_email), read at
+    // send time like the address; handed only to the job handler.
+    requestExpiredEmail: async (jobId) => {
+      if (!isUuid(jobId)) {
+        return null;
+      }
+      try {
+        const { data, error } = await admin
+          .rpc("notification_request_expired_email", { p_job_id: jobId })
+          .abortSignal(AbortSignal.timeout(NOTIFICATION_CALL_DEADLINE_MS));
+        return error === null && Array.isArray(data)
+          ? Object.freeze(data.slice())
+          : null;
+      } catch {
+        return null;
+      }
+    },
+    // DEV-001 release 6 staging fixes (P4): a consultation reminder's lead
+    // time and consultation page (notification_reminder_email), read at
+    // send time; handed only to the job handler, never logged.
+    reminderEmail: async (jobId) => {
+      if (!isUuid(jobId)) {
+        return null;
+      }
+      try {
+        const { data, error } = await admin
+          .rpc("notification_reminder_email", { p_job_id: jobId })
+          .abortSignal(AbortSignal.timeout(NOTIFICATION_CALL_DEADLINE_MS));
+        return error === null && Array.isArray(data)
+          ? Object.freeze(data.slice())
+          : null;
+      } catch {
+        return null;
+      }
+    },
     recordAttempt: async (jobId, providerCode, attempt) => {
       if (
         !isUuid(jobId) ||
@@ -1075,7 +1129,9 @@ export async function createAuthenticationAbusePort(
 // reported as done that the database did not answer. The database derives
 // every other value (lease, attempts, backoff, escalation, audit) itself.
 // DEV-001 pass 5: and the fourth, the scoped claim of one matter
-// (job_claim_for_matter), read exactly as job_claim's answer.
+// (job_claim_for_matter), read exactly as job_claim's answer. DEV-001
+// release 6 staging fixes (M3): a scope naming a job type is claimed with
+// job_claim_for_matter_of_type (20261220040000), read the same way.
 const JOB_CALL_DEADLINE_MS = 10_000;
 
 export async function createJobWorkerPort(
@@ -1117,6 +1173,24 @@ export async function createJobWorkerPort(
         !isJobScope(scope)
       ) {
         return UNKNOWN_CLAIM;
+      }
+      const jobType = scope.jobType;
+      if (jobType !== undefined) {
+        try {
+          const { data, error } = await admin
+            .rpc("job_claim_for_matter_of_type", {
+              p_worker: workerId,
+              p_lease_seconds: leaseSeconds,
+              p_limit: limit,
+              p_scope_type: scope.kind,
+              p_scope_id: scope.id,
+              p_job_type: jobType,
+            })
+            .abortSignal(AbortSignal.timeout(JOB_CALL_DEADLINE_MS));
+          return error === null ? claimAnswerOf(data, limit) : UNKNOWN_CLAIM;
+        } catch {
+          return UNKNOWN_CLAIM;
+        }
       }
       try {
         const { data, error } = await admin

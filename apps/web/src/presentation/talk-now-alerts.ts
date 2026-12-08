@@ -27,10 +27,42 @@ import { durationText, modalityText } from "./request-labels.ts";
 
 export const REQUEST_TITLE_PREFIX = "● Talk Now request — ";
 export const OFF_TITLE_PREFIX = "Talk Now is off — ";
+// DEV-001 release 6 staging fixes (P4 4.9): Talk Now is on but paused by the
+// server's derived state (no full consultation fits, recovery time, in a
+// consultation or connection lost).
+export const PAUSED_TITLE_PREFIX = "Talk Now paused — ";
 
-const PREFIXES = [REQUEST_TITLE_PREFIX, OFF_TITLE_PREFIX] as const;
+const PREFIXES = [
+  REQUEST_TITLE_PREFIX,
+  OFF_TITLE_PREFIX,
+  PAUSED_TITLE_PREFIX,
+] as const;
 
-export type TitleAlert = "request" | "off";
+export type TitleAlert = "request" | "off" | "paused";
+
+const TITLE_PREFIXES: Readonly<Record<TitleAlert, string>> = Object.freeze({
+  request: REQUEST_TITLE_PREFIX,
+  off: OFF_TITLE_PREFIX,
+  paused: PAUSED_TITLE_PREFIX,
+});
+
+// DEV-001 release 6 staging fixes (P4 4.9; ATT CD-C1…C3): the derived states
+// that pause Talk Now while the attorney's switch is on.
+export const PAUSED_TALK_NOW_STATES = Object.freeze([
+  "no_fit",
+  "recovery",
+  "busy",
+  "away",
+] as const);
+
+// Whether Talk Now is on but paused by the server's derived state.
+export function talkNowPaused(on: boolean, state: string | null): boolean {
+  return (
+    on &&
+    state !== null &&
+    PAUSED_TALK_NOW_STATES.some((paused) => paused === state)
+  );
+}
 
 // The page's own title under any alert prefix this module added.
 export function baseTitleOf(title: string): string {
@@ -46,10 +78,7 @@ export function baseTitleOf(title: string): string {
 
 // The alerting title over the page's own title.
 export function alertTitle(kind: TitleAlert, title: string): string {
-  return (
-    (kind === "request" ? REQUEST_TITLE_PREFIX : OFF_TITLE_PREFIX) +
-    baseTitleOf(title)
-  );
+  return TITLE_PREFIXES[kind] + baseTitleOf(title);
 }
 
 // The Talk Now Requests of a poll answer not yet seen by this tab.
@@ -74,7 +103,12 @@ export function notificationBody(
 }
 
 // The deadline's local time ("2:05 PM EST"); null when there is none.
-export function respondByText(decideBy: string | null): string | null {
+// DEV-001 release 6 staging fixes (F6): in the attorney's preferred time
+// zone when one is given, else the browser's own.
+export function respondByText(
+  decideBy: string | null,
+  timeZone?: string,
+): string | null {
   if (decideBy === null) {
     return null;
   }
@@ -83,6 +117,7 @@ export function respondByText(decideBy: string | null): string | null {
     return null;
   }
   return new Intl.DateTimeFormat("en-US", {
+    timeZone,
     hour: "numeric",
     minute: "2-digit",
     timeZoneName: "short",
@@ -97,6 +132,15 @@ function hidden(): boolean {
 export function showTitleAlert(kind: TitleAlert): void {
   if (hidden()) {
     document.title = alertTitle(kind, document.title);
+  }
+}
+
+// DEV-001 release 6 staging fixes (P4 4.9): removes one kind of title
+// alert only (the paused alert once Talk Now is available again), leaving
+// any other alert in place.
+export function clearTitleAlert(kind: TitleAlert): void {
+  if (document.title.startsWith(TITLE_PREFIXES[kind])) {
+    document.title = document.title.slice(TITLE_PREFIXES[kind].length);
   }
 }
 
@@ -165,6 +209,7 @@ function chime(): void {
 function desktopNotification(
   entry: IncomingEntry,
   navigate: (path: string) => void,
+  timeZone?: string,
 ): void {
   if (
     !("Notification" in window && Notification.permission === "granted") ||
@@ -177,7 +222,7 @@ function desktopNotification(
       body: notificationBody(
         entry.modality,
         entry.durationMinutes,
-        respondByText(entry.decideBy),
+        respondByText(entry.decideBy, timeZone),
       ),
       tag: entry.id,
     });
@@ -195,9 +240,10 @@ function desktopNotification(
 export function alertTalkNow(
   entry: IncomingEntry,
   navigate: (path: string) => void,
+  timeZone?: string,
 ): void {
   showTitleAlert("request");
-  desktopNotification(entry, navigate);
+  desktopNotification(entry, navigate, timeZone);
   chime();
 }
 

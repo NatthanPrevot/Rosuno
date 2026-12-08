@@ -66,6 +66,7 @@ import {
   readRows,
 } from "./professional-records.ts";
 import { resolveSession, type ServerSessionSource } from "./session.ts";
+import { isTimeZone } from "./attorney-schedule.ts";
 
 export { REQUEST_PATHS, type RequestPath } from "./discovery.ts";
 
@@ -183,6 +184,11 @@ export const CREATE_OUTCOMES = Object.freeze([
   "message_too_long",
   "cap_reached",
   "too_late",
+  // DEV-001 release 6 staging fixes (20261220110000, CORRECTIONS-SPEC items
+  // 3 and 4): the client already has an unpaid Request, or an open Talk Now;
+  // the answer names that Request.
+  "payment_pending",
+  "talk_now_open",
 ] as const);
 export const WITHDRAW_OUTCOMES = Object.freeze([
   "withdrawn",
@@ -199,7 +205,29 @@ const SLOT_PROBLEMS = Object.freeze([
   "blackout",
   "booking_conflict",
   "hold_conflict",
+  // DEV-001 release 6 staging fixes (20261220120000, CORRECTIONS-SPEC item
+  // 11): the attorney's running or accepted Talk Now covers the time.
+  "consultation_conflict",
+  // DEV-001 release 6 staging fixes (P4; the same "no longer available"
+  // copy): the start is off the attorney's start grid, no offered response
+  // time remains for it, or the attorney is not receiving scheduled requests.
+  "not_on_grid",
+  "not_offered",
+  "not_receiving",
 ]);
+
+// DEV-001 release 6 staging fixes (20261220110000, CORRECTIONS-SPEC item
+// 12): the time overlaps one of the client's own confirmed Bookings or held
+// times.
+const CLIENT_OVERLAP_PROBLEM = "client_overlap";
+
+// DEV-001 release 6 staging fixes (D-B): the problem request_create reports
+// for a legal matter outside the attorney's approved practice areas there.
+const MATTER_MISMATCH_PROBLEM = "practice_area_mismatch";
+
+// DEV-001 release 6 staging fixes (P4): the Talk Now length no longer fits
+// before the attorney's next commitment (the instant_fit factor).
+const LENGTH_FIT_PROBLEM = "no_length_fits";
 
 // The most options and attempts the database answers. DEV-001 release 6
 // (pass 17b; hosted E2E r119 D1): the Review no longer lists the first 20
@@ -252,7 +280,26 @@ export type RequestReads = {
   readonly matter?: (referralId: string) => Promise<RowsResult>;
   // DEV-001 release 6 (pass 18b): client_referral_response_window(referral)
   readonly responseWindow?: (referralId: string) => Promise<RowsResult>;
+  // DEV-001 release 6 staging fixes (P4):
+  // client_referral_deadline_preview(referral, slot)
+  readonly deadlinePreview?: (
+    referralId: string,
+    slotStart: string,
+  ) => Promise<RowsResult>;
+  // DEV-001 release 6 staging fixes (P4):
+  // client_request_response_preview(request)
+  readonly responsePreview?: (requestId: string) => Promise<RowsResult>;
+  // DEV-001 release 6 staging fixes (P4, 4.6):
+  // client_counterpart_time_zone(request, referral), exactly one given
+  readonly counterpartZone?: (target: CounterpartTarget) => Promise<RowsResult>;
+  // DEV-001 release 6 staging fixes (P4 completion, 4.5): why the client's
+  // own Request ended before it reached the attorney.
+  readonly notSentReason?: (requestId: string) => Promise<RowsResult>;
 };
+
+// The client's own Request or Referral whose attorney's zone is read.
+export type CounterpartTarget =
+  { readonly requestId: string } | { readonly referralId: string };
 
 export type CreateAnswer =
   | {
@@ -793,21 +840,46 @@ export async function resolveReviewMatter(
 // cannot be read, names another Referral or path, or no complete policy is
 // selected: the Review then keeps its marked placeholder. Never a default.
 // It never throws.
+// DEV-001 release 6 staging fixes (CORRECTIONS-SPEC items 1 and 5): the read
+// also answers the unpaid reservation (when the Referral's payment flow
+// authorizes before the attorney decision: the path's reservation key, or the
+// response window when that is unset; otherwise null) and the scheduled
+// pre-slot interval (null on the instant path or when unset), for the
+// Review's "Complete payment within" and "ending no later than" lines. Each
+// is read strictly: a value out of its bounds refuses the whole read.
 export const RESPONSE_WINDOW_COLUMNS = Object.freeze([
   "referral_id",
   "request_path",
   "response_window_seconds",
+  "payment_reservation_seconds",
+  "hold_pre_slot_interval_seconds",
 ]);
 
-// The database's own bounds for a response window (request_response_window:
-// 1 second to 30 days).
+// The database's own bounds for a response window and a reservation
+// (request_response_window, scheduling_optional_parameter: 1 second to 30
+// days) and for the pre-slot interval (policy_parameters_approvable: 0 to 30
+// days).
 const RESPONSE_WINDOW_MAXIMUM = 2_592_000;
 
-export async function resolveReviewResponseWindow(
+export type ReviewTiming = {
+  readonly responseWindowSeconds: number;
+  readonly reservationSeconds: number | null;
+  readonly preSlotSeconds: number | null;
+};
+
+function boundedSeconds(value: unknown, minimum: number): number | null {
+  return Number.isSafeInteger(value) &&
+    (value as number) >= minimum &&
+    (value as number) <= RESPONSE_WINDOW_MAXIMUM
+    ? (value as number)
+    : null;
+}
+
+export async function resolveReviewTiming(
   sources: Pick<RequestSources, "session" | "clientIntake" | "reads">,
   referralId: unknown,
   path: RequestPath,
-): Promise<number | null> {
+): Promise<ReviewTiming | null> {
   try {
     if (!isUuid(referralId) || !isOneOf(REQUEST_PATHS, path)) {
       return null;
@@ -830,21 +902,282 @@ export async function resolveReviewResponseWindow(
       return null;
     }
     const fields = readExact(rows[0], RESPONSE_WINDOW_COLUMNS);
-    const seconds = fields?.get("response_window_seconds");
     if (
       fields === null ||
       fields.get("referral_id") !== referralId ||
-      fields.get("request_path") !== path ||
-      !Number.isSafeInteger(seconds) ||
-      (seconds as number) < 1 ||
-      (seconds as number) > RESPONSE_WINDOW_MAXIMUM
+      fields.get("request_path") !== path
     ) {
       return null;
     }
-    return seconds as number;
+    const seconds = boundedSeconds(fields.get("response_window_seconds"), 1);
+    const reservation = fields.get("payment_reservation_seconds");
+    const preSlot = fields.get("hold_pre_slot_interval_seconds");
+    const reservationSeconds =
+      reservation === null ? null : boundedSeconds(reservation, 1);
+    const preSlotSeconds = preSlot === null ? null : boundedSeconds(preSlot, 0);
+    if (
+      seconds === null ||
+      (reservation !== null && reservationSeconds === null) ||
+      (preSlot !== null && preSlotSeconds === null) ||
+      (path === "instant" && preSlot !== null)
+    ) {
+      return null;
+    }
+    return Object.freeze({
+      responseWindowSeconds: seconds,
+      reservationSeconds,
+      preSlotSeconds,
+    });
   } catch {
     return null;
   }
+}
+
+// DEV-001 release 6 staging fixes (P4, Model S): the latest response deadline
+// a Request paid now for one of the client's own scheduled Referrals and the
+// chosen start can get (client_referral_deadline_preview: the model at the
+// listing reach), read under its own authorization for the Review's "They'll
+// respond by … at the latest" line. The outcome is the model's (disabled
+// when the jurisdiction does not configure it); the instant only when
+// offered. Null whenever it cannot be read or names another Referral. It
+// never throws.
+export const DEADLINE_PREVIEW_COLUMNS = Object.freeze([
+  "referral_id",
+  "outcome",
+  "model_s_latest",
+]);
+
+export const DEADLINE_PREVIEW_OUTCOMES = Object.freeze([
+  "disabled",
+  "policy_unavailable",
+  "not_receiving",
+  "not_offered",
+  "offered",
+] as const);
+
+export type DeadlinePreview = {
+  readonly outcome: (typeof DEADLINE_PREVIEW_OUTCOMES)[number];
+  readonly latest: string | null;
+};
+
+export async function resolveDeadlinePreview(
+  sources: Pick<RequestSources, "session" | "clientIntake" | "reads">,
+  referralId: unknown,
+  slotStart: unknown,
+): Promise<DeadlinePreview | null> {
+  try {
+    if (
+      !isUuid(referralId) ||
+      typeof slotStart !== "string" ||
+      !Number.isFinite(Date.parse(slotStart))
+    ) {
+      return null;
+    }
+    const session = await resolveSession(sources.session);
+    if (session.status !== "authenticated") {
+      return null;
+    }
+    const client = await verifiedClientOf(sources.clientIntake);
+    if (!("clientId" in client)) {
+      return null;
+    }
+    const reads = await portFrom(sources.reads);
+    const deadlinePreview = reads?.deadlinePreview;
+    if (deadlinePreview === undefined) {
+      return null;
+    }
+    const rows = rowsOf(
+      await attempt(() => deadlinePreview(referralId, slotStart)),
+    );
+    if (rows === null || rows.length !== 1) {
+      return null;
+    }
+    const fields = readExact(rows[0], DEADLINE_PREVIEW_COLUMNS);
+    if (fields === null || fields.get("referral_id") !== referralId) {
+      return null;
+    }
+    const outcome = fields.get("outcome");
+    const latest = fields.get("model_s_latest");
+    if (
+      !isOneOf(DEADLINE_PREVIEW_OUTCOMES, outcome) ||
+      (latest !== null &&
+        (typeof latest !== "string" || !Number.isFinite(Date.parse(latest)))) ||
+      (outcome === "offered") !== (latest !== null)
+    ) {
+      return null;
+    }
+    return Object.freeze({
+      outcome,
+      latest: latest === null ? null : new Date(latest).toISOString(),
+    });
+  } catch {
+    return null;
+  }
+}
+
+// DEV-001 release 6 staging fixes (P4; batch-1 gap b): for one of the
+// client's own scheduled Requests still in the payment step, the response
+// window and pre-slot interval a confirmation now would use and, under Model
+// S, the latest deadline its attorney can get
+// (client_request_response_preview), for the request page's "then they have
+// up to … to respond, ending no later than …" line. Null whenever it cannot
+// be read or names another Request. It never throws.
+export const RESPONSE_PREVIEW_COLUMNS = Object.freeze([
+  "request_id",
+  "response_window_seconds",
+  "hold_pre_slot_interval_seconds",
+  "model_s_latest",
+]);
+
+export type RequestResponsePreview = {
+  readonly responseWindowSeconds: number;
+  readonly preSlotSeconds: number | null;
+  readonly modelSLatest: string | null;
+};
+
+export async function resolveRequestResponsePreview(
+  sources: Pick<RequestSources, "session" | "clientIntake" | "reads">,
+  requestId: unknown,
+): Promise<RequestResponsePreview | null> {
+  try {
+    if (!isUuid(requestId)) {
+      return null;
+    }
+    const session = await resolveSession(sources.session);
+    if (session.status !== "authenticated") {
+      return null;
+    }
+    const client = await verifiedClientOf(sources.clientIntake);
+    if (!("clientId" in client)) {
+      return null;
+    }
+    const reads = await portFrom(sources.reads);
+    const responsePreview = reads?.responsePreview;
+    if (responsePreview === undefined) {
+      return null;
+    }
+    const rows = rowsOf(await attempt(() => responsePreview(requestId)));
+    if (rows === null || rows.length !== 1) {
+      return null;
+    }
+    const fields = readExact(rows[0], RESPONSE_PREVIEW_COLUMNS);
+    if (fields === null || fields.get("request_id") !== requestId) {
+      return null;
+    }
+    const seconds = boundedSeconds(fields.get("response_window_seconds"), 1);
+    const preSlot = fields.get("hold_pre_slot_interval_seconds");
+    const preSlotSeconds = preSlot === null ? null : boundedSeconds(preSlot, 0);
+    const latest = fields.get("model_s_latest");
+    if (
+      seconds === null ||
+      (preSlot !== null && preSlotSeconds === null) ||
+      (latest !== null &&
+        (typeof latest !== "string" || !Number.isFinite(Date.parse(latest))))
+    ) {
+      return null;
+    }
+    return Object.freeze({
+      responseWindowSeconds: seconds,
+      preSlotSeconds,
+      modelSLatest: latest === null ? null : new Date(latest).toISOString(),
+    });
+  } catch {
+    return null;
+  }
+}
+
+// DEV-001 release 6 staging fixes (P4, 4.6; the dual-zone line): the
+// effective time zone of the attorney of the client's own Request or
+// Referral (client_counterpart_time_zone), for the "(your time) · … for
+// {first}" line. Null whenever it cannot be read, is not one zone or names
+// no attorney. Display only; it never throws.
+export async function resolveCounterpartZone(
+  sources: Pick<RequestSources, "session" | "clientIntake" | "reads">,
+  target: CounterpartTarget,
+): Promise<string | null> {
+  try {
+    const id = "requestId" in target ? target.requestId : target.referralId;
+    if (!isUuid(id)) {
+      return null;
+    }
+    const session = await resolveSession(sources.session);
+    if (session.status !== "authenticated") {
+      return null;
+    }
+    const client = await verifiedClientOf(sources.clientIntake);
+    if (!("clientId" in client)) {
+      return null;
+    }
+    const reads = await portFrom(sources.reads);
+    const counterpartZone = reads?.counterpartZone;
+    if (counterpartZone === undefined) {
+      return null;
+    }
+    const rows = rowsOf(await attempt(() => counterpartZone(target)));
+    if (rows === null || rows.length !== 1) {
+      return null;
+    }
+    const fields = readExact(rows[0], ["timezone_name"]);
+    const zone = fields?.get("timezone_name");
+    return isTimeZone(zone) ? zone : null;
+  } catch {
+    return null;
+  }
+}
+
+// DEV-001 release 6 staging fixes (P4 completion, 4.5): why the client's own
+// paid Request was not sent (client_request_not_sent_reason): not_offered (the
+// scheduled start is no longer offered), no_length_fits (no full Talk Now
+// fits) or other; null whenever it cannot be read. Display only; it never
+// throws.
+export const NOT_SENT_REASONS = Object.freeze([
+  "not_offered",
+  "no_length_fits",
+  "other",
+] as const);
+export type NotSentReason = (typeof NOT_SENT_REASONS)[number];
+
+export async function resolveNotSentReason(
+  sources: Pick<RequestSources, "session" | "clientIntake" | "reads">,
+  requestId: unknown,
+): Promise<NotSentReason | null> {
+  try {
+    if (!isUuid(requestId)) {
+      return null;
+    }
+    const session = await resolveSession(sources.session);
+    if (session.status !== "authenticated") {
+      return null;
+    }
+    const client = await verifiedClientOf(sources.clientIntake);
+    if (!("clientId" in client)) {
+      return null;
+    }
+    const reads = await portFrom(sources.reads);
+    const notSentReason = reads?.notSentReason;
+    if (notSentReason === undefined) {
+      return null;
+    }
+    const rows = rowsOf(await attempt(() => notSentReason(requestId)));
+    if (rows === null || rows.length !== 1) {
+      return null;
+    }
+    const reason = readExact(rows[0], ["reason"])?.get("reason");
+    return NOT_SENT_REASONS.find((entry) => entry === reason) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function resolveReviewResponseWindow(
+  sources: Pick<RequestSources, "session" | "clientIntake" | "reads">,
+  referralId: unknown,
+  path: RequestPath,
+): Promise<number | null> {
+  return (
+    (await resolveReviewTiming(sources, referralId, path))
+      ?.responseWindowSeconds ?? null
+  );
 }
 
 export function requestPathFor(requestId: string): string {
@@ -1068,16 +1401,30 @@ export type RequestActionState =
   | { readonly status: "intake-not-ready" }
   | { readonly status: "already-requested" }
   | { readonly status: "slot-unavailable" }
+  // DEV-001 release 6 staging fixes (P4): the Talk Now length chosen no
+  // longer fits before the attorney's next commitment; nothing was sent.
+  | { readonly status: "length-unavailable"; readonly durationMinutes: number }
   // DEV-001 release 6 (pass 17b; decision register row 39): the price shown
   // is no longer the price; nothing was sent.
   | { readonly status: "price-changed" }
   | { readonly status: "not-available" }
+  // DEV-001 release 6 staging fixes (D-B): the legal matter is not in a
+  // practice area the attorney is approved for here; nothing was sent.
+  | { readonly status: "matter-mismatch" }
   | { readonly status: "option-unavailable" }
   | { readonly status: "pricing-unavailable" }
   | { readonly status: "configuration-unavailable" }
   | { readonly status: "message-not-permitted" }
   | { readonly status: "message-too-long" }
   | { readonly status: "cap-reached" }
+  // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC items 3, 4, 9 and 12):
+  // the client's own unpaid Request or open Talk Now (named, so the copy
+  // links to it), an overlap with the client's own time, and payments that
+  // could not open at Send (the new Request was withdrawn).
+  | { readonly status: "payment-pending"; readonly requestId: string }
+  | { readonly status: "talk-now-open"; readonly requestId: string }
+  | { readonly status: "client-overlap" }
+  | { readonly status: "payments-unavailable" }
   | { readonly status: "outcome-unknown" }
   | { readonly status: "sign-in-required" }
   | { readonly status: "denied" }
@@ -1087,7 +1434,10 @@ export const INITIAL_REQUEST_STATE: RequestActionState = Object.freeze({
   status: "idle",
 });
 
-type PlainStatus = Exclude<RequestActionState["status"], "created">;
+type PlainStatus = Exclude<
+  RequestActionState["status"],
+  "created" | "payment-pending" | "talk-now-open"
+>;
 
 const STATE = (status: PlainStatus) =>
   Object.freeze({ status }) as RequestActionState;
@@ -1331,9 +1681,30 @@ export async function createConsultationRequest(
       case "already_requested":
         return STATE("already-requested");
       case "not_available":
+        if (answer.problem === LENGTH_FIT_PROBLEM && path === "instant") {
+          return Object.freeze({
+            status: "length-unavailable",
+            durationMinutes,
+          });
+        }
         return answer.problem !== null && SLOT_PROBLEMS.includes(answer.problem)
           ? STATE("slot-unavailable")
-          : STATE("not-available");
+          : answer.problem === MATTER_MISMATCH_PROBLEM
+            ? STATE("matter-mismatch")
+            : answer.problem === CLIENT_OVERLAP_PROBLEM
+              ? STATE("client-overlap")
+              : STATE("not-available");
+      case "payment_pending":
+      case "talk_now_open":
+        return isUuid(answer.requestId)
+          ? Object.freeze({
+              status:
+                answer.outcome === "payment_pending"
+                  ? "payment-pending"
+                  : "talk-now-open",
+              requestId: answer.requestId,
+            })
+          : STATE("outcome-unknown");
       case "too_late":
         return STATE("slot-unavailable");
       case "price_unavailable":
@@ -1530,13 +1901,18 @@ export const DECISION_COLUMNS = Object.freeze([
 ]);
 
 // How a Request ended, for the client: declined by the attorney, expired at
-// its server deadline, withdrawn by the client, or could not go ahead (the
-// attorney could not take it at the decision point; PM row 38).
+// its server deadline, withdrawn by the client, could not go ahead (the
+// attorney could not take it at the decision point; PM row 38) or not sent
+// (it expired before it reached the attorney).
 export const ENDED_REASONS = Object.freeze([
   "declined",
   "expired",
   "withdrawn",
   "could_not_proceed",
+  // DEV-001 release 6 staging fixes (20261220110000, CORRECTIONS-SPEC item
+  // 6): an expired Request that never reached the attorney (its payment was
+  // not confirmed in time, or it was ended not sent at the confirmation).
+  "not_sent",
 ] as const);
 export type EndedReason = (typeof ENDED_REASONS)[number];
 

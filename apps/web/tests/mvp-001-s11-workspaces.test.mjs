@@ -84,7 +84,7 @@ import * as privacyLabels from "../src/presentation/privacy-labels.ts";
 import * as labels from "../src/presentation/workspace-labels.ts";
 // DEV-001 pass 7: each page names its own route to the step-up gate.
 import { stepUpGateOf, stepUpPrefixOf } from "./step-up-gate-pins.mjs";
-import { writeAppLink } from "./app-link-fixture.mjs";
+import { writeAppLink, writeStrokeIcon } from "./app-link-fixture.mjs";
 import { withoutLoadingBoundaries } from "./loading-boundaries.mjs";
 
 const appRoot = new URL("../", import.meta.url);
@@ -396,6 +396,20 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
         );
         continue;
       }
+      // DEV-001 release 6 staging fixes (P4): My profile also renders its
+      // own client module's time zone chooser, which posts only the chosen
+      // zone to the client's own time zone action (the page itself still
+      // renders no form and offers no action of its own).
+      if (
+        file === "app/client/settings/page.tsx" &&
+        specifier === "./forms.tsx"
+      ) {
+        assert.ok(
+          source.includes('\nimport { ClientZoneForm } from "./forms.tsx";\n'),
+          file,
+        );
+        continue;
+      }
       // DEV-001 (journey fixes): the Overview's Talk Now rows offer the
       // request page's own decision forms (InlineDecision, posting the
       // existing gated accept and decline actions); the page itself still
@@ -407,6 +421,23 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
         assert.ok(
           source.includes(
             '\nimport { InlineDecision } from "../requests/[request]/forms.tsx";\n',
+          ),
+          file,
+        );
+        continue;
+      }
+      // DEV-001 release 6 staging fixes (P3, ATT:350, 362): the calendar's
+      // held new time of a client's time change offers the Requests page's
+      // own decision form (TimeChangeDecision, posting the gated
+      // decideTimeChangeAction); the page itself still renders no form and
+      // offers no action of its own (checked above).
+      if (
+        file === "app/attorney/schedule/week/page.tsx" &&
+        specifier === "../../requests/forms.tsx"
+      ) {
+        assert.ok(
+          source.includes(
+            '\nimport { TimeChangeDecision } from "../../requests/forms.tsx";\n',
           ),
           file,
         );
@@ -549,17 +580,24 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
       // DEV-001 release 4 (pass 14b) re-pin: the Calendar reads its own two
       // query values (the view and the date shown), once, each checked
       // strictly; the week value it hands the week read is its own.
-      assert.equal(queries, 3, file);
+      // DEV-001 release 6 staging fixes (L5) re-pin: and once more where
+      // the page hands its query values to the step-up gate // DEV-001
+      // DEV-001 release 6 staging fixes (P3 limitations) re-pin: and the
+      // hidden kinds of the "Show on calendar" toggles (the query value
+      // hide), read in the same one place and checked strictly // DEV-001
+      assert.equal(queries, 4, file);
       assert.ok(
         code.includes(
-          "const { view: askedView, date: askedDate } = await searchParams;",
+          "  const {\n    view: askedView,\n    date: askedDate,\n    hide: askedHide,\n  } = await searchParams;\n  const mode = viewOf(askedView);\n  const hidden = hiddenOf(askedHide);\n",
         ),
         file,
       );
       assert.ok(code.includes("const mode = viewOf(askedView);"), file);
     } else if (file === "app/attorney/dashboard/page.tsx") {
       // DEV-001 pass 11 (A-UP-3): the dashboard reads only the period value.
-      assert.equal(queries, 3, file);
+      // DEV-001 release 6 staging fixes (L5) re-pin: and once more where
+      // the page hands its query values to the step-up gate // DEV-001
+      assert.equal(queries, 4, file);
       assert.ok(
         code.includes("const { period: chosen } = await searchParams;"),
         file,
@@ -588,6 +626,10 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
           // DEV-001 pass 10: Account security's "Send reset link" form
           // (it posts to the existing recovery action; no action here).
           "app/client/settings/security/forms.tsx",
+          // DEV-001 release 6 staging fixes (P4): My profile's time zone
+          // chooser and the client's own time zone actions.
+          "app/client/settings/actions.ts",
+          "app/client/settings/forms.tsx",
           "app/attorney/consultations/actions.ts",
           "app/attorney/consultations/page.tsx",
           "app/attorney/schedule/actions.ts",
@@ -656,7 +698,7 @@ test("S11C-1 (MBS section 18.6) the new pages are server pages rendered per requ
   }
 });
 
-test("S11C-2 one consistent navigation per workspace: fixed first-party links, each to a page that exists (or a public page), shown by every new page with its own path marked; the client home links every client area of the set from its own page-local links (its Help and Privacy links are pinned there); the attorney home links the dashboard; the staff home's grouped links stay the staff navigation", () => {
+test("S11C-2 one consistent navigation per workspace: fixed first-party links, each to a page that exists (or a public page), shown by every new page with its own path marked; the client home links every client area of the set from its own page-local links (its Help and Privacy links are pinned there); the attorney home sends an admitted attorney on to the dashboard; the staff home's grouped links stay the staff navigation", () => {
   // DEV-001 release 6 (pass 17b2) re-pin: a public page lives in the
   // app/(public) route group, which adds nothing to its address.
   const exists = (href) =>
@@ -936,9 +978,11 @@ test("S11C-2 one consistent navigation per workspace: fixed first-party links, e
       assert.ok(homeLinks.has(link.href), link.href);
     }
   }
+  // DEV-001 release 6 staging fixes (F8): the attorney home sends an
+  // admitted attorney on to the dashboard.
   assert.match(
     codeOf(read("app/attorney/page.tsx")),
-    /href="\/attorney\/dashboard"/,
+    /redirect\("\/attorney\/dashboard"\);/,
   );
   // The component marks the current page and links nothing else.
   const navigation = codeOf(read("src/presentation/workspace-navigation.tsx"));
@@ -1960,6 +2004,8 @@ test("S11C-18 (DEV-001) the owner's UI/UX design's workspace reads on the pages:
   // pending chip, whose count only the client layout's open-requests read
   // provides.
   // DEV-001 release 6 (pass 17a): and the interface's one first-party link.
+  // DEV-001 release 6 staging fixes (r6fix-2): and the line icon (display
+  // only: fixed shapes).
   assert.deepEqual(importsOf(accountSource), [
     "react",
     "../application/participant-workspaces.ts",
@@ -1968,6 +2014,7 @@ test("S11C-18 (DEV-001) the owner's UI/UX design's workspace reads on the pages:
     "./design-system.tsx",
     "./local-time.tsx",
     "./request-labels.ts",
+    "./stroke-icon.tsx",
   ]);
   assert.match(
     account,
@@ -2240,12 +2287,18 @@ test("S11C-19 (DEV-001) rendered: the client's open Requests read through the us
       // DEV-001 release 6 (pass 17a): the first-party link, linked as
       // written (./app-link-fixture.mjs).
       "./app-link.tsx": writeAppLink(renderDirectory),
+      // DEV-001 release 6 staging fixes (r6fix-2): the line icon, linked as
+      // written.
+      "./stroke-icon.tsx": writeStrokeIcon(renderDirectory),
     },
   );
   const shell = await presentationModule(
     "src/presentation/attorney-workspace.tsx",
     // DEV-001 release 6 (pass 17a): and the first-party link.
-    { "./app-link.tsx": writeAppLink(renderDirectory) },
+    {
+      "./app-link.tsx": writeAppLink(renderDirectory),
+      "./stroke-icon.tsx": writeStrokeIcon(renderDirectory),
+    },
   );
   assert.deepEqual(Object.keys(requestRow()), [...CLIENT_REQUEST_COLUMNS]);
 
@@ -2669,8 +2722,13 @@ function databaseVocabulary() {
   );
   const array = body.slice(body.indexOf("array["), body.indexOf("]::text[]"));
   const types = [...array.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+  // DEV-001 release 6 staging fixes (P3) re-pin: a pair whose sources are a
+  // list is written over two lines (time_change_not_accepted: declined or
+  // lapsed); any whitespace before "and" is read as one pair.
   const checked = [
-    ...text.matchAll(/notification_type = '([a-z_]+)' and source_event_type/g),
+    ...text.matchAll(
+      /notification_type = '([a-z_]+)'\s+and source_event_type/g,
+    ),
   ].map((m) => m[1]);
   return { latest, types, checked };
 }
@@ -2682,10 +2740,29 @@ test("S11C-14 (correction D14) the application's notification types equal the da
   // notifications migration (20261205010000) is now the latest to define the
   // vocabulary, with exactly four more types (the withdrawal and the three
   // application types); the equality with the database lists is unchanged.
-  assert.equal(latest, "20261205010000_dev_001_application_notifications.sql");
+  // DEV-001 release 6 staging fixes (F18) re-pin: the refund notification
+  // migration (20261220080000) is now the latest, with exactly one more type
+  // (refund_confirmed); the equality is unchanged // DEV-001
+  // DEV-001 release 6 staging fixes (P4) re-pin: the reminders migration
+  // (20261221060000) is now the latest, with exactly two more types
+  // (consultation_reminder and payment_review_opened); the equality is
+  // unchanged // DEV-001
+  // DEV-001 release 6 staging fixes (P2) re-pin: the consultation timing
+  // reads migration (20261222050000) is now the latest, with exactly three
+  // more types (consultation_joinable, consultation_flagged and
+  // consultation_started); the equality is unchanged // DEV-001
+  // DEV-001 release 6 staging fixes (P3) re-pin: the time-change
+  // notifications migration (20261224030000) is now the latest, with exactly
+  // four more types (time_change_requested, time_change_accepted,
+  // time_change_not_accepted and time_change_withdrawn); the equality is
+  // unchanged // DEV-001
+  assert.equal(
+    latest,
+    "20261224030000_dev_001_p3_time_change_notifications.sql",
+  );
   assert.deepEqual([...NOTIFICATION_TYPES], types);
   assert.deepEqual([...NOTIFICATION_TYPES], checked);
-  assert.equal(NOTIFICATION_TYPES.length, 18);
+  assert.equal(NOTIFICATION_TYPES.length, 28);
   assert.deepEqual(Object.keys(EMAIL_TEMPLATES), [...NOTIFICATION_TYPES]);
   assert.deepEqual(Object.keys(NOTIFICATION_LABELS), [...NOTIFICATION_TYPES]);
   for (const type of S11_TYPES) {

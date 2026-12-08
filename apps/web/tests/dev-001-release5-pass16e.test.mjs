@@ -487,9 +487,13 @@ function discovery(overrides = {}) {
         practice_areas: [],
         available_now: false,
         upcoming_windows: [],
+        // DEV-001 release 6 staging fixes re-pin: the scheduling zone.
+        scheduling_timezone_name: null,
       },
     ],
     createAnswer: answer("created", REFERRAL),
+    matches: null,
+    matterReads: [],
     ...overrides,
   };
   const clientIntake = {
@@ -542,6 +546,20 @@ function discovery(overrides = {}) {
         calls.push(["environmentIdentity"]);
         return rows([{ environment_class: "development", project_ref: null }]);
       },
+      // DEV-001 release 6 staging fixes (D-B): which open legal matters the
+      // attorney can be booked for (all of them unless a case says which).
+      ...(state.matches === "absent"
+        ? {}
+        : {
+            bookingMatters: async (attorney, jurisdiction, intakeIds) => {
+              state.matterReads.push([attorney, jurisdiction, [...intakeIds]]);
+              return rows(
+                (state.matches ?? intakeIds)
+                  .filter((intake) => intakeIds.includes(intake))
+                  .map((intake) => ({ intake_id: intake })),
+              );
+            },
+          }),
     }),
     writes: async () => ({
       createReferral: async (input) => {
@@ -587,6 +605,63 @@ test("P16E-4. after a confirmed sign-in, a booking continuation that names how s
       },
     ],
   ]);
+  // The open legal matter was checked against the attorney's approved
+  // practice areas in the jurisdiction before anything was recorded.
+  assert.deepEqual(one.state.matterReads, [[ATTORNEY, J_A, [INTAKE]]]);
+  // DEV-001 release 6 staging fixes (D-B): an open legal matter the attorney
+  // cannot be booked for, or one whose match could not be read, is never
+  // attached: the selection page decides, and nothing is recorded.
+  for (const matches of [[], "absent"]) {
+    const h = discovery({ matches });
+    assert.deepEqual(await continuedSignInOf(h.sources, SCHEDULED), {
+      destination: SCHEDULED,
+      selection: null,
+    });
+    assert.equal(
+      h.calls.some(([name]) => name === "createReferral"),
+      false,
+      JSON.stringify(matches),
+    );
+  }
+  // Two open legal matters of which only one matches: still the select step,
+  // which offers only the matching one and says one was left out.
+  const mixed = discovery({
+    intakes: [
+      {
+        id: INTAKE,
+        client_id: CLIENT,
+        state: "submitted",
+        created_at: T(5),
+        closed_at: null,
+      },
+      {
+        id: SECOND,
+        client_id: CLIENT,
+        state: "active",
+        created_at: T(4),
+        closed_at: null,
+      },
+    ],
+    matches: [SECOND],
+  });
+  assert.deepEqual(await continuedSignInOf(mixed.sources, SCHEDULED), {
+    destination: SCHEDULED,
+    selection: null,
+  });
+  const mixedView = await resolveSelection(
+    mixed.sources,
+    selectionOf(
+      Object.fromEntries(new URLSearchParams(SCHEDULED.split("?")[1])),
+    ),
+    NO_BOOKING_CHOICE,
+  );
+  assert.equal(mixedView.status, "ready");
+  assert.deepEqual(
+    mixedView.intakes.map((intake) => intake.id),
+    [SECOND],
+  );
+  assert.equal(mixedView.matterMatch, "known");
+  assert.equal(mixedView.unmatchedIntakes, 1);
   // Without a booking choice the review has none either.
   const plain = discovery();
   const instant = `/find-an-attorney/select?attorney=${ATTORNEY}&jurisdiction=${J_A}&availability=instant&page=2&path=instant`;

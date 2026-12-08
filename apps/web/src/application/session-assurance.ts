@@ -672,7 +672,7 @@ export function requestedKindOf(value: unknown): PrincipalKind | null {
     return single;
   }
   // DEV-001 (hosted E2E D2): or the workspace a named page belongs to.
-  const path = protectedContinuationOf(single);
+  const path = returnPageOf(single)?.path ?? null;
   return (
     PRINCIPAL_KINDS.find((kind) => path !== null && within(path, kind)) ?? null
   );
@@ -681,10 +681,105 @@ export function requestedKindOf(value: unknown): PrincipalKind | null {
 const within = (path: string, kind: PrincipalKind) =>
   path === `/${kind}` || path.startsWith(`/${kind}/`);
 
+// DEV-001 release 6 staging fixes (L5): a stopped page's query travels with
+// its path, so a step-up returns to the page exactly as it was asked for
+// (for example /attorney/schedule?section=preview). Only the query part is
+// added: the path is still checked by the sign-in continuation's rules
+// (protectedContinuationOf), so the return is always a same-origin,
+// relative, protected path. The query holds at most 8 pairs, each key a
+// lowercase word (letters, digits and underscores, starting with a letter,
+// at most 32 characters) and each value at most 200 characters with no
+// control character; it is written in the one canonical form
+// URLSearchParams gives (every other character percent-encoded), so it can
+// never end the path, add a fragment or name another origin.
+const QUERY_KEY = /^[a-z][a-z0-9_]{0,31}$/;
+const MAX_QUERY_PAIRS = 8;
+const MAX_QUERY_VALUE = 200;
+// eslint-disable-next-line no-control-regex
+const QUERY_CONTROL = /[\u0000-\u001f\u007f]/;
+
+// The canonical "?…" form of these pairs ("" for none), or null.
+function canonicalQueryOf(
+  pairs: readonly (readonly [string, string])[],
+): string | null {
+  if (pairs.length === 0) {
+    return "";
+  }
+  if (
+    pairs.length > MAX_QUERY_PAIRS ||
+    !pairs.every(
+      ([key, value]) =>
+        QUERY_KEY.test(key) &&
+        value.length <= MAX_QUERY_VALUE &&
+        !QUERY_CONTROL.test(value),
+    )
+  ) {
+    return null;
+  }
+  return `?${new URLSearchParams(pairs.map(([key, value]) => [key, value])).toString()}`;
+}
+
+// DEV-001 release 6 staging fixes (L5): a page's own query values (its
+// searchParams, each a string or a list of strings) in the canonical form a
+// step-up carries, "" when there are none, or null when they do not fit the
+// rules above (the page is then returned to without its query).
+export function stepUpQueryOf(values: unknown): string | null {
+  if (values === undefined || values === null) {
+    return "";
+  }
+  if (typeof values !== "object" || Array.isArray(values)) {
+    return null;
+  }
+  const pairs: (readonly [string, string])[] = [];
+  for (const [key, value] of Object.entries(values)) {
+    if (value === undefined) {
+      continue;
+    }
+    const list: readonly unknown[] = Array.isArray(value) ? value : [value];
+    for (const entry of list) {
+      if (typeof entry !== "string") {
+        return null;
+      }
+      pairs.push([key, entry]);
+    }
+  }
+  return canonicalQueryOf(pairs);
+}
+
+// A named return page: its checked path and its canonical query ("" for
+// none), or null. The value must be one string: a protected path by the
+// sign-in continuation's rules, optionally followed by "?" and a query
+// already in its canonical form (what stepUpQueryOf writes); nothing else.
+function returnPageOf(
+  value: unknown,
+): { readonly path: string; readonly query: string } | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const mark = value.indexOf("?");
+  const path = protectedContinuationOf(
+    mark === -1 ? value : value.slice(0, mark),
+  );
+  if (path === null) {
+    return null;
+  }
+  if (mark === -1) {
+    return { path, query: "" };
+  }
+  const raw = value.slice(mark + 1);
+  if (raw === "" || raw.length > 2000) {
+    return null;
+  }
+  const query = canonicalQueryOf([...new URLSearchParams(raw).entries()]);
+  return query === `?${raw}` ? { path, query } : null;
+}
+
 // DEV-001 (hosted E2E D2): the page a step-up names to return to: one value,
 // a protected path inside the served kind's own workspace, rebuilt from its
 // checked segments by the sign-in continuation's rules (no query, fragment,
 // dot segment, encoding trick or other origin); anything else names none.
+// DEV-001 release 6 staging fixes (L5): or such a path with a query in its
+// canonical form (returnPageOf); still no fragment or other origin.
 export function stepUpTargetOf(
   requested: unknown,
   kind: PrincipalKind,
@@ -694,8 +789,11 @@ export function stepUpTargetOf(
       ? requested[0]
       : null
     : requested;
-  const path = protectedContinuationOf(single);
-  return path !== null && within(path, kind) ? path : null;
+  // DEV-001 release 6 staging fixes (L5): with its canonical query.
+  const page = returnPageOf(single);
+  return page !== null && within(page.path, kind)
+    ? `${page.path}${page.query}`
+    : null;
 }
 
 // DEV-001 (hosted E2E D2): where a confirmed step-up returns: the page it

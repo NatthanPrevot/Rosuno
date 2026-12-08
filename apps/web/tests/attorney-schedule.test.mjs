@@ -10,6 +10,7 @@ import { test } from "node:test";
 
 import {
   CALENDAR_DAYS,
+  CALENDAR_READ_DAYS,
   createAvailabilityRule,
   createBlackout,
   deactivateAvailabilityRule,
@@ -101,6 +102,9 @@ function statusRow(overrides = {}) {
     session_expires_at: "2026-11-17T13:00:00+00:00",
     presence_configured: true,
     other_sessions_on: 0,
+    talk_now_state: null,
+    state_until: null,
+    next_protected_start: null,
     ...overrides,
   };
 }
@@ -234,14 +238,20 @@ test("S4-A1. an admitted attorney sees the calendar for the next days, the activ
     sessionActive: true,
     configured: true,
     otherSessionsOn: 0,
+    state: null,
+    stateUntil: null,
+    nextProtectedStart: null,
   });
   assert.deepEqual(calls, [
     ["principal", SUBJECT],
-    ["calendar", "2026-11-17", CALENDAR_DAYS],
+    // Release 6 staging fixes: from the day before the UTC date to the day
+    // after the span, cut to the span from the attorney's own date.
+    ["calendar", "2026-11-16", CALENDAR_READ_DAYS],
     ["activeRules"],
     ["blackoutsEndingAfter", "2026-11-17T12:00:00.000Z"],
     ["instantStatus"],
   ]);
+  assert.equal(CALENDAR_READ_DAYS, CALENDAR_DAYS + 2);
 });
 
 test("S4-A2. nothing is read without the attorney principal, and anything unreadable or malformed is unavailable rather than guessed", async () => {
@@ -621,6 +631,9 @@ test("S4-A9. the heartbeat only asks the server to observe the session and then 
       sessionActive: true,
       configured: true,
       otherSessionsOn: 0,
+      state: null,
+      stateUntil: null,
+      nextProtectedStart: null,
     },
   });
   assert.deepEqual(observed.calls, [
@@ -786,7 +799,9 @@ test("S4-A11. the page is server-rendered per request behind the step-up gate, n
     pageCode,
     /\bparams\b|headers\(|cookies\(|client_id|intake/i,
   );
-  assert.equal(pageCode.match(/\bsearchParams\b/g).length, 3);
+  // DEV-001 release 6 staging fixes (L5) re-pin: and once more where the
+  // page hands its query values to the step-up gate // DEV-001
+  assert.equal(pageCode.match(/\bsearchParams\b/g).length, 4);
   assert.ok(pageCode.includes("  const asked = await searchParams;\n"));
   assert.ok(
     pageCode.indexOf("const asked = await searchParams;") >
@@ -821,6 +836,13 @@ test("S4-A11. the page is server-rendered per request behind the step-up gate, n
     formatUtc("2026-11-18T14:00:05+00:00"),
     "2026-11-18 14:00:05 UTC",
   );
+  // DEV-001 release 6 staging fixes (F8): the workspace entry sends an
+  // admitted attorney on to the dashboard; the workspace navigation links
+  // the schedule.
   const home = read("app/attorney/page.tsx");
-  assert.equal(home.match(/href="\/attorney\/schedule"/g).length, 1);
+  assert.match(home, /redirect\("\/attorney\/dashboard"\);/);
+  assert.match(
+    read("src/presentation/workspace-labels.ts"),
+    /\{ href: "\/attorney\/schedule", label: "Schedule" \}/,
+  );
 });

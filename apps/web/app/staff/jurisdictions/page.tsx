@@ -79,7 +79,7 @@ export default async function JurisdictionsPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff", "/staff/jurisdictions");
+  await requireSteppedUp("staff", "/staff/jurisdictions", null, searchParams);
   const { q, status, readiness, add } = await searchParams;
   const view = await resolveJurisdictionDirectory(STAFF_CATALOG_SOURCES);
   if (view.status !== "ready") {

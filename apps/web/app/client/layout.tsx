@@ -52,6 +52,13 @@
 // DEV-001 release 6 (pass 18b; the owner's direction): the initials open the
 // account avatar menu (its destinations from the same standing read) and the
 // bell opens the latest notifications.
+//
+// DEV-001 release 6 staging fixes (P4; the owner's decision on time zones,
+// the F6 pattern): for the client the open requests read admits, the layout
+// also reads the client's own preferred time zone and shows every time in
+// the area in it (ViewerZoneProvider: LocalTime and the zone labels); with
+// none recorded the browser's zone is shown, as before, and saved once as
+// the preference (BrowserZoneDefault). Display only.
 
 import { connection } from "next/server";
 import { Suspense, type ReactNode } from "react";
@@ -71,6 +78,11 @@ import {
 } from "../../src/application/participant-workspaces.ts";
 import { ACCOUNT_STANDING_SOURCES } from "../../src/infrastructure/identity/account-standing-source.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../src/infrastructure/identity/server-session-source.ts";
+import {
+  resolveClientZone,
+  type ClientZoneView,
+} from "../../src/application/preferences.ts";
+import { PREFERENCE_SOURCES } from "../../src/infrastructure/workspaces/preference-adapter.ts";
 import { CLIENT_WORKSPACE_SOURCES } from "../../src/infrastructure/workspaces/workspace-adapter.ts";
 import { AccountMenu } from "../../src/presentation/account-menu.tsx";
 import { accountMenuViewOf } from "../../src/presentation/account-menu-view.ts";
@@ -83,8 +95,13 @@ import {
   type TalkNowBarRequest,
 } from "../../src/presentation/client-talk-now-bar.tsx";
 import { firstNameOf } from "../../src/presentation/consultation-labels.ts";
+import { ViewerZoneProvider } from "../../src/presentation/local-time.tsx";
+import { BrowserZoneDefault } from "../../src/presentation/preference-forms.tsx";
 import { ClientBell } from "../notification-bells.tsx";
 import { signOut } from "../sign-in/actions.ts";
+import { saveClientBrowserZone } from "./settings/actions.ts";
+
+const ZONE_UNKNOWN: ClientZoneView = Object.freeze({ status: "unknown" });
 
 // The newest Talk Now request of the client's own still waiting for the
 // attorney's answer, or none (also when the requests cannot be read).
@@ -154,6 +171,12 @@ export default async function ClientLayout({
   const shell = await getShellView(SUPABASE_SERVER_SESSION_SOURCE);
   // DEV-001 release 6 (pass 17b2): the account's name and email address for
   // the header and the navigation, only for the client the read admits.
+  // DEV-001 release 6 staging fixes (P4): the client's preferred time zone,
+  // read alongside the standing, only for the client the read admits.
+  const zoneRead: Promise<ClientZoneView> =
+    open.status === "ready"
+      ? resolveClientZone(PREFERENCE_SOURCES)
+      : Promise.resolve(ZONE_UNKNOWN);
   const standing =
     open.status === "ready"
       ? await resolveAccountStanding(ACCOUNT_STANDING_SOURCES)
@@ -171,8 +194,9 @@ export default async function ClientLayout({
         signOut={signOut}
       />
     );
+  const zone = await zoneRead;
   return (
-    <>
+    <ViewerZoneProvider zone={zone.status === "set" ? zone.zone : null}>
       <ClientTalkNowBar
         request={talkNow}
         accepted={accepted}
@@ -201,6 +225,9 @@ export default async function ClientLayout({
           {children}
         </ClientShell>
       </ClientPendingCount>
-    </>
+      {zone.status === "none" ? (
+        <BrowserZoneDefault save={saveClientBrowserZone} />
+      ) : null}
+    </ViewerZoneProvider>
   );
 }

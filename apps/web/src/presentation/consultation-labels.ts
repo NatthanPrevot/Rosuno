@@ -12,6 +12,7 @@
 import type {
   CommandActionState,
   CommandOutcome,
+  ConsultationPhase,
   DisplayState,
   JoinActionState,
   JoinOutcome,
@@ -19,7 +20,7 @@ import type {
 import type { MediaRoomState } from "../application/media-provider.ts";
 import type { Tone } from "./design-system.tsx";
 
-import { modalityText } from "./request-labels.ts";
+import { durationText, modalityText } from "./request-labels.ts";
 
 export { durationText, modalityText, utcText } from "./request-labels.ts";
 
@@ -71,6 +72,24 @@ export const MEDIA_STATE_LABELS: Readonly<Record<MediaRoomState, string>> =
     closed: "Closed",
   });
 
+// DEV-001 release 6 staging fixes (F19): the room's state as the details
+// show it. Once the window has closed or the consultation has ended, the room
+// takes no one in, so a room still recorded as being prepared or open (its
+// close is recorded after the provider confirms it) reads Closed, as the
+// page's own note says; closing and closed read as recorded.
+export function roomStateText(
+  state: MediaRoomState,
+  phase: ConsultationPhase,
+): string {
+  const over =
+    phase === "closed_live" ||
+    phase === "closed_unstarted" ||
+    phase === "ended";
+  return over && (state === "pending" || state === "open")
+    ? MEDIA_STATE_LABELS.closed
+    : MEDIA_STATE_LABELS[state];
+}
+
 export const PATH_LABELS: Readonly<Record<"instant" | "scheduled", string>> =
   Object.freeze({
     instant: "As soon as possible",
@@ -79,8 +98,17 @@ export const PATH_LABELS: Readonly<Record<"instant" | "scheduled", string>> =
 
 export const COMPLETION_LABELS: Readonly<Record<string, string>> =
   Object.freeze({
-    normal: "Completed by the attorney",
+    // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 17).
+    normal: "Completed on time",
   });
+
+// The completion screen's "Time remaining" of an early end (display only):
+// whole minutes, or less than a minute.
+export const TIME_REMAINING_TERM = "Time remaining";
+export function remainingText(milliseconds: number): string {
+  const minutes = Math.floor(milliseconds / 60_000);
+  return minutes < 1 ? "Less than a minute" : durationText(minutes);
+}
 
 // DEV-001 release 6 pass 18e: the times on these pages are shown in the
 // viewer's own time zone (LocalTime), so the note no longer says UTC.
@@ -167,10 +195,13 @@ export const END_CONFIRM_BODY =
 export const END_KEEP_LABEL = "Keep going";
 export const END_CONFIRM_LABEL = "End consultation";
 export const END_EARLY_CONFIRM_LABEL = "End early by agreement";
-// The design's interim reschedule notice (G3 BA-6; DM OQ20): not built.
+// The design's record action (CLI:812).
 export const RESCHEDULE_OR_CANCEL = "Reschedule or cancel";
+// DEV-001 release 6 staging fixes (P3, R10: supersedes CORRECTIONS-SPEC item
+// 18's gate text and its placeholder): the fail-closed line while the
+// rescheduling minimum is not configured; the rescheduling itself is built
+// (time-change-labels.ts).
 export const RESCHEDULE_GATE = "Rescheduling isn’t available yet.";
-export const RESCHEDULE_PLACEHOLDER = "[Rescheduling rules — pending decision]";
 
 export const JOIN_LABEL = "Join the consultation room";
 export const REJOIN_LABEL = "Rejoin the consultation room";
@@ -242,15 +273,36 @@ export const JOIN_OUTCOME_MESSAGES: Readonly<Record<JoinOutcome, Message>> =
       title: "Consultation not found",
       body: "This consultation could not be found.",
     },
+    // DEV-001 release 6 staging fixes (P2): the cutoff title (spec 4.3).
+    join_closed: {
+      tone: "warning",
+      title: "The time to join has passed.",
+      body: "Had a technical problem? Tell us what happened.",
+    },
   });
 
-export function joinMessage(state: JoinActionState): Message | null {
+// DEV-001 release 6 staging fixes (final retest): the attorney's own words
+// while the room waits for the start (the waiting stage's "You're ready.
+// Waiting for the client." and "Please stay on this page."); the client's
+// "opens once the attorney starts" is never shown to the attorney.
+export const ATTORNEY_JOIN_WAITING: Message = Object.freeze({
+  tone: "information",
+  title: "You’re ready. Waiting for the client.",
+  body: "The consultation room opens as soon as your consultation starts. Please stay on this page.",
+});
+
+export function joinMessage(
+  state: JoinActionState,
+  role: "client" | "attorney" = "client",
+): Message | null {
   switch (state.status) {
     case "idle":
     case "granted":
       return null;
     case "outcome":
-      return JOIN_OUTCOME_MESSAGES[state.outcome];
+      return role === "attorney" && state.outcome === "waiting"
+        ? ATTORNEY_JOIN_WAITING
+        : JOIN_OUTCOME_MESSAGES[state.outcome];
     case "unconfirmed":
       return {
         tone: "error",
@@ -308,6 +360,13 @@ export const COMMAND_OUTCOME_MESSAGES: Readonly<
     title: "Not started",
     body: "This consultation has not started, so it cannot be ended. Nothing was changed.",
   },
+  // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 14): the server's
+  // answer when End reaches it before the scheduled end.
+  early: {
+    tone: "information",
+    title: "Before the scheduled end",
+    body: "The scheduled time hasn’t ended yet, so ending now is an early end: use End early by agreement. Nothing was changed.",
+  },
   configuration_unavailable: {
     tone: "error",
     title: "Not available right now",
@@ -321,7 +380,7 @@ export const COMMAND_OUTCOME_MESSAGES: Readonly<
   window_passed: {
     tone: "warning",
     title: "The time has passed",
-    body: "The time for this consultation has passed, so it cannot be started. Nothing was changed.",
+    body: "The time for this consultation has passed, or starting it now would run into your next booking, so it cannot be started. Nothing was changed.",
   },
   attorney_in_consultation: {
     tone: "warning",

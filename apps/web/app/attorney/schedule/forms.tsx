@@ -17,7 +17,7 @@
 //   which every form below sends; choosing another zone once hours exist
 //   moves them there (the same local times), after a confirmation;
 // - weekly hours: one row per weekday with a switch, time chips and "+";
-//   a chip opens the inline editor (30-minute time choices, "Copy to
+//   a chip opens the inline editor (15-minute time choices, "Copy to
 //   Mon–Fri", "Remove"); the switch turned off ends that weekday's hours
 //   after a confirmation;
 // - the date editor of the selected date: "Clients can request", the
@@ -25,7 +25,7 @@
 //   (Set hours, Add extra hours, Add time off with All day and "through"),
 //   "After this change", and the date's own removals;
 // - Talk Now's on/off button in plain words.
-// Every time choice is a 30-minute step; every value is checked again by the
+// Every time choice is a 15-minute step; every value is checked again by the
 // server, and the database decides every change.
 
 import {
@@ -37,14 +37,19 @@ import {
   useMemo,
   useRef,
   useState,
+  useTransition,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
 
 import {
   INITIAL_SCHEDULE_STATE,
+  type ImpactsState,
+  type PublishOperation,
   type ScheduleActionState,
   type ScheduleOutcome,
+  type SettingChoice,
+  type WeeklySpans,
 } from "../../../src/application/attorney-schedule.ts";
 import { zoneShortName } from "../../../src/application/zone-clock.ts";
 import {
@@ -59,8 +64,13 @@ import { Alert, FormSubmit } from "../../../src/presentation/design-system.tsx";
 import { keepEntries } from "../../../src/presentation/form-entries.ts";
 import {
   clockLabelOf,
+  DRAFT_CHANGE_LABELS,
+  impactLineText,
   minutesOf,
   OUTCOME_MESSAGES,
+  PUBLISH_DIALOG_TITLE,
+  PUBLISH_NEVER_MOVED,
+  unpublishedBadgeText,
   rangeLabelOf,
   TIME_STEPS,
   timeValueOf,
@@ -69,13 +79,18 @@ import {
 import {
   addAvailabilityRule,
   addTimeOff,
+  confirmOwnResponseHours,
   copyToWeekdays,
   deleteBlackout,
   endAvailabilityRule,
   moveToZone,
+  previewChanges,
+  publishChanges,
   replaceWeeklyRule,
+  saveBookingSettings,
   setHoursOnDate,
   setInstantMode,
+  setPreferredZone,
   turnOffWeekday,
 } from "./actions.ts";
 
@@ -86,6 +101,82 @@ type Action = (
 
 function useForm(action: Action) {
   return useActionState(action, INITIAL_SCHEDULE_STATE);
+}
+
+// ---------------------------------------------------------------------------
+// DEV-001 release 6 staging fixes (P4, F12): the draft. Every change in the
+// editor (weekly hours, hours added to a weekday, a weekday turned off,
+// "Copy to Mon–Fri", a date's hours, extra hours on a date, time off, a
+// single removal, moving the hours to a time zone) is computed by the server
+// and kept here, unsent, until "Publish changes" sends them as one set.
+// ---------------------------------------------------------------------------
+
+type DraftEntry = {
+  readonly label: string;
+  readonly operations: readonly PublishOperation[];
+};
+
+type DraftContextValue = {
+  readonly entries: readonly DraftEntry[];
+  readonly add: (state: ScheduleActionState) => void;
+  readonly clear: () => void;
+};
+
+const DraftContext = createContext<DraftContextValue>({
+  entries: [],
+  add: () => undefined,
+  clear: () => undefined,
+});
+
+export function DraftProvider({ children }: { readonly children: ReactNode }) {
+  const [entries, setEntries] = useState<readonly DraftEntry[]>([]);
+  const value = useMemo(
+    () => ({
+      entries,
+      add: (state: ScheduleActionState) => {
+        if (state.status !== "draft" || state.operations.length === 0) {
+          return;
+        }
+        setEntries((current) => [
+          ...current,
+          {
+            label: DRAFT_CHANGE_LABELS[state.outcome] ?? "Change availability",
+            operations: state.operations,
+          },
+        ]);
+      },
+      clear: () => setEntries([]),
+    }),
+    [entries],
+  );
+  return (
+    <DraftContext.Provider value={value}>{children}</DraftContext.Provider>
+  );
+}
+
+// A composed change's form: its draft is added once to the page's draft.
+function useDraftForm(action: Action) {
+  const form = useForm(action);
+  const { add } = useContext(DraftContext);
+  const added = useRef<ScheduleActionState>(form[0]);
+  useEffect(() => {
+    if (form[0] !== added.current && form[0].status === "draft") {
+      added.current = form[0];
+      add(form[0]);
+    }
+  }, [form, add]);
+  return form;
+}
+
+// The draft's operations in order (the calendar shows them laid over the
+// schedule).
+export function useDraftOperations(): readonly PublishOperation[] {
+  const { entries } = useContext(DraftContext);
+  return useMemo(() => entries.flatMap((entry) => entry.operations), [entries]);
+}
+
+function DraftField() {
+  return <input type="hidden" name="draft" value="on" />;
 }
 
 // The outcomes that mean the change the form asked for is now true.
@@ -101,10 +192,16 @@ const DONE: ReadonlySet<ScheduleOutcome> = new Set([
   "date_hours_set",
   "time_off_added",
   "zone_changed",
+  // DEV-001 release 6 staging fixes (F6): "Recorded".
+  "zone_preference_saved",
+  "zone_preference_unchanged",
 ]);
 
 function isDone(state: ScheduleActionState): boolean {
-  return state.status === "outcome" && DONE.has(state.outcome);
+  return (
+    (state.status === "outcome" && DONE.has(state.outcome)) ||
+    state.status === "draft"
+  );
 }
 
 function Outcome({ state }: { readonly state: ScheduleActionState }) {
@@ -153,6 +250,17 @@ function Outcome({ state }: { readonly state: ScheduleActionState }) {
           This could not be completed right now. Please try again later.
         </Alert>
       );
+    case "draft":
+      return (
+        <Alert
+          tone="information"
+          title="Added to your unpublished changes"
+          role="status"
+        >
+          Publish your changes when you’re ready. Nothing changes for clients
+          until then.
+        </Alert>
+      );
     case "step-up-required":
       return (
         <Alert tone="warning" title="Confirm your sign-in" role="alert">
@@ -171,6 +279,13 @@ function Outcome({ state }: { readonly state: ScheduleActionState }) {
 function Notice({ state }: { readonly state: ScheduleActionState }) {
   if (state.status === "idle") {
     return null;
+  }
+  if (state.status === "draft") {
+    return (
+      <span className="xs aw-saved" role="status">
+        Added to your unpublished changes
+      </span>
+    );
   }
   if (isDone(state) && state.status === "outcome") {
     return (
@@ -194,6 +309,9 @@ type ZoneContextValue = {
   readonly zone: string;
   // The zone the attorney's hours are kept in, or null without hours.
   readonly kept: string | null;
+  // DEV-001 release 6 staging fixes (F6): the attorney's preferred time
+  // zone, or null when none is recorded.
+  readonly preferred: string | null;
   readonly zones: readonly string[];
   readonly choose: (zone: string) => void;
 };
@@ -201,6 +319,7 @@ type ZoneContextValue = {
 const ZoneContext = createContext<ZoneContextValue>({
   zone: "UTC",
   kept: null,
+  preferred: null,
   zones: ["UTC"],
   choose: () => undefined,
 });
@@ -210,20 +329,23 @@ export function useZone(): ZoneContextValue {
 }
 
 // The page's one time zone: the zone the attorney's hours are kept in, or,
-// before the attorney has hours, the browser's own zone when it is one the
-// server accepts (display only; the server checks the submitted zone).
+// before the attorney has hours, the attorney's preferred time zone, else the
+// browser's own zone when it is one the server accepts (display only; the
+// server checks the submitted zone).
 export function ZoneProvider({
   kept,
+  preferred = null,
   zones,
   children,
 }: {
   readonly kept: string | null;
+  readonly preferred?: string | null;
   readonly zones: readonly string[];
   readonly children: ReactNode;
 }) {
   const [chosen, setChosen] = useState<string | null>(null);
   useEffect(() => {
-    if (kept !== null) {
+    if (kept !== null || preferred !== null) {
       setChosen(null);
       return;
     }
@@ -235,17 +357,23 @@ export function ZoneProvider({
     } catch {
       // UTC stays.
     }
-  }, [kept, zones]);
+  }, [kept, preferred, zones]);
   const value = useMemo(
     () => ({
-      zone: kept ?? chosen ?? "UTC",
+      zone: kept ?? chosen ?? preferred ?? "UTC",
       kept,
+      preferred,
       zones,
       choose: (zone: string) => setChosen(zone),
     }),
-    [kept, chosen, zones],
+    [kept, preferred, chosen, zones],
   );
-  return <ZoneContext.Provider value={value}>{children}</ZoneContext.Provider>;
+  // DEV-001 release 6 staging fixes (P4, F12): the page's one draft.
+  return (
+    <ZoneContext.Provider value={value}>
+      <DraftProvider>{children}</DraftProvider>
+    </ZoneContext.Provider>
+  );
 }
 
 function offsetOf(zone: string, at: number): string {
@@ -276,14 +404,21 @@ const SHOWN_CHOICES = 40;
 // York · GMT-5"). Before the attorney has hours a choice only changes the
 // zone the forms send; once hours exist, a different zone is confirmed and
 // then moves every hour still ahead to it (the same local times).
+// DEV-001 release 6 staging fixes (F6): a choice is recorded as the
+// attorney's preferred time zone (Rosuno shows their times in it) and moves
+// nothing by itself; when the hours are kept in another zone the page says
+// so and offers to move them (the same move, after the same confirmation).
 export function ZonePicker() {
-  const { zone, kept, zones, choose } = useZone();
+  const { zone, kept, preferred, zones, choose } = useZone();
+  const [savedState, saveAction] = useForm(setPreferredZone);
+  const [, startSaving] = useTransition();
+  const shown = preferred ?? zone;
   const id = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [moving, setMoving] = useState<string | null>(null);
-  const [state, formAction, pending] = useForm(moveToZone);
+  const [state, formAction, pending] = useDraftForm(moveToZone);
   const input = useRef<HTMLInputElement>(null);
   const [now] = useState(() => Date.now());
   const choices = useMemo<readonly ZoneChoice[]>(
@@ -314,6 +449,11 @@ export function ZonePicker() {
   const pick = (name: string) => {
     setOpen(false);
     setQuery("");
+    if (name !== preferred) {
+      const form = new FormData();
+      form.set("timezone", name);
+      startSaving(() => saveAction(form));
+    }
     if (kept !== null && name !== kept) {
       setMoving(name);
     } else {
@@ -321,6 +461,8 @@ export function ZonePicker() {
       choose(name);
     }
   };
+  // The hours are kept in another zone than the preferred one.
+  const apart = kept !== null && preferred !== null && preferred !== kept;
   const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "ArrowDown") {
       event.preventDefault();
@@ -358,7 +500,7 @@ export function ZonePicker() {
           }}
         >
           <span id={`${id}-value`} suppressHydrationWarning>
-            {zoneLabelOf(zone, now)}
+            {zoneLabelOf(shown, now)}
           </span>
           <svg
             width="12"
@@ -405,7 +547,7 @@ export function ZonePicker() {
                   key={choice.zone}
                   id={`${id}-o${index}`}
                   role="option"
-                  aria-selected={choice.zone === zone}
+                  aria-selected={choice.zone === shown}
                   className={
                     index === active ? "aw-zone-opt on" : "aw-zone-opt"
                   }
@@ -420,6 +562,18 @@ export function ZonePicker() {
           </ul>
         </div>
       ) : null}
+      {apart && moving === null ? (
+        <p className="xs muted" role="note">
+          {`Your hours are kept in ${zoneLabelOf(kept as string, now)}, not your time zone. `}
+          <button
+            type="button"
+            className="btn btn-quiet btn-sm"
+            onClick={() => setMoving(preferred)}
+          >
+            {`Move my hours to ${zoneLabelOf(preferred as string, now)}`}
+          </button>
+        </p>
+      ) : null}
       {moving === null ? null : (
         <form
           className="aw-zone-move"
@@ -427,8 +581,9 @@ export function ZonePicker() {
           aria-label="Move your hours to another time zone"
         >
           <input type="hidden" name="timezone" value={moving} />
+          <DraftField />
           <p className="sm">
-            {`Move your hours to ${zoneLabelOf(moving, now)}? They keep their times: 9 AM stays 9 AM in the new time zone. Time off and bookings don’t move.`}
+            {`Your hours are kept in ${kept === null ? "another time zone" : zoneLabelOf(kept, now)} and don’t move on their own. Move them to ${zoneLabelOf(moving, now)}? They keep their times: 9 AM stays 9 AM in the new time zone. Time off and bookings don’t move.`}
           </p>
           <div className="row aw-zone-acts">
             <button
@@ -444,6 +599,7 @@ export function ZonePicker() {
           </div>
         </form>
       )}
+      <Notice state={savedState} />
       <Notice state={state} />
     </div>
   );
@@ -717,9 +873,9 @@ function ChipEditor({
   const { zone } = useZone();
   const label = WEEKDAY_LABELS[row.weekday];
   const range = useRange(chip.from, chip.until);
-  const [saved, save, saving] = useForm(replaceWeeklyRule);
-  const [copied, copy, copying] = useForm(copyToWeekdays);
-  const [removed, remove, removing] = useForm(endAvailabilityRule);
+  const [saved, save, saving] = useDraftForm(replaceWeeklyRule);
+  const [copied, copy, copying] = useDraftForm(copyToWeekdays);
+  const [removed, remove, removing] = useDraftForm(endAvailabilityRule);
   useSettled(saved, onSettled);
   useSettled(copied, onSettled);
   useSettled(removed, onSettled);
@@ -738,6 +894,7 @@ function ChipEditor({
         <input type="hidden" name="rule" value={chip.id} />
         <input type="hidden" name="weekday" value={String(row.weekday)} />
         <input type="hidden" name="timezone" value={zone} />
+        <DraftField />
         <TimeSelect
           name="start_time"
           label="Start time"
@@ -759,12 +916,14 @@ function ChipEditor({
       <form action={copy}>
         <input type="hidden" name="weekday" value={String(row.weekday)} />
         <input type="hidden" name="timezone" value={zone} />
+        <DraftField />
         <FormSubmit className="link xs" disabled={busy}>
           {copying ? "Copying…" : "Copy to Mon–Fri"}
         </FormSubmit>
       </form>
       <form action={remove}>
         <input type="hidden" name="rule" value={chip.id} />
+        <DraftField />
         <FormSubmit className="link xs w-danger" disabled={busy}>
           {removing ? "Removing…" : "Remove"}
         </FormSubmit>
@@ -795,7 +954,7 @@ function AddHours({
     from,
     last === undefined ? 1020 : Math.min(from + 120, 1440),
   );
-  const [state, formAction, pending] = useForm(addAvailabilityRule);
+  const [state, formAction, pending] = useDraftForm(addAvailabilityRule);
   useSettled(state, onSettled);
   return (
     <form
@@ -809,6 +968,7 @@ function AddHours({
       <input type="hidden" name="timezone" value={zone} />
       <input type="hidden" name="effective_from" value="" />
       <input type="hidden" name="effective_until" value="" />
+      <DraftField />
       <TimeSelect
         name="start_time"
         label="Start time"
@@ -844,7 +1004,7 @@ function TurnOff({
   readonly onCancel: () => void;
 }) {
   const label = WEEKDAY_LABELS[row.weekday];
-  const [state, formAction, pending] = useForm(turnOffWeekday);
+  const [state, formAction, pending] = useDraftForm(turnOffWeekday);
   useSettled(state, onSettled);
   return (
     <form
@@ -853,6 +1013,7 @@ function TurnOff({
       aria-label={`Turn off ${label}s`}
     >
       <input type="hidden" name="weekday" value={String(row.weekday)} />
+      <DraftField />
       <span className="sm grow">
         {`Turn off ${label}s? Clients can’t request ${label}s any more. Bookings already made stay.`}
       </span>
@@ -916,9 +1077,9 @@ export function DateEditor({
   const first = plan.open[0]?.[0] ?? 540;
   const lastEnd = plan.open[plan.open.length - 1]?.[1] ?? 1020;
   const range = useRange(first, lastEnd > first ? lastEnd : first + 480);
-  const [setState, setAction, setting] = useForm(setHoursOnDate);
-  const [extraState, extraAction, adding] = useForm(addAvailabilityRule);
-  const [offState, offAction, offing] = useForm(addTimeOff);
+  const [setState, setAction, setting] = useDraftForm(setHoursOnDate);
+  const [extraState, extraAction, adding] = useDraftForm(addAvailabilityRule);
+  const [offState, offAction, offing] = useDraftForm(addTimeOff);
   const from = minutesOf(range.start) ?? 0;
   const until = minutesOf(range.end) ?? 0;
   const after = afterTaskOf(plan, task, from, until, task === "off" && allDay);
@@ -972,6 +1133,7 @@ export function DateEditor({
         <p className="xs muted">{hint}</p>
         <input type="hidden" name="date" value={date} />
         <input type="hidden" name="timezone" value={zone} />
+        <DraftField />
         {task === "extra" ? (
           <input type="hidden" name="kind" value="one_time" />
         ) : null}
@@ -1076,7 +1238,7 @@ function DateRemovals({
 }
 
 // ---------------------------------------------------------------------------
-// Single removals (the existing actions)
+// Single removals (draft changes: the existing actions compute them)
 // ---------------------------------------------------------------------------
 
 export function EndRuleForm({
@@ -1086,10 +1248,11 @@ export function EndRuleForm({
   readonly ruleId: string;
   readonly label?: string;
 }) {
-  const [state, formAction, pending] = useForm(endAvailabilityRule);
+  const [state, formAction, pending] = useDraftForm(endAvailabilityRule);
   return (
     <form action={formAction} className="aw-rmform">
       <input type="hidden" name="rule" value={ruleId} />
+      <DraftField />
       <FormSubmit className="link xs w-danger" disabled={pending}>
         {pending ? "Removing…" : label}
       </FormSubmit>
@@ -1105,10 +1268,11 @@ export function RemoveBlackoutForm({
   readonly blackoutId: string;
   readonly label?: string;
 }) {
-  const [state, formAction, pending] = useForm(deleteBlackout);
+  const [state, formAction, pending] = useDraftForm(deleteBlackout);
   return (
     <form action={formAction} className="aw-rmform">
       <input type="hidden" name="blackout" value={blackoutId} />
+      <DraftField />
       <FormSubmit className="link xs w-danger" disabled={pending}>
         {pending ? "Removing…" : label}
       </FormSubmit>
@@ -1143,5 +1307,402 @@ export function InstantForm({
   );
 }
 
+// ---------------------------------------------------------------------------
+// DEV-001 release 6 staging fixes (P4; Attorney.dc.html Response hours): the
+// attorney's own response hours and booking settings
+// ---------------------------------------------------------------------------
+
+const RESPONSE_DAYS: readonly (readonly [string, string])[] = Object.freeze([
+  ["mon", "Monday"],
+  ["tue", "Tuesday"],
+  ["wed", "Wednesday"],
+  ["thu", "Thursday"],
+  ["fri", "Friday"],
+  ["sat", "Saturday"],
+  ["sun", "Sunday"],
+]);
+
+type EditableSpans = Record<string, (readonly [string, string])[]>;
+
+function copySpans(spans: WeeklySpans | null): EditableSpans {
+  const out: EditableSpans = {};
+  for (const [day] of RESPONSE_DAYS) {
+    out[day] = [...(spans?.[day] ?? [])];
+  }
+  return out;
+}
+
+function nextSpan(spans: readonly (readonly [string, string])[]) {
+  const last = spans[spans.length - 1]?.[1] ?? "08:00";
+  const start = last >= "23:00" ? "23:00" : last;
+  const at = TIME_STEPS.indexOf(start);
+  const end = TIME_STEPS[Math.min(at + 4, TIME_STEPS.length - 1)] ?? "24:00";
+  return [start, end] as const;
+}
+
+export function ResponseHoursForm({
+  initial,
+  confirmed,
+}: {
+  // The attorney's confirmed hours, else the suggestion (prefilled).
+  readonly initial: WeeklySpans | null;
+  readonly confirmed: boolean;
+}) {
+  const [state, formAction, pending] = useForm(confirmOwnResponseHours);
+  const [spans, setSpans] = useState<EditableSpans>(() => copySpans(initial));
+  const setDay = (day: string, next: (readonly [string, string])[]) =>
+    setSpans((current) => ({ ...current, [day]: next }));
+  const value: Record<string, (readonly [string, string])[]> = {};
+  for (const [day] of RESPONSE_DAYS) {
+    if ((spans[day] ?? []).length > 0) {
+      value[day] = spans[day];
+    }
+  }
+  return (
+    <form action={formAction} className="aw-rsp-form">
+      <input
+        type="hidden"
+        name="response_hours"
+        value={JSON.stringify(value)}
+      />
+      <div className="aw-rsp-days">
+        {RESPONSE_DAYS.map(([day, label]) => {
+          const list = spans[day] ?? [];
+          return (
+            <div className="aw-rsp-day row" key={day}>
+              <span className="sm b aw-rsp-dname">{label}</span>
+              {list.length === 0 ? (
+                <span className="xs muted">Unavailable</span>
+              ) : null}
+              {list.map((span, index) => (
+                <span className="aw-rsp-span row" key={`${day}-${index}`}>
+                  <TimeSelect
+                    name={`${day}-${index}-start`}
+                    label={`${label} span ${index + 1} start`}
+                    value={span[0]}
+                    onChange={(start) =>
+                      setDay(
+                        day,
+                        list.map((entry, i) =>
+                          i === index ? ([start, entry[1]] as const) : entry,
+                        ),
+                      )
+                    }
+                  />
+                  <span className="xs muted">to</span>
+                  <TimeSelect
+                    name={`${day}-${index}-end`}
+                    label={`${label} span ${index + 1} end`}
+                    value={span[1]}
+                    ends
+                    onChange={(end) =>
+                      setDay(
+                        day,
+                        list.map((entry, i) =>
+                          i === index ? ([entry[0], end] as const) : entry,
+                        ),
+                      )
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="link xs w-danger"
+                    aria-label={`Remove ${label} span ${index + 1}`}
+                    onClick={() =>
+                      setDay(
+                        day,
+                        list.filter((_, i) => i !== index),
+                      )
+                    }
+                  >
+                    Remove
+                  </button>
+                </span>
+              ))}
+              {list.length < 4 ? (
+                <button
+                  type="button"
+                  className="link xs"
+                  onClick={() => setDay(day, [...list, nextSpan(list)])}
+                >
+                  {list.length === 0 ? "Add hours" : "Add more"}
+                </button>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+      <p className="xs muted">
+        With no response hours, you won&rsquo;t receive scheduled requests. Talk
+        Now isn&rsquo;t affected.
+      </p>
+      <Outcome state={state} />
+      <FormSubmit className="btn btn-ink btn-sm" disabled={pending}>
+        {pending
+          ? "Saving…"
+          : confirmed
+            ? "Save response hours"
+            : "Confirm response hours"}
+      </FormSubmit>
+    </form>
+  );
+}
+
+function durationLabel(seconds: number): string {
+  if (seconds === 0) {
+    return "None";
+  }
+  if (seconds % 86400 === 0) {
+    const days = seconds / 86400;
+    return `${days} ${days === 1 ? "day" : "days"}`;
+  }
+  if (seconds % 3600 === 0) {
+    const hours = seconds / 3600;
+    return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+  }
+  const minutes = Math.round(seconds / 60);
+  return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+}
+
+export function settingValueText(choice: SettingChoice): string {
+  const values = choice.policyValues.filter(
+    (value): value is number => value !== null,
+  );
+  if (values.length === 0) {
+    return "None";
+  }
+  return values.map(durationLabel).join(" or ");
+}
+
+const SETTING_ROWS: readonly {
+  readonly kind: "preparation" | "recovery" | "notice";
+  readonly title: string;
+  readonly note: string | null;
+}[] = Object.freeze([
+  {
+    kind: "preparation",
+    title: "Preparation before each consultation",
+    note: "Clients can’t book into this time.",
+  },
+  {
+    kind: "recovery",
+    title: "Recovery after each consultation",
+    note: null,
+  },
+  {
+    kind: "notice",
+    title: "Minimum notice",
+    note: "How close to the start a client can request a time.",
+  },
+]);
+
+export function BookingSettingsForm({
+  choices,
+  horizon,
+}: {
+  readonly choices: Readonly<
+    Record<"preparation" | "recovery" | "notice", SettingChoice>
+  >;
+  readonly horizon: string;
+}) {
+  const [state, formAction, pending] = useForm(saveBookingSettings);
+  const editable = SETTING_ROWS.some(
+    (row) => choices[row.kind].options !== null,
+  );
+  return (
+    <form action={formAction} className="aw-rsp-setform">
+      {SETTING_ROWS.map((row) => {
+        const choice = choices[row.kind];
+        return (
+          <div className="set-row" key={row.kind}>
+            <div>
+              <p className="sm b">{row.title}</p>
+              {row.note === null ? null : (
+                <p className="xs muted">{row.note}</p>
+              )}
+            </div>
+            {choice.options === null ? (
+              <>
+                <input type="hidden" name={row.kind} value="policy" />
+                <span className="sm">{settingValueText(choice)}</span>
+              </>
+            ) : (
+              <select
+                // Keyed on the saved value: React resets an uncontrolled form
+                // to its first defaults after the action, so without a new
+                // key the select showed the old value until a reload.
+                key={`${row.kind}:${choice.current ?? "policy"}`}
+                className="selx"
+                name={row.kind}
+                aria-label={row.title}
+                defaultValue={
+                  choice.current !== null &&
+                  choice.options.includes(choice.current)
+                    ? String(choice.current)
+                    : "policy"
+                }
+              >
+                <option value="policy">{`Rosuno’s setting (${settingValueText(choice)})`}</option>
+                {choice.options.map((value) => (
+                  <option key={value} value={String(value)}>
+                    {durationLabel(value)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        );
+      })}
+      <div className="set-row">
+        <div>
+          <p className="sm b">How far ahead clients can book</p>
+        </div>
+        <span className="sm">{horizon}</span>
+      </div>
+      <Outcome state={state} />
+      {editable ? (
+        <FormSubmit className="btn btn-line btn-sm" disabled={pending}>
+          {pending ? "Saving…" : "Save booking settings"}
+        </FormSubmit>
+      ) : null}
+    </form>
+  );
+}
+
 // Re-exported for the page's lists.
 export type { Span };
+
+// ---------------------------------------------------------------------------
+// DEV-001 release 6 staging fixes (P4, F12; ATT publish dialog): the draft's
+// badge and "Publish changes". The dialog lists the changes and the
+// overlaps the database finds (attorney_availability_impacts), then sends the
+// whole draft once (attorney_publish_availability_set). A refusal names the
+// refused change and keeps the draft; nothing was applied.
+// ---------------------------------------------------------------------------
+
+const IDLE_IMPACTS: ImpactsState = Object.freeze({ status: "idle" });
+
+function whenText(at: string, zone: string): string {
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(new Date(at));
+  } catch {
+    return at;
+  }
+}
+
+export function PublishBar() {
+  const { entries, clear } = useContext(DraftContext);
+  const { zone } = useZone();
+  const [open, setOpen] = useState(false);
+  const [impacts, preview, previewing] = useActionState(
+    previewChanges,
+    IDLE_IMPACTS,
+  );
+  const [published, publish, publishing] = useForm(publishChanges);
+  const [, startPreview] = useTransition();
+  const operations = useMemo(
+    () => JSON.stringify(entries.flatMap((entry) => entry.operations)),
+    [entries],
+  );
+  const done = useRef<ScheduleActionState>(published);
+  useEffect(() => {
+    if (published !== done.current) {
+      done.current = published;
+      if (
+        published.status === "outcome" &&
+        published.outcome === "changes_published"
+      ) {
+        clear();
+        setOpen(false);
+      }
+    }
+  }, [published, clear]);
+  if (entries.length === 0) {
+    return published.status === "idle" ? null : <Notice state={published} />;
+  }
+  const openDialog = () => {
+    setOpen(true);
+    const form = new FormData();
+    form.set("operations", operations);
+    startPreview(() => preview(form));
+  };
+  return (
+    <div className="aw-publish" role="region" aria-label="Unpublished changes">
+      <div className="row">
+        <span className="badge">{unpublishedBadgeText(entries.length)}</span>
+        <span className="grow"></span>
+        <button type="button" className="btn btn-quiet btn-sm" onClick={clear}>
+          Discard
+        </button>
+        <button
+          type="button"
+          className="btn btn-ink btn-sm"
+          onClick={openDialog}
+        >
+          Publish changes
+        </button>
+      </div>
+      {open ? (
+        <div
+          className="aw-publish-dialog"
+          role="dialog"
+          aria-modal="false"
+          aria-labelledby="publish-title"
+        >
+          <h3 className="w-h3" id="publish-title">
+            {PUBLISH_DIALOG_TITLE}
+          </h3>
+          <ul className="sm">
+            {entries.map((entry, index) => (
+              <li key={index}>{entry.label}</li>
+            ))}
+          </ul>
+          {previewing ? (
+            <p className="xs muted">Checking your bookings and requests…</p>
+          ) : impacts.status === "impacts" && impacts.impacts.length > 0 ? (
+            <>
+              <p className="sm b">Overlaps to know about</p>
+              <ul className="sm">
+                {impacts.impacts.map((impact) => (
+                  <li key={`${impact.kind}-${impact.startsAt}`}>
+                    {impactLineText(
+                      impact.kind,
+                      whenText(impact.startsAt, zone),
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : impacts.status !== "idle" && impacts.status !== "impacts" ? (
+            <p className="xs muted">
+              Your bookings and requests couldn’t be checked right now.
+            </p>
+          ) : null}
+          <p className="xs muted">{PUBLISH_NEVER_MOVED}</p>
+          <form action={publish} className="row">
+            <input type="hidden" name="operations" value={operations} />
+            <span className="grow"></span>
+            <button
+              type="button"
+              className="btn btn-quiet btn-sm"
+              onClick={() => setOpen(false)}
+            >
+              Keep editing
+            </button>
+            <FormSubmit className="btn btn-ink btn-sm" disabled={publishing}>
+              {publishing ? "Publishing…" : "Publish changes"}
+            </FormSubmit>
+          </form>
+          {published.status === "idle" ? null : <Outcome state={published} />}
+        </div>
+      ) : null}
+    </div>
+  );
+}

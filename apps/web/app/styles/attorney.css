@@ -2349,6 +2349,10 @@
   background: var(--hold-bg);
   color: #6b4706;
 }
+.W .w-bz.live {
+  background: var(--live-bg);
+  color: var(--live-ink);
+}
 .W .w-now2 .w-disc {
   margin-top: 4px;
   align-self: flex-start;

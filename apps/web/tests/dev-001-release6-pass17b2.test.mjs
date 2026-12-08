@@ -39,7 +39,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 
-import { appLinkNavigation, writeAppLink } from "./app-link-fixture.mjs";
+import {
+  appLinkNavigation,
+  writeAppLink,
+  writeStrokeIcon,
+} from "./app-link-fixture.mjs";
 import {
   bookingChoiceFrom,
   intakeChoiceOf,
@@ -94,6 +98,9 @@ const react = import.meta.resolve("react");
 const jsxRuntime = import.meta.resolve("react/jsx-runtime");
 const appLink = writeAppLink(directory);
 const navigation = appLinkNavigation(directory);
+// DEV-001 release 6 staging fixes (r6fix-2): the line icon, linked as
+// written.
+const strokeIcon = writeStrokeIcon(directory);
 const source = (path) => new URL(path, appRoot).href;
 const localTimeUrl = transpiled(
   "src/presentation/local-time.tsx",
@@ -113,12 +120,23 @@ const portraitUrl = transpiled(
   "attorney-portrait",
   { "react/jsx-runtime": jsxRuntime },
 );
+// DEV-001 release 6 staging fixes (owner direction 2026-12-07): the dual-zone
+// line the card shows the next opening with, linked as written.
+const dualZoneUrl = transpiled("src/presentation/dual-zone.tsx", "dual-zone", {
+  react,
+  "react/jsx-runtime": jsxRuntime,
+  "./local-time.tsx": localTimeUrl,
+});
 const card = await import(
   transpiled("src/presentation/attorney-card.tsx", "attorney-card", {
     "./attorney-card-choice.tsx": choiceUrl,
     "./attorney-portrait.tsx": portraitUrl,
     "./app-link.tsx": appLink,
+    "./consultation-labels.ts": source(
+      "src/presentation/consultation-labels.ts",
+    ),
     "./discovery-labels.ts": source("src/presentation/discovery-labels.ts"),
+    "./dual-zone.tsx": dualZoneUrl,
     "./local-time.tsx": localTimeUrl,
     // DEV-001 release 6 (pass 18g; owner decision #56) re-pin: the focus
     // line's label and note // DEV-001
@@ -143,6 +161,7 @@ const accountUrl = transpiled(
     "./client-navigation-count.tsx": countUrl,
     "./local-time.tsx": localTimeUrl,
     "./request-labels.ts": source("src/presentation/request-labels.ts"),
+    "./stroke-icon.tsx": strokeIcon,
     "react/jsx-runtime": jsxRuntime,
   },
 );

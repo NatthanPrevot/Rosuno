@@ -465,6 +465,11 @@ test("6. the logger depends on nothing, and only server modules write log lines,
     "app/client/complaints/actions.ts",
     "app/client/complaints/page.tsx",
     "app/client/consultations/[consultation]/page.tsx",
+    // DEV-001 release 6 staging fixes (P3): the reschedule page and the
+    // client's time change starts (a view unavailable, with the route and
+    // outcome only).
+    "app/client/consultations/[consultation]/reschedule/page.tsx",
+    "app/client/consultations/[consultation]/reschedule/starts/route.ts",
     "app/client/consultations/actions.ts",
     "app/client/consultations/page.tsx",
     // DEV-001 pass 9: the client's documents page (a view unavailable, with
@@ -517,6 +522,12 @@ test("6. the logger depends on nothing, and only server modules write log lines,
     "src/infrastructure/communications/communication-adapter.ts",
     "src/infrastructure/consultations/completion-adapter.ts",
     "src/infrastructure/consultations/consultation-adapter.ts",
+    // DEV-001 release 6 staging fixes (P2): the consultation timing adapter
+    // (a timing call failed: the operation and its failure class only).
+    "src/infrastructure/consultations/consultation-timing-adapter.ts",
+    // DEV-001 release 6 staging fixes (P3): the time-change adapter (a call
+    // failed: the operation and its failure class only).
+    "src/infrastructure/consultations/time-change-adapter.ts",
     "src/infrastructure/discovery/discovery-adapter.ts",
     "src/infrastructure/identity/authentication-abuse-control.ts",
     "src/infrastructure/identity/authenticator-provider.ts",
@@ -525,6 +536,9 @@ test("6. the logger depends on nothing, and only server modules write log lines,
     "src/infrastructure/notifications/resend-webhook.ts",
     "src/infrastructure/offers/consultation-offer-adapter.ts",
     "src/infrastructure/payments/payment-adapter.ts",
+    // DEV-001 release 6 staging fixes (review L1): the payment job wiring
+    // logs a Checkout Session refused for malformed payment method families.
+    "src/infrastructure/payments/payment-jobs.ts",
     "src/infrastructure/payments/stripe-webhook.ts",
     // MVP-001 S11 PS-A6: the privacy and security actions adapter.
     "src/infrastructure/privacy/privacy-adapter.ts",

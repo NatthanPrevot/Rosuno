@@ -30,6 +30,8 @@ import {
   LIFECYCLE_INTENTS,
   LIFECYCLE_OUTCOMES,
   MAX_STAFF_NOTE,
+  PROFILE_STAGE_SECTIONS,
+  staffSearchOf,
   type AccountState,
   type AdministrationReads,
   type AdministrationSources,
@@ -37,6 +39,7 @@ import {
   type ClientIntent,
   type ComplianceSection,
   type LifecycleIntent,
+  type ProfileStageSection,
 } from "../../application/administration-workspace.ts";
 import type {
   AuditQuery,
@@ -207,6 +210,10 @@ const isInstant = (value: unknown): value is string =>
   typeof value === "string" &&
   INSTANT.test(value) &&
   !Number.isNaN(Date.parse(value));
+// DEV-001 release 6 staging fixes: a search text exactly as the use case
+// normalizes it (trimmed, 1 to 80 characters).
+const isSearch = (value: unknown): value is string =>
+  typeof value === "string" && staffSearchOf(value) === value;
 const isOffset = (value: unknown): value is number =>
   Number.isSafeInteger(value) &&
   (value as number) >= 0 &&
@@ -321,6 +328,23 @@ function callsOf(client: RequestClient, deadlineMs: number) {
             }),
           )
         : refusedRead(),
+    // DEV-001 release 6 staging fixes: the whole list's matches.
+    clientsMatching: (
+      state: AccountState | null,
+      search: string,
+      offset: number,
+    ) =>
+      (state === null || isListed(ACCOUNT_STATES, state)) &&
+      isSearch(search) &&
+      isOffset(offset)
+        ? observedRead("staff_clients_search", deadlineMs, () =>
+            client.rpc("staff_clients_search", {
+              p_account_state: state,
+              p_search: search,
+              p_offset: offset,
+            }),
+          )
+        : refusedRead(),
     client: (clientId: string) =>
       isId(clientId)
         ? observedRead("staff_client", deadlineMs, () =>
@@ -378,6 +402,22 @@ function callsOf(client: RequestClient, deadlineMs: number) {
         ? observedRead("staff_compliance_records", deadlineMs, () =>
             client.rpc("staff_compliance_records", {
               p_section: section,
+              p_offset: offset,
+            }),
+          )
+        : refusedRead(),
+    profileStageMatching: (
+      section: ProfileStageSection,
+      search: string,
+      offset: number,
+    ) =>
+      isListed(PROFILE_STAGE_SECTIONS, section) &&
+      isSearch(search) &&
+      isOffset(offset)
+        ? observedRead("staff_profile_stage_search", deadlineMs, () =>
+            client.rpc("staff_profile_stage_search", {
+              p_section: section,
+              p_search: search,
               p_offset: offset,
             }),
           )
@@ -443,10 +483,12 @@ export function createAdministrationReads(
   return portSource(
     (calls): AdministrationReads => ({
       clients: calls.clients,
+      clientsMatching: calls.clientsMatching,
       client: calls.client,
       attorneyProfile: calls.attorneyProfile,
       complianceSummary: calls.complianceSummary,
       complianceRecords: calls.complianceRecords,
+      profileStageMatching: calls.profileStageMatching,
       policyChanges: calls.policyChanges,
       jurisdictionNames: calls.jurisdictionNames,
       environmentIdentity: calls.environmentIdentity,
@@ -484,9 +526,12 @@ export function providerStatuses(
   // The signing settings are checked by the webhook routes' own readers; only
   // whether one answers is kept here.
   return Object.freeze({
+    // DEV-001 release 6 staging fixes (review L1): malformed payment
+    // method families (new Checkout Sessions refused) read as not
+    // configured here.
     payments: status(
-      readStripeApiConfiguration(environment) !== null &&
-        readStripeWebhookSecret(environment) !== null,
+      (readStripeApiConfiguration(environment)?.paymentMethodTypes ?? null) !==
+        null && readStripeWebhookSecret(environment) !== null,
     ),
     media: status(
       readProviderConfiguration(

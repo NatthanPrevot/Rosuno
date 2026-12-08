@@ -384,6 +384,27 @@ const refusedWrite = () => Promise.resolve<CommandAnswer>(REJECTED);
 
 // Every call of this module, bound to one request client. Each database
 // function is named exactly once, here.
+// The one call of consultation_end_early, made literally here and nowhere
+// else: its one-argument form (the legacy model, reason null), or (DEV-001
+// release 6 staging fixes, phase P2, 20261222040000) the reference model's
+// reasoned overload, which the consultation timing adapter sends through
+// this function. Both answer one (outcome, problem, ended_at) row.
+export function endEarlyCall(
+  client: RequestClient,
+  consultationId: string,
+  reason: { readonly code: string | null; readonly note: string | null } | null,
+): PromiseLike<unknown> {
+  const args =
+    reason === null
+      ? { p_consultation_id: consultationId }
+      : {
+          p_consultation_id: consultationId,
+          p_reason_code: reason.code,
+          p_reason_note: reason.note,
+        };
+  return client.rpc("consultation_end_early", args);
+}
+
 function callsOf(client: RequestClient, deadlineMs: number) {
   return Object.freeze({
     environmentIdentity: () =>
@@ -415,10 +436,7 @@ function callsOf(client: RequestClient, deadlineMs: number) {
         ? observedWrite(
             "consultation_end_early",
             deadlineMs,
-            () =>
-              client.rpc("consultation_end_early", {
-                p_consultation_id: consultationId,
-              }),
+            () => endEarlyCall(client, consultationId, null),
             endEarlyAnswerOf,
           )
         : refusedWrite(),

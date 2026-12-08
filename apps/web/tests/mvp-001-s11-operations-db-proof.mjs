@@ -85,6 +85,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSql } from "./booking-matter-fixture.mjs";
 
 // MVP-001 S11 pass 2B (correction D14): the application's own strict readers
 // of the notification center and the delivery job context, run on rows the
@@ -959,6 +960,25 @@ const AT_ACCEPTANCE = "at_attorney_acceptance";
 
 let licenceNumber = 0;
 
+// DEV-001 release 6 staging fixes (P4, fixture robustness): the synthetic
+// attorneys' availability zone, a whole-hour offset from UTC chosen when the
+// proof starts so that local midnight, where one day's availability window
+// ends and the next begins, falls about twelve hours from now. A Talk Now
+// Request (now to now plus its length) or a slot starting near now is then
+// inside one window whatever the hour the proof runs (with 'UTC' such
+// fixtures crossed midnight shortly before 24:00 UTC and were refused as
+// outside_availability), and slots on UTC whole and half hours never
+// straddle a window's end. Every assertion is unchanged.
+// (Etc/GMT names invert the sign: Etc/GMT-5 is five hours ahead of UTC.)
+const AVAILABILITY_ZONE = (() => {
+  const offset = 12 - new Date().getUTCHours();
+  return offset === 0
+    ? "UTC"
+    : offset > 0
+      ? `Etc/GMT-${offset}`
+      : `Etc/GMT+${-offset}`;
+})();
+
 function attorney({ name, jurisdictions = [] }) {
   const account = newAccount();
   const profile = uid();
@@ -979,7 +999,7 @@ function attorney({ name, jurisdictions = [] }) {
   for (let weekday = 1; weekday <= 7; weekday += 1) {
     sql(
       `insert into public.availability_rules (attorney_id, rule_kind, timezone_name, weekday, local_start_time, local_end_time, effective_from, active)
-       values ('${profile}', 'recurring', 'UTC', ${weekday}, '00:00', '24:00', current_date - 7, true);`,
+       values ('${profile}', 'recurring', ${lit(AVAILABILITY_ZONE)}, ${weekday}, '00:00', '24:00', current_date - 7, true);`,
     );
   }
   const session = uid();
@@ -1016,6 +1036,7 @@ function ownerReferral({ client, lawyer, jurisdiction, requestPath }) {
   sql(
     `begin;
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${client.intake}', '${lawyer.profile}', '${jurisdiction}', ${ordinal}, 'client_selected');
+     ${bookingMatterSql(client.intake, lawyer.profile, jurisdiction)}
      insert into public.eligibility_evaluations (id, attorney_id, jurisdiction_id, context_type, context_id, evaluated_at, policy_references, result, factor_results, evidence_references, as_of) values ('${evaluation}', '${lawyer.profile}', '${jurisdiction}', 'jurisdiction', null, now(), '[]'::jsonb, 'eligible', '[]'::jsonb, '{}'::jsonb, now());
      insert into public.referral_eligible_pool_entries (referral_id, attorney_id, eligibility_evaluation_id, eligible_as_of) values ('${referral}', '${lawyer.profile}', '${evaluation}', now());
      insert into public.referral_presentations (referral_id, attorney_id, display_position, client_filter_context, narrowing_actor, shown_at) values ('${referral}', '${lawyer.profile}', 1, null, 'platform', now());
@@ -1047,9 +1068,23 @@ const rowsAsClient = (client, statement) =>
 // owner-fixture Referral.
 function newRequest({ jurisdiction, requestPath = "instant", lawyer }) {
   const client = newClient();
+  // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21: an attorney
+  // holds one Talk Now at a time, an unpaid one included): a Talk Now names a
+  // new synthetic attorney licensed in its jurisdiction unless one is given.
+  if (lawyer === undefined && requestPath === "instant") {
+    world.talkNowLawyers = (world.talkNowLawyers ?? 0) + 1;
+  }
+  const who =
+    lawyer ??
+    (requestPath === "instant"
+      ? attorney({
+          name: `Talk Now Synthetic ${world.talkNowLawyers}`,
+          jurisdictions: [jurisdiction],
+        })
+      : world.ann);
   const referral = ownerReferral({
     client,
-    lawyer: lawyer ?? world.ann,
+    lawyer: who,
     jurisdiction,
     requestPath,
   });
@@ -1060,7 +1095,15 @@ function newRequest({ jurisdiction, requestPath = "instant", lawyer }) {
   );
   const [outcome, request, problem] = line.split("|");
   assert.equal(outcome, "created", `request_create: ${line}`);
-  return { client, referral, request, problem, jurisdiction, requestPath };
+  return {
+    client,
+    referral,
+    request,
+    problem,
+    jurisdiction,
+    requestPath,
+    lawyer: who,
+  };
 }
 
 function authorize(client, request) {
@@ -1852,6 +1895,7 @@ function prodReadyConsultation(jurisdiction, state = "ready") {
      insert into public.intakes (id, client_id, state) values ('${ids.intake}', '${ids.clientProfile}', 'submitted');
      insert into public.policy_versions (id, policy_type_code, jurisdiction_id, version_label, parameters, status, effective_from, development_only) values ('${ids.referralPolicy}', 'referral', '${jurisdiction.id}', 'synthetic-planted-referral-${ids.referralPolicy.slice(0, 8)}', '{}'::jsonb, 'draft', now() - interval '1 day', false);
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${ids.referral}', '${ids.intake}', '${ids.attorneyProfile}', '${jurisdiction.id}', 1, 'client_selected');
+     ${bookingMatterSql(ids.intake, ids.attorneyProfile, jurisdiction.id)}
      insert into public.consultation_requests (id, intake_id, client_id, selected_attorney_id, referral_id, request_path, referral_policy_version_id, requested_modality, requested_duration_minutes, state, response_deadline_at, accepted_at)
        values ('${ids.request}', '${ids.intake}', '${ids.clientProfile}', '${ids.attorneyProfile}', '${ids.referral}', 'instant', '${ids.referralPolicy}', 'synthetic_video', 30, 'accepted', now() + interval '1 hour', now());
      insert into public.consultations (id, consultation_request_id, client_id, attorney_id, request_path, referral_policy_version_id, modality, state, started_at)
@@ -1915,8 +1959,25 @@ function liveConsultation(key) {
   return s;
 }
 
+// DEV-001 release 6 staging fixes (20261220130000, CORRECTIONS-SPEC item
+// 14): the attorney's normal end (consultation_end) is recorded only from the
+// Consultation's nominal end; before it the end is early (consultation_end
+// answers early and consultation_end_early records it). The owner moves a live
+// Talk Now's recorded creation and start back by its requested duration with
+// triggers bypassed (the proof cannot wait for it), so its nominal end is now
+// and its window (the configured overrun) still open.
+function atNominalEnd(consultation) {
+  sql(
+    `begin;
+     set local session_replication_role = replica;
+     update public.consultations as c set created_at = c.created_at - make_interval(mins => r.requested_duration_minutes), started_at = c.started_at - make_interval(mins => r.requested_duration_minutes) from public.consultation_requests as r where r.id = c.consultation_request_id and c.id = '${consultation}' and c.request_path = 'instant' and c.started_at is not null and r.requested_duration_minutes is not null;
+     commit;`,
+  );
+}
+
 function completedConsultation(key) {
   const s = liveConsultation(key);
+  atNominalEnd(s.consultation);
   const ended = end(s);
   assert.equal(ended.outcome, "completed", JSON.stringify(ended));
   return s;
@@ -2961,9 +3022,25 @@ const CATALOG_QUERIES = Object.freeze({
   // v3; checked exactly by the DEV-001 practice-area proof). DEV-001 pass 7
   // re-pin: and notifications_type_v4_check, the application notifications
   // migration's equal-or-wider replacement of the v3 check (checked exactly
-  // by the DEV-001 application notifications proof).
+  // by the DEV-001 application notifications proof). DEV-001 release 6
+  // staging fixes re-pin (F18): and notifications_type_v5_check, the refund
+  // notification migration's replacement of the v4 check with every listed
+  // type and refund_confirmed (checked by the DEV-001 release 6 staging fixes
+  // proof, MIG-8).
+  // DEV-001 release 6 staging fixes re-pin (P4): and
+  // notifications_type_v6_check, the reminders migration's replacement of the
+  // v5 check with every v5 pair and the two new pairs (checked by the same
+  // proof, MIG-8 and NT-P4-1).
+  // DEV-001 release 6 staging fixes re-pin (P2): and
+  // notifications_type_v7_check, the timing reads and notifications
+  // migration's replacement of the v6 check with every v6 pair and the three
+  // new pairs (checked by the same proof, P2-13).
+  // DEV-001 release 6 staging fixes re-pin (P3): and
+  // notifications_type_v8_check, the time-change notifications migration's
+  // replacement of the v7 check with every v7 pair and the four time-change
+  // pairs (checked by the time change proof, P3-12).
   constraints:
-    "select coalesce(string_agg(conrelid::regclass::text || '.' || conname || ':' || pg_get_constraintdef(oid), ',' order by conrelid::regclass::text, conname), '') from pg_constraint where connamespace = 'public'::regnamespace and conname not in ('resources_kind_v2_check', 'resources_kind_context_v2_check', 'notifications_type_v2_check', 'resources_kind_v3_check', 'resources_kind_context_v3_check', 'notifications_type_v3_check', 'notifications_type_v4_check', 'licenses_jurisdiction_id_license_number_key');",
+    "select coalesce(string_agg(conrelid::regclass::text || '.' || conname || ':' || pg_get_constraintdef(oid), ',' order by conrelid::regclass::text, conname), '') from pg_constraint where connamespace = 'public'::regnamespace and conname not in ('resources_kind_v2_check', 'resources_kind_context_v2_check', 'notifications_type_v2_check', 'resources_kind_v3_check', 'resources_kind_context_v3_check', 'notifications_type_v3_check', 'notifications_type_v4_check', 'notifications_type_v5_check', 'notifications_type_v6_check', 'notifications_type_v7_check', 'notifications_type_v8_check', 'licenses_jurisdiction_id_license_number_key');",
   indexes:
     "select coalesce(string_agg(indexdef, ',' order by indexname), '') from pg_indexes where schemaname = 'public' and indexname <> 'licenses_jurisdiction_id_license_number_key';",
   policies:
@@ -3196,16 +3273,42 @@ const RELEASE5_16D_TRIGGERS = Object.freeze([
 // // DEV-001
 const RELEASE6_RELATIONS = Object.freeze([
   "attorney_marketplace_listings",
+  // DEV-001 release 6 staging fixes, P4 (20261221020000): the attorney's own
+  // scheduling settings and response hours, the client's time zone and
+  // notification preferences (no trigger, no policy, no API grant).
+  "attorney_response_hours",
+  "attorney_scheduling_settings",
+  // DEV-001 release 6 staging fixes (20261220100000): the attorney's
+  // preferred time zone (no trigger, no policy, no API grant).
+  "attorney_time_zones",
   "authenticator_email_challenges",
   "authenticator_recovery_checks",
   "authenticator_replacement_grants",
   "authenticator_resets",
+  "client_time_zones",
+  // DEV-001 release 6 staging fixes, P2 (20261222010000): the reference
+  // timing facts, presence spans, End records and end proposals (their guard
+  // and no-truncate triggers below; no policy, no API grant; checked by the
+  // DEV-001 release 6 staging fixes proof, P2-12).
+  "consultation_end_proposals",
+  "consultation_end_records",
+  "consultation_presence_spans",
+  // DEV-001 release 6 staging fixes, P3 (20261224010000): the time changes
+  // (their guard, conflict, no-truncate and notification triggers; no
+  // policy, no API grant; checked by the time change proof, P3-1a).
+  "consultation_time_changes",
+  "consultation_timings",
   "credential_type_options",
+  "notification_preferences",
   "public_read_rate_windows",
   "public_read_site_keys",
 ]);
 const RELEASE6_INDEXES = Object.freeze([
   "attorney_marketplace_listings_pkey",
+  "attorney_response_hours_attorney_idx",
+  "attorney_response_hours_pkey",
+  "attorney_scheduling_settings_pkey",
+  "attorney_time_zones_pkey",
   "authenticator_email_challenges_attorney_idx",
   "authenticator_email_challenges_pkey",
   "authenticator_recovery_checks_attorney_idx",
@@ -3220,10 +3323,24 @@ const RELEASE6_INDEXES = Object.freeze([
   "authenticator_resets_phone_check_key",
   "authenticator_resets_pkey",
   "authenticator_resets_reissues_key",
+  "client_time_zones_pkey",
+  "consultation_end_proposals_one_open_idx",
+  "consultation_end_proposals_pkey",
+  "consultation_end_records_pkey",
+  "consultation_presence_spans_latest_idx",
+  "consultation_presence_spans_pkey",
+  "consultation_time_changes_attorney_pending_idx",
+  "consultation_time_changes_client_pending_idx",
+  "consultation_time_changes_consultation_idx",
+  "consultation_time_changes_one_pending_idx",
+  "consultation_time_changes_pkey",
+  "consultation_time_changes_range_gist_idx",
+  "consultation_timings_pkey",
   "credential_type_options_pkey",
   "credential_type_options_label_idx",
   "credential_type_options_list_idx",
   "credential_type_options_position_key",
+  "notification_preferences_pkey",
   "public_read_rate_windows_pkey",
   "public_read_rate_windows_window_idx",
   "public_read_site_keys_pkey",
@@ -3240,8 +3357,37 @@ const RELEASE6_TRIGGERS = Object.freeze([
   "authenticator_replacement_grants.authenticator_replacement_grants_no_truncate",
   "authenticator_resets.authenticator_resets_guard",
   "authenticator_resets.authenticator_resets_no_truncate",
+  // DEV-001 release 6 staging fixes re-pin (P2, 20261222010000 and
+  // 20261222020000): the four P2 relations' guard, no-truncate and deferred
+  // start check triggers and the Talk Now timing trigger (checked by the
+  // DEV-001 release 6 staging fixes proof, P2-1e, P2-7a and P2-12c).
+  "consultation_end_proposals.consultation_end_proposals_guard",
+  "consultation_end_proposals.consultation_end_proposals_no_truncate",
+  "consultation_end_records.consultation_end_records_guard",
+  "consultation_end_records.consultation_end_records_no_truncate",
+  "consultation_presence_spans.consultation_presence_spans_guard",
+  "consultation_presence_spans.consultation_presence_spans_no_truncate",
+  // DEV-001 release 6 staging fixes re-pin (P3, 20261224010000 to
+  // 20261224030000): the time changes' guard, composition, conflict,
+  // no-truncate and notification triggers, and the trigger that closes a
+  // pending change when its Consultation leaves scheduled (checked by the
+  // time change proof, P3-1a and P3-9).
+  "consultation_time_changes.consultation_time_changes_change_guard",
+  "consultation_time_changes.consultation_time_changes_composition_guard",
+  "consultation_time_changes.consultation_time_changes_conflict_guard",
+  "consultation_time_changes.consultation_time_changes_no_truncate",
+  "consultation_time_changes.consultation_time_changes_notification_events",
+  "consultation_timings.consultation_timings_guard",
+  "consultation_timings.consultation_timings_no_truncate",
+  "consultation_timings.consultation_timings_start_check",
+  "consultations.consultations_a_timing_create",
+  "consultations.consultations_time_change_end",
   "credential_type_options.credential_type_options_guard",
   "credential_type_options.credential_type_options_no_truncate",
+  // DEV-001 release 6 staging fixes (P4, 20261221060000) re-pin: the payment
+  // review notice trigger (checked exactly by the DEV-001 release 6 staging
+  // fixes proof, NT-P4-4 and NT-P4-7).
+  "reconciliation_exceptions.reconciliation_exceptions_review_notification",
   "users.users_mfa_enrolment_guard",
 ]);
 const LATER_POLICY_TYPES = Object.freeze([
@@ -3258,7 +3404,7 @@ const CATALOG_QUERIES_BEFORE_PS_A6 = Object.freeze({
   ...CATALOG_QUERIES,
   relations: `select coalesce(string_agg(relkind::text || ':' || relname, ',' order by relname), '') from pg_class where relnamespace = 'public'::regnamespace and relname not in (${psA6List([...PS_A6_RELATIONS, ...PS_A6_INDEXES, ...APPEARANCE_RELATIONS, ...APPEARANCE_INDEXES, ...PRACTICE_AREA_RELATIONS, ...PRACTICE_AREA_INDEXES, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...PHOTO_INDEXES, ...READ_MARKER_INDEXES, ...RELEASE5_RELATIONS, ...RELEASE5_INDEXES, ...RELEASE5_16D_INDEXES, RELEASE5_16D_P1_KEY, ...RELEASE6_RELATIONS, ...RELEASE6_INDEXES])});`,
   columns: `select coalesce(string_agg(table_name || '.' || column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, ''), ',' order by table_name, ordinal_position), '') from information_schema.columns where table_schema = 'public' and table_name not in (${psA6List([...PS_A6_RELATIONS, ...APPEARANCE_RELATIONS, ...PRACTICE_AREA_RELATIONS, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...RELEASE5_RELATIONS, ...RELEASE6_RELATIONS])}) and not (table_name = 'complaint_cases' and column_name = 'statement') and not (table_name = 'users' and column_name in (${psA6List([...RELEASE5_USER_COLUMNS, ...RELEASE6_USER_COLUMNS])})) and not (table_name = 'licenses' and column_name = 'withdrawn_at');`,
-  constraints: `select coalesce(string_agg(conrelid::regclass::text || '.' || conname || ':' || pg_get_constraintdef(oid), ',' order by conrelid::regclass::text, conname), '') from pg_constraint where connamespace = 'public'::regnamespace and conrelid::regclass::text not in (${psA6List([...PS_A6_RELATIONS, ...APPEARANCE_RELATIONS, ...PRACTICE_AREA_RELATIONS, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...RELEASE5_RELATIONS, ...RELEASE6_RELATIONS])}) and conname <> 'complaint_cases_statement_v1_check' and conname not in ('resources_kind_v2_check', 'resources_kind_context_v2_check', 'notifications_type_v2_check', 'resources_kind_v3_check', 'resources_kind_context_v3_check', 'notifications_type_v3_check', 'notifications_type_v4_check', ${psA6List([...RELEASE5_USER_CONSTRAINTS, ...RELEASE5_16D_CONSTRAINTS, RELEASE5_16D_P1_KEY])});`,
+  constraints: `select coalesce(string_agg(conrelid::regclass::text || '.' || conname || ':' || pg_get_constraintdef(oid), ',' order by conrelid::regclass::text, conname), '') from pg_constraint where connamespace = 'public'::regnamespace and conrelid::regclass::text not in (${psA6List([...PS_A6_RELATIONS, ...APPEARANCE_RELATIONS, ...PRACTICE_AREA_RELATIONS, ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...RELEASE5_RELATIONS, ...RELEASE6_RELATIONS])}) and conname <> 'complaint_cases_statement_v1_check' and conname not in ('resources_kind_v2_check', 'resources_kind_context_v2_check', 'notifications_type_v2_check', 'resources_kind_v3_check', 'resources_kind_context_v3_check', 'notifications_type_v3_check', 'notifications_type_v4_check', 'notifications_type_v5_check', 'notifications_type_v6_check', 'notifications_type_v7_check', 'notifications_type_v8_check', ${psA6List([...RELEASE5_USER_CONSTRAINTS, ...RELEASE5_16D_CONSTRAINTS, RELEASE5_16D_P1_KEY])});`,
   indexes: `select coalesce(string_agg(indexdef, ',' order by indexname), '') from pg_indexes where schemaname = 'public' and indexname not in (${psA6List([...PS_A6_INDEXES, ...APPEARANCE_INDEXES, ...PRACTICE_AREA_INDEXES, ...PHOTO_INDEXES, ...READ_MARKER_INDEXES, ...RELEASE5_INDEXES, ...RELEASE5_16D_INDEXES, RELEASE5_16D_P1_KEY, ...RELEASE6_INDEXES])});`,
   policies: `select coalesce(string_agg(tablename || '.' || policyname || ':' || cmd || ':' || coalesce(qual, '') || ':' || coalesce(with_check, ''), ',' order by tablename, policyname), '') from pg_policies where schemaname = 'public' and tablename not in (${psA6List([...PRACTICE_AREA_RELATIONS, ...RELEASE5_RELATIONS, ...RELEASE6_RELATIONS])});`,
   types: `select coalesce(string_agg(typname, ',' order by typname), '') from pg_type where typnamespace = 'public'::regnamespace and typname not in (${psA6List([...PS_A6_RELATIONS, ...PS_A6_RELATIONS.map((n) => `_${n}`), ...APPEARANCE_RELATIONS, ...APPEARANCE_RELATIONS.map((n) => `_${n}`), ...PRACTICE_AREA_RELATIONS, ...PRACTICE_AREA_RELATIONS.map((n) => `_${n}`), ...PHOTO_RELATIONS, ...READ_MARKER_RELATIONS, ...PHOTO_RELATIONS.map((n) => `_${n}`), ...READ_MARKER_RELATIONS, ...READ_MARKER_RELATIONS.map((n) => `_${n}`), ...RELEASE5_RELATIONS, ...RELEASE5_RELATIONS.map((n) => `_${n}`), ...RELEASE6_RELATIONS, ...RELEASE6_RELATIONS.map((n) => `_${n}`)])});`,
@@ -5716,6 +5862,7 @@ function prodPendingPayment(
      insert into public.attorney_profiles (id, user_id, profile_state, display_name, years_experience) values ('${ids.attorneyProfile}', '${attorneyAccount.user}', 'approved', 'Synthetic Gate Attorney', 5); ${LIVE(attorneyAccount.user)}
      insert into public.intakes (id, client_id, state) values ('${ids.intake}', '${ids.clientProfile}', 'submitted');
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${ids.referral}', '${ids.intake}', '${ids.attorneyProfile}', '${jurisdiction}', 1, 'client_selected');
+     ${bookingMatterSql(ids.intake, ids.attorneyProfile, jurisdiction)}
      insert into public.consultation_requests (id, intake_id, client_id, selected_attorney_id, referral_id, request_path, referral_policy_version_id, engagement_policy_version_id, requested_modality, requested_duration_minutes, state, response_deadline_at, accepted_at)
        values ('${ids.request}', '${ids.intake}', '${ids.clientProfile}', '${ids.attorneyProfile}', '${ids.referral}', '${requestPath}', '${versions.referral}', '${versions.engagement}', 'synthetic_video', 30, '${requestState}', now() + interval '1 hour', ${requestState === "accepted" ? "now()" : "null"});
      insert into public.fee_calculations (id, consultation_request_id, fee_policy_version_id, attorney_listed_price_minor, platform_fee_minor, client_fee_minor, tax_or_other_required_fee_minor, total_client_amount_minor, currency_code, quote_valid_until, calculated_at, calculation_snapshot)
@@ -5961,6 +6108,7 @@ async function gateChecks() {
            insert into public.intakes (id, client_id, state) values ('${c.intake}', '${c.clientProfile}', 'submitted');
            insert into public.policy_versions (id, policy_type_code, jurisdiction_id, version_label, parameters, status, effective_from, development_only) values ('${c.referralPolicy}', 'referral', '${jurisdiction.id}', 'synthetic-planted-referral-${c.referralPolicy.slice(0, 8)}', '{}'::jsonb, 'draft', now() - interval '1 day', false);
            insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${c.referral}', '${c.intake}', '${c.attorneyProfile}', '${jurisdiction.id}', 1, 'client_selected');
+           ${bookingMatterSql(c.intake, c.attorneyProfile, jurisdiction.id)}
            insert into public.consultation_requests (id, intake_id, client_id, selected_attorney_id, referral_id, request_path, referral_policy_version_id, requested_modality, requested_duration_minutes, state, response_deadline_at, accepted_at)
              values ('${c.request}', '${c.intake}', '${c.clientProfile}', '${c.attorneyProfile}', '${c.referral}', 'scheduled', '${c.referralPolicy}', 'synthetic_video', 30, 'accepted', now() + interval '1 hour', now());
            insert into public.consultations (id, consultation_request_id, client_id, attorney_id, request_path, referral_policy_version_id, modality, state)
@@ -6054,6 +6202,20 @@ async function gateChecks() {
         communication_window: "S10 MSG-7 (existing)",
         consultation_apply_completion:
           "S11 PROD-1 early completion and manual resolution (existing)",
+        // DEV-001 release 6 staging fixes re-pin (P2, 20261222020000): the
+        // reference model's start and completion carry the S9 start's and
+        // the S11 completion's gate lines unchanged (copied).
+        consultation_apply_start:
+          "DEV-001 P2: the reference model's start (the S9 start's gate; consultation timing proof P2T-GATE)",
+        consultation_apply_completion_at:
+          "DEV-001 P2: the completion at a given instant (the S11 completion's gate; consultation timing proof P2T-GATE)",
+        // DEV-001 release 6 staging fixes re-pin (P2 step 6, 20261222060000):
+        // the S9 start checks exist once, shared by consultation_start and
+        // consultation_apply_start; their closed-gate probes are S9 PROD-1
+        // (the legacy Start) and the timing proof's GATE-5 probes (the
+        // reference start and completion in a production-class copy).
+        consultation_start_checks:
+          "DEV-001 P2: the shared S9 start checks (S9 PROD-1; consultation timing proof P2T-GATE)",
         consultation_ready_if_due: "GATE-4 (added)",
         payment_confirm_authorization: "GATE-2, GATE-3 (added)",
         // The gate's own building blocks.
@@ -6142,10 +6304,11 @@ async function opsConcurrencyChecks() {
     "CONC-2 (PM row 46) a suspension racing a client's Request creation, in both orders: a Request committed first is waited for and then counted (the suspension applies and its review item names the Request); a suspension committed first makes the client's waiting Request creation refused (no Request is created)",
     async () => {
       // Order 1: the client's Request holds its User row first.
+      // Each Talk Now names its own attorney (CORRECTIONS-SPEC item 21).
       const c1 = newClient();
       const r1 = ownerReferral({
         client: c1,
-        lawyer: world.ann,
+        lawyer: lawyer("S"),
         jurisdiction: world.J.S,
         requestPath: "instant",
       });
@@ -6174,7 +6337,7 @@ async function opsConcurrencyChecks() {
       const c2 = newClient();
       const r2 = ownerReferral({
         client: c2,
-        lawyer: world.ann,
+        lawyer: lawyer("S"),
         jurisdiction: world.J.S,
         requestPath: "instant",
       });
@@ -6499,15 +6662,19 @@ async function surfacesChecks() {
   await check(
     "SURF-1 (MBS section 18.2 payments) client_payments answers exactly the caller's own payment attempts, newest first, with exactly the attempt and Request ids, state, client total, currency, authorized, captured and refunded amounts and creation (each equal to the recorded attempt and its Fee Calculation); an offset pages them and one outside 0 to 100000 (or none) answers nothing; another client, an attorney, staff, a suspended client and a caller without a User answer nothing of them; anon and service_role cannot execute it (42501)",
     () => {
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC items 4 and 21):
+      // a client holds one open Talk Now and an attorney one Talk Now at a
+      // time, so the first names its own attorney and the third is scheduled.
       const first = authorizedRequest({
         jurisdiction: world.J.S,
         requestPath: "instant",
+        lawyer: lawyer("S"),
       });
       const client = first.client;
       const second = capturedPayment({ jurisdiction: world.J.A });
       const third = authorizedRequest({
         jurisdiction: world.J.C,
-        requestPath: "instant",
+        requestPath: "scheduled",
         client,
       });
       const rows = rowsJson(client, CLIENT_PAYMENTS_SQL(0), AAL1);
@@ -6605,9 +6772,11 @@ async function surfacesChecks() {
   await check(
     "SURF-2 (MBS section 18.2 privacy and data controls) client_account_overview answers one row of the caller's own account (display name, state, creation) and exactly the counts of its Intakes, Requests, Consultations, stored uploaded documents, visible sent Messages, payment attempts and Complaint Cases (each equal to an owner count; another participant's records are not counted); counts only, no identifier or content; an attorney, staff, a suspended client and a caller without a User answer nothing; anon and service_role cannot execute it (42501)",
     () => {
+      // Its own attorney (CORRECTIONS-SPEC item 21: an attorney holds one
+      // Talk Now at a time).
       const s = acceptedConsultation({
         key: "S",
-        who: world.ann,
+        who: lawyer("S"),
         requestPath: "instant",
       });
       assert.equal(clientSend(s, "Synthetic client message").outcome, "sent");
@@ -6726,7 +6895,7 @@ async function surfacesChecks() {
         messagingAs(s.lawyer, s.consultation).status,
       );
       const attorneyOwn = sql(
-        `select coalesce(string_agg(id::text, ',' order by id), '') from public.consultations where attorney_id = '${world.ann.profile}';`,
+        `select coalesce(string_agg(id::text, ',' order by id), '') from public.consultations where attorney_id = '${s.lawyer.profile}';`,
       ).split(",");
       assert.deepEqual(
         attorneyRows.map((r) => r.consultation_id).sort(),

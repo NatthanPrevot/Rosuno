@@ -59,6 +59,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSql } from "./booking-matter-fixture.mjs";
 
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
@@ -803,6 +804,7 @@ function ownerReferral({ client, lawyer: who, jurisdiction, requestPath }) {
   sql(
     `begin;
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${client.intake}', '${who.profile}', '${jurisdiction}', ${ordinal}, 'client_selected');
+     ${bookingMatterSql(client.intake, who.profile, jurisdiction)}
      insert into public.eligibility_evaluations (id, attorney_id, jurisdiction_id, context_type, context_id, evaluated_at, policy_references, result, factor_results, evidence_references, as_of) values ('${evaluation}', '${who.profile}', '${jurisdiction}', 'jurisdiction', null, now(), '[]'::jsonb, 'eligible', '[]'::jsonb, '{}'::jsonb, now());
      insert into public.referral_eligible_pool_entries (referral_id, attorney_id, eligibility_evaluation_id, eligible_as_of) values ('${referral}', '${who.profile}', '${evaluation}', now());
      insert into public.referral_presentations (referral_id, attorney_id, display_position, client_filter_context, narrowing_actor, shown_at) values ('${referral}', '${who.profile}', 1, null, 'platform', now());
@@ -1320,10 +1322,13 @@ async function behaviourChecks() {
           who: world.ann,
         }),
       );
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21: an
+      // attorney holds one Talk Now at a time): another attorney's, so Ann
+      // can still receive the Talk Now of DATA-2.
       const instant = acceptedConsultation({
         key: "A",
         requestPath: "instant",
-        who: world.ann,
+        who: lawyer("Cora Synthetic", "A"),
       });
       // A Talk Now Consultation the attorney starts (live).
       const live = acceptedConsultation({
@@ -1453,7 +1458,13 @@ async function behaviourChecks() {
         requestPath: "instant",
         lawyer: world.ann,
       });
-      const notYet = makeRequest({ key: "D", requestPath: "instant" });
+      // Another attorney's (CORRECTIONS-SPEC item 21: Ann already holds the
+      // Talk Now above).
+      const notYet = makeRequest({
+        key: "D",
+        requestPath: "instant",
+        lawyer: lawyer("Dee Synthetic", "D"),
+      });
       assert.equal(requestOf(notYet.request).state, "created");
       const declined = makeRequest({ key: "D", requestPath: "scheduled" });
       assert.equal(decline(world.ann, declined.request), "declined");

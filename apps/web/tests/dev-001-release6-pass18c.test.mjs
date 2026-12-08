@@ -187,6 +187,9 @@ const authenticatorDocument = (overrides = {}) => ({
   account_phone: null,
   email_challenge: null,
   replacement: null,
+  // DEV-001 release 6 staging fixes (D5, r6fix-2): the current email, a
+  // field of its own (display only).
+  account_current_email: "attorney-now@example.test",
   ...overrides,
 });
 
@@ -344,6 +347,14 @@ test("P18C-3. the reset page's facts are read strictly for the attorney named", 
   assert.equal(facts.alternativeAvailable, false);
   // DEV-001 (release 6 pass 18g) // DEV-001
   assert.equal(facts.accountEmail, "attorney@example.test");
+  assert.equal(facts.accountCurrentEmail, "attorney-now@example.test");
+  assert.equal(
+    readAttorneyAuthenticator(
+      authenticatorDocument({ account_current_email: null }),
+      ID(3),
+    )?.accountCurrentEmail,
+    null,
+  );
   assert.equal(facts.accountPhone, null);
   assert.equal(facts.emailChallenge, null);
   assert.equal(facts.replacement, null);
@@ -357,6 +368,10 @@ test("P18C-3. the reset page's facts are read strictly for the attorney named", 
   for (const bad of [
     { factor_count: -1 },
     { is_self: "no" },
+    // DEV-001 release 6 staging fixes (D5): the current email is text.
+    { account_current_email: 7 },
+    { account_current_email: "" },
+    { account_current_email: undefined },
     // DEV-001 (release 6 pass 18d): a malformed check, an unknown kind, an
     // unknown outcome, notes read back, or an alternative path offered.
     { checks: [{ ...authenticatorDocument().checks[0], check_id: "x" }] },

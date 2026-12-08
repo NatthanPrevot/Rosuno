@@ -25,11 +25,14 @@ import { after, before, test } from "node:test";
 import {
   createPaymentJobHandlers,
   idempotencyKeyFor,
+  withRefundCapture,
+  PAYMENT_METHOD_FAMILIES,
   UNVERIFIED_CHECKOUT_STATUS,
   withCheckoutProvenance,
 } from "../src/application/payments.ts";
 import {
   CHECKOUT_LIST_MAX,
+  checkoutIdempotencyKey,
   checkoutListOf,
   checkoutOf,
   createStripeProvider,
@@ -42,16 +45,19 @@ import {
   readStripeWebhookSecret,
   refundOf,
   STRIPE_API_VERSION,
+  STRIPE_PAYMENT_METHOD_TYPES,
   stripeEventOf,
   verifyStripeSignature,
 } from "../src/infrastructure/payments/stripe-provider.ts";
 import { handleStripeWebhook } from "../src/infrastructure/payments/stripe-webhook.ts";
 import * as route from "../app/api/payments/stripe/route.ts";
 
-// Synthetic test-mode credentials generated for this run only.
+// Synthetic test-mode credentials generated for this run only (hex digits
+// only, so neither can spell a placeholder word; DEV-001 release 6 staging
+// fixes, P3 limitations).
 const SECRET_KEY = `sk_test_${randomBytes(24).toString("hex")}`;
 const WEBHOOK_SETTING = "ROSUNO_STRIPE_WEBHOOK_SECRET";
-const SIGNING_KEY = `whsec_${randomBytes(24).toString("base64url").replace(/[-_]/g, "A")}`;
+const SIGNING_KEY = `whsec_${randomBytes(24).toString("hex")}`;
 const ORIGIN = "https://rosuno-l3.invalid";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -228,6 +234,178 @@ test("S7-L3-1 (simulated) configuration: only test-mode keys; a live key, a plac
 // Request shape
 // ---------------------------------------------------------------------------
 
+// DEV-001 release 6 (the owner's decision of 2026-12-07): cards and digital
+// wallets only, as provider-neutral families in configuration, each sent as
+// one explicit Checkout payment method type; buy-now-pay-later is never sent
+// whatever is configured, and an unknown family makes payments unavailable.
+const BNPL_TYPES = Object.freeze([
+  "affirm",
+  "afterpay_clearpay",
+  "klarna",
+  "zip",
+  "alma",
+  "billie",
+  "scalapay",
+  "sequra",
+  "sunbit",
+  "capchase_pay",
+]);
+
+test("PM-1 (simulated) the Checkout Session names exactly the configured payment method families' types and never a buy-now-pay-later type", async () => {
+  for (const [configured, expected] of [
+    [undefined, ["card"]],
+    ["", ["card"]],
+    ["card", ["card"]],
+    [
+      "card,link,amazon_pay,cash_app_pay",
+      ["card", "link", "amazon_pay", "cashapp"],
+    ],
+    [" card , cash_app_pay ", ["card", "cashapp"]],
+    ["amazon_pay", ["amazon_pay"]],
+  ]) {
+    reset();
+    respondWith(() => [200, SESSION()]);
+    const settings =
+      configured === undefined
+        ? environment()
+        : environment({ ROSUNO_PAYMENT_METHOD_FAMILIES: configured });
+    await provider({ environment: settings }).createCheckout(
+      {
+        paymentId: PAYMENT,
+        requestId: REQUEST,
+        amountMinor: 5225,
+        currency: "USD",
+        expiresAt: 1800000000,
+      },
+      idempotencyKeyFor(PAYMENT, "checkout"),
+    );
+    const [request] = fake.requests;
+    assert.equal(
+      request.headers["idempotency-key"],
+      checkoutIdempotencyKey(idempotencyKeyFor(PAYMENT, "checkout"), expected),
+      String(configured),
+    );
+    const types = Object.entries(request.form)
+      .filter(([key]) => key.startsWith("payment_method_types"))
+      .map(([key, value]) => [key, value]);
+    assert.deepEqual(
+      types,
+      expected.map((type, index) => [`payment_method_types[${index}]`, type]),
+      String(configured),
+    );
+    for (const value of Object.values(request.form)) {
+      assert.ok(!BNPL_TYPES.includes(value), value);
+    }
+    assert.ok(
+      !Object.keys(request.form).some((key) =>
+        key.startsWith("excluded_payment_method_types"),
+      ),
+    );
+  }
+  // A buy-now-pay-later name, an unknown family, a duplicate or Link without
+  // cards is refused. DEV-001 release 6 staging fixes (review L1): only a
+  // new Checkout Session is refused (nothing is sent); capture, release,
+  // refund and reads of existing payments still work.
+  for (const configured of [
+    "klarna",
+    "card,affirm",
+    "card,afterpay_clearpay",
+    "zip",
+    "card,card",
+    "link",
+    "cashapp",
+    "card;link",
+  ]) {
+    const settings = environment({
+      ROSUNO_PAYMENT_METHOD_FAMILIES: configured,
+    });
+    const read = readStripeApiConfiguration(settings);
+    assert.ok(read !== null, configured);
+    assert.equal(read.paymentMethodTypes, null, configured);
+    reset();
+    const p = provider({ environment: settings });
+    const answer = await p.createCheckout(
+      {
+        paymentId: PAYMENT,
+        requestId: REQUEST,
+        amountMinor: 5225,
+        currency: "USD",
+        expiresAt: 1800000000,
+      },
+      idempotencyKeyFor(PAYMENT, "checkout"),
+    );
+    assert.deepEqual(answer, { kind: "rejected" }, configured);
+    assert.equal(fake.requests.length, 0, configured);
+    respondWith(() => [200, INTENT({ status: "succeeded" })]);
+    assert.equal(
+      (
+        await p.capturePayment(
+          "pi_l3intent",
+          5225,
+          idempotencyKeyFor(PAYMENT, "capture"),
+        )
+      ).kind,
+      "ok",
+      configured,
+    );
+    respondWith(() => [200, INTENT({ status: "canceled" })]);
+    assert.equal(
+      (
+        await p.cancelPayment(
+          "pi_l3intent",
+          idempotencyKeyFor(PAYMENT, "cancel"),
+        )
+      ).kind,
+      "ok",
+      configured,
+    );
+    respondWith(() => [200, REFUND({ status: "pending" })]);
+    assert.equal(
+      (
+        await p.createRefund(
+          {
+            paymentId: PAYMENT,
+            refundRequestId: REFUND_REQUEST,
+            paymentReference: "pi_l3intent",
+            amountMinor: 1100,
+          },
+          idempotencyKeyFor(PAYMENT, "refund", REFUND_REQUEST),
+        )
+      ).kind,
+      "ok",
+      configured,
+    );
+    respondWith(() => [200, INTENT({ status: "requires_capture" })]);
+    assert.equal(
+      (await p.retrievePayment("pi_l3intent")).kind,
+      "ok",
+      configured,
+    );
+    assert.equal(fake.requests.length, 4, configured);
+    assert.ok(
+      fake.requests.every((r) => r.url !== "/v1/checkout/sessions"),
+      configured,
+    );
+  }
+  // The Checkout Session's Idempotency-Key names the types it offers, so a
+  // retry after the families changed never replays the old request.
+  assert.equal(
+    checkoutIdempotencyKey("rosuno-payment-x-checkout", ["card"]),
+    "rosuno-payment-x-checkout-pm-card",
+  );
+  assert.equal(
+    checkoutIdempotencyKey("rosuno-payment-x-checkout", ["card", "cashapp"]),
+    "rosuno-payment-x-checkout-pm-card.cashapp",
+  );
+  // The mapping itself names no buy-now-pay-later type.
+  for (const type of Object.values(STRIPE_PAYMENT_METHOD_TYPES)) {
+    assert.ok(!BNPL_TYPES.includes(type), type);
+  }
+  assert.deepEqual(Object.keys(STRIPE_PAYMENT_METHOD_TYPES), [
+    ...PAYMENT_METHOD_FAMILIES,
+  ]);
+});
+
 test("S7-L3-2 (simulated) a Checkout Session in payment mode with manual capture, form-encoded, with the pinned Stripe-Version, the caller's Idempotency-Key, the payment id as the only metadata, return URLs on the request page and the bounded expiry", async () => {
   reset();
   respondWith(() => [200, SESSION()]);
@@ -260,7 +438,8 @@ test("S7-L3-2 (simulated) a Checkout Session in payment mode with manual capture
     request.headers["content-type"],
     "application/x-www-form-urlencoded",
   );
-  assert.equal(request.headers["idempotency-key"], key);
+  // DEV-001 release 6 staging fixes (review L1): with the offered types.
+  assert.equal(request.headers["idempotency-key"], `${key}-pm-card`);
   assert.deepEqual(request.form, {
     mode: "payment",
     "line_items[0][price_data][currency]": "usd",
@@ -276,6 +455,9 @@ test("S7-L3-2 (simulated) a Checkout Session in payment mode with manual capture
     success_url: `${ORIGIN}/client/requests/${REQUEST}?checkout=returned`,
     cancel_url: `${ORIGIN}/client/requests/${REQUEST}`,
     expires_at: "1800000000",
+    // DEV-001 release 6 (the owner's payment method decision): an explicit
+    // list; without configuration, cards only.
+    "payment_method_types[0]": "card",
   });
   assert.match(
     request.body,
@@ -799,17 +981,32 @@ const HOLDING_SESSION = Object.freeze({
   url: null,
 });
 
+// DEV-001 release 6 staging fixes (review L2): the PaymentIntent a
+// released authorization's refund reads (never captured).
+const RELEASED_VIEW = Object.freeze({
+  reference: "pi_l3intent",
+  status: "canceled",
+  amountMinor: 5225,
+  amountCapturableMinor: 0,
+  amountReceivedMinor: 0,
+  amountRefundedMinor: 0,
+  currency: "USD",
+});
+
 function webhookSources({
   signingKey = SIGNING_KEY,
   answer = { kind: "answer", outcome: "recorded", processing: "applied" },
   checkouts = { kind: "ok", value: [HOLDING_SESSION] },
+  payments = { kind: "ok", value: RELEASED_VIEW },
 } = {}) {
   const recorded = [];
   const looked = [];
+  const paid = [];
   let scheduled = 0;
   return {
     recorded,
     looked,
+    paid,
     scheduled: () => scheduled,
     sources: {
       checkouts: async () =>
@@ -818,6 +1015,16 @@ function webhookSources({
           : async (reference) => {
               looked.push(reference);
               return checkouts;
+            },
+      payments: async () =>
+        payments === null
+          ? null
+          : async (reference) => {
+              paid.push(reference);
+              if (payments instanceof Error) {
+                throw payments;
+              }
+              return payments;
             },
       secret: () => signingKey,
       recorder: async () => ({
@@ -1230,6 +1437,157 @@ test("DEV-001-R4-STRIPE-3 (simulated) the webhook handler checks an authorizatio
   }
 });
 
+test("L2-REFUND (simulated; DEV-001 release 6 staging fixes, review L2) a succeeded provider refund that names no Rosuno refund request carries the PaymentIntent's amount received (read from Stripe, or from an expanded charge), so the database takes it as a release only when the charge was never captured; without a definitive answer 503 with nothing recorded; requested, pending or failed refunds never ask Stripe", async () => {
+  // An expanded charge reports its captured amount itself.
+  const unrequested = { ...REFUND(), metadata: {} };
+  assert.equal(
+    observationOf("refund.created", {
+      ...unrequested,
+      charge: { id: "ch_l3charge", captured: false, amount_captured: 0 },
+    }).amount_received_minor,
+    0,
+  );
+  assert.equal(
+    observationOf("refund.created", {
+      ...unrequested,
+      charge: { id: "ch_l3charge", captured: true, amount_captured: 5225 },
+    }).amount_received_minor,
+    5225,
+  );
+  for (const charge of [
+    "ch_l3charge",
+    null,
+    { id: "ch_l3charge" },
+    { id: "ch_l3charge", captured: true },
+    { id: "ch_l3charge", captured: "no", amount_captured: 0 },
+  ]) {
+    assert.ok(
+      !Object.hasOwn(
+        observationOf("refund.created", { ...unrequested, charge }),
+        "amount_received_minor",
+      ),
+      JSON.stringify(charge),
+    );
+  }
+  // withRefundCapture.
+  const eventOf = (object, type = "refund.created") => ({
+    providerCode: "stripe",
+    eventReference: "evt_l3refund",
+    eventType: type,
+    occurredAt: "2026-12-07T10:00:00.000Z",
+    payloadDigest: `sha256:${"a".repeat(64)}`,
+    observation: observationOf(type, object),
+  });
+  const lookupOf = (answer) => async () => {
+    if (answer instanceof Error) {
+      throw answer;
+    }
+    return answer;
+  };
+  const released = await withRefundCapture(
+    eventOf({ ...unrequested, charge: "ch_l3charge" }),
+    lookupOf({ kind: "ok", value: RELEASED_VIEW }),
+  );
+  assert.equal(released.observation.amount_received_minor, 0);
+  const capturedOutOfBand = await withRefundCapture(
+    eventOf(unrequested),
+    lookupOf({
+      kind: "ok",
+      value: {
+        ...RELEASED_VIEW,
+        status: "succeeded",
+        amountReceivedMinor: 5225,
+      },
+    }),
+  );
+  assert.equal(capturedOutOfBand.observation.amount_received_minor, 5225);
+  const missing = eventOf(unrequested);
+  assert.equal(
+    await withRefundCapture(missing, lookupOf({ kind: "not_found" })),
+    missing,
+  );
+  for (const answer of [
+    { kind: "transient" },
+    { kind: "rejected" },
+    { kind: "invalid_state" },
+    { kind: "ok", value: null },
+    { kind: "ok", value: { ...RELEASED_VIEW, reference: "pi_otherintent" } },
+    { kind: "ok", value: { ...RELEASED_VIEW, amountReceivedMinor: -1 } },
+    new Error("network"),
+  ]) {
+    assert.equal(
+      await withRefundCapture(eventOf(unrequested), lookupOf(answer)),
+      null,
+      JSON.stringify(answer),
+    );
+  }
+  for (const event of [
+    eventOf(REFUND()),
+    eventOf({ ...unrequested, status: "pending" }),
+    eventOf(unrequested, "refund.failed"),
+    eventOf({ ...unrequested, payment_intent: null }),
+    eventOf({
+      ...unrequested,
+      charge: { id: "ch_l3charge", captured: false, amount_captured: 0 },
+    }),
+  ]) {
+    assert.equal(
+      await withRefundCapture(event, async () => {
+        throw new Error("asked");
+      }),
+      event,
+    );
+  }
+  // The webhook handler.
+  const body = JSON.stringify(EVENT("refund.created", unrequested));
+  const asked = webhookSources();
+  assert.equal(
+    (await handleStripeWebhook(deliveryOf(body, header(body)), asked.sources))
+      .status,
+    200,
+  );
+  assert.deepEqual(asked.paid, ["pi_l3intent"]);
+  assert.equal(asked.recorded[0].observation.amount_received_minor, 0);
+  for (const payments of [
+    null,
+    { kind: "transient" },
+    { kind: "rejected" },
+    new Error("network"),
+  ]) {
+    const unknown = webhookSources({ payments });
+    assert.deepEqual(
+      await handleStripeWebhook(
+        deliveryOf(body, header(body)),
+        unknown.sources,
+      ),
+      { status: 503, body: { status: "unavailable" } },
+    );
+    assert.equal(unknown.recorded.length, 0);
+  }
+  const gone = webhookSources({ payments: { kind: "not_found" } });
+  assert.equal(
+    (await handleStripeWebhook(deliveryOf(body, header(body)), gone.sources))
+      .status,
+    200,
+  );
+  assert.ok(
+    !Object.hasOwn(gone.recorded[0].observation, "amount_received_minor"),
+  );
+  // A Rosuno-requested refund is recorded without asking.
+  const requested = JSON.stringify(EVENT("refund.created", REFUND()));
+  const own = webhookSources({ payments: null });
+  assert.equal(
+    (
+      await handleStripeWebhook(
+        deliveryOf(requested, header(requested)),
+        own.sources,
+      )
+    ).status,
+    200,
+  );
+  assert.deepEqual(own.paid, []);
+});
+
 test("S7-L3-8 (simulated) the route answers POST through the webhook handler (unconfigured here: 503) and every other method 405 with no body", async () => {
   const saved = process.env[WEBHOOK_SETTING];
   delete process.env[WEBHOOK_SETTING];
@@ -1309,7 +1667,7 @@ test("S7-L3-9 (simulated; IMP section 23 outbound idempotency) the job handlers 
   );
   assert.equal(
     fake.requests[0].headers["idempotency-key"],
-    `rosuno-payment-${PAYMENT}-checkout`,
+    `rosuno-payment-${PAYMENT}-checkout-pm-card`,
   );
   assert.equal(fake.requests[1].form.expires_at, String(NOW + 31 * 60));
   assert.deepEqual(second.recorded, [

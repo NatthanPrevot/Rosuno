@@ -49,6 +49,7 @@ import {
 import {
   ActionDestination,
   Alert,
+  AppLink,
   FormSubmit,
   TextAreaField,
 } from "../../../../src/presentation/design-system.tsx";
@@ -160,6 +161,9 @@ export function ConfirmRequestForm({
   const shared = useContext(Draft);
   const used = messageLength(shared?.draft ?? "");
   const over = messageMaximum === null ? 0 : Math.max(0, used - messageMaximum);
+  // Final retest M2: after "Payments are temporarily unavailable" the Request
+  // was withdrawn, so this selection cannot be sent again (one per referral).
+  const withdrawn = state.status === "payments-unavailable";
   const message = requestMessage(state);
   // The time or the price changed: the page again, with its notice.
   useEffect(() => {
@@ -182,6 +186,12 @@ export function ConfirmRequestForm({
           role={message.tone === "error" ? "alert" : "status"}
         >
           {message.body}
+          {message.link === undefined ? null : (
+            <>
+              {" "}
+              <AppLink href={message.link.href}>{message.link.label}</AppLink>
+            </>
+          )}
         </Alert>
       )}
       <form action={action} id={FORM_ID}>
@@ -198,7 +208,7 @@ export function ConfirmRequestForm({
             payment step. */}
         <FormSubmit
           className="btn btn-ink rz-rq-send"
-          disabled={pending || over > 0}
+          disabled={pending || over > 0 || withdrawn}
           pendingLabel={
             <>
               <span className="spin" aria-hidden="true" />

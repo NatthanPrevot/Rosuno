@@ -459,9 +459,11 @@ test("17B-2. no silent substitution: a start no longer offered is said on the Re
     /if \(slot !== null && !daySlots\.includes\(slot\)\) \{ const time = zonedText\(slot, "slot-plain", zone\); setSlot\(null\); setSlotNote\( `The \$\{time\} time is no longer open for \$\{length\} min\. Your length, type and date are kept — please choose another time\.`, \);/,
   );
   assert.doesNotMatch(panel, /setSlot\((?!null\)|start\))/);
+  // DEV-001 release 6 staging fixes (P3) re-pin: the read also follows the
+  // panel's time-change mode (its own route for the client's starts).
   assert.match(
     panel,
-    /\}, \[startsKey, zoneReady, attempt, attorneyId, jurisdictionId\]\);/,
+    /\}, \[ startsKey, zoneReady, attempt, attorneyId, jurisdictionId, changing, timeChange, \]\);/,
   );
 });
 
@@ -577,7 +579,8 @@ test("17B-4. the card, the panel, the profile and the Review share one set of fo
   );
   assert.match(
     flat(panel),
-    /import \{ lengthPriceText, listPriceText, modalityText, \} from "\.\/request-labels\.ts";/,
+    // DEV-001 release 6 staging fixes (P4): also the hold period's words.
+    /import \{ lengthPriceText, listPriceText, modalityText, responseWindowText, \} from "\.\/request-labels\.ts";/,
   );
   const profile = codeOf(read("src/presentation/attorney-profile.tsx"));
   assert.match(
@@ -585,7 +588,12 @@ test("17B-4. the card, the panel, the profile and the Review share one set of fo
     /price: listPriceText\(offer\.listedPriceMinor, offer\.currency\)/,
   );
   const review = codeOf(read("app/client/requests/new/page.tsx"));
-  assert.match(review, /<LocalTime at=\{slotStart\} style="slot" \/>/);
+  // DEV-001 release 6 staging fixes (P4 4.6) re-pin: the same "slot"
+  // formatter, through the dual-zone line.
+  assert.match(
+    review,
+    /<DualZoneTime\s+at=\{slotStart\}\s+otherZone=\{attorneyZone\}\s+otherName=\{attorneyFirst\}\s+style="slot"\s+\/>/,
+  );
   assert.match(review, /<LocalZoneLabel named \/>/);
   for (const [file, code] of [
     ["attorney-card.tsx", card],

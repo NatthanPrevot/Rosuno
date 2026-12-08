@@ -47,6 +47,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSql } from "./booking-matter-fixture.mjs";
 
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
@@ -635,6 +636,25 @@ const JURISDICTIONS = Object.freeze({
 
 let licenceNumber = 0;
 
+// DEV-001 release 6 staging fixes (P4, fixture robustness): the synthetic
+// attorneys' availability zone, a whole-hour offset from UTC chosen when the
+// proof starts so that local midnight, where one day's availability window
+// ends and the next begins, falls about twelve hours from now. A Talk Now
+// Request (now to now plus its length) or a slot starting near now is then
+// inside one window whatever the hour the proof runs (with 'UTC' such
+// fixtures crossed midnight shortly before 24:00 UTC and were refused as
+// outside_availability), and slots on UTC whole and half hours never
+// straddle a window's end. Every assertion is unchanged.
+// (Etc/GMT names invert the sign: Etc/GMT-5 is five hours ahead of UTC.)
+const AVAILABILITY_ZONE = (() => {
+  const offset = 12 - new Date().getUTCHours();
+  return offset === 0
+    ? "UTC"
+    : offset > 0
+      ? `Etc/GMT-${offset}`
+      : `Etc/GMT+${-offset}`;
+})();
+
 function attorney({ name, jurisdictions = [], profileState = "approved" }) {
   const account = newAccount();
   const profile = uid();
@@ -655,7 +675,7 @@ function attorney({ name, jurisdictions = [], profileState = "approved" }) {
   for (let weekday = 1; weekday <= 7; weekday += 1) {
     sql(
       `insert into public.availability_rules (attorney_id, rule_kind, timezone_name, weekday, local_start_time, local_end_time, effective_from, active)
-       values ('${profile}', 'recurring', 'UTC', ${weekday}, '00:00', '24:00', current_date - 7, true);`,
+       values ('${profile}', 'recurring', ${lit(AVAILABILITY_ZONE)}, ${weekday}, '00:00', '24:00', current_date - 7, true);`,
     );
   }
   const session = uid();
@@ -701,6 +721,7 @@ function ownerReferral({ client, lawyer: who, jurisdiction, requestPath }) {
   sql(
     `begin;
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${client.intake}', '${who.profile}', '${jurisdiction}', ${ordinal}, 'client_selected');
+     ${bookingMatterSql(client.intake, who.profile, jurisdiction)}
      insert into public.eligibility_evaluations (id, attorney_id, jurisdiction_id, context_type, context_id, evaluated_at, policy_references, result, factor_results, evidence_references, as_of) values ('${evaluation}', '${who.profile}', '${jurisdiction}', 'jurisdiction', null, now(), '[]'::jsonb, 'eligible', '[]'::jsonb, '{}'::jsonb, now());
      insert into public.referral_eligible_pool_entries (referral_id, attorney_id, eligibility_evaluation_id, eligible_as_of) values ('${referral}', '${who.profile}', '${evaluation}', now());
      insert into public.referral_presentations (referral_id, attorney_id, display_position, client_filter_context, narrowing_actor, shown_at) values ('${referral}', '${who.profile}', 1, null, 'platform', now());
@@ -1148,6 +1169,27 @@ async function migrationChecks() {
           "practice_area_information_requested",
           "practice_area_request_decided",
           "practice_area_status_changed",
+          // DEV-001 release 6 staging fixes (F18,
+          // 20261220080000_dev_001_refund_notification): appended later.
+          "refund_confirmed",
+          // DEV-001 release 6 staging fixes (P4,
+          // 20261221060000_dev_001_p4_reminders_and_payment_review): appended
+          // later.
+          "consultation_reminder",
+          "payment_review_opened",
+          // DEV-001 release 6 staging fixes (P2,
+          // 20261222050000_dev_001_p2_consultation_timing_reads_notifications):
+          // appended later.
+          "consultation_joinable",
+          "consultation_flagged",
+          "consultation_started",
+          // DEV-001 release 6 staging fixes (P3,
+          // 20261224030000_dev_001_p3_time_change_notifications): appended
+          // later.
+          "time_change_requested",
+          "time_change_accepted",
+          "time_change_not_accepted",
+          "time_change_withdrawn",
         ].join(","),
       );
       return detail;

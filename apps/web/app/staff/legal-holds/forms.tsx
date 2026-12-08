@@ -8,7 +8,7 @@
 // identity and capability, and the database decides again. Each form shows
 // only the fixed message for the state its action returns.
 
-import { useActionState } from "react";
+import { useActionState, useMemo } from "react";
 
 import {
   HOLD_SCOPES,
@@ -33,6 +33,7 @@ import {
   TextAreaField,
   TextField,
 } from "../../../src/presentation/design-system.tsx";
+import { announcing } from "../../../src/presentation/recorded-notice.tsx";
 import { placeHoldAction, releaseHoldAction } from "./actions.ts";
 
 function Outcome({ state }: { readonly state: HoldActionState }) {
@@ -118,8 +119,20 @@ export function PlaceHoldForm({
 }
 
 export function ReleaseHoldForm({ hold }: { readonly hold: string }) {
+  // DEV-001 release 6 staging fixes (r6fix-2): the list is refreshed after a
+  // release and this form leaves with the active hold, so a release is also
+  // announced to the page's "Recorded" notice.
+  const announced = useMemo(
+    () =>
+      announcing(
+        releaseHoldAction,
+        (next: HoldActionState) =>
+          next.status === "outcome" && next.outcome === "hold_released",
+      ),
+    [],
+  );
   const [state, action, pending] = useActionState<HoldActionState, FormData>(
-    releaseHoldAction,
+    announced,
     INITIAL_HOLD_STATE,
   );
   return (

@@ -31,7 +31,11 @@ import {
   createWorld,
   staffSources,
 } from "./m4-fixtures.mjs";
-import { appLinkNavigation, writeAppLink } from "./app-link-fixture.mjs";
+import {
+  appLinkNavigation,
+  writeAppLink,
+  writeStrokeIcon,
+} from "./app-link-fixture.mjs";
 
 const appRoot = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, appRoot), "utf8");
@@ -129,6 +133,9 @@ write("staff-gate.mjs", gateFor("staff"));
 // DEV-001 release 6 (pass 17a): the interface's first-party link, linked as
 // written (./app-link-fixture.mjs).
 const appLink = writeAppLink(directory);
+// DEV-001 release 6 staging fixes (r6fix-2): the line icon, linked as
+// written.
+const strokeIcon = writeStrokeIcon(directory);
 write(
   "design-system.mjs",
   relink(transpile(read("src/presentation/design-system.tsx"), "design.tsx"), {
@@ -232,7 +239,7 @@ write(
   "document-tile.mjs",
   relink(
     transpile(read("src/presentation/document-tile.tsx"), "document-tile.tsx"),
-    { "react/jsx-runtime": jsxRuntime },
+    { "react/jsx-runtime": jsxRuntime, "./stroke-icon.tsx": strokeIcon },
   ),
 );
 write(
@@ -249,6 +256,12 @@ write(
       "./completion-labels.ts": real("src/presentation/completion-labels.ts"),
       "./discovery-labels.ts": real("src/presentation/discovery-labels.ts"),
       "./local-time.tsx": target("local-time.mjs"),
+      // DEV-001 release 6 staging fixes (owner direction 2026-12-07): the
+      // next opening in the attorney's own scheduling zone as well.
+      "./consultation-labels.ts": real(
+        "src/presentation/consultation-labels.ts",
+      ),
+      "./dual-zone.tsx": target("dual-zone.mjs"),
       "./practice-area-labels.ts": real(
         "src/presentation/practice-area-labels.ts",
       ),
@@ -284,6 +297,17 @@ write(
     "react/jsx-runtime": jsxRuntime,
   }),
 );
+// DEV-001 release 6 staging fixes (owner direction 2026-12-07): the
+// dual-zone line the card and profile show the next opening with, linked as
+// written.
+write(
+  "dual-zone.mjs",
+  relink(transpile(read("src/presentation/dual-zone.tsx"), "dual-zone.tsx"), {
+    react,
+    "react/jsx-runtime": jsxRuntime,
+    "./local-time.tsx": target("local-time.mjs"),
+  }),
+);
 // DEV-001 release 6 (pass 17b) re-pin: the card's length choice and actions
 // (the reference's radio group and its two actions), linked as written.
 write(
@@ -307,6 +331,12 @@ write(
       "./attorney-portrait.tsx": target("attorney-portrait.mjs"),
       "./discovery-labels.ts": real("src/presentation/discovery-labels.ts"),
       "./local-time.tsx": target("local-time.mjs"),
+      // DEV-001 release 6 staging fixes (owner direction 2026-12-07): the
+      // next opening in the attorney's own scheduling zone as well.
+      "./consultation-labels.ts": real(
+        "src/presentation/consultation-labels.ts",
+      ),
+      "./dual-zone.tsx": target("dual-zone.mjs"),
       // DEV-001 release 6 (pass 18g; owner decision #56) re-pin: the focus
       // line's label and note // DEV-001
       "./practice-area-labels.ts": real(
@@ -335,7 +365,11 @@ write(
       read("src/presentation/attorney-workspace.tsx"),
       "attorney-workspace.tsx",
     ),
-    { "react/jsx-runtime": jsxRuntime, "./app-link.tsx": appLink },
+    {
+      "react/jsx-runtime": jsxRuntime,
+      "./app-link.tsx": appLink,
+      "./stroke-icon.tsx": strokeIcon,
+    },
   ),
 );
 // DEV-001 release 4 (UX plan WP2): the practice areas forms and cards, with
@@ -462,6 +496,8 @@ write(
         "test-configuration.mjs",
       ),
       "./actions.ts": target("actions.mjs"),
+      // Release 6 staging fixes: the studio's tabs, a plain shared module.
+      "./studio-tabs.ts": real("app/attorney/professional/studio-tabs.ts"),
     },
   ),
 );
@@ -516,6 +552,9 @@ write(
     // Staging or development; the listing and "To finish" reads moved to
     // the Overview's activation panel.
     "./profile-studio.tsx": target("profile-studio.mjs"),
+    // Release 6 staging fixes: the page reads the studio's tabs from the
+    // plain shared module, never from the "use client" studio.
+    "./studio-tabs.ts": real("app/attorney/professional/studio-tabs.ts"),
     "../practice-areas/area-selector.tsx": target("area-selector.mjs"),
     "../../../src/infrastructure/environment/environment-configuration.ts":
       target("wiring.mjs"),
@@ -593,7 +632,11 @@ write(
       read("src/presentation/staff-workspace.tsx"),
       "staff-workspace.tsx",
     ),
-    { "react/jsx-runtime": jsxRuntime, "./app-link.tsx": appLink },
+    {
+      "react/jsx-runtime": jsxRuntime,
+      "./app-link.tsx": appLink,
+      "./stroke-icon.tsx": strokeIcon,
+    },
   ),
 );
 // DEV-001 release 4 (pass 15a): the shared presentation the staff record
@@ -646,6 +689,7 @@ write(
       "react/jsx-runtime": jsxRuntime,
       "./app-link.tsx": appLink,
       "./staff-workspace.tsx": target("staff-workspace.mjs"),
+      "./stroke-icon.tsx": strokeIcon,
     },
   ),
 );
@@ -798,6 +842,7 @@ write(
     "../../../src/presentation/local-time.tsx": target("local-time.mjs"),
     "../../account/gate.ts": target("staff-gate.mjs"),
     "./record.tsx": target("staff-record-panel.mjs"),
+    "../../../src/presentation/stroke-icon.tsx": strokeIcon,
   }),
 );
 write(

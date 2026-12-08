@@ -60,6 +60,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSql } from "./booking-matter-fixture.mjs";
 
 const BIN = "/usr/lib/postgresql/16/bin";
 const PORT = 54434;
@@ -1175,6 +1176,25 @@ function licence(profile, jurisdiction) {
   );
 }
 
+// DEV-001 release 6 staging fixes (P4, fixture robustness): the synthetic
+// attorneys' availability zone, a whole-hour offset from UTC chosen when the
+// proof starts so that local midnight, where one day's availability window
+// ends and the next begins, falls about twelve hours from now. A Talk Now
+// Request (now to now plus its length) or a slot starting near now is then
+// inside one window whatever the hour the proof runs (with 'UTC' such
+// fixtures crossed midnight shortly before 24:00 UTC and were refused as
+// outside_availability), and slots on UTC whole and half hours never
+// straddle a window's end. Every assertion is unchanged.
+// (Etc/GMT names invert the sign: Etc/GMT-5 is five hours ahead of UTC.)
+const AVAILABILITY_ZONE = (() => {
+  const offset = 12 - new Date().getUTCHours();
+  return offset === 0
+    ? "UTC"
+    : offset > 0
+      ? `Etc/GMT-${offset}`
+      : `Etc/GMT+${-offset}`;
+})();
+
 // One synthetic attorney profile in a stage; an approved one is licensed in A
 // with fresh evidence, available all day and priced (listable but for the
 // account's enrolment).
@@ -1189,7 +1209,7 @@ function attorney(name, stage, options = {}) {
     for (let weekday = 1; weekday <= 7; weekday += 1) {
       sql(
         `insert into public.availability_rules (attorney_id, rule_kind, timezone_name, weekday, local_start_time, local_end_time, effective_from, active)
-         values ('${profile}', 'recurring', 'UTC', ${weekday}, '00:00', '24:00', current_date - 7, true);`,
+         values ('${profile}', 'recurring', ${lit(AVAILABILITY_ZONE)}, ${weekday}, '00:00', '24:00', current_date - 7, true);`,
       );
     }
     sql(
@@ -1867,6 +1887,9 @@ async function listingChecks() {
   await check(
     "L-2 the unenrolled attorney cannot be booked: a client's Referral to them is refused and leaves no Referral, and a Request on a Referral made otherwise (planted) answers not_available (not_listed) and writes nothing (no Request, Hold, evaluation or audit event); Talk Now's switch and presence stay refused at aal1",
     () => {
+      // DEV-001 release 6 staging fixes (D-B): a matching legal matter, so
+      // only the missing second factor refuses.
+      sql(bookingMatterSql(world.client.intake, world.una.profile, world.A));
       const before = evidenceCounts();
       const referral = as(
         "authenticated",
@@ -1881,6 +1904,7 @@ async function listingChecks() {
       sql(
         `set session_replication_role = replica;
          insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${planted}', '${world.client.intake}', '${world.una.profile}', '${world.A}', 90, 'client_selected');
+         ${bookingMatterSql(world.client.intake, world.una.profile, world.A)}
          reset session_replication_role;`,
       );
       const counts = evidenceCounts();
@@ -1924,6 +1948,8 @@ async function listingChecks() {
       assert.equal(una.profile, "1");
       assert.equal(una.presented, "1");
       const other = newClient();
+      // DEV-001 release 6 staging fixes (D-B): a matching legal matter.
+      sql(bookingMatterSql(other.intake, world.una.profile, world.A));
       assert.equal(
         as(
           "authenticated",
@@ -2645,6 +2671,8 @@ async function goLiveChecks() {
       assert.equal(read.listing_state, "live");
       assert.deepEqual(read.listed_jurisdictions, [world.A]);
       world.goClient = newClient();
+      // DEV-001 release 6 staging fixes (D-B): a matching legal matter.
+      sql(bookingMatterSql(world.goClient.intake, world.gol.profile, world.A));
       assert.equal(
         as(
           "authenticated",

@@ -8,13 +8,14 @@
 // re-checks the caller's identity and capability before sending anything,
 // and the database decides again.
 
-import { useActionState } from "react";
+import { useActionState, useMemo } from "react";
 
 import {
   INITIAL_CONFIGURATION_STATE,
   type ConfigurationActionState,
 } from "../../src/application/staff-configuration.ts";
 import { Alert } from "../../src/presentation/design-system.tsx";
+import { announcing } from "../../src/presentation/recorded-notice.tsx";
 import { outcomeMessage } from "../../src/presentation/staff-configuration-labels.ts";
 
 export type ConfigurationAction = (
@@ -22,8 +23,19 @@ export type ConfigurationAction = (
   formData: FormData,
 ) => Promise<ConfigurationActionState>;
 
+// DEV-001 release 6 staging fixes: a recorded change is also announced to
+// the page's "Recorded" notice (RecordedNotice), which stays when the form
+// that made it is folded away or redrawn with the refreshed record.
 export function useConfigurationAction(action: ConfigurationAction) {
-  return useActionState(action, INITIAL_CONFIGURATION_STATE);
+  const announced = useMemo(
+    () =>
+      announcing(
+        action,
+        (state: ConfigurationActionState) => state.status === "recorded",
+      ),
+    [action],
+  );
+  return useActionState(announced, INITIAL_CONFIGURATION_STATE);
 }
 
 export function errorsOf(state: ConfigurationActionState, field: string) {

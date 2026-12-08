@@ -227,6 +227,51 @@ export type RefundView = {
   readonly amountMinor: number;
 };
 
+// DEV-001 release 6 (the owner's decision of 2026-12-07 on payment methods):
+// the provider-neutral payment method families a hosted checkout may offer.
+// Cards carry Apple Pay and Google Pay; the others are digital wallets.
+// Buy-now-pay-later (Klarna, Afterpay/Clearpay, Affirm, Zip and the like) is
+// deliberately not a family: it stays off, pending regulatory review, and no
+// configuration can turn it on.
+export const PAYMENT_METHOD_FAMILIES = Object.freeze([
+  "card",
+  "link",
+  "amazon_pay",
+  "cash_app_pay",
+] as const);
+export type PaymentMethodFamily = (typeof PAYMENT_METHOD_FAMILIES)[number];
+
+// Without a configured list, cards only (never buy-now-pay-later).
+export const DEFAULT_PAYMENT_METHOD_FAMILIES: readonly PaymentMethodFamily[] =
+  Object.freeze(["card"]);
+
+// The configured families (a comma-separated list of distinct families), the
+// default when nothing is configured, or null for anything else (an unknown
+// family, a duplicate, or Link without cards, which the provider requires),
+// which makes payments unavailable rather than guessing.
+export function paymentMethodFamiliesOf(
+  value: string | undefined,
+): readonly PaymentMethodFamily[] | null {
+  if (value === undefined || value.trim() === "") {
+    return DEFAULT_PAYMENT_METHOD_FAMILIES;
+  }
+  if (value.length > 200) {
+    return null;
+  }
+  const families = value.split(",").map((part) => part.trim());
+  if (
+    families.some(
+      (family) =>
+        !(PAYMENT_METHOD_FAMILIES as readonly string[]).includes(family),
+    ) ||
+    new Set(families).size !== families.length ||
+    (families.includes("link") && !families.includes("card"))
+  ) {
+    return null;
+  }
+  return Object.freeze(families as PaymentMethodFamily[]);
+}
+
 export type CheckoutInput = {
   readonly paymentId: string;
   readonly requestId: string;
@@ -976,6 +1021,64 @@ export async function withCheckoutProvenance(
       amount_capturable_minor: observation.amount_minor ?? null,
       currency_code: observation.currency_code ?? null,
     } satisfies Observation),
+  });
+}
+
+// DEV-001 release 6 staging fixes (review L2): a provider refund that names
+// no Rosuno refund request is the expected release of an authorization only
+// when the provider reports the charge never captured. Its event carries the
+// charge only by reference, so the PaymentIntent's amount received is read
+// from the provider and carried (amount_received_minor); the database takes
+// the refund as the release only when it is 0. A missing PaymentIntent
+// leaves it unreported (the database then opens its exception: fail safe);
+// without a definitive answer null (the webhook answers 503 and the provider
+// delivers again). Every other event is unchanged.
+export type PaymentLookup = (
+  paymentReference: string,
+) => Promise<ProviderResult<PaymentView>>;
+
+export function needsRefundCapture(event: ProviderEvent): boolean {
+  const observation = event.observation;
+  return (
+    observation.kind === "refund_observed" &&
+    observation.provider_status === "succeeded" &&
+    (observation.refund_request_id ?? null) === null &&
+    (observation.amount_received_minor ?? null) === null &&
+    isProviderReference(observation.payment_reference)
+  );
+}
+
+export async function withRefundCapture(
+  event: ProviderEvent,
+  lookup: PaymentLookup,
+): Promise<ProviderEvent | null> {
+  if (!needsRefundCapture(event)) {
+    return event;
+  }
+  const observation = event.observation;
+  let answer: ProviderResult<PaymentView>;
+  try {
+    answer = await lookup(observation.payment_reference as string);
+  } catch {
+    return null;
+  }
+  if (answer.kind === "not_found") {
+    return event;
+  }
+  if (
+    answer.kind !== "ok" ||
+    answer.value === null ||
+    answer.value.reference !== observation.payment_reference ||
+    !isAmountMinor(answer.value.amountReceivedMinor)
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    ...event,
+    observation: Object.freeze({
+      ...observation,
+      amount_received_minor: answer.value.amountReceivedMinor,
+    }),
   });
 }
 

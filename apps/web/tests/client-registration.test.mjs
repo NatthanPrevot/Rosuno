@@ -3443,6 +3443,9 @@ const CONFIGURATION_RPCS = Object.freeze([
   "staff_jurisdiction_review_assessments",
   // MVP-001 S11 D2: the read of a jurisdiction's Regulatory Modes.
   "staff_jurisdiction_regulatory_modes",
+  // DEV-001 release 6 staging fixes (H1, 20261220020000): the same read for
+  // many jurisdictions at once.
+  "staff_jurisdictions_regulatory_modes",
   // DEV-001 (20261201010000): the staff member identity read of the
   // capability administration pages.
   "staff_member_identities",
@@ -3471,6 +3474,10 @@ const JOB_WORKER_RPCS = Object.freeze({
     'await admin\n          .rpc("job_claim", {\n            p_worker: workerId,\n            p_lease_seconds: leaseSeconds,\n            p_limit: limit,\n          })\n          .abortSignal(AbortSignal.timeout(JOB_CALL_DEADLINE_MS));',
   job_claim_for_matter:
     'await admin\n          .rpc("job_claim_for_matter", {\n            p_worker: workerId,\n            p_lease_seconds: leaseSeconds,\n            p_limit: limit,\n            p_scope_type: scope.kind,\n            p_scope_id: scope.id,\n          })\n          .abortSignal(AbortSignal.timeout(JOB_CALL_DEADLINE_MS));',
+  // DEV-001 release 6 staging fixes (M3, 20261220040000): the scoped claim
+  // of one matter's jobs of one type, on the same terms.
+  job_claim_for_matter_of_type:
+    'await admin\n            .rpc("job_claim_for_matter_of_type", {\n              p_worker: workerId,\n              p_lease_seconds: leaseSeconds,\n              p_limit: limit,\n              p_scope_type: scope.kind,\n              p_scope_id: scope.id,\n              p_job_type: jobType,\n            })\n            .abortSignal(AbortSignal.timeout(JOB_CALL_DEADLINE_MS));',
   job_complete:
     'await admin\n          .rpc("job_complete", {\n            p_job_id: jobId,\n            p_worker: workerId,\n          })\n          .abortSignal(AbortSignal.timeout(JOB_CALL_DEADLINE_MS));',
   job_fail:
@@ -3524,6 +3531,19 @@ const MEDIA_RECORDING_RPCS = Object.freeze({
 const NOTIFICATION_RECORDING_RPCS = Object.freeze({
   notification_job_context:
     'await admin\n          .rpc("notification_job_context", { p_job_id: jobId })\n          .abortSignal(AbortSignal.timeout(NOTIFICATION_CALL_DEADLINE_MS));',
+  // DEV-001 release 6 staging fixes (F18): a confirmed refund's email
+  // details, read at send time like the address // DEV-001
+  notification_refund_email:
+    'await admin\n          .rpc("notification_refund_email", { p_job_id: jobId })\n          .abortSignal(AbortSignal.timeout(NOTIFICATION_CALL_DEADLINE_MS));',
+  // DEV-001 release 6 staging fixes (final retest L5): an expired Request's
+  // email details (sent to the attorney or not, payment authorized or not),
+  // read at send time the same way // DEV-001
+  notification_request_expired_email:
+    'await admin\n          .rpc("notification_request_expired_email", { p_job_id: jobId })\n          .abortSignal(AbortSignal.timeout(NOTIFICATION_CALL_DEADLINE_MS));',
+  // DEV-001 release 6 staging fixes (P4): a consultation reminder's lead time
+  // and consultation page, read at send time the same way // DEV-001
+  notification_reminder_email:
+    'await admin\n          .rpc("notification_reminder_email", { p_job_id: jobId })\n          .abortSignal(AbortSignal.timeout(NOTIFICATION_CALL_DEADLINE_MS));',
   notification_record_attempt:
     'await admin\n          .rpc("notification_record_attempt", {\n            p_job_id: jobId,\n            p_provider_code: providerCode,\n            p_result: attempt.result,\n            p_provider_reference:\n              attempt.result === "accepted" ? attempt.reference : null,\n            p_failure_code:\n              attempt.result === "accepted" ? null : attempt.failureCode,\n          })\n          .abortSignal(AbortSignal.timeout(NOTIFICATION_CALL_DEADLINE_MS));',
   notification_record_provider_event:
@@ -3573,6 +3593,20 @@ const SCHEDULE_RPCS = Object.freeze([
   "attorney_set_instant_intent",
   "scheduling_touch_session",
   "scheduling_end_session",
+  // DEV-001 release 6 staging fixes (F6): the attorney's own preferred time
+  // zone, read and recorded through the schedule adapter only.
+  "attorney_time_zone",
+  "attorney_set_time_zone",
+  // DEV-001 release 6 staging fixes (P4): the attorney's own booking settings
+  // and response hours, read and recorded through the schedule adapter only.
+  "attorney_scheduling_settings",
+  "attorney_scheduling_policy",
+  "attorney_set_scheduling_settings",
+  "attorney_confirm_response_hours",
+  // DEV-001 release 6 staging fixes (P4, F12): the availability publish set
+  // and its preview, through the schedule adapter only.
+  "attorney_availability_impacts",
+  "attorney_publish_availability_set",
 ]);
 // MVP-001 S5: the discovery adapter calls the database's own three public
 // discovery reads, the client's attempt list, the referral function and the
@@ -3603,6 +3637,13 @@ const DISCOVERY_RPCS = Object.freeze([
   // panel's start times (also the Review's, through this adapter's port).
   "public_directory_card_ratings",
   "public_attorney_booking_starts",
+  // DEV-001 release 6 staging fixes (D-B): which of the client's own open
+  // legal matters an attorney can be booked for.
+  "client_booking_matter_matches",
+  // DEV-001 release 6 staging fixes (P4): the booking panel's Talk Now
+  // lengths and the jurisdiction's hold period (anon, durations only).
+  "public_attorney_talk_now_lengths",
+  "public_jurisdiction_hold_period",
 ]);
 // MVP-001 S6: the consultation request adapter calls the database's own six
 // request reads (review, options, slot starts, quote preview, the client's
@@ -3632,6 +3673,18 @@ const REQUEST_RPCS = Object.freeze([
   "client_referral_matter", // DEV-001 release 6 pass 18b (20261215010000): the response window of the
   // client's own Referral, called the same way.
   "client_referral_response_window",
+  // DEV-001 release 6 staging fixes (P4, 20261221050000): the Review's Model
+  // S deadline preview and the unpaid Request's response preview, called the
+  // same way.
+  "client_referral_deadline_preview",
+  "client_request_response_preview",
+  // DEV-001 release 6 staging fixes (P4 4.6, 20261221020000): the zone of
+  // the attorney of the client's own Request or Referral, called the same
+  // way.
+  "client_counterpart_time_zone",
+  // DEV-001 release 6 staging fixes (P4 completion, 20261221080000): why the
+  // client's own Request was not sent, called the same way.
+  "client_request_not_sent_reason",
 ]);
 // MVP-001 S6 PS-A3: the consultation offer adapter calls the database's own
 // two offer reads (the attorney's options and offer list), the two offer
@@ -3668,6 +3721,9 @@ const ATTORNEY_REQUEST_RPCS = Object.freeze([
   "attorney_decline_request",
   // DEV-001 pass 9 (20261207010000): the attorney's resolved Requests.
   "attorney_requests_resolved",
+  // DEV-001 release 6 staging fixes (P4 4.6, 20261221020000): the zone of
+  // the client of a Request offered to the attorney.
+  "attorney_counterpart_time_zone",
 ]);
 // MVP-001 S9: the consultation adapter calls the database's own three
 // Consultation reads (the client's, the attorney's and the attorney's list),
@@ -3789,6 +3845,10 @@ const OPERATIONS_RPCS = Object.freeze([
   // DEV-001 pass 11 (20261208020000): the Requests awaiting the attorney's
   // response for referral operations staff.
   "staff_open_requests",
+  // DEV-001 release 6 staging fixes (20261220060000; the owner's decision of
+  // 2026-12-07): the staff directory searches over the whole lists.
+  "staff_clients_search",
+  "staff_profile_stage_search",
 ]);
 // MVP-001 S11 pass 2B: the participant workspace adapter calls the
 // database's own six workspace reads (the client's payment history and
@@ -4000,13 +4060,17 @@ const RPC_OCCURRENCES = Object.freeze({
   // staff_attorney_account_identity, pinned by name below. DEV-001 release
   // 6 (pass 18a, 20261214010000): its fourth and fifth are exactly the
   // approved-unlisted read and the activation-state read, pinned by name
-  // below.
-  [STAFF_ADAPTER]: 5,
+  // below. DEV-001 release 6 staging fixes (H1, 20261220020000): its sixth
+  // is exactly the batched scope read, staff_capability_jurisdictions,
+  // pinned by name below.
+  [STAFF_ADAPTER]: 6,
   [REQUEST_WRITE_MODULE]: 2,
   [APPLICANT_ADAPTER]: 2,
   [CLIENT_INTAKE_ADAPTER]: CLIENT_INTAKE_RPCS.length,
-  // The configuration functions and predicate, plus the environment accessor.
-  [CONFIGURATION_ADAPTER]: CONFIGURATION_RPCS.length + 1,
+  // The configuration functions and predicate, plus the environment accessor
+  // and (DEV-001 release 6 staging fixes, H1) the batched scope read
+  // staff_capability_jurisdictions, pinned by name below.
+  [CONFIGURATION_ADAPTER]: CONFIGURATION_RPCS.length + 2,
   // MVP-001 S3: the five resource functions.
   [PROTECTED_RESOURCE_ADAPTER]: PROTECTED_RESOURCE_RPCS.length,
   // MVP-001 S4: the nine schedule functions.
@@ -4069,6 +4133,11 @@ const RPC_OCCURRENCES = Object.freeze({
   // activation read and Go live / Pause command (no identity argument),
   // pinned by name below.
   ["src/infrastructure/professional/marketplace-activation-adapter.ts"]: 2,
+  // DEV-001 release 6 staging fixes (P4, 20261221020000): the person's own
+  // preferences, the client's time zone read and command and the
+  // notification preference read and command (no identity argument), pinned
+  // by name below.
+  ["src/infrastructure/workspaces/preference-adapter.ts"]: 4,
   // DEV-001 release 6 (pass 18c; 20261216020000 and 20261216030000): the
   // reference catalogs' six staff reads and five staff commands, each one
   // named call with only its named arguments (no actor) // DEV-001
@@ -4092,6 +4161,25 @@ const RPC_OCCURRENCES = Object.freeze({
   // account_redeem_replacement_enrolment,
   // account_authenticator_replacement) // DEV-001
   ["src/infrastructure/identity/authenticator-replacement-adapter.ts"]: 4,
+  // DEV-001 release 6 staging fixes (P2, 20261222010000 to 20261222050000):
+  // the consultation timing adapter's four reads (consultation_timing_view,
+  // consultation_timing_views, staff_consultation_timing and the audited
+  // staff_consultation_end_reason_note) and ten commands, each called by its
+  // literal name once (the reasoned early end goes through the completion
+  // adapter's one consultation_end_early call; the environment binding
+  // through the consultation adapter's own accessor) // DEV-001
+  ["src/infrastructure/consultations/consultation-timing-adapter.ts"]: 14,
+  // DEV-001 release 6 staging fixes (P3, 20261224020000): the time-change
+  // adapter's three commands (client_request_time_change,
+  // attorney_decide_time_change, client_withdraw_time_change) and four reads
+  // (consultation_time_change_states, client_time_change_starts,
+  // attorney_time_changes, staff_consultation_time_changes), each called by
+  // its literal name once (the environment binding through the consultation
+  // adapter's own accessor) // DEV-001
+  // DEV-001 release 6 staging fixes (P3 limitations, 20261224050000) re-pin:
+  // two more reads (attorney_consultation_client_zones,
+  // attorney_released_times), each called by its literal name once // DEV-001
+  ["src/infrastructure/consultations/time-change-adapter.ts"]: 9,
 });
 
 // codes: app/ and src/ source paths mapped to their comment-free code.
@@ -4567,6 +4655,16 @@ function assertQuotaRpcContract(codes) {
         "attorney_set_marketplace_listing",
         "src/infrastructure/professional/marketplace-activation-adapter.ts",
       ],
+      // DEV-001 release 6 staging fixes (P4): the person's own preferences.
+      ...[
+        "client_time_zone",
+        "client_set_time_zone",
+        "notification_preferences",
+        "notification_set_preference",
+      ].map((name) => [
+        name,
+        "src/infrastructure/workspaces/preference-adapter.ts",
+      ]),
     ]) {
       assert.equal(
         code.match(new RegExp(`client\\.rpc\\(\\s*"${name}"`, "g"))?.length ??
@@ -4575,6 +4673,33 @@ function assertQuotaRpcContract(codes) {
         `${file}: ${name}`,
       );
     }
+    // DEV-001 release 6 staging fixes (P4): and no other file names any of
+    // the four preference functions.
+    for (const name of [
+      "client_time_zone",
+      "client_set_time_zone",
+      "notification_preferences",
+      "notification_set_preference",
+    ]) {
+      assert.equal(
+        code.match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0,
+        file === "src/infrastructure/workspaces/preference-adapter.ts" ? 1 : 0,
+        `${file}: ${name}`,
+      );
+    }
+    // DEV-001 release 6 staging fixes (H1): the batched scope read, by
+    // name, once in each of the two staff adapters, and nowhere else.
+    assert.equal(
+      code.match(/client\.rpc\("staff_capability_jurisdictions", \{/g)
+        ?.length ?? 0,
+      file === STAFF_ADAPTER || file === CONFIGURATION_ADAPTER ? 1 : 0,
+      file,
+    );
+    assert.equal(
+      code.match(/staff_capability_jurisdictions/g)?.length ?? 0,
+      file === STAFF_ADAPTER || file === CONFIGURATION_ADAPTER ? 1 : 0,
+      file,
+    );
     // DEV-001 release 5: the staff adapter's account read, by name, once.
     assert.equal(
       code.match(/client\.rpc\("staff_attorney_account_identity", \{/g)
@@ -4830,7 +4955,9 @@ function assertQuotaRpcContract(codes) {
     [...worker.matchAll(/^ {4}(\w+): async /gm)].map((match) => match[1]),
     ["claim", "claimScoped", "complete", "fail"],
   );
-  assert.equal(worker.match(/\.rpc\(/g).length, 4);
+  // DEV-001 release 6 staging fixes (M3): the scoped claim makes one of two
+  // calls, by whether the scope names a job type.
+  assert.equal(worker.match(/\.rpc\(/g).length, 5);
   assert.doesNotMatch(
     worker,
     /\.from\(|\.insert\(|\.update\(|\.upsert\(|\.delete\(|auth\.admin|job_enqueue|job_cancel_for_subject|operational_jobs|return admin\b|admin[,;)]|process\.env|\.\.\./,
@@ -5027,16 +5154,30 @@ function assertQuotaRpcContract(codes) {
     notification,
     /\): Promise<NotificationRecorder \| null> \{\n {2}const binding = readProjectBinding\(environment\);\n {2}if \(binding === null\) \{\n {4}return null;\n {2}\}\n {2}const admin = create\(binding\.url, binding\.adminKey, clientOptions\(\)\);\n {2}return Object\.freeze\(\{\n {4}jobContext: async /,
   );
+  // DEV-001 release 6 staging fixes (F18) re-pin: and the refund email
+  // details (notification_refund_email), the same literal form // DEV-001
   assert.deepEqual(
     [...notification.matchAll(/^ {4}(\w+): async /gm)].map((match) => match[1]),
-    ["jobContext", "recordAttempt", "recordEvent"],
+    // DEV-001 release 6 staging fixes (P4) re-pin: and the reminder email
+    // details (notification_reminder_email), the same literal form // DEV-001
+    // DEV-001 release 6 staging fixes (final retest L5) re-pin: and the
+    // expired Request's email details (notification_request_expired_email),
+    // the same literal form // DEV-001
+    [
+      "jobContext",
+      "refundEmail",
+      "requestExpiredEmail",
+      "reminderEmail",
+      "recordAttempt",
+      "recordEvent",
+    ],
   );
-  assert.equal(notification.match(/\.rpc\(/g).length, 3);
+  assert.equal(notification.match(/\.rpc\(/g).length, 6);
   assert.equal(
     notification.match(
       /\.abortSignal\(AbortSignal\.timeout\(NOTIFICATION_CALL_DEADLINE_MS\)\)/g,
     ).length,
-    3,
+    6,
   );
   assert.match(
     provisioning,

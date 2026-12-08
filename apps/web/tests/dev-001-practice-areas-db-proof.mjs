@@ -1700,11 +1700,15 @@ async function lifecycleChecks() {
   await check(
     "PA-10 notifications: the vocabulary has the three practice-area types; each is sent to the attorney of the membership, linked to the attorney's request page (or the practice areas page for a membership event), and the email carries no outcome or reason",
     () => {
+      // DEV-001 release 6 staging fixes (F18): a later migration appends
+      // refund_confirmed, so the three are read where they stand, together.
+      const vocabulary = sql(
+        "select array_to_string(public.notification_types(), ',');",
+      ).split(",");
+      const first = vocabulary.indexOf("practice_area_information_requested");
+      assert.ok(first >= 0, "practice_area_information_requested is listed");
       assert.equal(
-        sql("select array_to_string(public.notification_types(), ',');")
-          .split(",")
-          .slice(-3)
-          .join(","),
+        vocabulary.slice(first, first + 3).join(","),
         "practice_area_information_requested,practice_area_request_decided,practice_area_status_changed",
       );
       const links = sql(

@@ -34,6 +34,7 @@ import { PendingChip } from "./client-navigation-count.tsx";
 import type { Tone } from "./design-system.tsx";
 import { LocalTime } from "./local-time.tsx";
 import { REQUEST_STATE_LABELS } from "./request-labels.ts";
+import { StrokeIcon, type StrokeShape } from "./stroke-icon.tsx";
 
 export type ClientArea =
   | "overview"
@@ -127,52 +128,47 @@ export const CLIENT_SETTINGS_NAVIGATION: readonly {
 ]);
 
 // The design's navigation glyphs (outline, 24 by 24, current color).
+// DEV-001 release 6 staging fixes (r6fix-2): drawn by StrokeIcon, so no part
+// of the glyph is streamed on its own (no inline style the policy blocks).
+const NAVIGATION_SHAPES: Readonly<Record<ClientArea, readonly StrokeShape[]>> =
+  Object.freeze({
+    overview: [
+      {
+        d: "M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z",
+      },
+    ],
+    consultations: [
+      { x: 3.5, y: 5, width: 17, height: 15.5, rx: 2.5 },
+      { d: "M3.5 10h17M8 3v4M16 3v4" },
+    ],
+    matters: [
+      {
+        d: "M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z",
+      },
+    ],
+    payments: [
+      { x: 2.5, y: 5.5, width: 19, height: 13, rx: 2.5 },
+      { d: "M2.5 10h19M6.5 15h4" },
+    ],
+    profile: [
+      { cx: 12, cy: 8.5, r: 3.5 },
+      { d: "M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" },
+    ],
+    settings: [
+      { d: "M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12M20 17h0" },
+      { cx: 16, cy: 7, r: 2 },
+      { cx: 10, cy: 12, r: 2 },
+      { cx: 18, cy: 17, r: 2 },
+    ],
+    help: [
+      { cx: 12, cy: 12, r: 8.5 },
+      { d: "M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.7M12 17h.01" },
+    ],
+  });
+
 function NavigationIcon({ area }: { readonly area: ClientArea }) {
   return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {area === "overview" ? (
-        <path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z" />
-      ) : area === "consultations" ? (
-        <>
-          <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
-          <path d="M3.5 10h17M8 3v4M16 3v4" />
-        </>
-      ) : area === "matters" ? (
-        <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
-      ) : area === "payments" ? (
-        <>
-          <rect x="2.5" y="5.5" width="19" height="13" rx="2.5" />
-          <path d="M2.5 10h19M6.5 15h4" />
-        </>
-      ) : area === "profile" ? (
-        <>
-          <circle cx="12" cy="8.5" r="3.5" />
-          <path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" />
-        </>
-      ) : area === "settings" ? (
-        <>
-          <path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12M20 17h0" />
-          <circle cx="16" cy="7" r="2" />
-          <circle cx="10" cy="12" r="2" />
-          <circle cx="18" cy="17" r="2" />
-        </>
-      ) : (
-        <>
-          <circle cx="12" cy="12" r="8.5" />
-          <path d="M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.7M12 17h.01" />
-        </>
-      )}
-    </svg>
+    <StrokeIcon size={18} strokeWidth="1.7" shapes={NAVIGATION_SHAPES[area]} />
   );
 }
 
@@ -385,39 +381,29 @@ export function NotAvailableYet({
 export function ModalityIcon({ modality }: { readonly modality: string }) {
   if (modality.includes("audio")) {
     return (
-      <svg
+      <StrokeIcon
         className="cux-ico"
-        width="15"
-        height="15"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
+        size={15}
         strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M5.6 3.5h2.9l1.6 4.1-2.1 1.3a11.2 11.2 0 0 0 7.1 7.1l1.3-2.1 4.1 1.6v2.9a2 2 0 0 1-2.2 2A16.6 16.6 0 0 1 3.6 5.7a2 2 0 0 1 2-2.2z" />
-      </svg>
+        shapes={[
+          {
+            d: "M5.6 3.5h2.9l1.6 4.1-2.1 1.3a11.2 11.2 0 0 0 7.1 7.1l1.3-2.1 4.1 1.6v2.9a2 2 0 0 1-2.2 2A16.6 16.6 0 0 1 3.6 5.7a2 2 0 0 1 2-2.2z",
+          },
+        ]}
+      />
     );
   }
   if (modality.includes("video")) {
     return (
-      <svg
+      <StrokeIcon
         className="cux-ico"
-        width="15"
-        height="15"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
+        size={15}
         strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <rect x="3" y="6" width="13" height="12" rx="2.5" />
-        <path d="m16 10 5-3v10l-5-3" />
-      </svg>
+        shapes={[
+          { x: 3, y: 6, width: 13, height: 12, rx: 2.5 },
+          { d: "m16 10 5-3v10l-5-3" },
+        ]}
+      />
     );
   }
   return null;
@@ -444,18 +430,12 @@ export function ConsultationTile({
 export function RowChevron() {
   return (
     <span className="cx-expb rz-cx-go" aria-hidden="true">
-      <svg
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
+      <StrokeIcon
+        size={16}
         strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="m9 6 6 6-6 6" />
-      </svg>
+        hidden={false}
+        shapes={[{ d: "m9 6 6 6-6 6" }]}
+      />
     </span>
   );
 }

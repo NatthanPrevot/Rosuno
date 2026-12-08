@@ -19,7 +19,10 @@ import {
   parameterProblems,
   parameterSchemaOf,
   percentFromBasisPoints,
+  spansOf,
   valueAt,
+  WEEKDAY_KEYS,
+  weeklySpansValid,
   type FieldNode,
   type Path,
   type Problem,
@@ -191,13 +194,43 @@ export function nodeValueText(
         : jsonText(value);
     case "numbers":
       return Array.isArray(value) && value.every((v) => typeof v === "number")
-        ? `${listText(value.map((v) => v.toLocaleString("en-US")))} ${
-            node.unit === "minutes" ? "minutes" : ""
-          }`.trim()
+        ? node.unit === "seconds"
+          ? listText(value.map((v) => secondsText(v)))
+          : `${listText(value.map((v) => v.toLocaleString("en-US")))} ${
+              node.unit === "minutes" ? "minutes" : ""
+            }`.trim()
         : jsonText(value);
+    case "weekly_spans":
+      return weeklySpansText(value);
     default:
       return jsonText(value);
   }
+}
+
+// DEV-001 release 6 staging fixes (P4): a weekly schedule in words,
+// "Mon 08:00 to 20:00; Tue …; Sat Unavailable" (every day listed).
+const SHORT_DAYS: Readonly<Record<string, string>> = Object.freeze({
+  mon: "Mon",
+  tue: "Tue",
+  wed: "Wed",
+  thu: "Thu",
+  fri: "Fri",
+  sat: "Sat",
+  sun: "Sun",
+});
+
+export function weeklySpansText(value: unknown): string {
+  if (!weeklySpansValid(value)) {
+    return jsonText(value);
+  }
+  return WEEKDAY_KEYS.map((day) => {
+    const spans = spansOf(value, day);
+    return `${SHORT_DAYS[day]} ${
+      spans.length === 0
+        ? "Unavailable"
+        : spans.map(([a, b]) => `${a} to ${b}`).join(", ")
+    }`;
+  }).join("; ");
 }
 
 // A fee component on one line: "$0.50 + 2.5%, minimum $1.00, no maximum".
@@ -428,7 +461,12 @@ function leaves(
   value: unknown,
   path: readonly string[],
   out: Map<string, { path: Path; value: unknown }>,
+  atomic: (path: readonly string[]) => boolean = () => false,
 ): void {
+  if (path.length > 0 && atomic(path)) {
+    out.set(JSON.stringify(path), { path, value });
+    return;
+  }
   if (isPlainRecord(value)) {
     const keys = Object.keys(value);
     if (keys.length === 0) {
@@ -436,7 +474,7 @@ function leaves(
       return;
     }
     for (const key of keys) {
-      leaves(value[key], [...path, key], out);
+      leaves(value[key], [...path, key], out, atomic);
     }
     return;
   }
@@ -445,7 +483,7 @@ function leaves(
       out.set(JSON.stringify(path), { path, value });
     }
     value.forEach((entry, index) =>
-      leaves(entry, [...path, String(index)], out),
+      leaves(entry, [...path, String(index)], out, atomic),
     );
     return;
   }
@@ -529,8 +567,13 @@ export function parameterDiff(
   const schema = parameterSchemaOf(typeCode, jurisdictionScoped);
   const was = new Map<string, { path: Path; value: unknown }>();
   const now = new Map<string, { path: Path; value: unknown }>();
-  leaves(before, [], was);
-  leaves(after, [], now);
+  // A weekly schedule is one setting (one row), not a row per day.
+  const atomic = (path: readonly string[]) =>
+    schema !== null &&
+    schema.fields[0]?.kind !== "requests" &&
+    nodeAt(schema, path)?.kind === "weekly_spans";
+  leaves(before, [], was, atomic);
+  leaves(after, [], now, atomic);
   const keys = [...now.keys(), ...[...was.keys()].filter((k) => !now.has(k))];
   const rows: DiffRow[] = [];
   for (const key of keys) {

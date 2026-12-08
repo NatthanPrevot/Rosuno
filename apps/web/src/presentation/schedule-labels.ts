@@ -7,11 +7,13 @@
 // DEV-001 release 4 (pass 14b; HOSTED-UX-AUDIT A1, UX plan 3.5): the words a
 // person reads ("Time off", "Talk Now"), never the platform's own terms
 // ("Blackout", "Instant mode", "server deadline"); the composed changes'
-// messages; and the 30-minute time choices of the availability tool.
+// messages; and the time choices of the availability tool (15-minute steps
+// since DEV-001 release 6 staging fixes P4).
 
 import type {
   EntryKind,
   ScheduleOutcome,
+  TalkNowState,
 } from "../application/attorney-schedule.ts";
 import type { Tone } from "./design-system.tsx";
 
@@ -30,6 +32,14 @@ export const ENTRY_LABELS: Readonly<Record<EntryKind, string>> = Object.freeze({
   blackout: "Time off",
   hold: "Held request · not booked",
   booking: "Booked",
+  // DEV-001 release 6 staging fixes (P4): a Talk Now Consultation and the
+  // protected time before and after a commitment.
+  consultation: "Talk Now consultation",
+  preparation: "Preparation before each consultation",
+  recovery: "Recovery after each consultation",
+  // DEV-001 release 6 staging fixes (P3, ATT:350): a time change's held new
+  // time (tagged "Time change requested" where it is drawn).
+  time_change: "Held request · not booked",
 });
 
 export const OUTCOME_MESSAGES: Readonly<
@@ -138,13 +148,132 @@ export const OUTCOME_MESSAGES: Readonly<
     title: "Only part of this change was saved",
     body: "Check your hours on this page, then try the rest again.",
   },
+  // DEV-001 release 6 staging fixes (F6).
+  zone_preference_saved: {
+    tone: "success",
+    title: "Recorded",
+    body: "Your time zone is saved. Rosuno shows your times in it. Your hours keep their own time zone until you move them.",
+  },
+  zone_preference_unchanged: {
+    tone: "information",
+    title: "Already your time zone",
+    body: "Nothing changed.",
+  },
+  // DEV-001 release 6 staging fixes (P4).
+  settings_saved: {
+    tone: "success",
+    title: "Booking settings saved",
+    body: "New requests follow them. Existing consultations and held requests keep their times.",
+  },
+  settings_unchanged: {
+    tone: "information",
+    title: "Already your settings",
+    body: "Nothing changed.",
+  },
+  settings_not_offered: {
+    tone: "warning",
+    title: "That choice isn't offered",
+    body: "One of these times isn't offered in every place you're licensed. Choose another, or keep Rosuno's setting.",
+  },
+  response_hours_confirmed: {
+    tone: "success",
+    title: "Response hours confirmed",
+    body: "Clients can request only times you can answer in time.",
+  },
+  // DEV-001 release 6 staging fixes (P4, F12).
+  changes_published: {
+    tone: "success",
+    title: "Changes published",
+    body: "They apply to new requests. Existing consultations and held requests are never cancelled or moved by these changes.",
+  },
 });
 
-// The 30-minute steps of the availability tool's time choices, as "HH:MM"
-// (24-hour, the forms' own value) from 00:00; an end may also be "24:00".
+// DEV-001 release 6 staging fixes (P4, F12; ATT publish dialog): the draft's
+// change list, one line per composed change kept as a draft.
+export const DRAFT_CHANGE_LABELS: Readonly<Record<string, string>> =
+  Object.freeze({
+    hours_saved: "Change weekly hours",
+    hours_copied: "Copy hours to Monday–Friday",
+    day_closed: "Turn off a day of the week",
+    date_hours_set: "Set hours on a date",
+    time_off_added: "Add time off",
+    zone_changed: "Move your hours to your time zone",
+    // DEV-001 release 6 staging fixes (P4, F12): the single changes.
+    rule_created: "Add hours",
+    rule_deactivated: "Remove hours",
+    blackout_removed: "Remove time off",
+  });
+
+export function unpublishedBadgeText(count: number): string {
+  return `${count} unpublished change${count === 1 ? "" : "s"}`;
+}
+
+export const PUBLISH_DIALOG_TITLE =
+  "Publish availability changes? They apply to new requests.";
+export const PUBLISH_NEVER_MOVED =
+  "Existing consultations and held requests are never cancelled or moved by these changes.";
+
+// One overlap line of the publish dialog ("{client}" is "A client": no
+// attorney read shows a client's name).
+export function impactLineText(
+  kind: "booking" | "held_request",
+  when: string,
+): string {
+  return kind === "booking"
+    ? `A client · ${when} falls outside the new hours — it stays booked.`
+    : `A client · ${when} is a request waiting for your answer — you won’t be able to accept it.`;
+}
+
+// DEV-001 release 6 staging fixes (P4; the design's Talk Now switch, ATT
+// CD-C1…C3): why Talk Now is paused while it is on, from the derived state,
+// with times shown in the given zone; null when it is not paused.
+export function talkNowPausedText(
+  state: TalkNowState | null,
+  stateUntil: string | null,
+  nextProtectedStart: string | null,
+  clock: (instant: string) => string,
+): string | null {
+  switch (state) {
+    case "no_fit":
+      return nextProtectedStart === null
+        ? "Paused · no time for a full consultation before your next appointment"
+        : `Paused · no time for a full consultation before your ${clock(nextProtectedStart)} appointment`;
+    case "recovery":
+      return stateUntil === null
+        ? "Paused · recovery time"
+        : `Paused · recovery time until ${clock(stateUntil)}`;
+    case "busy":
+      // Final retest L11: the database's busy is a started Consultation or a
+      // Talk Now request still open (even unpaid) and does not say which, so
+      // the line is true of both.
+      return "Paused · busy with a consultation or a Talk Now request";
+    case "away":
+      return "Paused · connection lost — clients can’t see you as available";
+    default:
+      return null;
+  }
+}
+
+// The status labels of the derived Talk Now state (ATT TNL).
+export const TALK_NOW_STATE_LABELS: Readonly<Record<TalkNowState, string>> =
+  Object.freeze({
+    offline: "Offline",
+    away: "Away (connection lost)",
+    busy: "Busy — consultation or Talk Now request",
+    recovery: "Recovery time",
+    schedule_only: "Scheduled only — not ready for Talk Now",
+    instant_off: "Talk Now off",
+    no_fit: "On — no full consultation fits before the next booking",
+    available_now: "Available now",
+  });
+
+// The 15-minute steps of the availability tool's time choices (DEV-001
+// release 6 staging fixes, P4: every start grid is reachable; until then 30
+// minutes), as "HH:MM" (24-hour, the forms' own value) from 00:00; an end may
+// also be "24:00".
 export const TIME_STEPS: readonly string[] = Object.freeze(
-  Array.from({ length: 49 }, (_, index) => {
-    const minutes = index * 30;
+  Array.from({ length: 97 }, (_, index) => {
+    const minutes = index * 15;
     return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
   }),
 );

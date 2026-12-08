@@ -48,7 +48,11 @@ import {
   OFFERS_JURISDICTION_NOTE,
   OFFERS_NOTE,
   PROFILE_JURISDICTION_NOTE,
+  PROFILE_STATE_CHOICE_NOTE,
+  PROFILE_STATE_CHOICE_TITLE,
 } from "./discovery-labels.ts";
+import { firstNameOf } from "./consultation-labels.ts";
+import { DualZoneTime } from "./dual-zone.tsx";
 import { LocalTime } from "./local-time.tsx";
 import {
   FOCUS_AREAS_LABEL,
@@ -94,6 +98,11 @@ export type AttorneyProfileContent = {
   readonly availableNow: boolean;
   // DEV-001 release 6 (pass 17b): the first bookable start, or null.
   readonly nextOpening: string | null;
+  // DEV-001 release 6 staging fixes (owner direction 2026-12-07): the
+  // attorney's scheduling zone (the next opening also in the attorney's time
+  // when it differs from the viewer's); null or absent: the viewer's time
+  // alone, as before.
+  readonly schedulingZone?: string | null;
   readonly offers: readonly ProfileOffer[];
   readonly photoUrl: string | null;
   readonly reviews: ProfileReviews | null;
@@ -106,6 +115,13 @@ export type ProfileBooking = {
   // Whether the profile was opened for one jurisdiction (prices and open
   // times are per jurisdiction).
   readonly jurisdictionKnown: boolean;
+  // DEV-001 release 6 staging fixes (L1): for a profile opened with no
+  // jurisdiction, the jurisdictions the attorney is listed in, each opening
+  // the profile there (none: the directory is offered instead).
+  readonly choices?: readonly {
+    readonly href: string;
+    readonly label: string;
+  }[];
   readonly directoryHref: string;
   // The booking panel (for a profile opened for one jurisdiction), else
   // null (the panel then asks for a state).
@@ -250,7 +266,13 @@ export function AttorneyProfile({
   const schedule = content.nextOpening !== null && (preview || offersAny);
   const nextOpening =
     content.nextOpening === null ? null : (
-      <LocalTime at={content.nextOpening} style="slot" />
+      <DualZoneTime
+        at={content.nextOpening}
+        otherZone={content.schedulingZone ?? null}
+        otherName={firstNameOf(name) ?? name}
+        style="slot"
+        ownLabel="with-other"
+      />
     );
   return (
     <div
@@ -288,7 +310,7 @@ export function AttorneyProfile({
                 <span className="pill muted">
                   <span>Next opening · {nextOpening}</span>
                 </span>
-              ) : preview ? null : (
+              ) : preview || !booking.jurisdictionKnown ? null : (
                 <span className="pill muted">
                   Not taking requests right now
                 </span>
@@ -490,7 +512,25 @@ export function AttorneyProfile({
             </div>
 
             <div className="pm2-rb">
-              {!preview && !booking.jurisdictionKnown ? (
+              {!preview &&
+              !booking.jurisdictionKnown &&
+              (booking.choices?.length ?? 0) > 0 ? (
+                <div className="well l-p16-18-r12">
+                  <p className="sm l-fw600">{PROFILE_STATE_CHOICE_TITLE}</p>
+                  <p className="xs subtle l-mt4">{PROFILE_STATE_CHOICE_NOTE}</p>
+                  <div className="row l-g8-fwrwrap l-mt10">
+                    {booking.choices?.map((choice) => (
+                      <AppLink
+                        key={choice.href}
+                        className="btn btn-line btn-sm"
+                        href={choice.href}
+                      >
+                        {choice.label}
+                      </AppLink>
+                    ))}
+                  </div>
+                </div>
+              ) : !preview && !booking.jurisdictionKnown ? (
                 <div className="well l-p16-18-r12">
                   <p className="sm">{PROFILE_JURISDICTION_NOTE}</p>
                   <AppLink

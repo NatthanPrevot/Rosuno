@@ -61,6 +61,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSql } from "./booking-matter-fixture.mjs";
 
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
@@ -108,10 +109,13 @@ const READS = Object.freeze({
     result:
       "TABLE(request_id uuid, intake_id uuid, state text, expired_due boolean, request_path text, attorney_display_name text, requested_modality text, duration_minutes integer, slot_start_at timestamp with time zone, slot_end_at timestamp with time zone, response_deadline_at timestamp with time zone, created_at timestamp with time zone, consultation_id uuid)",
   },
+  // DEV-001 release 6 staging fixes (P2 step 6, 20261222060000): the parties
+  // read also answers the selected attorney's profile id (the client's "Pick a
+  // new time" link to that attorney's booking page).
   "client_consultation_parties()": {
     args: "",
     result:
-      "TABLE(consultation_id uuid, consultation_request_id uuid, intake_id uuid, attorney_display_name text, practice_area_name text)",
+      "TABLE(consultation_id uuid, consultation_request_id uuid, intake_id uuid, attorney_display_name text, practice_area_name text, attorney_profile_id uuid)",
   },
   "attorney_activity_counts(timestamp with time zone, timestamp with time zone)":
     {
@@ -698,6 +702,25 @@ const JURISDICTIONS = Object.freeze({
 
 let licenceNumber = 0;
 
+// DEV-001 release 6 staging fixes (P4, fixture robustness): the synthetic
+// attorneys' availability zone, a whole-hour offset from UTC chosen when the
+// proof starts so that local midnight, where one day's availability window
+// ends and the next begins, falls about twelve hours from now. A Talk Now
+// Request (now to now plus its length) or a slot starting near now is then
+// inside one window whatever the hour the proof runs (with 'UTC' such
+// fixtures crossed midnight shortly before 24:00 UTC and were refused as
+// outside_availability), and slots on UTC whole and half hours never
+// straddle a window's end. Every assertion is unchanged.
+// (Etc/GMT names invert the sign: Etc/GMT-5 is five hours ahead of UTC.)
+const AVAILABILITY_ZONE = (() => {
+  const offset = 12 - new Date().getUTCHours();
+  return offset === 0
+    ? "UTC"
+    : offset > 0
+      ? `Etc/GMT-${offset}`
+      : `Etc/GMT+${-offset}`;
+})();
+
 function attorney({ name, jurisdictions = [], profileState = "approved" }) {
   const account = newAccount();
   const profile = uid();
@@ -718,7 +741,7 @@ function attorney({ name, jurisdictions = [], profileState = "approved" }) {
   for (let weekday = 1; weekday <= 7; weekday += 1) {
     sql(
       `insert into public.availability_rules (attorney_id, rule_kind, timezone_name, weekday, local_start_time, local_end_time, effective_from, active)
-       values ('${profile}', 'recurring', 'UTC', ${weekday}, '00:00', '24:00', current_date - 7, true);`,
+       values ('${profile}', 'recurring', ${lit(AVAILABILITY_ZONE)}, ${weekday}, '00:00', '24:00', current_date - 7, true);`,
     );
   }
   const session = uid();
@@ -773,6 +796,7 @@ function ownerReferral({ client, lawyer: who, jurisdiction, requestPath }) {
   sql(
     `begin;
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${client.intake}', '${who.profile}', '${jurisdiction}', ${ordinal}, 'client_selected');
+     ${bookingMatterSql(client.intake, who.profile, jurisdiction)}
      insert into public.eligibility_evaluations (id, attorney_id, jurisdiction_id, context_type, context_id, evaluated_at, policy_references, result, factor_results, evidence_references, as_of) values ('${evaluation}', '${who.profile}', '${jurisdiction}', 'jurisdiction', null, now(), '[]'::jsonb, 'eligible', '[]'::jsonb, '{}'::jsonb, now());
      insert into public.referral_eligible_pool_entries (referral_id, attorney_id, eligibility_evaluation_id, eligible_as_of) values ('${referral}', '${who.profile}', '${evaluation}', now());
      insert into public.referral_presentations (referral_id, attorney_id, display_position, client_filter_context, narrowing_actor, shown_at) values ('${referral}', '${who.profile}', 1, null, 'platform', now());
@@ -1299,11 +1323,16 @@ async function e1Checks() {
       const c1b = withIntake(c1);
       const s = world.e1;
       s.client = c1;
-      const created = makeRequest({ key: "S", client: c1 });
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC items 3 and 21):
+      // a client keeps one unpaid Request at a time (jurisdiction S
+      // authorizes before the decision, so the created one is made last) and
+      // an attorney one Talk Now at a time (the instant one goes to an
+      // attorney of its own, so Ann stays free for the later checks).
       const awaitingInstant = authorizedRequest({
         key: "S",
         requestPath: "instant",
         client: c1,
+        lawyer: lawyer("Talk Now Synthetic E1", "S"),
       });
       const accepted = acceptedConsultation({
         key: "S",
@@ -1321,6 +1350,7 @@ async function e1Checks() {
       });
       const expiring = makeRequest({ key: "E", client: c1 });
       const due = makeRequest({ key: "E", client: c1b });
+      const created = makeRequest({ key: "S", client: c1 });
       // Planted (triggers bypassed): a Request recorded without a duration,
       // as before S6, so client_request's snapshot fallback is examined.
       planted(
@@ -1530,7 +1560,7 @@ function revision(intake, number, area) {
 
 async function e2Checks() {
   await check(
-    "E2-1 client_consultation_parties answers, for exactly the Consultations client_consultations lists the caller and in the same order, exactly the Consultation, Request and Intake ids, the attorney name (client_request's rule: equal to client_request for the Request, null for a refused name) and the practice area name of the caller's latest revision of that Intake (equal to client_intake_practice_areas' name; an inactive area the caller chose included; null when the revision names none); nothing else",
+    "E2-1 client_consultation_parties answers, for exactly the Consultations client_consultations lists the caller and in the same order, exactly the Consultation, Request and Intake ids, the attorney name (client_request's rule: equal to client_request for the Request, null for a refused name) and the practice area name of the caller's latest revision of that Intake (equal to client_intake_practice_areas' name; an inactive area the caller chose included; null when the revision names none) and (DEV-001 release 6 staging fixes, P2) the Request's selected attorney's profile id; nothing else",
     () => {
       const k = newClient();
       const k2 = withIntake(k);
@@ -1538,10 +1568,6 @@ async function e2Checks() {
       const older = practiceArea("Synthetic area older");
       const latest = practiceArea("Synthetic area latest");
       const inactive = practiceArea("Synthetic area inactive", false);
-      revision(k.intake, 1, older);
-      revision(k.intake, 2, latest);
-      revision(k2.intake, 1, null);
-      revision(k3.intake, 1, inactive);
       const first = acceptedConsultation({
         key: "S",
         who: world.ann,
@@ -1557,11 +1583,18 @@ async function e2Checks() {
         who: world.ann,
         client: k3,
       });
+      // DEV-001 release 6 staging fixes (D-B): each matter was booked with
+      // its first version in a practice area the attorney is approved for
+      // (booking-matter-fixture.mjs); the versions read here are saved after.
+      revision(k.intake, 2, older);
+      revision(k.intake, 3, latest);
+      revision(k2.intake, 2, null);
+      revision(k3.intake, 2, inactive);
       assert.equal(clientCancel(second).outcome, "cancelled");
       const rows = rowsJson(k, E2_SQL, AAL1);
       assert.equal(
         keysOf(rows[0]),
-        "attorney_display_name,consultation_id,consultation_request_id,intake_id,practice_area_name",
+        "attorney_display_name,attorney_profile_id,consultation_id,consultation_request_id,intake_id,practice_area_name",
       );
       const list = rowsJson(k, CLIENT_LIST_SQL, AAL1).map(
         (r) => r.consultation_id,
@@ -1623,6 +1656,14 @@ async function e2Checks() {
         assert.equal(row.attorney_display_name, single.attorney_display_name);
         assert.equal(row.attorney_display_name, e.name);
         assert.equal(row.practice_area_name, e.area);
+        // DEV-001 release 6 staging fixes (P2 step 6): the Request's
+        // selected attorney.
+        assert.equal(
+          row.attorney_profile_id,
+          sql(
+            `select selected_attorney_id from public.consultation_requests where id = '${e.s.request}';`,
+          ),
+        );
       }
       assert.deepEqual(rowsJson(k, E2_SQL), rows, "the same answer at aal2");
       // Beyond 200 Consultations the two reads still list the same ones: the
@@ -1663,10 +1704,14 @@ async function e2Checks() {
         otherRows.map((r) => r.consultation_id),
         [other.consultation],
       );
+      // DEV-001 release 6 staging fixes (D-B): a Request needs a saved
+      // version in a practice area the attorney is approved for, so the other
+      // client's matter names that area, from its own latest version (a
+      // version naming none reads null: E2-1).
       assert.equal(
         otherRows[0].practice_area_name,
-        null,
-        "an Intake without a revision names no area",
+        "Synthetic booking matter",
+        "the other client's own latest version names its area",
       );
       assert.ok(!otherRows.some((r) => own.has(r.consultation_id)));
       const suspended = acceptedConsultation({
@@ -2032,8 +2077,19 @@ async function e4Checks() {
   await check(
     "E4-1 staff_payment_dispute_events answers a global finance holder at aal2 exactly one payment's provider dispute items (dispute_opened, dispute_updated, dispute_closed), oldest first, with exactly its eight columns, each equal to staff_finance_exceptions' row for the same item (a resolved one with its resolution); another payment's disputes, the payment's other financial items, items of the operations and compliance families attached to it and a dispute type about another canonical record are not answered; an unknown or missing payment answers nothing",
     () => {
-      const p1 = capturedPayment({ key: "A", requestPath: "instant" });
-      const p2 = capturedPayment({ key: "A", requestPath: "instant" });
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21: one Talk
+      // Now at a time per attorney): each payment's Talk Now has an attorney
+      // of its own.
+      const p1 = capturedPayment({
+        key: "A",
+        requestPath: "instant",
+        lawyer: lawyer("Talk Now Synthetic E4 one", "A"),
+      });
+      const p2 = capturedPayment({
+        key: "A",
+        requestPath: "instant",
+        lawyer: lawyer("Talk Now Synthetic E4 two", "A"),
+      });
       const opened = providerEvent(
         "charge.dispute.created",
         obs("dispute_opened", {

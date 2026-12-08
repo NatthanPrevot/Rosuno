@@ -610,6 +610,9 @@ test("S9-4. the attorney's start and end map every database outcome to its fixed
     completed: "consultation_completed",
     not_found: "not_found",
     not_started: "not_started",
+    // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 14): refused
+    // before the nominal end (an early end is End early's).
+    early: "early",
     ended: "ended",
     configuration_unavailable: "configuration_unavailable",
     conflict: "conflict",
@@ -857,7 +860,28 @@ test("S9-7. the routes: server pages that opt out of prerendering (the attorney 
     ];
     let scanned = code;
     if (page.endsWith("/[consultation]/page.tsx")) {
+      // DEV-001 release 6 staging fixes (L5): the gate call (pinned below)
+      // hands the query values on; it is taken out before the scan.
+      if (page.startsWith("app/attorney/")) {
+        scanned = scanned.replace(stepUpGateOf(page), "");
+      }
       for (const snippet of HISTORY_READ) {
+        assert.equal(scanned.split(snippet).length, 2, `${page}: ${snippet}`);
+        scanned = scanned.replace(snippet, "");
+      }
+    }
+    // DEV-001 release 6 staging fixes (P3, ATT:1503): the attorney's
+    // consultation list reads exactly one request value, the "Rescheduled"
+    // filter, exactly so and nothing else.
+    if (page === "app/attorney/consultations/page.tsx") {
+      // The gate call (pinned below) hands the query values on; it is taken
+      // out before the scan.
+      scanned = scanned.replace(stepUpGateOf(page), "");
+      for (const snippet of [
+        "  searchParams,\n",
+        "  readonly searchParams: Promise<{ readonly show?: string | string[] }>;\n",
+        "  const { show } = await searchParams;\n",
+      ]) {
         assert.equal(scanned.split(snippet).length, 2, `${page}: ${snippet}`);
         scanned = scanned.replace(snippet, "");
       }
@@ -943,6 +967,14 @@ test("S9-7. the routes: server pages that opt out of prerendering (the attorney 
       assert.ok(cancel.includes(CANCEL_LOG), actions);
       assert.doesNotMatch(cancel.slice(1), /\nexport /, actions);
       code = code.replace(CANCEL_LOG_IMPORT, "").replace(CANCEL_LOG, "");
+      // DEV-001 release 6 staging fixes (P3) re-pin: the time change request
+      // and withdrawal log one line each when not completed, with the fixed
+      // outcome only, exactly so.
+      for (const operation of ["requestTimeChange", "withdrawTimeChange"]) {
+        const log = `  if (state.status === "unavailable" || state.status === "outcome-unknown") {\n    await logRequestEvent("warn", "consultation.action_not_completed", {\n      operation: "${operation}",\n      outcome: state.status,\n    });\n  }\n`;
+        assert.equal(code.split(log).length, 2, `${actions}: ${operation}`);
+        code = code.replace(log, "");
+      }
     }
     assert.doesNotMatch(
       code,

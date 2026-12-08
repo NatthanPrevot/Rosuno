@@ -25,6 +25,11 @@
 // and the server actions of those pages ask stepUpRefusal with the
 // single-factor scope; every other attorney page and action is gated as
 // before. The database decides the same rule again for every call.
+//
+// DEV-001 release 6 staging fixes (L5): a page that reads its query also
+// hands over its own query values (searchParams), so the account page
+// returns to the page with its query (stepUpQueryOf; the path is checked as
+// before, and the query is only ever re-encoded into its canonical form).
 
 import { redirect } from "next/navigation";
 import { cache } from "react";
@@ -33,6 +38,7 @@ import {
   resolveStepUpGate,
   routePathOf,
   stepUpPathOf,
+  stepUpQueryOf,
   stepUpRefusalOf,
   type PrincipalKind,
   type StepUpScope,
@@ -54,12 +60,17 @@ const gateOfThisRender = cache((kind: PrincipalKind) =>
 export async function requireSteppedUp(
   kind: PrincipalKind,
   route?: string,
-  routeValues?: Promise<Readonly<Record<string, string>>>,
+  routeValues?: Promise<Readonly<Record<string, string>>> | null,
+  // DEV-001 release 6 staging fixes (L5): the page's own query values.
+  query?: Promise<unknown>,
 ): Promise<void> {
   const path = stepUpPathOf(
     await gateOfThisRender(kind),
     kind,
-    routePathOf(route, await routeValues),
+    returnPathOf(
+      routePathOf(route, (await routeValues) ?? undefined),
+      stepUpQueryOf(await query),
+    ),
     route,
   );
   if (path !== null) {
@@ -69,6 +80,14 @@ export async function requireSteppedUp(
 
 // DEV-001 pass 7: for a layout: whether the request's session passes the
 // gate. It redirects nowhere.
+// DEV-001 release 6 staging fixes (L5): the stopped page's path with its
+// query (the path alone when the query does not fit the step-up rules). The
+// route itself never carries a query or fragment (none is returned to);
+// stepUpPathOf checks the result again before using it.
+function returnPathOf(path: string | null, query: string | null) {
+  return path === null || /[?#]/.test(path) ? null : `${path}${query ?? ""}`;
+}
+
 export async function steppedUp(kind: PrincipalKind): Promise<boolean> {
   return stepUpPathOf(await gateOfThisRender(kind), kind) === null;
 }

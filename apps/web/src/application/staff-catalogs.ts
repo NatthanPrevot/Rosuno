@@ -609,6 +609,9 @@ export const MANAGED_POLICY_TYPES = Object.freeze([
   "eligibility",
   "fee",
   "payment_flow",
+  // DEV-001 release 6 staging fixes: the payment policy every booking's
+  // payment selects for the active Regulatory Mode.
+  "payment",
   "scheduling",
   "bookability",
   "referral",
@@ -940,6 +943,11 @@ export type AttorneyAuthenticator = {
   readonly accountPhone: string | null;
   readonly emailChallenge: EmailChallenge | null;
   readonly replacement: ReplacementGrant | null;
+  // DEV-001 release 6 staging fixes (D5, 20261220140000): the account's
+  // current email at the identity provider, for naming an attorney without
+  // a profile name only; never a recovery contact (accountEmail is the
+  // settled one, the only address an email code may go to).
+  readonly accountCurrentEmail: string | null;
 };
 
 function readResetRecord(value: unknown): ResetRecord | null {
@@ -1115,11 +1123,13 @@ export function readAttorneyAuthenticator(
     "account_phone",
     "email_challenge",
     "replacement",
+    "account_current_email",
   ]);
   if (f === null) {
     return null;
   }
   const accountEmail = f.get("account_email");
+  const accountCurrentEmail = f.get("account_current_email");
   const accountPhone = f.get("account_phone");
   const challengeValue = f.get("email_challenge");
   const replacementValue = f.get("replacement");
@@ -1129,6 +1139,10 @@ export function readAttorneyAuthenticator(
     replacementValue === null ? null : readReplacement(replacementValue);
   if (
     !(accountEmail === null || isText(accountEmail, EMAIL_ADDRESS_MAX)) ||
+    !(
+      accountCurrentEmail === null ||
+      isText(accountCurrentEmail, EMAIL_ADDRESS_MAX)
+    ) ||
     !(accountPhone === null || isText(accountPhone, PHONE_MAX)) ||
     (challengeValue !== null && emailChallenge === null) ||
     (replacementValue !== null && replacement === null)
@@ -1180,6 +1194,7 @@ export function readAttorneyAuthenticator(
     accountPhone: accountPhone as string | null,
     emailChallenge,
     replacement,
+    accountCurrentEmail: accountCurrentEmail as string | null,
   });
 }
 

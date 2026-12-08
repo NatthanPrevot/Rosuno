@@ -25,12 +25,13 @@ import { LEGAL_HOLD_SOURCES } from "../../../src/infrastructure/consultations/co
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 import { stepUpRefusal } from "../../account/gate.ts";
 
-// After a change the page is refreshed, except after a change that removes
-// the item from its own list (a resolution, a moderation decision, a
-// release): there the fixed outcome stays in view until the next load.
+// After a change the page is refreshed. DEV-001 release 6 staging fixes
+// (r6fix-2): also after a change that removes the item from its own list (a
+// resolution, a release), which was left in place, still open, until the
+// next load; its form, gone with the item, announces the change to the
+// page's "Recorded" notice first.
 async function gated(
   operation: () => Promise<HoldActionState>,
-  refresh = true,
 ): Promise<HoldActionState> {
   const refusal = await stepUpRefusal("staff");
   if (refusal !== null) {
@@ -42,7 +43,7 @@ async function gated(
       outcome: state.status,
     });
   }
-  if (state.status === "outcome" && refresh) {
+  if (state.status === "outcome") {
     revalidatePath("/staff/legal-holds");
     revalidatePath("/staff/complaints", "layout");
   }
@@ -60,5 +61,5 @@ export async function releaseHoldAction(
   _previous: HoldActionState,
   formData: FormData,
 ): Promise<HoldActionState> {
-  return gated(() => releaseLegalHold(LEGAL_HOLD_SOURCES, formData), false);
+  return gated(() => releaseLegalHold(LEGAL_HOLD_SOURCES, formData));
 }

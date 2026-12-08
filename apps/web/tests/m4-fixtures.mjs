@@ -611,6 +611,18 @@ export function staffReadsFor(world, authId) {
         ? { kind: "unreadable" }
         : { kind: "answer", granted: predicate(world, authId, jurisdictionId) };
     },
+    // DEV-001 release 6 staging fixes (H1): the same predicate for many
+    // jurisdictions in one read.
+    verificationScopeJurisdictions: async (jurisdictionIds) => {
+      world.calls.push(`scopes:${jurisdictionIds.length}`);
+      return fail(world, "reads.scope")
+        ? UNREADABLE
+        : rows(
+            [...new Set(jurisdictionIds)]
+              .filter((id) => predicate(world, authId, id))
+              .map((jurisdiction_id) => ({ jurisdiction_id })),
+          );
+    },
     attorneyProfiles: async () =>
       rows(
         world.attorney_profiles

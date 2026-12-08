@@ -101,6 +101,13 @@ export type ChecklistFacts = {
   // null: the read could not be made.
   readonly fees: "set" | "not-set" | "locked" | null;
   readonly hours: boolean | null;
+  // DEV-001 release 6 staging fixes (final retest; P4 4.8): the response
+  // hours where Rosuno's response-hours model applies: confirmed (and
+  // receiving scheduled requests), not confirmed, not applicable anywhere
+  // the attorney is listed, or null when they can't be read. Left out (the
+  // applicant workspace), nothing is said about them.
+  readonly responseHours?:
+    "confirmed" | "unconfirmed" | "not-applicable" | null;
   readonly twoStep: "on" | "off" | "unknown";
   // Before submission: practice-area drafts still missing what configured
   // requirements ask for.
@@ -128,6 +135,9 @@ export type Checklist = {
 };
 
 export const TWO_STEP_HREF = "/account/security?to=%2Fattorney%2Fapplication";
+// Where the attorney confirms the response hours (the schedule's Response
+// hours section).
+export const RESPONSE_HOURS_HREF = "/attorney/schedule?section=response";
 
 const names = (list: readonly string[]) =>
   list.length <= 1
@@ -389,6 +399,38 @@ export function checklistOf(facts: ChecklistFacts): Checklist {
         ),
   );
 
+  // --- Response hours (P4 4.8): with none confirmed, no scheduled request
+  // reaches the attorney, so clients can't book a time. Not a go-live
+  // requirement of the database (never marked required). Left out, nothing
+  // is said; null (unreadable) is never taken as confirmed.
+  const responseHours =
+    facts.responseHours === undefined ? "not-applicable" : facts.responseHours;
+  if (responseHours === "confirmed") {
+    items.push(
+      item(
+        "response-hours",
+        "done",
+        "Response hours",
+        "Confirmed · you’re receiving scheduled requests.",
+        [RESPONSE_HOURS_HREF, "Review"],
+        false,
+      ),
+    );
+  } else if (responseHours !== "not-applicable") {
+    items.push(
+      item(
+        "response-hours",
+        "you",
+        "Confirm your response hours",
+        responseHours === null
+          ? "Can't be checked right now."
+          : "Confirm your response hours to start receiving scheduled requests.",
+        [RESPONSE_HOURS_HREF, "Review and confirm"],
+        false,
+      ),
+    );
+  }
+
   // --- Two-step sign-in (DEC-20261201-MFA-ACTIVATION).
   const twoStepOn =
     facts.twoStep === "on" ||
@@ -526,9 +568,13 @@ export function checklistOf(facts: ChecklistFacts): Checklist {
     ),
   );
 
-  // --- Listing eligibility and booking readiness, each on its own.
+  // --- Listing eligibility and booking readiness, each on its own. Clients
+  // can't book a time while the response hours are not confirmed (final
+  // retest).
+  const hoursConfirmed =
+    responseHours === "confirmed" || responseHours === "not-applicable";
   const booking =
-    facts.fees === "set" && facts.hours === true
+    facts.fees === "set" && facts.hours === true && hoursConfirmed
       ? activation?.listingState === "live" && activation.listed.length > 0
         ? {
             ok: true,
@@ -540,12 +586,13 @@ export function checklistOf(facts: ChecklistFacts): Checklist {
           }
       : {
           ok: false,
-          text: `Not bookable yet: ${[
-            facts.fees === "set" ? null : "set your fees",
-            facts.hours === true ? null : "add weekly hours",
-          ]
-            .filter((part) => part !== null)
-            .join(" and ")}.`,
+          text: `Not bookable yet: ${names(
+            [
+              facts.fees === "set" ? null : "set your fees",
+              facts.hours === true ? null : "add weekly hours",
+              hoursConfirmed ? null : "confirm your response hours",
+            ].filter((part) => part !== null),
+          )}.`,
         };
   const listedNames = (activation?.listed ?? []).map(facts.jurisdictionName);
   const listableNames = (activation?.listable ?? []).map(

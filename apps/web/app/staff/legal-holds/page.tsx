@@ -37,6 +37,7 @@ import {
 import { requireSteppedUp } from "../../account/gate.ts";
 import { refusalPage, StaffFrame } from "../frame.tsx";
 import { PlaceHoldForm, ReleaseHoldForm } from "./forms.tsx";
+import { RecordedNotice } from "../../../src/presentation/recorded-notice.tsx";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
@@ -54,7 +55,7 @@ export default async function LegalHoldsPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff", "/staff/legal-holds");
+  await requireSteppedUp("staff", "/staff/legal-holds", null, searchParams);
   const { status, page } = await searchParams;
   const view = await resolveLegalHolds(LEGAL_HOLD_SOURCES, status, page);
   if (view.status !== "ready") {
@@ -73,6 +74,9 @@ export default async function LegalHoldsPage({
       <h2 className="st-h2" id="holds-title">
         Legal Holds
       </h2>
+      {/* DEV-001 release 6 staging fixes (r6fix-2): a released hold that
+          left the list says so here. */}
+      <RecordedNotice />
       <TabLinks
         label="Legal Holds by status"
         links={HOLD_STATUSES.map((entry) => ({

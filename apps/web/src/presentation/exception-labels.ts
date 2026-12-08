@@ -129,6 +129,19 @@ const PAYMENT_EXCEPTION_WORDS: Readonly<Record<string, Words>> = Object.freeze({
     happened:
       "A recorded consultation outcome needs a person to check what happens to its payment.",
   },
+  // DEV-001 release 6 staging fixes (P2): the client's refund review request
+  // (recorded only; spec A-5) and the completion the attorney did not declare
+  // under capture at completion (spec A-1, A-2).
+  refund_review_request: {
+    title: "Refund review requested — no outcome decided",
+    happened:
+      "The client asked for a refund review after the consultation couldn’t start in full or go ahead. Nothing was decided or moved.",
+  },
+  completion_payment_review: {
+    title: "Completion payment review",
+    happened:
+      "The consultation completed without the attorney declaring the end, so its payment was not captured automatically. A person decides what happens to it.",
+  },
 });
 
 const GENERAL_PAYMENT_WORDS: Words = Object.freeze({
@@ -177,6 +190,14 @@ const REVIEW_ITEM_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   notification_delivery_failed: {
     title: "Email couldn't be delivered",
     happened: "An email notification couldn't be delivered after its retries.",
+  },
+  // DEV-001 release 6 staging fixes (P2): the automatic consultation timing
+  // review (rules "Start not made", "Talk Now not ready", "First join
+  // missed"; the rule is in the item's evidence and the staff timeline).
+  consultation_timing_review: {
+    title: "Consultation timing review",
+    happened:
+      "A consultation didn’t start in full, couldn’t go ahead or its client didn’t first join in time (Start not made, Talk Now not ready or First join missed). Rosuno flagged it automatically; no outcome was decided.",
   },
 });
 

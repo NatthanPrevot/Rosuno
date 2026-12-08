@@ -63,6 +63,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSql } from "./booking-matter-fixture.mjs";
 
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
@@ -839,9 +840,29 @@ const PLATFORM = (overrides = {}) => ({
 
 let licenceNumber = 0;
 
+// DEV-001 release 6 staging fixes (P4, fixture robustness): the synthetic
+// attorneys' availability zone, a whole-hour offset from UTC chosen when the
+// proof starts so that local midnight, where one day's availability window
+// ends and the next begins, falls about twelve hours from now. A Talk Now
+// Request (now to now plus its length) or a slot starting near now is then
+// inside one window whatever the hour the proof runs (with 'UTC' such
+// fixtures crossed midnight shortly before 24:00 UTC and were refused as
+// outside_availability), and slots on UTC whole and half hours never
+// straddle a window's end. Every assertion is unchanged.
+// (Etc/GMT names invert the sign: Etc/GMT-5 is five hours ahead of UTC.)
+const AVAILABILITY_ZONE = (() => {
+  const offset = 12 - new Date().getUTCHours();
+  return offset === 0
+    ? "UTC"
+    : offset > 0
+      ? `Etc/GMT-${offset}`
+      : `Etc/GMT+${-offset}`;
+})();
+
 // One synthetic attorney: User, Attorney Profile, a licence with fresh
 // verification evidence in each given jurisdiction, practice-area
-// authorisations, and optional all-day availability (UTC, every weekday).
+// authorisations, and optional all-day availability (AVAILABILITY_ZONE,
+// every weekday).
 function attorney({
   name,
   jurisdictions = [],
@@ -874,7 +895,7 @@ function attorney({
     for (let weekday = 1; weekday <= 7; weekday += 1) {
       sql(
         `insert into public.availability_rules (attorney_id, rule_kind, timezone_name, weekday, local_start_time, local_end_time, effective_from, active)
-         values ('${profile}', 'recurring', 'UTC', ${weekday}, '00:00', '24:00', current_date - 7, true);`,
+         values ('${profile}', 'recurring', ${lit(AVAILABILITY_ZONE)}, ${weekday}, '00:00', '24:00', current_date - 7, true);`,
       );
     }
   }
@@ -938,6 +959,7 @@ function ownerReferral({
   sql(
     `begin;
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${intake}', '${lawyer.profile}', '${jurisdiction}', ${ordinal}, 'client_selected');
+     ${bookingMatterSql(intake, lawyer.profile, jurisdiction)}
      insert into public.eligibility_evaluations (id, attorney_id, jurisdiction_id, context_type, context_id, evaluated_at, policy_references, result, factor_results, evidence_references, as_of) values ('${evaluation}', '${lawyer.profile}', '${jurisdiction}', 'jurisdiction', null, now(), '[]'::jsonb, 'eligible', '[]'::jsonb, '{}'::jsonb, now());
      insert into public.referral_eligible_pool_entries (referral_id, attorney_id, eligibility_evaluation_id, eligible_as_of) values ('${referral}', '${lawyer.profile}', '${evaluation}', now());
      insert into public.referral_presentations (referral_id, attorney_id, display_position, client_filter_context, narrowing_actor, shown_at) values ('${referral}', '${lawyer.profile}', 1, ${context}, ${area === null ? "'platform'" : "'client'"}, now());
@@ -1067,9 +1089,20 @@ function jsonOf(statement) {
 }
 
 const DAY_MS = 86400000;
-// An ISO instant: the UTC midnight offsetDays from today, plus hours:minutes.
+// DEV-001 release 6 staging fixes (P4, fixture robustness): the offset of
+// AVAILABILITY_ZONE from UTC (Etc/GMT-5 is five hours ahead).
+const AVAILABILITY_OFFSET_MS =
+  AVAILABILITY_ZONE === "UTC"
+    ? 0
+    : -Number(AVAILABILITY_ZONE.slice("Etc/GMT".length)) * 3600000;
+// An ISO instant: the midnight offsetDays from today in the synthetic
+// attorneys' availability zone, plus hours:minutes of that zone (a slot at
+// 10:00 local never straddles the local midnight where one day's window ends,
+// whatever the hour the proof runs).
 function at(offsetDays, hours, minutes = 0) {
-  const midnight = Math.floor(Date.now() / DAY_MS) * DAY_MS;
+  const midnight =
+    Math.floor((Date.now() + AVAILABILITY_OFFSET_MS) / DAY_MS) * DAY_MS -
+    AVAILABILITY_OFFSET_MS;
   return new Date(
     midnight + offsetDays * DAY_MS + (hours * 60 + minutes) * 60000,
   ).toISOString();
@@ -1960,6 +1993,13 @@ async function configurationChecks() {
           .filter((o) => o.withdrawn_at === null)
           .every((o) => o.permitted),
       );
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21: an
+      // attorney holds one Talk Now at a time, an unpaid one included): the
+      // client withdraws it, so Ann can receive the next probe's Talk Now.
+      assert.equal(
+        asClient(earlier.client, WITHDRAW(made.request)),
+        "withdrawn",
+      );
       return { kept: [video90.id, audio30.id] };
     },
   );
@@ -2052,12 +2092,17 @@ async function currencyChecks() {
         referral: inA.referral,
         path: "instant",
       });
+      assert.equal(madeA.outcome, "created", madeA.line);
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21: an
+      // attorney holds one Talk Now at a time): each is withdrawn by its client
+      // once made (its Fee Calculation and audit event stay as recorded).
+      assert.equal(asClient(inA.client, WITHDRAW(madeA.request)), "withdrawn");
       const madeB = create(inB.client, {
         referral: inB.referral,
         path: "instant",
       });
-      assert.equal(madeA.outcome, "created", madeA.line);
       assert.equal(madeB.outcome, "created", madeB.line);
+      assert.equal(asClient(inB.client, WITHDRAW(madeB.request)), "withdrawn");
       for (const [made, currency, price, offerId, jurisdiction] of [
         [madeA, "XTS", 5500, xts, world.J.A],
         [madeB, "XXX", 3000, xxx.id, world.J.B],
@@ -2382,6 +2427,14 @@ async function messageChecks() {
       assert.equal(read.client_message, MESSAGE_100);
       assert.equal(read.duration_minutes, 30);
       world.messageRequest = { ...instantCase, request: made.request };
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21: an
+      // attorney holds one Talk Now at a time): the client withdraws it (its
+      // message and duration stay as recorded), so the Talk Nows below reach
+      // Ann.
+      assert.equal(
+        asClient(instantCase.client, WITHDRAW(made.request)),
+        "withdrawn",
+      );
       // Scheduled, 60 minutes: the Hold lasts exactly the duration.
       const scheduledCase = scenario({
         jurisdiction: world.J.A,
@@ -2471,14 +2524,25 @@ async function messageChecks() {
       ]) {
         assert.equal(after[table], before[table], table);
       }
-      // Without a message both are accepted.
+      // Without a message both are accepted (each withdrawn once made:
+      // CORRECTIONS-SPEC item 21).
+      const acceptedB = create(inB.client, {
+        referral: inB.referral,
+        path: "instant",
+      });
+      assert.equal(acceptedB.outcome, "created", acceptedB.line);
       assert.equal(
-        create(inB.client, { referral: inB.referral, path: "instant" }).outcome,
-        "created",
+        asClient(inB.client, WITHDRAW(acceptedB.request)),
+        "withdrawn",
       );
+      const acceptedX = create(inX.client, {
+        referral: inX.referral,
+        path: "instant",
+      });
+      assert.equal(acceptedX.outcome, "created", acceptedX.line);
       assert.equal(
-        create(inX.client, { referral: inX.referral, path: "instant" }).outcome,
-        "created",
+        asClient(inX.client, WITHDRAW(acceptedX.request)),
+        "withdrawn",
       );
       // The column checks, for every role (the owner here).
       const column = (field, value) =>
@@ -2548,6 +2612,8 @@ async function messageChecks() {
         assert.equal(refused(statement), "55000", statement);
       }
       assert.equal(readRequest(client, request)[0].client_message, MESSAGE_100);
+      // Withdrawn by its client (CORRECTIONS-SPEC item 21, as in MSG-1).
+      assert.equal(asClient(next.client, WITHDRAW(fits.request)), "withdrawn");
     },
   );
   await check(
@@ -2620,21 +2686,35 @@ async function messageChecks() {
   await check(
     "MSG-4 the deferred evidence check makes the duration mandatory for every role: even the owner cannot commit a Request without its duration, or a scheduled one whose Hold does not last exactly its duration; complete evidence with the duration commits",
     () => {
-      const instantCase = scenario({
-        jurisdiction: world.J.A,
-        lawyer: world.ann,
-        path: "instant",
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21: an
+      // attorney holds one Talk Now at a time, an unpaid one included): the
+      // committed Talk Now fixture names another attorney, so Ann can still
+      // receive the Talk Nows of the concurrency probes.
+      const other = attorney({
+        name: "Mo Synthetic",
+        jurisdictions: [world.J.A],
       });
-      const scheduledCase = scenario({
-        jurisdiction: world.J.A,
+      const instantCase = {
+        ...scenario({
+          jurisdiction: world.J.A,
+          lawyer: other,
+          path: "instant",
+        }),
+        lawyer: other,
+      };
+      const scheduledCase = {
+        ...scenario({
+          jurisdiction: world.J.A,
+          lawyer: world.ann,
+          path: "scheduled",
+        }),
         lawyer: world.ann,
-        path: "scheduled",
-      });
+      };
       const base = (entry, options) =>
         ownerRequestSql({
           referral: entry.referral,
           client: entry.client,
-          attorney: world.ann,
+          attorney: entry.lawyer,
           jurisdiction: world.J.A,
           ...options,
         });
@@ -2780,11 +2860,19 @@ async function publicChecks() {
           "public_attorney_practice_areas(uuid,uuid)",
           "public_attorney_profile(uuid,uuid)",
           "public_attorney_reviews(uuid)",
+          // DEV-001 release 6 staging fixes (P4) re-pin: and exactly the public
+          // Talk Now lengths read of the later registered Talk Now fit migration
+          // (20261221040000).
+          "public_attorney_talk_now_lengths(uuid,uuid)",
           "public_directory_card_details(uuid,uuid[])",
           // DEV-001 release 6 (pass 17b) re-pin (see above).
           "public_directory_card_ratings(uuid,uuid[])",
           "public_discovery_filters()",
           "public_discovery_offer_options(uuid)",
+          // DEV-001 release 6 staging fixes (P4) re-pin: and exactly the public
+          // hold period read of the later registered Talk Now fit migration
+          // (20261221040000).
+          "public_jurisdiction_hold_period(uuid)",
           // DEV-001 pass 7 re-pin: and exactly the public read of the
           // practice-area presentations migration (20261205020000).
           "public_practice_area_presentations()",
@@ -2894,6 +2982,11 @@ async function concurrencyChecks() {
         feeOf(requestA).calculation_snapshot.inputs.offer.id,
         newOffer,
       );
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21: an
+      // attorney holds one Talk Now at a time): the first is withdrawn by its
+      // client (its Fee Calculation stays as recorded), so the second reaches
+      // the price read.
+      assert.equal(asClient(caseA.client, WITHDRAW(requestA)), "withdrawn");
       // (b) The creation holds the profile (FOR SHARE) first.
       const caseB = scenario({
         jurisdiction: world.J.A,

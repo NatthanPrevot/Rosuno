@@ -90,6 +90,9 @@ function harness({
           specializations: ["Synthetic deposits", "Synthetic repairs"],
         },
       ],
+      // DEV-001 release 6 staging fixes (owner direction 2026-12-07) re-pin:
+      // the card read's scheduling zone column.
+      scheduling_timezone_name: "America/Denver",
     })),
 } = {}) {
   const calls = [];
@@ -230,14 +233,41 @@ test("DFL-2. each listed attorney's card facts come from one batched read, read 
         specializations: ["Synthetic deposits", "Synthetic repairs"],
       },
     ],
+    // DEV-001 release 6 staging fixes re-pin: the scheduling zone.
+    schedulingZone: "America/Denver",
   });
+  // DEV-001 release 6 staging fixes: no zone (null) and a name this runtime
+  // cannot use are both no zone; the card facts stay.
+  for (const [zone, expected] of [
+    [null, null],
+    ["Mars/Olympus_Mons", null],
+  ]) {
+    const plainZone = await resolveDirectory(
+      harness({
+        directory: two,
+        details: (ids) =>
+          ids.map((a) => ({
+            attorney_id: a,
+            next_window_start: null,
+            offers: [],
+            focus: [],
+            scheduling_timezone_name: zone,
+          })),
+      }).sources,
+      query({}),
+    );
+    assert.equal(plainZone.details.size, 2);
+    assert.equal(plainZone.details.get(id(501)).schedulingZone, expected);
+  }
   // DEV-001 release 6 (pass 17b2) re-pin: every broken answer below also
   // carries the focus column, so each is broken for its own reason; and a
   // missing focus column or a malformed focus breaks the answer too.
+  // DEV-001 release 6 staging fixes re-pin: each also carries the zone
+  // column; a missing zone column or a zone that is not text breaks it too.
   for (const details of [
     null,
     () => [
-      { attorney_id: id(999), next_window_start: null, offers: [], focus: [] },
+      { attorney_id: id(999), next_window_start: null, offers: [], focus: [], scheduling_timezone_name: null },
     ],
     (ids) =>
       ids.map((a) => ({
@@ -245,6 +275,7 @@ test("DFL-2. each listed attorney's card facts come from one batched read, read 
         next_window_start: "soon",
         offers: [],
         focus: [],
+        scheduling_timezone_name: null,
       })),
     (ids) =>
       ids.map((a) => ({
@@ -252,9 +283,49 @@ test("DFL-2. each listed attorney's card facts come from one batched read, read 
         next_window_start: null,
         offers: [{ modality: VIDEO }],
         focus: [],
+        scheduling_timezone_name: null,
       })),
     (ids) =>
       [...ids, ids[0]].map((a) => ({
+        attorney_id: a,
+        next_window_start: null,
+        offers: [],
+        focus: [],
+        scheduling_timezone_name: null,
+      })),
+    (ids) =>
+      ids.map((a) => ({
+        attorney_id: a,
+        next_window_start: null,
+        offers: [],
+        scheduling_timezone_name: null,
+      })),
+    (ids) =>
+      ids.map((a) => ({
+        attorney_id: a,
+        next_window_start: null,
+        offers: [],
+        focus: [{ practice_area: "Synthetic Housing" }],
+        scheduling_timezone_name: null,
+      })),
+    (ids) =>
+      ids.map((a) => ({
+        attorney_id: a,
+        next_window_start: null,
+        offers: [],
+        focus: [{ practice_area: " ", specializations: [] }],
+        scheduling_timezone_name: null,
+      })),
+    (ids) =>
+      ids.map((a) => ({
+        attorney_id: a,
+        next_window_start: null,
+        offers: [],
+        focus: [{ practice_area: "Synthetic Housing", specializations: [""] }],
+        scheduling_timezone_name: null,
+      })),
+    (ids) =>
+      ids.map((a) => ({
         attorney_id: a,
         next_window_start: null,
         offers: [],
@@ -265,27 +336,8 @@ test("DFL-2. each listed attorney's card facts come from one batched read, read 
         attorney_id: a,
         next_window_start: null,
         offers: [],
-      })),
-    (ids) =>
-      ids.map((a) => ({
-        attorney_id: a,
-        next_window_start: null,
-        offers: [],
-        focus: [{ practice_area: "Synthetic Housing" }],
-      })),
-    (ids) =>
-      ids.map((a) => ({
-        attorney_id: a,
-        next_window_start: null,
-        offers: [],
-        focus: [{ practice_area: " ", specializations: [] }],
-      })),
-    (ids) =>
-      ids.map((a) => ({
-        attorney_id: a,
-        next_window_start: null,
-        offers: [],
-        focus: [{ practice_area: "Synthetic Housing", specializations: [""] }],
+        focus: [],
+        scheduling_timezone_name: 7,
       })),
   ]) {
     const broken = await resolveDirectory(
@@ -582,6 +634,112 @@ test("DFL-6. the card shows each offered type, one length chip per length as the
   assert.doesNotMatch(plain, /class="dur"|Next opening|book=/);
   assert.match(plain, /Not taking bookings right now/);
   assert.match(plain, /<div class="acts one">/);
+});
+
+// DEV-001 release 6 staging fixes (P4 4.3): under "Available now" the
+// lengths follow the Talk Now fit read (public_attorney_talk_now_lengths):
+// a length that fits shows its price, one that can only be scheduled reads
+// "Schedule" (choosing it makes the action Schedule), else "Not available
+// now" (disabled). Without the read, or when not available now, the chips
+// are the prices as before.
+test("DFL-6b. the card's chips under Available now follow the Talk Now fit: the price, Schedule (the action becomes Schedule) or Not available now", async () => {
+  const card = await load("src/presentation/attorney-card.tsx");
+  const details = {
+    nextWindowStart: "2026-12-01T15:00:00.000Z",
+    offers: [
+      {
+        modality: VIDEO,
+        durationMinutes: 30,
+        listedPriceMinor: 5000,
+        currency: "USD",
+      },
+      {
+        modality: VIDEO,
+        durationMinutes: 60,
+        listedPriceMinor: 11000,
+        currency: "USD",
+      },
+      {
+        modality: VIDEO,
+        durationMinutes: 90,
+        listedPriceMinor: 15000,
+        currency: "USD",
+      },
+    ],
+    talkLengths: [
+      { minutes: 30, fitsNow: true, schedulable: true },
+      { minutes: 60, fitsNow: false, schedulable: true },
+      { minutes: 90, fitsNow: false, schedulable: false },
+    ],
+  };
+  assert.equal(card.CARD_SCHEDULE_CHIP, "Schedule");
+  assert.equal(card.CARD_NOT_NOW_CHIP, "Not available now");
+  assert.deepEqual(card.cardLengthsOf(details, [30, 60, 90], "now"), [
+    { minutes: 30, value: "$50", off: false },
+    { minutes: 60, value: "Schedule", off: false, schedule: true },
+    { minutes: 90, value: "Not available now", off: true },
+  ]);
+  // Not available now, or no read: the prices.
+  const prices = [
+    { minutes: 30, value: "$50", off: false },
+    { minutes: 60, value: "$110", off: false },
+    { minutes: 90, value: "$150", off: false },
+  ];
+  assert.deepEqual(
+    card.cardLengthsOf(details, [30, 60, 90], "schedule"),
+    prices,
+  );
+  assert.deepEqual(
+    card.cardLengthsOf({ ...details, talkLengths: null }, [30, 60, 90], "now"),
+    prices,
+  );
+  // A length the read does not name fits no Talk Now: "Not available now".
+  assert.deepEqual(
+    card.cardLengthsOf(
+      {
+        ...details,
+        talkLengths: [{ minutes: 30, fitsNow: true, schedulable: true }],
+      },
+      [30, 60],
+      "now",
+    ),
+    [
+      { minutes: 30, value: "$50", off: false },
+      { minutes: 60, value: "Not available now", off: true },
+      { minutes: 90, value: "Not available now", off: true },
+    ],
+  );
+  const html = renderToStaticMarkup(
+    createElement(card.AttorneyCard, {
+      entry: {
+        attorneyId: ATTORNEY,
+        displayName: "Synthetic Attorney",
+        headline: null,
+        yearsExperience: null,
+        practiceAreas: [],
+        availableNow: true,
+        scheduledAvailability: true,
+      },
+      jurisdictionName: "Synthetic",
+      profileHref: `/attorneys/${ATTORNEY}?jurisdiction=${J}`,
+      details,
+      lengths: [30, 60, 90],
+    }),
+  );
+  assert.match(html, />Schedule</);
+  assert.match(html, />Not available now</);
+  assert.equal(html.match(/class="dopt off"/g).length, 1);
+  assert.match(html, /book=instant/);
+  // The choice module makes the action Schedule for a Schedule chip (while
+  // the status is "now").
+  const choice = read("src/presentation/attorney-card-choice.tsx");
+  assert.match(
+    choice,
+    /const scheduleChosen =\s*chosen !== null &&\s*lengths\.some\(\(length\) => length\.minutes === chosen && length\.schedule\);/,
+  );
+  // The directory reads the fit for the attorneys available now only.
+  const discovery = read("src/application/discovery.ts");
+  assert.ok(discovery.includes("async function withTalkLengths("));
 });
 
 test("DFL-7. the filter bar is one GET form of radios: availability segments, the practice area, the jurisdiction (no Any) and only the configured refinement menus", async () => {

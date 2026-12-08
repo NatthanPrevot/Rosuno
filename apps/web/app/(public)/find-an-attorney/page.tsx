@@ -59,10 +59,8 @@ import {
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../sign-in/actions.ts";
 import { siteSessionFor } from "../../site-session.ts";
-import {
-  LiveRefresh,
-  PRESENCE_REFRESH_SECONDS,
-} from "../../../src/presentation/live-refresh.tsx";
+import { LiveRefresh } from "../../../src/presentation/live-refresh.tsx";
+import { PRESENCE_REFRESH_SECONDS } from "../../../src/presentation/timing.ts";
 
 export const metadata: Metadata = {
   title: "Find an attorney",

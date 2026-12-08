@@ -51,7 +51,7 @@ export default async function CapabilitiesPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff", "/staff/capabilities");
+  await requireSteppedUp("staff", "/staff/capabilities", null, searchParams);
   const { page } = await searchParams;
   const view = await resolveCapabilityAdministration(
     STAFF_CONFIGURATION_SOURCES,

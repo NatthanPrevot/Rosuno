@@ -53,6 +53,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSql } from "./booking-matter-fixture.mjs";
 
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
@@ -618,6 +619,25 @@ function seed() {
 
 let licenceNumber = 0;
 
+// DEV-001 release 6 staging fixes (P4, fixture robustness): the synthetic
+// attorneys' availability zone, a whole-hour offset from UTC chosen when the
+// proof starts so that local midnight, where one day's availability window
+// ends and the next begins, falls about twelve hours from now. A Talk Now
+// Request (now to now plus its length) or a slot starting near now is then
+// inside one window whatever the hour the proof runs (with 'UTC' such
+// fixtures crossed midnight shortly before 24:00 UTC and were refused as
+// outside_availability), and slots on UTC whole and half hours never
+// straddle a window's end. Every assertion is unchanged.
+// (Etc/GMT names invert the sign: Etc/GMT-5 is five hours ahead of UTC.)
+const AVAILABILITY_ZONE = (() => {
+  const offset = 12 - new Date().getUTCHours();
+  return offset === 0
+    ? "UTC"
+    : offset > 0
+      ? `Etc/GMT-${offset}`
+      : `Etc/GMT+${-offset}`;
+})();
+
 function attorney(name, jurisdictions) {
   const account = newAccount();
   const profile = uid();
@@ -638,7 +658,7 @@ function attorney(name, jurisdictions) {
   for (let weekday = 1; weekday <= 7; weekday += 1) {
     sql(
       `insert into public.availability_rules (attorney_id, rule_kind, timezone_name, weekday, local_start_time, local_end_time, effective_from, active)
-       values ('${profile}', 'recurring', 'UTC', ${weekday}, '00:00', '24:00', current_date - 7, true);`,
+       values ('${profile}', 'recurring', ${lit(AVAILABILITY_ZONE)}, ${weekday}, '00:00', '24:00', current_date - 7, true);`,
     );
   }
   const session = uid();
@@ -662,7 +682,7 @@ function newClient() {
   return { ...account, client, intake };
 }
 
-function ownerReferral({ client, jurisdiction, requestPath }) {
+function ownerReferral({ client, jurisdiction, requestPath, lawyer: who }) {
   const referral = uid();
   const evaluation = uid();
   const ordinal = (world.ordinals.get(client.intake) ?? 0) + 1;
@@ -672,10 +692,11 @@ function ownerReferral({ client, jurisdiction, requestPath }) {
       ? `'{"request_path": "scheduled"}'::jsonb`
       : "null";
   const presence = requestPath === "instant" ? "true" : "null";
-  const lawyer = world.ann;
+  const lawyer = who ?? world.ann;
   sql(
     `begin;
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${client.intake}', '${lawyer.profile}', '${jurisdiction}', ${ordinal}, 'client_selected');
+     ${bookingMatterSql(client.intake, lawyer.profile, jurisdiction)}
      insert into public.eligibility_evaluations (id, attorney_id, jurisdiction_id, context_type, context_id, evaluated_at, policy_references, result, factor_results, evidence_references, as_of) values ('${evaluation}', '${lawyer.profile}', '${jurisdiction}', 'jurisdiction', null, now(), '[]'::jsonb, 'eligible', '[]'::jsonb, '{}'::jsonb, now());
      insert into public.referral_eligible_pool_entries (referral_id, attorney_id, eligibility_evaluation_id, eligible_as_of) values ('${referral}', '${lawyer.profile}', '${evaluation}', now());
      insert into public.referral_presentations (referral_id, attorney_id, display_position, client_filter_context, narrowing_actor, shown_at) values ('${referral}', '${lawyer.profile}', 1, null, 'platform', now());
@@ -696,11 +717,22 @@ function nextSlot() {
 const asClient = (client, statement) =>
   as("authenticated", client.auth, statement);
 
-// A real Request created through request_create by a new client.
+// A real Request created through request_create by a new client. DEV-001
+// release 6 staging fixes (CORRECTIONS-SPEC item 21: one Talk Now at a time per
+// attorney): each Talk Now goes to an attorney of its own, listed in every
+// jurisdiction as Ann is; a scheduled Request still goes to Ann.
 function newRequest(key, requestPath = "instant") {
   const client = newClient();
   const jurisdiction = world.J[key];
-  const referral = ownerReferral({ client, jurisdiction, requestPath });
+  world.talkNowLawyers = (world.talkNowLawyers ?? 0) + 1;
+  const lawyer =
+    requestPath === "instant"
+      ? attorney(
+          `Talk Now Synthetic ${world.talkNowLawyers}`,
+          Object.values(world.J),
+        )
+      : world.ann;
+  const referral = ownerReferral({ client, jurisdiction, requestPath, lawyer });
   const slot = requestPath === "scheduled" ? nextSlot() : null;
   const line = asClient(
     client,

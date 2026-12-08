@@ -60,6 +60,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSql } from "./booking-matter-fixture.mjs";
 
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
@@ -779,6 +780,7 @@ function ownerReferral({ client, lawyer: who, jurisdiction, requestPath }) {
   sql(
     `begin;
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${client.intake}', '${who.profile}', '${jurisdiction}', ${ordinal}, 'client_selected');
+     ${bookingMatterSql(client.intake, who.profile, jurisdiction)}
      insert into public.eligibility_evaluations (id, attorney_id, jurisdiction_id, context_type, context_id, evaluated_at, policy_references, result, factor_results, evidence_references, as_of) values ('${evaluation}', '${who.profile}', '${jurisdiction}', 'jurisdiction', null, now(), '[]'::jsonb, 'eligible', '[]'::jsonb, '{}'::jsonb, now());
      insert into public.referral_eligible_pool_entries (referral_id, attorney_id, eligibility_evaluation_id, eligible_as_of) values ('${referral}', '${who.profile}', '${evaluation}', now());
      insert into public.referral_presentations (referral_id, attorney_id, display_position, client_filter_context, narrowing_actor, shown_at) values ('${referral}', '${who.profile}', 1, null, 'platform', now());
@@ -1332,13 +1334,13 @@ async function behaviourChecks() {
     () => {
       const first = acceptedConsultation({
         key: "S",
-        requestPath: "instant",
+        requestPath: "scheduled",
         who: world.ann,
       });
       const bea = lawyer("Bea Synthetic", "S");
       const second = acceptedConsultation({
         key: "S",
-        requestPath: "instant",
+        requestPath: "scheduled",
         who: bea,
         client: first.client,
       });
@@ -1426,7 +1428,7 @@ async function behaviourChecks() {
       assert.deepEqual(readFor(other), []);
       const busy = acceptedConsultation({
         key: "S",
-        requestPath: "instant",
+        requestPath: "scheduled",
         who: world.ann,
       });
       upload(busy.client, busy.consultation);
@@ -1455,12 +1457,12 @@ async function behaviourChecks() {
     () => {
       const one = acceptedConsultation({
         key: "S",
-        requestPath: "instant",
+        requestPath: "scheduled",
         who: world.ann,
       });
       const two = acceptedConsultation({
         key: "S",
-        requestPath: "instant",
+        requestPath: "scheduled",
         who: world.boast,
         client: one.client,
       });

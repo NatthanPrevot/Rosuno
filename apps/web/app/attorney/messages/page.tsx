@@ -52,6 +52,7 @@ import {
 } from "../../../src/presentation/workspace-labels.ts";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
+import { StrokeIcon } from "../../../src/presentation/stroke-icon.tsx";
 
 export const metadata: Metadata = {
   title: "Messages",
@@ -76,18 +77,12 @@ function ThreadRow({ thread }: { readonly thread: MessageThread }) {
       href={attorneyConsultationPathFor(thread.consultationId)}
     >
       <span className="ini" aria-hidden="true">
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
+        <StrokeIcon
+          size={16}
           strokeWidth="1.7"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M4 5h16v11H8l-4 4z" />
-        </svg>
+          hidden={false}
+          shapes={[{ d: "M4 5h16v11H8l-4 4z" }]}
+        />
       </span>
       <span className="col grow l-g1-minw0">
         <span className="row between l-g6">

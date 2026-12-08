@@ -165,6 +165,7 @@ export default async function PaymentReceiptPage({
     state: receipt.state,
     amountRefundedMinor: receipt.amountRefundedMinor,
     currency: receipt.currency,
+    authorizedAt: receipt.authorizedAt,
     reviewOpen: await resolvePaymentReviewOpen(
       CLIENT_PAYMENT_SOURCES,
       receipt.id,

@@ -555,6 +555,12 @@ const SCHEDULING = Object.freeze({
   minimum_notice_seconds: 3600,
   instant_request_response_window_seconds: INSTANT_WINDOW,
   scheduled_request_response_window_seconds: SCHEDULED_WINDOW,
+  // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21): an accepted
+  // Talk Now not yet started holds Available Now until its window (the
+  // configured join window and overrun) closes, so the synthetic world
+  // configures them (development values, never product values).
+  consultation_join_window_seconds: 600,
+  consultation_overrun_seconds: 300,
 });
 
 // Owner planting with triggers and deferred checks bypassed (the disposable
@@ -564,6 +570,25 @@ const plant = (statements) =>
   sql(
     `set session_replication_role = replica;\n${statements}\nreset session_replication_role;`,
   );
+
+// DEV-001 release 6 staging fixes (P4, fixture robustness): the synthetic
+// attorneys' availability zone, a whole-hour offset from UTC chosen when the
+// proof starts so that local midnight, where one day's availability window
+// ends and the next begins, falls about twelve hours from now. A Talk Now
+// Request (now to now plus its length) or a slot starting near now is then
+// inside one window whatever the hour the proof runs (with 'UTC' such
+// fixtures crossed midnight shortly before 24:00 UTC and were refused as
+// outside_availability), and slots on UTC whole and half hours never
+// straddle a window's end. Every assertion is unchanged.
+// (Etc/GMT names invert the sign: Etc/GMT-5 is five hours ahead of UTC.)
+const AVAILABILITY_ZONE = (() => {
+  const offset = 12 - new Date().getUTCHours();
+  return offset === 0
+    ? "UTC"
+    : offset > 0
+      ? `Etc/GMT-${offset}`
+      : `Etc/GMT+${-offset}`;
+})();
 
 // A listed attorney (an approved profile, fresh licence evidence, all-day
 // availability) in the jurisdiction, with an open presence session and a live
@@ -586,7 +611,7 @@ function listedAttorney(name, jurisdiction) {
   for (let weekday = 1; weekday <= 7; weekday += 1) {
     sql(
       `insert into public.availability_rules (attorney_id, rule_kind, timezone_name, weekday, local_start_time, local_end_time, effective_from, active)
-       values ('${profile}', 'recurring', 'UTC', ${weekday}, '00:00', '24:00', current_date - 7, true);`,
+       values ('${profile}', 'recurring', ${lit(AVAILABILITY_ZONE)}, ${weekday}, '00:00', '24:00', current_date - 7, true);`,
     );
   }
   const lawyer = { ...account, profile, name, jurisdiction };
@@ -937,7 +962,7 @@ async function availabilityChecks() {
     },
   );
   await check(
-    "AN-2 an instant Request awaiting the attorney's decision before its response deadline (or with no stored deadline) hides Available Now; once its deadline has passed, and for a Request still in the payment step (created, payment_authorized), a scheduled Request awaiting them, or a Talk Now awaiting another attorney, it shows again",
+    "AN-2 an instant Request awaiting the attorney's decision before its response deadline (or with no stored deadline) hides Available Now; once its deadline has passed, and for a scheduled Request awaiting them or a Talk Now awaiting another attorney, it shows again; a Talk Now still in the payment step (created, payment_authorized) before its deadline hides it as well (DEV-001 release 6 staging fixes, CORRECTIONS-SPEC item 21: one Talk Now at a time per attorney, the same rule request creation applies)",
     () => {
       const C = world.C;
       const awaiting = plantRequest(C, L, {
@@ -962,15 +987,22 @@ async function availabilityChecks() {
           path: "instant",
           deadline: "10 minutes",
         });
-        assert.equal(shown(L), true, state);
+        // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21): an
+        // unpaid Talk Now reservation holds the attorney.
+        assert.equal(shown(L), false, state);
         retireRequest(request);
+        assert.equal(shown(L), true, `${state} retired`);
       }
       const scheduled = plantRequest(C, L, {
         state: "awaiting_attorney",
         path: "scheduled",
         deadline: "1 hour",
       });
-      assert.equal(shown(L), true, "a scheduled Request does not hold Talk Now");
+      assert.equal(
+        shown(L),
+        true,
+        "a scheduled Request does not hold Talk Now",
+      );
       retireRequest(scheduled);
       const other = plantRequest(C, world.M, {
         state: "awaiting_attorney",
@@ -984,7 +1016,7 @@ async function availabilityChecks() {
     },
   );
   await check(
-    "AN-3 an accepted instant Consultation not yet started (created or ready) accepted while the current Talk Now intent was on hides Available Now; one accepted before that intent was enabled (the attorney signed out and turned Talk Now on again), an ended one and an unstarted scheduled one do not; a started, unended Consultation still hides it",
+    "AN-3 an accepted instant Consultation not yet started (created or ready) hides Available Now while its window is open, also once the attorney signed out and turned Talk Now on again (DEV-001 release 6 staging fixes, CORRECTIONS-SPEC item 21: until its window closes, instead of until the intent was enabled again); one whose window has closed, an ended one and an unstarted scheduled one do not; a started, unended Consultation still hides it",
     () => {
       const C = world.C;
       for (const state of ["ready", "created"]) {
@@ -993,13 +1025,14 @@ async function availabilityChecks() {
         retireConsultation(held.consultation);
         assert.equal(shown(L), true, `${state} retired`);
       }
-      // Accepted before the current intent was enabled (an hour ago).
+      // Accepted two hours ago: its window (30 minutes plus the synthetic
+      // overrun) has closed, so it can no longer start.
       const stale = plantConsultation(C, L, {
         state: "ready",
         path: "instant",
         createdAgo: "2 hours",
       });
-      assert.equal(shown(L), true, "accepted before the current intent");
+      assert.equal(shown(L), true, "its window has closed");
       retireConsultation(stale.consultation);
       // Accepted under the current intent; sign out; on again.
       const unstarted = plantConsultation(C, L, {
@@ -1012,8 +1045,12 @@ async function availabilityChecks() {
       assert.equal(shown(L), false, "signed out: no presence");
       openPresence(L, "0 seconds");
       assert.equal(presenceObserved(L), "t");
-      assert.equal(shown(L), true, "Talk Now on again after the acceptance");
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21): turning
+      // Talk Now on again no longer frees the attorney while the accepted
+      // Talk Now can still start.
+      assert.equal(shown(L), false, "Talk Now on again, its window open");
       retireConsultation(unstarted.consultation);
+      assert.equal(shown(L), true, "retired");
       const ended = plantConsultation(C, L, {
         state: "completed",
         path: "instant",
@@ -1179,7 +1216,10 @@ async function reviewChecks() {
     "RV-1 for one of the client's own payment attempts the read answers whether an open cancellation or outcome payment review names it: false with none, true while one is open, false again once it is resolved; another type of exception (capture_failed) or a review of another attempt does not count",
     () => {
       assert.deepEqual(reviewOf(C, payment), [`${payment}|false`]);
-      const cancellation = openException(payment, "cancellation_payment_review");
+      const cancellation = openException(
+        payment,
+        "cancellation_payment_review",
+      );
       assert.deepEqual(reviewOf(C, payment), [`${payment}|true`]);
       resolveException(cancellation);
       assert.deepEqual(reviewOf(C, payment), [`${payment}|false`]);

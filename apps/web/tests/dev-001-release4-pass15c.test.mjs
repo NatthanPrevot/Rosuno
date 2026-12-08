@@ -752,7 +752,8 @@ test("15C-7. the status hub shows nothing as Locked to an applicant: weekly hour
   assert.ok(page.includes("checklistFromReads({"));
   assert.equal(page.includes(">Locked<"), false);
   assert.equal(page.includes("Fees after approval"), false);
-  const { feesFactOf } = await import("../src/presentation/activation-facts.ts");
+  const { feesFactOf } =
+    await import("../src/presentation/activation-facts.ts");
   assert.equal(feesFactOf(null), null);
   assert.equal(feesFactOf({ status: "unavailable" }), null);
   assert.equal(
@@ -767,7 +768,8 @@ test("15C-7. the status hub shows nothing as Locked to an applicant: weekly hour
     feesFactOf({ status: "ready", options: {}, current: [{}] }),
     "set",
   );
-  const { checklistOf } = await import("../src/application/activation-checklist.ts");
+  const { checklistOf } =
+    await import("../src/application/activation-checklist.ts");
   const facts = (overrides) => ({
     stage: "under-review",
     informationItems: [],
@@ -800,7 +802,6 @@ test("15C-7. the status hub shows nothing as Locked to an applicant: weekly hour
   assert.equal(item(locked, "fees").href, null);
   assert.equal(item(locked, "hours").group, "you");
 });
-
 
 test("15C-8. the information request offers only what the applicant can act on today; staff see jurisdictions by name", () => {
   const asks = informationAsksOf([

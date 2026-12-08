@@ -315,14 +315,20 @@ export default async function AccountSecurityPage({
     );
   }
   if (view.status === "sign-in-required") {
+    // DEV-001 release 6 staging fixes (D4): also a session that has ended
+    // (for example everywhere, by a staff-assisted authenticator reset);
+    // signing in again returns here, where the recovery step is shown.
     return (
       <SecurityFrame title="Sign in to continue">
         <Text tone="muted">
-          Sign-in security is available only to a signed-in attorney or staff
-          account.
+          You are signed out, or your session has ended. Sign in again with your
+          attorney or staff account to continue.
         </Text>
         <Cluster>
-          <ButtonLink variant="primary" href="/sign-in">
+          <ButtonLink
+            variant="primary"
+            href="/sign-in?continuation=%2Faccount%2Fsecurity"
+          >
             Sign in
           </ButtonLink>
         </Cluster>

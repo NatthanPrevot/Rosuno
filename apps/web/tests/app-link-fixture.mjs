@@ -117,3 +117,25 @@ export function writeAppLink(directory) {
 export function appLinkNavigation(directory) {
   return pathToFileURL(join(directory, "app-link-next-navigation.mjs")).href;
 }
+
+// DEV-001 release 6 staging fixes (r6fix-2): the signed-in areas' line icon
+// (src/presentation/stroke-icon.tsx), the real module transpiled, for the
+// modules that import it. Writes it into the directory and returns its file
+// URL. Its own imports must be exactly these.
+export const STROKE_ICON_SOURCE = "src/presentation/stroke-icon.tsx";
+
+export function writeStrokeIcon(directory) {
+  const seen = new Set();
+  const code = transpile(
+    readFileSync(new URL(STROKE_ICON_SOURCE, appRoot), "utf8"),
+    "stroke-icon.tsx",
+  ).replace(/(\bfrom\s+|\bimport\s+)"([^"]+)"/g, (_m, keyword, specifier) => {
+    assert.equal(specifier, "react/jsx-runtime");
+    seen.add(specifier);
+    return `${keyword}"${jsxRuntime}"`;
+  });
+  assert.deepEqual([...seen], ["react/jsx-runtime"]);
+  const file = join(directory, "stroke-icon.mjs");
+  writeFileSync(file, code);
+  return pathToFileURL(file).href;
+}

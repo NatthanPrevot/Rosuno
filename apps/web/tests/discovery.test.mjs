@@ -22,6 +22,7 @@ import {
   PUBLIC_OFFER_COLUMNS,
   REFERRAL_ATTEMPT_COLUMNS,
   resolveAttorneyProfile,
+  resolveAttorneyProfileForLink,
   resolveDirectory,
   resolveIntakeReferrals,
   resolveSelection,
@@ -125,6 +126,9 @@ function profileRow(overrides = {}) {
         ends_at: "2026-11-20T00:00:00+00:00",
       },
     ],
+    // DEV-001 release 6 staging fixes (owner direction 2026-12-07) re-pin:
+    // the attorney's scheduling zone name.
+    scheduling_timezone_name: "America/Denver",
     ...overrides,
   };
 }
@@ -422,8 +426,16 @@ test("S5-2. the public content renderer fails closed: each known topic only says
   // About and Contact draw the copy the owner approved (decision register
   // row 37; pinned in public-site.test.mjs S5-P1); the topics whose text is
   // the counsel's to write stay fail-closed here.
-  assert.deepEqual(Object.keys(PUBLIC_CONTENT_TOPICS), ["terms", "disclosures"]);
-  for (const approved of ["how-it-works", "for-attorneys", "about", "contact"]) {
+  assert.deepEqual(Object.keys(PUBLIC_CONTENT_TOPICS), [
+    "terms",
+    "disclosures",
+  ]);
+  for (const approved of [
+    "how-it-works",
+    "for-attorneys",
+    "about",
+    "contact",
+  ]) {
     assert.deepEqual(publicContentOf(approved), { status: "not-found" });
   }
   for (const [topic, title] of Object.entries(PUBLIC_CONTENT_TOPICS)) {
@@ -495,7 +507,12 @@ test("S5-3. every public content page is a fixed page rendered by the one render
   }
   for (const [topic, name, content, title] of [
     ["how-it-works", "HowItWorksPage", "HowItWorksContent", "How Rosuno works"],
-    ["for-attorneys", "ForAttorneysPage", "ForAttorneysContent", "For attorneys"],
+    [
+      "for-attorneys",
+      "ForAttorneysPage",
+      "ForAttorneysContent",
+      "For attorneys",
+    ],
     ["about", "AboutPage", "AboutContent", "About"],
     ["help", "HelpPage", "HelpContent", "Help"],
     ["contact", "ContactPage", "ContactContent", "Contact"],
@@ -521,7 +538,9 @@ test("S5-3. every public content page is a fixed page rendered by the one render
       file,
     );
     assert.ok(
-      code.includes(`export const metadata: Metadata = {\n  title: "${title}",\n};`),
+      code.includes(
+        `export const metadata: Metadata = {\n  title: "${title}",\n};`,
+      ),
       file,
     );
   }
@@ -724,6 +743,22 @@ test("S5-6. a profile shows only the allowlisted fields; a malformed, unknown or
       endsAt: "2026-11-20T00:00:00+00:00",
     },
   ]);
+  // DEV-001 release 6 staging fixes: the scheduling zone name only (null
+  // when none; a name this runtime cannot use is no zone).
+  assert.equal(view.profile.schedulingZone, "America/Denver");
+  for (const [zone, expected] of [
+    [null, null],
+    ["Mars/Olympus_Mons", null],
+  ]) {
+    const zoned = await resolveAttorneyProfile(
+      harness({ profile: [profileRow({ scheduling_timezone_name: zone })] })
+        .sources,
+      ATTORNEY,
+      J_A,
+    );
+    assert.equal(zoned.status, "ready");
+    assert.equal(zoned.profile.schedulingZone, expected);
+  }
   // MVP-001 S6 PS-A3: then the public offers for the same choice.
   assert.deepEqual(calls, [
     ["profile", ATTORNEY, J_A],
@@ -776,6 +811,16 @@ test("S5-6. a profile shows only the allowlisted fields; a malformed, unknown or
       }),
     ],
     [profileRow(), profileRow()],
+    // DEV-001 release 6 staging fixes: a zone that is not text, or no zone
+    // column, is an unexpected row.
+    [profileRow({ scheduling_timezone_name: 7 })],
+    [
+      Object.fromEntries(
+        Object.entries(profileRow()).filter(
+          ([key]) => key !== "scheduling_timezone_name",
+        ),
+      ),
+    ],
   ]) {
     assert.deepEqual(
       await resolveAttorneyProfile(harness({ profile }).sources, ATTORNEY, J_A),
@@ -792,6 +837,7 @@ test("S5-6. a profile shows only the allowlisted fields; a malformed, unknown or
     "practice_areas",
     "available_now",
     "upcoming_windows",
+    "scheduling_timezone_name",
   ]);
 });
 
@@ -1151,7 +1197,9 @@ test("S5-11. banned claims: no S5 label, message, navigation entry, content stat
   // DEV-001 pass 10 (PASS3 C-PROF-1): the link (and the automatic step)
   // goes to exactly the recorded Referral's review, with the profile
   // booking panel's checked choice appended after the review's own address.
-  const selectForms = codeOf(read("app/(public)/find-an-attorney/select/forms.tsx"));
+  const selectForms = codeOf(
+    read("app/(public)/find-an-attorney/select/forms.tsx"),
+  );
   assert.ok(
     selectForms.includes("href={reviewHrefFor(state.referralId, choice)}"),
   );
@@ -1203,9 +1251,7 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
   const help = codeOf(read("app/(public)/find-an-attorney/help/page.tsx"));
   assert.match(help, /await connection\(\);/);
   assert.ok(
-    help.includes(
-      "resolveDirectory(DISCOVERY_SOURCES, discoveryQueryOf({})),",
-    ),
+    help.includes("resolveDirectory(DISCOVERY_SOURCES, discoveryQueryOf({})),"),
   );
   assert.ok(help.includes("resolveAreaPresentations(DISCOVERY_SOURCES),"));
   const directory = codeOf(read("app/(public)/find-an-attorney/page.tsx"));
@@ -1270,10 +1316,14 @@ test("S5-12. the discovery routes are exactly the directory, the selection page,
   ]) {
     assert.match(codeOf(read(route)), /await connection\(\);/, route);
   }
-  const profile = codeOf(read("app/(public)/attorneys/[attorney]/profile-screen.tsx"));
+  const profile = codeOf(
+    read("app/(public)/attorneys/[attorney]/profile-screen.tsx"),
+  );
   assert.match(
     profile,
-    /const view = await resolveAttorneyProfile\(\n {4}DISCOVERY_SOURCES,\n {4}attorney,\n {4}jurisdiction,\n {2}\);\n {2}if \(view\.status === "not-found"\) \{\n {4}notFound\(\);\n {2}\}/,
+    // DEV-001 release 6 staging fixes (L1): through the direct-link
+    // resolution (the attorney's one listed jurisdiction).
+    /const view = await resolveAttorneyProfileForLink\(\n {4}DISCOVERY_SOURCES,\n {4}attorney,\n {4}jurisdiction,\n {2}\);\n {2}if \(view\.status === "not-found"\) \{\n {4}notFound\(\);\n {2}\}/,
   );
   const continueAction = read("app/(public)/attorneys/[attorney]/actions.ts");
   assert.match(continueAction, /^"use server";\n/);
@@ -1530,7 +1580,9 @@ test("S5-14. PS-A3: a profile carries the listed attorney's public offers exactl
   // profile and to the booking panel; the list price reads "$90" (the
   // currency's narrow symbol, whole units without decimals; Builder
   // decision), the exact amounts with their currency staying on the Review.
-  const page = codeOf(read("app/(public)/attorneys/[attorney]/profile-screen.tsx"));
+  const page = codeOf(
+    read("app/(public)/attorneys/[attorney]/profile-screen.tsx"),
+  );
   assert.ok(page.includes("const { profile, jurisdictionId, offers } = view;"));
   // DEV-001 release 4 (pass 15c; Profile.dc.html): the page hands the offers,
   // in the database's order, to the shared profile, which shows each one as
@@ -1636,7 +1688,12 @@ test("P10-D1. the profile booking panel's choice (an option and a calendar date)
   // start and the price shown, each null when not given.
   assert.deepEqual(
     bookingChoiceFrom({ option: "synthetic_video-30", day: "2026-12-03" }),
-    { option: "synthetic_video-30", day: "2026-12-03", slot: null, price: null },
+    {
+      option: "synthetic_video-30",
+      day: "2026-12-03",
+      slot: null,
+      price: null,
+    },
   );
   assert.deepEqual(bookingChoiceFrom({ option: "synthetic_video-30" }), {
     option: "synthetic_video-30",
@@ -1835,4 +1892,53 @@ test("P10-D3. the directory chooses the only listed jurisdiction when none is as
     { chooseOnlyJurisdiction: true },
   );
   assert.equal(unknown.prompt, "invalid");
+});
+
+// DEV-001 release 6 staging fixes (L1): a direct /attorneys/<id> link.
+test("L1. a profile opened with no jurisdiction is the profile for the attorney's one listed jurisdiction; listed in several, or with a jurisdiction named, it is read exactly as asked", async () => {
+  const neutral = profileRow({ upcoming_windows: [] });
+  const one = harness({ profile: [neutral] });
+  const view = await resolveAttorneyProfileForLink(
+    one.sources,
+    ATTORNEY,
+    undefined,
+  );
+  assert.equal(view.status, "ready");
+  assert.equal(view.jurisdictionId, J_A);
+  assert.deepEqual(
+    one.calls.filter(([name]) => name === "profile"),
+    [
+      ["profile", ATTORNEY, null],
+      ["profile", ATTORNEY, J_A],
+    ],
+  );
+  const several = harness({
+    profile: [
+      profileRow({
+        upcoming_windows: [],
+        jurisdictions: [
+          { id: J_A, code: "SYN_A", name: "Synthetic A" },
+          { id: J_B, code: "SYN_B", name: "Synthetic B" },
+        ],
+      }),
+    ],
+  });
+  const neutralView = await resolveAttorneyProfileForLink(
+    several.sources,
+    ATTORNEY,
+    undefined,
+  );
+  assert.equal(neutralView.status, "ready");
+  assert.equal(neutralView.jurisdictionId, null);
+  assert.equal(several.calls.filter(([name]) => name === "profile").length, 1);
+  const named = harness();
+  assert.deepEqual(
+    await resolveAttorneyProfileForLink(named.sources, ATTORNEY, J_A),
+    await resolveAttorneyProfile(harness().sources, ATTORNEY, J_A),
+  );
+  assert.equal(named.calls.filter(([name]) => name === "profile").length, 1);
+  assert.deepEqual(
+    await resolveAttorneyProfileForLink(named.sources, "x", undefined),
+    { status: "not-found" },
+  );
 });

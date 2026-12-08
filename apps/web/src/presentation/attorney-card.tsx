@@ -41,7 +41,9 @@ import {
 } from "./attorney-card-choice.tsx";
 import { AttorneyPortrait } from "./attorney-portrait.tsx";
 import { AppLink } from "./app-link.tsx";
+import { firstNameOf } from "./consultation-labels.ts";
 import { AVAILABLE_NOW } from "./discovery-labels.ts";
+import { CounterpartTime } from "./dual-zone.tsx";
 import { LocalTime } from "./local-time.tsx";
 import { FOCUS_AREAS_LABEL, FOCUS_AREAS_NOTE } from "./practice-area-labels.ts";
 import { lengthPriceText, modalityText } from "./request-labels.ts";
@@ -59,7 +61,28 @@ export type AttorneyCardDetails = {
   // DEV-001 release 6 (pass 17b2): the approved practice areas with the
   // specializations held, when read.
   readonly focus?: readonly AttorneyCardFocus[];
+  // DEV-001 release 6 staging fixes (P4 4.3; public_attorney_talk_now_lengths,
+  // read for an attorney available now): per length, whether it fits a Talk
+  // Now now and whether a start can be scheduled; null when not read.
+  readonly talkLengths?: readonly AttorneyCardTalkLength[] | null;
+  // DEV-001 release 6 staging fixes (owner direction 2026-12-07): the
+  // attorney's scheduling zone name (public_directory_card_details); the
+  // next opening is also shown in the attorney's time when it differs from
+  // the viewer's. Null or absent: the viewer's time alone, as before.
+  readonly schedulingZone?: string | null;
 };
+
+export type AttorneyCardTalkLength = {
+  readonly minutes: number;
+  readonly fitsNow: boolean;
+  readonly schedulable: boolean;
+};
+
+// DEV-001 release 6 staging fixes (P4 4.3; the profile's PROF T5 chips):
+// under "Available now", a length that fits no full consultation now reads
+// "Schedule" when a start can be booked, else "Not available now".
+export const CARD_SCHEDULE_CHIP = "Schedule";
+export const CARD_NOT_NOW_CHIP = "Not available now";
 
 // DEV-001 release 6 (pass 17b2): one approved practice area of the card's
 // focus and the specializations held in it.
@@ -150,14 +173,21 @@ export function offeredModalities(
 // chosen separately): each length (the jurisdiction's, with every offered
 // one, ascending) with its listed price ("from" the lowest when its types
 // differ) or "Not offered".
+// DEV-001 release 6 staging fixes (P4 4.3): for an attorney available now
+// ("now") with the Talk Now lengths read, each offered length that fits now
+// keeps its price; one that only can be scheduled reads "Schedule"; one that
+// neither fits nor can be scheduled reads "Not available now" (disabled).
 export function cardLengthsOf(
   details: AttorneyCardDetails | null,
   lengths: readonly number[] | null,
+  status: CardStatus | null = null,
 ): readonly {
   readonly minutes: number;
   readonly value: string;
   readonly off: boolean;
+  readonly schedule?: boolean;
 }[] {
+  const talk = status === "now" ? (details?.talkLengths ?? null) : null;
   const offers = details?.offers ?? [];
   const all = [
     ...new Set([
@@ -174,6 +204,19 @@ export function cardLengthsOf(
           currency: offer.currency,
         })),
     );
+    if (value !== null && talk !== null) {
+      const length = talk.find((entry) => entry.minutes === minutes);
+      if (length === undefined || !length.fitsNow) {
+        return length !== undefined && length.schedulable
+          ? Object.freeze({
+              minutes,
+              value: CARD_SCHEDULE_CHIP,
+              off: false,
+              schedule: true,
+            })
+          : Object.freeze({ minutes, value: CARD_NOT_NOW_CHIP, off: true });
+      }
+    }
     return Object.freeze({
       minutes,
       value: value ?? "Not offered",
@@ -387,6 +430,17 @@ export function AttorneyCard({
               </span>
             </span>
           )}
+          {/* DEV-001 release 6 staging fixes (owner direction 2026-12-07):
+              the next opening in the attorney's own time, only when their
+              scheduling zone differs from the viewer's at that time. */}
+          {status === "schedule" && next !== null ? (
+            <CounterpartTime
+              at={next}
+              otherZone={details?.schedulingZone ?? null}
+              otherName={firstNameOf(entry.displayName) ?? entry.displayName}
+              item={{ className: "i", prefix: "Next opening · " }}
+            />
+          ) : null}
           <span className="i">
             <svg
               width="15"
@@ -412,7 +466,7 @@ export function AttorneyCard({
         </div>
         <AttorneyCardChoice
           name={entry.displayName}
-          lengths={cardLengthsOf(details, lengths)}
+          lengths={cardLengthsOf(details, lengths, status)}
           status={status}
           profileHref={profileHref}
           interactive={interactive}

@@ -751,7 +751,8 @@ test("R4-AV-7. the day plans follow the database's own combination: a date's ext
   assert.equal(rangeLabelOf(630, 660), "10:30–11 AM");
   assert.equal(clockLabelOf(1440), "12:00 AM");
   assert.equal(startLabelOf(810), "1:30 PM");
-  assert.equal(TIME_STEPS.length, 49);
+  assert.equal(TIME_STEPS.length, 97);
+  assert.equal(TIME_STEPS[1], "00:15");
   assert.equal(TIME_STEPS[0], "00:00");
   assert.equal(TIME_STEPS.at(-1), "24:00");
 });
@@ -999,6 +1000,7 @@ test("R4-AV-9. publishing makes the planned writes in order (sets before withdra
 const FILES = [
   "app/attorney/schedule/page.tsx",
   "app/attorney/schedule/forms.tsx",
+  "app/attorney/schedule/hours.tsx",
   "app/attorney/schedule/week/page.tsx",
   "app/attorney/offers/page.tsx",
   "app/attorney/offers/forms.tsx",
@@ -1013,10 +1015,16 @@ test("R4-AV-10. no new page or form writes an inline style or raw HTML; the mont
     // (LocalTime's own "style" prop names a text format, never a style.)
     assert.doesNotMatch(code, /\bstyle=\{|dangerouslySetInnerHTML/, file);
   }
-  const page = codeOf(read("app/attorney/schedule/page.tsx"));
+  // DEV-001 release 6 staging fixes re-pin (P4, F12): the month calendar and
+  // the date editor are drawn by hours.tsx (the draft shows in place).
+  const page = codeOf(read("app/attorney/schedule/hours.tsx"));
   const forms = codeOf(read("app/attorney/schedule/forms.tsx"));
   const labels = codeOf(read("src/presentation/schedule-labels.ts"));
-  for (const source of [page, forms]) {
+  for (const source of [
+    codeOf(read("app/attorney/schedule/page.tsx")),
+    page,
+    forms,
+  ]) {
     assert.doesNotMatch(
       source,
       /\bBlackout\b|Instant mode|server deadline|Server check|\(UTC\)|formatUtc\(/,
@@ -1039,7 +1047,7 @@ test("R4-AV-10. no new page or form writes an inline style or raw HTML; the mont
   // The date editor is the selected date's own (?date=), full width on a
   // phone (the stylesheet's one column puts it right after the calendar).
   assert.ok(page.includes('id="date-editor"'));
-  assert.ok(page.includes("<DateEditor\n                key={selected}"));
+  assert.ok(page.includes("<DateEditor\n          key={selected}"));
   const css = read("app/styles/product-attorney.css");
   assert.match(
     css,
@@ -1059,24 +1067,31 @@ test("R4-AV-10. no new page or form writes an inline style or raw HTML; the mont
   assert.ok(forms.includes("TIME_STEPS"));
 });
 
-test("R4-AV-11. Response hours shows the design's card with its 'Not available yet' state and the scheduling placeholder (owner decision A19): no value, select or default is offered; Offerings & fees never shows a client fee or total (A8)", () => {
+// DEV-001 release 6 staging fixes (P4) re-pin: Response hours is no longer
+// the placeholder; it shows the attorney's own response hours and booking
+// settings, each a choice among the options Rosuno's scheduling policy offers
+// (no value or default of its own), with Rosuno's value where none is offered.
+test("R4-AV-11. Response hours shows the attorney's own response hours and booking settings, read from the database with no value or default of its own; Offerings & fees never shows a client fee or total (A8)", () => {
   const page = codeOf(read("app/attorney/schedule/page.tsx"));
   const response = page.slice(
     page.indexOf('section === "response" ? ('),
     page.indexOf(') : section === "preview" ? ('),
   );
-  assert.ok(response.includes("<NotAvailableYet"));
+  assert.ok(response.includes("<ResponseSection page={settingsPage} />"));
   assert.ok(
-    response.includes(
-      'placeholder="[Response hours, preparation and recovery time, minimum notice and booking horizon — per scheduling policy]"',
+    page.includes(
+      "? await resolveSchedulingSettings(ATTORNEY_SCHEDULE_SOURCES)",
     ),
   );
-  assert.equal(
-    response.match(/<span className="ph">\[— per scheduling policy\]<\/span>/g)
-      .length,
-    1,
+  const section = page.slice(
+    page.indexOf("function ResponseSection("),
+    page.indexOf("export default async function AttorneySchedulePage("),
   );
-  assert.doesNotMatch(response, /<select|<input|min\b|days"|hours"/);
+  assert.ok(section.includes("<ResponseHoursForm"));
+  assert.ok(section.includes("<BookingSettingsForm"));
+  assert.doesNotMatch(section, /per scheduling policy|<NotAvailableYet/);
+  assert.doesNotMatch(section, /<select|<input/);
+  assert.doesNotMatch(section, /\b(300|600|900|1800|3600|86400)\b/);
   for (const file of [
     "app/attorney/offers/page.tsx",
     "app/attorney/offers/forms.tsx",
@@ -1129,6 +1144,11 @@ test("R4-AV-12. the Client preview is the public profile's own booking panel (Sc
       if (s === "./local-time.tsx") {
         return `${k}"${pathToFileURL(join(directory, "local.mjs")).href}"`;
       }
+      // DEV-001 release 6 staging fixes (owner direction 2026-12-07): the
+      // dual-zone line the panel shows the attorney's time with.
+      if (s === "./dual-zone.tsx") {
+        return `${k}"${pathToFileURL(join(directory, "dual.mjs")).href}"`;
+      }
       if (s === "./request-labels.ts") {
         return `${k}"${new URL("src/presentation/request-labels.ts", appRoot).href}"`;
       }
@@ -1141,6 +1161,10 @@ test("R4-AV-12. the Client preview is the public profile's own booking panel (Sc
   writeFileSync(
     join(directory, "local.mjs"),
     transpile("src/presentation/local-time.tsx", "local"),
+  );
+  writeFileSync(
+    join(directory, "dual.mjs"),
+    transpile("src/presentation/dual-zone.tsx", "dual"),
   );
   writeFileSync(
     join(directory, "booking.mjs"),
@@ -1166,7 +1190,13 @@ test("R4-AV-12. the Client preview is the public profile's own booking panel (Sc
     talkNow: false,
     schedule: true,
     nextOpening: "2026-12-03T14:00:00.000Z",
-    initial: { tab: "scheduled", length: null, type: null, date: null, slot: null },
+    initial: {
+      tab: "scheduled",
+      length: null,
+      type: null,
+      date: null,
+      slot: null,
+    },
     syncAddress: false,
   };
   const preview = renderToStaticMarkup(
@@ -1227,7 +1257,9 @@ test("R4-AV-13. the Calendar: Day, Week, Month and Agenda from its own strictly 
   assert.ok(page.includes('aria-label="Calendar view"'));
   // Month view: the attorney's own calendar read, a link per day.
   assert.ok(page.includes("await resolveScheduleCalendar("));
-  assert.ok(page.includes('href={calendarHref("day", plan.date)}'));
+  // DEV-001 release 6 staging fixes (P3 limitations) re-pin: the day link
+  // keeps the "Show on calendar" toggles.
+  assert.ok(page.includes('href={calendarHref("day", plan.date, hidden)}'));
   const css = read("app/styles/product-attorney.css");
   assert.match(
     css,

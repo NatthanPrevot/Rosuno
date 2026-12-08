@@ -116,6 +116,24 @@ html.rz-modal-open {
 .rz .rz-bp-loading {
   min-height: 30px;
 }
+/* DEV-001 release 6 staging fixes (owner direction 2026-12-07): an open time with the attorney's own time under it
+   ("12:30 PM for Maya") when their scheduling zone differs from the viewer's. */
+.rz .slot.rz-bp-dz {
+  flex-direction: column;
+  gap: 1px;
+  height: auto;
+  min-height: 34px;
+  padding: 5px 8px;
+}
+.rz .slot .rz-bp-dzo {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 11.5px;
+  font-weight: 400;
+  opacity: 0.72;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 @media (max-width: 700px) {
   /* A phone: the open times below the calendar (the reference's own phone rule, which its inline grid lost to the
      layout utility the panel carries instead). */

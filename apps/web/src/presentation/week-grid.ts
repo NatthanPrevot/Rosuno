@@ -30,7 +30,25 @@ export const GRID_HOURS: readonly number[] = Object.freeze([
   23,
 ]);
 
-export type GridEntryKind = "window" | "blackout" | "hold" | "booking";
+// DEV-001 release 6 staging fixes (P4): also a Talk Now Consultation and the
+// preparation and recovery bands.
+export type GridEntryKind =
+  | "window"
+  | "blackout"
+  | "hold"
+  | "booking"
+  | "consultation"
+  | "preparation"
+  | "recovery"
+  // DEV-001 release 6 staging fixes (P3): a time change's held new time, and
+  // (drawn only, never busy) a cancelled Booking's time and the time a
+  // Booking was moved from.
+  | "time_change"
+  | "cancelled"
+  | "moved"
+  // DEV-001 release 6 staging fixes (P3 limitations; ATT:350): a completed
+  // Booking's time (drawn only, never busy).
+  | "completed";
 
 export type GridEntry = {
   readonly kind: GridEntryKind;

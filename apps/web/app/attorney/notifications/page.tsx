@@ -20,6 +20,13 @@
 // visitor the page does not admit sees the design's signed-out panel.
 //
 // DEV-001 pass 3 (A-TN-3): and the Talk Now readiness checks.
+// DEV-001 release 6 staging fixes (P4; the owner's decision on notification
+// preferences): the Preferences show the design's Email switch, "New
+// requests and consultation reminders" (completion, addendum 6: the email of
+// new requests and of consultation reminders, read and recorded through the
+// attorney's own preference read and command, behind the step-up gate; on
+// unless turned off); the in-app notifications and every essential
+// notification are always sent.
 // DEV-001 pass 8: once shown, the Notifications listed are marked read for
 // the bell's count (MarkShownRead, behind the step-up gate; the database
 // marks only the attorney's own).
@@ -41,6 +48,9 @@ import { resolveAttorneyOffers } from "../../../src/application/consultation-off
 import { OFFER_SOURCES } from "../../../src/infrastructure/offers/consultation-offer-adapter.ts";
 import { ATTORNEY_PROFESSIONAL_SOURCES } from "../../../src/infrastructure/professional/attorney-professional-adapter.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
+import { resolveNotificationPreferences } from "../../../src/application/preferences.ts";
+import { PREFERENCE_SOURCES } from "../../../src/infrastructure/workspaces/preference-adapter.ts";
+import { PreferenceSwitch } from "../../../src/presentation/preference-forms.tsx";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
@@ -66,7 +76,7 @@ import {
   CENTER_TITLE,
   EMAIL_STATE_LABELS,
   NO_NOTIFICATIONS,
-  NOTIFICATION_LABELS,
+  notificationLabelFor,
   OPEN_NOTIFICATION_LABEL,
 } from "../../../src/presentation/communication-labels.ts";
 import {
@@ -78,6 +88,7 @@ import {
 } from "../../../src/presentation/design-system.tsx";
 import { gapText } from "../../../src/presentation/listing-labels.ts";
 import { requireSteppedUp } from "../../account/gate.ts";
+import { setAttorneyEmailAction } from "./actions.ts";
 import { AcknowledgeForm, MarkShownRead } from "./forms.tsx";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
@@ -136,7 +147,7 @@ function CenterRows({
                   <Pill tone="warning">Important</Pill>{" "}
                 </>
               ) : null}
-              {NOTIFICATION_LABELS[entry.type]}
+              {notificationLabelFor(entry.type, "attorney")}
             </p>
             <p className="xs subtle">
               {"Received "}
@@ -236,7 +247,7 @@ async function TalkNowReadiness() {
         : "Talk Now isn\u2019t configured for your profile yet.",
     ],
     [
-      "Talk Now is on in this session",
+      "Talk Now is on",
       scheduleReady === null
         ? null
         : approved === true && (scheduleReady.instant?.on ?? false),
@@ -349,6 +360,7 @@ export default async function AttorneyNotificationsPage() {
       </GateFrame>
     );
   }
+  const preferences = await resolveNotificationPreferences(PREFERENCE_SOURCES);
   return (
     <AttorneyWorkspace
       section="settings"
@@ -372,10 +384,19 @@ export default async function AttorneyNotificationsPage() {
         />
         <TalkNowReadiness />
         <h3 className="w-setgrp">Preferences</h3>
-        <NotAvailableYet
-          reason="notification preferences cannot be changed here."
-          placeholder="[notification channels and wording — per communications policy]"
-        />
+        {preferences.status === "ready" ? (
+          <PreferenceSwitch
+            action={setAttorneyEmailAction}
+            enabled={preferences.attorneyEmail}
+            title="New requests and consultation reminders"
+            description="An email when a new request arrives and before each scheduled consultation. You still see them here. Payments, acceptances, cancellations and other essential updates are always emailed."
+            rowClass="set-row"
+            titleClass="b"
+            descriptionClass="xs subtle"
+          />
+        ) : (
+          <NotAvailableYet reason="your notification preferences could not be shown right now." />
+        )}
       </SettingsPanel>
       {BACK}
     </AttorneyWorkspace>

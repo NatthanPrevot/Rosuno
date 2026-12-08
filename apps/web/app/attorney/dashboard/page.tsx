@@ -113,6 +113,8 @@ import {
 import {
   hasWeeklyHours,
   resolveAttorneySchedule,
+  resolveSchedulingSettings,
+  responseHoursFactOf,
   type ScheduleView,
 } from "../../../src/application/attorney-schedule.ts";
 import { resolveAttorneyEarnings } from "../../../src/application/client-payments.ts";
@@ -204,7 +206,7 @@ import {
   unacknowledgedText,
 } from "../../../src/presentation/workspace-labels.ts";
 import { respondByOf } from "../../../src/presentation/request-labels.ts";
-import { NOTIFICATION_LABELS } from "../../../src/presentation/communication-labels.ts";
+import { notificationLabelFor } from "../../../src/presentation/communication-labels.ts";
 import { LiveRefresh } from "../../../src/presentation/live-refresh.tsx";
 // DEV-001 pass 10 (PASS3 T0-3): the queue's and "Coming up" rows' date
 // badges and times in the viewer's zone.
@@ -215,6 +217,32 @@ import {
 import { requireSteppedUp } from "../../account/gate.ts";
 import { GoLiveForm, PauseListingForm } from "../activation-form.tsx";
 import { InlineDecision } from "../requests/[request]/forms.tsx";
+import { TalkNowStatus } from "../../../src/presentation/talk-now-status.tsx";
+import { resolveTimingViews } from "../../../src/application/consultation-timing.ts";
+import {
+  attorneyChangeGroups,
+  pendingChange,
+  resolveAttorneyClientZones,
+  resolveAttorneyTimeChanges,
+  resolveTimeChangeViews,
+  type AttorneyTimeChange,
+  type TimeChangeView,
+} from "../../../src/application/time-changes.ts";
+import { ATTORNEY_TIME_CHANGE_SOURCES } from "../../../src/infrastructure/consultations/time-change-adapter.ts";
+import { DualZoneTime } from "../../../src/presentation/dual-zone.tsx";
+import {
+  RESPOND_BY,
+  TAG_MOVED,
+  TAG_TIME_CHANGE_REQUESTED,
+  TIME_CHANGE_ITEM_LEAD,
+  timeLeftText,
+} from "../../../src/presentation/time-change-labels.ts";
+import { ATTORNEY_TIMING_SOURCES } from "../../../src/infrastructure/consultations/consultation-timing-adapter.ts";
+import {
+  timingStatusOf,
+  type TimingStatus,
+} from "../../../src/presentation/consultation-timing-labels.ts";
+import { RichText } from "../../../src/presentation/rich-text.tsx";
 
 export const metadata: Metadata = {
   title: "Attorney dashboard",
@@ -302,7 +330,9 @@ function QueueRow({
   const window =
     entry.decideBy === null
       ? NaN
-      : Date.parse(entry.decideBy) - Date.parse(entry.createdAt);
+      : // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 7): from
+        // the instant the Request reached the attorney.
+        Date.parse(entry.decideBy) - Date.parse(entry.offeredAt);
   const remaining =
     entry.decideBy === null || now === null
       ? NaN
@@ -337,9 +367,11 @@ function QueueRow({
           </span>
         ) : (
           <span className="xs w-qmeta">
-            {/* DEV-001 pass 3 (N-A5): the held time, not booked yet. */}
-            Held until <LocalTime at={respondBy} style="day-time" /> · not
-            booked yet
+            {/* DEV-001 pass 3 (N-A5): the held time, not booked yet;
+                DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 8):
+                named as the attorney's deadline. */}
+            Respond by <LocalTime at={respondBy} style="day-time" /> · not
+            booked until you accept
           </span>
         )}
       </div>
@@ -359,9 +391,75 @@ function QueueRow({
   );
 }
 
-// One upcoming Consultation in the design's "Coming up" row.
-function ComingRow({ entry }: { readonly entry: ConsultationEntry }) {
+// DEV-001 release 6 staging fixes (P3, P3 spec 4.5): a client's time change
+// waiting for the attorney: both times, the deadline and the time left; the
+// decision is on the Requests page item it opens. DEV-001 release 6 staging
+// fixes (P3 limitations; P4 4.6): the proposed time also in the client's zone
+// when it differs; the deadline stays the absolute instant.
+function TimeChangeRow({
+  change,
+  clientZone,
+}: {
+  readonly change: AttorneyTimeChange;
+  readonly clientZone: string | null;
+}) {
+  const left = timeLeftText(Date.parse(change.respondBy), change.serverNow);
+  return (
+    <div className="w-qr">
+      <LocalDateBadge timestamp={change.toStart} />
+      <div className="col grow l-g1-minw0">
+        <span className="row l-g6-minw0">
+          <span className="sm b ell">
+            {`${TIME_CHANGE_ITEM_LEAD} `}
+            {change.fromStart === null ? null : (
+              <LocalTime at={change.fromStart} style="day-time" />
+            )}
+            {" → "}
+            <DualZoneTime
+              at={change.toStart}
+              style="day-time"
+              otherZone={clientZone}
+              otherName="the client"
+              ownLabel="with-other"
+            />
+          </span>
+          <span className="kind scheduled">{TAG_TIME_CHANGE_REQUESTED}</span>
+        </span>
+        <span className="xs w-qmeta">
+          {`${RESPOND_BY} `}
+          <LocalTime at={change.respondBy} style="day-time" />
+          {left === "" ? null : ` · ${left}`}
+        </span>
+      </div>
+      <AppLink
+        className="btn btn-line btn-sm"
+        href={`/attorney/requests#time-change-${change.id}`}
+      >
+        Review
+      </AppLink>
+    </div>
+  );
+}
+
+// One upcoming Consultation in the design's "Coming up" row. DEV-001
+// release 6 staging fixes (P3, ATT:1857): tagged "Time change requested"
+// while a change is pending, or "Moved" after one.
+function ComingRow({
+  entry,
+  change = null,
+}: {
+  readonly entry: ConsultationEntry;
+  readonly change?: TimeChangeView | null;
+}) {
   const state = ATTORNEY_STATE_LABELS[displayStateOf(entry)];
+  const changeTag =
+    change === null
+      ? null
+      : pendingChange(change, change.serverNow)
+        ? TAG_TIME_CHANGE_REQUESTED
+        : change.moved_from_start === null
+          ? null
+          : TAG_MOVED;
   return (
     <AppLink className="w-upr" href={attorneyConsultationPathFor(entry.id)}>
       {entry.bookingStart === null ? null : (
@@ -377,13 +475,22 @@ function ComingRow({ entry }: { readonly entry: ConsultationEntry }) {
         </span>
         <span className="xs muted ell">{consultationText(entry)}</span>
       </span>
+      {changeTag === null ? null : <span className="tag">{changeTag}</span>}
       <span className="tag">{state.label}</span>
     </AppLink>
   );
 }
 
 // The consultation in progress, or the next one: the design's "Next up".
-function NextUp({ entry }: { readonly entry: ConsultationEntry }) {
+// DEV-001 release 6 staging fixes (P2): a reference-model consultation also
+// carries its one deadline's short line and the design's pill.
+function NextUp({
+  entry,
+  timing = null,
+}: {
+  readonly entry: ConsultationEntry;
+  readonly timing?: TimingStatus | null;
+}) {
   const shown = displayStateOf(entry);
   const state = ATTORNEY_STATE_LABELS[shown];
   const active = shown === "live" || shown === "ready";
@@ -402,8 +509,15 @@ function NextUp({ entry }: { readonly entry: ConsultationEntry }) {
             </>
           )}
         </span>
-        <Pill tone={state.tone}>{state.label}</Pill>
+        <Pill tone={timing?.pill == null ? state.tone : "warning"}>
+          {timing?.pill ?? state.label}
+        </Pill>
       </div>
+      {timing === null || timing.line.length === 0 ? null : (
+        <p className="xs">
+          <RichText text={timing.line} />
+        </p>
+      )}
       <div className="row aw-next-time">
         <span className="w-ntime num">
           {entry.bookingStart === null ? (
@@ -482,7 +596,7 @@ export default async function AttorneyDashboardPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("attorney", "/attorney/dashboard");
+  await requireSteppedUp("attorney", "/attorney/dashboard", null, searchParams);
   const { period: chosen } = await searchParams;
   const choice = activityChoiceOf(chosen);
   const kept: Kept = {};
@@ -571,7 +685,10 @@ export default async function AttorneyDashboardPage({
   // readiness, the practice areas, the photo and the activation read (each
   // deciding access again). It replaces "Your listing" and "To finish"
   // (hosted E2E r119 D3: no status line is a to-do any more).
-  const [offers, setup, readiness, areas, activation] =
+  // DEV-001 release 6 staging fixes (final retest): and the response hours
+  // (the schedule's own settings read), so the checklist asks for them and
+  // never says clients can book a time before they are confirmed.
+  const [offers, setup, readiness, areas, activation, schedulingSettings] =
     activity.status === "ready"
       ? await Promise.all([
           resolveAttorneyOffers(OFFER_SOURCES),
@@ -579,8 +696,9 @@ export default async function AttorneyDashboardPage({
           resolveListingReadiness(ATTORNEY_PROFESSIONAL_SOURCES),
           resolvePracticeAreaOverview(PRACTICE_AREA_SOURCES),
           resolveMarketplaceActivation(ACTIVATION_SOURCES),
+          resolveSchedulingSettings(ATTORNEY_SCHEDULE_SOURCES),
         ])
-      : [null, null, null, null, null];
+      : [null, null, null, null, null, null];
   const photo =
     setup !== null && setup.status === "ready"
       ? await resolveOwnPhoto(ATTORNEY_PHOTO_SOURCES, setup.attorneyId)
@@ -601,6 +719,7 @@ export default async function AttorneyDashboardPage({
             kept.schedule?.status === "ready"
               ? hasWeeklyHours(kept.schedule.rules)
               : null,
+          responseHours: responseHoursFactOf(schedulingSettings),
           photo,
           // The Overview passed the step-up gate: this session is verified.
           twoStep: "on",
@@ -621,10 +740,44 @@ export default async function AttorneyDashboardPage({
             entry.bookingStart !== null,
         )
       : [];
+  // DEV-001 release 6 staging fixes (P3): the clients' time changes waiting
+  // for the attorney ("Needs your attention") and the upcoming rows' tags.
+  const changesRead = await resolveAttorneyTimeChanges(
+    ATTORNEY_TIME_CHANGE_SOURCES,
+  );
+  const awaitingChanges =
+    changesRead.status === "ready"
+      ? attorneyChangeGroups(changesRead.changes).awaiting
+      : [];
+  // DEV-001 release 6 staging fixes (P3 limitations): each waiting change's
+  // client zone (none readable: the attorney's time alone).
+  const awaitingZones = await resolveAttorneyClientZones(
+    ATTORNEY_TIME_CHANGE_SOURCES,
+    awaitingChanges.map((change) => change.consultationId),
+  );
+  const comingChanges = await resolveTimeChangeViews(
+    ATTORNEY_TIME_CHANGE_SOURCES,
+    coming
+      .filter((entry) => entry.path === "scheduled")
+      .map((entry) => entry.id),
+  );
   const current =
     consultations === null
       ? null
       : (consultations.active[0] ?? consultations.next);
+  const currentTiming =
+    current === null
+      ? undefined
+      : (await resolveTimingViews(ATTORNEY_TIMING_SOURCES, [current.id])).get(
+          current.id,
+        );
+  const currentStatus =
+    currentTiming === undefined
+      ? null
+      : timingStatusOf(currentTiming, currentTiming.server_now, {
+          attorney: null,
+          client: null,
+        });
   return (
     <AttorneyWorkspace
       section="dashboard"
@@ -661,15 +814,26 @@ export default async function AttorneyDashboardPage({
             <Unavailable />
           ) : (
             <div className="w-ql">
-              {queue.length === 0 ? (
+              {queue.length === 0 && awaitingChanges.length === 0 ? (
                 <Calm
                   title="You’re all caught up"
                   note={pendingText(requests.instant, requests.scheduled)}
                 />
               ) : (
-                queue.map((entry) => (
-                  <QueueRow key={entry.id} entry={entry} now={now} />
-                ))
+                <>
+                  {queue.map((entry) => (
+                    <QueueRow key={entry.id} entry={entry} now={now} />
+                  ))}
+                  {awaitingChanges.map((change) => (
+                    <TimeChangeRow
+                      key={change.id}
+                      change={change}
+                      clientZone={
+                        awaitingZones.get(change.consultationId) ?? null
+                      }
+                    />
+                  ))}
+                </>
               )}
             </div>
           )}
@@ -689,7 +853,7 @@ export default async function AttorneyDashboardPage({
             />
           ) : (
             <>
-              <NextUp entry={current} />
+              <NextUp entry={current} timing={currentStatus} />
               {consultations.active.length > 1 ? (
                 <p className="xs muted">{`${consultations.active.length} consultations are in progress or ready to start.`}</p>
               ) : null}
@@ -778,7 +942,11 @@ export default async function AttorneyDashboardPage({
                   <p className="sm muted aw-none">Nothing else booked yet.</p>
                 ) : (
                   coming.map((entry) => (
-                    <ComingRow key={entry.id} entry={entry} />
+                    <ComingRow
+                      key={entry.id}
+                      entry={entry}
+                      change={comingChanges.get(entry.id) ?? null}
+                    />
                   ))
                 )}
               </div>
@@ -805,11 +973,11 @@ export default async function AttorneyDashboardPage({
                   <span className="col grow l-g0-minw0">
                     {entry.linkPath === null ? (
                       <span className="sm ell">
-                        {NOTIFICATION_LABELS[entry.type]}
+                        {notificationLabelFor(entry.type, "attorney")}
                       </span>
                     ) : (
                       <AppLink className="sm ell link" href={entry.linkPath}>
-                        {NOTIFICATION_LABELS[entry.type]}
+                        {notificationLabelFor(entry.type, "attorney")}
                       </AppLink>
                     )}
                   </span>
@@ -928,6 +1096,18 @@ export default async function AttorneyDashboardPage({
                       availability.instantConfigured,
                     )}
                   </span>
+                  {/* DEV-001 release 6 staging fixes (P4 4.9): the derived
+                      Talk Now status label and, while on, why it is
+                      paused. */}
+                  {availability.talkNowState === null ||
+                  availability.instantOn === null ? null : (
+                    <TalkNowStatus
+                      on={availability.instantOn}
+                      state={availability.talkNowState}
+                      stateUntil={availability.stateUntil}
+                      nextProtectedStart={availability.nextProtectedStart}
+                    />
+                  )}
                   <span className="xs muted">
                     Talk Now turns off when you sign out.
                   </span>

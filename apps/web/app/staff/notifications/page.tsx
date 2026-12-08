@@ -51,7 +51,7 @@ export default async function StaffNotificationsPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff", "/staff/notifications");
+  await requireSteppedUp("staff", "/staff/notifications", null, searchParams);
   const home = await resolveStaffHome(STAFF_CONFIGURATION_SOURCES);
   if (home.status !== "ready") {
     return refusalPage(home, "/staff/notifications", "Notifications");

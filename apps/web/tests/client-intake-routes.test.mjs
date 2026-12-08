@@ -86,6 +86,12 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
     "app/client/complaints/page.tsx",
     "app/client/consultations/[consultation]/forms.tsx",
     "app/client/consultations/[consultation]/page.tsx",
+    // DEV-001 release 6 staging fixes (P3): the reschedule page (a server
+    // page), its review form (a client module) and the client's own time
+    // change starts (a GET route handler).
+    "app/client/consultations/[consultation]/reschedule/forms.tsx",
+    "app/client/consultations/[consultation]/reschedule/page.tsx",
+    "app/client/consultations/[consultation]/reschedule/starts/route.ts",
     "app/client/consultations/actions.ts",
     "app/client/consultations/page.tsx",
     "app/client/documents/page.tsx",
@@ -112,6 +118,10 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
     "app/client/reviews/actions.ts",
     "app/client/reviews/forms.tsx",
     "app/client/reviews/page.tsx",
+    // DEV-001 release 6 staging fixes (P4): the client's own time zone
+    // actions (a server action module) and chooser (a client module).
+    "app/client/settings/actions.ts",
+    "app/client/settings/forms.tsx",
     "app/client/settings/page.tsx",
     // DEV-001 pass 10: Account security's "Send reset link" form.
     "app/client/settings/security/forms.tsx",
@@ -129,8 +139,12 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
   assert.match(read("app/client/requests/actions.ts"), /^"use server";\n/);
   assert.match(read("app/client/consultations/actions.ts"), /^"use server";\n/);
   assert.match(read("app/client/notifications/actions.ts"), /^"use server";\n/);
+  // DEV-001 release 6 staging fixes (P4).
+  assert.match(read("app/client/settings/actions.ts"), /^"use server";\n/);
   for (const file of [
     "app/client/consultations/[consultation]/forms.tsx",
+    // DEV-001 release 6 staging fixes (P3).
+    "app/client/consultations/[consultation]/reschedule/forms.tsx",
     "app/client/notifications/forms.tsx",
     "app/client/forms.tsx",
     "app/client/intakes/[intake]/forms.tsx",
@@ -142,6 +156,8 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
     "app/client/privacy/forms.tsx",
     // DEV-001 pass 10.
     "app/client/settings/security/forms.tsx",
+    // DEV-001 release 6 staging fixes (P4).
+    "app/client/settings/forms.tsx",
   ]) {
     assert.match(read(file), /^"use client";\n/, file);
   }
@@ -163,6 +179,9 @@ test("1. the client routes are exactly the workspace, the Intake page, their for
     "app/client/settings/security/page.tsx",
     // DEV-001 pass 9.
     "app/client/documents/page.tsx",
+    // DEV-001 release 6 staging fixes (P3).
+    "app/client/consultations/[consultation]/reschedule/page.tsx",
+    "app/client/consultations/[consultation]/reschedule/starts/route.ts",
   ]) {
     assert.doesNotMatch(read(file), /["']use (?:client|server)["']/, file);
   }

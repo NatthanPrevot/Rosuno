@@ -49,6 +49,7 @@ import {
 import { Alert } from "../../src/presentation/design-system.tsx";
 import { DEVELOPMENT_TEST_POLICIES } from "../../src/presentation/development-test-policy.ts";
 import { LocalTime } from "../../src/presentation/local-time.tsx";
+import { RecordedNotice } from "../../src/presentation/recorded-notice.tsx";
 import { parameterSummary } from "../../src/presentation/policy-parameter-summary.ts";
 import {
   LIFECYCLE_LABELS,
@@ -342,6 +343,10 @@ export function JurisdictionPaymentsAndFees({
           />
           <PolicyItem
             management={management}
+            policy={policyOf(management, "payment", "jurisdiction")}
+          />
+          <PolicyItem
+            management={management}
             policy={policyOf(management, "fee", "jurisdiction")}
           />
           <PolicyItem
@@ -422,18 +427,22 @@ export function JurisdictionManagementPage({
   const j = management.jurisdiction;
   const overview = management.overview;
   const readiness = overview === null ? null : readinessOf(overview);
+  // Release 6 staging fixes: each core policy as the marketplace resolves
+  // it (the database answers mode-bound policies for the jurisdiction's
+  // active regulatory mode); "Who can be booked" is platform-wide, because
+  // the marketplace applies only the version for all jurisdictions.
   const core = (
     [
-      "eligibility",
-      "fee",
-      "payment_flow",
-      "scheduling",
-      "bookability",
-      "referral",
+      ["eligibility", "jurisdiction"],
+      ["fee", "jurisdiction"],
+      ["payment_flow", "jurisdiction"],
+      ["scheduling", "jurisdiction"],
+      ["bookability", "platform"],
+      ["referral", "jurisdiction"],
     ] as const
-  ).map((type) => ({
+  ).map(([type, scope]) => ({
     type,
-    policy: policyOf(management, type, "jurisdiction"),
+    policy: policyOf(management, type, scope),
   }));
   // DEV-001 release 6 (pass 18e; owner decision #53): the policies a
   // development test version answers, told apart from decided ones.
@@ -463,6 +472,10 @@ export function JurisdictionManagementPage({
         reference={j.code}
         back={{ href: "/staff/jurisdictions", label: "All jurisdictions" }}
       >
+        {/* DEV-001 release 6 staging fixes: a recorded lifecycle, service
+            area, launch gate, evaluation or authorization change says so
+            here, whichever folded form made it. */}
+        <RecordedNotice />
         <nav className="st-cat-toc" aria-label="On this page">
           <AppLink href="#status">Marketplace status</AppLink>
           <AppLink href="#areas">Practice areas</AppLink>
@@ -690,7 +703,7 @@ export function JurisdictionManagementPage({
             />
             <PolicyItem
               management={management}
-              policy={policyOf(management, "bookability", "jurisdiction")}
+              policy={policyOf(management, "bookability", "platform")}
             />
             <PolicyItem
               management={management}
@@ -708,6 +721,10 @@ export function JurisdictionManagementPage({
             <PolicyItem
               management={management}
               policy={policyOf(management, "payment_flow", "jurisdiction")}
+            />
+            <PolicyItem
+              management={management}
+              policy={policyOf(management, "payment", "jurisdiction")}
             />
             <PolicyItem
               management={management}

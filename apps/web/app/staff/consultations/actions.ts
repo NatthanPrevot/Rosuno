@@ -26,17 +26,23 @@ import {
   type RecordActionState,
   type ReviewItemActionState,
 } from "../../../src/application/consultation-outcomes.ts";
+import {
+  revealEndReasonNote,
+  type EndNoteState,
+} from "../../../src/application/consultation-timing.ts";
 import { OPERATIONS_SOURCES } from "../../../src/infrastructure/consultations/completion-adapter.ts";
+import { STAFF_TIMING_SOURCES } from "../../../src/infrastructure/consultations/consultation-timing-adapter.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 import { stepUpRefusal } from "../../account/gate.ts";
 
-// After a change the page is refreshed, except after a change that removes
-// the item from its own list (a resolution, a moderation decision, a
-// release): there the fixed outcome stays in view until the next load.
-async function gated<State extends RecordActionState | ReviewItemActionState>(
-  operation: () => Promise<State>,
-  refresh = true,
-) {
+// After a change the page is refreshed. DEV-001 release 6 staging fixes
+// (r6fix-2): also after a change that removes the item from its own list (a
+// resolution, a release), which was left in place, still open, until the
+// next load; its form, gone with the item, announces the change to the
+// page's "Recorded" notice first.
+async function gated<
+  State extends RecordActionState | ReviewItemActionState | EndNoteState,
+>(operation: () => Promise<State>) {
   const refusal = await stepUpRefusal("staff");
   if (refusal !== null) {
     return refusal;
@@ -51,7 +57,7 @@ async function gated<State extends RecordActionState | ReviewItemActionState>(
       },
     );
   }
-  if (state.status === "outcome" && refresh) {
+  if (state.status === "outcome") {
     revalidatePath("/staff/consultations", "layout");
   }
   return state;
@@ -81,5 +87,15 @@ export async function resolveOperationsItemAction(
   _previous: ReviewItemActionState,
   formData: FormData,
 ): Promise<ReviewItemActionState> {
-  return gated(() => resolveItem(formData), false);
+  return gated(() => resolveItem(formData));
+}
+
+// DEV-001 release 6 staging fixes (P2): the attorney's "Other" description of
+// an early end, shown to staff only on request; the database checks the
+// capability and records the view in the audit log before answering.
+export async function revealEndNoteAction(
+  _previous: EndNoteState,
+  formData: FormData,
+): Promise<EndNoteState> {
+  return gated(() => revealEndReasonNote(STAFF_TIMING_SOURCES, formData));
 }

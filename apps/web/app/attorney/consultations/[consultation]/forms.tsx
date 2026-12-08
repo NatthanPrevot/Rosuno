@@ -12,7 +12,7 @@
 // Consultation the request concerns. No timer in the browser decides
 // anything.
 
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useState, useTransition, type ReactNode } from "react";
 
 import {
   INITIAL_COMMUNICATION_STATE,
@@ -61,12 +61,15 @@ import {
   START_LABEL,
 } from "../../../../src/presentation/consultation-labels.ts";
 import { ConfirmDialog } from "../../../../src/presentation/confirm-dialog.tsx";
+import { ConsultationPresence } from "../../../../src/presentation/consultation-presence.tsx";
+import { REFERENCE_JOIN_LABEL } from "../../../../src/presentation/consultation-timing-labels.ts";
 import { useServerNow } from "../../../../src/presentation/countdown.tsx";
 import {
   RoomShell,
   type RoomFacts,
 } from "../../../../src/presentation/room-shell.tsx";
 import { minutesLeftText } from "../../../../src/presentation/timing.ts";
+import { ATTORNEY_CANCEL_CLOSES_CHANGE } from "../../../../src/presentation/time-change-labels.ts";
 import {
   CANCEL_CONFIRM_LABEL,
   CANCEL_CONFIRM_PROMPT,
@@ -92,6 +95,8 @@ import {
   TextField,
 } from "../../../../src/presentation/design-system.tsx";
 import {
+  attorneyPresenceTickAction,
+  joinReferenceConsultationAction,
   cancelConsultationAction,
   endConsultationAction,
   endEarlyAction,
@@ -132,44 +137,53 @@ function Message({
 // going"); the modal's button submits the end form and the server decides as
 // before. No reason is collected (A20). The time left is read on the
 // server-anchored clock from the stored scheduled end.
+// DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 14): before the
+// scheduled end, End is an early end: the modal says so (the early-end text)
+// and submits consultation_end_early; from the scheduled end it submits the
+// normal end. The choice is made when End is pressed; the server decides
+// again (consultation_end answers early before the scheduled end,
+// consultation_end_early not_early from it).
 function EndControl({
   consultationId,
   action,
+  earlyAction,
   pending,
   room,
 }: {
   readonly consultationId: string;
   readonly action: (formData: FormData) => void;
+  readonly earlyAction: (formData: FormData) => void;
   readonly pending: boolean;
   readonly room: RoomFacts;
 }) {
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<"end" | "early" | null>(null);
   const now = useServerNow(room.serverNow);
   const end = room.nominalEnd === null ? NaN : Date.parse(room.nominalEnd);
   const left =
     now !== null && Number.isFinite(end) && end > now ? end - now : null;
+  const early = confirming === "early";
   return (
     <form
       action={(formData) => {
-        setConfirming(false);
-        action(formData);
+        setConfirming(null);
+        (early ? earlyAction : action)(formData);
       }}
     >
       <input type="hidden" name="consultation" value={consultationId} />
       <Button
         variant="primary"
         disabled={pending}
-        onClick={() => setConfirming(true)}
+        onClick={() => setConfirming(left === null ? "end" : "early")}
       >
         {END_LABEL}
       </Button>
-      {confirming ? (
+      {confirming !== null ? (
         <ConfirmDialog
           id="end-dialog-title"
-          title={END_CONFIRM_TITLE}
+          title={early ? END_EARLY_DIALOG_TITLE : END_CONFIRM_TITLE}
           keepLabel={END_KEEP_LABEL}
-          confirmLabel={END_CONFIRM_LABEL}
-          onKeep={() => setConfirming(false)}
+          confirmLabel={early ? END_EARLY_CONFIRM_LABEL : END_CONFIRM_LABEL}
+          onKeep={() => setConfirming(null)}
           pending={pending}
           destructive
         >
@@ -177,6 +191,7 @@ function EndControl({
           {left === null ? null : (
             <p>{`${minutesLeftText(left)} of the scheduled time.`}</p>
           )}
+          {early ? <p>{END_EARLY_NOTE}</p> : null}
         </ConfirmDialog>
       ) : null}
     </form>
@@ -195,18 +210,31 @@ function EndControl({
 // DEV-001 pass 3 (ROOM-3, N-A2): the granted room is shown in the design's
 // focused room (its header, the in-call timer, the room's closing with "End
 // the consultation to complete it.", Leave, Report a problem and End).
+// DEV-001 release 6 staging fixes (P2): for a reference-model consultation
+// ("reference") there is no Start: "Join the consultation room" records the
+// attorney's presence first (consultation_join) and the database starts the
+// paid time when the rules say so; the presence is kept while in the room and
+// the room carries the End dialog with its reasons and the proposal.
 export function RoomCommandPanel({
   consultationId,
   joinable,
   startable,
   endable,
   room,
+  reference = null,
 }: {
   readonly consultationId: string;
   readonly joinable: boolean;
   readonly startable: boolean;
   readonly endable: boolean;
   readonly room: RoomFacts;
+  readonly reference?: {
+    readonly knownProposal: string | null;
+    // Whether the render shows the paid time started (a start made since,
+    // by any party or the timer, asks for one fresh render; final retest).
+    readonly knownStarted: boolean;
+    readonly endControl: ReactNode;
+  } | null;
 }) {
   const [state, setRoom] = useState<JoinActionState>(INITIAL_JOIN_STATE);
   const [joining, startJoining] = useTransition();
@@ -228,26 +256,41 @@ export function RoomCommandPanel({
     CommandActionState,
     FormData
   >(endConsultationAction, INITIAL_COMMAND_STATE);
+  const [earlyEndState, earlyEndAction, endingEarly] = useActionState<
+    EndEarlyActionState,
+    FormData
+  >(endEarlyAction, INITIAL_END_EARLY_STATE);
   const join = (formData: FormData) =>
     startJoining(async () => {
-      setRoom(await joinConsultationAction(INITIAL_JOIN_STATE, formData));
+      setRoom(
+        await (
+          reference === null
+            ? joinConsultationAction
+            : joinReferenceConsultationAction
+        )(INITIAL_JOIN_STATE, formData),
+      );
     });
-  const pending = starting || ending || joining;
+  const pending = starting || ending || endingEarly || joining;
   const inRoom = state.status === "granted" && joinable;
-  const end = endable ? (
-    <EndControl
-      consultationId={consultationId}
-      action={endAction}
-      pending={pending}
-      room={room}
-    />
-  ) : null;
+  const end =
+    reference !== null ? (
+      reference.endControl
+    ) : endable ? (
+      <EndControl
+        consultationId={consultationId}
+        action={endAction}
+        earlyAction={earlyEndAction}
+        pending={pending}
+        room={room}
+      />
+    ) : null;
   return (
     <div id="room">
       <Stack gap="tight">
         <Message message={commandMessage(startState)} />
-        <Message message={joinMessage(state)} />
+        <Message message={joinMessage(state, "attorney")} />
         <Message message={commandMessage(endState)} />
+        <Message message={messageOf(earlyEndState, END_EARLY_MESSAGES)} />
         {state.status === "granted" && inRoom ? (
           <RoomShell
             facts={room}
@@ -255,6 +298,14 @@ export function RoomCommandPanel({
             onLeave={() => setRoom(INITIAL_JOIN_STATE)}
             endControl={end}
           >
+            {reference === null ? null : (
+              <ConsultationPresence
+                consultationId={consultationId}
+                tick={attorneyPresenceTickAction}
+                knownProposal={reference.knownProposal}
+                knownStarted={reference.knownStarted}
+              />
+            )}
             <MediaFrame ratio="landscape">
               <iframe
                 src={state.frameUrl}
@@ -286,7 +337,11 @@ export function RoomCommandPanel({
                   value={consultationId}
                 />
                 <SubmitButton variant="secondary" disabled={pending}>
-                  {state.status === "granted" ? REJOIN_LABEL : JOIN_LABEL}
+                  {state.status === "granted"
+                    ? REJOIN_LABEL
+                    : reference === null
+                      ? JOIN_LABEL
+                      : REFERENCE_JOIN_LABEL}
                 </SubmitButton>
               </form>
             ) : null}
@@ -305,10 +360,14 @@ export function CompletionPanel({
   consultationId,
   cancellable,
   endableEarly,
+  changePending = false,
 }: {
   readonly consultationId: string;
   readonly cancellable: boolean;
   readonly endableEarly: boolean;
+  // DEV-001 release 6 staging fixes (P3, C3): the client's time change is
+  // pending; the cancellation modal says it is closed with it.
+  readonly changePending?: boolean;
 }) {
   const [cancelState, cancelAction, cancelling] = useActionState<
     CancelActionState,
@@ -351,6 +410,7 @@ export function CompletionPanel({
               <div className="rz-dlg__body">
                 <p>{CANCEL_CONFIRM_PROMPT}</p>
                 <p>{CANCEL_NOTE}</p>
+                {changePending ? <p>{ATTORNEY_CANCEL_CLOSES_CHANGE}</p> : null}
               </div>
               <input type="hidden" name="consultation" value={consultationId} />
               <div className="row rz-dlg__acts">

@@ -152,7 +152,7 @@ export function ClientShell({
         ) : (
           children
         )}
-        <SiteFooter />
+        <SiteFooter session={session} />
       </SiteFrame>
     </WorkspaceShellProvider>
   );

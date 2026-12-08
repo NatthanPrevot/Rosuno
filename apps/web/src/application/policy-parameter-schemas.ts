@@ -51,6 +51,8 @@ export type FieldNode =
       // Read as JSON.parse reads it, as a safe integer (eligibility).
       readonly safe?: true;
       readonly nullLabel?: string;
+      // DEV-001 release 6 staging fixes (P4): only these values (a choice).
+      readonly choices?: readonly number[];
     })
   | (Base & {
       readonly kind: "money";
@@ -115,7 +117,7 @@ export type FieldNode =
     })
   | (Base & {
       readonly kind: "numbers";
-      readonly presence: "required";
+      readonly presence: "required" | "optional";
       readonly minItems: number;
       readonly maxItems: number | null;
       readonly itemMin: number;
@@ -133,6 +135,12 @@ export type FieldNode =
   | (Base & {
       // The practice-area request requirements (one custom structure).
       readonly kind: "requests";
+    })
+  | (Base & {
+      // DEV-001 release 6 staging fixes (P4): a weekly schedule of local
+      // time spans, {"mon": [["08:00", "20:00"]], ...} (the response hours).
+      readonly kind: "weekly_spans";
+      readonly presence: "optional";
     });
 
 export type Rule =
@@ -520,6 +528,25 @@ function optionalWhole(
   return { kind: "integer", key, label, presence: "optional", min, max, unit };
 }
 
+// DEV-001 release 6 staging fixes (P4): the Model S group, all or nothing
+// (with the minimum response time).
+export const MODEL_S_KEYS: readonly string[] = Object.freeze([
+  "scheduled_response_hours",
+  "model_s_target_share_percent",
+  "model_s_overnight_floor_seconds",
+  "model_s_overnight_working_cap_seconds",
+]);
+
+// DEV-001 release 6 staging fixes (P2): the consultation timing group, all
+// or nothing (the database validator's own rule).
+export const CONSULTATION_TIMING_KEYS: readonly string[] = Object.freeze([
+  "consultation_auto_start_seconds",
+  "consultation_absence_report_seconds",
+  "consultation_client_absence_evidence_seconds",
+  "consultation_first_join_cutoff_seconds",
+  "consultation_waiting_tolerance_seconds",
+]);
+
 const SCHEDULING: ParameterSchema = {
   typeCode: "scheduling",
   scope: "any",
@@ -575,15 +602,282 @@ const SCHEDULING: ParameterSchema = {
       86400,
       "seconds",
     ),
+    // DEV-001 release 6 staging fixes (P3, rescheduling; RS-T07): the least
+    // time an attorney is given to answer a client's time change.
+    // Configuration only, no default: unset, rescheduling is unavailable.
+    {
+      ...optionalWhole(
+        "reschedule_minimum_response_seconds",
+        "Least time an attorney is given to answer a time change",
+        1,
+        86400,
+        "seconds",
+      ),
+      hint: "A client's time change is refused when the attorney would have less than this to answer it. Needs the join window and the time kept before a held time. Unset: rescheduling is unavailable.",
+    },
+    // DEV-001 release 6 staging fixes (owner decision of 2026-12-07): a
+    // room-closing grace, not time a consultation may run over (0 is
+    // accepted: the room closes at the booked end).
+    {
+      ...optionalWhole(
+        "consultation_overrun_seconds",
+        "Room stays open after the booked end",
+        0,
+        86400,
+        "seconds",
+      ),
+      hint: "How long the consultation room stays open after the booked end before it closes. It is a closing grace, not extra consultation time, and it is not counted as busy time. 0 closes the room at the booked end.",
+    },
+    // DEV-001 release 6 staging fixes (P2, consultation timing): the reference
+    // model's five values, all five or none (unset: today's consultation
+    // timing). Configuration only; no default.
+    {
+      ...optionalWhole(
+        "consultation_auto_start_seconds",
+        "Automatic full start possible until, after the start",
+        1,
+        86400,
+        "seconds",
+      ),
+      hint: "When the attorney joins within this time after the scheduled start, the full consultation starts automatically. Needs all five consultation timing values. Unset: today's consultation timing.",
+    },
+    {
+      ...optionalWhole(
+        "consultation_absence_report_seconds",
+        "Client may report a missing attorney from, after the start",
+        0,
+        86400,
+        "seconds",
+      ),
+      hint: "From this time after the scheduled start the client can report that the attorney hasn't joined (recorded only). Not later than the automatic start limit.",
+    },
+    {
+      ...optionalWhole(
+        "consultation_client_absence_evidence_seconds",
+        "Client absence is recorded at, after the paid start",
+        0,
+        86400,
+        "seconds",
+      ),
+      hint: "If the client hasn't joined this long after the paid time starts, their absence is recorded. Not later than the first-join cut-off.",
+    },
+    {
+      ...optionalWhole(
+        "consultation_first_join_cutoff_seconds",
+        "The client's first join is possible until, after the paid start",
+        1,
+        86400,
+        "seconds",
+      ),
+      hint: "A client who hasn't joined by this time after the paid start can no longer join; the consultation is flagged for review.",
+    },
+    {
+      ...optionalWhole(
+        "consultation_waiting_tolerance_seconds",
+        "A waiting client stays protected after disconnecting for",
+        0,
+        86400,
+        "seconds",
+      ),
+      hint: "While a client waits for a late attorney, the attorney's time after the booking stays protected this long after the client's connection is lost.",
+    },
+    // DEV-001 release 6 staging fixes (the UI/UX reconciliation corrections;
+    // each optional: unset keeps today's behaviour).
+    {
+      ...optionalWhole(
+        "scheduled_payment_reservation_seconds",
+        "Time a client has to complete payment for a scheduled request",
+        1,
+        2592000,
+        "seconds",
+      ),
+      hint: "The unpaid scheduled request and its held time are kept this long while the client completes payment; the attorney's response window starts once the payment is checked. Unset: the scheduled response window.",
+    },
+    {
+      ...optionalWhole(
+        "instant_payment_reservation_seconds",
+        "Time a client has to complete payment for a Talk Now request",
+        1,
+        2592000,
+        "seconds",
+      ),
+      hint: "The unpaid Talk Now request is kept this long while the client completes payment. Unset: the instant response window.",
+    },
+    {
+      ...optionalWhole(
+        "scheduled_minimum_response_seconds",
+        "Least time an attorney must have to answer a scheduled request",
+        1,
+        2592000,
+        "seconds",
+      ),
+      hint: "A scheduled request that would leave the attorney less than this once its payment is checked is not sent and its payment hold is released; times that cannot leave it are not offered. Unset: no minimum.",
+    },
+    {
+      ...optionalWhole(
+        "booking_horizon_days",
+        "Booking horizon",
+        1,
+        56,
+        "days",
+      ),
+      hint: "Clients can book up to the end of the attorney's local day this many days ahead. Unset: 14 days from now.",
+    },
+    // DEV-001 release 6 staging fixes (P4, the scheduling model; each
+    // optional: unset keeps today's behaviour).
+    {
+      ...optionalWhole(
+        "preparation_buffer_seconds",
+        "Preparation before each consultation",
+        0,
+        3600,
+        "seconds",
+      ),
+      hint: "Time kept free before every booking, held time and Talk Now consultation. Clients can't book into it. An attorney's own choice applies when it is one of the attorney options below. Unset: none.",
+    },
+    {
+      ...optionalWhole(
+        "recovery_buffer_seconds",
+        "Recovery after each consultation",
+        0,
+        3600,
+        "seconds",
+      ),
+      hint: "Time kept free after every consultation (and after an early end). Unset: none.",
+    },
+    {
+      kind: "integer",
+      key: "start_grid_minutes",
+      label: "Start times every",
+      presence: "optional",
+      min: 15,
+      max: 60,
+      unit: "minutes",
+      choices: [15, 30, 60],
+      hint: "Start times are offered on this grid of the attorney's local clock. Unset: every half hour in UTC.",
+    },
+    {
+      ...optionalWhole(
+        "capture_verification_seconds",
+        "Time allowed to confirm a payment capture",
+        60,
+        3600,
+        "seconds",
+      ),
+      hint: "Counted in the Talk Now fit before the next commitment; a capture not confirmed in this time opens a payment review. Unset: not counted, no review.",
+    },
+    {
+      kind: "weekly_spans",
+      key: "scheduled_response_hours",
+      label: "Response hours",
+      presence: "optional",
+      hint: "When attorneys answer scheduled requests, on their local clock; the suggestion an attorney confirms or changes. Needs every Model S value. Unset: a fixed response window.",
+    },
     optionalWhole(
-      "consultation_overrun_seconds",
-      "A consultation may run over by",
+      "model_s_target_share_percent",
+      "Share of working time before the cut-off given to respond",
+      1,
+      100,
+      "count",
+    ),
+    optionalWhole(
+      "model_s_overnight_floor_seconds",
+      "Overnight cap: at least",
       0,
       86400,
       "seconds",
     ),
+    optionalWhole(
+      "model_s_overnight_working_cap_seconds",
+      "Overnight cap: working time",
+      60,
+      86400,
+      "seconds",
+    ),
+    {
+      kind: "numbers",
+      key: "attorney_preparation_buffer_options_seconds",
+      label: "Preparation an attorney may choose",
+      presence: "optional",
+      minItems: 1,
+      maxItems: 10,
+      itemMin: 0,
+      itemMax: 3600,
+      unit: "seconds",
+      itemLabel: "choice",
+    },
+    {
+      kind: "numbers",
+      key: "attorney_recovery_buffer_options_seconds",
+      label: "Recovery an attorney may choose",
+      presence: "optional",
+      minItems: 1,
+      maxItems: 10,
+      itemMin: 0,
+      itemMax: 3600,
+      unit: "seconds",
+      itemLabel: "choice",
+    },
+    {
+      kind: "numbers",
+      key: "attorney_minimum_notice_options_seconds",
+      label: "Minimum notice an attorney may choose",
+      presence: "optional",
+      minItems: 1,
+      maxItems: 10,
+      itemMin: 0,
+      itemMax: 31536000,
+      unit: "seconds",
+      itemLabel: "choice",
+    },
   ],
-  rules: [],
+  rules: [
+    {
+      kind: "order",
+      low: ["hold_pre_slot_interval_seconds"],
+      high: ["minimum_notice_seconds"],
+      message:
+        "The time kept before a held time can't be longer than the minimum notice.",
+    },
+    // DEV-001 release 6 staging fixes (P2): the consultation timing values,
+    // all five or none, the report not after the automatic start limit and
+    // the absence evidence not after the first-join cut-off.
+    ...CONSULTATION_TIMING_KEYS.flatMap((key): Rule[] =>
+      CONSULTATION_TIMING_KEYS.filter((then) => then !== key).map(
+        (then): Rule => ({
+          kind: "needs",
+          when: [[key]],
+          then: [then],
+          message:
+            "The consultation timing values are set all together or not at all.",
+        }),
+      ),
+    ),
+    {
+      kind: "order",
+      low: ["consultation_absence_report_seconds"],
+      high: ["consultation_auto_start_seconds"],
+      message:
+        "The client can't report a missing attorney later than the automatic full start limit.",
+    },
+    {
+      kind: "order",
+      low: ["consultation_client_absence_evidence_seconds"],
+      high: ["consultation_first_join_cutoff_seconds"],
+      message:
+        "The client's absence can't be recorded later than the first-join cut-off.",
+    },
+    ...MODEL_S_KEYS.flatMap((key): Rule[] =>
+      [...MODEL_S_KEYS, "scheduled_minimum_response_seconds"]
+        .filter((then) => then !== key)
+        .map((then): Rule => ({
+          kind: "needs",
+          when: [[key]],
+          then: [then],
+          message: "Response hours need every Model S value.",
+        })),
+    ),
+  ],
 };
 
 const NOTIFICATION: ParameterSchema = {
@@ -607,6 +901,20 @@ const NOTIFICATION: ParameterSchema = {
       presence: "optional",
       vocabulary: "notification_types",
       options: NOTIFICATION_TYPES,
+    },
+    // DEV-001 release 6 staging fixes (P4): optional; unset sends none.
+    {
+      kind: "numbers",
+      key: "consultation_reminder_offsets_seconds",
+      label: "Reminders before a scheduled consultation",
+      hint: "Each reminder is sent this long before the start (the latest one due only). Unset: no reminders.",
+      presence: "optional",
+      minItems: 1,
+      maxItems: 4,
+      itemMin: 60,
+      itemMax: 604800,
+      unit: "seconds",
+      itemLabel: "reminder",
     },
   ],
   rules: [],
@@ -952,6 +1260,216 @@ export function professionalText(value: unknown, max: number): boolean {
   );
 }
 
+// DEV-001 release 6 staging fixes (P4): the weekly schedule shape the
+// database checks (scheduling_response_hours_valid): an object with at least
+// one of the keys mon..sun, each an ordered array of at most four
+// ["HH:MM", "HH:MM"] spans, start before end, end at most "24:00", spans
+// not overlapping.
+export const WEEKDAY_KEYS: readonly string[] = Object.freeze([
+  "mon",
+  "tue",
+  "wed",
+  "thu",
+  "fri",
+  "sat",
+  "sun",
+]);
+const SPAN_START = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+
+export function weeklySpansValid(value: unknown): boolean {
+  if (!isPlainRecord(value)) {
+    return false;
+  }
+  const days = Object.keys(value);
+  if (days.length === 0) {
+    return false;
+  }
+  for (const day of days) {
+    if (!WEEKDAY_KEYS.includes(day)) {
+      return false;
+    }
+    const spans = value[day];
+    if (!Array.isArray(spans) || spans.length > 4) {
+      return false;
+    }
+    let previous: string | null = null;
+    for (const span of spans) {
+      if (
+        !Array.isArray(span) ||
+        span.length !== 2 ||
+        typeof span[0] !== "string" ||
+        typeof span[1] !== "string"
+      ) {
+        return false;
+      }
+      const [start, end] = span as [string, string];
+      if (
+        !SPAN_START.test(start) ||
+        !(SPAN_START.test(end) || end === "24:00") ||
+        start >= end ||
+        (previous !== null && start < previous)
+      ) {
+        return false;
+      }
+      previous = end;
+    }
+  }
+  return true;
+}
+
+// DEV-001 release 6 staging fixes (P4): the weekly-schedule editor's
+// helpers (the quarter-hour times, a day's spans, and the schedule with one
+// day replaced; null when no day is left, which is Not set).
+export const QUARTER_HOURS: readonly string[] = Object.freeze(
+  Array.from({ length: 97 }, (_, i) => {
+    const h = Math.floor(i / 4);
+    const m = (i % 4) * 15;
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }),
+);
+
+export type Span = readonly [string, string];
+
+export function spansOf(value: unknown, day: string): readonly Span[] {
+  if (!isPlainRecord(value)) {
+    return [];
+  }
+  const list = value[day];
+  return Array.isArray(list)
+    ? list.filter(
+        (span): span is Span =>
+          Array.isArray(span) &&
+          span.length === 2 &&
+          typeof span[0] === "string" &&
+          typeof span[1] === "string",
+      )
+    : [];
+}
+
+export function weeklyWithDay(
+  value: unknown,
+  day: string,
+  spans: readonly Span[],
+): Record<string, unknown> | null {
+  const next: Record<string, unknown> = isPlainRecord(value)
+    ? { ...value }
+    : {};
+  if (spans.length === 0) {
+    delete next[day];
+  } else {
+    next[day] = spans.map((span) => [span[0], span[1]]);
+  }
+  const ordered: Record<string, unknown> = {};
+  for (const key of WEEKDAY_KEYS) {
+    if (key in next) {
+      ordered[key] = next[key];
+    }
+  }
+  for (const key of Object.keys(next)) {
+    if (!(key in ordered)) {
+      ordered[key] = next[key];
+    }
+  }
+  return Object.keys(ordered).length === 0 ? null : ordered;
+}
+
+// DEV-001 release 6 staging fixes (P4, RA C6): non-blocking warnings on a
+// scheduling version (the staff policy page); each names a combination that
+// is accepted but hides or shortens something. The quote validity is the
+// jurisdiction's fee version's, when known.
+export function schedulingPolicyWarnings(
+  parameters: unknown,
+  quoteValiditySeconds: number | null = null,
+): readonly string[] {
+  if (!isPlainRecord(parameters)) {
+    return [];
+  }
+  const n = (key: string): number | null => {
+    const v = parameters[key];
+    return typeof v === "number" && Number.isFinite(v) ? v : null;
+  };
+  const warnings: string[] = [];
+  const reservation = n("scheduled_payment_reservation_seconds");
+  const ceiling = n("scheduled_request_response_window_seconds");
+  if (
+    quoteValiditySeconds !== null &&
+    ceiling !== null &&
+    quoteValiditySeconds < (reservation ?? 0) + ceiling
+  ) {
+    warnings.push(
+      "The quote stays valid for less than the payment time plus the scheduled response window, so some response deadlines end early.",
+    );
+  }
+  const join = n("consultation_join_window_seconds");
+  const preSlot = n("hold_pre_slot_interval_seconds");
+  if (join !== null && preSlot !== null && join > preSlot) {
+    warnings.push(
+      "Joining opens earlier than the time kept before a held time, so an attorney's decision could land after the room opens.",
+    );
+  }
+  // DEV-001 release 6 staging fixes (P2): the consultation timing values
+  // that must line up (the hard rules refuse the reverse; these warn on the
+  // combinations accepted but surprising).
+  const autoStart = n("consultation_auto_start_seconds");
+  const report = n("consultation_absence_report_seconds");
+  if (autoStart !== null && report !== null && report === autoStart) {
+    warnings.push(
+      "The client can report a missing attorney only at the automatic full start limit itself, so the report is never useful before it.",
+    );
+  }
+  const evidence = n("consultation_client_absence_evidence_seconds");
+  const cutoff = n("consultation_first_join_cutoff_seconds");
+  if (evidence !== null && cutoff !== null && evidence === cutoff) {
+    warnings.push(
+      "The client's absence is recorded only at the first-join cut-off itself, so the attorney sees no recorded absence before it.",
+    );
+  }
+  if (
+    autoStart !== null &&
+    join !== null &&
+    preSlot !== null &&
+    join === preSlot
+  ) {
+    warnings.push(
+      "Joining opens exactly when the time kept before a held time begins; with consultation timing set it should open later.",
+    );
+  }
+  // DEV-001 release 6 staging fixes (P3): the rescheduling minimum against
+  // the values the time-change deadline is built from.
+  const rescheduleMinimum = n("reschedule_minimum_response_seconds");
+  if (rescheduleMinimum !== null) {
+    if (join === null || preSlot === null) {
+      warnings.push(
+        "The least time to answer a time change is set, but rescheduling stays unavailable until the join window and the time kept before a held time are set too.",
+      );
+    }
+    const holdWindow = n("hold_response_window_seconds");
+    const shortest = [ceiling, holdWindow].filter(
+      (value): value is number => value !== null,
+    );
+    if (shortest.some((value) => value < rescheduleMinimum)) {
+      warnings.push(
+        "The least time to answer a time change is longer than the scheduled response window or the time to answer a held time, so every time change will be refused.",
+      );
+    }
+  }
+  const notice = n("minimum_notice_seconds");
+  const minimum = n("scheduled_minimum_response_seconds");
+  if (notice !== null && preSlot !== null) {
+    const needed =
+      preSlot +
+      (n("preparation_buffer_seconds") ?? 0) +
+      (reservation ?? 0) +
+      (minimum ?? 0);
+    if (notice < needed) {
+      warnings.push(
+        "The minimum notice is shorter than the time kept before a held time, the preparation, the payment time and the minimum response time together, so near-term start times will be hidden.",
+      );
+    }
+  }
+  return warnings;
+}
+
 function distinct(values: readonly unknown[]): boolean {
   return new Set(values).size === values.length;
 }
@@ -1061,6 +1579,29 @@ function checkNode(
           here,
           "invalid",
           `${name}: must be ${rangeText(node.min, node.max, node.unit)}`,
+        );
+        return;
+      }
+      if (
+        node.choices !== undefined &&
+        !node.choices.includes(value as number)
+      ) {
+        add(
+          sink,
+          here,
+          "invalid",
+          `${name}: must be one of ${node.choices.join(", ")} ${node.unit}`,
+        );
+      }
+      return;
+    }
+    case "weekly_spans": {
+      if (!weeklySpansValid(value)) {
+        add(
+          sink,
+          here,
+          "invalid",
+          `${name}: each day lists at most four spans, each start before its end, in order and not overlapping`,
         );
       }
       return;

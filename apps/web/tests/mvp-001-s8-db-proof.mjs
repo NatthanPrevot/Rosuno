@@ -71,6 +71,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSql } from "./booking-matter-fixture.mjs";
 
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
@@ -847,6 +848,25 @@ const AT_ACCEPTANCE = "at_attorney_acceptance";
 
 let licenceNumber = 0;
 
+// DEV-001 release 6 staging fixes (P4, fixture robustness): the synthetic
+// attorneys' availability zone, a whole-hour offset from UTC chosen when the
+// proof starts so that local midnight, where one day's availability window
+// ends and the next begins, falls about twelve hours from now. A Talk Now
+// Request (now to now plus its length) or a slot starting near now is then
+// inside one window whatever the hour the proof runs (with 'UTC' such
+// fixtures crossed midnight shortly before 24:00 UTC and were refused as
+// outside_availability), and slots on UTC whole and half hours never
+// straddle a window's end. Every assertion is unchanged.
+// (Etc/GMT names invert the sign: Etc/GMT-5 is five hours ahead of UTC.)
+const AVAILABILITY_ZONE = (() => {
+  const offset = 12 - new Date().getUTCHours();
+  return offset === 0
+    ? "UTC"
+    : offset > 0
+      ? `Etc/GMT-${offset}`
+      : `Etc/GMT+${-offset}`;
+})();
+
 function attorney({ name, jurisdictions = [] }) {
   const account = newAccount();
   const profile = uid();
@@ -867,7 +887,7 @@ function attorney({ name, jurisdictions = [] }) {
   for (let weekday = 1; weekday <= 7; weekday += 1) {
     sql(
       `insert into public.availability_rules (attorney_id, rule_kind, timezone_name, weekday, local_start_time, local_end_time, effective_from, active)
-       values ('${profile}', 'recurring', 'UTC', ${weekday}, '00:00', '24:00', current_date - 7, true);`,
+       values ('${profile}', 'recurring', ${lit(AVAILABILITY_ZONE)}, ${weekday}, '00:00', '24:00', current_date - 7, true);`,
     );
   }
   const session = uid();
@@ -904,6 +924,7 @@ function ownerReferral({ client, lawyer, jurisdiction, requestPath }) {
   sql(
     `begin;
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${client.intake}', '${lawyer.profile}', '${jurisdiction}', ${ordinal}, 'client_selected');
+     ${bookingMatterSql(client.intake, lawyer.profile, jurisdiction)}
      insert into public.eligibility_evaluations (id, attorney_id, jurisdiction_id, context_type, context_id, evaluated_at, policy_references, result, factor_results, evidence_references, as_of) values ('${evaluation}', '${lawyer.profile}', '${jurisdiction}', 'jurisdiction', null, now(), '[]'::jsonb, 'eligible', '[]'::jsonb, '{}'::jsonb, now());
      insert into public.referral_eligible_pool_entries (referral_id, attorney_id, eligibility_evaluation_id, eligible_as_of) values ('${referral}', '${lawyer.profile}', '${evaluation}', now());
      insert into public.referral_presentations (referral_id, attorney_id, display_position, client_filter_context, narrowing_actor, shown_at) values ('${referral}', '${lawyer.profile}', 1, null, 'platform', now());
@@ -2068,7 +2089,15 @@ async function acceptanceChecks() {
       assert.equal(evidence.bookability.slot_start_at, null);
       assert.deepEqual(
         evidence.bookability.constraint_results.map((f) => f.factor),
-        ["eligibility", "instant_intent", "presence", "consultation"],
+        // DEV-001 release 6 staging fixes (20261220110000, CORRECTIONS-SPEC
+        // item 21): and the talk_now factor (not engaged in another Talk Now).
+        [
+          "eligibility",
+          "instant_intent",
+          "presence",
+          "consultation",
+          "talk_now",
+        ],
       );
       world.acceptedInstant = { ...s, consultation: consultation.id };
     },
@@ -2536,12 +2565,16 @@ async function declineChecks() {
   await check(
     "DEC-2 (PM row 3; INV-11: never silently absorbed) declining an instant Request whose funds were already captured (capture configured at authorization) opens S7's critical funds_retained_after_request_end exception and leaves the payment captured for human resolution",
     () => {
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21): an
+      // attorney holds one Talk Now at a time, and Ann still has one awaiting
+      // her decision (REVAL-4), so this one names its own attorney.
       const s = authorizedRequest({
         jurisdiction: world.J.F,
         requestPath: "instant",
+        lawyer: attorney({ name: "Fay Synthetic", jurisdictions: [world.J.F] }),
       });
       assert.equal(confirmCapture(s).outcome, "applied");
-      assert.equal(decline(world.ann, s.request), "declined");
+      assert.equal(decline(s.lawyer, s.request), "declined");
       assert.equal(livePaymentOf(s.request).state, "captured");
       assert.deepEqual(
         exceptionsOf(s.payment).map((e) => [e.exception_type, e.severity]),
@@ -2602,9 +2635,11 @@ async function expiryChecks() {
   await check(
     "EXP-2 (PM row 4, settled) an awaiting instant Request with an authorization, past its deadline, is expired by the sweep and the authorization released (release_pending, one release job); the acceptance then answers expired",
     async () => {
+      // Its own attorney (CORRECTIONS-SPEC item 21, as DEC-2).
       const s = authorizedRequest({
         jurisdiction: world.J.Z,
         requestPath: "instant",
+        lawyer: attorney({ name: "Zed Synthetic", jurisdictions: [world.J.Z] }),
       });
       assert.equal(requestStateOf(s.request), "awaiting_attorney");
       await untilPast(requestOf(s.request).response_deadline_at);
@@ -2613,7 +2648,7 @@ async function expiryChecks() {
       assert.equal(requestStateOf(s.request), "expired");
       assert.equal(livePaymentOf(s.request).state, "release_pending");
       assert.ok(openJob("payment.release", "payment_transaction", s.payment));
-      assert.equal(accept(world.ann, s.request).outcome, "expired");
+      assert.equal(accept(s.lawyer, s.request).outcome, "expired");
     },
   );
 }
@@ -2778,10 +2813,13 @@ async function integrityChecks() {
 // AUTHZ and VIS: authorization and visibility
 // ---------------------------------------------------------------------------
 
+// DEV-001 release 6 staging fixes (20261220110000, CORRECTIONS-SPEC item 7):
+// both reads also answer offered_at, the instant the Request reached the
+// attorney (never a client fact).
 const ATTORNEY_QUEUE_COLUMNS =
-  "request_id,request_path,requested_modality,duration_minutes,slot_start_at,slot_end_at,attorney_listed_price_minor,platform_fee_minor,currency_code,response_deadline_at,decide_by,expired_due,created_at";
+  "request_id,request_path,requested_modality,duration_minutes,slot_start_at,slot_end_at,attorney_listed_price_minor,platform_fee_minor,currency_code,response_deadline_at,decide_by,expired_due,created_at,offered_at";
 const ATTORNEY_DETAIL_COLUMNS =
-  "request_id,state,expired_due,request_path,requested_modality,duration_minutes,slot_start_at,slot_end_at,attorney_listed_price_minor,platform_fee_minor,currency_code,response_deadline_at,decide_by,created_at,decided_at,ended_reason,consultation_id,consultation_state,booking_starts_at,booking_ends_at";
+  "request_id,state,expired_due,request_path,requested_modality,duration_minutes,slot_start_at,slot_end_at,attorney_listed_price_minor,platform_fee_minor,currency_code,response_deadline_at,decide_by,created_at,decided_at,ended_reason,consultation_id,consultation_state,booking_starts_at,booking_ends_at,offered_at";
 
 async function accessChecks() {
   await check(
@@ -3439,6 +3477,7 @@ function prodAwaitingRequest(jurisdiction) {
      insert into public.intakes (id, client_id, state) values ('${intake}', '${clientProfile}', 'submitted');
      begin;
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${intake}', '${prod.attorney.profile}', '${jurisdiction.id}', 1, 'client_selected');
+     ${bookingMatterSql(intake, prod.attorney.profile, jurisdiction.id)}
      insert into public.eligibility_evaluations (id, attorney_id, jurisdiction_id, context_type, context_id, evaluated_at, policy_references, result, factor_results, evidence_references, as_of) values ('${evaluation}', '${prod.attorney.profile}', '${jurisdiction.id}', 'jurisdiction', null, now(), '[]'::jsonb, 'eligible', '[]'::jsonb, '{}'::jsonb, now());
      insert into public.referral_eligible_pool_entries (referral_id, attorney_id, eligibility_evaluation_id, eligible_as_of) values ('${referral}', '${prod.attorney.profile}', '${evaluation}', now());
      insert into public.referral_presentations (referral_id, attorney_id, display_position, client_filter_context, narrowing_actor, shown_at) values ('${referral}', '${prod.attorney.profile}', 1, null, 'platform', now());

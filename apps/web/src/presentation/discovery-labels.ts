@@ -24,7 +24,10 @@ export const AVAILABILITY_LABELS: Readonly<Record<AvailabilityFilter, string>> =
   Object.freeze({
     any: "Any availability",
     instant: "Available now",
-    scheduled: "Scheduled availability in the next 14 days",
+    // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 13): the
+    // scheduled times end at the jurisdiction's booking horizon
+    // (booking_horizon_days; unset, 14 days), so no number is named here.
+    scheduled: "Scheduled availability within the booking period",
   });
 
 export const PATH_LABELS: Readonly<Record<RequestPath, string>> = Object.freeze(
@@ -62,10 +65,10 @@ export const SCHEDULED_AVAILABILITY = "Scheduled availability";
 export const NO_AVAILABILITY_SHOWN = "No availability shown";
 
 export const NO_WINDOWS =
-  "No open times in the next 14 days are shown for this jurisdiction.";
+  "No open times within the booking period are shown for this jurisdiction.";
 
 export const WINDOWS_NOTE =
-  "Open times in the next 14 days, in UTC. Choosing a time comes later.";
+  "Open times within the booking period, in UTC. Choosing a time comes later.";
 
 export const NO_OFFERS =
   "No consultation prices are shown for this attorney here right now.";
@@ -82,6 +85,11 @@ export function offerText(offer: PublicOffer): string {
 
 export const PROFILE_JURISDICTION_NOTE =
   "Choose a jurisdiction in the directory to see open times there.";
+// DEV-001 release 6 staging fixes (L1): a profile opened with no
+// jurisdiction, for an attorney listed in several.
+export const PROFILE_STATE_CHOICE_TITLE = "Which state do you need help in?";
+export const PROFILE_STATE_CHOICE_NOTE =
+  "Prices and open times depend on the state. Choose one to see them and book.";
 
 export function yearsText(years: number | null): string | null {
   if (years === null) {

@@ -52,6 +52,7 @@ import {
 } from "../../../src/presentation/workspace-labels.ts";
 import { requireSteppedUp } from "../../account/gate.ts";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
+import { StrokeIcon } from "../../../src/presentation/stroke-icon.tsx";
 
 export const metadata: Metadata = {
   title: "Documents",
@@ -134,18 +135,12 @@ export default async function AttorneyDocumentsPage() {
             <div className="w-cr" key={document.documentId}>
               <div className="w-crh aw-static">
                 <span className="ini" aria-hidden="true">
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
+                  <StrokeIcon
+                    size={16}
                     strokeWidth="1.7"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M6 3h8l4 4v14H6zM14 3v4h4" />
-                  </svg>
+                    hidden={false}
+                    shapes={[{ d: "M6 3h8l4 4v14H6zM14 3v4h4" }]}
+                  />
                 </span>
                 <span className="col grow l-g1-minw0">
                   <span className="sm b ell">

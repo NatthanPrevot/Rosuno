@@ -36,6 +36,7 @@ import {
 import { requireSteppedUp } from "../../account/gate.ts";
 import { refusalPage, StaffFrame } from "../frame.tsx";
 import { ModerationForm } from "./forms.tsx";
+import { RecordedNotice } from "../../../src/presentation/recorded-notice.tsx";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
 
 export const metadata: Metadata = {
@@ -53,7 +54,7 @@ export default async function ReviewModerationPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff", "/staff/reviews");
+  await requireSteppedUp("staff", "/staff/reviews", null, searchParams);
   const { state, page } = await searchParams;
   const view = await resolveModerationQueue(MODERATION_SOURCES, state, page);
   if (view.status !== "ready") {
@@ -73,6 +74,9 @@ export default async function ReviewModerationPage({
       }
       local
     >
+      {/* DEV-001 release 6 staging fixes (r6fix-2): a decided review that
+          left the list says so here. */}
+      <RecordedNotice />
       <TabLinks
         label="Reviews by state"
         links={REVIEW_STATES.map((entry) => ({

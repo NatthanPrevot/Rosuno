@@ -155,7 +155,9 @@ test("PE-1. the privacy and help pages are fixed public server pages that read a
       path,
     );
     assert.ok(
-      code.includes("export default function HelpPage() {\n  return <HelpContent />;\n}"),
+      code.includes(
+        "export default function HelpPage() {\n  return <HelpContent />;\n}",
+      ),
     );
     const page = await render(path);
     const article = page.html.slice(

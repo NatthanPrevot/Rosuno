@@ -33,10 +33,13 @@ import {
   ClientGate,
   ClientPill,
   NotAvailableYet,
-  dateText,
 } from "../../../src/presentation/client-account.tsx";
 import { INTAKE_STATE_LABELS } from "../../../src/presentation/client-intake-labels.ts";
 import { Alert, AppLink } from "../../../src/presentation/design-system.tsx";
+import {
+  LocalTime,
+  LocalZoneLabel,
+} from "../../../src/presentation/local-time.tsx";
 import { SitePage } from "../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../sign-in/actions.ts";
 import { StartIntakeForm } from "../forms.tsx";
@@ -158,7 +161,7 @@ export default async function ClientIntakesPage({
         <p className="xs subtle l-mt6-mw640">
           Each matter keeps what you told us and every update you make. Every
           time you save, a new version is kept; earlier versions are never
-          changed or deleted. Dates are in UTC.
+          changed or deleted. <LocalZoneLabel prefix="Dates in" />.
         </p>
         {view.canStart ? null : (
           <NotAvailableYet
@@ -220,19 +223,41 @@ export default async function ClientIntakesPage({
                           practice area its latest version chose (the
                           area's public name), otherwise by its start
                           date, as before. */}
+                      {/* DEV-001 release 6 staging fixes (P4, 4.7): the
+                          dates in the viewer's own zone. */}
                       <span className="sm l-fw600 rz-cx-rt">
-                        {intake.practiceArea ??
-                          `Legal matter started ${dateText(intake.createdAt)}`}
+                        {intake.practiceArea ?? (
+                          <>
+                            {"Legal matter started "}
+                            <LocalTime
+                              at={intake.createdAt}
+                              style="short-date"
+                            />
+                          </>
+                        )}
                       </span>
                       <span className="xs subtle">
-                        {[
-                          ...(intake.practiceArea === null
-                            ? []
-                            : [`Started ${dateText(intake.createdAt)}`]),
-                          intake.lastSavedAt === null
-                            ? "Not saved yet"
-                            : `Version ${intake.revisions} · Updated ${dateText(intake.lastSavedAt)}`,
-                        ].join(" · ")}
+                        {intake.practiceArea === null ? null : (
+                          <>
+                            {"Started "}
+                            <LocalTime
+                              at={intake.createdAt}
+                              style="short-date"
+                            />
+                            {" · "}
+                          </>
+                        )}
+                        {intake.lastSavedAt === null ? (
+                          "Not saved yet"
+                        ) : (
+                          <>
+                            {`Version ${intake.revisions} · Updated `}
+                            <LocalTime
+                              at={intake.lastSavedAt}
+                              style="short-date"
+                            />
+                          </>
+                        )}
                       </span>
                     </span>
                     <ClientPill tone={state.tone}>{state.label}</ClientPill>

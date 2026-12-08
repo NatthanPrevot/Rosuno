@@ -28,6 +28,7 @@ import {
 } from "../../../src/application/development-test-configuration.ts";
 import {
   GLOBAL_SCOPE,
+  PLATFORM_ONLY_POLICY_TYPE,
   INITIAL_CONFIGURATION_STATE,
   type DevelopmentTestResult,
   type DevelopmentTestState,
@@ -145,7 +146,14 @@ export function CreatePolicyForm(props: CreateProps) {
               name="policy_type"
               label="Policy type"
               value={type}
-              onChange={(event) => setType(event.currentTarget.value)}
+              onChange={(event) => {
+                const chosen = event.currentTarget.value;
+                setType(chosen);
+                // F7: Who can be booked is platform-wide only.
+                if (chosen === PLATFORM_ONLY_POLICY_TYPE) {
+                  setScope(GLOBAL_SCOPE);
+                }
+              }}
               required
               errors={errorsOf(state, "policy_type")}
             >
@@ -160,13 +168,24 @@ export function CreatePolicyForm(props: CreateProps) {
               id={`${prefix}-scope`}
               name="scope"
               label="Scope"
+              // DEV-001 release 6 staging fixes (F7): the marketplace reads
+              // Who can be booked platform-wide only, so only the global
+              // scope is offered for it.
+              hint={
+                type === PLATFORM_ONLY_POLICY_TYPE
+                  ? "Who can be booked applies platform-wide, so it has only the global scope."
+                  : undefined
+              }
               value={scope}
               onChange={(event) => setScope(event.currentTarget.value)}
               required
               errors={errorsOf(state, "scope")}
             >
               <option value="">Choose a scope</option>
-              {props.scopes.map((option) => (
+              {(type === PLATFORM_ONLY_POLICY_TYPE
+                ? props.scopes.filter((option) => option.value === GLOBAL_SCOPE)
+                : props.scopes
+              ).map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
                 </option>

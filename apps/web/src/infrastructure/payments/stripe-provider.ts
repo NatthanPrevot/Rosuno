@@ -24,6 +24,17 @@
 //   production class, so no test-mode event is recorded there.
 // Anything absent, malformed or a placeholder means payments are
 // unavailable: no fallback, mock or default exists.
+// - ROSUNO_PAYMENT_METHOD_FAMILIES (DEV-001 release 6, the owner's decision
+//   of 2026-12-07): the provider-neutral payment method families Checkout
+//   offers (card, link, amazon_pay, cash_app_pay; comma-separated). Unset
+//   means cards only; anything else that is not a list of distinct known
+//   families refuses new Checkout Sessions only (the payment job wiring
+//   logs payments.checkout_refused, outcome payment_method_families_invalid):
+//   capture, release, refund and reconciliation of existing payments keep
+//   working (DEV-001 release 6 staging fixes, review L1). Each family maps to one explicit
+//   Checkout payment_method_types entry, so the Dashboard's dynamic payment
+//   methods never decide what is offered and buy-now-pay-later is never
+//   sent.
 //
 // Every API call: POST with a form-encoded body (or GET), the pinned
 // Stripe-Version, a bounded time, and on every POST the caller's
@@ -40,10 +51,12 @@ import {
   isCurrencyCode,
   isObservation,
   isProviderReference,
+  paymentMethodFamiliesOf,
   type CheckoutInput,
   type CheckoutLookup,
   type CheckoutView,
   type Observation,
+  type PaymentMethodFamily,
   type PaymentProvider,
   type PaymentView,
   type ProviderEvent,
@@ -107,7 +120,25 @@ type Environment = Readonly<Record<string, string | undefined>>;
 export type StripeApiConfiguration = {
   readonly secretKey: string;
   readonly origin: string;
+  // DEV-001 release 6: the explicit Checkout payment method types; null
+  // when ROSUNO_PAYMENT_METHOD_FAMILIES is malformed (no new Checkout
+  // Session is created; every other call works).
+  readonly paymentMethodTypes: readonly string[] | null;
 };
+
+export const PAYMENT_METHOD_FAMILIES_SETTING = "ROSUNO_PAYMENT_METHOD_FAMILIES";
+
+// DEV-001 release 6: each provider-neutral family's Checkout Session
+// payment_method_types value (the pinned API version takes an explicit list
+// on Checkout Sessions). No buy-now-pay-later type appears here.
+export const STRIPE_PAYMENT_METHOD_TYPES: Readonly<
+  Record<PaymentMethodFamily, string>
+> = Object.freeze({
+  card: "card",
+  link: "link",
+  amazon_pay: "amazon_pay",
+  cash_app_pay: "cashapp",
+});
 
 // The API configuration, or null when payments are unavailable.
 export function readStripeApiConfiguration(
@@ -133,7 +164,30 @@ export function readStripeApiConfiguration(
   } catch {
     return null;
   }
-  return Object.freeze({ secretKey, origin });
+  const families = paymentMethodFamiliesOf(
+    environment[PAYMENT_METHOD_FAMILIES_SETTING],
+  );
+  return Object.freeze({
+    secretKey,
+    origin,
+    paymentMethodTypes:
+      families === null
+        ? null
+        : Object.freeze(
+            families.map((family) => STRIPE_PAYMENT_METHOD_TYPES[family]),
+          ),
+  });
+}
+
+// DEV-001 release 6 staging fixes (review L1): the Checkout Session's
+// Idempotency-Key names the payment method types it offers, so a retry
+// after the families changed creates a session with the new types instead
+// of replaying (or conflicting with) the old request.
+export function checkoutIdempotencyKey(
+  idempotencyKey: string,
+  paymentMethodTypes: readonly string[],
+): string {
+  return `${idempotencyKey}-pm-${paymentMethodTypes.join(".")}`;
 }
 
 // The webhook signing secret, or null when the route is unavailable.
@@ -440,6 +494,13 @@ export function createStripeProvider(options: StripeProviderOptions = {}):
       ) {
         return REJECTED;
       }
+      // DEV-001 release 6 staging fixes (review L1): malformed families
+      // refuse only a new Checkout Session (the payment job wiring logs
+      // why); nothing is sent.
+      const paymentMethodTypes = configuration.paymentMethodTypes;
+      if (paymentMethodTypes === null) {
+        return REJECTED;
+      }
       const returnUrl = `${configuration.origin}/client/requests/${input.requestId}`;
       return call(
         "POST",
@@ -461,8 +522,15 @@ export function createStripeProvider(options: StripeProviderOptions = {}):
           success_url: `${returnUrl}?checkout=${CHECKOUT_RETURNED}`,
           cancel_url: returnUrl,
           expires_at: input.expiresAt,
+          // DEV-001 release 6: exactly the configured payment method types.
+          ...Object.fromEntries(
+            paymentMethodTypes.map((type, index) => [
+              `payment_method_types[${index}]`,
+              type,
+            ]),
+          ),
         },
-        idempotencyKey,
+        checkoutIdempotencyKey(idempotencyKey, paymentMethodTypes),
       );
     },
     retrieveCheckout: async (reference: string) =>
@@ -669,6 +737,22 @@ function statusOf(value: unknown): string | null {
 
 const IGNORED: Observation = Object.freeze({ kind: "ignored" });
 
+// An expanded Charge's captured amount (amount_captured; 0 when captured is
+// false), as amount_received_minor; nothing for a charge given by reference.
+function chargeCapturedOf(charge: unknown): {
+  readonly amount_received_minor?: number;
+} {
+  if (!isRecord(charge)) {
+    return {};
+  }
+  if (charge.captured === false) {
+    return { amount_received_minor: 0 };
+  }
+  return charge.captured === true && isAmountMinor(charge.amount_captured)
+    ? { amount_received_minor: charge.amount_captured }
+    : {};
+}
+
 // The observation one verified Stripe event implies. An event type Rosuno
 // does not act on, or one missing its object identity, is recorded as
 // ignored.
@@ -756,6 +840,10 @@ export function observationOf(type: string, object: unknown): Observation {
             provider_status: statusOf(
               type === "refund.failed" ? "failed" : object.status,
             ),
+            // DEV-001 release 6 staging fixes (review L2): the refunded
+            // charge's captured amount when the charge is expanded; else the
+            // webhook route reads it (withRefundCapture).
+            ...chargeCapturedOf(object.charge),
           };
     case "charge.dispute.created":
     case "charge.dispute.updated":

@@ -55,17 +55,22 @@ import { INITIAL_SCHEDULE_STATE } from "../../src/application/attorney-schedule.
 import { AppLink } from "../../src/presentation/app-link.tsx";
 import { decisionMessage } from "../../src/presentation/attorney-request-labels.ts";
 import { remainingText, useNow } from "../../src/presentation/countdown.tsx";
-import { LocalTime } from "../../src/presentation/local-time.tsx";
+import {
+  LocalTime,
+  useViewerZone,
+} from "../../src/presentation/local-time.tsx";
 import {
   durationText,
   modalityText,
 } from "../../src/presentation/request-labels.ts";
 import {
   alertTalkNow,
+  clearTitleAlert,
   newInstantEntries,
   primeChime,
   restoreTitle,
   showTitleAlert,
+  talkNowPaused,
 } from "../../src/presentation/talk-now-alerts.ts";
 import type { HeartbeatState } from "../../src/application/attorney-schedule.ts";
 import {
@@ -351,7 +356,20 @@ type AlertPhase =
   | { readonly kind: "sending"; readonly label: string }
   | { readonly kind: "accepted" }
   | { readonly kind: "declined" }
-  | { readonly kind: "refused"; readonly text: string };
+  | { readonly kind: "refused"; readonly text: string }
+  // DEV-001 release 6 staging fixes (F13): the Request no longer waits for a
+  // decision (the client withdrew it, it was decided elsewhere, or its time
+  // to respond passed); nothing can be sent from the alert any more.
+  | { readonly kind: "ended"; readonly text: string };
+
+// The decision outcomes that say the Request no longer waits.
+const ENDED_OUTCOMES: readonly string[] = Object.freeze([
+  "expired",
+  "withdrawn",
+  "already_decided",
+  "not_found",
+]);
+const LAPSED_TEXT = "The time to respond has passed. Nothing was sent.";
 
 function decide(
   action: (
@@ -383,7 +401,9 @@ function TalkAlert({
   const [phase, setPhase] = useState<AlertPhase>({ kind: "open" });
   const [minimized, setMinimized] = useState(false);
   const decideBy = entry.decideBy === null ? NaN : Date.parse(entry.decideBy);
-  const window = decideBy - Date.parse(entry.createdAt);
+  // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 7): the ring
+  // spans from the instant the Request reached the attorney.
+  const window = decideBy - Date.parse(entry.offeredAt);
   const remaining = now === null ? NaN : decideBy - now;
   const timer = Number.isFinite(remaining) ? remainingText(remaining) : "—";
   const watched =
@@ -401,6 +421,16 @@ function TalkAlert({
       if (state.outcome === "request_declined" && !accepted) {
         setPhase({ kind: "declined" });
         onWatch(entry.id);
+        router.refresh();
+        return;
+      }
+      if (ENDED_OUTCOMES.includes(state.outcome)) {
+        setPhase({
+          kind: "ended",
+          text:
+            decisionMessage(state)?.body ??
+            "This request is no longer waiting for you.",
+        });
         router.refresh();
         return;
       }
@@ -426,11 +456,23 @@ function TalkAlert({
         }),
       );
   };
-  const closed = phase.kind === "accepted" || phase.kind === "declined";
+  // F13: once the server's deadline has passed on this clock, the alert
+  // offers no decision (the server would refuse it); a decision already on
+  // its way keeps its own answer.
+  const lapsed =
+    Number.isFinite(remaining) &&
+    remaining <= 0 &&
+    (phase.kind === "open" ||
+      phase.kind === "confirm" ||
+      phase.kind === "refused");
+  const ended: string | null =
+    phase.kind === "ended" ? phase.text : lapsed ? LAPSED_TEXT : null;
+  const closed =
+    phase.kind === "accepted" || phase.kind === "declined" || ended !== null;
   const tone =
     phase.kind === "accepted"
       ? "ok"
-      : phase.kind === "declined"
+      : phase.kind === "declined" || ended !== null
         ? "done"
         : remaining < 60000
           ? "low"
@@ -464,10 +506,16 @@ function TalkAlert({
       <div className="w-callh">
         <span
           className="w-cring"
-          data-step={closed ? RING_STEPS : ringStep(remaining, window)}
+          data-step={
+            ended !== null
+              ? 0
+              : closed
+                ? RING_STEPS
+                : ringStep(remaining, window)
+          }
           aria-hidden="true"
         >
-          <b className="timer">{closed ? "✓" : timer}</b>
+          <b className="timer">{ended !== null ? "—" : closed ? "✓" : timer}</b>
         </span>
         <div className="col grow aw-call-text">
           <span className="xs w-ck">
@@ -475,7 +523,9 @@ function TalkAlert({
               ? "Accepted · Talk Now"
               : phase.kind === "declined"
                 ? "Declined · Talk Now"
-                : "Talk Now request"}
+                : ended !== null
+                  ? "No longer waiting · Talk Now"
+                  : "Talk Now request"}
           </span>
           <b className="md ell">{title}</b>
           {entry.decideBy === null || closed ? null : (
@@ -491,6 +541,11 @@ function TalkAlert({
           {phase.kind === "declined" ? (
             <span className="xs w-cs">No booking was created.</span>
           ) : null}
+          {ended === null ? null : (
+            <span className="xs w-cs" role="status">
+              {ended}
+            </span>
+          )}
           {others > 0 && !closed ? (
             <AppLink className="xs w-cs" href="/attorney/requests">
               {`${others} more waiting`}
@@ -521,12 +576,12 @@ function TalkAlert({
           </button>
         )}
       </div>
-      {phase.kind === "refused" ? (
+      {phase.kind === "refused" && ended === null ? (
         <p className="xs w-cerr" role="alert">
           {phase.text}
         </p>
       ) : null}
-      {phase.kind === "open" || phase.kind === "refused" ? (
+      {(phase.kind === "open" || phase.kind === "refused") && ended === null ? (
         <div className="w-cacts">
           <button
             type="button"
@@ -551,7 +606,7 @@ function TalkAlert({
           </button>
         </div>
       ) : null}
-      {phase.kind === "confirm" ? (
+      {phase.kind === "confirm" && ended === null ? (
         <div className="w-cconf" role="group" aria-label="Confirm decline">
           <span className="sm">
             <b>Decline?</b> No booking is created.
@@ -610,7 +665,7 @@ function TalkAlert({
           )}
         </div>
       ) : null}
-      {phase.kind === "declined" ? (
+      {phase.kind === "declined" || ended !== null ? (
         <div className="w-cacts">
           <span className="grow"></span>
           <button
@@ -665,8 +720,14 @@ export function AttorneyPresence() {
     on: boolean;
     expiresAt: string | null;
     missed: boolean;
-  }>({ on: false, expiresAt: null, missed: false });
+    // DEV-001 release 6 staging fixes (P4 4.9): paused by the server's
+    // derived Talk Now state while on.
+    paused: boolean;
+  }>({ on: false, expiresAt: null, missed: false, paused: false });
   const toggling = useRef<"no" | "sent" | "settling">("no");
+  // DEV-001 release 6 staging fixes (F6): the background alert names the
+  // deadline in the attorney's preferred time zone.
+  const viewerZone = useViewerZone();
   useEffect(() => {
     if (!ready) {
       return;
@@ -679,7 +740,7 @@ export function AttorneyPresence() {
           Date.parse(a.decideBy ?? a.createdAt) -
           Date.parse(b.decideBy ?? b.createdAt),
       )[0];
-      alertTalkNow(first, (path) => router.push(path));
+      alertTalkNow(first, (path) => router.push(path), viewerZone);
       setAlerting(first.id);
     } else if (
       alerting !== null &&
@@ -689,7 +750,7 @@ export function AttorneyPresence() {
       restoreTitle();
       setAlerting(null);
     }
-  }, [ready, incoming, seen, alerting, router]);
+  }, [ready, incoming, seen, alerting, router, viewerZone]);
   useEffect(() => {
     if (heartbeat === null) {
       return;
@@ -719,10 +780,19 @@ export function AttorneyPresence() {
       toggling.current = "no";
       setLapsed(false);
     }
+    // DEV-001 release 6 staging fixes (P4 4.9): a hidden tab's title says
+    // when Talk Now becomes paused, and stops saying so once it is not.
+    const paused = talkNowPaused(on, heartbeat.instant?.state ?? null);
+    if (paused && !previous.paused) {
+      showTitleAlert("paused");
+    } else if (!paused && previous.paused) {
+      clearTitleAlert("paused");
+    }
     last.current = {
       on,
       expiresAt: heartbeat.instant?.expiresAt ?? null,
       missed: false,
+      paused,
     };
   }, [heartbeat]);
   useEffect(() => {
@@ -755,7 +825,7 @@ export function AttorneyPresence() {
       setHeld(null);
     }
   }, [held, urgent, watching, ready, incoming]);
-  const check = describeHeartbeat(heartbeat, lapsed);
+  const check = describeHeartbeat(heartbeat, lapsed, viewerZone);
   return (
     <>
       {switchSlot === null || heartbeat === null

@@ -19,6 +19,8 @@
 // the call carried or answered. MVP-001 S2: the operational job reads and the
 // two audited staff job functions (retry, cancel) follow the same rules.
 
+import { cache } from "react";
+
 import {
   isTimestamp,
   isUuid,
@@ -89,6 +91,7 @@ import {
   type PolicyVersionFilter,
   type ReviewDecision,
   type ReviewGroup,
+  type StaffCapability,
   POLICY_STATUSES,
 } from "../../application/staff-configuration.ts";
 import { STAFF_PROFILE_COLUMNS } from "../../application/staff-verification.ts";
@@ -821,6 +824,37 @@ export function createConfigurationReads(
                 }),
               )
             : UNREADABLE_ROWS,
+        // DEV-001 release 6 staging fixes (H1): the same read for many
+        // jurisdictions at once, and of many jurisdictions those one
+        // capability covers for the caller; each one call, never one per
+        // jurisdiction.
+        regulatoryModesOfMany: async (jurisdictionIds: readonly string[]) => {
+          const ids = [...new Set(jurisdictionIds)];
+          return ids.length > 0 && ids.length <= MAX_COUNT && ids.every(isUuid)
+            ? observedRead("regulatoryModesOfMany", deadlineMs, () =>
+                client.rpc("staff_jurisdictions_regulatory_modes", {
+                  p_jurisdiction_ids: ids,
+                }),
+              )
+            : UNREADABLE_ROWS;
+        },
+        capabilityJurisdictions: async (
+          capability,
+          jurisdictionIds: readonly string[],
+        ) => {
+          const ids = [...new Set(jurisdictionIds)];
+          return STAFF_CAPABILITIES.includes(capability) &&
+            ids.length > 0 &&
+            ids.length <= MAX_COUNT &&
+            ids.every(isUuid)
+            ? observedRead("capabilityJurisdictions", deadlineMs, () =>
+                client.rpc("staff_capability_jurisdictions", {
+                  p_capability: capability,
+                  p_jurisdiction_ids: ids,
+                }),
+              )
+            : UNREADABLE_ROWS;
+        },
       } satisfies ConfigurationReads,
       deadlineMs,
     );
@@ -1238,11 +1272,40 @@ export function createConfigurationWrites(
   };
 }
 
+// DEV-001 release 6 staging fixes (H1): the read port whose capability
+// question is answered once per server render for each exact question
+// (React's cache, scoped to one request: the staff layout's surface list,
+// the page and its use cases of one render share each answer; nothing
+// outlives the request). Outside a render (a Server Action, a route handler)
+// every call asks afresh, as before. Every other read is unchanged.
+export function createRenderMemoizedReads(
+  base: () => Promise<ConfigurationReads | null>,
+): () => Promise<ConfigurationReads | null> {
+  const holdsOfThisRender = cache(
+    async (
+      capability: StaffCapability,
+      jurisdictionId: string | null,
+      anyJurisdiction: boolean,
+    ): Promise<CapabilityAnswer> => {
+      const reads = await base();
+      return reads === null
+        ? UNREADABLE_CAPABILITY
+        : reads.holdsCapability(capability, jurisdictionId, anyJurisdiction);
+    },
+  );
+  return async () => {
+    const reads = await base();
+    return reads === null
+      ? null
+      : Object.freeze({ ...reads, holdsCapability: holdsOfThisRender });
+  };
+}
+
 // The trusted wiring for one request of the staff configuration surfaces.
 export const STAFF_CONFIGURATION_SOURCES: ConfigurationSources = Object.freeze({
   session: SUPABASE_SERVER_SESSION_SOURCE,
   account: createRequestAccountSource(),
-  reads: createConfigurationReads(),
+  reads: createRenderMemoizedReads(createConfigurationReads()),
   writes: createConfigurationWrites(),
   clock: () => Date.now(),
   environment: () => readEnvironmentConfiguration(),

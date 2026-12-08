@@ -37,8 +37,10 @@ const appLink = writeAppLink(directory);
 const STANDINS = {
   // The viewer's zone is only named after hydration; a server render never
   // asks for it.
+  // DEV-001 release 6 staging fixes (F6): the viewer's preferred zone
+  // (none outside an attorney workspace).
   "./local-time.tsx":
-    'export function zoneAbbreviation() { throw new Error("not on the server"); }',
+    'export function zoneAbbreviation() { throw new Error("not on the server"); }\nexport function useViewerZone() { return undefined; }',
 };
 const loaded = new Map();
 
@@ -101,18 +103,19 @@ test("P10-1. the booking panel groups the answered start times by the viewer's d
   assert.match(panel, /^"use client";\n/);
   // UTC until the browser names its zone, then the viewer's own.
   assert.ok(
-    code.includes(
-      '}>({ zone: "UTC", label: "Times in UTC", ready: false });',
-    ),
+    code.includes('}>({ zone: "UTC", label: "Times in UTC", ready: false });'),
   );
   assert.ok(code.includes('label: zoneLabelText("Times in", true),'));
   // Grouped by the viewer's day, inside the shown month.
   assert.ok(
     code.includes("const key = dayKeyOf(Date.parse(item.start), zone);"),
   );
-  // One radio button per start, the chosen one .on.
-  assert.ok(
-    code.includes('className={start === slot ? "slot on" : "slot"}'),
+  // One radio button per start, the chosen one .on. DEV-001 release 6
+  // staging fixes (owner direction 2026-12-07) re-pin: a start whose
+  // attorney time differs also carries .rz-bp-dz (its second line).
+  assert.match(
+    code,
+    /className=\{\[\n\s+"slot",\n\s+start === slot \? "on" : "",\n\s+slotOthers\[index\] === null \? "" : "rz-bp-dz",\n\s+\]\n\s+\.filter\(Boolean\)\n\s+\.join\(" "\)\}/,
   );
   assert.ok(code.includes('role="radio"'));
   assert.ok(code.includes("aria-checked={start === slot}"));
@@ -150,8 +153,11 @@ test("P10-2. the booking panel's Continue posts exactly the selection's own fiel
     ),
   );
   assert.doesNotMatch(code, /SELECTION_PATH|request_create|referral_create/);
-  // The hold's own placeholder stays.
-  assert.ok(code.includes("[Hold period — per policy]"));
+  // DEV-001 release 6 staging fixes (P4): the hold period comes from the
+  // jurisdiction's policy (public_jurisdiction_hold_period), with an honest
+  // "per policy" line when unset; the placeholder is gone.
+  assert.ok(!code.includes("[Hold period — per policy]"));
+  assert.ok(code.includes("{holdPeriodText(holdPeriod)}"));
 });
 
 test("P10-3. the Review page's date is a real calendar date or nothing; the Review draws no calendar and offers no start time: it shows exactly the start chosen", () => {
@@ -170,7 +176,12 @@ test("P10-3. the Review page's date is a real calendar date or nothing; the Revi
   }
   const review = codeOf(read("app/client/requests/new/page.tsx"));
   assert.doesNotMatch(review, /SlotCalendar|slotStarts|initialDay/);
-  assert.ok(review.includes('<LocalTime at={slotStart} style="slot" />'));
+  // DEV-001 release 6 staging fixes (P4 4.6) re-pin: the chosen start as
+  // the dual-zone line ("(your time) · … for {first}").
+  assert.match(
+    review,
+    /<DualZoneTime\s+at=\{slotStart\}\s+otherZone=\{attorneyZone\}\s+otherName=\{attorneyFirst\}\s+style="slot"\s+\/>/,
+  );
   // The confirmation never carries the date.
   assert.doesNotMatch(
     codeOf(read("app/client/requests/new/forms.tsx")),
@@ -179,7 +190,9 @@ test("P10-3. the Review page's date is a real calendar date or nothing; the Revi
 });
 
 test("P10-4. the profile's tabs are client state for a path the attorney can book now; each path's Continue fields are that path's own profile selection; no start time is read on the profile page itself", () => {
-  const screen = codeOf(read("app/(public)/attorneys/[attorney]/profile-screen.tsx"));
+  const screen = codeOf(
+    read("app/(public)/attorneys/[attorney]/profile-screen.tsx"),
+  );
   assert.ok(
     screen.includes(
       "const talkNow =\n    jurisdictionId !== null && profile.availableNow && offers.length > 0;",
@@ -204,14 +217,8 @@ test("P10-4. the profile's tabs are client state for a path the attorney can boo
   );
   assert.doesNotMatch(screen, /\bstyle=\{|dangerouslySetInnerHTML/);
   const panel = codeOf(read("src/presentation/booking-panel.tsx"));
-  assert.match(
-    panel,
-    /role="tab"\n\s+id="pm-tab-instant"/,
-  );
-  assert.match(
-    panel,
-    /role="tab"\n\s+id="pm-tab-scheduled"/,
-  );
+  assert.match(panel, /role="tab"\n\s+id="pm-tab-instant"/);
+  assert.match(panel, /role="tab"\n\s+id="pm-tab-scheduled"/);
   assert.ok(panel.includes("window.history.replaceState("));
 });
 
@@ -235,7 +242,9 @@ test("P10-5. times on the client and attorney pages of PASS3 T0-3 are in the vie
     assert.ok(code.includes(label), file);
   }
   const dashboard = codeOf(read("app/attorney/dashboard/page.tsx"));
-  assert.equal(dashboard.match(/<LocalDateBadge timestamp=/g).length, 2);
+  // DEV-001 release 6 staging fixes (P3) re-pin: and the time change row's
+  // badge of its new time (three).
+  assert.equal(dashboard.match(/<LocalDateBadge timestamp=/g).length, 3);
   assert.doesNotMatch(
     codeOf(read("src/presentation/attorney-workspace.tsx")),
     /export function DateBadge/,
@@ -333,7 +342,10 @@ test("P10-6. 'N pending' beside My consultations: the client layout's one open-r
   // account block; and the header's pill reads the same count (PendingPill),
   // once, beside My consultations.
   const shellCode = codeOf(read("src/presentation/client-shell.tsx"));
-  assert.match(shellCode, /<ClientNavigation area=\{area\} account=\{client\} \/>/);
+  assert.match(
+    shellCode,
+    /<ClientNavigation area=\{area\} account=\{client\} \/>/,
+  );
   assert.equal(shellCode.match(/<PendingPill \/>/g).length, 1);
   const chip = codeOf(read("src/presentation/client-navigation-count.tsx"));
   assert.doesNotMatch(

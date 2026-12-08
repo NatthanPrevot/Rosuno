@@ -61,11 +61,14 @@ import { resolvePublicPhotoPaths } from "../../../../src/application/attorney-ph
 import {
   panelPathOf,
   resolveBookingReview,
+  reviewSelectionPathOf,
 } from "../../../../src/application/booking-review.ts";
 import {
   optionValueOf,
+  resolveCounterpartZone,
+  resolveDeadlinePreview,
   resolveReviewMatter,
-  resolveReviewResponseWindow,
+  resolveReviewTiming,
   requestReviewQueryOf,
   resolveRequestReview,
   type ReviewNotice,
@@ -82,9 +85,11 @@ import {
   type ShellView,
 } from "../../../../src/application/shell.ts";
 import {
+  bookingChoiceFrom,
   bookingChoiceQuery,
   priceKeyOf,
   selectionFields,
+  selectionFrom,
   slotKeyOf,
   type PriceSnapshot,
 } from "../../../../src/application/sign-in-continuation.ts";
@@ -105,6 +110,7 @@ import {
 } from "../../../../src/presentation/booking-panel.tsx";
 import { ModalityIcon } from "../../../../src/presentation/client-account.tsx";
 import { firstNameOf } from "../../../../src/presentation/consultation-labels.ts";
+import { DualZoneTime } from "../../../../src/presentation/dual-zone.tsx";
 import { DEVELOPMENT_TEST_POLICY_NOTE } from "../../../../src/presentation/development-test-policy.ts";
 import {
   Alert,
@@ -120,6 +126,9 @@ import {
   BOOKING_MATTER_INTRO,
   BOOKING_MATTER_RESUMED,
   durationText,
+  MATTER_MISMATCH_TITLE,
+  matterMatchesOnlyText,
+  matterMismatchText,
   modalityText,
   moneyText,
   noticeText,
@@ -142,6 +151,7 @@ import {
   RequestDraft,
   RequestMessageField,
 } from "./forms.tsx";
+import { StrokeIcon } from "../../../../src/presentation/stroke-icon.tsx";
 
 export const metadata: Metadata = {
   title: "Request a consultation",
@@ -262,58 +272,35 @@ function PriceRow({
 
 function BackIcon() {
   return (
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
+    <StrokeIcon
+      size={15}
       strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M19 12H5M11 6l-6 6 6 6" />
-    </svg>
+      shapes={[{ d: "M19 12H5M11 6l-6 6 6 6" }]}
+    />
   );
 }
 
 function AlertIcon() {
   return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
+    <StrokeIcon
+      size={16}
       strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 8v5M12 16h.01" />
-    </svg>
+      shapes={[{ cx: 12, cy: 12, r: 9 }, { d: "M12 8v5M12 16h.01" }]}
+    />
   );
 }
 
 function PayStepIcon() {
   return (
-    <svg
+    <StrokeIcon
       className="rz-rq-payicon"
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
+      size={15}
       strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="3" y="6" width="18" height="13" rx="2.5" />
-      <path d="M3 10h18" />
-    </svg>
+      shapes={[
+        { x: 3, y: 6, width: 18, height: 13, rx: 2.5 },
+        { d: "M3 10h18" },
+      ]}
+    />
   );
 }
 
@@ -362,11 +349,17 @@ function ChoiceFacts({
   durationMinutes,
   modality,
   slotStart,
+  attorneyZone,
+  attorneyFirst,
 }: {
   readonly path: PanelTab;
   readonly durationMinutes: number | null;
   readonly modality: string | null;
   readonly slotStart: string | null;
+  // DEV-001 release 6 staging fixes (P4, 4.6): the attorney's zone and first
+  // name for the dual-zone line (null zone: the viewer's time alone).
+  readonly attorneyZone: string | null;
+  readonly attorneyFirst: string;
 }) {
   return (
     <div className="m4-g4 l-dgrid-colsrp4-mm0-1fr-g16-mt20-pt1-94ceda">
@@ -392,7 +385,12 @@ function ChoiceFacts({
         ) : slotStart === null ? (
           "Not chosen yet"
         ) : (
-          <LocalTime at={slotStart} style="slot" />
+          <DualZoneTime
+            at={slotStart}
+            otherZone={attorneyZone}
+            otherName={attorneyFirst}
+            style="slot"
+          />
         )}
       </Fact>
     </div>
@@ -454,6 +452,7 @@ function ReviewChooser({
         talkNow={talkNow}
         schedule={schedule}
         nextOpening={profile.nextStart}
+        attorneyZone={profile.profile.schedulingZone}
         initial={{
           tab: path,
           length: initial.length,
@@ -556,23 +555,63 @@ export default async function RequestReviewPage({
   // release 6: the attorney's public profile and photo for the summary and
   // the chooser.
   // DEV-001 release 6 (pass 18b): the response window a Request made now
-  // would get, from the scheduling policy (null: the marked placeholder).
-  const [matter, profileView, photos, responseWindow] = await Promise.all([
-    resolveReviewMatter(REQUEST_SOURCES, view.referralId),
-    view.booking === null
-      ? Promise.resolve(null)
-      : resolveAttorneyProfile(
-          DISCOVERY_SOURCES,
-          view.booking.attorneyId,
-          view.booking.jurisdictionId,
-        ),
-    view.booking === null
-      ? Promise.resolve(new Map<string, string>())
-      : resolvePublicPhotoPaths(ATTORNEY_PHOTO_SOURCES, [
-          view.booking.attorneyId,
-        ]),
-    resolveReviewResponseWindow(REQUEST_SOURCES, view.referralId, view.path),
-  ]);
+  // would get, from the scheduling policy (null: the marked placeholder);
+  // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 5): with the
+  // unpaid reservation and the scheduled pre-slot interval.
+  // DEV-001 release 6 staging fixes (P4, Model S): the latest deadline a
+  // Request sent now for the chosen start can get (null: not configured).
+  // DEV-001 release 6 staging fixes (P4, 4.6): the attorney's zone for the
+  // dual-zone line (null: the viewer's time alone).
+  const [matter, profileView, photos, timing, preview, attorneyZone] =
+    await Promise.all([
+      resolveReviewMatter(REQUEST_SOURCES, view.referralId),
+      view.booking === null
+        ? Promise.resolve(null)
+        : resolveAttorneyProfile(
+            DISCOVERY_SOURCES,
+            view.booking.attorneyId,
+            view.booking.jurisdictionId,
+          ),
+      view.booking === null
+        ? Promise.resolve(new Map<string, string>())
+        : resolvePublicPhotoPaths(ATTORNEY_PHOTO_SOURCES, [
+            view.booking.attorneyId,
+          ]),
+      resolveReviewTiming(REQUEST_SOURCES, view.referralId, view.path),
+      view.path === "scheduled" && view.slotStart !== null
+        ? resolveDeadlinePreview(
+            REQUEST_SOURCES,
+            view.referralId,
+            view.slotStart,
+          )
+        : Promise.resolve(null),
+      view.path === "scheduled" && view.slotStart !== null
+        ? resolveCounterpartZone(REQUEST_SOURCES, {
+            referralId: view.referralId,
+          })
+        : Promise.resolve(null),
+    ]);
+  const modelSLatest =
+    preview?.outcome === "offered" ? (preview.latest ?? null) : null;
+  const responseWindow = timing?.responseWindowSeconds ?? null;
+  const reservation = timing?.reservationSeconds ?? null;
+  // The latest the scheduled attorney's window can end: the chosen start
+  // less the pre-slot interval (the database also bounds it by the window,
+  // the Hold window and the quote).
+  const respondByLatest =
+    view.path === "scheduled" &&
+    view.slotStart !== null &&
+    timing !== null &&
+    timing.preSlotSeconds !== null &&
+    Number.isFinite(Date.parse(view.slotStart))
+      ? new Date(
+          Date.parse(view.slotStart) - timing.preSlotSeconds * 1000,
+        ).toISOString()
+      : null;
+  const payWithin =
+    reservation === null
+      ? null
+      : `Complete payment within ${responseWindowText(reservation)}`;
   const profile = profileView?.status === "ready" ? profileView : null;
   const name =
     view.attorneyName ?? profile?.profile.displayName ?? "The attorney";
@@ -596,6 +635,39 @@ export default async function RequestReviewPage({
     view.booking === null
       ? null
       : `/attorneys/${view.booking.attorneyId}?jurisdiction=${view.booking.jurisdictionId}`;
+  // DEV-001 release 6 staging fixes (D-B): "Change" opens the Review of this
+  // same choice, where the client picks another of their legal matters that
+  // this attorney handles here, or starts a new one (null without a complete
+  // choice).
+  const changeSelection =
+    view.booking === null
+      ? null
+      : selectionFrom({
+          attorney: view.booking.attorneyId,
+          jurisdiction: view.booking.jurisdictionId,
+          availability: "any",
+          page: "1",
+          path: view.path,
+        });
+  const changeChoice =
+    option === null
+      ? null
+      : bookingChoiceFrom({
+          option: optionValueOf(option),
+          slot:
+            view.slotStart === null
+              ? undefined
+              : (slotKeyOf(view.slotStart) ?? undefined),
+          price:
+            view.price === null
+              ? undefined
+              : (priceKeyOf(view.price.minor, view.price.currency) ??
+                undefined),
+        });
+  const changeMatterHref =
+    changeSelection === null || changeChoice === null
+      ? null
+      : reviewSelectionPathOf(changeSelection, changeChoice);
   const askedOption =
     query.option !== null && query.option !== "invalid" ? query.option : null;
   return (
@@ -668,6 +740,10 @@ export default async function RequestReviewPage({
                     }
                     modality={option?.modality ?? askedOption?.modality ?? null}
                     slotStart={view.slotStart}
+                    attorneyZone={
+                      attorneyZone ?? profile?.profile.schedulingZone ?? null
+                    }
+                    attorneyFirst={first}
                   />
                   <p className="xs subtle l-mt14">
                     {view.path === "scheduled" ? (
@@ -720,13 +796,18 @@ export default async function RequestReviewPage({
                           </span>
                         </div>
                       </div>
-                      <p className="l-mt10">
+                      <p className="row l-g10 l-mt10">
                         <AppLink
                           className="link sm"
                           href={`/client/intakes/${matter.intakeId}`}
                         >
                           See what you told us
                         </AppLink>
+                        {changeMatterHref === null ? null : (
+                          <AppLink className="link sm" href={changeMatterHref}>
+                            Change legal matter
+                          </AppLink>
+                        )}
                       </p>
                     </>
                   )}
@@ -811,15 +892,47 @@ export default async function RequestReviewPage({
                         <PayStepIcon />
                         <span className="xs subtle">
                           {view.path === "instant"
-                            ? `When you send, you go straight to payment. ${first === "the attorney" ? "The attorney" : first} sees your request once your payment is checked, and then has ${responseWindow === null ? "a few minutes" : `up to ${responseWindowText(responseWindow)}`} to respond.`
+                            ? `When you send, you go straight to payment.${payWithin === null ? "" : ` ${payWithin}.`} ${first === "the attorney" ? "The attorney" : first} sees your request once your payment is checked, and then has ${responseWindow === null ? "a few minutes" : `up to ${responseWindowText(responseWindow)}`} to respond.`
                             : `When you send, you go straight to payment. The time you chose is held while ${first} reviews your request. It’s confirmed only if they accept.`}{" "}
-                          {view.path === "instant" ? null : responseWindow ===
+                          {view.path === "instant" ? null : modelSLatest !==
                             null ? (
-                            <span className="ph">
-                              [Hold period — per policy]
-                            </span>
+                            // DEV-001 release 6 staging fixes (P4, Model S):
+                            // the reference sentence above plus the latest
+                            // deadline the model gives this time.
+                            <>
+                              {payWithin === null ? null : `${payWithin}. `}
+                              {"They’ll respond by "}
+                              <LocalTime at={modelSLatest} style="day-time" />
+                              {" (your time) at the latest."}
+                            </>
+                          ) : responseWindow === null ? (
+                            // DEV-001 release 6 staging fixes (P4): an honest
+                            // line when the window cannot be read.
+                            "How long they have to respond is set by Rosuno’s policy; you’ll see the exact time once you send."
                           ) : (
-                            `They have up to ${responseWindowText(responseWindow)} to respond.`
+                            // DEV-001 release 6 staging fixes (M1): the
+                            // held time ends sooner when the time starts
+                            // first, and that is the deadline shown;
+                            // CORRECTIONS-SPEC item 5: the payment comes
+                            // first, then the attorney's window.
+                            <>
+                              {payWithin === null
+                                ? `They have up to ${responseWindowText(responseWindow)} to respond`
+                                : `${payWithin}; then they have up to ${responseWindowText(responseWindow)} to respond`}
+                              {respondByLatest === null ? (
+                                ", or until shortly before your time if that comes first."
+                              ) : (
+                                <>
+                                  {", ending no later than "}
+                                  <LocalTime
+                                    at={respondByLatest}
+                                    style="day-time"
+                                  />
+                                  .
+                                </>
+                              )}{" "}
+                              You’ll see the exact time once you send.
+                            </>
                           )}
                         </span>
                       </div>
@@ -1028,6 +1141,8 @@ async function ChoiceReview({
                   durationMinutes={offer?.durationMinutes ?? null}
                   modality={offer?.modality ?? null}
                   slotStart={view.slotStart}
+                  attorneyZone={view.profile.profile.schedulingZone}
+                  attorneyFirst={firstNameOf(name) ?? "the attorney"}
                 />
                 <p className="xs subtle l-mt14">
                   {path === "scheduled" ? (
@@ -1052,13 +1167,27 @@ async function ChoiceReview({
                     chosen next.
                   </p>
                 ) : view.intakes.length === 0 ? (
-                  <InlineMatter view={view} />
+                  <>
+                    {/* DEV-001 release 6 staging fixes (D-B): open matters,
+                        none in a practice area this attorney handles here. */}
+                    {view.unmatchedIntakes > 0 ? (
+                      <div className="l-mt14">
+                        <Alert tone="warning" title={MATTER_MISMATCH_TITLE}>
+                          {matterMismatchText(name)}
+                        </Alert>
+                      </div>
+                    ) : null}
+                    <InlineMatter view={view} />
+                  </>
                 ) : (
                   <div className="l-mt14">
                     {view.moreIntakes ? (
                       <p className="xs subtle">
                         Your newest legal matters are shown.
                       </p>
+                    ) : null}
+                    {view.unmatchedIntakes > 0 ? (
+                      <p className="xs subtle">{matterMatchesOnlyText(name)}</p>
                     ) : null}
                     <SelectionForm
                       selection={view.selection}

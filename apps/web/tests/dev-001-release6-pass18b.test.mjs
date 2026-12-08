@@ -27,7 +27,14 @@ import {
   resolveBookingMatterForm,
 } from "../src/application/client-intake.ts";
 import { resolvePaymentReviewOpen } from "../src/application/client-payments.ts";
-import { resolveReviewResponseWindow } from "../src/application/consultation-request.ts";
+import {
+  resolveCounterpartZone,
+  resolveDeadlinePreview,
+  resolveNotSentReason,
+  resolveRequestResponsePreview,
+  resolveReviewResponseWindow,
+  resolveReviewTiming,
+} from "../src/application/consultation-request.ts";
 import {
   bookingChoiceFrom,
   selectionFields,
@@ -598,6 +605,10 @@ test("P18B-5. the Review's hold period is the policy's response window (in words
         referral_id: referral,
         request_path: path,
         response_window_seconds: seconds,
+        // DEV-001 release 6 staging fixes: the read's two further columns
+        // (tests/dev-001-release6-corrections.test.mjs CORR-5 reads them).
+        payment_reservation_seconds: null,
+        hold_pre_slot_interval_seconds: null,
       },
     ]);
   assert.equal(
@@ -650,12 +661,379 @@ test("P18B-5. the Review's hold period is the policy's response window (in words
   assert.equal(responseWindowText(90), "1 minute");
   assert.equal(responseWindowText(45), "45 seconds");
   const page = flat(read("app/client/requests/new/page.tsx"));
-  assert.ok(page.includes("[Hold period — per policy]"));
+  // DEV-001 release 6 staging fixes (P4): the placeholder is gone; an honest
+  // "per policy" line shows when the window cannot be read.
+  assert.ok(!page.includes("[Hold period — per policy]"));
   assert.ok(
     page.includes(
-      "resolveReviewResponseWindow(REQUEST_SOURCES, view.referralId, view.path)",
+      "How long they have to respond is set by Rosuno’s policy; you’ll see the exact time once you send.",
     ),
   );
+  assert.ok(
+    page.includes(
+      // DEV-001 release 6 staging fixes: the same read, with the
+      // reservation and the pre-slot interval.
+      "resolveReviewTiming(REQUEST_SOURCES, view.referralId, view.path)",
+    ),
+  );
+});
+
+// DEV-001 release 6 staging fixes (P4, Model S; batch-1 gap b): the
+// Review's latest-deadline preview and the unpaid Request's response
+// preview, each read strictly (one row, the caller's own id, known outcomes,
+// an instant only when offered).
+test("P18B-5c. the Model S previews: the Review's latest deadline for the chosen start and the unpaid Request's window and latest deadline, read strictly", async () => {
+  const SLOT = "2026-12-02T15:00:00.000Z";
+  const REQUEST = ID(903);
+  const previewSources = (answerRows, subject = ACCOUNT) => {
+    const { sources } = intakeSources({ subject });
+    return {
+      session: sources.session,
+      clientIntake: sources,
+      reads: async () => ({
+        deadlinePreview: async (id, slot) => {
+          assert.equal(id, REFERRAL);
+          assert.equal(slot, SLOT);
+          return answerRows;
+        },
+        responsePreview: async (id) => {
+          assert.equal(id, REQUEST);
+          return answerRows;
+        },
+      }),
+    };
+  };
+  const preview = (outcome, latest, referral = REFERRAL) =>
+    rows([{ referral_id: referral, outcome, model_s_latest: latest }]);
+  assert.deepEqual(
+    await resolveDeadlinePreview(
+      previewSources(preview("offered", "2026-12-02T14:01:00+00:00")),
+      REFERRAL,
+      SLOT,
+    ),
+    { outcome: "offered", latest: "2026-12-02T14:01:00.000Z" },
+  );
+  for (const outcome of [
+    "disabled",
+    "policy_unavailable",
+    "not_receiving",
+    "not_offered",
+  ]) {
+    assert.deepEqual(
+      await resolveDeadlinePreview(
+        previewSources(preview(outcome, null)),
+        REFERRAL,
+        SLOT,
+      ),
+      { outcome, latest: null },
+    );
+  }
+  for (const answerRows of [
+    preview("offered", null),
+    preview("disabled", "2026-12-02T14:01:00+00:00"),
+    preview("maybe", null),
+    preview("offered", "soon"),
+    preview("offered", "2026-12-02T14:01:00+00:00", ID(902)),
+    rows([]),
+    { kind: "error" },
+  ]) {
+    assert.equal(
+      await resolveDeadlinePreview(previewSources(answerRows), REFERRAL, SLOT),
+      null,
+    );
+  }
+  assert.equal(
+    await resolveDeadlinePreview(
+      previewSources(preview("offered", "2026-12-02T14:01:00+00:00")),
+      REFERRAL,
+      "x",
+    ),
+    null,
+  );
+  const response = (seconds, preSlot, latest, request = REQUEST) =>
+    rows([
+      {
+        request_id: request,
+        response_window_seconds: seconds,
+        hold_pre_slot_interval_seconds: preSlot,
+        model_s_latest: latest,
+      },
+    ]);
+  assert.deepEqual(
+    await resolveRequestResponsePreview(
+      previewSources(response(86400, 900, "2026-12-02T14:01:00+00:00")),
+      REQUEST,
+    ),
+    {
+      responseWindowSeconds: 86400,
+      preSlotSeconds: 900,
+      modelSLatest: "2026-12-02T14:01:00.000Z",
+    },
+  );
+  assert.deepEqual(
+    await resolveRequestResponsePreview(
+      previewSources(response(10800, null, null)),
+      REQUEST,
+    ),
+    { responseWindowSeconds: 10800, preSlotSeconds: null, modelSLatest: null },
+  );
+  for (const answerRows of [
+    response(null, 900, null),
+    response(0, 900, null),
+    response(3600, -1, null),
+    response(3600, 900, "later"),
+    response(3600, 900, null, ID(904)),
+    rows([]),
+  ]) {
+    assert.equal(
+      await resolveRequestResponsePreview(previewSources(answerRows), REQUEST),
+      null,
+    );
+  }
+  const review = flat(read("app/client/requests/new/page.tsx"));
+  assert.ok(review.includes('{" (your time) at the latest."}'));
+  const status = flat(read("app/client/requests/[request]/page.tsx"));
+  assert.ok(
+    status.includes(
+      "resolveRequestResponsePreview(REQUEST_SOURCES, record.id)",
+    ),
+  );
+  assert.ok(
+    status.includes("and we ask your bank to release the payment hold"),
+  );
+});
+
+// DEV-001 release 6 staging fixes (CORRECTIONS-SPEC items 1 and 5): the
+// same read also answers the unpaid reservation and the scheduled pre-slot
+// interval, each strictly.
+test("P18B-5b. the Review's timing: the response window, the reservation (or none) and the scheduled pre-slot interval (or none), read strictly", async () => {
+  const row = (reservation, preSlot, path = "scheduled", seconds = 3600) =>
+    rows([
+      {
+        referral_id: REFERRAL,
+        request_path: path,
+        response_window_seconds: seconds,
+        payment_reservation_seconds: reservation,
+        hold_pre_slot_interval_seconds: preSlot,
+      },
+    ]);
+  assert.deepEqual(
+    await resolveReviewTiming(
+      windowSources(row(900, 600)),
+      REFERRAL,
+      "scheduled",
+    ),
+    {
+      responseWindowSeconds: 3600,
+      reservationSeconds: 900,
+      preSlotSeconds: 600,
+    },
+  );
+  assert.deepEqual(
+    await resolveReviewTiming(
+      windowSources(row(null, 0)),
+      REFERRAL,
+      "scheduled",
+    ),
+    {
+      responseWindowSeconds: 3600,
+      reservationSeconds: null,
+      preSlotSeconds: 0,
+    },
+  );
+  assert.deepEqual(
+    await resolveReviewTiming(
+      windowSources(row(300, null, "instant", 300)),
+      REFERRAL,
+      "instant",
+    ),
+    {
+      responseWindowSeconds: 300,
+      reservationSeconds: 300,
+      preSlotSeconds: null,
+    },
+  );
+  for (const [answerRows, path] of [
+    [row(0, 600), "scheduled"],
+    [row(2_592_001, 600), "scheduled"],
+    [row(1.5, 600), "scheduled"],
+    [row("900", 600), "scheduled"],
+    [row(900, -1), "scheduled"],
+    [row(900, 2_592_001), "scheduled"],
+    [row(300, 0, "instant", 300), "instant"],
+    [row(900, 600, "scheduled", null), "scheduled"],
+    [
+      rows([
+        {
+          referral_id: REFERRAL,
+          request_path: "scheduled",
+          response_window_seconds: 3600,
+        },
+      ]),
+      "scheduled",
+    ],
+  ]) {
+    assert.equal(
+      await resolveReviewTiming(windowSources(answerRows), REFERRAL, path),
+      null,
+      JSON.stringify(answerRows),
+    );
+  }
+  assert.equal(
+    await resolveReviewResponseWindow(
+      windowSources(row(900, 600)),
+      REFERRAL,
+      "scheduled",
+    ),
+    3600,
+  );
+  const page = flat(read("app/client/requests/new/page.tsx"));
+  assert.ok(
+    page.includes(
+      "`Complete payment within ${responseWindowText(reservation)}`",
+    ),
+  );
+  assert.ok(
+    page.includes(
+      "`${payWithin}; then they have up to ${responseWindowText(responseWindow)} to respond`",
+    ),
+  );
+});
+
+// DEV-001 release 6 staging fixes (P4 4.6): the zone of the attorney of the
+// client's own Request or Referral, read strictly (one row, one known zone),
+// for the dual-zone line; null otherwise, and never for another target.
+test("P18B-5d. the dual-zone line's attorney zone is read for the client's own Request or Referral, strictly; anything else is no zone", async () => {
+  const REQUEST = ID(905);
+  const calls = [];
+  const zoneSources = (answerRows, subject = ACCOUNT) => {
+    const { sources } = intakeSources({ subject });
+    return {
+      session: sources.session,
+      clientIntake: sources,
+      reads: async () => ({
+        counterpartZone: async (target) => {
+          calls.push(target);
+          return answerRows;
+        },
+      }),
+    };
+  };
+  const zone = (name) => rows([{ timezone_name: name }]);
+  assert.equal(
+    await resolveCounterpartZone(zoneSources(zone("America/Denver")), {
+      requestId: REQUEST,
+    }),
+    "America/Denver",
+  );
+  assert.equal(
+    await resolveCounterpartZone(zoneSources(zone("Asia/Tokyo")), {
+      referralId: REFERRAL,
+    }),
+    "Asia/Tokyo",
+  );
+  assert.deepEqual(calls, [{ requestId: REQUEST }, { referralId: REFERRAL }]);
+  for (const answerRows of [
+    rows([]),
+    zone(null),
+    zone("Not/AZone"),
+    zone(""),
+    rows([{ timezone_name: "UTC" }, { timezone_name: "UTC" }]),
+    rows([{ timezone_name: "UTC", extra: 1 }]),
+    { kind: "unreadable" },
+  ]) {
+    assert.equal(
+      await resolveCounterpartZone(zoneSources(answerRows), {
+        requestId: REQUEST,
+      }),
+      null,
+      JSON.stringify(answerRows),
+    );
+  }
+  calls.length = 0;
+  assert.equal(
+    await resolveCounterpartZone(zoneSources(zone("UTC")), {
+      requestId: "not-an-id",
+    }),
+    null,
+  );
+  assert.equal(
+    await resolveCounterpartZone(zoneSources(zone("UTC"), null), {
+      requestId: REQUEST,
+    }),
+    null,
+  );
+  assert.deepEqual(calls, []);
+});
+
+// DEV-001 release 6 staging fixes (P4 completion, 4.5; SPEC:263): a paid
+// Request not sent because its time is no longer available (the scheduled
+// start no longer offered, or no full Talk Now fits) says so; the reason is
+// read strictly for the client's own Request, and anything else keeps the
+// paid note.
+test("P18B-5e. a paid Request not sent because its time is gone shows the reference's line; the reason is read strictly for the client's own Request", async () => {
+  const REQUEST = ID(906);
+  const calls = [];
+  const reasonSources = (answerRows, subject = ACCOUNT) => {
+    const { sources } = intakeSources({ subject });
+    return {
+      session: sources.session,
+      clientIntake: sources,
+      reads: async () => ({
+        notSentReason: async (id) => {
+          calls.push(id);
+          return answerRows;
+        },
+      }),
+    };
+  };
+  for (const reason of ["not_offered", "no_length_fits", "other"]) {
+    assert.equal(
+      await resolveNotSentReason(reasonSources(rows([{ reason }])), REQUEST),
+      reason,
+    );
+  }
+  assert.deepEqual(calls, [REQUEST, REQUEST, REQUEST]);
+  for (const answerRows of [
+    rows([]),
+    rows([{ reason: "surprise" }]),
+    rows([{ reason: null }]),
+    rows([{ reason: "other" }, { reason: "other" }]),
+    rows([{ reason: "other", extra: 1 }]),
+    { kind: "unreadable" },
+  ]) {
+    assert.equal(
+      await resolveNotSentReason(reasonSources(answerRows), REQUEST),
+      null,
+      JSON.stringify(answerRows),
+    );
+  }
+  calls.length = 0;
+  assert.equal(
+    await resolveNotSentReason(reasonSources(rows([{ reason: "other" }])), "x"),
+    null,
+  );
+  assert.equal(
+    await resolveNotSentReason(
+      reasonSources(rows([{ reason: "other" }]), null),
+      REQUEST,
+    ),
+    null,
+  );
+  assert.deepEqual(calls, []);
+  const { NOT_SENT_TIME_GONE_NOTE } =
+    await import("../src/presentation/request-labels.ts");
+  assert.equal(
+    NOT_SENT_TIME_GONE_NOTE,
+    "That time is no longer available. We’ve asked your bank to release the payment hold.",
+  );
+  const page = flat(read("app/client/requests/[request]/page.tsx"));
+  assert.ok(
+    page.includes(
+      'notSentReason === "not_offered" || notSentReason === "no_length_fits" ? NOT_SENT_TIME_GONE_NOTE : NOT_SENT_PAID_NOTE',
+    ),
+  );
+  assert.ok(page.includes("<Text>{notSentNote}</Text>"));
 });
 
 test("P18B-6. the payment status lines come from recorded state only: an open review, the recorded refunded amount and the attempt's state; nothing implies an entitlement", async () => {

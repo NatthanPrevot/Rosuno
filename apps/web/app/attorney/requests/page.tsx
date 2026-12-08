@@ -67,6 +67,26 @@ import {
 import { LiveRefresh } from "../../../src/presentation/live-refresh.tsx";
 import { LocalTime } from "../../../src/presentation/local-time.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
+import {
+  attorneyChangeGroups,
+  resolveAttorneyClientZones,
+  resolveAttorneyTimeChanges,
+  type AttorneyTimeChange,
+} from "../../../src/application/time-changes.ts";
+import { DualZoneTime } from "../../../src/presentation/dual-zone.tsx";
+import { ATTORNEY_TIME_CHANGE_SOURCES } from "../../../src/infrastructure/consultations/time-change-adapter.ts";
+import {
+  attorneyEndedLine,
+  MOVED_TO_LEAD,
+  RECENT_TIME_CHANGES,
+  RESPOND_BY,
+  TAG_TIME_CHANGE_REQUESTED,
+  TIME_CHANGE_ITEM_LEAD,
+  TIME_CHANGES_HEADING,
+  TIME_CHANGES_NOTE,
+  timeLeftText,
+} from "../../../src/presentation/time-change-labels.ts";
+import { TimeChangeDecision } from "./forms.tsx";
 
 export const metadata: Metadata = {
   title: "Requests",
@@ -137,10 +157,118 @@ function RequestRow({ entry }: { readonly entry: QueueEntry }) {
             </>
           ) : (
             <>
-              {/* DEV-001 pass 3 (N-A5): the held time, not booked yet. */}
-              Held until <LocalTime at={respondBy} style="day-time" /> · not
-              booked yet
+              {/* DEV-001 pass 3 (N-A5): the held time, not booked yet;
+                  DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 8):
+                  named as the attorney's deadline. */}
+              Respond by <LocalTime at={respondBy} style="day-time" /> · not
+              booked until you accept
             </>
+          )}
+        </span>
+      </span>
+    </AppLink>
+  );
+}
+
+// DEV-001 release 6 staging fixes (P3, ATT:1345, MAIN:4343, CON section
+// 14): one client's time change waiting for the attorney (the anchor the
+// time_change_requested notice links to): both times, the deadline with the
+// time left at the server's clock, and the decision. No client detail.
+// DEV-001 release 6 staging fixes (P3 limitations; P4 4.6): the proposed
+// time also in the client's zone when it differs ("· 9:15 AM for the
+// client"); the deadline stays the absolute instant.
+function TimeChangeItem({
+  change,
+  clientZone,
+}: {
+  readonly change: AttorneyTimeChange;
+  readonly clientZone: string | null;
+}) {
+  const left = timeLeftText(Date.parse(change.respondBy), change.serverNow);
+  return (
+    <div className="w-lrow" id={`time-change-${change.id}`}>
+      <span className="col grow l-g1-minw0">
+        <span className="row between l-g8">
+          <span className="sm b ell">
+            {`${TIME_CHANGE_ITEM_LEAD} `}
+            {change.fromStart === null ? null : (
+              <LocalTime at={change.fromStart} style="day-time" />
+            )}
+            {" → "}
+            <DualZoneTime
+              at={change.toStart}
+              style="day-time"
+              otherZone={clientZone}
+              otherName="the client"
+              ownLabel="with-other"
+            />
+          </span>
+          <span className="xs w-rst hold">{TAG_TIME_CHANGE_REQUESTED}</span>
+        </span>
+        <span className="xs">
+          {`${RESPOND_BY} `}
+          <LocalTime at={change.respondBy} style="day-time" />
+          {left === "" ? null : ` · ${left}`}
+        </span>
+        <TimeChangeDecision
+          timeChangeId={change.id}
+          consultationId={change.consultationId}
+          respondBy={change.respondBy}
+        />
+      </span>
+    </div>
+  );
+}
+
+// An answered or ended time change: the closed line ("Moved to {time}.",
+// "Declined — the original time stays booked.", "Expired", withdrawn); the
+// new time also in the client's zone when it differs.
+function EndedTimeChange({
+  change,
+  clientZone,
+}: {
+  readonly change: AttorneyTimeChange;
+  readonly clientZone: string | null;
+}) {
+  const line = attorneyEndedLine(
+    change.state === "awaiting_attorney" ? "lapsed" : change.state,
+    change.closedReason,
+  );
+  return (
+    <AppLink
+      className="w-lrow"
+      href={`/attorney/consultations/${change.consultationId}`}
+    >
+      <span className="col grow l-g1-minw0">
+        <span className="sm b ell">
+          {`${TIME_CHANGE_ITEM_LEAD} `}
+          {change.fromStart === null ? null : (
+            <LocalTime at={change.fromStart} style="day-time" />
+          )}
+          {" → "}
+          <DualZoneTime
+            at={change.toStart}
+            style="day-time"
+            otherZone={clientZone}
+            otherName="the client"
+            ownLabel="with-other"
+          />
+        </span>
+        <span className="xs subtle">
+          {line === MOVED_TO_LEAD ? (
+            <>
+              {`${MOVED_TO_LEAD} `}
+              <DualZoneTime
+                at={change.toStart}
+                style="day-time"
+                otherZone={clientZone}
+                otherName="the client"
+                ownLabel="with-other"
+              />
+              .
+            </>
+          ) : (
+            line
           )}
         </span>
       </span>
@@ -255,13 +383,43 @@ export default async function AttorneyRequestsPage() {
       outcome: resolved.status,
     });
   }
+  // DEV-001 release 6 staging fixes (P3): the clients' time changes waiting
+  // for the attorney, and the most recently answered; without the read the
+  // Requests are shown as before.
+  const changesRead = await resolveAttorneyTimeChanges(
+    ATTORNEY_TIME_CHANGE_SOURCES,
+  );
+  if (changesRead.status !== "ready") {
+    await logRequestEvent("warn", "attorney_decision.view_unavailable", {
+      route: "/attorney/requests",
+      operation: "resolveAttorneyTimeChanges",
+      outcome: changesRead.status,
+    });
+  }
+  const changes =
+    changesRead.status === "ready"
+      ? attorneyChangeGroups(changesRead.changes)
+      : { awaiting: [], ended: [] };
+  // DEV-001 release 6 staging fixes (P3 limitations): each change's client
+  // zone (none readable: the attorney's time alone).
+  const clientZones = await resolveAttorneyClientZones(
+    ATTORNEY_TIME_CHANGE_SOURCES,
+    [...changes.awaiting, ...changes.ended].map(
+      (change) => change.consultationId,
+    ),
+  );
+  const zoneOf = (change: AttorneyTimeChange) =>
+    clientZones.get(change.consultationId) ?? null;
   return (
     <AttorneyWorkspace
       section="requests"
       titleId="attorney-requests-title"
       title="Requests"
       width="wide"
-      waiting={view.entries.filter((entry) => !entry.expiredDue).length}
+      waiting={
+        view.entries.filter((entry) => !entry.expiredDue).length +
+        changes.awaiting.length
+      }
     >
       <LiveRefresh seconds={15} />
       <div className="w-reqgrid aw-reqgrid">
@@ -282,7 +440,20 @@ export default async function AttorneyRequestsPage() {
               ))}
             </>
           )}
-          {view.entries.length === 0 ? (
+          {changes.awaiting.length === 0 ? null : (
+            <>
+              <p className="w-grp">{`${TIME_CHANGES_HEADING} · by response deadline`}</p>
+              <p className="xs subtle">{TIME_CHANGES_NOTE}</p>
+              {changes.awaiting.map((change) => (
+                <TimeChangeItem
+                  key={change.id}
+                  change={change}
+                  clientZone={zoneOf(change)}
+                />
+              ))}
+            </>
+          )}
+          {view.entries.length === 0 && changes.awaiting.length === 0 ? (
             <div className="w-empty">
               <p className="sm b">{NO_REQUESTS}</p>
             </div>
@@ -298,6 +469,18 @@ export default async function AttorneyRequestsPage() {
               {resolved.more ? (
                 <p className="xs subtle">{MORE_RESOLVED_NOTE}</p>
               ) : null}
+            </>
+          )}
+          {changes.ended.length === 0 ? null : (
+            <>
+              <p className="w-grp">{`${TIME_CHANGES_HEADING} · ${RECENT_TIME_CHANGES}`}</p>
+              {changes.ended.map((change) => (
+                <EndedTimeChange
+                  key={change.id}
+                  change={change}
+                  clientZone={zoneOf(change)}
+                />
+              ))}
             </>
           )}
         </section>

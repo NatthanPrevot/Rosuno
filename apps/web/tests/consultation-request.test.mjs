@@ -862,6 +862,8 @@ test("S6-5. confirming a request checks every field once, the verified client, e
     [answer("not_available", "blackout"), "slot-unavailable"],
     [answer("not_available", "intent_off"), "not-available"],
     [answer("not_available", "not_eligible"), "not-available"],
+    // DEV-001 release 6 staging fixes (D-B).
+    [answer("not_available", "practice_area_mismatch"), "matter-mismatch"],
     [answer("not_available"), "not-available"],
     [answer("too_late"), "slot-unavailable"],
     [answer("price_unavailable"), "pricing-unavailable"],
@@ -870,6 +872,15 @@ test("S6-5. confirming a request checks every field once, the verified client, e
     [answer("modality_not_permitted"), "option-unavailable"],
     [answer("policy_unavailable"), "configuration-unavailable"],
     [answer("cap_reached"), "cap-reached"],
+    // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC items 3, 4, 11 and
+    // 12): the client's own overlap, the attorney's Talk Now covering the
+    // time, and the refusals naming the client's own Request (an unnamed or
+    // malformed one is unknown).
+    [answer("not_available", "client_overlap"), "client-overlap"],
+    [answer("not_available", "consultation_conflict"), "slot-unavailable"],
+    [answer("payment_pending"), "outcome-unknown"],
+    [{ ...answer("payment_pending"), requestId: "x" }, "outcome-unknown"],
+    [answer("talk_now_open"), "outcome-unknown"],
     [answer("created"), "outcome-unknown"],
     [{ ...answer("created"), requestId: "x" }, "outcome-unknown"],
     [answer("priced"), "outcome-unknown"],
@@ -883,6 +894,18 @@ test("S6-5. confirming a request checks every field once, the verified client, e
       ),
       { status },
       JSON.stringify(createAnswer),
+    );
+  }
+  for (const [outcome, status] of [
+    ["payment_pending", "payment-pending"],
+    ["talk_now_open", "talk-now-open"],
+  ]) {
+    const named = harness({
+      createAnswer: { ...answer(outcome), requestId: OTHER_REFERRAL },
+    });
+    assert.deepEqual(
+      await createConsultationRequest(named.sources, form(valid)),
+      { status, requestId: OTHER_REFERRAL },
     );
   }
   // Malformed or repeated fields are refused before anything is read.
@@ -1474,7 +1497,7 @@ test("S6-11. the request routes are exactly the review page, the request page, t
   // rebuilt from checked values).
   assert.ok(
     review.includes(
-      'const query = requestReviewQueryOf(values);\n  if (query.referralId === null) {\n    if (values.referral !== undefined) {\n      notFound();\n    }',
+      "const query = requestReviewQueryOf(values);\n  if (query.referralId === null) {\n    if (values.referral !== undefined) {\n      notFound();\n    }",
     ),
   );
   // DEV-001 release 6 (pass 18b) re-pin (the owner's direction: the booking
@@ -1508,9 +1531,7 @@ test("S6-11. the request routes are exactly the review page, the request page, t
   );
   assert.equal(review.match(/<BookingPanel\b/g)?.length, 1);
   assert.ok(
-    review.includes(
-      'continuation={{ kind: "review", referralId, path }}',
-    ),
+    review.includes('continuation={{ kind: "review", referralId, path }}'),
   );
   assert.ok(review.includes("syncAddress={false}"));
   assert.match(
@@ -1541,7 +1562,10 @@ test("S6-11. the request routes are exactly the review page, the request page, t
   assert.equal(codeOf(actions).match(/export async function \w+\(/g).length, 4); // DEV-001
   for (const call of [
     "const state = await submitBookingMatter(DISCOVERY_SOURCES, formData);", // DEV-001
-    "const state = await createConsultationRequest(REQUEST_SOURCES, formData);",
+    // DEV-001 release 6 staging fixes (M3) re-pin: the creation's production
+    // sources are the booking's (the same sources, its jobs run right after
+    // the response instead of before the payment step).
+    "const state = await createConsultationRequest(\n    BOOKING_REQUEST_SOURCES,\n    formData,\n  );",
     "const state = await withdrawConsultationRequest(REQUEST_SOURCES, formData);",
     "const state = await authorizeRequestPayment(CLIENT_PAYMENT_SOURCES, formData);",
     'if (state.status === "redirect") {\n    redirect(state.url);\n  }',
@@ -1553,7 +1577,14 @@ test("S6-11. the request routes are exactly the review page, the request page, t
     // returned with the Request's own page as its destination (the form
     // opens it with the App Router) instead of a redirect to it; the
     // provider's hosted page (another origin) stays a redirect.
-    'if (next.status === "redirect") {\n      redirect(next.url);\n    }\n    return Object.freeze({\n      ...state,\n      destination: requestPathFor(state.requestId),\n    });',
+    // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 9) re-pin:
+    // between the two, payments that could not open withdraw the new
+    // Request through the client's own withdrawal (its id only) and answer
+    // payments-unavailable.
+    'if (next.status === "redirect") {\n      redirect(next.url);\n    }',
+    'withdrawal.set("request", state.requestId);\n      const withdrawn = await withdrawConsultationRequest(\n        REQUEST_SOURCES,\n        withdrawal,\n      );',
+    'return Object.freeze({ status: "payments-unavailable" });',
+    "return Object.freeze({\n      ...state,\n      destination: requestPathFor(state.requestId),\n    });",
   ]) {
     assert.ok(codeOf(actions).includes(call), call);
   }
@@ -1575,7 +1606,19 @@ test("S6-11. the request routes are exactly the review page, the request page, t
   // the selection, the choice and the questions by their checked names).
   assert.deepEqual(
     [...codeOf(confirm).matchAll(/\bname="([^"]+)"/g)].map((m) => m[1]),
-    ["message", "referral", "path", "modality", "duration", "slot", "price", "total", "intake", "expected_revision", "description"], // DEV-001
+    [
+      "message",
+      "referral",
+      "path",
+      "modality",
+      "duration",
+      "slot",
+      "price",
+      "total",
+      "intake",
+      "expected_revision",
+      "description",
+    ], // DEV-001
   );
   assert.ok(codeOf(confirm).includes("form={FORM_ID}"));
   assert.ok(codeOf(confirm).includes("<form action={action} id={FORM_ID}>"));
@@ -1808,7 +1851,10 @@ test("S6-13. PS-A3: the review carries the database's message maximum, a Request
   for (const fragment of [
     "const used = messageLength(draft);",
     'const used = messageLength(shared?.draft ?? "");',
-    "disabled={pending || over > 0}",
+    // DEV-001 release 6 staging fixes (final retest M2) re-pin: also not
+    // sendable again once the Request was withdrawn (payments unavailable).
+    "disabled={pending || over > 0 || withdrawn}",
+    'const withdrawn = state.status === "payments-unavailable";',
     'if (messageMaximum === null) {\n    return <p className="sm muted">{NO_MESSAGE}</p>;\n  }',
     "{`${used} / ${messageMaximum}`}",
     "? messageOverBy(over)",

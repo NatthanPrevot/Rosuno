@@ -106,8 +106,11 @@ export type BookingReviewView =
       readonly slotStart: string | null;
       readonly price: PriceSnapshot | null;
       readonly notice: ReviewNotice | null;
-      // The client's own open legal matters (newest page) to choose from.
+      // The client's own open legal matters (newest page) to choose from:
+      // DEV-001 release 6 staging fixes (D-B) only those in a practice area
+      // the attorney is approved for here, with how many were left out.
       readonly intakes: readonly SelectableIntake[];
+      readonly unmatchedIntakes: number;
       readonly moreIntakes: boolean;
       // DEV-001 release 6 (pass 18b): the inline legal-matter form (the
       // current published question set, the newest draft resumed, the
@@ -158,6 +161,7 @@ export async function resolveBookingReview(
       choice,
       profile,
       intakes: chosen.intakes,
+      unmatchedIntakes: chosen.unmatchedIntakes,
       moreIntakes: chosen.moreIntakes,
       matter: null,
     };

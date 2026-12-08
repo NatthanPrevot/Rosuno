@@ -18,12 +18,17 @@ export type RowsResult =
   | { readonly kind: "unreadable" };
 
 // One fresh read of the request's own Auth user, exactly as reported.
+// DEV-001 release 6 staging fixes (D4): "signed-out" when the provider says
+// the session the request's token names no longer exists (it was ended, for
+// example everywhere by a staff-assisted authenticator reset): the request is
+// signed out, not unreadable.
 export type AccountRead =
   | {
       readonly kind: "user";
       readonly id: unknown;
       readonly emailConfirmedAt: unknown;
     }
+  | { readonly kind: "signed-out" }
   | { readonly kind: "unreadable" };
 
 // Request-scoped, unprivileged: reads the request's own Auth user afresh from
@@ -99,6 +104,10 @@ export async function confirmedAccountOf(
     return SIGN_IN_REQUIRED;
   }
   const read = await attempt(() => account.currentAccount());
+  // DEV-001 release 6 staging fixes (D4): the session has ended.
+  if (readExact(read, ["kind"])?.get("kind") === "signed-out") {
+    return SIGN_IN_REQUIRED;
+  }
   const user = readExact(read, ["kind", "id", "emailConfirmedAt"]);
   if (user?.get("kind") !== "user") {
     return UNAVAILABLE;

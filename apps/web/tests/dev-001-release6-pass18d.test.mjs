@@ -832,7 +832,11 @@ test("P18D-10. the new staff pages render on the server per request, ask the ste
     assert.doesNotMatch(source, /["']use (?:client|server)["']/, file);
     assert.match(code, /robots: \{ index: false, follow: false \},/, file);
     const connection = code.indexOf("await connection();");
-    const gate = code.indexOf(`await requireSteppedUp("staff", "${route}");`);
+    // DEV-001 release 6 staging fixes (L5) re-pin: the gate also receives
+    // the page's query values (pinned by tests/step-up-gate-pins.mjs) // DEV-001
+    const gate = code.indexOf(
+      `await requireSteppedUp("staff", "${route}", null, searchParams);`,
+    );
     assert.ok(connection > 0 && gate > connection, file);
     assert.doesNotMatch(
       code,

@@ -83,6 +83,27 @@ export const NOTIFICATION_TYPES = Object.freeze([
   "practice_area_information_requested",
   "practice_area_request_decided",
   "practice_area_status_changed",
+  // DEV-001 release 6 staging fixes (F18, 20261220080000): the client's
+  // confirmed refund.
+  "refund_confirmed",
+  // DEV-001 release 6 staging fixes (P4, 20261221060000): the consultation
+  // reminder (client and attorney) and the payment review notice (client).
+  "consultation_reminder",
+  "payment_review_opened",
+  // DEV-001 release 6 staging fixes (P2, 20261222050000): a reference-model
+  // Talk Now became joinable (both), its review case opened (both) and its
+  // paid time started without the client connected (the client).
+  "consultation_joinable",
+  "consultation_flagged",
+  "consultation_started",
+  // DEV-001 release 6 staging fixes (P3, 20261224030000): a client's time
+  // change waiting for the attorney (the attorney), accepted (the client),
+  // declined or not answered in time (the client) and withdrawn by the client
+  // (the attorney). Always sent (transactional).
+  "time_change_requested",
+  "time_change_accepted",
+  "time_change_not_accepted",
+  "time_change_withdrawn",
 ] as const);
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -274,10 +295,12 @@ export const EMAIL_TEMPLATES: Readonly<
     line: "Your consultation request was declined.",
   },
   request_expired: {
-    subject: "Your consultation request expired",
-    // DEV-001 (hosted E2E D9): true however the request expired (no
-    // decision in time, or a payment that was never completed).
-    line: "Your consultation request expired and will not go ahead.",
+    // DEV-001 (hosted E2E D9): true however the request ended. DEV-001
+    // release 6 staging fixes (final retest L5, owner direction): the worker
+    // words it from notification_request_expired_email (requestExpiredLineOf);
+    // this fixed form is used only when those details are not wired.
+    subject: "Your consultation request didn’t go ahead",
+    line: "Your consultation request didn’t go ahead.",
   },
   consultation_ready: {
     subject: "Your consultation is ready",
@@ -341,7 +364,225 @@ export const EMAIL_TEMPLATES: Readonly<
     subject: "There is an update on your practice areas",
     line: "There is an update on your practice areas.",
   },
+  // DEV-001 release 6 staging fixes (F18): the line without the refund's
+  // details (refundLineOf adds them when they are read at send time).
+  refund_confirmed: {
+    subject: "Your refund was confirmed",
+    line: "A refund of your consultation payment was confirmed.",
+  },
+  // DEV-001 release 6 staging fixes (P4): the line without the reminder's
+  // lead time (reminderLineOf adds it when it is read at send time), and the
+  // payment review notice (no amount, no reason).
+  consultation_reminder: {
+    subject: "Your consultation is coming up",
+    line: "Your consultation is coming up.",
+  },
+  payment_review_opened: {
+    subject: "Payment review opened",
+    line: "We'll review your payment and let you know.",
+  },
+  // DEV-001 release 6 staging fixes (P2): link-only, no time left and no
+  // finding (CR-02; A-10: the reference's neutral sentence).
+  consultation_joinable: {
+    subject: "Your consultation can be joined now",
+    line: "You can join your consultation now.",
+  },
+  consultation_flagged: {
+    subject: "An update about your consultation",
+    line: "Rosuno has flagged this consultation for review.",
+  },
+  consultation_started: {
+    subject: "Your consultation has started",
+    line: "Your consultation has started — join now.",
+  },
+  // DEV-001 release 6 staging fixes (P3, spec section 5): fixed, with no
+  // name and no time (the linked page shows them).
+  time_change_requested: {
+    subject: "A time change is waiting for your decision",
+    line: "A client asked to move a consultation to a new time.",
+  },
+  time_change_accepted: {
+    subject: "Your consultation was rescheduled",
+    line: "Your consultation was moved to a new time.",
+  },
+  time_change_not_accepted: {
+    subject: "Your consultation time wasn't changed",
+    line: "Your original consultation time is unchanged.",
+  },
+  time_change_withdrawn: {
+    subject: "A time change request was withdrawn",
+    line: "The client withdrew their request to move a consultation. The original time stays booked.",
+  },
 });
+
+// DEV-001 release 6 staging fixes (P4): a consultation reminder's details as
+// the worker reads them at send time (notification_reminder_email): the
+// reminder's lead time in seconds and the recipient's own consultation page.
+export type ReminderEmailDetails = {
+  readonly leadSeconds: number;
+  readonly consultationPath: string;
+};
+
+const CONSULTATION_PATH =
+  /^\/(?:client|attorney)\/consultations\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// notification_reminder_email's rows read strictly: the one row's details,
+// "stale" when there is no row (the Booking is no longer confirmed or has
+// started: the reminder is not sent), or null when unreadable.
+export function reminderEmailDetailsOf(
+  rows: readonly unknown[] | null,
+): ReminderEmailDetails | "stale" | null {
+  if (rows === null || rows.length > 1) {
+    return null;
+  }
+  if (rows.length === 0) {
+    return "stale";
+  }
+  const fields = readExact(rows[0], ["lead_seconds", "consultation_path"]);
+  const lead = fields?.get("lead_seconds");
+  const path = fields?.get("consultation_path");
+  if (
+    typeof lead !== "number" ||
+    !Number.isSafeInteger(lead) ||
+    lead < 60 ||
+    typeof path !== "string" ||
+    !CONSULTATION_PATH.test(path)
+  ) {
+    return null;
+  }
+  return Object.freeze({ leadSeconds: lead, consultationPath: path });
+}
+
+// The reminder's lead time in whole days, hours or minutes.
+export function reminderLeadOf(seconds: number): string {
+  const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  if (seconds % 86400 === 0) {
+    return unit(seconds / 86400, "day");
+  }
+  if (seconds % 3600 === 0) {
+    return unit(seconds / 3600, "hour");
+  }
+  return unit(Math.max(1, Math.round(seconds / 60)), "minute");
+}
+
+export function reminderLineOf(details: ReminderEmailDetails): string {
+  return `Your consultation starts in about ${reminderLeadOf(details.leadSeconds)}.`;
+}
+
+// DEV-001 release 6 staging fixes (F18): a confirmed refund's details as the
+// worker reads them at send time (notification_refund_email): the amount in
+// minor units, its currency, whether it was the full payment, and the
+// client's own payment record.
+export type RefundEmailDetails = {
+  readonly amountMinor: number;
+  readonly currencyCode: string;
+  readonly scope: "full" | "partial";
+  readonly paymentPath: string;
+};
+
+const PAYMENT_PATH =
+  /^\/client\/payments\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// notification_refund_email's one row read strictly, or null.
+export function refundEmailDetailsOf(
+  rows: readonly unknown[] | null,
+): RefundEmailDetails | null {
+  if (rows === null || rows.length !== 1) {
+    return null;
+  }
+  const fields = readExact(rows[0], [
+    "amount_minor",
+    "currency_code",
+    "refund_scope",
+    "payment_path",
+  ]);
+  const amount = fields?.get("amount_minor");
+  const currency = fields?.get("currency_code");
+  const scope = fields?.get("refund_scope");
+  const path = fields?.get("payment_path");
+  if (
+    typeof amount !== "number" ||
+    !Number.isSafeInteger(amount) ||
+    amount < 1 ||
+    typeof currency !== "string" ||
+    !/^[A-Z]{3}$/.test(currency) ||
+    (scope !== "full" && scope !== "partial") ||
+    typeof path !== "string" ||
+    !PAYMENT_PATH.test(path)
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    amountMinor: amount,
+    currencyCode: currency,
+    scope,
+    paymentPath: path,
+  });
+}
+
+// The refund's line: the amount in the currency's own minor units (two
+// decimals unless the currency has none), its currency code and its scope.
+export function refundLineOf(details: RefundEmailDetails): string {
+  let digits = 2;
+  try {
+    digits =
+      new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: details.currencyCode,
+      }).resolvedOptions().maximumFractionDigits ?? 2;
+  } catch {
+    digits = 2;
+  }
+  const amount = (details.amountMinor / 10 ** digits).toFixed(digits);
+  return `A ${details.scope === "full" ? "full" : "partial"} refund of ${amount} ${details.currencyCode} for your consultation payment was confirmed.`;
+}
+
+// DEV-001 release 6 staging fixes (final retest L5, owner direction): an
+// expired Request's email details as the worker reads them at send time
+// (notification_request_expired_email): whether it ever reached the attorney
+// and whether its payment was ever authorized.
+export type RequestExpiredEmailDetails = {
+  readonly offered: boolean;
+  readonly authorized: boolean;
+};
+
+// notification_request_expired_email's one row read strictly, or null.
+export function requestExpiredEmailDetailsOf(
+  rows: readonly unknown[] | null,
+): RequestExpiredEmailDetails | null {
+  if (rows === null || rows.length !== 1) {
+    return null;
+  }
+  const fields = readExact(rows[0], ["offered", "authorized"]);
+  const offered = fields?.get("offered");
+  const authorized = fields?.get("authorized");
+  if (typeof offered !== "boolean" || typeof authorized !== "boolean") {
+    return null;
+  }
+  return Object.freeze({ offered, authorized });
+}
+
+// The expired Request's subject and line: "expired" only for a Request that
+// waited for the attorney; one that never reached the attorney "wasn't sent"
+// (unpaid: the payment step wasn't completed in time). No payment outcome is
+// promised: the Request's page and staff review decide it.
+export function requestExpiredEmailOf(details: RequestExpiredEmailDetails): {
+  readonly subject: string;
+  readonly line: string;
+} {
+  if (details.offered) {
+    return Object.freeze({
+      subject: "Your consultation request expired",
+      line: "Your consultation request expired because the attorney didn’t respond in time, so it won’t go ahead.",
+    });
+  }
+  return Object.freeze({
+    subject: "Your consultation request wasn’t sent",
+    line: details.authorized
+      ? "Your consultation request wasn’t sent to the attorney, so it won’t go ahead. Sign in to see what happens next."
+      : "Your consultation request wasn’t sent to the attorney because the payment wasn’t completed in time.",
+  });
+}
 
 const SITE_ORIGIN = /^https?:\/\/[a-z0-9.-]{1,253}(?::[0-9]{1,5})?$/;
 
@@ -358,21 +599,56 @@ export function emailMessageOf(
   type: NotificationType,
   to: string,
   centerUrl: string,
+  // DEV-001 release 6 staging fixes (F18): a confirmed refund's details and
+  // the URL of the client's own payment record (the email's one link then).
+  refund: {
+    readonly details: RefundEmailDetails;
+    readonly url: string;
+  } | null = null,
+  // DEV-001 release 6 staging fixes (P4): a consultation reminder's lead
+  // time and the URL of the recipient's own consultation page (the email's
+  // one link then).
+  reminder: {
+    readonly details: ReminderEmailDetails;
+    readonly url: string;
+  } | null = null,
+  // DEV-001 release 6 staging fixes (final retest L5): an expired Request's
+  // details (its subject and line then).
+  expired: RequestExpiredEmailDetails | null = null,
 ): EmailMessage {
-  const template = EMAIL_TEMPLATES[type];
+  const template =
+    expired !== null && type === "request_expired"
+      ? requestExpiredEmailOf(expired)
+      : EMAIL_TEMPLATES[type];
+  const isRefund = refund !== null && type === "refund_confirmed";
+  const isReminder = reminder !== null && type === "consultation_reminder";
+  const line = isRefund
+    ? refundLineOf(refund.details)
+    : isReminder
+      ? reminderLineOf(reminder.details)
+      : template.line;
+  const link = isRefund ? refund.url : isReminder ? reminder.url : centerUrl;
   const text = [
-    template.line,
+    line,
     "",
-    "Sign in to Rosuno to see it in your notifications:",
-    centerUrl,
+    isRefund
+      ? "Sign in to Rosuno to see your payment record:"
+      : isReminder
+        ? "Sign in to Rosuno to see your consultation:"
+        : "Sign in to Rosuno to see it in your notifications:",
+    link,
     "",
     "This message contains no details of your matter. You receive it because you have a Rosuno account.",
   ].join("\n");
   const html = [
     "<!doctype html>",
     '<html lang="en"><body>',
-    `<p>${template.line}</p>`,
-    `<p><a href="${centerUrl}">Open your notifications</a></p>`,
+    `<p>${line}</p>`,
+    isRefund
+      ? `<p><a href="${link}">Open your payment record</a></p>`
+      : isReminder
+        ? `<p><a href="${link}">Open your consultation</a></p>`
+        : `<p><a href="${link}">Open your notifications</a></p>`,
     "<p>This message contains no details of your matter. You receive it because you have a Rosuno account.</p>",
     "</body></html>",
   ].join("");
@@ -449,6 +725,22 @@ export type NotificationRecorder = {
     providerCode: string,
     attempt: DeliveryAttempt,
   ) => Promise<RecordOutcome | "unknown">;
+  // DEV-001 release 6 staging fixes (F18): notification_refund_email(p_job_id):
+  // its rows, or null when unreadable (optional: without it a refund email
+  // carries the fixed line and the center link).
+  readonly refundEmail?: (jobId: string) => Promise<readonly unknown[] | null>;
+  // DEV-001 release 6 staging fixes (P4): notification_reminder_email
+  // (p_job_id): its rows, or null when unreadable (optional: without it a
+  // reminder email carries the fixed line and the center link).
+  readonly reminderEmail?: (
+    jobId: string,
+  ) => Promise<readonly unknown[] | null>;
+  // DEV-001 release 6 staging fixes (final retest L5):
+  // notification_request_expired_email(p_job_id): its rows, or null when
+  // unreadable (optional: without it the email carries the fixed line).
+  readonly requestExpiredEmail?: (
+    jobId: string,
+  ) => Promise<readonly unknown[] | null>;
   // notification_record_provider_event(...).
   readonly recordEvent: (
     event: NotificationEvent,
@@ -725,10 +1017,62 @@ function deliverHandler(wiring: NotificationJobWiring): JobHandler {
         failureCode: "provider_unconfigured",
       });
     }
+    // DEV-001 release 6 staging fixes (F18): a confirmed refund's details,
+    // read at send time; unreadable details retry the job (never an email
+    // without them).
+    let refund: { details: RefundEmailDetails; url: string } | null = null;
+    if (context.type === "refund_confirmed" && recorder.refundEmail) {
+      const details = refundEmailDetailsOf(
+        await recorder.refundEmail(job.jobId),
+      );
+      const url = details === null ? null : `${origin}${details.paymentPath}`;
+      if (details === null || url === null) {
+        return retry();
+      }
+      refund = { details, url };
+    }
+    // DEV-001 release 6 staging fixes (P4): a reminder's lead time, read at
+    // send time; unreadable details retry the job, and a reminder whose
+    // Booking is no longer confirmed or has started is not sent.
+    let reminder: { details: ReminderEmailDetails; url: string } | null = null;
+    if (context.type === "consultation_reminder" && recorder.reminderEmail) {
+      const details = reminderEmailDetailsOf(
+        await recorder.reminderEmail(job.jobId),
+      );
+      if (details === "stale") {
+        return recorded(recorder, job, wiring.providerCode, {
+          result: "not_sent",
+          failureCode: "invalid_request",
+        });
+      }
+      if (details === null) {
+        return retry();
+      }
+      reminder = { details, url: `${origin}${details.consultationPath}` };
+    }
+    // DEV-001 release 6 staging fixes (final retest L5): an expired
+    // Request's details, read at send time; unreadable details retry the
+    // job (never a wrongly worded email).
+    let expired: RequestExpiredEmailDetails | null = null;
+    if (context.type === "request_expired" && recorder.requestExpiredEmail) {
+      expired = requestExpiredEmailDetailsOf(
+        await recorder.requestExpiredEmail(job.jobId),
+      );
+      if (expired === null) {
+        return retry();
+      }
+    }
     let result: unknown;
     try {
       result = await provider.send(
-        emailMessageOf(context.type, context.address, centerUrl),
+        emailMessageOf(
+          context.type,
+          context.address,
+          centerUrl,
+          refund,
+          reminder,
+          expired,
+        ),
         emailIdempotencyKeyOf(context.notificationId),
       );
     } catch {

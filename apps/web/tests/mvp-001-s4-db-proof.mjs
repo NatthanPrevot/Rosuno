@@ -1712,7 +1712,7 @@ async function availabilityChecks() {
     },
   );
   await check(
-    "AV-4 time zones and daylight saving: windows are stored and returned as UTC instants with the rule's IANA zone; a window whose local start or end falls in a gap (America/New_York 2027-03-14 02:30, Europe/Paris 2027-03-28 02:15) or an overlap (America/New_York 2027-11-07 01:30) is not offered that date while the same rule is offered on ordinary dates; windows across a transition carry the correct offsets; effective dates bound recurring rules; a one-time rule applies on its date only",
+    "AV-4 time zones and daylight saving: windows are stored and returned as UTC instants with the rule's IANA zone; a window whose local start or end falls in a gap (America/New_York 2027-03-14 02:30, Europe/Paris 2027-03-28 02:15) is not offered that date while the same rule is offered on ordinary dates; DEV-001 release 6 staging fixes re-pin: one whose local start or end falls in an overlap (America/New_York 2027-11-07 01:30) is offered from the first occurrence; windows across a transition carry the correct offsets; effective dates bound recurring rules; a one-time rule applies on its date only",
     () => {
       const dst = newAttorney("approved");
       const rule = (zone, weekday, start, end, extra = "") =>
@@ -1738,9 +1738,12 @@ async function availabilityChecks() {
         "2027-03-21 America/New_York 2027-03-21T05:30Z/2027-03-21T06:15Z;2027-03-21 America/New_York 2027-03-21T06:30Z/2027-03-21T08:00Z;2027-03-21 America/New_York 2027-03-21T13:00Z/2027-03-21T21:00Z",
       );
       // Fall back: 01:30 occurs twice; the 02:30 window is unambiguous.
+      // DEV-001 release 6 staging fixes (20261223020000) re-pin: the
+      // 01:30-02:15 window starts at the first 01:30 (EDT, 05:30Z) and ends
+      // at 02:15 EST (07:15Z); it was left out before.
       assert.equal(
         expand(dst, "2027-11-07", "2027-11-07"),
-        "2027-11-07 America/New_York 2027-11-07T07:30Z/2027-11-07T09:00Z;2027-11-07 America/New_York 2027-11-07T14:00Z/2027-11-07T22:00Z",
+        "2027-11-07 America/New_York 2027-11-07T05:30Z/2027-11-07T07:15Z;2027-11-07 America/New_York 2027-11-07T07:30Z/2027-11-07T09:00Z;2027-11-07 America/New_York 2027-11-07T14:00Z/2027-11-07T22:00Z",
       );
       assert.equal(
         expand(dst, "2027-10-31", "2027-10-31").split(";").length,
@@ -2060,7 +2063,7 @@ async function instantChecks() {
     },
   );
   await check(
-    "IN-4 Instant intent is bound to its application session: a new session starts with Instant mode off; sign-out (scheduling_end_session) ends the session and revokes its intent, audited; the ended session can no longer be touched or enabled; the next sign-in starts off; disabling revokes every intent of the attorney; a session past its token expiry carries no intent",
+    "IN-4 Instant intent is bound to its application session: a new session holds no intent of its own (DEV-001 release 6: it reads the attorney-level state); sign-out (scheduling_end_session) ends the session and revokes its intent, audited; the ended session can no longer be touched or enabled; the next sign-in starts off; disabling revokes every intent of the attorney; a session past its token expiry carries no intent",
     async () => {
       closePolicy(world.presenceShort);
       world.presenceLong = policy("bookability", null, {
@@ -2082,7 +2085,11 @@ async function instantChecks() {
       const s2 = newSession(3600);
       assert.equal(asAttorney(attorney, TOUCH, { session: s2 }), "observed");
       status = instantStatus(attorney, s2);
-      assert.equal(status.instant_on, false);
+      // DEV-001 release 6 staging fixes re-pin (the owner's decision of
+      // 2026-12-07, 20261220050000): Talk Now is one attorney-level state, so
+      // the second session reads the attorney's Instant mode (on, from s1)
+      // instead of its own; s2 itself still holds no intent.
+      assert.equal(status.instant_on, true);
       assert.equal(status.other_sessions_on, 1);
       assert.equal(asAttorney(attorney, END_SESSION, { session: s1 }), "ended");
       const ended = sessionRow(s1);
@@ -2210,6 +2217,9 @@ async function bookabilityChecks() {
         "instant_intent:true:intent_on",
         "presence:true:presence_observed",
         "consultation:true:not_in_consultation",
+        // DEV-001 release 6 staging fixes (20261220110000, CORRECTIONS-SPEC
+        // item 21): and not engaged in another Talk Now.
+        "talk_now:true:talk_now_free",
       ]);
       assert.equal(ok.row.presence_observed, true);
       assert.equal(ok.row.instant_intent_observed, true);
@@ -2734,11 +2744,16 @@ async function holdChecks() {
         assert.equal(holdRow(held.hold).release_reason, "expired");
         assert.equal(requestRow(held.request).state, "expired");
       }
+      // DEV-001 release 6 staging fixes (P3, 20261224020000) re-pin: the
+      // sweep's answer also counts the due time changes it lapsed and the
+      // busy attorneys it skipped for them (none here).
       assert.deepEqual(
         JSON.parse(sql("select public.scheduling_expiry_sweep()::text;")),
         {
           expired: 0,
           busy: 0,
+          time_changes_busy: 0,
+          time_changes_lapsed: 0,
         },
       );
     },
@@ -3687,7 +3702,12 @@ async function integrityChecks() {
       const booking = world.booked.booking;
       for (const [statement, state] of [
         [`delete from public.bookings where id = '${booking}';`, "55000"],
-        ["truncate public.bookings;", "55000"],
+        // DEV-001 release 6 staging fixes (P3, 20261224010000) re-pin: a
+        // plain truncate is now refused first by the foreign keys of
+        // consultation_time_changes (0A000); with cascade it reaches the
+        // no-truncate guards and is refused (55000).
+        ["truncate public.bookings;", "0A000"],
+        ["truncate public.bookings cascade;", "55000"],
         [
           `update public.bookings set starts_at = starts_at + interval '1 minute' where id = '${booking}';`,
           "55000",

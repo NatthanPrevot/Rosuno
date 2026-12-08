@@ -49,6 +49,10 @@ import {
 } from "./professional-identity.ts";
 import type { JobScope } from "./job-worker.ts";
 import {
+  CONSULTATION_STATES,
+  type ConsultationState,
+} from "./attorney-requests.ts";
+import {
   isOneOf,
   isTimestamp,
   isUuid,
@@ -134,6 +138,9 @@ export const EARNINGS_COLUMNS = Object.freeze([
   "attributed_minor",
   "reversed_minor",
   "net_minor",
+  // DEV-001 release 6 staging fixes (P3, ATT:1511, 1827): the state of the
+  // Request's Consultation (the attorney's own; null when none).
+  "consultation_state",
 ]);
 
 // client_authorize_payment's own fixed outcomes.
@@ -590,6 +597,10 @@ async function checkoutStateOf(
     : Object.freeze({ status: "redirect", url });
 }
 
+// The one job the payment step waits for: the provider checkout session
+// (payment_enqueue('payment.checkout', ...), MVP-001 S7).
+export const CHECKOUT_JOB_TYPE = "payment.checkout";
+
 // Starts (or continues) the payment attempt of one of the client's own
 // Requests and answers where the client goes next: the provider's hosted
 // page, or a fixed outcome. Payments must be configured and the environment
@@ -642,8 +653,15 @@ export async function authorizeRequestPayment(
         if (answer.paymentId === null) {
           return AUTHORIZE_STATE("outcome-unknown");
         }
+        // DEV-001 release 6 staging fixes (M3): only the checkout job runs
+        // before the answer; the Request's other jobs (its notifications)
+        // run after the response.
         try {
-          await sources.drain({ kind: "consultation_request", id: requestId });
+          await sources.drain({
+            kind: "consultation_request",
+            id: requestId,
+            jobType: CHECKOUT_JOB_TYPE,
+          });
         } catch {
           // The checkout job stays pending until the next worker run.
         }
@@ -793,6 +811,9 @@ export type EarningLine = {
   readonly attributedMinor: number;
   readonly reversedMinor: number;
   readonly netMinor: number;
+  // DEV-001 release 6 staging fixes (P3): the Request's Consultation's state
+  // (null when the Request has none).
+  readonly consultationState: ConsultationState | null;
 };
 
 export type EarningsTotal = {
@@ -825,7 +846,12 @@ function readEarning(row: unknown): EarningLine | null {
   const attributed = f.get("attributed_minor");
   const reversed = f.get("reversed_minor");
   const net = f.get("net_minor");
+  const consultationState = f.get("consultation_state");
   if (
+    !(
+      consultationState === null ||
+      (CONSULTATION_STATES as readonly unknown[]).includes(consultationState)
+    ) ||
     !isUuid(paymentId) ||
     !isUuid(requestId) ||
     !nullableTime(capturedAt) ||
@@ -845,6 +871,7 @@ function readEarning(row: unknown): EarningLine | null {
     attributedMinor: attributed,
     reversedMinor: reversed,
     netMinor: net as number,
+    consultationState: consultationState as ConsultationState | null,
   });
 }
 

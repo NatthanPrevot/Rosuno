@@ -34,6 +34,14 @@ import {
   type EndEarlyActionState,
 } from "../../../src/application/consultation-outcomes.ts";
 import {
+  ATTORNEY_TIMING_COMMANDS,
+  joinReferenceConsultation,
+  presenceTick,
+  runTimingForm,
+  type PresenceTickState,
+  type TimingActionState,
+} from "../../../src/application/consultation-timing.ts";
+import {
   endConsultation,
   joinAttorneyConsultation,
   startConsultation,
@@ -43,6 +51,7 @@ import {
 import { ATTORNEY_COMMUNICATION_SOURCES } from "../../../src/infrastructure/communications/communication-adapter.ts";
 import { ATTORNEY_OUTCOME_SOURCES } from "../../../src/infrastructure/consultations/completion-adapter.ts";
 import { ATTORNEY_CONSULTATION_SOURCES } from "../../../src/infrastructure/consultations/consultation-adapter.ts";
+import { ATTORNEY_TIMING_SOURCES } from "../../../src/infrastructure/consultations/consultation-timing-adapter.ts";
 import { stepUpRefusal } from "../../account/gate.ts";
 
 async function gated<
@@ -51,7 +60,9 @@ async function gated<
     | CommandActionState
     | CommunicationActionState
     | CancelActionState
-    | EndEarlyActionState,
+    | EndEarlyActionState
+    | TimingActionState
+    | PresenceTickState,
 >(
   operation: () => Promise<State>,
 ): Promise<State | Exclude<Awaited<ReturnType<typeof stepUpRefusal>>, null>> {
@@ -205,6 +216,72 @@ export async function endEarlyAction(
 function refreshedOutcome<
   State extends CancelActionState | EndEarlyActionState,
 >(formData: FormData, state: State): State {
+  const consultation = formData.get("consultation");
+  if (
+    state.status === "outcome" &&
+    typeof consultation === "string" &&
+    /^[0-9a-f-]{36}$/.test(consultation)
+  ) {
+    revalidatePath(`/attorney/consultations/${consultation}`);
+  }
+  return state;
+}
+
+// DEV-001 release 6 staging fixes (P2): the reference model's join for the
+// attorney (consultation_join first, then the media access; see the client's).
+// The join, the presence tick and the commands go through the same guarded
+// helper.
+export async function joinReferenceConsultationAction(
+  _previous: JoinActionState,
+  formData: FormData,
+): Promise<JoinActionState> {
+  return gated(() =>
+    joinReferenceConsultation(ATTORNEY_TIMING_SOURCES, formData, (form) =>
+      joinAttorneyConsultation(ATTORNEY_CONSULTATION_SOURCES, form),
+    ),
+  );
+}
+
+// DEV-001 release 6 staging fixes (P2): the attorney's presence while in the
+// room; "changed" when something changed (anything else, the gate's refusal
+// among them, refreshes nothing).
+export async function attorneyPresenceTickAction(
+  consultationId: string,
+  knownProposal: string | null,
+  knownStarted: boolean,
+): Promise<
+  PresenceTickState | Exclude<Awaited<ReturnType<typeof stepUpRefusal>>, null>
+> {
+  return gated(() =>
+    presenceTick(
+      ATTORNEY_TIMING_SOURCES,
+      consultationId,
+      knownProposal,
+      knownStarted,
+    ),
+  );
+}
+
+// DEV-001 release 6 staging fixes (P2): the attorney's reference-model
+// commands (the reasoned early end and the end-by-agreement proposal). The
+// Consultation page is refreshed after an outcome.
+export async function attorneyTimingAction(
+  _previous: TimingActionState,
+  formData: FormData,
+): Promise<TimingActionState> {
+  return gated(() =>
+    runTimingForm(
+      ATTORNEY_TIMING_SOURCES,
+      ATTORNEY_TIMING_COMMANDS,
+      formData,
+    ).then((state) => refreshedTiming(formData, state)),
+  );
+}
+
+function refreshedTiming(
+  formData: FormData,
+  state: TimingActionState,
+): TimingActionState {
   const consultation = formData.get("consultation");
   if (
     state.status === "outcome" &&

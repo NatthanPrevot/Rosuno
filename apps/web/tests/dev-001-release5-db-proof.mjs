@@ -71,6 +71,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSql } from "./booking-matter-fixture.mjs";
 
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
@@ -1208,6 +1209,25 @@ function licence(
   return id;
 }
 
+// DEV-001 release 6 staging fixes (P4, fixture robustness): the synthetic
+// attorneys' availability zone, a whole-hour offset from UTC chosen when the
+// proof starts so that local midnight, where one day's availability window
+// ends and the next begins, falls about twelve hours from now. A Talk Now
+// Request (now to now plus its length) or a slot starting near now is then
+// inside one window whatever the hour the proof runs (with 'UTC' such
+// fixtures crossed midnight shortly before 24:00 UTC and were refused as
+// outside_availability), and slots on UTC whole and half hours never
+// straddle a window's end. Every assertion is unchanged.
+// (Etc/GMT names invert the sign: Etc/GMT-5 is five hours ahead of UTC.)
+const AVAILABILITY_ZONE = (() => {
+  const offset = 12 - new Date().getUTCHours();
+  return offset === 0
+    ? "UTC"
+    : offset > 0
+      ? `Etc/GMT-${offset}`
+      : `Etc/GMT+${-offset}`;
+})();
+
 // An attorney (owner fixture): profile, licences, weekly hours, a Talk Now
 // intent and an offer, as the DEV-001 proofs plant their listed attorneys.
 function attorney({
@@ -1228,7 +1248,7 @@ function attorney({
     for (let weekday = 1; weekday <= 7; weekday += 1) {
       sql(
         `insert into public.availability_rules (attorney_id, rule_kind, timezone_name, weekday, local_start_time, local_end_time, effective_from, active)
-         values ('${profile}', 'recurring', 'UTC', ${weekday}, '00:00', '24:00', current_date - 7, true);`,
+         values ('${profile}', 'recurring', ${lit(AVAILABILITY_ZONE)}, ${weekday}, '00:00', '24:00', current_date - 7, true);`,
       );
     }
     const session = uid();
@@ -1301,6 +1321,7 @@ function ownerReferral({ client, lawyer, jurisdiction, requestPath }) {
   sql(
     `begin;
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${client.intake}', '${lawyer.profile}', '${jurisdiction}', ${ordinal}, 'client_selected');
+     ${bookingMatterSql(client.intake, lawyer.profile, jurisdiction)}
      insert into public.eligibility_evaluations (id, attorney_id, jurisdiction_id, context_type, context_id, evaluated_at, policy_references, result, factor_results, evidence_references, as_of) values ('${evaluation}', '${lawyer.profile}', '${jurisdiction}', 'jurisdiction', null, now(), '[]'::jsonb, 'eligible', '[]'::jsonb, '{}'::jsonb, now());
      insert into public.referral_eligible_pool_entries (referral_id, attorney_id, eligibility_evaluation_id, eligible_as_of) values ('${referral}', '${lawyer.profile}', '${evaluation}', now());
      insert into public.referral_presentations (referral_id, attorney_id, display_position, client_filter_context, narrowing_actor, shown_at) values ('${referral}', '${lawyer.profile}', 1, null, 'platform', now());
@@ -1326,18 +1347,34 @@ const asClient = (client, statement) => asUser(client, statement, AAL1);
 // A Request through request_create from an owner Referral: its line
 // (outcome|request|problem).
 function requestLine(lawyer, jurisdiction, requestPath) {
+  return requestMade(lawyer, jurisdiction, requestPath).line;
+}
+
+// The same, with the client who made it (DEV-001 release 6 staging fixes,
+// CORRECTIONS-SPEC item 21: one Talk Now at a time per attorney, so a Talk
+// Now created only as a control is withdrawn by its client afterwards).
+function requestMade(lawyer, jurisdiction, requestPath) {
   const client = newClient();
   const referral = ownerReferral({ client, lawyer, jurisdiction, requestPath });
   const slot = requestPath === "scheduled" ? nextSlot() : null;
-  return asClient(
+  const line = asClient(
     client,
     `select outcome || '|' || coalesce(request_id::text, '') || '|' || coalesce(problem, '') from public.request_create(${lit(referral)}, ${lit(requestPath)}, 'synthetic_video', 30, ${slot === null ? "null" : `${lit(slot)}::timestamptz`}, null::text);`,
   );
+  return { client, line };
 }
+
+const withdrawMade = (made) =>
+  asClient(
+    made.client,
+    `select outcome from public.request_withdraw(${lit(made.line.split("|")[1])}::uuid);`,
+  );
 
 // A Referral through referral_create by a new client: its outcome.
 function referralOutcome(lawyer, jurisdiction, requestPath) {
   const client = newClient();
+  // DEV-001 release 6 staging fixes (D-B): a matching legal matter.
+  sql(bookingMatterSql(client.intake, lawyer.profile, jurisdiction));
   return asClient(
     client,
     `select outcome from public.referral_create(${lit(client.intake)}, ${lit(lawyer.profile)}, ${lit(jurisdiction)}, null, ${lit(requestPath)}, 'any', 1);`,
@@ -1454,8 +1491,12 @@ async function jurisdictionChecks() {
           path,
         );
       }
-      const control = requestLine(ann, A, "instant").split("|");
+      const made = requestMade(ann, A, "instant");
+      const control = made.line.split("|");
       assert.equal(control[0], "created", control.join("|"));
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21): the
+      // control Talk Now is withdrawn, so ann is free for the next one.
+      assert.equal(withdrawMade(made), "withdrawn");
     },
   );
 

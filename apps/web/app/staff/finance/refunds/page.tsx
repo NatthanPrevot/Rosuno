@@ -51,7 +51,7 @@ export default async function FinanceRefundsPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff", "/staff/finance/refunds");
+  await requireSteppedUp("staff", "/staff/finance/refunds", null, searchParams);
   const { page } = await searchParams;
   const view = await resolveFinanceRefunds(FINANCE_SOURCES, page);
   if (view.status !== "ready") {

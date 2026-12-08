@@ -28,6 +28,7 @@ import {
   ENTRY_TYPE_LABELS,
   financeMessage,
 } from "../../../src/presentation/payment-labels.ts";
+import { announcing } from "../../../src/presentation/recorded-notice.tsx";
 import {
   assignExceptionAction,
   requestReconciliationAction,
@@ -35,6 +36,21 @@ import {
   requestReleaseAction,
   resolveExceptionAction,
 } from "./actions.ts";
+
+// DEV-001 release 6 staging fixes (F19): a recorded refund request is also
+// announced to the payment page's "Recorded" notice.
+const announcedRefund = announcing(
+  requestRefundAction,
+  (state: FinanceActionState) => state.status === "recorded",
+);
+
+// DEV-001 release 6 staging fixes (final retest): a resolved exception
+// leaves the open list with its form, so the resolution is also announced to
+// the list's "Recorded" notice (as the review items' resolution is).
+const announcedResolve = announcing(
+  resolveExceptionAction,
+  (state: FinanceActionState) => state.status === "recorded",
+);
 
 function Outcome({ state }: { readonly state: FinanceActionState }) {
   const message = financeMessage(state);
@@ -89,7 +105,7 @@ export function RefundForm({
   readonly remaining: Readonly<Record<RefundComponent, string>>;
 }) {
   const [state, action, pending] = useActionState(
-    requestRefundAction,
+    announcedRefund,
     INITIAL_FINANCE_STATE,
   );
   return (
@@ -191,7 +207,7 @@ export function ResolveExceptionForm({
   readonly exception: string;
 }) {
   const [state, action, pending] = useActionState(
-    resolveExceptionAction,
+    announcedResolve,
     INITIAL_FINANCE_STATE,
   );
   return (

@@ -76,6 +76,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSql } from "./booking-matter-fixture.mjs";
 
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
@@ -921,6 +922,7 @@ function ownerReferral({ client, lawyer, jurisdiction, requestPath }) {
   sql(
     `begin;
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${client.intake}', '${lawyer.profile}', '${jurisdiction}', ${ordinal}, 'client_selected');
+     ${bookingMatterSql(client.intake, lawyer.profile, jurisdiction)}
      insert into public.eligibility_evaluations (id, attorney_id, jurisdiction_id, context_type, context_id, evaluated_at, policy_references, result, factor_results, evidence_references, as_of) values ('${evaluation}', '${lawyer.profile}', '${jurisdiction}', 'jurisdiction', null, now(), '[]'::jsonb, 'eligible', '[]'::jsonb, '{}'::jsonb, now());
      insert into public.referral_eligible_pool_entries (referral_id, attorney_id, eligibility_evaluation_id, eligible_as_of) values ('${referral}', '${lawyer.profile}', '${evaluation}', now());
      insert into public.referral_presentations (referral_id, attorney_id, display_position, client_filter_context, narrowing_actor, shown_at) values ('${referral}', '${lawyer.profile}', 1, null, 'platform', now());
@@ -1577,8 +1579,14 @@ const attorneyAccess = (s, options = {}) =>
   jsonAs(s.lawyer, ACCESS_SQL(s.consultation), options);
 const start = (s, options = {}) =>
   jsonAs(s.lawyer, START_SQL(s.consultation), options);
-const end = (s, options = {}) =>
-  jsonAs(s.lawyer, END_SQL(s.consultation), options);
+// DEV-001 release 6 staging fixes (20261220130000, CORRECTIONS-SPEC item
+// 14): consultation_end records the normal end only from the Consultation's
+// nominal end (before it, early: consultation_end_early's), so a live Talk Now
+// is first brought to it (atNominalEnd).
+const end = (s, options = {}) => {
+  atNominalEnd(s.consultation);
+  return jsonAs(s.lawyer, END_SQL(s.consultation), options);
+};
 // The one row a participant read answers, or null when it answers none.
 function oneRowAs(account, statement, options) {
   const rows = rowsAs("authenticated", account.auth, statement, options);
@@ -1681,6 +1689,23 @@ function shiftConsultation(consultation, minutes) {
   );
 }
 
+// DEV-001 release 6 staging fixes (20261220130000, CORRECTIONS-SPEC item
+// 14): the attorney's normal end (consultation_end) is recorded only from the
+// Consultation's nominal end; before it the end is early (consultation_end
+// answers early and consultation_end_early records it). Fixture time shift
+// (owner, triggers bypassed): a live Talk Now's recorded creation and start
+// move back by its requested duration, so its nominal end is now and its
+// window (the configured overrun) still open. Anything else is left as it is.
+function atNominalEnd(consultation, db = DB) {
+  sql(
+    `begin;
+     set local session_replication_role = replica;
+     update public.consultations as c set created_at = c.created_at - make_interval(mins => r.requested_duration_minutes), started_at = c.started_at - make_interval(mins => r.requested_duration_minutes) from public.consultation_requests as r where r.id = c.consultation_request_id and c.id = '${consultation}' and c.request_path = 'instant' and c.state = 'live' and c.started_at is not null and r.requested_duration_minutes is not null;
+     commit;`,
+    db,
+  );
+}
+
 const SWEEP_SQL = "select public.consultation_media_sweep()::text;";
 const sweep = () => JSON.parse(sql(SWEEP_SQL));
 
@@ -1757,6 +1782,7 @@ function prodReadyConsultation(jurisdiction, state = "ready") {
      insert into public.intakes (id, client_id, state) values ('${ids.intake}', '${ids.clientProfile}', 'submitted');
      insert into public.policy_versions (id, policy_type_code, jurisdiction_id, version_label, parameters, status, effective_from, development_only) values ('${ids.referralPolicy}', 'referral', '${jurisdiction.id}', 'synthetic-planted-referral-${ids.referralPolicy.slice(0, 8)}', '{}'::jsonb, 'draft', now() - interval '1 day', false);
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${ids.referral}', '${ids.intake}', '${ids.attorneyProfile}', '${jurisdiction.id}', 1, 'client_selected');
+     ${bookingMatterSql(ids.intake, ids.attorneyProfile, jurisdiction.id)}
      insert into public.consultation_requests (id, intake_id, client_id, selected_attorney_id, referral_id, request_path, referral_policy_version_id, requested_modality, requested_duration_minutes, state, response_deadline_at, accepted_at)
        values ('${ids.request}', '${ids.intake}', '${ids.clientProfile}', '${ids.attorneyProfile}', '${ids.referral}', 'instant', '${ids.referralPolicy}', 'synthetic_video', 30, 'accepted', now() + interval '1 hour', now());
      insert into public.consultations (id, consultation_request_id, client_id, attorney_id, request_path, referral_policy_version_id, modality, state, started_at)
@@ -2653,6 +2679,9 @@ const EXPECTED_TRIGGERS = [
   "complaint_cases.complaint_cases_guard",
   "complaint_cases.complaint_cases_no_truncate",
   "complaint_cases.complaint_cases_set_updated_at",
+  // DEV-001 release 6 staging fixes, P2 (20261222020000): the Talk Now
+  // reference row frozen at ready.
+  "consultations.consultations_a_timing_create",
   "consultations.consultations_change_guard",
   "consultations.consultations_media_lifecycle",
   "consultations.consultations_no_truncate",
@@ -2662,6 +2691,9 @@ const EXPECTED_TRIGGERS = [
   "consultations.consultations_payment_consistency",
   "consultations.consultations_relationship_consistency",
   "consultations.consultations_set_updated_at",
+  // DEV-001 release 6 staging fixes, P3 (20261224020000): a pending time
+  // change closed when its Consultation leaves scheduled.
+  "consultations.consultations_time_change_end",
   "legal_holds.legal_holds_integrity",
   "legal_holds.legal_holds_no_truncate",
   "legal_holds.legal_holds_record_guard",
@@ -2764,7 +2796,7 @@ async function migrationChecks() {
         "0",
       );
       const constraints = sql(
-        "select string_agg(conrelid::regclass::text || '.' || conname, ',' order by conrelid::regclass::text, conname) from pg_constraint where connamespace = 'public'::regnamespace and (conrelid = 'public.reviews'::regclass or conname in ('legal_holds_reason_v1_check', 'legal_holds_status_v1_check', 'notifications_type_v1_check', 'notifications_type_v2_check', 'notifications_type_v3_check', 'notifications_type_v4_check') or (conrelid = 'public.complaint_cases'::regclass and conname like '%_v1_check'));",
+        "select string_agg(conrelid::regclass::text || '.' || conname, ',' order by conrelid::regclass::text, conname) from pg_constraint where connamespace = 'public'::regnamespace and (conrelid = 'public.reviews'::regclass or conname in ('legal_holds_reason_v1_check', 'legal_holds_status_v1_check', 'notifications_type_v1_check', 'notifications_type_v2_check', 'notifications_type_v3_check', 'notifications_type_v4_check', 'notifications_type_v5_check', 'notifications_type_v6_check', 'notifications_type_v7_check', 'notifications_type_v8_check') or (conrelid = 'public.complaint_cases'::regclass and conname like '%_v1_check'));",
       );
       assert.equal(
         constraints,
@@ -2785,8 +2817,23 @@ async function migrationChecks() {
           // pass 7 re-pin: the later registered application notifications
           // migration (20261205010000) replaces it by the v4 one (every v3
           // pair and four more; checked exactly by the DEV-001 application
-          // notifications proof).
-          "notifications.notifications_type_v4_check",
+          // notifications proof). DEV-001 release 6 staging fixes re-pin
+          // (F18): the later registered refund notification migration
+          // (20261220080000) replaces it by the v5 one (every listed type and
+          // refund_confirmed; checked by the DEV-001 release 6 staging fixes
+          // proof, MIG-8). DEV-001 release 6 staging fixes re-pin (P4): the
+          // later registered reminders migration (20261221060000) replaces it
+          // by the v6 one (every v5 pair, consultation_reminder and
+          // payment_review_opened; checked by the same proof, NT-P4-1).
+          // DEV-001 release 6 staging fixes re-pin (P2): the later registered
+          // timing reads and notifications migration (20261222050000)
+          // replaces it by the v7 one (every v6 pair, consultation_joinable,
+          // consultation_flagged and consultation_started; checked by the
+          // same proof, P2-13). DEV-001 release 6 staging fixes re-pin (P3):
+          // the later registered time-change notifications migration
+          // (20261224030000) replaces it by the v8 one (every v7 pair and the
+          // four time-change pairs; checked by the time change proof, P3-12).
+          "notifications.notifications_type_v8_check",
           "reviews.reviews_client_id_fkey",
           "reviews.reviews_consultation_id_fkey",
           "reviews.reviews_consultation_id_key",
@@ -3252,7 +3299,7 @@ async function earlyChecks() {
 
 async function bookingStatusChecks() {
   await check(
-    "BOOK-1 (DM section 2.7: Booking completion is a fact separate from Consultation completion; confirmed -> superseded | cancelled | completed) in the same transaction as each terminal transition the confirmed Booking ends: the cancellation cancels it; the attorney's normal end, the early end by agreement, the staff manual resolution, mid-consultation failure, no-show and neither-connected outcomes complete it (no timestamp; never deleted, never superseded); an ended Booking no longer blocks its slot: another client's Request for the slot, refused while it was confirmed, is created with a new Hold after the normal end and after the early end; the decided Consultation keeps its slot in the S9 facts; an ended Booking is immutable for the owner (S4 guard); an instant Consultation has no Booking to end",
+    "BOOK-1 (DM section 2.7: Booking completion is a fact separate from Consultation completion; confirmed -> superseded | cancelled | completed) in the same transaction as each terminal transition the confirmed Booking ends: the cancellation cancels it; the attorney's normal end, the early end by agreement, the staff manual resolution, mid-consultation failure, no-show and neither-connected outcomes complete it (no timestamp; never deleted, never superseded); an ended Booking no longer blocks its slot: another client's Request for the slot, refused while it was confirmed, is created with a new Hold after the early end (the normal end, recorded only from the Booking's end since DEV-001 release 6 staging fixes and answering early before it with the Booking still confirmed and the slot still occupied, is reached by moving the Booking into the past, where its slot can no longer be requested); the decided Consultation keeps its slot in the S9 facts; an ended Booking is immutable for the owner (S4 guard); an instant Consultation has no Booking to end",
     () => {
       const bookingCount = () =>
         Number(sql("select count(*) from public.bookings;"));
@@ -3287,16 +3334,39 @@ async function bookingStatusChecks() {
         const occupied = slotRequestOutcome(s, s.slot);
         assert.ok(!occupied.startsWith("created"), occupied);
         assert.equal(start(s).outcome, "started");
+        let freed = "not_requestable_past_slot";
+        if (name === "normal_end") {
+          // DEV-001 release 6 staging fixes (20261220130000, CORRECTIONS-SPEC
+          // item 14): before the Booking's end the attorney's normal end
+          // answers early and changes nothing (the Booking still confirmed,
+          // the slot still occupied). The normal end is then reached by
+          // moving the Booking into the past (fixture: it ended 30 seconds
+          // ago, inside the configured overrun), where its slot can no
+          // longer be requested by anyone, so the freed slot is shown by the
+          // early end below.
+          const before = end(s);
+          assert.equal(before.outcome, "early", JSON.stringify(before));
+          assert.deepEqual(statusOf(s), [["confirmed", null, null]]);
+          const stillOccupied = slotRequestOutcome(s, s.slot);
+          assert.ok(!stillOccupied.startsWith("created"), stillOccupied);
+          const booked = bookingsOf(s.consultation)[0];
+          shiftScheduled(
+            s.consultation,
+            (ms(booked.ends_at) - Date.now()) / 60000 + 0.5,
+          );
+        }
         const slotBefore = contextSlot(s);
         const answer = finish(s);
         assert.equal(answer.outcome, "completed", JSON.stringify(answer));
         assert.deepEqual(statusOf(s), [["completed", null, null]]);
         assert.equal(contextSlot(s), slotBefore);
         assert.notEqual(slotBefore, "none");
-        const holdsBefore = activeHolds(s, s.slot);
-        const freed = slotRequestOutcome(s, s.slot);
-        assert.ok(freed.startsWith("created"), freed);
-        assert.equal(activeHolds(s, s.slot), holdsBefore + 1);
+        if (name === "end_early") {
+          const holdsBefore = activeHolds(s, s.slot);
+          freed = slotRequestOutcome(s, s.slot);
+          assert.ok(freed.startsWith("created"), freed);
+          assert.equal(activeHolds(s, s.slot), holdsBefore + 1);
+        }
         const audit = auditsOf(s.consultation, "consultation.completed");
         assert.equal(audit.length, 1);
         if (name === "end_early") {
@@ -3417,9 +3487,13 @@ async function cancellationChecks() {
           "payment_transaction",
         ],
       );
+      // DEV-001 release 6 staging fixes re-pin (P3, 20261224040000): the
+      // context also records the first Booking's start, the accepted moves
+      // and the pending time change (none here; checked by the time change
+      // proof, P3-9). No money key is added.
       assert.equal(
         keysOf(item.evidence),
-        "cancellation_policy_version_id,cancelled_by,consultation_state_before,outcome_code,payment_matrix_rows,payment_state,refund_policy_version_id,request_path,seconds_before_scheduled_start",
+        "booking_supersessions,cancellation_policy_version_id,cancelled_by,consultation_state_before,original_booking_starts_at,outcome_code,payment_matrix_rows,payment_state,refund_policy_version_id,request_path,seconds_before_scheduled_start,time_change_id,time_change_pending",
       );
       assert.deepEqual(
         [
@@ -7140,8 +7214,18 @@ async function notificationChecks() {
         // (20261203020000) adds exactly three attorney practice-area types.
         // DEV-001 pass 7 re-pin: the application notifications migration
         // (20261205010000) adds exactly four more (the withdrawal and the
-        // three application types).
-        ["t", "f", "f", "18"],
+        // three application types). DEV-001 release 6 staging fixes re-pin
+        // (F18): the refund notification migration (20261220080000) adds
+        // refund_confirmed. DEV-001 release 6 staging fixes re-pin (P4): the
+        // reminders migration (20261221060000) adds consultation_reminder
+        // and payment_review_opened. DEV-001 release 6 staging fixes re-pin
+        // (P2): the timing reads and notifications migration
+        // (20261222050000) adds consultation_joinable, consultation_flagged
+        // and consultation_started. DEV-001 release 6 staging fixes re-pin
+        // (P3): the time-change notifications migration (20261224030000)
+        // adds time_change_requested, time_change_accepted,
+        // time_change_not_accepted and time_change_withdrawn.
+        ["t", "f", "f", "28"],
       );
       return observed;
     },
@@ -7153,6 +7237,9 @@ async function notificationChecks() {
       const cancel = scheduledConsultation("S");
       const stale = staleReady("S");
       const live = liveConsultation("S");
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 14): the
+      // normal end only from the nominal end.
+      atNominalEnd(live.consultation);
       const done = completedConsultation("S");
       const result = psql(
         [
@@ -7674,7 +7761,7 @@ async function correctionChecks() {
   );
 
   await check(
-    "CORR-R2 (MVP-001 S11 review correction R2; fail-closed; PM rows 11 to 16) a Consultation cannot be cancelled at or after its nominal end: a scheduled Consultation whose booked slot has ended answers time_passed to its client and to its attorney and nothing changes (still scheduled, the Booking confirmed, no review item, no cancellation audit event, no notification), after which staff record the no-show it was; an instant ready Consultation past its creation plus its duration answers time_passed alike; a scheduled Consultation whose slot has begun but not ended is still cancelled (whether that should also be refused is an owner question)",
+    "CORR-R2 (MVP-001 S11 review correction R2; fail-closed; PM rows 11 to 16) a Consultation cannot be cancelled at or after its nominal end: a scheduled Consultation whose booked slot has ended answers time_passed to its client and to its attorney and nothing changes (still scheduled, the Booking confirmed, no review item, no cancellation audit event, no notification), after which staff record the no-show it was; an instant ready Consultation past its creation plus its duration answers time_passed alike; a scheduled Consultation whose slot has begun but not ended is refused start_passed and stays scheduled (DEV-001 release 6 staging fixes, CORRECTIONS-SPEC item 15: a scheduled Consultation is not cancelled by a participant from its booked start)",
     () => {
       const s = scheduledConsultation("S");
       shiftScheduled(s.consultation, 4 * 1440);
@@ -7736,6 +7823,7 @@ async function correctionChecks() {
       });
       shiftScheduled(begun.consultation, 10);
       answers.begun_not_ended = clientCancel(begun).outcome;
+      answers.begun_state = consultationRow(begun.consultation).state;
       assert.deepEqual(answers, {
         client: "time_passed",
         attorney: "time_passed",
@@ -7743,7 +7831,8 @@ async function correctionChecks() {
         recorded: "client_no_show",
         instant: "time_passed",
         instant_state: "ready",
-        begun_not_ended: "cancelled",
+        begun_not_ended: "start_passed",
+        begun_state: "scheduled",
       });
       return answers;
     },
@@ -7830,13 +7919,17 @@ async function correctionChecks() {
            commit;`,
         );
       const finishes = {
-        normal: (c) =>
-          asIn(
+        // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 14): the
+        // normal end only from the nominal end (atNominalEnd).
+        normal: (c) => {
+          atNominalEnd(c.consultation, PROD_DB);
+          return asIn(
             PROD_DB,
             "authenticated",
             c.attorney.auth,
             `select outcome || '|' || coalesce(problem, '') from public.consultation_end('${c.consultation}');`,
-          ),
+          );
+        },
         early_by_agreement: (c) =>
           asIn(
             PROD_DB,
@@ -8008,7 +8101,7 @@ async function correctionChecks() {
 
 async function exitCheck() {
   await check(
-    "EXIT-1 (IMP section 27 exit: operations without direct database edits) through the functions alone: a client cancels a scheduled Consultation and finance staff release its authorization and resolve the review item; a Consultation is held and ended, its client reviews it, a moderator publishes the review and the public sees it with its count and average; the client reports a problem, complaint staff take the case and a Legal Hold is placed from it and later released; staff record the outcome of a Consultation nobody decided and the operations family shows nothing left open for it",
+    "EXIT-1 (IMP section 27 exit: operations without direct database edits) through the functions alone: a client cancels a scheduled Consultation and finance staff release its authorization and resolve the review item; a Consultation is held and ended (before its nominal end the attorney's normal end answers early and the end by agreement completes it: DEV-001 release 6 staging fixes), its client reviews it, a moderator publishes the review and the public sees it with its count and average; the client reports a problem, complaint staff take the case and a Legal Hold is placed from it and later released; staff record the outcome of a Consultation nobody decided and the operations family shows nothing left open for it",
     () => {
       const journey = {};
       // 1. Cancellation and its human financial resolution.
@@ -8045,7 +8138,15 @@ async function exitCheck() {
       const who = lawyer("S");
       const held = acceptedConsultation({ key: "S", who });
       journey.start = start(held).outcome;
-      journey.end = end(held).outcome;
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 14): without
+      // a direct database edit the Consultation is before its nominal end,
+      // where the attorney's normal end answers early and the end is
+      // consultation_end_early's (completion reason early_by_agreement).
+      journey.end_before_nominal = jsonAs(
+        held.lawyer,
+        END_SQL(held.consultation),
+      ).outcome;
+      journey.end = endEarly(held).outcome;
       const submitted = submitReview(
         held.client,
         held.consultation,
@@ -8099,6 +8200,7 @@ async function exitCheck() {
         release_confirmed: "applied",
         review_item: ["applied", "applied"],
         start: "started",
+        end_before_nominal: "early",
         end: "completed",
         review: "submitted",
         publish: "applied",
@@ -8342,6 +8444,11 @@ async function concurrencyChecks() {
         ["end_early", EARLY_SQL, END_SQL],
       ]) {
         const s = liveConsultation("C");
+        // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 14): the
+        // normal end only from the nominal end, so when it is to win the
+        // Consultation is first brought there (the early end racing it then
+        // still answers ended, its state checks coming first).
+        if (winner === "end") atNominalEnd(s.consultation);
         const a = await attorneySession(`complete-first-${winner}`, s.lawyer);
         const won = outcomeOf(await a.ok(first(s.consultation)));
         const b = await attorneySession(`complete-second-${winner}`, s.lawyer);

@@ -63,10 +63,22 @@ import {
   JOIN_LABEL,
   joinMessage,
   REJOIN_LABEL,
-  RESCHEDULE_GATE,
   RESCHEDULE_OR_CANCEL,
-  RESCHEDULE_PLACEHOLDER,
 } from "../../../../src/presentation/consultation-labels.ts";
+import {
+  INITIAL_TIME_CHANGE_STATE,
+  type TimeChangeActionState,
+} from "../../../../src/application/time-changes.ts";
+import {
+  CANCEL_HEADING,
+  CLIENT_CANCEL_CLOSES_CHANGE,
+  PICK_NEW_TIME,
+  RESCHEDULE_HEADING,
+  RESCHEDULE_UNAVAILABLE,
+  WITHDRAW_TIME_CHANGE,
+  withdrawMessage,
+} from "../../../../src/presentation/time-change-labels.ts";
+import { AppLink } from "../../../../src/presentation/app-link.tsx";
 import {
   Alert,
   Button,
@@ -79,18 +91,22 @@ import {
   TextAreaField,
   TextField,
 } from "../../../../src/presentation/design-system.tsx";
+import { ConsultationPresence } from "../../../../src/presentation/consultation-presence.tsx";
 import {
   RoomShell,
   type RoomFacts,
 } from "../../../../src/presentation/room-shell.tsx";
 import {
   cancelConsultationAction,
+  clientPresenceTickAction,
   joinConsultationAction,
+  joinReferenceConsultationAction,
   openDocumentAction,
   replaceDocumentAction,
   revokeDocumentAction,
   sendMessageAction,
   uploadDocumentAction,
+  withdrawTimeChangeAction,
 } from "../actions.ts";
 
 function Outcome({ state }: { readonly state: JoinActionState }) {
@@ -117,17 +133,32 @@ function Outcome({ state }: { readonly state: JoinActionState }) {
 // focused room (its header, the in-call timer and, once the scheduled time
 // is over, the room's closing); Leave unmounts the frame and Join asks the
 // server again.
+// DEV-001 release 6 staging fixes (P2): for a reference-model consultation
+// ("reference"), Join records the client's presence first
+// (consultation_join), the presence is kept while in the room (every 10
+// seconds and when the page becomes visible), and the room carries the End
+// and proposal controls.
 export function JoinPanel({
   consultationId,
   joinable,
   room,
+  reference = null,
 }: {
   readonly consultationId: string;
   readonly joinable: boolean;
   readonly room: RoomFacts;
+  readonly reference?: {
+    readonly knownProposal: string | null;
+    // Whether the render shows the paid time started (a start made since,
+    // by any party or the timer, asks for one fresh render; final retest).
+    readonly knownStarted: boolean;
+    readonly endControl: ReactNode;
+  } | null;
 }) {
   const [state, action, pending] = useActionState(
-    joinConsultationAction,
+    reference === null
+      ? joinConsultationAction
+      : joinReferenceConsultationAction,
     INITIAL_JOIN_STATE,
   );
   const button = useRef<HTMLButtonElement | null>(null);
@@ -146,7 +177,10 @@ export function JoinPanel({
   return (
     <div id="room">
       <Stack gap="tight">
-        {announced && joinable && state.status === "idle" ? (
+        {reference === null &&
+        announced &&
+        joinable &&
+        state.status === "idle" ? (
           <p className="sm b" role="status">
             The attorney has started the consultation. Join now.
           </p>
@@ -157,7 +191,16 @@ export function JoinPanel({
             facts={room}
             role="client"
             onLeave={() => setLeftAt(state)}
+            endControl={reference?.endControl}
           >
+            {reference === null ? null : (
+              <ConsultationPresence
+                consultationId={consultationId}
+                tick={clientPresenceTickAction}
+                knownProposal={reference.knownProposal}
+                knownStarted={reference.knownStarted}
+              />
+            )}
             <MediaFrame ratio="landscape">
               <iframe
                 src={state.frameUrl}
@@ -188,15 +231,28 @@ export function JoinPanel({
 }
 
 // DEV-001 pass 3 (N-C11; the design's record action "Reschedule or cancel"):
-// one disclosure holding the interim rescheduling notice (not built: G3
-// BA-6, DM OQ20) and the existing cancellation. While the Consultation
-// cannot be cancelled only the cancellation panel stays mounted, so its
-// fixed outcome message stays in view after a cancellation.
+// one disclosure holding the rescheduling and the existing cancellation.
+// While the Consultation cannot be cancelled only the cancellation panel
+// stays mounted, so its fixed outcome message stays in view after a
+// cancellation. DEV-001 release 6 staging fixes (P3, R10; replaces CS 18's
+// gate): "Pick a new time" opens the picker while the server reports a
+// change can be requested; while one is pending the button is disabled with
+// the one-at-a-time note; while the rescheduling minimum is not configured
+// the fail-closed line; otherwise (the instant path, too late, an unsettled
+// payment) the Reschedule part is not drawn.
+export type RescheduleChoice =
+  | { readonly mode: "open"; readonly href: string; readonly body: string }
+  | { readonly mode: "pending"; readonly note: string }
+  | { readonly mode: "unavailable" }
+  | null;
+
 export function RescheduleOrCancel({
   available,
+  reschedule = null,
   children,
 }: {
   readonly available: boolean;
+  readonly reschedule?: RescheduleChoice;
   // The cancellation panel.
   readonly children: ReactNode;
 }) {
@@ -219,12 +275,43 @@ export function RescheduleOrCancel({
       </Cluster>
       <div id="reschedule-or-cancel" hidden={!open}>
         <Stack gap="tight">
-          <h3 className="h4">Reschedule</h3>
-          <Text size="small">
-            {RESCHEDULE_GATE}{" "}
-            <span className="ph">{RESCHEDULE_PLACEHOLDER}</span>
-          </Text>
-          <h3 className="h4">Cancel</h3>
+          {reschedule === null ? null : (
+            <>
+              <h3 className="h4">{RESCHEDULE_HEADING}</h3>
+              {reschedule.mode === "open" ? (
+                <>
+                  <Text size="small">{reschedule.body}</Text>
+                  <Cluster>
+                    <AppLink
+                      className="btn btn-ink btn-sm"
+                      href={reschedule.href}
+                    >
+                      {PICK_NEW_TIME}
+                    </AppLink>
+                  </Cluster>
+                </>
+              ) : reschedule.mode === "pending" ? (
+                <>
+                  <Cluster>
+                    <button
+                      className="btn btn-ink btn-sm"
+                      type="button"
+                      disabled
+                      aria-describedby="reschedule-pending"
+                    >
+                      {PICK_NEW_TIME}
+                    </button>
+                  </Cluster>
+                  <Text size="small" tone="muted">
+                    <span id="reschedule-pending">{reschedule.note}</span>
+                  </Text>
+                </>
+              ) : (
+                <Text size="small">{RESCHEDULE_UNAVAILABLE}</Text>
+              )}
+            </>
+          )}
+          <h3 className="h4">{CANCEL_HEADING}</h3>
           {children}
         </Stack>
       </div>
@@ -433,12 +520,16 @@ export function DocumentControls({
 export function CancelPanel({
   consultationId,
   cancellable,
+  changePending = false,
 }: {
   readonly consultationId: string;
   // Whether the page reports the Consultation cancellable; the panel stays
   // mounted after a cancellation refreshes the page, so the fixed outcome
   // message stays in view.
   readonly cancellable: boolean;
+  // DEV-001 release 6 staging fixes (P3, C3): a time change is pending; the
+  // modal says it is closed with the cancellation.
+  readonly changePending?: boolean;
 }) {
   const [state, action, pending] = useActionState<CancelActionState, FormData>(
     cancelConsultationAction,
@@ -482,6 +573,7 @@ export function CancelPanel({
               <div className="rz-dlg__body">
                 <p>{CANCEL_CONFIRM_PROMPT}</p>
                 <p>{CANCEL_NOTE}</p>
+                {changePending ? <p>{CLIENT_CANCEL_CLOSES_CHANGE}</p> : null}
               </div>
               <input type="hidden" name="consultation" value={consultationId} />
               <div className="row rz-dlg__acts">
@@ -517,5 +609,49 @@ export function CancelPanel({
         </Stack>
       )}
     </Stack>
+  );
+}
+
+// DEV-001 release 6 staging fixes (P3, AMB-R7): the client's one-tap
+// withdrawal of their pending time change. The form names the change (and
+// the Consultation, for the page's refresh); the database decides that it
+// is the client's own and still pending, closes it as a client withdrawal
+// and leaves the Booking and the payment untouched. Only the fixed message
+// of the answer is shown.
+export function WithdrawTimeChange({
+  consultationId,
+  timeChangeId,
+}: {
+  readonly consultationId: string;
+  readonly timeChangeId: string;
+}) {
+  const [state, action, pending] = useActionState<
+    TimeChangeActionState,
+    FormData
+  >(withdrawTimeChangeAction, INITIAL_TIME_CHANGE_STATE);
+  const message = withdrawMessage(state);
+  return (
+    <form action={action}>
+      <Stack gap="tight">
+        {message === null ? null : (
+          <Alert
+            tone={message.tone}
+            title={message.title}
+            role={message.tone === "error" ? "alert" : "status"}
+          >
+            {message.body}
+          </Alert>
+        )}
+        <input type="hidden" name="consultation" value={consultationId} />
+        <input type="hidden" name="time_change" value={timeChangeId} />
+        {state.status === "outcome" ? null : (
+          <Cluster>
+            <SubmitButton variant="secondary" disabled={pending}>
+              {WITHDRAW_TIME_CHANGE}
+            </SubmitButton>
+          </Cluster>
+        )}
+      </Stack>
+    </form>
   );
 }

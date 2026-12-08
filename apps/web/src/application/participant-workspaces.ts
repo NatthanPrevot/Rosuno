@@ -36,6 +36,7 @@ import {
   type AttorneyScheduleSources,
   type CalendarEntry,
   type ScheduleView,
+  type TalkNowState,
 } from "./attorney-schedule.ts";
 import type { EarningsView } from "./client-payments.ts";
 import type { ClientIntakeSources } from "./client-intake.ts";
@@ -1407,6 +1408,12 @@ export type RequestSummary = {
 export type AvailabilitySummary = {
   readonly instantOn: boolean | null;
   readonly instantConfigured: boolean | null;
+  // DEV-001 release 6 staging fixes (P4 4.9): the server's derived Talk Now
+  // state, its end where known and the next protected start (null when not
+  // read).
+  readonly talkNowState: TalkNowState | null;
+  readonly stateUntil: string | null;
+  readonly nextProtectedStart: string | null;
   readonly windows: number;
   readonly nextWindow: CalendarEntry | null;
   readonly blackouts: number;
@@ -1485,6 +1492,10 @@ export function availabilitySummaryOf(
   return Object.freeze({
     instantOn: view.instant === null ? null : view.instant.on,
     instantConfigured: view.instant === null ? null : view.instant.configured,
+    talkNowState: view.instant === null ? null : view.instant.state,
+    stateUntil: view.instant === null ? null : view.instant.stateUntil,
+    nextProtectedStart:
+      view.instant === null ? null : view.instant.nextProtectedStart,
     windows: windows.length,
     nextWindow: windows.find((entry) => Date.parse(entry.endsAt) > now) ?? null,
     blackouts: view.calendar.filter((entry) => entry.kind === "blackout")

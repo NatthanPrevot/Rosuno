@@ -1044,7 +1044,10 @@ test("SC-I5. a failed call writes one log line naming the call and how it failed
 test("SC-I6. the adapter's source stays request-scoped: exact imports, named tables only, and no privileged name or client", () => {
   const source = read(ADAPTER);
   const code = codeOf(source);
+  // DEV-001 release 6 staging fixes (H1): React's per-render cache for the
+  // capability answer (scoped to one request; nothing outlives it).
   assert.deepEqual(importsOf(source), [
+    "react",
     "../../application/professional-records.ts",
     "../../application/professional-identity.ts",
     "../../application/staff-configuration.ts",

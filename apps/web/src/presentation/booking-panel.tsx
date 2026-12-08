@@ -40,11 +40,13 @@ import {
 } from "react";
 
 import { ActionDestination, FormSubmit } from "./app-link.tsx";
+import { counterpartPartText, dualZoneText } from "./dual-zone.tsx";
 import { zonedText, zoneLabelText } from "./local-time.tsx";
 import {
   lengthPriceText,
   listPriceText,
   modalityText,
+  responseWindowText,
 } from "./request-labels.ts";
 
 export type PanelOffer = {
@@ -55,6 +57,23 @@ export type PanelOffer = {
 };
 
 export type PanelTab = "instant" | "scheduled";
+
+// DEV-001 release 6 staging fixes (P4; public_attorney_talk_now_lengths):
+// per length, whether Talk Now can be requested for it now and whether a
+// start can be booked for it (durations and booleans only).
+export type PanelTalkLength = {
+  readonly minutes: number;
+  readonly fitsNow: boolean;
+  readonly schedulable: boolean;
+};
+
+// DEV-001 release 6 staging fixes (P4; public_jurisdiction_hold_period): the
+// jurisdiction's scheduled response window and payment reservation, or null
+// when not configured.
+export type PanelHoldPeriod = {
+  readonly responseWindowSeconds: number | null;
+  readonly reservationSeconds: number | null;
+};
 
 // The choice the panel opens with (the address's own checked values).
 export type PanelInitial = {
@@ -92,7 +111,25 @@ export type PanelContinuation =
       readonly referralId: string;
       readonly path: PanelTab;
     }
-  | { readonly kind: "preview" };
+  | { readonly kind: "preview" }
+  // DEV-001 release 6 staging fixes (P3): a time change of one of the
+  // client's own Consultations: Continue opens its review.
+  | { readonly kind: "time-change"; readonly consultationId: string };
+
+// DEV-001 release 6 staging fixes (P3, spec 4.3): the panel in "time-change"
+// mode: the Consultation's length and type are kept and shown, not chosen;
+// the open times are the client's own selectable new starts
+// (client_time_change_starts through the reschedule page's first-party
+// route); the texts are the time change's own.
+export type PanelTimeChange = {
+  readonly consultationId: string;
+  readonly title: string;
+  readonly intro: string;
+  readonly keptNote: string;
+  readonly holdNote: string;
+  // A notice above the calendar (a time no longer available), or null.
+  readonly notice: string | null;
+};
 
 type StartsEntry =
   | { readonly status: "loading" }
@@ -411,6 +448,19 @@ function useViewerZone(): {
   return state;
 }
 
+// DEV-001 release 6 staging fixes (P4; the batch-1 hold-period gap): how
+// long the attorney has to respond to a held time, from the jurisdiction's
+// policy, or an honest "per policy" line when it is not configured or read.
+export function holdPeriodText(period: PanelHoldPeriod | null): string {
+  if (period === null || period.responseWindowSeconds === null) {
+    return "How long the time is held is set by Rosuno’s policy for this jurisdiction.";
+  }
+  const respond = `they have up to ${responseWindowText(period.responseWindowSeconds)} to respond`;
+  return period.reservationSeconds === null
+    ? `Once you send, ${respond}.`
+    : `Once you send, complete payment within ${responseWindowText(period.reservationSeconds)}; then ${respond}.`;
+}
+
 export function BookingPanel({
   name,
   attorneyId,
@@ -425,6 +475,11 @@ export function BookingPanel({
   continuation,
   syncAddress,
   footerNote = null,
+  talkLengths = null,
+  holdPeriod = null,
+  attorneyZone = null,
+  mode = "booking",
+  timeChange = null,
 }: {
   // The attorney's display name, as recorded (pass 15c).
   readonly name: string;
@@ -447,21 +502,54 @@ export function BookingPanel({
   readonly syncAddress: boolean;
   // A line above the footer's summary (the Review's chooser).
   readonly footerNote?: ReactNode;
+  // DEV-001 release 6 staging fixes (P4): the Talk Now lengths (null when
+  // not read) and the hold period (null when not read).
+  readonly talkLengths?: readonly PanelTalkLength[] | null;
+  readonly holdPeriod?: PanelHoldPeriod | null;
+  // DEV-001 release 6 staging fixes (owner direction 2026-12-07): the
+  // attorney's scheduling zone (the public reads' scheduling_timezone_name);
+  // when it differs from the viewer's at a time, the next opening, each open
+  // time and the chosen time also show the attorney's time ("… for
+  // {name}"); null (unknown) or the same zone shows the viewer's time alone,
+  // as before. Display only.
+  readonly attorneyZone?: string | null;
+  // DEV-001 release 6 staging fixes (P3): "time-change" with its details
+  // (the continuation is then the time change's own).
+  readonly mode?: "booking" | "time-change";
+  readonly timeChange?: PanelTimeChange | null;
 }) {
   const router = useRouter();
+  const changing =
+    mode === "time-change" &&
+    timeChange !== null &&
+    continuation.kind === "time-change";
   const { zone, label: zoneLabel, ready: zoneReady } = useViewerZone();
+  // The attorney's zone once the viewer's own is known (the server and the
+  // first render show UTC alone).
+  const otherZone = zoneReady ? attorneyZone : null;
   const offered = (minutes: number, modality: string | null) =>
     offers.filter(
       (offer) =>
         offer.durationMinutes === minutes &&
         (modality === null || offer.modality === modality),
     );
+  // DEV-001 release 6 staging fixes (L2): when only one way to talk is
+  // offered (Talk now or Schedule a time), it is chosen from the start, and
+  // when the attorney offers one consultation type, that type is.
   const firstTab: PanelTab | "" =
     initial.tab === "instant" && talkNow
       ? "instant"
       : initial.tab === "scheduled" && schedule
         ? "scheduled"
-        : "";
+        : talkNow && !schedule
+          ? "instant"
+          : schedule && !talkNow
+            ? "scheduled"
+            : "";
+  const onlyType =
+    new Set(offers.map((offer) => offer.modality)).size === 1
+      ? (offers[0]?.modality ?? null)
+      : null;
   const [tab, setTabState] = useState<PanelTab | "">(firstTab);
   const [blocked] = useState(
     initial.tab === "instant" && !talkNow
@@ -483,7 +571,7 @@ export function BookingPanel({
           (initial.length === null || offer.durationMinutes === initial.length),
       )
       ? initial.type
-      : null,
+      : onlyType,
   );
   const [day, setDay] = useState<string | null>(
     initial.date !== null && DAY_KEY.test(initial.date) ? initial.date : null,
@@ -571,14 +659,19 @@ export function BookingPanel({
     const [option, monthKey] = startsKey.split("|");
     const { from, to } = monthRangeOf(monthKey);
     setStarts((all) => ({ ...all, [startsKey]: { status: "loading" } }));
-    const query = new URLSearchParams({
-      jurisdiction: jurisdictionId,
-      option,
-      from,
-      to,
-    });
-    // A first-party read (the browser's default same-origin credentials).
-    fetch(`/attorneys/${attorneyId}/starts?${query.toString()}`, {
+    // A first-party read (the browser's default same-origin credentials):
+    // the public starts of the offer, or (a time change) the client's own
+    // selectable new starts.
+    const address =
+      changing && timeChange !== null
+        ? `/client/consultations/${timeChange.consultationId}/reschedule/starts?${new URLSearchParams({ from, to }).toString()}`
+        : `/attorneys/${attorneyId}/starts?${new URLSearchParams({
+            jurisdiction: jurisdictionId,
+            option,
+            from,
+            to,
+          }).toString()}`;
+    fetch(address, {
       cache: "no-store",
     })
       .then(async (response) => {
@@ -613,7 +706,15 @@ export function BookingPanel({
           }));
         }
       });
-  }, [startsKey, zoneReady, attempt, attorneyId, jurisdictionId]);
+  }, [
+    startsKey,
+    zoneReady,
+    attempt,
+    attorneyId,
+    jurisdictionId,
+    changing,
+    timeChange,
+  ]);
 
   // The shown month's starts grouped by the viewer's day.
   const byDay = useMemo(() => {
@@ -777,15 +878,51 @@ export function BookingPanel({
       currency: offer.currency,
     }));
     const value = lengthPriceText(prices);
-    const off = all.length === 0;
+    // DEV-001 release 6 staging fixes (P4; PROF T5 B1/B2): on Talk Now, a
+    // length that doesn't fit now is "Schedule" when a time can be booked
+    // for it (choosing it opens Schedule with the length kept), otherwise
+    // "Not available now".
+    const talk =
+      isTalk && talkLengths !== null
+        ? talkLengths.find((entry) => entry.minutes === minutes)
+        : undefined;
+    const later =
+      all.length > 0 &&
+      talk !== undefined &&
+      !talk.fitsNow &&
+      talk.schedulable &&
+      schedule;
+    const off =
+      all.length === 0 || (talk !== undefined && !talk.fitsNow && !later);
     return {
       minutes,
       label: `${minutes} min`,
-      value: off ? "Not offered" : (value ?? ""),
+      value:
+        all.length === 0
+          ? "Not offered"
+          : later
+            ? "Schedule"
+            : off
+              ? "Not available now"
+              : (value ?? ""),
       off,
-      on: !off && minutes === length,
+      later,
+      on: !off && !later && minutes === length,
     };
   });
+  // The Talk Now note (PROF:346): which lengths are available now.
+  const fitting = chips.filter(
+    (chip) => isTalk && talkLengths !== null && !chip.off && !chip.later,
+  );
+  const laterChip = chips.find((chip) => chip.later) ?? null;
+  const talkNote =
+    !isTalk || talkLengths === null || fitting.length === chips.length
+      ? null
+      : fitting.length === 0
+        ? `${name} isn’t available right now. Schedule a time instead.`
+        : laterChip !== null
+          ? `${fitting.map((chip) => chip.minutes).join(" or ")} minutes available now. Schedule ${laterChip.minutes} minutes for later.`
+          : null;
   const lengthPrice =
     chosen !== null
       ? listPriceText(chosen.listedPriceMinor, chosen.currency)
@@ -830,9 +967,13 @@ export function BookingPanel({
         : "Each type happens in your browser.";
 
   const typeName = type === null ? null : modalityText(type);
-  const slotText = slot === null ? null : zonedText(slot, "slot-plain", zone);
-  const sumMain =
-    tab === ""
+  const slotText =
+    slot === null
+      ? null
+      : dualZoneText(slot, "slot-plain", zone, otherZone, name, "with-other");
+  const sumMain = changing
+    ? `${length ?? ""} min · ${typeName ?? ""} · fee unchanged`
+    : tab === ""
       ? talkNow || schedule
         ? "Choose how you’d like to talk"
         : "Not taking requests right now"
@@ -870,14 +1011,16 @@ export function BookingPanel({
     { destination: null },
   );
   const reviewHref =
-    continuation.kind === "review" && ready && chosen !== null
-      ? [
-          `/client/requests/new?referral=${continuation.referralId}`,
-          `option=${optionOf(chosen.modality, chosen.durationMinutes)}`,
-          ...(isSched && slot !== null ? [`slot=${slotKeyOf(slot)}`] : []),
-          `price=${priceKeyOf(chosen)}`,
-        ].join("&")
-      : null;
+    continuation.kind === "time-change" && ready && slot !== null
+      ? `/client/consultations/${continuation.consultationId}/reschedule?slot=${slotKeyOf(slot)}`
+      : continuation.kind === "review" && ready && chosen !== null
+        ? [
+            `/client/requests/new?referral=${continuation.referralId}`,
+            `option=${optionOf(chosen.modality, chosen.durationMinutes)}`,
+            ...(isSched && slot !== null ? [`slot=${slotKeyOf(slot)}`] : []),
+            `price=${priceKeyOf(chosen)}`,
+          ].join("&")
+        : null;
 
   // The month calendar of the shown month.
   const calendar = (() => {
@@ -906,6 +1049,11 @@ export function BookingPanel({
   })();
   const monthIndex = month === null ? 0 : months.indexOf(month);
   const slotLabels = clockTextsOf(daySlots, zone);
+  // DEV-001 release 6 staging fixes (owner direction 2026-12-07): each open
+  // time's attorney time ("12:30 PM for {name}"), null when the zones match.
+  const slotOthers = daySlots.map((start) =>
+    counterpartPartText(start, zone, otherZone, name),
+  );
 
   const form = (
     <div className="pm2-rf">
@@ -956,7 +1104,8 @@ export function BookingPanel({
             </FormSubmit>
             <ActionDestination to={state.destination} />
           </form>
-        ) : continuation.kind === "review" ? (
+        ) : continuation.kind === "review" ||
+          continuation.kind === "time-change" ? (
           <button
             type="button"
             className="btn btn-ink l-minw176"
@@ -994,10 +1143,18 @@ export function BookingPanel({
     <>
       <div className="pm2-rh">
         <div className="stack l-g2-pr48">
-          <p className="h4 l-fs17">Request a consultation</p>
-          <p className="xs subtle">{`Nothing is booked until ${name} accepts.`}</p>
+          <p className="h4 l-fs17">
+            {changing && timeChange !== null
+              ? timeChange.title
+              : "Request a consultation"}
+          </p>
+          <p className="xs subtle">
+            {changing && timeChange !== null
+              ? timeChange.intro
+              : `Nothing is booked until ${name} accepts.`}
+          </p>
         </div>
-        {talkNow || schedule ? (
+        {!changing && (talkNow || schedule) ? (
           <div
             className="tabs l-mt12"
             role="tablist"
@@ -1038,7 +1195,13 @@ export function BookingPanel({
         role="tabpanel"
         aria-labelledby={tab === "" ? undefined : `pm-tab-${tab}`}
       >
-        {blocked !== null && tab === "" ? (
+        {changing && timeChange !== null && timeChange.notice !== null ? (
+          <div className="pm-note rz-bp-note" role="status">
+            <InfoIcon />
+            <span className="l-f1">{timeChange.notice}</span>
+          </div>
+        ) : null}
+        {blocked !== null && tab !== initial.tab ? (
           <div className="pm-note rz-bp-note" role="status">
             <InfoIcon />
             <span className="l-f1">{blocked}</span>
@@ -1082,7 +1245,7 @@ export function BookingPanel({
                         <span className="xs subtle" suppressHydrationWarning>
                           {nextOpening === null
                             ? "Choose one of the open times"
-                            : `Next opening · ${zonedText(nextOpening, "slot", zone)}`}
+                            : `Next opening · ${dualZoneText(nextOpening, "slot", zone, otherZone, name, "with-other")}`}
                         </span>
                       </span>
                       <ChevronIcon />
@@ -1130,85 +1293,109 @@ export function BookingPanel({
                     .join(" or ")}
             </p>
           </>
-        ) : (
+        ) : changing && timeChange !== null ? (
+          // The time change keeps the Booking's length and type (fee
+          // unchanged; MAIN:4458): shown, never chosen.
+          <div className="well l-p16-18-r12">
+            <p className="sm l-fw600">{`${length ?? ""} min · ${typeName ?? ""}`}</p>
+            <p className="xs subtle l-mt4">{timeChange.keptNote}</p>
+          </div>
+        ) : null}
+        {tab === "" ? null : (
           <>
-            <div className="row between">
-              <p
-                className={
-                  err && missing === "dur" ? "sm l-fw600 need" : "sm l-fw600"
-                }
-              >
-                Length
-              </p>
-              <span className="xs subtle">
-                {length === null || lengthPrice === null
-                  ? "Choose one"
-                  : `Selected · ${lengthPrice}`}
-              </span>
-            </div>
-            <div
-              className="dur cmp"
-              role="radiogroup"
-              aria-label="Consultation length"
-            >
-              {chips.map((chip) => (
-                <button
-                  type="button"
-                  role="radio"
-                  key={chip.minutes}
-                  className={
-                    chip.off ? "dopt off" : chip.on ? "dopt on" : "dopt"
-                  }
-                  aria-checked={chip.on}
-                  aria-disabled={chip.off}
-                  onClick={() => pickLength(chip.minutes)}
-                >
-                  <span className="tx">
-                    <span className="dl">{chip.label}</span>
-                    <span className="dv">{chip.value}</span>
-                  </span>
-                  <span className="rd" aria-hidden="true">
-                    <CheckIcon />
-                  </span>
-                </button>
-              ))}
-            </div>
-            <p
-              className={
-                err && missing === "mod"
-                  ? "sm l-fw600 l-mt18 need"
-                  : "sm l-fw600 l-mt18"
-              }
-            >
-              Type
-            </p>
-            <div
-              className="fmt"
-              role="radiogroup"
-              aria-label="Consultation type"
-            >
-              {typeOptions.map((option) => (
-                <button
-                  type="button"
-                  role="radio"
-                  key={option.modality}
-                  className={option.on ? "on" : undefined}
-                  aria-checked={option.on}
-                  aria-disabled={!option.available}
-                  title={option.hint}
-                  onClick={() => {
-                    if (option.available) {
-                      pickType(option.modality);
+            {changing ? null : (
+              <>
+                <div className="row between">
+                  <p
+                    className={
+                      err && missing === "dur"
+                        ? "sm l-fw600 need"
+                        : "sm l-fw600"
                     }
-                  }}
+                  >
+                    Length
+                  </p>
+                  <span className="xs subtle">
+                    {length === null || lengthPrice === null
+                      ? "Choose one"
+                      : `Selected · ${lengthPrice}`}
+                  </span>
+                </div>
+                <div
+                  className="dur cmp"
+                  role="radiogroup"
+                  aria-label="Consultation length"
                 >
-                  <span className="rdo" aria-hidden="true" />
-                  {isAudio(option.modality) ? <AudioIcon /> : <VideoIcon />}
-                  <span>{option.label}</span>
-                </button>
-              ))}
-            </div>
-            <p className="xs subtle fmt-hint l-mt6">{typeHint}</p>
+                  {chips.map((chip) => (
+                    <button
+                      type="button"
+                      role="radio"
+                      key={chip.minutes}
+                      className={
+                        chip.off ? "dopt off" : chip.on ? "dopt on" : "dopt"
+                      }
+                      aria-checked={chip.on}
+                      aria-disabled={chip.off}
+                      onClick={() => {
+                        if (chip.later) {
+                          setTab("scheduled");
+                        }
+                        pickLength(chip.minutes);
+                      }}
+                    >
+                      <span className="tx">
+                        <span className="dl">{chip.label}</span>
+                        <span className="dv">{chip.value}</span>
+                      </span>
+                      <span className="rd" aria-hidden="true">
+                        <CheckIcon />
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                {talkNote === null ? null : (
+                  <p className="xs subtle l-mt14" role="status">
+                    {talkNote}
+                  </p>
+                )}
+                <p
+                  className={
+                    err && missing === "mod"
+                      ? "sm l-fw600 l-mt18 need"
+                      : "sm l-fw600 l-mt18"
+                  }
+                >
+                  Type
+                </p>
+                <div
+                  className="fmt"
+                  role="radiogroup"
+                  aria-label="Consultation type"
+                >
+                  {typeOptions.map((option) => (
+                    <button
+                      type="button"
+                      role="radio"
+                      key={option.modality}
+                      className={option.on ? "on" : undefined}
+                      aria-checked={option.on}
+                      aria-disabled={!option.available}
+                      title={option.hint}
+                      onClick={() => {
+                        if (option.available) {
+                          pickType(option.modality);
+                        }
+                      }}
+                    >
+                      <span className="rdo" aria-hidden="true" />
+                      {isAudio(option.modality) ? <AudioIcon /> : <VideoIcon />}
+                      <span>{option.label}</span>
+                    </button>
+                  ))}
+                </div>
+                <p className="xs subtle fmt-hint l-mt6">{typeHint}</p>
+              </>
+            )}
             {isTalk ? (
               <div className="well l-mt20-p14-16-r12">
                 <p className="sm row l-g8-fw600">
@@ -1350,7 +1537,13 @@ export function BookingPanel({
                             type="button"
                             role="radio"
                             key={start}
-                            className={start === slot ? "slot on" : "slot"}
+                            className={[
+                              "slot",
+                              start === slot ? "on" : "",
+                              slotOthers[index] === null ? "" : "rz-bp-dz",
+                            ]
+                              .filter(Boolean)
+                              .join(" ")}
                             aria-checked={start === slot}
                             onClick={() => {
                               setErr(false);
@@ -1359,6 +1552,11 @@ export function BookingPanel({
                             }}
                           >
                             <time dateTime={start}>{slotLabels[index]}</time>
+                            {slotOthers[index] === null ? null : (
+                              <span className="rz-bp-dzo">
+                                {slotOthers[index]}
+                              </span>
+                            )}
                           </button>
                         ))}
                       </div>
@@ -1371,8 +1569,14 @@ export function BookingPanel({
                   </p>
                 )}
                 <p className="xs subtle l-mt14">
-                  {`The time you choose is held while ${name} reviews your request. It’s confirmed only if they accept.`}{" "}
-                  <span className="ph">[Hold period — per policy]</span>
+                  {changing && timeChange !== null ? (
+                    timeChange.holdNote
+                  ) : (
+                    <>
+                      {`The time you choose is held while ${name} reviews your request. It’s confirmed only if they accept.`}{" "}
+                      {holdPeriodText(holdPeriod)}
+                    </>
+                  )}
                 </p>
               </>
             )}

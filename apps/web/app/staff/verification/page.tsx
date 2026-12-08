@@ -88,6 +88,7 @@ import {
   applicationRecordData,
   type ApplicationRecordData,
 } from "./record.tsx";
+import { StrokeIcon } from "../../../src/presentation/stroke-icon.tsx";
 
 export const metadata: Metadata = {
   title: "Verification review",
@@ -171,7 +172,7 @@ export default async function StaffVerificationQueuePage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff", "/staff/verification");
+  await requireSteppedUp("staff", "/staff/verification", null, searchParams);
   const { page, stage, q, record } = await searchParams;
   const view = await resolveStaffQueue(
     STAFF_VERIFICATION_SOURCES,
@@ -297,19 +298,12 @@ export default async function StaffVerificationQueuePage({
                 <input type="hidden" name="stage" value={view.tab} />
               )}
               <label className="field w-search st-search">
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
+                <StrokeIcon
+                  size={15}
                   strokeWidth="2"
-                  strokeLinecap="round"
-                  aria-hidden="true"
-                >
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="M20 20l-3.5-3.5" />
-                </svg>
+                  join={false}
+                  shapes={[{ cx: 11, cy: 11, r: 7 }, { d: "M20 20l-3.5-3.5" }]}
+                />
                 <input
                   name="q"
                   type="search"

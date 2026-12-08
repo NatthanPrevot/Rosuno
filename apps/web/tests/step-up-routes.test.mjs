@@ -197,7 +197,9 @@ test("S2-R1. the account routes are exactly these files: two server pages, two c
         // DEV-001 pass 7: or the security view's code confirmation page,
         // which the application builds by the same checked rule
         // (stepUpPathOf over stepUpTargetOf; step-up.test S2-A4).
-        /^(?:"\/sign-in"|"\/"|\{ACCOUNT_PAGES\[view\.kind\]\.(?:stepUp|security)\}|\{STEP_UP_DESTINATIONS\[view\.kind\]\}|\{view\.destination\}|\{view\.stepUp\})$/,
+        // DEV-001 release 6 staging fixes (D4): or the sign-in page that
+        // continues to this page (a fixed address).
+        /^(?:"\/sign-in"|"\/sign-in\?continuation=%2Faccount%2Fsecurity"|"\/"|\{ACCOUNT_PAGES\[view\.kind\]\.(?:stepUp|security)\}|\{STEP_UP_DESTINATIONS\[view\.kind\]\}|\{view\.destination\}|\{view\.stepUp\})$/,
         `${file}: ${href[1]}`,
       );
     }
@@ -525,7 +527,11 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
     if (file === "app/attorney/schedule/actions.ts") {
       // DEV-001 release 6 (pass 18a) re-pin (security review L2): the scope
       // is opt-in; Talk Now names none, each of the ten preparation actions
-      // names it.
+      // names it. DEV-001 release 6 staging fixes (F6): and the two
+      // preferred time zone actions (twelve). DEV-001 release 6 staging
+      // fixes (P4): and the booking settings and the response hours
+      // confirmation (fourteen). DEV-001 release 6 staging fixes (P4, F12):
+      // and the draft's preview and publication (sixteen).
       assert.ok(
         code.includes("  scope: typeof SINGLE_FACTOR_SCOPE | null = null,\n"),
       );
@@ -536,7 +542,7 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       );
       assert.equal(
         code.match(/ {4}SINGLE_FACTOR_SCOPE,\n {2}\);/g).length,
-        10,
+        16,
         file,
       );
     }
@@ -638,7 +644,9 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
     // classification and resolution; and placing and releasing a Legal Hold.
     const s11 = {
       "app/attorney/complaints/actions.ts": 1,
-      "app/staff/consultations/actions.ts": 3,
+      // DEV-001 release 6 staging fixes (P2): and the timeline's audited
+      // "Other" description (one more).
+      "app/staff/consultations/actions.ts": 4,
       "app/staff/compliance/actions.ts": 2,
       "app/staff/reviews/actions.ts": 1,
       "app/staff/complaints/actions.ts": 3,
@@ -684,7 +692,13 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
       // DEV-001 release 6 (pass 17a): the heartbeat and the listing status
       // moved into the presence's one gated call per tick (two fewer here;
       // presenceTick in app/attorney/requests/actions.ts).
-      "app/attorney/schedule/actions.ts": 11,
+      // DEV-001 release 6 staging fixes (F6): and the preferred time zone,
+      // chosen or the browser's saved once (two more), through the same
+      // guarded helper. DEV-001 release 6 staging fixes (P4): and the
+      // booking settings and the response hours confirmation (two more).
+      // DEV-001 release 6 staging fixes (P4, F12): and the draft's preview
+      // and publication as one set (two more).
+      "app/attorney/schedule/actions.ts": 17,
       // DEV-001 release 4 (pass 14b): the offers' two changes and "Publish
       // changes" (one plan of the same two writes).
       "app/attorney/offers/actions.ts": 3,
@@ -703,13 +717,20 @@ test("S2-R4. every attorney and staff server action asks the gate before its use
           : requests
             ? // DEV-001: and the workspace presence's incoming poll.
               // DEV-001 release 6 (pass 17a): now its one call per tick
-              // (presenceTick), the same count.
-              3
+              // (presenceTick), the same count. DEV-001 release 6 staging
+              // fixes (P3): and the time change decision
+              // (decideTimeChangeAction), through the same guarded helper.
+              4
             : consultations
-              ? 10
+              ? // DEV-001 release 6 staging fixes (P2): and the reference
+                // model's join, presence tick and timing commands (three
+                // more), through the same guarded helper.
+                13
               : notifications
                 ? // DEV-001 pass 8: and marking the shown ones read.
-                  2
+                  // DEV-001 release 6 staging fixes (P4): and the reminder
+                  // email preference.
+                  3
                 : 6;
     const exported = [...code.matchAll(/^export async function (\w+)\(/gm)];
     assert.equal(exported.length, expected, file);
@@ -800,9 +821,12 @@ test("S2-R5. the gate and the account actions read no request input and return o
   // DEV-001 release 6 (pass 17c1) re-pin: and the page's own route pattern,
   // against which a never-enrolled attorney account's single-factor pages
   // are matched (SINGLE_FACTOR_ROUTES).
+  // DEV-001 release 6 staging fixes (L5) re-pin: with the page's own query
+  // values in their checked canonical form (stepUpQueryOf), checked again
+  // with the path by stepUpPathOf // DEV-001
   assert.match(
     gate,
-    /const path = stepUpPathOf\(\n {4}await gateOfThisRender\(kind\),\n {4}kind,\n {4}routePathOf\(route, await routeValues\),\n {4}route,\n {2}\);/,
+    /const path = stepUpPathOf\(\n {4}await gateOfThisRender\(kind\),\n {4}kind,\n {4}returnPathOf\(\n {6}routePathOf\(route, \(await routeValues\) \?\? undefined\),\n {6}stepUpQueryOf\(await query\),\n {4}\),\n {4}route,\n {2}\);/,
   );
   // DEV-001 pass 7: the layout's question redirects nowhere.
   assert.match(
@@ -1250,7 +1274,27 @@ test("S2-R7. the security page shows one fixed state per principal and assurance
   assert.deepEqual(denied.hrefs, []);
   const anonymous = await render(page, sourcesFor(w, null), query());
   assert.ok(anonymous.text.includes("Sign in to continue"));
-  assert.deepEqual(anonymous.hrefs, ["/sign-in"]);
+  // DEV-001 release 6 staging fixes (D4) re-pin: signing in continues to
+  // this page (a fixed address) // DEV-001
+  assert.deepEqual(anonymous.hrefs, [
+    "/sign-in?continuation=%2Faccount%2Fsecurity",
+  ]);
+  // D4: a session ended by a reset (the token still verifies, the provider
+  // says its session no longer exists) is signed out, not unavailable.
+  const ended = await render(
+    page,
+    sourcesFor(w, fresh.authId, {
+      sources: {
+        account: { currentAccount: async () => ({ kind: "signed-out" }) },
+      },
+    }),
+    query(),
+  );
+  assert.ok(ended.text.includes("Sign in to continue"));
+  assert.equal(ended.text.includes("Sign-in security unavailable"), false);
+  assert.deepEqual(ended.hrefs, [
+    "/sign-in?continuation=%2Faccount%2Fsecurity",
+  ]);
   const unavailable = await render(
     page,
     sourcesFor(w, fresh.authId, {

@@ -712,6 +712,17 @@ export type ConfigurationReads = {
   // MVP-001 S11 D2: the Regulatory Modes mapped to one jurisdiction
   // (staff_jurisdiction_regulatory_modes; manage_policy_configuration for it).
   readonly regulatoryModesOf: (jurisdictionId: string) => Promise<RowsResult>;
+  // DEV-001 release 6 staging fixes (H1): the same rows for many
+  // jurisdictions at once, each with its jurisdiction id
+  // (staff_jurisdictions_regulatory_modes), and of many jurisdictions those
+  // the caller holds a capability for (staff_capability_jurisdictions).
+  readonly regulatoryModesOfMany: (
+    jurisdictionIds: readonly string[],
+  ) => Promise<RowsResult>;
+  readonly capabilityJurisdictions: (
+    capability: StaffCapability,
+    jurisdictionIds: readonly string[],
+  ) => Promise<RowsResult>;
 };
 
 // DEV-001 release 4 (pass 15b): which policy versions a filtered read
@@ -2031,6 +2042,49 @@ type RegulatoryModeRecord = {
 
 const DEVELOPMENT_MODE_STATUS = "development_configuration";
 
+// One mode row read strictly (the columns given), or null.
+function regulatoryModeOf(
+  row: unknown,
+  columns: readonly string[],
+): (RegulatoryModeRecord & { readonly jurisdictionId: unknown }) | null {
+  const f = readExact(row, columns);
+  const id = f?.get("regulatory_mode_id");
+  const code = f?.get("code");
+  const name = f?.get("name");
+  if (
+    f === null ||
+    !isUuid(id) ||
+    typeof code !== "string" ||
+    code.length === 0 ||
+    code.length > 64 ||
+    typeof name !== "string" ||
+    name.length === 0 ||
+    name.length > 200
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    id,
+    code,
+    name,
+    development:
+      f.get("status") === DEVELOPMENT_MODE_STATUS &&
+      f.get("approval_status") === DEVELOPMENT_MODE_STATUS,
+    jurisdictionId: f.get("jurisdiction_id"),
+  });
+}
+
+function modeRecord(
+  mode: RegulatoryModeRecord & { readonly jurisdictionId: unknown },
+): RegulatoryModeRecord {
+  return Object.freeze({
+    id: mode.id,
+    code: mode.code,
+    name: mode.name,
+    development: mode.development,
+  });
+}
+
 async function regulatoryModesOf(
   reads: ConfigurationReads,
   jurisdictionId: string,
@@ -2043,34 +2097,131 @@ async function regulatoryModesOf(
   }
   const modes: RegulatoryModeRecord[] = [];
   for (const row of rows) {
-    const f = readExact(row, REGULATORY_MODE_COLUMNS);
-    const id = f?.get("regulatory_mode_id");
-    const code = f?.get("code");
-    const name = f?.get("name");
-    if (
-      f === null ||
-      !isUuid(id) ||
-      typeof code !== "string" ||
-      code.length === 0 ||
-      code.length > 64 ||
-      typeof name !== "string" ||
-      name.length === 0 ||
-      name.length > 200
-    ) {
+    const mode = regulatoryModeOf(row, REGULATORY_MODE_COLUMNS);
+    if (mode === null) {
       return null;
     }
-    modes.push(
-      Object.freeze({
-        id,
-        code,
-        name,
-        development:
-          f.get("status") === DEVELOPMENT_MODE_STATUS &&
-          f.get("approval_status") === DEVELOPMENT_MODE_STATUS,
-      }),
-    );
+    modes.push(modeRecord(mode));
   }
   return Object.freeze(modes);
+}
+
+// DEV-001 release 6 staging fixes (H1): the Regulatory Modes of many
+// jurisdictions in one read (staff_jurisdictions_regulatory_modes: the
+// per-jurisdiction read's rows and gate, for each), by jurisdiction; a
+// jurisdiction the caller does not configure maps to no mode. Null when the
+// read fails, answers a row for a jurisdiction not asked, or may be cut
+// short (its whole-result bound reached).
+const REGULATORY_MODES_BATCH_COLUMNS = Object.freeze([
+  "jurisdiction_id",
+  ...REGULATORY_MODE_COLUMNS,
+]);
+export const REGULATORY_MODES_BATCH_BOUND = 1000;
+
+// DEV-001 release 6 staging fixes (review L3): the batched read answers at
+// most REGULATORY_MODES_BATCH_BOUND rows (and identifiers), so a list that
+// may have been cut is asked again in halves, until every part answers
+// below the bound; one jurisdiction holds at most 100 modes, so this always
+// ends. Null when any part is unreadable.
+async function regulatoryModeRows(
+  reads: ConfigurationReads,
+  jurisdictionIds: readonly string[],
+): Promise<readonly unknown[] | null> {
+  if (jurisdictionIds.length > REGULATORY_MODES_BATCH_BOUND) {
+    const parts: string[][] = [];
+    for (
+      let i = 0;
+      i < jurisdictionIds.length;
+      i += REGULATORY_MODES_BATCH_BOUND
+    ) {
+      parts.push(jurisdictionIds.slice(i, i + REGULATORY_MODES_BATCH_BOUND));
+    }
+    return joinedRows(
+      await Promise.all(parts.map((part) => regulatoryModeRows(reads, part))),
+    );
+  }
+  const rows = rowsOf(
+    await attempt(() => reads.regulatoryModesOfMany(jurisdictionIds)),
+  );
+  if (rows === null || rows.length < REGULATORY_MODES_BATCH_BOUND) {
+    return rows;
+  }
+  if (jurisdictionIds.length === 1) {
+    return null;
+  }
+  const half = Math.ceil(jurisdictionIds.length / 2);
+  return joinedRows(
+    await Promise.all([
+      regulatoryModeRows(reads, jurisdictionIds.slice(0, half)),
+      regulatoryModeRows(reads, jurisdictionIds.slice(half)),
+    ]),
+  );
+}
+
+function joinedRows(
+  parts: readonly (readonly unknown[] | null)[],
+): readonly unknown[] | null {
+  return parts.includes(null)
+    ? null
+    : parts.flatMap((part) => part as readonly unknown[]);
+}
+
+async function regulatoryModesByJurisdiction(
+  reads: ConfigurationReads,
+  jurisdictionIds: readonly string[],
+): Promise<ReadonlyMap<string, readonly RegulatoryModeRecord[]> | null> {
+  const byJurisdiction = new Map<string, RegulatoryModeRecord[]>(
+    jurisdictionIds.map((id) => [id, []]),
+  );
+  if (jurisdictionIds.length === 0) {
+    return byJurisdiction;
+  }
+  const rows = await regulatoryModeRows(reads, jurisdictionIds);
+  if (rows === null) {
+    return null;
+  }
+  for (const row of rows) {
+    const mode = regulatoryModeOf(row, REGULATORY_MODES_BATCH_COLUMNS);
+    const list =
+      mode !== null && typeof mode.jurisdictionId === "string"
+        ? byJurisdiction.get(mode.jurisdictionId)
+        : undefined;
+    if (mode === null || list === undefined || list.length >= 100) {
+      return null;
+    }
+    list.push(modeRecord(mode));
+  }
+  return byJurisdiction;
+}
+
+// DEV-001 release 6 staging fixes (H1): of the given jurisdictions, those
+// the caller holds the capability for (has_staff_capability for each, one
+// read: staff_capability_jurisdictions), or null when unreadable.
+async function jurisdictionsHeld(
+  reads: ConfigurationReads,
+  capability: StaffCapability,
+  jurisdictionIds: readonly string[],
+): Promise<ReadonlySet<string> | null> {
+  if (jurisdictionIds.length === 0) {
+    return new Set();
+  }
+  const rows = rowsOf(
+    await attempt(() =>
+      reads.capabilityJurisdictions(capability, jurisdictionIds),
+    ),
+  );
+  if (rows === null || rows.length > jurisdictionIds.length) {
+    return null;
+  }
+  const held = new Set<string>();
+  for (const row of rows) {
+    const id = readExact(row, ["jurisdiction_id"])?.get("jurisdiction_id");
+    if (!isUuid(id) || !jurisdictionIds.includes(id) || held.has(id)) {
+      return null;
+    }
+    held.add(id);
+  }
+  return held;
 }
 
 // DEV-001 release 6 pass 18f (RECONCILE 17-4): the scope in plain words.
@@ -2079,6 +2230,9 @@ const GLOBAL_SCOPE_LABEL = "All jurisdictions";
 // The form value naming the jurisdiction-free scope. A scope is always
 // chosen explicitly: an empty choice is refused, never read as global.
 export const GLOBAL_SCOPE = "global";
+// DEV-001 release 6 staging fixes (F7): the one policy type the marketplace
+// reads only platform-wide.
+export const PLATFORM_ONLY_POLICY_TYPE = "bookability";
 
 function developmentAllowedIn(environment: EnvironmentBinding): boolean {
   return environment === "development" || environment === "staging";
@@ -2099,14 +2253,27 @@ export type DevelopmentTestTarget = {
 async function developmentTestTargetOf(
   reads: ConfigurationReads,
   jurisdictions: Bounded<JurisdictionRecord>,
+  known?: ReadonlyMap<string, readonly RegulatoryModeRecord[]> | null,
 ): Promise<DevelopmentTestTarget | null> {
   if (!jurisdictions.complete) {
     return null;
   }
+  // DEV-001 release 6 staging fixes (H1): every jurisdiction's modes in one
+  // read (or the read the caller already made), never one per jurisdiction.
+  const modesOf =
+    known === undefined
+      ? await regulatoryModesByJurisdiction(
+          reads,
+          jurisdictions.items.map((j) => j.id),
+        )
+      : known;
+  if (modesOf === null) {
+    return null;
+  }
   const found: DevelopmentTestTarget[] = [];
   for (const j of jurisdictions.items) {
-    const modes = await regulatoryModesOf(reads, j.id);
-    if (modes === null) {
+    const modes = modesOf.get(j.id);
+    if (modes === undefined) {
       return null;
     }
     for (const mode of modes) {
@@ -2277,25 +2444,37 @@ export async function resolvePolicyWorkspace(
     const scopes: Option[] = global
       ? [option(GLOBAL_SCOPE, GLOBAL_SCOPE_LABEL)]
       : [];
+    // DEV-001 release 6 staging fixes (H1): the jurisdictions the caller
+    // configures and every jurisdiction's modes are each one read for the
+    // whole list (they were one call per jurisdiction, in turn).
+    const jurisdictionIds = jurisdictions.items.map((j) => j.id);
+    const [granted, modesOf, environment] = await Promise.all([
+      global
+        ? new Set(jurisdictionIds)
+        : jurisdictionsHeld(
+            reads,
+            "manage_policy_configuration",
+            jurisdictionIds,
+          ),
+      regulatoryModesByJurisdiction(reads, jurisdictionIds),
+      environmentOf(sources, reads),
+    ]);
+    if (granted === null) {
+      return UNAVAILABLE;
+    }
     for (const j of jurisdictions.items) {
-      const granted = global
-        ? true
-        : await holds(reads, "manage_policy_configuration", j.id, false);
-      if (granted === null) {
-        return UNAVAILABLE;
-      }
-      if (granted) {
+      if (granted.has(j.id)) {
         scopes.push(option(j.id, jurisdictionLabel(j)));
       }
     }
-    // MVP-001 S11 D2: an unreadable mode list offers no mode for that
-    // jurisdiction (the creation reads it again and refuses then).
+    // MVP-001 S11 D2: an unreadable mode list offers no mode (the creation
+    // reads it again and refuses then).
     const regulatoryModes: Option[] = [];
     for (const j of jurisdictions.items) {
-      if (!scopes.some((scope) => scope.value === j.id)) {
+      if (!granted.has(j.id)) {
         continue;
       }
-      for (const mode of (await regulatoryModesOf(reads, j.id)) ?? []) {
+      for (const mode of modesOf?.get(j.id) ?? []) {
         regulatoryModes.push(
           option(
             mode.id,
@@ -2304,10 +2483,9 @@ export async function resolvePolicyWorkspace(
         );
       }
     }
-    const environment = await environmentOf(sources, reads);
     const developmentTarget =
       global && developmentAllowedIn(environment)
-        ? await developmentTestTargetOf(reads, jurisdictions)
+        ? await developmentTestTargetOf(reads, jurisdictions, modesOf)
         : null;
     // DEV-001 release 6 pass 18f (RECONCILE 17-6): the versions the creation
     // would still make (its own idempotency check); an unreadable list
@@ -3325,13 +3503,11 @@ function memberRowOf(
 }
 
 // The Users of the given Staff Profiles, each exactly once, or null. DEV-001:
-// with the identities answered for them (read here unless the caller already
-// read them with others).
+// with the identities answered for them.
 async function membersOf(
   reads: ConfigurationReads,
   staff: readonly StaffRecord[],
   me: string,
-  known?: Identities,
 ): Promise<readonly MemberRow[] | null> {
   if (staff.length === 0) {
     return Object.freeze([]);
@@ -3341,9 +3517,20 @@ async function membersOf(
     attempt(() => reads.memberUsers(ids)).then((answer) =>
       listOf(answer, readMemberUser),
     ),
-    known === undefined ? identitiesOf(reads, ids) : Promise.resolve(known),
+    identitiesOf(reads, ids),
   ]);
-  if (users === null || users.length > ids.length) {
+  return membersFrom(staff, users, me, identities);
+}
+
+// DEV-001 release 6 staging fixes (F12): the rows of Staff Profiles from
+// their Users already read (each exactly once), or null.
+function membersFrom(
+  staff: readonly StaffRecord[],
+  users: readonly MemberUserRecord[] | null,
+  me: string,
+  identities: Identities,
+): readonly MemberRow[] | null {
+  if (users === null || users.length > staff.length) {
     return null;
   }
   const byId = new Map(users.map((u) => [u.id, u]));
@@ -3483,10 +3670,26 @@ export async function resolveMemberCapabilities(
     if (!isUuid(memberParam)) {
       return DENIED;
     }
-    const staff = listOf(
-      await attempt(() => reads.staffProfilesOf(memberParam)),
-      readStaff,
-    );
+    // DEV-001 release 6 staging fixes (F12): the member's Staff Profile and
+    // User, grants, the capability definitions and the jurisdictions in one
+    // round of reads (they were five reads one after another, about 3 s on
+    // hosted Staging); every answer is checked exactly as before, the Staff
+    // Profile first, so a member the caller cannot read still looks exactly
+    // like one that does not exist.
+    const [staffAnswer, grants, definitions, jurisdictions, users] =
+      await Promise.all([
+        attempt(() => reads.staffProfilesOf(memberParam)),
+        boundedOf((count) => reads.grantsOf(memberParam, count), readGrant),
+        boundedOf(
+          (count) => reads.capabilityDefinitions(count),
+          readCapabilityDefinition,
+        ),
+        jurisdictionsBounded(reads),
+        attempt(() => reads.memberUsers([memberParam])).then((answer) =>
+          listOf(answer, readMemberUser),
+        ),
+      ]);
+    const staff = listOf(staffAnswer, readStaff);
     if (staff === null || staff.length > 1) {
       return UNAVAILABLE;
     }
@@ -3496,14 +3699,6 @@ export async function resolveMemberCapabilities(
     if (staff[0].userId !== memberParam) {
       return UNAVAILABLE;
     }
-    const [grants, definitions, jurisdictions] = await Promise.all([
-      boundedOf((count) => reads.grantsOf(memberParam, count), readGrant),
-      boundedOf(
-        (count) => reads.capabilityDefinitions(count),
-        readCapabilityDefinition,
-      ),
-      jurisdictionsBounded(reads),
-    ]);
     if (
       grants === null ||
       definitions === null ||
@@ -3517,7 +3712,7 @@ export async function resolveMemberCapabilities(
       memberParam,
       ...grants.items.map((g) => g.grantedBy),
     ]);
-    const members = await membersOf(reads, staff, userId, identities);
+    const members = membersFrom(staff, users, userId, identities);
     if (members === null) {
       return UNAVAILABLE;
     }
@@ -4369,6 +4564,17 @@ export async function createPolicyVersion(
         "must be chosen from the list.",
       );
       scope = scopeField(collected, form);
+      // DEV-001 release 6 staging fixes (F7): the marketplace applies only
+      // the platform-wide "Who can be booked" version (scheduling_policy
+      // ('bookability', null, ...)), so a jurisdiction's own version would
+      // never apply; it is refused before anything is sent.
+      if (typeCode === PLATFORM_ONLY_POLICY_TYPE && typeof scope === "string") {
+        fail(
+          collected,
+          "scope",
+          "Who can be booked applies platform-wide only. Choose the global scope.",
+        );
+      }
     }
     const label = requiredText(
       collected,

@@ -68,7 +68,7 @@ export default async function CatalogPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff", "/staff/catalog");
+  await requireSteppedUp("staff", "/staff/catalog", null, searchParams);
   const { q, status, area } = await searchParams;
   const view = await resolvePracticeAreaLibrary(STAFF_CATALOG_SOURCES);
   if (view.status !== "ready") {

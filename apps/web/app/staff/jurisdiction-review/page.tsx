@@ -76,7 +76,12 @@ export default async function JurisdictionReviewPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff", "/staff/jurisdiction-review");
+  await requireSteppedUp(
+    "staff",
+    "/staff/jurisdiction-review",
+    null,
+    searchParams,
+  );
   const { group, page } = await searchParams;
   const view = await resolveJurisdictionReview(
     STAFF_CONFIGURATION_SOURCES,

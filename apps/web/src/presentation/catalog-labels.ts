@@ -24,6 +24,7 @@ export const POLICY_TYPE_WORDS: Readonly<Record<ManagedPolicyType, string>> =
     eligibility: "Attorney eligibility",
     fee: "Platform fees",
     payment_flow: "Payment architecture",
+    payment: "Payment terms",
     scheduling: "Scheduling",
     bookability: "Who can be booked",
     referral: "Referrals",
@@ -65,6 +66,13 @@ export function policyOutcomeLabel(policy: ManagedPolicy): Label {
       return { label: "Not decided", tone: "neutral" };
     case "policy_conflict":
       return { label: "Conflict", tone: "error" };
+    // Release 6 staging fixes: a mode-bound policy (payment architecture,
+    // engagement, cancellation, refunds) is resolved for the jurisdiction's
+    // one active regulatory mode, as the marketplace does.
+    case "regulatory_mode_unavailable":
+      return { label: "Not decided", tone: "neutral" };
+    case "regulatory_mode_conflict":
+      return { label: "Conflict", tone: "error" };
     default:
       return { label: "Could not be determined", tone: "warning" };
   }
@@ -80,6 +88,10 @@ export function policyOutcomeNote(policy: ManagedPolicy): string {
       return "No approved version applies here yet.";
     case "policy_conflict":
       return "More than one approved version applies; Approvals must resolve it.";
+    case "regulatory_mode_unavailable":
+      return "No regulatory mode is active here, so no version of this policy applies.";
+    case "regulatory_mode_conflict":
+      return "More than one regulatory mode is active here; only one may be, so no version of this policy applies.";
     default:
       return "The applicable version could not be determined in this environment.";
   }

@@ -46,6 +46,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSqlIfIds } from "./booking-matter-fixture.mjs";
 
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
@@ -593,10 +594,30 @@ function licence(profile, jurisdiction) {
   );
 }
 
+// DEV-001 release 6 staging fixes (P4, fixture robustness): the synthetic
+// attorneys' availability zone, a whole-hour offset from UTC chosen when the
+// proof starts so that local midnight, where one day's availability window
+// ends and the next begins, falls about twelve hours from now. A Talk Now
+// Request (now to now plus its length) or a slot starting near now is then
+// inside one window whatever the hour the proof runs (with 'UTC' such
+// fixtures crossed midnight shortly before 24:00 UTC and were refused as
+// outside_availability), and slots on UTC whole and half hours never
+// straddle a window's end. Every assertion is unchanged.
+// (Etc/GMT names invert the sign: Etc/GMT-5 is five hours ahead of UTC.)
+const AVAILABILITY_ZONE = (() => {
+  const offset = 12 - new Date().getUTCHours();
+  return offset === 0
+    ? "UTC"
+    : offset > 0
+      ? `Etc/GMT-${offset}`
+      : `Etc/GMT+${-offset}`;
+})();
+
 // One synthetic attorney: an approved profile, a licence with fresh
-// evidence in each jurisdiction, all-day availability (UTC) unless asked
-// otherwise, an optional Instant intent, practice-area memberships, and the
-// given offers ({ modality, duration, price, currency, withdrawn }).
+// evidence in each jurisdiction, all-day availability (AVAILABILITY_ZONE)
+// unless asked otherwise, an optional Instant intent, practice-area
+// memberships, and the given offers ({ modality, duration, price, currency,
+// withdrawn }).
 function attorney({
   name,
   jurisdictions,
@@ -623,7 +644,7 @@ function attorney({
     for (let weekday = 1; weekday <= 7; weekday += 1) {
       sql(
         `insert into public.availability_rules (attorney_id, rule_kind, timezone_name, weekday, local_start_time, local_end_time, effective_from, active)
-         values ('${profile}', 'recurring', 'UTC', ${weekday}, '00:00', '24:00', current_date - 7, true);`,
+         values ('${profile}', 'recurring', ${lit(AVAILABILITY_ZONE)}, ${weekday}, '00:00', '24:00', current_date - 7, true);`,
       );
     }
   }
@@ -855,10 +876,25 @@ function offerOptions(jurisdiction, role = "anon", options = {}) {
   );
 }
 
+// DEV-001 release 6 staging fixes (D-B): the legal matter is in a practice
+// area the attorney is approved for there (booking-matter-fixture.mjs).
+// It answers nothing, so each statement below is built after it.
+const matched = (client, lawyer, extra) => {
+  sql(
+    bookingMatterSqlIfIds(
+      client.intake,
+      lawyer.profile,
+      extra.jurisdiction ?? world.A,
+    ),
+  );
+};
+
 const FILTERED = (client, lawyer, r, extra = {}) =>
+  matched(client, lawyer, extra) ??
   `select outcome || '|' || coalesce(referral_id::text, '') from public.referral_create_filtered(${lit(client.intake)}, ${lit(lawyer.profile)}, ${lit(extra.jurisdiction ?? world.A)}, ${lit(extra.area ?? null)}, ${lit(extra.path ?? "scheduled")}, ${lit(extra.availability ?? "any")}, ${extra.page ?? 1}, ${REFINEMENTS(r)});`;
 
 const UNFILTERED = (client, lawyer, extra = {}) =>
+  matched(client, lawyer, extra) ??
   `select outcome || '|' || coalesce(referral_id::text, '') from public.referral_create(${lit(client.intake)}, ${lit(lawyer.profile)}, ${lit(extra.jurisdiction ?? world.A)}, ${lit(extra.area ?? null)}, ${lit(extra.path ?? "scheduled")}, ${lit(extra.availability ?? "any")}, ${extra.page ?? 1});`;
 
 function select(client, statement) {

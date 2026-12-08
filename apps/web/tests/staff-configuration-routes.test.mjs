@@ -619,8 +619,10 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
     assert.match(code, /robots: \{ index: false, follow: false \},/, file);
     assert.ok(code.indexOf("await connection();") > 0, file);
     assert.ok(
-      code.indexOf('await requireSteppedUp("staff", "/staff/finance/fees");') >
-        code.indexOf("await connection();"),
+      // DEV-001 release 6 staging fixes (L5) re-pin: with its query values.
+      code.indexOf(
+        'await requireSteppedUp("staff", "/staff/finance/fees", null, searchParams);',
+      ) > code.indexOf("await connection();"),
       file,
     );
     assert.doesNotMatch(code, FORBIDDEN_IN_PAGES, file);
@@ -630,7 +632,9 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
       file,
     );
     assert.match(code, CATALOG_IMPORT, file);
-    assert.equal(code.match(/\bsearchParams\b/g)?.length, 3, file);
+    // DEV-001 release 6 staging fixes (L5) re-pin: and once more where the
+    // page hands its query values to the step-up gate // DEV-001
+    assert.equal(code.match(/\bsearchParams\b/g)?.length, 4, file);
     const flat = code.replace(/\s+/g, " ");
     assert.ok(flat.includes("const { jurisdiction } = await searchParams;"));
     assert.ok(
@@ -690,7 +694,9 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
   {
     const file = "app/staff/catalog/page.tsx";
     const code = codeOf(read(file));
-    assert.equal(code.match(/\bsearchParams\b/g)?.length, 3, file);
+    // DEV-001 release 6 staging fixes (L5) re-pin: and once more where the
+    // page hands its query values to the step-up gate // DEV-001
+    assert.equal(code.match(/\bsearchParams\b/g)?.length, 4, file);
     assert.ok(
       code.includes(
         "readonly searchParams: Promise<{\n    readonly q?: Query;\n    readonly status?: Query;\n    readonly area?: Query;\n  }>;",
@@ -721,7 +727,9 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
   {
     const file = "app/staff/jurisdictions/page.tsx";
     const code = codeOf(read(file));
-    assert.equal(code.match(/\bsearchParams\b/g)?.length, 3, file);
+    // DEV-001 release 6 staging fixes (L5) re-pin: and once more where the
+    // page hands its query values to the step-up gate // DEV-001
+    assert.equal(code.match(/\bsearchParams\b/g)?.length, 4, file);
     assert.ok(
       code.includes(
         "readonly searchParams: Promise<{\n    readonly q?: Query;\n    readonly status?: Query;\n    readonly readiness?: Query;\n    readonly add?: Query;\n  }>;",
@@ -768,7 +776,9 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
   {
     const file = "app/staff/policies/page.tsx";
     const code = codeOf(read(file));
-    assert.equal(code.match(/\bsearchParams\b/g)?.length, 3, file);
+    // DEV-001 release 6 staging fixes (L5) re-pin: and once more where the
+    // page hands its query values to the step-up gate // DEV-001
+    assert.equal(code.match(/\bsearchParams\b/g)?.length, 4, file);
     assert.ok(
       code.includes(
         "readonly searchParams: Promise<{\n    readonly page?: Query;\n    readonly type?: Query;\n    readonly scope?: Query;\n    readonly status?: Query;\n  }>;",
@@ -811,7 +821,9 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
   }
   for (const [file, resolver] of Object.entries(LIST_PAGES)) {
     const code = codeOf(read(file));
-    assert.equal(code.match(/\bsearchParams\b/g)?.length, 3, file);
+    // DEV-001 release 6 staging fixes (L5) re-pin: and once more where the
+    // page hands its query values to the step-up gate // DEV-001
+    assert.equal(code.match(/\bsearchParams\b/g)?.length, 4, file);
     assert.ok(
       code.includes(
         "readonly searchParams: Promise<{ readonly page?: string | string[] }>;",
@@ -832,7 +844,9 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
   // page, in exactly these three places, and hands both unread to its use
   // case, which checks them.
   const jobs = codeOf(read("app/staff/jobs/page.tsx"));
-  assert.equal(jobs.match(/\bsearchParams\b/g)?.length, 3);
+  // DEV-001 release 6 staging fixes (L5) re-pin: and once more where the
+  // page hands its query values to the step-up gate // DEV-001
+  assert.equal(jobs.match(/\bsearchParams\b/g)?.length, 4);
   assert.ok(
     jobs.includes(
       "readonly searchParams: Promise<{\n    readonly state?: string | string[];\n    readonly page?: string | string[];\n  }>;",
@@ -848,7 +862,9 @@ test("SR-1. the staff configuration routes are exactly these files: server pages
   // page, in exactly these three places, and hands both unread to its use
   // case, which checks them; it shows no client identity or intake content.
   const review = codeOf(read("app/staff/jurisdiction-review/page.tsx"));
-  assert.equal(review.match(/\bsearchParams\b/g)?.length, 3);
+  // DEV-001 release 6 staging fixes (L5) re-pin: and once more where the
+  // page hands its query values to the step-up gate // DEV-001
+  assert.equal(review.match(/\bsearchParams\b/g)?.length, 4);
   assert.ok(
     review.includes(
       "readonly searchParams: Promise<{\n    readonly group?: string | string[];\n    readonly page?: string | string[];\n  }>;",
@@ -2457,6 +2473,21 @@ function administration(w, who, records) {
           calls.push([section, offset]);
           return records === null ? null : { kind: "rows", rows: records };
         },
+        // DEV-001 release 6 staging fixes: the database's search of a
+        // profile stage's whole list (a literal, case-insensitive contains).
+        profileStageMatching: async (section, search, offset) => {
+          calls.push([section, search, offset]);
+          return records === null
+            ? null
+            : {
+                kind: "rows",
+                rows: records.filter((row) =>
+                  row.display_name
+                    .toLocaleLowerCase()
+                    .includes(search.toLocaleLowerCase()),
+                ),
+              };
+        },
         policyChanges: async () => ({ kind: "rows", rows: [] }),
         jurisdictionNames: async () => ({ kind: "rows", rows: [] }),
       }),
@@ -2512,8 +2543,10 @@ test("SR-14. DEV-001: the Attorneys list shows the attorney records only to hold
   assert.equal(first.html.match(/<form\b/g).length, 1);
   assert.ok(first.html.includes('role="search" aria-label="Search attorneys"'));
   assert.doesNotMatch(first.html, /method="post"|name="\$ACTION/i);
-  // The search narrows the rows of the page shown (the same one read), and
-  // names how many match; a search matching nothing says so.
+  // DEV-001 release 6 staging fixes re-pin (the owner's decision of
+  // 2026-12-07): the search is the database's, over the stage's whole list
+  // (the trimmed text is sent, never filtered in the page), the pages carry
+  // it, and a search matching nothing says so.
   const searched = administration(w, admin, [
     profileRow(w, 70, "under_review"),
     profileRow(w, 74, "under_review"),
@@ -2525,11 +2558,25 @@ test("SR-14. DEV-001: the Attorneys list shows the attorney records only to hold
       searchParams: Promise.resolve({ q: "  attorney 74 " }),
     },
   );
-  assert.deepEqual(searched.calls, [["under_review", 0]]);
+  assert.deepEqual(searched.calls, [["under_review", "attorney 74", 0]]);
   assert.ok(narrowed.text.includes("Synthetic Attorney 74"));
   assert.equal(narrowed.text.includes("Synthetic Attorney 70"), false);
-  assert.ok(narrowed.text.includes("1 of the 2 profiles on this page match."));
+  assert.ok(
+    narrowed.text.includes(
+      "Profiles at this stage whose name contains “attorney 74”, across every page.",
+    ),
+  );
   assert.ok(narrowed.hrefs.includes("/staff/attorneys?section=under_review"));
+  const paged = administration(w, admin, [profileRow(w, 74, "under_review")]);
+  const second = await render("app/staff/attorneys/page.tsx", paged.sources, {
+    searchParams: Promise.resolve({ q: "74", page: "2" }),
+  });
+  assert.deepEqual(paged.calls, [["under_review", "74", 25]]);
+  assert.ok(
+    second.hrefs.includes(
+      "/staff/attorneys?section=under_review&amp;q=74&amp;page=1",
+    ),
+  );
   const nothing = await render(
     "app/staff/attorneys/page.tsx",
     searched.sources,
@@ -2542,7 +2589,7 @@ test("SR-14. DEV-001: the Attorneys list shows the attorney records only to hold
   const none = await render("app/staff/attorneys/page.tsx", searched.sources, {
     searchParams: Promise.resolve({ q: "nobody" }),
   });
-  assert.ok(none.text.includes("No profile on this page matches the search."));
+  assert.ok(none.text.includes("No profile at this stage matches the search."));
   // A profile stage is read as asked; any other section shows the first
   // stage (the page lists attorney profiles only).
   const removed = administration(w, admin, [profileRow(w, 71, "removed")]);
@@ -2609,16 +2656,18 @@ test("SR-14. DEV-001: the Attorneys list shows the attorney records only to hold
   ]);
   // The page asks only the compliance workspace use case, with the trusted
   // administration sources, and reads only its query values. DEV-001
-  // release 6 (pass 18d) re-pin: three, the search q being trimmed, bounded
-  // and read only as text (any other shape searches nothing) before the one
-  // use case is asked.
+  // release 6 (pass 18d) re-pin: three. DEV-001 release 6 staging fixes
+  // re-pin: the search q goes to the use case, which trims and bounds it and
+  // reads it only as text (any other shape searches nothing).
   const code = codeOf(read("app/staff/attorneys/page.tsx"));
   assert.ok(
     code.includes(
-      '  const { section, page, q } = await searchParams;\n  const search =\n    typeof q === "string" ? q.trim().slice(0, 80).toLocaleLowerCase() : "";\n  const workspace = await resolveComplianceWorkspace(\n    ADMINISTRATION_SOURCES,\n',
+      "  const { section, page, q } = await searchParams;\n  const workspace = await resolveComplianceWorkspace(\n    ADMINISTRATION_SOURCES,\n    STAGES.some((stage) => stage === section) ? section : undefined,\n    page,\n    q,\n  );",
     ),
   );
-  assert.equal(code.match(/\bsearchParams\b/g).length, 3);
+  // DEV-001 release 6 staging fixes (L5) re-pin: and once more where the
+  // page hands its query values to the step-up gate // DEV-001
+  assert.equal(code.match(/\bsearchParams\b/g).length, 4);
   assert.equal(code.match(/await /g).length, 4);
   assert.doesNotMatch(code, /\bparams\b|STAFF_CONFIGURATION_SOURCES/);
 });
@@ -2739,7 +2788,9 @@ test("SR-16. a new version's editor starts with nothing chosen: no amount, no li
     for (const [select] of html.matchAll(/<select\b[\s\S]*?<\/select>/g)) {
       const chosen = select.match(/<option[^>]*selected=""[^>]*>([^<]*)</);
       if (chosen !== null && !select.includes('aria-label="Unit"')) {
-        assert.match(chosen[1], /^Choose/, `${type}: ${chosen[1]}`);
+        // DEV-001 release 6 staging fixes (P4): an optional choice (the start
+        // grid) starts unchosen as "Not set".
+        assert.match(chosen[1], /^(Choose|Not set$)/, `${type}: ${chosen[1]}`);
       }
     }
     assert.equal(

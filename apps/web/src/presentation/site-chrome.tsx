@@ -87,6 +87,28 @@ export const SITE_FOOTER = Object.freeze([
   },
 ] as const);
 
+// DEV-001 release 6 staging fixes (L4): the footer follows the signed-in
+// state as the header does. Signed in, the account-confirmation and sign-in
+// links give way: account confirmation is not shown, and "Sign in" becomes
+// the workspace the header offers (a staff member's "Admin").
+export function siteFooterLinkFor(
+  link: { readonly href: string; readonly label: string },
+  session: SiteSession,
+): { readonly href: string; readonly label: string } | null {
+  if (session === "anonymous") {
+    return link;
+  }
+  if (link.href === "/auth/confirm") {
+    return null;
+  }
+  if (link.href === "/sign-in") {
+    return session === "staff"
+      ? { href: "/staff", label: "Admin" }
+      : { href: "/workspace", label: "Your workspace" };
+  }
+  return link;
+}
+
 function BrandMark() {
   return <span className="mark" aria-hidden="true" />;
 }
@@ -197,7 +219,11 @@ export function SiteHeader({
   );
 }
 
-export function SiteFooter() {
+export function SiteFooter({
+  session = "anonymous",
+}: {
+  readonly session?: SiteSession;
+} = {}) {
   return (
     <footer className="l-bt1-solid-line-p56-0-36-bgpage" data-rz="site.footer">
       <div className="wrap">
@@ -221,15 +247,20 @@ export function SiteFooter() {
               aria-label={column.heading}
             >
               <span className="sm l-fw600">{column.heading}</span>
-              {column.links.map((link) => (
-                <AppLink
-                  className="sm link l-fw400-cmuted"
-                  key={`${column.heading}-${link.href}`}
-                  href={link.href}
-                >
-                  {link.label}
-                </AppLink>
-              ))}
+              {column.links.flatMap((entry) => {
+                const link = siteFooterLinkFor(entry, session);
+                return link === null
+                  ? []
+                  : [
+                      <AppLink
+                        className="sm link l-fw400-cmuted"
+                        key={`${column.heading}-${link.href}`}
+                        href={link.href}
+                      >
+                        {link.label}
+                      </AppLink>,
+                    ];
+              })}
             </nav>
           ))}
         </div>
@@ -285,7 +316,7 @@ export function PublicShell({
           bell={bell}
         />
         {children}
-        <SiteFooter />
+        <SiteFooter session={session} />
       </SiteFrame>
     </WorkspaceShellProvider>
   );
@@ -305,7 +336,7 @@ export function SitePage({ session, signOut, children }: SitePageProps) {
         <SiteFrame>
           <SiteHeader session={session} signOut={signOut} />
           {children}
-          <SiteFooter />
+          <SiteFooter session={session} />
         </SiteFrame>
       }
     >

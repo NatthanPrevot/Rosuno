@@ -1226,6 +1226,13 @@
   gap: 6px;
   padding-bottom: 1px;
 }
+/* DEV-001 release 6 staging fixes (L8): the client list's creation time
+   shows in full (it wraps instead of being cut with an ellipsis). */
+.W.st .st-clients .st-cell[data-k="Created"] .st-cv {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
 /* The list shows the scope and the effective period in full. */
 .W.st .st-pol-list .st-cell .st-cv {
   white-space: normal;

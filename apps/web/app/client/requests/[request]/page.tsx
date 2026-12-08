@@ -63,6 +63,9 @@ import { clientConsultationPathFor } from "../../../../src/application/consultat
 import {
   resolveConsultationRequest,
   resolveRequestDecision,
+  resolveRequestResponsePreview,
+  resolveCounterpartZone,
+  resolveNotSentReason,
 } from "../../../../src/application/consultation-request.ts";
 import {
   getShellView,
@@ -75,6 +78,7 @@ import {
 } from "../../../../src/presentation/countdown.tsx";
 import { LiveRefresh } from "../../../../src/presentation/live-refresh.tsx";
 import { firstNameOf } from "../../../../src/presentation/consultation-labels.ts";
+import { DualZoneTime } from "../../../../src/presentation/dual-zone.tsx";
 import { DeadlinePanel } from "../../../../src/presentation/deadline-panel.tsx";
 import { NavigateWhenReady } from "../../../../src/presentation/navigate-when-ready.tsx";
 import { CLIENT_CONSULTATION_SOURCES } from "../../../../src/infrastructure/consultations/consultation-adapter.ts";
@@ -107,9 +111,14 @@ import {
   durationText,
   EXPIRED_NOTE,
   modalityText,
+  NOT_SENT_LABEL,
+  NOT_SENT_PAID_NOTE,
+  NOT_SENT_TIME_GONE_NOTE,
+  NOT_SENT_UNPAID_NOTE,
   moneyText,
   REQUEST_PATH_LABELS,
   REQUEST_STATE_LABELS,
+  responseWindowText,
   SELECT_AGAIN_LABEL,
   SERVER_TIME_DECIDES_NOTE,
   utcText,
@@ -126,6 +135,23 @@ import {
 import { SitePage } from "../../../../src/presentation/site-chrome.tsx";
 import { signOut } from "../../../sign-in/actions.ts";
 import { AuthorizePaymentForm, WithdrawRequestForm } from "./forms.tsx";
+import {
+  pendingChange,
+  resolveTimeChangeView,
+} from "../../../../src/application/time-changes.ts";
+import { CLIENT_TIME_CHANGE_SOURCES } from "../../../../src/infrastructure/consultations/time-change-adapter.ts";
+import {
+  PENDING_TITLE,
+  pendingSub,
+  PILL_CONFIRMED,
+  REQUESTED_CHANGE_TERM,
+  TAG_TIME_CHANGE_REQUESTED,
+  TIMELINE_CANCELLED,
+  TIMELINE_MOVED,
+  TIMELINE_WAS,
+  VIEW_CONSULTATION,
+  waitingFor,
+} from "../../../../src/presentation/time-change-labels.ts";
 
 export const metadata: Metadata = {
   title: "Your request",
@@ -273,10 +299,15 @@ export default async function RequestPage({
   }
   const decision =
     decisionView.status === "ready" ? decisionView.decision : null;
+  // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 6): a Request
+  // that never reached the attorney is "not sent".
+  const notSent = decision?.endedReason === "not_sent";
   const state =
     decision?.endedReason === "could_not_proceed"
       ? COULD_NOT_PROCEED_LABEL
-      : REQUEST_STATE_LABELS[view.displayState];
+      : notSent
+        ? NOT_SENT_LABEL
+        : REQUEST_STATE_LABELS[view.displayState];
   const amounts = record.amounts;
   const paymentView = await resolveRequestPayment(
     CLIENT_PAYMENT_SOURCES,
@@ -362,6 +393,70 @@ export default async function RequestPage({
       (decision === null ||
         decision.decidedAt === null ||
         Date.parse(latest.createdAt) < Date.parse(decision.decidedAt)));
+  // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC items 5 and 6): the
+  // stored deadline is the payment's until the payment is checked (the
+  // attorney's window starts then), and a Request not sent without an
+  // authorization never left that phase.
+  const authorized = latest !== null && latest.authorizedAt !== null;
+  // DEV-001 release 6 staging fixes (P4; batch-1 gap b): while a scheduled
+  // Request waits for its payment, the response window the attorney will
+  // have and the latest it can end (under Model S, the model's latest
+  // deadline; otherwise the held time's start less the pre-slot interval).
+  const responsePreview =
+    payNow && record.path === "scheduled"
+      ? await resolveRequestResponsePreview(REQUEST_SOURCES, record.id)
+      : null;
+  const respondNoLaterThan =
+    responsePreview === null
+      ? null
+      : (responsePreview.modelSLatest ??
+        (responsePreview.preSlotSeconds !== null &&
+        record.slotStart !== null &&
+        Number.isFinite(Date.parse(record.slotStart))
+          ? new Date(
+              Date.parse(record.slotStart) -
+                responsePreview.preSlotSeconds * 1000,
+            ).toISOString()
+          : null));
+  // DEV-001 release 6 staging fixes (P4, 4.6): the attorney's zone for the
+  // dual-zone time (null: the viewer's time alone).
+  const attorneyZone =
+    record.slotStart === null
+      ? null
+      : await resolveCounterpartZone(REQUEST_SOURCES, { requestId: record.id });
+  // DEV-001 release 6 staging fixes (P3, REQ:282, 364): an accepted
+  // Request's Consultation's time change (the status card while one is
+  // pending, the requested change, and a move on the timeline).
+  const changeRead =
+    accepted && decision.consultationId !== null && record.path === "scheduled"
+      ? await resolveTimeChangeView(
+          CLIENT_TIME_CHANGE_SOURCES,
+          decision.consultationId,
+        )
+      : null;
+  const change =
+    changeRead !== null && changeRead.status === "ready"
+      ? changeRead.view
+      : null;
+  const changeWaiting =
+    change !== null &&
+    pendingChange(change, change.serverNow) &&
+    change.to_start !== null;
+  // DEV-001 release 6 staging fixes (P4 completion, 4.5): a paid Request not
+  // sent because its time is no longer available says so (SPEC:263).
+  const notSentReason =
+    notSent && authorized
+      ? await resolveNotSentReason(REQUEST_SOURCES, record.id)
+      : null;
+  const notSentNote = !authorized
+    ? NOT_SENT_UNPAID_NOTE
+    : notSentReason === "not_offered" || notSentReason === "no_length_fits"
+      ? NOT_SENT_TIME_GONE_NOTE
+      : NOT_SENT_PAID_NOTE;
+  const paymentPhase =
+    (paymentFirst &&
+      (view.displayState === "created" || view.displayState === "slot_held")) ||
+    (notSent && !authorized);
   const aside = (
     <aside className="panel l-p22-24" aria-labelledby="request-attorney">
       <p className="lbl-sm">Request</p>
@@ -379,14 +474,23 @@ export default async function RequestPage({
         </Row>
         {record.slotStart === null || record.slotEnd === null ? null : (
           <Row label="Time">
-            <LocalTime at={record.slotStart} style="datetime" />
+            <DualZoneTime
+              at={record.slotStart}
+              otherZone={attorneyZone}
+              otherName={first ?? "the attorney"}
+              style="datetime"
+            />
           </Row>
         )}
         <Row label="Requested">
           <LocalTime at={record.createdAt} style="day-time" />
         </Row>
-        {record.responseDeadline === null ? null : (
-          <Row label="Response deadline">
+        {/* Final retest: a withdrawn Request has no deadline to meet. */}
+        {record.responseDeadline === null ||
+        decision?.endedReason === "withdrawn" ? null : (
+          <Row
+            label={paymentPhase ? "Complete payment by" : "Response deadline"}
+          >
             <LocalTime at={record.responseDeadline} style="day-time" />
           </Row>
         )}
@@ -463,14 +567,22 @@ export default async function RequestPage({
             {record.path === "instant" ? (
               <LocalTime at={respondBy} style="time" />
             ) : (
-              <LocalTime at={respondBy} style="day-time" />
+              <>
+                <LocalTime at={respondBy} style="day-time" />
+                {/* DEV-001 release 6 staging fixes (P4, 4.5). */}
+                {" (your time)."}
+              </>
             )}
           </>
         ) : (
           "Your request"
         )}
       </h1>
-      {view.displayState === "expired" ? <Text>{EXPIRED_NOTE}</Text> : null}
+      {notSent ? (
+        <Text>{notSentNote}</Text>
+      ) : view.displayState === "expired" ? (
+        <Text>{EXPIRED_NOTE}</Text>
+      ) : null}
       {payNow && record.responseDeadline !== null ? (
         <DeadlinePanel
           id="pay-now"
@@ -490,8 +602,31 @@ export default async function RequestPage({
               </>
             ) : (
               <>
-                {`${first ?? "The attorney"} sees your request only after your payment is checked. They must respond by `}
-                <LocalTime at={record.responseDeadline} style="day-time" />.
+                {/* DEV-001 release 6 staging fixes (CORRECTIONS-SPEC
+                    item 5): two phases; the attorney's window starts when
+                    the payment is checked, so its end is not known yet. */}
+                {`${first ?? "The attorney"} sees your request only after your payment is checked. Complete payment by `}
+                <LocalTime at={record.responseDeadline} style="day-time" />
+                {responsePreview === null ? (
+                  "; then they have their response time, ending before your consultation time. You’ll see the exact deadline once your payment is checked."
+                ) : (
+                  // DEV-001 release 6 staging fixes (P4; batch-1 gap b).
+                  <>
+                    {`; then they have up to ${responseWindowText(responsePreview.responseWindowSeconds)} to respond`}
+                    {respondNoLaterThan === null ? (
+                      ", ending before your consultation time."
+                    ) : (
+                      <>
+                        {", ending no later than "}
+                        <LocalTime at={respondNoLaterThan} style="day-time" />
+                        {" (your time)."}
+                      </>
+                    )}
+                    {
+                      " You’ll see the exact deadline once your payment is checked."
+                    }
+                  </>
+                )}
               </>
             )
           }
@@ -536,7 +671,11 @@ export default async function RequestPage({
                 serverNow={serverNow}
               />
               {
-                " left). It\u2019s confirmed only if they accept. This page updates on its own."
+                // DEV-001 release 6 staging fixes (P4, 4.5; the reference
+                // MAIN:4258): what happens if they decline or do not
+                // respond, the bank clause only when a payment was
+                // authorized before their decision.
+                ` left). It\u2019s confirmed only if they accept. If ${first ?? "the attorney"} declines or doesn\u2019t respond by then, the request closes, nothing is booked and the held time is released${authorized ? ", and we ask your bank to release the payment hold" : ""}. This page updates on its own.`
               }
             </p>
           )}
@@ -564,13 +703,43 @@ export default async function RequestPage({
                   <LocalTime at={decision.bookingStart} style="datetime" />
                 </Row>
               )}
+              {changeWaiting && change !== null && change.to_start !== null ? (
+                <>
+                  <div
+                    className="stack l-g8 rz-time-change"
+                    aria-labelledby="request-time-change"
+                  >
+                    <div className="row l-g8">
+                      <ClientPill tone="success">{PILL_CONFIRMED}</ClientPill>
+                      <ClientPill tone="warning">
+                        {TAG_TIME_CHANGE_REQUESTED}
+                      </ClientPill>
+                    </div>
+                    <p className="sm b" id="request-time-change">
+                      {PENDING_TITLE}
+                    </p>
+                    <p className="xs subtle">{pendingSub(first)}</p>
+                  </div>
+                  <Row label={REQUESTED_CHANGE_TERM}>
+                    <DualZoneTime
+                      at={change.to_start}
+                      otherZone={attorneyZone}
+                      otherName={first ?? "the attorney"}
+                      style="datetime"
+                    />
+                    {` · ${waitingFor(first)}`}
+                  </Row>
+                </>
+              ) : null}
               {decision.consultationId === null ? null : (
                 <div className="row l-g10-mt24-fwrwrap">
                   <AppLink
                     className="btn btn-ink"
                     href={clientConsultationPathFor(decision.consultationId)}
                   >
-                    Go to your consultation
+                    {changeWaiting
+                      ? VIEW_CONSULTATION
+                      : "Go to your consultation"}
                   </AppLink>
                 </div>
               )}
@@ -664,7 +833,15 @@ export default async function RequestPage({
         )}
       </div>
       {view.withdrawable ? (
-        <WithdrawRequestForm requestId={record.id} attorneyFirstName={first} />
+        <WithdrawRequestForm
+          requestId={record.id}
+          attorneyFirstName={first}
+          consultationHref={
+            decision !== null && decision.consultationId !== null
+              ? clientConsultationPathFor(decision.consultationId)
+              : "/client/consultations"
+          }
+        />
       ) : null}
       <Timeline
         items={[
@@ -678,10 +855,16 @@ export default async function RequestPage({
                   title: "Payment authorization recorded",
                   at: latest?.authorizedAt ?? null,
                 },
-                {
-                  title: "Request sent to the attorney",
-                  at: latest?.authorizedAt ?? null,
-                },
+                // DEV-001 release 6 staging fixes (F16, CORRECTIONS-SPEC
+                // item 6): a Request not sent never reached the attorney.
+                ...(notSent
+                  ? []
+                  : [
+                      {
+                        title: "Request sent to the attorney",
+                        at: latest?.authorizedAt ?? null,
+                      },
+                    ]),
               ]
             : [
                 { title: "Request sent", at: record.createdAt },
@@ -694,17 +877,71 @@ export default async function RequestPage({
                       },
                     ]),
               ]),
-          {
-            title:
-              decision?.endedReason === "declined"
-                ? "The attorney declined"
-                : accepted
-                  ? "The attorney accepted"
-                  : "The attorney responds",
-            at: decision?.decidedAt ?? null,
-          },
+          // DEV-001 release 6 staging fixes (F16): a Request that ended
+          // without a decision says how it ended, never "Not yet"; one that
+          // never reached the attorney (an unpaid lapse, or ended not sent
+          // at the payment check) says it was not sent, never that the
+          // attorney didn't respond.
+          notSent
+            ? {
+                title: "Your request wasn’t sent",
+                at: null,
+                note: authorized ? "Not sent" : "Payment not completed",
+              }
+            : decision?.endedReason === "expired"
+              ? {
+                  title: "The attorney didn’t respond in time",
+                  at: null,
+                  note: "The request expired",
+                }
+              : decision?.endedReason === "withdrawn"
+                ? {
+                    title: "You withdrew the request",
+                    at: null,
+                    note: "Withdrawn",
+                  }
+                : decision?.endedReason === "could_not_proceed"
+                  ? {
+                      title: "The request couldn’t go ahead",
+                      at: null,
+                      note: "Ended",
+                    }
+                  : {
+                      title:
+                        decision?.endedReason === "declined"
+                          ? "The attorney declined"
+                          : accepted
+                            ? "The attorney accepted"
+                            : "The attorney responds",
+                      at: decision?.decidedAt ?? null,
+                    },
           ...(accepted && decision.bookingStart !== null
             ? [{ title: "Consultation time", at: decision.bookingStart }]
+            : []),
+          // DEV-001 release 6 staging fixes (P3, MAIN:2990, 4309): an
+          // accepted move, with the time it was moved from.
+          ...(change !== null &&
+          change.moved_at !== null &&
+          change.moved_from_start !== null
+            ? [
+                {
+                  title: TIMELINE_MOVED,
+                  at: change.moved_at,
+                  detail: (
+                    <>
+                      {`${TIMELINE_WAS} `}
+                      <LocalTime
+                        at={change.moved_from_start}
+                        style="day-time"
+                      />
+                    </>
+                  ),
+                },
+              ]
+            : []),
+          // DEV-001 release 6 staging fixes (P3, CLI:697).
+          ...(accepted && decision.consultationState === "cancelled"
+            ? [{ title: TIMELINE_CANCELLED, at: null, done: true, note: "" }]
             : []),
         ]}
       />

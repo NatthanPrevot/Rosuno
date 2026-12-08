@@ -74,7 +74,12 @@ export default async function StaffPracticeAreaQueuePage({
   }>;
 }) {
   await connection();
-  await requireSteppedUp("staff", "/staff/verification/practice-areas");
+  await requireSteppedUp(
+    "staff",
+    "/staff/verification/practice-areas",
+    null,
+    searchParams,
+  );
   const { tab: rawTab, page: rawPage } = await searchParams;
   const tab = staffTabOf(rawTab);
   const page = staffPageOf(rawPage);

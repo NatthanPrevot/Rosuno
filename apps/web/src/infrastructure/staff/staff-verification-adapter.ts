@@ -199,6 +199,22 @@ export function createStaffReads(
             ? Object.freeze({ kind: "answer", granted: data })
             : UNREADABLE_SCOPE;
         },
+        // DEV-001 release 6 staging fixes (H1): the same exact-scope
+        // predicate for many jurisdictions in one read (the verification
+        // capability through staff_capability_jurisdictions).
+        verificationScopeJurisdictions: async (
+          jurisdictionIds: readonly string[],
+        ) => {
+          const ids = idList(jurisdictionIds);
+          return ids === null
+            ? NO_ROWS_FOR_BAD_IDS
+            : rowsResultOf(
+                await client.rpc("staff_capability_jurisdictions", {
+                  p_capability: "manage_attorney_verification",
+                  p_jurisdiction_ids: ids,
+                }),
+              );
+        },
         // MVP-001 D-4: the queue is read one page at a time. Each page is
         // filtered in the database and ordered by a unique key, so pages
         // never overlap or skip a row, and a page is never cut afterwards.

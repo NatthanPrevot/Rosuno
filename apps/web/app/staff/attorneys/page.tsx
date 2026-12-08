@@ -16,9 +16,12 @@
 // stage shows the first stage.
 //
 // DEV-001 release 6 (pass 18d; the owner's direction: searchable directory
-// tables with filters): the profile stages stay the filter tabs, and a search
-// by name narrows the rows of the page shown. One more query value, q, only
-// filters (trimmed and bounded on the server).
+// tables with filters): the profile stages stay the filter tabs, with a
+// search by name (one more query value, q, trimmed and bounded on the
+// server). DEV-001 release 6 staging fixes (the owner's decision of
+// 2026-12-07): the database searches the stage's whole list
+// (staff_profile_stage_search, the same gates and page size), and the pages
+// of the matches carry the search.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -67,14 +70,13 @@ export default async function AttorneysPage({
 }) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("staff", "/staff/attorneys");
+  await requireSteppedUp("staff", "/staff/attorneys", null, searchParams);
   const { section, page, q } = await searchParams;
-  const search =
-    typeof q === "string" ? q.trim().slice(0, 80).toLocaleLowerCase() : "";
   const workspace = await resolveComplianceWorkspace(
     ADMINISTRATION_SOURCES,
     STAGES.some((stage) => stage === section) ? section : undefined,
     page,
+    q,
   );
   if (workspace.status !== "ready") {
     return refusalPage(workspace, "/staff/attorneys", "Attorneys");
@@ -91,15 +93,15 @@ export default async function AttorneysPage({
       "Attorneys",
     );
   }
-  const allRecords = workspace.records ?? [];
-  const records = allRecords.filter(
-    (record) =>
-      search === "" ||
-      (record.displayName ?? "").toLocaleLowerCase().includes(search),
-  );
-  const filtered = search !== "";
+  const records = workspace.records ?? [];
+  const search = workspace.search;
+  const filtered = search !== null;
   const pager = workspace.pager ?? { page: 1, hasNext: false };
-  const base = `/staff/attorneys?section=${workspace.section}`;
+  const stageBase = `/staff/attorneys?section=${workspace.section}`;
+  const base =
+    search === null
+      ? stageBase
+      : `${stageBase}&${new URLSearchParams({ q: search }).toString()}`;
   return (
     <StaffFrame
       title="Attorneys"
@@ -118,7 +120,7 @@ export default async function AttorneysPage({
           href: `/staff/attorneys?section=${stage}`,
           label: COMPLIANCE_SECTION_LABELS[stage],
         }))}
-        current={base}
+        current={stageBase}
       />
       <p className="st-emd">{COMPLIANCE_SECTION_NOTES[workspace.section]}</p>
       <AppForm
@@ -134,7 +136,7 @@ export default async function AttorneysPage({
             className="inp"
             type="search"
             name="q"
-            defaultValue={typeof q === "string" ? q : ""}
+            defaultValue={search ?? ""}
             maxLength={80}
             placeholder="Attorney name"
           />
@@ -144,7 +146,7 @@ export default async function AttorneysPage({
             Show
           </button>
           {filtered ? (
-            <AppLink className="btn btn-quiet btn-sm" href={base}>
+            <AppLink className="btn btn-quiet btn-sm" href={stageBase}>
               Clear search
             </AppLink>
           ) : null}
@@ -152,7 +154,7 @@ export default async function AttorneysPage({
       </AppForm>
       {filtered ? (
         <p className="st-emd">
-          {`${records.length} of the ${allRecords.length} profiles on this page match.`}
+          {`Profiles at this stage whose name contains “${search}”, across every page.`}
         </p>
       ) : null}
       <ListBox
@@ -164,7 +166,7 @@ export default async function AttorneysPage({
             title={
               pager.page === 1
                 ? filtered
-                  ? "No profile on this page matches the search."
+                  ? "No profile at this stage matches the search."
                   : "There is nothing in this section."
                 : "There is nothing on this page."
             }

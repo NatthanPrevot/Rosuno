@@ -45,7 +45,10 @@ import { isUuid } from "../../../src/application/professional-records.ts";
 import { DISCOVERY_SOURCES } from "../../../src/infrastructure/discovery/discovery-adapter.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 import { CLIENT_PAYMENT_SOURCES } from "../../../src/infrastructure/payments/payment-adapter.ts";
-import { REQUEST_SOURCES } from "../../../src/infrastructure/requests/consultation-request-adapter.ts";
+import {
+  BOOKING_REQUEST_SOURCES,
+  REQUEST_SOURCES,
+} from "../../../src/infrastructure/requests/consultation-request-adapter.ts";
 
 // DEV-001 release 6 (pass 18b; the owner's directive: the booking is one
 // cohesive flow, never a detour through the Legal matters area): the legal
@@ -67,7 +70,18 @@ export async function bookingMatterAction(
       outcome: state.status,
     });
   }
-  if (state.status !== "idle" && state.status !== "malformed") {
+  // DEV-001 release 6 staging fixes (F5): a recorded selection opens its
+  // Review from the form (the state's destination). Revalidating here made
+  // the action answer with this page drawn again, where the new legal matter
+  // now stood in the list of open matters: the form was drawn anew without
+  // the state, so the client was asked "Which legal matter is this for?"
+  // about the matter they had just answered. The Review and the account
+  // pages are dynamic and read afresh when opened.
+  if (
+    state.status !== "idle" &&
+    state.status !== "malformed" &&
+    state.status !== "created"
+  ) {
     revalidatePath("/client");
     revalidatePath("/client/intakes");
   }
@@ -87,7 +101,13 @@ export async function createRequestAction(
   _previous: CreateRequestActionState,
   formData: FormData,
 ): Promise<CreateRequestActionState> {
-  const state = await createConsultationRequest(REQUEST_SOURCES, formData);
+  // DEV-001 release 6 staging fixes (M3): the new Request's own jobs (its
+  // notifications) run right after the response, not before the payment
+  // step; the payment step runs only its checkout job inline.
+  const state = await createConsultationRequest(
+    BOOKING_REQUEST_SOURCES,
+    formData,
+  );
   if (state.status === "unavailable" || state.status === "outcome-unknown") {
     await logRequestEvent("warn", "consultation_request.action_not_completed", {
       operation: "createRequest",
@@ -95,7 +115,6 @@ export async function createRequestAction(
     });
   }
   if (state.status === "created") {
-    revalidatePath("/client");
     // DEV-001 pass 3 (N-C1): one click. The new Request's payment step
     // starts at once through the same use case as the authorization form
     // (only the new Request's id; the server decides everything again) and
@@ -117,6 +136,40 @@ export async function createRequestAction(
     if (next.status === "redirect") {
       redirect(next.url);
     }
+    // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 9): payments
+    // could not open at Send (the provider or the payment configuration is
+    // unavailable): the new Request, which never reached the attorney, is
+    // withdrawn through the client's own withdrawal and the client is told
+    // to try again shortly. When the withdrawal is not confirmed the
+    // Request's own page opens as before.
+    if (
+      next.status === "payments-unavailable" ||
+      next.status === "configuration-unavailable"
+    ) {
+      const withdrawal = new FormData();
+      withdrawal.set("request", state.requestId);
+      const withdrawn = await withdrawConsultationRequest(
+        REQUEST_SOURCES,
+        withdrawal,
+      );
+      // DEV-001 release 6 staging fixes (final retest): no revalidation
+      // here. Revalidating made the action answer with the Review drawn
+      // again, which now found the (withdrawn) Request on this selection and
+      // showed "Already requested" in place of this answer. The account and
+      // Request pages are dynamic and read afresh when opened.
+      if (withdrawn.status === "withdrawn" || withdrawn.status === "expired") {
+        return Object.freeze({ status: "payments-unavailable" });
+      }
+      await logRequestEvent(
+        "warn",
+        "consultation_request.action_not_completed",
+        {
+          operation: "withdrawUnpayableRequest",
+          outcome: withdrawn.status,
+        },
+      );
+    }
+    revalidatePath("/client");
     return Object.freeze({
       ...state,
       destination: requestPathFor(state.requestId),

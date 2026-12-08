@@ -28,9 +28,21 @@ export type OffItem = {
   readonly endsAt: string;
 };
 
+// A commitment (DEV-001 release 6 staging fixes, P4: also a live or accepted
+// Talk Now Consultation).
 export type BusyItem = {
   readonly key: string;
-  readonly kind: "booking" | "hold";
+  // DEV-001 release 6 staging fixes (P3): and a time change's held new time.
+  readonly kind: "booking" | "hold" | "consultation" | "time_change";
+  readonly from: number;
+  readonly until: number;
+};
+
+// DEV-001 release 6 staging fixes (P4): the protected time before and after a
+// commitment (preparation and recovery), shown, never counted as booked.
+export type BandItem = {
+  readonly key: string;
+  readonly kind: "preparation" | "recovery";
   readonly from: number;
   readonly until: number;
 };
@@ -47,6 +59,7 @@ export type DayPlan = {
   readonly open: readonly Span[];
   readonly offItems: readonly OffItem[];
   readonly busy: readonly BusyItem[];
+  readonly bands: readonly BandItem[];
   // The day is wholly time off, or time off takes away some of its hours.
   readonly allOff: boolean;
   readonly partOff: boolean;
@@ -148,6 +161,7 @@ export function dayPlanOf(
   const off: Span[] = [];
   const offItems: OffItem[] = [];
   const busy: BusyItem[] = [];
+  const bands: BandItem[] = [];
   for (const entry of entries) {
     const span = spanWithin(date, zone, entry.startsAt, entry.endsAt);
     if (span === null) {
@@ -167,6 +181,17 @@ export function dayPlanOf(
             removable: entry.state === "removable",
             startsAt: entry.startsAt,
             endsAt: entry.endsAt,
+          }),
+        );
+        break;
+      case "preparation":
+      case "recovery":
+        bands.push(
+          Object.freeze({
+            key: `${entry.kind}-${entry.id}-${entry.startsAt}`,
+            kind: entry.kind,
+            from: span[0],
+            until: span[1],
           }),
         );
         break;
@@ -197,6 +222,7 @@ export function dayPlanOf(
     open,
     offItems: Object.freeze(offItems.sort((a, b) => a.from - b.from)),
     busy: Object.freeze(busy.sort((a, b) => a.from - b.from)),
+    bands: Object.freeze(bands.sort((a, b) => a.from - b.from)),
     allOff,
     partOff:
       !allOff &&

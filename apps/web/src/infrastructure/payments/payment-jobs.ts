@@ -14,13 +14,46 @@ import {
   PAYMENT_JOB_TYPES,
 } from "../../application/payments.ts";
 import { createPaymentRecorder } from "../identity/registration-provisioning.ts";
-import { createStripeProvider } from "./stripe-provider.ts";
+import { logRequestEvent } from "../observability/request-log.ts";
+import {
+  createStripeProvider,
+  PAYMENT_METHOD_FAMILIES_SETTING,
+  readStripeApiConfiguration,
+} from "./stripe-provider.ts";
 
 export { PAYMENT_JOB_TYPES };
 
+// DEV-001 release 6 staging fixes (review L1): with malformed payment method
+// families the provider refuses only new Checkout Sessions (capture,
+// release, refund and reconciliation keep working); each refused one is
+// logged with the setting's name, never its value, and the job retries
+// (escalated once its attempts are used up).
+async function paymentProvider() {
+  const provider = createStripeProvider();
+  if (
+    provider === null ||
+    readStripeApiConfiguration()?.paymentMethodTypes !== null
+  ) {
+    return provider;
+  }
+  return Object.freeze({
+    ...provider,
+    createCheckout: async (
+      ...call: Parameters<typeof provider.createCheckout>
+    ) => {
+      await logRequestEvent("error", "payments.checkout_refused", {
+        operation: PAYMENT_METHOD_FAMILIES_SETTING,
+        outcome: "payment_method_families_invalid",
+        failureKind: "configuration",
+      });
+      return provider.createCheckout(...call);
+    },
+  });
+}
+
 export const PAYMENT_JOB_HANDLERS = createPaymentJobHandlers(
   Object.freeze({
-    provider: async () => createStripeProvider(),
+    provider: paymentProvider,
     recorder: () => createPaymentRecorder(),
     clock: () => Date.now(),
   }),

@@ -26,7 +26,9 @@ import {
   displayStateOf,
   resolveAttorneyConsultations,
 } from "../../../src/application/consultations.ts";
+import { resolveTimingViews } from "../../../src/application/consultation-timing.ts";
 import { ATTORNEY_CONSULTATION_SOURCES } from "../../../src/infrastructure/consultations/consultation-adapter.ts";
+import { ATTORNEY_TIMING_SOURCES } from "../../../src/infrastructure/consultations/consultation-timing-adapter.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
 import {
   AttorneyGate,
@@ -50,13 +52,25 @@ import {
   Cluster,
   Text,
 } from "../../../src/presentation/design-system.tsx";
+import { timingStatusOf } from "../../../src/presentation/consultation-timing-labels.ts";
 import { JoinAction } from "../../../src/presentation/join-window.tsx";
 import { LocalDayGroups } from "../../../src/presentation/local-day-groups.tsx";
 import {
   LocalTime,
   LocalZoneLabel,
 } from "../../../src/presentation/local-time.tsx";
+import { RichText } from "../../../src/presentation/rich-text.tsx";
 import { requireSteppedUp } from "../../account/gate.ts";
+import {
+  pendingChange,
+  resolveTimeChangeViews,
+} from "../../../src/application/time-changes.ts";
+import { ATTORNEY_TIME_CHANGE_SOURCES } from "../../../src/infrastructure/consultations/time-change-adapter.ts";
+import {
+  FILTER_RESCHEDULED,
+  TAG_MOVED,
+  TAG_TIME_CHANGE_REQUESTED,
+} from "../../../src/presentation/time-change-labels.ts";
 
 export const metadata: Metadata = {
   title: "Consultations",
@@ -85,10 +99,23 @@ const BACK = (
   </Cluster>
 );
 
-export default async function AttorneyConsultationsPage() {
+export default async function AttorneyConsultationsPage({
+  searchParams,
+}: {
+  // DEV-001 release 6 staging fixes (P3, ATT:1503): only the "Rescheduled"
+  // filter.
+  readonly searchParams: Promise<{ readonly show?: string | string[] }>;
+}) {
   // Access belongs to each request on the server; never prerender or cache it.
   await connection();
-  await requireSteppedUp("attorney", "/attorney/consultations");
+  await requireSteppedUp(
+    "attorney",
+    "/attorney/consultations",
+    null,
+    searchParams,
+  );
+  const { show } = await searchParams;
+  const rescheduledOnly = show === "rescheduled";
   const view = await resolveAttorneyConsultations(
     ATTORNEY_CONSULTATION_SOURCES,
   );
@@ -134,6 +161,35 @@ export default async function AttorneyConsultationsPage() {
       </GateFrame>
     );
   }
+  // DEV-001 release 6 staging fixes (P2): one batched timing read; a
+  // reference-model row also carries its one deadline's short line.
+  const timings = await resolveTimingViews(
+    ATTORNEY_TIMING_SOURCES,
+    view.entries.map((entry) => entry.id),
+  );
+  // DEV-001 release 6 staging fixes (P3, ATT:1503, 1857): one batched
+  // time-change read for the scheduled rows: the tags "Time change
+  // requested" and "Moved", and the "Rescheduled" filter (moved, or a change
+  // pending).
+  const changes = await resolveTimeChangeViews(
+    ATTORNEY_TIME_CHANGE_SOURCES,
+    view.entries
+      .filter((entry) => entry.path === "scheduled")
+      .map((entry) => entry.id),
+  );
+  const tagOf = (id: string): string | null => {
+    const change = changes.get(id);
+    if (change === undefined) {
+      return null;
+    }
+    if (pendingChange(change, change.serverNow)) {
+      return TAG_TIME_CHANGE_REQUESTED;
+    }
+    return change.moved_from_start === null ? null : TAG_MOVED;
+  };
+  const entries = rescheduledOnly
+    ? view.entries.filter((entry) => tagOf(entry.id) !== null)
+    : view.entries;
   return (
     <AttorneyWorkspace
       section="consultations"
@@ -152,15 +208,44 @@ export default async function AttorneyConsultationsPage() {
         {`${LIST_INTRO} `}
         <LocalZoneLabel />.
       </p>
-      {view.entries.length === 0 ? (
+      <nav className="row l-g8" aria-label="Show">
+        <AppLink
+          className={
+            rescheduledOnly ? "btn btn-line btn-sm" : "btn btn-ink btn-sm"
+          }
+          href="/attorney/consultations"
+          aria-current={rescheduledOnly ? undefined : "page"}
+        >
+          All
+        </AppLink>
+        <AppLink
+          className={
+            rescheduledOnly ? "btn btn-ink btn-sm" : "btn btn-line btn-sm"
+          }
+          href="/attorney/consultations?show=rescheduled"
+          aria-current={rescheduledOnly ? "page" : undefined}
+        >
+          {FILTER_RESCHEDULED}
+        </AppLink>
+      </nav>
+      {entries.length === 0 ? (
         <div className="w-box w-empty">
           <p className="sm b">{NO_CONSULTATIONS}</p>
         </div>
       ) : (
         <LocalDayGroups
           undatedLabel="Now"
-          rows={view.entries.map((entry) => {
+          rows={entries.map((entry) => {
+            const tag = tagOf(entry.id);
             const state = ATTORNEY_STATE_LABELS[displayStateOf(entry)];
+            const timing = timings.get(entry.id);
+            const status =
+              timing === undefined
+                ? null
+                : timingStatusOf(timing, timing.server_now, {
+                    attorney: null,
+                    client: null,
+                  });
             return {
               key: entry.id,
               at: entry.bookingStart,
@@ -195,8 +280,18 @@ export default async function AttorneyConsultationsPage() {
                       <span className="xs muted ell">
                         {PATH_LABELS[entry.path]}
                       </span>
+                      {status === null || status.line.length === 0 ? null : (
+                        <span className="xs ell">
+                          <RichText text={status.line} />
+                        </span>
+                      )}
+                      {tag === null ? null : (
+                        <span className="xs w-rst hold">{tag}</span>
+                      )}
                     </span>
-                    <Pill tone={state.tone}>{state.label}</Pill>
+                    <Pill tone={status?.pill == null ? state.tone : "warning"}>
+                      {status?.pill ?? state.label}
+                    </Pill>
                     <RowChevron />
                   </AppLink>
                   {/* DEV-001 pass 10 (PASS3 N-C5): Join once the server

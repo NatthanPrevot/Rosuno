@@ -34,6 +34,7 @@ import {
   StaffHeader,
   TIMES_IN_UTC,
 } from "../../src/presentation/staff-workspace.tsx";
+import { StrokeIcon } from "../../src/presentation/stroke-icon.tsx";
 
 export function StaffFrame({
   title,
@@ -80,19 +81,11 @@ export function BackLink({
   return (
     <p className="st-backrow">
       <AppLink className="st-link st-back" href={href}>
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
+        <StrokeIcon
+          size={14}
           strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="m15 6-6 6 6 6" />
-        </svg>
+          shapes={[{ d: "m15 6-6 6 6 6" }]}
+        />
         {children}
       </AppLink>
     </p>

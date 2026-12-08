@@ -69,6 +69,7 @@ const INTAKE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const T0 = "2026-11-20T10:00:00+00:00";
 const T1 = "2026-11-20T10:30:00+00:00";
 const NOW = "2026-11-18T10:00:00+00:00";
+const OFFERED = "2026-11-18T10:03:00+00:00";
 
 const rows = (list) => ({ kind: "rows", rows: list });
 const UNREADABLE = Object.freeze({ kind: "unreadable" });
@@ -89,6 +90,9 @@ function queueRow(overrides = {}) {
     decide_by: "2026-11-18T10:15:00+00:00",
     expired_due: false,
     created_at: NOW,
+    // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 7): the instant
+    // the Request reached the attorney (its payment confirmation).
+    offered_at: OFFERED,
     ...overrides,
   };
 }
@@ -264,6 +268,10 @@ test("S8-APP-1. the queue shows exactly the database's own Requests awaiting the
     rows([queueRow({ request_path: "instant" })]),
     rows([queueRow({ expired_due: "no" })]),
     rows([queueRow({ decide_by: "soon" })]),
+    // DEV-001 release 6 staging fixes: the offer instant is required and
+    // never before the creation.
+    rows([queueRow({ offered_at: null })]),
+    rows([queueRow({ offered_at: "2026-11-18T09:59:59+00:00" })]),
     rows([queueRow(), queueRow()]),
     rows(
       Array.from({ length: MAX_QUEUE + 1 }, (_, i) =>
@@ -313,6 +321,7 @@ test("S8-APP-1b. the presence's incoming read answers the admitted stage; before
       slotStart: null,
       decideBy: "2026-11-18T10:15:00+00:00",
       createdAt: NOW,
+      offeredAt: OFFERED,
     },
   ]);
   for (const entry of view.entries) {
@@ -874,10 +883,14 @@ test("S8-APP-6. wording: every decision outcome has its own fixed message; nothi
 });
 
 test("S8-APP-7. the attorney request routes are exactly the gated queue, the gated request page, its forms and its gated actions; the pages read nothing of their own from the request beyond the request id segment, never the client's message or Intake, and reach the database only through the attorney request use cases and production sources, without a privileged client; the workspace links to the queue", () => {
+  // DEV-001 release 6 staging fixes (P3) re-pin: and exactly the time
+  // change decision form (a client module posting only through the gated
+  // decideTimeChangeAction).
   assert.deepEqual(filesIn("app/attorney/requests/"), [
     "app/attorney/requests/[request]/forms.tsx",
     "app/attorney/requests/[request]/page.tsx",
     "app/attorney/requests/actions.ts",
+    "app/attorney/requests/forms.tsx",
     "app/attorney/requests/page.tsx",
   ]);
   const queue = codeOf(read("app/attorney/requests/page.tsx"));
@@ -925,10 +938,15 @@ test("S8-APP-7. the attorney request routes are exactly the gated queue, the gat
     'revalidatePath("/attorney/consultations");',
     'revalidatePath("/attorney/schedule/week");',
     "revalidatePath(`/attorney/requests/${request}`);",
+    // DEV-001 release 6 staging fixes (P3) re-pin: the time change decision
+    // through the same gate and the time-change use case, and the decided
+    // change's Consultation page (named only by its checked id).
+    'return gated(() =>\n    runTimeChangeCommand(ATTORNEY_TIME_CHANGE_SOURCES, "decide", formData).then(',
+    "revalidatePath(`/attorney/consultations/${consultation}`);",
   ]) {
     assert.ok(codeOf(actions).includes(call), call);
   }
-  assert.equal(codeOf(actions).match(/revalidatePath\(/g).length, 5);
+  assert.equal(codeOf(actions).match(/revalidatePath\(/g).length, 6);
   const forms = read("app/attorney/requests/[request]/forms.tsx");
   assert.match(forms, /^"use client";\n/);
   // DEV-001: the decision panel's two forms, then the Overview's inline
@@ -965,10 +983,16 @@ test("S8-APP-7. the attorney request routes are exactly the gated queue, the gat
   )) {
     assert.match(specifier, /^\.\/[a-z-]+\.ts$/, specifier);
   }
-  assert.equal(
-    codeOf(read("app/attorney/page.tsx")).match(/href="\/attorney\/requests"/g)
-      .length,
-    1,
+  // DEV-001 release 6 staging fixes (F8): the workspace entry sends an
+  // admitted attorney on to the dashboard; the workspace navigation links
+  // the queue.
+  assert.match(
+    codeOf(read("app/attorney/page.tsx")),
+    /redirect\("\/attorney\/dashboard"\);/,
+  );
+  assert.match(
+    read("src/presentation/workspace-labels.ts"),
+    /\{ href: "\/attorney\/requests", label: "Requests" \}/,
   );
 });
 

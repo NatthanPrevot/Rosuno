@@ -59,6 +59,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSqlIfIds } from "./booking-matter-fixture.mjs";
 
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
@@ -799,9 +800,29 @@ const S5_FEE = Object.freeze({
 
 let licenceNumber = 0;
 
+// DEV-001 release 6 staging fixes (P4, fixture robustness): the synthetic
+// attorneys' availability zone, a whole-hour offset from UTC chosen when the
+// proof starts so that local midnight, where one day's availability window
+// ends and the next begins, falls about twelve hours from now. A Talk Now
+// Request (now to now plus its length) or a slot starting near now is then
+// inside one window whatever the hour the proof runs (with 'UTC' such
+// fixtures crossed midnight shortly before 24:00 UTC and were refused as
+// outside_availability), and slots on UTC whole and half hours never
+// straddle a window's end. Every assertion is unchanged.
+// (Etc/GMT names invert the sign: Etc/GMT-5 is five hours ahead of UTC.)
+const AVAILABILITY_ZONE = (() => {
+  const offset = 12 - new Date().getUTCHours();
+  return offset === 0
+    ? "UTC"
+    : offset > 0
+      ? `Etc/GMT-${offset}`
+      : `Etc/GMT+${-offset}`;
+})();
+
 // One synthetic attorney: User, Attorney Profile, optional licence with
 // verification evidence in each given jurisdiction, optional practice-area
-// authorisations, and optional all-day availability (UTC, every weekday).
+// authorisations, and optional all-day availability (AVAILABILITY_ZONE,
+// every weekday).
 function attorney({
   name,
   headline = null,
@@ -842,7 +863,7 @@ function attorney({
     for (let weekday = 1; weekday <= 7; weekday += 1) {
       sql(
         `insert into public.availability_rules (attorney_id, rule_kind, timezone_name, weekday, local_start_time, local_end_time, effective_from, active)
-         values ('${profile}', 'recurring', 'UTC', ${weekday}, '00:00', '24:00', current_date - 7, true);`,
+         values ('${profile}', 'recurring', ${lit(AVAILABILITY_ZONE)}, ${weekday}, '00:00', '24:00', current_date - 7, true);`,
       );
     }
   }
@@ -898,6 +919,15 @@ const CREATE = ({
   `select outcome || '|' || coalesce(referral_id::text, '') from public.referral_create(${lit(intake)}, ${lit(lawyer)}, ${lit(jurisdiction)}, ${lit(area)}, ${lit(requestPath)}, ${lit(availability)}, ${page === null ? "null" : page});`;
 
 function create(client, options) {
+  // DEV-001 release 6 staging fixes (D-B): a legal matter in a practice area
+  // the attorney is approved for there (booking-matter-fixture.mjs).
+  sql(
+    bookingMatterSqlIfIds(
+      options.intake,
+      options.attorney,
+      options.jurisdiction,
+    ),
+  );
   const line = asClient(client, CREATE(options));
   const [outcome, referral] = line.split("|");
   return { outcome, referral: referral || null, line };
@@ -1156,8 +1186,10 @@ const PUBLIC_FUNCTIONS = Object.freeze({
     "TABLE(filter_kind text, id uuid, code text, name text)",
   "public_attorney_directory(uuid, uuid, text, integer)":
     "TABLE(display_position integer, attorney_id uuid, display_name text, headline text, years_experience smallint, practice_areas text[], available_now boolean, has_scheduled_availability boolean, more_after boolean)",
+  // DEV-001 release 6 staging fixes (20261223010000; owner direction
+  // 2026-12-07) re-pin: and the attorney's scheduling zone name, last.
   "public_attorney_profile(uuid, uuid)":
-    "TABLE(attorney_id uuid, display_name text, headline text, bio text, years_experience smallint, jurisdictions jsonb, practice_areas text[], available_now boolean, upcoming_windows jsonb)",
+    "TABLE(attorney_id uuid, display_name text, headline text, bio text, years_experience smallint, jurisdictions jsonb, practice_areas text[], available_now boolean, upcoming_windows jsonb, scheduling_timezone_name text)",
 });
 
 // Client functions: authenticated only, security definer.
@@ -1342,6 +1374,10 @@ async function inventoryChecks() {
         // (20261203030000; inventoried by the DEV-001 practice-area proof).
         "public_attorney_practice_areas(uuid, uuid)",
         "public_attorney_reviews(uuid)",
+        // DEV-001 release 6 staging fixes (P4) re-pin: and exactly the public
+        // Talk Now lengths read of the later registered Talk Now fit migration
+        // (20261221040000).
+        "public_attorney_talk_now_lengths(uuid,uuid)",
         "public_site_appearance()",
         "public_site_appearance_asset(text)",
         // DEV-001 pass 6 re-pin: and exactly the three public reads of the
@@ -1350,6 +1386,10 @@ async function inventoryChecks() {
         "public_attorney_directory_filtered(uuid, uuid, text, integer, text, integer, bigint)",
         "public_directory_card_details(uuid, uuid[])",
         "public_discovery_offer_options(uuid)",
+        // DEV-001 release 6 staging fixes (P4) re-pin: and exactly the public
+        // hold period read of the later registered Talk Now fit migration
+        // (20261221040000).
+        "public_jurisdiction_hold_period(uuid)",
         // DEV-001 pass 7 re-pin: and exactly the public read of the later
         // registered practice-area presentations migration (20261205020000;
         // inventoried by the DEV-001 practice-area presentations proof).
@@ -1750,8 +1790,17 @@ async function discoveryChecks() {
         "practice_areas",
         "available_now",
         "upcoming_windows",
+        // DEV-001 release 6 staging fixes (20261223010000; owner direction
+        // 2026-12-07) re-pin: the IANA name of the attorney's scheduling
+        // zone (attorney_effective_zone), no other location field.
+        "scheduling_timezone_name",
       ]);
       assert.equal(adam.attorney_id, world.adam.profile);
+      assert.equal(
+        adam.scheduling_timezone_name,
+        sql(`select public.attorney_effective_zone('${world.adam.profile}');`),
+      );
+      assert.equal(typeof adam.scheduling_timezone_name, "string");
       assert.equal(adam.bio, "Synthetic biography text.");
       assert.deepEqual(adam.jurisdictions, [
         { id: world.J.A, code: "SYN_S5_A", name: "Synthetic SYN_S5_A" },
@@ -2081,7 +2130,15 @@ async function referralChecks() {
         context: "practice_area",
         context_id: world.PA.one,
         eligible: "eligible",
-        factors: ["eligibility", "instant_intent", "presence", "consultation"],
+        // DEV-001 release 6 staging fixes (20261220110000, CORRECTIONS-SPEC
+        // item 21): and the talk_now factor (not engaged in another Talk Now).
+        factors: [
+          "eligibility",
+          "instant_intent",
+          "presence",
+          "consultation",
+          "talk_now",
+        ],
       });
       const presented = jsonOf(
         `select json_agg(json_build_object('attorney', attorney_id, 'actor', narrowing_actor, 'client', client_filter_context) order by display_position)::text from public.referral_presentations where referral_id = '${made.referral}';`,
@@ -2622,6 +2679,10 @@ async function concurrencyChecks() {
         );
         return s;
       };
+      // DEV-001 release 6 staging fixes (D-B): a legal matter in a practice
+      // area both attorneys are approved for there.
+      sql(bookingMatterSqlIfIds(client.intake, world.adam.profile, world.J.A));
+      sql(bookingMatterSqlIfIds(client.intake, world.mia.profile, world.J.A));
       const first = await open("first");
       const second = await open("second");
       const one = await first.ok(

@@ -81,6 +81,7 @@ import {
   assertRegisteredLifecycle,
   assertTailThenRegistered,
 } from "./migration-lifecycle.mjs";
+import { bookingMatterSql } from "./booking-matter-fixture.mjs";
 
 // DEV-001 release 6 (DEC-20261201-MFA-ACTIVATION, migration
 // 20261213010000): every synthetic account here has enrolled a second
@@ -849,6 +850,25 @@ const AT_ACCEPTANCE = "at_attorney_acceptance";
 
 let licenceNumber = 0;
 
+// DEV-001 release 6 staging fixes (P4, fixture robustness): the synthetic
+// attorneys' availability zone, a whole-hour offset from UTC chosen when the
+// proof starts so that local midnight, where one day's availability window
+// ends and the next begins, falls about twelve hours from now. A Talk Now
+// Request (now to now plus its length) or a slot starting near now is then
+// inside one window whatever the hour the proof runs (with 'UTC' such
+// fixtures crossed midnight shortly before 24:00 UTC and were refused as
+// outside_availability), and slots on UTC whole and half hours never
+// straddle a window's end. Every assertion is unchanged.
+// (Etc/GMT names invert the sign: Etc/GMT-5 is five hours ahead of UTC.)
+const AVAILABILITY_ZONE = (() => {
+  const offset = 12 - new Date().getUTCHours();
+  return offset === 0
+    ? "UTC"
+    : offset > 0
+      ? `Etc/GMT-${offset}`
+      : `Etc/GMT+${-offset}`;
+})();
+
 function attorney({ name, jurisdictions = [] }) {
   const account = newAccount();
   const profile = uid();
@@ -869,7 +889,7 @@ function attorney({ name, jurisdictions = [] }) {
   for (let weekday = 1; weekday <= 7; weekday += 1) {
     sql(
       `insert into public.availability_rules (attorney_id, rule_kind, timezone_name, weekday, local_start_time, local_end_time, effective_from, active)
-       values ('${profile}', 'recurring', 'UTC', ${weekday}, '00:00', '24:00', current_date - 7, true);`,
+       values ('${profile}', 'recurring', ${lit(AVAILABILITY_ZONE)}, ${weekday}, '00:00', '24:00', current_date - 7, true);`,
     );
   }
   const session = uid();
@@ -906,6 +926,7 @@ function ownerReferral({ client, lawyer, jurisdiction, requestPath }) {
   sql(
     `begin;
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${referral}', '${client.intake}', '${lawyer.profile}', '${jurisdiction}', ${ordinal}, 'client_selected');
+     ${bookingMatterSql(client.intake, lawyer.profile, jurisdiction)}
      insert into public.eligibility_evaluations (id, attorney_id, jurisdiction_id, context_type, context_id, evaluated_at, policy_references, result, factor_results, evidence_references, as_of) values ('${evaluation}', '${lawyer.profile}', '${jurisdiction}', 'jurisdiction', null, now(), '[]'::jsonb, 'eligible', '[]'::jsonb, '{}'::jsonb, now());
      insert into public.referral_eligible_pool_entries (referral_id, attorney_id, eligibility_evaluation_id, eligible_as_of) values ('${referral}', '${lawyer.profile}', '${evaluation}', now());
      insert into public.referral_presentations (referral_id, attorney_id, display_position, client_filter_context, narrowing_actor, shown_at) values ('${referral}', '${lawyer.profile}', 1, null, 'platform', now());
@@ -1546,8 +1567,13 @@ const attorneyAccess = (s, options = {}) =>
   jsonAs(s.lawyer, ACCESS_SQL(s.consultation), options);
 const start = (s, options = {}) =>
   jsonAs(s.lawyer, START_SQL(s.consultation), options);
-const end = (s, options = {}) =>
-  jsonAs(s.lawyer, END_SQL(s.consultation), options);
+// DEV-001 release 6 staging fixes (20261220130000, CORRECTIONS-SPEC item
+// 14): the attorney's normal end (consultation_end) is recorded only from the
+// nominal end, so a live Talk Now is first brought to it (atNominalEnd).
+const end = (s, options = {}) => {
+  atNominalEnd(s.consultation);
+  return jsonAs(s.lawyer, END_SQL(s.consultation), options);
+};
 // The one row a participant read answers, or null when it answers none.
 function oneRowAs(account, statement, options) {
   const rows = rowsAs("authenticated", account.auth, statement, options);
@@ -1650,6 +1676,22 @@ function shiftConsultation(consultation, minutes) {
   );
 }
 
+// DEV-001 release 6 staging fixes (20261220130000, CORRECTIONS-SPEC item
+// 14): the attorney's normal end (consultation_end) is recorded only from the
+// Consultation's nominal end; before it the end is early (consultation_end
+// answers early and consultation_end_early records it). Fixture time shift
+// (owner, triggers bypassed): a live Talk Now's recorded creation and start
+// move back by its requested duration, so its nominal end is now and its
+// window (the configured overrun) still open. Anything else is left as it is.
+function atNominalEnd(consultation) {
+  sql(
+    `begin;
+     set local session_replication_role = replica;
+     update public.consultations as c set created_at = c.created_at - make_interval(mins => r.requested_duration_minutes), started_at = c.started_at - make_interval(mins => r.requested_duration_minutes) from public.consultation_requests as r where r.id = c.consultation_request_id and c.id = '${consultation}' and c.request_path = 'instant' and c.state = 'live' and c.started_at is not null and r.requested_duration_minutes is not null;
+     commit;`,
+  );
+}
+
 const SWEEP_SQL = "select public.consultation_media_sweep()::text;";
 const sweep = () => JSON.parse(sql(SWEEP_SQL));
 
@@ -1726,6 +1768,7 @@ function prodReadyConsultation(jurisdiction, state = "ready") {
      insert into public.intakes (id, client_id, state) values ('${ids.intake}', '${ids.clientProfile}', 'submitted');
      insert into public.policy_versions (id, policy_type_code, jurisdiction_id, version_label, parameters, status, effective_from, development_only) values ('${ids.referralPolicy}', 'referral', '${jurisdiction.id}', 'synthetic-planted-referral-${ids.referralPolicy.slice(0, 8)}', '{}'::jsonb, 'draft', now() - interval '1 day', false);
      insert into public.referrals (id, intake_id, attorney_id, jurisdiction_id, attempt_ordinal, allocation_method) values ('${ids.referral}', '${ids.intake}', '${ids.attorneyProfile}', '${jurisdiction.id}', 1, 'client_selected');
+     ${bookingMatterSql(ids.intake, ids.attorneyProfile, jurisdiction.id)}
      insert into public.consultation_requests (id, intake_id, client_id, selected_attorney_id, referral_id, request_path, referral_policy_version_id, requested_modality, requested_duration_minutes, state, response_deadline_at, accepted_at)
        values ('${ids.request}', '${ids.intake}', '${ids.clientProfile}', '${ids.attorneyProfile}', '${ids.referral}', 'instant', '${ids.referralPolicy}', 'synthetic_video', 30, 'accepted', now() + interval '1 hour', now());
      insert into public.consultations (id, consultation_request_id, client_id, attorney_id, request_path, referral_policy_version_id, modality, state, started_at)
@@ -1766,6 +1809,12 @@ const EXPECTED_TRIGGERS = [
   "consultation_requests.consultation_requests_payment_release",
   "consultation_requests.consultation_requests_point_in_time_evidence",
   "consultation_requests.consultation_requests_relationship_consistency",
+  // DEV-001 release 6 staging fixes re-pin (P2): exactly the Talk Now timing
+  // trigger of the later registered timing engine migration
+  // (20261222020000), which freezes a reference-model Talk Now's timing row
+  // when it becomes ready (checked by the DEV-001 release 6 staging fixes
+  // proof, P2-7a).
+  "consultations.consultations_a_timing_create",
   "consultations.consultations_change_guard",
   "consultations.consultations_media_lifecycle",
   "consultations.consultations_no_truncate",
@@ -1778,6 +1827,11 @@ const EXPECTED_TRIGGERS = [
   "consultations.consultations_payment_consistency",
   "consultations.consultations_relationship_consistency",
   "consultations.consultations_set_updated_at",
+  // DEV-001 release 6 staging fixes re-pin (P3): exactly the trigger of the
+  // later registered time-change commands migration (20261224020000) that
+  // closes a pending time change when its Consultation leaves scheduled
+  // (checked by the time change proof, P3-9).
+  "consultations.consultations_time_change_end",
   "messages.messages_no_truncate",
   "messages.messages_record_guard",
   "messages.messages_relationship_consistency",
@@ -4875,12 +4929,15 @@ async function notificationChecks() {
           [decision.consultation, "email"],
         ],
       );
+      // DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item 21: an
+      // attorney holds one Talk Now at a time, and the accepted one above has
+      // not started): another attorney declines this one.
       const declined = authorizedRequest({
         jurisdiction: world.J.W,
         requestPath: "instant",
-        lawyer: who,
+        lawyer: lawyer("W"),
       });
-      assert.equal(decline(who, declined.request), "declined");
+      assert.equal(decline(declined.lawyer, declined.request), "declined");
       assert.deepEqual(
         notificationsOf(
           declined.client.user,
@@ -6287,6 +6344,7 @@ async function concurrencyChecks() {
       const results = {};
       for (const key of ["W", "N"]) {
         const s = liveConsultation(key);
+        atNominalEnd(s.consultation);
         const t = await attorneySession(`end-${key}`, s.lawyer);
         const ended = await t.ok(END_SQL(s.consultation));
         assert.equal(JSON.parse(lastLine(ended)).outcome, "completed");
@@ -6856,6 +6914,7 @@ async function concurrencyChecks() {
           uploadDocument(s.client, s.consultation, clientOptions),
         );
         const begun = beginReplacement(s.client, v1, clientOptions);
+        atNominalEnd(s.consultation);
         const ender = await attorneySession(`end-${key}`, s.lawyer);
         const ended = await ender.ok(
           `select outcome from public.consultation_end('${s.consultation}');`,

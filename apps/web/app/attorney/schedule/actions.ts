@@ -16,17 +16,23 @@
 import { revalidatePath } from "next/cache";
 
 import {
+  chooseTimeZone,
   closeWeekday,
+  confirmResponseHours,
   copyWeeklyHours,
   createAvailabilityRule,
   createBlackout,
   createTimeOff,
   deactivateAvailabilityRule,
   moveScheduleZone,
+  previewAvailabilityImpacts,
+  publishAvailability,
   removeBlackout,
   replaceWeeklyHours,
+  saveSchedulingSettings,
   setDateHours,
   switchInstantMode,
+  type ImpactsState,
   type ScheduleActionState,
 } from "../../../src/application/attorney-schedule.ts";
 import { ATTORNEY_SCHEDULE_SOURCES } from "../../../src/infrastructure/scheduling/attorney-schedule-adapter.ts";
@@ -168,8 +174,82 @@ export async function moveToZone(
   );
 }
 
+// DEV-001 release 6 staging fixes (F6): the attorney's preferred time zone,
+// chosen on the schedule page. It records the preference only; the hours
+// keep their own zone (moveToZone moves them, asked separately).
+export async function setPreferredZone(
+  _previous: ScheduleActionState,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  return gated(
+    () => chooseTimeZone(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
+}
+
+// DEV-001 release 6 staging fixes (F6): the browser's own zone, saved once
+// when an attorney with no preferred time zone opens their workspace (only
+// if none is recorded by then; the database never replaces one), through the
+// same gate as every preparation action.
+export async function saveBrowserZone(
+  formData: FormData,
+): Promise<ScheduleActionState | Refusal> {
+  const form = new FormData();
+  form.set("timezone", String(formData.get("timezone") ?? ""));
+  form.set("automatic", "on");
+  return gated(
+    () => chooseTimeZone(ATTORNEY_SCHEDULE_SOURCES, form),
+    SINGLE_FACTOR_SCOPE,
+  );
+}
+
 // DEV-001 release 6 (pass 17a): the heartbeat (the server observes this
 // session) and the listing status (whether the profile is listed in at least
 // one jurisdiction, for the Talk Now switch) are asked by the workspace
 // presence's one call per tick (presenceTick, ../requests/actions.ts),
 // through the same gate and the same use cases.
+
+// DEV-001 release 6 staging fixes (P4): the attorney's own booking settings
+// and response hours (account preparation, as the weekly hours are).
+export async function saveBookingSettings(
+  _previous: ScheduleActionState,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  return gated(
+    () => saveSchedulingSettings(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
+}
+
+export async function confirmOwnResponseHours(
+  _previous: ScheduleActionState,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  return gated(
+    () => confirmResponseHours(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
+}
+
+// DEV-001 release 6 staging fixes (P4, F12): the draft's overlaps (a read)
+// and its publication as one set (account preparation, as the weekly hours
+// are).
+export async function previewChanges(
+  _previous: ImpactsState | Refusal,
+  formData: FormData,
+): Promise<ImpactsState | Refusal> {
+  return gated(
+    () => previewAvailabilityImpacts(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
+}
+
+export async function publishChanges(
+  _previous: ScheduleActionState,
+  formData: FormData,
+): Promise<ScheduleActionState> {
+  return gated(
+    () => publishAvailability(ATTORNEY_SCHEDULE_SOURCES, formData),
+    SINGLE_FACTOR_SCOPE,
+  );
+}

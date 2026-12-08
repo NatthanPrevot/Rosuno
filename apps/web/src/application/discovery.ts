@@ -57,6 +57,7 @@ import {
   readExact,
   readRows,
 } from "./professional-records.ts";
+import { isTimeZone } from "./attorney-schedule.ts";
 import { resolveSession, type ServerSessionSource } from "./session.ts";
 import {
   AVAILABILITY_FILTERS,
@@ -120,6 +121,9 @@ export const PROFILE_COLUMNS = Object.freeze([
   "practice_areas",
   "available_now",
   "upcoming_windows",
+  // DEV-001 release 6 staging fixes (owner direction 2026-12-07): the
+  // attorney's scheduling zone name only.
+  "scheduling_timezone_name",
 ]);
 // MVP-001 S6 PS-A3: public_attorney_offers.
 export const PUBLIC_OFFER_COLUMNS = Object.freeze([
@@ -213,6 +217,14 @@ export type DiscoveryReads = {
     attorneyIds: readonly string[],
   ) => Promise<RowsResult>;
   readonly bookingStarts?: (input: BookingStartsInput) => Promise<RowsResult>;
+  // DEV-001 release 6 staging fixes (P4): per length, whether Talk Now fits
+  // now and whether a start is bookable (public_attorney_talk_now_lengths),
+  // and the jurisdiction's hold period (public_jurisdiction_hold_period).
+  readonly talkNowLengths?: (
+    attorneyId: string,
+    jurisdictionId: string,
+  ) => Promise<RowsResult>;
+  readonly holdPeriod?: (jurisdictionId: string) => Promise<RowsResult>;
   // public_attorney_profile(...)
   readonly profile: (
     attorneyId: string,
@@ -234,6 +246,15 @@ export type DiscoveryReads = {
   readonly areaPresentations?: () => Promise<RowsResult>;
   // client_referrals(intake), the caller's own Intake only.
   readonly clientReferrals: (intakeId: string) => Promise<RowsResult>;
+  // DEV-001 release 6 staging fixes (D-B, the owner's decision: a booking
+  // needs a matching legal matter): client_booking_matter_matches(...), which
+  // of the caller's own open legal matters (1 to 50) are in a practice area
+  // the attorney is approved for in the jurisdiction now.
+  readonly bookingMatters?: (
+    attorneyId: string,
+    jurisdictionId: string,
+    intakeIds: readonly string[],
+  ) => Promise<RowsResult>;
   // deployment_environment_identity()
   readonly environmentIdentity: () => Promise<RowsResult>;
 };
@@ -414,7 +435,24 @@ export type AttorneyProfile = {
   readonly practiceAreas: readonly string[];
   readonly availableNow: boolean;
   readonly windows: readonly OfferedWindow[];
+  // DEV-001 release 6 staging fixes (owner direction 2026-12-07: show the
+  // attorney's scheduling time zone to clients): the IANA name of the
+  // attorney's scheduling zone, for the client's dual-zone line; null when
+  // none is set or it is not a zone this runtime can use. Display only.
+  readonly schedulingZone: string | null;
 };
+
+// The scheduling zone a public read answers: null or text (anything else is
+// a malformed row); text that is not a usable zone is shown as no zone.
+function readSchedulingZone(value: unknown): string | null | undefined {
+  if (value === null) {
+    return null;
+  }
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  return isTimeZone(value) ? value : null;
+}
 
 function readProfileRow(row: unknown): AttorneyProfile | null {
   const fields = readExact(row, PROFILE_COLUMNS);
@@ -430,6 +468,7 @@ function readProfileRow(row: unknown): AttorneyProfile | null {
   const areas = fields.get("practice_areas");
   const now = fields.get("available_now");
   const windows = fields.get("upcoming_windows");
+  const zone = readSchedulingZone(fields.get("scheduling_timezone_name"));
   if (
     !isUuid(attorneyId) ||
     !isText(displayName, 200) ||
@@ -442,7 +481,8 @@ function readProfileRow(row: unknown): AttorneyProfile | null {
     !isNameList(areas, 200) ||
     typeof now !== "boolean" ||
     !Array.isArray(windows) ||
-    windows.length > MAX_PROFILE_WINDOWS
+    windows.length > MAX_PROFILE_WINDOWS ||
+    zone === undefined
   ) {
     return null;
   }
@@ -461,6 +501,7 @@ function readProfileRow(row: unknown): AttorneyProfile | null {
     practiceAreas: Object.freeze([...areas]),
     availableNow: now,
     windows: offered,
+    schedulingZone: zone,
   });
 }
 
@@ -607,6 +648,14 @@ export type CardDetails = {
   // offered in the jurisdiction, each with the specializations held (the
   // card's focus line), by name; empty when none.
   readonly focus: readonly CardFocus[];
+  // DEV-001 release 6 staging fixes (P4 4.3): for an attorney available
+  // now, the Talk Now lengths (public_attorney_talk_now_lengths); null when
+  // not available now or not read.
+  readonly talkLengths?: readonly TalkLength[] | null;
+  // DEV-001 release 6 staging fixes (owner direction 2026-12-07): the
+  // attorney's scheduling zone name (the card's next opening for the
+  // attorney); null when none. Display only.
+  readonly schedulingZone?: string | null;
 };
 
 export type CardFocus = {
@@ -640,6 +689,8 @@ export const CARD_DETAIL_COLUMNS = Object.freeze([
   "offers",
   // DEV-001 release 6 (pass 17b2).
   "focus",
+  // DEV-001 release 6 staging fixes (owner direction 2026-12-07).
+  "scheduling_timezone_name",
 ]);
 
 // The most practice areas a card's focus holds (the database's own bound),
@@ -751,7 +802,9 @@ function readCardDetails(
   const next = fields?.get("next_window_start");
   const offers = fields?.get("offers");
   const focus = fields?.get("focus");
+  const zone = readSchedulingZone(fields?.get("scheduling_timezone_name"));
   if (
+    zone === undefined ||
     !isUuid(attorneyId) ||
     !(next === null || isTimestamp(next)) ||
     !Array.isArray(offers) ||
@@ -774,6 +827,7 @@ function readCardDetails(
     nextWindowStart: next,
     offers: Object.freeze(read as CardOffer[]),
     focus: Object.freeze(areas as CardFocus[]),
+    schedulingZone: zone,
   });
 }
 
@@ -888,9 +942,47 @@ async function cardDetailsOf(
         nextWindowStart: d.nextWindowStart,
         offers: d.offers,
         focus: d.focus,
+        schedulingZone: d.schedulingZone,
       }),
     ]),
   );
+}
+
+// DEV-001 release 6 staging fixes (P4 4.3): the card facts of each attorney
+// available now with their Talk Now lengths (one public read each, in
+// parallel); a length read that fails leaves that card's lengths unread
+// (null), never invented.
+async function withTalkLengths(
+  reads: DiscoveryReads,
+  jurisdictionId: string,
+  entries: readonly {
+    readonly attorneyId: string;
+    readonly availableNow: boolean;
+  }[],
+  details: ReadonlyMap<string, CardDetails>,
+): Promise<ReadonlyMap<string, CardDetails>> {
+  const now = entries.filter(
+    (entry) => entry.availableNow && details.has(entry.attorneyId),
+  );
+  if (now.length === 0 || reads.talkNowLengths === undefined) {
+    return details;
+  }
+  const read = await Promise.all(
+    now.map((entry) =>
+      talkLengthsOf(reads, entry.attorneyId, jurisdictionId).catch(() => null),
+    ),
+  );
+  const merged = new Map(details);
+  now.forEach((entry, index) => {
+    const card = details.get(entry.attorneyId);
+    if (card !== undefined) {
+      merged.set(
+        entry.attorneyId,
+        Object.freeze({ ...card, talkLengths: read[index] }),
+      );
+    }
+  });
+  return merged;
 }
 
 function readCardRating(
@@ -1327,10 +1419,15 @@ export async function resolveDirectory(
         nextPage: more ? query.page + 1 : null,
       }),
       options,
-      details: await cardDetailsOf(
+      details: await withTalkLengths(
         reads,
         jurisdictionId,
-        entries.map((entry) => entry.attorneyId),
+        entries,
+        await cardDetailsOf(
+          reads,
+          jurisdictionId,
+          entries.map((entry) => entry.attorneyId),
+        ),
       ),
       ratings: await cardRatingsOf(
         reads,
@@ -1403,12 +1500,130 @@ export type ProfileView =
       // read, so the panel never offers to schedule then).
       readonly options: OfferOptions | null;
       readonly nextStart: string | null;
+      // DEV-001 release 6 staging fixes (P4): for a chosen jurisdiction, the
+      // Talk Now lengths and the hold period (null when not readable: the
+      // panel then shows today's choices and an honest "per policy" line).
+      readonly talkLengths: readonly TalkLength[] | null;
+      readonly holdPeriod: HoldPeriod | null;
     };
+
+export type TalkLength = {
+  readonly minutes: number;
+  readonly fitsNow: boolean;
+  readonly schedulable: boolean;
+};
+
+export type HoldPeriod = {
+  readonly responseWindowSeconds: number | null;
+  readonly reservationSeconds: number | null;
+};
+
+const MAX_TALK_LENGTHS = 50;
+
+function readTalkLength(row: unknown): TalkLength | null {
+  const fields = readExact(row, [
+    "duration_minutes",
+    "fits_now",
+    "schedulable",
+  ]);
+  const minutes = fields?.get("duration_minutes");
+  const fitsNow = fields?.get("fits_now");
+  const schedulable = fields?.get("schedulable");
+  return Number.isSafeInteger(minutes) &&
+    (minutes as number) >= 1 &&
+    (minutes as number) <= 1440 &&
+    typeof fitsNow === "boolean" &&
+    typeof schedulable === "boolean"
+    ? Object.freeze({ minutes: minutes as number, fitsNow, schedulable })
+    : null;
+}
+
+const holdSeconds = (value: unknown): number | null | undefined =>
+  value === null
+    ? null
+    : Number.isSafeInteger(value) &&
+        (value as number) >= 1 &&
+        (value as number) <= 2592000
+      ? (value as number)
+      : undefined;
+
+async function talkLengthsOf(
+  reads: DiscoveryReads,
+  attorneyId: string,
+  jurisdictionId: string,
+): Promise<readonly TalkLength[] | null> {
+  const read = reads.talkNowLengths;
+  if (read === undefined) {
+    return null;
+  }
+  const rows = rowsOf(await attempt(() => read(attorneyId, jurisdictionId)));
+  if (rows === null || rows.length > MAX_TALK_LENGTHS) {
+    return null;
+  }
+  const lengths = readRows(rows, readTalkLength);
+  return lengths === null ||
+    new Set(lengths.map((l) => l.minutes)).size !== lengths.length
+    ? null
+    : Object.freeze(lengths);
+}
+
+async function holdPeriodOf(
+  reads: DiscoveryReads,
+  jurisdictionId: string,
+): Promise<HoldPeriod | null> {
+  const read = reads.holdPeriod;
+  if (read === undefined) {
+    return null;
+  }
+  const rows = rowsOf(await attempt(() => read(jurisdictionId)));
+  if (rows === null || rows.length !== 1) {
+    return null;
+  }
+  const fields = readExact(rows[0], [
+    "response_window_seconds",
+    "payment_reservation_seconds",
+  ]);
+  const response = holdSeconds(fields?.get("response_window_seconds"));
+  const reservation = holdSeconds(fields?.get("payment_reservation_seconds"));
+  return fields === null || response === undefined || reservation === undefined
+    ? null
+    : Object.freeze({
+        responseWindowSeconds: response,
+        reservationSeconds: reservation,
+      });
+}
 
 export type AreaDetail = {
   readonly name: string;
   readonly subcategories: readonly string[];
 };
+
+// DEV-001 release 6 staging fixes (L1): a profile opened with no
+// jurisdiction (a direct /attorneys/<id> link) where the attorney is listed
+// in exactly one jurisdiction is the profile for that jurisdiction (its
+// prices, open times and booking), read the same way; listed in several,
+// the profile stays jurisdiction-neutral and the page asks which one. A
+// second read that cannot be completed leaves the neutral profile.
+export async function resolveAttorneyProfileForLink(
+  sources: Pick<DiscoverySources, "reads">,
+  attorneyId: unknown,
+  jurisdiction: QueryValue,
+): Promise<ProfileView> {
+  const view = await resolveAttorneyProfile(sources, attorneyId, jurisdiction);
+  if (
+    view.status !== "ready" ||
+    view.jurisdictionId !== null ||
+    view.profile.jurisdictions.length !== 1
+  ) {
+    return view;
+  }
+  const only = await resolveAttorneyProfile(
+    sources,
+    attorneyId,
+    view.profile.jurisdictions[0].id,
+  );
+  return only.status === "ready" ? only : view;
+}
 
 const NOT_FOUND = Object.freeze({ status: "not-found" } as const);
 
@@ -1496,12 +1711,18 @@ export async function resolveAttorneyProfile(
     // the attorney's first bookable start there (the card's own read).
     let options: OfferOptions | null = null;
     let nextStart: string | null = null;
+    let talkLengths: readonly TalkLength[] | null = null;
+    let holdPeriod: HoldPeriod | null = null;
     if (jurisdictionId !== null) {
       options = await offerOptionsOf(reads, jurisdictionId);
       nextStart =
         (await cardDetailsOf(reads, jurisdictionId, [attorneyId])).get(
           attorneyId,
         )?.nextWindowStart ?? null;
+      [talkLengths, holdPeriod] = await Promise.all([
+        talkLengthsOf(reads, attorneyId, jurisdictionId),
+        holdPeriodOf(reads, jurisdictionId),
+      ]);
     }
     return Object.freeze({
       status: "ready",
@@ -1511,6 +1732,8 @@ export async function resolveAttorneyProfile(
       areaDetails,
       options,
       nextStart,
+      talkLengths,
+      holdPeriod,
     });
   } catch {
     return UNAVAILABLE_VIEW;
@@ -1585,7 +1808,14 @@ export type SelectionView =
       // DEV-001 pass 10: the booking panel's choice, carried to Review.
       readonly choice: BookingChoice;
       readonly attorneyName: string;
+      // DEV-001 release 6 staging fixes (D-B): the client's open legal
+      // matters that can be booked with this attorney here (every open
+      // matter shown when that cannot be read: matterMatch "unknown"; the
+      // database refuses a matter that does not match either way), and how
+      // many open matters were left out because they do not match.
       readonly intakes: readonly SelectableIntake[];
+      readonly matterMatch: "known" | "unknown";
+      readonly unmatchedIntakes: number;
       // Whether the client has more Intakes than the newest page shown.
       readonly moreIntakes: boolean;
       // The directory page the selection came from.
@@ -1754,18 +1984,66 @@ export async function resolveSelection(
           practiceArea: intake.practiceArea,
         }),
       );
+    // DEV-001 release 6 staging fixes (D-B): only a matter in a practice
+    // area the attorney is approved for in this jurisdiction is offered.
+    const matching = await matchingIntakesOf(
+      reads,
+      selection,
+      intakes.map((intake) => intake.id),
+    );
+    const offered =
+      matching === null
+        ? intakes
+        : intakes.filter((intake) => matching.has(intake.id));
     return Object.freeze({
       status: "ready",
       selection,
       choice,
       attorneyName: profile.displayName,
-      intakes: Object.freeze(intakes),
+      intakes: Object.freeze(offered),
+      matterMatch: matching === null ? "unknown" : "known",
+      unmatchedIntakes: intakes.length - offered.length,
       moreIntakes: workspace.olderPage !== null,
       backHref: directoryPathFor(selection),
     });
   } catch {
     return UNAVAILABLE_VIEW;
   }
+}
+
+// DEV-001 release 6 staging fixes (D-B): the ids, among the given open
+// legal matters, that the database says can be booked with the selection's
+// attorney in its jurisdiction; null when that cannot be read (no port, a
+// failed read, or an answer naming any other id).
+async function matchingIntakesOf(
+  reads: DiscoveryReads,
+  selection: Selection,
+  intakeIds: readonly string[],
+): Promise<ReadonlySet<string> | null> {
+  if (intakeIds.length === 0) {
+    return new Set();
+  }
+  const read = reads.bookingMatters;
+  if (read === undefined) {
+    return null;
+  }
+  const rows = rowsOf(
+    await attempt(() =>
+      read(selection.attorneyId, selection.jurisdictionId, intakeIds),
+    ),
+  );
+  if (rows === null) {
+    return null;
+  }
+  const matching = new Set<string>();
+  for (const row of rows) {
+    const id = readExact(row, ["intake_id"])?.get("intake_id");
+    if (typeof id !== "string" || !intakeIds.includes(id)) {
+      return null;
+    }
+    matching.add(id);
+  }
+  return matching;
 }
 
 function refusalView(

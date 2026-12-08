@@ -36,6 +36,7 @@ import {
   messageLength,
   REQUEST_PATHS,
   WITHDRAW_OUTCOMES,
+  type CounterpartTarget,
   type CreateAnswer,
   type QuoteInput,
   type RequestInput,
@@ -53,7 +54,10 @@ import {
 import { CLIENT_INTAKE_SOURCES } from "../client/client-intake-adapter.ts";
 import { readEnvironmentConfiguration } from "../environment/environment-configuration.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../identity/server-session-source.ts";
-import { runDueJobsInline } from "../jobs/job-worker-adapter.ts";
+import {
+  runDueJobsAfterResponse,
+  runDueJobsInline,
+} from "../jobs/job-worker-adapter.ts";
 import { errorFieldsOf, type LogFields } from "../observability/log.ts";
 import { logRequestEvent } from "../observability/request-log.ts";
 import {
@@ -384,6 +388,51 @@ export function createRequestReads(
                 }),
               )
             : UNREADABLE_ROWS,
+        // DEV-001 release 6 staging fixes (P4, Model S): the latest response
+        // deadline for the chosen start.
+        deadlinePreview: async (referralId: string, slotStart: string) =>
+          isId(referralId) && Number.isFinite(Date.parse(slotStart))
+            ? observedRead("client_referral_deadline_preview", deadlineMs, () =>
+                client.rpc("client_referral_deadline_preview", {
+                  p_referral_id: referralId,
+                  p_slot_start: slotStart,
+                }),
+              )
+            : UNREADABLE_ROWS,
+        // DEV-001 release 6 staging fixes (P4; batch-1 gap b): the response
+        // window and latest deadline of the client's own unpaid Request.
+        responsePreview: async (requestId: string) =>
+          isId(requestId)
+            ? observedRead("client_request_response_preview", deadlineMs, () =>
+                client.rpc("client_request_response_preview", {
+                  p_request_id: requestId,
+                }),
+              )
+            : UNREADABLE_ROWS,
+        // DEV-001 release 6 staging fixes (P4 completion, 4.5): why the
+        // client's own Request was not sent.
+        notSentReason: async (requestId: string) =>
+          isId(requestId)
+            ? observedRead("client_request_not_sent_reason", deadlineMs, () =>
+                client.rpc("client_request_not_sent_reason", {
+                  p_request_id: requestId,
+                }),
+              )
+            : UNREADABLE_ROWS,
+        // DEV-001 release 6 staging fixes (P4, 4.6): the zone of the
+        // attorney of the client's own Request or Referral.
+        counterpartZone: async (target: CounterpartTarget) => {
+          const requestId = "requestId" in target ? target.requestId : null;
+          const referralId = "referralId" in target ? target.referralId : null;
+          return isId(requestId ?? referralId)
+            ? observedRead("client_counterpart_time_zone", deadlineMs, () =>
+                client.rpc("client_counterpart_time_zone", {
+                  p_request_id: requestId,
+                  p_referral_id: referralId,
+                }),
+              )
+            : UNREADABLE_ROWS;
+        },
       },
       deadlineMs,
     );
@@ -450,5 +499,16 @@ export const REQUEST_SOURCES: RequestSources = Object.freeze({
   // run inline at once.
   drain: async (scope) => {
     await runDueJobsInline(scope);
+  },
+});
+
+// DEV-001 release 6 staging fixes (M3): the booking's "Send request", which
+// goes straight on to the payment step: the new Request's own jobs (its
+// notifications) run right after the response instead of before it, so the
+// client never waits for them before the payment page.
+export const BOOKING_REQUEST_SOURCES: RequestSources = Object.freeze({
+  ...REQUEST_SOURCES,
+  drain: async (scope) => {
+    await runDueJobsAfterResponse(scope);
   },
 });

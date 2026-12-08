@@ -323,7 +323,8 @@ export const NOTIFICATION_LABELS: Readonly<Record<NotificationType, string>> =
       "A consultation request is waiting for your decision",
     request_accepted: "Your consultation request was accepted",
     request_declined: "Your consultation request was declined",
-    request_expired: "Your consultation request expired",
+    // Final retest L5: true whether or not the Request reached the attorney.
+    request_expired: "Your consultation request didn’t go ahead",
     consultation_ready: "Your consultation is ready",
     message_received: "New message in your consultation",
     document_shared: "A document was shared with you",
@@ -346,7 +347,54 @@ export const NOTIFICATION_LABELS: Readonly<Record<NotificationType, string>> =
     practice_area_request_decided:
       "There is a decision on your practice-area request",
     practice_area_status_changed: "One of your practice areas changed",
+    // DEV-001 release 6 staging fixes (F18): the linked payment record shows
+    // the amount.
+    refund_confirmed: "Your refund was confirmed",
+    // DEV-001 release 6 staging fixes (P4): the reminder (the linked
+    // consultation shows the time) and the payment review notice.
+    consultation_reminder: "Your consultation is coming up",
+    payment_review_opened: "We're reviewing your payment",
+    // DEV-001 release 6 staging fixes (P2): the participant notices (P2 spec
+    // section 5; no time left in any notice).
+    consultation_joinable: "Your consultation can be joined now",
+    consultation_flagged: "Rosuno has flagged this consultation for review.",
+    consultation_started: "Your consultation has started — join now.",
+    // DEV-001 release 6 staging fixes (P3, spec section 5; MAIN:4285, 2757):
+    // the time-change notices (the linked page shows the times).
+    time_change_requested: "A time change is waiting for your decision",
+    time_change_accepted: "Your consultation was moved to a new time",
+    time_change_not_accepted: "Your consultation time wasn't changed",
+    time_change_withdrawn: "A time change request was withdrawn",
   });
+
+// DEV-001 release 6 staging fixes (P2, spec section 5): the role's own line
+// where the notice differs by recipient (the Talk Now joining notice); the
+// shared label otherwise. The client's line names the attorney ("{attorney}
+// accepted — join now.") when the client's parties read names them; no
+// attorney read names the client, so the attorney's lines stay neutral.
+export function notificationLabelFor(
+  type: NotificationType,
+  role: "client" | "attorney",
+  attorney: string | null = null,
+): string {
+  if (type === "consultation_joinable") {
+    return role === "client"
+      ? `${attorney ?? "Your attorney"} accepted — join now.`
+      : "Your 2-minute joining window has started.";
+  }
+  return NOTIFICATION_LABELS[type];
+}
+
+const CLIENT_CONSULTATION_LINK =
+  /^\/client\/consultations\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+// The Consultation a client notice links to (its own consultation page), or
+// null.
+export function consultationOfLink(linkPath: string | null): string | null {
+  const match =
+    linkPath === null ? null : CLIENT_CONSULTATION_LINK.exec(linkPath);
+  return match === null ? null : match[1];
+}
 
 export const EMAIL_STATE_LABELS: Readonly<Record<EmailState, string>> =
   Object.freeze({

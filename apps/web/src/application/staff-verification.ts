@@ -127,6 +127,13 @@ export type StaffReads = {
   readonly holdsVerificationScope: (
     jurisdictionId: string | null,
   ) => Promise<ScopeAnswer>;
+  // DEV-001 release 6 staging fixes (H1): of many jurisdictions, those the
+  // caller holds the verification scope for, in one read (the same
+  // predicate for each: staff_capability_jurisdictions with
+  // manage_attorney_verification).
+  readonly verificationScopeJurisdictions: (
+    jurisdictionIds: readonly string[],
+  ) => Promise<RowsResult>;
   // The review queue, one page at a time (MVP-001 D-4). Each paged read
   // leaves out removed profiles, the caller's own attorney profile, and
   // anything but pending requests in the database itself, so a page is never
@@ -432,8 +439,10 @@ type Scope = {
   readonly jurisdictions: ReadonlySet<string>;
 };
 
-// The caller's scope over the configured jurisdictions, asked one exact
-// jurisdiction at a time, or null when any answer is unreadable.
+// The caller's scope over the configured jurisdictions, or null when any
+// answer is unreadable. DEV-001 release 6 staging fixes (H1): without the
+// global scope, every jurisdiction is asked in one read (the same exact
+// predicate for each), never one call per jurisdiction.
 async function scopeOf(
   reads: StaffReads,
   jurisdictionIds: readonly string[],
@@ -442,15 +451,26 @@ async function scopeOf(
   if (global === null) {
     return null;
   }
+  if (global || jurisdictionIds.length === 0) {
+    return { global, jurisdictions: new Set(global ? jurisdictionIds : []) };
+  }
+  const rows = rowsOf(
+    await attempt(() => reads.verificationScopeJurisdictions(jurisdictionIds)),
+  );
+  if (rows === null || rows.length > jurisdictionIds.length) {
+    return null;
+  }
   const held = new Set<string>();
-  for (const id of jurisdictionIds) {
-    const answer = global ? true : await holds(reads, id);
-    if (answer === null) {
+  for (const row of rows) {
+    const id = readExact(row, ["jurisdiction_id"])?.get("jurisdiction_id");
+    if (
+      typeof id !== "string" ||
+      !jurisdictionIds.includes(id) ||
+      held.has(id)
+    ) {
       return null;
     }
-    if (answer) {
-      held.add(id);
-    }
+    held.add(id);
   }
   return { global, jurisdictions: held };
 }

@@ -44,14 +44,20 @@ import {
   addDays,
   isoWeekdayOf,
   knownTimeZones,
+  localToday,
   resolveAttorneySchedule,
   resolveScheduleCalendar,
+  resolveSchedulingSettings,
+  settingChoiceOf,
   type CalendarEntry,
   type InstantView,
   type RuleView,
+  type SchedulingSettingsPage,
+  type WeeklySpans,
 } from "../../../src/application/attorney-schedule.ts";
 import { isDate } from "../../../src/application/professional-records.ts";
 import {
+  zonedClockText,
   zonedDateOf,
   zonedWallOf,
 } from "../../../src/application/zone-clock.ts";
@@ -96,20 +102,20 @@ import {
   clockLabelOf,
   minutesOf,
   rangeLabelOf,
+  talkNowPausedText,
   WEEKDAY_LABELS,
 } from "../../../src/presentation/schedule-labels.ts";
 import { TalkNowDesktopAlerts } from "../../../src/presentation/talk-now-alerts.ts";
 import { requireSteppedUp } from "../../account/gate.ts";
 import {
-  DateEditor,
-  EndRuleForm,
-  RemoveBlackoutForm,
-  WeeklyHours,
+  BookingSettingsForm,
+  ResponseHoursForm,
   ZoneClock,
   ZonePicker,
   ZoneProvider,
-  type WeeklyRow,
 } from "./forms.tsx";
+import { HoursSection } from "./hours.tsx";
+import { StrokeIcon } from "../../../src/presentation/stroke-icon.tsx";
 
 export const metadata: Metadata = {
   title: "Availability & pricing",
@@ -129,9 +135,6 @@ function GateFrame({
     </AttorneyGate>
   );
 }
-
-const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as const;
-const WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 // The page's own query values, each read strictly.
 type Section = "hours" | "response" | "preview";
@@ -153,14 +156,6 @@ const SECTION_HREF: Readonly<Record<Section, string>> = Object.freeze({
   preview: "/attorney/schedule?section=preview",
 });
 
-function dayHref(date: string): string {
-  return `/attorney/schedule?month=${monthOf(date)}&date=${date}#date-editor`;
-}
-
-function monthHref(month: string): string {
-  return `/attorney/schedule?month=${month}`;
-}
-
 // ---------------------------------------------------------------------------
 // Talk Now (the sidebar's switch; this card holds its settings)
 // ---------------------------------------------------------------------------
@@ -168,10 +163,22 @@ function monthHref(month: string): string {
 function TalkNowCard({
   instant,
   approved,
+  zone,
 }: {
   readonly instant: InstantView | null;
   readonly approved: boolean;
+  readonly zone: string;
 }) {
+  // DEV-001 release 6 staging fixes (P4): why Talk Now is paused while on.
+  const paused =
+    instant !== null && instant.on
+      ? talkNowPausedText(
+          instant.state,
+          instant.stateUntil,
+          instant.nextProtectedStart,
+          (at) => zonedClockText(at, zone),
+        )
+      : null;
   return (
     <section
       className="w-box w-card2 aw-talkcard"
@@ -190,18 +197,20 @@ function TalkNowCard({
         )}
       </div>
       <p className="sm aw-talk-now">
-        {instant === null ? (
-          "Talk Now’s status couldn’t be read. Reload the page to try again."
-        ) : instant.on && instant.expiresAt !== null ? (
-          <>
-            {"On · stays on while this tab is connected (checked until "}
-            <LocalTime at={instant.expiresAt} style="time" />
-            {")"}
-          </>
-        ) : (
-          "Off · turn it on with the Talk Now switch at the top of the sidebar."
-        )}
+        {instant === null
+          ? "Talk Now’s status couldn’t be read. Reload the page to try again."
+          : instant.on && instant.expiresAt !== null
+            ? // DEV-001 release 6 staging fixes (F9): no clock time. The lease's
+              // expiry moves forward while a workspace is connected, so a time
+              // drawn once went stale on a page left open.
+              "On · stays on while a signed-in Rosuno workspace is connected."
+            : "Off · turn it on with the Talk Now switch at the top of the sidebar."}
       </p>
+      {paused === null ? null : (
+        <p className="sm b" role="status">
+          {paused}
+        </p>
+      )}
       {instant !== null && instant.otherSessionsOn > 0 ? (
         <p className="xs muted">
           {`Talk Now is also on in ${instant.otherSessionsOn === 1 ? "another signed-in session" : `${instant.otherSessionsOn} other signed-in sessions`}. Turning it off here turns it off there too.`}
@@ -216,10 +225,11 @@ function TalkNowCard({
         </p>
       ) : null}
       <p className="xs muted">
-        Talk Now stays on while a Rosuno workspace tab is open and connected,
-        even in the background. It turns off shortly after Rosuno stops hearing
-        from this browser, and when you sign out. It is always off when you sign
-        in again.
+        Talk Now is one setting for your account: every signed-in session shows
+        it, and turning it off in any of them turns it off everywhere. It stays
+        on while a Rosuno workspace tab is open and connected, even in the
+        background, and turns off shortly after Rosuno stops hearing from all of
+        them. Signing out turns off what that session turned on.
       </p>
       <TalkNowDesktopAlerts />
     </section>
@@ -256,7 +266,9 @@ function ClientTimes({ listings }: { readonly listings: OwnListingsView }) {
             {windows.length === 0 ? (
               <div className="w-cvr none">
                 <span className="sm b">No open times</span>
-                <span className="sm">Next 14 days</span>
+                {/* DEV-001 release 6 staging fixes (CORRECTIONS-SPEC item
+                    13): the booking horizon, configured per jurisdiction. */}
+                <span className="sm">Within the booking period</span>
               </div>
             ) : (
               windows.map((window) => (
@@ -356,314 +368,131 @@ function ClientChooser({ listings }: { readonly listings: OwnListingsView }) {
 // Hours: the month calendar, weekly hours and the dates list
 // ---------------------------------------------------------------------------
 
-function cellClass(
-  plan: DayPlan,
-  month: string,
-  today: string,
-  selected: string,
-): string {
-  return [
-    "w-amc aw-amc",
-    monthOf(plan.date) === month ? null : "out",
-    plan.date < today ? "past" : null,
-    plan.date === today ? "today" : null,
-    plan.allOff ? "off" : null,
-    plan.date === selected ? "sel" : null,
-  ]
-    .filter((part) => part !== null)
-    .join(" ");
+// DEV-001 release 6 staging fixes (P4; Attorney.dc.html Response hours): the
+// attorney's own response hours (with their confirmed state) and booking
+// settings, each a choice among the options Rosuno's scheduling policy offers
+// in every place the attorney is licensed; without options, Rosuno's value is
+// shown as it applies.
+function hoursSummary(spans: WeeklySpans): string {
+  const days = [
+    ["mon", "Mon"],
+    ["tue", "Tue"],
+    ["wed", "Wed"],
+    ["thu", "Thu"],
+    ["fri", "Fri"],
+    ["sat", "Sat"],
+    ["sun", "Sun"],
+  ] as const;
+  const listed = days.filter(([key]) => (spans[key] ?? []).length > 0);
+  if (listed.length === 0) {
+    return "no response hours";
+  }
+  return listed
+    .map(
+      ([key, label]) =>
+        `${label} ${(spans[key] ?? [])
+          .map(([from, until]) =>
+            rangeLabelOf(minutesOf(from) ?? 0, minutesOf(until) ?? 1440),
+          )
+          .join(", ")}`,
+    )
+    .join("; ");
 }
 
-function cellHours(plan: DayPlan): string {
-  if (plan.allOff) {
-    return "Time off";
-  }
-  return plan.open.length === 0 ? "Unavailable" : spansText(plan.open, true);
-}
-
-function cellLabel(plan: DayPlan): string {
-  const parts = [
-    dayTitleOf(plan.date),
-    plan.allOff
-      ? "time off"
-      : plan.open.length === 0
-        ? "unavailable"
-        : spansText(plan.open),
-  ];
-  if (plan.busy.length > 0) {
-    parts.push(`${plan.busy.length} booked or held`);
-  }
-  if (plan.extra.length > 0) {
-    parts.push("extra hours");
-  }
-  if (plan.partOff) {
-    parts.push("part time off");
-  }
-  return parts.join(", ");
-}
-
-function MonthCell({
-  plan,
-  month,
-  today,
-  selected,
+function ResponseSection({
+  page,
 }: {
-  readonly plan: DayPlan;
-  readonly month: string;
-  readonly today: string;
-  readonly selected: string;
+  readonly page: SchedulingSettingsPage | null;
 }) {
-  const content = (
-    <>
-      <span className="row between">
-        <span className="w-amn num">{Number(plan.date.slice(8, 10))}</span>
-        {plan.busy.length > 0 ? (
-          <span className="w-amb" aria-hidden="true">
-            {plan.busy.length}
-          </span>
-        ) : null}
-      </span>
-      <span className="w-amh2">{cellHours(plan)}</span>
-      {plan.extra.length > 0 && !plan.allOff ? (
-        <span className="w-amt date">Extra hours</span>
-      ) : plan.partOff ? (
-        <span className="w-amt off">Part off</span>
-      ) : null}
-    </>
-  );
-  const className = cellClass(plan, month, today, selected);
-  return plan.date < today ? (
-    <span className={className} aria-label={cellLabel(plan)}>
-      {content}
-    </span>
-  ) : (
-    <AppLink
-      className={className}
-      href={dayHref(plan.date)}
-      aria-label={cellLabel(plan)}
-      aria-current={plan.date === selected ? "date" : undefined}
-    >
-      {content}
-    </AppLink>
-  );
-}
-
-function Chevron({ back }: { readonly back: boolean }) {
-  return (
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d={back ? "M15 6l-6 6 6 6" : "M9 6l6 6-6 6"} />
-    </svg>
-  );
-}
-
-function NavLink({
-  href,
-  label,
-  back,
-}: {
-  readonly href: string | null;
-  readonly label: string;
-  readonly back: boolean;
-}) {
-  return href === null ? (
-    <span className="xbtn" aria-disabled="true" aria-label={label}>
-      <Chevron back={back} />
-    </span>
-  ) : (
-    <AppLink className="xbtn" href={href} aria-label={label}>
-      <Chevron back={back} />
-    </AppLink>
-  );
-}
-
-// The local date and minutes of an instant in the zone.
-function localPoint(
-  instant: string,
-  zone: string,
-): { readonly date: string; readonly minutes: number } | null {
-  const at = Date.parse(instant);
-  const date = zonedDateOf(at, zone);
-  const wall = zonedWallOf(at, zone);
-  if (date === null || wall === null) {
-    return null;
-  }
-  return {
-    date,
-    minutes: Math.round((wall - Date.parse(`${date}T00:00:00Z`)) / 60000),
-  };
-}
-
-type DateRow = {
-  readonly key: string;
-  readonly date: string;
-  readonly kind: "extra" | "off";
-  readonly text: string;
-  readonly remove: ReactNode;
-};
-
-function timeOffText(startsAt: string, endsAt: string, zone: string): string {
-  const start = localPoint(startsAt, zone);
-  const end = localPoint(endsAt, zone);
-  if (start === null || end === null) {
-    return "";
-  }
-  if (start.minutes === 0 && end.minutes === 0) {
-    const last = addDays(end.date, -1);
-    return last <= start.date
-      ? "All day"
-      : `All day through ${dayShortOf(last)}`;
-  }
-  if (start.date === end.date) {
-    return rangeLabelOf(start.minutes, end.minutes);
-  }
-  return `${clockLabelOf(start.minutes)} – ${dayShortOf(end.date)}, ${clockLabelOf(end.minutes)}`;
-}
-
-function DatesList({
-  rows,
-  today,
-}: {
-  readonly rows: readonly DateRow[];
-  readonly today: string;
-}) {
-  if (rows.length === 0) {
+  if (page === null || page.status !== "ready") {
     return (
-      <p className="xs muted">
-        No specific dates or time off ahead. Choose a date in the calendar to
-        add some.
-      </p>
+      <div className="w-wrap-s aw-rsp">
+        <section className="w-box w-card2" aria-labelledby="h-rsp">
+          <div className="w-ch">
+            <h2 className="w-h2" id="h-rsp">
+              Response hours
+            </h2>
+          </div>
+          <Alert tone="error" title="Couldn’t be read" role="alert">
+            Your response hours and booking settings couldn&rsquo;t be read
+            right now. Please try again later.
+          </Alert>
+        </section>
+      </div>
     );
   }
-  return (
-    <div className="w-dl">
-      {rows.map((row) => (
-        <div className="w-dlr aw-dlr" key={row.key}>
-          {row.date >= today ? (
-            <AppLink className="sm b w-dld" href={dayHref(row.date)}>
-              {dayShortOf(row.date)}
-            </AppLink>
-          ) : (
-            <span className="sm b w-dld">{dayShortOf(row.date)}</span>
-          )}
-          <span className={row.kind === "off" ? "w-dlk off" : "w-dlk open"}>
-            {row.kind === "off" ? "Time off" : "Extra hours"}
-          </span>
-          <span className="xs muted grow ell">{row.text}</span>
-          {row.remove}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function weeklyRowsOf(
-  rules: readonly RuleView[],
-  today: string,
-): readonly WeeklyRow[] {
-  const note = (rule: RuleView): string | null =>
-    rule.effectiveFrom !== null && rule.effectiveFrom > today
-      ? `from ${dayShortOf(rule.effectiveFrom)}`
-      : rule.effectiveUntil !== null
-        ? `until ${dayShortOf(rule.effectiveUntil)}`
-        : null;
-  return WEEKDAYS.map((weekday) => ({
-    weekday,
-    chips: rules
-      .filter((rule) => rule.kind === "recurring" && rule.weekday === weekday)
-      .map((rule) => ({
-        id: rule.id,
-        from: minutesOf(rule.startTime) ?? 0,
-        until: minutesOf(rule.endTime) ?? 0,
-        zone: rule.timezone,
-        note: note(rule),
-      }))
-      .sort((a, b) => a.from - b.from),
-  }));
-}
-
-function weeklyHoursOf(rows: readonly WeeklyRow[]): string {
-  const minutes = rows.reduce(
-    (sum, row) =>
-      sum +
-      totalMinutesOf(
-        unionOf(row.chips.map((chip) => [chip.from, chip.until] as const)),
-      ),
-    0,
-  );
-  const hours = Math.round((minutes / 60) * 2) / 2;
-  return Number.isInteger(hours) ? String(hours) : hours.toFixed(1);
-}
-
-function WhyRows({
-  plan,
-  weekday,
-}: {
-  readonly plan: DayPlan;
-  readonly weekday: number;
-}) {
-  const rows: readonly (readonly [string, string, boolean])[] = [
-    [
-      `Every ${WEEKDAY_LABELS[weekday]}`,
-      plan.weekly.length === 0 ? "Unavailable" : spansText(plan.weekly),
-      plan.weekly.length > 0,
-    ],
-    [
-      "Extra hours on this date",
-      plan.extra.length === 0 ? "None" : spansText(plan.extra),
-      plan.extra.length > 0,
-    ],
-    [
-      "Time off",
-      plan.off.length === 0
-        ? "None"
-        : plan.allOff
-          ? "All day"
-          : spansText(plan.off),
-      plan.off.length > 0,
-    ],
+  const applying = page.jurisdictions.filter((j) => j.selected && j.hoursApply);
+  const suggestion =
+    applying.find((j) => j.suggestedHours !== null)?.suggestedHours ?? null;
+  const confirmed = page.settings.confirmedAt !== null;
+  const receiving = applying.some((j) => j.receiving === true);
+  const horizons = [
+    ...new Set(
+      page.jurisdictions
+        .filter((j) => j.selected)
+        .map((j) => j.horizonDays ?? 14),
+    ),
   ];
   return (
-    <details className="aw-why">
-      <summary className="w-disc xs">
-        <svg
-          className="w-chev"
-          width="13"
-          height="13"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M6 9l6 6 6-6" />
-        </svg>
-        Why these hours?
-      </summary>
-      <div className="w-why">
-        {rows.map(([label, value, counts]) => (
-          <div className={counts ? "w-whyr win" : "w-whyr"} key={label}>
-            <span className="xs b">{label}</span>
-            <span className="xs muted">{value}</span>
-          </div>
-        ))}
-        <p className="xs subtle aw-why-note">
-          A date&rsquo;s extra hours are added to your weekly hours, and time
-          off is taken away from both.
+    <div className="w-wrap-s aw-rsp">
+      <section className="w-box w-card2" aria-labelledby="h-rsp">
+        <div className="w-ch">
+          <h2 className="w-h2" id="h-rsp">
+            Response hours
+          </h2>
+        </div>
+        <p className="xs muted">
+          When you&rsquo;ll answer scheduled requests. Clients can only request
+          times you can answer in time.
         </p>
-      </div>
-    </details>
+        {applying.length === 0 ? (
+          <p className="xs muted" role="status">
+            Rosuno gives you a fixed time to answer each scheduled request where
+            you&rsquo;re licensed, so your response hours don&rsquo;t limit
+            which times clients can request yet.
+          </p>
+        ) : confirmed && receiving ? (
+          <p className="sm b aw-rsp-state" role="status">
+            Confirmed · you&rsquo;re receiving scheduled requests
+          </p>
+        ) : (
+          <Alert tone="warning" title="Review and confirm" role="status">
+            {confirmed
+              ? "With no response hours, you won’t receive scheduled requests. Talk Now isn’t affected."
+              : "Confirm your response hours to start receiving scheduled requests."}
+          </Alert>
+        )}
+        {!confirmed && suggestion !== null ? (
+          <p className="xs muted">
+            {`We’ve suggested ${hoursSummary(suggestion)}. Change them to fit your week.`}
+          </p>
+        ) : null}
+        <ResponseHoursForm
+          initial={confirmed ? page.settings.responseHours : suggestion}
+          confirmed={confirmed}
+        />
+        {page.settings.zone === null ? null : (
+          <p className="xs subtle">
+            {`In your time zone (${page.settings.zone.replaceAll("_", " ")}).`}
+          </p>
+        )}
+      </section>
+      <section
+        className="w-box w-card2 aw-rsp-set"
+        aria-label="Booking settings"
+      >
+        <BookingSettingsForm
+          choices={{
+            preparation: settingChoiceOf(page, "preparation"),
+            recovery: settingChoiceOf(page, "recovery"),
+            notice: settingChoiceOf(page, "notice"),
+          }}
+          horizon={horizons
+            .map((days) => `${days} ${days === 1 ? "day" : "days"}`)
+            .join(" or ")}
+        />
+      </section>
+    </div>
   );
 }
 
@@ -678,7 +507,7 @@ export default async function AttorneySchedulePage({
 }) {
   // The schedule belongs to each request on the server; never prerender it.
   await connection();
-  await requireSteppedUp("attorney", "/attorney/schedule");
+  await requireSteppedUp("attorney", "/attorney/schedule", null, searchParams);
   const asked = await searchParams;
   const view = await resolveAttorneySchedule(ATTORNEY_SCHEDULE_SOURCES);
   if (view.status === "sign-in-required") {
@@ -732,11 +561,14 @@ export default async function AttorneySchedulePage({
     );
   }
   const section = sectionOf(oneValue(asked.section));
-  const zone = view.displayZone;
-  const kept = view.rules.length > 0 ? zone : null;
+  // DEV-001 release 6 staging fixes (F6): the page edits hours in the zone
+  // they are kept in (the latest rule's own zone); without hours, in the
+  // attorney's preferred time zone (else the browser's, chosen in the page).
+  const kept = view.ruleZone;
+  const zone = kept ?? view.displayZone;
   const zones = knownTimeZones();
-  // Today in the attorney's time zone (the server's own clock reading).
-  const today = view.localToday;
+  // Today in the page's time zone (the server's own clock reading).
+  const today = localToday(view.now, zone);
   const thisMonth = monthOf(today);
   const lastMonth = shiftMonth(thisMonth, MONTHS_AHEAD);
   const askedDate = oneValue(asked.date);
@@ -755,6 +587,12 @@ export default async function AttorneySchedulePage({
         : `${month}-01`;
   // DEV-001 pass 11 (A-AVL-2): what the public profile offers clients, read
   // after the schedule (each deciding access again); the Client preview only.
+  // DEV-001 release 6 staging fixes (P4): the attorney's own response hours
+  // and booking settings, read for their section only.
+  const settingsPage =
+    section === "response"
+      ? await resolveSchedulingSettings(ATTORNEY_SCHEDULE_SOURCES)
+      : null;
   const listings =
     section === "preview"
       ? await resolveOwnListings(
@@ -781,55 +619,8 @@ export default async function AttorneySchedulePage({
           readDays,
         )
       : null;
-  const oneTime = new Set(
-    view.rules
-      .filter((rule) => rule.kind === "one_time")
-      .map((rule) => rule.id),
-  );
-  const plans = grid.map((date) =>
-    dayPlanOf(date, zone, monthEntries ?? [], oneTime),
-  );
-  const plan =
-    plans.find((entry) => entry.date === selected) ??
-    dayPlanOf(selected, zone, monthEntries ?? [], oneTime);
-  const weekday = isoWeekdayOf(selected);
-  const weeklyRows = weeklyRowsOf(view.rules, today);
-  const extras = view.rules
-    .filter((rule) => rule.kind === "one_time" && rule.date === selected)
-    .map((rule) => ({
-      id: rule.id,
-      from: minutesOf(rule.startTime) ?? 0,
-      until: minutesOf(rule.endTime) ?? 0,
-    }));
-  const dateRows: DateRow[] = [
-    ...view.rules
-      .filter((rule) => rule.kind === "one_time" && (rule.date ?? "") >= today)
-      .map((rule) => ({
-        key: `rule-${rule.id}`,
-        date: rule.date as string,
-        kind: "extra" as const,
-        text: rangeLabelOf(
-          minutesOf(rule.startTime) ?? 0,
-          minutesOf(rule.endTime) ?? 0,
-        ),
-        remove: <EndRuleForm ruleId={rule.id} />,
-      })),
-    ...view.blackouts.map((blackout) => ({
-      key: `off-${blackout.id}`,
-      date: localPoint(blackout.startsAt, zone)?.date ?? today,
-      kind: "off" as const,
-      text: timeOffText(blackout.startsAt, blackout.endsAt, zone),
-      remove: blackout.removable ? (
-        <RemoveBlackoutForm blackoutId={blackout.id} />
-      ) : (
-        <span className="xs subtle">Started</span>
-      ),
-    })),
-  ].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  const previousDate = selected > today ? addDays(selected, -1) : null;
-  const nextDate = addDays(selected, 1);
   return (
-    <ZoneProvider kept={kept} zones={zones}>
+    <ZoneProvider kept={kept} preferred={view.preferredZone} zones={zones}>
       <AttorneyWorkspace
         section="availability"
         titleId="attorney-schedule-title"
@@ -849,48 +640,7 @@ export default async function AttorneySchedulePage({
         applicant={view.stage === "approved" ? null : "/attorney/application"}
       >
         {section === "response" ? (
-          <div className="w-wrap-s aw-rsp">
-            <section className="w-box w-card2" aria-labelledby="h-rsp">
-              <div className="w-ch">
-                <h2 className="w-h2" id="h-rsp">
-                  Response hours
-                </h2>
-              </div>
-              <p className="xs muted">
-                When you&rsquo;ll answer scheduled requests. Clients can only
-                request times you can answer in time.
-              </p>
-              <NotAvailableYet
-                reason="Rosuno hasn’t decided how response hours and booking settings work, so they can’t be set yet."
-                placeholder="[Response hours, preparation and recovery time, minimum notice and booking horizon — per scheduling policy]"
-              />
-            </section>
-            <section
-              className="w-box w-card2 aw-rsp-set"
-              aria-label="Booking settings"
-            >
-              {[
-                [
-                  "Preparation before each consultation",
-                  "Clients can’t book into this time.",
-                ],
-                ["Recovery after each consultation", null],
-                [
-                  "Minimum notice",
-                  "How close to the start a client can request a time.",
-                ],
-                ["How far ahead clients can book", null],
-              ].map(([title, note]) => (
-                <div className="set-row" key={title}>
-                  <div>
-                    <p className="sm b">{title}</p>
-                    {note === null ? null : <p className="xs muted">{note}</p>}
-                  </div>
-                  <span className="ph">[— per scheduling policy]</span>
-                </div>
-              ))}
-            </section>
-          </div>
+          <ResponseSection page={settingsPage} />
         ) : section === "preview" ? (
           <div className="w-pvw aw-pvw">
             <ClientChooser listings={listings as OwnListingsView} />
@@ -905,164 +655,32 @@ export default async function AttorneySchedulePage({
               </div>
               <p className="xs muted">
                 Open hours minus time off, consultations and held requests: the
-                first open times your public profile shows in the next 14 days,
-                in your browser&rsquo;s time zone.
+                first open times your public profile shows within the booking
+                period (how far ahead clients can book), in your browser&rsquo;s
+                time zone.
               </p>
               <ClientTimes listings={listings as OwnListingsView} />
             </section>
           </div>
         ) : (
-          <div className="aw-avgrid2">
-            <section
-              className="w-box w-card2 aw-month"
-              aria-labelledby="month-title"
-            >
-              <div className="w-ch">
-                <h2 className="w-h2" id="month-title">
-                  {monthTitleOf(month)}
-                </h2>
-                <div className="row aw-mnav">
-                  <NavLink
-                    href={
-                      month > thisMonth
-                        ? monthHref(shiftMonth(month, -1))
-                        : null
-                    }
-                    label="Previous month"
-                    back
-                  />
-                  <NavLink
-                    href={
-                      month < lastMonth ? monthHref(shiftMonth(month, 1)) : null
-                    }
-                    label="Next month"
-                    back={false}
-                  />
-                </div>
-                <span className="grow"></span>
-                <span className="xs muted">Select a date to change it</span>
-              </div>
-              {monthEntries === null ? (
-                <p className="xs muted" role="status">
-                  This month&rsquo;s calendar couldn&rsquo;t be read right now.
-                  Your weekly hours and dates below are up to date.
-                </p>
-              ) : null}
-              <div className="w-amh" aria-hidden="true">
-                {WEEKDAY_SHORT.map((day) => (
-                  <span key={day}>{day}</span>
-                ))}
-              </div>
-              <div
-                className="w-amg"
-                role="group"
-                aria-label={monthTitleOf(month)}
-              >
-                {plans.map((entry) => (
-                  <MonthCell
-                    key={entry.date}
-                    plan={entry}
-                    month={month}
-                    today={today}
-                    selected={selected}
-                  />
-                ))}
-              </div>
-              <div className="w-legend w-legend-in" aria-label="Legend">
-                <span>
-                  <b className="w-amb">1</b>Booked or held
-                </span>
-                <span>
-                  <i className="lg aw-lgextra" aria-hidden="true"></i>Extra
-                  hours
-                </span>
-                <span>
-                  <i className="lg sem-off" aria-hidden="true"></i>Time off
-                </span>
-              </div>
-            </section>
-            <aside
-              className="w-box w-aved aw-dated"
-              id="date-editor"
-              aria-labelledby="date-editor-title"
-            >
-              <div className="w-aveh">
-                <NavLink
-                  href={previousDate === null ? null : dayHref(previousDate)}
-                  label="Previous day"
-                  back
-                />
-                <h2 className="w-h3 grow" id="date-editor-title">
-                  {dayTitleOf(selected)}
-                </h2>
-                <NavLink
-                  href={dayHref(nextDate)}
-                  label="Next day"
-                  back={false}
-                />
-              </div>
-              <div className="w-now2">
-                <span className="xs muted">Clients can request</span>
-                <p className="w-big">
-                  {plan.open.length === 0 ? "No hours" : spansText(plan.open)}
-                </p>
-                {plan.busy.length === 0 ? null : (
-                  <div className="w-busy">
-                    {plan.busy.map((item) => (
-                      <span
-                        className={
-                          item.kind === "booking" ? "w-bz bk" : "w-bz hold"
-                        }
-                        key={item.key}
-                      >
-                        {`${item.kind === "booking" ? "Booked" : "Held request"} · ${rangeLabelOf(item.from, item.until)}`}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                <WhyRows plan={plan} weekday={weekday} />
-              </div>
-              <DateEditor
-                key={selected}
-                date={selected}
-                weekday={weekday}
-                plan={plan}
-                extras={extras}
-              />
-            </aside>
-            <section
-              className="w-box w-card2 aw-weekly"
-              aria-labelledby="weekly-title"
-              id="weekly-hours"
-            >
-              <div className="w-ch">
-                <h2 className="w-h2" id="weekly-title">
-                  Weekly hours
-                </h2>
-                <span className="xs muted">
-                  {"Repeats every week · "}
-                  <span className="num">{weeklyHoursOf(weeklyRows)}</span>
-                  {" h"}
-                </span>
-              </div>
-              <WeeklyHours rows={weeklyRows} />
-            </section>
-            <section
-              className="w-box w-card2 aw-dates"
-              aria-labelledby="dates-title"
-            >
-              <div className="w-ch">
-                <h2 className="w-h2" id="dates-title">
-                  Specific dates &amp; time off
-                </h2>
-              </div>
-              <DatesList rows={dateRows} today={today} />
-            </section>
+          <HoursSection
+            rules={view.rules}
+            blackouts={view.blackouts}
+            entries={monthEntries}
+            grid={grid}
+            zone={zone}
+            month={month}
+            thisMonth={thisMonth}
+            lastMonth={lastMonth}
+            today={today}
+            selected={selected}
+          >
             <TalkNowCard
               instant={view.instant}
               approved={view.stage === "approved"}
+              zone={view.displayZone}
             />
-          </div>
+          </HoursSection>
         )}
       </AttorneyWorkspace>
     </ZoneProvider>

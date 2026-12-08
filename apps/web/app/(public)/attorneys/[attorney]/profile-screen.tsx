@@ -30,7 +30,7 @@ import {
   directoryPathOf,
   profileContextOf,
   profileSelectionOf,
-  resolveAttorneyProfile,
+  resolveAttorneyProfileForLink,
   selectionFields,
 } from "../../../../src/application/discovery.ts";
 import { resolvePublicReviews } from "../../../../src/application/reviews.ts";
@@ -53,10 +53,8 @@ import {
 } from "../../../../src/presentation/booking-panel.tsx";
 import { Alert } from "../../../../src/presentation/design-system.tsx";
 import { continueBookingAction } from "./actions.ts";
-import {
-  LiveRefresh,
-  PRESENCE_REFRESH_SECONDS,
-} from "../../../../src/presentation/live-refresh.tsx";
+import { LiveRefresh } from "../../../../src/presentation/live-refresh.tsx";
+import { PRESENCE_REFRESH_SECONDS } from "../../../../src/presentation/timing.ts";
 
 type QueryValue = string | string[] | undefined;
 
@@ -126,7 +124,9 @@ export async function ProfileScreen({
   readonly before?: (name: string, directoryHref: string) => ReactNode;
 }) {
   const { jurisdiction, ...seen } = query;
-  const view = await resolveAttorneyProfile(
+  // DEV-001 release 6 staging fixes (L1): a direct link resolves to the
+  // attorney's one listed jurisdiction.
+  const view = await resolveAttorneyProfileForLink(
     DISCOVERY_SOURCES,
     attorney,
     jurisdiction,
@@ -184,6 +184,9 @@ export async function ProfileScreen({
         talkNow={talkNow}
         schedule={schedule}
         nextOpening={view.nextStart}
+        talkLengths={view.talkLengths}
+        attorneyZone={profile.schedulingZone}
+        holdPeriod={view.holdPeriod}
         initial={panelInitialOf(query)}
         continuation={{
           kind: "action",
@@ -235,12 +238,21 @@ export async function ProfileScreen({
           licensedIn: profile.jurisdictions.map((j) => j.name),
           availableNow: profile.availableNow,
           nextOpening: view.nextStart,
+          schedulingZone: profile.schedulingZone,
           offers,
           photoUrl: photos.get(attorney) ?? null,
           reviews,
         }}
         booking={{
           jurisdictionKnown: jurisdictionId !== null,
+          // L1: listed in several jurisdictions, the profile asks which.
+          choices:
+            jurisdictionId === null
+              ? profile.jurisdictions.map((j) => ({
+                  href: `/attorneys/${attorney}?jurisdiction=${j.id}`,
+                  label: j.name,
+                }))
+              : [],
           directoryHref: directory,
           panel,
           close,

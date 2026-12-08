@@ -17,11 +17,19 @@
 // address and the managed details list the account's other workspaces, both
 // from the centralized account standing (src/application/workspace-routing.ts,
 // read through the request's own session); the sign-in link returns here.
+// DEV-001 release 6 staging fixes (P4; the owner's decision on time zones:
+// the browser's zone is the default and stays editable): the Time zone row
+// shows the client's preferred time zone (the browser's, saved once by the
+// client area's layout) with the zone chooser (ZoneChooser; the database
+// records and audits the choice). Display only: every deadline stays
+// absolute.
 
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
+import { knownTimeZones } from "../../../src/application/attorney-schedule.ts";
 import { resolveClientAccount } from "../../../src/application/participant-workspaces.ts";
+import { resolveClientZone } from "../../../src/application/preferences.ts";
 import { getShellView } from "../../../src/application/shell.ts";
 import {
   resolveAccountStanding,
@@ -30,6 +38,7 @@ import {
 import { ACCOUNT_STANDING_SOURCES } from "../../../src/infrastructure/identity/account-standing-source.ts";
 import { SUPABASE_SERVER_SESSION_SOURCE } from "../../../src/infrastructure/identity/server-session-source.ts";
 import { logRequestEvent } from "../../../src/infrastructure/observability/request-log.ts";
+import { PREFERENCE_SOURCES } from "../../../src/infrastructure/workspaces/preference-adapter.ts";
 import { CLIENT_WORKSPACE_SOURCES } from "../../../src/infrastructure/workspaces/workspace-adapter.ts";
 import {
   ClientAccount,
@@ -48,6 +57,7 @@ import {
   SETTINGS_INTRO,
 } from "../../../src/presentation/workspace-labels.ts";
 import { signOut } from "../../sign-in/actions.ts";
+import { ClientZoneForm } from "./forms.tsx";
 
 export const metadata: Metadata = {
   title: "My profile",
@@ -109,6 +119,7 @@ export default async function ClientSettingsPage() {
   const others = workspacesOf(standing).filter(
     (link) => link.role !== "client",
   );
+  const zone = await resolveClientZone(PREFERENCE_SOURCES);
   return (
     <SitePage session={shell.session} signOut={signOut}>
       <ClientAccount area="profile" heading="My profile">
@@ -180,12 +191,19 @@ export default async function ClientSettingsPage() {
             </div>
             <div className="cx-mrow">
               <span className="muted">Time zone</span>
-              {/* DEV-001 pass 10 (PASS3 T0-3): the browser's own zone (no
-                  zone is stored for the account). */}
+              {/* DEV-001 release 6 staging fixes (P4): the client's preferred
+                  zone (the layout shows every time in it), else the
+                  browser's own. */}
               <span>
                 <LocalZoneLabel prefix="Times shown in" />
               </span>
             </div>
+            {zone.status === "unknown" ? null : (
+              <ClientZoneForm
+                current={zone.status === "set" ? zone.zone : null}
+                zones={knownTimeZones()}
+              />
+            )}
             <div className="cx-mrow">
               <span className="muted">Sign-in</span>
               <span>Email and password</span>
