@@ -4278,6 +4278,34 @@
       "drift_check": "clean",
       "rollback_plan": "Forward-only: a separately authorized corrective migration may restore the earlier body and comment of consultation_cancel (without the pending time change lock and the four context keys).",
       "depends_on": ["20261224030000_dev_001_p3_time_change_notifications"]
+    },
+    {
+      "migration_id": "20261224050000_dev_001_p3_attorney_time_change_reads",
+      "migration_kind": "product",
+      "sequence": 157,
+      "artifact_path": "supabase/migrations/20261224050000_dev_001_p3_attorney_time_change_reads.sql",
+      "authority_refs": [
+        "IMPLEMENTATION-MASTER-PLAN-V1.0-LOCKED",
+        "MVP-BUILD-SPECIFICATION-V1.0-LOCKED",
+        "TECHNICAL-ARCHITECTURE-V0.2-LOCKED",
+        "PHYSICAL-SUPABASE-POSTGRES-V1.0-LOCKED",
+        "DOMAIN-MODEL-V1.4-LOCKED",
+        "RELATIONAL-OBJECT-SPEC-V1.0-LOCKED",
+        "MASTER-BLUEPRINT-V1-LOCKED"
+      ],
+      "work_item_refs": ["WI-P2-DEV-001-ENGINEERING-PROGRAM"],
+      "decision_refs": ["DEC-20261125-DEV-001-ENGINEERING-PROGRAM"],
+      "release_refs": [],
+      "reviewed": false,
+      "reviewed_by": "pending designated human PR review",
+      "reviewed_at": null,
+      "applied_environment": "none",
+      "non_production_validation": true,
+      "drift_check": "clean",
+      "rollback_plan": "Forward-only: a separately authorized corrective migration may restore the earlier result, body and comment of attorney_payment_earnings (without consultation_state) and drop attorney_consultation_client_zones and attorney_released_times.",
+      "depends_on": [
+        "20261224040000_dev_001_p3_cancellation_time_change_context"
+      ]
     }
   ]
 }

@@ -111,6 +111,16 @@ const P3_MIGRATIONS = Object.freeze([
     previous: "20261224030000_dev_001_p3_time_change_notifications",
     decisions: [PROGRAM_DECISION],
   },
+  // DEV-001 release 6 staging fixes (P3 limitations): the attorney's reads
+  // for the reference displays.
+  {
+    key: "attorney_reads",
+    file: "20261224050000_dev_001_p3_attorney_time_change_reads.sql",
+    sha256: "459a24a744af0e5e313a0d8a25ec92f097cd7735630947741d320adf2e786276",
+    sequence: 157,
+    previous: "20261224040000_dev_001_p3_cancellation_time_change_context",
+    decisions: [PROGRAM_DECISION],
+  },
 ]);
 
 // The Staging reference value of the one new key (configuration only).
@@ -433,7 +443,7 @@ function seed() {
 
 async function registrationChecks() {
   await check(
-    "P3-MIG-1 the four migrations follow migration 152 in order with their pinned bytes, are registered (sequences 153 to 156, each depending on the one before, the Program work item and decision, 153 also the relations and scheduling decision, a rollback plan and a valid lifecycle) and are Program migration refs; the relations decision records consultation_time_changes and the owner's AMB-R7 and AC-5 answers; the notification type check is v8",
+    "P3-MIG-1 the five migrations follow migration 152 in order with their pinned bytes, are registered (sequences 153 to 157, each depending on the one before, the Program work item and decision, 153 also the relations and scheduling decision, a rollback plan and a valid lifecycle) and are Program migration refs; the relations decision records consultation_time_changes and the owner's AMB-R7 and AC-5 answers; the notification type check is v8",
     () => {
       const files = fs
         .readdirSync(MIGRATIONS)
@@ -479,7 +489,7 @@ async function registrationChecks() {
         };
       }
       // A later migration needs its register entry, not an edit of this proof.
-      const last = files.indexOf(P3_MIGRATIONS[3].file);
+      const last = files.indexOf(P3_MIGRATIONS[P3_MIGRATIONS.length - 1].file);
       for (const later of files.slice(last + 1)) {
         assert.ok(
           registered.some(
@@ -530,6 +540,11 @@ const API = Object.freeze({
   "consultation_time_change_states(uuid[])": "s",
   "attorney_time_changes()": "s",
   "staff_consultation_time_changes(uuid)": "s",
+  // DEV-001 release 6 staging fixes (P3 limitations, 20261224050000).
+  "attorney_payment_earnings()": "s",
+  "attorney_consultation_client_zones(uuid[])": "s",
+  "attorney_released_times(timestamp with time zone,timestamp with time zone)":
+    "s",
 });
 const INTERNAL = Object.freeze([
   ["time_change_policy(uuid,timestamp with time zone)", false],
@@ -627,7 +642,7 @@ async function postureChecks() {
     },
   );
   await check(
-    "P3-1b the functions: the seven participant and staff functions are security definer with the pinned search_path, executable by authenticated only (the three commands volatile with lock_timeout 3s, the four reads stable); every internal function (helpers, guards, slot checks, the except overloads, the notification trigger) is executable by no API role, invoker except the definer notification trigger; the sweep stays executable by no API role",
+    "P3-1b the functions: the seven participant and staff functions and the three attorney reads of 20261224050000 (the earnings with the Consultation's state, the clients' zones and the released times) are security definer with the pinned search_path, executable by authenticated only (the three commands volatile with lock_timeout 3s, the four reads stable); every internal function (helpers, guards, slot checks, the except overloads, the notification trigger) is executable by no API role, invoker except the definer notification trigger; the sweep stays executable by no API role",
     () => {
       const detail = {};
       for (const [signature, volatility] of Object.entries(API)) {
@@ -2491,6 +2506,206 @@ async function raceChecks() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// DEV-001 release 6 staging fixes (P3 limitations, 20261224050000): the
+// attorney's reads for the reference displays
+// ---------------------------------------------------------------------------
+
+const rowsAs = (attorney, statement, aal = "aal2") =>
+  json(asAttorney(attorney, statement, { aal, commit: false }));
+const earningsOf = (attorney, aal = "aal2") =>
+  rowsAs(
+    attorney,
+    "select coalesce(json_agg(row_to_json(x) order by x.payment_transaction_id), '[]')::text from public.attorney_payment_earnings() as x;",
+    aal,
+  );
+const zonesOf = (attorney, ids, aal = "aal2") =>
+  rowsAs(
+    attorney,
+    `select coalesce(json_agg(row_to_json(x) order by x.consultation_id), '[]')::text from public.attorney_consultation_client_zones(${ids === null ? "null" : `array[${ids.map((id) => `'${id}'`).join(",")}]`}::uuid[]) as x;`,
+    aal,
+  );
+const releasedOf = (attorney, from, to, aal = "aal2") =>
+  rowsAs(
+    attorney,
+    `select coalesce(json_agg(row_to_json(x) order by x.starts_at, x.entry_id), '[]')::text from public.attorney_released_times(${from === null ? "null" : lit(from)}::timestamptz, ${to === null ? "null" : lit(to)}::timestamptz) as x;`,
+    aal,
+  );
+
+async function limitationChecks() {
+  await check(
+    "P3-30 the attorney's earnings lines carry the state of the Request's own Consultation (scheduled, then cancelled after a cancellation) with the ledger figures unchanged; at aal1, for another attorney and for a client nothing is answered",
+    () => {
+      const attorney = tcAttorney(tc.J.T);
+      const b = tcBooking(tc.J.T, attorney, half(7 * 60));
+      const before = earningsOf(attorney);
+      assert.equal(before.length, 1, JSON.stringify(before));
+      assert.equal(before[0].consultation_request_id, b.id);
+      assert.equal(before[0].consultation_state, "scheduled");
+      assert.equal(
+        before[0].net_minor,
+        before[0].attributed_minor - before[0].reversed_minor,
+      );
+      assert.equal(json(asClient(b.client, cancelSql(b))).outcome, "cancelled");
+      const after = earningsOf(attorney);
+      assert.equal(after.length, 1);
+      assert.equal(after[0].consultation_state, "cancelled");
+      assert.deepEqual(
+        { ...after[0], consultation_state: null },
+        { ...before[0], consultation_state: null },
+      );
+      assert.deepEqual(earningsOf(attorney, "aal1"), []);
+      assert.deepEqual(earningsOf(tcAttorney(tc.J.T)), []);
+      assert.equal(
+        asClient(
+          b.client,
+          "select count(*) from public.attorney_payment_earnings();",
+        ),
+        "0",
+      );
+      return {
+        before: before[0].consultation_state,
+        after: after[0].consultation_state,
+      };
+    },
+  );
+  await check(
+    "P3-31 the clients' zones of the attorney's own Consultations: the client's stored zone (null when none), one row per own Consultation named; another attorney's or an unknown id, a null or empty list, more than 100 ids, aal1 and a client answer nothing",
+    () => {
+      const attorney = tcAttorney(tc.J.T);
+      const zoned = tcBooking(tc.J.T, attorney, half(8 * 60));
+      const plain = tcBooking(tc.J.T, attorney, half(9 * 60));
+      B(
+        `insert into public.client_time_zones (client_id, timezone_name)
+           select c.client_id, 'America/Chicago' from public.consultations as c where c.id = '${zoned.consultation}'
+           on conflict (client_id) do update set timezone_name = excluded.timezone_name;
+         delete from public.client_time_zones where client_id = (select client_id from public.consultations where id = '${plain.consultation}');`,
+      );
+      const rows = zonesOf(attorney, [
+        zoned.consultation,
+        plain.consultation,
+        uid(),
+      ]);
+      const byId = Object.fromEntries(
+        rows.map((row) => [row.consultation_id, row.timezone_name]),
+      );
+      assert.equal(rows.length, 2, JSON.stringify(rows));
+      assert.equal(byId[zoned.consultation], "America/Chicago");
+      assert.equal(byId[plain.consultation], null);
+      assert.deepEqual(zonesOf(tcAttorney(tc.J.T), [zoned.consultation]), []);
+      assert.deepEqual(zonesOf(attorney, [zoned.consultation], "aal1"), []);
+      assert.deepEqual(zonesOf(attorney, null), []);
+      assert.deepEqual(zonesOf(attorney, []), []);
+      assert.deepEqual(
+        zonesOf(attorney, [
+          zoned.consultation,
+          ...Array.from({ length: 100 }, () => uid()),
+        ]),
+        [],
+      );
+      assert.equal(
+        asClient(
+          zoned.client,
+          `select count(*) from public.attorney_consultation_client_zones(array['${zoned.consultation}']::uuid[]);`,
+        ),
+        "0",
+      );
+      return byId;
+    },
+  );
+  await check(
+    "P3-32 the released times over the displayed range: the attorney's own cancelled (cancelled), superseded (moved) and completed (completed) Bookings meeting [from, to), with their own times, however many changes or consultations ended before; a confirmed Booking or a range they do not meet gives none; a range over 33 days, reversed, null, aal1, another attorney and a client answer nothing",
+    () => {
+      const attorney = tcAttorney(tc.J.T);
+      // A cancelled Booking.
+      const c = tcBooking(tc.J.T, attorney, half(10 * 60));
+      assert.equal(json(asClient(c.client, cancelSql(c))).outcome, "cancelled");
+      const cancelled = bookingsOf(c)[0];
+      // A Booking moved later (its earlier time superseded).
+      const m = tcBooking(tc.J.T, attorney, half(12 * 60));
+      const asked = propose(m, plus(m.slot, 120));
+      assert.equal(asked.outcome, "requested");
+      assert.equal(
+        decide(attorney, asked.time_change_id, "accept").outcome,
+        "accepted",
+      );
+      const moved = bookingsOf(m).find((x) => x.status === "superseded");
+      // A completed Booking (the S4 guard's confirmed -> completed, as the
+      // completion path writes it).
+      const d = tcBooking(tc.J.T, attorney, half(17 * 60));
+      const done = currentBooking(d);
+      B(
+        `begin; set local session_replication_role = replica;
+         update public.bookings set status = 'completed' where id = '${done.id}';
+         commit;`,
+      );
+      // A confirmed Booking (not released).
+      const live = tcBooking(tc.J.T, attorney, half(19 * 60));
+      const from = new Date(Date.now() - 86400000).toISOString();
+      const to = new Date(Date.now() + 9 * 86400000).toISOString();
+      const rows = releasedOf(attorney, from, to);
+      const kinds = Object.fromEntries(
+        rows.map((row) => [row.entry_id, row.entry_kind]),
+      );
+      assert.equal(kinds[cancelled.id], "cancelled", JSON.stringify(rows));
+      assert.equal(kinds[moved.id], "moved");
+      assert.equal(kinds[done.id], "completed");
+      assert.equal(kinds[currentBooking(live).id], undefined);
+      assert.equal(kinds[currentBooking(m).id], undefined);
+      const movedRow = rows.find((row) => row.entry_id === moved.id);
+      assert.equal(Date.parse(movedRow.starts_at), Date.parse(m.slot));
+      assert.equal(Date.parse(movedRow.ends_at), Date.parse(moved.ends_at));
+      assert.deepEqual(Object.keys(rows[0]).sort(), [
+        "ends_at",
+        "entry_id",
+        "entry_kind",
+        "starts_at",
+      ]);
+      // A range the cancelled Booking alone meets.
+      assert.deepEqual(
+        releasedOf(attorney, cancelled.starts_at, cancelled.ends_at).map(
+          (row) => row.entry_id,
+        ),
+        [cancelled.id],
+      );
+      // Its end is exclusive of the range's start and its start of the end.
+      assert.deepEqual(
+        releasedOf(
+          attorney,
+          cancelled.ends_at,
+          plus(cancelled.ends_at, 1),
+        ).filter((row) => row.entry_id === cancelled.id),
+        [],
+      );
+      const day = 86400000;
+      const at = (ms) => new Date(ms).toISOString();
+      assert.equal(
+        releasedOf(attorney, at(Date.now() - day), at(Date.now() + 32 * day))
+          .length,
+        rows.length,
+      );
+      for (const [a, z] of [
+        [at(Date.now() - day), at(Date.now() + 33 * day + 1000)],
+        [to, from],
+        [null, to],
+        [from, null],
+      ]) {
+        assert.deepEqual(releasedOf(attorney, a, z), [], `${a} ${z}`);
+      }
+      assert.deepEqual(releasedOf(attorney, from, to, "aal1"), []);
+      assert.deepEqual(releasedOf(tcAttorney(tc.J.T), from, to), []);
+      assert.equal(
+        asClient(
+          c.client,
+          `select count(*) from public.attorney_released_times(${lit(from)}::timestamptz, ${lit(to)}::timestamptz);`,
+        ),
+        "0",
+      );
+      return kinds;
+    },
+  );
+}
+
 async function main() {
   report.proof =
     "DEV-001 release 6 staging fixes, phase P3: rescheduling as a time change (request, accept, decline, withdrawal, lapse), cancellation with a pending or accepted change, notifications, daylight saving and races, disposable local PostgreSQL proof";
@@ -2508,6 +2723,7 @@ async function main() {
     await notificationChecks();
     await dstChecks();
     await raceChecks();
+    await limitationChecks();
   } catch (caught) {
     error = caught;
     report.error = String(caught?.stack ?? caught);
